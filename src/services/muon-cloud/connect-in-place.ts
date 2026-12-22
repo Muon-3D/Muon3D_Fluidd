@@ -151,6 +151,23 @@ export const BACKGROUND_PAUSE_MS = 5000
 export const BACKGROUND_FOR_MS = 10 * 60_000
 
 export type { SecureReach }
+/**
+ * Whether anything answers HTTP at the name at all. An answer the page may not read (no CORS headers on a 502 or 401) is
+ * still an answer: the name resolves. Asked only before the router would be blamed.
+ */
+async function answersAtAll (zoned: string): Promise<boolean> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), QUICK_MS)
+  try {
+    const response = await lanFetch(`https://${zoned}/server/info`, { mode: 'no-cors', credentials: 'omit', cache: 'no-store', signal: controller.signal })
+    return response.type === 'opaque' || response.status > 0
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Between the two tries of a name. */
 export const TRY_GAP_MS = 1000
 /** To move off a working route, the name answers this fast, twice in a row (KAN-9748). */
@@ -201,9 +218,6 @@ export async function probeSecureApi (name: string, limit = PROBE_MS): Promise<S
     })
     return response.ok ? 'reached' : 'answered'
   } catch {
-    // An answer the page may not read (no CORS headers on a 502 or 401) is still an answer: the name resolves.
-    if (!controller.signal.aborted && await lanFetch(`https://${zoned}/server/info`, { mode: 'no-cors', credentials: 'omit', cache: 'no-store', signal: controller.signal })
-      .then(r => r.type === 'opaque' || r.status > 0, () => false)) return 'answered'
     const late = hidden || Date.now() - started >= FAILS_AT_ONCE_MS
     if ((await localNetworkPermission()) === 'denied') return 'blocked'
     return late ? 'late' : 'unreachable'
@@ -225,7 +239,9 @@ function probeTwice (name: string): Promise<SecureReach> {
     if (first !== 'late' && first !== 'unreachable') return first
     state.atOnce = first === 'unreachable'
     await new Promise(resolve => setTimeout(resolve, TRY_GAP_MS))
-    return tryAgain(name, first)
+    const second = await tryAgain(name, first)
+    const zoned = printerName(name)
+    return second === 'unreachable' && zoned && await answersAtAll(zoned) ? 'answered' : second
   })()
   firstTries.set(probe, state)
   return probe

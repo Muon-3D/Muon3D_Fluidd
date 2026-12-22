@@ -302,7 +302,7 @@ describe('a fast failure and a timeout are told apart (KAN-9748)', () => {
       await new Promise(resolve => setTimeout(resolve, 3000))
       throw new TypeError('lost')
     }
-    network.mockImplementationOnce(lost).mockImplementationOnce(async () => { throw new TypeError('lost') })
+    network.mockImplementationOnce(lost)
     secure = 9000
     const result = inPlace.connectInPlace({ name: NAME, label: 'Newt ead9', printerId: ID })
     await vi.advanceTimersByTimeAsync(15_000)
@@ -568,7 +568,7 @@ describe('the review of the switch-over (KAN-9748)', () => {
   it('5: any HTTP answer means the name resolves, so the router is not blamed', async () => {
     secure = 'error page'
     const result = inPlace.connectInPlace({ name: NAME, label: 'Newt ead9', printerId: ID })
-    await vi.advanceTimersByTimeAsync(100)
+    await vi.advanceTimersByTimeAsync(TRY_GAP_MS + 100)
     await expect(result).resolves.toEqual({ ok: false, why: 'answered' })
     expect(inPlace.localFailure(ID, 'answered')).toBe('other')
   })
