@@ -23,6 +23,8 @@ import { ownEndpoint } from './util/own-endpoint'
 import { refusalIsIts, verifyLocalIdentity } from './services/muon-cloud/identity-check'
 import { printerName } from './services/secure-origin'
 import { HEAD_START_MS } from './services/muon-cloud/secure-head-start'
+import { deferred } from './services/muon-cloud/deferred-open'
+import { rememberByAddress } from './services/muon-cloud/direct-address-state'
 
 export { ownEndpoint }
 
@@ -139,8 +141,16 @@ export const withoutOwnOrigin = (
   })
 }
 
-/** A printer the page did not start on because its secure name did not answer: main.ts opens it by its page (KAN-12763). */
-export const deferred = { printer: null as InstanceConfig | null }
+/** Whether `apiUrl` is a printer's secure name, asked from another https page. */
+function isSecureName (apiUrl: string): boolean {
+  if (document.location.protocol !== 'https:') return false
+  try {
+    const host = new URL(apiUrl).hostname
+    return !!printerName(host) && host !== document.location.hostname
+  } catch {
+    return false
+  }
+}
 
 /**
  * KAN-12763: a saved secure name the network hides used to be started on, so no other way to the printer was ever tried.
@@ -152,10 +162,7 @@ export const hiddenName = async (
   own: string | null,
   answers: (apiUrl: string, timeout: number) => Promise<boolean> = answersWithin
 ): Promise<boolean> => {
-  if (own || !active.endpointId || document.location.protocol !== 'https:') return false
-  let host = ''
-  try { host = new URL(active.apiUrl).hostname } catch { return false }
-  if (!printerName(host) || host === document.location.hostname) return false
+  if (own || !active.endpointId || !isSecureName(active.apiUrl)) return false
   return !(await answers(active.apiUrl, HEAD_START_MS))
 }
 
@@ -434,6 +441,8 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
   // Learn the printer's own slug (its name and serial suffix), and correct an
   // address made before it was known, such as one from a saved IP.
+  // KAN-12763: started on its secure name, so the plain address it once used is no longer a choice that stands.
+  if (apiConnected && apiAuthenticated && isSecureName(apiConfig.apiUrl)) rememberByAddress((apiConfig as InstanceConfig).endpointId, null)
   if (apiConnected && apiAuthenticated) {
     learnActiveIdentity().then(() => correctAddress(router)).catch(() => {})
   }

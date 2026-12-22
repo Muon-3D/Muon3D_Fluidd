@@ -26,7 +26,8 @@ import Vue2TouchEvents from 'vue2-touch-events'
 import { InlineSvgPlugin } from 'vue-inline-svg'
 
 // Init.
-import { appInit, deferred } from './init'
+import { appInit } from './init'
+import { deferred } from './services/muon-cloud/deferred-open'
 import { initCloud } from './services/muon-cloud/state'
 import { startCloudSession } from './services/muon-cloud/api'
 import { checkCentralSession, setPageBusyCheck, shouldRedirectToAccounts, startCentralSignIn } from './services/muon-cloud/centralLogin'

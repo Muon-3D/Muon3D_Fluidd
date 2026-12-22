@@ -13,7 +13,7 @@
  * (from a saved IP, say) is corrected to the printer's real one.
  */
 import Vue from 'vue'
-import { gateRefusal, permissionRefused } from '@/services/managed-transport/refusal'
+import { gateRefusal, permissionRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { currentOpenGeneration, noteOpenStarted } from './generation'
 import type VueRouter from 'vue-router'
 import type { Route } from 'vue-router'
@@ -427,6 +427,7 @@ export async function retryOverSecureName (instance: InstanceConfig | null | und
   const generation = noteOpenStarted()
   const isCurrent = () => generation === currentOpenGeneration()
   try {
+    // Its saved address is plain already: the person used it that way, so "Try again" may too.
     return await openSavedPlain(instance, isCurrent, true)
   } catch (error) {
     if (!isCurrent()) return 'stale'
@@ -463,7 +464,8 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   // Signed out there is no account to wait for. A printer never seen here at a secure name waits a moment for the list to
   // name one; a service that is slow or blocked then no longer holds up the only way in.
   const account = hasSession() ? accountKnown() : Promise.resolve()
-  await nearbyKnown(plain && !besideSecureName(id) ? NEARBY_WAIT_PLAIN_MS : NEARBY_WAIT_MS)
+  const known = !!besideSecureName(id)
+  if (!known) await nearbyKnown(plain ? NEARBY_WAIT_PLAIN_MS : NEARBY_WAIT_MS)
   if (!isCurrent()) return 'stale'
   const viaName = await openOverSecureName(id, instance.name, isCurrent, { headStart: true })
   if (viaName === true || viaName === 'stale') return viaName
@@ -480,7 +482,7 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
     if (!heldLocal(id) && await openViaAccount(id, isCurrent)) return true
   } catch (error) {
     // Refused with the person's own session: that is the answer. Anything else is a route that did not work.
-    if (permissionRefused(error)) throw error
+    if (permissionRefused(error) || requestRefused(error)) throw error
   }
   if (!isCurrent()) return 'stale'
   // The printer refused the sessionless request over its secure name: it would refuse a plain one the same.
@@ -496,12 +498,15 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
     // A secure name that answered by the time the address did is taken instead.
     let answered = false
     slow?.slow.then(reach => { answered = reach === 'reached' }, () => {})
+    // Its addresses on this network are in the service's list, where that was not waited for above.
+    if (known) await nearbyKnown(NEARBY_WAIT_PLAIN_MS)
+    if (!isCurrent()) return 'stale'
     const byAddress = await openByAddress(instance, () => isCurrent() && !answered)
     if (byAddress === true || !isCurrent() || (byAddress === 'stale' && !answered)) return byAddress
     if (byAddress === false) said = printerPagesState.reason
   }
   if (!slow) {
-    if (!plain && lnaSupported() && /^https:/i.test(instance.apiUrl)) offerPlain(instance, null)
+    if (!plain && lnaSupported() && /^https:/i.test(instance.apiUrl)) await offerPlain(instance, printerPagesState.reason)
     return false
   }
   // Nothing else opened it: the name gets the rest of its time.
@@ -516,7 +521,7 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
     else if (said) printerPagesState.reason = said
   }
   // KAN-12763: a printer saved by its name, never opened without encryption: one true line and the person's choice.
-  if (late !== true && !plain && lnaSupported() && /^https:/i.test(instance.apiUrl)) offerPlain(instance, printerPagesState.reason)
+  if (late !== true && !plain && lnaSupported() && /^https:/i.test(instance.apiUrl)) await offerPlain(instance, printerPagesState.reason)
   return late === true
 }
 
@@ -529,8 +534,13 @@ function sayStillTrying (label: string, slug: string, id: string | null | undefi
 }
 
 /** Warn, don't block (KAN-12763): why it did not open, and one button to connect without encryption. */
-function offerPlain (instance: InstanceConfig, reason: string | null): void {
+async function offerPlain (instance: InstanceConfig, reason: string | null): Promise<void> {
   const id = instance.endpointId ?? null
+  // The browser keeps this page off the network: a button could not work, and that is the reason to give.
+  if (await localNetworkPermission() === 'denied') {
+    if (reason) printerPagesState.notOpened = { slug: slugForInstance(instance), line: reason, page: null, ask: false }
+    return
+  }
   const line = reason === weakLine(instance.name) ? reason : `${instance.name}'s secure address isn't answering on this network.`
   printerPagesState.reason = line
   const link = cloudState.printers.some(p => p.id === id) ? null : id
@@ -548,15 +558,13 @@ function sayNoWayHere (instance: InstanceConfig): void {
 
 /**
  * The printer's entry at its secure name, when the https page should open it by every way in (KAN-12763): one saved
- * here by that name, not also at a plain address this browser used (plainTwin's case), not held on the relay or
- * Bluetooth, and, for an account printer, only while Muon3D calls it offline: online, the account branch tries the
- * name and then Muon3D itself.
+ * here by that name, not also at a plain address this browser used (plainTwin's case), and not held on the relay or
+ * Bluetooth. Its name, then Muon3D where the account holds it online, then its address.
  */
 function savedByName (target: PrinterTarget): InstanceConfig | undefined {
   if (location.protocol !== 'https:' || target.kind === 'foreign') return undefined
   const id = (target.kind === 'cloud' ? target.printerId : target.instance.endpointId)?.toLowerCase()
-  if (!id || relayChosen(id) || wantsBluetoothFor(id)) return undefined
-  if (target.kind === 'cloud' && cloudState.printers.some(p => p.id.toLowerCase() === id && p.online)) return undefined
+  if (!id || relayChosen(id) || wantsBluetoothFor(id) || ['cloud', 'ble'].includes(routeMode(id))) return undefined
   const entry = savedInstances().find(i => i.endpointId?.toLowerCase() === id && !!printerName(hostnameOf(i.apiUrl)) && /^https:/i.test(i.apiUrl))
   if (!entry || hostnameOf(entry.apiUrl) === location.hostname || plainTwin(entry)) return undefined
   return entry
@@ -744,11 +752,17 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
   // Try again while the slow name is still being waited for starts afresh.
   if (opening === target.slug && !(clicked && printerPagesState.notOpened?.trying)) return true
   printerPagesState.refused = null
+  // Consent to connect without encryption is only the press on a button that said so (KAN-12763): "Try again" is not.
+  const accepted = clicked && !!printerPagesState.notOpened?.ask
   printerPagesState.notOpened = null
   opening = target.slug
   const generation = noteOpenStarted()
   const routeAtStart = pageRouter?.currentRoute?.params?.printer
-  const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === routeAtStart
+  // A move to this same printer's page, from "/" or an old name of it, is no change of mind (KAN-12763).
+  const isCurrent = () => {
+    const here = pageRouter?.currentRoute?.params?.printer
+    return generation === currentOpenGeneration() && (here === routeAtStart || here === slug || here === target.slug)
+  }
   beginOpen()
   try {
     if (target.kind === 'foreign') return true
@@ -758,7 +772,7 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
     const named = savedByName(target)
     if (named) {
       const before = connectedByAnyAddress(named.endpointId)
-      const opened = await openSavedPlain(named, isCurrent, clicked || before)
+      const opened = await openSavedPlain(named, isCurrent, accepted || before)
       return opened === true
     }
     if (target.kind === 'local') {
@@ -771,7 +785,7 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
       if (location.protocol === 'https:' && /^http:/i.test(target.instance.apiUrl)) {
         const id = target.instance.endpointId
         const before = connectedByAddress(id, hostnameOf(target.instance.apiUrl))
-        const opened = await openSavedPlain(target.instance, isCurrent, clicked || before)
+        const opened = await openSavedPlain(target.instance, isCurrent, accepted || before)
         if (opened) return opened === true
         // A browser that cannot reach it from here says so itself, unless the page already says what to do (KAN-9748).
         const told = !!printerPagesState.notOpened
@@ -780,7 +794,7 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
           // KAN-9478: the list may still land with a secure name.
           retryWhenNearbyLands(target.slug, id, target.instance.name, generation)
           // KAN-12442: it has only a plain address, so it waits for a click. It used to say "Opening" for ever.
-          if (!clicked && !before) {
+          if (!accepted && !before) {
             printerPagesState.notOpened = {
               slug: target.slug,
               line: `${target.instance.name} connects over your own network, without encryption, so ${location.host} opens it when you choose to.`,
@@ -820,7 +834,7 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
         if (viaName === 'refused') return stayedLocal(label, target.slug)
         // The plain address is unencrypted: only on a click, or where this browser opened the printer that way before.
         // A choice that only ever used the secure name waits for the click, as a saved plain printer does.
-        if (!clicked && !connectedByAnyAddress(target.printerId)) {
+        if (!accepted && !connectedByAnyAddress(target.printerId)) {
           printerPagesState.notOpened = {
             slug: target.slug,
             line: `${label} connects over your own network, without encryption, so ${location.host} opens it when you choose to.`,

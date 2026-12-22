@@ -125,6 +125,8 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     const ms = Date.now() - name.askedAt
     console.log(`KAN-12763 ${test.info().project.name}: ${ms} ms from the secure name to a temperature, by address`)
     expect(ms).toBeLessThan(LIMIT_MS)
+    const asked = (await lanAsks(page)).map(a => a.url)
+    expect(asked.findIndex(url => url.startsWith('ws://'))).toBeGreaterThan(asked.findIndex(url => url.endsWith('/server/muon/identity')))
     await saysNotEncrypted(page)
     await expect(page.getByText(/switched on/)).toHaveCount(0)
     expect(new URL(page.url()).origin).toBe(HOSTED)
@@ -149,6 +151,17 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     await stops(page)
   })
 
+  test('loaded at "/": the last printer is still opened', async ({ page, account, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
+    await useAllRoutes(page, account)
+    account.printers = []
+    await atItsAddress(page)
+    await hosted(page)
+    await savedByName(page, true)
+    await page.goto(`${HOSTED}/`)
+    await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${IP}`)), { timeout: 30_000 }).toBe(true)
+  })
+
   test('an account printer is opened over Muon3D, with no plain request', async ({ page, account }) => {
     await useAllRoutes(page, account, { printer: BEHIND_RELAY })
     ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
@@ -163,6 +176,70 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     await expect(page.getByText(BY_ADDRESS)).toHaveCount(0)
   })
 
+  /** Muon3D's client, whose dial fails or never comes back. Registered after useAllRoutes', so it answers instead. */
+  const relay = (page: Page, how: 'errors' | 'never answers') => page.route(/muon_link_web\.js(\\?.*)?$/, route => route.fulfill({
+    status: 200,
+    contentType: 'text/javascript',
+    body: `export default async function init () {}
+      class Endpoint {
+        endpointId () { return 'e2e' }
+        secretKey () { return new Uint8Array(32).fill(7) }
+        pinBluetooth () {}
+        connect () { return ${how === 'errors' ? "Promise.reject(new Error('No path to the printer: the relay is unreachable'))" : 'new Promise(() => {})'} }
+        async close () {}
+      }
+      export const MuonEndpoint = { async create () { return new Endpoint() } }`
+  }))
+
+  for (const how of ['errors', 'never answers'] as const) {
+    test(`an account printer whose Muon3D route ${how}, opened by its address before: it ends at the address`, async ({ page, account, browserName }) => {
+      test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
+      await useAllRoutes(page, account)
+      ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
+      await relay(page, how)
+      await atItsAddress(page)
+      await hosted(page)
+      await savedByName(page, true)
+      await page.goto(`${HOSTED}/${SLUG}`)
+      // A dial that never comes back is given up after the open's own 30 s.
+      await expect(temperature(page)).toBeVisible({ timeout: 60_000 })
+      await saysNotEncrypted(page)
+      await stops(page)
+    })
+  }
+
+  test('an account printer whose Muon3D route errors, never opened without encryption: the line and the button', async ({ page, account, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
+    await useAllRoutes(page, account)
+    ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
+    await relay(page, 'errors')
+    await atItsAddress(page)
+    await hosted(page)
+    await savedByName(page, false)
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(page.getByRole('button', { name: 'Connect without encryption' })).toBeVisible({ timeout: 30_000 })
+    expect(await lanAsks(page)).toEqual([])
+    await page.getByRole('button', { name: 'Connect without encryption' }).click()
+    await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+    await saysNotEncrypted(page)
+    await stops(page)
+  })
+
+  test('an address that does not answer: no socket is opened, so the page loses nothing', async ({ page, account, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
+    await useAllRoutes(page, account)
+    account.printers = []
+    await atItsAddress(page)
+    await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.abort('connectionrefused'))
+    await hosted(page)
+    await savedByName(page, true)
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 40_000 })
+    const asked = (await lanAsks(page)).map(a => a.url)
+    expect(asked.length).toBeGreaterThan(0)
+    expect(asked.filter(url => url.startsWith('ws://'))).toEqual([])
+  })
+
   test('the name answering: the page starts on it, as before', async ({ page, account, browserName }) => {
     test.skip(browserName !== 'chromium', 'The stand-in for the secure name')
     await useAllRoutes(page, account)
@@ -171,10 +248,12 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     await hosted(page)
     // Registered after the page's own dropped name, so it answers: the mock printer behind the secure name.
     await behind(page, `https://${SECURE}`, new RegExp(`^wss://${SECURE}/websocket`))
-    await savedByName(page, false)
+    // Once opened by its address: a start on the name ends that choice.
+    await savedByName(page, true)
     await page.goto(`${HOSTED}/${SLUG}`)
     await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText(BY_ADDRESS)).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => localStorage.muonByAddress)).toBe('{}')
     expect(await page.evaluate(() => JSON.parse(localStorage.appInstances)[0].apiUrl)).toBe(`https://${SECURE}`)
   })
 })

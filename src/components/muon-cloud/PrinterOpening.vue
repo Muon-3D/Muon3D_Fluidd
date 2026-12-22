@@ -194,7 +194,9 @@ export default class PrinterOpening extends Vue {
   }
 
   get error (): string | null {
-    return activationState.switching ? null : activationState.error ?? this.notOpened?.line ?? null
+    // An offer to connect another way outranks why the last way failed (KAN-12763).
+    if (activationState.switching) return null
+    return this.notOpened?.action ? this.notOpened.line : activationState.error ?? this.notOpened?.line ?? null
   }
 
   /** Why this address's printer was not opened over the network, or that it waits for a click (KAN-12442). */
@@ -204,7 +206,7 @@ export default class PrinterOpening extends Vue {
   }
 
   get ask (): boolean {
-    return !activationState.error && !!this.notOpened?.ask
+    return !!this.notOpened?.action || (!activationState.error && !!this.notOpened?.ask)
   }
 
   /** No network on this device: say that, never that the printer could not be opened. */

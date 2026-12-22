@@ -29,7 +29,7 @@ vi.mock('vue', () => ({
     $mount = boot.mount
   }
 }))
-vi.mock('@/init', () => ({ appInit: boot.appInit, deferred: { printer: null } }))
+vi.mock('@/init', () => ({ appInit: boot.appInit }))
 vi.mock('@/services/retired-storage', () => ({ retireProStorage: boot.retire }))
 vi.mock('@/services/muon-cloud/api', () => ({ startCloudSession: boot.start }))
 vi.mock('@/services/muon-cloud/state', () => ({ initCloud: boot.initCloud }))
