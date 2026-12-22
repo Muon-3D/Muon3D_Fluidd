@@ -23,8 +23,10 @@ const m = vi.hoisted(() => ({
   wants: vi.fn(),
   instances: [] as Array<{ apiUrl: string, endpointId?: string }>
 }))
-vi.mock('@/router', () => ({ default: { currentRoute: { params: {} } } }))
-vi.mock('@/services/printer-pages', () => ({ isActiveSlug: () => true, isForeignSlug: () => false, resolveSlug: () => null }))
+const route = vi.hoisted(() => ({ params: {} as Record<string, string> }))
+const named = vi.hoisted(() => ({ list: [] as unknown[] }))
+vi.mock('@/router', () => ({ default: { currentRoute: route } }))
+vi.mock('@/services/printer-pages', () => ({ isActiveSlug: () => false, isForeignSlug: () => false, resolveSlug: () => null, nearbyNamed: () => named.list }))
 vi.mock('@/store', () => ({ default: { state: { config: { apiUrl: '', instances: [] } }, getters: { get 'config/getInstances' () { return m.instances } } } }))
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { post: m.post, defaults: m.defaults } }))
 vi.mock('@/services/muon-cloud/state', () => ({
@@ -199,5 +201,27 @@ describe('a stop before any route is open, on a page that names no printer (KAN-
     state().instances = [entry]
     state().apiUrl = 'http://elsewhere.local'
     expect(stopRoutes.pagePrinter()).toBeUndefined()
+  })
+})
+
+describe('a stop on the page of a printer only the service’s list knows', () => {
+  const row = (id: string, secureName: string | null) => ({ printerId: id, name: 'Hazel 1234', model: 'M1', linked: false, localAddrs: [], secureName })
+
+  afterEach(() => {
+    route.params = {}
+    named.list = []
+  })
+
+  it('knows the printer by its id and its secure name as soon as the list names it', () => {
+    route.params = { printer: 'hazel-1234' }
+    named.list = [row('hazel', 'abcdefghijklmnopqrst.muonlan.net')]
+    expect(stopRoutes.pagePrinter()).toMatchObject({ id: 'hazel', apiUrl: 'https://abcdefghijklmnopqrst.muonlan.net' })
+  })
+
+  it('does not guess between two of one name, or with none', () => {
+    route.params = { printer: 'hazel-1234' }
+    expect(stopRoutes.pagePrinter()).toBeNull()
+    named.list = [row('hazel', null), row('other', null)]
+    expect(stopRoutes.pagePrinter()).toBeNull()
   })
 })
