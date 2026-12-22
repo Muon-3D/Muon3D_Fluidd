@@ -1,3 +1,4 @@
+import type { Route } from 'vue-router'
 import { ApiOffline, ApiProblem, apiFetch, ACCOUNTS_CLIENT_ID, clearTokensNow } from './api'
 import type { ProviderId } from './providers'
 
@@ -50,6 +51,31 @@ function isActive (session: PendingSession, options: HandoffOptions) {
   if (options.active?.() !== false) return true
   clearPendingSession()
   return false
+}
+
+// How long `/` waits to hear whether the browser is signed in before it just shows sign-in.
+const HOME_CHECK_MS = 2000
+
+/** Signed in or not, found out the way the account pages do. False on a refusal, a failure or no answer in time. */
+async function signedIn (): Promise<boolean> {
+  let timer: number | undefined
+  const late = new Promise<boolean>(resolve => { timer = window.setTimeout(resolve, HOME_CHECK_MS, false) })
+  const check = import('./oauth')
+    .then(oauth => oauth.withAccountToken(bearer => apiFetch('/v1/me', { bearer })))
+    .then(() => true, () => false)
+  try {
+    return await Promise.race([check, late])
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
+/**
+ * KAN-12597: where `/` goes. The account for a signed-in person, sign-in for anyone else. A `return` or `client` belongs
+ * to a sign-in, so sign-in gets it, unchecked.
+ */
+export async function home (query: Route['query']) {
+  return !query.return && !query.client && await signedIn() ? '/account' : '/signin'
 }
 
 export function isStaffSuspended (error: unknown): boolean {
