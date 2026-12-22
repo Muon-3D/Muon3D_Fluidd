@@ -5,7 +5,10 @@ import Vue from 'vue'
 
 const init = vi.hoisted(() => ({ appInit: vi.fn() }))
 vi.mock('@/init', () => init)
-vi.mock('@/store', () => ({ default: { state: { config: { hostConfig: {} } } } }))
+vi.mock('@/store', () => {
+  const config = { hostConfig: {}, apiUrl: '' }
+  return { default: { state: { config }, dispatch: vi.fn(async (type: string, payload: { apiUrl: string }) => { if (type === 'config/onInitApiConfig') config.apiUrl = payload.apiUrl }) } }
+})
 const cloud = vi.hoisted(() => ({
   borrowCloudPrinter: vi.fn(),
   dropCloudConnection: vi.fn(),
@@ -31,6 +34,8 @@ vi.mock('@/services/muon-ble/link', () => ({
 
 const { activateWebTransportPrinter, activateLocalPrinter, activationState, webTransportReopen } = await import('../activate')
 const { localSession } = await import('../local-session')
+const { deferred } = await import('../deferred-open')
+const app = await import('@/store') as unknown as { default: { state: { config: { apiUrl: string } } } }
 const { WT_API_URL } = await import('../origin')
 
 const socket = { close: vi.fn(), connect: vi.fn(), releaseTransportSocket: vi.fn(), adoptTransportSocket: vi.fn() }
@@ -202,5 +207,41 @@ describe('an open that cannot finish', () => {
     expect(await activateWebTransportPrinter(boxwood, async () => t as any)).toBe(false)
     expect(t.openWebSocket).not.toHaveBeenCalled()
     expect(localSession.instance).toBeNull()
+  })
+})
+
+describe('a bound open that fails', () => {
+  it('leaves no placeholder address, and the printer the page could not start on is the stop\'s again', async () => {
+    const before = { name: 'Elm', apiUrl: 'https://x.muonlan.net', socketUrl: 'x', active: true, endpointId: 'p1' }
+    deferred.printer = before
+    init.appInit.mockImplementation(async () => {
+      (app.default.state.config as { apiUrl?: string }).apiUrl = WT_API_URL
+      deferred.printer = null
+      return loaded(false)
+    })
+    expect(await activateWebTransportPrinter(boxwood, async () => transport() as any)).toBe(false)
+    expect((app.default.state.config as { apiUrl?: string }).apiUrl).toBe('')
+    expect(deferred.printer).toBe(before)
+    deferred.printer = null
+  })
+
+  it('that never got a session leaves the printer that is open alone', async () => {
+    vi.useFakeTimers()
+    const open = { name: 'Walnut', apiUrl: 'http://192.168.1.5', socketUrl: 'x', active: true }
+    localSession.instance = open
+    const opening = activateWebTransportPrinter(boxwood, () => new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(46_000)
+    expect(await opening).toBe(false)
+    expect(localSession.instance).toBe(open)
+    vi.useRealTimers()
+  })
+
+  it('something started while the session was set up: nothing is torn down', async () => {
+    const t = transport()
+    expect(await activateWebTransportPrinter({ ...boxwood, mayTakeOver: () => false }, async () => t as any)).toBe(false)
+    expect(binding.bind).not.toHaveBeenCalled()
+    expect(socket.releaseTransportSocket).not.toHaveBeenCalled()
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(t.close).toHaveBeenCalled()
   })
 })

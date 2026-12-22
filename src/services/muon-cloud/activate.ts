@@ -12,6 +12,7 @@ import store from '@/store'
 import { appInit } from '@/init'
 import type { InstanceConfig } from '@/store/config/types'
 import { localSession } from './local-session'
+import { deferred } from './deferred-open'
 import { Globals } from '@/globals'
 import { bindHttpClientToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
 import { type PrinterTransport } from '@/services/managed-transport'
@@ -483,6 +484,16 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
 export const LAN_OPEN_TIMEOUT_MS = 45_000
 
 /**
+ * A WebTransport open that failed after it was bound leaves no printer: the placeholder address goes, and the printer
+ * the page could not start on is in hand again, so an emergency stop still has its target.
+ */
+function forgetLanAddress (lastDeferred: InstanceConfig | null) {
+  if (store.state.config.apiUrl !== WT_API_URL || localSession.instance) return
+  store.dispatch('config/onInitApiConfig', { apiUrl: '', socketUrl: '' }).catch(() => {})
+  deferred.printer = lastDeferred
+}
+
+/**
  * KAN-9628: opens a printer on this network over WebTransport, as a LOCAL printer (not the account's relay): its
  * requests and socket travel through `connect()`'s session, and the page shows it as connected locally, encrypted, with
  * no by-address notice. `connect` makes the session (see wt-route.ts). Resolves true once Moonraker answered, as
@@ -494,6 +505,8 @@ export async function activateWebTransportPrinter (
 ): Promise<boolean> {
   const mine = ++generation
   let session: PrinterTransport | null = null
+  // The printer the page could not start on (KAN-12763), should this open fail after it was let go of.
+  const lastDeferred = deferred.printer
   let timer: ReturnType<typeof setTimeout> | undefined
   // As long as any local open (KAN-9446). Closing the session ends whatever still waits on it.
   const timedOut = new Promise<false>(resolve => {
@@ -501,15 +514,24 @@ export async function activateWebTransportPrinter (
       if (mine === generation) {
         activationState.error = `${o.label} didn't open within ${LAN_OPEN_TIMEOUT_MS / 1000} seconds.`
         ++generation
-        if (session && current?.transport === session) releaseCurrent(o.printerId).catch(() => {})
-        localSession.instance = null
+        // Only what this open bound: the printer that is still open keeps its session.
+        if (session && current?.transport === session) {
+          releaseCurrent(o.printerId).catch(() => {})
+          localSession.instance = null
+          forgetLanAddress(lastDeferred)
+        }
       }
       session?.close()
       resolve(false)
     }, LAN_OPEN_TIMEOUT_MS)
   })
   try {
-    return await Promise.race([openLanPrinter(o, async () => { const made = await connect(); session = made; return made }, mine), timedOut])
+    const opened = await Promise.race([openLanPrinter(o, async () => { const made = await connect(); session = made; return made }, mine), timedOut])
+    if (!opened && mine === generation) forgetLanAddress(lastDeferred)
+    return opened
+  } catch (error) {
+    if (mine === generation) forgetLanAddress(lastDeferred)
+    throw error
   } finally {
     clearTimeout(timer)
   }
