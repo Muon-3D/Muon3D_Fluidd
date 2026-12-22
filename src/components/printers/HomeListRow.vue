@@ -105,6 +105,11 @@
       {{ tile.groupName || '' }}
     </td>
     <td class="hrow__more">
+      <printer-stop
+        :entry="tile.entry"
+        :name="tile.name"
+        :printer-key="tile.key"
+      />
       <tile-actions
         v-if="options.length"
         :name="tile.name"

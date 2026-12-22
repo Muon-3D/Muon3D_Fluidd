@@ -263,6 +263,7 @@
           :name="tile.name"
           :printer-key="tile.key"
           :printer-id="tile.entry.endpointId"
+          :entry="tile.entry"
           :actions="foundActionsFor(tile)"
           @action="onFoundAction(tile, $event)"
           @sign-in="$emit('sign-in')"

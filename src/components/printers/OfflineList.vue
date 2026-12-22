@@ -20,6 +20,11 @@
       <tone-pill tone="err">
         Offline
       </tone-pill>
+      <printer-stop
+        :entry="tile.entry"
+        :name="tile.name"
+        :printer-key="tile.key"
+      />
       <v-menu
         v-if="actionsFor(tile).length"
         left
@@ -100,9 +105,10 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
 import type { PrinterTile } from '@/services/printers-page/model'
 import TonePill from './TonePill.vue'
+import PrinterStop from './PrinterStop.vue'
 
 /** Printers that are not answering: last, dimmed, with the reason and what can still be done. */
-@Component({ components: { TonePill } })
+@Component({ components: { TonePill, PrinterStop } })
 export default class OfflineList extends Vue {
   @Prop({ type: Array, required: true })
   readonly tiles!: PrinterTile[]

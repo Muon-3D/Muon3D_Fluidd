@@ -88,6 +88,12 @@
           :title="`from ${tile.sharedBy}`"
         >from {{ tile.sharedBy }}</span>
       </div>
+      <printer-stop
+        class="hcard__stop"
+        :entry="tile.entry"
+        :name="tile.name"
+        :printer-key="tile.key"
+      />
       <button
         v-if="menuContext.canSave"
         type="button"
@@ -162,6 +168,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
+import PrinterStop from './PrinterStop.vue'
 import RouteIcons from './RouteIcons.vue'
 import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
@@ -452,6 +459,7 @@ let nextDescriptionId = 0
 
 @Component({
   components: {
+    PrinterStop,
     HomeCardMenu,
     PrinterStill,
     RouteIcons,
@@ -642,6 +650,7 @@ export default class HomeCard extends Vue {
   .hcard--found { box-shadow: 0 0 0 1.5px var(--m3d-accent); transition: none; }
 
   .hcard__save { position: relative; z-index: 2; }
+  .hcard__stop { display: block; margin: 8px 0 0 auto; }
 
   .hcard__link {
     position: absolute;

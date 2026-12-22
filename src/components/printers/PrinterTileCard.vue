@@ -147,6 +147,12 @@
       </button>
     </div>
 
+    <printer-stop
+      :entry="tile.entry"
+      :name="tile.name"
+      :printer-key="tile.key"
+    />
+
     <tile-actions
       v-if="actions.length"
       :actions="actions"
@@ -284,6 +290,7 @@ import { cloudControlBlocked } from './home-card-menu'
 import PrinterStage from './PrinterStage.vue'
 import PrinterStill from './PrinterStill.vue'
 import TonePill from './TonePill.vue'
+import PrinterStop from './PrinterStop.vue'
 
 const FINISH_RING_CIRCUMFERENCE = 2 * Math.PI * 20
 
@@ -292,7 +299,7 @@ const FINISH_RING_CIRCUMFERENCE = 2 * Math.PI * 20
  * and hover quick actions,
  * or a row in List view, or a selectable checkbox card in pick mode.
  */
-@Component({ components: { TileActions, PrinterStage, PrinterStill, TonePill } })
+@Component({ components: { TileActions, PrinterStage, PrinterStill, TonePill, PrinterStop } })
 export default class PrinterTileCard extends Vue {
   @Prop({ type: Object, required: true })
   readonly tile!: PrinterTile

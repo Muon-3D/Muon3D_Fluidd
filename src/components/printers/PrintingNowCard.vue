@@ -101,6 +101,11 @@
       </div>
 
       <div class="now__actions">
+        <printer-stop
+          :entry="tile.entry"
+          :name="tile.name"
+          :printer-key="`now-${tile.key}`"
+        />
         <button
           type="button"
           class="now__btn now__btn--primary"
@@ -168,13 +173,14 @@ import { shortDuration } from '@/util/short-duration'
 import { colourName } from '@/services/control/model'
 import PrinterStage from './PrinterStage.vue'
 import TonePill from './TonePill.vue'
+import PrinterStop from './PrinterStop.vue'
 
 /**
  * A printer printing now: wide when it is the only one, side by side when
  * several are. Pause and Stop are offered for the printer Fluidd is on,
  * whose controls this page holds; any other opens first.
  */
-@Component({ components: { PrinterStage, TonePill } })
+@Component({ components: { PrinterStage, TonePill, PrinterStop } })
 export default class PrintingNowCard extends Vue {
   @Prop({ type: Object, required: true })
   readonly tile!: PrinterTile

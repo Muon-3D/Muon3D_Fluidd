@@ -59,6 +59,11 @@
       >
         {{ tile.label }}
       </tone-pill>
+      <printer-stop
+        :entry="tile.entry"
+        :name="tile.name"
+        :printer-key="tile.key"
+      />
       <button
         v-for="a in secondary(tile)"
         :key="a.id"
@@ -233,13 +238,14 @@ import { pickable, type PickIntent, type Pickability } from '@/services/printers
 import RouteIcons from './RouteIcons.vue'
 import PrinterStill from './PrinterStill.vue'
 import TonePill from './TonePill.vue'
+import PrinterStop from './PrinterStop.vue'
 
 /**
  * Printers found on this network that are not yours yet: one row each, with
  * the one thing to do with it on the row (Open, Set it up, What is this?),
  * and the rest beside it. The page hides the whole list when nothing is found.
  */
-@Component({ components: { TonePill, PrinterStill, RouteIcons } })
+@Component({ components: { TonePill, PrinterStill, RouteIcons, PrinterStop } })
 export default class FoundList extends Vue {
   @Prop({ type: Array, required: true })
   readonly tiles!: PrinterTile[]
