@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PrinterEntriesMixin from '../printer-entries'
 import * as cloudStateModule from '@/services/muon-cloud/state'
 import { activateCloudPrinter, activateLocalPrinter } from '@/services/muon-cloud/activate'
-import { noPermissionProblem, permissionRefused } from '@/services/managed-transport/refusal'
+import { noPermissionProblem, permissionRefused, PrinterAccessRefused } from '@/services/managed-transport/refusal'
 import { stopUsingBluetoothFor } from '@/services/muon-ble/link'
-import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
+import { chooseRouteMode, routeMode } from '@/services/muon-cloud/route-choice'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 
 vi.mock('@/services/muon-cloud/activate', async importOriginal => ({
@@ -109,14 +109,43 @@ describe('a printer that refused this person (KAN-12380)', () => {
     expect(c.routeProblem?.line).toBe("You don't have access to this printer")
   })
 
-  it.each(['192.168.1.24', 'newt.local', '10.42.0.1'])('uses the identified printer for a refusal at %s', async host => {
-    vi.mocked(activateLocalPrinter).mockRejectedValueOnce(forbidden())
-    const c = component()
-    const local = { ...entry(), cloud: undefined, host, section: 'local' }
-    await methods.connectLocal.call(c, local)
-    expect(c.routeProblem).toEqual(noPermissionProblem('newt'))
-    expect(c.askMuonLocal).toBe(false)
-    expect(activate).not.toHaveBeenCalled()
+  // KAN-12575: the printer's own address refused a request that carried no Muon3D session (activateLocalPrinter says so
+  // with PrinterAccessRefused): that is not "no access". The account route is tried, and only its refusal is.
+  describe('a refusal at the printer\'s own address', () => {
+    const local = (host: string) => ({ ...entry(), cloud: undefined, host, section: 'local' })
+
+    it.each(['192.168.1.24', 'newt.local', '10.42.0.1'])('with no account route at %s says nothing of access', async host => {
+      vi.mocked(activateLocalPrinter).mockRejectedValueOnce(new PrinterAccessRefused())
+      const c = component()
+      await methods.connectLocal.call(c, local(host))
+      expect(c.routeProblem).toBeNull()
+      expect(activate).not.toHaveBeenCalled()
+    })
+
+    it('tries the account route when the account holds the printer online, and opens it', async () => {
+      vi.mocked(activateLocalPrinter).mockRejectedValueOnce(new PrinterAccessRefused())
+      const c = component()
+      await methods.connectLocal.call(c, { ...entry(), host: '192.168.1.24', section: 'local' })
+      expect(activate).toHaveBeenCalledWith('newt')
+      expect(c.routeProblem).toBeNull()
+      // The 'lan' hold of the click does not stay on a route that was refused: a later drop still fails over.
+      expect(routeMode('newt')).toBe('auto')
+    })
+
+    it('shows "no access" only when the account route itself refuses', async () => {
+      vi.mocked(activateLocalPrinter).mockRejectedValueOnce(new PrinterAccessRefused())
+      activate.mockRejectedValue(forbidden())
+      const c = component()
+      await methods.connectLocal.call(c, { ...entry(), host: '192.168.1.24', section: 'local' })
+      expect(c.routeProblem).toEqual(noPermissionProblem('newt'))
+    })
+
+    it('keeps a 403 that did not come from the printer\'s own address as "no access"', async () => {
+      vi.mocked(activateLocalPrinter).mockRejectedValueOnce(forbidden())
+      const c = component()
+      await methods.connectLocal.call(c, local('192.168.1.24'))
+      expect(c.routeProblem).toEqual(noPermissionProblem('newt'))
+    })
   })
 
   it('handles Bluetooth even when Auto went straight to the nearby printer', async () => {

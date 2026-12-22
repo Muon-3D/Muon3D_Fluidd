@@ -33,6 +33,9 @@ import { checkCentralSession, setPageBusyCheck, shouldRedirectToAccounts, startC
 import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
 import { localSession } from './services/muon-cloud/local-session'
+import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallback'
+import { connectedEndpointId } from './services/people-access/identity'
+import { currentOpenGeneration } from './services/printer-pages/generation'
 import { connectByAddress, directFailure, stillTheSamePrinter } from './services/muon-cloud/direct-address'
 import {
   activeSlug,
@@ -199,6 +202,10 @@ function startApp () {
   appInit()
     .then(async (config: InitConfig) => {
       consola.debug('Loaded App Configuration', config)
+      // KAN-12618: read now, before anything awaits: a later open changes what is active.
+      const loadGeneration = currentOpenGeneration()
+      // The id of the printer the address was held to, not the saved record the store happens to mark active.
+      const loadedId = (config.apiConfig as { endpointId?: string | null }).endpointId ?? null
       try {
         if (import.meta.env.DEV && new URLSearchParams(location.search).get('foreignDemo') === '1') {
           const { loadForeign } = await import('./services/foreign-printers/live')
@@ -261,6 +268,15 @@ function startApp () {
         // reopening a cloud printer runs appInit, which sends every route but
         // the dashboard back to it.
         if (router.currentRoute.name === 'setup' || router.currentRoute.name === 'type') return
+
+        // KAN-12618: the printer's own address refused the page's first request, which carried no Muon3D session: that is
+        // no "no access". The account's printers are known now, so it is tried at once when the account holds it online.
+        // A printer held on "Connect locally" is never moved onto Muon3D by a reload (KAN-12442).
+        if (config.localRefusal) {
+          const id = loadedId ?? await connectedEndpointId()
+          const { routeMode } = await import('./services/muon-cloud/route-choice')
+          if (!(id && routeMode(id) === 'lan')) await tryAccountAfterLocalRefusal({ printerId: id, apiUrl: config.apiConfig.apiUrl, isCurrent: () => currentOpenGeneration() === loadGeneration })
+        }
 
         const wanted = router.currentRoute.params.printer
         if (wanted) {

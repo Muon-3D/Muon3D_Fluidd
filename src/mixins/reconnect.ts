@@ -2,6 +2,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
 import { appInit } from '@/init'
 import { activateCloudPrinter } from '@/services/muon-cloud/activate'
+import { tryAccountAfterLocalRefusal } from '@/services/muon-cloud/account-fallback'
 import { cloudState } from '@/services/muon-cloud/state'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
@@ -110,20 +111,15 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
     // Read before the await: another open may change the active printer meanwhile.
     const askedId = (this.activeInstance as { endpointId?: string | null } | undefined)?.endpointId
     const askedUrl = this.activeInstance?.apiUrl
-    const config = await appInit(this.activeInstance as never, this.$store.state.config.hostConfig)
+    // Another open since this one began owns the page: this answer is not read (KAN-12618).
+    const isCurrent = () => generation === currentOpenGeneration()
+    const config = await appInit(this.activeInstance as never, this.$store.state.config.hostConfig, { isCurrent })
+    if (!isCurrent()) return
     if (config.apiConfig.socketUrl && config.apiConnected && config.apiAuthenticated) {
       this.$socket.connect(config.apiConfig.socketUrl)
     }
     // KAN-12536: the printer's own 403 carried no session, so it is no "no access": the account may still hold the
     // printer online. Only a refusal of that route, which carries the session, is shown as "no access".
-    const wanted = askedId
-    if (config.localRefusal && wanted && generation === currentOpenGeneration() && cloudState.printers.some(p => p.id === wanted && p.online)) {
-      const apiUrl = askedUrl
-      await activateCloudPrinter(wanted).catch(error => {
-        if (apiUrl && generation === currentOpenGeneration() && permissionRefused(error)) {
-          localSession.refused = { apiUrl, printerId: wanted }
-        }
-      })
-    }
+    if (config.localRefusal) await tryAccountAfterLocalRefusal({ printerId: askedId, apiUrl: askedUrl, isCurrent })
   }
 }

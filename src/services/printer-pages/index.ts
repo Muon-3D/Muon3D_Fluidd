@@ -23,9 +23,11 @@ import { httpClientActions } from '@/api/httpClientActions'
 import { accountKnown, cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { localSession } from '@/services/muon-cloud/local-session'
-import { connectedByAddress } from '@/services/muon-cloud/direct-address-state'
+import { connectedByAddress, connectedByAnyAddress } from '@/services/muon-cloud/direct-address-state'
 import { plainPage, plainWays } from '@/services/muon-cloud/known-addresses'
-import { lnaSupported } from '@/services/muon-cloud/ways-in'
+import { lnaSupported, mdnsHostFromName } from '@/services/muon-cloud/ways-in'
+import { routeMode } from '@/services/muon-cloud/route-choice'
+import { hasSession } from '@/services/muon-cloud/api'
 import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor, NEARBY_WAIT_MS, nearbyKnown } from '@/services/muon-cloud/discovery'
 import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
@@ -97,7 +99,8 @@ export function slugForInstance (instance: InstanceConfig): string {
   if (fromName) return fromName
   const account = instance.endpointId ? cloudState.printers.find(p => p.id === instance.endpointId) : undefined
   if (account) return slugForCloudPrinter(account)
-  return slugForAddress(instance.name, instance.apiUrl)
+  // Saved before the `.local` name was kept: its own name implies it, so /ferret-80ed still finds it (KAN-12442).
+  return slugForMdnsHost(mdnsHostFromName(instance.name)) ?? slugForAddress(instance.name, instance.apiUrl)
 }
 
 /** Whether `instance` is the one saved entry at its address that the learned slug belongs to: the open one, or the only one. */
@@ -403,7 +406,8 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
     const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
     if (!isCurrent() || isActiveSlug(slug)) return
     openOverSecureName(id, label, isCurrent)
-      .then(opened => opened === 'refused' ? openViaAccount(id, isCurrent) : opened)
+      // Held on "Connect locally": it stays on this network and says so, never moved onto Muon3D by a late list.
+      .then(opened => opened === 'refused' ? (heldLocal(id) ? (isCurrent() ? stayedLocal(label, slug) : false) : openViaAccount(id, isCurrent)) : opened)
       .catch(error => {
         if (isCurrent() && permissionRefused(error)) printerPagesState.refused = { slug, printerId: id }
       })
@@ -430,6 +434,21 @@ export async function retryOverSecureName (instance: InstanceConfig | null | und
   }
 }
 
+/** How long the service's nearby list gets to name a secure name for a printer never opened here by one. */
+export const NEARBY_WAIT_PLAIN_MS = 1500
+
+/** The page's line for a printer held on "Connect locally" that this network's printer would not open for (no session was carried). */
+function stayedLocal (label: string, slug: string): false {
+  printerPagesState.reason = `${label} did not accept this browser on your own network. It stays on this network, as you chose; choose Auto or Muon3D to reach it through your account.`
+  printerPagesState.notOpened = { slug, line: printerPagesState.reason, page: null, ask: false }
+  return false
+}
+
+/** Whether the person picked "Connect locally" for this printer in this tab. */
+function heldLocal (id: string | null | undefined): boolean {
+  return !!id && routeMode(id) === 'lan'
+}
+
 /**
  * On the https page, a saved printer held at a plain http address: its best way in, in Jack's order (23 Nov). Its secure
  * name, then Muon3D where the account holds it online, and only then its plain address, and that only when `plain`: the
@@ -438,20 +457,26 @@ export async function retryOverSecureName (instance: InstanceConfig | null | und
  */
 async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolean, plain: boolean): Promise<boolean | 'stale'> {
   const id = instance.endpointId
-  await nearbyKnown()
+  // The account is read while the service's list is: an unlinked printer has only the plain way, and must not wait twice.
+  // Signed out there is no account to wait for. A printer never seen here at a secure name waits a moment for the list to
+  // name one; a service that is slow or blocked then no longer holds up the only way in.
+  const account = hasSession() ? accountKnown() : Promise.resolve()
+  await nearbyKnown(plain && !besideSecureName(id) ? NEARBY_WAIT_PLAIN_MS : NEARBY_WAIT_MS)
   if (!isCurrent()) return 'stale'
   const viaName = await openOverSecureName(id, instance.name, isCurrent)
   if (viaName === true || viaName === 'stale') return viaName
-  await accountKnown()
+  await account
   if (!isCurrent()) return 'stale'
   try {
-    if (await openViaAccount(id, isCurrent)) return true
+    // "Connect locally" is the person's own choice, and it is held: never moved onto Muon3D by a reload.
+    if (!heldLocal(id) && await openViaAccount(id, isCurrent)) return true
   } catch (error) {
     // Refused with the person's own session: that is the answer. Anything else is a route that did not work.
     if (permissionRefused(error)) throw error
   }
   if (!isCurrent()) return 'stale'
   // The printer refused the sessionless request over its secure name: it would refuse a plain one the same.
+  if (viaName === 'refused' && heldLocal(id)) return stayedLocal(instance.name, slugForInstance(instance))
   if (viaName === 'refused' || !plain || !lnaSupported()) return false
   return await openByAddress(instance, isCurrent)
 }
@@ -522,7 +547,7 @@ async function openOverSecureName (id: string | null | undefined, label: string,
  * ways it answers at (KAN-12442). KAN-9478 moves a stale address to the nearby secure name; a printer that holds no
  * certificate has none, and the address it was saved at was the only one ever tried. Says why it failed in `reason`.
  */
-async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean): Promise<boolean | 'stale'> {
+async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean, slug = slugForInstance(instance)): Promise<boolean | 'stale'> {
   const c = openers?.secure
   if (!c?.connectByAddress) return false
   const id = instance.endpointId ?? null
@@ -536,6 +561,8 @@ async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean
   } catch (error) {
     // As over the secure name: that request carried no Muon3D session, and the account may still hold it (KAN-12490).
     if (!localRefusal(error)) throw error
+    // Held on "Connect locally": it stays on this network, and says so. That refusal carried no session: not "no access".
+    if (heldLocal(id)) return isCurrent() ? stayedLocal(instance.name, slug) : 'stale'
     return await openViaAccount(id, isCurrent)
   }
   if (result.ok) {
@@ -548,7 +575,7 @@ async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean
   const said = c.directFailure?.(instance.name, result, page)
   if (said) {
     printerPagesState.reason = [said.line, said.detail].filter(Boolean).join(' ')
-    printerPagesState.notOpened = { slug: slugForInstance(instance), line: printerPagesState.reason, page, ask: false }
+    printerPagesState.notOpened = { slug, line: printerPagesState.reason, page, ask: false }
   }
   return false
 }
@@ -665,9 +692,28 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
     // An account printer beside this browser: its secure name first, Muon3D's relay only if that fails. Never when
     // the person chose the relay or Bluetooth for it.
     if (mayTrySecureName() && !relayChosen(target.printerId) && !wantsBluetoothFor(target.printerId)) {
-      const viaName = await openOverSecureName(target.printerId, reachablePrinters().find(p => p.id === target.printerId)?.name ?? target.slug, isCurrent)
+      const label = reachablePrinters().find(p => p.id === target.printerId)?.name ?? target.slug
+      const viaName = await openOverSecureName(target.printerId, label, isCurrent)
       if (viaName === 'stale') return false
       if (viaName === true) return true
+      // Held on "Connect locally": this network's other ways in, or it says why not. Not Muon3D (KAN-12442).
+      if (heldLocal(target.printerId) && isCurrent()) {
+        // The printer refused the sessionless request over its secure name: it would refuse a plain one the same.
+        if (viaName === 'refused') return stayedLocal(label, target.slug)
+        // The plain address is unencrypted: only on a click, or where this browser opened the printer that way before.
+        // A choice that only ever used the secure name waits for the click, as a saved plain printer does.
+        if (!clicked && !connectedByAnyAddress(target.printerId)) {
+          printerPagesState.notOpened = {
+            slug: target.slug,
+            line: `${label} connects over your own network, without encryption, so ${location.host} opens it when you choose to.`,
+            page: null,
+            ask: true
+          }
+          return false
+        }
+        const saved = savedInstances().find(i => i.endpointId?.toLowerCase() === target.printerId.toLowerCase() && /^http:/i.test(i.apiUrl))
+        return await openByAddress(saved ?? { name: label, apiUrl: '', socketUrl: '', active: false, endpointId: target.printerId }, isCurrent, target.slug) === true
+      }
     }
     if (!isCurrent()) return false
     await openers.activateCloudPrinter(target.printerId)
