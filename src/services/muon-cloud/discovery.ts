@@ -35,7 +35,7 @@ import Vue from 'vue'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { cloudApi } from './api'
-import { fetchWithSession, lanFetchNoSession, originOf, setEndpointResolver } from './printer-session'
+import { fetchWithSession, lanFetchNoSession, setEndpointResolver } from './printer-session'
 import { onAccountCleared } from './account-events'
 import { heldByAccount } from './endpoint-hooks'
 import { plainWays } from './known-addresses'
@@ -484,9 +484,9 @@ function boundPrinterId (origin: string): string | null {
     if (p.secureName && p.secureName.toLowerCase() === host) return p.printerId
     if (p.localAddrs.some(a => hostOf(`http://${a}`)?.toLowerCase().replace(/^\[|\]$/g, '') === host)) return p.printerId
   }
-  if (url.protocol === 'https:' && host.endsWith('.muonlan.net')) {
-    return store.state?.config?.instances?.find((i: InstanceConfig) => originOf(i.apiUrl) === origin)?.endpointId ?? null
-  }
+  // A secure name is bound only through the cloud record above. A saved printer's own endpointId is what the printer said
+  // about itself (/server/muon/identity): a hostile one can name another printer, be handed that printer's claim, and
+  // replay it. Not a binding.
   return null
 }
 

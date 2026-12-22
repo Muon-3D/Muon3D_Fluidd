@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import store from '@/store'
 import { lanFetch, probe, discoveryState } from '../discovery'
 import { lanFetchNoSession, needsBindings, printerSessionFor, resetPrinterSessions } from '../printer-session'
 
@@ -68,6 +69,16 @@ describe('which address may be sent a printer\'s claim', () => {
     lan()
     await lanFetch('https://boxwood-367a.muonlan.net/printer/info')
     expect(lanClaim).toHaveBeenCalledWith(REAL)
+  })
+
+  it("a saved secure-name printer's own report of another printer's id binds nothing: only the record does", async () => {
+    discoveryState.cloud = [{ printerId: REAL, name: 'Boxwood', model: 'M1', linked: true, localAddrs: [], secureName: 'boxwood-367a.muonlan.net' }]
+    ;(store as any).state.config.instances = [{ apiUrl: 'https://evil-0001.muonlan.net', endpointId: REAL }]
+    const seen = lan()
+    await lanFetch('https://evil-0001.muonlan.net/printer/info')
+    expect(lanClaim).not.toHaveBeenCalled()
+    expect(seen.some(s => s.session)).toBe(false)
+    ;(store as any).state.config.instances = []
   })
 
   it("a socket's first open finds the record by loading the nearby list; a plain fetch never loads it", async () => {
