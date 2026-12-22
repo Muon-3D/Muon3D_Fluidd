@@ -141,16 +141,9 @@ RESTORE_GCODE_STATE NAME=_ui_retract`
   }
 
   /**
-   * Whether the stop can be pressed: always, unless the printer itself says over a live connection that there is nothing to
-   * stop (Klipper is not running) or that nobody is signed in to it. With no connection neither is known, so it can be:
-   * the press tries every other way there is, and says so if none works (KAN-12607).
+   * Anyone with access to the printer may emergency-stop it, on every route. No button for it is ever greyed: what Control
+   * holds about the printer can be old, or the last printer's while another one opens (KAN-12607). The printer decides.
    */
-  get emergencyStopReady (): boolean {
-    if (!this.socketConnected) return true
-    return this.authenticated && (this.klippyReady || !this.klippyState)
-  }
-
-  /** Anyone with access to the printer may emergency-stop it, on every route. */
   emergencyStop () {
     return emergencyStop(this)
   }

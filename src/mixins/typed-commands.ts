@@ -20,7 +20,7 @@ export function commandControlAvailableFor (store: { state: { config?: { apiUrl?
 
 type ControlFlags = { socketConnected: boolean; apiConnected: boolean; authenticated: boolean }
 
-/** For commands. The emergency stop has no such check: it is `emergencyStopReady` (StateMixin), for every role and route. */
+/** For commands. The emergency stop has no such check: it is open to every role, on every route, connected or not. */
 function controlAvailable (flags: ControlFlags, apiUrl?: string): boolean {
   if (!flags.socketConnected || !flags.apiConnected || !flags.authenticated) return false
   const remote = isManagedApiUrl(apiUrl)

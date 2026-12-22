@@ -7,7 +7,11 @@ import type { InstanceConfig } from '@/store/config/types'
  * showed the account's idle "Connecting" (KAN-6743).
  */
 export const localSession = Vue.observable({
-  instance: null as (InstanceConfig & { learnedSlug?: string }) | null,
+  instance: null as (InstanceConfig & {
+    learnedSlug?: string,
+    /** The EndpointId the printer first gave for itself in this session, when it was opened by an address that named none. */
+    learnedId?: string
+  }) | null,
   /** A direct load of a printer's own page has no directory entry or open handler. */
   refused: null as { apiUrl: string, printerId: string | null } | null
 })

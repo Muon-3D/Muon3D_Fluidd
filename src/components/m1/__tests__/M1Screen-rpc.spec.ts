@@ -5,7 +5,7 @@ import M1Screen from '../M1Screen.vue'
 type Ctx = {
   controlReady: boolean, controlLock: string, busy: boolean,
   printerPrinting: boolean, printerPaused: boolean,
-  emergencyStopReady: boolean, notReadyReason: string
+  notReadyReason: string
 }
 const ctx = (over: Partial<Ctx> = {}): Ctx => ({
   controlReady: true,
@@ -13,7 +13,6 @@ const ctx = (over: Partial<Ctx> = {}): Ctx => ({
   busy: false,
   printerPrinting: false,
   printerPaused: false,
-  emergencyStopReady: true,
   notReadyReason: 'Klippy not ready',
   ...over
 })
@@ -39,10 +38,9 @@ describe('print calls from the printer screen', () => {
     expect(refusal('printer.print.cancel', ctx({ busy: true, printerPaused: true }))).toBe('')
   })
 
-  it('emergency stop is refused only when Control\'s own E-STOP is greyed, whatever else is going on (KAN-12607)', () => {
+  it('emergency stop is never refused, whatever is going on (KAN-12607)', () => {
     expect(refusal('printer.emergency_stop', ctx({ busy: true, printerPrinting: true }))).toBe('')
     expect(refusal('printer.emergency_stop', ctx({ controlReady: false, controlLock: 'Not connected' }))).toBe('')
-    expect(refusal('printer.emergency_stop', ctx({ emergencyStopReady: false }))).not.toBe('')
   })
 
   it('reads are not gated', () => {

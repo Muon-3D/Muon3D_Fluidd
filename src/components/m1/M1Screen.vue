@@ -478,14 +478,11 @@ export default class M1Screen extends Mixins(ControlMixin) {
 
   /**
    * Why a forwarded print call isn't sent, '' when it is: the same gates as
-   * Control's own buttons, as runVerb applies them. E-stop is refused only
-   * when Control's own E-STOP is greyed (emergencyStopReady): never for a lost
-   * connection. Reads pass.
+   * Control's own buttons, as runVerb applies them. E-stop is never refused
+   * here (KAN-12607). Reads pass.
    */
   rpcRefusal (method: string, params?: Record<string, unknown>): string {
     switch (method) {
-      case 'printer.emergency_stop':
-        return this.emergencyStopReady ? '' : this.controlLock || this.notReadyReason
       case 'printer.gcode.script':
         if (!this.controlReady) return this.controlLock
         return this.busy ? 'Not while the printer is busy.' : gcodeRefusal(params?.script)

@@ -30,6 +30,8 @@ const RETRY_MS = 300
 const MAX_RETRY_MS = 1200
 /** How often a press looks for a socket that came back. */
 const SOCKET_LOOK_MS = 100
+/** How long an answer to "who is at this address" stands. The network can drop and return with another printer there. */
+const WHO_STANDS_MS = 1000
 
 /**
  * What one try came to. `stopped` only on the printer's own word. `refused`: it answered, and will not do it for this
@@ -204,14 +206,21 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     }
 
     const asked = new Map<string, ReturnType<StopRoutes['whoIsAt']>>()
-    /** Who is at `address`: asked once a press, beside the stop and never before it. */
+    /**
+     * Who is at `address`: asked beside each stop that goes there, never before it. Only a question still open or answered
+     * just now is shared. One that got no answer says nothing about later, and "this one" stops being true with time.
+     */
     const whoIsAt = (address: string) => {
-      let answer = asked.get(address)
-      if (!answer) {
-        answer = target.id && routes ? routes.whoIsAt(address, target.id) : Promise.resolve({ who: 'unknown' as const })
-        asked.set(address, answer)
-        answer.then(found => { if (found.who === 'other') elsewhere.add(address) })
-      }
+      const sharing = asked.get(address)
+      if (sharing) return sharing
+      const answer = target.id && routes ? routes.whoIsAt(address, target.id) : Promise.resolve({ who: 'unknown' as const })
+      asked.set(address, answer)
+      answer.then(found => {
+        if (found.who === 'other') return elsewhere.add(address)
+        const forget = () => { if (asked.get(address) === answer) asked.delete(address) }
+        if (found.who === 'unknown') forget()
+        else setTimeout(forget, WHO_STANDS_MS)
+      })
       return answer
     }
 

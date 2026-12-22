@@ -205,6 +205,64 @@ describe('two printers: the one Control was on before, then the one it is on now
   })
 })
 
+describe('a printer opened by its address alone', () => {
+  // Nothing said which printer it is until it answered: what it said then is kept with the session it opened.
+  const typed = (entry: string, learnedId: string | null, physical: string) => {
+    account('hazel', 'oak')
+    onLocal(entry, HAZEL, physical)
+    localSession.instance = { name: '', apiUrl: HAZEL, socketUrl: '', active: true, ...(learnedId ? { learnedId } : {}) }
+  }
+
+  it('has its own Muon3D route once it has said who it is', async () => {
+    typed('hazel', 'hazel', 'hazel')
+    socket.connection = null
+    w.socketOf = null
+    delete w.at[HAZEL]
+    press()
+    await run(1000)
+    expect(w.stops).toEqual(['hazel'])
+    expect(stopState.phase).toBe('stopped')
+  })
+
+  it('has its identity checked too: another printer at the address later is not taken for it', async () => {
+    typed('hazel', 'hazel', 'oak')
+    w.frozen = new Set(['muon3d'])
+    press()
+    await run(1000)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere' })
+  })
+
+  it.each(['oak', null])('never takes the id of the printer saved at that address before (it said it is %s)', async learned => {
+    // Oak is at the address now, and was opened there; the entry saved there is still Hazel's, and is marked active.
+    typed('hazel', learned, 'oak')
+    w.frozen = new Set(['socket', 'http'])
+    press()
+    await run(CANCEL_AFTER_MS)
+    expect([...new Set(w.stops)]).toEqual(['oak'])
+  })
+})
+
+describe('the network drops during a press and comes back with another printer at the address', () => {
+  /** The first question about who is there gets no answer, or the right one, before the drop. */
+  it.each(['no answer', 'the right printer'])('its answer is not taken for the first one\'s (who was there at first: %s)', async first => {
+    onLocal('hazel', HAZEL)
+    if (first === 'no answer') delete w.at[HAZEL]
+    w.frozen = new Set(['socket', 'http'])
+    press()
+    await run(2500)
+    // Back, on a new connection, and it is Oak that has the address now.
+    w.at[HAZEL] = 'oak'
+    w.socketOf = 'oak'
+    w.frozen.clear()
+    socket.connection = { readyState: 1 }
+    const phases = new Set<string>()
+    for (let i = 0; i < 60; i++) { await run(50); phases.add(stopState.phase) }
+    expect(w.stops).toContain('oak')
+    expect([...phases]).toEqual(['failed'])
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', printerName: 'hazel', otherPrinter: 'oak' })
+  })
+})
+
 describe('no printer open', () => {
   it('does not hide what became of a stop that is still under way', async () => {
     onLocal('hazel', HAZEL)

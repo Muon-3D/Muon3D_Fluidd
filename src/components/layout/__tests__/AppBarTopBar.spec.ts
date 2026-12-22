@@ -85,11 +85,14 @@ describe('the top bar', () => {
     expect(stop.attributes('disabled')).toBeUndefined()
   })
 
-  it('greys the E-STOP only when the printer itself says Klipper is not running', () => {
-    const w = bar({ klippyReady: () => false, klippyState: () => 'Shutdown' })
-    expect(w.find('[data-tid="estop"]').attributes('disabled')).toBeDefined()
-    // Not known yet, on a connection that has only just opened: usable.
-    expect(bar({ klippyReady: () => false, klippyState: () => '' }).find('[data-tid="estop"]').attributes('disabled')).toBeUndefined()
+  it.each([
+    ['Klipper is shut down', { klippyReady: () => false, klippyState: () => 'Shutdown' }],
+    ['nobody is signed in to it', { authenticated: () => false }],
+    ['another printer is opening, and this state is still the last one\'s', { klippyReady: () => false, klippyState: () => 'Error', socketConnected: () => true }]
+  ])('never greys the E-STOP: %s', (_why, state) => {
+    for (const phone of [true, false]) {
+      expect(bar({ phone: () => phone, ...state }).find('[data-tid="estop"]').attributes('disabled')).toBeUndefined()
+    }
   })
 
   it('has neither on a page with no printer', () => {

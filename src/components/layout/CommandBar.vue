@@ -464,9 +464,9 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       list.push({ id: 'restart-klipper', group: 'Do', label: 'Restart Klipper', words: 'restart reload config', icon: 'refresh', run: () => this.restartCommand(false) })
       list.push({ id: 'firmware-restart', group: 'Do', label: 'Firmware restart', words: 'firmware_restart mcu', icon: 'refresh', run: () => this.restartCommand(true) })
     }
-    // Not `inPrinter`, which needs a live connection: a stop is offered without one too (KAN-12607).
-    if (!this.sectionContext.foreign && !!activeSlug() && this.emergencyStopReady) {
-      const printer = openPrinter(this.$store)
+    // Not `inPrinter`, which needs a live connection: a stop is offered for any printer that is open (KAN-12607).
+    const printer = this.sectionContext.foreign ? null : openPrinter(this.$store)
+    if (printer) {
       list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', run: () => { emergencyStop(this, printer) } })
     }
     if (this.inPrinter && this.commandControlAvailable) {

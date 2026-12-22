@@ -128,8 +128,12 @@ function connected (): { id: string | null, savedName?: string } {
   if (isManagedApiUrl(apiUrl)) return { id: printerTransportBinding.remote ? cloudState.activePrinterId : null }
   const here = (store.state.config.instances as InstanceConfig[]).filter(i => i.apiUrl === apiUrl)
   // Two printers can be saved at one address (KAN-9809): the open one is marked, and with no mark it is not guessed.
-  const open = localSession.instance?.apiUrl === apiUrl ? localSession.instance : here.length > 1 ? here.find(i => i.active) : here[0]
-  return { id: open?.endpointId ?? null, savedName: open?.name }
+  const open = here.length > 1 ? here.find(i => i.active) : here[0]
+  const live = localSession.instance
+  if (live?.apiUrl !== apiUrl) return { id: open?.endpointId ?? null, savedName: open?.name }
+  // Opened by its address alone, it is whichever printer answered there and said who it is. Never the id of the entry saved at
+  // that address: opening an address marks that entry active whichever printer it names.
+  return { id: live.endpointId ?? live.learnedId ?? null, savedName: live.name }
 }
 
 /** The page's printer while Control is not on it yet: its own way in, never the printer Control was on before. */

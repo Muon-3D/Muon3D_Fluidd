@@ -56,7 +56,6 @@
         v-if="showEstop"
         type="button"
         class="app-header__estop app-header__estop--small"
-        :disabled="!emergencyStopReady"
         :aria-label="$tc('app.general.tooltip.estop')"
         data-tid="estop"
         @click="emergencyStop()"
@@ -172,7 +171,6 @@
             <button
               type="button"
               class="app-header__estop"
-              :disabled="!emergencyStopReady"
               :aria-label="$tc('app.general.tooltip.estop')"
               data-tid="estop"
               v-bind="attrs"
