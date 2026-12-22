@@ -54,7 +54,7 @@ async function atItsAddress (page: Page) {
 const row = (over: Record<string, unknown> = {}) =>
   ({ printer_id: ID, name: NAME, model: 'M1', linked: false, local_addrs: [IP], secure_name: SECURE, ...over })
 
-interface List { rows: unknown[], status: number, delay: number }
+interface List { rows: unknown[], status: number, delay: number, held?: Promise<void> }
 
 /** The hosted page, and the service's list of this network as `list` says at the moment it is asked. */
 async function hosted (page: Page, list: List) {
@@ -68,6 +68,7 @@ async function hosted (page: Page, list: List) {
     return route.fulfill({ response, json: config })
   })
   await page.route(`${CONSOLE}/v1/links/nearby`, async route => {
+    await list.held
     await new Promise(resolve => setTimeout(resolve, list.delay))
     await route.fulfill({
       status: list.status,
@@ -118,10 +119,14 @@ test.describe('the list of this network', () => {
   test('slow by 3 s: the page says it is looking, never that there is no such printer', async ({ page, account }) => {
     account.printers = []
     await certificate(page)
-    await hosted(page, { rows: [row()], status: 200, delay: 3000 })
+    // The list answers 3 s after the page is up and saying that it looks, however long the page took to load.
+    let answer = () => {}
+    await hosted(page, { rows: [row()], status: 200, delay: 0, held: new Promise<void>(resolve => { answer = resolve }) })
     await page.goto(`${HOSTED}/${SLUG}`)
-    await expect(page.getByText(`Looking for ${SLUG} on this network`)).toBeVisible()
+    await expect(page.getByText(`Looking for ${SLUG} on this network`)).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(3000)
     await expect(dead(page)).toHaveCount(0)
+    answer()
     await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
   })
 
