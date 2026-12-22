@@ -51,6 +51,8 @@ export function resolveCameraUrl (raw: string, ctx: CameraUrlContext): CameraUrl
   // network answers on its own /webcam/ route, and that stays blocked.
   if (printer?.protocol === 'https:' && (known || sameHost) && (url.port === '' || url.port === '80')) {
     const moved = new URL(`${url.pathname}${url.search}${url.hash}`, printer.origin)
+    // The same words as for a relative address: nothing can be asked at the placeholder.
+    if (moved.host === new URL(WT_API_URL).host) return { blocked: true, url: moved, reason: CAMERA_NOT_OVER_THIS }
     return { blocked: false, url: moved }
   }
   return { blocked: true, url, reason: CAMERA_NEEDS_SECURE }
