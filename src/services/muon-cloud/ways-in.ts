@@ -14,7 +14,7 @@ import { isOwnHotspot, isPrivateAddress } from './private-address'
  * Whether the https page may ask a printer at its plain `http://` address. On since KAN-12442, for a printer that has
  * no secure name to use. Measured in Chrome 156 and 159, 22 Dec 2026, from an https page with local network access
  * granted: `fetch` and XHR to a private address or a `.local` name are answered and the tab KEEPS its lock; a `ws://`
- * socket opens and the tab LOSES it. Refused or not yet asked, nothing leaves the browser. So a read may run by itself
+ * socket opens and the tab LOSES it, even when refused or failing (Chromium 156, Chrome 159). So a read may run by itself
  * once access is granted, and a socket is opened only for the person's own click, or for a printer they already opened
  * this way (I-133, KAN-9478).
  */

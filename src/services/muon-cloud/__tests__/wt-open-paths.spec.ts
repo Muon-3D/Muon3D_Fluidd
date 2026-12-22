@@ -43,6 +43,8 @@ vi.mock('../activate', async (orig) => ({
   activateLocalPrinter: opened.local
 }))
 
+const { default: store } = await import('@/store')
+const { installPrinterPages, openPrinterAt, slugForInstance } = await import('@/services/printer-pages')
 const { connectInPlace, noWayHere, openOnNetwork } = await import('../connect-in-place')
 const { connectByAddress } = await import('../direct-address')
 const { allowPlain, forgetLanMemory } = await import('../wt-route')
@@ -185,6 +187,28 @@ describe('the unencrypted way while the secure one is offered', () => {
     allowPlain('p1')
     expect((await plain()).ok).toBe(true)
     expect(world.sockets).toEqual(['ws://192.168.1.20/websocket'])
+  }, 20000)
+})
+
+describe('a page load (KAN-12763)', () => {
+  it('of a printer saved by its hidden name opens over WebTransport, though the list lands after the load began', async () => {
+    const saved = { name: 'Elm 0a1b', apiUrl: `https://${NAME}`, socketUrl: `wss://${NAME}/websocket`, active: true, endpointId: 'p1' }
+    store.state.config.instances = [saved]
+    store.state.config.apiUrl = ''
+    cloudState.ready = true
+    installPrinterPages({ afterEach: vi.fn(), currentRoute: { params: {} } } as never, {
+      activateLocalPrinter: opened.local,
+      activateCloudPrinter: vi.fn(),
+      secure: { connectInPlace, permissionLine: () => null, openFailureLine: () => null, connectByAddress, directFailure: () => null }
+    })
+    discoveryState.cloud = []
+    discoveryState.cloudChecked = false
+    setTimeout(nearby, 900)
+    expect(await openPrinterAt(slugForInstance(saved))).toBe(true)
+    expect(opened.lan).toHaveBeenCalledTimes(1)
+    expect(opened.local).not.toHaveBeenCalled()
+    expect(world.sockets).toEqual([])
+    store.state.config.instances = []
   }, 20000)
 })
 

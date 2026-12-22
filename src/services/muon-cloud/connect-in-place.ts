@@ -29,7 +29,7 @@ import { MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave } from './
 import { activateCloudPrinter, activateLocalPrinter, activationState } from './activate'
 import { beginOpen, chooseRouteMode, endOpen, openInFlight, routeMode } from './route-choice'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from './state'
-import { discoveryState, lanFetch, localNetworkPermission } from './discovery'
+import { discoveryState, lanFetch, localNetworkPermission, nearbyKnown } from './discovery'
 import { mdnsHostFromName, openableAddr } from './local-route'
 import { desktopChromium, FAILS_AT_ONCE_MS, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from './ways-in'
 import { moveSavedTo } from './saved-address'
@@ -378,6 +378,9 @@ async function headStart (name: string, probe: Promise<SecureReach>, printerId: 
   return early
 }
 
+/** How long a name that did not answer waits for the service's list, where that is not read yet. */
+const LIST_WAIT_MS = 1500
+
 /** WebTransport has this long to itself when Muon3D can carry the printer, so a blocked one costs no noticeable time. */
 export const WT_BESIDE_MS = 1500
 
@@ -418,7 +421,7 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   const instance = o.name ? secureInstance(o.name, o.label, o.endpointId ?? o.printerId) : null
   const id = o.printerId ?? o.endpointId ?? null
   // Not again for a probe handed back: it was tried beside that one.
-  const lan = id && !o.probe ? wtTargetById(id) : null
+  let lan = id && !o.probe ? wtTargetById(id) : null
   if (!instance) {
     if (!lan || !id) return { ok: false, why: 'bad-name' }
     if (onWebTransport(id)) return { ok: true }
@@ -430,6 +433,12 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   let reach = o.headStart ? await headStart(o.name!, probe, id, !!lan) : await probe
   // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
+  // A page load can get here before the service's list, which holds the address and the hashes: a moment for it.
+  if (reach !== 'reached' && !lan && id && !o.probe && 'WebTransport' in window && !discoveryState.cloudChecked) {
+    await nearbyKnown(LIST_WAIT_MS)
+    if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
+    lan = wtTargetById(id)
+  }
   if (reach !== 'reached' && lan && id) {
     if (onWebTransport(id)) return { ok: true }
     const over = await overWebTransport(o, id, lan, reach === null ? probe : null)
