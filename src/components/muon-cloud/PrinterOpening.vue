@@ -110,7 +110,7 @@
           data-tid="printer-opening-retry"
           @click="retry"
         >
-          {{ ask ? notOpened.action || 'Open' : 'Try again' }}
+          {{ ask ? notOpened && notOpened.action || 'Open' : 'Try again' }}
         </v-btn>
         <v-btn
           text

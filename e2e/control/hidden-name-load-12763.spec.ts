@@ -20,7 +20,6 @@ const SLUG = 'boxwood-367a'
 /** A loaded runner adds seconds; this only has to tell it from waiting on the name's probe. */
 const LIMIT_MS = 7000
 
-
 /** The hosted page, the printer beside this browser, and a secure name the router drops. Returns when it was first asked. */
 async function hosted (page: Page) {
   const name = { askedAt: 0 }
@@ -100,10 +99,17 @@ async function atItsAddress (page: Page) {
 const temperature = (page: Page) => page.getByText(/\d+\.\d\s*°/).first()
 const BY_ADDRESS = 'Connected on your network, without encryption'
 
+/** The stop is pressed on the plain route, and the page says the printer took it. */
 async function stops (page: Page) {
-  const sent = page.waitForRequest(request => request.url().endsWith('/printer/emergency_stop') && request.method() === 'POST')
   await page.getByRole('button', { name: 'Emergency Stop' }).click()
-  await sent
+  await expect(page.getByTestId('stop-notice')).toContainText('Stopped')
+}
+
+/** A wide screen names the route: never as a secure one. A phone's header has no room for it. */
+async function saysNotEncrypted (page: Page) {
+  if ((page.viewportSize()?.width ?? 0) < 600) return
+  await expect(page.getByText(BY_ADDRESS).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Connected locally', exact: true })).toHaveCount(0)
 }
 
 test.describe('saved by its secure name, on a network that hides the name', () => {
@@ -116,8 +122,10 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     await savedByName(page, true)
     await page.goto(`${HOSTED}/${SLUG}`)
     await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
-    expect(Date.now() - name.askedAt).toBeLessThan(LIMIT_MS)
-    await expect(page.getByText(BY_ADDRESS).first()).toBeVisible()
+    const ms = Date.now() - name.askedAt
+    console.log(`KAN-12763 ${test.info().project.name}: ${ms} ms from the secure name to a temperature, by address`)
+    expect(ms).toBeLessThan(LIMIT_MS)
+    await saysNotEncrypted(page)
     await expect(page.getByText(/switched on/)).toHaveCount(0)
     expect(new URL(page.url()).origin).toBe(HOSTED)
     await stops(page)
@@ -137,7 +145,7 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     expect(await lanAsks(page)).toEqual([])
     await page.getByRole('button', { name: 'Connect without encryption' }).click()
     await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByText(BY_ADDRESS).first()).toBeVisible()
+    await saysNotEncrypted(page)
     await stops(page)
   })
 
