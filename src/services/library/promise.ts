@@ -3,8 +3,12 @@
  * Prepared October text is generated from models docs/promise.md into
  * profile-promise.ts. Select the service's exact known version (MSV-3).
  * Update the phone and public customer page to the same words before rollout.
+ *
+ * Control and the model service are released separately, so keep every text we
+ * have shipped: the live service may still ask for an older one (KAN-12605).
  */
 import { PROFILE_PROMISE, PROFILE_PROMISE_VERSION } from './profile-promise'
+import { PROMISE_2026_10_13, PROMISE_2026_10_13_LINES } from './promise-2026-10-13'
 
 export const PROMISE_VERSION = '2026-09-26'
 
@@ -23,11 +27,18 @@ export const PROMISE_URL = 'https://muon3d.com/privacy/model-services'
 /** The promise in one paragraph, as the slicer's card shows it. */
 export const PROMISE_SUMMARY = `${PROMISE_TITLE}. ${PROMISE_LINES.join(' ')}`
 
+function promiseLines (version: string): readonly string[] | null {
+  switch (version) {
+    case PROFILE_PROMISE_VERSION: return PROFILE_PROMISE
+    case PROMISE_2026_10_13: return PROMISE_2026_10_13_LINES
+    case PROMISE_VERSION: return PROMISE_LINES
+    default: return null
+  }
+}
+
 /** Select only text bundled with this client, never relabel another version. */
 export function libraryPromise (version: string | null) {
   if (!version) return null
-  const lines = version === PROFILE_PROMISE_VERSION
-    ? PROFILE_PROMISE
-    : version === PROMISE_VERSION ? PROMISE_LINES : null
+  const lines = promiseLines(version)
   return lines ? { version, lines, summary: `${PROMISE_TITLE}. ${lines.join(' ')}`, url: PROMISE_URL } : null
 }
