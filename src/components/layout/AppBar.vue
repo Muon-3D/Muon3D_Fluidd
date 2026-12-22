@@ -626,12 +626,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     .lpp {
       top: 56px;
     }
-
-    // The print check is sized from the whole screen; keep its title out from under the bar.
-    .v-dialog.m3-confirm-preprint-frame,
-    .v-dialog.m3-confirm-preprint-frame .m3-dlg {
-      max-height: calc(100dvh - 64px) !important;
-    }
   }
 </style>
 
