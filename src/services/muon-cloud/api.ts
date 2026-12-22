@@ -80,6 +80,16 @@ export interface CloudPrinter extends Partial<PrinterOrgFields> {
   discovery?: DiscoveryLevel | null;
   /** The printer's own HTTPS name while its certificate lasts, else null (muon-link-cloud #133). */
   secure_name?: string | null;
+  /**
+   * Where the printer's certificate stands (muon-link-cloud #324). Null for a shared printer; absent
+   * from an older console.
+   */
+  cert?: PrinterCert | null;
+}
+
+export interface PrinterCert {
+  state: 'none' | 'valid' | 'due' | 'expired' | 'waiting';
+  not_after: string | null;
 }
 
 export interface Sharer {
