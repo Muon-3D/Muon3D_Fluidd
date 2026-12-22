@@ -99,6 +99,8 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
     await useAllRoutes(page, account)
+    // Muon3D out of reach: the address is the last way in, never the first (KAN-12442).
+    account.printers[0].online = false
     ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
     await page.route(/^https:\/\/[a-z2-7]{20}\.muonlan\.net\/.*/, route => route.abort('namenotresolved'))
     await nearby(page, [IP])

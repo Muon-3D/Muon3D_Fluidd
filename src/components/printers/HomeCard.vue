@@ -64,7 +64,7 @@
           :facts="facts"
           :printer-key="tile.key"
           :hotspot-route="hotspotRoute"
-          :hide-offline-label="offline"
+          :hide-offline-label="offline || tile.state === 'here'"
           @connect="connectIcon"
         />
       </div>

@@ -331,6 +331,12 @@ describe('home card Offline and On this network (KAN-12454)', () => {
     expect(model(cloudCard('ready', { route: 'bluetooth' }), false).offline).toBe(false)
   })
 
+  it('never puts the route line\'s Offline beside "On this network" (KAN-12442)', () => {
+    const hidden = (state: TileState) => mountCard(tile(state)).find('route-icons-stub').attributes('hideofflinelabel')
+    expect(hidden('here')).toBe('true')
+    expect(hidden('unreachable')).toBeUndefined()
+  })
+
   it('shows Offline when the page says so, whatever else the card holds', () => {
     const card = model(cloudCard('offline', { lan: LAN, host: '192.168.1.9' }), true)
     expect(card.offline).toBe(true)

@@ -423,6 +423,14 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       noteDifferentPrinter(instance.name || 'the printer', expected[0], hostOf(instance.apiUrl), verdict.foundId, verdict.foundName)
       return false
     }
+    // Something there will not say who it is: another device with the address, or this printer behind its sign-in. Nothing
+    // tells them apart at a plain address, so it is not taken for this printer's "no access" or sign-in (KAN-12442), and
+    // the printer is looked for again.
+    if (verdict.verdict === 'refused') {
+      activationState.error = `Something at ${hostOf(instance.apiUrl)} answered, but won't say it is ${name}. Another device may have that address now, or ${name} wants a sign-in first. Looking for ${name} on this network again.`
+      discoverPrinters(true).catch(() => {})
+      return false
+    }
     return await oneAtATime(mine, async () => {
       const target = printerId ?? instance.endpointId ?? undefined
       if (target && wantsBluetoothFor(target)) {

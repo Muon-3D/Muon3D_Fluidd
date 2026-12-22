@@ -93,6 +93,11 @@ export interface DirectoryEntry {
   beside?: CloudNearbyPrinter;
   /** The transport Fluidd is really using for it, when that is Bluetooth (I-133). */
   route?: 'bluetooth';
+  /**
+   * Nothing has asked this printer for its status, because the browser has not let the page reach it (KAN-12442): the
+   * state of that permission. A printer nobody asked is not one that did not answer.
+   */
+  unasked?: PermissionState | 'unknown';
   /** Discovery only: the row the welcome page would show, with its action. */
   row?: SearchRow;
   foreign?: { record: ForeignPrinterRecord, status: ForeignStatus | null };
@@ -137,6 +142,8 @@ export interface DirectorySources {
   /** The time to judge Bluetooth sightings against; now when omitted. */
   now?: number;
   foreign?: Array<{ record: ForeignPrinterRecord, status: ForeignStatus | null }>;
+  /** The https page's local network access (`discoveryState.lanAccess`). Null or omitted: not looked at, or not needed. */
+  lanAccess?: PermissionState | 'unknown' | null;
 }
 
 export interface Directory {
@@ -465,7 +472,8 @@ export function printerDirectory (input: DirectorySources): Directory {
       saved: [s],
       lan,
       nearby,
-      beside: besideFor(endpointId)
+      beside: besideFor(endpointId),
+      ...(!lan && !active && src.lanAccess && src.lanAccess !== 'granted' ? { unasked: src.lanAccess } : {})
     })
   }
   // An entry whose active saved address was not the first one.
