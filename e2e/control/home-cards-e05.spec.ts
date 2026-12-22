@@ -689,8 +689,9 @@ test('nearby locked printers offer a permission request and no way to connect, i
   await expect(nearby).toContainText('Nearby, not saved')
   await expect(nearby).toContainText('Open Workshop')
   const locked = nearby.locator('article').filter({ hasText: 'Locked Studio' })
-  // Request access, Details (KAN-12447) and whose link it is, which is off (KAN-12457). Nothing that connects.
-  await expect(locked.getByRole('button')).toHaveText(['Request access', 'Linked to another account', 'Details'])
+  // Request access, the emergency stop (KAN-12733), Details (KAN-12447) and whose link it is, which is off
+  // (KAN-12457). Nothing that connects.
+  await expect(locked.getByRole('button')).toHaveText(['Request access', 'STOP', 'Linked to another account', 'Details'])
   await expect(locked.getByRole('button', { name: 'Linked to another account' })).toBeDisabled()
   await locked.getByRole('button', { name: 'Request access' }).click()
   await expect(locked.getByTestId('access-status')).toContainText("We've asked the owner")
@@ -698,4 +699,15 @@ test('nearby locked printers offer a permission request and no way to connect, i
   await expect(page.getByTestId('home-list').getByRole('row').filter({ hasText: 'Boxwood' })).toHaveCount(1)
   await expect(locked.getByTestId('check-access')).toBeEnabled()
   expect(requests).toBe(1)
+})
+
+test('KAN-12733 every card has a STOP that sends at once and says what came of it', async ({ page }) => {
+  await home(page)
+  const stop = boxwood(page).getByRole('button', { name: 'Emergency stop Boxwood' })
+  await expect(stop).toBeEnabled()
+  await stop.click()
+  // No question in between, and the page stays.
+  await expect(page.getByTestId('stop-notice')).toContainText('Boxwood', { timeout: 3000 })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/$/)
 })
