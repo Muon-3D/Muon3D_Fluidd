@@ -184,6 +184,20 @@ describe('PrintConfirmDialog', () => {
     wrapper.destroy()
   })
 
+  it('takes in the file\'s material when the printer has read it, and asks about the material again (KAN-12617)', async () => {
+    const wrapper = await armed(start(), { loaded: true, name: 'PLA', colour: null })
+    expect(tid(wrapper, 'preprint-material-wants').text()).toContain('Not in the file')
+    await tid(wrapper, 'preprint-all').trigger('click')
+    expect(text(wrapper, 'slicer-confirm-print').attributes('disabled')).toBeUndefined()
+
+    await wrapper.setProps({ fileMaterial: { material: 'PETG', colour: null } })
+    expect(tid(wrapper, 'preprint-material-wants').text()).toContain('PETG')
+    expect(tid(wrapper, 'preprint-material-match').text()).toContain("Doesn't match")
+    expect((wrapper.vm as any).preprintChecks).toEqual({ plate: true, material: false, clean: true })
+    expect(text(wrapper, 'slicer-confirm-print').attributes('disabled')).toBe('disabled')
+    wrapper.destroy()
+  })
+
   it('shows what the printer has loaded, when Fluidd knows it', () => {
     const wrapper = open(start(), { name: 'PLA', colour: '#E8A53B' })
     expect(text(wrapper, 'slicer-confirm-loaded').text()).toBe('PLA')

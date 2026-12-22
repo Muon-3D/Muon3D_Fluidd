@@ -65,6 +65,7 @@
     <print-confirm-dialog
       :request="dialogRequest"
       :loaded="dialogLoaded"
+      :file-material="dialogMaterial"
       @answer="handleAnswer"
     />
 
@@ -115,9 +116,14 @@ import { createFluiddAccount } from '@/services/slicer-bridge/account'
 import { addModelText, handOverModels, heldModels, heldPreparation, sliceYourselfText, type Preparation } from '@/services/slicer-bridge/handover'
 import { sendPrepared } from '@/services/slicer-bridge/prepared'
 import { libraryStatus, refreshLibrary, watchLibraryAccount } from '@/services/library/store'
+import { preprintFor } from '@/services/jobs/preprint'
 import { EventBus } from '@/eventBus'
 import { isForeignSlug } from '@/services/printer-pages'
 import ForeignPrinterSlice from '@/components/foreign/ForeignPrinterSlice.vue'
+
+/** How often, and how far apart, the printer is asked what a file it was just sent was sliced for. */
+const FILE_MATERIAL_TRIES = 8
+const FILE_MATERIAL_RETRY_MS = 1000
 
 /** How long held models wait for the slicer's welcome (its features are watched for 30 s). */
 const HELD_MODELS_WAIT_MS = 35_000
@@ -198,6 +204,8 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
   styleObserver: MutationObserver | null = null
   setupFrame = 0
   dialog: OpenDialog | null = null
+  /** What the file in the dialog was sliced for, once the printer has read it. */
+  dialogMaterial: { material: string, colour: string | null } | null = null
   manyDialog: OpenManyDialog | null = null
   manySendDeps: PrintManySendDeps | null = null
   dirty = false
@@ -461,7 +469,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     const how = heldPreparation()
     const result = await handOverModels(this.host?.bridge, giveUp || this.featuresSettled, this.prepare)
     if (result !== 'none') window.clearTimeout(this.heldTimer)
-    if (result === 'sent-plain' && how) EventBus.$emit(sliceYourselfText(names, how.filament), { type: 'info', timeout: 10000 })
+    if (result === 'sent-plain' && how) EventBus.$emit(sliceYourselfText(names, how.filament), { type: 'primary', timeout: 10000 })
     if (result === 'not-taken') EventBus.$emit(addModelText(names), { type: 'warning', timeout: 10000 })
   }
 
@@ -568,7 +576,27 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
       }
       request.signal.addEventListener('abort', onAbort, { once: true })
       this.dialog = open
+      this.dialogMaterial = null
+      this.readFileMaterial(open)
     })
+  }
+
+  /**
+   * What the file being confirmed was sliced for, for the material check: the
+   * slicer has just uploaded it, and the printer reads it a moment later, so
+   * it is asked again for a few seconds. Never known: "Check by eye".
+   */
+  async readFileMaterial (open: OpenDialog) {
+    for (let tries = 0; tries < FILE_MATERIAL_TRIES; tries++) {
+      const file = await preprintFor(this, open.request.paths[0]).catch(() => null)
+      if (this.dialog !== open || this.closed) return
+      if (file?.wants) {
+        this.dialogMaterial = { material: file.wants, colour: file.wantsColour ?? null }
+        return
+      }
+      await new Promise(resolve => setTimeout(resolve, FILE_MATERIAL_RETRY_MS))
+      if (this.dialog !== open || this.closed) return
+    }
   }
 
   handleAnswer (answer: ConfirmAnswer) {

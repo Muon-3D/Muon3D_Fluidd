@@ -95,7 +95,7 @@ export default class FilamentChoice extends Vue {
       cursor: pointer;
     }
 
-    &:focus-within {
+    &:has(input:focus-visible) {
       outline: 2px solid var(--m3d-accent);
       outline-offset: 2px;
     }

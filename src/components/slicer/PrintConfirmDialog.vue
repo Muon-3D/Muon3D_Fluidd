@@ -159,6 +159,14 @@ export default class PrintConfirmDialog extends Vue {
   @Prop({ type: Object, default: null })
   readonly loaded!: LoadedMaterial | null
 
+  /**
+   * What the first file was sliced for, read from the printer, which may only
+   * have it a moment after the dialog shows. A prop of its own: a new request
+   * starts the ticks again, and this only asks about the material again.
+   */
+  @Prop({ type: Object, default: null })
+  readonly fileMaterial!: { material: string, colour: string | null } | null
+
   preprintChecks: Record<PreprintKey, boolean> = emptyPreprint()
   answered = false
   armed = false
@@ -191,10 +199,12 @@ export default class PrintConfirmDialog extends Vue {
   get wants (): string | null {
     const req = this.current
     if (!req) return null
+    if (this.fileMaterial) return this.fileMaterial.material
     return wantsFrom({ filament_type: req.filament_type ?? req.metadata?.filament_type })
   }
 
   get wantsColour (): string | null {
+    if (this.fileMaterial) return this.fileMaterial.colour
     const meta = this.current?.metadata as { filament_colors?: unknown } | undefined
     return wantsColourFrom(meta)
   }
@@ -237,6 +247,12 @@ export default class PrintConfirmDialog extends Vue {
     return request.mode === 'queue'
       ? this.$t('app.slicer.confirm.and_more', { n }).toString()
       : this.$t('app.slicer.confirm.and_queue_more', { n }).toString()
+  }
+
+  /** Ticked before the file's material was known: it says something else now. */
+  @Watch('wants')
+  onWants () {
+    if (this.request && this.preprintChecks.material) this.preprintChecks = { ...this.preprintChecks, material: false }
   }
 
   @Watch('request')
