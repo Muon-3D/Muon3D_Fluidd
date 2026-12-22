@@ -44,6 +44,8 @@ export interface WebTransportOptions {
 
 /** One overall budget for opening the session, whatever the number of addresses. */
 export const WT_CONNECT_BUDGET_MS = 7_000
+/** muon-link-web's own limit on setting a session up: a dial that ran this long was not refused. */
+const WT_CLIENT_LIMIT_MS = 9_500
 /** How long the browser's local-network question is waited for, as on the plain way. */
 export const WT_ASK_MS = 45_000
 const MAX_REDIAL_DELAY_MS = 30_000
@@ -173,13 +175,19 @@ export class WebTransportPrinterTransport implements PrinterTransport {
     let asked = this.o.asking ? await this.o.asking() : false
     const until = Date.now() + WT_ASK_MS
     for (;;) {
+      const began = Date.now()
       try {
         // While the question is open the clock does not run.
         return await this.raceOnce(target, asked ? this.answered(until) : undefined)
       } catch (error) {
         // The client's own connect limit can run out with the question still open: dial once more.
         if (!asked || Date.now() >= until || this.ended) throw error
-        await new Promise(resolve => setTimeout(resolve, 500))
+        // Failed before the client's own limit: refused, or the question was put away. It is not raised again: only
+        // an answer (the permission changing) starts another dial. The printer also limits handshakes.
+        if (Date.now() - began < WT_CLIENT_LIMIT_MS) {
+          await this.answered(until)
+          if (await this.o.asking!()) throw error
+        }
         asked = await this.o.asking!()
       }
     }
