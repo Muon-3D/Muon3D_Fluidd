@@ -21,7 +21,7 @@ const routes: RouteConfig[] = [
   {
     path: '/',
     // `replace`: Back must not land on `/` and be sent forward again.
-    beforeEnter: async (to, _from, next) => next({ path: await fromSession(s => s.home(to.query)) ?? '/signin', query: to.query, hash: to.hash, replace: true })
+    beforeEnter: async (to, _from, next) => next({ path: await fromSession(s => s.home(to.query)) ?? '/signin', query: to.query, replace: true })
   },
   { path: '/signin', name: 'SignIn', component: () => import('./views/SignIn.vue') },
   // KAN-9877: where `/authorize` returns the account pages' own OAuth sign-in (client `accounts`). Never under /oauth/: nginx sends that to the console.
