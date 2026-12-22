@@ -21,7 +21,7 @@ import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { httpClientActions } from '@/api/httpClientActions'
 import { accountKnown, cloudState, reachablePrinters } from '@/services/muon-cloud/state'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { connectedByAddress, connectedByAnyAddress } from '@/services/muon-cloud/direct-address-state'
 import type { SecureReach } from '@/services/muon-cloud/secure-head-start'
@@ -34,6 +34,7 @@ import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-o
 import { printerName } from '@/services/secure-origin'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
 import { wantsBluetoothFor } from '@/services/muon-ble/link'
+import { allowPlain, lanUntried, plainChosen, wtTargetById, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { setActiveSlugSource, setForeignSlugSource } from '@/router/printerSlugSource'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
 import type { ForeignPrinterRecord } from '@/services/foreign-printers/types'
@@ -95,7 +96,7 @@ const addressKey = (apiUrl: string) => apiUrl.replace(/\/+$/, '').toLowerCase()
 /** The slug of a saved printer: learned, else from its .local name, its account entry, or its address. */
 export function slugForInstance (instance: InstanceConfig): string {
   // A slug learned at an address is the open printer's: another printer saved at the same address (KAN-9809) keeps its own.
-  const learned = !instance.temporary && printerPagesState.learned[addressKey(instance.apiUrl)]
+  const learned = !instance.temporary && !isWebTransportApiUrl(instance.apiUrl) && printerPagesState.learned[addressKey(instance.apiUrl)]
   if (learned && ownsAddress(instance)) return learned
   const fromName = slugForMdnsHost(instance.mdnsHost)
   if (fromName) return fromName
@@ -115,7 +116,7 @@ function ownsAddress (instance: InstanceConfig): boolean {
 const openAmong = (here: InstanceConfig[]): InstanceConfig | undefined => here.find(i => i.active) ?? here[0]
 
 function savedInstances (): InstanceConfig[] {
-  return (store.state.config.instances as InstanceConfig[]).filter(i => !isManagedApiUrl(i.apiUrl))
+  return (store.state.config.instances as InstanceConfig[]).filter(i => !isTransportApiUrl(i.apiUrl))
 }
 
 /** Every printer this browser knows: saved ones, then account ones. */
@@ -192,11 +193,14 @@ export function pickTarget (matches: PrinterTarget[], https: boolean): PrinterTa
 export function activeSlug (): string | null {
   const apiUrl: string = store.state.config.apiUrl
   if (!apiUrl) return null
-  if (isManagedApiUrl(apiUrl)) {
-    const id = cloudState.activePrinterId
+  if (isTransportApiUrl(apiUrl)) {
+    // Over WebTransport (KAN-9628) the printer may be on no account: it is then named as a saved one is.
+    const lan = isWebTransportApiUrl(apiUrl) ? localSession.instance : null
+    const id = lan ? lan.endpointId : cloudState.activePrinterId
     if (!id) return null
     const printer = reachablePrinters().find(p => p.id === id)
-    return printer ? slugForCloudPrinter(printer) : null
+    if (printer) return slugForCloudPrinter(printer)
+    return lan ? lan.learnedSlug ?? slugForInstance(lan) : null
   }
   const live = localSession.instance
   if (live?.temporary && addressKey(live.apiUrl) === addressKey(apiUrl)) return live.learnedSlug ?? slugForInstance(live)
@@ -246,6 +250,7 @@ export function samePageFor (route: Pick<Route, 'params' | 'fullPath'>, slug: st
 /** Which printer Fluidd is on: its address, and for a cloud one its id. */
 function printerOnNow (): string {
   const apiUrl: string = store.state.config.apiUrl ?? ''
+  if (isWebTransportApiUrl(apiUrl)) return `wt:${localSession.instance?.endpointId ?? ''}`
   return isManagedApiUrl(apiUrl) ? `cloud:${cloudState.activePrinterId}` : addressKey(apiUrl)
 }
 
@@ -278,7 +283,7 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
     // Learning a name must not change what printer that route identifies,
     // but the printer's own address is another name for it while it is open,
     // so a link to /boxwood-367a doesn't try to open it again.
-    if (isManagedApiUrl(apiUrl)) {
+    if (isTransportApiUrl(apiUrl)) {
       const active = activeSlug()
       if (active && active !== slug) Vue.set(printerPagesState.aliases, slug, active)
       return active
@@ -340,7 +345,7 @@ export function preferSavedPrinterFor (pathname: string, storageKey: string): vo
     if (!raw) return
     const instances: InstanceConfig[] = JSON.parse(raw)
     const targets: PrinterTarget[] = instances
-      .filter(i => !isManagedApiUrl(i.apiUrl))
+      .filter(i => !isTransportApiUrl(i.apiUrl))
       .map(instance => ({ kind: 'local', slug: slugForInstance(instance), instance }))
     const target = resolveSlug(slug, targets)
     if (target?.kind !== 'local') return
@@ -490,7 +495,7 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   if (viaName === 'refused') return false
   const name = besideSecureName(id)
   // No plain way in this browser and not on the account: said at once, while the name is still being asked (KAN-9748).
-  const stuck = !!name && secureNameOnlyBrowser() && !cloudState.printers.some(p => p.id === id)
+  const stuck = !!name && secureNameOnlyBrowser() && !lanUntried(id) && !cloudState.printers.some(p => p.id === id)
   if (stuck && !slow) sayNoWayHere(instance)
   // Why the plain address did not open it, kept if the name does not either.
   let said: string | null = null
@@ -507,6 +512,7 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   }
   if (!slow) {
     if (!plain && lnaSupported() && besideSecureName(id)) await offerPlain(instance, printerPagesState.reason)
+    listedLater(instance)
     return false
   }
   // Nothing else opened it: the name gets the rest of its time.
@@ -522,7 +528,18 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   }
   // KAN-12763: a printer saved by its name, never opened without encryption: one true line and the person's choice.
   if (late !== true && !plain && lnaSupported() && name) await offerPlain(instance, printerPagesState.reason)
+  if (late !== true) listedLater(instance)
   return late === true
+}
+
+/** Whether this page cannot yet tell if the secure way is offered for it, and the person has not chosen the plain one. */
+const unknownWhetherOffered = (id: string | null | undefined): boolean =>
+  currentWtPage() && !discoveryState.cloudChecked && !(!!id && plainChosen(id))
+
+/** A saved printer nothing opened before the service's list was read (KAN-9628). */
+function listedLater (instance: InstanceConfig): void {
+  const id = instance.endpointId
+  if (id) whenListed(slugForInstance(instance), () => wtTargetById(id) ? { printerId: id, name: instance.name } : null)
 }
 
 /** Nothing has opened the printer and its name is slow: said at once, with Try again and linking (KAN-9748). */
@@ -603,6 +620,8 @@ async function openOverSecureName (id: string | null | undefined, label: string,
     reasonOwner = owner
   }
   const name = besideSecureName(id)
+  // KAN-9628: with no name, this network's WebTransport way, through the same shared open.
+  const nameless = !name && !o.probe && !!wtTargetById(id)
   if (!current()) return 'stale'
   // The wait for a slow name keeps the line that says so (KAN-9748).
   const show = (line: string | null) => {
@@ -610,7 +629,7 @@ async function openOverSecureName (id: string | null | undefined, label: string,
     else say(line)
   }
   show(null)
-  if (!id || !name || name === window.location.hostname) return false
+  if (!id || (!name && !nameless) || name === window.location.hostname) return false
   // Handed in (main.ts): connect-in-place imports activate, which imports init, which imports this module.
   const c = openers?.secure
   if (!c) return false
@@ -644,7 +663,7 @@ async function openOverSecureName (id: string | null | undefined, label: string,
     say(null)
     return { slow: result.probe }
   }
-  const line = c.openFailureLine({ why: result.why, printerId: id, label, secureName: name })
+  const line = name ? c.openFailureLine({ why: result.why, printerId: id, label, secureName: name }) : null
   say(line)
   // A slow printer: the page says so, with Try again (KAN-9748).
   const page = pageRouter?.currentRoute?.params?.printer
@@ -663,6 +682,12 @@ async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean
   const id = instance.endpointId ?? null
   const beside = discoveryState.cloud.find(p => !!id && p.printerId.toLowerCase() === id.toLowerCase())
   const addrs = plainWays({ id, saved: [instance], beside })
+  // The list that says whether the secure way is offered is not in yet: a remembered address is asked about too.
+  if (unknownWhetherOffered(id)) {
+    await offerPlain(instance, printerPagesState.reason)
+    listedLater(instance)
+    return false
+  }
   let result: Awaited<ReturnType<NonNullable<SecureNameOpener['connectByAddress']>>>
   try {
     result = await c.connectByAddress({
@@ -685,7 +710,9 @@ async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean
   const said = c.directFailure?.(instance.name, result, page)
   if (said) {
     printerPagesState.reason = [said.line, said.detail].filter(Boolean).join(' ')
-    printerPagesState.notOpened = { slug, line: printerPagesState.reason, page, ask: false }
+    // The secure way without the name failed: the unencrypted one takes the button that says so (KAN-12763, KAN-12770).
+    const offer = result.why === 'unencrypted'
+    printerPagesState.notOpened = { slug, line: printerPagesState.reason, page, ask: offer, ...(offer ? { action: PLAIN_ACTION } : {}) }
   }
   return false
 }
@@ -722,7 +749,7 @@ export interface PrinterOpeners {
 }
 
 export interface SecureNameOpener {
-  connectInPlace: (o: { name: string, label: string, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean, headStart?: boolean, probe?: Promise<SecureReach>, stillShown?: () => boolean }) =>
+  connectInPlace: (o: { name: string | null, label: string, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean, headStart?: boolean, probe?: Promise<SecureReach>, stillShown?: () => boolean }) =>
     Promise<{ ok: true } | { ok: false, why: string, probe?: Promise<SecureReach> }>
   permissionLine: (permission: string) => string | null
   openFailureLine: (o: { why: string, printerId: string | null | undefined, label: string, secureName: string }) => string | null
@@ -748,6 +775,14 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
   }
   const target = resolveSlug(slug)
   if (!target) {
+    // A printer this browser never saved, which the service lists on this network (KAN-9628). Only where the browser
+    // could reach it: elsewhere the address is answered at once, as before.
+    if (currentWtPage()) {
+      const nearby = nearbyOnlyBySlug(slug)
+      if (nearby && await openNearbyOnly(slug, nearby)) return true
+      // Nothing waits for the list: the page says what it knows, and takes the way when the list brings it.
+      if (!nearby) whenListed(slug, () => nearbyOnlyBySlug(slug))
+    }
     printerPagesState.missing = slug
     return false
   }
@@ -759,6 +794,9 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
   // The offer must be this printer's.
   const offer = printerPagesState.notOpened
   const accepted = clicked && !!offer?.action && (offer.slug === slug || offer.slug === target.slug || resolveSlug(offer.slug)?.slug === target.slug)
+  // That press is the choice the `ws://` gate asks for too (KAN-12770).
+  const acceptedFor = target.kind === 'local' ? target.instance.endpointId : target.kind === 'cloud' ? target.printerId : null
+  if (accepted && acceptedFor) allowPlain(acceptedFor)
   printerPagesState.notOpened = null
   opening = target.slug
   const generation = noteOpenStarted()
@@ -794,7 +832,7 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
         if (opened) return opened === true
         // A browser that cannot reach it from here says so itself, unless the page already says what to do (KAN-9748).
         const told = !!printerPagesState.notOpened
-        if ((clicked || before) && !lnaSupported() && !told) return await openers.activateLocalPrinter(target.instance)
+        if ((clicked || before) && !lnaSupported() && !told && !unknownWhetherOffered(id)) return await openers.activateLocalPrinter(target.instance)
         if (!besideSecureName(id) && isCurrent()) {
           // KAN-9478: the list may still land with a secure name.
           retryWhenNearbyLands(target.slug, id, target.instance.name, generation)
@@ -877,6 +915,67 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
   }
 }
 
+/** Whether this page could open a printer over WebTransport at all: the hosted page, in a browser that has it. */
+const currentWtPage = (): boolean => typeof window !== 'undefined' && window.location.protocol === 'https:' && 'WebTransport' in window
+
+/** A printer on this network that offers WebTransport, by its page's address: the one, or null. */
+export function nearbyOnlyBySlug (slug: string): { printerId: string, name: string } | null {
+  // Every printer of that name counts, with the route or without: one that borrows another's name opens nothing.
+  const named = discoveryState.cloud.filter(p => slugForMdnsHost(mdnsHostFromName(p.name)) === slug)
+  return named.length === 1 && wtTargetFor(named[0]) ? named[0] : null
+}
+
+/** The address bar or a reload naming a printer only the service's list knows. False when it did not open. */
+async function openNearbyOnly (slug: string, nearby: { printerId: string, name: string }): Promise<boolean> {
+  const generation = noteOpenStarted()
+  const routeAtStart = pageRouter?.currentRoute?.params?.printer
+  const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === routeAtStart
+  beginOpen()
+  try {
+    return await openOverSecureName(nearby.printerId, nearby.name, isCurrent) === true
+  } finally {
+    endOpen()
+  }
+}
+
+/**
+ * The service's list can land after a page has tried every other way (KAN-9628). Nothing waits for it; when it brings
+ * the way without the name, the page takes it, unless something else was opened meanwhile.
+ */
+function whenListed (slug: string, find: () => { printerId: string, name: string } | null): void {
+  if (!currentWtPage() || discoveryState.cloudChecked) return
+  cancelNearbyRetry(slug)
+  const generation = currentOpenGeneration()
+  const routeAtStart = pageRouter?.currentRoute?.params?.printer
+  // Nor once anything else has been opened by any way: the list landing must not take a printer off the screen.
+  const openAtStart = printerOnNow()
+  const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === routeAtStart &&
+    printerOnNow() === openAtStart
+  let unwatch: (() => void) | null = null
+  const stop = () => {
+    unwatch?.()
+    clearTimeout(timer)
+    if (nearbyWatchers.get(slug) === stop) nearbyWatchers.delete(slug)
+  }
+  nearbyWatchers.set(slug, stop)
+  unwatch = watcher.$watch(() => find()?.printerId ?? null, () => {
+    const found = find()
+    if (!found) return
+    stop()
+    if (!isCurrent() || isActiveSlug(slug)) return
+    beginOpen()
+    openOverSecureName(found.printerId, found.name, isCurrent)
+      .then(opened => {
+        if (opened !== true) return
+        printerPagesState.missing = null
+        printerPagesState.notOpened = null
+      })
+      .catch(() => {})
+      .finally(endOpen)
+  })
+  const timer = setTimeout(stop, 60_000)
+}
+
 /**
  * Keeps the address and the printer together:
  * - an address for another printer opens that printer;
@@ -940,7 +1039,7 @@ const SHARED_HOSTS = new Set(['muon3d.local'])
  * is on, at an address of its own. Its `/` opens that printer (U2).
  */
 export function isPrintersOwnPage (apiUrl: string, location: Pick<Location, 'origin' | 'hostname'> = window.location): boolean {
-  if (!apiUrl || isManagedApiUrl(apiUrl) || SHARED_HOSTS.has(location.hostname.toLowerCase())) return false
+  if (!apiUrl || isTransportApiUrl(apiUrl) || SHARED_HOSTS.has(location.hostname.toLowerCase())) return false
   try {
     return new URL(apiUrl).origin === location.origin
   } catch {

@@ -169,7 +169,7 @@ import {
   samePageFor,
   stepPrinter
 } from '@/services/printer-pages'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isManagedApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import PrinterOpening from './components/muon-cloud/PrinterOpening.vue'
 import ConnectionBanner from './components/layout/ConnectionBanner.vue'
 import RecoveryBanner from './components/layout/RecoveryBanner.vue'
@@ -195,7 +195,7 @@ import { cloudControlBlocked } from '@/components/printers/home-card-menu'
 import { accountAppearance } from '@/services/settings/account-appearance'
 import { accountQuickKey } from '@/services/console/settings'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
-import { activationState, activateCloudPrinter } from '@/services/muon-cloud/activate'
+import { activationState, activateCloudPrinter, webTransportReopen } from '@/services/muon-cloud/activate'
 import { onNetworkBack } from '@/services/connection/network'
 import { openInFlight } from '@/services/muon-cloud/route-choice'
 import { consolePresence } from '@/services/muon-cloud/presence'
@@ -542,6 +542,12 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     const printerId = cloudState.activePrinterId
     if (printerId && this.cloudPrinter) {
       activateCloudPrinter(printerId).catch(() => {})
+      return
+    }
+    // KAN-9628: the WebTransport session gets its own socket back. A remembered address is never dialled for it: the
+    // last one may be this printer's plain ws://.
+    if (isWebTransportApiUrl(this.$store.state.config?.apiUrl)) {
+      if (!this.$socket?.overTransport) webTransportReopen()?.().catch(() => {})
       return
     }
     this.$socket?.connect()

@@ -92,14 +92,14 @@ import PrinterRouteProblem, { type RouteProblem } from '@/components/muon-cloud/
 export default class ScanResults extends Vue {
   problem: RouteProblem | null = null
   ask = false
-  lastOpened: { id: string, name: string, secureName: string } | null = null
+  lastOpened: { id: string, name: string, secureName: string | null } | null = null
 
   again () {
     if (this.lastOpened) return this.openSecure(this.lastOpened)
   }
 
   /** Open a printer found securely: connected in place in this tab (KAN-5459), never an address change. */
-  async openSecure (p: { id: string, name: string, secureName: string }) {
+  async openSecure (p: { id: string, name: string, secureName: string | null }) {
     this.problem = null
     this.ask = false
     const { openOnNetwork } = await import('@/services/muon-cloud/connect-in-place')

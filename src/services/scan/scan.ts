@@ -30,6 +30,11 @@ export interface ScanDeps {
   nearby: () => Promise<CloudNearbyPrinter[]>;
   /** Whether this browser reaches `https://<name>` and it answers as a Muon printer. */
   reach: (secureName: string) => Promise<boolean>;
+  /**
+   * For a printer the same-network list offers WebTransport for (KAN-9628): whether a session to it sets up. Absent
+   * where this browser has none.
+   */
+  reachLan?: (printer: CloudNearbyPrinter) => Promise<boolean>;
   /** Opens the Bluetooth chooser; null when this browser cannot. Must be called from the click. */
   bluetooth: (() => Promise<NearbyPrinter | null>) | null;
   /** Why Bluetooth cannot be used here, when `bluetooth` is null. */
@@ -83,6 +88,15 @@ async function scanCloud (deps: ScanDeps, st: ScanState) {
     reached.add(c.id.toLowerCase())
     st.secure.push({ id: c.id, name: c.name, secureName: c.secureName, url: `https://${c.secureName}/` })
   }))
+  // The secure way without a name (KAN-9628), for one the name did not reach: it has none, or this network hides it.
+  if (deps.reachLan) {
+    await Promise.all(beside.filter(p => !reached.has(p.printerId.toLowerCase())).map(async p => {
+      if (!await limited(deps.reachLan!(p), ms).catch(() => false) || reached.has(p.printerId.toLowerCase())) return
+      reached.add(p.printerId.toLowerCase())
+      const secureName = secureNameOf({ secure_name: p.secureName })
+      st.secure.push({ id: p.printerId, name: p.name, secureName, url: secureName ? `https://${secureName}/` : '' })
+    }))
+  }
   st.secure.sort((a, b) => a.name.localeCompare(b.name))
 
   st.cloud = 'done'

@@ -283,6 +283,30 @@ export class PrinterSession {
      */
     comparison(): string;
     /**
+     * Connects to a printer on its own network over WebTransport (KAN-9628):
+     * `muon/gateway/1` through the printer's HTTP/3 listener, with no DNS name
+     * and no CA.
+     *
+     * `url` is `https://<ip>:<port>/muon/wt/1`. `certHashesB64` are the
+     * printer's pinned certificate hashes, SHA-256 in standard base64 (the
+     * current and next certificate; the cloud vouches for them). `printerId`
+     * is the printer's EndpointId: the printer must name it in
+     * `GET /server/muon/identity` or the session is refused.
+     *
+     * The result is the same `PrinterSession` the Iroh path returns: `fetch`,
+     * `fetchWithProgress`, `openWebSocket` and `close` behave identically,
+     * one WebTransport bidirectional stream per exchange. `announce` does
+     * nothing and `nextNotice` never resolves (a LAN client is never held for
+     * approval); `setRoute` rejects.
+     *
+     * Rejects with an `Error` (`kind` `"wt"`) whose message starts `wt:`:
+     * `wt: unsupported` (no `WebTransport` in this browser), `wt: handshake`
+     * (the dial failed or the certificate did not match a pinned hash),
+     * `wt: refused` (the printer turned this client away), `wt: wrong printer`
+     * (it answered, and it is not `printerId`), `wt: closed`.
+     */
+    static connectWebTransport(url: string, certHashesB64: string[], printerId: string): Promise<PrinterSession>;
+    /**
      * The live transport, or undefined while unavailable/closed.
      */
     currentPath(): string | undefined;
@@ -423,6 +447,7 @@ export interface InitOutput {
     readonly printersession_close: (a: number) => void;
     readonly printersession_closed: (a: number) => number;
     readonly printersession_comparison: (a: number, b: number) => void;
+    readonly printersession_connectWebTransport: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly printersession_currentPath: (a: number, b: number) => void;
     readonly printersession_fetch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly printersession_fetchWithProgress: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
@@ -450,15 +475,15 @@ export interface InitOutput {
     readonly intounderlyingsource_cancel: (a: number) => void;
     readonly intounderlyingsource_pull: (a: number, b: number) => number;
     readonly ring_core_0_17_14__bn_mul_mont: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly __wasm_bindgen_func_elem_10038: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_10040: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_4340: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_2597: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_5139: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4208: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_4563: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_4595: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_9936: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_10197: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_10199: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_4508: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_2765: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_5297: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_4375: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_4722: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_4755: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_10094: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number) => void;

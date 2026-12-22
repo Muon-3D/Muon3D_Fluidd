@@ -18,13 +18,16 @@ import Vue from 'vue'
 import store from '@/store'
 import { deviceOffline } from '@/services/connection/network'
 import { stopState } from '@/services/control/emergency-stop'
-import { isManagedApiUrl } from './origin'
+import { isManagedApiUrl, isWebTransportApiUrl } from './origin'
+import { actionsInFlight } from '@/services/http-actions'
+import { forgetPlain, lanUntried, wtTargetById, type WtTarget } from './wt-route'
+import { dialForOpen, openOverWebTransport } from './wt-open'
 import { localSession } from './local-session'
 import type { InstanceConfig } from '@/store/config/types'
 import { printerName } from '@/services/secure-origin'
 import { clearRelayChoice, secureNameOf } from '@/services/secure-origin/hosted'
 import { MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave } from './muon-local'
-import { activateCloudPrinter, activateLocalPrinter, activationState } from './activate'
+import { activateCloudPrinter, activateLocalPrinter, activationState, webTransportReopen } from './activate'
 import { beginOpen, chooseRouteMode, endOpen, openInFlight, routeMode } from './route-choice'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from './state'
 import { discoveryState, lanFetch, localNetworkPermission } from './discovery'
@@ -82,10 +85,13 @@ export function openFailureLine (o: { why: string, printerId: string | null | un
   return null
 }
 
-/** Whether this browser has only the secure name for this printer: Safari or Firefox, and not on the account (KAN-9748). */
+/**
+ * Whether this browser has no way left to this printer but its secure name (KAN-9748): no local network access, not on
+ * the account, and no WebTransport way to it, or that one just failed (KAN-9628).
+ */
 export function noWayHere (printerId: string | null | undefined): boolean {
   const want = printerId?.toLowerCase()
-  return secureNameOnlyBrowser() && !cloudState.printers.some(p => p.id.toLowerCase() === want)
+  return secureNameOnlyBrowser() && !lanUntried(printerId) && !cloudState.printers.some(p => p.id.toLowerCase() === want)
 }
 
 /** What the page says while the browser's one-time local-network question is open. */
@@ -255,10 +261,25 @@ async function tryAgain (name: string, first: SecureReach): Promise<SecureReach>
   return first === 'late' && second === 'unreachable' ? 'late' : second
 }
 
+/** Whether this printer is already open over WebTransport: local and encrypted, nothing to move for. */
+function onWebTransport (id: string): boolean {
+  return isWebTransportApiUrl(store.state.config.apiUrl) && !!store.state.socket?.open &&
+    localSession.instance?.endpointId?.toLowerCase() === id.toLowerCase()
+}
+
+/** Whether the session Control has open is this printer's, by whichever way. */
+function openIs (id: string): boolean {
+  const want = id.toLowerCase()
+  const apiUrl: string = store.state.config.apiUrl ?? ''
+  if (!apiUrl) return false
+  return (isManagedApiUrl(apiUrl) ? cloudState.activePrinterId : localSession.instance?.endpointId)?.toLowerCase() === want
+}
+
 /** Whether Control's session is this printer's by another way than its secure name: Muon3D, or its plain address. */
 function onFallback (id: string): boolean {
   const apiUrl: string = store.state.config.apiUrl ?? ''
   if (isManagedApiUrl(apiUrl)) return cloudState.activePrinterId?.toLowerCase() === id
+  if (isWebTransportApiUrl(apiUrl)) return localSession.instance?.endpointId?.toLowerCase() === id
   return /^http:/i.test(apiUrl) && localSession.instance?.endpointId?.toLowerCase() === id
 }
 
@@ -268,7 +289,7 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 function busy (): boolean {
   const requests: Array<{ method: string }> = (Vue.$socket as { requests?: Array<{ method: string }> } | undefined)?.requests ?? []
   return stopState.phase === 'sending' || stopState.trying || (store.state.files?.uploads?.length ?? 0) > 0 ||
-    !!store.state.wait?.waits?.includes('printStart') || requests.some(r => /^printer\.(print\.|gcode\.script)/.test(r.method))
+    !!store.state.wait?.waits?.includes('printStart') || actionsInFlight() > 0 || requests.some(r => /^printer\.(print\.|gcode\.script)/.test(r.method))
 }
 
 /**
@@ -279,7 +300,7 @@ function busy (): boolean {
  */
 async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<SecureReach>): Promise<void> {
   const id = (o.printerId ?? o.endpointId)?.toLowerCase()
-  const zoned = printerName(o.name)
+  const zoned = printerName(o.name ?? '')
   if (!id || !zoned) return
   const mine = Symbol(id)
   asking.set(id, mine)
@@ -312,6 +333,7 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
 
   const before = localSession.instance
   const relayed = isManagedApiUrl(store.state.config.apiUrl ?? '')
+  const reopen = webTransportReopen()
   const working = onFallback(id)
   const opened = currentOpenGeneration()
   const unchanged = () => live() && currentOpenGeneration() === opened && allowed()
@@ -326,6 +348,7 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
     // The move did not take on this link: back to what was working, unless something else was asked for since.
     if (!working || !unchanged()) return
     if (relayed) await activateCloudPrinter(o.printerId ?? id)
+    else if (reopen) await reopen()
     else if (before) await connectByAddress({ addrs: [new URL(before.apiUrl).hostname], label: before.name, printerId: o.printerId ?? id, isCurrent: unchanged })
   } finally {
     endOpen()
@@ -334,7 +357,8 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
 }
 
 export interface ConnectInPlaceOptions {
-  name: string, label: string, temporary?: boolean, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean,
+  /** The printer's secure name, or null for a printer that has none. */
+  name: string | null, label: string, temporary?: boolean, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean,
   /** The caller has another route to try: answer 'slow' when the name has not answered in its head start. */
   headStart?: boolean,
   /** The probe an earlier 'slow' answer left running. */
@@ -366,18 +390,72 @@ async function headStart (name: string, probe: Promise<SecureReach>, printerId: 
   return early
 }
 
+/** WebTransport has this long to itself when Muon3D can carry the printer, so a blocked one costs no noticeable time. */
+export const WT_BESIDE_MS = 1500
+
 /**
- * Connects Control to the printer over its secure name, in place. Call it straight from the click: the browser's
- * local-network question belongs to that gesture, and the probe is the first thing this does.
+ * The way without the name (KAN-9628): WebTransport to the address the service lists, beside a name that is still being
+ * asked (`probe`). 'name' when the name answered first; a result when this way settled it; null when it did not answer.
+ * The session is made before anything is torn down.
+ */
+async function overWebTransport (o: ConnectInPlaceOptions, id: string, target: WtTarget, probe: Promise<SecureReach> | null): Promise<InPlaceResult | 'name' | null> {
+  const dial = dialForOpen(id, target)
+  const closeLate = () => { dial.then(session => session?.close()).catch(() => {}) }
+  const carried = cloudState.printers.some(p => p.id.toLowerCase() === id.toLowerCase() && p.online)
+  const lan = carried ? within(dial, WT_BESIDE_MS) : dial
+  const named = probe && new Promise<'name'>(resolve => { probe.then(reach => { if (reach === 'reached') resolve('name') }, () => {}) })
+  const first = await (named ? Promise.race([lan, named]) : lan)
+  if (first === 'name' || !first) {
+    closeLate()
+    return first === 'name' ? 'name' : null
+  }
+  // Another open or a removal came while it was dialled, or this printer's session is in the middle of an upload or a
+  // print start: neither is broken into.
+  const stale = !!o.isCurrent && !o.isCurrent()
+  const mayTakeOver = () => !(openIs(id) && busy())
+  if (stale || !mayTakeOver()) {
+    first.close()
+    return { ok: false, why: stale ? 'stale' : 'failed' }
+  }
+  if (!await openOverWebTransport({ printerId: id, label: o.label, endpointId: o.endpointId }, target, undefined, first, o.temporary, mayTakeOver)) return null
+  asking.delete(id.toLowerCase())
+  return { ok: true }
+}
+
+/**
+ * The one secure way in on this network, in place: the printer's secure name, and beside it, once the name has had its
+ * head start (or at once for a printer with no name), WebTransport to its address (KAN-9628). Call it straight from the
+ * click: the browser's local-network question belongs to that gesture, and the probe is the first thing this does.
  */
 export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlaceResult> {
-  const instance = secureInstance(o.name, o.label, o.endpointId ?? o.printerId)
-  if (!instance) return { ok: false, why: 'bad-name' }
+  const instance = o.name ? secureInstance(o.name, o.label, o.endpointId ?? o.printerId) : null
+  const id = o.printerId ?? o.endpointId ?? null
+  // Not again for a probe handed back: it was tried beside that one.
+  let lan = id && !o.probe ? wtTargetById(id) : null
+  if (!instance) {
+    if (!lan || !id) return { ok: false, why: 'bad-name' }
+    if (onWebTransport(id)) return { ok: true }
+    const over = await overWebTransport(o, id, lan, null)
+    return over && over !== 'name' ? over : { ok: false, why: 'bad-name' }
+  }
   const started = Date.now()
-  const probe = o.probe ?? probeTwice(o.name)
-  const reach = o.headStart ? await headStart(o.name, probe, o.printerId ?? o.endpointId) : await probe
+  const probe = o.probe ?? probeTwice(o.name!)
+  let reach = o.headStart ? await headStart(o.name!, probe, id) : await probe
   // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
+  // The service's list may have landed during the head start. It is never waited for.
+  if (reach !== 'reached' && !lan && id && !o.probe) lan = wtTargetById(id)
+  if (reach !== 'reached' && lan && id) {
+    if (onWebTransport(id)) return { ok: true }
+    const over = await overWebTransport(o, id, lan, reach === null ? probe : null)
+    if (over === 'name') reach = 'reached'
+    else if (over) {
+      // A name that was only slow is still asked, and takes the printer back by #915's rule: it carries the camera.
+      if (over.ok && (reach === null || reach === 'late')) switchOverWhenAnswered(o, probe).catch(() => {})
+      return over
+    }
+    if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
+  }
   if (reach === null || (reach === 'late' && !o.probe)) switchOverWhenAnswered(o, probe).catch(() => {})
   if (reach === null) return { ok: false, why: 'slow', probe }
   if (reach === 'reached' && !o.switching) asking.delete((o.printerId ?? o.endpointId ?? '').toLowerCase())
@@ -389,9 +467,17 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   if (!activated && weak && activationState.error && !activationState.mismatch && !(o.isCurrent && !o.isCurrent())) {
     activated = await activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null)
   }
-  if (!activated) return { ok: false, why: 'failed' }
+  if (!activated) {
+    // The name answered and would not open: the way without it, unless another printer is at that name.
+    if (lan && id && !activationState.mismatch) {
+      const over = await overWebTransport(o, id, lan, null)
+      if (over && over !== 'name') return over
+    }
+    return { ok: false, why: 'failed' }
+  }
   // The secure name works again: a reload goes to it, not to the address used while it did not.
   rememberByAddress(o.printerId ?? o.endpointId, null)
+  forgetPlain(o.printerId ?? o.endpointId)
   if (!o.temporary) moveSavedTo(instance, o.endpointId ?? o.printerId)
   return { ok: true }
 }
@@ -452,7 +538,7 @@ async function openOverBluetooth (printerId: string, label: string, heard: Nearb
  * is no relay: this network, Bluetooth, the question. Never an address of the printer itself.
  */
 export async function openOnNetwork (o: {
-  name: string, label: string, printerId: string,
+  name: string | null, label: string, printerId: string,
   /** The line to show while only the slow secure name is left (KAN-9748). */
   onWaiting?: (line: string) => void
 }): Promise<OpenOnNetwork> {

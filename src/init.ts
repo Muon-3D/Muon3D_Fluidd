@@ -16,7 +16,7 @@ import sleep from './util/sleep'
 import { setAuxApiBasePath } from './aux_api/useAuxApi'
 import { resetSetupState } from './services/muon-setup/state'
 import { resetGates } from './services/gates/state'
-import { isManagedApiUrl } from './services/muon-cloud/origin'
+import { isManagedApiUrl, isTransportApiUrl } from './services/muon-cloud/origin'
 import { activeSlug, correctAddress, isActiveSlug, learnActiveIdentity } from './services/printer-pages'
 import { configureModelsTransport } from './services/library/transport'
 import { ownEndpoint } from './util/own-endpoint'
@@ -102,7 +102,7 @@ export const startingPrinter = async (
   answers: (apiUrl: string, timeout: number) => Promise<boolean> = answersWithin,
   identify: typeof verifyLocalIdentity = verifyLocalIdentity
 ): Promise<InstanceConfig | ApiConfig> => {
-  if (!own || isManagedApiUrl(active.apiUrl)) return active
+  if (!own || isTransportApiUrl(active.apiUrl)) return active
   const ownApi = Vue.$filters.getApiUrls(own)
   if (ownApi.apiUrl.replace(/\/+$/, '') === active.apiUrl.replace(/\/+$/, '')) return active
   const [lastAnswers, ownAnswers] = await Promise.all([
