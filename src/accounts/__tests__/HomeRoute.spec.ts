@@ -30,6 +30,18 @@ describe('accounts home route', () => {
     await at('/account')
   })
 
+  it.each([
+    ['signed in', () => oauth.withAccountToken.mockResolvedValue({})],
+    ['signed out', () => oauth.withAccountToken.mockRejectedValue(new Error('login_required'))]
+  ])('replaces / in the history when %s, so Back does not bounce', async (_, session) => {
+    session()
+    const added = vi.spyOn(window.history, 'pushState')
+    await open('/')
+    await vi.waitFor(() => expect(router.currentRoute.path).not.toBe('/legal/terms'))
+    expect(added).not.toHaveBeenCalled()
+    added.mockRestore()
+  })
+
   it('opens sign-in for a signed-out person', async () => {
     oauth.withAccountToken.mockRejectedValue(new Error('login_required'))
     await open('/')

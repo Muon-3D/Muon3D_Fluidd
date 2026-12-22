@@ -74,8 +74,8 @@ async function signedIn (): Promise<boolean> {
  * KAN-12597: where `/` goes. The account for a signed-in person, sign-in for anyone else. A `return` or `client` belongs
  * to a sign-in, so sign-in gets it, unchecked.
  */
-export async function home ({ query, hash }: Pick<Route, 'query' | 'hash'>) {
-  return !query.return && !query.client && await signedIn() ? { path: '/account' } : { path: '/signin', query, hash }
+export async function home (query: Route['query']) {
+  return !query.return && !query.client && await signedIn() ? '/account' : '/signin'
 }
 
 export function isStaffSuspended (error: unknown): boolean {

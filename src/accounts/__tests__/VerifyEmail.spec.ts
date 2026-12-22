@@ -68,7 +68,7 @@ it('shows the already-verified state on already: true', async () => {
   expect(wrapper.text()).toContain('Your email is verified')
   expect(wrapper.find('[data-tid="verify-email-already"]').text()).toBe('This email is already verified. Sign in to continue.')
   await wrapper.find('button').trigger('click')
-  expect(push).toHaveBeenCalledWith({ path: '/signin' })
+  expect(push).toHaveBeenCalledWith('/')
   wrapper.destroy()
 })
 
@@ -83,7 +83,7 @@ it('confirms the address, posts the token once and clears the address bar', asyn
   expect(wrapper.text()).toContain('Your email is verified')
   expect(wrapper.find('[data-tid="verify-email-done"]').text()).toContain('a@b.co')
   await wrapper.find('button').trigger('click')
-  expect(push).toHaveBeenCalledWith({ path: '/signin' })
+  expect(push).toHaveBeenCalledWith('/')
   wrapper.destroy()
 })
 
@@ -93,7 +93,7 @@ it('sends a finished address change to sign-in, since every session ended', asyn
   const { wrapper, push } = mountPage()
   await press(wrapper)
   await wrapper.find('button').trigger('click')
-  expect(push).toHaveBeenCalledWith({ path: '/signin' })
+  expect(push).toHaveBeenCalledWith('/')
   wrapper.destroy()
 })
 
@@ -134,7 +134,7 @@ it('says the address is taken on a 409, offers no retry and does not resend', as
   expect(wrapper.text()).not.toContain("didn't work")
   await wrapper.find('button').trigger('click')
   expect(calls).toHaveLength(1)
-  expect(push).toHaveBeenCalledWith({ path: '/signin' })
+  expect(push).toHaveBeenCalledWith('/')
   wrapper.destroy()
 })
 
@@ -209,10 +209,9 @@ it.each([
 
 it('keeps the token across a reload of the tab, never in the URL, and drops it once used', async () => {
   window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
-  const first = mountPage()
+  mountPage()
   expect(window.location.hash).toBe('')
-  first.wrapper.destroy()
-  // A reload: same tab, no fragment.
+  // A reload: same tab, no fragment. The browser drops the old page without unmounting it.
   const { wrapper } = mountPage()
   await flush()
   expect(window.location.href).not.toContain(TOKEN)
@@ -222,6 +221,14 @@ it('keeps the token across a reload of the tab, never in the URL, and drops it o
   expect(window.sessionStorage.length).toBe(0)
   wrapper.destroy()
   expect(mountPage().wrapper.find('[data-tid="verify-email-invalid"]').exists()).toBe(true)
+})
+
+it('drops the stored token when the page is left without using the link', () => {
+  window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
+  const { wrapper } = mountPage()
+  expect(window.sessionStorage.length).toBe(1)
+  wrapper.destroy()
+  expect(window.sessionStorage.length).toBe(0)
 })
 
 it('drops the stored token after a 400 too', async () => {

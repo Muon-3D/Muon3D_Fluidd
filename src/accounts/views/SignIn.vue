@@ -461,7 +461,7 @@ export default defineComponent({
     const canFinishProviderSignIn = vm.$router.getRoutes().some(route => route.name === 'SignInFinish')
     const client = ref<Awaited<ReturnType<typeof getClient>>>(null)
     const clientName = computed(() => client.value?.name ?? 'your MUON3D account')
-    const clientChecked = ref(!returnTo)
+    const clientChecked = ref(!returnTo || !clientId)
     const clientChecking = ref(false)
     const clientLookupFailed = ref(false)
     const providers = computed(() =>

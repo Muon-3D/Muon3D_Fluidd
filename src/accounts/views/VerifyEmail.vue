@@ -136,7 +136,7 @@ const headings: Record<Screen, string> = {
   server: 'Something went wrong on our side',
   taken: 'That address is already in use'
 }
-// Kept for a reload of this tab only (never in the URL), until the link is used or refused.
+// Kept for a reload of this tab only (never in the URL), until the link is used or refused, or the page is left.
 const STORED = 'muon-verify-email-token'
 function storedToken (): string {
   try { return emailTokenFromLocation(`#token=${window.sessionStorage.getItem(STORED) ?? ''}`) } catch { return '' }
@@ -215,6 +215,7 @@ export default defineComponent({
     onBeforeUnmount(() => {
       mounted = false
       token = ''
+      keepToken('')
     })
 
     async function resend () {
@@ -236,8 +237,10 @@ export default defineComponent({
       }
     }
 
+    // `/` finds out who is here: opening `/signin` would sign a signed-in person out first.
     function next () {
-      vm.$router.push({ path: '/signin' })
+      // The redirect from `/` rejects the push; where it ends up is right.
+      vm.$router.push('/')?.catch(() => {})
     }
 
     return { canResend, confirmed, headings, next, offlineCopy, resend, resending, resent, retry: run, run, screen, signedOut }
