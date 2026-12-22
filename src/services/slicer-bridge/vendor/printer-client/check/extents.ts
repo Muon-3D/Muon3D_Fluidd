@@ -9,15 +9,18 @@
 // NOT covered: what the printer's own macros do (PRINT_START, PRINT_END and the like). Their moves are not in the
 // file; they belong to the printer, which holds them to its own limits.
 // Read as Klipper reads it: G90/G91 (G91 makes E relative too), M82/M83, G92 (moves the numbers, not the head),
-// G28 (position unknown), G0 to G3 (arcs in the XY plane, by I and J). Anything that would make the numbers mean
-// something else is reported in `unread`, never guessed.
+// G28 (position unknown), G0 to G3 (arcs in the XY plane, by I and J). A command that is not G or M may be a macro
+// that moves the head: after one, a relative move or an arc starts somewhere unknown. Anything that would make the
+// numbers mean something else is reported in `unread`, never guessed.
 
 /** [minX, minY, maxX, maxY], mm, in the file's starting coordinates. */
 export type Extents = readonly [minX: number, minY: number, maxX: number, maxY: number];
 
 export interface PrintExtents {
-  /** What could be followed; null when nothing could. */
+  /** Where it prints; null when nothing could be followed. */
   bounds: Extents | null;
+  /** Where every move goes, travels too, and the line that goes furthest each way (in `bounds`' order). */
+  travel: { bounds: Extents; lines: Extents } | null;
   /** Why the file may go further than `bounds` says, in plain words; null when every move was followed. */
   unread: string | null;
 }
@@ -42,18 +45,28 @@ const isLetter = (byte: number) => byte >= 65 && byte <= 90;
 const isDigit = (byte: number) => byte >= 48 && byte <= 57;
 const code = (letter: string) => letter.charCodeAt(0);
 const X = code('X'), Y = code('Y'), E = code('E'), I = code('I'), J = code('J'), R = code('R');
+/** Commands that set things and move nothing. */
+const STILL = /^(SET_VELOCITY_LIMIT|SET_PRESSURE_ADVANCE|SET_GCODE_OFFSET|SET_FAN_SPEED|SET_HEATER_TEMPERATURE|SET_PRINT_STATS_INFO|EXCLUDE_OBJECT\w*)$/;
+/** G and M codes that are macros on a printer and park or probe: filament change, mesh and level. */
+const MOVING_G = new Set([29, 32]);
+const MOVING_M = new Set([125, 600, 601, 701, 702]);
 const TURN = 2 * Math.PI;
 const turn = (angle: number) => ((angle % TURN) + TURN) % TURN;
 
 class Reader {
   minX = Infinity; minY = Infinity; maxX = -Infinity; maxY = -Infinity;
   unread: string | null = null;
+  /** [minX, minY, maxX, maxY] of every move, and the line that set each. */
+  readonly moved = [Infinity, Infinity, -Infinity, -Infinity];
+  readonly movedAt = [0, 0, 0, 0];
   /** True once later numbers cannot be trusted at all. */
   stopped = false;
   line = 0;
   /** Where the head is (NaN: unknown), and what G92 added to the file's numbers. */
   private x = NaN; private y = NaN; private offsetX = 0; private offsetY = 0; private e = NaN;
   private absolute = true; private absoluteE = true; private xyPlane = true;
+  /** A macro may have moved the head since the file last said where this axis is. */
+  private staleX = false; private staleY = false;
   private readonly words = new Float64Array(26);
   private readonly bytes: Uint8Array;
 
@@ -67,6 +80,14 @@ class Reader {
     if (x > this.maxX) this.maxX = x;
     if (y < this.minY) this.minY = y;
     if (y > this.maxY) this.maxY = y;
+  }
+
+  private visit(x: number, y: number) {
+    const { moved, movedAt, line } = this;
+    if (x < moved[0]) { moved[0] = x; movedAt[0] = line; }
+    if (y < moved[1]) { moved[1] = y; movedAt[1] = line; }
+    if (x > moved[2]) { moved[2] = x; movedAt[2] = line; }
+    if (y > moved[3]) { moved[3] = y; movedAt[3] = line; }
   }
 
   /** The words of a command from `at` to `end`; absent ones are NaN. False when a word has no readable number. */
@@ -98,27 +119,41 @@ class Reader {
     const wx = this.word(X), wy = this.word(Y), we = this.word(E);
     let extruding = false;
     if (!Number.isNaN(we)) {
-      if (!this.absolute || !this.absoluteE) extruding = we > 0;
-      else {
+      if (!this.absolute || !this.absoluteE) {
+        extruding = we > 0;
+        this.e += we;
+      } else {
         extruding = !(we <= this.e);
         this.e = we;
       }
     }
-    const x0 = this.x, y0 = this.y;
-    const x1 = Number.isNaN(wx) ? x0 : this.absolute ? wx + this.offsetX : x0 + wx;
-    const y1 = Number.isNaN(wy) ? y0 : this.absolute ? wy + this.offsetY : y0 + wy;
+    const arc = g >= 2;
+    const hasX = !Number.isNaN(wx), hasY = !Number.isNaN(wy);
+    // A prime or retraction in place adds no position.
+    if (!arc && !hasX && !hasY) return;
+    const relativeFromMacro = !this.absolute && ((hasX && this.staleX) || (hasY && this.staleY));
+    if (relativeFromMacro || (arc && (this.staleX || this.staleY))) {
+      this.doubt('it moves from where a macro left the head, which the file does not say');
+    }
+    const x0 = !this.absolute && hasX && this.staleX ? NaN : this.x;
+    const y0 = !this.absolute && hasY && this.staleY ? NaN : this.y;
+    const x1 = !hasX ? x0 : this.absolute ? wx + this.offsetX : x0 + wx;
+    const y1 = !hasY ? y0 : this.absolute ? wy + this.offsetY : y0 + wy;
     this.x = x1;
     this.y = y1;
-    const arc = g >= 2;
-    // A prime or retraction in place adds no position.
-    if (!extruding || (!arc && Number.isNaN(wx) && Number.isNaN(wy))) return;
-    if (Number.isNaN(x0 + y0 + x1 + y1)) return this.doubt('it prints before the file says where the head is');
-    this.point(x0, y0);
-    this.point(x1, y1);
-    if (arc) this.arc(g === 3, x0, y0, x1, y1);
+    if (hasX) this.staleX = false;
+    if (hasY) this.staleY = false;
+    this.visit(x1, y1);
+    const known = !Number.isNaN(x0 + y0 + x1 + y1);
+    if (extruding) {
+      if (!known) return this.doubt('it prints before the file says where the head is');
+      this.point(x0, y0);
+      this.point(x1, y1);
+    }
+    if (arc && known) this.arc(g === 3, extruding, x0, y0, x1, y1);
   }
 
-  private arc(anticlockwise: boolean, x0: number, y0: number, x1: number, y1: number) {
+  private arc(anticlockwise: boolean, extruding: boolean, x0: number, y0: number, x1: number, y1: number) {
     const i = this.word(I), j = this.word(J);
     if (!this.absolute || !this.xyPlane || !Number.isNaN(this.word(R)) || (Number.isNaN(i) && Number.isNaN(j))) {
       return this.doubt('it has an arc that cannot be followed');
@@ -131,7 +166,9 @@ class Reader {
     const quarters = [[cx + radius, cy], [cx, cy + radius], [cx - radius, cy], [cx, cy - radius]];
     quarters.forEach(([x, y], quarter) => {
       const angle = quarter * Math.PI / 2;
-      if (turn(anticlockwise ? angle - from : from - angle) <= sweep) this.point(x, y);
+      if (turn(anticlockwise ? angle - from : from - angle) > sweep) return;
+      this.visit(x, y);
+      if (extruding) this.point(x, y);
     });
   }
 
@@ -147,10 +184,7 @@ class Reader {
       letter = upper(bytes[at]);
     }
     if (at >= end || letter === SEMI) return;
-    if (letter !== code('G') && letter !== code('M')) {
-      if (letter === code('S') || letter === code('R') || letter === code('F')) this.macro(at, end);
-      return;
-    }
+    if (letter !== code('G') && letter !== code('M')) return this.macro(at, end);
     let number = 0, next = at + 1;
     for (; next < end && isDigit(bytes[next]); next++) number = number * 10 + bytes[next] - 48;
     // No number, a sub-code (G29.1) or a macro's name (G29_PROBE).
@@ -158,6 +192,7 @@ class Reader {
     if (letter === code('M')) {
       if (number === 82) this.absoluteE = true;
       else if (number === 83) this.absoluteE = false;
+      else if (MOVING_M.has(number)) this.staleX = this.staleY = true;
     } else if (number <= 3) {
       if (!this.parse(next, end)) return this.doubt('it has a move with a number that cannot be read');
       this.move(number);
@@ -166,19 +201,20 @@ class Reader {
     else if (number === 17) this.xyPlane = true;
     else if (number === 18 || number === 19) this.xyPlane = false;
     else if (number === 20) this.stop('it is written in inches');
+    else if (MOVING_G.has(number)) this.staleX = this.staleY = true;
     else if (number === 28) {
       const comment = bytes.subarray(next, end).indexOf(SEMI);
       const axes = bytes.subarray(next, comment < 0 ? end : next + comment);
       const named = (axis: string) => axes.some(byte => upper(byte) === code(axis));
       const all = !named('X') && !named('Y') && !named('Z');
-      if (all || named('X')) { this.x = NaN; this.offsetX = 0; }
-      if (all || named('Y')) { this.y = NaN; this.offsetY = 0; }
+      if (all || named('X')) { this.x = NaN; this.offsetX = 0; this.staleX = false; }
+      if (all || named('Y')) { this.y = NaN; this.offsetY = 0; this.staleY = false; }
     } else if (number === 92) {
       if (!this.parse(next, end)) return this.stop('it resets the position with a number that cannot be read');
       let wx = this.word(X), wy = this.word(Y), we = this.word(E);
       if (Number.isNaN(wx) && Number.isNaN(wy) && Number.isNaN(we) && Number.isNaN(this.word(code('Z')))) wx = wy = we = 0;
       if (!Number.isNaN(we)) this.e = we;
-      if ((!Number.isNaN(wx) && Number.isNaN(this.x)) || (!Number.isNaN(wy) && Number.isNaN(this.y))) {
+      if ((!Number.isNaN(wx) && (Number.isNaN(this.x) || this.staleX)) || (!Number.isNaN(wy) && (Number.isNaN(this.y) || this.staleY))) {
         return this.stop('it renames a position the file never gave');
       }
       if (!Number.isNaN(wx)) this.offsetX = this.x - wx;
@@ -186,15 +222,17 @@ class Reader {
     }
   }
 
-  /** The few firmware commands in a file that change what its coordinates mean. */
+  /** A command that is not G or M: a few change what coordinates mean, most others may move the head. */
   private macro(at: number, end: number) {
     const text = new TextDecoder().decode(this.bytes.subarray(at, Math.min(end, at + 200))).split(';')[0].toUpperCase();
     const [name] = text.split(/\s/, 1);
     if (name === 'SET_GCODE_OFFSET') {
-      if (/\s[XY](_ADJUST)?\s*=\s*(?![+-]?0*\.?0*(\s|$))/.test(text)) this.stop('it shifts the G-code origin');
+      // X=0 cancels an offset the printer holds, which the reach was shifted by.
+      if (/\s[XY]\s*=|\s[XY]_ADJUST\s*=\s*(?![\s+-]*0*\.?0*(\s|$))/.test(text)) this.stop('it changes the G-code origin');
     } else if (name === 'RESTORE_GCODE_STATE' || name === 'SET_KINEMATIC_POSITION' || name === 'FORCE_MOVE') {
       this.stop(`it uses ${name}`);
     }
+    if (!STILL.test(name)) this.staleX = this.staleY = true;
   }
 }
 
@@ -215,8 +253,12 @@ export async function printExtents(bytes: Uint8Array, options: ExtentsOptions = 
     }
   }
   const found = Number.isFinite(reader.minX);
+  const [left, front, right, back] = reader.moved;
+  const [leftAt, frontAt, rightAt, backAt] = reader.movedAt;
   return {
     bounds: found ? [reader.minX, reader.minY, reader.maxX, reader.maxY] : null,
+    travel: Number.isFinite(left + front + right + back)
+      ? { bounds: [left, front, right, back], lines: [leftAt, frontAt, rightAt, backAt] } : null,
     unread: reader.unread ?? (found ? null : 'no printing moves were found in it'),
   };
 }

@@ -106,19 +106,21 @@ export function prePrintFacts(statusValue: unknown, spoolValue: unknown, online:
 const tidy = (mm: number) => Math.round(mm * 1000) / 1000;
 const textBox = (box: Extents) => `X ${tidy(box[0])} to ${tidy(box[2])}, Y ${tidy(box[1])} to ${tidy(box[3])} mm`;
 
-/** Each side the print passes the reach on, in plain words; rounded up, so a refusal never says 0 mm. */
-function overhangs(print: Extents, reach: Extents): string[] {
-  const sides = [
-    [reach[0] - print[0], 'wide at the left'], [print[2] - reach[2], 'wide at the right'],
-    [reach[1] - print[1], 'long at the front'], [print[3] - reach[3], 'long at the back'],
-  ] as const;
-  return sides.filter(([over]) => over > TOLERANCE_MM)
-    .map(([over, side]) => `${Math.ceil((over - 1e-6) * 10) / 10} mm too ${side}`);
+/** How far `box` passes `reach` on each side (left, right, front, back), and which of its four values does. */
+function overhangs(box: Extents, reach: Extents) {
+  return ([
+    { over: reach[0] - box[0], at: 0, side: 'left', wide: 'wide' }, { over: box[2] - reach[2], at: 2, side: 'right', wide: 'wide' },
+    { over: reach[1] - box[1], at: 1, side: 'front', wide: 'long' }, { over: box[3] - reach[3], at: 3, side: 'back', wide: 'long' },
+  ] as const).filter(({ over }) => over > TOLERANCE_MM);
 }
 
-function fitCheck({ bounds: print, unread }: PrintExtents, reach: Extents | null): Omit<PrePrintCheck, 'id' | 'label'> {
+/** Rounded up, so a message never says 0 mm. */
+const distance = (mm: number) => Math.ceil((mm - 1e-6) * 10) / 10;
+
+function fitCheck({ bounds: print, travel, unread }: PrintExtents, reach: Extents | null): Omit<PrePrintCheck, 'id' | 'label'> {
   const reached = reach ? `The printer reaches ${textBox(reach)}.` : 'This printer does not report how far it can reach.';
-  const over = print && reach ? overhangs(print, reach) : [];
+  const over = print && reach
+    ? overhangs(print, reach).map(({ over, side, wide }) => `${distance(over)} mm too ${wide} at the ${side}`) : [];
   if (print && over.length) {
     const listed = over.length > 1 ? `${over.slice(0, -1).join(', ')} and ${over[over.length - 1]}` : over[0];
     return {
@@ -126,11 +128,15 @@ function fitCheck({ bounds: print, unread }: PrintExtents, reach: Extents | null
       fix: 'Move or shrink the print and slice again, or choose a printer that reaches further.',
     };
   }
+  // A travel puts nothing on the bed, so it warns: the printer stops the print at a move it cannot make.
+  const outside = travel && reach ? overhangs(travel.bounds, reach).map(({ over, at, side }) =>
+    `Line ${travel.lines[at]} moves the head ${distance(over)} mm past the ${side} of the reach; the printer would stop the print there.`) : [];
   const covered = unread ? `Could not work out how far this print reaches: ${unread}.` : `The print covers ${textBox(print!)}.`;
-  const evidence = `${covered} ${reached}`;
-  return !unread && reach ? { state: 'pass', evidence, fix: '' }
+  const evidence = [...outside, covered, reached].join(' ');
+  return !unread && reach && !outside.length ? { state: 'pass', evidence, fix: '' }
     : { state: 'confirm', evidence, fix: 'Check that the print fits this printer, then confirm.' };
 }
+
 const materialName = (name: string) => name.trim().toUpperCase();
 
 export function evaluatePrePrint(requirements: PrePrintRequirements, facts: PrePrintFacts): PrePrintCheck[] {
