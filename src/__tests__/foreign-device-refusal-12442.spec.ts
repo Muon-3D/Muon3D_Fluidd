@@ -92,16 +92,19 @@ describe.each([401, 403])('a foreign device answers %i at the printer\'s old add
 })
 
 describe('the printer itself', () => {
-  it('that says who it is and refuses: that is "no access", as before', async () => {
+  // KAN-12536: the printer's own refusal of a request with no session is the printer's word, but not yet "no access":
+  // the caller tries the account first, and only that route's refusal is shown.
+  it('that says who it is and refuses: the caller is told, to try the account; nothing says "no access" yet', async () => {
     network = { [OLD]: 'ferret-refusing' }
     await expect(activateLocalPrinter(saved(), FERRET)).rejects.toMatchObject({ status: 403 })
-    expect(localSession.refused).toEqual({ apiUrl: OLD, printerId: FERRET })
+    expect(localSession.refused).toBeNull()
   })
 
-  it('whose own page this is may refuse without being asked who it is', async () => {
+  it('whose own page this is may refuse without being asked who it is (the refusal is the printer\'s own)', async () => {
     const own = 'http://192.168.1.10'
     network = { [own]: 403 }
-    await appInit({ ...saved(), apiUrl: own, socketUrl: 'ws://192.168.1.10/websocket' }, HOST)
-    expect(localSession.refused).toEqual({ apiUrl: own, printerId: FERRET })
+    const config = await appInit({ ...saved(), apiUrl: own, socketUrl: 'ws://192.168.1.10/websocket' }, HOST)
+    expect(config.localRefusal).toBe(true)
+    expect(localSession.refused).toBeNull()
   })
 })

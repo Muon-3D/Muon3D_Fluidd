@@ -386,16 +386,21 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
   // apiConfig could have empty strings, meaning we have no valid connection.
   await store.dispatch('init', { apiConfig, hostConfig, apiConnected })
 
-  // Replaced by a later switch while it loaded: that one owns the address.
-  if (!isCurrent()) return { apiConfig, hostConfig, apiConnected, apiAuthenticated }
+  // Replaced by a later switch while it loaded: that one owns the address. Its result is not read.
+  if (!isCurrent()) return { apiConfig, hostConfig, apiConnected, apiAuthenticated, localRefusal: false }
 
-  // A 403 on opening a local printer is different from the login (401) and a silent address.
-  // Managed sessions can have a working socket even when the database is owner-only.
   // Only the printer's own word counts: another device at its old address says nothing of anyone's access (KAN-12442).
-  localSession.refused = refused && !isManagedApiUrl(apiConfig.apiUrl) && await refusalIsIts(apiConfig.apiUrl, (apiConfig as InstanceConfig).endpointId)
-    ? { apiUrl: apiConfig.apiUrl, printerId: (apiConfig as InstanceConfig).endpointId ?? null }
-    : null
+  const localRefusal = refused && !isManagedApiUrl(apiConfig.apiUrl) && await refusalIsIts(apiConfig.apiUrl, (apiConfig as InstanceConfig).endpointId)
+  // Asking who answers takes time: a switch that replaced this one meanwhile owns the screen's refusal.
+  if (!isCurrent()) return { apiConfig, hostConfig, apiConnected, apiAuthenticated, localRefusal: false }
 
+  // KAN-12536: a 403 from a printer's own address is a request that carried no Muon3D session (Moonraker's own token
+  // is not one), so the printer cannot know who is asking: a Viewer on its network is refused there and still reaches
+  // it through the account. It is not "no access". The caller gets it as `localRefusal` and tries the account route;
+  // `localSession.refused` (what the connecting screen shows as "no access") is only ever set by a refusal of a
+  // request that carried the session (the account route, or the secure name's retry), and a new attempt clears it.
+  // Through Muon3D the database may be Owner-only while the socket works, so a refusal there says nothing either.
+  localSession.refused = null
   // After a switch, a page of the old printer becomes the same page of this
   // one: the address always names the printer shown.
   const nextRoute = routeAfterInit(router.currentRoute, { slug: activeSlug(), isActive: isActiveSlug })
@@ -407,5 +412,5 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
     learnActiveIdentity().then(() => correctAddress(router)).catch(() => {})
   }
 
-  return { apiConfig, hostConfig, apiConnected, apiAuthenticated }
+  return { apiConfig, hostConfig, apiConnected, apiAuthenticated, localRefusal }
 }

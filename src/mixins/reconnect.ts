@@ -107,9 +107,23 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
         return
       }
     }
+    // Read before the await: another open may change the active printer meanwhile.
+    const askedId = (this.activeInstance as { endpointId?: string | null } | undefined)?.endpointId
+    const askedUrl = this.activeInstance?.apiUrl
     const config = await appInit(this.activeInstance as never, this.$store.state.config.hostConfig)
     if (config.apiConfig.socketUrl && config.apiConnected && config.apiAuthenticated) {
       this.$socket.connect(config.apiConfig.socketUrl)
+    }
+    // KAN-12536: the printer's own 403 carried no session, so it is no "no access": the account may still hold the
+    // printer online. Only a refusal of that route, which carries the session, is shown as "no access".
+    const wanted = askedId
+    if (config.localRefusal && wanted && generation === currentOpenGeneration() && cloudState.printers.some(p => p.id === wanted && p.online)) {
+      const apiUrl = askedUrl
+      await activateCloudPrinter(wanted).catch(error => {
+        if (apiUrl && generation === currentOpenGeneration() && permissionRefused(error)) {
+          localSession.refused = { apiUrl, printerId: wanted }
+        }
+      })
     }
   }
 }
