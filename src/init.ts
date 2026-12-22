@@ -272,7 +272,7 @@ const getMoorakerDatabase = async (apiConfig: ApiConfig, namespace: string) => {
       // A printer on the network gets a time limit. One that is not there
       // used to hold the first paint for the operating system's own timeout.
       // A cloud printer's requests travel over Iroh, which has its own.
-      const options = isTransportApiUrl(apiConfig.apiUrl) ? {} : { timeout: STARTUP_REQUEST_TIMEOUT_MS }
+      const options = isManagedApiUrl(apiConfig.apiUrl) ? {} : { timeout: STARTUP_REQUEST_TIMEOUT_MS }
       const response = await httpClientActions.serverDatabaseItemGet(namespace, options)
 
       result.data = response.data.result.value

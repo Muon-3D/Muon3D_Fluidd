@@ -480,6 +480,8 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
   }
 }
 
+export const LAN_OPEN_TIMEOUT_MS = 45_000
+
 /**
  * KAN-9628: opens a printer on this network over WebTransport, as a LOCAL printer (not the account's relay): its
  * requests and socket travel through `connect()`'s session, and the page shows it as connected locally, encrypted, with
@@ -487,10 +489,37 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
  * `activateLocalPrinter` does; false leaves the reason in `activationState.error` and opens nothing.
  */
 export async function activateWebTransportPrinter (
-  o: { printerId: string, label: string, endpointId?: string | null, temporary?: boolean },
+  o: { printerId: string, label: string, endpointId?: string | null, temporary?: boolean, mayTakeOver?: () => boolean },
   connect: () => Promise<PrinterTransport & { addr?: string }>
 ): Promise<boolean> {
   const mine = ++generation
+  let session: PrinterTransport | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // As long as any local open (KAN-9446). Closing the session ends whatever still waits on it.
+  const timedOut = new Promise<false>(resolve => {
+    timer = setTimeout(() => {
+      if (mine === generation) {
+        activationState.error = `${o.label} didn't open within ${LAN_OPEN_TIMEOUT_MS / 1000} seconds.`
+        ++generation
+        if (session && current?.transport === session) releaseCurrent(o.printerId).catch(() => {})
+        localSession.instance = null
+      }
+      session?.close()
+      resolve(false)
+    }, LAN_OPEN_TIMEOUT_MS)
+  })
+  try {
+    return await Promise.race([openLanPrinter(o, async () => { const made = await connect(); session = made; return made }, mine), timedOut])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function openLanPrinter (
+  o: { printerId: string, label: string, endpointId?: string | null, temporary?: boolean, mayTakeOver?: () => boolean },
+  connect: () => Promise<PrinterTransport & { addr?: string }>,
+  mine: number
+): Promise<boolean> {
   const superseded = () => mine !== generation
   noteUserOpen(o.printerId, `wt:${o.printerId}`)
   activationState.switching = null
@@ -514,6 +543,8 @@ export async function activateWebTransportPrinter (
       return false
     }
     const connected = await oneAtATime(mine, async () => {
+      // Asked again at the last moment: something may have started while the session was set up.
+      if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
       Vue.$socket?.releaseTransportSocket(true)
       if (wantsBluetoothFor(o.printerId)) {
         leaveBluetoothRoute(o.printerId)
@@ -547,6 +578,9 @@ export async function activateWebTransportPrinter (
         if (config.localRefusal) throw new PrinterAccessRefused()
         return false
       }
+      // A printer that wants Moonraker's own login cannot be signed in to over this session (it carries no
+      // Authorization header): another way has to take it, not a login page that reloads for ever.
+      if (!config.apiAuthenticated) return false
       const socket = await opened.openWebSocket('/websocket')
       if (superseded()) {
         socket.close()
@@ -567,7 +601,10 @@ export async function activateWebTransportPrinter (
     // Replaced after it was bound: no successor has released it yet, and one may never come (a cancel).
     if (transport && current?.transport === transport && superseded()) await releaseCurrent(o.printerId)
     else if (transport && current?.transport !== transport) transport.close()
-    if (error instanceof SwitchSuperseded) return false
+    if (error instanceof SwitchSuperseded) {
+      if (current?.transport !== transport) transport?.close()
+      return false
+    }
     if (!superseded()) {
       if (current?.transport === transport) await releaseCurrent()
       localSession.instance = null

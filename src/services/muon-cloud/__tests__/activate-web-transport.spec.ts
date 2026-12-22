@@ -182,3 +182,25 @@ describe('which printer answered', () => {
     expect(init.appInit).not.toHaveBeenCalled()
   })
 })
+
+describe('an open that cannot finish', () => {
+  it('gives up after 45 s, closing the session, so the next way can be tried', async () => {
+    vi.useFakeTimers()
+    init.appInit.mockReturnValue(new Promise(() => {}))
+    const t = transport()
+    const open = activateWebTransportPrinter(boxwood, async () => t as any)
+    await vi.advanceTimersByTimeAsync(46_000)
+    expect(await open).toBe(false)
+    expect(t.close).toHaveBeenCalled()
+    expect(localSession.instance).toBeNull()
+    vi.useRealTimers()
+  })
+
+  it('a printer that wants Moonraker\'s own login is not opened: it cannot be signed in to over this session', async () => {
+    init.appInit.mockResolvedValue({ ...loaded(), apiAuthenticated: false })
+    const t = transport()
+    expect(await activateWebTransportPrinter(boxwood, async () => t as any)).toBe(false)
+    expect(t.openWebSocket).not.toHaveBeenCalled()
+    expect(localSession.instance).toBeNull()
+  })
+})
