@@ -353,11 +353,13 @@ export default class NewPrinter extends Vue {
     return this.heardNow() ? [{ id: 'bluetooth', label: USE_BLUETOOTH }] : []
   }
 
-  /** Whether the LAN address still answers as the printer this link is for. */
-  checkPrinter = async (): Promise<boolean> => {
-    if (this.route?.kind !== 'lan') return false
+  /** Who answers where the password would go. The page's own origin is the printer that served it. */
+  checkPrinter = async (): Promise<'match' | 'mismatch' | 'unknown'> => {
+    if (this.route?.kind === 'origin') return this.mismatch ? 'mismatch' : 'match'
+    if (this.route?.kind !== 'lan') return 'unknown'
     const suffix = await readIdentity(this.route.origin, { fetchImpl: (url, init) => lanFetch(url, { ...init, redirect: 'error' }) })
-    return sameSuffix(suffix, this.id)
+    if (!suffix) return 'unknown'
+    return sameSuffix(suffix, this.id) ? 'match' : 'mismatch'
   }
 
   created () {

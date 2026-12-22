@@ -517,7 +517,7 @@ describe('S0 and unavailable (KAN-9496)', () => {
 describe('a Wi-Fi password this page cannot send encrypted (KAN-12698)', () => {
   beforeEach(() => { setupState.state = copy(networkPhone) })
 
-  const open = async (check?: () => Promise<boolean>) => {
+  const open = async (check?: () => Promise<'match' | 'mismatch' | 'unknown'>) => {
     const fake = fakeClient()
     ;(fake.client as any).sendsPlain = () => true
     const wrapper = mount(fake.client)
@@ -539,7 +539,7 @@ describe('a Wi-Fi password this page cannot send encrypted (KAN-12698)', () => {
   })
 
   it('"Send anyway" sends once with the yes, and the next join asks again', async () => {
-    const { vm, join, posts } = await open(async () => true)
+    const { vm, join, posts } = await open(async () => 'match')
     await join()
     await Promise.all([vm.sendPlainly(), vm.sendPlainly()])
     expect(posts).toHaveLength(1)
@@ -549,9 +549,19 @@ describe('a Wi-Fi password this page cannot send encrypted (KAN-12698)', () => {
     expect(posts).toHaveLength(1)
   })
 
-  it('sends nothing when the address is no longer this printer', async () => {
-    const { vm, join, posts } = await open(async () => false)
+  it('says before the yes that the printer could not be confirmed', async () => {
+    const { vm, join, posts } = await open(async () => 'unknown')
     await join()
+    expect(vm.plainAsk.unconfirmed).toBe(true)
+    await vm.sendPlainly()
+    expect(posts).toHaveLength(1)
+  })
+
+  it('sends nothing when the address is no longer this printer', async () => {
+    let found: 'match' | 'mismatch' = 'match'
+    const { vm, join, posts } = await open(async () => found)
+    await join()
+    found = 'mismatch'
     await vm.sendPlainly()
     expect(posts).toEqual([])
     expect(vm.writeError).toContain('The password was not sent.')

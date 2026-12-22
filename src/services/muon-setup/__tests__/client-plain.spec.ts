@@ -37,6 +37,16 @@ describe('a Wi-Fi password to a plain address', () => {
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
+  it("on the printer's own http page it is asked about too, and other writes go as before", async () => {
+    vi.stubGlobal('location', new URL(`${ORIGIN}/setup`))
+    const client = createSetupClient({ origin: ORIGIN, href: `${ORIGIN}/setup`, fetchImpl })
+    expect(client.sendsPlain()).toBe(true)
+    await client.post('network', BODY, { plainConfirmed: true })
+    expect(fetchImpl.mock.calls[0][1]).toMatchObject({ redirect: 'error' })
+    await client.post('remote', { claim: 'x' })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
   it('over Bluetooth there is nothing to ask', () => {
     expect(createSetupClient({ transport: { fetch: vi.fn() } }).sendsPlain()).toBe(false)
   })

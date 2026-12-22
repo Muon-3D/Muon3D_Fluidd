@@ -14,6 +14,7 @@
  */
 import { applyState, setConnection, setupState, undecidedExpired } from './state'
 import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
+import { unencrypted } from '@/services/wifi/plain-send'
 import { isUndecidedState, settleIntervalFor } from './types'
 import type { NetworksResult, SetupError, SetupOptions, SetupResult, SetupState, StepId } from './types'
 
@@ -150,7 +151,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   let rpcId = 0
 
   const visible = () => doc.visibilityState !== 'hidden'
-  const sendsPlain = () => !options.transport && plainAddress(origin)
+  const sendsPlain = () => !options.transport && unencrypted(origin)
 
   const request = async (path: string, init: RequestInit = {}, timeoutMs = WRITE_TIMEOUT_MS) => {
     const controller = new AbortController()
@@ -317,9 +318,10 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     // A secret goes to a plain address from an https page (KAN-12442) only as the Wi-Fi password the person was just
     // asked about (KAN-12698): that one request, with no sign-in and no redirect.
     let plain: RequestInit = {}
-    if (sendsPlain() && carriesSecret(payload)) {
-      if (!(opts.plainConfirmed && fullPath === `${SETUP_PATH}/network`)) throw new SetupHttpError(403, PLAIN_NO_SECRETS)
-      plain = { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }
+    if (!options.transport && carriesSecret(payload)) {
+      const confirmed = !!opts.plainConfirmed && fullPath === `${SETUP_PATH}/network`
+      if (plainAddress(origin) && !confirmed) throw new SetupHttpError(403, PLAIN_NO_SECRETS)
+      if (confirmed && sendsPlain()) plain = { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }
     }
     let json: unknown
     try {

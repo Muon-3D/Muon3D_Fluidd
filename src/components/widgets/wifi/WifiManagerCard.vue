@@ -212,9 +212,9 @@
               v-if="scanState !== 'loading'"
               type="button"
               class="cbtn cbtn--sm"
-              :disabled="fetching || toggling || joining"
+              :disabled="toggling || joining"
               data-tid="wifi-retry"
-              @click="fetchDevices(true)"
+              @click="retryList"
             >
               Try again
             </button>
@@ -317,9 +317,9 @@
           v-if="scanState !== 'loading'"
           type="button"
           class="cbtn cbtn--sm"
-          :disabled="fetching || toggling || joining"
+          :disabled="toggling || joining"
           data-tid="wifi-retry"
-          @click="fetchDevices(true)"
+          @click="retryList"
         >
           Try again
         </button>
@@ -506,6 +506,8 @@
       v-if="plainAsk"
       :printer="printerLabel"
       :blocked="plainAsk.blocked"
+      :unconfirmed="plainAsk.unconfirmed"
+      :return-to="opener"
       @send="sendPlainly"
       @cancel="plainAsk = null"
     />
@@ -531,8 +533,7 @@ import { remoteWarningKind } from '@/services/wifi/route-warning'
 import { setWifiCurrent } from '@/services/wifi/current'
 import type { ManagedNetworkProblem } from '@/services/wifi/network-route'
 import { EventBus } from '@/eventBus'
-import { plainAddress } from '@/services/printer-credentials'
-import { browserForbidsPlain, postPlain } from '@/services/wifi/plain-send'
+import { browserForbidsPlain, postPlain, unconfirmedText, unencrypted } from '@/services/wifi/plain-send'
 import { DIFFERENT_PRINTER_LINE, verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { moonrakerErrorMessage } from '@/store/protection/helpers'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
@@ -570,6 +571,11 @@ const HIDDEN_NAME = 'Hidden network'
 export const SCAN_DEADLINE_MS = 45_000
 /** On the printer's own network a join may wait this long behind a slow scan, so the scan is given longer. */
 const LAN_SCAN_DEADLINE_MS = 75_000
+/** The saved-networks read is a label on rows already shown: it is given up on sooner. */
+export const SAVED_DEADLINE_MS = 15_000
+
+/** A join this card decided not to send; the message is for the person. */
+class NotSent extends Error {}
 
 type AggWifi = DeviceWifi & { chanList?: string; freqList?: string }
 /** A scanned network, or a name typed by hand. */
@@ -618,7 +624,9 @@ export default class WifiManagerCard extends Vue {
   manualName = ''
   manualError: string | null = null
   /** A join waiting for "send without encryption?" (KAN-12698). Dropped with the answer: the yes is never kept. */
-  plainAsk: { body: JoinBody, url: string, printer: string, blocked: boolean } | null = null
+  plainAsk: { body: JoinBody, url: string, printer: string, blocked: boolean, unconfirmed: boolean } | null = null
+  /** What opened the join, to give the focus back to. */
+  opener: HTMLElement | null = null
   /** What the last scan came to (KAN-12699): 'loading' until one is answered or fails. */
   scanState: 'loading' | 'answered' | 'failed' = 'loading'
   /** Why the typed password can't be sent; null when it can. */
@@ -890,7 +898,8 @@ export default class WifiManagerCard extends Vue {
     const onPrinter = this.onPrinterNow()
     if (this.powered === false || this.toggling || this.fetching || this.locked || this.joining || this.joinCheck?.phase === 'checking') return
     this.fetching = true
-    if (force || this.scanState === 'failed') this.scanState = 'loading'
+    // A poll after a failure leaves what is said alone, so it neither flickers nor is read out again.
+    if (force) this.scanState = 'loading'
     try {
       const scan = () => this.aux(() => withDeadline(this.auxApi.wifi.wifiScanWifiScanGet(true, force ? { params: { force: true } } : undefined), this.remote ? SCAN_DEADLINE_MS : LAN_SCAN_DEADLINE_MS), { delays: SCAN_BUSY_DELAYS_MS })
       const res = await (force ? scan() : readScan(this.nmcliPrinter, this.ownerForPrinter(), scan))
@@ -908,9 +917,6 @@ export default class WifiManagerCard extends Vue {
         this.settleJoin(lost.ssid, (res.data.find(n => n.in_use)?.ssid || '').trim())
       }
 
-      await this.updateKnownSsids()
-      if (!onPrinter() || revision !== this.revision) return
-
       // —— CHANGED: “first-come” ordering now tracked by SSID (after grouping) ——
       const groups = this.groupedNetworks // NEW
       const current = new Set(groups.map(g => g.ssid)) // NEW
@@ -922,6 +928,9 @@ export default class WifiManagerCard extends Vue {
       }
       this.wifiOrder = this.wifiOrder.filter(ssid => current.has(ssid))
       // ————————————————————————————————————————————————————————————————
+
+      // Which of them are saved comes after: a slow or lost answer must not hold the list back (KAN-12699).
+      await this.updateKnownSsids()
     } catch (e: any) {
       if (!onPrinter() || revision !== this.revision) return
       if (isBusy(e) || isDropped(e)) {
@@ -956,7 +965,7 @@ export default class WifiManagerCard extends Vue {
     useWifiProbeFor(`${this.remote ? 'remote' : 'local'} ${this.auxApi.basePath?.() ?? ''} ${cloudState.activePrinterId ?? ''}`)
     if (!wifiProbe.savedUnsupported) {
       try {
-        const res = await this.aux(() => this.auxApi.wifi.wifiSavedWifiSavedGet())
+        const res = await this.aux(() => withDeadline(this.auxApi.wifi.wifiSavedWifiSavedGet(), SAVED_DEADLINE_MS))
         if (!onPrinter() || revision !== this.revision) return
         this.knownSsids = new Set((res.data || []).map(p => (p.name || '').trim()))
         return
@@ -971,7 +980,7 @@ export default class WifiManagerCard extends Vue {
       if (!ssid || this.knownSsids.has(ssid) || wifiProbe.asked.has(ssid)) continue
       wifiProbe.asked.add(ssid)
       try {
-        await this.aux(() => this.auxApi.wifi.getDetailsWifiShowGet(ssid))
+        await this.aux(() => withDeadline(this.auxApi.wifi.getDetailsWifiShowGet(ssid), SAVED_DEADLINE_MS))
         if (!onPrinter() || revision !== this.revision) return
         this.knownSsids = new Set(this.knownSsids).add(ssid)
       } catch (e: any) {
@@ -1096,6 +1105,7 @@ export default class WifiManagerCard extends Vue {
     if (network.in_use) {
       this.openMenu(network.ssid) // CHANGED (was network.bssid)
     } else {
+      this.rememberOpener()
       this.selectedNetwork = network
       // Always ask first. From the LAN, the printer leaves the network this
       // page reaches it on. On the hotspot it shares one radio, so joining a
@@ -1104,7 +1114,21 @@ export default class WifiManagerCard extends Vue {
     }
   }
 
+  /** "Try again": a scan already running answers it. */
+  retryList () {
+    if (this.fetching) {
+      this.scanState = 'loading'
+      return
+    }
+    return this.fetchDevices(true)
+  }
+
+  private rememberOpener () {
+    this.opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  }
+
   openManualDialog () {
+    this.rememberOpener()
     this.manualName = ''
     this.manualError = null
     this.showManualDialog = true
@@ -1180,18 +1204,35 @@ export default class WifiManagerCard extends Vue {
     // An open network takes no password, whatever was typed for another one.
     const body: JoinBody = { ssid, password: (!sec || sec.includes('open')) ? undefined : (this.password || undefined) }
     // A typed name that a scan did not list may be one the network does not broadcast.
-    if (typed && this.scanState === 'answered' && !this.wifi_available_networks.some(n => n.ssid === ssid)) body.hidden = true
+    if (typed && !this.wifi_available_networks.some(n => n.ssid === ssid)) body.hidden = true
     this.password = ''
     this.passwordError = null
     this.showPasswordDialog = false
     // A password over a connection that is not encrypted: ask first, every time (KAN-12698). Over Bluetooth or Muon3D
     // the request is encrypted whatever address the Aux client still holds.
     const base = this.auxApi.basePath?.()
-    if (body.password && !this.remote && plainAddress(base)) {
-      this.plainAsk = { body, url: `${base}/wifi/connect`, printer: this.nmcliPrinter, blocked: browserForbidsPlain() }
+    if (body.password && !this.remote && unencrypted(base)) {
+      const url = new URL(`${base}/wifi/connect`, window.location.href).href
+      const printer = this.nmcliPrinter
+      const blocked = browserForbidsPlain()
+      const verdict = blocked ? 'match' : await this.whoIsAt(url)
+      if (this.destroyed || this.remote || this.nmcliPrinter !== printer || this.auxApi.basePath?.() !== base) return
+      if (verdict === 'mismatch' || verdict === 'refused') {
+        EventBus.$emit(`${DIFFERENT_PRINTER_LINE} The password was not sent.`, { type: 'error', timeout: 8000 })
+        return
+      }
+      this.plainAsk = { body, url, printer, blocked, unconfirmed: verdict !== 'match' }
       return
     }
     await this.join(body, () => this.auxApi.wifi.wifiConnectWifiConnectPost(body))
+  }
+
+  /** Who answers where a password would go. The page's own origin is the printer that served it. */
+  private async whoIsAt (url: string) {
+    const origin = new URL(url).origin
+    if (origin === window.location.origin) return 'match'
+    const instance = this.$store.getters['config/getCurrentInstance'] as { endpointId?: string } | null | undefined
+    return (await verifyLocalIdentity(origin, [instance?.endpointId])).verdict
   }
 
   /** The person said "Send anyway": this one join goes out, once, to the printer the question was about. */
@@ -1199,17 +1240,19 @@ export default class WifiManagerCard extends Vue {
     const ask = this.plainAsk
     this.plainAsk = null
     if (!ask || ask.blocked) return
-    const same = () => !this.destroyed && !this.remote && this.nmcliPrinter === ask.printer && `${this.auxApi.basePath?.()}/wifi/connect` === ask.url
+    const same = () => !this.destroyed && !this.remote && this.nmcliPrinter === ask.printer &&
+      new URL(`${this.auxApi.basePath?.()}/wifi/connect`, window.location.href).href === ask.url
     if (!same()) return
-    // An address can become another printer's while the question is open.
-    const instance = this.$store.getters['config/getCurrentInstance'] as { endpointId?: string } | null | undefined
-    const { verdict } = await verifyLocalIdentity(new URL(ask.url).origin, [instance?.endpointId])
-    if (!same()) return
-    if (verdict === 'mismatch' || verdict === 'refused') {
-      EventBus.$emit(`${DIFFERENT_PRINTER_LINE} The password was not sent.`, { type: 'error', timeout: 8000 })
-      return
+    // Asked again here, in the join's turn and right before the send: a scan ahead of it may take a long time,
+    // and an address can become another printer's meanwhile.
+    const send = async () => {
+      const verdict = await this.whoIsAt(ask.url)
+      if (verdict === 'mismatch' || verdict === 'refused') throw new NotSent(`${DIFFERENT_PRINTER_LINE} The password was not sent.`)
+      if (verdict !== 'match' && !ask.unconfirmed) throw new NotSent(`${unconfirmedText(this.printerLabel)} The password was not sent.`)
+      if (!same()) throw new NotSent('Control moved to another connection. The password was not sent.')
+      return postPlain(ask.url, ask.body)
     }
-    await this.join(ask.body, () => postPlain(ask.url, ask.body), [])
+    await this.join(ask.body, send, [])
   }
 
   private async join (body: JoinBody, send: () => Promise<{ data?: unknown }>, delays?: number[]) {
@@ -1244,6 +1287,11 @@ export default class WifiManagerCard extends Vue {
       if (stale()) return
       this.joining = false
       if (isDropped(err)) return
+      if (err instanceof NotSent) {
+        EventBus.$emit(err.message, { type: 'error', timeout: 8000 })
+        this.startPolling()
+        return
+      }
       if (linkDropped(err)) {
         await this.settleDroppedJoin(ssid, previous, sentAt, stale)
         return

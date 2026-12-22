@@ -200,6 +200,7 @@
         :printer="name"
         :ways="encryptedWays"
         :blocked="plainAsk.blocked"
+        :unconfirmed="plainAsk.unconfirmed"
         @way="takeWay"
         @send="sendPlainly"
         @cancel="cancelPlain"
@@ -770,8 +771,10 @@ import { frameSteps, previousStep } from '@/services/muon-setup/steps'
 import { setLocal, setupState } from '@/services/muon-setup/state'
 import type { LinkState, SetupNetwork, SetupResult, SetupState, StepId } from '@/services/muon-setup/types'
 import { joinErrorCopy, validPsk, writeErrorCopy } from '@/services/muon-setup/wifiCopy'
-import { browserForbidsPlain, type EncryptedWay } from '@/services/wifi/plain-send'
+import { browserForbidsPlain, unconfirmedText, type EncryptedWay } from '@/services/wifi/plain-send'
 import SetupStepCard from './SetupStepCard.vue'
+
+export type PrinterCheck = 'match' | 'mismatch' | 'unknown'
 
 type RemoteMode = 'local' | 'cloud' | 'later'
 
@@ -813,12 +816,13 @@ export default class SetupWifiSteps extends Vue {
   @Prop({ type: Array, default: () => [] })
   readonly encryptedWays!: EncryptedWay[]
 
-  /** Asked just before a plain send: is the address still this printer's? */
+  /** Asked before a plain send, and again right before it. Without one the page's own printer is meant. */
   @Prop({ type: Function, default: null })
-  readonly checkPrinter!: (() => Promise<boolean>) | null
+  readonly checkPrinter!: (() => Promise<PrinterCheck>) | null
 
   /** A join waiting for "send without encryption?". Dropped with the answer: the yes is never kept. */
-  plainAsk: { network: SetupNetwork, psk: string, blocked: boolean } | null = null
+  plainAsk: { network: SetupNetwork, psk: string, blocked: boolean, unconfirmed: boolean } | null = null
+  private checking = false
 
   private autoStarted = false
   private gone = false
@@ -1208,8 +1212,19 @@ export default class SetupWifiSteps extends Vue {
     this.passwordError = null
     // A password this page cannot send encrypted: ask first, every time (KAN-12698).
     if (this.needsPassword(n) && this.client.sendsPlain?.()) {
+      if (this.checking) return
+      this.checking = true
+      const client = this.client
+      const blocked = browserForbidsPlain()
+      const found = blocked ? 'match' : await this.whoIsThere()
+      this.checking = false
+      if (this.gone || client !== this.client) return
       this.password = ''
-      this.plainAsk = { network: n, psk, blocked: browserForbidsPlain() }
+      if (found === 'mismatch') {
+        this.writeError = this.notSent(found)
+        return
+      }
+      this.plainAsk = { network: n, psk, blocked, unconfirmed: found !== 'match' }
       return
     }
     await this.sendJoin(n, psk)
@@ -1230,13 +1245,22 @@ export default class SetupWifiSteps extends Vue {
     this.plainAsk = null
     if (!ask || ask.blocked) return
     const client = this.client
-    const same = this.checkPrinter ? await this.checkPrinter().catch(() => false) : true
+    const found = await this.whoIsThere()
     if (this.gone || client !== this.client) return
-    if (!same) {
-      this.writeError = `${this.name} no longer answers at this address. The password was not sent.`
+    if (found === 'mismatch' || (found !== 'match' && !ask.unconfirmed)) {
+      this.writeError = this.notSent(found)
       return
     }
     await this.sendJoin(ask.network, ask.psk, { plainConfirmed: true })
+  }
+
+  private whoIsThere (): Promise<PrinterCheck> {
+    return this.checkPrinter ? this.checkPrinter().catch(() => 'unknown' as const) : Promise.resolve('match')
+  }
+
+  private notSent (found: PrinterCheck): string {
+    const why = found === 'mismatch' ? 'This address now reaches a different printer.' : unconfirmedText(this.name)
+    return `${why} The password was not sent.`
   }
 
   private async sendJoin (n: SetupNetwork, psk: string, opts?: PostOptions) {

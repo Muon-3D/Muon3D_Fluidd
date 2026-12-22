@@ -100,6 +100,7 @@ describe('a Wi-Fi password over a connection that is not encrypted', () => {
     expect(init.headers).toEqual({ 'Content-Type': 'application/json' })
     expect(JSON.parse(init.body)).toEqual({ ssid: 'Example net', password: PASSWORD })
     expect(identity).toHaveBeenCalledWith('http://192.0.2.10', ['aa11'])
+    expect(identity).toHaveBeenCalledTimes(2)
     expect(wifiConnect).not.toHaveBeenCalled()
     expect(JSON.stringify(emit.mock.calls)).not.toContain(PASSWORD)
   })
@@ -131,9 +132,26 @@ describe('a Wi-Fi password over a connection that is not encrypted', () => {
     expect(fetched).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['mismatch', 'refused'])('sends nothing when the address answers as "%s"', async verdict => {
+  it.each(['mismatch', 'refused'])('asks nothing when the address already answers as "%s"', async verdict => {
     identity.mockResolvedValue({ verdict })
     const { card } = await join()
+    expect(card.plainAsk).toBeNull()
+    expect(fetched).not.toHaveBeenCalled()
+    expect(emit.mock.calls[0][0]).toContain('The password was not sent.')
+  })
+
+  it('says before the yes that the printer could not be confirmed', async () => {
+    identity.mockResolvedValue({ verdict: 'unknown' })
+    const { card } = await join()
+    expect(card.plainAsk.unconfirmed).toBe(true)
+    await card.sendPlainly()
+    expect(fetched).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['mismatch', 'unknown'])('sends nothing when it answers as "%s" right before the send', async verdict => {
+    const { card } = await join()
+    expect(card.plainAsk.unconfirmed).toBe(false)
+    identity.mockResolvedValue({ verdict })
     await card.sendPlainly()
     expect(fetched).not.toHaveBeenCalled()
     expect(emit.mock.calls[0][0]).toContain('The password was not sent.')
@@ -144,6 +162,14 @@ describe('a Wi-Fi password over a connection that is not encrypted', () => {
     basePath.mockReturnValue('http://192.0.2.99/server/aux')
     await card.sendPlainly()
     expect(fetched).not.toHaveBeenCalled()
+  })
+
+  it("asks on the printer's own http page too", async () => {
+    vi.stubGlobal('location', new URL('http://printer.example.test/'))
+    basePath.mockReturnValue('http://printer.example.test/server/aux')
+    const { card } = await join()
+    expect(card.plainAsk).toMatchObject({ unconfirmed: false })
+    expect(wifiConnect).not.toHaveBeenCalled()
   })
 
   it('a network with no password needs no question', async () => {

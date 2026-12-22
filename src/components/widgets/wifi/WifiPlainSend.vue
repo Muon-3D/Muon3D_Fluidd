@@ -3,6 +3,8 @@
     :printer="printer"
     :ways="ways"
     :blocked="blocked"
+    :unconfirmed="unconfirmed"
+    :return-to="returnTo"
     @way="take"
     @send="$emit('send')"
     @cancel="$emit('cancel')"
@@ -15,6 +17,7 @@ import PlainSendDialog from './PlainSendDialog.vue'
 import PrinterEntriesMixin, { routeButtonsOf } from '@/mixins/printer-entries'
 import { openOnNetwork } from '@/services/muon-cloud/connect-in-place'
 import { mayTrySecureName, reachSecureName, secureNameOf } from '@/services/secure-origin/hosted'
+import { findSecureOrigin, secureUrl } from '@/services/secure-origin'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { EventBus } from '@/eventBus'
 import { USE_BLUETOOTH, USE_SECURE_ADDRESS, type EncryptedWay } from '@/services/wifi/plain-send'
@@ -31,8 +34,17 @@ export default class WifiPlainSend extends Mixins(PrinterEntriesMixin) {
   @Prop({ type: Boolean })
   readonly blocked!: boolean
 
+  @Prop({ type: Boolean })
+  readonly unconfirmed!: boolean
+
+  @Prop({ default: null })
+  readonly returnTo!: HTMLElement | null
+
   /** The printer's secure name, once this browser has reached it. */
   secureName: string | null = null
+
+  /** On the printer's own http page: its secure address, proven to answer this browser. */
+  secureOrigin: string | null = null
 
   get entry (): DirectoryEntry | null {
     const d = this.directory
@@ -45,12 +57,16 @@ export default class WifiPlainSend extends Mixins(PrinterEntriesMixin) {
 
   get ways (): EncryptedWay[] {
     const ways: EncryptedWay[] = []
-    if (this.secureName) ways.push({ id: 'secure', label: USE_SECURE_ADDRESS })
+    if (this.secureName || this.secureOrigin) ways.push({ id: 'secure', label: USE_SECURE_ADDRESS })
     if (this.bluetooth) ways.push({ id: 'bluetooth', label: USE_BLUETOOTH })
     return ways
   }
 
   async created () {
+    if (window.location.protocol === 'http:') {
+      this.secureOrigin = await findSecureOrigin().catch(() => null)
+      return
+    }
     const e = this.entry
     if (!e?.cloud || !mayTrySecureName()) return
     const name = secureNameOf(e.cloud) ?? secureNameOf({ secure_name: e.beside?.secureName })
@@ -63,6 +79,10 @@ export default class WifiPlainSend extends Mixins(PrinterEntriesMixin) {
     const bluetooth = this.bluetooth
     const name = this.secureName
     this.$emit('cancel')
+    if (way === 'secure' && this.secureOrigin) {
+      window.location.assign(secureUrl(this.secureOrigin))
+      return
+    }
     if (!e) return
     const failed = () => EventBus.$emit(`Couldn't connect to ${this.printer} that way.`, { type: 'error', timeout: 8000 })
     try {

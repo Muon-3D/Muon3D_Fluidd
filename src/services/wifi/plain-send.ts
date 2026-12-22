@@ -12,7 +12,8 @@ export const PLAIN_SEND_TITLE = 'Send the Wi-Fi password without encryption?'
 export const plainSendText = (printer: string): string =>
   `This connection to ${printer} isn't encrypted. Someone on this network could read the Wi-Fi password.`
 export const PLAIN_SEND_ANYWAY = 'Send anyway'
-export const PLAIN_SEND_BLOCKED = "This browser won't send it over this connection. Use Bluetooth or the printer's own screen."
+export const PLAIN_SEND_BLOCKED = "This browser won't send it over this connection. Use Chrome or Edge on a computer, or the printer's own screen."
+export const unconfirmedText = (printer: string): string => `Control couldn't confirm this is ${printer}.`
 export const USE_BLUETOOTH = 'Use Bluetooth instead'
 export const USE_SECURE_ADDRESS = 'Use the secure address instead'
 
@@ -20,6 +21,20 @@ export const USE_SECURE_ADDRESS = 'Use the secure address instead'
 export interface EncryptedWay {
   id: string
   label: string
+}
+
+/**
+ * Whether what is sent to `url` can be read on the network, whatever the page: the printer's own http page too
+ * (KAN-12698). `plainAddress` keeps its narrower meaning for every other secret.
+ */
+export function unencrypted (url: string | null | undefined, page: Pick<Location, 'href'> = globalThis.location): boolean {
+  if (!url) return false
+  try {
+    const target = new URL(url, page?.href)
+    return ['http:', 'ws:'].includes(target.protocol) && !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)
+  } catch {
+    return false
+  }
 }
 
 /** Safari and Firefox never let an https page send to a plain address: asking "send anyway?" there would be a pretence. */

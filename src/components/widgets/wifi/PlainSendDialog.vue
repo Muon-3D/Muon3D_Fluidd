@@ -5,14 +5,24 @@
     :max-width="440"
     close-label="Close"
     data-tid="plain-send"
+    :aria-describedby="textId"
     @close="$emit('cancel')"
   >
-    <p
-      class="m3-dlg__text"
-      data-tid="plain-send-text"
-    >
-      {{ text }}
-    </p>
+    <div :id="textId">
+      <p
+        class="m3-dlg__text"
+        data-tid="plain-send-text"
+      >
+        {{ text }}
+      </p>
+      <p
+        v-if="unconfirmed"
+        class="m3-dlg__text"
+        data-tid="plain-send-unconfirmed"
+      >
+        {{ unconfirmedLine }}
+      </p>
+    </div>
     <p
       v-if="blocked"
       class="m3-dlg__text"
@@ -21,16 +31,15 @@
       {{ blockedText }}
     </p>
 
+    <!-- Cancel, then "Send anyway", then the safer ways: the phone's frame stacks them bottom-up, so safer is on top. -->
     <template #actions>
       <button
-        v-for="way in ways"
-        :key="way.id"
         type="button"
-        class="cbtn cbtn--primary"
-        :data-tid="`plain-send-way-${way.id}`"
-        @click="$emit('way', way.id)"
+        class="cbtn cbtn--ghost"
+        data-tid="plain-send-cancel"
+        @click="$emit('cancel')"
       >
-        {{ way.label }}
+        Cancel
       </button>
       <button
         v-if="!blocked"
@@ -42,12 +51,14 @@
         {{ anyway }}
       </button>
       <button
+        v-for="way in ways"
+        :key="way.id"
         type="button"
-        class="cbtn cbtn--ghost"
-        data-tid="plain-send-cancel"
-        @click="$emit('cancel')"
+        class="cbtn cbtn--primary"
+        :data-tid="`plain-send-way-${way.id}`"
+        @click="$emit('way', way.id)"
       >
-        Cancel
+        {{ way.label }}
       </button>
     </template>
   </m3-dialog>
@@ -56,7 +67,9 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
-import { PLAIN_SEND_ANYWAY, PLAIN_SEND_BLOCKED, PLAIN_SEND_TITLE, plainSendText, type EncryptedWay } from '@/services/wifi/plain-send'
+import { PLAIN_SEND_ANYWAY, PLAIN_SEND_BLOCKED, PLAIN_SEND_TITLE, plainSendText, unconfirmedText, type EncryptedWay } from '@/services/wifi/plain-send'
+
+let shown = 0
 
 /**
  * "Are you sure?" before a Wi-Fi password goes without encryption (KAN-12698). Mounted only while it asks, so it can
@@ -74,6 +87,31 @@ export default class PlainSendDialog extends Vue {
   /** The browser itself forbids the plain request: there is no "Send anyway". */
   @Prop({ type: Boolean })
   readonly blocked!: boolean
+
+  /** The address did not say it is this printer: said before the yes. */
+  @Prop({ type: Boolean })
+  readonly unconfirmed!: boolean
+
+  /** Where the focus goes when the question closes; what had it when it opened, otherwise. */
+  @Prop({ default: null })
+  readonly returnTo!: HTMLElement | null
+
+  readonly textId = `plain-send-text-${++shown}`
+  private opener: HTMLElement | null = null
+
+  created () {
+    this.opener = this.returnTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+  }
+
+  beforeDestroy () {
+    const target = this.opener
+    // After the dialog has gone: it would take the focus back otherwise.
+    if (target) setTimeout(() => { if (target.isConnected) target.focus() })
+  }
+
+  get unconfirmedLine (): string {
+    return unconfirmedText(this.printer)
+  }
 
   readonly title = PLAIN_SEND_TITLE
   readonly anyway = PLAIN_SEND_ANYWAY

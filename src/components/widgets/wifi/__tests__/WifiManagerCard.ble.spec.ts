@@ -20,12 +20,13 @@ const never: Answer = () => new Promise<Response>(() => {})
 const asked: string[] = []
 const bodies: unknown[] = []
 let scan: Answer
+let saved: Answer
 const transport = {
   fetch: (path: string, init?: RequestInit) => {
     const route = `${init?.method} ${path.split('?')[0]}`
     asked.push(route)
     if (route === 'GET /muon-link/network/wifi/scan') return path.includes('?') ? json({ error: 'bad_request' }, 400)() : scan()
-    if (route === 'GET /muon-link/network/wifi/saved') return json([])()
+    if (route === 'GET /muon-link/network/wifi/saved') return saved()
     if (route === 'POST /muon-link/network/wifi/connect') { bodies.push(JSON.parse(String(init?.body))); return json({ status: 'connecting' })() }
     return json({ error: 'not_found' }, 404)()
   },
@@ -47,6 +48,7 @@ beforeEach(() => {
   resetNmcliQueue()
   asked.length = 0
   bodies.length = 0
+  saved = json([])
   Vue.$httpClient = axios.create()
   release = bindHttpClientToPrinterTransport(Vue.$httpClient, transport)
 })
@@ -97,10 +99,31 @@ describe('the Wi-Fi card over Bluetooth', () => {
     expect(wrapper.find('[data-tid=wifi-manual]').exists()).toBe(true)
   })
 
+  it('a poll after a failure leaves "Try again" where it is', async () => {
+    scan = json({ error: 'aux_unavailable' }, 502)
+    const wrapper = await open()
+    const card = wrapper.vm as any
+    scan = never
+    card.fetchDevices()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(card.scanState).toBe('failed')
+    expect(wrapper.find('[data-tid=wifi-retry]').exists()).toBe(true)
+  })
+
   it('an empty list is "No networks found", not a search that never ends', async () => {
     scan = json([])
     const wrapper = await open()
     expect(state(wrapper)).toContain('No networks found.')
+  })
+
+  it('lists the networks while the saved-networks read is lost, and gives that read up', async () => {
+    scan = json([{ ssid: 'Example net', signal: 60, security: 'WPA2', in_use: false }])
+    saved = never
+    const wrapper = await open()
+    expect(wrapper.find('[data-ssid="Example net"]').exists()).toBe(true)
+    expect((wrapper.vm as any).fetching).toBe(true)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect((wrapper.vm as any).fetching).toBe(false)
   })
 
   it('a name typed by hand joins over Bluetooth, with no encryption question', async () => {
@@ -117,7 +140,8 @@ describe('the Wi-Fi card over Bluetooth', () => {
     await vi.advanceTimersByTimeAsync(100)
     await done
     expect(card.plainAsk).toBeNull()
-    expect(bodies).toEqual([{ ssid: 'Typed net', password: 'example-passphrase' }])
+    // With no list to find it in, it may be hidden.
+    expect(bodies).toEqual([{ ssid: 'Typed net', password: 'example-passphrase', hidden: true }])
   })
 
   it('a typed name the scan did not list is joined as a hidden network', async () => {
