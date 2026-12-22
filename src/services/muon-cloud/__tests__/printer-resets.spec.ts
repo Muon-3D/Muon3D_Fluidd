@@ -1,0 +1,130 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import store from '@/store'
+import { Globals } from '@/globals'
+import type { NearbyPrinter } from '@/services/muon-ble/nearby'
+import { printersPage } from '@/services/printers-page/model'
+import { cloudApi } from '../api'
+import { forgetUnlinkedPrinter } from '../activate'
+import { printerDirectory } from '../directory'
+import { cloudState, onPrinterUnlinked, refreshPrinters } from '../state'
+import { homeCardActions } from '@/components/printers/HomeCard.vue'
+
+const id = 'f1f6920f'.repeat(8)
+const account = { id: 'owner', name: 'Owner', email: 'owner@example.test', created_at: 1 }
+const printer = { id, name: 'Newt', model: 'M1', version: '1', linked_at: 1, last_seen: 1, online: false, online_since: null, shared: false }
+const reset = { printer_id: id, was_reset: true, reset_at: 10 }
+const saved = { name: 'Newt', endpointId: id, apiUrl: 'http://newt.local', socketUrl: 'ws://newt.local', active: false }
+const save = () => store.commit('config/setSaveInstance', saved)
+const instances = () => JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]')
+
+beforeEach(() => {
+  localStorage.clear()
+  cloudState.account = account
+  cloudState.printers = []
+  onPrinterUnlinked(forgetUnlinkedPrinter)
+  save()
+  vi.spyOn(cloudApi, 'printers').mockResolvedValue({ printers: [], resets: [reset] })
+  vi.spyOn(cloudApi, 'unlinkPrinter').mockRejectedValue(new Error('No DELETE on a reset'))
+})
+afterEach(() => {
+  expect(cloudApi.unlinkPrinter).not.toHaveBeenCalled()
+  vi.restoreAllMocks()
+  cloudState.account = null
+  cloudState.printers = []
+  localStorage.clear()
+  onPrinterUnlinked(() => {})
+})
+
+it.each([false, true])('drops the old save on first refresh and offers setup on rediscovery, network visible = %s', async visible => {
+  await refreshPrinters()
+  expect(instances()).toEqual([])
+  const nearby: NearbyPrinter = {
+    deviceId: 'newt',
+    device: {} as NearbyPrinter['device'],
+    localName: 'heron',
+    display: 'Heron',
+    endpointId: id,
+    advert: { unclaimed: true, busy: false, endpointPrefix: id.slice(0, 16) },
+    heardAt: Date.now()
+  }
+  const directory = printerDirectory({
+    account: cloudState.printers,
+    saved: store.state.config.instances,
+    email: account.email,
+    status: {},
+    activeCloudId: null,
+    local: null,
+    found: [],
+    nearby: [nearby],
+    searching: false,
+    cloudNearby: visible ? [{ printerId: id, linked: false, model: 'M1', name: 'Heron', localAddrs: [] }] : []
+  })
+  const page = printersPage({ directory, groups: [], status: {}, activeJob: null, signedIn: true })
+  expect(page.counts.printers).toBe(0)
+  expect(page.found).toHaveLength(1)
+  expect(page.found[0]).toMatchObject({ name: 'Heron', state: 'new', entry: { section: 'found', row: { action: 'set-up' } } })
+})
+
+it('handles an explicit retry and does not keep deleting a later local save', async () => {
+  const view = { account, gone: false, cloudListProblem: { code: 'offline' } }
+  await homeCardActions.retryCloudPrinters(view, account)
+  expect(view.cloudListProblem).toBeNull()
+  expect(instances()).toEqual([])
+  save()
+  await refreshPrinters()
+  expect(instances()).toEqual([saved])
+  vi.mocked(cloudApi.printers).mockResolvedValueOnce({ printers: [], resets: [{ ...reset, reset_at: 30 }] })
+  await refreshPrinters()
+  expect(instances()).toEqual([])
+})
+
+it('keeps a current relink even if the old note remains', async () => {
+  vi.mocked(cloudApi.printers).mockResolvedValueOnce({ printers: [{ ...printer, linked_at: 11 }], resets: [reset] })
+  await refreshPrinters()
+  expect(instances()).toEqual([saved])
+  expect(cloudState.printers[0].linked_at).toBe(11)
+})
+
+it('remembers a previous ownership across reload when a new owner has already claimed the printer', async () => {
+  vi.mocked(cloudApi.printers).mockResolvedValueOnce({ printers: [printer] }).mockResolvedValueOnce({ printers: [] })
+  await refreshPrinters()
+  cloudState.printers = []
+  await refreshPrinters()
+  expect(instances()).toEqual([])
+})
+
+it('never forgets an independent save on a lost share, invalid note or failed fetch', async () => {
+  cloudState.printers = [{ ...printer, shared: true }]
+  vi.mocked(cloudApi.printers).mockRejectedValueOnce(new Error()).mockResolvedValueOnce({
+    printers: [], resets: [{ ...reset, was_reset: false }, { ...reset, printer_id: 'different' }]
+  })
+  await refreshPrinters()
+  expect(instances()).toEqual([saved])
+  await refreshPrinters()
+  expect(instances()).toEqual([saved])
+})
+
+it('does not apply a late reset or the previous account’s history to another account', async () => {
+  vi.mocked(cloudApi.printers).mockResolvedValueOnce({ printers: [printer] })
+  await refreshPrinters()
+  const pending = refreshPrinters()
+  cloudState.account = { ...account, id: 'other' }
+  cloudState.printers = []
+  await pending
+  vi.mocked(cloudApi.printers).mockResolvedValueOnce({ printers: [] })
+  await refreshPrinters()
+  expect(instances()).toEqual([saved])
+})
+
+it('ignores a stale reset response after a newer relink response', async () => {
+  let finish!: () => void
+  vi.mocked(cloudApi.printers)
+    .mockReturnValueOnce(new Promise(resolve => { finish = () => resolve({ printers: [], resets: [reset] }) }))
+    .mockResolvedValueOnce({ printers: [printer] })
+  const pending = refreshPrinters()
+  await refreshPrinters()
+  finish()
+  await pending
+  expect(instances()).toEqual([saved])
+  expect(cloudState.printers).toEqual([printer])
+})

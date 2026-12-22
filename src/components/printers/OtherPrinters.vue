@@ -46,6 +46,15 @@
           </button>
         </template>
         <v-list dense>
+          <v-list-item
+            disabled
+            data-tid="foreign-link-unavailable"
+          >
+            <v-list-item-content>
+              <v-list-item-title>Link printer</v-list-item-title>
+              <v-list-item-subtitle>Other brands can only be saved in this browser.</v-list-item-subtitle>
+            </v-list-item-content>
+          </v-list-item>
           <v-list-item @click.stop="$emit('forget', tile)">
             <v-list-item-title class="error--text">
               Forget

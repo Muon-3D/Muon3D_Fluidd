@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cloudApi } from '@/services/muon-cloud/api'
 import LinkPrinterDialog from '../LinkPrinterDialog.vue'
 import { discoveryState, lanPrinterAt } from '@/services/muon-cloud/discovery'
 
@@ -59,6 +60,20 @@ describe('LinkPrinterDialog code countdown', () => {
     discoveryState.cloud = []
   })
   afterEach(() => { vi.useRealTimers() })
+
+  it('binds manual entry to the chosen tile and waits for panel confirmation', async () => {
+    discoveryState.cloud = ['hazel', 'newt'].map(printerId => ({ printerId, name: printerId, model: 'M1', linked: false, localAddrs: [] }))
+    const claim = vi.spyOn(cloudApi, 'claim').mockResolvedValue({ printer_id: 'hazel', name: 'Hazel', state: 'awaiting_confirmation', expires_at: 1 })
+    const wrapper = mount(LinkPrinterDialog, { propsData: { value: true, expectedPrinterId: 'hazel' }, stubs })
+    try {
+      expect(wrapper.text()).toContain('hazel')
+      expect(wrapper.text()).not.toContain('newt')
+      await wrapper.get('input[data-tid="link-code-input"]').setValue('123456')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(claim).toHaveBeenCalledWith('123456', 'hazel')
+      expect(wrapper.text()).toContain('Confirm on the printer')
+    } finally { wrapper.destroy(); claim.mockRestore() }
+  })
 
   it('asks the printer at the route host even when the LAN search did not list it', async () => {
     const wrapper = await openFor(NOW / 1000 + 120)

@@ -128,6 +128,13 @@ export function searchRows (sources: SearchSources): SearchRow[] {
       if (!same.nearby) {
         same.nearby = p
         same.meta = `${same.meta} · nearby`
+        // A reset printer may already be back on Wi-Fi. Offer setup only
+        // with an unclaimed advert matched by identity, never by name alone.
+        const id = same.cloudId ?? same.lan?.endpointId
+        if (id && !same.linked && !isMine(id) && p.advert?.unclaimed && isPrinter(p, id)) {
+          same.action = 'set-up'
+          same.status = 'not set up yet'
+        }
         // The service sees it but this page has no address for it: the radio is the way in.
         if (!same.host && same.cloudId && isMine(same.cloudId)) same.action = 'open-bluetooth'
       }

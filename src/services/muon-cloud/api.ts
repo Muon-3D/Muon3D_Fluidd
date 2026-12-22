@@ -45,6 +45,13 @@ export interface CloudAccount {
   staff_role?: string | null;
 }
 
+// A factory reset and a panel unlink both end the link. Older consoles omit these notes.
+export interface PrinterReset {
+  printer_id: string;
+  reset_at: number;
+  was_reset: boolean;
+}
+
 export interface CloudPrinter extends Partial<PrinterOrgFields> {
   id: string;
   name: string;
@@ -1042,7 +1049,7 @@ export const cloudApi = {
   },
   registerEndpoint: (endpointId: string) =>
     request<{ endpoint_id: string }>('PUT', '/v1/me/endpoint', { endpoint_id: endpointId }),
-  printers: () => request<{ printers: CloudPrinter[] }>('GET', '/v1/printers'),
+  printers: () => request<{ printers: CloudPrinter[], resets?: PrinterReset[] }>('GET', '/v1/printers'),
   renamePrinter: (id: string, name: string) =>
     request<{ ok: boolean, name: string }>('PATCH', `/v1/printers/${id}`, { name }),
   /** The owner sets who finds the printer. `404` for anyone else, `400` for an unknown level. */
@@ -1052,11 +1059,12 @@ export const cloudApi = {
     request<{ notices: Notice[], unread: number, next: string | null }>('GET', `/v1/me/notices?limit=${limit}`),
   readNotice: (id: string) =>
     request<{ notice: Notice }>('POST', `/v1/me/notices/${encodeURIComponent(id)}/read`),
-  unlinkPrinter: (id: string) => request<{ ok: boolean }>('DELETE', `/v1/printers/${id}`),
+  unlinkPrinter: (id: string, stillMine?: () => boolean) =>
+    request<{ ok: boolean }>('DELETE', `/v1/printers/${encodeURIComponent(id)}`, undefined, sessionStamp(), true, stillMine),
   access: (id: string) => request<AccessHandoff>('POST', `/v1/printers/${id}/access`),
   /** Claims the printer showing `code` on its screen. The code is the only way to link. */
-  claim: (code: string) =>
-    request<{ printer_id: string, name: string, state: LinkState, expires_at: number }>('POST', '/v1/links/claim', { code }),
+  claim: (code: string, printerId?: string) =>
+    request<{ printer_id: string, name: string, state: LinkState, expires_at: number }>('POST', '/v1/links/claim', { code, printer_id: printerId || undefined }),
   /** Asks a printer on this browser's network to show a link code. Links nothing by itself. */
   startLink: (printerId: string) => request<{ ok: boolean }>('POST', '/v1/links/start', { printer_id: printerId }),
   /** Printers on this browser's network, as the Muon3D service sees them. No sign-in needed. */

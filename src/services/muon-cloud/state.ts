@@ -23,6 +23,7 @@ import {
   type CloudAccount,
   type CloudConfig,
   type CloudPrinter,
+  type PrinterReset,
   type AccessHandoff
 } from './api'
 import { announceToOtherTabs, cookieMode, cookieSignedIn, markCookieSignedIn, onOtherTabs } from './session'
@@ -513,17 +514,109 @@ async function pollAll () {
   await Promise.all(cloudState.printers.map(p => pollOne(p)))
 }
 
+// Refresh, retry and unlink can overlap, including in the same millisecond.
+let listRequest = 0
+let appliedRequest = 0
+
+/** The app owns the Vuex instance list and the active printer session. */
+let forgetSaved: (id: string) => void = () => {}
+export function onPrinterUnlinked (forget: (id: string) => void) {
+  forgetSaved = forget
+}
+
+function forgetPrinter (id: string) {
+  dropCloudConnection(id)
+  grants.delete(id)
+  Vue.delete(cloudState.status, id)
+  if (cloudState.activePrinterId === id) setActiveCloudPrinter(null)
+  if (id in bluetoothOnly.names) {
+    Vue.delete(bluetoothOnly.names, id)
+    saveBluetoothNames()
+  }
+  try {
+    forgetSaved(id)
+    return true
+  } catch {
+    // A local storage error cannot undo a successful unlink or keep an old account row visible.
+    return false
+  }
+}
+
+/** Use the existing account endpoint only while the confirmed link still belongs to this session. */
+export async function unlinkOwnedPrinter (account: CloudAccount, printer: CloudPrinter) {
+  const unchanged = () => cloudState.account === account && cloudState.printers.some(p =>
+    p.id === printer.id && p.shared === false && p.linked_at === printer.linked_at)
+  if (printer.shared !== false || !unchanged()) return 'refused'
+  const { ok } = await cloudApi.unlinkPrinter(printer.id, unchanged)
+  if (!ok) return 'refused'
+  if (!unchanged()) return 'changed'
+  appliedRequest = ++listRequest
+  const remaining = cloudState.printers.filter(p => p.id !== printer.id)
+  const cleared = reconcileLinks(account.id, remaining)
+  cloudState.printers = remaining
+  return cleared ? 'unlinked' : 'storage'
+}
+
+/**
+ * Reset notes are repeated for 30 days and can survive a relink to the
+ * same account. Consume each once in this browser so saving again works.
+ * A relink to another owner clears the old note, so also compare the
+ * previous owned rows. Never infer an unlink from a lost share or a failure.
+ */
+function reconcileLinks (account: string, printers: CloudPrinter[], resets?: PrinterReset[]) {
+  const key = `muon.cloud.links.${account}`
+  let raw: string | null = null
+  let previous: { owned?: string[], resets?: Record<string, number> } | null = null
+  try {
+    raw = localStorage.getItem(key)
+    if (raw) previous = JSON.parse(raw)
+  } catch { /* no saved history */ }
+  const current = new Set(printers.map(p => p.id))
+  const ended = new Set(cloudState.printers.filter(p => p.shared === false).map(p => p.id))
+  if (Array.isArray(previous?.owned)) {
+    for (const id of previous.owned) if (typeof id === 'string' && id) ended.add(id)
+  }
+  // A manual DELETE has no new reset list. Preserve the notes already handled.
+  const seen: Record<string, number> = resets ? {} : previous?.resets ?? {}
+  for (const note of resets ?? []) {
+    if (note?.was_reset !== true || typeof note.printer_id !== 'string' || !note.printer_id) continue
+    const { printer_id: id, reset_at: at } = note
+    if (!Number.isSafeInteger(at) || at <= 0) continue
+    seen[id] = at
+    if (previous?.resets?.[id] !== at) ended.add(id)
+  }
+  let cleared = true
+  for (const id of ended) {
+    if (!current.has(id) && !forgetPrinter(id)) cleared = false
+  }
+  if (!cleared) return false
+  const owned = printers.filter(p => p.shared === false).map(p => p.id)
+  const next = JSON.stringify({ owned, resets: seen })
+  try {
+    if (next !== raw) localStorage.setItem(key, next)
+  } catch { /* storage disabled */ }
+  return true
+}
+
+export async function loadPrinterList (current: () => boolean) {
+  const request = ++listRequest
+  const sentAt = Date.now()
+  const account = cloudState.account
+  const { printers, resets = [] } = await cloudApi.printers()
+  if (!account || cloudState.account !== account || !current() || request < appliedRequest) return
+  appliedRequest = request
+  reconcileLinks(account.id, printers, resets)
+  cloudState.printers = printers
+  cloudState.printersAsOf = sentAt
+}
+
 export async function refreshPrinters () {
   if (!cloudState.account || deletionState.deleteAfter !== null) return
   const owner = cloudState.account.id
   const signal = sessionAbort.signal
   const current = () => !signal.aborted && cloudState.account?.id === owner
   try {
-    const sentAt = Date.now()
-    const { printers } = await cloudApi.printers()
-    if (!current()) return
-    cloudState.printers = printers
-    cloudState.printersAsOf = sentAt
+    await loadPrinterList(current)
   } catch (error) {
     if (current() && error instanceof CloudError && error.status === 401) await sessionRefused()
   }
@@ -694,6 +787,8 @@ async function adoptSession (token: string, account: CloudAccount, fresh = false
   // Signed in as someone else without a sign-out first (signIn while signed in): the groups on screen are not theirs.
   if (cloudState.account?.id !== account.id) {
     forgetSharedWith()
+    cloudState.printers = []
+    cloudState.printersAsOf = 0
     cloudState.layout = defaultLayout()
     layoutEdits++
   }
@@ -1105,6 +1200,10 @@ function loadBluetoothOnly (): Record<string, string> {
 
 export function rememberBluetoothOnly (id: string, name: string) {
   Vue.set(bluetoothOnly.names, id, name)
+  saveBluetoothNames()
+}
+
+function saveBluetoothNames () {
   try {
     localStorage.setItem(BLUETOOTH_ONLY_STORAGE, JSON.stringify(bluetoothOnly.names))
   } catch { /* no storage: the page address works until the next reload */ }
