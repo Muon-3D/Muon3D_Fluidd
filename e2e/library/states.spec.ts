@@ -29,6 +29,19 @@ test.describe('signed in', () => {
     await expect(page.getByText('Your Library is off')).toHaveCount(0)
   })
 
+  test('someone who never had a Library reads the promise and turns it on themselves', async ({ page, models, open }) => {
+    models.libraryOff = 'never'
+    const consents: string[] = []
+    page.on('request', request => { if (request.url().endsWith('/v1/library/consent')) consents.push(request.postData() ?? '') })
+    await open('/library?view=mine')
+    const tile = page.getByTestId('library-off')
+    await expect(tile).toContainText('Turn on your Library')
+    await expect(tile.getByTestId('library-promise')).toContainText('Your public name comes from the name you choose in Control.')
+    expect(consents).toEqual([])
+    await tile.getByRole('button', { name: 'Turn on the Library' }).click()
+    await expect.poll(() => consents.map(body => JSON.parse(body))).toEqual([{ promise_version: '2026-10-13' }])
+  })
+
   test('a Library that did not answer says so in one tile, and Try again reads it', async ({ page, models, open }) => {
     models.items.push(ownItem('a', { name: 'Desk bracket' }))
     let down = true
