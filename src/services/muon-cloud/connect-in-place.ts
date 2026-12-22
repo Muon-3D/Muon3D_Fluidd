@@ -362,12 +362,12 @@ export interface ConnectInPlaceOptions {
  * the browser's local-network question is open the person has the whole probe time to answer it, unless Muon3D can
  * carry the printer meanwhile (Control moves over to the name once they allow it).
  */
-async function headStart (name: string, probe: Promise<SecureReach>, printerId: string | null | undefined, otherWay = false): Promise<SecureReach | null> {
+async function headStart (name: string, probe: Promise<SecureReach>, printerId: string | null | undefined): Promise<SecureReach | null> {
   const zoned = printerName(name)
   const want = printerId?.toLowerCase()
   // Muon3D needs no permission of the browser's, so it does not wait for the answer to one.
   const relay = cloudState.printers.some(p => p.id.toLowerCase() === want && p.online)
-  if (!zoned || (!relay && !otherWay && (await localNetworkPermission()) === 'prompt')) return probe
+  if (!zoned || (!relay && (await localNetworkPermission()) === 'prompt')) return probe
   const network = networkOf(discoveryState.cloud.find(c => c.printerId.toLowerCase() === want)?.localAddrs)
   let early = await within(probe, headStartFor(zoned, network))
   // A second try that hangs is not waited for: the next route is a second away at most.
@@ -430,7 +430,7 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   }
   const started = Date.now()
   const probe = o.probe ?? probeTwice(o.name!)
-  let reach = o.headStart ? await headStart(o.name!, probe, id, !!lan) : await probe
+  let reach = o.headStart ? await headStart(o.name!, probe, id) : await probe
   // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
   // A page load can get here before the service's list, which holds the address and the hashes: a moment for it.

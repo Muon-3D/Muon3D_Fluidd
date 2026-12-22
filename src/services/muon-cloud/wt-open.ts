@@ -16,6 +16,7 @@ async function freshTarget (printerId: string, deps: WtDeps): Promise<WtTarget |
 /** Dials the printer, re-reading the nearby list before every redial so addresses and hashes are current. */
 export function dialForOpen (printerId: string, target: WtTarget, deps: WtDeps = realWtDeps): Promise<WebTransportPrinterTransport | null> {
   return dialLanPrinter(printerId, target, deps, {
+    asks: true,
     refresh: async () => {
       const fresh = await freshTarget(printerId, deps)
       return fresh ? asWebTransportTarget(fresh) : null

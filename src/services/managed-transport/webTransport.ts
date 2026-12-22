@@ -38,10 +38,14 @@ export interface WebTransportOptions {
   backoffMs?: (failures: number) => number;
   /** Prove the session with `/server/info` before it counts. False for the emergency stop, which waits for nothing. */
   probe?: boolean;
+  /** Whether the browser is still asking the person about the local network (Chrome 147+ gates WebTransport too). */
+  asking?: () => Promise<boolean>;
 }
 
 /** One overall budget for opening the session, whatever the number of addresses. */
 export const WT_CONNECT_BUDGET_MS = 7_000
+/** How long the browser's local-network question is waited for, as on the plain way. */
+export const WT_ASK_MS = 45_000
 const MAX_REDIAL_DELAY_MS = 30_000
 /** A redial waits this long at most for the service's answer: the cloud may be unreachable while the LAN is not. */
 export const WT_REFRESH_BUDGET_MS = 2_000
@@ -165,18 +169,44 @@ export class WebTransportPrinterTransport implements PrinterTransport {
    * Every address at once, inside one budget. The first whose dial and `/server/info` probe both succeed wins. A session
    * that comes up after that (the others, or one past the budget) is closed, never left open.
    */
-  private race (target: WebTransportTarget): Promise<{ relay: ManagedIrohRelay, addr: string }> {
+  private async race (target: WebTransportTarget): Promise<{ relay: ManagedIrohRelay, addr: string }> {
+    let asked = this.o.asking ? await this.o.asking() : false
+    const until = Date.now() + WT_ASK_MS
+    for (;;) {
+      try {
+        // While the question is open the clock does not run.
+        return await this.raceOnce(target, asked ? this.answered(until) : undefined)
+      } catch (error) {
+        // The client's own connect limit can run out with the question still open: dial once more.
+        if (!asked || Date.now() >= until || this.ended) throw error
+        await new Promise(resolve => setTimeout(resolve, 500))
+        asked = await this.o.asking!()
+      }
+    }
+  }
+
+  private async answered (until: number): Promise<void> {
+    while (Date.now() < until && await this.o.asking!()) await new Promise(resolve => setTimeout(resolve, 250))
+  }
+
+  private raceOnce (target: WebTransportTarget, clock?: Promise<void>): Promise<{ relay: ManagedIrohRelay, addr: string }> {
     const urls = target.addrs.map(addr => ({ addr, url: this.o.urlFor(addr, target.port) })).filter((u): u is { addr: string, url: string } => !!u.url)
     return new Promise((resolve, reject) => {
       let settled = false
       let pending = urls.length
       let last: unknown = new Error('wt: no address')
       if (!pending) return reject(last)
-      const timer = setTimeout(() => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const start = () => {
         if (settled) return
-        settled = true
-        reject(new Error('wt: timed out'))
-      }, this.o.budgetMs ?? WT_CONNECT_BUDGET_MS)
+        timer = setTimeout(() => {
+          if (settled) return
+          settled = true
+          reject(new Error('wt: timed out'))
+        }, this.o.budgetMs ?? WT_CONNECT_BUDGET_MS)
+      }
+      if (clock) clock.then(start, start)
+      else start()
       for (const { addr, url } of urls) {
         this.attempt(url, target.certHashes).then(relay => {
           if (settled) return closeQuietly(relay)
