@@ -32,15 +32,23 @@ export function connectedByAddress (id: string | null | undefined, host: string 
   return !!saved && saved === host.replace(/^\[|\]$/g, '').toLowerCase()
 }
 
+/** Whether this browser ever connected the printer by a plain address (and has not since used the secure name). */
+export function connectedByAnyAddress (id: string | null | undefined): boolean {
+  if (!id) return false
+  return !!read()[id.toLowerCase()]
+}
+
+/** What Control says it is connected by at a plain address: calm, true, and why the browser shows "Not secure". */
+export const BY_ADDRESS = 'Connected on your network, without encryption'
+
 /**
- * " (by address, not encrypted)" for the host Control is connected to that way, else "". The route is plain HTTP to
- * a private address: the identity check catches the wrong printer, not someone on the network reading or changing
- * the traffic, so the badge says so (KAN-6283).
+ * BY_ADDRESS for the host Control is connected to that way, else "". The route is plain HTTP to a private address: the
+ * identity check finds the printer, and stops nobody on the network reading or changing the traffic (KAN-6283).
  */
-export function byAddressSuffix (apiUrlOrHost: string | null | undefined): string {
+export function byAddressLabel (apiUrlOrHost: string | null | undefined): string {
   const host = directAddressState.host
   // The secure name (https) is never the by-address route, whatever address was dialled before.
   if (!host || !apiUrlOrHost || /^https:/i.test(apiUrlOrHost) || /^wss:/i.test(apiUrlOrHost)) return ''
   const bare = apiUrlOrHost.replace(/^[a-z]+:\/\//i, '').replace(/[/?#].*$/, '').replace(/^([^:]+):\d+$/, '$1').replace(/^\[|\]$/g, '').toLowerCase()
-  return bare === host ? ' (by address, not encrypted)' : ''
+  return bare === host ? BY_ADDRESS : ''
 }

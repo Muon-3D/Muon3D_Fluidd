@@ -116,3 +116,16 @@ export function relaySessionUpSince (printerId: string, sinceMs: number): boolea
   }
   return false
 }
+
+let accountHolds: ((printerId: string) => Promise<boolean>) | null = null
+
+/** state.ts says here whether the signed-in account holds `printerId`, once the account's printers are known. */
+export function registerAccountHolds (check: (printerId: string) => Promise<boolean>): () => void {
+  accountHolds = check
+  return () => { if (accountHolds === check) accountHolds = null }
+}
+
+/** Whether the account holds `printerId`, so Muon3D or its secure name is its way in (KAN-12442). False with nothing registered. */
+export async function heldByAccount (printerId: string): Promise<boolean> {
+  return await accountHolds?.(printerId).catch(() => false) ?? false
+}

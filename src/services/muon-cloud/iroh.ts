@@ -489,6 +489,32 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
   return printer
 }
 
+/**
+ * One POST over one named route, on a connection of its own that is hung up afterwards: an emergency stop goes beside
+ * whatever route the page holds, and changes nothing about it (KAN-12607). The tab's endpoint is used as it is, never
+ * replaced, and nobody is asked to approve this browser. Hanging up on abort drops what was not delivered.
+ */
+export async function postOnce (relayUrl: string, printerId: string, route: 'bluetooth' | 'cloud', path: string, signal: AbortSignal): Promise<Response> {
+  const endpoint = await (endpointPromise ?? browserEndpoint(relayUrl))
+  if (signal.aborted) throw abortError(signal)
+  dialed.add(printerId.toLowerCase())
+  const printer = await endpoint.connect(printerId, route)
+  const hangUp = () => {
+    try {
+      printer.close()
+    } catch { /* already closed */ }
+  }
+  signal.addEventListener('abort', hangUp, { once: true })
+  try {
+    if (signal.aborted) throw abortError(signal)
+    const answer = await untilAborted(printer.fetch('POST', path, [], new Uint8Array()), signal)
+    return new Response(answer.status === 204 ? null : answer.body, { status: answer.status })
+  } finally {
+    signal.removeEventListener('abort', hangUp)
+    hangUp()
+  }
+}
+
 /** Fluidd's `ManagedIrohEndpoint`: dials the printer the handoff names. */
 export function managedEndpointFactory (): Promise<ManagedIrohEndpoint> {
   return Promise.resolve({

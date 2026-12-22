@@ -196,7 +196,7 @@ import { RouteTooltip } from '@/components/printers/RouteIcons.vue'
 import PrinterStatusMixin from '@/mixins/printer-status'
 import { cloudState } from '@/services/muon-cloud/state'
 import { networkRouteIcon, networkRouteLabel } from '@/services/hotspot/model'
-import { byAddressSuffix } from '@/services/muon-cloud/direct-address-state'
+import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
 import { jobName } from '@/services/printers-page/model'
 import { printerNameParts } from '@/util/printer-name'
 import type { TileTone } from '@/services/printers-page/model'
@@ -367,7 +367,7 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
   get subtitleRouteLabel (): string {
     return cloudState.activePrinterId
       ? remoteRouteLabel(cloudState.activePrinterId)
-      : networkRouteLabel() + byAddressSuffix(this.$store.state.config.apiUrl)
+      : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
   }
 
   get subtitle (): string {

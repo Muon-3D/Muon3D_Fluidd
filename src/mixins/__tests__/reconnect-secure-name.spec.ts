@@ -13,6 +13,9 @@ import { discoveryState } from '@/services/muon-cloud/discovery'
 
 vi.mock('@/services/muon-cloud/activate', async orig => ({ ...(await orig<object>()), activateCloudPrinter: vi.fn() }))
 
+const init = vi.hoisted(() => ({ appInit: vi.fn() }))
+vi.mock('@/init', () => init)
+
 const inPlace = vi.hoisted(() => ({ connect: vi.fn() }))
 vi.mock('@/services/muon-cloud/connect-in-place', async (orig) => ({ ...(await orig<object>()), connectInPlace: inPlace.connect }))
 vi.mock('@/services/secure-origin/hosted', async (orig) => ({ ...(await orig<object>()), mayTrySecureName: () => true }))
@@ -89,6 +92,61 @@ describe('Try again (tryNow)', () => {
     vi.mocked(activateCloudPrinter).mockRejectedValueOnce({ status: 403 })
     await methods.reconnect.call({ activeInstance: saved, viaCloud: true })
     expect(localSession.refused).toEqual({ apiUrl: saved.apiUrl, printerId: NEWT })
+  })
+
+  describe('a 403 from the printer\'s own address (KAN-12536)', () => {
+    beforeEach(() => { vi.mocked(activateCloudPrinter).mockReset().mockResolvedValue(undefined) })
+    const local = (localRefusal: boolean) => init.appInit.mockResolvedValue({ apiConfig: { socketUrl: '' }, apiConnected: false, apiAuthenticated: true, localRefusal })
+
+    it('tries the account when it holds the printer online, and shows nothing when that opens', async () => {
+      online()
+      local(true)
+      await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $store: { state: { config: { hostConfig: {} } } } })
+      expect(activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+      expect(localSession.refused).toBeNull()
+    })
+
+    it('shows "no access" only when the account route itself refuses', async () => {
+      online()
+      local(true)
+      vi.mocked(activateCloudPrinter).mockRejectedValueOnce({ status: 403 })
+      await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $store: { state: { config: { hostConfig: {} } } } })
+      expect(localSession.refused).toEqual({ apiUrl: saved.apiUrl, printerId: NEWT })
+    })
+
+    it('another open during the printer\'s answer: the account route is not tried for the old printer', async () => {
+      online()
+      init.appInit.mockImplementationOnce(async () => { noteOpenStarted(); return { apiConfig: { socketUrl: '' }, apiConnected: false, apiAuthenticated: true, localRefusal: true } })
+      await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $store: { state: { config: { hostConfig: {} } } } })
+      expect(activateCloudPrinter).not.toHaveBeenCalled()
+    })
+
+    it('hands appInit the open it belongs to, and does not connect the socket for an open that was replaced (KAN-12618)', async () => {
+      const connect = vi.fn()
+      init.appInit.mockImplementationOnce(async (_a: unknown, _h: unknown, options: { isCurrent: () => boolean }) => {
+        expect(options.isCurrent()).toBe(true)
+        noteOpenStarted()
+        expect(options.isCurrent()).toBe(false)
+        return { apiConfig: { socketUrl: 'ws://x' }, apiConnected: true, apiAuthenticated: true, localRefusal: false }
+      })
+      await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $socket: { connect }, $store: { state: { config: { hostConfig: {} } } } })
+      expect(connect).not.toHaveBeenCalled()
+    })
+
+    it('an account that does not hold it online: nothing says "no access"', async () => {
+      local(true)
+      await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $store: { state: { config: { hostConfig: {} } } } })
+      expect(activateCloudPrinter).not.toHaveBeenCalled()
+      expect(localSession.refused).toBeNull()
+    })
+
+    it('a network error (no local refusal) does not touch the account route', async () => {
+      online()
+      local(false)
+      await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $store: { state: { config: { hostConfig: {} } } } })
+      expect(activateCloudPrinter).not.toHaveBeenCalled()
+      expect(localSession.refused).toBeNull()
+    })
   })
 
   it('falls back to the socket retry when the list has no secure name for it', async () => {

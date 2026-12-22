@@ -9,7 +9,49 @@
       cols="12"
     >
       <v-card class="login-card">
-        <p v-if="!canSignIn">
+        <div
+          v-if="plain"
+          class="login-body"
+          data-tid="login-plain"
+        >
+          <h1 class="login-title">
+            {{ printerName }} asks for a sign-in
+          </h1>
+          <p class="login-note">
+            Control is connected to it on your network without encryption, so it does not ask for a password here.
+            Use one of these instead.
+          </p>
+          <printer-access-request
+            :printer-id="printerId"
+            @sign-in="accountDialog = true"
+          />
+          <app-btn
+            block
+            class="mt-3"
+            data-tid="login-plain-link"
+            @click="link"
+          >
+            Link it to my account
+          </app-btn>
+          <app-btn
+            block
+            class="mt-3"
+            data-tid="login-plain-muon-local"
+            @click="openMuonLocal"
+          >
+            Open muon3d.local
+          </app-btn>
+          <cloud-account-dialog
+            v-if="accountDialog"
+            v-model="accountDialog"
+          />
+          <link-printer-dialog
+            v-if="linkDialog"
+            v-model="linkDialog"
+            :initial-printer-id="printerId || ''"
+          />
+        </div>
+        <p v-else-if="!canSignIn">
           Open Control over HTTPS to sign in to this printer.
         </p>
         <v-form
@@ -110,15 +152,54 @@
 </template>
 
 <script lang="ts">
-import { allowsCredentials } from '@/services/printer-credentials'
+import { allowsCredentials, plainAddress } from '@/services/printer-credentials'
 import { Component, Vue } from 'vue-property-decorator'
 import { appInit } from '@/init'
 import { consola } from 'consola'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { localSession } from '@/services/muon-cloud/local-session'
+import { openMuonLocal } from '@/services/muon-cloud/muon-local'
+import { cloudState } from '@/services/muon-cloud/state'
+import { printerNameParts } from '@/util/printer-name'
+import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 
-@Component({})
+@Component({
+  components: {
+    PrinterAccessRequest,
+    CloudAccountDialog: () => import('@/components/muon-cloud/CloudAccountDialog.vue'),
+    LinkPrinterDialog: () => import('@/components/muon-cloud/LinkPrinterDialog.vue')
+  }
+})
 export default class Login extends Vue {
-  canSignIn = allowsCredentials()
+  accountDialog = false
+  linkDialog = false
+  openMuonLocal = openMuonLocal
+
+  /**
+   * The printer is at a plain address (KAN-12442). Anything on the network can pose as it and ask for a password, and a
+   * browser may fill one in, so there is no form here at all: only the ways in that are encrypted, or its own page.
+   */
+  get plain (): boolean {
+    return plainAddress(this.$store.state.config.apiUrl)
+  }
+
+  get canSignIn (): boolean {
+    return allowsCredentials() && !this.plain
+  }
+
+  get printerId (): string | null {
+    return localSession.instance?.endpointId ?? this.$store.getters['config/getCurrentInstance']?.endpointId ?? null
+  }
+
+  get printerName (): string {
+    return printerNameParts(this.$store.getters['config/getDisplayName'] || 'This printer').name
+  }
+
+  link () {
+    if (cloudState.account) this.linkDialog = true
+    else this.accountDialog = true
+  }
+
   username = ''
   password = ''
   error = false

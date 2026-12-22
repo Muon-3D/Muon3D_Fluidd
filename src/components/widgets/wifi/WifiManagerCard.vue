@@ -451,6 +451,7 @@ import { remoteWarningKind } from '@/services/wifi/route-warning'
 import { setWifiCurrent } from '@/services/wifi/current'
 import type { ManagedNetworkProblem } from '@/services/wifi/network-route'
 import { EventBus } from '@/eventBus'
+import { plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
 import { moonrakerErrorMessage } from '@/store/protection/helpers'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
@@ -1012,6 +1013,9 @@ export default class WifiManagerCard extends Vue {
       await this.fetchDevices()
     } else if (!sec || sec.includes('open')) {
       this.connectToSelected()
+    } else if (plainAddress(this.auxApi.basePath())) {
+      // Its key could not be sent (KAN-12442), so it is not asked for.
+      EventBus.$emit(PLAIN_NO_SECRETS, { type: 'error', timeout: 8000 })
     } else {
       this.password = ''
       this.showPasswordDialog = true

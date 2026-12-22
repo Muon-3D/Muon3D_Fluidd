@@ -233,6 +233,11 @@ export interface InitConfig {
   hostConfig?: HostConfig;
   apiConnected?: boolean;
   apiAuthenticated?: boolean;
+  /**
+   * The printer's own address answered 403 (KAN-12536). That request carries no Muon3D session, so it says nothing
+   * about this person's access: the caller tries the account route before anything says "no access".
+   */
+  localRefusal?: boolean;
 }
 
 export interface ApiConfig {

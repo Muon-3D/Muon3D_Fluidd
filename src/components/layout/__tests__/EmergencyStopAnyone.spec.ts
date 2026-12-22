@@ -4,13 +4,15 @@ import Vue from 'vue'
 import M1Screen from '@/components/m1/M1Screen.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import type { BridgeHost } from '@/services/panel-embed/bridge'
+import { SocketActions } from '@/api/socketActions'
+import { useStopRoutes } from '@/services/control/emergency-stop'
 
 // KAN-12440: anyone with access may emergency-stop from anywhere. Control no longer reads the
 // printer's route or its nearby_estop setting, so nothing here may fetch network settings.
 
 let bridgeHost: BridgeHost | null = null
 
-vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: vi.fn() } }))
+vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: vi.fn().mockResolvedValue({ result: 'ok' }) } }))
 vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'hazel-1234', isForeignSlug: () => false, knownPrinters: () => [], printerHomePath: () => '/hazel-1234' }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { activePrinterId: null, printers: [], account: null } }))
 vi.mock('@/services/muon-cloud/directory', () => ({ savedName: () => 'Hazel' }))
@@ -75,10 +77,20 @@ describe('KAN-12440 embedded screen Emergency stop for anyone with access', () =
           await new Promise(resolve => setTimeout(resolve, 0))
           await screen.vm.$nextTick()
           expect(bridgeHost).not.toBeNull()
-          await bridgeHost!.rpc('printer.emergency_stop')
-          expect(emit).toHaveBeenCalledWith('printer.emergency_stop', { params: undefined })
+          // The one stop function sends it, not the bridge's own call (KAN-12607).
+          await expect(bridgeHost!.rpc('printer.emergency_stop')).resolves.toEqual({ result: 'ok' })
+          expect(SocketActions.printerEmergencyStop).toHaveBeenCalledOnce()
+          expect(emit).not.toHaveBeenCalled()
+          // The connection drops: the screen's stop goes another way instead of being refused.
+          vi.mocked(SocketActions.printerEmergencyStop).mockResolvedValueOnce(undefined)
+          const way = vi.fn().mockResolvedValue('stopped')
+          useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'this' }), ways: () => [{ send: way }] })
+          screen.vm.$store.getters['socket/getConnectionState'] = false
+          await expect(bridgeHost!.rpc('printer.emergency_stop')).resolves.toEqual({ result: 'ok' })
+          expect(way).toHaveBeenCalledOnce()
           expect(get).not.toHaveBeenCalled()
         } finally {
+          useStopRoutes(null)
           screen.destroy()
           Vue.$httpClient = previousHttp
         }

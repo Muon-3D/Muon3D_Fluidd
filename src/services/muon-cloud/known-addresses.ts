@@ -5,8 +5,8 @@
  * address still lets the in-place direct connect start. Only private addresses are kept, and every one is still
  * checked against the printer's own identity before it is trusted (direct-address.ts).
  */
-import { isPrivateAddress } from './private-address'
-import { isOwnHotspot } from './discovery'
+import { isOwnHotspot, isPrivateAddress } from './private-address'
+import { plainUrl, waysIn } from './ways-in'
 
 const KEY = 'muonKnownLanAddrs'
 const MAX_PER_PRINTER = 4
@@ -59,4 +59,38 @@ export function addressesOfNetwork (network: Record<string, { ip_addresses?: Arr
     for (const a of entry?.ip_addresses ?? []) if (a.family === 'ipv4' && a.address) out.push(a.address)
   }
   return out
+}
+
+const hostnameOf = (url: string): string | null => {
+  try { return new URL(url).hostname } catch { return null }
+}
+
+/**
+ * Every plain way in to a printer that this browser knows (KAN-12442), best first: its own `.local` name, which follows
+ * it when its address moves (kept with the saved entry, or implied by a name it goes by), then where the service lists it
+ * now, and where it was saved, seen or last connected.
+ */
+export function plainWays (o: {
+  id: string | null | undefined;
+  saved?: ReadonlyArray<{ apiUrl: string, name?: string, mdnsHost?: string }>;
+  /** The service's nearby entry for it. */
+  beside?: { name?: string, localAddrs?: string[] } | null;
+  names?: ReadonlyArray<string | null | undefined>;
+  hosts?: ReadonlyArray<string | null | undefined>;
+}): string[] {
+  const saved = o.saved ?? []
+  return waysIn({
+    names: [...saved.map(s => s.mdnsHost?.replace(/\.local\.?$/i, '')), ...(o.names ?? []), o.beside?.name, ...saved.map(s => s.name)],
+    hosts: [...saved.map(s => s.mdnsHost), ...(o.beside?.localAddrs ?? []), ...(o.hosts ?? []), ...saved.map(s => hostnameOf(s.apiUrl)), ...knownAddresses(o.id)]
+  })
+}
+
+/**
+ * The printer's own page, for the person to open themselves. Where the service lists it now, else its `.local` name;
+ * after it was `lost` (asked everywhere, and silent) the name, which is the one that follows it.
+ */
+export function plainPage (ways: string[], beside: { localAddrs?: string[] } | null | undefined, lost: boolean): string | null {
+  const listed = waysIn({ hosts: beside?.localAddrs ?? [] })[0]
+  const host = lost ? ways[0] : listed ?? ways[0]
+  return host ? `${plainUrl(host)}/` : null
 }

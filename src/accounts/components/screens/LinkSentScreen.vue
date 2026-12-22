@@ -15,6 +15,7 @@
         ? 'Enter the code from the email to sign in here too.'
         : 'We sent a sign-in link and a 6-digit code. The link works once, for 15 minutes.' }}
     </p>
+    <SpamHint />
     <CodeBoxes
       :error="codeError"
       :rejection-count="rejections"
@@ -83,6 +84,7 @@
 <script lang="ts">
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, type PropType } from 'vue'
 import AccountChip from '../AccountChip.vue'
+import SpamHint from '../SpamHint.vue'
 import AuthButton from '../AuthButton.vue'
 import CodeBoxes from '../CodeBoxes.vue'
 import Countdown from '../Countdown.vue'
@@ -100,7 +102,7 @@ type Issue = AuthIssue | { kind: 'warning', text: string }
 
 export default defineComponent({
   name: 'LinkSentScreen',
-  components: { AccountChip, AuthButton, CodeBoxes, Countdown, InlineAlert },
+  components: { AccountChip, AuthButton, CodeBoxes, Countdown, InlineAlert, SpamHint },
   props: {
     email: { type: String, required: true },
     request: { type: Object as PropType<LinkRequest>, required: true },

@@ -2,14 +2,19 @@ import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
 import { appInit } from '@/init'
 import { activateCloudPrinter } from '@/services/muon-cloud/activate'
+import { tryAccountAfterLocalRefusal } from '@/services/muon-cloud/account-fallback'
 import { cloudState } from '@/services/muon-cloud/state'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { permissionRefused } from '@/services/managed-transport/refusal'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
-import { activeSlug, noteOpenStarted, retryOverSecureName } from '@/services/printer-pages'
+import { activeSlug, noteOpenStarted, printerPagesState, retryOverSecureName } from '@/services/printer-pages'
+import { discoverPrinters } from '@/services/muon-cloud/discovery'
+import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { printerNameParts } from '@/util/printer-name'
+import { plainAddress } from '@/services/printer-credentials'
+import { lnaSupported } from '@/services/muon-cloud/ways-in'
 
 /**
  * Trying the printer again, for the connection's bar and screen: now, when
@@ -32,7 +37,7 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
   }
 
   get activeInstance () {
-    return this.$store.getters['config/getCurrentInstance'] as { apiUrl: string, name?: string } | null
+    return this.$store.getters['config/getCurrentInstance'] as { apiUrl: string, name?: string, endpointId?: string } | null
   }
 
   get viaCloud (): boolean {
@@ -74,6 +79,9 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
     // Stop on success, refusal or an intervening open or removal. Falling
     // through would bump the open generation and reconnect a printer the person has left.
     if (await retryOverSecureName(this.activeInstance as never)) return
+    // It was looked for everywhere it is known to be, and its answer was held to its id. Its old address may be another
+    // printer's by now, so it is never dialled again without that (KAN-12442). A waiting socket asks for itself.
+    if (this.activeInstance?.endpointId && plainAddress(this.activeInstance.apiUrl) && lnaSupported()) return
     if (this.$socket?.retryPending) this.$socket.retryNow()
     else this.reconnect()
   }
@@ -90,9 +98,28 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
       })
       return
     }
-    const config = await appInit(this.activeInstance as never, this.$store.state.config.hostConfig)
+    // On a printer's own http page the other printers' addresses go stale too: who is there is asked first (KAN-12442).
+    if (this.activeInstance?.endpointId) {
+      const { verdict } = await verifyLocalIdentity(this.activeInstance.apiUrl, [this.activeInstance.endpointId])
+      if (generation !== currentOpenGeneration()) return
+      if (verdict === 'mismatch' || verdict === 'refused') {
+        printerPagesState.reason = `Another device has ${this.printerName}'s old address now. Looking for ${this.printerName} on this network again.`
+        discoverPrinters(true).catch(() => {})
+        return
+      }
+    }
+    // Read before the await: another open may change the active printer meanwhile.
+    const askedId = (this.activeInstance as { endpointId?: string | null } | undefined)?.endpointId
+    const askedUrl = this.activeInstance?.apiUrl
+    // Another open since this one began owns the page: this answer is not read (KAN-12618).
+    const isCurrent = () => generation === currentOpenGeneration()
+    const config = await appInit(this.activeInstance as never, this.$store.state.config.hostConfig, { isCurrent })
+    if (!isCurrent()) return
     if (config.apiConfig.socketUrl && config.apiConnected && config.apiAuthenticated) {
       this.$socket.connect(config.apiConfig.socketUrl)
     }
+    // KAN-12536: the printer's own 403 carried no session, so it is no "no access": the account may still hold the
+    // printer online. Only a refusal of that route, which carries the session, is shown as "no access".
+    if (config.localRefusal) await tryAccountAfterLocalRefusal({ printerId: askedId, apiUrl: askedUrl, isCurrent })
   }
 }
