@@ -62,6 +62,16 @@ export function plainUrl (host: string): string {
   return `http://${/^[0-9a-f:]+$/i.test(host) && host.split(':').length > 2 ? `[${host}]` : host}`
 }
 
+/** Whether an answer from `apiUrl` is that printer's without asking: a certificate, or the origin that served this page. */
+export function provesItself (apiUrl: string): boolean {
+  try {
+    const url = new URL(apiUrl, globalThis.location.href)
+    return url.protocol === 'https:' || url.origin === globalThis.location.origin
+  } catch {
+    return false
+  }
+}
+
 /** At most this many are asked at once. */
 const MAX_WAYS = 8
 

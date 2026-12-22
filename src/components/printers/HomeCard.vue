@@ -650,9 +650,13 @@ export default class HomeCard extends Vue {
   .hcard--found { box-shadow: 0 0 0 1.5px var(--m3d-accent); transition: none; }
 
   .hcard__save { position: relative; z-index: 2; }
-  // In the picture's bottom right corner (10 px card padding + the 212 px picture, less the button and a 10 px inset):
-  // the card keeps the storyboard's shape, and a press meant to open the printer does not land on STOP.
-  .hcard .hcard__stop { position: absolute; top: 180px; right: 20px; }
+  // On the picture's top left, above where the card's menu starts (52 px), so an open menu never covers STOP. The card
+  // keeps the storyboard's shape; the timer and ⋯ keep the right.
+  .hcard .hcard__stop { position: absolute; top: 14px; left: 14px; }
+
+  @media (max-width: 599px) {
+    .hcard .hcard__stop { top: 8px; left: 12px; }
+  }
 
   .hcard__link {
     position: absolute;

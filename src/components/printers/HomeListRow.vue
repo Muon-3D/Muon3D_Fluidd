@@ -245,12 +245,18 @@ export default class HomeListRow extends HomeCard {
     text-transform: uppercase;
   }
 
-  .hrow__more :deep(button) {
+  .hrow__more { white-space: nowrap; }
+
+  // The ⋯ only: STOP keeps its own red, size and type.
+  .hrow__more :deep(.tile__menu) {
     width: 32px;
     height: 32px;
     border-radius: var(--m3d-radius-pill);
     color: var(--m3d-text);
     font-size: 17px;
+
+    display: inline-block;
+    vertical-align: middle;
 
     &:focus-visible { opacity: 1; outline: 2px solid var(--m3d-focus-ring); }
   }
@@ -259,5 +265,17 @@ export default class HomeListRow extends HomeCard {
   @media (max-width: 699px) {
     .hrow__id { max-width: 30vw; }
     .hrow__job { width: 100%; max-width: 0; }
+  }
+
+  // Narrower still: STOP needs room, and the printer's name must never be the thing that goes: which printer a STOP
+  // is for has to be read. The job column goes and the state is its coloured dot: the line under the name says both.
+  @media (max-width: 599px) {
+    .hrow td { padding: 6px 4px; }
+    .hrow .hrow__printer { padding-left: 10px; }
+    .hrow__id { min-width: 80px; }
+    .hrow__job { display: none; }
+    // Still read out, not drawn.
+    .hrow__state :deep(.tone-pill) { gap: 0; padding: 0 6px; font-size: 0; }
+    .hrow__more :deep(.pstop-wrap) { flex-direction: column; gap: 2px; }
   }
 </style>

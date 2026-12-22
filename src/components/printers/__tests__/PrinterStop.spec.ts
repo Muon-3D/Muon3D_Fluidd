@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
@@ -8,6 +9,7 @@ import HomeCard, { homeCardActions } from '../HomeCard.vue'
 import OfflineList from '../OfflineList.vue'
 import PrintingNowCard from '../PrintingNowCard.vue'
 import PrinterStop from '../PrinterStop.vue'
+import PrinterDetailsDialog from '../PrinterDetailsDialog.vue'
 import i18n from '@/plugins/i18n'
 
 const tile = activePrintTile('printing', 'viewer')
@@ -47,5 +49,44 @@ describe('emergency stop on the printers page (KAN-12733)', () => {
     const wrapper = mount(component as any, { i18n, propsData, stubs })
     expect(wrapper.find('[data-tid^="printer-stop-"]').exists()).toBe(true)
     wrapper.destroy()
+  })
+
+  it('a failed press says so on its own card, though another printer was stopped after it; the next press clears it', async () => {
+    let failAsh: (o: 'failed') => void = () => {}
+    const send = vi.spyOn(stop, 'sendStop')
+      .mockImplementationOnce(() => new Promise(resolve => { failAsh = resolve }))
+      .mockResolvedValue('stopped')
+    const mocks = { $store: { state: { config: { apiUrl: '' } }, getters: {} } }
+    const card = (id: string) => mount(PrinterStop, { propsData: { entry: { ...tile.entry, key: id, endpointId: id, cloud: null }, name: id, printerKey: id }, mocks })
+    const ash = card('ash')
+    const hazel = card('hazel')
+    await ash.get('button').trigger('click')
+    await hazel.get('button').trigger('click')
+    failAsh('failed')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(ash.text()).toContain('NOT stopped')
+    expect(hazel.text()).not.toContain('NOT stopped')
+    // Redrawn elsewhere (it went Offline, say), the card still says it.
+    const again = card('ash')
+    expect(again.text()).toContain('NOT stopped')
+    await again.get('button').trigger('click')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(again.text()).not.toContain('NOT stopped')
+    expect(send).toHaveBeenCalledTimes(3)
+    for (const w of [ash, hazel, again]) w.destroy()
+  })
+
+  it('is in the Details dialog too', () => {
+    const wrapper = mount(PrinterDetailsDialog, { i18n, propsData: { tile }, stubs: { M3Dialog: { template: '<div><slot /></div>' } } })
+    expect(wrapper.find('[data-tid^="printer-stop-details-"]').exists()).toBe(true)
+    wrapper.destroy()
+  })
+
+  // jsdom applies no layout: the stylesheet rules themselves are checked.
+  it('keeps its place and its look: the list rule is for ⋯ only, above the card menu, 44 px on phones', () => {
+    const read = (file: string) => readFileSync(`src/components/printers/${file}`, 'utf8')
+    expect(read('HomeListRow.vue')).not.toContain(':deep(button)')
+    expect(read('HomeCard.vue')).toContain('.hcard .hcard__stop { position: absolute; top: 14px; left: 14px; }')
+    expect(read('PrinterStop.vue')).toContain('.pstop { height: 44px; }')
   })
 })

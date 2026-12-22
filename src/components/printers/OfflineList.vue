@@ -138,6 +138,11 @@ export default class OfflineList extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  @media (max-width: 599px) {
+    .rows--dim .row > .tone-pill,
+    .rows--dim .row__icon { display: none; }
+  }
+
   .rows--dim .row__icon,
   .rows--dim .row__text {
     opacity: 0.6;

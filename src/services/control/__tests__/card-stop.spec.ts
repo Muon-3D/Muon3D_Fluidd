@@ -30,6 +30,19 @@ describe('cardStopTarget', () => {
     connectedTo('other')
     const saved = [{ apiUrl: 'http://192.168.1.7', socketUrl: '', name: 'Ash', active: false }] as DirectoryEntry['saved']
     expect(cardStopTarget(entry({ saved }), 'Ash', store('http://192.168.1.9')))
-      .toEqual({ id: null, apiUrl: 'http://192.168.1.7', name: 'Ash', store: null })
+      .toEqual({ id: null, apiUrl: 'http://192.168.1.7', name: 'Ash (192.168.1.7)', store: null })
+  })
+
+  it('a secure name is its own proof: not marked as moved', () => {
+    connectedTo('other')
+    const saved = [{ apiUrl: 'https://abc.muon3d.net', socketUrl: '', name: 'Ash', active: false }] as DirectoryEntry['saved']
+    const target = cardStopTarget(entry({ endpointId: 'ash', saved }), 'Ash', store(''))
+    expect(target.apiUrl).toBe('https://abc.muon3d.net')
+    expect(target.moved).toBeUndefined()
+  })
+
+  it('brackets an IPv6 address', () => {
+    connectedTo('other')
+    expect(cardStopTarget(entry({ endpointId: 'ash', host: 'fe80::1:2' }), 'Ash', store('')).apiUrl).toBe('http://[fe80::1:2]')
   })
 })
