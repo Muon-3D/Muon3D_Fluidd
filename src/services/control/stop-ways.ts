@@ -101,8 +101,10 @@ function overHeldLan (id: string): Send {
 function overNewLan (id: string): Send {
   return async signal => {
     const target = wtTargetById(id)
+    // A stop raises no browser question: the other ways go at once all the same.
+    if (!target || ['prompt', 'denied'].includes(await localNetworkPermission())) return 'lost'
     // Nothing is proved before the stop: the session itself checks which printer answered.
-    const session = target && await dialLanPrinter(id, target, realWtDeps, { probe: false })
+    const session = await dialLanPrinter(id, target, realWtDeps, { probe: false })
     if (!session) return 'lost'
     const hangUp = () => session.close()
     try {
