@@ -931,6 +931,7 @@ export default class WifiManagerCard extends Vue {
 
       // Which of them are saved comes after: a slow or lost answer must not hold the list back (KAN-12699).
       await this.updateKnownSsids()
+      if (!onPrinter() || revision !== this.revision) return
     } catch (e: any) {
       if (!onPrinter() || revision !== this.revision) return
       if (isBusy(e) || isDropped(e)) {
@@ -1230,9 +1231,11 @@ export default class WifiManagerCard extends Vue {
   /** Who answers where a password would go. The page's own origin is the printer that served it. */
   private async whoIsAt (url: string) {
     const origin = new URL(url).origin
-    if (origin === window.location.origin) return 'match'
     const instance = this.$store.getters['config/getCurrentInstance'] as { endpointId?: string } | null | undefined
-    return (await verifyLocalIdentity(origin, [instance?.endpointId])).verdict
+    const { verdict } = await verifyLocalIdentity(origin, [instance?.endpointId])
+    // The page's own origin is the printer that served it: only an answer naming another printer speaks against it.
+    if (origin === window.location.origin) return verdict === 'mismatch' ? 'mismatch' : 'match'
+    return verdict
   }
 
   /** The person said "Send anyway": this one join goes out, once, to the printer the question was about. */

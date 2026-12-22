@@ -172,6 +172,15 @@ describe('a Wi-Fi password over a connection that is not encrypted', () => {
     expect(wifiConnect).not.toHaveBeenCalled()
   })
 
+  it("stops on the printer's own http page too when another printer answers there", async () => {
+    vi.stubGlobal('location', new URL('http://printer.example.test/'))
+    basePath.mockReturnValue('http://printer.example.test/server/aux')
+    identity.mockResolvedValue({ verdict: 'mismatch' })
+    const { card } = await join()
+    expect(card.plainAsk).toBeNull()
+    expect(fetched).not.toHaveBeenCalled()
+  })
+
   it('a network with no password needs no question', async () => {
     const { card } = await join('', '')
     expect(card.plainAsk).toBeNull()

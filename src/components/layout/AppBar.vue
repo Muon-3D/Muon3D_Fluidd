@@ -571,15 +571,20 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  // No dialog or sheet may cover STOP or take its first press (KAN-12698): while one is open the top bar stands
-  // above every dialog and its scrim, and dialogs are laid out below the bar.
-  .v-application:has(.v-dialog--active) .v-app-bar.app-header,
-  body:has(.v-dialog--active) .v-app-bar.app-header {
-    z-index: 1000 !important;
+  // A sheet's scrim must not cover the top bar's buttons: the sheet rises from the bottom, so the two never overlap.
+  .v-application:has(.v-bottom-sheet.v-dialog--active) .v-app-bar.app-header,
+  body:has(.v-bottom-sheet.v-dialog--active) .v-app-bar.app-header {
+    z-index: 202 !important;
   }
 
-  // Under a centred dialog only STOP is live in the bar; a press elsewhere still goes to the scrim, as before.
-  body:has(.v-dialog--active:not(.v-bottom-sheet)) .v-app-bar.app-header {
+  // Nothing may cover STOP or take its first press (KAN-12698). Only while STOP is in the bar does the bar stand above
+  // every dialog and hand-made panel; a page without it keeps its dialogs, titles and close buttons, on top.
+  body:has(.v-dialog--active, .sshare, .sacct, .lpp) .v-app-bar.app-header:has(.app-header__estop) {
+    z-index: 3001 !important;
+  }
+
+  // Under one, only STOP is live in the bar; a press elsewhere still goes to the scrim, as before.
+  body:has(.v-dialog--active:not(.v-bottom-sheet), .sshare, .sacct, .lpp) .v-app-bar.app-header:has(.app-header__estop) {
     pointer-events: none;
 
     .app-header__estop {
@@ -597,6 +602,12 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       top: 64px !important;
       height: calc(100% - 64px) !important;
     }
+
+    .sshare,
+    .sacct,
+    .lpp {
+      top: 64px;
+    }
   }
 
   body:has(.app-header--phone .app-header__estop) {
@@ -608,6 +619,12 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     .v-dialog--fullscreen {
       top: 56px !important;
       height: calc(100% - 56px) !important;
+    }
+
+    .sshare,
+    .sacct,
+    .lpp {
+      top: 56px;
     }
 
     // The print check is sized from the whole screen; keep its title out from under the bar.
