@@ -23,18 +23,10 @@
           data-tid="locked-chip"
         ><frame-icon name="lock" /> Locked by its owner</span>
       </div>
-      <p class="lcard__text">
-        The owner of this printer has to share it with you.
-      </p>
-      <button
-        type="button"
-        class="lcard__ask"
-        :disabled="busy || asked"
-        data-tid="locked-ask"
-        @click="$emit('ask')"
-      >
-        {{ asked ? 'Asked. Waiting for the owner' : 'Ask for permission' }}
-      </button>
+      <printer-access-request
+        :printer-id="printerId"
+        @sign-in="$emit('sign-in')"
+      />
     </div>
   </article>
 </template>
@@ -43,22 +35,13 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import PrinterStill from '@/components/printers/PrinterStill.vue'
+import PrinterAccessRequest from './PrinterAccessRequest.vue'
 
-/**
- * A nearby printer this account cannot use yet (storyboard 2.15d, KAN-9365):
- * a muted picture with a lock, "Locked by its owner", and one full-width
- * "Ask for permission". No temperatures and no progress: nothing about the
- * printer is shown beyond its name. `ask` is
- * the only event, and the caller sends the access request.
- */
-@Component({ components: { FrameIcon, PrinterStill } })
+@Component({ components: { FrameIcon, PrinterStill, PrinterAccessRequest } })
 export default class LockedPrinterCard extends Vue {
   @Prop({ type: String, required: true }) readonly name!: string
   @Prop({ type: String, default: '' }) readonly printerKey!: string
-  /** The request is being sent. */
-  @Prop({ type: Boolean, default: false }) readonly busy!: boolean
-  /** The request was sent: the button says so and stays off. */
-  @Prop({ type: Boolean, default: false }) readonly asked!: boolean
+  @Prop({ default: null }) readonly printerId!: string | null
 }
 </script>
 
@@ -107,16 +90,5 @@ export default class LockedPrinterCard extends Vue {
     font-weight: 600;
   }
 
-  .lcard__text { margin: 6px 0 10px; color: var(--m3d-text-muted); font-size: 13px; }
-
-  .lcard__ask {
-    width: 100%;
-    height: 40px;
-    border-radius: var(--m3d-radius-pill);
-    background: var(--m3d-accent);
-    color: var(--m3d-bg);
-    font-weight: 600;
-  }
-
-  .lcard__ask:disabled { opacity: 0.6; }
+  .lcard__meta ::v-deep .access-request__button { width: 100%; }
 </style>

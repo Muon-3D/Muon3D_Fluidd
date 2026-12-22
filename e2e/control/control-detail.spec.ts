@@ -29,54 +29,29 @@ test('Position has one keyboard focus ring in dark and light Glass', async ({ pa
   }
 })
 
-test('viewer loses Stop during a same-session relay handoff and when local access is revoked', async ({ page, open }) => {
+test('a viewer can emergency-stop on every route and never reads network settings', async ({ page, open }) => {
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-  let path = 'local'
-  let enabled = true
-  let checks = 0
+  let settingsChecks = 0
   await page.route('**/muon-link/network/settings', route => {
-    checks++
-    return route.fulfill({ json: { current_path: path, viewer_estop_local: enabled } })
+    settingsChecks++
+    return route.fulfill({ json: { current_path: 'relay', nearby_estop: false, viewer_estop_local: false } })
   })
   await open('/')
-  const stop = page.locator('[data-tid="estop"]:visible').first()
-  await expect(stop).toBeEnabled()
   await page.evaluate(async () => {
     const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
     const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
-    const { IrohPrinter } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'iroh.ts'].join('/'))
     const id = 'a'.repeat(64)
     store.state.config.uiSettings.general.confirmOnEstop = true
     cloudState.printers = [{ id, role: 'viewer', name: 'Test' }]
     cloudState.activePrinterId = id
-    new IrohPrinter({
-      printerId: () => id,
-      nextRouteEvent: () => new Promise(resolve => { (window as any).changeRoute = resolve })
-    })
   })
+  const stop = page.locator('[data-tid="estop"]:visible').first()
   const confirm = page.getByRole('button', { name: 'Stop now' })
-  await stop.click()
-  await expect(confirm).toBeVisible()
-  path = 'relay'
-  await page.evaluate(() => (window as any).changeRoute({ type: 'using', path: 'cloud' }))
-  await expect(stop).toHaveCount(0)
-  await confirm.click()
-  await expect(confirm).toBeHidden()
-  path = 'local'
-  await page.evaluate(() => (window as any).changeRoute({ type: 'using', path: 'lan' }))
-  await stop.click()
-  await expect(confirm).toBeVisible()
-  const before = checks
-  enabled = false
-  await confirm.click()
-  await expect(stop).toHaveCount(0)
-  await expect.poll(() => checks).toBe(before + 1)
-  expect(printer.called('printer.emergency_stop')).toEqual([])
-  enabled = true
-  await page.evaluate(() => (window as any).changeRoute({ type: 'using', path: 'lan' }))
+  await expect(stop).toBeEnabled()
   await stop.click()
   await confirm.click()
   await expect.poll(() => printer.called('printer.emergency_stop')).toHaveLength(1)
+  expect(settingsChecks).toBe(0)
 })
 
 test('Overview restores each account’s printer layout without server settings', async ({ page, open }) => {
