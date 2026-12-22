@@ -252,6 +252,8 @@ describe('the session still open keeps the printer the stop is for', () => {
   const openP1 = async (connect: () => Promise<unknown> = async () => transport() as any) => {
     init.appInit.mockImplementation(async () => { config().apiUrl = WT_API_URL; return loaded() })
     expect(await activateWebTransportPrinter(boxwood, connect as never)).toBe(true)
+    // Opening let go of whatever the last test left open: only what happens from here on counts.
+    binding.release.mockClear()
   }
   const stillP1 = () => {
     expect(localSession.instance).toMatchObject({ endpointId: 'p1', apiUrl: WT_API_URL })
