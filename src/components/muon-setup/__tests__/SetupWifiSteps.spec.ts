@@ -513,3 +513,47 @@ describe('S0 and unavailable (KAN-9496)', () => {
     }
   })
 })
+
+describe('a Wi-Fi password this page cannot send encrypted (KAN-12698)', () => {
+  beforeEach(() => { setupState.state = copy(networkPhone) })
+
+  const open = async (check?: () => Promise<boolean>) => {
+    const fake = fakeClient()
+    ;(fake.client as any).sendsPlain = () => true
+    const wrapper = mount(fake.client)
+    if (check) await wrapper.setProps({ checkPrinter: check })
+    await flush(wrapper)
+    const vm = wrapper.vm as any
+    const network = vm.networks.find((n: any) => vm.needsPassword(n) && !vm.unusable(n))
+    const join = async () => { vm.password = 'example-passphrase'; await vm.join(network) }
+    return { ...fake, vm, join }
+  }
+
+  it('asks first, and "Cancel" sends nothing', async () => {
+    const { vm, join, posts } = await open()
+    await join()
+    expect(vm.plainAsk).toMatchObject({ blocked: false })
+    vm.cancelPlain()
+    await vm.sendPlainly()
+    expect(posts).toEqual([])
+  })
+
+  it('"Send anyway" sends once with the yes, and the next join asks again', async () => {
+    const { vm, join, posts } = await open(async () => true)
+    await join()
+    await Promise.all([vm.sendPlainly(), vm.sendPlainly()])
+    expect(posts).toHaveLength(1)
+    expect(posts[0][2]).toEqual({ plainConfirmed: true })
+    await join()
+    expect(vm.plainAsk).not.toBeNull()
+    expect(posts).toHaveLength(1)
+  })
+
+  it('sends nothing when the address is no longer this printer', async () => {
+    const { vm, join, posts } = await open(async () => false)
+    await join()
+    await vm.sendPlainly()
+    expect(posts).toEqual([])
+    expect(vm.writeError).toContain('The password was not sent.')
+  })
+})

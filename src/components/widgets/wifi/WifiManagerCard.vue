@@ -204,8 +204,20 @@
           <p
             v-if="!wifi_available_networks.length"
             class="stile__note wf__empty"
+            :role="scanState === 'failed' ? 'alert' : undefined"
+            data-tid="wifi-list-state"
           >
-            Looking for networks…
+            {{ listStateText }}
+            <button
+              v-if="scanState !== 'loading'"
+              type="button"
+              class="cbtn cbtn--sm"
+              :disabled="fetching || toggling || joining"
+              data-tid="wifi-retry"
+              @click="fetchDevices(true)"
+            >
+              Try again
+            </button>
           </p>
           <div
             v-for="network in otherNetworks"
@@ -266,6 +278,15 @@
         <div class="wf__search">
           <button
             type="button"
+            class="cbtn cbtn--sm cbtn--ghost"
+            :disabled="toggling || joining"
+            data-tid="wifi-manual"
+            @click="openManualDialog"
+          >
+            Enter a network name
+          </button>
+          <button
+            type="button"
             class="cbtn cbtn--sm"
             :disabled="fetching || toggling || joining"
             data-tid="wifi-search-again"
@@ -289,8 +310,19 @@
       <p
         v-if="!wifi_available_networks.length"
         class="wf__note wf__note--pad"
+        data-tid="wifi-list-state"
       >
-        Looking for networks…
+        {{ listStateText }}
+        <button
+          v-if="scanState !== 'loading'"
+          type="button"
+          class="cbtn cbtn--sm"
+          :disabled="fetching || toggling || joining"
+          data-tid="wifi-retry"
+          @click="fetchDevices(true)"
+        >
+          Try again
+        </button>
       </p>
       <div
         v-for="network in shownNetworks"
@@ -407,7 +439,7 @@
           @keyup.enter="connectWithPassword"
         />
         <p data-tid="wifi-password-hint">
-          {{ $t('app.wifi.join.empty_hint') }}
+          {{ selectedNetwork && selectedNetwork.typed ? 'Leave it empty if the network has no password, or the printer has already saved it.' : $t('app.wifi.join.empty_hint') }}
         </p>
         <div class="wf__buttons">
           <button
@@ -429,6 +461,54 @@
         </div>
       </div>
     </v-dialog>
+
+    <v-dialog
+      v-model="showManualDialog"
+      max-width="420"
+    >
+      <div class="wf__dialog">
+        <h3>Enter a network name</h3>
+        <v-text-field
+          v-model="manualName"
+          label="Network name"
+          :error-messages="manualError ? [manualError] : []"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          outlined
+          dense
+          hide-details="auto"
+          data-tid="wifi-manual-name"
+          @input="manualError = null"
+          @keyup.enter="useTypedName"
+        />
+        <div class="wf__buttons">
+          <button
+            type="button"
+            class="cbtn cbtn--ghost"
+            @click="showManualDialog = false"
+          >
+            {{ $t('app.general.btn.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="cbtn cbtn--primary"
+            data-tid="wifi-manual-next"
+            @click="useTypedName"
+          >
+            Continue
+          </button>
+        </div>
+      </div>
+    </v-dialog>
+
+    <wifi-plain-send
+      v-if="plainAsk"
+      :printer="printerLabel"
+      :blocked="plainAsk.blocked"
+      @send="sendPlainly"
+      @cancel="plainAsk = null"
+    />
   </section>
 </template>
 
@@ -451,7 +531,9 @@ import { remoteWarningKind } from '@/services/wifi/route-warning'
 import { setWifiCurrent } from '@/services/wifi/current'
 import type { ManagedNetworkProblem } from '@/services/wifi/network-route'
 import { EventBus } from '@/eventBus'
-import { plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
+import { plainAddress } from '@/services/printer-credentials'
+import { browserForbidsPlain, postPlain } from '@/services/wifi/plain-send'
+import { DIFFERENT_PRINTER_LINE, verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { moonrakerErrorMessage } from '@/store/protection/helpers'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
@@ -481,7 +563,18 @@ const { onHotspot } = useHotspotCheck()
 /** What the network the printer is on is called when it does not broadcast its name. */
 const HIDDEN_NAME = 'Hidden network'
 
+/**
+ * A scan that has not answered by now failed (KAN-12699). Neither Axios nor the Bluetooth transport gives up by itself,
+ * so one lost answer left the page on "Looking for networks" for good, with Search again greyed out.
+ */
+export const SCAN_DEADLINE_MS = 45_000
+/** On the printer's own network a join may wait this long behind a slow scan, so the scan is given longer. */
+const LAN_SCAN_DEADLINE_MS = 75_000
+
 type AggWifi = DeviceWifi & { chanList?: string; freqList?: string }
+/** A scanned network, or a name typed by hand. */
+type PickedNetwork = DeviceWifi & { typed?: boolean }
+type JoinBody = { ssid: string, password?: string, hidden?: boolean }
 
 /** MuonOS's not-saved 404 names the profile; a route the image lacks is FastAPI's bare "Not Found". */
 function routeMissing (error: unknown): boolean {
@@ -494,7 +587,8 @@ function routeMissing (error: unknown): boolean {
     ToggleSwitch,
     TonePill,
     PermissionRefusalNotice,
-    WifiLocalConnection: () => import('./WifiLocalConnection.vue')
+    WifiLocalConnection: () => import('./WifiLocalConnection.vue'),
+    WifiPlainSend: () => import('./WifiPlainSend.vue')
   }
 })
 export default class WifiManagerCard extends Vue {
@@ -518,8 +612,15 @@ export default class WifiManagerCard extends Vue {
   disconnectConfirmDialog = false
   showWarningDialog = false
   showPasswordDialog = false
-  selectedNetwork: DeviceWifi | null = null
+  selectedNetwork: PickedNetwork | null = null
   password = ''
+  showManualDialog = false
+  manualName = ''
+  manualError: string | null = null
+  /** A join waiting for "send without encryption?" (KAN-12698). Dropped with the answer: the yes is never kept. */
+  plainAsk: { body: JoinBody, url: string, printer: string, blocked: boolean } | null = null
+  /** What the last scan came to (KAN-12699): 'loading' until one is answered or fails. */
+  scanState: 'loading' | 'answered' | 'failed' = 'loading'
   /** Why the typed password can't be sent; null when it can. */
   passwordError: string | null = null
   /** The join POST is in flight: no rescan meanwhile. */
@@ -550,6 +651,14 @@ export default class WifiManagerCard extends Vue {
   refresh () {
     this.wifi_available_networks = []
     this.wifiOrder = []
+    this.scanState = 'loading'
+  }
+
+  /** What the empty list says. */
+  get listStateText (): string {
+    if (this.scanState === 'failed') return "Couldn't load the list of networks. You can still type a network's name."
+    if (this.scanState === 'answered') return 'No networks found.'
+    return 'Looking for networks…'
   }
 
   get onHotspot () {
@@ -631,6 +740,8 @@ export default class WifiManagerCard extends Vue {
     // A join sent to the last printer is nobody's now: this card is for the new one, which is scanned and polled again.
     this.joining = false
     this.joinCheck = null
+    this.plainAsk = null
+    this.showManualDialog = false
     this.stopPolling()
     this.openDevice()
   }
@@ -779,12 +890,14 @@ export default class WifiManagerCard extends Vue {
     const onPrinter = this.onPrinterNow()
     if (this.powered === false || this.toggling || this.fetching || this.locked || this.joining || this.joinCheck?.phase === 'checking') return
     this.fetching = true
+    if (force || this.scanState === 'failed') this.scanState = 'loading'
     try {
-      const scan = () => this.aux(() => this.auxApi.wifi.wifiScanWifiScanGet(true, force ? { params: { force: true } } : undefined), { delays: SCAN_BUSY_DELAYS_MS })
+      const scan = () => this.aux(() => withDeadline(this.auxApi.wifi.wifiScanWifiScanGet(true, force ? { params: { force: true } } : undefined), this.remote ? SCAN_DEADLINE_MS : LAN_SCAN_DEADLINE_MS), { delays: SCAN_BUSY_DELAYS_MS })
       const res = await (force ? scan() : readScan(this.nmcliPrinter, this.ownerForPrinter(), scan))
       if (!onPrinter() || revision !== this.revision) return
       if (force) this.wifiError = ''
       this.wifi_available_networks = res.data
+      this.scanState = 'answered'
       // The rail's bottom line reads the same answer (KAN-9221): no second ask.
       if (!this.remote) setWifiCurrent((res.data ?? []).find(n => n.in_use)?.ssid || '')
       this.routeProblem = null
@@ -813,6 +926,7 @@ export default class WifiManagerCard extends Vue {
       if (!onPrinter() || revision !== this.revision) return
       if (isBusy(e) || isDropped(e)) {
         // Still busy after the retries: keep the list, the next scan asks again.
+        if (!this.wifi_available_networks.length) this.scanState = 'failed'
         this.fetching = false
         return
       }
@@ -822,6 +936,7 @@ export default class WifiManagerCard extends Vue {
         await this.fetchDevices()
         return
       }
+      this.scanState = 'failed'
       if (force) this.wifiError = 'Could not search for networks. Try again.'
       if (this.remote) this.routeProblem = managedNetworkProblem(e)
       if (this.routeProblem) this.stopPolling()
@@ -989,6 +1104,25 @@ export default class WifiManagerCard extends Vue {
     }
   }
 
+  openManualDialog () {
+    this.manualName = ''
+    this.manualError = null
+    this.showManualDialog = true
+  }
+
+  /** A name typed by hand goes the same way as one picked from the list: the warning, the password, then the join. */
+  useTypedName () {
+    const ssid = this.manualName.trim()
+    const bytes = new TextEncoder().encode(ssid).length
+    if (!bytes || bytes > 32) {
+      this.manualError = 'A network name is 1 to 32 characters.'
+      return
+    }
+    this.showManualDialog = false
+    this.selectedNetwork = { ssid, security: 'WPA', typed: true } as PickedNetwork
+    this.showWarningDialog = true
+  }
+
   acceptWarning_loading = false
   async acceptWarning () {
     this.acceptWarning_loading = true
@@ -1013,9 +1147,6 @@ export default class WifiManagerCard extends Vue {
       await this.fetchDevices()
     } else if (!sec || sec.includes('open')) {
       this.connectToSelected()
-    } else if (plainAddress(this.auxApi.basePath())) {
-      // Its key could not be sent (KAN-12442), so it is not asked for.
-      EventBus.$emit(PLAIN_NO_SECRETS, { type: 'error', timeout: 8000 })
     } else {
       this.password = ''
       this.showPasswordDialog = true
@@ -1036,16 +1167,54 @@ export default class WifiManagerCard extends Vue {
     return this.connectToSelected()
   }
 
+  /** The network Control's printer is called, for a sentence. */
+  get printerLabel (): string {
+    const instance = this.$store.getters['config/getCurrentInstance'] as { name?: string } | null | undefined
+    return instance?.name || this.hostname || 'the printer'
+  }
+
   async connectToSelected () {
     if (!this.selectedNetwork) return
-    const ssid = this.selectedNetwork.ssid
-    const previous = this.wifi_available_networks.find(n => n.in_use)?.ssid?.trim() || null
+    const { ssid, typed } = this.selectedNetwork
     const sec = this.selectedNetwork.security?.toLowerCase() || ''
     // An open network takes no password, whatever was typed for another one.
-    const body = { ssid, password: (!sec || sec.includes('open')) ? undefined : (this.password || undefined) }
+    const body: JoinBody = { ssid, password: (!sec || sec.includes('open')) ? undefined : (this.password || undefined) }
+    // A typed name that a scan did not list may be one the network does not broadcast.
+    if (typed && this.scanState === 'answered' && !this.wifi_available_networks.some(n => n.ssid === ssid)) body.hidden = true
     this.password = ''
     this.passwordError = null
     this.showPasswordDialog = false
+    // A password over a connection that is not encrypted: ask first, every time (KAN-12698). Over Bluetooth or Muon3D
+    // the request is encrypted whatever address the Aux client still holds.
+    const base = this.auxApi.basePath?.()
+    if (body.password && !this.remote && plainAddress(base)) {
+      this.plainAsk = { body, url: `${base}/wifi/connect`, printer: this.nmcliPrinter, blocked: browserForbidsPlain() }
+      return
+    }
+    await this.join(body, () => this.auxApi.wifi.wifiConnectWifiConnectPost(body))
+  }
+
+  /** The person said "Send anyway": this one join goes out, once, to the printer the question was about. */
+  async sendPlainly () {
+    const ask = this.plainAsk
+    this.plainAsk = null
+    if (!ask || ask.blocked) return
+    const same = () => !this.destroyed && !this.remote && this.nmcliPrinter === ask.printer && `${this.auxApi.basePath?.()}/wifi/connect` === ask.url
+    if (!same()) return
+    // An address can become another printer's while the question is open.
+    const instance = this.$store.getters['config/getCurrentInstance'] as { endpointId?: string } | null | undefined
+    const { verdict } = await verifyLocalIdentity(new URL(ask.url).origin, [instance?.endpointId])
+    if (!same()) return
+    if (verdict === 'mismatch' || verdict === 'refused') {
+      EventBus.$emit(`${DIFFERENT_PRINTER_LINE} The password was not sent.`, { type: 'error', timeout: 8000 })
+      return
+    }
+    await this.join(ask.body, () => postPlain(ask.url, ask.body), [])
+  }
+
+  private async join (body: JoinBody, send: () => Promise<{ data?: unknown }>, delays?: number[]) {
+    const ssid = body.ssid
+    const previous = this.wifi_available_networks.find(n => n.in_use)?.ssid?.trim() || null
     // The 75 s window runs from the attempt that is actually sent: not from the
     // wait in the queue, nor from a 409 that was asked again.
     let sentAt = Date.now()
@@ -1058,8 +1227,8 @@ export default class WifiManagerCard extends Vue {
     try {
       const res = await this.aux(() => {
         sentAt = Date.now()
-        return withDeadline(this.auxApi.wifi.wifiConnectWifiConnectPost(body), JOIN_POST_TIMEOUT_MS)
-      })
+        return withDeadline(send(), JOIN_POST_TIMEOUT_MS)
+      }, delays ? { delays } : {})
       if (stale()) return
       this.joining = false
       this.startPolling()

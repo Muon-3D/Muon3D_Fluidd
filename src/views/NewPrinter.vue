@@ -135,6 +135,9 @@
           <setup-wifi-steps
             :client="client"
             :auto-start="identityMatches"
+            :encrypted-ways="encryptedWays"
+            :check-printer="checkPrinter"
+            @encrypted-way="startBluetooth(heardNow())"
           >
             <template #done>
               <a
@@ -164,7 +167,9 @@ import FrameIcon from '@/components/ui/FrameIcon.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
 import type { SetupClient } from '@/services/muon-setup/client'
-import { resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
+import { bluetoothPrinterFor, readIdentity, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
+import { lanFetch } from '@/services/muon-cloud/discovery'
+import { USE_BLUETOOTH, type EncryptedWay } from '@/services/wifi/plain-send'
 import { setupState } from '@/services/muon-setup/state'
 import { lookNearby, type NearbyPrinter } from '@/services/muon-ble/nearby'
 
@@ -335,6 +340,24 @@ export default class NewPrinter extends Vue {
 
   get client (): SetupClient {
     return setupClientFor(this.route)
+  }
+
+  heardNow (): NearbyPrinter | null {
+    return bluetoothPrinterFor(this.id)
+  }
+
+  /** Bluetooth, when this printer is heard right now (KAN-12698). A secure name would already be the route. */
+  get encryptedWays (): EncryptedWay[] {
+    // Only a LAN route at a plain address ever asks.
+    if (this.route?.kind !== 'lan' || !this.client.sendsPlain?.()) return []
+    return this.heardNow() ? [{ id: 'bluetooth', label: USE_BLUETOOTH }] : []
+  }
+
+  /** Whether the LAN address still answers as the printer this link is for. */
+  checkPrinter = async (): Promise<boolean> => {
+    if (this.route?.kind !== 'lan') return false
+    const suffix = await readIdentity(this.route.origin, { fetchImpl: (url, init) => lanFetch(url, { ...init, redirect: 'error' }) })
+    return sameSuffix(suffix, this.id)
   }
 
   created () {

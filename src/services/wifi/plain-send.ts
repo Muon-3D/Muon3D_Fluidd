@@ -1,0 +1,62 @@
+/**
+ * Sending a Wi-Fi password over a connection that is not encrypted (KAN-12698).
+ *
+ * Control used to refuse it. Jack's rule: ask, in plain words, and let the person decide. The yes covers one send and is
+ * never kept. Nothing else changes: every other secret still never goes to a plain address (printer-credentials.ts),
+ * and this request carries no sign-in, follows no redirect and reaches only the address it was asked about.
+ */
+import { lanFetch } from '@/services/muon-cloud/discovery'
+import { blocksForeignHttp } from '@/util/browser-family'
+
+export const PLAIN_SEND_TITLE = 'Send the Wi-Fi password without encryption?'
+export const plainSendText = (printer: string): string =>
+  `This connection to ${printer} isn't encrypted. Someone on this network could read the Wi-Fi password.`
+export const PLAIN_SEND_ANYWAY = 'Send anyway'
+export const PLAIN_SEND_BLOCKED = "This browser won't send it over this connection. Use Bluetooth or the printer's own screen."
+export const USE_BLUETOOTH = 'Use Bluetooth instead'
+export const USE_SECURE_ADDRESS = 'Use the secure address instead'
+
+/** An encrypted way to the same printer that is there right now. */
+export interface EncryptedWay {
+  id: string
+  label: string
+}
+
+/** Safari and Firefox never let an https page send to a plain address: asking "send anyway?" there would be a pretence. */
+export const browserForbidsPlain = (): boolean => blocksForeignHttp()
+
+/** A failed plain send, in the shape the Wi-Fi card reads an Aux API error in. It never holds the request or its body. */
+function failure (message: string, extra: Record<string, unknown>): Error {
+  return Object.assign(new Error(message), extra)
+}
+
+/** What the printer answered, dropped whole if it repeats the password back. */
+function withoutSecret (data: unknown, secret: string): unknown {
+  return secret && JSON.stringify(data ?? null).includes(JSON.stringify(secret).slice(1, -1)) ? {} : data
+}
+
+/**
+ * One POST of `body` to a plain `url`, the one the person just said yes to. Resolves like the Aux client
+ * (`{ data, status }`, Moonraker's `result` unwrapped).
+ */
+export async function postPlain (url: string, body: { password?: string }): Promise<{ data: any, status: number }> {
+  let response: Response
+  try {
+    response = await lanFetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer'
+    })
+  } catch {
+    throw failure('Network Error', { code: 'ERR_NETWORK' })
+  }
+  const json = withoutSecret(await response.json().catch(() => null), body.password ?? '') as any
+  if (!response.ok) {
+    throw failure(`Request failed with status code ${response.status}`, { response: { status: response.status, data: json } })
+  }
+  return { data: json && typeof json === 'object' && 'result' in json ? json.result : json, status: response.status }
+}
