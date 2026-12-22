@@ -897,8 +897,9 @@ const currentWtPage = (): boolean => typeof window !== 'undefined' && window.loc
 
 /** A printer on this network that offers WebTransport, by its page's address: the one, or null. */
 export function nearbyOnlyBySlug (slug: string): { printerId: string, name: string } | null {
-  const matches = discoveryState.cloud.filter(p => wtTargetFor(p) && slugForMdnsHost(mdnsHostFromName(p.name)) === slug)
-  return matches.length === 1 ? matches[0] : null
+  // Every printer of that name counts, with the route or without: one that borrows another's name opens nothing.
+  const named = discoveryState.cloud.filter(p => slugForMdnsHost(mdnsHostFromName(p.name)) === slug)
+  return named.length === 1 && wtTargetFor(named[0]) ? named[0] : null
 }
 
 /** The address bar or a reload naming a printer only the service's list knows. False when it did not open. */
