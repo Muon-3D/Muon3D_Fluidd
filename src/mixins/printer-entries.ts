@@ -56,7 +56,7 @@ import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
 import { isOpenableAddr, localRoute, mdnsHostFromName, NOT_ON_NETWORK, type LocalRoute } from '@/services/muon-cloud/local-route'
 import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/muon-access/api'
 import type { RouteProblem } from '@/components/muon-cloud/PrinterRouteProblem.vue'
-import { noPermissionProblem, permissionRefused, requestRefused } from '@/services/managed-transport/refusal'
+import { noPermissionProblem, permissionRefused, PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { printerName } from '@/services/secure-origin'
 
 /**
@@ -1178,7 +1178,22 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (id && !auto && hold) chooseRouteMode(id, 'lan')
     return this.run(e.key, async () => {
       const target = e.section === 'found' ? { ...instance, temporary: true } : instance
-      if (await activateLocalPrinter(target, id)) {
+      let opened: boolean
+      try {
+        opened = await activateLocalPrinter(target, id)
+      } catch (error) {
+        if (!(error instanceof PrinterAccessRefused)) throw error
+        // KAN-12575: the printer's own 403 carried no Muon3D session, so it says nothing about this person's access: the
+        // account may still hold the printer online. Only a refusal of that route (it carries the session) is "no access".
+        if (!e.cloud?.online) {
+          activationState.error = `Could not connect to ${e.name} at its own address.`
+          return false
+        }
+        // The 'lan' just held was a choice of this network, which cannot be opened: Auto again, so a later drop still fails over.
+        if (id && routeMode(id) === 'lan') chooseRouteMode(id, 'auto')
+        return openManagedRoute(e, undefined, false, false)
+      }
+      if (opened) {
         if (e.endpointId && (!auto || routeMode(id) === 'auto')) {
           leaveBluetoothRoute(e.endpointId)
           dropCloudConnection(e.endpointId)
