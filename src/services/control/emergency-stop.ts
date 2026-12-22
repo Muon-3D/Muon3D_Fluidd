@@ -105,6 +105,12 @@ export const stopState = Vue.observable({
 
 export type StopOutcome = 'stopped' | 'failed'
 
+/**
+ * Printers page (KAN-12733): the cards that say "NOT stopped", each with the printer its press was for. A confirmation
+ * from that printer takes the mark away, whoever sent the stop and however late it comes.
+ */
+export const stopMarks = Vue.observable({ failed: {} as Record<string, StopTarget> })
+
 interface Press {
   target: StopTarget;
   /** The printer has stopped, by this press or another one: nothing more of this one is sent. */
@@ -193,6 +199,9 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       target,
       stopped: () => {
         done = true
+        for (const [key, marked] of Object.entries(stopMarks.failed)) {
+          if (samePrinter(marked, target)) Vue.delete(stopMarks.failed, key)
+        }
         end()
         if (shown === press) show('stopped', press.target, other)
         resolve('stopped')

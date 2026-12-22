@@ -28,7 +28,8 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
-import { cardStopKey, cardStopState, pressCardStop } from '@/services/control/card-stop'
+import { cardStopKey, pressCardStop } from '@/services/control/card-stop'
+import { stopMarks } from '@/services/control/emergency-stop'
 
 /**
  * The emergency stop on a printer's card or row (KAN-12733), as on the phone app. One press sends it: no question,
@@ -42,7 +43,7 @@ export default class PrinterStop extends Vue {
   @Prop({ type: String, default: '' }) readonly printerKey!: string
 
   get failed (): boolean {
-    return !!cardStopState.failed[cardStopKey(this.entry)]
+    return !!stopMarks.failed[cardStopKey(this.entry)]
   }
 
   stop () {

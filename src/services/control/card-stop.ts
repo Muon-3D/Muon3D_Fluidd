@@ -9,7 +9,7 @@ import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { plainUrl, provesItself } from '@/services/muon-cloud/ways-in'
 import { secureNameOf } from '@/services/secure-origin/hosted'
-import { openPrinter, sendStop, stopName, type StopTarget } from './emergency-stop'
+import { openPrinter, sendStop, stopMarks, stopName, type StopTarget } from './emergency-stop'
 
 type Store = Parameters<typeof openPrinter>[0]
 
@@ -44,19 +44,18 @@ export function cardStopTarget (e: DirectoryEntry, name: string, store: Store): 
   return withAddress({ id, apiUrl, name: stopName(name), store: null, ...(id && apiUrl && !provesItself(apiUrl) ? { moved: true } : {}) })
 }
 
-/** The cards whose last press did not stop their printer, by the printer. A card may be redrawn elsewhere meanwhile. */
-export const cardStopState = Vue.observable({ failed: {} as Record<string, boolean> })
 const presses: Record<string, number> = {}
 
 export function cardStopKey (e: DirectoryEntry): string {
   return (idOf(e) ?? e.key).toLowerCase()
 }
 
-/** A press on a card. The notice follows only the last press, so each card keeps its own outcome. */
+/** A press on a card. The notice follows only the last press, so each card keeps its own outcome (`stopMarks`). */
 export async function pressCardStop (e: DirectoryEntry, name: string, store: Store): Promise<void> {
   const key = cardStopKey(e)
   const press = presses[key] = (presses[key] ?? 0) + 1
-  Vue.set(cardStopState.failed, key, false)
-  const outcome = await sendStop(cardStopTarget(e, name, store))
-  if (presses[key] === press) Vue.set(cardStopState.failed, key, outcome === 'failed')
+  Vue.delete(stopMarks.failed, key)
+  const target = cardStopTarget(e, name, store)
+  const outcome = await sendStop(target)
+  if (presses[key] === press && outcome === 'failed') Vue.set(stopMarks.failed, key, target)
 }
