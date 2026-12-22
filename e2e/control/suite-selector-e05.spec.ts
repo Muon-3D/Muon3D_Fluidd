@@ -17,6 +17,13 @@ async function visit (page: Page, path = '/') {
   await ready(page)
 }
 
+async function serveSlicer (page: Page) {
+  await page.route('**/slicer/embed.html*', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<meta name="muon3d-embed-hosts" content="self"><title>Muon3D Slicer</title>'
+  }))
+}
+
 /** The bar fits at this width: no page or bar overflow, nothing overlapping the lock-up, every control in view. */
 async function barFit (page: Page) {
   await page.evaluate(() => document.fonts.ready)
@@ -134,6 +141,7 @@ test.describe('cloud printer header', () => {
 
 test.describe('cloud', () => {
   test.beforeEach(async ({ page }) => {
+    await serveSlicer(page)
     await visit(page)
   })
 
@@ -230,7 +238,7 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeVisible()
     const rows = menu(page).getByRole('menuitem')
     expect(await rows.evaluateAll(items => items.map(item => item.getAttribute('data-tid')))).toEqual(
-      ['control', 'slicer', 'design', 'library', 'app'].map(id => `suite-item-${id}`)
+      ['control', 'library', 'slicer', 'app'].map(id => `suite-item-${id}`)
     )
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
     await expect(rows.first()).toBeFocused()
@@ -244,7 +252,7 @@ test.describe('cloud', () => {
       await document.fonts.ready
       return elements.map(el => ({ text: el.textContent, scroll: el.scrollWidth, client: el.clientWidth }))
     })
-    expect(copy).toHaveLength(10)
+    expect(copy).toHaveLength(8)
     for (const { text, scroll, client } of copy) {
       expect(scroll, `Menu text fits: ${text}`).toBeLessThanOrEqual(client + 1)
     }
@@ -281,29 +289,18 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeHidden()
   })
 
-  for (const id of ['slicer', 'design'] as const) {
-    test(`2.1b ${id} opens its site with Enter`, async ({ page, context }) => {
-      const url = `https://${id}.muon3d.com`
-      await context.route(url + '/**', route => route.fulfill({ contentType: 'text/html', body: '' }))
-      const current = page.url()
-      await selector(page).click()
-      const link = page.getByTestId(`suite-item-${id}`)
-      await expect(link).toHaveAttribute('href', url)
-      const popup = page.waitForEvent('popup')
-      await link.press('Enter')
-      await expect(await popup).toHaveURL(url + '/')
-      await expect(page).toHaveURL(current)
-      await expect(menu(page)).toBeHidden()
-    })
-  }
+  test('2.1b Slicer stays in this tab', async ({ page, context }) => {
+    await selector(page).click()
+    await page.getByTestId('suite-item-slicer').click()
+    await expect(page).toHaveURL(/\/slice$/)
+    await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
+    expect(context.pages()).toHaveLength(1)
+  })
 
   test('2.1b keyboard', async ({ page }) => {
     await selector(page).focus()
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('suite-item-control')).toBeFocused()
-    await page.keyboard.press('ArrowDown')
-    await page.keyboard.press('ArrowDown')
-    await expect(page.getByTestId('suite-item-design')).toBeFocused()
     await page.keyboard.press('ArrowDown')
     await expect(page.getByTestId('suite-item-library')).toBeFocused()
     await page.keyboard.press('Escape')
@@ -352,13 +349,6 @@ test.describe('cloud', () => {
     }
     await expect(page.getByTestId('header-places')).toHaveCount(0)
   })
-})
-
-test('2.1b Slicer also links to its site from a printer page', async ({ page }) => {
-  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-  await visit(page, `${PRINTER}/jobs`)
-  await selector(page).click()
-  await expect(page.getByTestId('suite-item-slicer')).toHaveAttribute('href', 'https://slicer.muon3d.com')
 })
 
 test.describe('signed in', () => {

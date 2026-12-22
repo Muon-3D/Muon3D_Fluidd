@@ -11,7 +11,7 @@
       aria-label="Muon3D Control: switch product"
       @click="open ? close() : show(0)"
       @keydown.down.prevent.stop="show(0)"
-      @keydown.up.prevent.stop="show(products.length - 1)"
+      @keydown.up.prevent.stop="show(rows.length - 1)"
     >
       <span class="suite__lockup">
         <span class="suite__mark">MUON3D</span>
@@ -45,49 +45,57 @@
           >
             Muon3D
           </div>
-          <component
-            :is="product.kind === 'external' ? 'a' : 'button'"
-            v-for="product in products"
-            :key="product.id"
-            :type="product.kind === 'route' ? 'button' : undefined"
-            :href="product.kind === 'external' ? product.href : undefined"
-            :target="product.kind === 'external' ? '_blank' : undefined"
-            :rel="product.kind === 'external' ? 'noopener' : undefined"
-            role="menuitem"
-            tabindex="-1"
-            class="suite-menu__row"
-            :data-tid="`suite-item-${product.id}`"
-            :aria-current="product.id === 'control' ? 'page' : undefined"
-            :aria-label="product.kind === 'external' ? product.name + ', opens in a new tab' : product.name"
-            :aria-describedby="`suite-description-${product.id}`"
-            @click="select(product)"
-            @mouseenter="product.id === 'app' && (hoveredApp = product.href)"
-            @mouseleave="hoveredApp = ''"
-            @focus="product.id === 'app' && (focusedApp = product.href)"
-            @blur="focusedApp = ''"
-          >
-            <span class="suite-menu__tile">
-              <frame-icon :name="product.icon" />
-            </span>
-            <span class="suite-menu__copy">
-              <span class="suite-menu__name">{{ product.name }}</span>
-              <span
-                :id="`suite-description-${product.id}`"
-                class="suite-menu__description"
-              >{{ product.description }}</span>
-            </span>
-            <frame-icon
-              v-if="product.id === 'control'"
-              name="check"
-              small
-              class="suite-menu__check"
+          <template v-for="(product, index) in rows">
+            <div
+              v-if="index === products.length"
+              :key="'divider-' + product.id"
+              class="suite-menu__divider"
+              role="separator"
             />
-            <span
-              v-if="product.kind === 'external'"
-              class="suite-menu__external"
-              aria-hidden="true"
-            >↗</span>
-          </component>
+            <component
+              :is="product.kind === 'external' ? 'a' : 'button'"
+              :key="product.id"
+              :type="product.kind === 'external' ? undefined : 'button'"
+              :href="product.kind === 'external' ? product.href : undefined"
+              :target="product.kind === 'external' ? '_blank' : undefined"
+              :rel="product.kind === 'external' ? 'noopener' : undefined"
+              role="menuitem"
+              tabindex="-1"
+              class="suite-menu__row"
+              :data-tid="`suite-item-${product.id}`"
+              :aria-current="product.id === activeId ? 'page' : undefined"
+              :aria-disabled="product.kind === 'soon' ? 'true' : undefined"
+              :aria-label="product.kind === 'external' ? product.name + ', opens in a new tab' : product.name"
+              :aria-describedby="`suite-description-${product.id}`"
+              @click="select(product)"
+              @mouseenter="product.id === 'app' && (hoveredApp = product.href)"
+              @mouseleave="hoveredApp = ''"
+              @focus="product.id === 'app' && (focusedApp = product.href)"
+              @blur="focusedApp = ''"
+            >
+              <span class="suite-menu__tile">
+                <frame-icon :name="product.icon" />
+              </span>
+              <span class="suite-menu__copy">
+                <span class="suite-menu__name">{{ product.name }}</span>
+                <span
+                  :id="`suite-description-${product.id}`"
+                  class="suite-menu__description"
+                >{{ product.description }}</span>
+              </span>
+              <frame-icon
+                v-if="product.id === activeId"
+                name="check"
+                small
+                class="suite-menu__check"
+              />
+              <span
+                v-if="product.kind === 'external'"
+                class="suite-menu__external"
+                aria-hidden="true"
+              >↗</span>
+            </component>
+          </template>
         </div>
         <div
           v-if="hoveredApp || focusedApp"
@@ -112,7 +120,7 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import { isNavigationFailure } from 'vue-router'
 import { cloudState } from '@/services/muon-cloud/state'
 import { staffRole } from '@/services/admin/membership'
-import { suiteProducts, type SuiteProduct } from '@/services/suite/products'
+import { suiteExtras, suiteProducts, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
 
 @Component({
   components: { SuiteQrCode: () => import('@/components/ui/AppQrCode.vue') }
@@ -123,7 +131,19 @@ export default class SuiteSelector extends Vue {
   focusedApp = ''
 
   get products () {
-    return suiteProducts(staffRole(cloudState.account), navigator.userAgent)
+    return suiteProducts(staffRole(cloudState.account))
+  }
+
+  /** The five shared products, then Control's own entries. */
+  get rows () {
+    return [...this.products, ...suiteExtras(navigator.userAgent)]
+  }
+
+  get activeId (): SuiteProductId {
+    const name = this.$route?.name
+    const path = this.$route?.path ?? '/'
+    const slicing = name ? name.startsWith('Slice') : (path === '/slice' || path.startsWith('/slice/'))
+    return slicing ? 'slicer' : 'control'
   }
 
   // Read the live order after a role change or a menu reopen.
@@ -186,6 +206,8 @@ export default class SuiteSelector extends Vue {
   }
 
   async select (product: SuiteProduct) {
+    // No address yet: the row is there to say so, and the menu stays open.
+    if (product.kind === 'soon') return
     this.close(true)
     if (product.kind === 'route' && this.$route.path !== product.href) {
       try {
@@ -217,7 +239,7 @@ export default class SuiteSelector extends Vue {
         if (!/^[a-z]$/i.test(key) || event.altKey || event.ctrlKey || event.metaKey) return
         for (let offset = 1; offset <= items.length; offset++) {
           const index = (current + offset) % items.length
-          if (this.products[index].name[0].toLowerCase() !== key.toLowerCase()) continue
+          if (this.rows[index].name[0].toLowerCase() !== key.toLowerCase()) continue
           event.preventDefault()
           event.stopPropagation()
           items[index].focus()
@@ -355,6 +377,16 @@ export default class SuiteSelector extends Vue {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--m3d-text-muted);
+}
+
+.suite-menu__divider {
+  margin: 6px 10px;
+  border-top: 1px solid var(--m3d-border);
+}
+
+.suite-menu__row[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .suite-menu__row {

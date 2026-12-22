@@ -36,24 +36,18 @@ afterEach(() => {
 })
 
 describe('SuiteSelector', () => {
-  it('uses native links for Slicer, Design and Library, reachable in order by keyboard', async () => {
+  it('has Library as a native link and Slicer as a page of Control, reachable by keyboard', async () => {
     const { wrapper, trigger, row, key, push } = selector('/slice')
     await trigger.trigger('click')
-    expect(row('control').attributes('aria-current')).toBe('page')
+    expect(row('slicer').attributes('aria-current')).toBe('page')
+    expect(row('control').attributes('aria-current')).toBeUndefined()
     expect(document.activeElement).toBe(row('control').element)
-    for (const [name, href] of [
-      ['Slicer', 'https://slicer.muon3d.com'],
-      ['Design', 'https://design.muon3d.com'],
-      ['Library', 'https://library.muon3d.com']
-    ]) {
-      await key('ArrowDown')
-      const link = row(name.toLowerCase())
-      expect(document.activeElement).toBe(link.element)
-      expect(link.element.tagName).toBe('A')
-      expect(link.attributes()).toMatchObject({ href, target: '_blank', rel: 'noopener', 'aria-label': name + ', opens in a new tab' })
-      expect(link.attributes('aria-current')).toBeUndefined()
-      expect(link.find('.suite-menu__external').text()).toBe('↗')
-    }
+    await key('ArrowDown')
+    const library = row('library')
+    expect(document.activeElement).toBe(library.element)
+    expect(library.attributes()).toMatchObject({ href: 'https://library.muon3d.com', target: '_blank', rel: 'noopener', 'aria-label': 'Library, opens in a new tab' })
+    await key('ArrowDown')
+    expect(document.activeElement).toBe(row('slicer').element)
     expect(push).not.toHaveBeenCalled()
     await key('Escape')
     expect(document.activeElement).toBe(trigger.element)
@@ -85,15 +79,21 @@ describe('SuiteSelector', () => {
     const { wrapper, trigger, row, key, push } = selector()
     await trigger.trigger('click')
     const ids = () => wrapper.findAll('[role="menuitem"]').wrappers.map(w => w.element.getAttribute('data-tid')?.slice('suite-item-'.length))
-    const regular = ['control', 'slicer', 'design', 'library', 'app']
+    const regular = ['control', 'library', 'slicer', 'app']
     expect(ids()).toEqual(regular)
     signIn('admin')
     await Vue.nextTick()
-    expect(ids()).toEqual(['control', 'slicer', 'design', 'library', 'admin', 'fleet', 'app'])
+    expect(ids()).toEqual(['control', 'library', 'admin', 'fleet', 'observability', 'slicer', 'app'])
+    const soon = row('observability')
+    expect(soon.text()).toContain('Coming soon')
+    expect(soon.attributes('aria-disabled')).toBe('true')
+    expect(soon.attributes('href')).toBeUndefined()
+    await soon.trigger('click')
+    expect(push).not.toHaveBeenCalled()
     expect(row('fleet').attributes()).toMatchObject({ href: 'https://fleet.muon3d.com', target: '_blank', rel: 'noopener' })
     signIn('moderator')
     await Vue.nextTick()
-    expect(ids()).toEqual(['control', 'slicer', 'design', 'library', 'admin', 'app'])
+    expect(ids()).toEqual(['control', 'library', 'admin', 'slicer', 'app'])
     await key('a')
     expect(document.activeElement).toBe(row('admin').element)
     await row('admin').trigger('click')

@@ -27,6 +27,8 @@ test('an admin account sees Admin and Fleet; Fleet opens fleet.muon3d.com in a n
   await openMenu(page)
   await expect(page.getByTestId('suite-item-admin')).toBeVisible()
   await expect(page.getByTestId('suite-item-fleet')).toBeVisible()
+  await expect(page.getByTestId('suite-item-observability')).toContainText('Coming soon')
+  await expect(page.getByTestId('suite-item-observability')).toHaveAttribute('aria-disabled', 'true')
   await expect(page.getByText('Grafana')).toHaveCount(0)
   const [tab] = await Promise.all([
     context.waitForEvent('page'),

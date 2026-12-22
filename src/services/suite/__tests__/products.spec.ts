@@ -1,24 +1,31 @@
-import { describe, expect, it } from 'vitest'
-import { ANDROID_STORE_URL, appLinkFor, LIBRARY_URL, MUON_APP_URL, STORE_URL, suiteProducts } from '../products'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ANDROID_STORE_URL, appLinkFor, LIBRARY_URL, MUON_APP_URL, STORE_URL, suiteExtras, suiteProducts } from '../products'
+
+afterEach(() => { vi.unstubAllEnvs() })
 
 describe('suite products', () => {
-  it('public products in order', () => {
-    expect(suiteProducts(null, '').map(product => product.id)).toEqual(['control', 'slicer', 'design', 'library', 'app'])
+  it('the shared five, in Fleet\'s order, by access', () => {
+    expect(suiteProducts(null).map(p => p.id)).toEqual(['control', 'library'])
+    expect(suiteProducts('moderator').map(p => p.id)).toEqual(['control', 'library', 'admin'])
+    expect(suiteProducts('admin').map(p => p.id)).toEqual(['control', 'library', 'admin', 'fleet', 'observability'])
+  })
+
+  it('Observability is Coming soon until its site exists', () => {
+    expect(suiteProducts('admin').find(p => p.id === 'observability')).toMatchObject({ kind: 'soon', href: '', description: 'Coming soon' })
+    vi.stubEnv('VITE_CONTROL_OBSERVABILITY_LINK', 'true')
+    expect(suiteProducts('admin').find(p => p.id === 'observability')).toMatchObject({ kind: 'external', href: 'https://observe.muon3d.com' })
   })
 
   it('hides Store until a storefront is configured', () => {
     expect(STORE_URL).toBe('')
-    expect(suiteProducts('admin', '').some(p => p.id === 'store')).toBe(false)
+    expect(suiteExtras('').map(p => p.id)).toEqual(['slicer', 'app'])
     const url = 'https://store.example.test'
-    expect(suiteProducts(null, '', url).find(p => p.id === 'store')).toMatchObject({ name: 'Store', kind: 'external', href: url })
+    expect(suiteExtras('', url).find(p => p.id === 'store')).toMatchObject({ name: 'Store', kind: 'external', href: url })
   })
 
   it('library is external', () => {
     expect(LIBRARY_URL).toBe('https://library.muon3d.com')
-    expect(suiteProducts(null, '').find(product => product.id === 'library')).toMatchObject({
-      kind: 'external',
-      href: LIBRARY_URL
-    })
+    expect(suiteProducts(null).find(product => product.id === 'library')).toMatchObject({ kind: 'external', href: LIBRARY_URL })
   })
 
   it('appLinkFor picks the Play listing on Android', () => {
