@@ -36,7 +36,10 @@ describe('KAN-12457 expanded printer actions', () => {
       const onFoundAction = vi.fn()
       await homeCardActions.activate({ onFoundAction } as unknown as Parameters<typeof homeCardActions.activate>[0], tile, { id: 'link' })
       expect(onFoundAction).toHaveBeenCalledWith(tile.entry, 'link')
-      expect(listActions(tile.entry)).toEqual([expect.objectContaining({ label: 'Link printer', disabled: false })])
+      expect(listActions(tile.entry)).toEqual([
+        expect.objectContaining({ label: 'Link printer', disabled: false }),
+        expect.objectContaining({ id: 'details', label: 'Details' })
+      ])
     }
   )
 
@@ -62,7 +65,7 @@ describe('KAN-12457 expanded printer actions', () => {
     owner.entry.cloud!.shared = false
     expect(item(owner)).toMatchObject({ label: 'linked', disabled: true })
     expect(menu(owner).some(a => a.id === 'unlink')).toBe(true)
-    expect(listActions(owner.entry).map(a => a.label)).toEqual(['Linked', 'Unlink printer from account'])
+    expect(listActions(owner.entry).map(a => a.label)).toEqual(['Linked', 'Unlink printer from account', 'Details'])
     const lan = local({ linkedTo: 'mine' })
     expect(item(lan)).toMatchObject({ label: 'linked', disabled: true })
     expect(menu(lan).some(a => a.id === 'unlink')).toBe(false)
@@ -75,7 +78,10 @@ describe('KAN-12457 expanded printer actions', () => {
   ])('never offers to take over another account’s printer ($key)', async tile => {
     expect(item(tile)).toMatchObject({ label: 'linked_elsewhere', disabled: true })
     expect(menu(tile).some(a => a.id === 'unlink')).toBe(false)
-    expect(listActions(tile.entry)).toEqual([expect.objectContaining({ label: 'Linked to another account', disabled: true })])
+    expect(listActions(tile.entry)).toEqual([
+      expect.objectContaining({ label: 'Linked to another account', disabled: true }),
+      expect.objectContaining({ id: 'details' })
+    ])
     const onFoundAction = vi.fn()
     await homeCardActions.activate({ onFoundAction } as unknown as Parameters<typeof homeCardActions.activate>[0], tile, { id: 'link' })
     expect(onFoundAction).not.toHaveBeenCalled()

@@ -6,7 +6,7 @@ import type { PrinterTile } from '@/services/printers-page/model'
 type Options = {
   computed: { detailsTile: { get: (this: unknown) => PrinterTile | null, set: (this: unknown, tile: PrinterTile | null) => void } }
   watch: Record<string, unknown>
-  methods: Record<string, (this: unknown, arg?: unknown) => void>
+  methods: Record<string, (this: unknown, arg?: unknown, id?: string) => void>
 }
 const options = (Printers as unknown as { options: Options }).options
 
@@ -57,5 +57,13 @@ describe('Printers details dialog', () => {
     options.methods[watcher.handler].call(c)
     c.page = pageOf([tile])
     expect(c.detailsTile).toBeNull()
+  })
+
+  it('opens from a list or offline row, for a printer that is offline', async () => {
+    const offline = { ...tile, state: 'offline' } as PrinterTile
+    const c = ctx([])
+    c.page = { ...pageOf([]), offline: [offline] } as unknown as ReturnType<typeof pageOf>
+    await options.methods.onTileAction.call(c, offline.entry, 'details')
+    expect(c.detailsTile).toBe(offline)
   })
 })

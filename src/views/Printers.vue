@@ -855,6 +855,8 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     if (this.account && entry.cloud?.shared === false) {
       actions.push({ id: 'unlink', icon: '$linkPrinter', label: this.$t('app.home_card_menu.unlink').toString(), danger: true })
     }
+    // Always offered, online or not: the list view's only way to what is known about a printer (KAN-12447).
+    actions.push({ id: 'details', icon: '$infoOutline', label: this.$t('app.home_card_menu.details').toString() })
     return actions
   }
 
@@ -867,6 +869,10 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   async onTileAction (entry: DirectoryEntry, id: string) {
+    if (id === 'details') {
+      this.detailsTile = stripCandidateTiles(this.page).find(t => t.entry.key === entry.key) ?? null
+      return
+    }
     if (id !== 'unlink') return this.onAction(entry, id)
     const cards = this.homeCards ?? (await import('@/components/printers/HomeCard.vue')).homeCardActions
     return cards.unlinkHomePrinter(this, entry)

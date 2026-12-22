@@ -64,7 +64,7 @@ test.describe('Link code entry matches the panel', () => {
       })
     })
     await start(page, account, ['192.168.1.78'])
-    await item(page, 'Link to my account').click()
+    await item(page, 'Link printer').click()
     const input = page.locator('input[data-tid="link-code-input"]')
     await input.fill('482-291')
     await expect(page.getByText('Confirm on the printer', { exact: true })).toBeVisible()
@@ -73,7 +73,7 @@ test.describe('Link code entry matches the panel', () => {
 
   test('the field shows the code grouped in threes, as the panel does', async ({ page, account }) => {
     await start(page, account, ['192.168.1.78'])
-    await item(page, 'Link to my account').click()
+    await item(page, 'Link printer').click()
     const input = page.locator('input[data-tid="link-code-input"]')
     await input.pressSequentially('4822')
     await expect(input).toHaveValue('482 2')
