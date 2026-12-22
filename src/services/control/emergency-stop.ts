@@ -285,7 +285,9 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     const go = async (way: StopWay) => {
       let wait = RETRY_MS
-      while (!over && !abort.signal.aborted && !(way.address && elsewhere.has(way.address))) {
+      while (!abort.signal.aborted && !(way.address && elsewhere.has(way.address))) {
+        // Over, though not yet expired (the socket is having its moment): nothing more is sent.
+        if (over) return
         const sending = way.send(abort.signal).catch((): StopAnswer => 'lost')
         if (way.address) whoIsAt(way.address)
         const answer = await sending
