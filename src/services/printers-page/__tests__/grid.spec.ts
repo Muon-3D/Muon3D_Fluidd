@@ -74,6 +74,7 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
     const strip = buildStatusStrip(tiles)
     expect(strip.items.map(i => [i.id, i.label, i.count])).toEqual([
       ['all', 'All · 7', 7],
+      ['online', '6 online', 6],
       ['printing', '2 printing', 2],
       ['finishing', '1 finishing in 14 min', 1],
       ['attention', '1 needs attention', 1],
@@ -107,7 +108,7 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
       })
     ]
     const strip = buildStatusStrip(noEta)
-    expect(strip.items.map(i => i.id)).toEqual(['all', 'printing'])
+    expect(strip.items.map(i => i.id)).toEqual(['all', 'online', 'printing'])
   })
 
   it('filters tiles accurately for each strip category', () => {
@@ -116,6 +117,7 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
       tiles.filter(t => matchesStatusFilter(t, filter, strip.finishingKeys)).map(t => t.key)
 
     expect(keysFor('all')).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'])
+    expect(keysFor('online')).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6'])
     expect(keysFor('printing')).toEqual(['p1', 'p2'])
     expect(keysFor('finishing')).toEqual(['p1'])
     expect(keysFor('attention')).toEqual(['p3'])
@@ -138,15 +140,58 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
     expect(mixed.filter(t => matchesStatusFilter(t, 'attention')).map(t => t.key)).toEqual(['p1', 'p2', 'p3'])
   })
 
+  it('counts and filters a nearby printer before and after saving it beside an offline printer', () => {
+    const off = makeTile('off', 'Offline', 'offline')
+    const live = makeTile('live', 'Maple', 'ready', { entry: makeEntry('live', { section: 'found', cloud: undefined }) })
+    for (const saved of [false, true]) {
+      const groups = saved ? [{ id: 'saved', name: 'Saved', tiles: [live], summary: '', summaryTone: 'ok' as const, editable: false }] : []
+      const candidates = stripCandidateTiles({ groups, offline: [off], other: [], found: saved ? [] : [live] })
+      expect(buildStatusStrip(candidates).items.map(i => i.label)).toEqual(['All · 2', '1 online', '1 idle', '1 offline'])
+      expect(candidates.filter(t => matchesStatusFilter(t, 'online'))).toEqual([live])
+    }
+  })
+
+  it('moves cloud-only cards out of Online when the browser goes offline, keeping local connections', () => {
+    const remote = makeTile('remote', 'Remote', 'printing', { job: tiles[0].job })
+    const local = makeTile('local', 'Local', 'ready', { entry: makeEntry('local', { active: 'local' }) })
+    const lan = makeTile('lan', 'LAN', 'ready', {
+      entry: makeEntry('lan', {
+        lan: {
+          host: 'lan.local',
+          apiUrl: 'http://lan.local',
+          name: 'LAN',
+          endpointId: null,
+          link: { phase: 'unlinked' },
+          health: { state: 'ready', checkedAt: 1, status: { reachable: true, updatedAt: 1 } }
+        }
+      })
+    })
+    const nearby = makeTile('nearby', 'Nearby', 'ready', { entry: makeEntry('nearby', { section: 'found', cloud: undefined }) })
+    const printers = [remote, local, lan, nearby]
+    const strip = buildStatusStrip(printers, false)
+    expect(strip.items.map(i => i.label)).toEqual(['All · 4', '3 online', '3 idle', '1 offline'])
+    expect(strip.finishingKeys.size).toBe(0)
+    expect(printers.filter(t => matchesStatusFilter(t, 'online', strip.finishingKeys, false))).toEqual([local, lan, nearby])
+    expect(matchesStatusFilter(remote, 'offline', strip.finishingKeys, false)).toBe(true)
+    expect(buildStatusStrip(printers, true).items.find(i => i.id === 'online')?.count).toBe(4)
+  })
+
+  it('includes nearby-only discoveries in All while their status is unknown', () => {
+    const found = [makeTile('a', 'A', 'here'), makeTile('b', 'B', 'nearby')]
+    const candidates = stripCandidateTiles({ groups: [], offline: [], other: [], found })
+    expect(buildStatusStrip(candidates).items.map(i => i.label)).toEqual(['All · 2', '0 online'])
+  })
+
   it('deduplicates strip candidate tiles across groups, offline and other', () => {
     const shared = makeTile('p1', 'Workshop M1', 'printing')
     const off = makeTile('p2', 'Classroom M1', 'offline')
     const foreign = makeTile('f1', 'Voron', 'ready')
-    const result = stripCandidateTiles(
-      [{ id: 'g1', name: 'Workshop', tiles: [shared], summary: '1 printing', summaryTone: 'run', editable: true }],
-      [off, shared],
-      [foreign]
-    )
+    const result = stripCandidateTiles({
+      groups: [{ id: 'g1', name: 'Workshop', tiles: [shared], summary: '1 printing', summaryTone: 'run', editable: true }],
+      offline: [off, shared],
+      other: [foreign],
+      found: [shared]
+    })
     expect(result.map(t => t.key)).toEqual(['p1', 'p2', 'f1'])
   })
 })

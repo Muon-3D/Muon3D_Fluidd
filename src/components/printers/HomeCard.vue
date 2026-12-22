@@ -167,7 +167,7 @@ import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
 import { cloudControlBlocked, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
-import { hasLiveLocalEvidence, offlineForBrowser } from '@/services/muon-cloud/local-presence'
+import { hasLiveLocalEvidence } from '@/services/muon-cloud/local-presence'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
@@ -186,7 +186,7 @@ import { connectionModel, routeInUse, type ConnMode, type ConnRoute, type RowAct
 import type Printers from '@/views/Printers.vue'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
-import { cardStatePill, formatLastSeenAge, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
+import { cardStatePill, formatLastSeenAge, isCardOffline, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
 
 const ACTIONS: HomeCardMenuActionId[] = [
@@ -208,7 +208,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
   const entry = tile.entry
   const status = entry.cloud && cloudState.status[entry.cloud.id]
   // Offline wins over "On this network" only when nothing local answers (local-presence.ts); the same rule the page counts by.
-  const offline = tile.state === 'offline' || offlineForBrowser(entry, online)
+  const offline = isCardOffline(tile, online)
   const noAccess = !!entry.cloud && entry.active !== 'local' && status?.error === 'refused'
   const connectionFacts = buildConnectionFacts(entry, { signedIn, status })
   const facts = { ...connectionFacts }
@@ -339,7 +339,7 @@ export interface HomeCardAction {
 }
 
 type CardActionHandlers = Pick<Printers,
-  '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
+  '$confirm' | 'account' | 'accountDialog' | 'notice' | 'detailsTile' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
   'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
 
 async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
@@ -389,7 +389,9 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'share':
       if (canSharePrinter(entry)) openShare(entry.cloud?.id ?? entry.endpointId, tile.name)
       return
-    case 'details': return view.openCardEntry(entry, 'details')
+    case 'details':
+      view.detailsTile = tile
+      return
     case 'remove':
       if (await confirmHomeRemoval(tile, view.$confirm.bind(view))) view.remove(entry)
       return
