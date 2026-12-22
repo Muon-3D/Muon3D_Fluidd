@@ -95,7 +95,10 @@
                 small
                 :class="[remote ? 'app-rail__route-icon--remote' : 'app-rail__route-icon', { 'app-rail__route-icon--dim': routeIconDim }]"
               />
-              <span v-if="!compact">{{ routeTitle }}</span>
+              <span
+                v-if="!compact"
+                class="app-rail__route-name"
+              >{{ routeTitle }}</span>
               <frame-icon
                 v-if="!compact"
                 name="chevronUp"
@@ -127,6 +130,7 @@ import { ALL_PRINTERS_KEY, type Section } from '@/router/printerSections'
 import { cloudState } from '@/services/muon-cloud/state'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { networkRouteIcon, networkRouteLabel } from '@/services/hotspot/model'
+import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
 import { railWifiLine, wifiCurrentState, type RailWifiLine } from '@/services/wifi/current'
 import { startWifiCurrentPoll } from '@/services/wifi/current-poller'
 import { probeSlicer } from '@/services/slicer-bridge/slicerUrl'
@@ -198,7 +202,7 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
   }
 
   get routeTitle (): string {
-    return this.remote ? remoteRouteLabel(cloudState.activePrinterId) : networkRouteLabel()
+    return this.remote ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
   }
 
   get routeIconDim (): boolean {
@@ -317,6 +321,13 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
     font-size: 13px;
     font-weight: 600;
     white-space: nowrap;
+  }
+
+  // "Connected on your network, without encryption" is a sentence: it wraps, and the short labels stay on one line.
+  .app-rail__route-name {
+    min-width: 0;
+    line-height: 1.3;
+    white-space: normal;
   }
 
   .app-rail__route-icon {

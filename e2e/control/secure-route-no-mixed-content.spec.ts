@@ -2,7 +2,7 @@
  * Jack, 25 Nov: connected to Smew from control.muon3d.com over its secure name, Chrome showed the site as "Not secure".
  * A page on https must not request anything over http:// or ws:// once it is connected by the secure name: the two
  * routes never mix. The by-address route (http to a private address) is only for a name that did not work, and it
- * alone says "not encrypted".
+ * alone says "without encryption".
  *
  * The page is served at an https origin, the printer's secure name is answered whole by the mock printer
  * (e2e/fakes/secure-printer.ts), and every request and websocket the page makes after it is connected is recorded.
@@ -223,7 +223,7 @@ test.describe('Old saved state in this browser', () => {
 })
 
 test.describe('The by-address route', () => {
-  test('still connects when the secure name does not resolve and Muon3D is out of reach, and alone says "not encrypted"', async ({ page, account }) => {
+  test('still connects when the secure name does not resolve and Muon3D is out of reach, and alone says "without encryption"', async ({ page, account }) => {
     await useAllRoutes(page, account)
     account.printers[0].online = false
     ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
@@ -243,10 +243,10 @@ test.describe('The by-address route', () => {
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`)), { timeout: 30_000 }).toBe(true)
     await goToAllPrinters(page)
     await page.getByTestId('view-list').click()
-    await expect(page.locator('.tile').filter({ hasText: /Boxwood/i }).first()).toContainText('(by address, not encrypted)', { timeout: 30_000 })
+    await expect(page.locator('.tile').filter({ hasText: /Boxwood/i }).first()).toContainText('Connected on your network, without encryption', { timeout: 30_000 })
   })
 
-  test('on the secure name the printer is not labelled "not encrypted"', async ({ page, account }) => {
+  test('on the secure name the printer is not labelled "without encryption"', async ({ page, account }) => {
     await startSecure(page, account, [])
     await connectLocally(page)
     await expectOnSecureName(page)
@@ -254,6 +254,6 @@ test.describe('The by-address route', () => {
     await page.getByTestId('view-list').click()
     const tile = page.locator('.tile').filter({ hasText: /Boxwood/i }).first()
     await expect(tile).toContainText('Connected locally')
-    await expect(tile).not.toContainText('not encrypted')
+    await expect(tile).not.toContainText('without encryption')
   })
 })

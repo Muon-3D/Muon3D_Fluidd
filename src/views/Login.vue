@@ -35,8 +35,7 @@
           </app-btn>
           <app-btn
             block
-            text
-            class="mt-2"
+            class="mt-3"
             data-tid="login-plain-muon-local"
             @click="openMuonLocal"
           >

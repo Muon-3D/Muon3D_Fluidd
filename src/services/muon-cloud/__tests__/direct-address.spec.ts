@@ -9,7 +9,7 @@ import { lanFetch, localNetworkPermission } from '../discovery'
 import {
   connectByAddress, directCandidates, directFailure, directHttp, directInstance, identityMatches, isPrivateAddress, lnaSupported, urlHost
 } from '../direct-address'
-import { byAddressSuffix, directAddressState } from '../direct-address-state'
+import { byAddressLabel, directAddressState } from '../direct-address-state'
 import store from '@/store'
 
 vi.mock('../activate', () => ({ activateLocalPrinter: vi.fn(), noteDifferentPrinter: vi.fn() }))
@@ -155,9 +155,9 @@ describe('connectByAddress', () => {
     expect(activate).toHaveBeenCalledWith(
       expect.objectContaining({ apiUrl: 'http://192.168.1.20', socketUrl: 'ws://192.168.1.20/websocket', endpointId: ID }), ID
     )
-    expect(byAddressSuffix('http://192.168.1.20')).toBe(' (by address, not encrypted)')
-    expect(byAddressSuffix('http://192.168.1.21')).toBe('')
-    expect(byAddressSuffix('http://sloe.local')).toBe('')
+    expect(byAddressLabel('http://192.168.1.20')).toBe('Connected on your network, without encryption')
+    expect(byAddressLabel('http://192.168.1.21')).toBe('')
+    expect(byAddressLabel('http://sloe.local')).toBe('')
   })
 
   it('opens a nearby address temporarily when Save was not selected', async () => {
