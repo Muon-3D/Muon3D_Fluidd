@@ -353,6 +353,9 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
     apiConfig = await getApiConfig(hostConfig)
   }
 
+  // KAN-12763: something real is being loaded, so the printer the page could not start on is no longer the one in hand.
+  if (apiConfig.apiUrl) deferred.printer = null
+
   // Setup axios
   if (apiConfig.apiUrl) httpClientActions.defaults.baseURL = apiConfig.apiUrl
 
@@ -442,7 +445,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
   // Learn the printer's own slug (its name and serial suffix), and correct an
   // address made before it was known, such as one from a saved IP.
   // KAN-12763: started on its secure name, so the plain address it once used is no longer a choice that stands.
-  if (apiConnected && apiAuthenticated && isSecureName(apiConfig.apiUrl)) rememberByAddress((apiConfig as InstanceConfig).endpointId, null)
+  if (apiConnected && isSecureName(apiConfig.apiUrl)) rememberByAddress((apiConfig as InstanceConfig).endpointId, null)
   if (apiConnected && apiAuthenticated) {
     learnActiveIdentity().then(() => correctAddress(router)).catch(() => {})
   }

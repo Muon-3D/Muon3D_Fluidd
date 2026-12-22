@@ -240,6 +240,26 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     expect(asked.filter(url => url.startsWith('ws://'))).toEqual([])
   })
 
+  test('the name never answers: the page starts anyway, "Try again" asks for nothing plain, then the button does', async ({ page, account, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
+    test.setTimeout(150_000)
+    await useAllRoutes(page, account)
+    account.printers = []
+    await atItsAddress(page)
+    await hosted(page)
+    // Registered after the page's own dropped name, so it answers first: by never answering.
+    await page.route(new RegExp(`^https://${SECURE}/`), () => {})
+    await savedByName(page, false)
+    await page.goto(`${HOSTED}/${SLUG}`)
+    // Past the 700 ms the start waits, the printer's own page is up and says so.
+    await expect(page.getByText(/Still trying to reach/)).toBeVisible({ timeout: 20_000 })
+    await page.getByTestId('printer-opening-retry').click()
+    await expect(page.getByRole('button', { name: 'Connect without encryption' })).toBeVisible({ timeout: 70_000 })
+    expect(await lanAsks(page)).toEqual([])
+    await page.getByRole('button', { name: 'Connect without encryption' }).click()
+    await expect(temperature(page)).toBeVisible({ timeout: 60_000 })
+  })
+
   test('the name answering: the page starts on it, as before', async ({ page, account, browserName }) => {
     test.skip(browserName !== 'chromium', 'The stand-in for the secure name')
     await useAllRoutes(page, account)

@@ -506,7 +506,7 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
     if (byAddress === false) said = printerPagesState.reason
   }
   if (!slow) {
-    if (!plain && lnaSupported() && /^https:/i.test(instance.apiUrl)) await offerPlain(instance, printerPagesState.reason)
+    if (!plain && lnaSupported() && besideSecureName(id)) await offerPlain(instance, printerPagesState.reason)
     return false
   }
   // Nothing else opened it: the name gets the rest of its time.
@@ -521,7 +521,7 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
     else if (said) printerPagesState.reason = said
   }
   // KAN-12763: a printer saved by its name, never opened without encryption: one true line and the person's choice.
-  if (late !== true && !plain && lnaSupported() && /^https:/i.test(instance.apiUrl)) await offerPlain(instance, printerPagesState.reason)
+  if (late !== true && !plain && lnaSupported() && name) await offerPlain(instance, printerPagesState.reason)
   return late === true
 }
 
@@ -544,7 +544,7 @@ async function offerPlain (instance: InstanceConfig, reason: string | null): Pro
   const line = reason === weakLine(instance.name) ? reason : `${instance.name}'s secure address isn't answering on this network.`
   printerPagesState.reason = line
   const link = cloudState.printers.some(p => p.id === id) ? null : id
-  printerPagesState.notOpened = { slug: slugForInstance(instance), line, page: null, ask: true, action: 'Connect without encryption', link }
+  printerPagesState.notOpened = { slug: slugForInstance(instance), line, page: null, ask: true, action: PLAIN_ACTION, link }
 }
 
 function sayNoWayHere (instance: InstanceConfig): void {
@@ -581,6 +581,9 @@ function plainTwin (instance: InstanceConfig): InstanceConfig | undefined {
 }
 
 let reasonOwner = 0
+
+/** The button that is consent to connect without encryption; no other press is (KAN-12763). */
+const PLAIN_ACTION = 'Connect without encryption'
 
 /** The secure name's probe, still running after its head start (connect-in-place's 'slow'). */
 interface SlowName { slow: Promise<SecureReach> }
@@ -753,7 +756,9 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
   if (opening === target.slug && !(clicked && printerPagesState.notOpened?.trying)) return true
   printerPagesState.refused = null
   // Consent to connect without encryption is only the press on a button that said so (KAN-12763): "Try again" is not.
-  const accepted = clicked && !!printerPagesState.notOpened?.ask
+  // The offer must be this printer's.
+  const offer = printerPagesState.notOpened
+  const accepted = clicked && !!offer?.action && (offer.slug === slug || offer.slug === target.slug || resolveSlug(offer.slug)?.slug === target.slug)
   printerPagesState.notOpened = null
   opening = target.slug
   const generation = noteOpenStarted()
@@ -799,7 +804,8 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
               slug: target.slug,
               line: `${target.instance.name} connects over your own network, without encryption, so ${location.host} opens it when you choose to.`,
               page: null,
-              ask: true
+              ask: true,
+              action: PLAIN_ACTION
             }
           }
         }
@@ -839,7 +845,8 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
             slug: target.slug,
             line: `${label} connects over your own network, without encryption, so ${location.host} opens it when you choose to.`,
             page: null,
-            ask: true
+            ask: true,
+            action: PLAIN_ACTION
           }
           return false
         }

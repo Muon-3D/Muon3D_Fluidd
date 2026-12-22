@@ -3,7 +3,7 @@ import { mount as vueMount } from '@vue/test-utils'
 import BluetoothFallbackBanner from '../BluetoothFallbackBanner.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothDropped, noteBluetoothDropped, noteBluetoothFellBack, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
-import { autoRetry, autoRetryDelay, chooseRouteMode, noteUserOpen, relayLostAt, routeMode } from '@/services/muon-cloud/route-choice'
+import { autoRetry, autoRetryDelay, chooseRouteMode, noteUserOpen, relayLostAt, routeMode, beginOpen, endOpen } from '@/services/muon-cloud/route-choice'
 import { clearRelayChoice, relayChosen } from '@/services/secure-origin/hosted'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
@@ -418,6 +418,18 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     await seconds(12)
     expect(probe).toHaveBeenCalled()
     expect(inPlace).not.toHaveBeenCalled()
+  })
+
+  it('nothing is moved while an open is running elsewhere, and it is once that ends (KAN-12763)', async () => {
+    setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
+    inPlace.mockResolvedValue({ ok: true })
+    beginOpen()
+    await seconds(20)
+    expect(probe).not.toHaveBeenCalled()
+    expect(inPlace).not.toHaveBeenCalled()
+    endOpen()
+    await seconds(12)
+    expect(inPlace).toHaveBeenCalled()
   })
 
   it('on a page that cannot dial the LAN, auto still moves a Muon3D session to the LAN exactly once', async () => {

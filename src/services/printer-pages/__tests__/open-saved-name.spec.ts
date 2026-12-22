@@ -209,3 +209,36 @@ describe('whether the page load starts on a saved secure name (KAN-12763)', () =
     await expect(hiddenName(saved(), 'http://muon3d.local', answers(false))).resolves.toBe(false)
   })
 })
+
+describe('the second round of review (KAN-12763)', () => {
+  const plainEntry = (): InstanceConfig => ({ ...saved(), apiUrl: `http://${IP}`, socketUrl: `ws://${IP}/websocket` })
+
+  it('an entry saved at http that also has a secure name, never used plain here: the offer, and the button opens it', async () => {
+    store.state.config.instances = [plainEntry()]
+    const slug = slugForInstance(plainEntry())
+    await openPrinterAt(slug)
+    expect(printerPagesState.notOpened?.action).toBe('Connect without encryption')
+    expect(openers.secure.connectByAddress).not.toHaveBeenCalled()
+    await expect(openPrinterAt(slug, true)).resolves.toBe(true)
+    expect(openers.secure.connectByAddress).toHaveBeenCalled()
+  })
+
+  it('an offer left on the screen for another printer is no consent for this one', async () => {
+    printerPagesState.notOpened = { slug: 'other-1234', line: 'x', page: null, ask: true, action: 'Connect without encryption' }
+    await open(true)
+    expect(openers.secure.connectByAddress).not.toHaveBeenCalled()
+  })
+
+  it('a press on anything without the offer’s own action is no consent', async () => {
+    printerPagesState.notOpened = { slug: slugForInstance(saved()), line: 'x', page: null, ask: true }
+    await open(true)
+    expect(openers.secure.connectByAddress).not.toHaveBeenCalled()
+  })
+
+  it('the older offer carries the same action', async () => {
+    store.state.config.instances = [{ ...plainEntry(), endpointId: undefined }]
+    discoveryState.cloud = []
+    await openPrinterAt(slugForInstance({ ...plainEntry(), endpointId: undefined }))
+    expect(printerPagesState.notOpened).toMatchObject({ ask: true, action: 'Connect without encryption' })
+  })
+})

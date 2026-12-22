@@ -280,7 +280,9 @@ function startApp () {
         }
 
         // KAN-12763: the last printer, left to its page because its secure name did not answer, is opened from any address.
-        const wanted = router.currentRoute.params.printer ?? (deferred.printer ? slugForInstance(deferred.printer) : undefined)
+        // Not once the person has opened something else while the account was restoring: that open stands.
+        const last = deferred.printer && currentOpenGeneration() === loadGeneration ? deferred.printer : null
+        const wanted = router.currentRoute.params.printer ?? (last ? slugForInstance(last) : undefined)
         if (wanted) {
           // The account's printers are known now: one of them may be it.
           if (!isActiveSlug(wanted)) openPrinterAt(wanted).catch((e) => consola.debug('Could not open the printer', e))
