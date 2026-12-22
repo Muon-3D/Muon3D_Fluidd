@@ -253,7 +253,7 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 function busy (): boolean {
   const requests: Array<{ method: string }> = (Vue.$socket as { requests?: Array<{ method: string }> } | undefined)?.requests ?? []
   return stopState.phase === 'sending' || stopState.trying || (store.state.files?.uploads?.length ?? 0) > 0 ||
-    requests.some(r => /^printer\.(print\.|gcode\.script)/.test(r.method))
+    !!store.state.wait?.waits?.includes('printStart') || requests.some(r => /^printer\.(print\.|gcode\.script)/.test(r.method))
 }
 
 /**
@@ -343,7 +343,8 @@ async function headStart (name: string, probe: Promise<SecureReach>, printerId: 
   if (!zoned || (!relay && (await localNetworkPermission()) === 'prompt')) return probe
   const network = networkOf(discoveryState.cloud.find(c => c.printerId.toLowerCase() === want)?.localAddrs)
   let early = await within(probe, headStartFor(zoned, network))
-  if (early === null && firstTries.get(probe)?.atOnce) early = await probe
+  // A second try that hangs is not waited for: the next route is a second away at most.
+  if (early === null && firstTries.get(probe)?.atOnce) early = await within(probe, TRY_GAP_MS)
   if (early === null) noteSlowName(zoned, network)
   // It may still answer: then it is not a name this network drops.
   probe.then(reach => { if (reach === 'reached') forgetSlowName(zoned) }, () => {})
@@ -493,7 +494,8 @@ async function tryNetworkRoutes (o: Parameters<typeof openOnNetwork>[0], generat
   // Last, its address (KAN-6283): the name did not resolve although the printer is here, and neither Muon3D nor Bluetooth
   // carried it. A refusal carries no Muon3D session, so it says nothing of this person.
   // A name that answered with an error leaves the address to try, as before.
-  if (why === 'rebinding' || why === 'weak' || done.why === 'answered') {
+  // By what the name did, not by who is blamed for it: offline, or a name only slow so far, has the address too.
+  if (done.why === 'unreachable' || done.why === 'late' || done.why === 'answered' || done.why === 'slow') {
     // A secure name that answered meanwhile is taken instead.
     let answered = false
     slow?.probe.then(reach => { answered = reach === 'reached' }, () => {})

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import { RequestExpired } from '@/services/managed-transport/types'
+import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import {
   CANCEL_AFTER_MS, FAIL_AFTER_MS, SOCKET_GRACE_MS,
   dismissStop, emergencyStop, openPrinter, sendStop, stopState, tryStopAgain, useStopRoutes,
@@ -185,16 +186,52 @@ describe('every route at once, and the connection the printer is watched on (KAN
     return (value: unknown) => answer(value)
   }
 
-  it('the socket confirms: the copies on other routes are aborted with an ordinary reason', async () => {
+  /** The session is over Muon3D: the socket shares the connection the copy goes on. */
+  const relayed = () => store(MANAGED_API_URL)
+
+  it('two quick presses over Muon3D: the socket confirms, and no copy takes the shared connection down', async () => {
+    const answers: Array<(value: unknown) => void> = []
+    socketActions.printerEmergencyStop.mockImplementation(() => new Promise(resolve => { answers.push(resolve) }))
+    const signals: AbortSignal[] = []
+    way.mockImplementation(s => { signals.push(s); return never() })
+    sendStop(openPrinter(relayed()))
+    sendStop(openPrinter(relayed()))
+    await vi.advanceTimersByTimeAsync(300)
+    answers[0]({ result: 'ok' })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(signals.length).toBeGreaterThanOrEqual(2)
+    for (const signal of signals) {
+      expect(signal.aborted).toBe(true)
+      expect(signal.reason).not.toBeInstanceOf(RequestExpired)
+    }
+  })
+
+  it('a local socket confirms: the copy on a silent Muon3D connection is ended, so it never lands after a restart', async () => {
     const answer = late()
     let signal: AbortSignal | null = null
     way.mockImplementation(s => { signal = s; return never() })
     const outcome = sendStop(openPrinter(store()))
     await vi.advanceTimersByTimeAsync(300)
-    expect(way).toHaveBeenCalledOnce()
     answer({ result: 'ok' })
     await expect(outcome).resolves.toBe('stopped')
-    expect(signal!.aborted).toBe(true)
+    expect(signal!.reason).toBeInstanceOf(RequestExpired)
+  })
+
+  it('another way confirms first over Muon3D: the socket has its second, and nothing more is sent meanwhile', async () => {
+    const answer = late()
+    let signal: AbortSignal | null = null
+    const slow = vi.fn<[AbortSignal], Promise<StopAnswer>>().mockImplementation(async s => { signal = s; return 'lost' })
+    ways.mockReturnValue([slow, way])
+    way.mockResolvedValue('stopped')
+    const outcome = sendStop(openPrinter(relayed()))
+    await vi.advanceTimersByTimeAsync(0)
+    await expect(outcome).resolves.toBe('stopped')
+    const sent = slow.mock.calls.length
+    await vi.advanceTimersByTimeAsync(500)
+    expect(signal!.aborted).toBe(false)
+    expect(slow).toHaveBeenCalledTimes(sent)
+    answer({ result: 'ok' })
+    await vi.advanceTimersByTimeAsync(SOCKET_GRACE_MS)
     expect(signal!.reason).not.toBeInstanceOf(RequestExpired)
   })
 

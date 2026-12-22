@@ -47,7 +47,7 @@ import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, leaveBluetoothR
 import { beginOpen, chooseRouteMode, endOpen, routeMode, type Route, type RouteMode } from '@/services/muon-cloud/route-choice'
 import { routeMenuItems, type RouteMenuFacts } from '@/services/muon-cloud/route-menu'
 import type { BleDevice } from '@/services/muon-ble/webBluetooth'
-import { besideAddrs, connectInPlace, localFailure, noWayHere, ownPageUrl, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, REBINDING_FIX, REBINDING_LINE, type InPlaceResult, type LocalFailure, type SecureReach } from '@/services/muon-cloud/connect-in-place'
+import { besideAddrs, connectInPlace, localFailure, noWayHere, ownPageUrl, probeSecureApi, QUICK_MS, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, REBINDING_FIX, REBINDING_LINE, type InPlaceResult, type LocalFailure, type SecureReach } from '@/services/muon-cloud/connect-in-place'
 import { chooseRelay, clearRelayChoice, mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { connectByAddress, directFailure, LNA_PREPROMPT, type DirectResult } from '@/services/muon-cloud/direct-address'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
@@ -1198,6 +1198,12 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   async connectLocalInPlaceAuto (e: DirectoryEntry, name: string): Promise<boolean | undefined> {
     const id = e.cloud?.id ?? e.endpointId
     let result: InPlaceResult = { ok: false, why: 'unreachable' }
+    // A session that works is left only for a name that answers quickly twice in a row (KAN-9748).
+    if (this.$store.state.socket?.open) {
+      for (let i = 0; i < 2; i++) {
+        if (await probeSecureApi(name, QUICK_MS) !== 'reached') return false
+      }
+    }
     const ran = await this.run(e.key, async () => {
       result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })
       if (result.ok && id) {

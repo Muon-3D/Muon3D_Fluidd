@@ -518,7 +518,8 @@ describe('the review of the switch-over (KAN-9748)', () => {
   it.each([
     ['a print start', () => { Vue.$socket = { requests: [{ method: 'printer.print.start' }] } as never }],
     ['a console command', () => { Vue.$socket = { requests: [{ method: 'printer.gcode.script' }] } as never }],
-    ['a stop still being tried', () => { stopState.trying = true }]
+    ['a stop still being tried', () => { stopState.trying = true }],
+    ['a print start over HTTP', () => { store.commit('wait/setAddWait', 'printStart') }]
   ])('8: no switch under %s', async (_what, arrange) => {
     secure = 1200
     arrange()
@@ -528,6 +529,7 @@ describe('the review of the switch-over (KAN-9748)', () => {
     expect(securely()).toHaveLength(0)
     Vue.$socket = undefined as never
     stopState.trying = false
+    store.commit('wait/setRemoveWait', 'printStart')
     await vi.advanceTimersByTimeAsync(60_000)
     expect(securely()).toHaveLength(1)
   })
@@ -602,8 +604,48 @@ describe('the review of the switch-over (KAN-9748)', () => {
     const result = openPrinterAt(slugForInstance(saved()))
     await vi.advanceTimersByTimeAsync(HEAD_START_MS + 100)
     expect(printerPagesState.notOpened).toMatchObject({ line: stillTryingLine('Newt ead9'), trying: true, link: ID })
+    // The line stays while the name is still waited for.
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(printerPagesState.reason).toBe(stillTryingLine('Newt ead9'))
     await vi.advanceTimersByTimeAsync(30_000)
     await result
     expect(printerPagesState.notOpened?.line).toBe(weakLine('Newt ead9'))
+  })
+})
+
+describe('the second review (KAN-9748)', () => {
+  const entries = async () => {
+    const { default: Mixin } = await import('@/mixins/printer-entries')
+    return (Mixin as unknown as { options: { methods: Record<string, (...a: unknown[]) => Promise<unknown>> } }).options.methods
+  }
+
+  it.each([[8000, 0], [300, 1]])('2: the banner’s own move, over an open session, with a name answering in %d ms: moves %d times', async (ms, moves) => {
+    secure = ms
+    const run = vi.fn(async () => true)
+    const vm = { $store: { state: { socket: { open: true } } }, run, refusedKey: null }
+    const result = (await entries()).connectLocalInPlaceAuto.call(vm, { key: 'k', name: 'Newt', endpointId: ID, cloud: null }, NAME)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await result
+    expect(run).toHaveBeenCalledTimes(moves)
+  })
+
+  it('3: a first try that fails at once and a second that hangs hold the next route a second, not ten', async () => {
+    network.mockImplementationOnce(async () => { throw new TypeError('name not resolved') })
+      .mockImplementationOnce(async () => { throw new TypeError('name not resolved') })
+    const result = inPlace.connectInPlace({ name: NAME, label: 'Newt ead9', printerId: ID, headStart: true })
+    let answer: unknown
+    result.then(value => { answer = value })
+    await vi.advanceTimersByTimeAsync(HEAD_START_MS + TRY_GAP_MS + 50)
+    expect(answer).toMatchObject({ ok: false, why: 'slow' })
+  })
+
+  it('with the device offline, a scan click still tries the address', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+    secure = 'refused'
+    const result = inPlace.openOnNetwork({ name: NAME, label: 'Newt ead9', printerId: ID })
+    await vi.advanceTimersByTimeAsync(5000)
+    await expect(result).resolves.toMatchObject({ opened: true })
+    expect(at('plain asked')).toBeDefined()
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   })
 })

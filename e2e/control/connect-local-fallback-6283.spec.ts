@@ -75,7 +75,7 @@ test.describe('Connect locally when the secure name does not answer', () => {
   test('beside this browser: says the router blocks the name, offers the routes, and opens the printer page only on a click', async ({ page, context, account }) => {
     const pages: string[] = []
     context.on('page', p => pages.push(p.url()))
-    await context.route(new RegExp(`^http://${IP.replace(/\./g, '\.')}/`), route =>
+    await context.route(new RegExp(`^http://${IP.replace(/\./g, '\\.')}/`), route =>
       route.fulfill({ status: 200, contentType: 'text/html', body: '<title>printer</title>' }))
     await unresolvedName(page)
     await start(page, account, true)

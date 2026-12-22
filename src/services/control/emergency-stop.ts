@@ -108,7 +108,7 @@ export type StopOutcome = 'stopped' | 'failed'
 interface Press {
   target: StopTarget;
   /** The printer has stopped, by this press or another one: nothing more of this one is sent. */
-  stopped: () => void;
+  stopped: (overMuon3dSocket?: boolean) => void;
 }
 
 const live = new Set<Press>()
@@ -171,8 +171,10 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     let carrier: unknown = null
     let carriedAt = 0
     let carrierDone = false
-    /** The socket is what said it stopped. */
+    /** The socket that goes over Muon3D's shared connection, not to a local address, is what said it stopped. */
     let socketStopped = false
+    /** The socket the stop went on is Muon3D's. */
+    let carrierManaged = false
     /** The addresses where another printer answered, and who took the stop there. */
     const elsewhere = new Set<string>()
     let other: string | null = null
@@ -187,20 +189,27 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       for (const timer of timers) clearTimeout(timer)
       // A stop still queued on a way that went quiet must not land later, after a restart: the reason takes the connection
       // it is queued on down with it, and a socket that has said nothing since it took the stop is let go of.
-      // Confirmed over the socket, the copy on a connection Control also watches the printer on is only spare: an
-      // ordinary reason leaves that connection up (KAN-9748).
-      abort.abort(socketStopped ? new DOMException('The stop is confirmed.', 'AbortError') : new RequestExpired())
+      // Confirmed over Muon3D's socket, the other copy on that connection is only spare: an ordinary reason leaves the
+      // connection Control watches the printer on up (KAN-9748).
+      const expire = () => abort.abort(socketStopped ? new DOMException('The stop is confirmed.', 'AbortError') : new RequestExpired())
       const letGo = () => {
         if (carrier && !carrierDone && carrier === Vue.$socket?.connection) Vue.$socket.replaceIfSilentSince?.(carriedAt)
       }
-      // Another way confirmed: the socket gets a moment to answer before it is taken for dead.
-      if (done) setTimeout(letGo, SOCKET_GRACE_MS)
-      else letGo()
+      // Another way confirmed: the socket gets a moment to answer before it is taken for dead. Muon3D's copy shares its
+      // connection, so it waits for that answer too; nothing more is sent meanwhile.
+      if (done && carrierManaged && !carrierDone) {
+        setTimeout(() => { expire(); letGo() }, SOCKET_GRACE_MS)
+      } else {
+        expire()
+        if (done) setTimeout(letGo, SOCKET_GRACE_MS)
+        else letGo()
+      }
     }
 
     const press: Press = {
       target,
-      stopped: () => {
+      stopped: (overMuon3dSocket = false) => {
+        socketStopped = socketStopped || overMuon3dSocket
         done = true
         end()
         if (shown === press) show('stopped', press.target, other)
@@ -210,7 +219,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     /** The printer's own word. It also settles every other press for it, so no straggler is sent after a restart. */
     const confirmed = () => {
-      for (const p of [...live]) if (p !== press && samePrinter(p.target, target)) p.stopped()
+      for (const p of [...live]) if (p !== press && samePrinter(p.target, target)) p.stopped(socketStopped)
       press.stopped()
     }
 
@@ -262,12 +271,13 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         carrier = connection
         carriedAt = Date.now()
         carrierDone = false
+        carrierManaged = isManagedApiUrl(apiUrl)
       }
       const address = isManagedApiUrl(apiUrl) ? undefined : apiUrl
       Promise.resolve(SocketActions.printerEmergencyStop()).then(answer => {
         if (carrier === connection) carrierDone = true
         if (answer === undefined) return otherWays()
-        socketStopped = true
+        socketStopped = !address
         took(address)
       }, otherWays)
       if (address) whoIsAt(address)
@@ -275,7 +285,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     const go = async (way: StopWay) => {
       let wait = RETRY_MS
-      while (!abort.signal.aborted && !(way.address && elsewhere.has(way.address))) {
+      while (!over && !abort.signal.aborted && !(way.address && elsewhere.has(way.address))) {
         const sending = way.send(abort.signal).catch((): StopAnswer => 'lost')
         if (way.address) whoIsAt(way.address)
         const answer = await sending

@@ -562,14 +562,19 @@ async function openOverSecureName (id: string | null | undefined, label: string,
   }
   const name = besideSecureName(id)
   if (!current()) return 'stale'
-  say(null)
+  // The wait for a slow name keeps the line that says so (KAN-9748).
+  const show = (line: string | null) => {
+    if (o.probe) reasonOwner = owner
+    else say(line)
+  }
+  show(null)
   if (!id || !name || name === window.location.hostname) return false
   // Handed in (main.ts): connect-in-place imports activate, which imports init, which imports this module.
   const c = openers?.secure
   if (!c) return false
   const permission = c.permissionLine(await localNetworkPermission())
   if (!current()) return 'stale'
-  say(permission)
+  show(permission)
   let result: Awaited<ReturnType<SecureNameOpener['connectInPlace']>>
   try {
     result = await c.connectInPlace({ name, label, endpointId: id, printerId: id, isCurrent, headStart: o.headStart && !o.probe, probe: o.probe, stillShown: isCurrent })
