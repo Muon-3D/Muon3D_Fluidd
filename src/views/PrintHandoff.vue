@@ -281,7 +281,10 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
       const ok = await this.$confirm('', { buttonTrueText: 'Start print', width: 620, preprint, plateNotice: plateNoticeFor(this.$store.state) })
       if (!ok || !this.canStart) return
       this.rememberRun()
+      // Counted while it is out: Control does not change routes under a print start (KAN-9748).
+      this.$store.commit('wait/setAddWait', 'printStart')
       await httpClientActions.post('/printer/print/start', { filename: this.uploadedPath }, { timeout: START_ANSWER_MS })
+        .finally(() => this.$store.commit('wait/setRemoveWait', 'printStart'))
       this.$router.push('/' + this.selected.slug).catch(() => {})
     } catch (error) { this.actionError = error instanceof Error ? error.message : String(error) } finally { this.busy = false }
   }

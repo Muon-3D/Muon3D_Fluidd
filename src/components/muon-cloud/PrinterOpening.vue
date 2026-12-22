@@ -60,7 +60,7 @@
         $alertCircle
       </v-icon>
       <h2 class="printer-opening__title">
-        {{ offline ? offlineText : presence === 'offline' ? 'Offline' : ask ? `Open ${name}?` : `Couldn't open ${name}` }}
+        {{ offline ? offlineText : notOpened && notOpened.trying ? `Opening ${name}…` : presence === 'offline' ? 'Offline' : ask ? `Open ${name}?` : `Couldn't open ${name}` }}
       </h2>
       <p
         v-if="offline"
@@ -83,6 +83,19 @@
         >
           Open its own page
         </v-btn>
+        <v-btn
+          v-if="notOpened && notOpened.link"
+          color="primary"
+          data-tid="printer-opening-link"
+          @click="linking = true"
+        >
+          Link to your account
+        </v-btn>
+        <link-printer-dialog
+          v-if="linking"
+          v-model="linking"
+          :initial-printer-id="notOpened ? notOpened.link : null"
+        />
         <v-btn
           v-if="pairingOffer"
           color="primary"
@@ -139,10 +152,12 @@ import { openPrinterAt, printerPagesState, resolveSlug } from '@/services/printe
  * one the address names, or why it can't. Never the last printer's page under
  * this printer's address.
  */
-@Component({ components: { PrinterAccessRequest } })
+@Component({ components: { PrinterAccessRequest, LinkPrinterDialog: () => import('@/components/muon-cloud/LinkPrinterDialog.vue') } })
 export default class PrinterOpening extends Vue {
   @Prop({ type: String, required: true })
   readonly slug!: string
+
+  linking = false
 
   get presence (): CloudPresence {
     const target = resolveSlug(this.slug)

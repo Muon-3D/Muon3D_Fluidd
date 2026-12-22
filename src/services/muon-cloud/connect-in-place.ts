@@ -14,23 +14,31 @@
  * the page off the zone.
  */
 import { noPermissionProblem, permissionRefused } from '@/services/managed-transport/refusal'
+import Vue from 'vue'
+import store from '@/store'
+import { deviceOffline } from '@/services/connection/network'
+import { stopState } from '@/services/control/emergency-stop'
+import { isManagedApiUrl } from './origin'
+import { localSession } from './local-session'
 import type { InstanceConfig } from '@/store/config/types'
 import { printerName } from '@/services/secure-origin'
 import { clearRelayChoice, secureNameOf } from '@/services/secure-origin/hosted'
 import { MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave } from './muon-local'
 import { activateCloudPrinter, activateLocalPrinter, activationState } from './activate'
-import { chooseRouteMode } from './route-choice'
+import { beginOpen, chooseRouteMode, endOpen, openInFlight, routeMode } from './route-choice'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from './state'
 import { discoveryState, lanFetch, localNetworkPermission } from './discovery'
 import { mdnsHostFromName, openableAddr } from './local-route'
+import { desktopChromium, FAILS_AT_ONCE_MS, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from './ways-in'
 import { moveSavedTo } from './saved-address'
 import { connectByAddress, directCandidates, LNA_PREPROMPT } from './direct-address'
+import { asking, forgetSlowName, headStartFor, networkOf, noteSlowName, within, type SecureReach } from './secure-head-start'
 import { rememberByAddress } from './direct-address-state'
 import { slugForMdnsHost } from '@/services/printer-pages/slug'
 import { currentOpenGeneration, noteOpenStarted } from '@/services/printer-pages/generation'
 import { isPrinter, nearbyState, permittedPrinterFor, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { heardRecently } from '@/services/muon-ble/heard'
-import { reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
+import { reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { retryBluetooth } from '@/services/muon-ble/retry'
 import { startPairing } from '@/services/muon-ble/pairing'
 
@@ -42,7 +50,7 @@ export const LOCAL_ACCESS_BLOCKED =
  * Said when the secure name did not answer although the printer is on this network (KAN-6283): the router's DNS
  * rebinding protection drops a public name that points at a private address, so the name never resolves.
  */
-export const REBINDING_LINE = "Your network's router is blocking the printer's secure address (DNS rebinding protection)."
+export const REBINDING_LINE = "Your network's router may be blocking the printer's secure address (DNS rebinding protection)."
 export const REBINDING_FIX = "To fix it, allow muonlan.net in the router's DNS rebind exceptions, or use another DNS server."
 
 /** Said when the printer is not beside this browser at all: another network. Never a reason to sign in. */
@@ -53,6 +61,7 @@ export const NOT_ON_YOUR_NETWORK = "This printer isn't on your network."
  * browser: the name never resolved (Chrome's Secure DNS, or the router's rebind protection).
  */
 export function cantFindLine (label: string, secureName: string): string {
+  if (!desktopChromium()) return `This browser can't reach ${label} at its secure address. The router may be blocking it, or the printer's certificate may have expired.`
   return `Your network or browser can't find ${label}'s local address (${secureName}). ` +
     "Turn off Chrome's Secure DNS (Settings › Privacy and security › Security), " +
     "or allow muonlan.net in your router's DNS rebind exceptions."
@@ -66,9 +75,17 @@ export function cantFindLine (label: string, secureName: string): string {
 export function openFailureLine (o: { why: string, printerId: string | null | undefined, label: string, secureName: string }): string | null {
   const kind = localFailure(o.printerId, o.why)
   if (kind === 'blocked') return LOCAL_ACCESS_BLOCKED
+  if (kind === 'rebinding' && noWayHere(o.printerId)) return noWayHereLine(o.label)
+  if (kind === 'weak') return weakLine(o.label)
   if (kind === 'rebinding') return cantFindLine(o.label, o.secureName)
   if (kind === 'elsewhere') return NOT_ON_YOUR_NETWORK
   return null
+}
+
+/** Whether this browser has only the secure name for this printer: Safari or Firefox, and not on the account (KAN-9748). */
+export function noWayHere (printerId: string | null | undefined): boolean {
+  const want = printerId?.toLowerCase()
+  return secureNameOnlyBrowser() && !cloudState.printers.some(p => p.id.toLowerCase() === want)
 }
 
 /** What the page says while the browser's one-time local-network question is open. */
@@ -78,7 +95,7 @@ export function permissionLine (permission: string): string | null {
   return null
 }
 
-export type LocalFailure = 'blocked' | 'rebinding' | 'elsewhere' | 'other'
+export type LocalFailure = 'blocked' | 'weak' | 'rebinding' | 'elsewhere' | 'other'
 
 /**
  * Why a local open failed, as far as a browser can tell. A fetch that cannot resolve or connect only says
@@ -92,10 +109,12 @@ export type LocalFailure = 'blocked' | 'rebinding' | 'elsewhere' | 'other'
  */
 export function localFailure (printerId: string | null | undefined, why: string, probed = true): LocalFailure {
   if (why === 'blocked') return 'blocked'
-  if (why !== 'unreachable') return 'other'
+  // With no network on this device, nothing is blamed (KAN-9748).
+  if ((why !== 'unreachable' && why !== 'late') || deviceOffline()) return 'other'
   const want = printerId?.toLowerCase()
   const beside = want ? discoveryState.cloud.find(c => c.printerId.toLowerCase() === want) : undefined
-  if (beside) return probed ? 'rebinding' : 'other'
+  // Only a failure that came at once can be the name: after a timeout the router is never blamed (KAN-9748).
+  if (beside) return !probed ? 'other' : why === 'late' ? 'weak' : 'rebinding'
   return discoveryState.cloudChecked ? 'elsewhere' : 'other'
 }
 
@@ -122,11 +141,46 @@ export function besideAddrs (printerId: string | null | undefined): string[] {
   return directCandidates(beside?.localAddrs ?? [])
 }
 
-const PROBE_MS = 8000
+/** How long the secure name's first answer is waited for: it wins over a fallback when it comes within this. */
+const PROBE_MS = 15_000
+/** The second try, before anything is said. */
+export const RETRY_PROBE_MS = 10_000
+/** A try made in the background afterwards, and the pause between tries (KAN-9748). */
+export const BACKGROUND_PROBE_MS = 30_000
+export const BACKGROUND_PAUSE_MS = 5000
+export const BACKGROUND_FOR_MS = 10 * 60_000
+
+export type { SecureReach }
+/**
+ * Whether anything answers HTTP at the name at all. An answer the page may not read (no CORS headers on a 502 or 401) is
+ * still an answer: the name resolves. Asked only before the router would be blamed.
+ */
+async function answersAtAll (zoned: string): Promise<boolean> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), QUICK_MS)
+  try {
+    const response = await lanFetch(`https://${zoned}/server/info`, { mode: 'no-cors', credentials: 'omit', cache: 'no-store', signal: controller.signal })
+    return response.type === 'opaque' || response.status > 0
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Between the two tries of a name. */
+export const TRY_GAP_MS = 1000
+/** To move off a working route, the name answers this fast, twice in a row (KAN-9748). */
+export const QUICK_MS = 2000
 
 export type InPlaceResult =
   | { ok: true }
-  | { ok: false, why: 'blocked' | 'unreachable' | 'failed' | 'bad-name' | 'stale' }
+  | { ok: false, why: 'blocked' | 'unreachable' | 'late' | 'answered' | 'failed' | 'bad-name' | 'stale' }
+  /**
+   * The name has not answered within its head start (KAN-9748): take the next route. `probe` is still running; hand it
+   * back to connectInPlace when nothing else opened the printer, or once it says 'reached'.
+   */
+  | { ok: false, why: 'slow', probe: Promise<SecureReach> }
 
 /** The Fluidd instance for a printer's secure name, or null for a name that is not under our zone. */
 export function secureInstance (name: string, label: string, endpointId?: string | null): InstanceConfig | null {
@@ -148,36 +202,194 @@ export function secureInstance (name: string, label: string, endpointId?: string
  * know who is asking (a Viewer on its network is refused here and still reaches it through Muon3D). Only a refusal
  * of a request that carried a session counts as 'no access' (KAN-12442).
  */
-export async function probeSecureApi (name: string): Promise<'reached' | 'blocked' | 'unreachable'> {
+export async function probeSecureApi (name: string, limit = PROBE_MS): Promise<SecureReach> {
   const zoned = printerName(name)
   if (!zoned) return 'unreachable'
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), PROBE_MS)
+  const timer = setTimeout(() => controller.abort(), limit)
+  const started = Date.now()
+  // A phone suspends a tab that is out of sight, and its requests then fail for no reason of the network's.
+  let hidden = document.visibilityState === 'hidden'
+  const hid = () => { hidden = hidden || document.visibilityState === 'hidden' }
+  document.addEventListener('visibilitychange', hid)
   try {
     const response = await lanFetch(`https://${zoned}/server/info`, {
       mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal
     })
-    return response.ok ? 'reached' : 'unreachable'
+    return response.ok ? 'reached' : 'answered'
   } catch {
-    return (await localNetworkPermission()) === 'denied' ? 'blocked' : 'unreachable'
+    const late = hidden || Date.now() - started >= FAILS_AT_ONCE_MS
+    if ((await localNetworkPermission()) === 'denied') return 'blocked'
+    return late ? 'late' : 'unreachable'
   } finally {
+    document.removeEventListener('visibilitychange', hid)
     clearTimeout(timer)
   }
+}
+
+/**
+ * The probe an open uses. It is asked twice before anything is said (KAN-9748). 'unreachable' (the only answer the
+ * router may be blamed for) means both tries failed at once: a browser is told no reason, so this is the best evidence
+ * it can have that the name does not resolve. Anything slower is 'late'.
+ */
+function probeTwice (name: string): Promise<SecureReach> {
+  const state = { atOnce: false }
+  const probe = (async () => {
+    const first = await probeSecureApi(name)
+    if (first !== 'late' && first !== 'unreachable') return first
+    state.atOnce = first === 'unreachable'
+    await new Promise(resolve => setTimeout(resolve, TRY_GAP_MS))
+    const second = await tryAgain(name, first)
+    const zoned = printerName(name)
+    return second === 'unreachable' && zoned && await answersAtAll(zoned) ? 'answered' : second
+  })()
+  firstTries.set(probe, state)
+  return probe
+}
+
+/** Probes whose first try failed at once: not a name to move past, its second try is a second away. */
+const firstTries = new WeakMap<Promise<SecureReach>, { atOnce: boolean }>()
+
+async function tryAgain (name: string, first: SecureReach): Promise<SecureReach> {
+  const second = await probeSecureApi(name, RETRY_PROBE_MS)
+  return first === 'late' && second === 'unreachable' ? 'late' : second
+}
+
+/** Whether Control's session is this printer's by another way than its secure name: Muon3D, or its plain address. */
+function onFallback (id: string): boolean {
+  const apiUrl: string = store.state.config.apiUrl ?? ''
+  if (isManagedApiUrl(apiUrl)) return cloudState.activePrinterId?.toLowerCase() === id
+  return /^http:/i.test(apiUrl) && localSession.instance?.endpointId?.toLowerCase() === id
+}
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+/** A stop on its way, an upload, a print start or a console command: the session is not to be torn down under it. */
+function busy (): boolean {
+  const requests: Array<{ method: string }> = (Vue.$socket as { requests?: Array<{ method: string }> } | undefined)?.requests ?? []
+  return stopState.phase === 'sending' || stopState.trying || (store.state.files?.uploads?.length ?? 0) > 0 ||
+    !!store.state.wait?.waits?.includes('printStart') || requests.some(r => /^printer\.(print\.|gcode\.script)/.test(r.method))
+}
+
+/**
+ * Keeps asking a secure name that was slow, and moves over to it when it answers (KAN-9748): from Muon3D or the plain
+ * address that opened meanwhile (after two quick answers in a row), or onto a page still waiting for this printer.
+ * Never while an open is running, never past a route the person chose, and no longer once the printer is not open or
+ * wanted.
+ */
+async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<SecureReach>): Promise<void> {
+  const id = (o.printerId ?? o.endpointId)?.toLowerCase()
+  const zoned = printerName(o.name)
+  if (!id || !zoned) return
+  const mine = Symbol(id)
+  asking.set(id, mine)
+  const generation = currentOpenGeneration()
+  const until = Date.now() + BACKGROUND_FOR_MS
+  const live = () => asking.get(id) === mine && Date.now() < until
+  const waiting = () => !store.state.config.apiUrl && currentOpenGeneration() === generation && !!o.stillShown?.()
+  const allowed = () => ['auto', 'lan'].includes(routeMode(id)) && !wantsBluetoothFor(id)
+  let reach = await probe
+  let quick = 0
+  for (;;) {
+    while (live() && (openInFlight() || activationState.switching)) await sleep(200)
+    // A caller waiting on this same probe takes it first.
+    await sleep(0)
+    if (!live() || !allowed() || reach === 'unreachable' || reach === 'blocked') return
+    const working = onFallback(id)
+    if (!working && !waiting()) return
+    if (working ? quick >= 2 : reach === 'reached') {
+      if (!busy()) break
+      await sleep(BACKGROUND_PAUSE_MS)
+      continue
+    }
+    await sleep(quick ? TRY_GAP_MS : BACKGROUND_PAUSE_MS)
+    if (document.visibilityState === 'hidden') continue
+    reach = await probeSecureApi(zoned, working ? QUICK_MS : BACKGROUND_PROBE_MS)
+    quick = reach === 'reached' ? quick + 1 : 0
+    // Not quick enough for a working route is not a reason to stop asking.
+    if (working && reach !== 'reached') reach = 'late'
+  }
+
+  const before = localSession.instance
+  const relayed = isManagedApiUrl(store.state.config.apiUrl ?? '')
+  const working = onFallback(id)
+  const opened = currentOpenGeneration()
+  const unchanged = () => live() && currentOpenGeneration() === opened && allowed()
+  beginOpen()
+  try {
+    const moved = await connectInPlace({ ...o, headStart: false, switching: true, probe: Promise.resolve('reached'), isCurrent: unchanged })
+    if (moved.ok) {
+      forgetSlowName(zoned)
+      clearRelayChoice(id)
+      return
+    }
+    // The move did not take on this link: back to what was working, unless something else was asked for since.
+    if (!working || !unchanged()) return
+    if (relayed) await activateCloudPrinter(o.printerId ?? id)
+    else if (before) await connectByAddress({ addrs: [new URL(before.apiUrl).hostname], label: before.name, printerId: o.printerId ?? id, isCurrent: unchanged })
+  } finally {
+    endOpen()
+    if (asking.get(id) === mine) asking.delete(id)
+  }
+}
+
+export interface ConnectInPlaceOptions {
+  name: string, label: string, temporary?: boolean, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean,
+  /** The caller has another route to try: answer 'slow' when the name has not answered in its head start. */
+  headStart?: boolean,
+  /** The probe an earlier 'slow' answer left running. */
+  probe?: Promise<SecureReach>,
+  /** Whether the page still waits for this printer, should the name answer after nothing else opened it. */
+  stillShown?: () => boolean,
+  /** The background asking's own move: it stays on record until it is done. */
+  switching?: boolean
+}
+
+/**
+ * The probe, given only its head start: null when it has not answered in that time and the next route may start. While
+ * the browser's local-network question is open the person has the whole probe time to answer it, unless Muon3D can
+ * carry the printer meanwhile (Control moves over to the name once they allow it).
+ */
+async function headStart (name: string, probe: Promise<SecureReach>, printerId: string | null | undefined): Promise<SecureReach | null> {
+  const zoned = printerName(name)
+  const want = printerId?.toLowerCase()
+  // Muon3D needs no permission of the browser's, so it does not wait for the answer to one.
+  const relay = cloudState.printers.some(p => p.id.toLowerCase() === want && p.online)
+  if (!zoned || (!relay && (await localNetworkPermission()) === 'prompt')) return probe
+  const network = networkOf(discoveryState.cloud.find(c => c.printerId.toLowerCase() === want)?.localAddrs)
+  let early = await within(probe, headStartFor(zoned, network))
+  // A second try that hangs is not waited for: the next route is a second away at most.
+  if (early === null && firstTries.get(probe)?.atOnce) early = await within(probe, TRY_GAP_MS)
+  if (early === null) noteSlowName(zoned, network)
+  // It may still answer: then it is not a name this network drops.
+  probe.then(reach => { if (reach === 'reached') forgetSlowName(zoned) }, () => {})
+  return early
 }
 
 /**
  * Connects Control to the printer over its secure name, in place. Call it straight from the click: the browser's
  * local-network question belongs to that gesture, and the probe is the first thing this does.
  */
-export async function connectInPlace (o: { name: string, label: string, temporary?: boolean, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean }): Promise<InPlaceResult> {
+export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlaceResult> {
   const instance = secureInstance(o.name, o.label, o.endpointId ?? o.printerId)
   if (!instance) return { ok: false, why: 'bad-name' }
-  const reach = await probeSecureApi(o.name)
+  const started = Date.now()
+  const probe = o.probe ?? probeTwice(o.name)
+  const reach = o.headStart ? await headStart(o.name, probe, o.printerId ?? o.endpointId) : await probe
   // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
+  if (reach === null || (reach === 'late' && !o.probe)) switchOverWhenAnswered(o, probe).catch(() => {})
+  if (reach === null) return { ok: false, why: 'slow', probe }
+  if (reach === 'reached' && !o.switching) asking.delete((o.printerId ?? o.endpointId ?? '').toLowerCase())
   if (reach !== 'reached') return { ok: false, why: reach }
   if (o.temporary) instance.temporary = true
-  if (!(await activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null))) return { ok: false, why: 'failed' }
+  const weak = !!o.probe || Date.now() - started >= FAILS_AT_ONCE_MS
+  let activated = await activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null)
+  // A weak link loses a request now and then: one more go, unless it was another printer or another open took over.
+  if (!activated && weak && activationState.error && !activationState.mismatch && !(o.isCurrent && !o.isCurrent())) {
+    activated = await activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null)
+  }
+  if (!activated) return { ok: false, why: 'failed' }
   // The secure name works again: a reload goes to it, not to the address used while it did not.
   rememberByAddress(o.printerId ?? o.endpointId, null)
   if (!o.temporary) moveSavedTo(instance, o.endpointId ?? o.printerId)
@@ -192,6 +404,8 @@ export interface OpenOnNetwork {
   line: string | null;
   /** Nothing opened it: ask whether to open muon3d.local. */
   ask: boolean;
+  /** The printer answered too slowly: offer Try again. */
+  again?: boolean;
 }
 
 /**
@@ -237,34 +451,47 @@ async function openOverBluetooth (printerId: string, label: string, heard: Nearb
  * printer online, else Bluetooth where the printer is detected nearby, else ask about muon3d.local. Signed out there
  * is no relay: this network, Bluetooth, the question. Never an address of the printer itself.
  */
-export async function openOnNetwork (o: { name: string, label: string, printerId: string }): Promise<OpenOnNetwork> {
+export async function openOnNetwork (o: {
+  name: string, label: string, printerId: string,
+  /** The line to show while only the slow secure name is left (KAN-9748). */
+  onWaiting?: (line: string) => void
+}): Promise<OpenOnNetwork> {
   const generation = noteOpenStarted()
+  beginOpen()
   try {
     return await tryNetworkRoutes(o, generation)
   } catch (error) {
     if (!permissionRefused(error)) throw error
     if (generation !== currentOpenGeneration()) return { opened: false, line: null, ask: false }
     return { opened: false, line: null, ask: false, refusal: noPermissionProblem(o.printerId) }
+  } finally {
+    endOpen()
   }
 }
 
-async function tryNetworkRoutes (o: { name: string, label: string, printerId: string }, generation: number): Promise<OpenOnNetwork> {
-  const done: InPlaceResult = await connectInPlace({ name: o.name, label: o.label, printerId: o.printerId, isCurrent: () => generation === currentOpenGeneration() })
+async function tryNetworkRoutes (o: Parameters<typeof openOnNetwork>[0], generation: number): Promise<OpenOnNetwork> {
+  const isCurrent = () => generation === currentOpenGeneration()
+  const secure = (probe?: Promise<SecureReach>) => connectInPlace({ name: o.name, label: o.label, printerId: o.printerId, isCurrent, headStart: !probe, probe })
     .catch((error: unknown): InPlaceResult => {
       // The printer refused opening it on this network, which sends no Muon3D session (KAN-12442): the account may still
       // hold it, so Muon3D is tried next. Only a refusal of a request that carried a session ends in "no access".
       if (permissionRefused(error)) return { ok: false, why: 'failed' }
       throw error
     })
-  if (!done.ok && done.why === 'stale') return { opened: false, line: null, ask: false }
-  if (done.ok) {
+  const opened = () => {
     chooseRouteMode(o.printerId, 'auto')
     clearRelayChoice(o.printerId)
     return { opened: true, line: null, ask: false }
   }
+  const done = await secure()
+  if (!done.ok && done.why === 'stale') return { opened: false, line: null, ask: false }
+  if (done.ok) return opened()
+  // Still unanswered after its head start: the other routes go on as for a name that failed (KAN-9748).
+  const slow = done.why === 'slow' ? done : null
   let blocked = done.why === 'blocked'
-  let why = localFailure(o.printerId, done.why)
-  const reason = () => blocked ? LOCAL_ACCESS_BLOCKED : why === 'rebinding' ? `${REBINDING_LINE} ${REBINDING_FIX}` : null
+  let why = localFailure(o.printerId, done.why === 'slow' ? 'unreachable' : done.why)
+  // A name that is only slow so far is not yet the router's doing.
+  const reason = () => blocked ? LOCAL_ACCESS_BLOCKED : why === 'rebinding' && !slow ? `${REBINDING_LINE} ${REBINDING_FIX}` : null
   if (cloudState.printers.some(p => p.id === o.printerId && p.online)) {
     try {
       await activateCloudPrinter(o.printerId)
@@ -281,8 +508,13 @@ async function tryNetworkRoutes (o: { name: string, label: string, printerId: st
   }
   // Last, its address (KAN-6283): the name did not resolve although the printer is here, and neither Muon3D nor Bluetooth
   // carried it. A refusal carries no Muon3D session, so it says nothing of this person.
-  if (why === 'rebinding') {
-    const direct = await connectByAddress({ addrs: besideAddrs(o.printerId), label: o.label, printerId: o.printerId, isCurrent: () => generation === currentOpenGeneration() })
+  // A name that answered with an error leaves the address to try, as before.
+  // By what the name did, not by who is blamed for it: offline, or a name only slow so far, has the address too.
+  if (done.why === 'unreachable' || done.why === 'late' || done.why === 'answered' || done.why === 'slow') {
+    // A secure name that answered meanwhile is taken instead.
+    let answered = false
+    slow?.probe.then(reach => { answered = reach === 'reached' }, () => {})
+    const direct = await connectByAddress({ addrs: besideAddrs(o.printerId), label: o.label, printerId: o.printerId, isCurrent: () => isCurrent() && !answered })
       .catch((error: unknown) => {
         if (permissionRefused(error)) return { ok: false, why: 'failed' } as const
         throw error
@@ -292,12 +524,23 @@ async function tryNetworkRoutes (o: { name: string, label: string, printerId: st
       clearRelayChoice(o.printerId)
       return { opened: true, line: null, ask: false }
     }
-    if (direct.why === 'stale') return { opened: false, line: null, ask: false }
+    if (direct.why === 'stale' && !(answered && isCurrent())) return { opened: false, line: null, ask: false }
     if (direct.why === 'blocked') {
       blocked = true
       why = 'blocked'
     }
   }
+  // Nothing else carried it: the name gets the rest of its time.
+  if (slow) {
+    o.onWaiting?.(stillTryingLine(o.label))
+    const late = await secure(slow.probe)
+    if (late.ok) return opened()
+    if (late.why === 'stale') return { opened: false, line: null, ask: false }
+    if (why !== 'blocked') why = localFailure(o.printerId, late.why)
+  }
+  if (why === 'weak') return { opened: false, line: weakLine(o.label), ask: false, again: true }
+  if (why === 'rebinding' && noWayHere(o.printerId)) return { opened: false, line: noWayHereLine(o.label), ask: true }
+  if (slow && why === 'rebinding') return { opened: false, line: `${REBINDING_LINE} ${REBINDING_FIX}`, ask: true }
   if (why === 'elsewhere') return { opened: false, line: NOT_ON_YOUR_NETWORK, ask: false }
   return { opened: false, line: reason(), ask: true }
 }
