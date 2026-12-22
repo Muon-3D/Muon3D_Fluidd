@@ -285,10 +285,10 @@ export const MuonEndpoint = { async create () { return new Endpoint() } }
 
 /**
  * The printer is on the account, online through Muon3D, and this browser can
- * pick it over Bluetooth. Set `lan` to start with a configured address, or
+ * pick it over Bluetooth. `printer` is where the relay stand-in asks the mock printer. Set `lan` to start with a configured address, or
  * use `reachOnLan` to discover it later.
  */
-export async function useAllRoutes (page: Page, account: ConsoleState, { lan = false } = {}) {
+export async function useAllRoutes (page: Page, account: ConsoleState, { lan = false, printer = `http://localhost:${MOCK_PORT}` } = {}) {
   // Nothing here is about the 3D model, and the overview behind a sheet or a menu draws it all the time: on software
   // GL (a CI runner, headless Chromium) that keeps the page's main thread busy for seconds at a time, so a sliding
   // sheet is never still, a click is never "stable", and the page answers a request seconds late (measured 14 Nov,
@@ -317,7 +317,7 @@ export async function useAllRoutes (page: Page, account: ConsoleState, { lan = f
   await page.route(/muon_link_web\.js(\?.*)?$/, route => route.fulfill({
     status: 200,
     contentType: 'text/javascript',
-    body: fakeClient(`http://localhost:${MOCK_PORT}`, ROUTE_PRINTER.id)
+    body: fakeClient(printer, ROUTE_PRINTER.id)
   }))
   // The LAN sweep (discovery.ts) asks hundreds of private addresses; on a CI runner nothing answers them, so each
   // is a connection attempt that hangs until the page gives up, all through the browser's one socket pool, in

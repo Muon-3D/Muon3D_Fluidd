@@ -24,9 +24,10 @@ import { accountKnown, cloudState, reachablePrinters } from '@/services/muon-clo
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { connectedByAddress, connectedByAnyAddress } from '@/services/muon-cloud/direct-address-state'
+import type { SecureReach } from '@/services/muon-cloud/secure-head-start'
 import { plainPage, plainWays } from '@/services/muon-cloud/known-addresses'
-import { lnaSupported, mdnsHostFromName } from '@/services/muon-cloud/ways-in'
-import { routeMode } from '@/services/muon-cloud/route-choice'
+import { lnaSupported, mdnsHostFromName, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
+import { beginOpen, endOpen, routeMode } from '@/services/muon-cloud/route-choice'
 import { hasSession } from '@/services/muon-cloud/api'
 import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor, NEARBY_WAIT_MS, nearbyKnown } from '@/services/muon-cloud/discovery'
 import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
@@ -85,7 +86,7 @@ export const printerPagesState = Vue.observable({
    * The printer an address names was not opened: why, and its own page (KAN-12442). `ask` when nothing is wrong and it
    * only waits for the person's click.
    */
-  notOpened: null as { slug: string, line: string, page: string | null, ask: boolean } | null
+  notOpened: null as { slug: string, line: string, page: string | null, ask: boolean, trying?: boolean, link?: string | null } | null
 })
 
 const addressKey = (apiUrl: string) => apiUrl.replace(/\/+$/, '').toLowerCase()
@@ -463,8 +464,14 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   const account = hasSession() ? accountKnown() : Promise.resolve()
   await nearbyKnown(plain && !besideSecureName(id) ? NEARBY_WAIT_PLAIN_MS : NEARBY_WAIT_MS)
   if (!isCurrent()) return 'stale'
-  const viaName = await openOverSecureName(id, instance.name, isCurrent)
+  const viaName = await openOverSecureName(id, instance.name, isCurrent, { headStart: true })
   if (viaName === true || viaName === 'stale') return viaName
+  // Still unanswered after its head start: the next routes start beside it (KAN-9748).
+  const slow = typeof viaName === 'object' ? viaName : null
+  const secureAgain = () => openOverSecureName(id, instance.name, isCurrent, { probe: slow?.slow })
+  // Said from the end of the head start, unless Muon3D is about to carry it.
+  const stillTrying = () => { if (slow && isCurrent()) sayStillTrying(instance.name, slugForInstance(instance), id) }
+  if (!cloudState.printers.some(p => p.id === id && p.online)) stillTrying()
   await account
   if (!isCurrent()) return 'stale'
   try {
@@ -477,8 +484,51 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   if (!isCurrent()) return 'stale'
   // The printer refused the sessionless request over its secure name: it would refuse a plain one the same.
   if (viaName === 'refused' && heldLocal(id)) return stayedLocal(instance.name, slugForInstance(instance))
-  if (viaName === 'refused' || !plain || !lnaSupported()) return false
-  return await openByAddress(instance, isCurrent)
+  if (viaName === 'refused') return false
+  const name = besideSecureName(id)
+  // No plain way in this browser and not on the account: said at once, while the name is still being asked (KAN-9748).
+  const stuck = !!name && secureNameOnlyBrowser() && !cloudState.printers.some(p => p.id === id)
+  if (stuck && !slow) sayNoWayHere(instance)
+  // Why the plain address did not open it, kept if the name does not either.
+  let said: string | null = null
+  if (plain && lnaSupported()) {
+    // A secure name that answered by the time the address did is taken instead.
+    let answered = false
+    slow?.slow.then(reach => { answered = reach === 'reached' }, () => {})
+    const byAddress = await openByAddress(instance, () => isCurrent() && !answered)
+    if (byAddress === true || !isCurrent() || (byAddress === 'stale' && !answered)) return byAddress
+    if (byAddress === false) said = printerPagesState.reason
+  }
+  if (!slow) return false
+  // Nothing else opened it: the name gets the rest of its time.
+  stillTrying()
+  const late = await secureAgain()
+  if (late === 'stale') return late
+  if (late === true) printerPagesState.notOpened = null
+  else if (printerPagesState.reason !== weakLine(instance.name)) {
+    // The wait is over: its line goes.
+    if (printerPagesState.notOpened?.trying) printerPagesState.notOpened = null
+    if (stuck) sayNoWayHere(instance)
+    else if (said) printerPagesState.reason = said
+  }
+  return late === true
+}
+
+/** Nothing has opened the printer and its name is slow: said at once, with Try again and linking (KAN-9748). */
+function sayStillTrying (label: string, slug: string, id: string | null | undefined): void {
+  const line = stillTryingLine(label)
+  printerPagesState.reason = line
+  const link = cloudState.printers.some(p => p.id === id) ? null : id ?? null
+  printerPagesState.notOpened = { slug, line, page: null, ask: false, trying: true, link }
+}
+
+function sayNoWayHere (instance: InstanceConfig): void {
+  const id = instance.endpointId ?? null
+  const beside = discoveryState.cloud.find(p => !!id && p.printerId.toLowerCase() === id.toLowerCase())
+  const line = noWayHereLine(instance.name)
+  printerPagesState.reason = line
+  // Its own page stays offered, as a link the person may open.
+  printerPagesState.notOpened = { slug: slugForInstance(instance), line, page: plainPage(plainWays({ id, saved: [instance], beside }), beside, true), ask: false }
 }
 
 /**
@@ -493,12 +543,17 @@ function plainTwin (instance: InstanceConfig): InstanceConfig | undefined {
 
 let reasonOwner = 0
 
+/** The secure name's probe, still running after its head start (connect-in-place's 'slow'). */
+interface SlowName { slow: Promise<SecureReach> }
+
 /**
  * On the https page, a printer the service puts beside this browser opens in place over its secure name (KAN-9478).
  * False when it has none, or the name did not answer: `printerPagesState.reason` then says why where the browser can tell.
  * 'stale' when another open or a removal came while it waited: it then touches nothing, and takes back only a line it set.
  */
-async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean): Promise<boolean | 'stale' | 'refused'> {
+async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean): Promise<boolean | 'stale' | 'refused'>
+async function openOverSecureName (id: string | null | undefined, label: string, isCurrent: (() => boolean) | undefined, o: { headStart?: boolean, probe?: Promise<SecureReach> }): Promise<boolean | 'stale' | 'refused' | SlowName>
+async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean, o: { headStart?: boolean, probe?: Promise<SecureReach> } = {}): Promise<boolean | 'stale' | 'refused' | SlowName> {
   const owner = ++reasonOwner
   const current = () => !isCurrent || isCurrent()
   const say = (line: string | null) => {
@@ -507,17 +562,22 @@ async function openOverSecureName (id: string | null | undefined, label: string,
   }
   const name = besideSecureName(id)
   if (!current()) return 'stale'
-  say(null)
+  // The wait for a slow name keeps the line that says so (KAN-9748).
+  const show = (line: string | null) => {
+    if (o.probe) reasonOwner = owner
+    else say(line)
+  }
+  show(null)
   if (!id || !name || name === window.location.hostname) return false
   // Handed in (main.ts): connect-in-place imports activate, which imports init, which imports this module.
   const c = openers?.secure
   if (!c) return false
   const permission = c.permissionLine(await localNetworkPermission())
   if (!current()) return 'stale'
-  say(permission)
-  let result: { ok: true } | { ok: false, why: string }
+  show(permission)
+  let result: Awaited<ReturnType<SecureNameOpener['connectInPlace']>>
   try {
-    result = await c.connectInPlace({ name, label, endpointId: id, printerId: id, isCurrent })
+    result = await c.connectInPlace({ name, label, endpointId: id, printerId: id, isCurrent, headStart: o.headStart && !o.probe, probe: o.probe, stillShown: isCurrent })
   } catch (error) {
     // Opening on this network sends no Muon3D session (KAN-12490), so the printer refusing it has not refused this
     // person, and the account may still hold the printer. Only the caller's account route can say "no access".
@@ -538,7 +598,15 @@ async function openOverSecureName (id: string | null | undefined, label: string,
     if (reasonOwner === owner) printerPagesState.reason = null
     return 'stale'
   }
-  say(c.openFailureLine({ why: result.why, printerId: id, label, secureName: name }))
+  if (result.why === 'slow' && result.probe) {
+    say(null)
+    return { slow: result.probe }
+  }
+  const line = c.openFailureLine({ why: result.why, printerId: id, label, secureName: name })
+  say(line)
+  // A slow printer: the page says so, with Try again (KAN-9748).
+  const page = pageRouter?.currentRoute?.params?.printer
+  if (line === weakLine(label) && page) printerPagesState.notOpened = { slug: page, line, page: null, ask: false }
   return false
 }
 
@@ -612,8 +680,8 @@ export interface PrinterOpeners {
 }
 
 export interface SecureNameOpener {
-  connectInPlace: (o: { name: string, label: string, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean }) =>
-    Promise<{ ok: true } | { ok: false, why: string }>
+  connectInPlace: (o: { name: string, label: string, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean, headStart?: boolean, probe?: Promise<SecureReach>, stillShown?: () => boolean }) =>
+    Promise<{ ok: true } | { ok: false, why: string, probe?: Promise<SecureReach> }>
   permissionLine: (permission: string) => string | null
   openFailureLine: (o: { why: string, printerId: string | null | undefined, label: string, secureName: string }) => string | null
   /** `services/muon-cloud/direct-address`: a printer with no secure name, at the address it answers at (KAN-12442). */
@@ -642,13 +710,15 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
     return false
   }
   printerPagesState.missing = null
-  if (opening === target.slug) return true
+  // Try again while the slow name is still being waited for starts afresh.
+  if (opening === target.slug && !(clicked && printerPagesState.notOpened?.trying)) return true
   printerPagesState.refused = null
   printerPagesState.notOpened = null
   opening = target.slug
   const generation = noteOpenStarted()
   const routeAtStart = pageRouter?.currentRoute?.params?.printer
   const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === routeAtStart
+  beginOpen()
   try {
     if (target.kind === 'foreign') return true
     if (!openers) return false
@@ -664,8 +734,9 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
         const before = connectedByAddress(id, hostnameOf(target.instance.apiUrl))
         const opened = await openSavedPlain(target.instance, isCurrent, clicked || before)
         if (opened) return opened === true
-        // A browser that cannot reach it from here says so itself.
-        if ((clicked || before) && !lnaSupported()) return await openers.activateLocalPrinter(target.instance)
+        // A browser that cannot reach it from here says so itself, unless the page already says what to do (KAN-9748).
+        const told = !!printerPagesState.notOpened
+        if ((clicked || before) && !lnaSupported() && !told) return await openers.activateLocalPrinter(target.instance)
         if (!besideSecureName(id) && isCurrent()) {
           // KAN-9478: the list may still land with a secure name.
           retryWhenNearbyLands(target.slug, id, target.instance.name, generation)
@@ -691,11 +762,19 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
     }
     // An account printer beside this browser: its secure name first, Muon3D's relay only if that fails. Never when
     // the person chose the relay or Bluetooth for it.
+    let slow: SlowName | null = null
+    const label = reachablePrinters().find(p => p.id === target.printerId)?.name ?? target.slug
     if (mayTrySecureName() && !relayChosen(target.printerId) && !wantsBluetoothFor(target.printerId)) {
-      const label = reachablePrinters().find(p => p.id === target.printerId)?.name ?? target.slug
-      const viaName = await openOverSecureName(target.printerId, label, isCurrent)
+      let viaName = await openOverSecureName(target.printerId, label, isCurrent, { headStart: true })
       if (viaName === 'stale') return false
       if (viaName === true) return true
+      // Held on "Connect locally" there is no relay to start beside it; a plain address is asked as for a failed name.
+      if (typeof viaName === 'object' && heldLocal(target.printerId)) {
+        viaName = await openOverSecureName(target.printerId, label, isCurrent, { probe: viaName.slow })
+        if (viaName === 'stale') return false
+        if (viaName === true) return true
+      }
+      if (typeof viaName === 'object') slow = viaName
       // Held on "Connect locally": this network's other ways in, or it says why not. Not Muon3D (KAN-12442).
       if (heldLocal(target.printerId) && isCurrent()) {
         // The printer refused the sessionless request over its secure name: it would refuse a plain one the same.
@@ -716,7 +795,14 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
       }
     }
     if (!isCurrent()) return false
-    await openers.activateCloudPrinter(target.printerId)
+    try {
+      await openers.activateCloudPrinter(target.printerId)
+    } catch (error) {
+      if (!slow || permissionRefused(error)) throw error
+      // Muon3D did not carry it: the secure name, still being asked, gets the rest of its time (KAN-9748).
+      sayStillTrying(label, target.slug, target.printerId)
+      if (await openOverSecureName(target.printerId, label, isCurrent, { probe: slow.slow }) !== true) throw error
+    }
     return true
   } catch (error) {
     if (!permissionRefused(error)) throw error
@@ -726,6 +812,7 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
     }
     return false
   } finally {
+    endOpen()
     opening = null
   }
 }

@@ -7,8 +7,8 @@
  * - sending: on its way, for at most FAIL_AFTER_MS;
  * - failed: said loudly, with what to do now and a Try again that sends at once.
  *
- * The open socket carries it, in the same tick as the press. When the socket is down, answers with an error, or says
- * nothing for OTHER_WAYS_AFTER_MS, every other way there is goes out at once (stop-ways.ts) and the first answer wins.
+ * The open socket carries it, in the same tick as the press, and every other way there is goes out beside it at once
+ * (stop-ways.ts): a weak link can hold the socket for seconds (KAN-9748). The first answer wins and cancels the rest.
  * A press is cancelled at CANCEL_AFTER_MS: a stop must never land minutes later, in the next print.
  *
  * There is no role, route or setting check here, and there must not be: the printer decides (KAN-12440).
@@ -19,8 +19,8 @@ import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transpor
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { shownPrinterName } from '@/util/printer-name'
 
-/** How long the socket may keep a stop to itself before the other ways are tried beside it. */
-export const OTHER_WAYS_AFTER_MS = 500
+/** After another way confirmed, how long the socket has to answer before it is let go of. */
+export const SOCKET_GRACE_MS = 1000
 /** With no answer by now the person is told, loudly, that the stop did not reach the printer. */
 export const FAIL_AFTER_MS = 2000
 /** What is still under way then gets until now. After this nothing of the press is ever sent. */
@@ -108,7 +108,7 @@ export type StopOutcome = 'stopped' | 'failed'
 interface Press {
   target: StopTarget;
   /** The printer has stopped, by this press or another one: nothing more of this one is sent. */
-  stopped: () => void;
+  stopped: (overMuon3dSocket?: boolean) => void;
 }
 
 const live = new Set<Press>()
@@ -171,6 +171,10 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     let carrier: unknown = null
     let carriedAt = 0
     let carrierDone = false
+    /** The socket that goes over Muon3D's shared connection, not to a local address, is what said it stopped. */
+    let socketStopped = false
+    /** The socket the stop went on is Muon3D's. */
+    let carrierManaged = false
     /** The addresses where another printer answered, and who took the stop there. */
     const elsewhere = new Set<string>()
     let other: string | null = null
@@ -185,13 +189,27 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       for (const timer of timers) clearTimeout(timer)
       // A stop still queued on a way that went quiet must not land later, after a restart: the reason takes the connection
       // it is queued on down with it, and a socket that has said nothing since it took the stop is let go of.
-      abort.abort(new RequestExpired())
-      if (carrier && !carrierDone && carrier === Vue.$socket?.connection) Vue.$socket.replaceIfSilentSince?.(carriedAt)
+      // Confirmed over Muon3D's socket, the other copy on that connection is only spare: an ordinary reason leaves the
+      // connection Control watches the printer on up (KAN-9748).
+      const expire = () => abort.abort(socketStopped ? new DOMException('The stop is confirmed.', 'AbortError') : new RequestExpired())
+      const letGo = () => {
+        if (carrier && !carrierDone && carrier === Vue.$socket?.connection) Vue.$socket.replaceIfSilentSince?.(carriedAt)
+      }
+      // Another way confirmed: the socket gets a moment to answer before it is taken for dead. Muon3D's copy shares its
+      // connection, so it waits for that answer too; nothing more is sent meanwhile.
+      if (done && carrierManaged && !carrierDone) {
+        setTimeout(() => { expire(); letGo() }, SOCKET_GRACE_MS)
+      } else {
+        expire()
+        if (done) setTimeout(letGo, SOCKET_GRACE_MS)
+        else letGo()
+      }
     }
 
     const press: Press = {
       target,
-      stopped: () => {
+      stopped: (overMuon3dSocket = false) => {
+        socketStopped = socketStopped || overMuon3dSocket
         done = true
         end()
         if (shown === press) show('stopped', press.target, other)
@@ -201,7 +219,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     /** The printer's own word. It also settles every other press for it, so no straggler is sent after a restart. */
     const confirmed = () => {
-      for (const p of [...live]) if (p !== press && samePrinter(p.target, target)) p.stopped()
+      for (const p of [...live]) if (p !== press && samePrinter(p.target, target)) p.stopped(socketStopped)
       press.stopped()
     }
 
@@ -253,12 +271,14 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         carrier = connection
         carriedAt = Date.now()
         carrierDone = false
+        carrierManaged = isManagedApiUrl(apiUrl)
       }
       const address = isManagedApiUrl(apiUrl) ? undefined : apiUrl
       Promise.resolve(SocketActions.printerEmergencyStop()).then(answer => {
         if (carrier === connection) carrierDone = true
-        if (answer === undefined) otherWays()
-        else took(address)
+        if (answer === undefined) return otherWays()
+        socketStopped = !address
+        took(address)
       }, otherWays)
       if (address) whoIsAt(address)
     }
@@ -266,6 +286,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const go = async (way: StopWay) => {
       let wait = RETRY_MS
       while (!abort.signal.aborted && !(way.address && elsewhere.has(way.address))) {
+        // Over, though not yet expired (the socket is having its moment): nothing more is sent.
+        if (over) return
         const sending = way.send(abort.signal).catch((): StopAnswer => 'lost')
         if (way.address) whoIsAt(way.address)
         const answer = await sending
@@ -305,7 +327,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       if (now) overSocket(now.apiUrl)
     }, SOCKET_LOOK_MS)
     const timers = [
-      setTimeout(otherWays, target.store?.state.socket?.stalled ? 0 : OTHER_WAYS_AFTER_MS),
+      // Not waited for: the socket gets no time to itself (KAN-9748).
+      setTimeout(otherWays, 0),
       setTimeout(() => { fail(true); resolve('failed') }, FAIL_AFTER_MS),
       setTimeout(() => { end(); fail(false) }, CANCEL_AFTER_MS)
     ]

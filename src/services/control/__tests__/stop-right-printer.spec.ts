@@ -367,6 +367,8 @@ describe('nothing is sent once the printer has confirmed', () => {
     press()
     await run(600)
     expect(stopState.phase).toBe('stopped')
+    // The socket has its moment before it is let go of (KAN-9748).
+    await run(1000)
     // The reason is the one that takes the connection it was queued on down with it.
     expect(w.signals.length).toBeGreaterThan(0)
     for (const signal of w.signals) expect(signal.reason).toMatchObject({ name: 'RequestExpired' })
