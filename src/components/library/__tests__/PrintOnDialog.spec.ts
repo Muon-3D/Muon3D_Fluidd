@@ -58,7 +58,7 @@ describe('Print on…', () => {
   it('starts nothing until all three checklist items are ticked, then prints on the chosen printer', async () => {
     const wrapper = open([row({})])
     const print = tid(wrapper, 'print-on-print')
-    expect(print.text()).toBe('Print now')
+    expect(print.text()).toBe('Continue to checks')
     expect(print.attributes('disabled')).toBe('disabled')
     await print.trigger('click')
     expect(sendToPrinter).not.toHaveBeenCalled()
@@ -97,7 +97,7 @@ describe('Print on…', () => {
     const wrapper = open([row({ action: 'queue', status: 'Queue', tone: 'run' })])
     expect(tid(wrapper, 'print-on-checklist').exists()).toBe(false)
     expect(tid(wrapper, 'print-on-print').attributes('aria-describedby')).toBeUndefined()
-    expect(tid(wrapper, 'print-on-print').text()).toBe('Add to queue')
+    expect(tid(wrapper, 'print-on-print').text()).toBe('Queue for checks')
     await tid(wrapper, 'print-on-print').trigger('click')
     expect(sendToPrinter).toHaveBeenCalledWith(expect.objectContaining({ mode: 'queue' }))
     wrapper.destroy()

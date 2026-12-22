@@ -33,7 +33,16 @@ const OAK_ID = '2'.repeat(64)
 const ELDER_ID = '3'.repeat(64)
 const VIEWER_ID = '4'.repeat(64)
 
-const GCODE_TEXT = 'G28\nG1 X10 Y10 F3000\nM84\n'
+// As the slicer writes it: the pre-print checks read the extents from the moves, and the nozzle, material and amount from these lines.
+const GCODE_TEXT = 'G28\nG90\nM83\nG1 X10 Y10 F3000\nG1 X20 Y20 E1\nM84\n; nozzle_diameter = 0.4\n; filament_type = PLA\n; printable_area = 0x0,200x0,200x180,0x180\n; total filament used [g] = 20\n'
+/** What a ready M1 answers the pre-print checks. */
+const M1_FACTS = {
+  webhooks: { state: 'ready' },
+  toolhead: { axis_minimum: [0, 0, 0], axis_maximum: [200.1, 180.1, 160] },
+  configfile: { settings: { extruder: { nozzle_diameter: 0.4 } } },
+  'filament_switch_sensor filament_sensor_toolhead': { filament_detected: true },
+  save_variables: { variables: { muon_material: 'PLA' } }
+}
 const GCODE_BYTES = Buffer.from(GCODE_TEXT, 'utf8')
 const GCODE_SHA256 = createHash('sha256').update(GCODE_BYTES).digest('hex')
 
@@ -186,12 +195,12 @@ async function recordSelectedPrinter (page: Page, initialState = 'standby', init
   await page.route(new RegExp(`:${MOCK_PORT}/(?:printer/objects/query|server/files/upload|printer/print/start|server/job_queue/job)`), async (route) => {
     const req = route.request()
     const url = new URL(req.url())
-    if (req.method() === 'GET' && url.pathname === '/printer/objects/query' && url.search.includes('print_stats=state,filename')) {
+    if (req.method() === 'GET' && url.pathname === '/printer/objects/query' && (url.search.includes('print_stats=state,filename') || url.search.includes('toolhead=axis_minimum'))) {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
         headers: CORS_HEADERS,
-        body: JSON.stringify({ result: { status: { print_stats: { state: rec.state, filename: rec.filename } } } })
+        body: JSON.stringify({ result: { status: { ...M1_FACTS, print_stats: { state: rec.state, filename: rec.filename } } } })
       })
     }
     if (req.method() === 'POST' && url.pathname === '/server/files/upload') {
@@ -220,6 +229,7 @@ async function recordSelectedPrinter (page: Page, initialState = 'standby', init
     if (req.method() === 'POST' && url.pathname === '/printer/print/start') {
       const body = req.postDataJSON() as { filename: string }
       rec.starts.push(body.filename)
+      Object.assign(rec, { state: 'printing', filename: body.filename }) // Control waits to see the print running
       return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: JSON.stringify({ result: 'ok' }) })
     }
     if (req.method() === 'POST' && url.pathname === '/server/job_queue/job') {
@@ -289,7 +299,7 @@ async function serveLanPrinter (
         body: JSON.stringify({
           result: {
             status: {
-              webhooks: { state: 'ready' },
+              ...M1_FACTS,
               print_stats: { state: rec.state, filename: rec.filename },
               virtual_sdcard: { progress: opts.progress ?? (rec.state === 'printing' ? 0.42 : 0) },
               display_status: { progress: opts.progress ?? (rec.state === 'printing' ? 0.42 : 0) }
@@ -324,6 +334,7 @@ async function serveLanPrinter (
     if (req.method() === 'POST' && url.pathname === '/printer/print/start') {
       const body = req.postDataJSON() as { filename: string }
       rec.starts.push(body.filename)
+      Object.assign(rec, { state: 'printing', filename: body.filename }) // Control waits to see the print running
       return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: JSON.stringify({ result: 'ok' }) })
     }
     if (req.method() === 'POST' && url.pathname === '/server/job_queue/job') {
@@ -403,6 +414,9 @@ test('b. pick two ready printers, tick plate clear, Print on 2 printers -> both 
   await expect(sendBtn).toHaveText('Print on 2 printers')
   await expect(sendBtn).toBeDisabled()
 
+  // Two printers, neither knows how much filament is left.
+  await expect(dialog.getByLabel('Confirm enough filament')).toHaveCount(2, { timeout: 15_000 })
+  for (const box of await dialog.getByLabel('Confirm enough filament').all()) await box.check()
   await dialog.getByTestId('print-many-plate').click()
   await expect(sendBtn).toBeEnabled()
 
@@ -488,6 +502,7 @@ test('c. Queue intent: printing printer becomes pickable, no plate tick asked, q
   expect(oak.starts).toEqual([])
 
   await dialog.getByTestId('print-many-done').click()
+  await expect(frame.locator('#result')).not.toBeEmpty({ timeout: 15_000 })
   const parsed = JSON.parse((await frame.locator('#result').textContent()) || '{}')
   expect(parsed.ok).toBe(true)
   expect(parsed.result.results).toEqual([expect.objectContaining({ name: 'Oak', outcome: 'queued' })])
@@ -514,6 +529,9 @@ test('d. upload refusal (HTTP 507) shows Retry disabled while sending, enabled w
 
   await boxwoodTile.getByTestId('tile-checkbox').click()
   await walnutTile.getByTestId('tile-checkbox').click()
+  // Two printers, neither knows how much filament is left.
+  await expect(dialog.getByLabel('Confirm enough filament')).toHaveCount(2, { timeout: 15_000 })
+  for (const box of await dialog.getByLabel('Confirm enough filament').all()) await box.check()
   await dialog.getByTestId('print-many-plate').click()
   await dialog.getByTestId('print-many-send').click()
 
@@ -537,10 +555,19 @@ test('d. upload refusal (HTTP 507) shows Retry disabled while sending, enabled w
   // Fix the route and click Retry on the failed row.
   walnut.failUploadStatus = null
   await walnutRow.getByTestId('result-retry').click()
+  // A print is checked again first: the printer is read, and the plate confirmed again.
+  const again = dialog.getByTestId('result-recheck-print')
+  await expect(dialog.getByTestId('result-recheck-plate')).toBeVisible({ timeout: 15_000 })
+  await expect(again).toBeDisabled()
+  expect(walnut.starts).toEqual([])
+  await dialog.getByLabel('Confirm enough filament').check()
+  await dialog.getByTestId('result-recheck-plate').click()
+  await again.click()
   await expect(walnutRow.getByTestId('result-row-status')).toHaveText('Printing ✓', { timeout: 15_000 })
   expect(walnut.starts).toEqual(['benchy.gcode'])
 
   await dialog.getByTestId('print-many-done').click()
+  await expect(frame.locator('#result')).not.toBeEmpty({ timeout: 15_000 })
   const parsed = JSON.parse((await frame.locator('#result').textContent()) || '{}')
   expect(parsed.ok).toBe(true)
   expect(parsed.result.results).toEqual([

@@ -397,6 +397,12 @@ const routes: Array<RouteConfig> = [
     redirect: '/'
   },
   {
+    path: '/print/watch',
+    name: 'Open print monitor',
+    component: () => import('@/views/PrintWatchHandoff.vue'),
+    meta: { printerIndependent: true }
+  },
+  {
     path: '/print',
     name: 'Print hand-off (no printer)',
     component: PrintHandoff,
@@ -573,6 +579,18 @@ const routes: Array<RouteConfig> = [
     props: route => ({ id: route.params.id, from: route.query.from }),
     meta: {
       printerIndependent: true
+    }
+  },
+  {
+    // Muon3D Design, with the account's Library. It is given no printer.
+    path: '/design',
+    name: 'Design',
+    component: () => import('@/views/Design.vue'),
+    meta: {
+      printerIndependent: true,
+      keepOnPrinterSwitch: true,
+      noMode: true,
+      fullPage: true
     }
   },
   {

@@ -15,6 +15,7 @@ import { buildUploadBody, type UploadBody } from '@/services/slicer-bridge/vendo
 import { isPrinterError, type PrinterError } from '@/services/slicer-bridge/vendor/printer-client/errors/kinds'
 import { answerText, parsePrinterAnswer, parseUploadAnswer } from '@/services/slicer-bridge/vendor/printer-client/errors/parse'
 import { printAccess } from './access'
+import { printReviewProblem, reviewOnRoute, type PrePrintApproval } from './pre-print'
 import { resolveRoute, RouteError, type PrintRoute, type PrintRouteKind, type ResolveRouteDeps } from './route'
 
 /** Maximum printers uploading/starting concurrently in `sendMany`. */
@@ -25,6 +26,8 @@ export const START_ANSWER_MS = 150_000
 
 /** How long a print_stats read may take: reads never wait forever (the selected route's client has no default here). */
 export const READ_ANSWER_MS = 20_000
+const WATCH_START_MS = 12_000
+const WATCH_INTERVAL_MS = 500
 
 const PRINT_STATS_QUERY = '/printer/objects/query?print_stats=state,filename'
 const UPLOAD_PATH = '/server/files/upload'
@@ -45,6 +48,7 @@ export interface SendJob {
 }
 
 export interface SendTarget {
+  prePrint?: PrePrintApproval;
   key: string;
   name: string;
   entry: DirectoryEntry;
@@ -102,6 +106,7 @@ export interface SendDeps {
   concurrency?: number;
   /** Timeout for start / queue answer in ms (defaults to `START_ANSWER_MS` = 150 000). */
   startAnswerMs?: number;
+  watchStartMs?: number;
 }
 
 interface InternalOptions {
@@ -132,6 +137,29 @@ function extractPrintStats (json: unknown): { state: string, filename: string } 
     state: stats.state,
     filename: typeof stats.filename === 'string' ? stats.filename : ''
   }
+}
+
+/** A successful command acknowledgement alone does not say Klipper loaded this job. */
+export async function observedStart (route: PrintRoute, filename: string, waitMs = WATCH_START_MS): Promise<boolean> {
+  const end = Date.now() + waitMs
+  do {
+    const timeoutMs = Math.max(1, Math.min(2_000, end - Date.now()))
+    const answer = await raceWithTimeout(
+      route.request('GET', PRINT_STATS_QUERY, undefined, undefined, timeoutMs),
+      timeoutMs
+    ).catch(() => null)
+    if (answer?.status === 200) {
+      const stats = extractPrintStats(answer.json)
+      if (stats?.filename === filename) {
+        if (isBusyState(stats.state)) return true
+        if (stats.state === 'error' || stats.state === 'cancelled') return false
+      }
+    }
+    const remaining = end - Date.now()
+    if (remaining <= 0) return false
+    await new Promise(resolve => setTimeout(resolve, Math.min(WATCH_INTERVAL_MS, remaining)))
+  } while (Date.now() < end)
+  return false
 }
 
 function isAbortError (err: unknown): boolean {
@@ -409,6 +437,12 @@ async function sendOneInternal (
       })
     }
 
+    if (job.intent === 'print' && target.prePrint) {
+      if (target.prePrint.target !== target.key || target.prePrint.checksum !== job.checksum || target.prePrint.route !== route.kind) {
+        return fail(makeSendError('refused', 'The printer or sliced output changed. Run the pre-print checks again.'), { route: route.kind })
+      }
+    }
+
     // Step b: build multipart body (checksum, root=gcodes, never print=true) and upload.
     let uploadBody: UploadBody
     try {
@@ -531,6 +565,19 @@ async function sendOneInternal (
       return fail(makeSendError('cancelled', 'Cancelled'), { route: route.kind, path: uploadedPath })
     }
 
+    if (target.prePrint) {
+      try {
+        const review = await reviewOnRoute(route, job, signal)
+        const problem = printReviewProblem(review, target.prePrint)
+        if (problem) {
+          return finish({ key: target.key, name: target.name, outcome: 'uploaded', path: uploadedPath, route: route.kind, reason: problem })
+        }
+      } catch (err) {
+        return fail(mapThrownError(err, { routeKind: route.kind, signal }), { route: route.kind, path: uploadedPath })
+      }
+      if (signal?.aborted) return fail(makeSendError('cancelled', 'Cancelled'), { route: route.kind, path: uploadedPath })
+    }
+
     // Once start is sent, do NOT pass `signal`: an already-started print is never cancelled by aborting `signal`.
     try {
       const startRes = await raceWithTimeout(
@@ -552,6 +599,10 @@ async function sendOneInternal (
         mapThrownError(err, { routeKind: route.kind, committed: true, starting: true }),
         { route: route.kind, path: uploadedPath }
       )
+    }
+
+    if (target.prePrint && !await observedStart(route, uploadedPath, deps.watchStartMs ?? WATCH_START_MS)) {
+      return fail(makeSendError('unconfirmed', UNCONFIRMED_START_MESSAGE), { route: route.kind, path: uploadedPath })
     }
 
     return finish({

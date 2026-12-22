@@ -171,7 +171,7 @@
         data-tid="print-on-print"
         @click="go('print')"
       >
-        {{ chosenRow && chosenRow.action === 'queue' ? 'Add to queue' : 'Print now' }}
+        {{ chosenRow && chosenRow.action === 'queue' ? 'Queue for checks' : 'Continue to checks' }}
       </button>
       <p
         class="print-on__fine"

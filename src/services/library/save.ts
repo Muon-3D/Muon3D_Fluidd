@@ -33,6 +33,20 @@ export interface SaveRequest {
   outputs: SaveOutput[];
   thumbnail: ArrayBuffer | null;
   summary: Record<string, string | number | boolean>;
+  /** An app's own editable file, kept beside the project. The service keeps Muon3D Design's (.m3dd). */
+  source?: { format: string, bytes: ArrayBuffer } | null;
+  /** The item a new one was made from. */
+  sourceItem?: string;
+}
+
+/**
+ * A save without a design file (the slicer's) never adds a version to an item that has one: the version would hold only
+ * the 3MF, and the design could no longer be edited. It becomes a new item, made from that one.
+ */
+async function keepingDesign (client: LibraryClient, request: SaveRequest): Promise<SaveRequest> {
+  if (!request.item || request.source) return request
+  const current = await client.item(request.item)
+  return current.cad_source_file_id ? { ...request, item: null, sourceItem: request.item } : request
 }
 
 export interface SaveProgress {
@@ -63,43 +77,81 @@ export function fileName (name: string, extension: string): string {
 
 const isJpeg = (bytes: Uint8Array) => bytes.length > 2 && bytes[0] === 0xff && bytes[1] === 0xd8
 
-/** The version's body, and the bytes of each file by its hash, for the PUTs the service asks for. */
-export async function declareFiles (request: SaveRequest): Promise<{ body: VersionBody, bytes: Map<string, Uint8Array> }> {
-  const bytes = new Map<string, Uint8Array>()
-  const declare = async (data: Uint8Array, decl: Omit<FileDecl, 'size_bytes' | 'sha256'>): Promise<FileDecl> => {
-    const sha256 = await sha256Hex(data)
-    bytes.set(sha256, data)
-    return { ...decl, size_bytes: data.byteLength, sha256 }
-  }
-  const files: FileDecl[] = []
-  files.push(await declare(new Uint8Array(request.project), { role: 'project', format: '3mf', encoding: 'identity', name: fileName(request.name, '3mf') }))
+type PreparedFile = Omit<FileDecl, 'size_bytes' | 'sha256'> & { bytes: Uint8Array }
+
+async function prepareFiles (request: SaveRequest): Promise<PreparedFile[]> {
+  const files: PreparedFile[] = [{
+    bytes: new Uint8Array(request.project), role: 'project', format: '3mf', encoding: 'identity', name: fileName(request.name, '3mf')
+  }]
   for (const output of request.outputs) {
     const setup: PrintSetup = { printer_model: output.setup.printerModel, nozzle_mm: output.setup.nozzleMm, material: output.setup.material }
-    const decl: Omit<FileDecl, 'size_bytes' | 'sha256'> = {
+    const bytes = new Uint8Array(await gzip(new Uint8Array(output.gcode)))
+    files.push({
+      bytes,
       role: 'gcode',
       format: 'gcode',
       encoding: 'gzip',
       name: cleanName(output.name, fileName(request.name, 'gcode')),
-      setup
-    }
-    if (output.printSeconds !== null) decl.print_seconds = Math.round(output.printSeconds)
-    if (output.filamentGrams !== null) decl.filament_g = output.filamentGrams
-    files.push(await declare(await gzip(new Uint8Array(output.gcode)), decl))
+      setup,
+      ...(output.printSeconds !== null ? { print_seconds: Math.round(output.printSeconds) } : {}),
+      ...(output.filamentGrams !== null ? { filament_g: output.filamentGrams } : {})
+    })
+  }
+  if (request.source) {
+    if (request.source.format !== 'm3dd') throw new LibraryError('unsupported_format', 'The Library cannot keep that kind of design file.')
+    files.push({
+      bytes: new Uint8Array(request.source.bytes), role: 'cad-source', format: 'm3dd', encoding: 'identity', name: fileName(request.name, 'm3dd')
+    })
   }
   if (request.thumbnail) {
-    const picture = new Uint8Array(request.thumbnail)
-    files.push(await declare(picture, { role: 'thumbnail', format: isJpeg(picture) ? 'jpeg' : 'png', encoding: 'identity' }))
+    const bytes = new Uint8Array(request.thumbnail)
+    files.push({ bytes, role: 'thumbnail', format: isJpeg(bytes) ? 'jpeg' : 'png', encoding: 'identity' })
+  }
+  return files
+}
+
+/** The version's body, and the bytes of each file by its hash, for the PUTs the service asks for. */
+export async function declareFiles (request: SaveRequest): Promise<{ body: VersionBody, bytes: Map<string, Uint8Array> }> {
+  const bytes = new Map<string, Uint8Array>()
+  const files: FileDecl[] = []
+  for (const { bytes: data, ...decl } of await prepareFiles(request)) {
+    const sha256 = await sha256Hex(data)
+    bytes.set(sha256, data)
+    files.push({ ...decl, size_bytes: data.byteLength, sha256 })
   }
   return { body: { origin: request.origin, summary: request.summary, files }, bytes }
 }
 
 /** Saves `request`: a new print, or a version of `request.item`. Progress counts only the bytes sent. */
 export async function saveToLibrary (client: LibraryClient, request: SaveRequest, onProgress?: (progress: SaveProgress) => void): Promise<Saved> {
+  if (client.owner) {
+    const owner = client.owner
+    return owner.run(async () => {
+      const scope = owner.scope()
+      if (request.consent) await client.consent(request.consent)
+      scope?.check()
+      const target = await keepingDesign(client, request)
+      const files = await prepareFiles(target)
+      scope?.check()
+      const saved = await owner.client.saveProject({
+        item: target.item ?? undefined,
+        name: cleanName(target.name),
+        origin: target.origin,
+        summary: target.summary,
+        files,
+        sourceItem: target.sourceItem
+      }, { onProgress: onProgress && ((sent, total) => onProgress({ sent, total })) })
+      scope?.check()
+      // Control's version DTO also serves older clients, whose optional manifest fields can be null.
+      return saved as unknown as Saved
+    })
+  }
   if (request.consent) await client.consent(request.consent)
-  const { body, bytes } = await declareFiles(request)
-  const created: Created = request.item
-    ? await client.createVersion(request.item, body)
-    : await client.createPrint({ name: cleanName(request.name), ...body })
+  const target = await keepingDesign(client, request)
+  const { body, bytes } = await declareFiles(target)
+  const created: Created = target.item
+    ? await client.createVersion(target.item, body)
+    : await client.createPrint({ name: cleanName(target.name), ...body, ...(target.sourceItem ? { source_item: target.sourceItem } : {}) })
 
   const uploads = created.uploads ?? []
   const total = uploads.reduce((sum, u) => sum + (bytes.get(u.sha256)?.byteLength ?? 0), 0)

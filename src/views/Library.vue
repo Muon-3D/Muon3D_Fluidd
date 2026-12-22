@@ -50,6 +50,11 @@
       @go-slice="goSlice"
     >
       <template #yours>
+        <library-owner-tools
+          v-if="signedIn && state.enabled"
+          :key="state.account"
+          :items="everything"
+        />
         <!-- Every state is one tile in the same place (Library v3, page 12): an icon, one line, one more, at most one button. -->
         <library-state
           v-if="!mineShown"
@@ -186,6 +191,7 @@
 </template>
 
 <script lang="ts">
+import LibraryOwnerTools from '@/components/library/LibraryOwnerTools.vue'
 import Vue from 'vue'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import BrowserMixin from '@/mixins/browser'
@@ -217,7 +223,7 @@ export const autoConsent = Vue.observable({ asked: {} as Record<string, 'pending
  * off, reading, an error), and does what a card asks: Print on…, Print again,
  * Slice, or the print's own page.
  */
-@Component({ components: { MuonLibrary, LibrarySharePage, LibraryState, PrintOnDialog, FileNameDialog, CloudAccountDialog } })
+@Component({ components: { MuonLibrary, LibraryOwnerTools, LibrarySharePage, LibraryState, PrintOnDialog, FileNameDialog, CloudAccountDialog } })
 export default class Library extends Mixins(LibraryPageMixin, BrowserMixin) {
   /**
    * Discover or your own Library: as the address says, else yours once you're

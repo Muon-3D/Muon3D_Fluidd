@@ -24,6 +24,7 @@ import {
   type Version
 } from './api'
 import { modelsAssertion } from './assertion'
+import { ownerCall, ownerClient, ownerTransport } from './owner'
 import { forgetOwnRecents } from './recents'
 import { syncFeed } from './feed'
 import { libraryPromise } from './promise'
@@ -80,7 +81,7 @@ function blank (account: string | null): LibraryState {
 export const libraryState = Vue.observable<LibraryState>(blank(null))
 let errorSource: 'library' | 'feed' | null = null
 
-let client: LibraryClient = createLibraryClient({ assertion: modelsAssertion })
+let client: LibraryClient = createLibraryClient({ assertion: modelsAssertion, owner: ownerClient, ownerTransport, ownerCall })
 
 export function libraryClient (): LibraryClient {
   return client
@@ -173,11 +174,18 @@ export function watchLibraryAccount () {
 }
 
 let refreshing: Promise<void> | null = null
+let refreshingAccount: string | null = null
 
 /** Reads whether the Library is on, the preferences and the storage, then the list when it is on. */
 export function refreshLibrary (): Promise<void> {
-  if (!refreshing) refreshing = readLibrary().finally(() => { refreshing = null })
-  return refreshing
+  const account = signedInAccount()
+  if (refreshing && refreshingAccount === account) return refreshing
+  const pending = readLibrary().finally(() => {
+    if (refreshing === pending) refreshing = null
+  })
+  refreshingAccount = account
+  refreshing = pending
+  return pending
 }
 
 async function readLibrary () {
@@ -209,11 +217,18 @@ async function readLibrary () {
 }
 
 let syncing: Promise<void> | null = null
+let syncingAccount: string | null = null
 
 /** Brings the list up to date from the feed. */
 export function syncLibrary (): Promise<void> {
-  if (!syncing) syncing = readFeed().finally(() => { syncing = null })
-  return syncing
+  const account = libraryState.account
+  if (syncing && syncingAccount === account) return syncing
+  const pending = readFeed().finally(() => {
+    if (syncing === pending) syncing = null
+  })
+  syncingAccount = account
+  syncing = pending
+  return pending
 }
 
 async function readFeed () {
@@ -221,7 +236,7 @@ async function readFeed () {
   if (!account) return
   libraryState.feedLoading = true
   try {
-    const next = await syncFeed({ items: libraryState.items, rev: libraryState.rev }, since => client.feed(since))
+    const next = await syncFeed({ items: libraryState.items, rev: libraryState.rev }, (since, after) => client.feed(since, after))
     if (libraryState.account !== account) return
     libraryState.items = next.items
     libraryState.rev = next.rev
@@ -335,7 +350,8 @@ export async function loadItem (id: string): Promise<LibraryItem | null> {
   try {
     const item = await client.item(id)
     // Signed out or another account meanwhile: not this Library's to keep.
-    if (libraryState.account === account) keep(item)
+    if (libraryState.account !== account) return null
+    keep(item)
     return item
   } catch (error) {
     if (error instanceof LibraryError && error.code === 'not_found') return null
@@ -364,8 +380,46 @@ export async function ensureLibraryRead (): Promise<void> {
   if (libraryState.account && !libraryState.checked) await refreshLibrary()
 }
 
+/** The largest editable file handed to an app (the bridge's LIMITS.sourceBytes). */
+const MAX_SOURCE_BYTES = 100 * 1024 * 1024
+
+const noEditableFile = () => new LibraryError('file_missing',
+  'This version has no design that can be edited here. Design opens its own designs and STEP files; an earlier version in the item\'s history may have one.')
+
+/**
+ * The file of one version an app can edit, for library.source: the version's CAD source if it is one of `formats`,
+ * else its project if that is. The shared client checks the size and SHA-256 of what it downloads.
+ */
+export async function loadSource (id: string, version: number | null, formats: string[]): Promise<{ name: string, version: number | null, format: string, bytes: Uint8Array }> {
+  if (!client.owner) throw new LibraryError('not-signed-in', 'Sign in to open your Library.', 401)
+  const { client: shared, run } = client.owner
+  return run(async () => {
+    const item = await shared.item(id)
+    if (!item.versioned) {
+      if (version !== null) throw new LibraryError('version_missing', 'That version of the item is not in your Library.', 404)
+      if (!formats.includes(item.format)) throw noEditableFile()
+      const opened = await shared.openById(id, { accepts: file => formats.includes(file.format), maxBytes: MAX_SOURCE_BYTES })
+      return { name: opened.item.name, version: null, format: opened.item.format, bytes: opened.bytes }
+    }
+    const number = version ?? item.version
+    const found = (await shared.versions(id)).find(v => v.number === number && v.state === 'ready')
+    if (!found) throw new LibraryError('version_missing', 'That version of the item is not in your Library.', 404)
+    const file = found.files.find(f => f.role === 'cad-source' && formats.includes(f.format)) ??
+      found.files.find(f => f.role === 'project' && formats.includes(f.format))
+    if (!file) throw noEditableFile()
+    const opened = await shared.openById(id, { version: found.number, file: file.id, maxBytes: MAX_SOURCE_BYTES })
+    return { name: opened.item.name, version: found.number, format: file.format, bytes: opened.bytes }
+  })
+}
+
 /** One version's project (.3mf), for library.get: the print's current version when `version` is null. */
 export async function loadProject (id: string, version: number | null): Promise<{ name: string, version: number, project: Uint8Array }> {
+  if (client.owner) {
+    const { client: shared, run } = client.owner
+    const opened = await run(() => shared.openById(id, { version: version ?? undefined, accepts: file => file.role === 'project' && file.format === '3mf' }))
+    if (!opened.version) throw new LibraryError('not_found', 'That print has no saved project version.', 404)
+    return { name: opened.item.name, version: opened.version.number, project: opened.bytes }
+  }
   const item = await client.item(id)
   let number = item.version ?? null
   let fileId = item.project_file_id ?? null

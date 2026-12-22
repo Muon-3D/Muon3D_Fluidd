@@ -43,7 +43,16 @@ Vue.use(VueI18n)
 const i18n = new VueI18n({ locale: 'en', messages: { en: messages } })
 
 const CHECKSUM = 'a'.repeat(64)
-const GCODE_BYTES = new TextEncoder().encode('G28\nM84\n')
+const GCODE_BYTES = new TextEncoder().encode([
+  'G90',
+  'M83',
+  'G0 X10 Y10',
+  'G1 X20 Y20 E1',
+  '; nozzle_diameter = 0.4',
+  '; filament_type = PLA',
+  '; printable_area = 0x0,200x0,200x180,0x180',
+  '; total filament used [g] = 20'
+].join('\n'))
 
 function makeRequest (overrides: Partial<ManyPrintParams> = {}): ManyPrintParams {
   return {
@@ -105,11 +114,32 @@ function makeRoute (handlers: {
   onUpload?: () => Promise<PrintRouteResponse> | PrintRouteResponse;
   onStart?: () => Promise<PrintRouteResponse> | PrintRouteResponse;
 } = {}): PrintRoute {
+  let started = false
   return {
     kind: handlers.kind ?? 'lan',
     async request (method, path) {
       if (method === 'GET' && path.startsWith('/printer/objects/query')) {
-        return { status: 200, json: { result: { status: { print_stats: { state: 'standby', filename: '' } } } } }
+        return {
+          status: 200,
+          json: {
+            result: {
+              status: {
+                print_stats: { state: started ? 'printing' : 'standby', filename: started ? 'benchy.gcode' : '' },
+                webhooks: { state: 'ready' },
+                toolhead: { axis_minimum: [0, 0, 0], axis_maximum: [220, 220, 220] },
+                configfile: { settings: { extruder: { nozzle_diameter: 0.4 } } },
+                'filament_switch_sensor filament_sensor_toolhead': { filament_detected: true },
+                save_variables: { variables: { muon_material: 'PLA' } }
+              }
+            }
+          }
+        }
+      }
+      if (method === 'GET' && path === '/server/spoolman/spool_id') {
+        return { status: 200, json: { result: { spool_id: 1 } } }
+      }
+      if (method === 'POST' && path === '/server/spoolman/proxy') {
+        return { status: 200, json: { result: { response: { id: 1, remaining_weight: 100, filament: { material: 'PLA' } } } } }
       }
       if (method === 'POST' && path === '/server/files/upload') {
         if (handlers.onUpload) return handlers.onUpload()
@@ -123,8 +153,9 @@ function makeRoute (handlers: {
         }
       }
       if (method === 'POST' && path === '/printer/print/start') {
-        if (handlers.onStart) return handlers.onStart()
-        return { status: 200, json: { result: 'ok' } }
+        const answer = handlers.onStart ? await handlers.onStart() : { status: 200, json: { result: 'ok' } }
+        started = answer.status === 200
+        return answer
       }
       return { status: 200, json: { result: 'ok' } }
     }
@@ -196,6 +227,22 @@ afterEach(() => {
 })
 
 describe('PrintToPrintersDialog', () => {
+  it('requires checked print or upload-only for a pinned Library project', async () => {
+    const wrapper = mountDialog({
+      request: makeRequest({ intent: 'queue', library: { item: 'a73911ac-5e89-4e9c-9090-17edb2b8ef1d', version: 2 } }),
+      sendDeps: { resolveRoute: vi.fn() },
+      pageState: { page: makePage([makeTile('1', 'Boxwood')]) }
+    })
+    await wrapper.vm.$nextTick()
+    const dialog = wrapper.vm as InstanceType<typeof PrintToPrintersDialog>
+    expect(dialog.intentOptions.map(option => option.id)).toEqual(['print', 'upload'])
+    expect(dialog.intent).toBe('print')
+    dialog.setIntent('queue')
+    expect(dialog.intent).toBe('print')
+    expect(dialog.canSend).toBe(false)
+    wrapper.destroy()
+  })
+
   it.each([true, false])('passes Connect intent only for a check-first found row (%s)', async checkFirst => {
     const wrapper = mountDialog({
       sendDeps: { resolveRoute: vi.fn() },
@@ -237,6 +284,8 @@ describe('PrintToPrintersDialog', () => {
 
     vm.toggleKey(t1.key)
     vm.toggleKey(t2.key)
+    await Vue.nextTick()
+    await vm.checkSelectedPrinters()
     vm.plateClear = true
     await wrapper.vm.$nextTick()
 
@@ -267,6 +316,12 @@ describe('PrintToPrintersDialog', () => {
 
     walnutShouldFail = false
     await wrapper.find('[data-tid="result-retry"]').trigger('click')
+    const print = () => wrapper.find('[data-tid="result-recheck-print"]')
+    await vi.waitFor(() => expect(wrapper.find('[data-tid="result-recheck-plate"]').exists()).toBe(true))
+    expect(print().attributes('disabled')).toBe('disabled')
+    vm.setRetryPlate(t2.key, true)
+    await wrapper.vm.$nextTick()
+    await print().trigger('click')
     await vi.waitFor(() => expect(vm.rows[1].result?.outcome).toBe('started'))
 
     wrapper.destroy()
@@ -286,6 +341,8 @@ describe('PrintToPrintersDialog', () => {
     const vm = wrapper.vm as any
 
     vm.toggleKey(t1.key)
+    await Vue.nextTick()
+    await vm.checkSelectedPrinters()
     vm.plateClear = true
     const firstSend = vm.startSend()
     await vi.waitFor(() => expect(releaseStaleStart).not.toBeNull())
@@ -313,6 +370,43 @@ describe('PrintToPrintersDialog', () => {
     wrapper.destroy()
   })
 
+  it('never sends a print again on the old plate confirmation: another job may have left a part there', async () => {
+    const tile = makeTile('1', 'Boxwood')
+    let uploads = 0
+    const route = makeRoute({
+      onUpload: () => {
+        uploads++
+        return uploads === 1
+          ? { status: 507, json: { error: { message: 'Disk full' } } }
+          : { status: 201, json: { item: { path: 'benchy.gcode', root: 'gcodes', size: GCODE_BYTES.byteLength }, print_started: false, print_queued: false } }
+      }
+    })
+    const wrapper = mountDialog({ sendDeps: { resolveRoute: () => route }, pageState: Vue.observable({ page: makePage([tile]) }) })
+    const vm = wrapper.vm as any
+    vm.toggleKey(tile.key)
+    await Vue.nextTick()
+    await vm.checkSelectedPrinters()
+    vm.plateClear = true
+    await vm.startSend()
+    expect(vm.rows[0].result?.outcome).toBe('failed')
+
+    await vm.retryRow(vm.rows[0])
+    await vm.askRetry(vm.rows[0])
+    await vm.retryRow(vm.rows[0])
+    expect(uploads).toBe(1)
+
+    vm.setRetryPlate(tile.key, true)
+    // Checking again asks for the plate again.
+    await vm.askRetry(vm.rows[0])
+    await vm.retryRow(vm.rows[0])
+    expect(uploads).toBe(1)
+    vm.setRetryPlate(tile.key, true)
+    await vm.retryRow(vm.rows[0])
+    expect(uploads).toBe(2)
+    expect(vm.rows[0].result?.outcome).toBe('started')
+    wrapper.destroy()
+  })
+
   it('refreshes the entry from page on retry (picks up updated LAN URL / revoked viewer access)', async () => {
     const id = '1'.padEnd(64, '0')
     const initialTile = makeTile('1', 'Walnut', {
@@ -334,12 +428,14 @@ describe('PrintToPrintersDialog', () => {
     let attempt = 0
     const sendDeps: SendDeps = {
       resolveRoute: (entry) => {
-        seenEntries.push(entry)
-        attempt++
         return makeRoute({
-          onUpload: () => attempt === 1
-            ? { status: 507, json: { error: { message: 'Disk full' } } }
-            : { status: 201, json: { item: { path: 'benchy.gcode', root: 'gcodes', size: GCODE_BYTES.byteLength }, print_started: false, print_queued: false } }
+          onUpload: () => {
+            seenEntries.push(entry)
+            attempt++
+            return attempt === 1
+              ? { status: 507, json: { error: { message: 'Disk full' } } }
+              : { status: 201, json: { item: { path: 'benchy.gcode', root: 'gcodes', size: GCODE_BYTES.byteLength }, print_started: false, print_queued: false } }
+          }
         })
       }
     }
@@ -349,6 +445,8 @@ describe('PrintToPrintersDialog', () => {
     const vm = wrapper.vm as any
 
     vm.toggleKey(initialTile.key)
+    await Vue.nextTick()
+    await vm.checkSelectedPrinters()
     vm.plateClear = true
     await vm.startSend()
     expect(vm.rows[0].result?.outcome).toBe('failed')
@@ -364,13 +462,12 @@ describe('PrintToPrintersDialog', () => {
     pageState.page = makePage([revokedTile])
     await wrapper.vm.$nextTick()
 
+    await vm.askRetry(vm.rows[0])
+    // printAccess rejects a viewer before the printer is read or sent anything.
+    expect(vm.reviewErrors[initialTile.key]).toMatch(/Could not read this printer/)
+    vm.setRetryPlate(initialTile.key, true)
     await vm.retryRow(vm.rows[0])
-    // printAccess rejects viewer BEFORE resolveRoute is called a second time!
     expect(seenEntries).toHaveLength(1)
-    expect(vm.rows[0].result).toMatchObject({
-      outcome: 'failed',
-      error: { kind: 'forbidden' }
-    })
 
     // Also verify when entry is updated with a new LAN address (still operator), retry sends the fresh entry.
     const refreshedTile = makeTile('1', 'Walnut', {
@@ -386,6 +483,8 @@ describe('PrintToPrintersDialog', () => {
     pageState.page = makePage([refreshedTile])
     await wrapper.vm.$nextTick()
 
+    await vm.askRetry(vm.rows[0])
+    vm.setRetryPlate(initialTile.key, true)
     await vm.retryRow(vm.rows[0])
     expect(seenEntries).toHaveLength(2)
     expect(seenEntries[1].lan?.apiUrl).toBe('http://192.168.1.99')
@@ -420,11 +519,16 @@ describe('PrintToPrintersDialog', () => {
 
     vm.toggleKey(b1.key)
     vm.toggleKey(b2.key)
+    await Vue.nextTick()
+    await vm.checkSelectedPrinters()
     vm.plateClear = true
     await vm.startSend()
     expect(vm.stage).toBe('results')
 
     failInitial = false
+    await Promise.all([vm.askRetry(vm.rows[0]), vm.askRetry(vm.rows[1])])
+    vm.setRetryPlate(b1.key, true)
+    vm.setRetryPlate(b2.key, true)
     await Promise.all([vm.retryRow(vm.rows[0]), vm.retryRow(vm.rows[1])])
     expect(blePeak).toBe(1)
     expect(vm.rows[0].result?.outcome).toBe('started')

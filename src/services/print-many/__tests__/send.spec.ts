@@ -815,3 +815,128 @@ describe('sendMany & sendOne', () => {
     expect(results[3].route).toBe('lan')
   })
 })
+
+it('keeps an upload as upload-only when the confirmed nozzle changes before start', async () => {
+  const bytes = new TextEncoder().encode([
+    'G90',
+    'M83',
+    'G0 X10 Y10',
+    'G1 X20 Y20 E1',
+    '; nozzle_diameter = 0.4',
+    '; filament_type = PLA',
+    '; printable_area = 0x0,200x0,200x180,0x180',
+    '; total filament used [g] = 20'
+  ].join('\n'))
+  const target = makeTarget('8', 'Walnut')
+  target.prePrint = {
+    target: target.key,
+    checksum: CHECKSUM,
+    route: 'cloud',
+    spoolId: null,
+    confirmations: { plate: 'The printer cannot confirm the plate is empty.' }
+  }
+  let attempted = false
+  const { route } = makeFakeRoute({
+    onStats: () => ({
+      status: 200,
+      json: {
+        result: {
+          status: {
+            print_stats: { state: 'standby', filename: '' },
+            webhooks: { state: 'ready' },
+            toolhead: { axis_minimum: [0, 0], axis_maximum: [220, 220] },
+            configfile: { settings: { extruder: { nozzle_diameter: 0.6 } } },
+            'filament_switch_sensor filament_sensor_toolhead': { filament_detected: true },
+            save_variables: { variables: { muon_material: 'PLA' } }
+          }
+        }
+      }
+    }),
+    onStart: () => {
+      attempted = true
+      return { status: 200, json: {} }
+    }
+  })
+  const outcome = await sendOne(makeJob({ bytes }), target, { resolveRoute: () => route }, () => {})
+  expect(outcome.outcome).toBe('uploaded')
+  expect(outcome.reason).toMatch(/Nozzle diameter/)
+  expect(attempted).toBe(false)
+})
+
+it('requires live observation of the selected filename before returning a checked start', async () => {
+  const bytes = new TextEncoder().encode([
+    'G90',
+    'M83',
+    'G0 X10 Y10',
+    'G1 X20 Y20 E1',
+    '; nozzle_diameter = 0.4',
+    '; filament_type = PLA',
+    '; printable_area = 0x0,200x0,200x180,0x180',
+    '; total filament used [g] = 20'
+  ].join('\n'))
+  const target = makeTarget('8', 'Walnut')
+  target.prePrint = {
+    target: target.key,
+    checksum: CHECKSUM,
+    route: 'cloud',
+    spoolId: null,
+    confirmations: {
+      plate: 'The printer cannot confirm the plate is empty.',
+      amount: 'Job: 20 g. Recorded remaining: unknown g.'
+    }
+  }
+  for (const filename of ['benchy.gcode', 'somewhere-else.gcode']) {
+    let started = false
+    const { route, calls } = makeFakeRoute({
+      onStats: () => ({
+        status: 200,
+        json: {
+          result: {
+            status: {
+              print_stats: { state: started ? 'printing' : 'standby', filename: started ? filename : '' },
+              webhooks: { state: 'ready' },
+              toolhead: { axis_minimum: [0, 0], axis_maximum: [220, 220] },
+              configfile: { settings: { extruder: { nozzle_diameter: 0.4 } } },
+              'filament_switch_sensor filament_sensor_toolhead': { filament_detected: true },
+              save_variables: { variables: { muon_material: 'PLA' } }
+            }
+          }
+        }
+      }),
+      onStart: () => {
+        started = true
+        return { status: 200, json: {} }
+      }
+    })
+    const outcome = await sendOne(makeJob({ bytes }), target, { resolveRoute: () => route, watchStartMs: 100 }, () => {})
+    expect(calls.filter(call => call.path === '/printer/print/start')).toHaveLength(1)
+    if (filename === 'benchy.gcode') expect(outcome.outcome).toBe('started')
+    else expect(outcome).toMatchObject({ outcome: 'failed', error: { kind: 'unconfirmed' } })
+  }
+})
+
+it('keeps an upload as upload-only when the print goes further than the printer reaches', async () => {
+  const bytes = new TextEncoder().encode(['G90', 'M83', 'G0 X10 Y0', 'G1 Y176 E5', '; nozzle_diameter = 0.4', '; filament_type = PLA'].join('\n'))
+  const target = makeTarget('8', 'Walnut')
+  target.prePrint = { target: target.key, checksum: CHECKSUM, route: 'cloud', spoolId: null, confirmations: { plate: 'The printer cannot confirm the plate is empty.' } }
+  const { route } = makeFakeRoute({
+    onStats: () => ({
+      status: 200,
+      json: {
+        result: {
+          status: {
+            print_stats: { state: 'standby', filename: '' },
+            webhooks: { state: 'ready' },
+            toolhead: { axis_minimum: [0, -10], axis_maximum: [200.1, 174.1] },
+            configfile: { settings: { extruder: { nozzle_diameter: 0.4 } } },
+            'filament_switch_sensor filament_sensor_toolhead': { filament_detected: true },
+            save_variables: { variables: { muon_material: 'PLA' } }
+          }
+        }
+      }
+    })
+  })
+  const outcome = await sendOne(makeJob({ bytes }), target, { resolveRoute: () => route }, () => {})
+  expect(outcome.outcome).toBe('uploaded')
+  expect(outcome.reason).toMatch(/1\.9 mm too long at the back/)
+})
