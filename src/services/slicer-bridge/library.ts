@@ -16,6 +16,7 @@ import {
   ensureLibraryRead,
   libraryStatus,
   loadProject,
+  loadSource,
   requireSignedIn,
   saveFromSlicer,
   setLibraryPreferences
@@ -71,6 +72,12 @@ export function createFluiddLibrary (options: FluiddLibraryOptions): HostLibrary
       requireSignedIn()
       const loaded = await loadProject(item, version)
       return { item, version: loaded.version, name: loaded.name, project: buffer(loaded.project) }
+    }),
+
+    source: (item, version, formats) => guard(async () => {
+      requireSignedIn()
+      const loaded = await loadSource(item, version, formats)
+      return { item, version: loaded.version, name: loaded.name, format: loaded.format, bytes: buffer(loaded.bytes) }
     }),
 
     browse: () => guard(async () => {

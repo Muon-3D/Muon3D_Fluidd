@@ -104,7 +104,8 @@ export async function downloadProject (item: LibraryItem): Promise<Uint8Array> {
   if (client.owner && item.version) {
     const owner = client.owner
     const opened = await owner.run(() => owner.client.openById(item.id, {
-      version: item.version ?? undefined, file: item.project_file_id ?? undefined,
+      version: item.version ?? undefined,
+      file: item.project_file_id ?? undefined,
       accepts: file => file.role === 'project' && file.format === '3mf'
     }))
     return opened.bytes

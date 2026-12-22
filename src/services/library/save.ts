@@ -33,6 +33,20 @@ export interface SaveRequest {
   outputs: SaveOutput[];
   thumbnail: ArrayBuffer | null;
   summary: Record<string, string | number | boolean>;
+  /** An app's own editable file, kept beside the project. The service keeps Muon3D Design's (.m3dd). */
+  source?: { format: string, bytes: ArrayBuffer } | null;
+  /** The item a new one was made from. */
+  sourceItem?: string;
+}
+
+/**
+ * A save without a design file (the slicer's) never adds a version to an item that has one: the version would hold only
+ * the 3MF, and the design could no longer be edited. It becomes a new item, made from that one.
+ */
+async function keepingDesign (client: LibraryClient, request: SaveRequest): Promise<SaveRequest> {
+  if (!request.item || request.source) return request
+  const current = await client.item(request.item)
+  return current.cad_source_file_id ? { ...request, item: null, sourceItem: request.item } : request
 }
 
 export interface SaveProgress {
@@ -73,10 +87,20 @@ async function prepareFiles (request: SaveRequest): Promise<PreparedFile[]> {
     const setup: PrintSetup = { printer_model: output.setup.printerModel, nozzle_mm: output.setup.nozzleMm, material: output.setup.material }
     const bytes = new Uint8Array(await gzip(new Uint8Array(output.gcode)))
     files.push({
-      bytes, role: 'gcode', format: 'gcode', encoding: 'gzip',
-      name: cleanName(output.name, fileName(request.name, 'gcode')), setup,
+      bytes,
+      role: 'gcode',
+      format: 'gcode',
+      encoding: 'gzip',
+      name: cleanName(output.name, fileName(request.name, 'gcode')),
+      setup,
       ...(output.printSeconds !== null ? { print_seconds: Math.round(output.printSeconds) } : {}),
       ...(output.filamentGrams !== null ? { filament_g: output.filamentGrams } : {})
+    })
+  }
+  if (request.source) {
+    if (request.source.format !== 'm3dd') throw new LibraryError('unsupported_format', 'The Library cannot keep that kind of design file.')
+    files.push({
+      bytes: new Uint8Array(request.source.bytes), role: 'cad-source', format: 'm3dd', encoding: 'identity', name: fileName(request.name, 'm3dd')
     })
   }
   if (request.thumbnail) {
@@ -106,11 +130,16 @@ export async function saveToLibrary (client: LibraryClient, request: SaveRequest
       const scope = owner.scope()
       if (request.consent) await client.consent(request.consent)
       scope?.check()
-      const files = await prepareFiles(request)
+      const target = await keepingDesign(client, request)
+      const files = await prepareFiles(target)
       scope?.check()
       const saved = await owner.client.saveProject({
-        item: request.item ?? undefined, name: cleanName(request.name), origin: request.origin,
-        summary: request.summary, files
+        item: target.item ?? undefined,
+        name: cleanName(target.name),
+        origin: target.origin,
+        summary: target.summary,
+        files,
+        sourceItem: target.sourceItem
       }, { onProgress: onProgress && ((sent, total) => onProgress({ sent, total })) })
       scope?.check()
       // Control's version DTO also serves older clients, whose optional manifest fields can be null.
@@ -118,10 +147,11 @@ export async function saveToLibrary (client: LibraryClient, request: SaveRequest
     })
   }
   if (request.consent) await client.consent(request.consent)
-  const { body, bytes } = await declareFiles(request)
-  const created: Created = request.item
-    ? await client.createVersion(request.item, body)
-    : await client.createPrint({ name: cleanName(request.name), ...body })
+  const target = await keepingDesign(client, request)
+  const { body, bytes } = await declareFiles(target)
+  const created: Created = target.item
+    ? await client.createVersion(target.item, body)
+    : await client.createPrint({ name: cleanName(target.name), ...body, ...(target.sourceItem ? { source_item: target.sourceItem } : {}) })
 
   const uploads = created.uploads ?? []
   const total = uploads.reduce((sum, u) => sum + (bytes.get(u.sha256)?.byteLength ?? 0), 0)

@@ -1,24 +1,83 @@
 <template>
-  <section class="library-tools" aria-label="Manage your Library">
+  <section
+    class="library-tools"
+    aria-label="Manage your Library"
+  >
     <div class="library-tools__actions">
       <label class="lib-field">
-        <input v-model.trim="query" type="search" placeholder="Search your Library" aria-label="Search your Library">
+        <input
+          v-model.trim="query"
+          type="search"
+          placeholder="Search your Library"
+          aria-label="Search your Library"
+        >
       </label>
-      <button class="lib-btn" :disabled="busy" type="button" @click="chooseFile">Upload</button>
-      <input ref="upload" hidden type="file" accept=".stl,.obj,.3mf,.glb,.step,.stp,.m3dd,.gcode" @change="upload">
+      <button
+        class="lib-btn"
+        :disabled="busy"
+        type="button"
+        @click="chooseFile"
+      >
+        Upload
+      </button>
+      <input
+        ref="upload"
+        hidden
+        type="file"
+        accept=".stl,.obj,.3mf,.glb,.step,.stp,.m3dd,.gcode"
+        @change="upload"
+      >
     </div>
-    <p v-if="message" role="status">{{ message }}</p>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <ul v-if="query" class="library-tools__results" aria-label="Library search results">
-      <li v-for="item in found" :key="item.id"><router-link :to="itemPath(item.id)">{{ item.name }}</router-link></li>
-      <li v-if="!found.length">No matches</li>
+    <p
+      v-if="message"
+      role="status"
+    >
+      {{ message }}
+    </p>
+    <p
+      v-if="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <ul
+      v-if="query"
+      class="library-tools__results"
+      aria-label="Library search results"
+    >
+      <li
+        v-for="item in found"
+        :key="item.id"
+      >
+        <router-link :to="itemPath(item.id)">
+          {{ item.name }}
+        </router-link>
+      </li>
+      <li v-if="!found.length">
+        No matches
+      </li>
     </ul>
-    <section v-if="queue.rows.length" aria-label="Library print queue">
+    <section
+      v-if="queue.rows.length"
+      aria-label="Library print queue"
+    >
       <h2>Queued for checks</h2>
       <ul class="library-tools__results">
-        <li v-for="row in queue.rows" :key="row.key">
-          <router-link :to="row.route">{{ row.title }} · {{ row.printer }}</router-link>
-          <button type="button" class="lib-btn lib-btn--sm" :aria-label="`Remove ${row.title} from queue`" @click="remove(row.key)">Remove</button>
+        <li
+          v-for="row in queue.rows"
+          :key="row.key"
+        >
+          <router-link :to="row.route">
+            {{ row.title }} · {{ row.printer }}
+          </router-link>
+          <button
+            type="button"
+            class="lib-btn lib-btn--sm"
+            :aria-label="`Remove ${row.title} from queue`"
+            @click="remove(row.key)"
+          >
+            Remove
+          </button>
         </li>
       </ul>
     </section>
@@ -77,9 +136,11 @@ export default class LibraryOwnerTools extends Vue {
         else if (format === 'stl' || format === 'obj' || format === '3mf' || format === 'glb' || format === 'step' || format === 'm3dd') {
           model = { kind: 'model', format, name, bytes }
         } else throw new Error('Choose an STL, OBJ, 3MF, GLB, STEP, M3DD or G-code file.')
-        await owner.client.upload(model, { onProgress: (sent, total) => {
-          this.message = `Uploading to your Library… ${total ? Math.round(sent / total * 100) : 0}%`
-        } })
+        await owner.client.upload(model, {
+          onProgress: (sent, total) => {
+            this.message = `Uploading to your Library… ${total ? Math.round(sent / total * 100) : 0}%`
+          }
+        })
         scope?.check()
         await syncLibrary()
         this.message = 'Uploaded to your Library.'

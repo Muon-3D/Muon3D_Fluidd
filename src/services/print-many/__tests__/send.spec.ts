@@ -835,14 +835,18 @@ it('keeps an upload as upload-only when the confirmed nozzle changes before star
   const { route } = makeFakeRoute({
     onStats: () => ({
       status: 200,
-      json: { result: { status: {
-        print_stats: { state: 'standby', filename: '' },
-        webhooks: { state: 'ready' },
-        toolhead: { axis_minimum: [0, 0], axis_maximum: [220, 220] },
-        configfile: { settings: { extruder: { nozzle_diameter: 0.6 } } },
-        'filament_switch_sensor filament_sensor_toolhead': { filament_detected: true },
-        save_variables: { variables: { muon_material: 'PLA' } }
-      } } }
+      json: {
+        result: {
+          status: {
+            print_stats: { state: 'standby', filename: '' },
+            webhooks: { state: 'ready' },
+            toolhead: { axis_minimum: [0, 0], axis_maximum: [220, 220] },
+            configfile: { settings: { extruder: { nozzle_diameter: 0.6 } } },
+            'filament_switch_sensor filament_sensor_toolhead': { filament_detected: true },
+            save_variables: { variables: { muon_material: 'PLA' } }
+          }
+        }
+      }
     }),
     onStart: () => {
       attempted = true
@@ -878,14 +882,18 @@ it('requires live observation of the selected filename before returning a checke
     const { route, calls } = makeFakeRoute({
       onStats: () => ({
         status: 200,
-        json: { result: { status: {
-          print_stats: { state: started ? 'printing' : 'standby', filename: started ? filename : '' },
-          webhooks: { state: 'ready' },
-          toolhead: { axis_minimum: [0, 0], axis_maximum: [220, 220] },
-          configfile: { settings: { extruder: { nozzle_diameter: 0.4 } } },
-          'filament_switch_sensor filament_sensor_toolhead': { filament_detected: true },
-          save_variables: { variables: { muon_material: 'PLA' } }
-        } } }
+        json: {
+          result: {
+            status: {
+              print_stats: { state: started ? 'printing' : 'standby', filename: started ? filename : '' },
+              webhooks: { state: 'ready' },
+              toolhead: { axis_minimum: [0, 0], axis_maximum: [220, 220] },
+              configfile: { settings: { extruder: { nozzle_diameter: 0.4 } } },
+              'filament_switch_sensor filament_sensor_toolhead': { filament_detected: true },
+              save_variables: { variables: { muon_material: 'PLA' } }
+            }
+          }
+        }
       }),
       onStart: () => {
         started = true

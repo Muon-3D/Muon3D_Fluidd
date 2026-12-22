@@ -65,13 +65,18 @@
 // The account's Library (0.4.0, optional the same way): a host that keeps the person's saved prints grants `library`,
 // and a client that lists it in its features may then ask library.status, library.preferences, library.save,
 // library.get and library.browse, and hears the host's events library.status (sign-in, consent or preferences
-// changed) and library.open (the person chose "Open in Slice" in the host). These belong to the account, not to a
+// changed) and library.open (the person chose "Open in Slice" or "Open in Design" in the host). These belong to the account, not to a
 // printer: their params.printer is null, and their answers, failures, progress and events name no printer (null), so
 // a switch of printer in the host never ends one. A save carries the project, each G-code output with its setup, a
 // PNG thumbnail and a short summary, all raw (the host compresses and uploads them, and says what was saved); `item`
 // null makes a new print, an item's id a new version of it. A host's own failures are `not-signed-in`, `quota` (its
 // message says how much is used of what) and `console`. An old host never grants it, so a client never asks one; an
 // old client never asks, and the host's Library is as before.
+//
+// An app's own editable file (`library.source`, optional the same way, granted only by a host that keeps them): a client
+// asks library.source {item, version, formats} for the first file of that version in one of its formats (a CAD app's
+// design, or geometry it can import), and may give library.save a `source` that the host keeps beside the project. The
+// protocol names no app and no format.
 //
 // The account itself (`account`, optional the same way): a host where
 // the person signs in grants `account`, and a client that lists it in its features may then ask account.status (who is
@@ -123,6 +128,7 @@ export const OPS = {
   'library.save': 'library',
   'library.get': 'library',
   'library.browse': 'library',
+  'library.source': 'library.source',
   'account.status': 'account',
   'account.assertion': 'account',
   'print.many': 'print.many',
@@ -133,7 +139,7 @@ export type BridgeOp = keyof typeof OPS;
  * The account's capabilities, optional inside version 1 like the host's UI: the person's Library (0.4.0), and the
  * account itself (who is signed in, and assertions for Muon's services).
  */
-export const CAPABILITIES_ACCOUNT = ['library', 'account'] as const;
+export const CAPABILITIES_ACCOUNT = ['library', 'library.source', 'account'] as const;
 export type AccountCapability = (typeof CAPABILITIES_ACCOUNT)[number];
 
 /** The many-printers capability, optional inside version 1 (0.6.0): printing to one or more printers picked in the host. */
@@ -141,8 +147,8 @@ export const CAPABILITIES_MANY = ['print.many'] as const;
 export type ManyCapability = (typeof CAPABILITIES_MANY)[number];
 
 /** The operations of the Library: account-level, so their params.printer is null. */
-export type LibraryOp = { [K in BridgeOp]: (typeof OPS)[K] extends 'library' ? K : never }[BridgeOp];
-export const isLibraryOp = (op: string): op is LibraryOp => Object.prototype.hasOwnProperty.call(OPS, op) && OPS[op as BridgeOp] === 'library';
+export type LibraryOp = { [K in BridgeOp]: (typeof OPS)[K] extends 'library' | 'library.source' ? K : never }[BridgeOp];
+export const isLibraryOp = (op: string): op is LibraryOp => Object.prototype.hasOwnProperty.call(OPS, op) && (OPS[op as BridgeOp] === 'library' || OPS[op as BridgeOp] === 'library.source');
 
 /** The operations of the account (account.status, account.assertion): account-level too. */
 export type AccountOp = { [K in BridgeOp]: (typeof OPS)[K] extends 'account' ? K : never }[BridgeOp];
@@ -263,6 +269,10 @@ export const LIMITS = {
   summaryValue: 64,
   /** The Library promise's summary, as the client shows it. */
   promiseSummary: 600,
+  /** An app's own editable file (library.source's answer, library.save's `source`): 100 MiB. */
+  sourceBytes: 100 * 1024 * 1024,
+  /** Formats one library.source may ask for. */
+  sourceFormats: 8,
   /** A Library version's number. */
   versions: 1_000_000,
   /** Printers in one print.many result (0.6.0). */
@@ -347,6 +357,17 @@ export interface HostLook {
   theme: Theme;
   tokens: Partial<Record<LookToken, string>>;
   fonts?: HostFont[];
+  /**
+   * The filament loaded in the host's selected printer, for a client that draws parts in it (Muon3D Design, KAN-522):
+   * its colour "#RRGGBB", and its type and the printer's name as display text when the host knows them.
+   */
+  filament?: HostFilament;
+}
+
+export interface HostFilament {
+  colour: string;
+  type: string | null;
+  printer: string | null;
 }
 
 /**
@@ -491,6 +512,7 @@ export type OpRequest =
   | ({ op: 'library.preferences'; printer: null } & LibraryPreferencesChange)
   | ({ op: 'library.save'; printer: null } & LibrarySave)
   | { op: 'library.get'; printer: null; item: string; version: number | null }
+  | { op: 'library.source'; printer: null; item: string; version: number | null; formats: string[] }
   | { op: 'account.status'; printer: null }
   | { op: 'account.assertion'; printer: null; audience: AccountAudience }
   | ({ op: 'print.many'; printer: null } & ManyPrintParams);
@@ -581,6 +603,23 @@ export interface LibrarySave {
   thumbnail: ArrayBuffer | null;
   /** The host keeps it as the version's summary. */
   summary: Record<string, string | number | boolean>;
+  /** The app's own editable file, kept beside the project. Sent only where the welcome granted `library.source`. */
+  source?: LibrarySourceFile | null;
+}
+
+/** An app's own editable file: its format (a lowercase token such as `m3dd` or `step`) and its bytes. */
+export interface LibrarySourceFile {
+  format: string;
+  bytes: ArrayBuffer;
+}
+
+/** library.source's answer: the one file of a version that the client can edit. version null: an item with no versions. */
+export interface LibrarySource {
+  item: string;
+  version: number | null;
+  name: string;
+  format: string;
+  bytes: ArrayBuffer;
 }
 
 /** library.save's answer: the print and the version the save became. */
@@ -1003,7 +1042,17 @@ export function parseLook(value: unknown): HostLook | null {
       .filter((f): f is HostFont => f !== null);
     if (fonts.length) look.fonts = fonts;
   }
+  const filament = readFilament(r.filament);
+  if (filament) look.filament = filament;
   return look;
+}
+
+/** A look's filament: a "#RRGGBB" colour, or nothing; its type and printer as short display text, or null. */
+function readFilament(value: unknown): HostFilament | null {
+  const f = record(value);
+  if (!f || typeof f.colour !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(f.colour)) return null;
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() && v.trim().length <= 64 ? v.trim() : null);
+  return { colour: f.colour.toLowerCase(), type: text(f.type), printer: text(f.printer) };
 }
 
 const MATERIAL_SOURCES: readonly MaterialSource[] = ['spool', 'loaded', 'heaters', 'table'];
@@ -1164,6 +1213,22 @@ export function parseLibraryProject(value: unknown, asked?: { item: string; vers
   return { item: r.item, version: r.version, name, project: r.project };
 }
 
+/** A file format's name on the bridge: a short lowercase token. */
+const isFormat = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9]{1,16}$/.test(value);
+
+/**
+ * library.source's answer, or null: the item asked for (and its version, when one was), a name, one of the formats
+ * asked for, and 1 to LIMITS.sourceBytes bytes.
+ */
+export function parseLibrarySource(value: unknown, asked?: { item: string; version: number | null; formats: readonly string[] }): LibrarySource | null {
+  const r = record(value);
+  if (!r || !isItemId(r.item) || (r.version !== null && !isVersion(r.version)) || !isFormat(r.format)) return null;
+  if (asked && (r.item !== asked.item || (asked.version !== null && r.version !== asked.version) || !asked.formats.includes(r.format))) return null;
+  const name = displayText(r.name, LIMITS.printName);
+  if (!name || !(r.bytes instanceof ArrayBuffer) || r.bytes.byteLength < 1 || r.bytes.byteLength > LIMITS.sourceBytes) return null;
+  return { item: r.item, version: r.version as number | null, name, format: r.format, bytes: r.bytes };
+}
+
 /** The longest account id and assertion a host may give. */
 const ACCOUNT_ID_MAX = 128;
 const ASSERTION_MAX = 8192;
@@ -1304,9 +1369,17 @@ function readLibrarySave(p: Record<string, unknown>): LibrarySave | string {
   }
   const summary = readSummary(p.summary);
   if (typeof summary === 'string') return summary;
-  const total = project.byteLength + (thumbnail?.byteLength ?? 0) + outputs.reduce((sum, o) => sum + o.gcode.byteLength, 0);
+  let source: LibrarySourceFile | null = null;
+  if (p.source !== null && p.source !== undefined) {
+    const s = record(p.source);
+    if (!s || !isFormat(s.format)) return 'source must be null or a format and its bytes';
+    const bytes = readBytes(s.bytes, 'source.bytes', LIMITS.sourceBytes);
+    if (typeof bytes === 'string') return bytes;
+    source = { format: s.format, bytes };
+  }
+  const total = (source?.bytes.byteLength ?? 0) + project.byteLength + (thumbnail?.byteLength ?? 0) + outputs.reduce((sum, o) => sum + o.gcode.byteLength, 0);
   if (total > LIMITS.uploadBytes) return `a save must be at most ${LIMITS.uploadBytes} bytes in all`;
-  return { item, name, origin: p.origin as LibraryOrigin, consent, project, outputs, thumbnail, summary };
+  return { item, name, origin: p.origin as LibraryOrigin, consent, project, outputs, thumbnail, summary, ...(source ? { source } : {}) };
 }
 
 /** A Library request's params (besides printer), checked; or the reason it is refused. */
@@ -1327,6 +1400,15 @@ function readLibraryParams(op: LibraryOp, p: Record<string, unknown>): OpRequest
     case 'library.save': {
       const save = readLibrarySave(p);
       return typeof save === 'string' ? save : { op, printer: null, ...save };
+    }
+    case 'library.source': {
+      if (!isItemId(p.item)) return 'item must be a Library item id';
+      const version = p.version === null || p.version === undefined ? null : p.version;
+      if (version !== null && !isVersion(version)) return 'version must be null or a version number';
+      if (!Array.isArray(p.formats) || !p.formats.length || p.formats.length > LIMITS.sourceFormats || !p.formats.every(isFormat)) {
+        return `formats must be a list of 1 to ${LIMITS.sourceFormats} formats`;
+      }
+      return { op, printer: null, item: p.item, version, formats: [...new Set(p.formats)] };
     }
     case 'library.get': {
       if (!isItemId(p.item)) return 'item must be a Library item id';

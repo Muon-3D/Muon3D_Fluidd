@@ -9,11 +9,22 @@
 
     <plate-clear-bar />
 
-    <section v-if="watchingPrint" class="control-page__watch" aria-label="Live print">
+    <section
+      v-if="watchingPrint"
+      class="control-page__watch"
+      aria-label="Live print"
+    >
       <div>
         <b>Live print</b>
-        <div role="status">{{ watchState }}</div>
-        <progress v-if="watchProgress !== null" :value="watchProgress" :max="1" aria-label="Print progress" />
+        <div role="status">
+          {{ watchState }}
+        </div>
+        <progress
+          v-if="watchProgress !== null"
+          :value="watchProgress"
+          :max="1"
+          aria-label="Print progress"
+        />
       </div>
       <router-link
         v-if="watchLibraryName"

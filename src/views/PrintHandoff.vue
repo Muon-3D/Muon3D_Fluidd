@@ -50,11 +50,22 @@
       class="lib-surface handoff"
     >
       <h2>{{ fileName }}</h2>
-      <label v-if="outputs.length > 1" class="handoff__label">
+      <label
+        v-if="outputs.length > 1"
+        class="handoff__label"
+      >
         <span>G-code output</span>
         <span class="lib-field">
-          <select :value="setup && setup.file_id" :disabled="busy || startAttempted" @change="chooseOutput">
-            <option v-for="file in outputs" :key="file.id" :value="file.id">{{ file.name || (file.setup && file.setup.material) || file.id }}</option>
+          <select
+            :value="setup && setup.file_id"
+            :disabled="busy || startAttempted"
+            @change="chooseOutput"
+          >
+            <option
+              v-for="file in outputs"
+              :key="file.id"
+              :value="file.id"
+            >{{ file.name || (file.setup && file.setup.material) || file.id }}</option>
           </select>
         </span>
       </label>
@@ -118,23 +129,47 @@
         Confirm and upload
       </button>
       <template v-else>
-        <p v-if="!started && !startAttempted">{{ fileName }} is on {{ selected && selected.name }} and waiting for checks.</p>
-        <details v-if="reviews && !startAttempted" open>
+        <p v-if="!started && !startAttempted">
+          {{ fileName }} is on {{ selected && selected.name }} and waiting for checks.
+        </p>
+        <details
+          v-if="reviews && !startAttempted"
+          open
+        >
           <summary>Pre-print checks</summary>
           <ul>
-            <li v-for="check in reviews.checks" :key="check.id">
+            <li
+              v-for="check in reviews.checks"
+              :key="check.id"
+            >
               <strong>{{ check.label }}</strong> {{ check.evidence }} {{ check.fix }}
               <label v-if="check.state === 'confirm' && check.id !== 'plate'">
-                <input type="checkbox" :checked="confirmations[check.id] === check.evidence" @change="confirmCheck(check, $event)">
+                <input
+                  type="checkbox"
+                  :checked="confirmations[check.id] === check.evidence"
+                  @change="confirmCheck(check, $event)"
+                >
                 Confirm
               </label>
             </li>
           </ul>
         </details>
-        <button v-if="!startAttempted" class="lib-btn" :disabled="busy" type="button" @click="checkPrinter">
+        <button
+          v-if="!startAttempted"
+          class="lib-btn"
+          :disabled="busy"
+          type="button"
+          @click="checkPrinter"
+        >
           Refresh checks
         </button>
-        <router-link v-if="started && viewPath" class="lib-btn lib-btn--pri" :to="viewPath">View in Control</router-link>
+        <router-link
+          v-if="started && viewPath"
+          class="lib-btn lib-btn--pri"
+          :to="viewPath"
+        >
+          View in Control
+        </router-link>
         <p
           v-if="selected && !selected.active"
           class="library__warn"
@@ -235,8 +270,11 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
   }
 
   get viewPath () {
-    return this.selected ? watchControlPath(this.selected.slug, this.item && !this.isPublic && this.version
-      ? { item: this.item.id, version: this.version } : null) : null
+    return this.selected
+      ? watchControlPath(this.selected.slug, this.item && !this.isPublic && this.version
+        ? { item: this.item.id, version: this.version }
+        : null)
+      : null
   }
 
   get queueKey () {
@@ -301,6 +339,7 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
       this.busy = false
     }
   }
+
   get facts () { return this.setup ? [this.setup.print_seconds ? `${Math.round(this.setup.print_seconds / 60)} min` : '', this.setup.filament_g ? `${this.setup.filament_g} g` : ''].filter(Boolean).join(' · ') : '' }
   get sliceUrl () { return `/slice?library=${encodeURIComponent(this.itemId)}${this.version ? `&version=${this.version}` : ''}` }
 
@@ -367,10 +406,17 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
           const model = /^;\s*printer_model\s*=\s*([^\r\n]+)$/m.exec(tail)?.[1].trim()
           if (!needed.material || !needed.nozzleMm || !needed.bed || !model) throw new Error('This G-code is missing printer setup data. Save a slice with its setup and try that file.')
           this.legacyGcode = { bytes: opened.bytes, stored_sha256: opened.item.sha256 }
-          this.item = { ...item, setups: [{
-            file_id: 'legacy', printer_model: model, material: needed.material,
-            nozzle_mm: needed.nozzleMm, filament_g: needed.grams, print_seconds: null
-          }] }
+          this.item = {
+            ...item,
+            setups: [{
+              file_id: 'legacy',
+              printer_model: model,
+              material: needed.material,
+              nozzle_mm: needed.nozzleMm,
+              filament_g: needed.grams,
+              print_seconds: null
+            }]
+          }
         } else {
           if (requestedVersion || requested) throw new Error('That version is no longer in your Library.')
           this.item = item
@@ -458,8 +504,11 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
     const plate = this.reviews.checks.find(check => check.id === 'plate')
     if (!plate) return
     const approval: PrePrintApproval = {
-      target: target.id, checksum: this.storedSha256, route: this.reviews.route,
-      spoolId: this.reviews.spoolId, confirmations: { ...this.confirmations, plate: plate.evidence }
+      target: target.id,
+      checksum: this.storedSha256,
+      route: this.reviews.route,
+      spoolId: this.reviews.spoolId,
+      confirmations: { ...this.confirmations, plate: plate.evidence }
     }
     this.busy = true; this.actionError = ''
     try {

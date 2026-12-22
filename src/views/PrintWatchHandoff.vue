@@ -1,6 +1,11 @@
 <template>
-  <main class="print-watch-handoff" aria-label="Open printer in Control">
-    <p role="status">{{ message }}</p>
+  <main
+    class="print-watch-handoff"
+    aria-label="Open printer in Control"
+  >
+    <p role="status">
+      {{ message }}
+    </p>
     <router-link
       v-if="validPrinter && !accountId"
       class="cbtn cbtn--primary"
@@ -8,7 +13,13 @@
     >
       Sign in to find this printer
     </router-link>
-    <router-link v-else to="/" class="cbtn">Printers</router-link>
+    <router-link
+      v-else
+      to="/"
+      class="cbtn"
+    >
+      Printers
+    </router-link>
   </main>
 </template>
 
@@ -26,7 +37,7 @@ export default class PrintWatchHandoff extends Vue {
   get accountId (): string | null { return cloudState.account?.id ?? null }
   get validPrinter (): string | null { return readWatchPrinter(this.$route.query.printer) }
 
-  mounted () { void this.open() }
+  mounted () { this.open().catch(() => {}) }
 
   @Watch('accountId')
   @Watch('$route.fullPath')

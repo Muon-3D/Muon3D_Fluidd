@@ -1,7 +1,19 @@
 import { Component, Vue } from 'vue-property-decorator'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
-import { libraryClient } from '@/services/library/store'
+import {
+  libraryClient,
+  copyPrint,
+  deletePrint,
+  libraryItems,
+  libraryPrints,
+  libraryState,
+  refreshLibrary,
+  renamePrint,
+  syncLibrary,
+  turnLibraryOn,
+  watchLibraryAccount
+} from '@/services/library/store'
 import { cloudState } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import type { InstanceConfig } from '@/store/config/types'
@@ -14,18 +26,6 @@ import { fitText, printerFit } from '@/services/library/fit'
 import { activePrinterFacts, downloadGcode, downloadProject, gcodeFileName, saveToComputer } from '@/services/library/print-on'
 import { libraryPromise, PROMISE_URL } from '@/services/library/promise'
 import { fileName } from '@/services/library/save'
-import {
-  copyPrint,
-  deletePrint,
-  libraryItems,
-  libraryPrints,
-  libraryState,
-  refreshLibrary,
-  renamePrint,
-  syncLibrary,
-  turnLibraryOn,
-  watchLibraryAccount
-} from '@/services/library/store'
 
 /** How often the list is brought up to date while the page is open. */
 export const SYNC_MS = 30_000

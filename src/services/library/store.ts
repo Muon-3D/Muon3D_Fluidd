@@ -380,6 +380,38 @@ export async function ensureLibraryRead (): Promise<void> {
   if (libraryState.account && !libraryState.checked) await refreshLibrary()
 }
 
+/** The largest editable file handed to an app (the bridge's LIMITS.sourceBytes). */
+const MAX_SOURCE_BYTES = 100 * 1024 * 1024
+
+const noEditableFile = () => new LibraryError('file_missing',
+  'This version has no design that can be edited here. Design opens its own designs and STEP files; an earlier version in the item\'s history may have one.')
+
+/**
+ * The file of one version an app can edit, for library.source: the version's CAD source if it is one of `formats`,
+ * else its project if that is. The shared client checks the size and SHA-256 of what it downloads.
+ */
+export async function loadSource (id: string, version: number | null, formats: string[]): Promise<{ name: string, version: number | null, format: string, bytes: Uint8Array }> {
+  if (!client.owner) throw new LibraryError('not-signed-in', 'Sign in to open your Library.', 401)
+  const { client: shared, run } = client.owner
+  return run(async () => {
+    const item = await shared.item(id)
+    if (!item.versioned) {
+      if (version !== null) throw new LibraryError('version_missing', 'That version of the item is not in your Library.', 404)
+      if (!formats.includes(item.format)) throw noEditableFile()
+      const opened = await shared.openById(id, { accepts: file => formats.includes(file.format), maxBytes: MAX_SOURCE_BYTES })
+      return { name: opened.item.name, version: null, format: opened.item.format, bytes: opened.bytes }
+    }
+    const number = version ?? item.version
+    const found = (await shared.versions(id)).find(v => v.number === number && v.state === 'ready')
+    if (!found) throw new LibraryError('version_missing', 'That version of the item is not in your Library.', 404)
+    const file = found.files.find(f => f.role === 'cad-source' && formats.includes(f.format)) ??
+      found.files.find(f => f.role === 'project' && formats.includes(f.format))
+    if (!file) throw noEditableFile()
+    const opened = await shared.openById(id, { version: found.number, file: file.id, maxBytes: MAX_SOURCE_BYTES })
+    return { name: opened.item.name, version: found.number, format: file.format, bytes: opened.bytes }
+  })
+}
+
 /** One version's project (.3mf), for library.get: the print's current version when `version` is null. */
 export async function loadProject (id: string, version: number | null): Promise<{ name: string, version: number, project: Uint8Array }> {
   if (client.owner) {

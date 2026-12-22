@@ -582,6 +582,18 @@ const routes: Array<RouteConfig> = [
     }
   },
   {
+    // Muon3D Design, with the account's Library. It is given no printer.
+    path: '/design',
+    name: 'Design',
+    component: () => import('@/views/Design.vue'),
+    meta: {
+      printerIndependent: true,
+      keepOnPrinterSwitch: true,
+      noMode: true,
+      fullPage: true
+    }
+  },
+  {
     // The slicer works with no printer too (export only).
     path: '/slice',
     name: 'Slice (no printer)',

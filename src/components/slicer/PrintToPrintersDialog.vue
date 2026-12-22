@@ -178,12 +178,28 @@
             >
               Refresh checks
             </button>
-            <p v-if="checkingPrinters" role="status">Reading printer setup…</p>
-            <div v-for="tile in reviewedPrinters" :key="tile.key">
+            <p
+              v-if="checkingPrinters"
+              role="status"
+            >
+              Reading printer setup…
+            </p>
+            <div
+              v-for="tile in reviewedPrinters"
+              :key="tile.key"
+            >
               <h3>{{ tile.name }}</h3>
-              <p v-if="reviewErrors[tile.key]" role="alert">{{ reviewErrors[tile.key] }}</p>
+              <p
+                v-if="reviewErrors[tile.key]"
+                role="alert"
+              >
+                {{ reviewErrors[tile.key] }}
+              </p>
               <ul v-if="reviews[tile.key]">
-                <li v-for="check in reviews[tile.key].checks" :key="check.id">
+                <li
+                  v-for="check in reviews[tile.key].checks"
+                  :key="check.id"
+                >
                   <strong>{{ check.label }}</strong>
                   <span>{{ check.evidence }}</span>
                   <span v-if="check.fix">{{ check.fix }}</span>
@@ -591,7 +607,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
 
   @Watch('selectedKeys')
   onSelectedPrinters () {
-    if (this.stage === 'pick') void this.checkSelectedPrinters()
+    if (this.stage === 'pick') this.checkSelectedPrinters().catch(() => {})
   }
 
   async checkSelectedPrinters () {
@@ -672,7 +688,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     this.intent = next
     this.plateClear = false
     this.pruneSelection()
-    void this.checkSelectedPrinters()
+    this.checkSelectedPrinters().catch(() => {})
   }
 
   onIntentKeydown (event: KeyboardEvent, index: number) {

@@ -91,12 +91,14 @@ describe('saveToLibrary', () => {
     const again = await saveToLibrary(service.client(), request({ item: first.item.id, origin: 'autosave' }), p => progress.push(p))
 
     expect(service.calls.map(c => `${c.method} ${c.path}`)).toEqual([
+      // Read first: an item with an editable design takes no version from the slicer.
+      `GET /v1/items/${first.item.id}`,
       `POST /v1/items/${first.item.id}/versions`,
       `POST /v1/items/${first.item.id}/versions/2/complete`
     ])
     // A version has no name of its own: the print keeps its name.
-    expect(service.calls[0].body).not.toHaveProperty('name')
-    expect((service.calls[0].body as { origin: string }).origin).toBe('autosave')
+    expect(service.calls[1].body).not.toHaveProperty('name')
+    expect((service.calls[1].body as { origin: string }).origin).toBe('autosave')
     expect(progress).toEqual([{ sent: 0, total: 0 }])
     expect(again.version.number).toBe(2)
   })

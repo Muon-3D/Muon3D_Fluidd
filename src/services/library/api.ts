@@ -12,8 +12,7 @@
  * service's own route and `needs_auth` says to send the assertion.
  */
 
-import type { LibraryClient as OwnerClient } from '@/services/slicer-bridge/vendor/printer-client/library'
-import type { createLibraryTransport } from '@/services/slicer-bridge/vendor/printer-client/library'
+import type { LibraryClient as OwnerClient, createLibraryTransport } from '@/services/slicer-bridge/vendor/printer-client/library'
 import { MODELS_URL, isUnderBase, modelsResourceUrl } from './transport'
 export { MODELS_URL, MODELS_AUDIENCE } from './transport'
 
@@ -67,11 +66,11 @@ export interface LibraryItem {
   origin?: string;
 }
 
-export type FileRole = 'project' | 'gcode' | 'thumbnail'
+export type FileRole = 'project' | 'gcode' | 'thumbnail' | 'cad-source'
 
 export interface FileDecl {
   role: FileRole;
-  format: '3mf' | 'gcode' | 'png' | 'jpeg';
+  format: '3mf' | 'gcode' | 'png' | 'jpeg' | 'm3dd';
   encoding: 'identity' | 'gzip';
   size_bytes: number;
   sha256: string;
@@ -442,11 +441,13 @@ export function createLibraryClient (options: LibraryClientOptions) {
 
   return {
     get base () { return base() },
-    owner: options.owner ? {
-      client: options.owner,
-      run: options.ownerCall ?? (work => work()),
-      scope: () => options.ownerTransport?.enter()
-    } : undefined,
+    owner: options.owner
+      ? {
+          client: options.owner,
+          run: options.ownerCall ?? (work => work()),
+          scope: () => options.ownerTransport?.enter()
+        }
+      : undefined,
     info: () => ownerRequest<LibraryInfo>('GET', '/v1/library'),
     consent: (promiseVersion: string) => ownerRequest<LibraryAccount>('PUT', '/v1/library/consent', { promise_version: promiseVersion }),
     withdraw: () => ownerRequest<{ enabled: boolean, account: LibraryAccount | null }>('DELETE', '/v1/library/consent'),
@@ -491,7 +492,7 @@ export function createLibraryClient (options: LibraryClientOptions) {
     /** Your order: every save in it, in the new order (the service checks it is the same set). */
     reorderCollection: (id: string, saveIds: string[]) =>
       request<null>('POST', `/v1/community/collections/${encodeURIComponent(id)}/reorder`, { save_ids: saveIds }),
-    createPrint: (body: VersionBody & { name: string }) => request<Created>('POST', '/v1/prints', body),
+    createPrint: (body: VersionBody & { name: string, source_item?: string }) => request<Created>('POST', '/v1/prints', body),
     createVersion: (id: string, body: VersionBody) => request<Created>('POST', `${item(id)}/versions`, body),
     complete: (id: string, version: number) =>
       request<{ item?: LibraryItem, version?: Version }>('POST', `${item(id)}/versions/${version}/complete`),

@@ -43,6 +43,14 @@
           Open in Slice
         </button>
         <router-link
+          v-if="designHere && canDesign(item)"
+          class="lib-btn"
+          data-tid="library-open-design"
+          :to="{ path: '/design', query: { library: item.id, ...(item.version ? { version: String(item.version) } : {}) } }"
+        >
+          Open in Design
+        </router-link>
+        <router-link
           v-if="item.type === 'gcode' && !item.versioned"
           class="lib-btn lib-btn--pri"
           :to="{ path: '/print', query: { library: item.id } }"
@@ -409,6 +417,7 @@
 </template>
 
 <script lang="ts">
+import { canOpenInDesign, designPresence, probeDesign } from '@/services/design-bridge/designUrl'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import BrowserMixin from '@/mixins/browser'
 import LibraryPrintMixin from '@/mixins/library-print'
@@ -428,6 +437,16 @@ import { recordRecent } from '@/services/library/recents'
  */
 @Component({ components: { PrinterFitList, PrintOnDialog, FileNameDialog, CloudAccountDialog } })
 export default class LibraryPrint extends Mixins(LibraryPrintMixin, BrowserMixin) {
+  canDesign = canOpenInDesign
+
+  get designHere (): boolean {
+    return designPresence.state === 'present'
+  }
+
+  created () {
+    probeDesign().catch(() => {})
+  }
+
   /** The print this page last opened for (its id and name), so a refresh of the list does not count as opening it again. */
   private openedFor = ''
 

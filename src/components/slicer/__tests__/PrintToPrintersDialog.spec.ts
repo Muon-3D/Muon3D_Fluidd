@@ -117,14 +117,18 @@ function makeRoute (handlers: {
       if (method === 'GET' && path.startsWith('/printer/objects/query')) {
         return {
           status: 200,
-          json: { result: { status: {
-            print_stats: { state: started ? 'printing' : 'standby', filename: started ? 'benchy.gcode' : '' },
-            webhooks: { state: 'ready' },
-            toolhead: { axis_minimum: [0, 0, 0], axis_maximum: [220, 220, 220] },
-            configfile: { settings: { extruder: { nozzle_diameter: 0.4 } } },
-            'filament_switch_sensor filament_sensor_toolhead': { filament_detected: true },
-            save_variables: { variables: { muon_material: 'PLA' } }
-          } } }
+          json: {
+            result: {
+              status: {
+                print_stats: { state: started ? 'printing' : 'standby', filename: started ? 'benchy.gcode' : '' },
+                webhooks: { state: 'ready' },
+                toolhead: { axis_minimum: [0, 0, 0], axis_maximum: [220, 220, 220] },
+                configfile: { settings: { extruder: { nozzle_diameter: 0.4 } } },
+                'filament_switch_sensor filament_sensor_toolhead': { filament_detected: true },
+                save_variables: { variables: { muon_material: 'PLA' } }
+              }
+            }
+          }
         }
       }
       if (method === 'GET' && path === '/server/spoolman/spool_id') {

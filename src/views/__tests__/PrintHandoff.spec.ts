@@ -74,7 +74,8 @@ beforeEach(() => {
   mocks.upload.mockClear(); mocks.fetchOwn.mockClear(); mocks.downloadShared.mockClear(); mocks.start.mockClear()
   mocks.remember.mockClear(); mocks.confirm.mockReset().mockResolvedValue(true)
   mocks.review.mockReset().mockResolvedValue({
-    route: 'selected', spoolId: null,
+    route: 'selected',
+    spoolId: null,
     checks: [{ id: 'plate', label: 'Plate clear', state: 'confirm', evidence: 'Check the plate', fix: '' }]
   })
   mocks.observed.mockClear()

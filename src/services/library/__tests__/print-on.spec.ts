@@ -53,7 +53,7 @@ function fakeStore (material = 'PLA') {
   return {
     state,
     getters: { 'socket/getConnectionState': true, 'auth/getAuthenticated': true, 'printer/getKlippyReady': true, 'spoolman/getAvailable': false },
-    dispatch: vi.fn(async () => {}),
+    dispatch: vi.fn(async () => {})
   }
 }
 
@@ -71,13 +71,6 @@ async function savedPrint () {
     summary: {}
   })
   return { service, item: saved.item, setup: saved.item.setups![0] }
-}
-
-const settle = async () => {
-  for (let i = 0; i < 5; i++) {
-    await Vue.nextTick()
-    await new Promise(resolve => setTimeout(resolve, 0))
-  }
 }
 
 async function send (mode: SendMode, store = fakeStore(), order: string[] = []) {
