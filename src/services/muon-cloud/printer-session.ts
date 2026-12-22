@@ -261,7 +261,7 @@ export async function printerSessionFor (url: string, fetcher: Fetcher, renew = 
   if (!(await hasGate(origin, fetcher))) return null
   if (!storedToken()) return null
   // A session still good is kept until its replacement arrives: a failed renewal does not downgrade the caller.
-  const stillGood = (): string | null => (!renew && usable(held) ? held.token : null)
+  const stillGood = (): string | null => (renew ? null : heldSessionFor(url))
   const again = Math.max(refused.get(origin) ?? 0, coolDown.get(origin) ?? 0)
   if (again > Date.now()) return stillGood()
   let pending = minting.get(origin)
@@ -298,7 +298,7 @@ async function sessionNow (url: string, fetcher: Fetcher, wait: boolean, signal?
     setTimeout(() => resolve(null), MINT_WAIT_MS)
     signal?.addEventListener('abort', () => resolve(null), { once: true })
   })
-  return (await Promise.race([minted, limit])) ?? held
+  return (await Promise.race([minted, limit])) ?? heldSessionFor(url)
 }
 
 async function gateCode (response: Response): Promise<string | null> {

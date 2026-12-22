@@ -475,4 +475,25 @@ describe('the gate.rs contract (muon-link 8c995fef)', () => {
     await fetchWithSession(`${P}/c`, {}, fetcher)
     expect(claim).toHaveBeenCalledTimes(2)
   })
+
+  it.each(['forgotten', 'account switched'])('a held session that is %s while a mint is under way is not returned when the mint fails', async (how) => {
+    vi.useFakeTimers()
+    bind('e1')
+    announceAccount({ signedIn: true, id: 'a1', name: null })
+    const { seen, fetcher } = gate({ role: 'operator', expiresAt: () => Math.floor(Date.now() / 1000) + 50 })
+    await fetchWithSession(`${P}/a`, {}, fetcher)
+    expect(heldSessionFor(P)).toBe('sess-1')
+    // Its renewal fails, and the session is within its re-mint margin when the next request comes.
+    let fail!: (e: Error) => void
+    claim.mockReturnValue(new Promise((_resolve, reject) => { fail = reject }))
+    await vi.advanceTimersByTimeAsync(41_000)
+    const pending = fetchWithSession(`${P}/b`, {}, fetcher)
+    await vi.advanceTimersByTimeAsync(10)
+    if (how === 'forgotten') forgetPrinterSession(P)
+    else announceAccount({ signedIn: true, id: 'a2', name: null })
+    fail(new Error('cloud blip'))
+    await vi.advanceTimersByTimeAsync(10)
+    await pending
+    expect(seen.filter(s => s.url.endsWith('/b')).map(s => s.session)).toEqual([null])
+  })
 })
