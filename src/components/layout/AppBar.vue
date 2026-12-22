@@ -58,6 +58,7 @@
         class="app-header__estop app-header__estop--small"
         :aria-label="$tc('app.general.tooltip.estop')"
         data-tid="estop"
+        @mousedown.prevent
         @click="emergencyStop()"
       >
         <frame-icon
@@ -175,6 +176,7 @@
               data-tid="estop"
               v-bind="attrs"
               v-on="on"
+              @mousedown.prevent
               @click="emergencyStop()"
             >
               <frame-icon
@@ -1074,6 +1076,55 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     height: 36px;
     padding: 0 12px;
     font-size: 12px;
+  }
+
+  // STOP stays at the right edge of the screen whatever else is in the bar, and however wide it is (KAN-12783). Where the
+  // row fits, this changes nothing; where it does not, STOP holds its place and the rest runs under it.
+  .app-header .app-header__estop {
+    position: sticky;
+    right: 20px;
+    z-index: 2;
+  }
+
+  .app-header.app-header--phone .app-header__estop {
+    right: 4px;
+  }
+
+  // Nothing in the bar may widen the page: a phone's browser widens its layout to fit, the fixed bar widens with that,
+  // and STOP stays off the screen. So the bar is never wider than the screen, and clips what does not fit.
+  .app-header {
+    max-width: 100vw;
+  }
+
+  .app-header :deep(.v-toolbar__content) {
+    overflow-x: clip;
+  }
+
+  // Below 960 px the computer's bar has no room for the name beside every button: the switch keeps its arrow (KAN-12783).
+  @media (max-width: 959px) {
+    .app-header:not(.app-header--phone) {
+      :deep(.suite__lockup) {
+        display: none;
+      }
+
+      :deep(.suite__chevron) {
+        margin-left: 0;
+      }
+    }
+  }
+
+  // Below 700 px its buttons sit closer too.
+  @media (max-width: 699px) {
+    .app-header:not(.app-header--phone) {
+      :deep(.v-toolbar__content) {
+        gap: 4px;
+        padding-left: 8px;
+      }
+
+      .app-header__actions {
+        gap: 2px;
+      }
+    }
   }
 
   // Narrower windows keep every control at full size: the printer switch
