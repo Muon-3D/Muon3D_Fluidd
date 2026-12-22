@@ -143,6 +143,33 @@ describe('setup state that is not decided yet (KAN-1504)', () => {
     expect(setupState.state?.state).toBe('complete')
   })
 
+  // Moonraker without dceccd9 (MuonOS a4fd5b11) never sends pending: while
+  // deciding it says complete, and nearby is filled for any non-new state.
+  it('an old Moonraker answer (complete, nearby filled, no pending) completes at once, no wait', async () => {
+    answers = [{ ...copy(completeState), nearby: { networks: [], scannedAt: 0 } }]
+    make().start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(setupState.state?.state).toBe('complete')
+    expect(setupState.undecidedSince).toBeNull()
+    expect(setupState.pendingSince).toBeNull()
+    expect(setupState.unavailable).toBe(false)
+    expect(screenFor(setupState.state, setupState.local)).not.toBe('S0')
+    await vi.advanceTimersByTimeAsync(SETTLE_TIMEOUT_MS * 2)
+    expect(setupState.state?.state).toBe('complete')
+    expect(setupState.unavailable).toBe(false)
+  })
+
+  it('a document with no state field is not treated as pending: no pending wait starts', async () => {
+    const doc = copy(completeState) as unknown as Record<string, unknown>
+    delete doc.state
+    answers = [doc]
+    make().start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(setupState.pendingSince).toBeNull()
+    expect(setupState.undecidedSince).toBeNull()
+    expect(setupState.unavailable).toBe(false)
+  })
+
   it('stop() cancels the retry timer', async () => {
     answers = [{ state: 'pending' }]
     const c = make()
