@@ -14,8 +14,7 @@
  * Auto slice (KAN-12617): the card also takes the filament, on what is loaded
  * to start with, and Auto slice hands it over with the file. A slicer that
  * lists `models.prepare` gets both in its own file message (muon3d-slicer
- * docs/deep-link.md); an older one gets the model, and the page says to press
- * Slice. The real slicer does the rest in e2e/real-slicer.
+ * docs/deep-link.md); on an older one the card offers Open Slice alone. The real slicer does the rest in e2e/real-slicer.
  */
 import type { Page, Route } from '@playwright/test'
 import { test, expect } from '../fixtures'
@@ -247,14 +246,28 @@ test.describe('Auto slice (KAN-12617)', () => {
     await expect(slicer(page).locator('#received')).toContainText('PETG · auto true', { timeout: 20_000 })
   })
 
-  test('an older slicer gets the model, and the page says to press Slice', async ({ page, open }) => {
+  test('Auto slice is offered only once the slicer here has said it can, and an older one gets Open Slice', async ({ page, open }) => {
     await serveSlicer(page, ['models.open'])
-    const said = await toasts(page)
     await usePrinter(page, PLA())
     await open('/jobs')
     await drop(page)
-    await card(page).getByTestId('job-ready-auto').click()
+    await expect(card(page).getByTestId('job-ready-open-slice')).toHaveClass(/cbtn--primary/)
+    await expect(card(page).getByTestId('job-ready-asking')).toHaveCount(0)
+    await expect(card(page).getByTestId('job-ready-auto')).toHaveCount(0)
+    await expect(card(page)).not.toContainText('Auto slice')
+    // The slicer that was asked is gone again, and was sent nothing.
+    await expect(page.locator('iframe')).toHaveCount(0)
+    await card(page).getByTestId('job-ready-open-slice').click()
     await expect(slicer(page).locator('#received')).toHaveText(RECEIVED, { timeout: 20_000 })
-    await expect.poll(said, { timeout: 20_000 }).toContain('check it says PLA, then press Slice')
+  })
+
+  test('a filament picked in the slicer is where it starts, and is not called loaded', async ({ page, open }) => {
+    await serveSlicer(page, PREPARES)
+    const picked = { v: 1, loaded: true, material: 'PETG', colour: null, name: null, source: 'file' }
+    await usePrinter(page, { ...PRESETS.idleHomed(), save_variables: { variables: { muon_filament: picked, muon_material: 'PETG' } } })
+    await open('/jobs')
+    await drop(page)
+    await expect(card(page).getByRole('radio', { name: 'PETG', exact: true })).toBeChecked()
+    await expect(card(page).getByTestId('filament-choice')).not.toContainText('loaded')
   })
 })

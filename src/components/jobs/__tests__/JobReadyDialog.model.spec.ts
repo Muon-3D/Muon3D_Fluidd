@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { EventBus } from '@/eventBus'
 import { dropHeldModels, heldModels, heldPreparation } from '@/services/slicer-bridge/handover'
+import { noteSlicerFeatures, resetSlicerFeatures } from '@/services/slicer-bridge/features'
 import FilamentChoice from '../FilamentChoice.vue'
 import JobReadyDialog from '../JobReadyDialog.vue'
 
@@ -10,7 +11,7 @@ const material = (name: string) => ({ name, nozzle: 215, bed: 60, colour: '#e8a5
 const MATERIALS = [material('PLA'), material('PETG'), material('TPU')]
 
 /** The dialog's own getters and methods over what the mixins would say of the printer. */
-function dialog (printer: { loaded?: boolean, name?: string | null, printing?: string } = {}) {
+function dialog (printer: { loaded?: boolean, name?: string | null, printing?: string, source?: string } = {}) {
   const name = printer.name ?? null
   const vm: any = {
     models: [],
@@ -21,18 +22,20 @@ function dialog (printer: { loaded?: boolean, name?: string | null, printing?: s
     loadedMaterial: name ? MATERIALS.find(m => m.name === name) ?? material(name) : null,
     loadedFilament: { loaded: printer.loaded ?? !!name, name },
     printingWith: printer.printing ? { name: printer.printing, colour: null } : null,
+    $store: { state: { printer: { printer: { save_variables: { variables: printer.source ? { muon_filament: { v: 1, loaded: true, material: name, colour: null, name: null, source: printer.source } } : {} } } } } },
     $router: { push: vi.fn(async () => {}) },
     close: vi.fn()
   }
   for (const key of ['loadedName', 'feedingName', 'filament', 'filamentChoices', 'hostedSlicer', 'sliceable', 'unsliceable']) {
     Object.defineProperty(vm, key, { get: () => computed[key].get.call(vm) })
   }
-  return Object.assign(vm, { showModels: methods.showModels, openInSlice: methods.openInSlice })
+  return Object.assign(vm, { showModels: methods.showModels, openInSlice: methods.openInSlice, askSlicer: vi.fn() })
 }
 const stl = (name = 'bracket.stl') => new File(['solid'], name)
 
 afterEach(() => {
   dropHeldModels()
+  resetSlicerFeatures()
   vi.restoreAllMocks()
 })
 
@@ -55,6 +58,13 @@ describe('a model dropped or picked (KAN-12617)', () => {
     // The next model starts on what is loaded again.
     vm.showModels([stl()])
     expect(vm.filament).toBe('PETG')
+  })
+
+  it('starts on a filament picked in the slicer, and does not call it loaded', () => {
+    const vm = dialog({ name: 'PETG', source: 'file' })
+    vm.showModels([stl()])
+    expect([vm.filament, vm.loadedName]).toEqual(['PETG', null])
+    expect(dialog({ name: 'PETG', source: 'user' }).loadedName).toBe('PETG')
   })
 
   it('offers what is loaded even when it is none of Control\'s materials', () => {
@@ -100,6 +110,15 @@ describe('a model dropped or picked (KAN-12617)', () => {
     vm.openInSlice(true)
     expect(vm.$router.push).not.toHaveBeenCalled()
     expect(said.mock.calls[0][0]).toMatch(/at most 16 models/)
+  })
+
+  it('offers Auto slice only once the slicer has said it can', () => {
+    const canAuto = () => computed.canAuto.get.call({})
+    expect(canAuto()).toBe(false)
+    noteSlicerFeatures(['ui.look', 'models.open'])
+    expect(canAuto()).toBe(false)
+    noteSlicerFeatures(['models.open', 'models.prepare'])
+    expect(canAuto()).toBe(true)
   })
 
   it('points to the hosted slicer, told the filament, where the printer has no Slice', () => {

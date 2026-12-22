@@ -97,3 +97,11 @@ export function resetSlicerProbe () {
   probe = null
   slicerPresence.state = 'unknown'
 }
+
+/**
+ * The frame's sandbox when the slicer is on another origin (a hosted Fluidd),
+ * which may be hostile: everything the slicer uses, but never a navigation of
+ * this page (no allow-top-navigation). On this page's own origin (a printer's
+ * copy) a sandbox would add nothing, so there is none.
+ */
+export const CROSS_ORIGIN_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox'

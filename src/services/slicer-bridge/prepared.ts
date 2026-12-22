@@ -12,7 +12,11 @@ import type { Preparation } from './handover'
 export const OPEN_MODELS = 'muon3d.slicer.openModels'
 export const ACCEPTED = 'muon3d.slicer.accepted'
 
-/** How long the slicer has to say it has them: it answers as it hears, but its page may be busy opening. */
+/**
+ * How long the slicer has to say it has them: it answers as it hears, but its
+ * page may be busy opening. Files it would refuse never get this far
+ * (handover.ts modelsOpenData).
+ */
 const ACCEPT_WAIT_MS = 10_000
 
 export interface PreparedTarget {

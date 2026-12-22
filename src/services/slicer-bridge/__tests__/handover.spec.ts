@@ -7,9 +7,17 @@ import { isModelFile } from '@/services/jobs/model'
 const TEXT = 'solid bracket\nendsolid bracket\n'
 
 /** An STL. jsdom's File has no arrayBuffer(), a browser's does: given here as a browser reads it. */
-const stl = () => {
-  const file = new File([TEXT], 'bracket.stl')
-  Object.defineProperty(file, 'arrayBuffer', { value: async () => new TextEncoder().encode(TEXT).buffer })
+const stl = (name = 'bracket.stl') => {
+  const file = new File([TEXT], name)
+  Object.defineProperty(file, 'arrayBuffer', {
+    configurable: true,
+    value: async () => {
+      // An ArrayBuffer of this page's own, as a browser gives: Node's encoder makes one of another realm.
+      const bytes = new Uint8Array(new ArrayBuffer(TEXT.length))
+      bytes.set(new TextEncoder().encode(TEXT))
+      return bytes.buffer
+    }
+  })
   return file
 }
 
@@ -122,10 +130,35 @@ describe('handing models over to be sliced by themselves (KAN-12617)', () => {
     expect(sent[0].files[0].name).toBe('bracket.stl')
   })
 
-  it('models it did not take are not sent a second way, which could put them on the plate twice', async () => {
+  it('says so when the slicer never says it has them, and does not send them a second way, which could put them on the plate twice', async () => {
     holdModels([stl()], PETG)
     const { b, sent } = bridge(['models.open', 'models.prepare'])
-    expect(await handOverModels(b, false, async () => false)).toBe('not-taken')
+    expect(await handOverModels(b, false, async () => false)).toEqual({ problem: "Slice didn't answer about bracket.stl. If it isn't on the plate, add it there with Add model." })
+    expect(sent).toHaveLength(0)
+  })
+
+  it('says at once which file can not be read, and sends none', async () => {
+    const gone = stl()
+    Object.defineProperty(gone, 'arrayBuffer', { value: async () => { throw new DOMException('gone', 'NotFoundError') } })
+    for (const how of [PETG, null]) {
+      holdModels([stl('case.stl'), gone], how)
+      const { b, sent } = bridge(['models.open', 'models.prepare'])
+      const prepare = async () => { throw new Error('nothing may be sent') }
+      expect(await handOverModels(b, false, prepare)).toEqual({ problem: "bracket.stl can't be read any more. It may have been moved or changed since you chose it. Choose it again." })
+      expect(sent).toHaveLength(0)
+      expect(heldModels()).toHaveLength(0)
+    }
+  })
+
+  it('says at once why the slicer would refuse a file, without sending it and waiting', async () => {
+    const prepare = async () => { throw new Error('nothing may be sent') }
+    const { b, sent } = bridge(['models.open', 'models.prepare'])
+    const empty = new File([], 'empty.stl')
+    Object.defineProperty(empty, 'arrayBuffer', { value: async () => new ArrayBuffer(0) })
+    holdModels([empty], PETG)
+    expect(await handOverModels(b, false, prepare)).toEqual({ problem: 'empty.stl is empty, so there is nothing to slice.' })
+    holdModels([stl('left\\right.stl')])
+    expect(await handOverModels(b, false, prepare)).toEqual({ problem: 'Slice can\'t take a file called "left\\right.stl". Rename it and choose it again.' })
     expect(sent).toHaveLength(0)
   })
 

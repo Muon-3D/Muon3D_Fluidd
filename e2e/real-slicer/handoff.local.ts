@@ -90,8 +90,8 @@ for (const how of ['picker', 'drop'] as const) {
  * Klipper's answers on the page's websocket, and over the query the slicer
  * makes through Control.
  */
-async function sayLoaded (page: Page, origin: string, material: string) {
-  const save_variables = { variables: { muon_material: material } }
+async function sayLoaded (page: Page, origin: string, variables: Record<string, unknown>) {
+  const save_variables = { variables }
   await page.routeWebSocket(new RegExp(`^${origin.replace(/^http/, 'ws')}/websocket`), (ws) => {
     const server = ws.connectToServer()
     ws.onMessage(message => server.send(message))
@@ -110,15 +110,22 @@ async function sayLoaded (page: Page, origin: string, material: string) {
   })
 }
 
-for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-  test(`Auto slice at ${size.width}: the filament chosen in Control, sliced by the real slicer, printed only from its own press and the usual checks`, async ({ page, open }, info) => {
-    await page.setViewportSize(size)
+/** What each printer says is loaded, and what the check before the print then says of a PETG file. */
+const CASES = [
+  { width: 1440, height: 900, says: { muon_material: 'PLA' }, starts: 'PLA', loaded: 'PLA', check: "Doesn't match" },
+  // PETG was picked in the slicer's drawer: that says what a file is for, not what is in the printer.
+  { width: 390, height: 844, says: { muon_filament: { v: 1, loaded: true, material: 'PETG', colour: null, name: null, source: 'file' } }, starts: 'PETG', loaded: null, check: 'Check by eye' }
+]
+
+for (const { width, height, says, starts: startsOn, loaded, check } of CASES) {
+  test(`Auto slice at ${width}: the filament chosen in Control, sliced by the real slicer, printed only from its own press and the usual checks`, async ({ page, open }, info) => {
+    await page.setViewportSize({ width, height })
     const { createMockM1, AFTER_SETUP_DATABASE } = await import(pathToFileURL(`${repo}/e2e/fixtures/mockM1.mjs`).href)
     const printer = createMockM1({ identity: { name: 'Boxwood', suffix: '367a' }, database: AFTER_SETUP_DATABASE, corsDomains: [new URL(info.project.use.baseURL!).origin] })
     const origin = await printer.listen()
     const starts = () => printer.events.filter((event: any) => event.kind === 'start')
     try {
-      await sayLoaded(page, origin, 'PLA')
+      await sayLoaded(page, origin, says)
       await page.route('**/config.json', async route => {
         const response = await route.fetch()
         await route.fulfill({ response, json: { ...await response.json(), endpoints: [origin] } })
@@ -134,10 +141,11 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await expect(page.getByTestId('jobs-upload-input')).toBeAttached({ timeout: 20_000 })
       await page.getByTestId('jobs-upload-input').setInputFiles({ name: 'bracket.stl', mimeType: 'application/octet-stream', buffer: readFileSync(`${repo}/e2e/fixtures/cube20.stl`) })
       const card = page.getByTestId('job-ready')
-      await expect(card.getByRole('radio', { checked: true })).toHaveValue('PLA')
+      await expect(card.getByRole('radio', { checked: true })).toHaveValue(startsOn)
+      await expect(card.getByTestId('job-ready-auto')).toBeEnabled({ timeout: 30_000 })
       await page.screenshot({ path: info.outputPath('1-choose.png') })
       await card.getByTestId('filament-PETG').click()
-      await expect(card.getByTestId('job-ready-not-loaded')).toBeVisible()
+      await expect(card.getByTestId('job-ready-not-loaded')).toHaveCount(loaded ? 1 : 0)
       await page.screenshot({ path: info.outputPath('2-petg.png') })
       await card.getByTestId('job-ready-auto').click()
 
@@ -146,7 +154,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await expect(run).toBeVisible({ timeout: 60_000 })
       await page.screenshot({ path: info.outputPath('3-slicing.png') })
       await expect(run).toHaveAttribute('data-outcome', 'done', { timeout: 120_000 })
-      // PLA is what the printer says is loaded: the plate stays on what was chosen here.
+      // Whatever the printer says is loaded, the plate stays on what was chosen here.
       await expect(frame.locator('body')).toContainText('Generic PETG')
       await expect(frame.locator('.ws-estimate')).toContainText(/\d+ ?m.*\d g/)
       await page.waitForTimeout(1500)
@@ -160,11 +168,12 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await print.click()
       const dialog = page.getByTestId('slicer-confirm')
       await expect(dialog).toBeVisible({ timeout: 60_000 })
-      await expect(dialog.locator('[data-test="slicer-confirm-loaded"]')).toContainText('PLA')
-      // The file says PETG, the printer PLA: the check says so.
+      if (loaded) await expect(dialog.locator('[data-test="slicer-confirm-loaded"]')).toContainText(loaded)
+      else await expect(dialog.locator('[data-test="slicer-confirm-loaded"]')).toHaveCount(0)
       await expect(dialog.getByTestId('preprint-material-wants')).toContainText('PETG', { timeout: 15_000 })
-      await expect(dialog.getByTestId('preprint-material-match')).toContainText('Doesn\'t match')
+      await expect(dialog.getByTestId('preprint-material-match')).toContainText(check)
       await expect(dialog.locator('[data-test="slicer-confirm-print"]')).toBeDisabled()
+      await page.waitForTimeout(600)
       await page.screenshot({ path: info.outputPath('5-checks.png') })
       expect(starts()).toEqual([])
       await dialog.getByTestId('preprint-all').click()

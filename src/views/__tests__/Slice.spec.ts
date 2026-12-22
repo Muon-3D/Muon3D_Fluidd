@@ -2,8 +2,8 @@ import Vue from 'vue'
 import { createLocalVue, shallowMount } from '@vue/test-utils'
 import VueRouter from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import Slice, { CROSS_ORIGIN_SANDBOX } from '../Slice.vue'
-import { resetSlicerProbe } from '@/services/slicer-bridge/slicerUrl'
+import Slice from '../Slice.vue'
+import { CROSS_ORIGIN_SANDBOX, resetSlicerProbe } from '@/services/slicer-bridge/slicerUrl'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
 import type { ConfirmRequest } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
 import * as preprint from '@/services/jobs/preprint'
@@ -249,37 +249,78 @@ describe('Slice', () => {
     wrapper.destroy()
   })
 
-  it('reads what the uploaded file was sliced for, again until the printer has read it, for the check before the print (KAN-12617)', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout'] })
-    try {
-      const read = vi.spyOn(preprint, 'preprintFor')
-      const answer = (wants: string | null) => ({ printer: 'Walnut', file: 'a.gcode', estimate: null, wants, wantsColour: null, loaded: { loaded: true, name: 'PLA', colour: null } })
-      read.mockRejectedValueOnce(new Error('404')).mockResolvedValueOnce(answer(null)).mockResolvedValue(answer('PETG'))
-      const mounted = mountSlice()
-      await vi.advanceTimersByTimeAsync(10)
-      const wrapper = await mounted
-      const vm = wrapper.vm as any
-      const pending = vm.confirm(request())
-      expect(vm.dialogMaterial).toBeNull()
-      await vi.advanceTimersByTimeAsync(3000)
-      expect(read.mock.calls.map(c => c[1])).toEqual(['a.gcode', 'a.gcode', 'a.gcode'])
-      expect(vm.dialogMaterial).toEqual({ material: 'PETG', colour: null })
-      vm.handleAnswer({ choice: 'upload-only' })
-      await pending
-
-      // The next print asks about its own file, and a dialog answered meanwhile is not told.
-      read.mockResolvedValue(answer('ABS'))
-      const next = vm.confirm(request())
-      expect(vm.dialogMaterial).toBeNull()
-      vm.handleAnswer({ choice: 'upload-only' })
-      await next
-      await vi.advanceTimersByTimeAsync(3000)
-      expect(vm.dialogMaterial).toBeNull()
+  describe('the material check before a print from Slice (KAN-12617)', () => {
+    /** The dialog's "loaded" for a printer whose record says this. */
+    const loadedWith = async (variables: Record<string, unknown>, loaded = true) => {
+      const record = variables.muon_filament as { material: string } | undefined
+      const name = record?.material ?? (variables.muon_material as string)
+      const wrapper = await mountSlice(undefined, {
+        computed: { loadedFilament: () => ({ loaded, name }), loadedColour: () => '#112233' }
+      })
+      ;(wrapper.vm as any).$store.state.printer.printer = { save_variables: { variables } }
+      const answer = (Slice as any).options.computed.dialogLoaded.get.call(wrapper.vm)
       wrapper.destroy()
-    } finally {
-      vi.useRealTimers()
-      vi.restoreAllMocks()
+      return answer
     }
+    const record = (material: string, source: string | null) => ({ muon_filament: { v: 1, loaded: true, material, colour: null, name: null, source } })
+    const says = async (variables: Record<string, unknown>, wants: string) => preprint.materialWords(wants, await loadedWith(variables)).middle
+
+    it('never says Matches for a filament picked in the slicer: that is what the file is for, not what is in the printer', async () => {
+      // PLA is in the printer. PETG picked in the slicer's drawer writes PETG with SOURCE=file.
+      expect(await says(record('PETG', 'file'), 'PETG')).toBe('Check by eye')
+      expect(await says(record('PETG', 'file'), 'PLA')).toBe('Check by eye')
+      // And it is not shown as loaded beside the file either.
+      expect((await loadedWith(record('PETG', 'file'))).name).toBeNull()
+    })
+
+    it('says Matches once a person has said so on the printer or in Control', async () => {
+      expect(await says(record('PETG', 'user'), 'PETG')).toBe('Matches')
+      expect(await says(record('PETG', 'spool'), 'PETG')).toBe('Matches')
+      expect(await says(record('PLA', 'user'), 'PETG')).toBe("Doesn't match")
+    })
+
+    it('takes nobody\'s word where the printer does not keep whose it is: a difference is said, agreement is not', async () => {
+      expect(await says(record('PETG', null), 'PETG')).toBe('Check by eye')
+      expect(await says({ muon_material: 'PETG' }, 'PETG')).toBe('Check by eye')
+      expect(await says({ muon_material: 'PLA' }, 'PETG')).toBe("Doesn't match")
+    })
+
+    it('an empty printer is empty, whoever picked the filament', async () => {
+      expect(preprint.materialWords('PETG', await loadedWith(record('PETG', 'file'), false)).middle).toBe('Load it first')
+    })
+
+    it('asks the printer what the file it was just sent is for, never what was kept of an older file of that name', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout'] })
+      try {
+        const mounted = mountSlice()
+        await vi.advanceTimersByTimeAsync(10)
+        const wrapper = await mounted
+        const vm = wrapper.vm as any
+        // Kept from the file that was there before under the same name.
+        vm.$store.getters['files/getFile'] = () => ({ filament_type: 'PLA', estimated_time: 60 })
+        const get = vm.$httpClient.get as ReturnType<typeof vi.fn>
+        get.mockReset()
+        get.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ status: 404, data: {} }).mockResolvedValue({ status: 200, data: { result: { filament_type: 'PETG;PETG' } } })
+        const pending = vm.confirm(request())
+        expect(vm.dialogMaterial).toBeNull()
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(get.mock.calls.map(c => [c[0], c[1].params])).toEqual(Array(3).fill(['/server/files/metadata', { filename: 'a.gcode' }]))
+        expect(vm.dialogMaterial).toEqual({ material: 'PETG', colour: null })
+        vm.handleAnswer({ choice: 'upload-only' })
+        await pending
+
+        // The next print asks about its own file, and a dialog answered meanwhile is not told.
+        const next = vm.confirm(request())
+        expect(vm.dialogMaterial).toBeNull()
+        vm.handleAnswer({ choice: 'upload-only' })
+        await next
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(vm.dialogMaterial).toBeNull()
+        wrapper.destroy()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 
   it('closes the dialog when its request ends first (a switch, the frame\'s cancel): nothing starts', async () => {

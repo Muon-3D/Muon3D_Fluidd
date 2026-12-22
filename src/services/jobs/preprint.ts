@@ -26,6 +26,8 @@ export interface PreprintLoaded {
   loaded: boolean;
   name: string | null;
   colour: string | null;
+  /** False when nobody is known to have said so (filamentSaidBy): it can differ from the file, and never matches it. */
+  confirmed?: boolean;
 }
 
 export interface PreprintOptions {
@@ -124,13 +126,14 @@ export function wantsColourFrom (meta: { filament_colors?: unknown, filament_col
 /** Whether what is loaded matches what the file wants. */
 export function materialMatch (
   wants: string | null,
-  loaded: { loaded: boolean, name: string | null }
+  loaded: { loaded: boolean, name: string | null, confirmed?: boolean }
 ): MaterialMatch {
   if (!loaded.loaded) return 'none'
   const want = wants?.trim() || ''
   const have = loaded.name?.trim() || ''
   if (!want || !have) return 'unknown'
-  return want.toLowerCase() === have.toLowerCase() ? 'match' : 'mismatch'
+  if (want.toLowerCase() !== have.toLowerCase()) return 'mismatch'
+  return loaded.confirmed === false ? 'unknown' : 'match'
 }
 
 function loadedChip (loaded: { name: string | null, colour?: string | null }): string {
@@ -144,7 +147,7 @@ function loadedChip (loaded: { name: string | null, colour?: string | null }): s
 /** The words and tone for the material comparison row (spec 2.1). */
 export function materialWords (
   wants: string | null,
-  loaded: { loaded: boolean, name: string | null, colour?: string | null }
+  loaded: { loaded: boolean, name: string | null, colour?: string | null, confirmed?: boolean }
 ): MaterialWords {
   const cleanWants = wants?.trim() || null
   const right = cleanWants ? `${cleanWants} · any colour` : 'Not in the file'

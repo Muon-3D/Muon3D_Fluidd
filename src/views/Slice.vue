@@ -105,7 +105,7 @@ import { createPrintManySendDeps, type PrintManySendDeps } from '@/services/slic
 import { readFluiddSelection } from '@/services/slicer-bridge/fluidd'
 import { entryAt } from '@/store/config/entry-at'
 import type { InstanceConfig } from '@/store/config/types'
-import { configuredSlicerUrl, probeSlicer, resetSlicerProbe, slicerPresence, type SlicerPresence } from '@/services/slicer-bridge/slicerUrl'
+import { configuredSlicerUrl, CROSS_ORIGIN_SANDBOX, probeSlicer, resetSlicerProbe, slicerPresence, type SlicerPresence } from '@/services/slicer-bridge/slicerUrl'
 import { isBoundToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
 import type { ConfirmAnswer, ConfirmRequest } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
 import { printerError } from '@/services/slicer-bridge/vendor/printer-client/errors/kinds'
@@ -114,9 +114,11 @@ import { LIBRARY_URL } from '@/services/suite/products'
 import { createFluiddLibrary, showsPromiseWords, slicerLibraryStatus } from '@/services/slicer-bridge/library'
 import { createFluiddAccount } from '@/services/slicer-bridge/account'
 import { addModelText, handOverModels, heldModels, heldPreparation, sliceYourselfText, type Preparation } from '@/services/slicer-bridge/handover'
+import { noteSlicerFeatures } from '@/services/slicer-bridge/features'
 import { sendPrepared } from '@/services/slicer-bridge/prepared'
 import { libraryStatus, refreshLibrary, watchLibraryAccount } from '@/services/library/store'
-import { preprintFor } from '@/services/jobs/preprint'
+import { wantsColourFrom, wantsFrom } from '@/services/jobs/preprint'
+import { filamentSaidBy } from '@/services/control/filament-record'
 import { EventBus } from '@/eventBus'
 import { isForeignSlug } from '@/services/printer-pages'
 import ForeignPrinterSlice from '@/components/foreign/ForeignPrinterSlice.vue'
@@ -141,14 +143,6 @@ interface OpenManyDialog {
   reject: (error: unknown) => void;
   cleanup: () => void;
 }
-
-/**
- * The frame's sandbox when the slicer is on another origin (a hosted Fluidd),
- * which may be hostile: everything the slicer uses, but never a navigation of
- * this page (no allow-top-navigation). On this page's own origin (a printer's
- * copy) a sandbox would add nothing, so there is none.
- */
-export const CROSS_ORIGIN_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox'
 
 /**
  * Fluidd › Slice: the Muon3D Slicer in a frame (its embed.html, from
@@ -291,13 +285,18 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     return this.manyDialog?.params ?? null
   }
 
-  /** What the printer has loaded, beside the file in the print check. */
+  /**
+   * What the printer has loaded, beside the file in the print check. A
+   * filament picked in the slicer is what the file is for: it is not shown as
+   * loaded, and the check asks for a look ("Check by eye"), never "Matches".
+   */
   get dialogLoaded (): LoadedMaterial | null {
     try {
       const filament = this.loadedFilament
-      const colour = this.loadedColour
+      const saidBy = filamentSaidBy(this.$store.state.printer?.printer?.save_variables?.variables)
       if (!filament.loaded && !filament.name) return null
-      return { loaded: filament.loaded, name: filament.name, colour }
+      if (saidBy === 'slicer') return { loaded: filament.loaded, name: null, colour: null, confirmed: false }
+      return { loaded: filament.loaded, name: filament.name, colour: this.loadedColour, confirmed: saidBy === 'person' }
     } catch {
       return null
     }
@@ -470,6 +469,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     const result = await handOverModels(this.host?.bridge, giveUp || this.featuresSettled, this.prepare)
     if (result !== 'none') window.clearTimeout(this.heldTimer)
     if (result === 'sent-plain' && how) EventBus.$emit(sliceYourselfText(names, how.filament), { type: 'primary', timeout: 10000 })
+    if (typeof result === 'object') EventBus.$emit(result.problem, { type: 'warning', timeout: 10000 })
     if (result === 'not-taken') EventBus.$emit(addModelText(names), { type: 'warning', timeout: 10000 })
   }
 
@@ -488,6 +488,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     const features = this.host.bridge.clientFeatures
     if (features.length || tries <= 0) {
       this.partOfPage = features.includes('ui.look')
+      if (this.host.bridge.connected) noteSlicerFeatures(features)
       this.featuresSettled = true
       this.showWhenPainted()
       return
@@ -582,16 +583,23 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
   }
 
   /**
-   * What the file being confirmed was sliced for, for the material check: the
-   * slicer has just uploaded it, and the printer reads it a moment later, so
-   * it is asked again for a few seconds. Never known: "Check by eye".
+   * What the file being confirmed was sliced for, for the material check. It
+   * is asked of the printer each time: the slicer has just uploaded the file,
+   * maybe over one of the same name, and what this page keeps can still be
+   * the old one's. The printer may take a moment to read it, so it is asked
+   * again for a few seconds. Never known: "Check by eye".
    */
   async readFileMaterial (open: OpenDialog) {
     for (let tries = 0; tries < FILE_MATERIAL_TRIES; tries++) {
-      const file = await preprintFor(this, open.request.paths[0]).catch(() => null)
+      let meta: Parameters<typeof wantsColourFrom>[0] & { filament_type?: string } | undefined
+      try {
+        const answer = await this.$httpClient.get('/server/files/metadata', { params: { filename: open.request.paths[0] }, validateStatus: () => true })
+        if (answer.status === 200) meta = answer.data?.result
+      } catch { /* Not reached: asked again. */ }
       if (this.dialog !== open || this.closed) return
-      if (file?.wants) {
-        this.dialogMaterial = { material: file.wants, colour: file.wantsColour ?? null }
+      const material = wantsFrom(meta)
+      if (material) {
+        this.dialogMaterial = { material, colour: wantsColourFrom(meta) }
         return
       }
       await new Promise(resolve => setTimeout(resolve, FILE_MATERIAL_RETRY_MS))

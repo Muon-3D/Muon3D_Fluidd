@@ -1,4 +1,4 @@
-import { LIMITS, MODELS_OPEN_FEATURE, type ModelsOpen } from './vendor/printer-client/bridge/protocol'
+import { LIMITS, MODELS_OPEN_FEATURE, parseModelsOpen, type ModelsOpen } from './vendor/printer-client/bridge/protocol'
 
 /**
  * Models handed to Slice (KAN-2191). A model dropped on a printer's page, or
@@ -91,9 +91,32 @@ export function dropHeldModels (): void {
   heldHow = null
 }
 
-/** What models.open carries for `files`: each name and its bytes. */
-export async function modelsOpenData (files: readonly File[]): Promise<ModelsOpen> {
-  return { files: await Promise.all(files.map(async file => ({ name: file.name, bytes: await file.arrayBuffer() }))) }
+/** Files that can't go to the slicer, and why, as the person is told it. */
+export interface HandOverProblem {
+  problem: string;
+}
+
+/**
+ * What models.open carries for `files`: each name and its bytes. A problem
+ * instead for a file that can't be read any more (moved, or changed since it
+ * was chosen), or one the slicer would refuse by the rules both sides share.
+ */
+export async function modelsOpenData (files: readonly File[]): Promise<ModelsOpen | HandOverProblem> {
+  const open: ModelsOpen = { files: [] }
+  for (const file of files) {
+    let bytes: ArrayBuffer
+    try {
+      bytes = await file.arrayBuffer()
+    } catch {
+      return { problem: `${file.name} can't be read any more. It may have been moved or changed since you chose it. Choose it again.` }
+    }
+    if (!bytes.byteLength) return { problem: `${file.name} is empty, so there is nothing to slice.` }
+    if (!parseModelsOpen({ files: [{ name: file.name, bytes }] })) {
+      return { problem: `Slice can't take a file called "${file.name}". Rename it and choose it again.` }
+    }
+    open.files.push({ name: file.name, bytes })
+  }
+  return open
 }
 
 /** The bridge as handOver needs it. */
@@ -104,15 +127,16 @@ export interface ModelsBridge {
 }
 
 /** `sent-plain`: the slicer has the models, but is too old to slice them by itself. */
-export type HandOver = 'none' | 'sent' | 'sent-plain' | 'not-taken'
+export type HandOver = 'none' | 'sent' | 'sent-plain' | 'not-taken' | HandOverProblem
 
 /** Sends models with their Preparation; true once the slicer has them (prepared.ts sendPrepared). */
 export type Prepare = (open: ModelsOpen, how: Preparation) => Promise<boolean>
 
 /**
  * Sends the held models to a welcomed slicer and lets them go: `sent`, or
- * `not-taken` for a slicer that predates models.open (or files it refused),
- * when the person must add them with the slicer's Add model. `none`: nothing
+ * `not-taken` for a slicer that predates models.open, when the person must
+ * add them with the slicer's Add model. A problem: a file that can't go, said
+ * before anything is sent, or a slicer that never said it has them. `none`: nothing
  * held, or no slicer welcomed yet (they stay held), unless `giveUp`: then
  * there will be none (no slicer here, or it never said hello), and they are
  * let go as `not-taken`.
@@ -134,7 +158,11 @@ export async function handOverModels (bridge: ModelsBridge | null | undefined, g
   dropHeldModels()
   if (!bridge.clientFeatures.includes(MODELS_OPEN_FEATURE)) return 'not-taken'
   const open = await modelsOpenData(files)
-  if (how && prepare && bridge.clientFeatures.includes(MODELS_PREPARE_FEATURE)) return await prepare(open, how) ? 'sent' : 'not-taken'
+  if ('problem' in open) return open
+  if (how && prepare && bridge.clientFeatures.includes(MODELS_PREPARE_FEATURE)) {
+    if (await prepare(open, how)) return 'sent'
+    return { problem: `Slice didn't answer about ${files.map(f => f.name).join(', ')}. If ${files.length === 1 ? "it isn't" : "they aren't"} on the plate, add ${files.length === 1 ? 'it' : 'them'} there with Add model.` }
+  }
   if (!bridge.modelsOpen(open)) return 'not-taken'
   return how?.auto ? 'sent-plain' : 'sent'
 }

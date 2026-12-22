@@ -130,6 +130,8 @@ export interface LoadedMaterial {
   loaded?: boolean;
   name: string | null;
   colour: string | null;
+  /** See PreprintLoaded. */
+  confirmed?: boolean;
 }
 
 /**
@@ -213,7 +215,7 @@ export default class PrintConfirmDialog extends Vue {
     if (!this.loaded) return { loaded: false, name: null, colour: null }
     const name = this.loaded.name ?? null
     const loaded = this.loaded.loaded ?? !!name
-    return { loaded, name, colour: this.loaded.colour ?? null }
+    return { loaded, name, colour: this.loaded.colour ?? null, confirmed: this.loaded.confirmed }
   }
 
   get fileCount (): number {
