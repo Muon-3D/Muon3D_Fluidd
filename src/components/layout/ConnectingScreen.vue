@@ -8,6 +8,7 @@
       class="conn-screen__card"
     >
       <printer-access-request :printer-id="refusal.printerId || reportedId" />
+      <nearby-stop :api-url="refusal.apiUrl" />
       <router-link
         to="/"
         class="cbtn"
@@ -105,6 +106,7 @@
 <script lang="ts">
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
+import NearbyStop from '@/components/share/NearbyStop.vue'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { connectedEndpointId } from '@/services/people-access/identity'
 import ReconnectMixin from '@/mixins/reconnect'
@@ -121,7 +123,7 @@ const HELP_AFTER_MS = 8000
  * After the first connection a drop keeps the page instead
  * (ConnectionBanner).
  */
-@Component({ components: { PrinterAccessRequest } })
+@Component({ components: { PrinterAccessRequest, NearbyStop } })
 export default class ConnectingScreen extends Mixins(ReconnectMixin) {
   @Prop({ type: String, required: true })
   readonly state!: 'connecting' | 'unreachable'
