@@ -27,7 +27,7 @@ import type { InstanceConfig } from '@/store/config/types'
 import { printerName } from '@/services/secure-origin'
 import { clearRelayChoice, secureNameOf } from '@/services/secure-origin/hosted'
 import { MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave } from './muon-local'
-import { activateCloudPrinter, activateLocalPrinter, activationState } from './activate'
+import { activateCloudPrinter, activateLocalPrinter, activationState, webTransportReopen } from './activate'
 import { beginOpen, chooseRouteMode, endOpen, openInFlight, routeMode } from './route-choice'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from './state'
 import { discoveryState, lanFetch, localNetworkPermission } from './discovery'
@@ -279,6 +279,7 @@ function openIs (id: string): boolean {
 function onFallback (id: string): boolean {
   const apiUrl: string = store.state.config.apiUrl ?? ''
   if (isManagedApiUrl(apiUrl)) return cloudState.activePrinterId?.toLowerCase() === id
+  if (isWebTransportApiUrl(apiUrl)) return localSession.instance?.endpointId?.toLowerCase() === id
   return /^http:/i.test(apiUrl) && localSession.instance?.endpointId?.toLowerCase() === id
 }
 
@@ -332,6 +333,7 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
 
   const before = localSession.instance
   const relayed = isManagedApiUrl(store.state.config.apiUrl ?? '')
+  const reopen = webTransportReopen()
   const working = onFallback(id)
   const opened = currentOpenGeneration()
   const unchanged = () => live() && currentOpenGeneration() === opened && allowed()
@@ -346,6 +348,7 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
     // The move did not take on this link: back to what was working, unless something else was asked for since.
     if (!working || !unchanged()) return
     if (relayed) await activateCloudPrinter(o.printerId ?? id)
+    else if (reopen) await reopen()
     else if (before) await connectByAddress({ addrs: [new URL(before.apiUrl).hostname], label: before.name, printerId: o.printerId ?? id, isCurrent: unchanged })
   } finally {
     endOpen()
@@ -446,7 +449,11 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
     if (onWebTransport(id)) return { ok: true }
     const over = await overWebTransport(o, id, lan, reach === null ? probe : null)
     if (over === 'name') reach = 'reached'
-    else if (over) return over
+    else if (over) {
+      // A name that was only slow is still asked, and takes the printer back by #915's rule: it carries the camera.
+      if (over.ok && (reach === null || reach === 'late')) switchOverWhenAnswered(o, probe).catch(() => {})
+      return over
+    }
     if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
   }
   if (reach === null || (reach === 'late' && !o.probe)) switchOverWhenAnswered(o, probe).catch(() => {})

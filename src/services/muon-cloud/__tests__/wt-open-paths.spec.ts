@@ -44,10 +44,11 @@ vi.mock('../activate', async (orig) => ({
 }))
 
 const { default: store } = await import('@/store')
-const { installPrinterPages, openPrinterAt, slugForInstance } = await import('@/services/printer-pages')
+const { installPrinterPages, openPrinterAt, printerPagesState, slugForInstance } = await import('@/services/printer-pages')
 const { connectInPlace, noWayHere, openOnNetwork } = await import('../connect-in-place')
 const { connectByAddress } = await import('../direct-address')
-const { allowPlain, forgetLanMemory } = await import('../wt-route')
+const { allowPlain, forgetLanMemory, plainChosen } = await import('../wt-route')
+const { WT_API_URL } = await import('../origin')
 const { discoveryState } = await import('../discovery')
 const { localSession } = await import('../local-session')
 const { noteAction } = await import('@/services/http-actions')
@@ -239,6 +240,62 @@ describe('an automatic move while something is under way', () => {
       store.state.config.apiUrl = ''
     }
   })
+})
+
+describe('consent and a slow or late answer', () => {
+  it('consent to the plain way is forgotten once the printer opened securely', async () => {
+    allowPlain('p1')
+    expect(await open()).toEqual({ ok: true })
+    expect(plainChosen('p1')).toBe(false)
+  })
+
+  it('a remembered plain address is asked about too while the service\'s list is not read', async () => {
+    const saved = { name: 'Elm 0a1b', apiUrl: `https://${NAME}`, socketUrl: `wss://${NAME}/websocket`, active: true, endpointId: 'p1' }
+    store.state.config.instances = [saved]
+    store.state.config.apiUrl = ''
+    cloudState.ready = true
+    localStorage.setItem('muonByAddress', JSON.stringify({ p1: '192.168.1.20' }))
+    const byAddress = vi.fn(async () => ({ ok: true as const, host: '192.168.1.20' }))
+    installPrinterPages({ afterEach: vi.fn(), currentRoute: { params: {} } } as never, {
+      activateLocalPrinter: opened.local,
+      activateCloudPrinter: vi.fn(),
+      secure: { connectInPlace, permissionLine: () => null, openFailureLine: () => null, connectByAddress: byAddress, directFailure: () => null }
+    })
+    discoveryState.cloud = []
+    discoveryState.cloudChecked = false
+    await openPrinterAt(slugForInstance(saved))
+    expect(byAddress).not.toHaveBeenCalled()
+    expect(printerPagesState.notOpened?.action).toBe('Connect without encryption')
+    store.state.config.instances = []
+  }, 20000)
+
+  it('a name that was only slow takes the printer back once it answers twice, never while busy', async () => {
+    let calls = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (!String(url).includes('muonlan.net')) return new Response('{"result":{"endpoint_id":"p1"}}')
+      if (!calls++) await new Promise(resolve => setTimeout(resolve, 1500))
+      return new Response('{"result":{}}', { status: 200 })
+    }))
+    opened.lan.mockImplementation(async (_o: unknown, connect: () => Promise<unknown>) => {
+      await connect()
+      store.state.config.apiUrl = WT_API_URL
+      localSession.instance = { name: 'Elm', apiUrl: WT_API_URL, socketUrl: 'x', active: true, endpointId: 'p1' }
+      return true
+    })
+    opened.local.mockReset().mockResolvedValue(true)
+    noteAction(1)
+    try {
+      expect(await open()).toEqual({ ok: true })
+      expect(opened.lan).toHaveBeenCalledTimes(1)
+      await new Promise(resolve => setTimeout(resolve, 9000))
+      expect(opened.local).not.toHaveBeenCalled()
+      noteAction(-1)
+      await vi.waitFor(() => expect(opened.local).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: `https://${NAME}` }), 'p1'), { timeout: 12000 })
+    } finally {
+      localSession.instance = null
+      store.state.config.apiUrl = ''
+    }
+  }, 40000)
 })
 
 describe('the emergency stop', () => {
