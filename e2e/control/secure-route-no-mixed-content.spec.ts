@@ -223,8 +223,9 @@ test.describe('Old saved state in this browser', () => {
 })
 
 test.describe('The by-address route', () => {
-  test('still connects when the secure name does not resolve, and alone says "not encrypted"', async ({ page, account }) => {
+  test('still connects when the secure name does not resolve and Muon3D is out of reach, and alone says "not encrypted"', async ({ page, account }) => {
     await useAllRoutes(page, account)
+    account.printers[0].online = false
     ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
     await page.route(/^https:\/\/[a-z2-7]{20}\.muonlan\.net\/.*/, route => route.abort('namenotresolved'))
     await nearby(page, [IP])
@@ -243,8 +244,6 @@ test.describe('The by-address route', () => {
     await goToAllPrinters(page)
     await page.getByTestId('view-list').click()
     await expect(page.locator('.tile').filter({ hasText: /Boxwood/i }).first()).toContainText('(by address, not encrypted)', { timeout: 30_000 })
-    // KAN-9478: the reload case (reconnect by the same address at start-up) is not covered: the switch behind the
-    // by-address route is off at start-up, and the https page never fetches http by itself.
   })
 
   test('on the secure name the printer is not labelled "not encrypted"', async ({ page, account }) => {

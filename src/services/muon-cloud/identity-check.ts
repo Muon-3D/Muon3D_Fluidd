@@ -70,6 +70,30 @@ export async function verifyLocalIdentity (apiUrl: string, expected: ReadonlyArr
   }
 }
 
+/**
+ * Who answers at a plain `ws://` address the socket is about to go back to (KAN-12442): a dropped socket is retried for as
+ * long as the page is open, and its address can become another printer's meanwhile. An answer that names no printer is
+ * not the one wanted. With no id to hold it to, nothing can be said and it goes back as before.
+ */
+export async function whoIsAt (socketUrl: string, id: string | null | undefined, timeout = ASK_MS): Promise<{ who: 'same' | 'silent' } | { who: 'different', identity: unknown }> {
+  if (!wantedIds([id]).length) return { who: 'same' }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeout)
+  try {
+    const response = await lanFetch(`${new URL(socketUrl).origin.replace(/^ws/, 'http')}/server/muon/identity`, {
+      mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal
+    })
+    if (!response.ok) return { who: 'silent' }
+    const body = await response.json()
+    const identity = body?.result ?? body
+    return compareIdentity(identity, [id]).verdict === 'match' ? { who: 'same' } : { who: 'different', identity }
+  } catch {
+    return { who: 'silent' }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** The line for the person: what happened, who answered, and that the search runs again. */
 export function mismatchLine (label: string, foundName: string | null): string {
   // Two printers can carry one name (a second M1 given the same name): the id told them apart, the person cannot.

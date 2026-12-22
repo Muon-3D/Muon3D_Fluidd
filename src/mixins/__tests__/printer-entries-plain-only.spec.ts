@@ -141,15 +141,56 @@ describe('a saved printer with a secure name (KAN-9478 unchanged)', () => {
   })
 })
 
+describe('a saved printer with a secure name that does not answer', () => {
+  beforeEach(() => { discoveryState.cloud = [{ ...beside, secureName: LABEL }] as never })
+
+  it('heard over Bluetooth: Bluetooth, and its plain address only if that fails', async () => {
+    const c = component()
+    c.connectOverBluetooth = vi.fn(async () => true)
+    await c.openLocalEntry(entry({ nearby: { device: {} } as never }))
+    expect(c.connectOverBluetooth).toHaveBeenCalledOnce()
+    expect(direct).not.toHaveBeenCalled()
+    c.connectOverBluetooth = vi.fn(async () => false)
+    expect(await c.openLocalEntry(entry({ nearby: { device: {} } as never }))).toBe(true)
+    expect(direct).toHaveBeenCalledOnce()
+  })
+
+  it('"Connect locally", picked by the person: its plain address right after the name', async () => {
+    const c = component()
+    expect(await c.connectLocal(entry({ nearby: { device: {} } as never }))).toBe(true)
+    expect(direct).toHaveBeenCalledOnce()
+  })
+})
+
 describe('a printer of the account, linked or shared', () => {
   const cloud = (online: boolean) => ({ section: 'cloud', key: 'cloud:ferret', linkedTo: 'mine', cloud: { id: FERRET, name: 'Ferret · 80ED', online, secure_name: LABEL } }) as never
 
-  it('its plain ways get a short time, because Muon3D is waiting, and Muon3D opens it when they fail', async () => {
-    direct.mockResolvedValue({ ok: false, why: 'unreachable', tried: [] })
+  it('the secure name blocked: Muon3D carries it, and its plain address is never asked (no downgrade)', async () => {
     const c = component()
     await c.openCloudEntry(entry(cloud(true)))
-    expect(direct.mock.calls[0][0].timeout).toBeLessThanOrEqual(3000)
     expect(c.connectCloud).toHaveBeenCalledOnce()
+    expect(direct).not.toHaveBeenCalled()
+  })
+
+  it('the secure name blocked and Muon3D failing too: only then its plain address (KAN-6283)', async () => {
+    const c = component()
+    c.connectCloud = vi.fn(async () => false)
+    expect(await c.openCloudEntry(entry(cloud(true)))).toBe(true)
+    expect(c.connectCloud.mock.invocationCallOrder[0]).toBeLessThan(direct.mock.invocationCallOrder[0])
+  })
+
+  it('no internet: Muon3D has it offline, so its plain address at once', async () => {
+    const c = component()
+    expect(await c.openCloudEntry(entry(cloud(false)))).toBe(true)
+    expect(direct).toHaveBeenCalledOnce()
+    expect(c.connectCloud).not.toHaveBeenCalled()
+  })
+
+  it('a refusal over Muon3D is the answer: no plain address after it', async () => {
+    const c = component()
+    c.connectCloud = vi.fn(async () => { c.refusedKey = 'cloud:ferret'; return false })
+    await c.openCloudEntry(entry(cloud(true)))
+    expect(direct).not.toHaveBeenCalled()
   })
 
   it('refused on its own network, where the request carries no Muon3D session: Muon3D is tried, and "no access" is not said', async () => {

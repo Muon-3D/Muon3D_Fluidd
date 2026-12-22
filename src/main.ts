@@ -32,7 +32,8 @@ import { startCloudSession } from './services/muon-cloud/api'
 import { checkCentralSession, setPageBusyCheck, shouldRedirectToAccounts, startCentralSignIn } from './services/muon-cloud/centralLogin'
 import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
-import { connectByAddress, directFailure } from './services/muon-cloud/direct-address'
+import { localSession } from './services/muon-cloud/local-session'
+import { connectByAddress, directFailure, stillTheSamePrinter } from './services/muon-cloud/direct-address'
 import {
   activeSlug,
   installPrinterPages,
@@ -223,7 +224,11 @@ function startApp () {
         url: config.apiConfig.socketUrl,
         reconnectEnabled: true,
         reconnectInterval: Globals.SOCKET_RETRY_DELAY,
-        store
+        store,
+        stillThere: socketUrl => {
+          const open = localSession.instance ?? store.getters['config/getCurrentInstance']
+          return stillTheSamePrinter(socketUrl, open?.endpointId, open?.name || 'the printer')
+        }
       })
 
       if (config.apiConfig.socketUrl && config.apiConnected && config.apiAuthenticated) {

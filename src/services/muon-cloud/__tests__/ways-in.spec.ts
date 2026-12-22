@@ -30,6 +30,7 @@ describe('the hosts asked', () => {
       names: ['Ferret · 80ED', 'Living Room'],
       hosts: ['192.168.2.3', 'MUON-FERRET-80ED.local.', '192.168.137.177', '192.168.2.3', '8.8.8.8', 'evil.example.com', 'muon3d.local', '10.42.0.1', 'a.b.local', null, 7]
     })).toEqual(['muon-ferret-80ed.local', '192.168.2.3', '192.168.137.177'])
+    expect(plainWays({ id: null, saved: [{ apiUrl: 'http://[fd00::1]' }] })).toEqual(['fd00::1'])
   })
 
   it('the laptop\'s record: a stale address and no .local name still gives the name, and where the service lists it', () => {

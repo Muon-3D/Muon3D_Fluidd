@@ -73,7 +73,7 @@ export function waysIn (known: { hosts: ReadonlyArray<unknown>, names?: Readonly
   const out: string[] = []
   for (const way of [...(known.names ?? []).map(mdnsHostFromName), ...known.hosts]) {
     if (typeof way !== 'string') continue
-    const host = way.toLowerCase().replace(/\.$/, '')
+    const host = way.toLowerCase().replace(/^\[(.*)\]$/, '$1').replace(/\.$/, '')
     if ((isMdnsHost(host) || (isPrivateAddress(host) && !isOwnHotspot(host))) && !out.includes(host)) out.push(host)
   }
   return out.slice(0, MAX_WAYS)

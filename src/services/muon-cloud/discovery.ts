@@ -36,6 +36,7 @@ import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { cloudApi } from './api'
 import { onAccountCleared } from './account-events'
+import { heldByAccount } from './endpoint-hooks'
 import { plainWays } from './known-addresses'
 import { isOwnHotspot } from './private-address'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
@@ -172,7 +173,7 @@ export const discoveryState = Vue.observable({
    * as the way round it.
    */
   blockedByPage: null as { ownUrl: string | null } | null,
-  /** Saved printers whose last status read failed on the https page (KAN-9445): host, and when. A success clears it. */
+  /** Saved printers whose last status read failed on the https page (KAN-9445): host (EndpointId for a plain address), and when. A success clears it. */
   unread: {} as Record<string, number>,
   /** The browser's local network access for this page, as last looked at; null before the first look (KAN-12442). */
   lanAccess: null as PermissionState | 'unknown' | null
@@ -971,16 +972,19 @@ function savedSecure (): Map<string, { origin: string, saved: InstanceConfig }> 
 }
 
 /**
- * The hosts of the saved printers that have only a plain http address, and say who they are (KAN-12442): what answers
- * there must be held to an EndpointId, so an entry without one waits for the person's own click.
+ * The saved printers that have only a plain http address, by EndpointId (KAN-12442): two can be saved at one address.
+ * What answers there must be held to that id, so an entry without one waits for the person's own click. One also saved
+ * at a secure name is left to it, and the one open now keeps the status its own socket gives it.
  */
 function savedPlain (): Map<string, InstanceConfig> {
   const open = store.state?.config?.apiUrl
+  const all: InstanceConfig[] = store.getters['config/getInstances'] ?? []
+  const idOf = (i: InstanceConfig) => i.endpointId?.toLowerCase() ?? ''
   const out = new Map<string, InstanceConfig>()
-  for (const saved of (store.getters['config/getInstances'] ?? []) as InstanceConfig[]) {
-    if (!saved.endpointId || saved.apiUrl === open || !/^http:\/\//i.test(saved.apiUrl)) continue
-    const host = hostOf(saved.apiUrl)
-    if (host && !host.endsWith('.invalid')) out.set(host, saved)
+  for (const saved of all) {
+    if (!idOf(saved) || !/^http:\/\//i.test(saved.apiUrl) || hostOf(saved.apiUrl)?.endsWith('.invalid')) continue
+    if (all.some(i => idOf(i) === idOf(saved) && (i.apiUrl === open || /^https:/i.test(i.apiUrl)))) continue
+    out.set(idOf(saved), saved)
   }
   return out
 }
@@ -1008,33 +1012,33 @@ const plainAt = new Map<string, string>()
  * it (`savedUpdates`). Reads keep the tab's lock (ways-in.ts), so this may run by itself; no socket is opened here. A
  * printer the service gives a secure name is left to that name (KAN-9478).
  */
-async function readPlain (host: string, saved: InstanceConfig): Promise<void> {
-  const id = saved.endpointId!.toLowerCase()
+async function readPlain (id: string, saved: InstanceConfig): Promise<void> {
   await nearbyKnown()
   const beside = discoveryState.cloud.find(c => c.printerId.toLowerCase() === id)
-  if (beside?.secureName) return
+  // Nor a printer of the account: Muon3D reads that one, and nothing plain is asked of it by itself.
+  if (beside?.secureName || await heldByAccount(id)) return
   const before = discoveryState.found.find(l => l.endpointId?.toLowerCase() === id)
   // Found already: asked where it is. Everywhere else only when it is not there.
   let found = before ? (await findById([before.host], id)).found : null
   if (!found) {
     const all = Date.now() >= (plainRetryAt.get(id) ?? 0)
     const hosts = plainWays({ id, saved: [saved], beside })
-    found = (await findById(all ? hosts : hosts.filter(h => h === host), id)).found
+    found = (await findById(all ? hosts : hosts.filter(h => h === hostOf(saved.apiUrl)), id)).found
     if (!found && all) plainRetryAt.set(id, Date.now() + PLAIN_RETRY_MS)
   }
   const printer = found && await describe(found.host, found.identity)
   // Removed, or opened, while it was looked for.
-  if (![...savedPlain().values()].some(s => s.endpointId?.toLowerCase() === id)) return
+  if (!savedPlain().has(id)) return
   // It is not where it was: that address says nothing of it any more.
   if (before && before.host !== printer?.host && secureAdded.delete(before.host)) forget(before.host)
   if (!printer) {
     plainAt.delete(id)
-    Vue.set(discoveryState.unread, host, Date.now())
+    Vue.set(discoveryState.unread, id, Date.now())
     return
   }
   plainRetryAt.delete(id)
   plainAt.set(id, printer.host)
-  Vue.delete(discoveryState.unread, host)
+  Vue.delete(discoveryState.unread, id)
   secureAdded.add(printer.host)
   remember(printer)
 }
@@ -1067,12 +1071,12 @@ export async function refreshSavedSecure (): Promise<void> {
   const granted = access === 'granted'
   const targets = granted ? savedSecure() : new Map()
   const plain = granted && lnaSupported() ? savedPlain() : new Map<string, InstanceConfig>()
-  const found = [...plain.values()].map(s => [plainAt.get(s.endpointId!.toLowerCase()) ?? '', s] as const)
+  const found = [...plain].map(([id, s]) => [plainAt.get(id) ?? '', s] as const)
   dropSecure(new Map<string, unknown>([...targets, ...plain, ...found]))
   const reads: Promise<void>[] = []
-  for (const [host, saved] of plain) {
-    const read = securePending.get(host) ?? readPlain(host, saved).catch(() => {}).finally(() => { securePending.delete(host) })
-    securePending.set(host, read)
+  for (const [id, saved] of plain) {
+    const read = securePending.get(id) ?? readPlain(id, saved).catch(() => {}).finally(() => { securePending.delete(id) })
+    securePending.set(id, read)
     reads.push(read)
   }
   for (const [host, { origin, saved }] of targets) {

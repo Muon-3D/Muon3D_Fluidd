@@ -20,7 +20,7 @@
  */
 import type { InstanceConfig } from '@/store/config/types'
 import { activateLocalPrinter, noteDifferentPrinter } from './activate'
-import { compareIdentity, wantedIds } from './identity-check'
+import { compareIdentity, wantedIds, whoIsAt } from './identity-check'
 import { directAddressState, rememberByAddress } from './direct-address-state'
 import { lanFetch, localNetworkPermission, mdnsHostFor } from './discovery'
 import { forgetAddress } from './known-addresses'
@@ -90,16 +90,19 @@ export interface ExpectedPrinter {
 }
 
 /**
- * Whether what a printer says of itself at `/server/muon/identity` is the printer expected. An id it reports must be
- * one of ours; a printer that reports none is matched by name; nothing matching is a different printer. A printer saved
- * before entries held an id is matched by its whole own name, serial suffix and all (`muon-ferret-80ed`), or not at all.
+ * Whether what a printer says of itself at `/server/muon/identity` is the printer expected: by its id when we hold one.
+ * A printer saved before entries held an id is matched by its whole own name, serial suffix and all
+ * (`muon-ferret-80ed`), or by the name it gives when it reports no id either. Nothing matching is a different printer.
+ * This finds a printer whose address moved. It proves nothing: the id is public, and anything on the network can repeat
+ * it, which is why no secret is ever sent to a plain address (printer-credentials.ts).
  */
 export function identityMatches (identity: unknown, want: ExpectedPrinter): boolean {
   if (!identity || typeof identity !== 'object') return false
   const i = identity as Record<string, unknown>
   const same = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && a.trim() !== '' && a.trim().toLowerCase() === b.trim().toLowerCase()
   const id = typeof i.endpoint_id === 'string' && i.endpoint_id ? i.endpoint_id : null
-  if (id && wantedIds(want.ids).length) return want.ids.some(w => same(id, w))
+  // A record that holds an id is matched by that id alone: an answer without one could be anybody's (KAN-12442).
+  if (wantedIds(want.ids).length) return !!id && want.ids.some(w => same(id, w))
   if (id) {
     const own = mdnsHostFor(identity)
     return !!own && want.names.some(w => mdnsHostFromName(w) === own)
@@ -164,8 +167,6 @@ export async function connectByAddress (o: {
   endpointId?: string | null;
   names?: ReadonlyArray<string | null | undefined>;
   onAsking?: () => void;
-  /** How long each host gets to answer; shorter where another route is waiting its turn. */
-  timeout?: number;
   /** Another open or a removal since makes this one stale: it then opens nothing. */
   isCurrent?: () => boolean;
 }): Promise<DirectResult> {
@@ -180,7 +181,7 @@ export async function connectByAddress (o: {
     await new Promise(resolve => setTimeout(resolve, 0))
   }
   const want: ExpectedPrinter = { ids: [o.printerId, o.endpointId], names: [o.label, ...(o.names ?? [])] }
-  const { found, others } = await firstMatch(candidates, (host, stop) => identityAt(host, asking ? ASKING_MS : o.timeout ?? PROBE_MS, stop), identity => identityMatches(identity, want))
+  const { found, others } = await firstMatch(candidates, (host, stop) => identityAt(host, asking ? ASKING_MS : PROBE_MS, stop), identity => identityMatches(identity, want))
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
   if (!found) {
     // KAN-9809: a printer that names itself as another one at this address is said so, and the address is let go.
@@ -201,8 +202,24 @@ export async function connectByAddress (o: {
   if (o.temporary) instance.temporary = true
   // Before it opens: opening marks the saved entry at this address as the open one, and would add a second beside a stale one.
   else moveSavedTo(instance, id)
-  if (!(await activateLocalPrinter(instance, id))) return { ok: false, why: 'failed', tried: [found.host] }
+  if (!(await activateLocalPrinter(instance, id))) {
+    return o.isCurrent && !o.isCurrent() ? { ok: false, why: 'stale' } : { ok: false, why: 'failed', tried: [found.host] }
+  }
   directAddressState.host = found.host
   rememberByAddress(id, found.host)
   return { ok: true, host: found.host }
+}
+
+/**
+ * Before the open socket goes back to a plain address by itself (KAN-12442): is it still the printer with id `id`? Another
+ * one there is said so (noteDifferentPrinter, which lets the address go), and the socket stays closed.
+ */
+export async function stillTheSamePrinter (socketUrl: string, id: string | null | undefined, label: string): Promise<'same' | 'different' | 'silent'> {
+  const at = await whoIsAt(socketUrl, id)
+  if (at.who === 'different') {
+    const found = compareIdentity(at.identity, [id])
+    const other = found.verdict === 'mismatch' ? found : { foundId: '', foundName: null }
+    noteDifferentPrinter(label, wantedIds([id])[0], new URL(socketUrl).hostname, other.foundId, other.foundName)
+  }
+  return at.who
 }

@@ -62,8 +62,9 @@ async function identity (page: Page, id: string, gate?: Promise<void>) {
 }
 
 /** `who`: what the printer at the address says it is. Registered after the mock printer's own routes, so it answers first. */
-async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], mode: LnaMode, addrs: string[], who?: { id: string, gate?: Promise<void> }) {
+async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], mode: LnaMode, addrs: string[], who?: { id: string, gate?: Promise<void> }, online = true) {
   await useAllRoutes(page, account)
+  account.printers[0].online = online
   ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
   // The name never resolves: the router drops it.
   await page.route(/^https:\/\/[a-z2-7]{20}\.muonlan\.net\/.*/, route => route.abort('namenotresolved'))
@@ -161,9 +162,16 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     expect(context.pages()).toHaveLength(1)
   })
 
-  test('already allowed, Auto: a click on the printer connects by address before Muon3D', async ({ page, account }) => {
-    const seen = consoleOf(page)
+  test('Auto, the name blocked and Muon3D there: Muon3D carries it, and the plain address is never asked (KAN-12442)', async ({ page, account }) => {
     await start(page, account, 'granted', [IP], { id: ROUTE_PRINTER.id })
+    await page.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).first().click()
+    await expect(page).toHaveURL(new RegExp(`^${HOSTED}/boxwood-367a`), { timeout: 30_000 })
+    expect((await lanAsks(page)).filter(a => a.url.includes(IP))).toEqual([])
+  })
+
+  test('already allowed, Auto, the name blocked and Muon3D out of reach: a click on the printer connects by address, last', async ({ page, account }) => {
+    const seen = consoleOf(page)
+    await start(page, account, 'granted', [IP], { id: ROUTE_PRINTER.id }, false)
     await page.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).first().click()
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`))).toBe(true)
     await expectConnected(page, seen)

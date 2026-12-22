@@ -93,9 +93,12 @@ describe('the printer must answer as the one expected', () => {
   it('an id that is not ours is another printer, even with the same name', () => {
     expect(identityMatches({ endpoint_id: 'cd34'.repeat(16), name: 'Sloe b26d' }, want)).toBe(false)
   })
-  it('by name, only when it reports no id', () => {
-    expect(identityMatches({ name: 'sloe b26d' }, want)).toBe(true)
-    expect(identityMatches({ name: 'Walnut 1234' }, want)).toBe(false)
+  it('an answer without an id is not a printer whose id we hold, whatever its name (KAN-12442)', () => {
+    expect(identityMatches({ name: 'Sloe b26d' }, want)).toBe(false)
+  })
+  it('by name, only when neither side has an id', () => {
+    expect(identityMatches({ name: 'sloe b26d' }, { ids: [null], names: ['Sloe b26d'] })).toBe(true)
+    expect(identityMatches({ name: 'Walnut 1234' }, { ids: [null], names: ['Sloe b26d'] })).toBe(false)
   })
   it('nothing usable is not a match', () => {
     expect(identityMatches(null, want)).toBe(false)
@@ -258,6 +261,13 @@ describe('a saved printer whose address moved (KAN-12442)', () => {
     expect(await connectByAddress({ ...o, isCurrent: () => false })).toEqual({ ok: false, why: 'stale' })
     expect(activate).not.toHaveBeenCalled()
     expect(saved()).toEqual([['http://192.168.2.3', undefined]])
+  })
+
+  it('a newer open while it opened: stale, not a failure to report', async () => {
+    at({ '192.168.137.177': says(FERRET) })
+    let current = true
+    activate.mockImplementation(async () => { current = false; return false })
+    expect(await connectByAddress({ ...o, isCurrent: () => current })).toEqual({ ok: false, why: 'stale' })
   })
 
   it('the browser asked and was not told yes', async () => {

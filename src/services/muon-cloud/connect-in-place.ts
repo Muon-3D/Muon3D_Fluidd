@@ -264,29 +264,11 @@ async function tryNetworkRoutes (o: { name: string, label: string, printerId: st
   }
   let blocked = done.why === 'blocked'
   let why = localFailure(o.printerId, done.why)
-  // The name did not resolve although the printer is here (KAN-6283): try its address, before Muon3D and Bluetooth.
-  if (why === 'rebinding') {
-    // As above: a refusal to open on this network carries no Muon3D session, so Muon3D is still tried.
-    const direct = await connectByAddress({ addrs: besideAddrs(o.printerId), label: o.label, printerId: o.printerId })
-      .catch((error: unknown) => {
-        if (permissionRefused(error)) return { ok: false, why: 'failed' } as const
-        throw error
-      })
-    if (direct.ok) {
-      chooseRouteMode(o.printerId, 'auto')
-      clearRelayChoice(o.printerId)
-      return { opened: true, line: null, ask: false }
-    }
-    if (direct.why === 'blocked') {
-      blocked = true
-      why = 'blocked'
-    }
-  }
-  const reason = blocked ? LOCAL_ACCESS_BLOCKED : why === 'rebinding' ? `${REBINDING_LINE} ${REBINDING_FIX}` : null
+  const reason = () => blocked ? LOCAL_ACCESS_BLOCKED : why === 'rebinding' ? `${REBINDING_LINE} ${REBINDING_FIX}` : null
   if (cloudState.printers.some(p => p.id === o.printerId && p.online)) {
     try {
       await activateCloudPrinter(o.printerId)
-      return { opened: true, line: reason, ask: false }
+      return { opened: true, line: reason(), ask: false }
     } catch (error) {
       if (permissionRefused(error)) throw error
     }
@@ -297,8 +279,27 @@ async function tryNetworkRoutes (o: { name: string, label: string, printerId: st
     if (bt === 'opened') return { opened: true, line: null, ask: false }
     if (bt === 'pairing') return { opened: false, line: null, ask: false }
   }
+  // Last, its address (KAN-6283): the name did not resolve although the printer is here, and neither Muon3D nor Bluetooth
+  // carried it. A refusal carries no Muon3D session, so it says nothing of this person.
+  if (why === 'rebinding') {
+    const direct = await connectByAddress({ addrs: besideAddrs(o.printerId), label: o.label, printerId: o.printerId, isCurrent: () => generation === currentOpenGeneration() })
+      .catch((error: unknown) => {
+        if (permissionRefused(error)) return { ok: false, why: 'failed' } as const
+        throw error
+      })
+    if (direct.ok) {
+      chooseRouteMode(o.printerId, 'auto')
+      clearRelayChoice(o.printerId)
+      return { opened: true, line: null, ask: false }
+    }
+    if (direct.why === 'stale') return { opened: false, line: null, ask: false }
+    if (direct.why === 'blocked') {
+      blocked = true
+      why = 'blocked'
+    }
+  }
   if (why === 'elsewhere') return { opened: false, line: NOT_ON_YOUR_NETWORK, ask: false }
-  return { opened: false, line: reason, ask: true }
+  return { opened: false, line: reason(), ask: true }
 }
 
 export { moveSavedTo, MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave }

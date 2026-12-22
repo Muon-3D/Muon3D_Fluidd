@@ -198,6 +198,8 @@ export class RouteLabelHold {
 /** Whether the last status read of a saved printer of this entry failed (https page). */
 function readFailed (e: DirectoryEntry, unread?: Record<string, number>): boolean {
   if (!unread) return false
+  // A printer with only a plain address is marked by its id: two can be saved at one address (KAN-12442).
+  if (e.endpointId && e.endpointId.toLowerCase() in unread) return true
   return (e.saved ?? []).some(s => {
     try { return new URL(s.apiUrl).host in unread } catch { return false }
   })

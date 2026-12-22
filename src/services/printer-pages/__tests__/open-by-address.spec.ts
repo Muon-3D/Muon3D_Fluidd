@@ -21,10 +21,11 @@ const FERRET = 'fe44'.repeat(16)
 const SLUG = 'ferret-80ed'
 const router = { afterEach: vi.fn(), currentRoute: { params: { printer: SLUG } } }
 const byAddress = vi.fn()
+const inPlace = vi.fn()
 const openers = {
   activateLocalPrinter: vi.fn(),
   activateCloudPrinter: vi.fn(),
-  secure: { connectInPlace: vi.fn(), permissionLine: () => null, openFailureLine: () => null, connectByAddress: byAddress, directFailure }
+  secure: { connectInPlace: inPlace, permissionLine: () => null, openFailureLine: () => null, connectByAddress: byAddress, directFailure }
 }
 const saved = (): InstanceConfig => ({ name: 'Ferret · 80ED', apiUrl: 'http://192.168.2.3', socketUrl: 'ws://192.168.2.3/websocket', active: false, endpointId: FERRET, mdnsHost: 'muon-ferret-80ed.local' })
 
@@ -35,6 +36,8 @@ beforeEach(() => {
   openers.activateLocalPrinter.mockReset().mockResolvedValue(true)
   openers.activateCloudPrinter.mockReset().mockResolvedValue(undefined)
   installPrinterPages(router as unknown as VueRouter, openers)
+  inPlace.mockReset().mockResolvedValue({ ok: false, why: 'unreachable' })
+  cloudState.ready = true
   store.state.config.instances = [saved()]
   store.state.config.apiUrl = ''
   cloudState.printers = []
@@ -80,6 +83,59 @@ describe('its page address', () => {
     await openPrinterAt(SLUG)
     expect(openers.activateLocalPrinter).toHaveBeenCalledOnce()
     expect(byAddress).not.toHaveBeenCalled()
+  })
+})
+
+describe('a reload, in order: secure name, Muon3D, and only then the plain address', () => {
+  const LABEL = 'abcdefghijklmnopqrst.muonlan.net'
+  const account = () => { cloudState.printers = [{ id: FERRET, name: 'Ferret · 80ED', online: true, secure_name: LABEL }] as never }
+  const openSaved = () => openPrinterAt(SLUG)
+  beforeEach(() => {
+    rememberByAddress(FERRET, '192.168.2.3')
+    // Signed out as far as the address in the bar knows: the saved entry is what it opens.
+    discoveryState.cloud = [{ printerId: FERRET, name: 'Ferret · 80ED', model: 'M1', linked: true, localAddrs: ['192.168.137.177'], secureName: LABEL }]
+  })
+
+  it('the secure name is tried again, though the plain address was used last', async () => {
+    inPlace.mockResolvedValue({ ok: true })
+    expect(await openSaved()).toBe(true)
+    expect(inPlace).toHaveBeenCalledWith(expect.objectContaining({ name: LABEL }))
+    expect(byAddress).not.toHaveBeenCalled()
+  })
+
+  it('the name blocked and the account loading late: waits for it, and Muon3D carries it', async () => {
+    cloudState.ready = false
+    const opening = openSaved()
+    await new Promise(resolve => setTimeout(resolve, 5))
+    expect(byAddress).not.toHaveBeenCalled()
+    account()
+    cloudState.ready = true
+    expect(await opening).toBe(true)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(FERRET)
+    expect(byAddress).not.toHaveBeenCalled()
+  })
+
+  it('neither works: the plain address, last', async () => {
+    cloudState.ready = false
+    const opening = openSaved()
+    await new Promise(resolve => setTimeout(resolve, 5))
+    account()
+    openers.activateCloudPrinter.mockRejectedValue(new Error('no relay'))
+    cloudState.ready = true
+    expect(await opening).toBe(true)
+    expect(openers.activateCloudPrinter.mock.invocationCallOrder[0]).toBeLessThan(byAddress.mock.invocationCallOrder[0])
+  })
+
+  it('refused with the person\'s own session: that is the answer, and no plain address after it', async () => {
+    cloudState.ready = false
+    const opening = openSaved()
+    await new Promise(resolve => setTimeout(resolve, 5))
+    account()
+    openers.activateCloudPrinter.mockRejectedValue({ status: 403 })
+    cloudState.ready = true
+    expect(await opening).toBe(false)
+    expect(byAddress).not.toHaveBeenCalled()
+    expect(printerPagesState.refused).toEqual({ slug: SLUG, printerId: FERRET })
   })
 })
 

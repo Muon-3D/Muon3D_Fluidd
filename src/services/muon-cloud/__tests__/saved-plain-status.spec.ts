@@ -12,6 +12,7 @@ vi.mock('../api', () => ({ cloudApi: { nearby: vi.fn(async () => nearby) } }))
 const { discoveryState, lookForPrinters, refreshKnownPrinters } = await import('../discovery')
 const { savedUpdates } = await import('../directory')
 const { directHttp } = await import('../ways-in')
+const { registerAccountHolds } = await import('../endpoint-hooks')
 
 let round = 0
 let id = ''
@@ -83,7 +84,28 @@ describe('a saved printer with a stale plain address and no secure name', () => 
     await lookForPrinters()
     expect(discoveryState.found).toEqual([])
     expect(asked.filter(a => !a.endsWith('/server/muon/identity'))).toEqual([])
-    expect(Object.keys(discoveryState.unread)).toEqual(['192.168.2.3'])
+    expect(Object.keys(discoveryState.unread)).toEqual([id])
+  })
+
+  it('two printers saved at one address are two: the one found is read, the other is marked, and neither hides the other', async () => {
+    const other = { ...ferret(), name: 'Cutter 1a2b', endpointId: `ff${id.slice(2)}` }
+    instances.list = [ferret(), other]
+    await lookForPrinters()
+    expect(discoveryState.found.map(p => p.endpointId)).toEqual([id])
+    expect(Object.keys(discoveryState.unread)).toEqual([other.endpointId])
+  })
+
+  it('a printer of the account is left to Muon3D', async () => {
+    const stop = registerAccountHolds(async held => held === id)
+    await lookForPrinters()
+    stop()
+    expect(asked).toEqual([])
+  })
+
+  it('one also saved at its secure name is left to that name', async () => {
+    instances.list = [ferret(), { ...ferret(), apiUrl: 'https://zjojhyrfupejxhzzjsuw.muonlan.net', active: true }]
+    await lookForPrinters()
+    expect(asked).toEqual([])
   })
 
   it('one with a secure name beside this browser is left to that name: nothing is asked over http (KAN-9478)', async () => {

@@ -1,7 +1,6 @@
 import Vue from 'vue'
 import { permissionRefused } from '@/services/managed-transport/refusal'
 import { localSession } from '@/services/muon-cloud/local-session'
-import { connectedByAddress } from '@/services/muon-cloud/direct-address-state'
 import store from './store'
 import { consola } from 'consola'
 import { Globals } from './globals'
@@ -21,10 +20,6 @@ import { isManagedApiUrl } from './services/muon-cloud/origin'
 import { activeSlug, correctAddress, isActiveSlug, learnActiveIdentity } from './services/printer-pages'
 import { configureModelsTransport } from './services/library/transport'
 import { ownEndpoint } from './util/own-endpoint'
-import { rememberByAddress } from './services/muon-cloud/direct-address-state'
-import { findById, localNetworkPermission, mdnsHostFor } from './services/muon-cloud/discovery'
-import { plainWays } from './services/muon-cloud/known-addresses'
-import { lnaSupported, plainUrl } from './services/muon-cloud/ways-in'
 
 export { ownEndpoint }
 
@@ -113,10 +108,6 @@ export const startingPrinter = async (
   return ownApi
 }
 
-const hostnameOf = (url: string): string | null => {
-  try { return new URL(url).hostname } catch { return null }
-}
-
 /**
  * KAN-7615: a hosted page (control.muon3d.com) is not a printer, yet a saved
  * entry whose address is that page's own origin could still be restored: it
@@ -139,26 +130,6 @@ export const withoutOwnOrigin = (
   })
 }
 
-/**
- * KAN-12442: a printer this browser opened by its plain address, on a reload of the https page. The address may have
- * moved since, or be another printer's by now (KAN-9809), so the printer is asked who it is at every way in known,
- * and the saved entry follows it. Null when only another printer answered: it is never started on in its place.
- * A browser that has not granted local network access, or a printer that answers nowhere, starts as before.
- */
-export const whereItIsNow = async (saved: InstanceConfig, instances: InstanceConfig[]): Promise<InstanceConfig | null> => {
-  const id = saved.endpointId
-  if (!id || document.location.protocol !== 'https:' || !/^http:/i.test(saved.apiUrl) || !lnaSupported()) return saved
-  if (await localNetworkPermission() !== 'granted') return saved
-  const { found, others } = await findById(plainWays({ id, saved: [saved] }), id)
-  if (!found) return others.length ? null : saved
-  const mdnsHost = mdnsHostFor(found.identity)
-  if (plainUrl(found.host) === saved.apiUrl && (!mdnsHost || mdnsHost === saved.mdnsHost)) return saved
-  Object.assign(saved, Vue.$filters.getApiUrls(plainUrl(found.host)), mdnsHost ? { mdnsHost } : {})
-  localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
-  rememberByAddress(id, found.host)
-  return saved
-}
-
 export const getApiConfig = async (hostConfig: HostConfig): Promise<ApiConfig | InstanceConfig> => {
   // Local storage load
   if (Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage) {
@@ -169,13 +140,11 @@ export const getApiConfig = async (hostConfig: HostConfig): Promise<ApiConfig | 
     }
     if (instances && instances.length) {
       for (const config of instances) {
-        // I-133: a saved plain-http printer is never connected by itself from the
-        // https site (mixed content drops the lock). It opens on a click, except the one this browser connected by
-        // address (its secure name did not resolve): a reload reconnects the same way.
-        if (config.active && !(document.location.protocol === 'https:' && /^http:/i.test(config.apiUrl) && !connectedByAddress(config.endpointId, hostnameOf(config.apiUrl)))) {
+        // I-133: a saved plain-http printer is never started on from the https site. Its page opens it (printer-pages),
+        // by the best way there is now: its secure name and Muon3D are asked first, on every reload (KAN-12442).
+        if (config.active && !(document.location.protocol === 'https:' && /^http:/i.test(config.apiUrl))) {
           consola.debug('API Config from Local Storage', config)
-          const now = await whereItIsNow(config, instances)
-          if (now) return startingPrinter(now, ownEndpoint(hostConfig))
+          return startingPrinter(config, ownEndpoint(hostConfig))
         }
       }
     }
