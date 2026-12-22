@@ -271,9 +271,11 @@ function startApp () {
 
         // KAN-12618: the printer's own address refused the page's first request, which carried no Muon3D session: that is
         // no "no access". The account's printers are known now, so it is tried at once when the account holds it online.
+        // A printer held on "Connect locally" is never moved onto Muon3D by a reload (KAN-12442).
         if (config.localRefusal) {
           const id = loadedId ?? await connectedEndpointId()
-          await tryAccountAfterLocalRefusal({ printerId: id, apiUrl: config.apiConfig.apiUrl, isCurrent: () => currentOpenGeneration() === loadGeneration })
+          const { routeMode } = await import('./services/muon-cloud/route-choice')
+          if (!(id && routeMode(id) === 'lan')) await tryAccountAfterLocalRefusal({ printerId: id, apiUrl: config.apiConfig.apiUrl, isCurrent: () => currentOpenGeneration() === loadGeneration })
         }
 
         const wanted = router.currentRoute.params.printer

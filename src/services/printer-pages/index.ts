@@ -436,6 +436,13 @@ export async function retryOverSecureName (instance: InstanceConfig | null | und
 /** How long the service's nearby list gets to name a secure name for a printer never opened here by one. */
 export const NEARBY_WAIT_PLAIN_MS = 1500
 
+/** The page's line for a printer held on "Connect locally" that this network's printer would not open for (no session was carried). */
+function stayedLocal (label: string, slug: string): false {
+  printerPagesState.reason = `${label} did not accept this browser on your own network. It stays on this network, as you chose; choose Auto or Muon3D to reach it through your account.`
+  printerPagesState.notOpened = { slug, line: printerPagesState.reason, page: null, ask: false }
+  return false
+}
+
 /** Whether the person picked "Connect locally" for this printer in this tab. */
 function heldLocal (id: string | null | undefined): boolean {
   return !!id && routeMode(id) === 'lan'
@@ -551,7 +558,9 @@ async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean
     })
   } catch (error) {
     // As over the secure name: that request carried no Muon3D session, and the account may still hold it (KAN-12490).
-    if (!localRefusal(error) || heldLocal(id)) throw error
+    if (!localRefusal(error)) throw error
+    // Held on "Connect locally": it stays on this network, and says so. That refusal carried no session: not "no access".
+    if (heldLocal(id)) return isCurrent() ? stayedLocal(instance.name, slug) : 'stale'
     return await openViaAccount(id, isCurrent)
   }
   if (result.ok) {
@@ -688,7 +697,7 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
       // Held on "Connect locally": this network's other ways in, or it says why not. Not Muon3D (KAN-12442).
       if (heldLocal(target.printerId) && isCurrent()) {
         // The printer refused the sessionless request over its secure name: it would refuse a plain one the same.
-        if (viaName === 'refused') return false
+        if (viaName === 'refused') return stayedLocal(label, target.slug)
         // The plain address is unencrypted: only on a click, or where this browser opened the printer that way before.
         // A choice that only ever used the secure name waits for the click, as a saved plain printer does.
         if (!clicked && !connectedByAnyAddress(target.printerId)) {

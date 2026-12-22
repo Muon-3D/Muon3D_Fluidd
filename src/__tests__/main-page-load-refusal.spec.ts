@@ -11,6 +11,7 @@ const boot = vi.hoisted(() => ({
   tryAccount: vi.fn(async () => true),
   endpoint: vi.fn(async () => null as string | null),
   gen: { value: 5 },
+  held: new Set<string>(),
   check: vi.fn(() => new Promise<void>(() => {})),
   start: vi.fn(async () => {}),
   initCloud: vi.fn(async () => null),
@@ -37,6 +38,7 @@ vi.mock('@/App.vue', () => ({ default: {} }))
 vi.mock('@/router', () => ({ default: { onReady: (fn: () => Promise<void>) => { boot.ready = fn }, currentRoute: { name: 'Printers', params: {} }, replace: vi.fn(async () => {}) } }))
 vi.mock('@/store', () => ({ default: { commit: vi.fn(), state: { config: { apiUrl: 'http://192.168.1.9' } } } }))
 vi.mock('@/services/muon-cloud/account-fallback', () => ({ tryAccountAfterLocalRefusal: boot.tryAccount }))
+vi.mock('@/services/muon-cloud/route-choice', () => ({ routeMode: (id: string) => boot.held.has(id) ? 'lan' : 'auto' }))
 vi.mock('@/services/people-access/identity', () => ({ connectedEndpointId: boot.endpoint }))
 vi.mock('@/services/printer-pages/generation', () => ({ currentOpenGeneration: () => boot.gen.value, noteOpenStarted: () => ++boot.gen.value }))
 vi.mock('@/plugins/i18n', () => ({ default: {} }))
@@ -76,6 +78,7 @@ beforeEach(() => {
   vi.resetModules()
   vi.clearAllMocks()
   boot.ready = null
+  boot.held.clear()
   boot.appInit.mockResolvedValue({ apiConfig: { socketUrl: '', apiUrl: 'http://192.168.1.9', endpointId: 'ead9ead9' }, localRefusal: true })
 })
 
@@ -106,6 +109,13 @@ it('is no longer current once another open began', async () => {
 
 it('does not touch the account when nothing was refused', async () => {
   boot.appInit.mockResolvedValue({ apiConfig: { socketUrl: '', apiUrl: 'http://192.168.1.9' }, localRefusal: false })
+  await load()
+  expect(boot.tryAccount).not.toHaveBeenCalled()
+})
+
+// A choice of "Connect locally" is held: a reload never moves it onto Muon3D (KAN-12442).
+it('leaves a printer held on "Connect locally" where it is: the account is not tried', async () => {
+  boot.held.add('ead9ead9')
   await load()
   expect(boot.tryAccount).not.toHaveBeenCalled()
 })

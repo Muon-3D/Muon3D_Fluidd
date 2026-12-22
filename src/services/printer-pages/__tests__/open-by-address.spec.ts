@@ -218,6 +218,19 @@ describe('"Connect locally", picked and held', () => {
     expect(await openPrinterAt(SLUG, true)).toBe(false)
     expect(byAddress).not.toHaveBeenCalled()
     expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
+    // Not "Opening" for ever, and not "no access" either: the refusal carried no Muon3D session.
+    expect(printerPagesState.notOpened).toMatchObject({ slug: SLUG, ask: false })
+    expect(printerPagesState.refused).toBeNull()
+  })
+
+  // Opus read: the same sessionless refusal at the plain address must not read as "no access" either.
+  it('a refusal at the plain address says where it stayed; it is not "no access", and it does not move to Muon3D', async () => {
+    printerPagesState.refused = null
+    byAddress.mockRejectedValue({ status: 403 })
+    expect(await openPrinterAt(SLUG, true)).toBe(false)
+    expect(printerPagesState.refused).toBeNull()
+    expect(printerPagesState.notOpened).toMatchObject({ slug: SLUG, ask: false })
+    expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
   })
 
   it('and says why when it is not here, instead of moving', async () => {
