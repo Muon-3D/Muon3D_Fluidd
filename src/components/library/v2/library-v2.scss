@@ -797,6 +797,18 @@
   .mlib-btn { margin-top: 8px; }
 }
 
+.mstate-promise {
+  max-width: 620px;
+  margin: 10px 0 14px;
+  padding-left: 20px;
+  color: var(--m3d-text);
+  font-size: var(--m3d-text-sm);
+  line-height: 1.5;
+  text-align: left;
+
+  li + li { margin-top: 6px; }
+}
+
 .mstate-callout {
   display: flex;
   align-items: center;

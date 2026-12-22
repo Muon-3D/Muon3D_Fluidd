@@ -6,8 +6,9 @@ import Slice, { CROSS_ORIGIN_SANDBOX } from '../Slice.vue'
 import { resetSlicerProbe } from '@/services/slicer-bridge/slicerUrl'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
 import type { ConfirmRequest } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
-import { resetLibrary } from '@/services/library/store'
 import * as preprint from '@/services/jobs/preprint'
+import { libraryPromise } from '@/services/library/promise'
+import { libraryState, resetLibrary } from '@/services/library/store'
 
 const EMBED_HTML = '<!doctype html><html><head><meta name="muon3d-embed-hosts" content="\'self\'" /><title>Muon3D Slicer</title></head></html>'
 const FLUIDD_HTML = '<!doctype html><html><head><title>Fluidd</title></head><body><div id="app"></div></body></html>'
@@ -311,6 +312,29 @@ describe('Slice', () => {
     resetLibrary('someone')
     await vm.$nextTick()
     expect(sent).toHaveBeenCalledWith(expect.objectContaining({ signedIn: true, enabled: false }))
+    resetLibrary(null)
+    wrapper.destroy()
+  })
+
+  it.each([
+    ['no promise to a slicer whose card cannot show the words', ['library'], false],
+    ['the whole promise to one that says it shows them', ['library', 'library.words'], true]
+  ])('sends %s (KAN-12605)', async (_name, features, given) => {
+    const wrapper = await mountSlice(undefined, { attachTo: document.body })
+    const vm = wrapper.vm as any
+    const frame = wrapper.find('iframe').element as HTMLIFrameElement
+    vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation((() => {}) as never)
+    window.dispatchEvent(new MessageEvent('message', {
+      source: frame.contentWindow,
+      origin: window.location.origin,
+      data: { protocol: 'printer-bridge', type: 'hello', versions: [1], app: 'muon3d-slicer', appVersion: '0.6.0', nonce: '0'.repeat(32), features }
+    }))
+    const sent = vi.spyOn(vm.host.bridge, 'libraryStatus')
+    resetLibrary('someone')
+    Object.assign(libraryState, { checked: true, promiseVersion: '2026-10-13' })
+    await vm.$nextTick()
+    const last = sent.mock.calls.at(-1)?.[0] as { promise: { version: string, summary: string } | null }
+    expect(last.promise).toEqual(given ? expect.objectContaining({ version: '2026-10-13', summary: libraryPromise('2026-10-13')?.summary }) : null)
     resetLibrary(null)
     wrapper.destroy()
   })

@@ -111,7 +111,7 @@ import type { ConfirmAnswer, ConfirmRequest } from '@/services/slicer-bridge/ven
 import { printerError } from '@/services/slicer-bridge/vendor/printer-client/errors/kinds'
 import { cancelledError } from '@/services/slicer-bridge/vendor/printer-client/errors/parse'
 import { LIBRARY_URL } from '@/services/suite/products'
-import { createFluiddLibrary } from '@/services/slicer-bridge/library'
+import { createFluiddLibrary, showsPromiseWords, slicerLibraryStatus } from '@/services/slicer-bridge/library'
 import { createFluiddAccount } from '@/services/slicer-bridge/account'
 import { addModelText, handOverModels, heldModels, heldPreparation, sliceYourselfText, type Preparation } from '@/services/slicer-bridge/handover'
 import { sendPrepared } from '@/services/slicer-bridge/prepared'
@@ -370,7 +370,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
       look: this.readLook(),
       setup: (key) => (key === this.host?.printer()?.key ? this.currentSetup : null),
       onMaterial: (key, material) => { if (key === this.host?.printer()?.key) this.takeMaterial(material) },
-      library: createFluiddLibrary({ browse: () => { window.open(LIBRARY_URL, '_blank', 'noopener,noreferrer') } }),
+      library: createFluiddLibrary({ showsWords: () => showsPromiseWords(this.host?.bridge.clientFeatures), browse: () => { window.open(LIBRARY_URL, '_blank', 'noopener,noreferrer') } }),
       account: createFluiddAccount(),
       hostVersion: String(import.meta.env.VERSION ?? ''),
       onState: (state) => { this.dirty = state.dirty === true },
@@ -394,7 +394,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
       this.setupFrame = requestAnimationFrame(() => this.host?.bridge.setupChanged())
     })
     // library.status whenever sign-in, consent or the preferences change.
-    this.$watch(() => JSON.stringify(libraryStatus()), () => this.host?.bridge.libraryStatus(libraryStatus()))
+    this.$watch(() => JSON.stringify(libraryStatus()), () => this.host?.bridge.libraryStatus(slicerLibraryStatus(showsPromiseWords(this.host.bridge.clientFeatures))))
     this.$watch(() => this.routeQuery.library, () => this.openFromLibrary())
     this.watchFeatures()
   }
