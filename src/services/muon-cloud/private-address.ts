@@ -24,3 +24,11 @@ function privateV6 (a: string): boolean {
 export function isPrivateAddress (a: unknown): a is string {
   return typeof a === 'string' && (privateV4(a) || privateV6(a))
 }
+
+/** The subnet an M1's own hotspot hands out (NetworkManager's shared mode). */
+const OWN_HOTSPOT = /^10\.42\.0\.\d+$/
+
+/** Whether `host` is an address on an M1's own hotspot. */
+export function isOwnHotspot (host: string | null | undefined): boolean {
+  return !!host && OWN_HOTSPOT.test(host)
+}

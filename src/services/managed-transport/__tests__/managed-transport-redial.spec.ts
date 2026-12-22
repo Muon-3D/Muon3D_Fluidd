@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ManagedIrohPrinterTransport } from '../index'
 import { MAX_FLAP_DELAY_MS, REGRANT_AFTER_MS, REGRANT_WAIT_MS, STABLE_AFTER_MS } from '../managedIrohTransport'
+import { RequestExpired } from '../types'
 import type { AuthorizedManagedRelaySession, ManagedIrohRelay } from '../index'
 
 function session (id: string): AuthorizedManagedRelaySession {
@@ -456,5 +457,61 @@ describe('ManagedIrohPrinterTransport re-dialling', () => {
       await settle(transport.fetch('/server/info'))
       expect(dials[dials.length - 1] - droppedAt).toBeLessThanOrEqual(1000)
     })
+  })
+})
+
+describe('a request that must not arrive late (KAN-12607)', () => {
+  const setup = () => {
+    const log: string[] = []
+    const shared = relay('shared', log)
+    const fetch = vi.fn((_path: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+    }))
+    shared.fetch = fetch
+    let up: () => void = () => {}
+    const openRelay = vi.fn(() => new Promise<ManagedIrohRelay>(resolve => { up = () => resolve(shared) }))
+    const transport = new ManagedIrohPrinterTransport({ authorizedSession: session('grant'), createEndpoint: async () => ({ openRelay, close () {} }) })
+    return { transport, log, fetch, up: () => up() }
+  }
+  const stop = (transport: ManagedIrohPrinterTransport, signal: AbortSignal) => transport.fetch('/printer/emergency_stop', { method: 'POST', signal })
+
+  it('takes the connection it was sent on down with it, so it is not delivered when the path returns', async () => {
+    const { transport, log, fetch, up } = setup()
+    const abort = new AbortController()
+    const sent = stop(transport, abort.signal)
+    await vi.advanceTimersByTimeAsync(0)
+    up()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledOnce()
+    abort.abort(new RequestExpired())
+    await expect(sent).rejects.toBeInstanceOf(RequestExpired)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(log).toContain('shared:close')
+  })
+
+  it('is never sent when the connection comes up too late, and that connection is kept', async () => {
+    const { transport, log, fetch, up } = setup()
+    const abort = new AbortController()
+    const sent = stop(transport, abort.signal)
+    const refused = expect(sent).rejects.toBeInstanceOf(RequestExpired)
+    await vi.advanceTimersByTimeAsync(0)
+    abort.abort(new RequestExpired())
+    up()
+    await refused
+    expect(fetch).not.toHaveBeenCalled()
+    expect(log).not.toContain('shared:close')
+  })
+
+  it('any other cancelled request still leaves the shared connection alone', async () => {
+    const { transport, log, up } = setup()
+    const abort = new AbortController()
+    const sent = stop(transport, abort.signal)
+    const cancelled = expect(sent).rejects.toBeDefined()
+    await vi.advanceTimersByTimeAsync(0)
+    up()
+    await vi.advanceTimersByTimeAsync(0)
+    abort.abort()
+    await cancelled
+    expect(log).not.toContain('shared:close')
   })
 })

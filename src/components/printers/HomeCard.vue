@@ -64,7 +64,7 @@
           :facts="facts"
           :printer-key="tile.key"
           :hotspot-route="hotspotRoute"
-          :hide-offline-label="offline"
+          :hide-offline-label="offline || tile.state === 'here'"
           @connect="connectIcon"
         />
       </div>
@@ -167,6 +167,7 @@ import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
 import { cloudControlBlocked, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
+import { hasLiveLocalEvidence, offlineForBrowser } from '@/services/muon-cloud/local-presence'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
@@ -206,14 +207,21 @@ function homeCardPath (entry: DirectoryEntry) {
 function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, eager: boolean, newlyFound: boolean) {
   const entry = tile.entry
   const status = entry.cloud && cloudState.status[entry.cloud.id]
-  const offline = tile.state === 'offline' || (!online && !!entry.cloud && entry.active !== 'local' && !entry.lan?.health?.status?.reachable)
+  // Offline wins over "On this network" only when nothing local answers (local-presence.ts); the same rule the page counts by.
+  const offline = tile.state === 'offline' || offlineForBrowser(entry, online)
   const noAccess = !!entry.cloud && entry.active !== 'local' && status?.error === 'refused'
   const connectionFacts = buildConnectionFacts(entry, { signedIn, status })
   const facts = { ...connectionFacts }
   // Hosted Control can offer a secure LAN name even without a discovered host.
-  if (!connectionFacts.onThisNetwork && localRouteOf(entry).kind === 'secure') connectionFacts.onThisNetwork = true
+  // That name is only evidence while a probe or the service's recent list says this browser is beside the printer.
+  if (!connectionFacts.onThisNetwork && localRouteOf(entry).kind === 'secure' && (!!entry.beside || hasLiveLocalEvidence(entry))) connectionFacts.onThisNetwork = true
   const live = liveRouteOf(entry)
-  if (offline) Object.assign(facts, { active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false })
+  if (offline) {
+    // The Connection menu reads connectionFacts: an Offline card offers no live relay or network route there either.
+    const none = { active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false }
+    Object.assign(facts, none)
+    Object.assign(connectionFacts, none)
+  }
   const menuContext: HomeCardMenuContext = {
     kind: facts.shared ? 'shared' : entry.section === 'found' ? 'found' : facts.bluetoothPaired && !entry.host && !facts.linkedMine ? 'bt-only' : 'own',
     state: offline || noAccess

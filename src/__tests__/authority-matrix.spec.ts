@@ -1,4 +1,5 @@
-import { canStop, confirmViewerStop, refreshStopAccess, stopAccess, stopRouteChanged, viewerStopAllowed } from '@/services/recovery/viewer-stop'
+import StateMixin from '@/mixins/state'
+import { useStopRoutes } from '@/services/control/emergency-stop'
 import Vue from 'vue'
 import { mount, shallowMount, type Wrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +19,7 @@ import { activePrintTile, mountPrintingNow, pressShiftP } from './printers-autho
 
 const socket = vi.hoisted(() => ({
   printerGcodeScript: vi.fn(),
+  printerEmergencyStop: vi.fn().mockResolvedValue({ result: 'ok' }),
   printerPrintPause: vi.fn(),
   printerPrintCancel: vi.fn(),
   serverJobQueueStart: vi.fn(),
@@ -294,40 +296,34 @@ describe('Control authority matrix: printers tile card Pause/Resume (flag off)',
   }
 })
 
-describe('Emergency stop by grant and current path', () => {
-  it('discards a local confirmation overtaken by a relay event on this printer', async () => {
-    const previous = Vue.$httpClient
-    const local = { data: { current_path: 'local', viewer_estop_local: true } }
-    const get = vi.fn().mockResolvedValue(local)
-    Vue.$httpClient = { get } as unknown as typeof Vue.$httpClient
-    try {
-      await refreshStopAccess(true, true, 'Oak')
-      expect(await confirmViewerStop()).toBe(true)
-      await stopRouteChanged('other')
-      expect(get).toHaveBeenCalledTimes(2)
-      let finish!: (response: typeof local) => void
-      get.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-        .mockResolvedValueOnce({ data: { ...local.data, current_path: 'relay' } })
-      const pending = confirmViewerStop()
-      await stopRouteChanged('oak')
-      finish(local)
-      expect(await pending).toBe(false)
-      expect(stopAccess.allowed).toBe(false)
-      expect(get).toHaveBeenCalledTimes(4)
-    } finally {
-      Vue.$httpClient = previous
-      await refreshStopAccess(false, false)
-    }
+describe('Emergency stop for anyone with access, on every route (KAN-12440)', () => {
+  const store = (connected: boolean) => ({
+    state: { config: { apiUrl: 'https://muon-cloud.invalid' } },
+    getters: { 'socket/getConnectionState': connected, 'socket/getApiConnected': connected, 'auth/getAuthenticated': connected, 'printer/getKlippyReady': connected }
+  })
+
+  afterEach(() => {
+    printerTransportBinding.remote = false
+    cloudState.printers = []
+    cloudState.activePrinterId = null
   })
 
   for (const role of ['viewer', 'operator', 'owner', 'support']) {
-    for (const path of ['local', 'ble', 'relay', 'direct_wan', undefined]) {
-      it(`${role} on ${path}`, () => {
-        for (const enabled of [false, true]) {
-          const allowed = viewerStopAllowed({ current_path: path, viewer_estop_local: enabled })
-          expect(canStop(role === 'viewer', allowed)).toBe(role !== 'viewer' || (enabled && (path === 'local' || path === 'ble')))
-        }
-      })
-    }
+    it(`${role} may stop a printer whatever the route, connected or not`, () => {
+      printerTransportBinding.remote = true
+      cloudState.activePrinterId = 'oak'
+      cloudState.printers = [{ id: 'oak', name: 'Oak', role }] as never
+      // The route (relay, direct WAN, Bluetooth, hotspot, .local, LAN) and nearby_estop are not inputs.
+      // Nor is a lost connection: the stop then goes every other way there is (KAN-12607).
+      for (const connected of [true, false]) {
+        socket.printerEmergencyStop.mockClear()
+        useStopRoutes({ connected: () => ({ id: 'oak' }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'this' }), ways: () => [] })
+        const w = shallowMount({ extends: StateMixin, render: (h: any) => h('div') } as never, { mocks: { $store: store(connected) } })
+        ;(w.vm as unknown as StateMixin).emergencyStop()
+        expect(socket.printerEmergencyStop, `connected ${connected}`).toHaveBeenCalledOnce()
+        useStopRoutes(null)
+        w.destroy()
+      }
+    })
   }
 })

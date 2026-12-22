@@ -43,7 +43,7 @@ import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { forgetSecureReach } from '@/services/secure-origin/hosted'
 import { mayDialBluetooth, noteBluetoothFailure, noteBluetoothSuccess } from '@/services/muon-ble/retry'
 import { requestRefused } from '@/services/managed-transport/refusal'
-import { cloudRouteOpen, NO_CLOUD_ROUTE, onEndpointRebound, registerCloudRouteGate, registerRelaySessionCheck } from './endpoint-hooks'
+import { cloudRouteOpen, NO_CLOUD_ROUTE, onEndpointRebound, registerAccountHolds, registerCloudRouteGate, registerRelaySessionCheck } from './endpoint-hooks'
 import { ENDED_KEY, reconnectIfTokenChanged, sessionStreamAvailable, startSessionStream, stopSessionStream } from './session-events'
 import { forgetSignedOut, noteSignedOut, scopeOfReason } from '@/services/account/signed-out-note'
 
@@ -198,6 +198,11 @@ export function requestAccess (printerId: string): Promise<AccessHandoff> {
   return pending
 }
 
+/** A grant for one emergency stop (KAN-12607). Asked for on its own, so that the ask ends with the stop. */
+export function accessForStop (printerId: string, signal: AbortSignal): Promise<AccessHandoff> {
+  return askConsole(printerId, signal)
+}
+
 /**
  * How long a Bluetooth open waits for the console's grant before going on
  * without it (KAN-1253), when the console does not call the printer online.
@@ -302,6 +307,25 @@ function accountMayHavePrinter (printerId: string): boolean {
 registerCloudRouteGate(accountMayHavePrinter)
 
 /** Require a relay read and, after a Bluetooth drop (SPEC 21.12), a read newer than the drop. */
+/** The longest anything waits for the account's printers before it goes on without them (KAN-12442). */
+const ACCOUNT_WAIT_MS = 5000
+const accountWatcher = new Vue()
+
+/** Resolves once the account's printers are known, or there is no account, or after `ms`. */
+export function accountKnown (ms = ACCOUNT_WAIT_MS): Promise<void> {
+  if (cloudState.ready) return Promise.resolve()
+  return new Promise(resolve => {
+    const done = () => { stop(); clearTimeout(timer); resolve() }
+    const stop = accountWatcher.$watch(() => cloudState.ready, ready => { if (ready) done() })
+    const timer = setTimeout(done, ms)
+  })
+}
+
+registerAccountHolds(async printerId => {
+  await accountKnown()
+  return cloudState.printers.some(p => p.id.toLowerCase() === printerId.toLowerCase())
+})
+
 registerRelaySessionCheck((printerId, sinceMs) => {
   const status = cloudState.status
   const fresh = (entry: PrinterStatus | undefined) =>
@@ -438,6 +462,11 @@ async function pollOne (printer: CloudPrinter) {
   } finally {
     if (!signal.aborted) polling.delete(printer.id)
   }
+}
+
+/** The connection already held to a printer, or null. Never opens one. */
+export function heldConnection (printerId: string): Promise<PrinterTransport> | null {
+  return statusConnections.get(printerId) ?? null
 }
 
 /** A connection to a cloud printer for anything besides status, such as file reads. */

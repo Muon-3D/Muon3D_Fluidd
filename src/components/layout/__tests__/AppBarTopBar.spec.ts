@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
-import { stopAccess } from '@/services/recovery/viewer-stop'
 import AppBar from '../AppBar.vue'
 
 vi.mock('@/services/flags', () => ({
@@ -69,27 +68,32 @@ describe('the top bar', () => {
     expect(w.find('[data-tid="estop"]').attributes('disabled')).toBeUndefined()
   })
 
-  it.each([true, false])('only shows the viewer stop on an allowed route (phone %s)', async phone => {
-    stopAccess.viewer = true
-    stopAccess.allowed = false
+  it.each([true, false])('shows the stop to everyone with access, whatever the role or route (phone %s)', phone => {
     const w = bar({ phone: () => phone })
     try {
-      expect(w.find('[data-tid="estop"]').exists()).toBe(false)
-      stopAccess.allowed = true
-      await w.vm.$nextTick()
       expect(w.find('[data-tid="estop"]').exists()).toBe(true)
+      expect(w.find('[data-tid="estop"]').attributes('disabled')).toBeUndefined()
     } finally {
       w.destroy()
-      stopAccess.viewer = false
-      stopAccess.allowed = false
     }
   })
 
-  it('keeps the E-STOP in the bar, greyed, when the printer cannot be reached', () => {
-    const w = bar({ socketConnected: () => false })
+  it.each([true, false])('keeps the E-STOP usable when the connection is lost: the press goes another way (KAN-12607, phone %s)', phone => {
+    const w = bar({ phone: () => phone, socketConnected: () => false, klippyReady: () => false })
     const stop = w.find('[data-tid="estop"]')
     expect(stop.exists()).toBe(true)
-    expect(stop.attributes('disabled')).toBeDefined()
+    expect(stop.attributes('disabled')).toBeUndefined()
+  })
+
+  const states: Array<[string, Record<string, () => unknown>]> = [
+    ['Klipper is shut down', { klippyReady: () => false, klippyState: () => 'Shutdown' }],
+    ['nobody is signed in to it', { authenticated: () => false }],
+    ['another printer is opening, and this state is still the last one\'s', { klippyReady: () => false, klippyState: () => 'Error', socketConnected: () => true }]
+  ]
+  it.each(states)('never greys the E-STOP: %s', (_why, state) => {
+    for (const phone of [true, false]) {
+      expect(bar({ phone: () => phone, ...state }).find('[data-tid="estop"]').attributes('disabled')).toBeUndefined()
+    }
   })
 
   it('has neither on a page with no printer', () => {

@@ -259,9 +259,8 @@
           :key="tile.key"
           :name="tile.name"
           :printer-key="tile.key"
-          :asked="requests[tile.entry.endpointId ?? ''] === 'asked'"
-          :busy="requests[tile.entry.endpointId ?? ''] === 'sending'"
-          @ask="$emit('request-access', tile)"
+          :printer-id="tile.entry.endpointId"
+          @sign-in="$emit('sign-in')"
         />
       </div>
       <found-list
@@ -561,9 +560,6 @@ export default class PrinterTileGrid extends Vue {
   get homeCardsOn (): boolean {
     return this.homeGrid && !this.isPick
   }
-
-  @Prop({ type: Object, default: () => ({}) })
-  readonly requests!: Record<string, string>
 
   get lockedTiles () {
     return this.isPick ? [] : this.foundShown.filter(tile => tile.entry.beside?.access === 'locked')

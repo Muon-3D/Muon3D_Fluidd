@@ -16,7 +16,6 @@ import type {
 } from '@/services/managed-transport'
 import { backgroundBluetoothFor, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
 import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFileSize, isLongBluetoothUpload, watchBluetoothUpload } from '@/services/muon-ble/upload'
-import { stopRouteChanged } from '@/services/recovery/viewer-stop'
 import { EventBus } from '@/eventBus'
 import { pinnedBluetoothError } from '@/services/muon-ble/refusal'
 import { CloudError, INSECURE_ORIGIN_MESSAGE, cloudBaseUrl, cloudSessionAllowed, cloudTokensPersist } from './api'
@@ -56,7 +55,6 @@ interface WasmSocket {
 }
 
 interface WasmPrinter {
-  nextRouteEvent? (): Promise<unknown>;
   printerId (): string;
   /** SEC-7's comparison value of this connection, "F6Q TDH" (muon-link#33 on). */
   comparison? (): string;
@@ -368,20 +366,6 @@ export class IrohPrinter implements ManagedIrohRelay {
 
   constructor (printer: WasmPrinter) {
     this.printer = printer
-    if (printer.nextRouteEvent) this.watchRoutes()
-  }
-
-  private async watchRoutes () {
-    const id = this.printer.printerId()
-    try {
-      while (!this.ended && this.printer.nextRouteEvent) {
-        await this.printer.nextRouteEvent()
-        if (!this.ended) stopRouteChanged(id)
-      }
-    } catch {
-      // The route stream ends with its session.
-      if (!this.ended) stopRouteChanged(id, false)
-    }
   }
 
   private assertRoute () {
@@ -503,6 +487,32 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
     if (route === 'bluetooth') ConnectTiming.authenticated(link, printerId)
   }
   return printer
+}
+
+/**
+ * One POST over one named route, on a connection of its own that is hung up afterwards: an emergency stop goes beside
+ * whatever route the page holds, and changes nothing about it (KAN-12607). The tab's endpoint is used as it is, never
+ * replaced, and nobody is asked to approve this browser. Hanging up on abort drops what was not delivered.
+ */
+export async function postOnce (relayUrl: string, printerId: string, route: 'bluetooth' | 'cloud', path: string, signal: AbortSignal): Promise<Response> {
+  const endpoint = await (endpointPromise ?? browserEndpoint(relayUrl))
+  if (signal.aborted) throw abortError(signal)
+  dialed.add(printerId.toLowerCase())
+  const printer = await endpoint.connect(printerId, route)
+  const hangUp = () => {
+    try {
+      printer.close()
+    } catch { /* already closed */ }
+  }
+  signal.addEventListener('abort', hangUp, { once: true })
+  try {
+    if (signal.aborted) throw abortError(signal)
+    const answer = await untilAborted(printer.fetch('POST', path, [], new Uint8Array()), signal)
+    return new Response(answer.status === 204 ? null : answer.body, { status: answer.status })
+  } finally {
+    signal.removeEventListener('abort', hangUp)
+    hangUp()
+  }
 }
 
 /** Fluidd's `ManagedIrohEndpoint`: dials the printer the handoff names. */

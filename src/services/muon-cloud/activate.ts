@@ -18,7 +18,7 @@ import { type PrinterTransport } from '@/services/managed-transport'
 import { borrowCloudPrinter, cloudState, dropCloudConnection, printerName, reachablePrinters, setActiveCloudPrinter } from './state'
 import { MANAGED_API_URL, MANAGED_SOCKET_URL } from './origin'
 import { chooseRouteMode, noteRelayLost, noteUserOpen } from './route-choice'
-import { requestRefused } from '@/services/managed-transport/refusal'
+import { PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { discoverPrinters, isOwnHotspot, pageReach } from './discovery'
 import { mismatchLine, verifyLocalIdentity, wantedIds } from './identity-check'
 import { forgetAddress, rememberAddresses } from './known-addresses'
@@ -423,6 +423,14 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       noteDifferentPrinter(instance.name || 'the printer', expected[0], hostOf(instance.apiUrl), verdict.foundId, verdict.foundName)
       return false
     }
+    // Something there will not say who it is: another device with the address, or this printer behind its sign-in. Nothing
+    // tells them apart at a plain address, so it is not taken for this printer's "no access" or sign-in (KAN-12442), and
+    // the printer is looked for again.
+    if (verdict.verdict === 'refused') {
+      activationState.error = `Something at ${hostOf(instance.apiUrl)} answered, but won't say it is ${name}. Another device may have that address now, or ${name} wants a sign-in first. Looking for ${name} on this network again.`
+      discoverPrinters(true).catch(() => {})
+      return false
+    }
     return await oneAtATime(mine, async () => {
       const target = printerId ?? instance.endpointId ?? undefined
       if (target && wantsBluetoothFor(target)) {
@@ -445,6 +453,11 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       }
       const connected = config.apiConnected === true
       if (!connected) {
+        // The printer's own 403 carried no session: the caller tries the account before saying "no access" (KAN-12536).
+        if (config.localRefusal) {
+          localSession.instance = null
+          throw new PrinterAccessRefused()
+        }
         // A dropped network is not the printer's doing (KAN-9446).
         activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${name}.`
         localSession.instance = null

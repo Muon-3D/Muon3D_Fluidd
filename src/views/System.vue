@@ -622,6 +622,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { hostOf } from '@/services/muon-cloud/directory'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 import { networkRouteLabel } from '@/services/hotspot/model'
+import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
 import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
@@ -957,7 +958,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const currentInstance = entryAt(instances, apiUrl)
     const savedMdns = currentInstance?.mdnsHost
     const mdnsHost = savedMdns || (hostname && !hostname.includes(':') ? (hostname.includes('.') ? hostname : `${hostname}.local`) : '')
-    const route = this.away ? remoteRouteLabel(cloudState.activePrinterId) : networkRouteLabel()
+    const route = this.away ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
     // The printer's own endpoint id, from its saved instance (over a remote
     // route, the cloud printer being visited). Not cloudState.endpointId:
     // that is this browser's endpoint, not the printer's.

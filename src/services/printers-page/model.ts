@@ -3,8 +3,9 @@ import type { PrinterStatus } from '@/services/muon-cloud/state'
 import { printerNameParts } from '@/util/printer-name'
 import { entryRouteLabel } from '@/services/hotspot/model'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
-import { byAddressSuffix } from '@/services/muon-cloud/direct-address-state'
+import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
 import type { ForeignStatus } from '@/services/foreign-printers/types'
+import { offlineForBrowser } from '@/services/muon-cloud/local-presence'
 
 /** What a printer is doing, in the words the page uses. */
 export type TileState = 'printing' | 'paused' | 'ready' | 'error' | 'locked' | 'connecting' | 'reconnecting' | 'unreachable' | 'offline' | 'nearby' | 'here' | 'new'
@@ -105,6 +106,11 @@ export interface PageSources {
   /** Saved printers whose last status read failed on the https page, by host (KAN-9445): they read Not reachable. */
   unread?: Record<string, number>;
   lastContact?: Record<string, number>;
+  /**
+   * The browser's own word for having a network (`navigator.onLine`). False: an account printer with nothing local or
+   * over Bluetooth answering for it is Offline, so the card and the counts agree (KAN-12454). Omitted: online.
+   */
+  online?: boolean;
   /** The time, ms, for the hold; defaults to now. */
   now?: number;
 }
@@ -192,20 +198,25 @@ export class RouteLabelHold {
 /** Whether the last status read of a saved printer of this entry failed (https page). */
 function readFailed (e: DirectoryEntry, unread?: Record<string, number>): boolean {
   if (!unread) return false
+  // A printer with only a plain address is marked by its id: two can be saved at one address (KAN-12442).
+  if (e.endpointId && e.endpointId.toLowerCase() in unread) return true
   return (e.saved ?? []).some(s => {
     try { return new URL(s.apiUrl).host in unread } catch { return false }
   })
 }
 
-function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watch?: ConnectingWatch, now = Date.now(), unread?: Record<string, number>): { state: TileState, stalled: boolean } {
+function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watch?: ConnectingWatch, now = Date.now(), unread?: Record<string, number>, online = true): { state: TileState, stalled: boolean } {
   const state = baseState(e, status)
   if (e.foreign) return { state, stalled: false }
+  // No network here: what the service last said (on this network, ready, printing) cannot be checked, so it is not shown.
+  if (offlineForBrowser(e, online, now)) return { state: 'offline', stalled: false }
   // On this network, but its own status read failed: not reachable from this browser, not still reading.
   if (state === 'here' && !e.active && readFailed(e, unread)) return { state: 'unreachable', stalled: true }
   if (!watch) return { state, stalled: false }
   // Waiting on nothing: no answering status row (none, or one that says unreachable), no LAN record, no socket.
-  // "On this network" with nothing read waits the same way, so an unread printer cannot sit there for ever.
-  const waiting = (state === 'connecting' || state === 'here') && !e.lan && !e.active && !(e.cloud && status[e.cloud.id]?.reachable)
+  // "On this network" with nothing read waits the same way, so an unread printer cannot sit there for ever. One that
+  // the browser keeps this page from asking is not waiting on anything but the person's click (KAN-12442).
+  const waiting = (state === 'connecting' || state === 'here') && !e.unasked && !e.lan && !e.active && !(e.cloud && status[e.cloud.id]?.reachable)
   return watch.expired(e.key, waiting, now) ? { state: 'unreachable', stalled: true } : { state, stalled: false }
 }
 
@@ -311,7 +322,7 @@ export function jobName (file: string | null): string | null {
 
 function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null): PrinterTile {
   const now = src.now ?? Date.now()
-  const { state, stalled } = stateOf(e, src.status, src.connecting, now, src.unread)
+  const { state, stalled } = stateOf(e, src.status, src.connecting, now, src.unread, src.online)
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
   const status = statusFor(e, src.status)
   const job = foreign
@@ -359,12 +370,12 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     detail = jobName(job.file) ?? e.detail
   } else if (state === 'ready') {
     const relayUp = !!(e.cloud && src.status[e.cloud.id]?.reachable)
-    const line = viaBluetooth ? 'Via Bluetooth' : heldBluetooth ? remoteRouteLabel(heldId) : remote ? (relayUp ? 'Remote, through Muon3D' : 'Not connected') : entryRouteLabel(e.active, e.host) + (e.active === 'local' ? [e.host, ...(e.saved ?? []).map(s => s.apiUrl)].map(byAddressSuffix).find(Boolean) ?? '' : '')
+    const line = viaBluetooth ? 'Via Bluetooth' : heldBluetooth ? remoteRouteLabel(heldId) : remote ? (relayUp ? 'Remote, through Muon3D' : 'Not connected') : (e.active === 'local' && [e.host, ...(e.saved ?? []).map(s => s.apiUrl)].map(byAddressLabel).find(Boolean)) || entryRouteLabel(e.active, e.host)
     // A route is carrying when Bluetooth is bound, the LAN has an address, or the relay or a local socket is the one Fluidd is on.
     const carrying = viaBluetooth || !!e.host || e.active !== null
     detail = src.routeHold ? src.routeHold.line(e.key, line, carrying, src.now ?? Date.now()) : line
   } else if (state === 'here') {
-    detail = 'Reading its status'
+    detail = e.unasked === 'denied' ? 'Your browser blocks local network access' : e.unasked ? 'Open it to connect' : 'Reading its status'
   } else if (stalled) {
     detail = 'No answer yet. Try again in a moment.'
   } else if (state === 'unreachable') {

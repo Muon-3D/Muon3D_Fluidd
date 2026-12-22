@@ -12,6 +12,7 @@
  *
  * Never the cloud relay: a printer that is not set up has no account to relay for.
  */
+import { plainAddress } from '@/services/printer-credentials'
 import { CONSOLE_ORIGINS } from '@/services/muon-cloud/api'
 import { discoveryState, isOwnHotspot, lanFetch, nearbyHost, refreshCloudNearby } from '@/services/muon-cloud/discovery'
 import { nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -108,7 +109,7 @@ export function bluetoothPrinterFor (id: string, sources: RouteSources = {}): Ne
 
 /**
  * Where to set up printer `id` from this page. Printer-served: the page's own origin, as it always was. Hosted: the
- * LAN, then Bluetooth. `signal` ends the look (the page went away).
+ * LAN by secure name, then Bluetooth, then the LAN at a plain address. `signal` ends the look (the page went away).
  */
 export async function resolveSetupRoute (id: string, signal?: AbortSignal, sources: RouteSources = {}): Promise<SetupRoute> {
   const hosted = (sources.hosted ?? hostedPage)()
@@ -121,10 +122,17 @@ export async function resolveSetupRoute (id: string, signal?: AbortSignal, sourc
   const candidates = lanCandidates(id, sources)
   const proven = await Promise.all(candidates.map(async origin => ({ origin, suffix: await readIdentity(origin, { fetchImpl, signal, timeoutMs: sources.timeoutMs }) })))
   const lan = proven.find(p => sameSuffix(p.suffix, id))
-  if (lan) return { kind: 'lan', origin: lan.origin, suffix: lan.suffix }
+  const viaLan = (): SetupRoute | null => lan ? { kind: 'lan', origin: lan.origin, suffix: lan.suffix } : null
+  // A secure name carries set-up whole. A plain address cannot take the Wi-Fi key from an https page (KAN-12442), so
+  // Bluetooth, which is encrypted, goes before it; it is still there for a browser with no Bluetooth.
+  if (lan && !plainAddress(lan.origin)) return viaLan()!
 
+  // Bluetooth goes first only when this printer is heard, or when no LAN printer was found: support alone is not a reason
+  // to leave a printer that is already there.
   const heard = bluetoothPrinterFor(id, sources)
   if (heard) return { kind: 'bluetooth', printer: heard }
+  const found = viaLan()
+  if (found) return found
   if ((sources.bluetoothSupported ?? (() => bluetoothSupport().supported))()) return { kind: 'bluetooth', printer: null }
   return { kind: 'none' }
 }

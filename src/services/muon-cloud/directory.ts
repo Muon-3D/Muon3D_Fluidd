@@ -33,6 +33,7 @@ import {
 import { searchRows, type SearchRow } from './searchRows'
 import { consolePresence } from './presence'
 import { knownReachable, secureNameOf } from '@/services/secure-origin/hosted'
+import { freshNearby } from './local-presence'
 import { faultSummary } from '@/services/machine-faults/faults'
 
 /**
@@ -92,6 +93,11 @@ export interface DirectoryEntry {
   beside?: CloudNearbyPrinter;
   /** The transport Fluidd is really using for it, when that is Bluetooth (I-133). */
   route?: 'bluetooth';
+  /**
+   * Nothing has asked this printer for its status, because the browser has not let the page reach it (KAN-12442): the
+   * state of that permission. A printer nobody asked is not one that did not answer.
+   */
+  unasked?: PermissionState | 'unknown';
   /** Discovery only: the row the welcome page would show, with its action. */
   row?: SearchRow;
   foreign?: { record: ForeignPrinterRecord, status: ForeignStatus | null };
@@ -118,6 +124,13 @@ export interface DirectorySources {
   saved: InstanceConfig[];
   found: LanPrinter[];
   cloudNearby: CloudNearbyPrinter[];
+  /**
+   * When `cloudNearby` was read from the service, ms (`discoveryState.cloudAt`). An old reading says where a printer
+   * was, not where it is, so it lapses (`freshNearby`). Omitted: its age is not known and it is used as given.
+   */
+  cloudNearbyAt?: number;
+  /** The clock `cloudNearbyAt` is judged by (`presenceClock()`): it moves, so a reading can lapse on screen. */
+  presenceNow?: number;
   nearby: NearbyPrinter[];
   activeCloudId: string | null;
   /** Whether this printer is reached over Bluetooth now: its bound transport, not the console's word. */
@@ -129,6 +142,8 @@ export interface DirectorySources {
   /** The time to judge Bluetooth sightings against; now when omitted. */
   now?: number;
   foreign?: Array<{ record: ForeignPrinterRecord, status: ForeignStatus | null }>;
+  /** The https page's local network access (`discoveryState.lanAccess`). Null or omitted: not looked at, or not needed. */
+  lanAccess?: PermissionState | 'unknown' | null;
 }
 
 export interface Directory {
@@ -138,7 +153,8 @@ export interface Directory {
   foreign?: DirectoryEntry[];
 }
 
-export function hasReachableRoute (printer: { endpointId?: string | null, apiUrl?: string }, src: Pick<DirectorySources, 'account' | 'status' | 'found' | 'cloudNearby' | 'nearby' | 'viaBluetooth' | 'now'>): boolean {
+export function hasReachableRoute (printer: { endpointId?: string | null, apiUrl?: string }, source: Pick<DirectorySources, 'account' | 'status' | 'found' | 'cloudNearby' | 'cloudNearbyAt' | 'presenceNow' | 'nearby' | 'viaBluetooth' | 'now'>): boolean {
+  const src = { ...source, cloudNearby: freshNearby(source) }
   const id = printer.endpointId
   const secureName = secureNameOf(src.account.find(p => p.id === id))
   return !!(src.found.some(l =>
@@ -306,7 +322,9 @@ function settled (health: PrinterHealth, detail: string, lan: LanPrinter | undef
 /** What an entry says when it is out of every other reach and its advert was heard. */
 const NEARBY_DETAIL = 'Nearby · Bluetooth'
 
-export function printerDirectory (src: DirectorySources): Directory {
+export function printerDirectory (input: DirectorySources): Directory {
+  // The service's same-network list counts while it is recent (KAN-12455): a printer it no longer shows is not here.
+  const src: DirectorySources = { ...input, cloudNearby: freshNearby(input) }
   const now = src.now ?? Date.now()
   const heard = (n: NearbyPrinter | undefined) => heardRecently(n, now)
   const claimedLan = new Set<LanPrinter>()
@@ -454,7 +472,8 @@ export function printerDirectory (src: DirectorySources): Directory {
       saved: [s],
       lan,
       nearby,
-      beside: besideFor(endpointId)
+      beside: besideFor(endpointId),
+      ...(!lan && !active && src.lanAccess && src.lanAccess !== 'granted' ? { unasked: src.lanAccess } : {})
     })
   }
   // An entry whose active saved address was not the first one.

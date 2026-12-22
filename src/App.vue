@@ -25,6 +25,8 @@
       :action="flashMessageState.action"
     />
 
+    <stop-notice />
+
     <app-tab-bar v-if="showTabBar" />
 
     <v-main
@@ -192,8 +194,6 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { cloudControlBlocked } from '@/components/printers/home-card-menu'
 import { accountAppearance } from '@/services/settings/account-appearance'
 import { accountQuickKey } from '@/services/console/settings'
-import { refreshStopAccess } from '@/services/recovery/viewer-stop'
-import { grantedRoleFor } from '@/services/muon-ble/granted-role'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { activationState, activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { onNetworkBack } from '@/services/connection/network'
@@ -212,6 +212,11 @@ import { ENTRY_MARK, type StartupFacts } from '@/services/startup/first-paint/pr
 import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
+import StopNotice from '@/components/layout/StopNotice.vue'
+import { useStopRoutes } from '@/services/control/emergency-stop'
+import { stopRoutes } from '@/services/control/stop-ways'
+
+useStopRoutes(stopRoutes)
 
 @Component<App>({
   metaInfo () {
@@ -231,6 +236,7 @@ import ControlBanner from '@/components/layout/ControlBanner.vue'
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
     ConnectionBanner,
     ControlBanner,
+    StopNotice,
     RecoveryBanner,
     UploadProgress,
     ConnectingScreen,
@@ -335,26 +341,6 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   /** Whose Look and Ask before apply: the signed-in account's, else anyone's here. */
   get personalKey (): string | null {
     return accountQuickKey(cloudState)
-  }
-
-  get stopPrinterId (): string | undefined {
-    return cloudState.activePrinterId ?? this.$store.getters['config/getCurrentInstance']?.endpointId
-  }
-
-  get viewerShare (): boolean {
-    const id = this.stopPrinterId
-    return (cloudState.printers.find(p => p.id === id)?.role ?? grantedRoleFor(id)) === 'viewer'
-  }
-
-  get stopContext (): string {
-    const id = this.stopPrinterId
-    return JSON.stringify([this.viewerShare, id, cloudState.account?.id, this.$store.state.config.apiUrl,
-      this.socketConnected, this.$store.state.socket?.connectionId, !!id && bluetoothCarrying(id)])
-  }
-
-  @Watch('stopContext', { immediate: true })
-  onStopContext () {
-    return refreshStopAccess(this.viewerShare, this.socketConnected, this.stopPrinterId)
   }
 
   @Watch('personalKey', { immediate: true })
@@ -1020,7 +1006,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   handleKeyDown (event: KeyboardEvent) {
-    if (!this.enableKeyboardShortcuts || this.connection.stale) {
+    if (!this.enableKeyboardShortcuts) {
       return
     }
 
@@ -1030,8 +1016,14 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       if (this.foreignPrinterRoute) return
       event.preventDefault()
 
-      this.emergencyStop()
+      // Held down, the key repeats: one press is one stop. A new press is a new one.
+      if (!event.repeat) this.emergencyStop()
 
+      return
+    }
+
+    // The page is from before the connection dropped: every other key waits for it. The stop does not (KAN-12607).
+    if (this.connection.stale) {
       return
     }
 
