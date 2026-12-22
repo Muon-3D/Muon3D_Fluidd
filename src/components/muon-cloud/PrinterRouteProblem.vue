@@ -4,7 +4,12 @@
     class="route-problem"
     data-tid="route-problem"
   >
-    <template v-if="problem">
+    <printer-access-request
+      v-if="problem?.access"
+      :printer-id="problem.access.printerId"
+      @sign-in="$emit('sign-in')"
+    />
+    <template v-else-if="problem">
       <p
         class="route-problem__line"
         data-tid="route-problem-line"
@@ -31,7 +36,7 @@
         </button>
       </div>
     </template>
-    <template v-if="ask">
+    <template v-if="ask && !problem?.access">
       <p
         class="route-problem__line"
         data-tid="muon-local-question"
@@ -62,11 +67,13 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
+import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import { MUON_LOCAL_QUESTION, openMuonLocal } from '@/services/muon-cloud/muon-local'
 
 export interface RouteProblem {
   line: string;
   detail?: string;
+  access?: { printerId: string | null };
   choices: Array<{ id: string, label: string }>;
 }
 
@@ -75,7 +82,7 @@ export interface RouteProblem {
  * (nothing switches by itself); for Auto with nothing left, the question about muon3d.local, which only the
  * "Open" button follows.
  */
-@Component({})
+@Component({ components: { PrinterAccessRequest } })
 export default class PrinterRouteProblem extends Vue {
   @Prop({ default: null }) readonly problem!: RouteProblem | null
   @Prop({ default: false }) readonly ask!: boolean

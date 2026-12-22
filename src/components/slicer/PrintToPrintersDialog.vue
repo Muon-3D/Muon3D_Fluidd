@@ -322,6 +322,7 @@
       <printer-route-problem
         :problem="routeProblem"
         :ask="askMuonLocal"
+        @sign-in="accountDialog = true"
         @choose="onProblemChoice"
         @cancel="cancelMuonLocal"
       />
@@ -418,6 +419,7 @@ import { shortDuration } from '@/util/short-duration'
 import { visibleInterval } from '@/util/visible-interval'
 import { firstUnchecked, type PrePrintCheck } from '@/services/slicer-bridge/vendor/printer-client/check/prePrint'
 import { reviewPrePrint, type PrePrintApproval, type PrePrintReview } from '@/services/print-many/pre-print'
+import { watchPresence } from '@/services/muon-cloud/presence-watch'
 import {
   sendMany,
   sendOne,
@@ -501,6 +503,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   retryControllers: AbortController[] = []
   sendPromise: Promise<void> | null = null
   statusTimer: (() => void) | null = null
+  stopPresence: (() => void) | null = null
   sessionId = 0
   bleRetryTail: Promise<void> = Promise.resolve()
 
@@ -803,11 +806,14 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     this.statusTimer = visibleInterval(() => {
       refreshLanStatus().catch(() => {})
     }, STATUS_EVERY_MS)
+    this.stopPresence = watchPresence()
   }
 
   stopPolling () {
     this.statusTimer?.()
     this.statusTimer = null
+    this.stopPresence?.()
+    this.stopPresence = null
     stopNearby()
   }
 

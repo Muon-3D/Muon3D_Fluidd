@@ -28,6 +28,17 @@ describe('PrinterRouteProblem', () => {
     expect(w.find('[data-tid="muon-local-question"]').exists()).toBe(false)
   })
 
+  it('keeps offline navigation alongside a network error but hides it for a refusal', async () => {
+    const problem = { line: 'No response.', choices: [] }
+    const w = mount(PrinterRouteProblem, { propsData: { problem, ask: true } })
+    expect(w.text()).toContain(problem.line)
+    expect(w.text()).toContain(MUON_LOCAL_QUESTION)
+    await w.setProps({ problem: { ...problem, access: { printerId: 'newt' } } })
+    expect(w.text()).toContain("You don't have access to this printer")
+    expect(w.text()).toContain('Request access')
+    expect(w.text()).not.toContain(MUON_LOCAL_QUESTION)
+  })
+
   it('shows nothing when nothing failed', () => {
     expect(mount(PrinterRouteProblem, { propsData: { problem: null, ask: false } }).find('[data-tid="route-problem"]').exists()).toBe(false)
   })
