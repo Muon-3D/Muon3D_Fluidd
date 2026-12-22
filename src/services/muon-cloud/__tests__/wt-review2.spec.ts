@@ -36,7 +36,11 @@ describe('the local network question', () => {
   it('a dial that fails at once is not repeated while the question reads the same: a dismissed one is not raised again', async () => {
     vi.useFakeTimers()
     const dial = vi.fn(async () => { throw new Error('wt: closed') })
-    const done = connect(dial, async () => true).catch(() => 'failed')
+    let ended = false
+    const done = connect(dial, async () => true).catch(() => 'failed').finally(() => { ended = true })
+    // A dismissed question: the other way is offered at once, not after the 45 s a person has to answer.
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(ended).toBe(true)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(await done).toBe('failed')
     expect(dial).toHaveBeenCalledTimes(1)
@@ -47,7 +51,7 @@ describe('the local network question', () => {
     let asking = true
     const dial = vi.fn(async () => { throw new Error('wt: closed') })
     const done = connect(dial, async () => asking).catch(() => 'failed')
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(1_000)
     asking = false
     await vi.advanceTimersByTimeAsync(2_000)
     expect(await done).toBe('failed')

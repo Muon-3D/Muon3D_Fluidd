@@ -144,11 +144,18 @@ async function oneAtATime<T> (mine: number, work: () => Promise<T>): Promise<T> 
   return run
 }
 
+/** An open that goes nowhere yet forgets the last local printer, unless its WebTransport session is still held. */
+function forgetLocalUnlessHeld () {
+  if (!(webTransportOpen && localSession.instance?.apiUrl === WT_API_URL)) localSession.instance = null
+}
+
 async function releaseCurrent (nextPrinterId?: string) {
   const closing = closeBackgroundBluetooth(nextPrinterId)
   if (!current) return closing
   const previous = current
   current = null
+  // The WebTransport printer is let go of here and nowhere earlier: until then it is the one a stop is for.
+  if (webTransportOpen && localSession.instance?.apiUrl === WT_API_URL) localSession.instance = null
   webTransportOpen = null
   holdLanSession(null)
   Vue.$socket?.releaseTransportSocket(true)
@@ -222,7 +229,7 @@ export async function activateCloudPrinter (printerId: string) {
   const mine = ++generation
   const superseded = () => mine !== generation
   noteUserOpen(printerId)
-  localSession.instance = null
+  forgetLocalUnlessHeld()
   activationState.switching = printerId
   activationState.error = null
   activationState.fallbackUrl = null
@@ -406,7 +413,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     }
     const reach = await pageReach(instance.apiUrl)
     if (reach !== 'reached') {
-      localSession.instance = null
+      forgetLocalUnlessHeld()
       if (superseded()) throw new SwitchSuperseded()
       const host = hostOf(instance.apiUrl)
       // The printer's own page is offered only where it would open: the
@@ -488,7 +495,7 @@ export const LAN_OPEN_TIMEOUT_MS = 45_000
  * the page could not start on is in hand again, so an emergency stop still has its target.
  */
 function forgetLanAddress (lastDeferred: InstanceConfig | null) {
-  if (store.state.config.apiUrl !== WT_API_URL || localSession.instance) return
+  if (store.state.config.apiUrl !== WT_API_URL || localSession.instance || webTransportOpen) return
   store.dispatch('config/onInitApiConfig', { apiUrl: '', socketUrl: '' }).catch(() => {})
   deferred.printer = lastDeferred
 }
@@ -628,8 +635,11 @@ async function openLanPrinter (
       return false
     }
     if (!superseded()) {
-      if (current?.transport === transport) await releaseCurrent()
-      localSession.instance = null
+      // Only what this open bound: a reopen that could not dial leaves the printer whose session is still held.
+      if (transport && current?.transport === transport) {
+        await releaseCurrent()
+        localSession.instance = null
+      } else forgetLocalUnlessHeld()
       if (error instanceof PrinterAccessRefused) throw error
       activationState.error = errorText(error)
     }

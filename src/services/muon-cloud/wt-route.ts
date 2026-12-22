@@ -161,6 +161,9 @@ export function holdLanSession (printerId: string | null, transport?: PrinterTra
   held = printerId && transport ? { printerId: printerId.toLowerCase(), transport } : null
 }
 
+/** The printer whose WebTransport session Control holds, open or between redials. */
+export const heldLanId = (): string | null => held?.printerId ?? null
+
 /** The open WebTransport session to this printer, if Control holds one. */
 export function heldLanSession (printerId: string): PrinterTransport | null {
   return held && held.printerId === printerId.toLowerCase() && !(held.transport as { closed?: boolean }).closed ? held.transport : null

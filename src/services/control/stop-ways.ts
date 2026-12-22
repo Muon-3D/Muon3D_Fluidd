@@ -19,7 +19,7 @@ import { deferred } from '@/services/muon-cloud/deferred-open'
 import { cloudRouteOpen } from '@/services/muon-cloud/endpoint-hooks'
 import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { postOnce } from '@/services/muon-cloud/iroh'
-import { dialLanPrinter, heldLanSession, realWtDeps, wtTargetById } from '@/services/muon-cloud/wt-route'
+import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById } from '@/services/muon-cloud/wt-route'
 import { knownAddresses } from '@/services/muon-cloud/known-addresses'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
@@ -166,7 +166,11 @@ function otherAddresses (target: StopTarget, id: string): string[] {
  */
 function connected (): { id: string | null, savedName?: string } {
   const apiUrl = store.state.config.apiUrl
-  if (isWebTransportApiUrl(apiUrl)) return { id: localSession.instance?.endpointId ?? null, savedName: localSession.instance?.name }
+  if (isWebTransportApiUrl(apiUrl)) {
+    const live = localSession.instance?.apiUrl === apiUrl ? localSession.instance : null
+    // With nothing else left to say which printer, the session Control still holds does.
+    return { id: live?.endpointId ?? heldLanId(), savedName: live?.name }
+  }
   if (isManagedApiUrl(apiUrl)) return { id: printerTransportBinding.remote ? cloudState.activePrinterId : null }
   const here = (store.state.config.instances as InstanceConfig[]).filter(i => i.apiUrl === apiUrl)
   // Two printers can be saved at one address (KAN-9809): the open one is marked, and with no mark it is not guessed.

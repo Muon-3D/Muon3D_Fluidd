@@ -32,7 +32,8 @@ vi.mock('@/services/muon-ble/link', () => ({
   closeBackgroundBluetooth: vi.fn(async () => {})
 }))
 
-const { activateWebTransportPrinter, activateLocalPrinter, activationState, webTransportReopen } = await import('../activate')
+const discovery = await import('../discovery')
+const { activateCloudPrinter, activateWebTransportPrinter, activateLocalPrinter, activationState, webTransportReopen } = await import('../activate')
 const { localSession } = await import('../local-session')
 const { deferred } = await import('../deferred-open')
 const app = await import('@/store') as unknown as { default: { state: { config: { apiUrl: string } } } }
@@ -243,5 +244,40 @@ describe('a bound open that fails', () => {
     expect(socket.releaseTransportSocket).not.toHaveBeenCalled()
     expect(socket.close).not.toHaveBeenCalled()
     expect(t.close).toHaveBeenCalled()
+  })
+})
+
+describe('the session still open keeps the printer the stop is for', () => {
+  const config = () => app.default.state.config as { apiUrl?: string }
+  const openP1 = async (connect: () => Promise<unknown> = async () => transport() as any) => {
+    init.appInit.mockImplementation(async () => { config().apiUrl = WT_API_URL; return loaded() })
+    expect(await activateWebTransportPrinter(boxwood, connect as never)).toBe(true)
+  }
+  const stillP1 = () => {
+    expect(localSession.instance).toMatchObject({ endpointId: 'p1', apiUrl: WT_API_URL })
+    expect(config().apiUrl).toBe(WT_API_URL)
+    expect(binding.release).not.toHaveBeenCalled()
+  }
+
+  it('while another printer is being opened through Muon3D', async () => {
+    await openP1()
+    cloud.borrowCloudPrinter.mockReturnValue(new Promise(() => {}))
+    activateCloudPrinter('p2').catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, 20))
+    stillP1()
+  })
+
+  it('when another printer\'s plain address does not answer', async () => {
+    await openP1()
+    vi.mocked(discovery.pageReach).mockResolvedValueOnce('silent')
+    expect(await activateLocalPrinter({ name: 'Walnut', apiUrl: 'http://192.168.1.5', socketUrl: 'x', active: true })).toBe(false)
+    stillP1()
+  })
+
+  it('when opening it again can not dial', async () => {
+    let dials = 0
+    await openP1(async () => { if (dials++) throw new Error('wt: unreachable'); return transport() })
+    expect(await webTransportReopen()!()).toBe(false)
+    stillP1()
   })
 })

@@ -46,6 +46,8 @@ export interface WebTransportOptions {
 export const WT_CONNECT_BUDGET_MS = 7_000
 /** muon-link-web's own limit on setting a session up: a dial that ran this long was not refused. */
 const WT_CLIENT_LIMIT_MS = 9_500
+/** After such a failure, how long an answer is still looked for. */
+const WT_DISMISSED_MS = 2_000
 /** How long the browser's local-network question is waited for, as on the plain way. */
 export const WT_ASK_MS = 45_000
 const MAX_REDIAL_DELAY_MS = 30_000
@@ -183,9 +185,10 @@ export class WebTransportPrinterTransport implements PrinterTransport {
         // The client's own connect limit can run out with the question still open: dial once more.
         if (!asked || Date.now() >= until || this.ended) throw error
         // Failed before the client's own limit: refused, or the question was put away. It is not raised again: only
-        // an answer (the permission changing) starts another dial. The printer also limits handshakes.
+        // an answer (the permission changing) starts another dial. The printer also limits handshakes. A moment is
+        // given for an answer on its way; after that the other ways are offered, not 45 s later.
         if (Date.now() - began < WT_CLIENT_LIMIT_MS) {
-          await this.answered(until)
+          await this.answered(Math.min(until, Date.now() + WT_DISMISSED_MS))
           if (await this.o.asking!()) throw error
         }
         asked = await this.o.asking!()

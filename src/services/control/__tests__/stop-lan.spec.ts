@@ -9,6 +9,9 @@ import { stopRoutes } from '../stop-ways'
 import { forgetLanMemory, holdLanSession } from '@/services/muon-cloud/wt-route'
 import * as iroh from '@/services/muon-cloud/iroh'
 import { discoveryState } from '@/services/muon-cloud/discovery'
+import { localSession } from '@/services/muon-cloud/local-session'
+import { WT_API_URL } from '@/services/muon-cloud/origin'
+import store from '@/store'
 
 const stopped = () => new Response('{"result":"ok"}', { status: 200 })
 const session = () => ({ closed: false, close: vi.fn(), openWebSocket: vi.fn(), fetch: vi.fn(async () => stopped()) })
@@ -32,6 +35,14 @@ describe('the emergency stop', () => {
     holdLanSession('p1', held as never)
     expect(await sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })).toBe('stopped')
     expect(held.fetch).toHaveBeenCalledWith('/printer/emergency_stop', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('still knows the printer by the session it holds, with nothing else left to say which', () => {
+    holdLanSession('p1', session() as never)
+    store.state.config.apiUrl = WT_API_URL
+    localSession.instance = null
+    expect(stopRoutes.connected().id).toBe('p1')
+    store.state.config.apiUrl = ''
   })
 
   it('raises no local network prompt: it dials nothing while the browser would ask', async () => {
