@@ -11,7 +11,6 @@
  */
 import { WebTransportPrinterTransport, type WebTransportTarget } from '@/services/managed-transport/webTransport'
 import type { PrinterTransport } from '@/services/managed-transport/types'
-import { connectedByAnyAddress } from './direct-address-state'
 import { discoveryState, isOwnHotspot, type CloudNearbyPrinter } from './discovery'
 import { dialWebTransport, webTransportAvailable } from './iroh'
 import { isPrivateIpv4, wtUrl, type WtNearby } from './wt'
@@ -78,20 +77,33 @@ export const lanJustFailed = (printerId: string): boolean => Date.now() - (faile
 /** The secure way is offered for it and has not just failed: nothing may yet say there is no way (any browser with WebTransport). */
 export const lanUntried = (printerId: string | null | undefined): boolean => !!printerId && !!wtTargetById(printerId) && !lanJustFailed(printerId)
 
-/** Printers this person was asked about the unencrypted way, and those they then chose it for, in this tab. */
+/** Printers this person was asked about the unencrypted way, in this tab. */
 const asked = new Set<string>()
-const chosen = new Set<string>()
+/** Those they chose it for: only a press on a button that said so (KAN-12763), never an address the browser remembered. */
+const CHOSEN_KEY = 'muon.plainChosen'
+function chosen (): string[] {
+  try {
+    const all = JSON.parse(localStorage.getItem(CHOSEN_KEY) ?? '[]')
+    return Array.isArray(all) ? all : []
+  } catch { return [] }
+}
 export const plainAsked = (printerId: string | null | undefined): boolean => !!printerId && asked.has(printerId.toLowerCase())
 export const notePlainAsked = (printerId: string) => { asked.add(printerId.toLowerCase()) }
-export const allowPlain = (printerId: string) => { chosen.add(printerId.toLowerCase()) }
-/** Whether the person has chosen the unencrypted way for it: now, or by opening it that way before. */
-export const plainChosen = (printerId: string): boolean => chosen.has(printerId.toLowerCase()) || connectedByAnyAddress(printerId)
+const chosenNow = new Set<string>()
+export function allowPlain (printerId: string) {
+  const id = printerId.toLowerCase()
+  chosenNow.add(id)
+  try {
+    localStorage.setItem(CHOSEN_KEY, JSON.stringify([...new Set([...chosen(), id])]))
+  } catch { /* no storage: this tab remembers */ }
+}
+export const plainChosen = (printerId: string): boolean => chosenNow.has(printerId.toLowerCase()) || chosen().includes(printerId.toLowerCase())
 
 /** For tests: forgets what this tab learned. */
 export function forgetLanMemory () {
   failedAt.clear()
   asked.clear()
-  chosen.clear()
+  chosenNow.clear()
 }
 
 /**
