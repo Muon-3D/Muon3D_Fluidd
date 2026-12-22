@@ -1105,7 +1105,44 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   .app-header.app-header--phone:has(.app-header__estop) :deep(.v-toolbar__content) {
-    padding-right: 92px;
+    // Over the narrow-phone rules above, which set both sides at once: STOP's place is never given away.
+    padding-right: 92px !important;
+  }
+
+  // On a phone the title gives way first, so that every button beside STOP stays pressable (KAN-12783): it shrinks to
+  // an ellipsis, down to the switch's arrow. The buttons keep their size; the printer's switch already gives way too.
+  .app-header.app-header--phone:has(.app-header__estop) {
+    :deep(.suite-switcher) {
+      flex: 0 1 auto;
+      min-width: 32px;
+    }
+
+    :deep(.suite) {
+      max-width: 100%;
+      min-width: 32px;
+    }
+
+    :deep(.suite__lockup),
+    :deep(.suite__mark),
+    :deep(.suite__product) {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    :deep(.suite__chevron) {
+      flex: none;
+    }
+
+    .app-header__actions,
+    .app-header__actions :deep(> *) {
+      flex: none;
+    }
+
+    .app-header__brand--grow {
+      overflow: hidden;
+    }
   }
 
   // Below 960 px the computer's bar has no room for the name beside every button: the switch keeps its arrow (KAN-12783).
