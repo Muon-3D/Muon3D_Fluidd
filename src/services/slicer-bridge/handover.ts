@@ -30,7 +30,22 @@ export function isSlicerModel (name: string): boolean {
   return SLICEABLE.test(name)
 }
 
+/**
+ * How the slicer is to take the held models (KAN-12617): the filament to slice
+ * them for, by its type or the name Control shows, and whether it then runs
+ * its own Auto slice (lays them out, turns them, picks the settings, adds
+ * supports and slices). Control works none of that out itself.
+ */
+export interface Preparation {
+  filament: string;
+  auto: boolean;
+}
+
+/** The feature of a slicer that takes models with a Preparation (prepared.ts): muon3d-slicer#93 and newer. */
+export const MODELS_PREPARE_FEATURE = 'models.prepare'
+
 let held: File[] = []
+let heldHow: Preparation | null = null
 
 /**
  * Why `files` can't go to Slice in one models.open, checked before any byte
@@ -48,10 +63,15 @@ export function holdProblem (files: readonly File[]): string | null {
   return null
 }
 
-/** Holds `files` for the next /slice; the problem (holdProblem) instead when they can't go, and nothing is held. */
-export function holdModels (files: readonly File[]): string | null {
+/**
+ * Holds `files` for the next /slice, with how the slicer is to take them (null:
+ * it only opens them); the problem (holdProblem) instead when they can't go,
+ * and nothing is held.
+ */
+export function holdModels (files: readonly File[], how: Preparation | null = null): string | null {
   const problem = holdProblem(files)
   held = problem ? [] : [...files]
+  heldHow = problem ? null : how
   return problem
 }
 
@@ -60,9 +80,15 @@ export function heldModels (): readonly File[] {
   return held
 }
 
+/** How the held models are to be taken, or null when they are only to be opened. */
+export function heldPreparation (): Preparation | null {
+  return heldHow
+}
+
 /** Lets the held models go. */
 export function dropHeldModels (): void {
   held = []
+  heldHow = null
 }
 
 /** What models.open carries for `files`: each name and its bytes. */
@@ -77,7 +103,11 @@ export interface ModelsBridge {
   modelsOpen (open: ModelsOpen): boolean
 }
 
-export type HandOver = 'none' | 'sent' | 'not-taken'
+/** `sent-plain`: the slicer has the models, but is too old to slice them by itself. */
+export type HandOver = 'none' | 'sent' | 'sent-plain' | 'not-taken'
+
+/** Sends models with their Preparation; true once the slicer has them (prepared.ts sendPrepared). */
+export type Prepare = (open: ModelsOpen, how: Preparation) => Promise<boolean>
 
 /**
  * Sends the held models to a welcomed slicer and lets them go: `sent`, or
@@ -86,9 +116,15 @@ export type HandOver = 'none' | 'sent' | 'not-taken'
  * held, or no slicer welcomed yet (they stay held), unless `giveUp`: then
  * there will be none (no slicer here, or it never said hello), and they are
  * let go as `not-taken`.
+ *
+ * Models held with a Preparation go by `prepare` to a slicer that lists
+ * models.prepare. Ones it did not take are never sent the plain way after
+ * that: it may have them all the same, and they would be on the plate twice.
+ * An older slicer gets them the plain way (`sent-plain`).
  */
-export async function handOverModels (bridge: ModelsBridge | null | undefined, giveUp = false): Promise<HandOver> {
+export async function handOverModels (bridge: ModelsBridge | null | undefined, giveUp = false, prepare?: Prepare): Promise<HandOver> {
   const files = held
+  const how = heldHow
   if (!files.length) return 'none'
   if (!bridge?.connected) {
     if (!giveUp) return 'none'
@@ -97,7 +133,15 @@ export async function handOverModels (bridge: ModelsBridge | null | undefined, g
   }
   dropHeldModels()
   if (!bridge.clientFeatures.includes(MODELS_OPEN_FEATURE)) return 'not-taken'
-  return bridge.modelsOpen(await modelsOpenData(files)) ? 'sent' : 'not-taken'
+  const open = await modelsOpenData(files)
+  if (how && prepare && bridge.clientFeatures.includes(MODELS_PREPARE_FEATURE)) return await prepare(open, how) ? 'sent' : 'not-taken'
+  if (!bridge.modelsOpen(open)) return 'not-taken'
+  return how?.auto ? 'sent-plain' : 'sent'
+}
+
+/** What the person is told when the slicer has the models but can't slice them by itself. */
+export function sliceYourselfText (names: readonly string[], filament: string): string {
+  return `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} in Slice. This slicer can't slice by itself yet: check it says ${filament}, then press Slice.`
 }
 
 /** What the person is told when the models can't go to the slicer. */

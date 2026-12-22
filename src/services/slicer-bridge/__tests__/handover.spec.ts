@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { addModelText, dropHeldModels, handOverModels, heldModels, holdModels, isSlicerModel, MODEL_ACCEPT, SLICER_MODEL_EXTENSIONS, type ModelsBridge } from '../handover'
+import { addModelText, dropHeldModels, handOverModels, heldModels, holdModels, isSlicerModel, MODEL_ACCEPT, SLICER_MODEL_EXTENSIONS, type ModelsBridge, type Preparation } from '../handover'
+import { ACCEPTED, OPEN_MODELS, sendPrepared } from '../prepared'
 import type { ModelsOpen } from '../vendor/printer-client/bridge/protocol'
 import { isModelFile } from '@/services/jobs/model'
 
@@ -96,5 +97,82 @@ describe('handing models to the slicer (KAN-2191)', () => {
     for (const name of ['e.step', 'f.stp', 'g.gcode', 'h.stl.zip']) expect(isSlicerModel(name)).toBe(false)
     // Every one is still a model (a drop of one is never uploaded to the printer).
     for (const name of ['a.stl', 'c.obj', 'd.3mf', 'e.step']) expect(isModelFile(name)).toBe(true)
+  })
+})
+
+describe('handing models over to be sliced by themselves (KAN-12617)', () => {
+  const PETG: Preparation = { filament: 'PETG', auto: true }
+
+  it('sends the files with the filament and Auto to a slicer that lists models.prepare, once, and not as plain models', async () => {
+    holdModels([stl()], PETG)
+    const { b, sent } = bridge(['models.open', 'models.prepare'])
+    const prepared: unknown[] = []
+    const prepare = async (open: ModelsOpen, how: Preparation) => { prepared.push([open.files.map(f => f.name), how]); return true }
+    expect(await handOverModels(b, false, prepare)).toBe('sent')
+    expect(prepared).toEqual([[['bracket.stl'], PETG]])
+    expect(sent).toHaveLength(0)
+    expect(await handOverModels(b, false, prepare)).toBe('none')
+  })
+
+  it('an older slicer still gets the models, and the page hears that it will not slice them itself', async () => {
+    holdModels([stl()], PETG)
+    const { b, sent } = bridge(['models.open'])
+    const prepare = async () => { throw new Error('an older slicer does not hear this') }
+    expect(await handOverModels(b, false, prepare)).toBe('sent-plain')
+    expect(sent[0].files[0].name).toBe('bracket.stl')
+  })
+
+  it('models it did not take are not sent a second way, which could put them on the plate twice', async () => {
+    holdModels([stl()], PETG)
+    const { b, sent } = bridge(['models.open', 'models.prepare'])
+    expect(await handOverModels(b, false, async () => false)).toBe('not-taken')
+    expect(sent).toHaveLength(0)
+  })
+
+  it('the next models held without a filament are plain ones: the last choice does not stay', async () => {
+    holdModels([stl()], PETG)
+    holdModels([stl()])
+    const { b, sent } = bridge(['models.open', 'models.prepare'])
+    expect(await handOverModels(b, false, async () => { throw new Error('nothing to prepare') })).toBe('sent')
+    expect(sent).toHaveLength(1)
+  })
+})
+
+describe("the slicer's file message (muon3d-slicer docs/deep-link.md)", () => {
+  /** A frame that answers `answer` for each message it is sent. */
+  function frame (answer: ((id: string) => unknown) | null, origin = 'https://slicer.test') {
+    const listeners = new Set<(e: MessageEvent) => void>()
+    const posts: Array<{ data: any, origin: string }> = []
+    const target = {
+      addEventListener: (_: string, l: any) => { listeners.add(l) },
+      removeEventListener: (_: string, l: any) => { listeners.delete(l) }
+    }
+    const win = {
+      postMessage: (data: any, to: string) => {
+        posts.push({ data, origin: to })
+        if (answer) queueMicrotask(() => listeners.forEach(l => l({ source: win, origin, data: answer(data.requestId) } as unknown as MessageEvent)))
+      }
+    }
+    return { win: win as unknown as Window, target, posts, listeners }
+  }
+  const open: ModelsOpen = { files: [{ name: 'bracket.stl', bytes: new ArrayBuffer(4) }] }
+  const send = (f: ReturnType<typeof frame>, waitMs = 50) => sendPrepared({ frame: f.win, origin: 'https://slicer.test', target: f.target, waitMs }, open, { filament: 'PETG', auto: true })
+
+  it('names the files, the filament and Auto, to the slicer\'s own origin, and is done when the slicer says it has them', async () => {
+    const f = frame(id => ({ type: ACCEPTED, version: 1, requestId: id }))
+    expect(await send(f)).toBe(true)
+    expect(f.posts).toHaveLength(1)
+    expect(f.posts[0].origin).toBe('https://slicer.test')
+    expect(f.posts[0].data).toMatchObject({ type: OPEN_MODELS, version: 1, filament: 'PETG', auto: true, files: open.files })
+    expect(f.posts[0].data.requestId).toMatch(/^[a-zA-Z0-9_-]{1,64}$/)
+    expect(f.listeners.size).toBe(0)
+  })
+
+  it('an answer from elsewhere, or for another request, is none', async () => {
+    expect(await send(frame(id => ({ type: ACCEPTED, version: 1, requestId: id }), 'https://other.test'))).toBe(false)
+    expect(await send(frame(() => ({ type: ACCEPTED, version: 1, requestId: 'another' })))).toBe(false)
+    const silent = frame(null)
+    expect(await send(silent, 10)).toBe(false)
+    expect(silent.listeners.size).toBe(0)
   })
 })

@@ -94,6 +94,7 @@ import type {
   ManyPrintParams,
   ManyProgress,
   ManyResult,
+  ModelsOpen,
   PrinterMaterial
 } from '@/services/slicer-bridge/vendor/printer-client/bridge/protocol'
 import PrintConfirmDialog, { type LoadedMaterial, type PrintConfirmRequest } from '@/components/slicer/PrintConfirmDialog.vue'
@@ -111,7 +112,8 @@ import { cancelledError } from '@/services/slicer-bridge/vendor/printer-client/e
 import { LIBRARY_URL } from '@/services/suite/products'
 import { createFluiddLibrary } from '@/services/slicer-bridge/library'
 import { createFluiddAccount } from '@/services/slicer-bridge/account'
-import { addModelText, handOverModels, heldModels } from '@/services/slicer-bridge/handover'
+import { addModelText, handOverModels, heldModels, heldPreparation, sliceYourselfText, type Preparation } from '@/services/slicer-bridge/handover'
+import { sendPrepared } from '@/services/slicer-bridge/prepared'
 import { libraryStatus, refreshLibrary, watchLibraryAccount } from '@/services/library/store'
 import { EventBus } from '@/eventBus'
 import { isForeignSlug } from '@/services/printer-pages'
@@ -449,14 +451,24 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
    * Add model. `giveUp`: no slicer is coming (none here, another printer's
    * page, or none welcomed within HELD_MODELS_WAIT_MS): they are let go now,
    * with that message, never left for a later visit to add unasked.
+   * Ones with a filament and Auto go by `prepare`; an older slicer only opens
+   * them, and the person is told to press Slice.
    */
   async openHeldModels (giveUp = false) {
     const names = heldModels().map(f => f.name)
     if (!names.length) return
     if (!giveUp && (this.closed || !this.ready)) return
-    const result = await handOverModels(this.host?.bridge, giveUp || this.featuresSettled)
+    const how = heldPreparation()
+    const result = await handOverModels(this.host?.bridge, giveUp || this.featuresSettled, this.prepare)
     if (result !== 'none') window.clearTimeout(this.heldTimer)
+    if (result === 'sent-plain' && how) EventBus.$emit(sliceYourselfText(names, how.filament), { type: 'info', timeout: 10000 })
     if (result === 'not-taken') EventBus.$emit(addModelText(names), { type: 'warning', timeout: 10000 })
+  }
+
+  /** Models that come with a filament, and Auto slice when it was pressed (KAN-12617): the slicer's own file message. */
+  prepare (open: ModelsOpen, how: Preparation): Promise<boolean> {
+    const frame = (this.$refs.frame as HTMLIFrameElement | undefined)?.contentWindow
+    return frame && this.url ? sendPrepared({ frame, origin: this.url.origin }, open, how) : Promise.resolve(false)
   }
 
   /** The slicer's hello was welcomed, or it never will be: no models.open is coming. */
