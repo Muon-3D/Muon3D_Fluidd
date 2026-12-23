@@ -639,12 +639,12 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import {
-  AT_PRINTER_LINE, hostConnectionKey, restartLayout, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took,
+  AT_PRINTER_LINE, restartLayout, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took,
   type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import {
-  COOLING_AGAIN_MS, NOT_BACK_AFTER_S, NOT_STARTED_AFTER_S, RESTART_COMPONENT, RESTART_WORDS, askForRestart,
-  askForShutdown, hostWay, namedOwner,
+  COOLING_AGAIN_MS, NOT_BACK_AFTER_S, NOT_STARTED_AFTER_S, PROOF_WITHIN_MS, RESTART_COMPONENT, RESTART_WORDS, askForRestart,
+  askForShutdown, hostWay, namedOwner, startedSince,
   type HostWay
 } from '@/services/system/printer-restart'
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
@@ -738,8 +738,25 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   logs = ['klippy.log', 'moonraker.log']
 
+  /** Which printer, by which way: what a question on this page is about. */
+  get target (): string {
+    return JSON.stringify([this.$store.state.config?.apiUrl, cloudState.activePrinterId ?? '', this.$route?.params?.printer ?? ''])
+  }
+
+  /** Nothing of the last printer's goes on here: not its progress, and not a shut down that waits for it to cool. */
+  @Watch('target')
+  onOtherPrinter () {
+    Object.keys(this.timers).forEach(key => this.untrack(key))
+    this.runs = {}
+  }
+
+  /** A yes counts only for the printer that was asked about: another one may have been opened under the question. */
   async ask (text: string, title: string, button: string, danger = true, cancel?: string): Promise<boolean> {
-    return !!(await this.$confirm(text, { title, buttonTrueText: button, danger, ...(cancel ? { buttonFalseText: cancel } : {}) }))
+    const target = this.target
+    if (!(await this.$confirm(text, { title, buttonTrueText: button, danger, ...(cancel ? { buttonFalseText: cancel } : {}) }))) return false
+    if (target === this.target) return true
+    EventBus.bus.$emit('flashMessage', { text: RESTART_WORDS.otherPrinter, type: 'warning', open: true, timeout: 15000 })
+    return false
   }
 
   // -- restart or stop ------------------------------------------------------------
@@ -773,13 +790,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   ownerHere = false
 
   get hostWay (): HostWay {
-    return hostWay(this.checksItself, this.viaLink, this.ownerHere && !this.hostRefusedHere)
+    return hostWay(this.checksItself, this.viaLink, this.ownerHere)
   }
 
   /** Which connection this is. Another one, or a new one, is asked again. */
   get hostConnection (): string | null {
     if (!this.socketConnected || !this.viaLink) return null
-    return `${this.connectionKey}|${this.checksItself}`
+    return `${this.target}|${this.checksItself}`
   }
 
   @Watch('hostConnection', { immediate: true })
@@ -825,20 +842,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return null
   }
 
-  /** The way this page reaches the printer, and which printer: a refusal is kept for that pair. */
-  get connectionKey (): string {
-    return hostConnectionKey(this.$store.state.config.apiUrl, cloudState.activePrinterId)
-  }
-
-  /** The printer said no to a restart or shut down over this connection: say where it can be done. */
-  get hostRefusedHere (): boolean {
-    return hostPower.refusedOn === this.connectionKey
-  }
-
-  /** Over Bluetooth, Muon3D or WebTransport the printer decides who may restart its computer. Its refusal ends the progress line and says where. */
+  /** A printer from before KAN-13065 refused it over this connection after all: say where it can be done. */
   onHostRefused (id: 'computer' | 'shutdown', error: { code?: number }) {
     if (!isRefusal(error) || !this.viaLink) return
-    markHostRefused(this.connectionKey)
+    this.ownerHere = false
     this.untrack(id)
     this.$delete(this.runs, id)
     clearHostOff()
@@ -900,10 +907,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const say = (phase: RowRun['phase'], title: string, line: string) => {
       this.$set(this.runs, 'computer', { phase, title, line, startedAt: Date.now() })
     }
+    const askedAt = Date.now()
     if (this.hostWay === 'ask') {
+      const target = this.target
       say('running', RESTART_WORDS.asking, '')
       const answer = await askForRestart(this.viaLink, this.$httpClient)
+      if (target !== this.target) return
       if (answer.kind === 'refused') return say('failed', RESTART_WORDS.refused, answer.message)
+      if (answer.kind === 'silent') return say('failed', RESTART_WORDS.noAnswer, RESTART_WORDS.noAnswerLine)
     } else {
       this.hostReboot(error => this.onHostRefused('computer', error))
     }
@@ -917,7 +928,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       timeout: NOT_BACK_AFTER_S,
       needsDown: true,
       notStarted: { after: NOT_STARTED_AFTER_S, title: RESTART_WORDS.notStarted, line: RESTART_WORDS.notStartedLine },
-      isUp: () => this.socketConnected
+      isUp: () => this.socketConnected,
+      proof: () => startedSince(askedAt, this.$httpClient)
     })
   }
 
@@ -955,18 +967,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   async shutdownNow () {
     this.untrack('shutdown')
     this.$delete(this.runs, 'shutdown')
-    if (this.checksItself) {
-      const answer = await askForShutdown(this.$httpClient)
-      if (answer.kind === 'refused') return this.notSwitchedOff(answer.message)
-    } else {
-      this.hostShutdown(error => this.onHostRefused('shutdown', error))
-    }
+    if (this.checksItself) return this.shutdownAsked(false)
+    this.hostShutdown(error => this.onHostRefused('shutdown', error))
     markHostOff()
   }
 
-  notSwitchedOff (line: string) {
-    this.untrack('shutdown')
-    this.$set(this.runs, 'shutdown', { phase: 'failed', title: RESTART_WORDS.notOff, line, startedAt: Date.now() })
+  sayShutdown (phase: RowRun['phase'], title: string, line: string) {
+    this.$set(this.runs, 'shutdown', { phase, title, line, startedAt: Date.now() })
   }
 
   shutdownAskedAt = 0
@@ -975,13 +982,31 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   async shutdownWhenCool () {
     if (Date.now() - this.shutdownAskedAt < COOLING_AGAIN_MS) return
     this.shutdownAskedAt = Date.now()
+    await this.shutdownAsked(true)
+  }
+
+  /** Asks the printer to switch itself off. `waiting`: the row says that it cools, and goes on saying so. */
+  async shutdownAsked (waiting: boolean) {
+    const target = this.target
+    if (!waiting) this.sayShutdown('running', RESTART_WORDS.asking, '')
     const answer = await askForShutdown(this.$httpClient)
-    if (!this.timers.shutdown) return
-    if (answer.kind === 'refused' && answer.reason === 'cooling') return
-    if (answer.kind === 'refused') return this.notSwitchedOff(answer.message)
+    // Another printer is open now, or the wait was called off meanwhile.
+    if (target !== this.target || (waiting && !this.timers.shutdown)) return
+    if (waiting && answer.kind === 'refused' && answer.reason === 'cooling') return
     this.untrack('shutdown')
-    this.$delete(this.runs, 'shutdown')
+    if (answer.kind === 'refused') return this.sayShutdown('failed', RESTART_WORDS.notOff, answer.message)
+    if (answer.kind === 'silent') return this.sayShutdown('failed', RESTART_WORDS.noAnswer, RESTART_WORDS.noAnswerLine)
+    this.sayShutdown('running', RESTART_WORDS.goingOff, RESTART_WORDS.goingOffLine)
     markHostOff()
+    const since = Date.now()
+    this.timers.shutdown = window.setInterval(() => {
+      if (this.socketConnected && Date.now() - since < NOT_STARTED_AFTER_S * 1000) return
+      this.untrack('shutdown')
+      // Gone: the page says "Off" now. Still here: it was called off at the last look.
+      if (!this.socketConnected) return this.$delete(this.runs, 'shutdown')
+      clearHostOff()
+      this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.notOffLine)
+    }, 500)
   }
 
   untrack (key: string) {
@@ -993,11 +1018,24 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
    * The row turns into its progress line: running, then back (when it
    * answers again) or failed, with the reason in Klipper's words.
    */
-  track (key: string, run: { running: string, back: string, failed: string, eta: number, isUp: () => boolean, failure?: () => string | null, needsDown?: boolean, timeout?: number, runningLine?: string, failedLine?: string, notStarted?: { after: number, title: string, line: string } }) {
+  track (key: string, run: { running: string, back: string, failed: string, eta: number, isUp: () => boolean, failure?: () => string | null, needsDown?: boolean, proof?: () => Promise<boolean | null>, timeout?: number, runningLine?: string, failedLine?: string, notStarted?: { after: number, title: string, line: string } }) {
     this.untrack(key)
     const startedAt = Date.now()
     const timeout = (run.timeout ?? Math.max(60, run.eta * 4)) * 1000
     let sawDown = false
+    let proving = false
+    let upSince = 0
+    /** It answers again. Only `proof` tells a restart from a connection that dropped. */
+    const prove = async (elapsed: number) => {
+      proving = true
+      const timer = this.timers[key]
+      const started = await run.proof?.()
+      proving = false
+      if (this.timers[key] !== timer) return
+      if (started) return finish('back', run.back, `Restarted ${clock(Date.now())} · ${took(elapsed)}`)
+      if (started === false) sawDown = false
+      else if (Date.now() - upSince > PROOF_WITHIN_MS) finish('failed', RESTART_WORDS.connectedAgain, RESTART_WORDS.connectedAgainLine)
+    }
     this.$set(this.runs, key, { phase: 'running', title: run.running, line: run.runningLine ?? runningLine(run.eta), startedAt })
     const finish = (phase: 'back' | 'failed', title: string, line: string) => {
       this.untrack(key)
@@ -1007,8 +1045,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       const elapsed = Date.now() - startedAt
       const up = run.isUp()
       if (!up) sawDown = true
+      if (!up || !upSince) upSince = Date.now()
+      if (proving) return
       const why = elapsed > 2000 && sawDown ? run.failure?.() : null
       if (why) return finish('failed', run.failed, why)
+      if (up && sawDown && run.proof) return void prove(elapsed)
       if (up && (sawDown || (!run.needsDown && elapsed > 2500))) return finish('back', run.back, `Restarted ${clock(Date.now())} · ${took(elapsed)}`)
       if (run.notStarted && !sawDown && elapsed > run.notStarted.after * 1000) return finish('failed', run.notStarted.title, run.notStarted.line)
       if (elapsed <= timeout) return

@@ -114,8 +114,6 @@ export function serviceLog (name: string): string | null {
  */
 export const hostPower = Vue.observable({
   offAt: null as number | null,
-  /** The connection this printer refused a restart or shut down over (the way and the printer), or null. */
-  refusedOn: null as string | null,
   /** Asked for outside the System page (KAN-13065); see `askOnSystemPage`. */
   asked: null as { id: 'computer' | 'shutdown', at: number } | null
 })
@@ -134,14 +132,6 @@ export function takeAsked (now = Date.now()): 'computer' | 'shutdown' | null {
 
 /** Said instead of Restart and Shut down when the printer does not take them over this connection. */
 export const AT_PRINTER_LINE = 'At the printer or on its Wi-Fi'
-
-/** The printer refused a restart or shut down over `connection`: it is not offered there again. */
-export function markHostRefused (connection: string) {
-  hostPower.refusedOn = connection
-}
-
-/** The key a refusal is kept under: the way (address placeholder) and the printer. */
-export const hostConnectionKey = (apiUrl: unknown, printerId: string | null | undefined): string => `${apiUrl}|${printerId ?? ''}`
 
 /** True for a refusal that is the printer saying no (not a printer that did not answer). */
 export const isRefusal = (error: { code?: number, message?: string } | undefined): boolean =>

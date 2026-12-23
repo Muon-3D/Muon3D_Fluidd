@@ -46,6 +46,10 @@ const PRINTING = {
   virtual_sdcard: { is_active: true, progress: 0.44, file_path: 'M1_bracket.gcode' }
 }
 
+/** Since when the printer runs: how the page tells a restart from a connection that dropped (KAN-13065). */
+const runsFor = (page: import('@playwright/test').Page, seconds: () => number) =>
+  page.route('**/machine/proc_stats', route => route.fulfill({ json: { result: { system_uptime: seconds() } } }))
+
 /** The two Klipper restarts are under Advanced (KAN-13065). */
 const advanced = (page: import('@playwright/test').Page) => page.getByTestId('system-restart-advanced').click()
 /** One of them, opened if it has to be. */
@@ -166,6 +170,8 @@ test.describe('System', () => {
 
   test('Restart asks, says how long and what if not, shows progress while the page is cut off, and the page comes back', async ({ page, open }) => {
     const printer = await system(page)
+    let uptime = 90_000
+    await runsFor(page, () => uptime)
     await open('/system')
     await page.getByTestId('system-reboot').click()
     await expect(page.getByRole('dialog', { name: /^Restart .+\?$/ })).toBeVisible()
@@ -181,11 +187,38 @@ test.describe('System', () => {
     const run = page.getByTestId('system-run-computer')
     await expect(run).toContainText('Restarting')
     await expect(run).toContainText('Usually 1 to 2 minutes')
+    // The connection drops and comes back while the printer goes on running: that is not "Back".
+    await printer.offline()
+    await page.waitForTimeout(1500)
+    printer.online()
+    await page.waitForTimeout(6000)
+    await expect(run).toHaveAttribute('data-phase', 'running')
+    uptime = 1
     await printer.offline()
     await page.waitForTimeout(1500)
     printer.online()
     await expect(run).toHaveAttribute('data-phase', 'back', { timeout: 60_000 })
     await expect(run).toContainText('Back')
+  })
+
+  test('Restart and Shut down in the command bar open this page, which asks: nothing is sent from there', async ({ page, open }) => {
+    const printer = await system(page)
+    await open('/')
+    for (const [words, name] of [['Restart the printer', /^Restart .+\?$/], ['Shut down the printer', /^Shut down .+\?$/]] as const) {
+      await page.keyboard.press('Control+k')
+      const bar = page.getByTestId('command-bar')
+      await expect(bar).toBeVisible()
+      await bar.getByRole('textbox').fill(words)
+      await bar.getByText(words, { exact: true }).click()
+      await expect(page).toHaveURL(/\/system$/)
+      await expect(page.getByRole('dialog', { name })).toBeVisible()
+      await cancel(page)
+    }
+    // Opened again later, the page asks nothing by itself.
+    await open('/system')
+    await expect(page.getByTestId('system-reboot')).toBeEnabled()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(sent(printer)).toEqual([])
   })
 
   test.describe('a printer that checks itself before it restarts (KAN-13065)', () => {
@@ -207,6 +240,7 @@ test.describe('System', () => {
     test('says why not, in the printer\'s own sentence, and can be asked again', async ({ page, open }) => {
       let answer: { status: number, json: unknown } = { status: 409, json: { error: { code: 409, message: COOLING }, reason: 'cooling', message: COOLING } }
       const { printer, asked } = await checked(page, () => answer)
+      await runsFor(page, () => 1)
       await open('/system')
       await page.getByTestId('system-reboot').click()
       await expect(page.getByRole('dialog', { name: /^Restart .+\?$/ })).toBeVisible()
@@ -263,6 +297,7 @@ test.describe('System', () => {
     test('after five minutes says what to do and still finds it, and says so when it never went away', async ({ page, open }) => {
       await page.clock.install()
       const { printer } = await checked(page, () => ({ status: 200, json: { result: 'ok' } }))
+      await runsFor(page, () => 20)
       await open('/system')
       const run = page.getByTestId('system-run-computer')
       await page.getByTestId('system-reboot').click()

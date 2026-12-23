@@ -44,7 +44,7 @@ export function hostWay (supported: boolean, viaLink: boolean, owner: boolean): 
 export type RestartAnswer =
   | { kind: 'restarting' }
   | { kind: 'refused', reason: string, message: string }
-  /** No answer: it may be restarting, or the request never arrived. Only waiting tells. */
+  /** No answer: it may have happened, or the request never arrived. Never shown as done. */
   | { kind: 'silent' }
 
 export const NOT_NOW = "The printer can't restart right now. Try again in a few minutes."
@@ -108,6 +108,27 @@ async function ask (path: string, http: Pick<Http, 'post'>): Promise<RestartAnsw
 export const askForRestart = (viaLink: boolean, http: Pick<Http, 'post'>): Promise<RestartAnswer> => ask(restartPath(viaLink), http)
 export const askForShutdown = (http: Pick<Http, 'post'>): Promise<RestartAnswer> => ask(SHUTDOWN_PATH, http)
 
+const PROC_STATS = '/machine/proc_stats'
+
+/**
+ * Whether the printer has started since `askedAt`: a connection that dropped
+ * and came back looks the same as a restart. Its own uptime tells, so the two
+ * clocks are never compared. Null when it can't be read.
+ */
+export async function startedSince (askedAt: number, http: Pick<Http, 'get'>, clock: () => number = Date.now): Promise<boolean | null> {
+  try {
+    const r = await http.get(PROC_STATS, { validateStatus: () => true, timeout: 5000 })
+    const body = isObject(r.data) ? r.data : {}
+    const uptime = (isObject(body.result) ? body.result : body).system_uptime
+    if (r.status !== 200 || typeof uptime !== 'number' || !(uptime > 0)) return null
+    return uptime * 1000 < clock() - askedAt
+  } catch {
+    return null
+  }
+}
+/** A printer that has just come back may need this long before it answers that. */
+export const PROOF_WITHIN_MS = 30_000
+
 /** The hot end was cool enough for Control and not yet for the printer, which knows its heat sink: ask again after this. */
 export const COOLING_AGAIN_MS = 20_000
 
@@ -124,7 +145,15 @@ export const RESTART_WORDS = {
   runningLine: 'Usually 1 to 2 minutes. This page waits for it.',
   back: 'Back',
   refused: 'Not restarted',
+  noAnswer: 'No answer',
+  noAnswerLine: 'Look at the printer before you try again: it may have done it all the same.',
+  connectedAgain: 'Connected again',
+  connectedAgainLine: "This page can't tell whether it restarted. Look at the printer.",
+  goingOff: 'Switching off',
+  goingOffLine: 'It stays off until somebody switches it off and on at the printer.',
   notOff: 'Not switched off',
+  notOffLine: 'It is still on and works as before. Try again, or switch it off at the printer.',
+  otherPrinter: 'Not sent. The selected printer changed. Try again.',
   notStarted: "The printer didn't restart",
   notStartedLine: 'It is still on and works as before. Try again, or switch it off and on at the printer.',
   notBack: 'Not back yet',

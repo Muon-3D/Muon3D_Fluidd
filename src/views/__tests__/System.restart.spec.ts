@@ -1,0 +1,202 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Vue from 'vue'
+import System from '@/views/System.vue'
+import { EventBus } from '@/eventBus'
+import { clearHostOff, hostPower } from '@/services/system/restart'
+import { NOT_STARTED_AFTER_S, PROOF_WITHIN_MS, RESTART_WORDS } from '@/services/system/printer-restart'
+
+// Restart and Shut down on the System page (KAN-13065): the printer that was asked about, and never "done" without an answer.
+const { methods } = (System as unknown as { options: { methods: Record<string, (...args: any[]) => any> } }).options
+
+type Answer = { status: number, data: unknown } | Error
+const YES: Answer = { status: 202, data: { restarting: true } }
+const no = (code: string, message: string): Answer => ({ status: 409, data: { error: { data: {} }, reason: code, message } })
+
+function page (options: { answer?: Answer | Answer[], uptime?: () => number | null, checksItself?: boolean } = {}) {
+  const answers = ([] as Answer[]).concat(options.answer ?? YES)
+  const ctx: any = {
+    ...methods,
+    timers: {},
+    runs: {},
+    target: 'walnut',
+    printerName: 'Walnut',
+    socketConnected: true,
+    checksItself: options.checksItself ?? true,
+    hostWay: options.checksItself === false ? 'tell' : 'ask',
+    viaLink: false,
+    ownerHere: true,
+    hotendTemp: 24,
+    shutdownAskedAt: 0,
+    refusal: () => null,
+    hostReboot: vi.fn(),
+    hostShutdown: vi.fn(),
+    sendGcode: vi.fn(),
+    $set: Vue.set,
+    $delete: Vue.delete,
+    $store: { getters: {} },
+    $confirm: vi.fn(async () => true),
+    $httpClient: {
+      post: vi.fn(async () => {
+        const answer = answers.length > 1 ? answers.shift()! : answers[0]
+        if (answer instanceof Error) throw answer
+        return answer
+      }),
+      get: vi.fn(async () => {
+        const uptime = options.uptime?.()
+        if (uptime === null || uptime === undefined) throw new Error('Network Error')
+        return { status: 200, data: { result: { system_uptime: uptime } } }
+      })
+    }
+  }
+  for (const name of Object.keys(methods)) if (ctx[name] === methods[name]) ctx[name] = methods[name].bind(ctx)
+  return ctx
+}
+
+const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-23T18:00:00Z')) })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); clearHostOff() })
+
+describe('the printer that was asked about', () => {
+  it.each(['restartPrinter', 'shutDown'])('%s sends nothing when another printer was opened under the question', async method => {
+    for (const checksItself of [true, false]) {
+      const said = vi.spyOn(EventBus.bus, '$emit')
+      const ctx = page({ checksItself })
+      ctx.$confirm = vi.fn(async () => { ctx.target = 'boxwood'; return true })
+      await ctx[method]()
+      expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+      expect(ctx.hostReboot).not.toHaveBeenCalled()
+      expect(ctx.hostShutdown).not.toHaveBeenCalled()
+      expect(ctx.runs).toEqual({})
+      expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: RESTART_WORDS.otherPrinter }))
+      said.mockRestore()
+    }
+  })
+
+  it.each(['restartPrinter', 'shutDown'])('%s shows nothing of the answer on the printer opened meanwhile', async method => {
+    const ctx = page()
+    ctx.$httpClient.post = vi.fn(async () => { ctx.target = 'boxwood'; ctx.onOtherPrinter(); return YES })
+    await ctx[method]()
+    expect(ctx.runs).toEqual({})
+    expect(ctx.timers).toEqual({})
+    expect(hostPower.offAt).toBeNull()
+  })
+
+  it('a shut down that waits for the hot end ends when another printer is opened', async () => {
+    const ctx = page()
+    ctx.hotendTemp = 200
+    await ctx.shutDown()
+    expect(ctx.runs.shutdown.phase).toBe('cooling')
+    ctx.target = 'boxwood'
+    ctx.onOtherPrinter()
+    ctx.hotendTemp = 24
+    await wait(60_000)
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    expect(ctx.runs).toEqual({})
+  })
+})
+
+describe('no answer is never a yes', () => {
+  it.each([['restartPrinter', 'computer'], ['shutDown', 'shutdown']])('%s says so, and to look at the printer', async (method, row) => {
+    const ctx = page({ answer: new Error('timeout') })
+    await ctx[method]()
+    expect(ctx.runs[row]).toMatchObject({ phase: 'failed', title: 'No answer' })
+    expect(ctx.runs[row].line).toContain('Look at the printer')
+    await wait(NOT_STARTED_AFTER_S * 2000)
+    expect(ctx.runs[row].title).toBe('No answer')
+    expect(hostPower.offAt).toBeNull()
+    expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Restart', () => {
+  it('asks once more nothing: a refusal is the printer\'s own sentence', async () => {
+    const ctx = page({ answer: no('cooling', 'Still cooling, try again in a few minutes.') })
+    await ctx.restartPrinter()
+    expect(ctx.runs.computer).toMatchObject({ phase: 'failed', title: 'Not restarted', line: 'Still cooling, try again in a few minutes.' })
+  })
+
+  it('is "Back" when the printer has started since', async () => {
+    const ctx = page({ uptime: () => 20 })
+    await ctx.restartPrinter()
+    await wait(3000)
+    ctx.socketConnected = false
+    await wait(60_000)
+    ctx.socketConnected = true
+    await wait(1000)
+    expect(ctx.runs.computer).toMatchObject({ phase: 'back', title: 'Back' })
+    expect(ctx.timers).toEqual({})
+  })
+
+  it('is not "Back" when only the connection dropped, and says at the end that it did not restart', async () => {
+    const ctx = page({ uptime: () => 86_400 })
+    await ctx.restartPrinter()
+    ctx.socketConnected = false
+    await wait(5000)
+    ctx.socketConnected = true
+    await wait(5000)
+    expect(ctx.runs.computer).toMatchObject({ phase: 'running', title: 'Restarting' })
+    await wait(NOT_STARTED_AFTER_S * 1000)
+    expect(ctx.runs.computer).toMatchObject({ phase: 'failed', title: "The printer didn't restart" })
+  })
+
+  it('says that it cannot tell when the printer does not say since when it runs', async () => {
+    const ctx = page({ uptime: () => null })
+    await ctx.restartPrinter()
+    ctx.socketConnected = false
+    await wait(60_000)
+    ctx.socketConnected = true
+    await wait(PROOF_WITHIN_MS / 2)
+    expect(ctx.runs.computer.phase).toBe('running')
+    await wait(PROOF_WITHIN_MS)
+    expect(ctx.runs.computer).toMatchObject({ phase: 'failed', title: 'Connected again' })
+  })
+})
+
+describe('Shut down', () => {
+  it('shows that the printer is asked, then that it goes, and "Off" only once it is gone', async () => {
+    let answer: (a: Answer) => void = () => {}
+    const ctx = page()
+    ctx.$httpClient.post = vi.fn(() => new Promise(resolve => { answer = resolve as typeof answer }))
+    const asked = ctx.shutDown()
+    await wait(0)
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'running', title: 'Asking the printer…' })
+    expect(hostPower.offAt).toBeNull()
+    answer(YES)
+    await asked
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'running', title: 'Switching off' })
+    ctx.socketConnected = false
+    await wait(1000)
+    expect(ctx.runs.shutdown).toBeUndefined()
+    expect(hostPower.offAt).not.toBeNull()
+  })
+
+  it('that was called off at the last look says that the printer is still on', async () => {
+    const ctx = page()
+    await ctx.shutDown()
+    await wait(NOT_STARTED_AFTER_S * 1000 + 1000)
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off' })
+    expect(hostPower.offAt).toBeNull()
+    expect(ctx.timers).toEqual({})
+  })
+
+  it('waits for the heat sink as long as the printer says "cooling", and sends nothing after another no', async () => {
+    const ctx = page({ answer: [no('cooling', 'Still cooling.'), no('printing', 'A print is running.')] })
+    ctx.hotendTemp = 200
+    await ctx.shutDown()
+    ctx.hotendTemp = 24
+    await wait(1000)
+    expect(ctx.runs.shutdown.phase).toBe('cooling')
+    await wait(25_000)
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', line: 'A print is running.' })
+    await wait(120_000)
+    expect(ctx.$httpClient.post).toHaveBeenCalledTimes(2)
+  })
+
+  it('an older printer is told as before', async () => {
+    const ctx = page({ checksItself: false })
+    await ctx.shutDown()
+    expect(ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+  })
+})

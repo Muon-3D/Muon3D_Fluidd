@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  AT_PRINTER_LINE, RESTART_ROWS, askOnSystemPage, canStopService, clearHostOff, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took
+  AT_PRINTER_LINE, RESTART_ROWS, askOnSystemPage, canStopService, clearHostOff, hostPower, hostRefusal, isRefusal, markHostOff, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took
 } from '../restart'
 
 describe('System restart rows', () => {
@@ -88,11 +88,5 @@ describe('a restart the printer refuses over this connection (KAN-13070)', () =>
     expect(isRefusal({ code: -32601 })).toBe(false)
     expect(isRefusal(undefined)).toBe(false)
     expect(isRefusal({ message: 'muon-link policy refused this request: not on the remote allowlist' })).toBe(true)
-  })
-  it('is kept for that connection only', () => {
-    markHostRefused('https://a.invalid|printer-a')
-    expect(hostPower.refusedOn).toBe('https://a.invalid|printer-a')
-    expect(hostPower.refusedOn === 'https://a.invalid|printer-b').toBe(false)
-    hostPower.refusedOn = null
   })
 })
