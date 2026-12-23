@@ -91,7 +91,6 @@ export default class WifiSearch extends Vue {
 <style lang="scss" scoped>
   .wifi {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     width: 100%;
@@ -104,7 +103,7 @@ export default class WifiSearch extends Vue {
 
   .wifi__text {
     display: flex;
-    flex: 1 1 200px;
+    flex: 1 1 0;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
