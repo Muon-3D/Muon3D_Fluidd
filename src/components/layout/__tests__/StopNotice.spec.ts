@@ -40,13 +40,16 @@ describe('KAN-12607 what became of the stop', () => {
   it.each([
     ['unreachable', 'The stop did NOT reach Hazel'],
     ['unconfirmed', 'NOT confirmed: Hazel has not answered the stop'],
+    ['unproven', 'NOT confirmed: the stop of Hazel'],
     ['refused', 'NOT stopped: Hazel did not take the stop']
   ] as const)('%s: loud, with what to do now and a Try again, and it stays', async (why, title) => {
     const w = show({ phase: 'failed', why })
     const notice = w.get(NOTICE)
     expect(notice.attributes('role')).toBe('alert')
     expect(notice.text()).toContain(title)
-    expect(notice.text()).toContain(why === 'unconfirmed' ? 'Look at the printer, press stop again, or unplug it.' : "Use the printer's own screen, or switch it off.")
+    expect(notice.text()).toContain(why === 'unconfirmed'
+      ? 'Look at the printer, press stop again, or unplug it.'
+      : why === 'unproven' ? 'Press the button on the printer or cut the power.' : "Use the printer's own screen, or switch it off.")
     expect(notice.text()).toContain('It will not be sent later.')
     await w.get('[data-tid="stop-try-again"]').trigger('click')
     expect(again).toHaveBeenCalledOnce()

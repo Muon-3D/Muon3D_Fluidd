@@ -425,3 +425,54 @@ describe('the three sentences of a failed stop', () => {
     }
   })
 })
+
+describe('an address that has only claimed to be the printer (KAN-11383)', () => {
+  const claim = vi.fn<[AbortSignal], Promise<StopAnswer>>()
+  const after = (ms: number) => () => new Promise<StopAnswer>(resolve => setTimeout(resolve, ms, 'stopped'))
+  let signals: AbortSignal[]
+
+  beforeEach(() => {
+    drop()
+    signals = []
+    claim.mockImplementation(async signal => { signals.push(signal); return 'stopped' })
+    useStopRoutes({ ...stopRoutes(), ways: () => [{ send: way }, { send: claim, unproven: true }] })
+  })
+
+  it('answers at once: the other way goes on, and its own answer at 5.9 s is what counts', async () => {
+    way.mockImplementation(after(5900))
+    const outcome = sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(stopState.phase).not.toBe('stopped')
+    expect(signals[0].aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(2400)
+    expect(stopState.phase).toBe('stopped')
+    await expect(outcome).resolves.toBe('failed')
+  })
+
+  it('is the only answer: never "stopped", and it says what to do', async () => {
+    const outcome = sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    await expect(outcome).resolves.toBe('failed')
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState.phase).toBe('failed')
+    expect(stopState.why).toBe('unproven')
+    expect(claim).toHaveBeenCalledOnce()
+  })
+
+  it('a proven way that answers first still ends the rest at once', async () => {
+    way.mockResolvedValue('stopped')
+    claim.mockImplementation(signal => { signals.push(signal); return never() })
+    const outcome = sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(outcome).resolves.toBe('stopped')
+    expect(signals[0].aborted).toBe(true)
+  })
+
+  it('is still sent the stop, beside every other way', async () => {
+    sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(way).toHaveBeenCalled()
+    expect(claim).toHaveBeenCalledOnce()
+  })
+})
+
