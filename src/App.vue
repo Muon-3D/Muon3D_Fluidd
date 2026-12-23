@@ -441,12 +441,10 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       this.watchPrinterUpdates()
     } else if (!connected && this.wasConnected) {
       this.afterPrintRunner.stop()
+      // What the printer does while out of sight is unknown, also when the print's end was not seen yet: it asks.
+      if (afterPrint.queued) markAfterPrintAsk(afterPrint.queued)
       // Only the watched printer's own drop says anything about its install (KAN-13070).
-      if (this.watchedIsOpen()) {
-        printerLost()
-        // What it did while out of sight is unknown.
-        if (afterPrint.queued?.endedAt) markAfterPrintAsk(afterPrint.queued)
-      }
+      if (this.watchedIsOpen()) printerLost()
     }
   }
 
@@ -1052,6 +1050,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   beforeDestroy () {
     this.stopNetworkWatch?.()
     this.afterPrintRunner.stop()
+    if (this.unseenTimer !== null) window.clearTimeout(this.unseenTimer)
     window.removeEventListener('dragover', this.handleDragOver)
     window.removeEventListener('dragenter', this.handleDragOver)
     window.removeEventListener('dragleave', this.handleDragLeave)
