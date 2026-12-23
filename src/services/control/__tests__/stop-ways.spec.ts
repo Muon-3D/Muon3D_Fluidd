@@ -266,21 +266,29 @@ describe('after an open that broke off, with a printer the page could not start 
 describe('an address the Wi-Fi search heard', () => {
   afterEach(() => { heard.list.length = 0; vi.useRealTimers() })
 
-  it('gets the stop too, and its "stopped" does not end the other ways at once', async () => {
-    vi.useFakeTimers()
-    heard.list.push({ searched: true, endpointId: 'hazel', host: '192.168.1.66', aliases: ['192.168.1.66', '192.168.1.67'] })
+  const hear = () => heard.list.push({ searched: true, endpointId: 'hazel', host: '192.168.1.66', aliases: ['192.168.1.66', '192.168.1.67'] })
+  const unprovenOnes = (ways: Array<{ unproven?: boolean }>) => ways.filter(w => w.unproven).length
+
+  it('gets the stop too, at once, and is marked as not proven', async () => {
+    hear()
     const ways = stopRoutes.ways(target({ store: null, apiUrl: 'http://192.168.1.5', moved: true }))
-    const answers: string[] = []
-    const sent = ways.map(way => way.send(signal()).then(a => { answers.push(a) }).catch(() => {}))
-    await vi.advanceTimersByTimeAsync(10)
-    const urls = m.lanFetch.mock.calls.map(c => c[0])
-    expect(urls).toEqual(expect.arrayContaining([
+    expect(unprovenOnes(ways)).toBe(2)
+    await Promise.all(ways.map(way => way.send(signal()).catch(() => {})))
+    expect(m.lanFetch.mock.calls.map(c => c[0])).toEqual(expect.arrayContaining([
       `http://192.168.1.5${STOP}`, `http://192.168.1.66${STOP}`, `http://192.168.1.67${STOP}`
     ]))
-    // Only the known address has been heard out so far.
-    expect(answers.filter(a => a === 'stopped')).toHaveLength(1)
-    await vi.advanceTimersByTimeAsync(5_000)
-    await Promise.all(sent)
-    expect(answers.filter(a => a === 'stopped')).toHaveLength(3)
+  })
+
+  it('is not proven as the card\'s own address either', () => {
+    hear()
+    const ways = stopRoutes.ways(target({ store: null, apiUrl: 'http://192.168.1.66', moved: true }))
+    expect(unprovenOnes(ways)).toBe(2)
+  })
+
+  it('counts as before once it is saved or known', () => {
+    hear()
+    m.instances = [{ apiUrl: 'http://192.168.1.66', endpointId: 'hazel' }]
+    m.known.mockReturnValue(['192.168.1.67'])
+    expect(unprovenOnes(stopRoutes.ways(target({ store: null, apiUrl: 'http://192.168.1.5', moved: true })))).toBe(0)
   })
 })

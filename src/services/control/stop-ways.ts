@@ -23,7 +23,7 @@ import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { postOnce } from '@/services/muon-cloud/iroh'
 import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { knownAddresses } from '@/services/muon-cloud/known-addresses'
-import { lnaSupported, plainUrl } from '@/services/muon-cloud/ways-in'
+import { lnaSupported, plainUrl, provesItself } from '@/services/muon-cloud/ways-in'
 import { secureNameOf } from '@/services/secure-origin/hosted'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
@@ -289,16 +289,6 @@ function heardAddresses (id: string): string[] {
   }
 }
 
-/** An address only the search heard: the stop goes there too, but its "stopped" does not at once end the other ways. */
-const CLAIMED_GRACE_MS = 3_000
-function claimed (send: Send): Send {
-  return async (signal, report) => {
-    const answer = await send(signal, report)
-    if (answer === 'stopped') await new Promise(resolve => setTimeout(resolve, CLAIMED_GRACE_MS))
-    return answer
-  }
-}
-
 function otherAddresses (target: StopTarget, id: string): string[] {
   const saved = ((store.getters['config/getInstances'] ?? []) as InstanceConfig[])
     .filter(i => i.endpointId?.toLowerCase() === id.toLowerCase())
@@ -381,7 +371,8 @@ export const stopRoutes: StopRoutes = {
 
   ways (target) {
     const ways: StopWay[] = []
-    if (target.apiUrl && !target.moved && !isTransportApiUrl(target.apiUrl)) ways.push({ send: atItsAddress(target), address: target.apiUrl })
+    const open = !!target.apiUrl && !target.moved && !isTransportApiUrl(target.apiUrl)
+    if (open) ways.push({ send: atItsAddress(target), address: target.apiUrl })
     if (!target.id) return ways
     // As the account and the Bluetooth link spell it.
     const id = cloudState.printers.find(p => p.id.toLowerCase() === target.id!.toLowerCase())?.id ?? target.id
@@ -391,9 +382,13 @@ export const stopRoutes: StopRoutes = {
     if (cloudRouteOpen(id)) ways.push({ send: overMuon3d(id) })
     if (backgroundBluetoothFor(id) && !wantsBluetoothFor(id)) ways.push({ send: overBackgroundBluetooth(id) })
     const others = otherAddresses(target, id)
-    for (const apiUrl of others) ways.push({ send: atOtherAddress(id, apiUrl) })
-    for (const apiUrl of heardAddresses(id)) {
-      if (apiUrl !== target.apiUrl && !others.includes(apiUrl)) ways.push({ send: claimed(atOtherAddress(id, apiUrl)) })
+    // Heard by the search and known no other way, the card's own address included: it has only claimed to be the printer.
+    const vouched = otherAddresses({ ...target, moved: false, apiUrl: '' }, id)
+    const heard = heardAddresses(id)
+    const unproven = (url: string) => heard.includes(url) && !vouched.includes(url) && !provesItself(url)
+    for (const apiUrl of others) ways.push({ send: atOtherAddress(id, apiUrl), ...(unproven(apiUrl) ? { unproven: true } : {}) })
+    for (const apiUrl of heard) {
+      if (apiUrl !== target.apiUrl && !others.includes(apiUrl)) ways.push({ send: atOtherAddress(id, apiUrl), unproven: true })
     }
     ways.push({ send: atNewlyListed(id, [...others, target.apiUrl]) })
     return ways
