@@ -221,3 +221,14 @@ describe('the browser\u2019s local network question (KAN-12812)', () => {
     expect((await scan(['granted'], true)).during).toBeNull()
   })
 })
+
+it('explains the question before the first probe, the secure name\u2019s included (KAN-12812)', async () => {
+  const st = newScanState()
+  let during: string | null = null
+  await runScan(deps({
+    nearby: async () => [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], secureName: 'abcdefghijklmnopqrst.muonlan.net' }] as never,
+    permission: async () => 'prompt',
+    reach: async () => { during = st.lanWhy; return false }
+  }), st)
+  expect(during).toBe(LNA_PREPROMPT)
+})

@@ -85,9 +85,17 @@ async function scanCloud (deps: ScanDeps, st: ScanState) {
     seen.add(c.secureName)
     return [{ id: c.id, name: c.name, secureName: c.secureName }]
   })
+  // KAN-12812: the first probe raises the browser's question, so it is explained before it, and then waited for.
+  const probes = candidates.length > 0 || (!!deps.reachLan && beside.some(p => p.wt))
+  const asking = probes && (await deps.permission?.()) === 'prompt'
+  if (asking) {
+    st.lanWhy = LNA_PREPROMPT
+    await new Promise(resolve => setTimeout(resolve, 0))
+  }
+  const wait = asking ? ms + WT_ASK_MS : ms
   const reached = new Set<string>()
   await Promise.all(candidates.map(async c => {
-    const ok = await limited(deps.reach(c.secureName), ms).catch(() => false)
+    const ok = await limited(deps.reach(c.secureName), wait).catch(() => false)
     if (!ok) return
     reached.add(c.id.toLowerCase())
     st.secure.push({ id: c.id, name: c.name, secureName: c.secureName, url: `https://${c.secureName}/` })
@@ -95,22 +103,16 @@ async function scanCloud (deps: ScanDeps, st: ScanState) {
   // The secure way without a name (KAN-9628), for one the name did not reach: it has none, or this network hides it.
   if (deps.reachLan) {
     const rest = beside.filter(p => !reached.has(p.printerId.toLowerCase()))
-    // KAN-12812: the question is explained before the dial raises it, and then waited for.
-    const asking = rest.some(p => p.wt) && (await deps.permission?.()) === 'prompt'
-    if (asking) {
-      st.lanWhy = LNA_PREPROMPT
-      await new Promise(resolve => setTimeout(resolve, 0))
-    }
     await Promise.all(rest.map(async p => {
-      if (!await limited(deps.reachLan!(p), asking ? ms + WT_ASK_MS : ms).catch(() => false) || reached.has(p.printerId.toLowerCase())) return
+      if (!await limited(deps.reachLan!(p), wait).catch(() => false) || reached.has(p.printerId.toLowerCase())) return
       reached.add(p.printerId.toLowerCase())
       const secureName = secureNameOf({ secure_name: p.secureName })
       st.secure.push({ id: p.printerId, name: p.name, secureName, url: secureName ? `https://${secureName}/` : '' })
     }))
-    if (asking) {
-      const after = await deps.permission!()
-      st.lanWhy = after === 'denied' ? LAN_BLOCKED_WHY : after === 'prompt' ? LAN_UNANSWERED_WHY : null
-    }
+  }
+  if (asking) {
+    const after = await deps.permission!()
+    st.lanWhy = after === 'denied' ? LAN_BLOCKED_WHY : after === 'prompt' ? LAN_UNANSWERED_WHY : null
   }
   st.secure.sort((a, b) => a.name.localeCompare(b.name))
 
