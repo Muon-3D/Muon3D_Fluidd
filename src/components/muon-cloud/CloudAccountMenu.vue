@@ -339,6 +339,7 @@
     <v-menu
       v-if="!account && !printerUser"
       v-model="menu"
+      :z-index="stopNameOf ? 3010 : undefined"
       bottom
       left
       offset-y
@@ -352,10 +353,13 @@
         <button
           type="button"
           class="muon-account__more"
+          :class="{ 'app-header__stop': !!stopNameOf }"
           aria-label="More"
           data-tid="topbar-more"
+          :data-stop-menu="stopNameOf ? '' : undefined"
           v-bind="attrs"
           v-on="on"
+          @mousedown.prevent
         >
           <frame-icon name="more" />
         </button>
@@ -366,6 +370,20 @@
         aria-label="More"
         data-tid="signed-out-menu"
       >
+        <!-- On a printer's pages, first and red (KAN-13126): one press, never asked about. -->
+        <button
+          v-if="stopNameOf"
+          type="button"
+          class="acct-menu__item acct-menu__stop"
+          role="menuitem"
+          data-tid="estop"
+          @click="menu = false; $emit('stop')"
+        >
+          <frame-icon
+            name="estop"
+            small
+          />{{ stopWords }}
+        </button>
         <sign-in-card
           @sign-in="menu = false; openDialog('sign-in')"
           @sign-up="menu = false; openDialog('sign-up')"
@@ -391,7 +409,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Watch } from 'vue-property-decorator'
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerRelayReachable } from '@/services/muon-cloud/connection-facts'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
@@ -425,6 +443,12 @@ import UserPasswordDialog from '@/components/settings/auth/UserPasswordDialog.vu
 /** A trusted client or an API key has no name to show, password or log out. */
 const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
 
+/** No account and no name at the printer: the header offers Sign in and a three-dot menu. */
+export function signedOut (store: { getters: Record<string, any> }): boolean {
+  const user = store.getters['auth/getCurrentUser'] as { username: string } | null
+  return !cloudState.account && (!user || NAMELESS_USERS.includes(user.username))
+}
+
 /**
  * The person (the canvas's "Header account menu"): their Muon3D account and
  * its pages, linking a printer, the keys and help, and signing
@@ -438,6 +462,14 @@ const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
  */
 @Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuRemoteAccess, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace } })
 export default class CloudAccountMenu extends Vue {
+  /** Set on a printer's pages: the signed-out menu starts with that printer's emergency stop. */
+  @Prop({ type: Function, default: null }) readonly stopNameOf!: (() => string) | null
+
+  get stopWords (): string {
+    const name = this.menu && this.$route?.fullPath !== undefined ? this.stopNameOf?.() : ''
+    return name ? `Emergency stop, ${name}` : 'Emergency stop'
+  }
+
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
   menu = false
@@ -869,6 +901,17 @@ export default class CloudAccountMenu extends Vue {
 
   .acct-menu__out {
     margin-left: auto;
+  }
+
+  .acct-menu .acct-menu__item.acct-menu__stop {
+    flex: none;
+    min-height: 44px;
+    margin-bottom: 4px;
+    background: var(--m3d-estop, #e0241f);
+    color: #fff !important;
+    font-weight: 700;
+
+    .frame-icon { color: #fff; }
   }
 
   // The printer's own login, under the account (AppUserMenu).

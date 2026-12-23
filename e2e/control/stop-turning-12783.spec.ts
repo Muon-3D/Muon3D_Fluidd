@@ -33,7 +33,7 @@ for (const crowded of [false, true]) {
         await page.setViewportSize({ width, height })
         const at = `${path} at ${width}x${height}`
         const stop = () => page.evaluate(() => {
-          const button = document.querySelector('[data-tid=estop-menu]') as HTMLElement
+          const button = document.querySelector('[data-stop-menu]') as HTMLElement
           const seen = window.visualViewport!
           const box = button.getBoundingClientRect()
           const y = box.y + box.height / 2

@@ -29,10 +29,10 @@ async function crowdTheBar (page: Page, report: (next: Record<string, unknown>) 
 /** The bar's other controls that lie under STOP, by name. */
 function underStop (page: Page): Promise<string[]> {
   return page.evaluate(() => {
-    const stop = document.querySelector('[data-tid=estop-menu]')!.getBoundingClientRect()
+    const stop = document.querySelector('[data-stop-menu]')!.getBoundingClientRect()
     return [...document.querySelectorAll<HTMLElement>('.app-header button, .app-header a')].filter(el => {
       const r = el.getBoundingClientRect()
-      return el.dataset.tid !== 'estop-menu' && r.width > 0 && r.right > stop.left && r.left < stop.right
+      return el.dataset.stopMenu === undefined && r.width > 0 && r.right > stop.left && r.left < stop.right
     }).map(el => el.dataset.tid || el.getAttribute('aria-label') || el.textContent!.trim())
   })
 }
@@ -41,7 +41,7 @@ function underStop (page: Page): Promise<string[]> {
 async function expectStop (page: Page, width: number) {
   // The bar is swapped at 600 px: wait for the one this width gets before looking at or pressing anything.
   await expect(page.locator('.app-header.app-header--phone')).toHaveCount(width < 600 ? 1 : 0)
-  await expect.poll(() => page.getByTestId('estop-menu').evaluate(el => {
+  await expect.poll(() => page.locator('[data-stop-menu]').evaluate(el => {
     const r = el.getBoundingClientRect()
     const hit = [4, r.width / 2, r.width - 4].every(x => el.contains(document.elementFromPoint(r.x + x, r.y + r.height / 2)))
     return r.x >= 0 && r.right <= document.documentElement.clientWidth && r.width >= 44 && hit
@@ -50,10 +50,8 @@ async function expectStop (page: Page, width: number) {
 
 async function pressStop (page: Page, calls: Array<{ method: string }>) {
   const before = calls.filter(c => c.method === 'printer.emergency_stop').length
-  for (const stop of [stopMenu(page), stopEntry(page)]) {
-    const box = (await stop.boundingBox())!
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-  }
+  await stopMenu(page).click()
+  await stopEntry(page).click()
   await expect.poll(() => calls.filter(c => c.method === 'printer.emergency_stop').length).toBeGreaterThan(before)
 }
 
@@ -143,7 +141,7 @@ test.describe('the phone bar over Account, a printer open behind it', () => {
     await page.setViewportSize({ width: 390, height: 800 })
     await page.goto('/settings/community')
     await ready(page)
-    await expect(page.getByTestId('estop-menu')).toBeVisible()
+    await expect(page.locator('[data-stop-menu]')).toBeVisible()
     await walkPhoneWidths(page, 'Account')
   })
 })

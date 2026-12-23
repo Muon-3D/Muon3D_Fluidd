@@ -49,11 +49,15 @@
           <frame-icon name="search" />
         </button>
         <notices-bell :printer="printerNotices" />
-        <cloud-account-menu v-if="!printerFrame" />
+        <cloud-account-menu
+          v-if="!printerFrame"
+          :stop-name-of="stopInAccountMenu ? stopTargetName : null"
+          @stop="emergencyStop()"
+        />
       </div>
 
       <stop-menu
-        v-if="showEstop"
+        v-if="showEstop && !stopInAccountMenu"
         class="app-header__stop"
         :name-of="stopTargetName"
         @stop="emergencyStop()"
@@ -153,11 +157,14 @@
 
         <notices-bell :printer="printerNotices" />
 
-        <cloud-account-menu />
+        <cloud-account-menu
+          :stop-name-of="stopInAccountMenu ? stopTargetName : null"
+          @stop="emergencyStop()"
+        />
       </div>
 
       <stop-menu
-        v-if="showEstop"
+        v-if="showEstop && !stopInAccountMenu"
         class="app-header__stop"
         :name-of="stopTargetName"
         @stop="emergencyStop()"
@@ -186,7 +193,7 @@
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { controlHomeV3, searchLabel } from '@/services/flags'
 import { activeSlug } from '@/services/printer-pages'
-import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
+import CloudAccountMenu, { signedOut } from '@/components/muon-cloud/CloudAccountMenu.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
 import { Component, Mixins } from 'vue-property-decorator'
 import StopMenu from './StopMenu.vue'
@@ -265,7 +272,17 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   /** The name the stop would go to, for its menu entry. '' when nothing says. */
   stopTargetName (): string {
-    return openPrinter(this.$store)?.name ?? ''
+    // What it was saved as first: with the printer gone, the page's title is only the product's.
+    const target = openPrinter(this.$store)
+    return target?.savedName ?? target?.name ?? ''
+  }
+
+  /**
+   * Signed out, the header already has a three-dot menu (the account's rows): the stop is its first entry, so there is
+   * only ever one (KAN-13126).
+   */
+  get stopInAccountMenu (): boolean {
+    return this.showEstop && !(this.phone && this.printerFrame) && signedOut(this.$store)
   }
 
   /** A page with no printer names itself: Printers, Fleet, Slice. */
@@ -993,14 +1010,22 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   // The three-dot menu with the emergency stop stays at the right edge of the screen whatever else is in the bar, and
   // however wide it is (KAN-12783, KAN-13126).
-  .app-header .app-header__stop {
+  // :deep, as signed out it is a button inside the account menu's component.
+  .app-header :deep(.app-header__stop) {
     position: absolute;
     right: 16px;
     z-index: 2;
+    transition-property: background-color;
   }
 
-  .app-header.app-header--phone .app-header__stop {
+  .app-header.app-header--phone :deep(.app-header__stop) {
     right: 4px;
+  }
+
+  // Signed out it is the account menu's own button: finger-sized, whatever the narrow bar does to that.
+  .app-header :deep(.muon-account__more.app-header__stop) {
+    width: 44px !important;
+    height: 44px !important;
   }
 
   // Nothing in the bar may widen the page: a phone's browser widens its layout to fit, the fixed bar widens with that,

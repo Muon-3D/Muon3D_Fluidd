@@ -15,8 +15,11 @@
         <frame-icon name="more" />
       </button>
     </template>
+    <!-- No padding below: a press on the edge beside Emergency stop must not close the menu with nothing sent. -->
     <v-list
       dense
+      class="pb-0"
+      :class="{ 'pt-0': !actions.length }"
       @click.capture.native="guard"
     >
       <v-list-item

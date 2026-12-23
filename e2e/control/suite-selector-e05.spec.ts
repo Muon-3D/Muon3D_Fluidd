@@ -113,7 +113,7 @@ test.describe('cloud printer header', () => {
         await page.setViewportSize({ width, height: 844 })
         await switcher.tap({ trial: true, timeout: 10_000 })
         await quickActions.tap({ trial: true, timeout: 10_000 })
-        await page.getByTestId('estop-menu').tap({ trial: true, timeout: 10_000 })
+        await page.locator('[data-stop-menu]').tap({ trial: true, timeout: 10_000 })
 
         const suiteBox = (await suite.boundingBox())!
         expect(suiteBox.width).toBeGreaterThanOrEqual(24)

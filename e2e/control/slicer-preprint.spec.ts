@@ -102,7 +102,7 @@ for (const [width, height] of [[360, 640], [780, 360]]) {
     await dialog.getByTestId('preprint-clean').click()
     await expect(dialog.getByTestId('preprint-clean')).toBeInViewport()
     await expect(print).toBeInViewport({ ratio: 1 })
-    expect(await page.getByTestId('estop-menu').evaluate(el => {
+    expect(await page.locator('[data-stop-menu]').evaluate(el => {
       const r = el.getBoundingClientRect()
       return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
     })).toBe(true)

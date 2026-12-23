@@ -3,15 +3,17 @@
     <v-menu
       left
       offset-y
-      @input="onMenu"
+      z-index="3010"
+      @input="open = $event"
     >
       <template #activator="{ on, attrs }">
         <button
           type="button"
           class="stop-menu__button"
-          :aria-label="label"
+          aria-label="More actions"
           title="More actions"
           data-tid="estop-menu"
+          data-stop-menu
           v-bind="attrs"
           v-on="on"
           @mousedown.prevent
@@ -19,7 +21,11 @@
           <frame-icon name="more" />
         </button>
       </template>
-      <v-list dense>
+      <!-- No padding: the whole menu is the entry, so no press beside it closes it with nothing sent. -->
+      <v-list
+        dense
+        class="py-0"
+      >
         <!-- First, red, never disabled and never asked about (KAN-13126). -->
         <v-list-item
           class="stop-menu__stop"
@@ -57,22 +63,12 @@ export default class StopMenu extends Vue {
   /** The printer's name, asked as the menu opens: it may have been learned since. */
   @Prop({ type: Function, default: () => '' }) readonly nameOf!: () => string
 
-  name = ''
+  open = false
 
+  /** Read while the menu is open, so that it names the printer a press goes to now. */
   get words (): string {
-    return this.name ? `Emergency stop, ${this.name}` : 'Emergency stop'
-  }
-
-  get label (): string {
-    return 'More actions'
-  }
-
-  onMenu (open: boolean) {
-    if (open) this.name = this.nameOf()
-  }
-
-  created () {
-    this.name = this.nameOf()
+    const name = this.open && this.$route?.fullPath !== undefined ? this.nameOf() : ''
+    return name ? `Emergency stop, ${name}` : 'Emergency stop'
   }
 }
 </script>
@@ -88,6 +84,8 @@ export default class StopMenu extends Vue {
     height: 44px;
     border-radius: var(--m3d-radius-pill);
     color: var(--m3d-text);
+    // Its press shows at once: nothing of it eases in.
+    transition-property: background-color;
 
     &:hover { background: var(--m3d-hover); }
     &:focus-visible { outline: 3px solid var(--m3d-focus-ring); outline-offset: 2px; }

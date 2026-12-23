@@ -99,7 +99,7 @@ for (const [name, openers, dialog, close] of [
     test('on a page without STOP, its title and close button are above the top bar', async ({ page }, info) => {
       await page.goto('/')
       await ready(page)
-      await expect(page.getByTestId('estop-menu')).toHaveCount(0)
+      await expect(page.locator('[data-stop-menu]')).toHaveCount(0)
       for (const opener of openers) await page.getByTestId(opener).first().click()
       const shown = page.getByTestId(dialog)
       await expect(shown).toBeVisible()
