@@ -57,3 +57,12 @@ export function isPrivateIpv4 (a: unknown): a is string {
 export function wtUrl (addr: string, port: number): string | null {
   return isPrivateIpv4(addr) ? `https://${addr}:${port}${WT_PATH}` : null
 }
+
+/**
+ * KAN-12853: the path for an emergency stop's own session, with places no ordinary session can take. It serves the
+ * stop and nothing else. A printer from before it refuses it, so it is never the only way asked.
+ */
+export function wtStopUrl (addr: string, port: number): string | null {
+  const url = wtUrl(addr, port)
+  return url && `${url}/stop`
+}
