@@ -220,6 +220,7 @@ test('the notice is never under a dock at the top', async ({ page }) => {
   await visit(page, 360, 'cards')
   await press(page, alder(inCards(page)))
   await page.evaluate(() => {
+    document.documentElement.classList.remove('has-stop-dock')
     document.documentElement.classList.add('has-stop-dock-top')
     document.documentElement.style.setProperty('--muon-stopdock-top', '200px')
   })
@@ -251,12 +252,17 @@ test('the printing printer is first in the dock', async ({ page }) => {
   await expect(page.locator('.stop-dock__name').first()).toHaveText('Boxwood')
 })
 
-test('the dock stays a moment after its reason ends', async ({ page }) => {
+test('a STOP scrolled under the notice brings the dock, which stays a moment after the notice is closed', async ({ page }) => {
   await visit(page, 360, 'cards')
-  await openDetails(page)
+  await press(page, alder(inCards(page)))
+  const notice = (await page.getByTestId('stop-notice').boundingBox())!
+  await alder(inCards(page)).evaluate((el, y) => {
+    const r = el.getBoundingClientRect()
+    window.scrollBy(0, r.y + r.height / 2 - y)
+  }, notice.y + notice.height / 2)
   await dock(page).waitFor()
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.v-dialog--active')).toHaveCount(0)
+  await page.getByTestId('stop-close').click()
+  await page.waitForTimeout(200)
   await expect(dock(page)).toHaveCount(1)
   await expect(dock(page)).toHaveCount(0)
 })
