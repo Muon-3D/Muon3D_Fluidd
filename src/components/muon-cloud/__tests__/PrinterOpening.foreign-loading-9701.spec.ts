@@ -11,8 +11,10 @@ import { foreignRegistry } from '@/services/foreign-printers/registry'
 vi.mock('@/services/printer-pages', () => ({
   openPrinterAt: vi.fn(() => Promise.resolve()),
   printerPagesState: { missing: 'octo-1a2b' },
-  resolveSlug: () => null
+  resolveSlug: () => null,
+  namesakeKeyFor: () => ''
 }))
+vi.mock('@/services/muon-cloud/presence-watch', () => ({ watchPresence: () => () => {} }))
 vi.mock('@/services/muon-ble/pairing', () => ({ startPairing: vi.fn() }))
 
 Vue.use(Vuetify)

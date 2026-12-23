@@ -36,6 +36,7 @@ import { consolePresence } from './presence'
 import { knownReachable, secureNameOf } from '@/services/secure-origin/hosted'
 import { freshNearby } from './local-presence'
 import { faultSummary } from '@/services/machine-faults/faults'
+import { sameNameOnly } from '@/services/printer-pages/slug'
 
 /**
  * What the status icon says:
@@ -99,6 +100,13 @@ export interface DirectoryEntry {
   searched?: LanPrinter;
   /** Where a locked printer answered on this network, for the emergency stop alone (KAN-12749): never shown. */
   stopOnly?: string;
+  /**
+   * A saved printer that is not on this network, while printers here go by its name with another identity (KAN-11383):
+   * most likely it after a reset. Each is a claim until the person opens it: nothing is joined, opened or rewritten.
+   */
+  namesakes?: CloudNearbyPrinter[];
+  /** A nearby printer with the name of a saved one that is not here and another identity: that saved entry, and whether this is the only such printer. */
+  namesakeOf?: { saved: InstanceConfig, only: boolean };
   /** The transport Fluidd is really using for it, when that is Bluetooth (I-133). */
   route?: 'bluetooth';
   /**
@@ -336,6 +344,20 @@ function settled (health: PrinterHealth, detail: string, lan: LanPrinter | undef
   return { health, detail }
 }
 
+/**
+ * The printers the service lists beside this browser that go by a saved printer's name but have another identity:
+ * a printer that was reset, or another one. Never one that is saved or in the account under its own id, and never one
+ * whose serial suffix differs. A name is no identity, so these are only offered to the person (KAN-11383).
+ */
+export function namesakesOf (s: InstanceConfig, cloudNearby: CloudNearbyPrinter[], taken: ReadonlySet<string>): CloudNearbyPrinter[] {
+  const id = s.endpointId?.toLowerCase()
+  if (!id) return []
+  return cloudNearby.filter(c => {
+    const other = c.printerId.toLowerCase()
+    return other !== id && !taken.has(other) && sameNameOnly(savedName(s), c.name)
+  })
+}
+
 /** What an entry says when it is out of every other reach and its advert was heard. */
 const NEARBY_DETAIL = 'Nearby · Bluetooth'
 
@@ -431,6 +453,8 @@ export function printerDirectory (input: DirectorySources): Directory {
     }
   })
 
+  // Identities that already have a card of their own: a name shared with one of them is not a reset.
+  const takenIds = new Set([...src.account.map(c => c.id), ...src.saved.map(s => s.endpointId)].filter((id): id is string => !!id).map(id => id.toLowerCase()))
   const local: DirectoryEntry[] = []
   for (const s of src.saved) {
     if (claimedSaved.has(s)) continue
@@ -464,6 +488,7 @@ export function printerDirectory (input: DirectorySources): Directory {
     const nearby = nearbyFor(endpointId)
     let health: PrinterHealth
     let detail: string
+    let namesakes: CloudNearbyPrinter[] = []
     if (active && src.local) {
       health = src.local.health
       detail = src.local.detail
@@ -481,6 +506,12 @@ export function printerDirectory (input: DirectorySources): Directory {
     } else {
       health = src.searching ? 'searching' : 'offline'
       detail = src.searching ? 'Looking for it on this network…' : 'Not found on this network'
+      namesakes = namesakesOf(s, src.cloudNearby, takenIds)
+      if (namesakes.length && !src.searching) {
+        detail = namesakes.length === 1
+          ? 'Not on this network. A printer with the same name and a new identity is.'
+          : 'Not on this network. More than one printer here has the same name.'
+      }
     }
     if (active !== 'cloud') ({ health, detail } = settled(health, detail, lan, besideBrowser(endpointId)))
     local.push({
@@ -499,6 +530,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       searched,
       nearby,
       beside: besideFor(endpointId),
+      ...(namesakes.length ? { namesakes } : {}),
       ...(!lan && !active && src.lanAccess && src.lanAccess !== 'granted' ? { unasked: src.lanAccess } : {})
     })
   }
@@ -547,18 +579,21 @@ export function printerDirectory (input: DirectorySources): Directory {
     const linkedTo: LinkedTo = row.linked
       ? (row.lan ? linkedFrom(row.lan, src) : 'other')
       : row.lan || row.cloudId ? 'none' : 'unknown'
+    const rowId = (row.lan?.endpointId ?? row.cloudId ?? row.nearby?.endpointId)?.toLowerCase()
+    const owner = rowId ? local.find(e => e.namesakes?.some(n => n.printerId.toLowerCase() === rowId)) : undefined
     return {
       key: `found:${row.key}`,
       section: 'found',
       name: row.name,
       endpointId: row.lan?.endpointId ?? row.cloudId ?? row.nearby?.endpointId ?? null,
       health: row.lan ? fromLanHealth(row.lan.health) : !row.host && heard(row.nearby) ? 'nearby' : 'available',
-      detail: row.meta,
+      detail: owner ? `${row.meta} · new identity` : row.meta,
       // Where the service lists it comes before where the Wi-Fi search only heard its id (KAN-12770).
       host: (row.lan?.searched && beside && nearbyHost(beside.localAddrs)) || row.host,
       active: null,
       linkedTo,
       saved: [],
+      ...(owner ? { namesakeOf: { saved: owner.saved[0], only: owner.namesakes!.length === 1 } } : {}),
       lan: row.lan,
       nearby: row.nearby,
       beside,
@@ -624,6 +659,9 @@ export function savedUpdates (saved: InstanceConfig[], found: LanPrinter[], bloc
     // A searched printer moves a saved entry only on the person's OK (saved-address.ts).
     const lan = lanForSaved(found.filter(l => !l.searched), s)
     if (!lan?.endpointId) continue
+    // KAN-11383: what answers somewhere else is only a claim to be this printer. A saved entry follows its printer to a
+    // new address or name only once the printer proved its id over the secure way (saved-address.ts), never from this.
+    if (!lanAddresses(lan).includes(hostOf(s.apiUrl))) continue
     const changes: Partial<InstanceConfig> = {}
     if (!s.endpointId) changes.endpointId = lan.endpointId
     if (lan.mdnsHost && s.mdnsHost !== lan.mdnsHost) changes.mdnsHost = lan.mdnsHost

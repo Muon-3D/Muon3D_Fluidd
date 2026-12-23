@@ -525,7 +525,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       activeCloudId: cloudState.activePrinterId,
       viaBluetooth: bluetoothCarrying,
       local: this.localLive,
-      searching: discoveryState.scanning || !discoveryState.finishedAt,
+      // Until the service has answered once, it is still being looked for (KAN-11383).
+      searching: discoveryState.scanning || !discoveryState.finishedAt || !discoveryState.cloudChecked,
       lanAccess: discoveryState.lanAccess
     })
   }
@@ -683,7 +684,14 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         const at = savableAt(e)
         if (!at) return
         const instance = e.lan?.searched ? instanceForHost(at, e.name, e.endpointId, e.lan.mdnsHost) : this.localInstance(e)
-        if (instance) this.$store.commit('config/setSaveInstance', instance)
+        if (!instance) return
+        // KAN-11383: it has the name of a saved printer that is not here. Saving it removes nothing; the person may replace the old one.
+        const old = e.namesakeOf?.only ? e.namesakeOf.saved : null
+        const replace = !!old && await this.$confirm(`${old.name} isn't on this network. ${e.name} has its name and a new identity. Replace the saved ${old.name} with it, or keep both?`, {
+          title: `Replace ${old.name}?`, buttonTrueText: 'Replace', buttonFalseText: 'Keep both'
+        })
+        this.$store.commit('config/setSaveInstance', instance)
+        if (replace && old) await this.$store.dispatch('config/removeInstance', old)
         return
       }
       case 'connect': return this.openFoundEntry(e)

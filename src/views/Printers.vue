@@ -482,6 +482,7 @@ import { readWifiAccess, searchWifi, searchWifiByItself, stopWifiSearch, wifiSea
 import { afterFirstPaint } from '@/services/startup/idle'
 import { jobPicture } from '@/services/printers-page/pictures'
 import { printerLinkState } from '@/mixins/printer-entries'
+import { followSavedToSecure } from '@/services/muon-cloud/saved-address'
 import { savedUpdates, type CardAction, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
 import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
@@ -1383,6 +1384,16 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   get savedFound () {
     return discoveryState.found.map(l => `${l.endpointId}@${lanAddresses(l).join(',')}`).join(';')
+  }
+
+  /** The service lists a saved printer's id at a secure name: it follows once the printer proves its id there (KAN-11383). */
+  @Watch('listedIds', { immediate: true })
+  onListed () {
+    followSavedToSecure().catch(() => {})
+  }
+
+  get listedIds () {
+    return `${discoveryState.lanAccess};${discoveryState.cloud.map(c => `${c.printerId}@${c.secureName ?? ''}`).join(';')}`
   }
 }
 </script>

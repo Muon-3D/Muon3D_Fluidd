@@ -34,10 +34,10 @@
 
     <template v-else-if="choices">
       <h2 class="printer-opening__title">
-        More than one printer here is called {{ slug }}
+        {{ choices.lead ? name : `More than one printer here is called ${slug}` }}
       </h2>
       <p class="printer-opening__text">
-        Choose the one you want.
+        {{ choices.lead || 'Choose the one you want.' }}
       </p>
       <div class="printer-opening__actions">
         <v-btn
@@ -194,7 +194,8 @@ import { startPairing } from '@/services/muon-ble/pairing'
 import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 import { bluetoothLinkUp } from '@/services/muon-ble/link'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
-import { openChosen, openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
+import { namesakeKeyFor, openChosen, openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
+import { watchPresence } from '@/services/muon-cloud/presence-watch'
 
 /**
  * Shown on a printer's page while Fluidd is on another printer: opening the
@@ -214,6 +215,28 @@ export default class PrinterOpening extends Vue {
   get checking (): boolean {
     const target = resolveSlug(this.slug)
     return target?.kind === 'cloud' && activationState.checking === target.printerId && bluetoothLinkUp(target.printerId)
+  }
+
+  private stopPresence: (() => void) | null = null
+
+  /** The service's list of this network is read again while this page is open (bounded: presence-watch.ts), so a printer that appears is seen. */
+  created () {
+    this.stopPresence = watchPresence()
+  }
+
+  beforeDestroy () {
+    this.stopPresence?.()
+    this.stopPresence = null
+  }
+
+  /** Which printers here go by this saved printer's name with another identity: when it changes, the page says so afresh (KAN-11383). */
+  get namesakes (): string {
+    return namesakeKeyFor(this.slug)
+  }
+
+  @Watch('namesakes')
+  onNamesakes () {
+    openPrinterAt(this.slug).catch(() => {})
   }
 
   get presence (): CloudPresence {

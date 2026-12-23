@@ -177,7 +177,7 @@ import { cloudControlBlocked, type HomeCardMenuActionId, type HomeCardMenuContex
 import { hasLiveLocalEvidence } from '@/services/muon-cloud/local-presence'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
-import { slugForCloudPrinter } from '@/services/printer-pages/slug'
+import { slugForCloudPrinter, slugForNearby } from '@/services/printer-pages/slug'
 import { instanceFor, instanceForHost, lanFetch } from '@/services/muon-cloud/discovery'
 import { cloudPrinterConnection, cloudState, loadPrinterList, refreshPrinters, unlinkOwnedPrinter } from '@/services/muon-cloud/state'
 import { CloudError, type CloudAccount } from '@/services/muon-cloud/api'
@@ -204,6 +204,8 @@ const ACTIONS: HomeCardMenuActionId[] = [
 function homeCardPath (entry: DirectoryEntry) {
   const slug = entry.active ? activeSlug() : null
   if (slug) return printerPath(slug)
+  // KAN-11383: it shares a saved printer's name but not its identity: its own address, never the saved printer's page.
+  if (entry.namesakeOf && entry.endpointId) return printerPath(slugForNearby({ id: entry.endpointId, name: entry.name }))
   const instance = entry.saved[0] ?? (entry.lan
     ? instanceFor(entry.lan)
     : entry.host ? instanceForHost(entry.host, entry.name, entry.endpointId) : null)

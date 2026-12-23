@@ -45,9 +45,13 @@ import {
   slugForCloudPrinter,
   slugForIdentity,
   slugForMdnsHost,
+  slugForNearby,
   slugSuffix,
-  slugify
+  slugify,
+  plainName
 } from './slug'
+import { freshNearby } from '@/services/muon-cloud/local-presence'
+import { namesakesOf } from '@/services/muon-cloud/directory'
 
 export type PrinterTarget =
   | { kind: 'local', slug: string, instance: InstanceConfig }
@@ -86,7 +90,7 @@ export const printerPagesState = Vue.observable({
   /** An address nobody here knows, while the service's list of this network is waited for. */
   looking: null as string | null,
   /** Several printers on this network go by the address's name: the person says which. */
-  choices: null as { slug: string, rows: Array<{ printerId: string, label: string, locked: boolean }> } | null,
+  choices: null as { slug: string, lead?: string, rows: Array<{ printerId: string, label: string, locked: boolean }> } | null,
   refused: null as { slug: string, printerId: string | null } | null,
   /** Why the last local open failed or is waiting, in one line, for the connecting screen (KAN-9478). */
   reason: null as string | null,
@@ -197,6 +201,28 @@ export function pickTarget (matches: PrinterTarget[], https: boolean): PrinterTa
   return cloud ?? local ?? null
 }
 
+const OPENED_KEY = 'muon.openedBySlug'
+
+/** The printer the person had open at an address in this tab, by id: a reload must reopen that one, not whichever saved entry shares the slug. */
+export function openedAs (slug: string): string | null {
+  try {
+    const id = JSON.parse(sessionStorage.getItem(OPENED_KEY) ?? '{}')?.[slug]
+    return typeof id === 'string' && id ? id.toLowerCase() : null
+  } catch {
+    return null
+  }
+}
+
+/** Remembers which printer is open at `slug` (null: none is held against it). Kept for this tab only. */
+export function rememberOpenedAs (slug: string, id: string | null | undefined): void {
+  try {
+    const map = JSON.parse(sessionStorage.getItem(OPENED_KEY) ?? '{}') ?? {}
+    if (id) map[slug] = id.toLowerCase()
+    else delete map[slug]
+    sessionStorage.setItem(OPENED_KEY, JSON.stringify(map))
+  } catch { /* no storage: a reload then goes by the address alone, as it did */ }
+}
+
 /** The slug of the printer Fluidd is on now, or null with none. */
 export function activeSlug (): string | null {
   const apiUrl: string = store.state.config.apiUrl
@@ -300,8 +326,11 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
     // A temporary open must not rename a saved printer sharing this address.
     if (live?.temporary && addressKey(live.apiUrl) === addressKey(apiUrl)) {
       Vue.set(live, 'learnedSlug', slug)
+      // KAN-11383: not a saved printer, though it shares the saved one's address: a reload must come back to this one.
+      rememberOpenedAs(slug, live.endpointId ?? live.learnedId ?? (typeof identity?.endpoint_id === 'string' ? identity.endpoint_id : null))
       return slug
     }
+    rememberOpenedAs(slug, null)
     Vue.set(printerPagesState.learned, addressKey(apiUrl), slug)
     // Kept with the saved printer, so the next visit knows its slug at once.
     const mdnsHost = mdnsHostFor(identity)
@@ -357,6 +386,9 @@ export function preferSavedPrinterFor (pathname: string, storageKey: string): vo
       .map(instance => ({ kind: 'local', slug: slugForInstance(instance), instance }))
     const target = resolveSlug(slug, targets)
     if (target?.kind !== 'local') return
+    // KAN-11383: another printer than this saved one was open at this address: it is not made the one to start on.
+    const back = openedAs(slug)
+    if (back && target.instance.endpointId?.toLowerCase() !== back) return
     // Only the matched entry: two printers saved at one address (KAN-9809) are two entries.
     for (const i of instances) i.active = i === target.instance
     localStorage.setItem(storageKey, JSON.stringify(instances))
@@ -610,6 +642,108 @@ let reasonOwner = 0
 /** The button that is consent to connect without encryption; no other press is (KAN-12763). */
 const PLAIN_ACTION = 'Connect without encryption'
 
+/** The button that opens the printer with the saved one's name and a new identity (KAN-11383). */
+const OPEN_IT_ACTION = 'Open it'
+
+/**
+ * The printers listed beside this browser that go by a saved printer's name with another identity, while the saved one
+ * is not here itself (KAN-11383). A name is no identity: these are offered to the person and never opened or joined.
+ */
+export function namesakesFor (instance: InstanceConfig): CloudNearbyPrinter[] {
+  const id = instance.endpointId?.toLowerCase()
+  if (!id || instance.temporary || isTransportApiUrl(instance.apiUrl)) return []
+  const listed = freshNearby({ cloudNearby: discoveryState.cloud, cloudNearbyAt: discoveryState.cloudAt })
+  const here = listed.some(c => c.printerId.toLowerCase() === id) ||
+    discoveryState.found.some(l => !l.searched && l.endpointId?.toLowerCase() === id) ||
+    cloudState.printers.some(p => p.id.toLowerCase() === id && p.online)
+  if (here) return []
+  const taken = new Set([...cloudState.printers.map(p => p.id), ...savedInstances().map(i => i.endpointId)]
+    .filter((v): v is string => !!v).map(v => v.toLowerCase()))
+  return namesakesOf(instance, listed, taken)
+}
+
+/** The listed printer that was open under `slug` before a reload, when it is not the saved printer the slug names. */
+async function reopenedFor (slug: string, instance: InstanceConfig): Promise<CloudNearbyPrinter | null> {
+  const id = openedAs(slug)
+  if (!id || instance.endpointId?.toLowerCase() === id) return null
+  if (!discoveryState.cloudChecked) {
+    refreshCloudNearby().catch(() => {})
+    await nearbyKnown(NEARBY_WAIT_MS)
+  }
+  return discoveryState.cloud.find(c => c.printerId.toLowerCase() === id) ?? null
+}
+
+/** The ids of those printers for the saved printer an address names, joined: what changes when one appears or goes. */
+export function namesakeKeyFor (slug: string): string {
+  const target = resolveSlug(slug)
+  return target?.kind === 'local' ? namesakesFor(target.instance).map(p => p.printerId).sort().join() : ''
+}
+
+/**
+ * What the page of a saved printer that is not here says when printers here go by its name: that they are not it, and
+ * what the person may do. One: "Open it", which opens exactly that printer, the secure way first, only on the press.
+ * Several: none is guessed, the person picks. Nothing is joined, saved or removed by this.
+ */
+async function holdForNamesake (slug: string, instance: InstanceConfig, namesakes: CloudNearbyPrinter[], clicked: boolean): Promise<boolean> {
+  // The one the person chose in this tab, if it is still here; else the only one; with several, none.
+  const chosenOne = namesakes.find(p => p.printerId === chosen.get(slug))
+  const picked = chosenOne ?? (namesakes.length === 1 ? namesakes[0] : undefined)
+  if (!picked) {
+    printerPagesState.notOpened = null
+    printerPagesState.choices = {
+      slug,
+      lead: `${instance.name} isn't on this network, and more than one printer here has its name. Choose the one you want.`,
+      rows: namesakes.map(p => ({ printerId: p.printerId, locked: p.access === 'locked', label: [p.name, p.localAddrs[0]].filter(Boolean).join(' at ') || p.name }))
+    }
+    return false
+  }
+  if (!clicked && !chosenOne) {
+    printerPagesState.choices = null
+    printerPagesState.notOpened = picked.access === 'locked'
+      ? { slug, line: `${instance.name} isn't on this network. A printer with the same name and a new identity is, and it is locked: only people its owner has let in can open it.`, page: null, ask: false }
+      : {
+          slug,
+          line: `${instance.name} isn't on this network. A printer with the same name and a new identity is. This is probably your ${plainName(instance.name)} after a factory reset.`,
+          page: null,
+          ask: true,
+          action: OPEN_IT_ACTION
+        }
+    return false
+  }
+  if (seeking === slug) return true
+  chosen.set(slug, picked.printerId)
+  const offer = printerPagesState.notOpened
+  // Only the button that said so is consent to connect without encryption.
+  const accepted = clicked && offer?.action === PLAIN_ACTION && offer.slug === slug
+  printerPagesState.notOpened = null
+  printerPagesState.choices = null
+  printerPagesState.refused = null
+  if (accepted) allowPlain(picked.printerId)
+  seeking = slug
+  const generation = noteOpenStarted()
+  const routeAtStart = pageRouter?.currentRoute?.params?.printer
+  const isCurrent = () => {
+    const here = pageRouter?.currentRoute?.params?.printer
+    return generation === currentOpenGeneration() && (here === routeAtStart || here === slug)
+  }
+  beginOpen()
+  try {
+    const opened = await openListed(picked, slug, isCurrent, accepted)
+    if (!opened && isCurrent() && !printerPagesState.notOpened) {
+      printerPagesState.notOpened = { slug, line: printerPagesState.reason ?? `${picked.name} didn't open`, page: null, ask: false }
+    }
+    return opened
+  } catch (error) {
+    if (!isCurrent()) return false
+    if (permissionRefused(error)) printerPagesState.refused = { slug, printerId: picked.printerId }
+    else printerPagesState.notOpened = { slug, line: `${picked.name} didn't open`, page: null, ask: false }
+    return false
+  } finally {
+    endOpen()
+    if (seeking === slug) seeking = null
+  }
+}
+
 /** The secure name's probe, still running after its head start (connect-in-place's 'slow'). */
 interface SlowName { slow: Promise<SecureReach> }
 
@@ -792,6 +926,17 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
     return false
   }
   printerPagesState.missing = null
+  // KAN-11383: a saved printer that is not here, while printers that are here go by its name with another identity.
+  if (target.kind === 'local') {
+    const namesakes = namesakesFor(target.instance)
+    // A reload: the printer that was open under this address, told apart by its id, comes back, not the saved one.
+    const back = await reopenedFor(slug, target.instance)
+    if (back) {
+      chosen.set(slug, back.printerId)
+      if (!namesakes.some(p => p.printerId === back.printerId)) namesakes.unshift(back)
+    }
+    if (namesakes.length) return await holdForNamesake(slug, target.instance, namesakes, clicked)
+  }
   // Try again while the slow name is still being waited for starts afresh.
   if (opening === target.slug && !(clicked && printerPagesState.notOpened?.trying)) return true
   printerPagesState.refused = null
@@ -967,7 +1112,8 @@ function whenRouteListed (slug: string, find: () => { printerId: string, name: s
  */
 export function nearbyNamed (slug: string): CloudNearbyPrinter[] {
   // A name of several words ("Living Room e5ca") has no `.local` name of its own: its words make the address.
-  return discoveryState.cloud.filter(p => slugForMdnsHost(mdnsHostFromName(p.name)) === slug || slugify(p.name) === slug)
+  return discoveryState.cloud.filter(p => slugForMdnsHost(mdnsHostFromName(p.name)) === slug || slugify(p.name) === slug ||
+    slugForNearby({ id: p.printerId, name: p.name }) === slug)
 }
 
 /** Signed in, and the account's printers not known yet: one of them may be the printer an address names. */

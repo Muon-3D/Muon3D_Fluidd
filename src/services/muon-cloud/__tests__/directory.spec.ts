@@ -170,12 +170,8 @@ describe('one entry per printer', () => {
     })
     expect(d.cloud).toHaveLength(1)
     expect(d.local).toHaveLength(0)
-    expect(savedUpdates([saved('http://192.168.1.153', { name: 'Boxwood · 367A' })], [lan('Boxwood · 367A', '192.168.137.88', BOXWOOD)]))
-      .toEqual([{
-        apiUrl: 'http://192.168.1.153',
-        sameAs: '',
-        changes: { endpointId: BOXWOOD, apiUrl: 'http://192.168.137.88', socketUrl: 'ws://192.168.137.88/websocket' }
-      }])
+    // KAN-11383: what answers at another address is a claim; nothing is saved from it.
+    expect(savedUpdates([saved('http://192.168.1.153', { name: 'Boxwood · 367A' })], [lan('Boxwood · 367A', '192.168.137.88', BOXWOOD)])).toEqual([])
   })
 
   it('does not tie an old saved entry to a printer whose name only contains its name', () => {
@@ -364,16 +360,12 @@ describe('savedUpdates', () => {
     expect(updates).toEqual([{ apiUrl: 'http://muon-boxwood-367a.local', sameAs: '', changes: { endpointId: BOXWOOD } }])
   })
 
-  it('follows a printer saved by IP address to its new one', () => {
-    const updates = savedUpdates(
+  it('does not follow a printer saved by IP address to an address that only claims to be it', () => {
+    // KAN-11383: it moves only once the printer has proved its id over the secure way (saved-address.ts).
+    expect(savedUpdates(
       [saved('http://192.168.1.37', { endpointId: WALNUT })],
       [lan('Walnut', '192.168.137.32', WALNUT)]
-    )
-    expect(updates).toEqual([{
-      apiUrl: 'http://192.168.1.37',
-      sameAs: WALNUT,
-      changes: { apiUrl: 'http://192.168.137.32', socketUrl: 'ws://192.168.137.32/websocket' }
-    }])
+    )).toEqual([])
   })
 
   it('leaves a printer saved by name at its name', () => {
@@ -400,16 +392,10 @@ describe('savedUpdates', () => {
     expect(updates).toEqual([{ apiUrl: 'http://192.168.137.32', sameAs: WALNUT, changes: { mdnsHost: 'muon-walnut-8987.local' } }])
   })
 
-  it('moves a printer saved by IP to its .local name when this page may not reach IPs', () => {
-    // A page opened by name over global IPv6: walnut answered only at its name.
+  it('does not move a printer saved by IP to a .local name that only claims to be it', () => {
     const found = [lan('Walnut', 'muon-walnut-8987.local', WALNUT, { mdnsHost: 'muon-walnut-8987.local' })]
     const before = [saved('http://192.168.137.32', { endpointId: WALNUT, mdnsHost: 'muon-walnut-8987.local' })]
-    expect(savedUpdates(before, found, true)).toEqual([{
-      apiUrl: 'http://192.168.137.32',
-      sameAs: WALNUT,
-      changes: { apiUrl: 'http://muon-walnut-8987.local', socketUrl: 'ws://muon-walnut-8987.local/websocket' }
-    }])
-    // A page that may reach IPs keeps the IP: it is only unreachable from that one page.
+    expect(savedUpdates(before, found, true)).toEqual([])
     expect(savedUpdates(before, found, false)).toEqual([])
   })
 })
