@@ -651,6 +651,7 @@ import {
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { updateWayOf } from '@/services/updates/route'
 import { HOT_C } from '@/services/updates/policy'
+import { heatersHot, printerAtWork } from '@/services/updates/after-print'
 import { EventBus } from '@/eventBus'
 
 /** An icon and a line for the services people know; any other has neither. */
@@ -871,12 +872,31 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return { klipper: 'system-restart-klipper', boards: 'system-firmware-restart', computer: 'system-reboot', shutdown: 'system-shutdown' }[id]
   }
 
+  /** Klipper is running something, a print or not: the rule updates use. Only a Klipper that is ready says so. */
+  get atWork (): boolean {
+    if (!this.klippyReady) return false
+    const printer = this.$store.state.printer?.printer
+    return printerAtWork(this.printerState, printer?.print_stats?.state ?? '', printer?.idle_timeout?.state ?? '')
+  }
+
+  /** A heater is on or still hot, by the same rule. */
+  get hotNow (): boolean {
+    return this.klippyReady && heatersHot((this.$store.getters['printer/getHeaters'] as Heater[]) ?? [])
+  }
+
+  /** What calls off a restart or shut down altogether: the way, or a print. */
+  hostBlocked (): string | null {
+    if (this.hostWay === 'not-here' || this.hostRefusedHere) return atPrinterLine(updateWayOf(this.$store.state.config.apiUrl))
+    return hostRefusal(this.printerPrinting, this.printerPaused)
+  }
+
+  /** A shut down cools a hot printer first, so heat alone holds back only a restart. */
   refusal (id: RestartRowId): string | null {
-    if (id === 'computer' || id === 'shutdown') {
-      if (this.hostWay === 'not-here' || this.hostRefusedHere) return atPrinterLine(updateWayOf(this.$store.state.config.apiUrl))
-      return hostRefusal(this.printerPrinting, this.printerPaused)
-    }
-    return null
+    if (id !== 'computer' && id !== 'shutdown') return null
+    const blocked = this.hostBlocked()
+    if (blocked) return blocked
+    if (this.atWork) return RESTART_WORDS.busy
+    return id === 'computer' && this.hotNow ? RESTART_WORDS.hot : null
   }
 
   /** The way this page reaches the printer, and which printer: a refusal is kept for that pair. */
@@ -918,7 +938,28 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   async confirmPrintStop (what: string): Promise<boolean> {
     const stats = this.$store.state.printer.printer.print_stats ?? {}
     const progress = this.$store.getters['printer/getPrintProgress'] as number | undefined
-    return this.ask(printStopWarning(stats.filename || null, typeof progress === 'number' ? progress : null), `${what} during the print?`, 'Stop print and restart', true, 'Keep printing')
+    const file = stats.filename || null
+    if (!(await this.ask(printStopWarning(file, typeof progress === 'number' ? progress : null), `${what} on ${this.printerName} during the print?`, 'Stop print and restart', true, 'Keep printing'))) return false
+    // The yes was to stop that print, not one started under the question.
+    const now = this.$store.state.printer.printer.print_stats?.filename || null
+    if ((this.printerPrinting || this.printerPaused) && now !== file) {
+      this.warn(RESTART_WORDS.otherPrint)
+      return false
+    }
+    return true
+  }
+
+  /** Before a Klipper restart: asks when a print would stop, or when the printer is busy or heating. */
+  async confirmKlipperRestart (what: string): Promise<boolean> {
+    if (this.printerPrinting || this.printerPaused) return this.confirmPrintStop(what)
+    if (!this.atWork && !this.hotNow) return true
+    if (!(await this.ask(RESTART_WORDS.busyKlipper, `${what} on ${this.printerName}?`, 'Restart'))) return false
+    // A print started under the question was not part of it.
+    if (this.printerPrinting || this.printerPaused) {
+      this.warn(RESTART_WORDS.otherPrint)
+      return false
+    }
+    return true
   }
 
   get klippyFailure (): string | null {
@@ -931,7 +972,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (this.refusal(id) || this.rowBusy(id)) return
     if (id === 'klipper' || id === 'boards') {
       const what = id === 'klipper' ? 'Restart Klipper' : 'Restart Klipper and the boards'
-      if ((this.printerPrinting || this.printerPaused) && !(await this.confirmPrintStop(what))) return
+      if (!(await this.confirmKlipperRestart(what))) return
       if (id === 'klipper') {
         if (this.klippyConnected) this.restartKlippy()
         else this.serviceRestartKlipper()
@@ -1009,16 +1050,23 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         return
       }
       const now = this.hotendTemp
-      if (!needsCooling(now) || this.refusal('shutdown')) {
-        if (this.refusal('shutdown')) this.$delete(this.runs, 'shutdown')
-        else if (this.checksItself) this.shutdownWhenCool()
+      const hot = needsCooling(now)
+      if (this.hostBlocked()) {
+        this.untrack('shutdown')
+        this.coolingFor = null
+        this.$delete(this.runs, 'shutdown')
+        return
+      }
+      // Cool, but running something: it waits. Turning the heaters off can itself show as that for a moment.
+      if (!hot && !this.atWork) {
+        if (this.checksItself) this.shutdownWhenCool()
         else this.shutdownNow()
         return
       }
       this.$set(this.runs, 'shutdown', {
         phase: 'cooling',
-        title: `Cooling the hotend: ${Math.round(now ?? 0)} °C`,
-        line: `It shuts down at ${HOT_C} °C. The fan is cooling it.`,
+        title: hot ? `Cooling the hotend: ${Math.round(now ?? 0)} °C` : 'Cooled',
+        line: hot ? `It shuts down at ${HOT_C} °C. The fan is cooling it.` : RESTART_WORDS.coolingBusyLine,
         startedAt
       })
     }
@@ -1029,7 +1077,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   async shutdownNow () {
-    const why = this.coolingFor ? this.coolingEnds(this.coolingFor) : null
+    const why = this.coolingFor ? this.coolingEnds(this.coolingFor) ?? (this.atWork ? RESTART_WORDS.busy : null) : null
     this.coolingFor = null
     this.untrack('shutdown')
     this.$delete(this.runs, 'shutdown')
@@ -1137,6 +1185,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const stopsPrint = name === 'klipper' || name === this.moonrakerServiceName
     if ((this.printerPrinting || this.printerPaused) && stopsPrint) {
       if (!(await this.confirmPrintStop(`Restart ${name}`))) return
+    } else if (name === 'klipper' && (this.atWork || this.hotNow)) {
+      if (!(await this.confirmKlipperRestart(`Restart ${name}`))) return
     } else if (this.away && !canStopService(name, true)) {
       if (!(await this.ask('This page reaches the printer through it, so it drops for a few seconds.', `Restart ${name}?`, 'Restart', false))) return
     }

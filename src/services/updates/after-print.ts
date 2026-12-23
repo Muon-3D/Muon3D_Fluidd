@@ -1,6 +1,7 @@
 import Vue from 'vue'
 import type { AuxUpdateStatus } from './model'
 import { currentAccount } from '@/services/muon-cloud/account-events'
+import { needsCooling } from '@/services/system/restart'
 
 /**
  * "Install after this print" (storyboard settings/updates.md, frame 2;
@@ -116,6 +117,10 @@ export const printerAtWork = (printerState: string, job = '', idle = ''): boolea
   ['printing', 'paused', 'busy'].includes(printerState.toLowerCase()) || ['printing', 'paused'].includes(job.toLowerCase()) ||
   // Klipper's own word for "running something": after a cancelled print nothing above says so.
   idle.toLowerCase() === 'printing'
+
+/** A heater is on, or still too hot to leave to a restart. */
+export const heatersHot = (heaters: Array<{ temperature?: number, target?: number }>): boolean =>
+  heaters.some(h => (h.target ?? 0) > 0 || needsCooling(typeof h.temperature === 'number' ? h.temperature : null))
 
 /**
  * What to do with a queued install now. It waits until the printer itself

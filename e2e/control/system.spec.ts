@@ -337,7 +337,7 @@ test.describe('System', () => {
     const printer = await system(page, PRINTING)
     await open('/system')
     await klipperRow(page, 'system-restart-klipper').click()
-    await expect(page.getByRole('dialog', { name: 'Restart Klipper during the print?' })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: /^Restart Klipper on .+ during the print\?$/ })).toBeVisible()
     await expect(dialog(page)).toContainText("M1_bracket stops at 44% and can't be resumed")
     await expect(dialog(page).getByTestId('confirm-ok')).toHaveText('Stop print and restart')
     await expect(dialog(page).getByTestId('confirm-cancel')).toHaveText('Keep printing')

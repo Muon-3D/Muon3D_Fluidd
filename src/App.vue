@@ -174,7 +174,7 @@ import PrinterOpening from './components/muon-cloud/PrinterOpening.vue'
 import ConnectionBanner from './components/layout/ConnectionBanner.vue'
 import RecoveryBanner from './components/layout/RecoveryBanner.vue'
 import { recoveryController } from '@/services/recovery/controller'
-import { hostPower, needsCooling } from '@/services/system/restart'
+import { hostPower } from '@/services/system/restart'
 import UploadProgress from './components/jobs/UploadProgress.vue'
 import ConnectingScreen from './components/layout/ConnectingScreen.vue'
 import UpdatingScreen from './components/updates/UpdatingScreen.vue'
@@ -185,7 +185,7 @@ import { refusedHere } from '@/services/wifi/panel-only'
 import { settingsPrinter } from '@/services/settings/printer'
 import { installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { updateHttp } from '@/services/updates/route'
-import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, markAfterPrintAsk, noteAfterPrint, printerAtWork, otaComponent, type QueuedInstall } from '@/services/updates/after-print'
+import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, markAfterPrintAsk, noteAfterPrint, printerAtWork, heatersHot, otaComponent, type QueuedInstall } from '@/services/updates/after-print'
 import { afterPrintWait, createAfterPrintRunner } from '@/services/updates/after-print-run'
 import { onlyWhileOpen, openConnectionKey } from '@/services/updates/watched-printer'
 import { SocketActions } from '@/api/socketActions'
@@ -493,7 +493,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   /** A heater is on, or still too hot to leave to a restart. */
   get heatersHot (): boolean {
     const heaters = (this.$store.getters['printer/getHeaters'] as Array<{ temperature?: number, target?: number }>) ?? []
-    return heaters.some(h => (h.target ?? 0) > 0 || needsCooling(typeof h.temperature === 'number' ? h.temperature : null))
+    return heatersHot(heaters)
   }
 
   /** print_stats' own word for the job: getPrinterState does not carry "complete" or "error". */

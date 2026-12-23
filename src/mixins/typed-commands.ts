@@ -1,5 +1,6 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
+import { printerAtWork } from '@/services/updates/after-print'
 import { openPrinter, sendStop } from '@/services/control/emergency-stop'
 import { inspectTypedGcode, RECOVERY_COMMANDS } from '@/services/console/typed-gcode'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -94,7 +95,9 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
   get restartRefusal (): string {
     if (!this.commandControlAvailable) return `Not sent. ${this.noControlReason}`
     if (this.klippyHalted) return ''
-    if (this.printerBusy) return 'Not sent. Wait until the printer has finished and is no longer paused or busy.'
+    // The rule updates use: running a script with no print does not always show as busy (after a cancelled print).
+    const printer = this.$store?.state?.printer?.printer
+    if (this.printerBusy || printerAtWork(this.printerState, printer?.print_stats?.state ?? '', printer?.idle_timeout?.state ?? '')) return 'Not sent. Wait until the printer has finished and is no longer paused or busy.'
     // A known Klipper error/shutdown can be recovered even before print status loads.
     if (this.printerState === 'loading' && !['error', 'shutdown'].includes(this.klippyState.toLowerCase())) return 'Not sent. Wait for the printer status before restarting.'
     return ''

@@ -291,3 +291,72 @@ describe('Shut down', () => {
     expect(hostPower.offAt).toBeNull()
   })
 })
+
+describe('a printer that is busy or warm', () => {
+  const { computed } = (System as unknown as { options: { computed: Record<string, { get: () => boolean }> } }).options
+  const printer = (state: string, idle: string, heaters: Array<{ temperature: number, target: number }> = [], klippyReady = true) => ({
+    klippyReady,
+    printerState: state,
+    $store: { state: { printer: { printer: { print_stats: { state: 'standby' }, idle_timeout: { state: idle } } } }, getters: { 'printer/getHeaters': heaters } }
+  })
+  const real = (ctx: any) => { ctx.refusal = methods.refusal.bind(ctx); return ctx }
+
+  it('counts a macro with no print as at work, and a heater that is set or warm as hot', () => {
+    expect(computed.atWork.get.call(printer('cancelled', 'Printing'))).toBe(true)
+    expect(computed.atWork.get.call(printer('ready', 'Ready'))).toBe(false)
+    expect(computed.atWork.get.call(printer('ready', 'Printing', [], false))).toBe(false)
+    expect(computed.hotNow.get.call(printer('ready', 'Ready', [{ temperature: 22, target: 60 }]))).toBe(true)
+    expect(computed.hotNow.get.call(printer('ready', 'Ready', [{ temperature: 80, target: 0 }]))).toBe(true)
+    expect(computed.hotNow.get.call(printer('ready', 'Ready', [{ temperature: 22, target: 0 }]))).toBe(false)
+  })
+
+  it('refuses Restart and Shut down while at work, and Restart while hot', () => {
+    const ctx = real(page())
+    ctx.atWork = true
+    expect(ctx.refusal('computer')).toBe(RESTART_WORDS.busy)
+    expect(ctx.refusal('shutdown')).toBe(RESTART_WORDS.busy)
+    ctx.atWork = false
+    ctx.hotNow = true
+    expect(ctx.refusal('computer')).toBe(RESTART_WORDS.hot)
+    expect(ctx.refusal('shutdown')).toBeNull()
+  })
+
+  it('a macro that starts under the question stops the request', async () => {
+    const ctx = real(page())
+    ctx.$confirm = vi.fn(async () => { ctx.atWork = true; return true })
+    await ctx.restartPrinter()
+    await ctx.shutDown()
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+  })
+
+  it('a cooled printer that is running something is not switched off until it has finished', async () => {
+    const ctx = real(page())
+    ctx.hotendTemp = 200
+    await ctx.shutDown()
+    ctx.hotendTemp = 24
+    ctx.atWork = true
+    await wait(30_000)
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'cooling', line: RESTART_WORDS.coolingBusyLine })
+    ctx.atWork = false
+    await wait(2_000)
+    expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
+  })
+
+  it('a Klipper restart asks with the printer\'s name while it is busy or heating', async () => {
+    const ctx: any = page()
+    ctx.atWork = true
+    expect(await ctx.confirmKlipperRestart('Restart Klipper')).toBe(true)
+    expect(ctx.$confirm).toHaveBeenCalledWith(RESTART_WORDS.busyKlipper, expect.objectContaining({ title: 'Restart Klipper on Walnut?' }))
+    ctx.$confirm = vi.fn(async () => false)
+    expect(await ctx.confirmKlipperRestart('Restart Klipper')).toBe(false)
+  })
+
+  it('the yes to stopping a print does not reach another print', async () => {
+    const ctx: any = page()
+    ctx.printerPrinting = true
+    ctx.$store = { state: { printer: { printer: { print_stats: { filename: 'a.gcode' } } } }, getters: {} }
+    ctx.$confirm = vi.fn(async () => { ctx.$store.state.printer.printer.print_stats = { filename: 'b.gcode' }; return true })
+    expect(await ctx.confirmPrintStop('Restart Klipper')).toBe(false)
+  })
+})
