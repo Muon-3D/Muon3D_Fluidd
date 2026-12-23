@@ -39,10 +39,10 @@
           v-if="!panel.connection"
           class="v-list"
         >
-          <template v-for="row in panel.rows">
+          <template v-for="(row, index) in panel.rows">
             <div
               v-if="row.id === 'separator'"
-              :key="row.id"
+              :key="`separator-${index}`"
               class="home-card-menu__divider"
               role="separator"
             />
@@ -56,7 +56,7 @@
                 role="menuitem"
                 tabindex="-1"
                 class="v-list-item home-card-menu__item"
-                :class="{ 'home-card-menu__item--open': row.id === 'open', 'home-card-menu__item--danger': row.danger, 'v-list-item--disabled': row.disabled }"
+                :class="{ 'home-card-menu__item--open': row.id === 'open', 'home-card-menu__item--danger': row.danger, 'home-card-menu__item--estop': row.id === 'estop', 'v-list-item--disabled': row.disabled }"
                 :data-action="row.id"
                 :data-tid="`card-menu-${row.id}`"
                 :aria-label="locked(row) ? text('account_needed', { action: label(row) }) : label(row)"
@@ -519,6 +519,16 @@ export default class HomeCardMenu extends Vue {
     &--danger .frame-icon {
       color: var(--m3d-danger);
     }
+  }
+
+  // Emergency stop: solid red, finger-sized, apart from the rest (KAN-12956).
+  &__item.home-card-menu__item--estop {
+    min-height: 44px;
+    background: var(--m3d-estop, #e0241f);
+    color: #fff;
+    font-weight: 700;
+
+    .frame-icon { color: #fff; }
   }
 
   &__label {

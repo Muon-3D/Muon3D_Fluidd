@@ -118,11 +118,9 @@
     >
       ⋯
     </button>
-    <printer-stop
-      class="hcard__stop"
-      :printing="tile.state === 'printing' || tile.state === 'paused'"
+    <stop-mark
+      class="hcard__mark"
       :entry="tile.entry"
-      :name="tile.name"
       :printer-key="tile.key"
     />
     <home-card-menu
@@ -169,11 +167,12 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
-import PrinterStop from './PrinterStop.vue'
+import StopMark from './StopMark.vue'
 import RouteIcons from './RouteIcons.vue'
 import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
+import { pressCardStop } from '@/services/control/card-stop'
 import { cloudControlBlocked, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
 import { hasLiveLocalEvidence } from '@/services/muon-cloud/local-presence'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
@@ -200,7 +199,7 @@ import { placeLine } from './card-place-line'
 const ACTIONS: HomeCardMenuActionId[] = [
   'open', 'pause', 'resume', 'stop', 'start', 'share', 'rename', 'move',
   'details', 'ble-disconnect', 'remove', 'unlink', 'leave', 'save', 'link', 'ask',
-  'retry-bluetooth'
+  'retry-bluetooth', 'estop'
 ]
 function homeCardPath (entry: DirectoryEntry) {
   const slug = entry.active ? activeSlug() : null
@@ -460,7 +459,7 @@ let nextDescriptionId = 0
 
 @Component({
   components: {
-    PrinterStop,
+    StopMark,
     HomeCardMenu,
     PrinterStill,
     RouteIcons,
@@ -498,11 +497,15 @@ export default class HomeCard extends Vue {
   }
 
   get menuListeners () {
-    return Object.fromEntries(ACTIONS.map(action => [action, () => {
-      if (action === 'rename') this.renameOpen = true
-      else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
-      else this.$emit('action', { id: action } satisfies HomeCardAction)
-    }]))
+    // Sent from here, at once: no parent, question or busy card stands between the press and the printer.
+    const estop = () => pressCardStop(this.tile.entry, this.tile.name, this.$store)
+    return Object.fromEntries(ACTIONS.map(action => [action, action === 'estop'
+      ? estop
+      : () => {
+          if (action === 'rename') this.renameOpen = true
+          else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
+          else this.$emit('action', { id: action } satisfies HomeCardAction)
+        }]))
   }
 
   connectIcon (route: ConnRoute) {
@@ -651,13 +654,7 @@ export default class HomeCard extends Vue {
   .hcard--found { box-shadow: 0 0 0 1.5px var(--m3d-accent); transition: none; }
 
   .hcard__save { position: relative; z-index: 2; }
-  // On the picture's top left, above where the card's menu starts (52 px), so an open menu never covers STOP. The card
-  // keeps the storyboard's shape; the timer and ⋯ keep the right.
-  .hcard .hcard__stop { position: absolute; top: 14px; left: 14px; }
-
-  @media (max-width: 599px) {
-    .hcard .hcard__stop { top: 8px; left: 12px; }
-  }
+  .hcard .hcard__mark { position: absolute; top: 14px; left: 14px; }
 
   .hcard__link {
     position: absolute;

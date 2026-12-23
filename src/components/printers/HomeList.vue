@@ -98,9 +98,4 @@ export default class HomeList extends Vue {
     .hlist__table :deep(th:nth-child(n+4):not(:last-child)),
     .hlist__table :deep(td:nth-child(n+4):not(:last-child)) { display: none; }
   }
-
-  @media (max-width: 599px) {
-    .hlist__table :deep(th:nth-child(3)) { display: none; }
-    .hlist__table th { padding: 8px 4px; }
-  }
 </style>

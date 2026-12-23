@@ -31,13 +31,6 @@
         v-if="actions.length || entry"
         class="lcard__actions"
       >
-        <!-- Locked or not: the printer decides who may stop it (KAN-12440). -->
-        <printer-stop
-          v-if="entry"
-          :entry="entry"
-          :name="name"
-          :printer-key="printerKey"
-        />
         <button
           v-for="a in actions"
           :key="a.id"
@@ -49,6 +42,18 @@
         >
           {{ a.label }}
         </button>
+        <!-- Locked or not: the printer decides who may stop it (KAN-12440). -->
+        <stop-mark
+          :entry="entry"
+          :printer-key="printerKey"
+        />
+        <tile-actions
+          v-if="entry"
+          button-class="icon-btn lcard__menu"
+          :entry="entry"
+          :name="name"
+          :actions="[]"
+        />
       </div>
     </div>
   </article>
@@ -59,10 +64,11 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import PrinterStill from '@/components/printers/PrinterStill.vue'
 import PrinterAccessRequest from './PrinterAccessRequest.vue'
-import PrinterStop from '@/components/printers/PrinterStop.vue'
+import TileActions from '@/components/printers/TileActions.vue'
+import StopMark from '@/components/printers/StopMark.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 
-@Component({ components: { FrameIcon, PrinterStill, PrinterAccessRequest, PrinterStop } })
+@Component({ components: { FrameIcon, PrinterStill, PrinterAccessRequest, TileActions, StopMark } })
 export default class LockedPrinterCard extends Vue {
   @Prop({ type: String, required: true }) readonly name!: string
   @Prop({ type: String, default: '' }) readonly printerKey!: string

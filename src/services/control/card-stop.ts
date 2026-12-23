@@ -1,5 +1,6 @@
 /**
- * The emergency stop of one printer on the printers page (KAN-12733): which printer a card's press is for.
+ * The emergency stop of one printer on the printers page (KAN-12733): which printer a press of "Emergency stop" in
+ * that printer's menu is for (KAN-12956).
  *
  * It only names the target; `sendStop` does the rest, over every way there is. No role, route or setting is looked
  * at: the printer decides (KAN-12440).
@@ -60,7 +61,7 @@ export function cardStopKey (e: DirectoryEntry): string {
   return (idOf(e) ?? e.key).toLowerCase()
 }
 
-/** A press on a card. The notice follows only the last press, so each card keeps its own outcome (`stopMarks`). */
+/** A press in a card's menu. The notice follows only the last press, so each card keeps its own outcome (`stopMarks`). */
 export async function pressCardStop (e: DirectoryEntry, name: string, store: Store): Promise<void> {
   const key = cardStopKey(e)
   const press = presses[key] = (presses[key] ?? 0) + 1
@@ -71,48 +72,4 @@ export async function pressCardStop (e: DirectoryEntry, name: string, store: Sto
   if (presses[key] !== press) return
   if (outcome === 'failed') Vue.set(stopMarks.failed, key, target)
   else markStopped(key)
-}
-
-export interface CardStop {
-  uid: number
-  entry: DirectoryEntry
-  name: string
-  printing: boolean
-}
-
-/** Every printer with a STOP on the page now: what the stop dock offers, and how two of one name are told apart. */
-export const cardStops = Vue.observable({ list: [] as CardStop[] })
-
-/** One per printer, whatever number of cards show it. */
-export function listedStops (): CardStop[] {
-  const one = new Map<string, CardStop>()
-  for (const s of cardStops.list) {
-    const key = cardStopKey(s.entry)
-    if (!one.has(key) || s.printing) one.set(key, s)
-  }
-  return [...one.values()]
-}
-
-/**
- * The order the dock offers them in: those printing first. `held` is the order it already shows, which stays while it is
- * open (a STOP must not change places under a finger): later ones go after it.
- */
-export function dockOrder (stops: CardStop[], held: string[]): string[] {
-  const keys = [...stops].sort((a, b) => Number(b.printing) - Number(a.printing)).map(s => cardStopKey(s.entry))
-  const kept = held.filter(k => keys.includes(k))
-  return [...kept, ...keys.filter(k => !kept.includes(k))]
-}
-
-/** What tells this printer from another of the same name: its address, else its model, else the end of its id. '' when the name is enough. */
-export function twinMark (e: DirectoryEntry, name: string): string {
-  const key = cardStopKey(e)
-  const twins = listedStops().filter(s => s.name === name && cardStopKey(s.entry) !== key)
-  if (!twins.length) return ''
-  const address = (x: DirectoryEntry) => addressOf(x).replace(/^https?:\/\//i, '').replace(/\/+$/, '')
-  const model = (x: DirectoryEntry) => x.cloud?.model ?? ''
-  for (const read of [address, model]) {
-    const mine = read(e)
-    if (mine && twins.every(s => read(s.entry) !== mine)) return mine
-  }
-  return `ID ending ${key.slice(-4)}`
 }

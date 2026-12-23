@@ -1,6 +1,6 @@
 /**
- * KAN-12783: on a phone turned sideways every STOP is whole on the screen, at least 44 by 44, and takes a tap, on a
- * printer's pages and the printers page, also with a dialog, a menu or the keyboard up.
+ * KAN-12783: on a phone turned sideways the STOP of a printer's pages is whole on the screen, at least 44 by 44, and takes
+ * a tap, also with a dialog, a menu or the keyboard up. So does "Emergency stop" in a printer's menu (KAN-12956).
  */
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
@@ -77,7 +77,7 @@ for (const view of ['cards', 'list']) {
   test.describe(`the printers page, ${view}`, () => {
     test.use({ signedIn: true })
 
-    test('every STOP is whole sideways, on the cards and over a dialog', async ({ page, account }) => {
+    test('Emergency stop in a printer\'s menu takes a tap sideways', async ({ page, account }) => {
       test.setTimeout(200_000)
       await page.route(/^http:\/\/(?:192\.168\.|10\.)/, route => route.abort())
       account.printers = [{ id: 'aaaa1111', name: 'Alder M1', online: true, model: 'M1', state: 'idle', role: 'owner' }]
@@ -85,21 +85,16 @@ for (const view of ['cards', 'list']) {
         await page.setViewportSize({ width, height })
         await page.goto(`/?view=${view}`)
         await ready(page)
-        const cards = page.locator('[data-tid^="printer-stop-"]:not([data-tid^="printer-stop-dock-"])')
-        await expect.poll(() => cards.count()).toBeGreaterThan(1)
-        for (const stop of await cards.all()) {
-          await expect(async () => { await stop.evaluate(el => el.scrollIntoView({ block: 'center' })); await expectWhole(stop, `${width}x${height}`) }).toPass()
-        }
-        await page.getByRole('button', { name: /(More actions|Options) for Alder/ }).first().click()
-        await page.getByRole('menuitem', { name: /Details/ }).first().click()
-        const docked = page.locator('[data-tid^="printer-stop-dock-"]')
-        await expect.poll(() => docked.count()).toBeGreaterThan(1)
-        for (const stop of await docked.all()) {
-          // The dock scrolls inside itself where the screen is short.
-          await expect(async () => { await stop.evaluate(el => el.scrollIntoView({ block: 'nearest' })); await expectWhole(stop, `${width}x${height} dock`) }).toPass()
-        }
-        await tap(page, docked.first())
-        await expect(page.getByTestId('stop-notice')).toBeVisible()
+        await page.getByRole('button', { name: /^(More actions|Options) for Alder M1$/ }).first().click()
+        const stop = page.getByRole('menuitem', { name: /^Emergency stop/ })
+        await expect(stop).toBeVisible()
+        // A menu may be longer than a short screen: scrolled to, it is whole.
+        await expect(async () => {
+          await stop.evaluate(el => el.scrollIntoView({ block: 'nearest' }))
+          await expectWhole(stop, `${width}x${height}`)
+        }).toPass()
+        await tap(page, stop)
+        await expect(page.getByTestId('stop-notice')).toContainText('Alder M1')
       }
     })
   })

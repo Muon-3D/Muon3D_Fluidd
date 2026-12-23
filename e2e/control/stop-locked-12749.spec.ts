@@ -1,5 +1,5 @@
 /**
- * KAN-12749: the STOP on the card of a locked printer goes to the address it is listed at, once that address says it is
+ * KAN-12749: the emergency stop of a locked printer goes to the address it is listed at, once that address says it is
  * this printer. The address is shown nowhere and nothing connects to it.
  */
 import type { Page } from '@playwright/test'
@@ -33,13 +33,19 @@ async function lockedNearby (page: Page, answersAs: string) {
 
 const card = (page: Page) => page.locator('article').filter({ hasText: 'Locked Studio' })
 
+/** "Emergency stop" in its card's menu (KAN-12956). */
+async function pressStop (page: Page) {
+  await card(page).getByRole('button', { name: 'Options for Locked Studio' }).click()
+  await page.getByRole('menuitem', { name: 'Emergency stop Locked Studio' }).click()
+}
+
 test('STOP on a locked printer\'s card stops that printer', async ({ page }) => {
   const asked = await lockedNearby(page, ID)
   await expect(card(page)).toBeVisible()
   await expect(page.locator('body')).not.toContainText(ADDRESS)
   // Nothing goes to it before the press.
   expect(asked).toEqual([])
-  await card(page).getByRole('button', { name: 'Emergency stop Locked Studio' }).click()
+  await pressStop(page)
   await expect(page.getByTestId('stop-notice')).toContainText('Stopped Locked Studio')
   expect(asked).toContain('POST /printer/emergency_stop')
   expect(asked.filter(a => !/identity|emergency_stop/.test(a))).toEqual([])
@@ -48,7 +54,7 @@ test('STOP on a locked printer\'s card stops that printer', async ({ page }) => 
 
 test('another printer at that address is never sent the stop, and the card says it did not reach it', async ({ page }) => {
   const asked = await lockedNearby(page, 'e5'.repeat(32))
-  await card(page).getByRole('button', { name: 'Emergency stop Locked Studio' }).click()
+  await pressStop(page)
   await expect(page.getByTestId('stop-notice')).toContainText('did NOT reach Locked Studio', { timeout: 15_000 })
   expect(asked).not.toContain('POST /printer/emergency_stop')
 })
