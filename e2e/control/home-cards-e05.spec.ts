@@ -135,13 +135,25 @@ test('KAN-10455 discovers the saved LAN port and shows the active network route'
 test('KAN-10026 a viewer watching a print has no Pause or Stop and Shift+P sends no pause', async ({ page, account }) => {
   const id = 'mockendpointboxwood367a'
   account.printers.push({
-    id, name: 'Boxwood', model: 'M1', state: 'printing', online: true, last_seen: Math.floor(Date.now() / 1000),
-    shared: true, role: 'viewer', share_id: 'share-boxwood', sharer: { account_id: 'acct-owner', display_name: 'Mara' }
+    id,
+    name: 'Boxwood',
+    model: 'M1',
+    state: 'printing',
+    online: true,
+    last_seen: Math.floor(Date.now() / 1000),
+    shared: true,
+    role: 'viewer',
+    share_id: 'share-boxwood',
+    sharer: { account_id: 'acct-owner', display_name: 'Mara' }
   })
   await page.addInitScript(({ id, port }) => {
     localStorage.setItem('appInstances', JSON.stringify([{
-      name: 'Boxwood', mdnsHost: 'muon-boxwood-367a.local', apiUrl: `http://localhost:${port}`,
-      socketUrl: `ws://localhost:${port}/websocket`, endpointId: id, active: false
+      name: 'Boxwood',
+      mdnsHost: 'muon-boxwood-367a.local',
+      apiUrl: `http://localhost:${port}`,
+      socketUrl: `ws://localhost:${port}/websocket`,
+      endpointId: id,
+      active: false
     }]))
   }, { id, port: MOCK_PORT })
   const printer = await usePrinter(page)
@@ -283,10 +295,15 @@ test.describe('Bluetooth-carried printer', () => {
     // LAN discovery and Bluetooth are looking at the same printer.
     await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
       headers: { 'access-control-allow-origin': '*' },
-      json: { result: {
-        name: 'Boxwood', display: 'Boxwood', derived_name: 'boxwood', suffix: '367a',
-        endpoint_id: PAIRED_BEFORE.id
-      } }
+      json: {
+        result: {
+          name: 'Boxwood',
+          display: 'Boxwood',
+          derived_name: 'boxwood',
+          suffix: '367a',
+          endpoint_id: PAIRED_BEFORE.id
+        }
+      }
     }))
     await page.addInitScript(({ port, endpointId }) => {
       localStorage.setItem('appInstances', JSON.stringify([{
@@ -674,10 +691,12 @@ test('nearby locked printers offer a permission request and no way to connect, i
   const id = 'd4'.repeat(32)
   await page.route('**/v1/links/nearby', route => route.fulfill({
     headers,
-    json: { printers: [
-      { printer_id: id, name: 'Locked Studio', model: 'M1', linked: true, access: 'locked', local_addrs: [] },
-      { printer_id: 'a7'.repeat(32), name: 'Open Workshop', model: 'M1', linked: false, access: 'open', local_addrs: ['192.168.1.8'] }
-    ] }
+    json: {
+      printers: [
+        { printer_id: id, name: 'Locked Studio', model: 'M1', linked: true, access: 'locked', local_addrs: [] },
+        { printer_id: 'a7'.repeat(32), name: 'Open Workshop', model: 'M1', linked: false, access: 'open', local_addrs: ['192.168.1.8'] }
+      ]
+    }
   }))
   let requests = 0
   await page.route(`**/v1/printers/${id}/access-requests`, route => {

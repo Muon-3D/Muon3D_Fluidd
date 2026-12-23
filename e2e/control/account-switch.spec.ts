@@ -109,7 +109,7 @@ test('console sign-out and sign-in as another account show its printers and nonb
   await expect(page.getByRole('heading', { name: 'Console sign-in' })).toBeVisible()
   await page.getByRole('link', { name: 'Sign in as Bob' }).click()
   await onlyBob(page)
-  await page.evaluate(() => { void (document.querySelector('#app') as any).__vue__.$router.push('/settings/community') })
+  await page.evaluate(() => { (document.querySelector('#app') as any).__vue__.$router.push('/settings/community') })
   await expect(page.getByTestId('account-profile')).toBeVisible()
   await expect(page.getByTestId('profile-email')).toHaveText('bob@example.test')
   await expect(page.getByTestId('profile-name-value')).toHaveText('Bob')
