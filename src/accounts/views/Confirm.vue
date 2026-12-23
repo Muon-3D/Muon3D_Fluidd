@@ -133,7 +133,7 @@ export default defineComponent({
         else if (query.error === 'stale_passkey') mode.value = 'stale'
         else {
           mode.value = result.passkey_fresh ? 'fresh' : 'passkey'
-          if (mode.value === 'passkey' && result.has_passkey && target && lookedAt() && passkeysSupported() && firstArrival()) void confirmPasskey()
+          if (mode.value === 'passkey' && result.has_passkey && target && lookedAt() && passkeysSupported() && firstArrival()) confirmPasskey()
         }
       } catch (error) {
         if (signal.aborted) return
