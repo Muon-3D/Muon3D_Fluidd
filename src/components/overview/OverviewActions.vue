@@ -66,6 +66,10 @@ import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
+import { cloudState } from '@/services/muon-cloud/state'
+import { printerIdentity } from '@/services/printer-identity'
+import { checkBound, type OnScreen } from '@/util/bound-confirm'
+import { shownPrinterName } from '@/util/printer-name'
 
 /** Overview's page actions: Pause and Stop while it prints; Upload and Print a file when it doesn't. */
 @Component({})
@@ -92,15 +96,34 @@ export default class OverviewActions extends Mixins(ControlMixin) {
     else this.pausePrint()
   }
 
-  /** Stop print, asked first, and sent only if the same person may still control the same printer afterwards. */
+  /** The printer and the job this page shows now. */
+  onScreen (): OnScreen {
+    const stats = this.$store.state.printer.printer.print_stats as { filename?: string, print_duration?: number } | undefined
+    const running = (this.$store.state.history?.jobs as Array<{ job_id: string, status: string }> | undefined)?.find(job => job.status === 'in_progress')
+    return {
+      printerKey: printerIdentity(this.$store, cloudState.activePrinterId),
+      printerName: shownPrinterName((this.$store.getters['config/getDisplayName'] as string | undefined) ?? '', this.$route?.params?.printer) || 'this printer',
+      jobId: this.jobOn ? `${running?.job_id ?? ''}|${stats?.filename ?? ''}` : null,
+      elapsed: stats?.print_duration
+    }
+  }
+
+  /** Stop print, asked first, and sent only for the job that was asked about, by a person who may still control that printer. */
   async stopPrint () {
     if (!this.controlReady || !this.jobOn) return
     const target = this.panelTarget
+    const asked = this.onScreen()
     const ok = await this.$confirm(
       "The print stops and can't be picked up again. What has printed stays on the plate: take it off before the next print.",
       { title: 'Cancel this print?', buttonTrueText: 'Cancel the print', buttonFalseText: 'Keep printing', danger: true }
     )
-    if (!ok || target !== this.panelTarget || !this.controlReady || !this.jobOn) return
+    if (!ok) return
+    const bound = checkBound(asked, this.onScreen())
+    if (!bound.ok) {
+      EventBus.$emit(bound.line, { type: 'warning' })
+      return
+    }
+    if (target !== this.panelTarget || !this.controlReady || !this.jobOn) return
     SocketActions.printerPrintCancel()
     this.addConsoleEntry('CANCEL_PRINT')
   }
