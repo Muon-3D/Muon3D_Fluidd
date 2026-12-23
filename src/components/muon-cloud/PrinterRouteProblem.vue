@@ -16,6 +16,18 @@
       >
         {{ problem.line }}
       </p>
+      <ol
+        v-if="problem.steps"
+        class="route-problem__steps"
+        data-tid="route-problem-steps"
+      >
+        <li
+          v-for="step in problem.steps"
+          :key="step"
+        >
+          {{ step }}
+        </li>
+      </ol>
       <p
         v-if="problem.detail"
         class="route-problem__line"
@@ -73,6 +85,8 @@ import { MUON_LOCAL_QUESTION, openMuonLocal } from '@/services/muon-cloud/muon-l
 export interface RouteProblem {
   line: string;
   detail?: string;
+  /** What to do, in order. */
+  steps?: string[];
   access?: { printerId: string | null };
   choices: Array<{ id: string, label: string }>;
 }
@@ -103,6 +117,11 @@ export default class PrinterRouteProblem extends Vue {
 
   .route-problem__line {
     margin: 0 0 6px;
+  }
+
+  .route-problem__steps {
+    margin: 0 0 8px;
+    padding-left: 18px;
   }
 
   .route-problem__buttons {

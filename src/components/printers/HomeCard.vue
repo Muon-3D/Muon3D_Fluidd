@@ -162,12 +162,21 @@
         </v-list-item>
       </v-list>
     </m3-dialog>
+    <!-- Why this printer would not open, at the card that was pressed (KAN-12952). -->
+    <printer-route-problem
+      v-if="problem"
+      class="hcard__problem"
+      :problem="problem"
+      @choose="onProblem"
+      @click.native.stop
+    />
   </article>
 </template>
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeCardMenu from './HomeCardMenu.vue'
+import PrinterRouteProblem, { type RouteProblem } from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import PrinterStill from './PrinterStill.vue'
 import PrinterStop from './PrinterStop.vue'
 import RouteIcons from './RouteIcons.vue'
@@ -461,6 +470,7 @@ let nextDescriptionId = 0
 @Component({
   components: {
     PrinterStop,
+    PrinterRouteProblem,
     HomeCardMenu,
     PrinterStill,
     RouteIcons,
@@ -473,6 +483,8 @@ let nextDescriptionId = 0
 })
 export default class HomeCard extends Vue {
   @Prop({ type: Object, required: true }) readonly tile!: PrinterTile
+  @Prop({ type: Object, default: null }) readonly problem!: RouteProblem | null
+  @Prop({ type: Function }) readonly onProblem?: (choice: string) => void
   @Prop({ type: Object, required: true }) readonly facts!: ConnectionFacts
   @Prop({ type: Object }) readonly connectionFacts?: ConnectionFacts
   @Prop({ type: Object, required: true }) readonly menuContext!: HomeCardMenuContext
@@ -638,6 +650,14 @@ export default class HomeCard extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  // Above the card's own link, which covers the whole card.
+  .hcard__problem {
+    position: relative;
+    z-index: 2;
+    margin: 0;
+    padding: 12px 16px;
+  }
+
   .hcard {
     position: relative;
     min-width: 0;

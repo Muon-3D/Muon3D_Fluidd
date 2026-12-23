@@ -339,7 +339,7 @@
       >{{ noticeLink }}</a>
     </p>
     <printer-route-problem
-      :problem="routeProblem"
+      :problem="problemAtCard ? null : routeProblem"
       :ask="askMuonLocal"
       @sign-in="accountDialog = true"
       @choose="onProblemChoice"
@@ -878,6 +878,9 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
         bleScan: this.pairingCardKey === tile.key ? { state: 'pairing' } : card.connectionFacts.bleScan
       },
       busy,
+      // Said at the card (KAN-12952). A refusal of access keeps its own place below, with its sign-in.
+      problem: this.routeProblem && !this.routeProblem.access && this.routeProblemEntry?.key === tile.entry.key ? this.routeProblem : null,
+      onProblem: this.onProblemChoice,
       canGroup: this.canGroup,
       href: this.$router.resolve(card.path).href,
       menuContext: this.homeCards?.cardMenuContext(this, card, busy)
@@ -1197,6 +1200,20 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   @Watch('instanceDialogOpen')
   onInstanceDialogClosed (open: boolean) {
     if (!open) this.instanceInitialUrl = ''
+  }
+
+  /** Whether a card on the page shows the reason; where none does (another view), it stays at the foot. */
+  problemAtCard = false
+
+  @Watch('routeProblem')
+  onRouteProblem (problem: unknown) {
+    this.problemAtCard = false
+    if (!problem) return
+    this.$nextTick(() => {
+      const shown = this.$el.querySelector?.('.hcard [data-tid="route-problem"], .hrow [data-tid="route-problem"]')
+      this.problemAtCard = !!shown
+      shown?.scrollIntoView?.({ block: 'nearest' })
+    })
   }
 
   openFindFrom (event: Event) {

@@ -43,6 +43,12 @@
           />{{ routeDetail }}</span>
         </span>
       </a>
+      <printer-route-problem
+        v-if="problem"
+        :problem="problem"
+        @choose="onProblem"
+        @click.native.stop
+      />
     </td>
     <td class="hrow__state">
       <tone-pill :tone="pill.tone">
@@ -133,11 +139,12 @@
 import { Component, Prop } from 'vue-property-decorator'
 import HomeCard from './HomeCard.vue'
 import TileActions from './TileActions.vue'
+import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import { rowDetail } from '@/services/printers-page/grid'
 import type { CardAction } from '@/services/muon-cloud/directory'
 
 /** The list uses the same status, clock and connection actions as the grid. */
-@Component({ components: { TileActions } })
+@Component({ components: { TileActions, PrinterRouteProblem } })
 export default class HomeListRow extends HomeCard {
   @Prop({ type: Array, required: true }) readonly actions!: CardAction[]
 

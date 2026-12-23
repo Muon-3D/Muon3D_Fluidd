@@ -28,6 +28,7 @@ import { forgetAddress } from './known-addresses'
 import { isPrivateAddress } from './private-address'
 import { moveSavedTo } from './saved-address'
 import { directHttp, firstMatch, lnaSupported, mdnsHostFromName, waysIn } from './ways-in'
+import { spokenName } from '@/util/printer-name'
 
 export { directHttp, isPrivateAddress, lnaSupported }
 
@@ -45,13 +46,15 @@ export function directCandidates (addrs: ReadonlyArray<unknown>): string[] {
  * printer answered, noteDifferentPrinter's own words name it and stand in for the line. Null when a newer open took over.
  */
 export function directFailure (label: string, result: { why: string, tried?: string[], unanswered?: boolean }, page: string | null): { line: string, detail?: string } | null {
+  label = spokenName(label)
   const site = typeof location === 'undefined' ? 'this page' : location.host
   const own = page ? `open its own page (${page})` : 'open its own page at the address its screen shows'
   switch (result.why) {
     case 'blocked':
+      // KAN-12952: what to do, and never the printer's own address.
       return {
-        line: `Your browser is set to keep ${site} away from devices on your network, so it can't reach ${label}.`,
-        detail: `Allow "Local network access" for ${site} (the icon at the left of the address bar, then Site settings), and try again. Or ${own}.`
+        line: `Your browser is blocking ${label}.`,
+        detail: 'Press the icon at the left of the address bar, allow "Local network access", then try again.'
       }
     case 'asking':
       return {
