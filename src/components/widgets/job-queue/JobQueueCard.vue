@@ -63,6 +63,7 @@
 import { Component, Vue, Prop } from 'vue-property-decorator'
 import JobQueue from '@/components/widgets/job-queue/JobQueue.vue'
 import { SocketActions } from '@/api/socketActions'
+import { holdQueueStart } from '@/services/setup-anim/gate'
 
 @Component({
   components: {
@@ -85,6 +86,7 @@ export default class JobQueueCard extends Vue {
   }
 
   handleResume () {
+    if (holdQueueStart(this.$store, () => { SocketActions.serverJobQueueStart() })) return
     SocketActions.serverJobQueueStart()
   }
 }

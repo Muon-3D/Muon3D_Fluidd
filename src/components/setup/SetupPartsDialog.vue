@@ -7,7 +7,18 @@
     data-tid="setup-parts"
     @close="dismiss"
   >
-    <div class="setup-parts">
+    <p
+      v-if="ready"
+      class="setup-parts__hint"
+      data-tid="setup-parts-ask"
+    >
+      {{ ask.line }}
+    </p>
+
+    <div
+      v-show="!ready && steps.length"
+      class="setup-parts"
+    >
       <canvas
         ref="canvas"
         class="setup-parts__canvas"
@@ -50,6 +61,81 @@
         </li>
       </ul>
     </div>
+
+    <!-- A print the printer is holding (KAN-13018): what else it waits for, and that an older printer starts by itself. -->
+    <div
+      v-if="held || otherMissing.length"
+      class="setup-parts__held"
+    >
+      <p
+        v-for="words in otherMissing"
+        :key="words"
+        class="setup-parts__title"
+        data-tid="setup-parts-other"
+      >
+        {{ words }}
+      </p>
+      <p
+        v-if="startsByItself"
+        class="setup-parts__hint"
+        data-tid="setup-parts-starts"
+      >
+        It starts by itself as soon as the part is fitted. Cancel first.
+      </p>
+      <p
+        v-if="!linkUp"
+        class="setup-parts__hint"
+        role="alert"
+        data-tid="setup-parts-lost"
+      >
+        Control has lost the printer, so it can't cancel from here. Use the printer's screen.
+      </p>
+    </div>
+
+    <p
+      v-if="open && !shows"
+      class="setup-parts__hint"
+      data-tid="setup-parts-gap"
+    >
+      Waiting for the printer.
+    </p>
+
+    <template
+      v-if="ready || held || waiting"
+      #actions
+    >
+      <template v-if="ready || waiting">
+        <button
+          type="button"
+          class="cbtn cbtn--ghost"
+          data-tid="setup-parts-not-now"
+          @click="dismiss"
+        >
+          Not now
+        </button>
+        <button
+          type="button"
+          class="cbtn cbtn--primary setup-parts__go"
+          data-tid="setup-parts-go"
+          :disabled="!ready"
+          @pointerdown="onDown"
+          @keydown="onGoKey"
+          @click="onGo"
+        >
+          {{ ask.button }}
+        </button>
+      </template>
+      <button
+        v-else
+        type="button"
+        class="cbtn cbtn--danger"
+        data-tid="setup-parts-cancel-print"
+        :disabled="!linkUp"
+        @click="cancelHeldPrint"
+      >
+        Cancel print
+      </button>
+    </template>
   </m3-dialog>
 </template>
 
@@ -58,7 +144,20 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import { drawSetup, SETUP_MESSAGES, SETUP_THEMES, type SetupStep } from '@/services/setup-anim/setup-anim'
 import { gateMissing, missingFor, stepToShow } from '@/services/setup-anim/parts'
-import { clearPending, partsGate } from '@/services/setup-anim/gate'
+import { clearPending, holdPrintStart, partsGate } from '@/services/setup-anim/gate'
+import { EventBus } from '@/eventBus'
+import { isActiveSlug } from '@/services/printer-pages'
+import { missingForPrint, missingWords, PASSING, printBlock } from '@/services/setup-anim/print-block'
+import { SocketActions } from '@/api/socketActions'
+
+/** The keys that press a button. */
+const PRESS_KEYS = ['Enter', ' ']
+
+/** How long the button has been ready before a click with no press counts. */
+const SETTLE_MS = 500
+
+/** How long a waiting action stays on screen while the printer says nothing about its parts. */
+const GAP_MS = 3000
 
 /** The picture's side, in CSS pixels. */
 const SIZE = 320
@@ -69,14 +168,15 @@ const SIZE = 320
  * when the printer itself is holding a print for parts (`m1_machine.gate`). It
  * shows the setup animation for the first part still missing (one step at a
  * time), the step's words, and a checklist of every part missing. It follows the
- * printer live; when nothing is missing it closes, and the action goes ahead.
+ * printer live; when nothing is missing, an action asked for here is asked
+ * about again ("Home now?") and runs only on that press (KAN-13018).
  * The drawing is the design lab's, drawn from here with Control's own colours.
  * With reduced motion it draws one still; the frame loop runs only while open.
  */
 @Component({ components: { M3Dialog } })
 export default class SetupPartsDialog extends Vue {
-  /** A held print the person closed: shown again only for a new hold. */
-  dismissedGate: { since: unknown } | null = null
+  /** The held print's pop-up as it was closed; it returns when what is missing changes. */
+  closedHold = ''
   raf = 0
   t0 = 0
   /** Whether the frame loop is on (the pop-up open, motion allowed): for the specs. */
@@ -90,20 +190,22 @@ export default class SetupPartsDialog extends Vue {
   readonly pixels = Math.round(SIZE * (typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 3) : 1))
   readonly messages = SETUP_MESSAGES
 
+  /** When the button last became ready; 0 while it is not. */
+  readyAt = 0
+  /** `readyAt` as the last press on the button began; null once its click has come. */
+  press: number | null = null
+  /** Holding the pop-up open over a short gap in the printer's report. */
+  holding = false
+  gapTimer = 0
+
   get status (): unknown {
     return this.$store.state.printer.printer
-  }
-
-  get gateSince (): unknown {
-    const m = (this.status as { m1_machine?: { gate?: { since?: unknown } | null } }).m1_machine
-    return m?.gate?.since ?? null
   }
 
   get steps (): SetupStep[] {
     const pending = partsGate.pending
     if (pending) return missingFor(this.status, pending.action)
-    if (this.dismissedGate !== null && this.dismissedGate.since === this.gateSince) return []
-    return gateMissing(this.status)
+    return this.held ? gateMissing(this.status) : []
   }
 
   get step (): SetupStep | null {
@@ -114,11 +216,169 @@ export default class SetupPartsDialog extends Vue {
     return SETUP_MESSAGES[this.step ?? this.shownStep]
   }
 
+  get machine (): { missing?: Record<string, unknown>, gate?: { action?: string, state?: string, missing?: unknown } | null, asks_before_start?: boolean } | null {
+    return (this.status as { m1_machine?: any }).m1_machine ?? null
+  }
+
+  get linkUp (): boolean {
+    return this.$store.state.socket?.open !== false
+  }
+
+  /**
+   * An action held here whose last part is now fitted: the person is asked. Only while the printer is there to say
+   * what is missing, and for a print only while it would take one.
+   */
+  get ready (): boolean {
+    const pending = partsGate.pending
+    if (!pending || !this.linkUp || !this.machine?.missing) return false
+    if (missingFor(this.status, pending.action).length) return false
+    return pending.action !== 'print' || !printBlock(this.status, this.$store.getters['printer/getPrinterState'])
+  }
+
+  /** The printer holds or runs a print: nothing waiting here may be asked about any more. */
+  get printerHasPrint (): boolean {
+    const state = (this.status as { print_stats?: { state?: string } }).print_stats?.state
+    return !!this.machine?.gate || state === 'printing' || (state === 'paused' && partsGate.pending?.action !== 'resume')
+  }
+
+  /** Something here was waiting to be asked, and the printer has gone or has other work: that question is over. */
+  get askIsOver (): boolean {
+    return !!partsGate.pending && (!this.linkUp || this.printerHasPrint)
+  }
+
+  @Watch('askIsOver', { immediate: true })
+  onAskIsOver (over: boolean) {
+    if (over) clearPending()
+  }
+
+  /**
+   * A waiting print whose pictured parts are all on and that still can't start (no filament, a fault): it is said and
+   * let go, so that "Start printing now?" never turns up long afterwards. The printer's own short checks are waited out.
+   */
+  get stoppedByOther (): string | null {
+    const pending = partsGate.pending
+    if (!pending || pending.action !== 'print' || missingFor(this.status, 'print').length) return null
+    return printBlock(this.status, this.$store.getters['printer/getPrinterState'], PASSING)
+  }
+
+  @Watch('stoppedByOther')
+  onStoppedByOther (why: string | null) {
+    if (!why) return
+    clearPending()
+    EventBus.$emit(why, { type: 'warning' })
+  }
+
+  get ask (): { line: string, button: string } {
+    switch (partsGate.pending?.action) {
+      case 'print': return { line: 'Start printing now? Check the plate is empty.', button: 'Start printing' }
+      case 'resume': return { line: 'Resume now? Keep hands clear.', button: 'Resume' }
+      default: return { line: 'Home now? Keep hands clear.', button: 'Home now' }
+    }
+  }
+
+  /** A print the printer itself is holding. Its question, on a printer that asks, has its own dialog. */
+  get heldByPrinter (): boolean {
+    const gate = this.machine?.gate
+    return !!gate && gate.action !== 'resume' && gate.state !== 'confirm'
+  }
+
+  /** Which hold this is: closing the pop-up holds until what is missing changes. */
+  get holdKey (): string {
+    const gate = this.machine?.gate as { missing?: unknown, since?: unknown } | null | undefined
+    return gate ? JSON.stringify([gate.since ?? null, gate.missing ?? null]) : ''
+  }
+
+  /** Said on that printer's own pages, while it can be reached; never over All printers. */
+  get onItsPage (): boolean {
+    const route = this.$route as { name?: string | null, params?: { printer?: string } } | undefined
+    const slug = route?.params?.printer
+    return slug ? isActiveSlug(slug) : route?.name !== 'Printers'
+  }
+
+  get held (): boolean {
+    return !partsGate.pending && this.heldByPrinter && this.linkUp && this.onItsPage && this.closedHold !== this.holdKey
+  }
+
+  /** What the held print waits for that has no picture: filament and faults. */
+  get otherMissing (): string[] {
+    const pictured = ['toolhead_disconnected', 'column_absent', 'column_unlocked', 'column_unknown', 'plate_absent']
+    const codes = partsGate.pending?.action === 'print' ? this.machine?.missing?.print : this.held ? this.machine?.gate?.missing : null
+    return missingForPrint(codes).filter(code => !pictured.includes(code)).map(missingWords)
+  }
+
+  /** A printer that doesn't ask starts a held print by itself. */
+  get startsByItself (): boolean {
+    return this.held && this.machine?.asks_before_start !== true
+  }
+
+  /**
+   * A waiting print during the printer's short checks: it stays on screen with what it waits for, and its button off,
+   * so nothing vanishes and returns under a click.
+   */
+  get checking (): boolean {
+    return partsGate.pending?.action === 'print' && !this.ready && !this.steps.length && !this.stoppedByOther &&
+      this.otherMissing.length > 0
+  }
+
+  get shows (): boolean {
+    return this.steps.length > 0 || this.ready || this.held || this.checking
+  }
+
   get open (): boolean {
-    return this.steps.length > 0
+    return this.shows || (this.holding && !!partsGate.pending)
+  }
+
+  /** The buttons stay, with Start off. */
+  get waiting (): boolean {
+    return this.checking || (this.open && !this.shows)
+  }
+
+  @Watch('shows')
+  onShows (shows: boolean) {
+    window.clearTimeout(this.gapTimer)
+    this.holding = !shows && !!partsGate.pending
+    if (this.holding) this.gapTimer = window.setTimeout(() => { this.holding = false }, GAP_MS)
+  }
+
+  /** A press that begins on the button. */
+  onDown () {
+    this.press = this.readyAt
+  }
+
+  onGoKey (e: KeyboardEvent) {
+    if (!PRESS_KEYS.includes(e.key)) return
+    // A key held down repeats: a repeat is not a press.
+    if (e.repeat) e.preventDefault()
+    else this.onDown()
+  }
+
+  /**
+   * A click counts when its press began on the button since it last became ready. A click with no press at all, as a
+   * screen reader sends it, counts once the button has been ready for a moment.
+   */
+  onGo (e: MouseEvent) {
+    const press = this.press
+    this.press = null
+    if (!this.readyAt) return
+    if (press === this.readyAt || (press === null && !e.detail && performance.now() - this.readyAt >= SETTLE_MS)) this.goAhead()
+  }
+
+  goAhead () {
+    const pending = partsGate.pending
+    if (!pending || !this.ready) return
+    clearPending()
+    // Asked again at the press: the printer may have changed since the question appeared.
+    if (pending.action === 'print' && holdPrintStart(this.$store, pending.proceed)) return
+    pending.proceed()
+  }
+
+  cancelHeldPrint () {
+    SocketActions.printerPrintCancel()
   }
 
   get dialogTitle (): string {
+    if (this.ready) return 'Everything is in place'
+    if (!this.steps.length) return partsGate.pending?.action === 'print' ? 'Waiting to print' : 'Waiting for the printer'
     return this.steps.length > 1 ? 'Fit these parts first' : 'Fit this part first'
   }
 
@@ -139,12 +399,18 @@ export default class SetupPartsDialog extends Vue {
       return
     }
     this.stop()
-    // Nothing is missing any more: the action that was waiting goes ahead.
-    const pending = partsGate.pending
-    if (pending && missingFor(this.status, pending.action).length === 0) {
-      clearPending()
-      pending.proceed()
-    }
+  }
+
+  /** Asking, there is no picture to move. */
+  @Watch('ready', { immediate: true })
+  onReadyChange (ready: boolean) {
+    this.readyAt = ready ? performance.now() : 0
+  }
+
+  @Watch('ready')
+  onReady (ready: boolean) {
+    if (ready) this.stop()
+    else if (this.open) this.$nextTick(() => this.start())
   }
 
   @Watch('dark')
@@ -162,6 +428,7 @@ export default class SetupPartsDialog extends Vue {
 
   beforeDestroy () {
     this.stop()
+    window.clearTimeout(this.gapTimer)
     this.media?.removeEventListener?.('change', this.onMotionPreference)
     // The pop-up is gone, so nothing could finish the request.
     clearPending()
@@ -173,8 +440,8 @@ export default class SetupPartsDialog extends Vue {
   }
 
   dismiss () {
+    if (!partsGate.pending && this.heldByPrinter) this.closedHold = this.holdKey
     clearPending()
-    this.dismissedGate = { since: this.gateSince }
     this.stop()
   }
 
@@ -253,6 +520,11 @@ export default class SetupPartsDialog extends Vue {
   align-items: center;
   text-align: center;
   gap: 6px;
+}
+// A press on the button while it is off lands on what is behind it, where it is still seen.
+.setup-parts__go:disabled {
+  pointer-events: none;
+  opacity: 0.5;
 }
 .setup-parts__canvas {
   width: 100%;

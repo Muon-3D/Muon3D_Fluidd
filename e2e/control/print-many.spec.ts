@@ -186,7 +186,7 @@ async function recordSelectedPrinter (page: Page, initialState = 'standby', init
   await page.route(new RegExp(`:${MOCK_PORT}/(?:printer/objects/query|server/files/upload|printer/print/start|server/job_queue/job)`), async (route) => {
     const req = route.request()
     const url = new URL(req.url())
-    if (req.method() === 'GET' && url.pathname === '/printer/objects/query' && url.search.includes('print_stats=state,filename')) {
+    if (req.method() === 'GET' && url.pathname === '/printer/objects/query' && url.search.includes('print_stats=state')) {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -488,6 +488,7 @@ test('c. Queue intent: printing printer becomes pickable, no plate tick asked, q
   expect(oak.starts).toEqual([])
 
   await dialog.getByTestId('print-many-done').click()
+  await expect.poll(async () => (await frame.locator('#result').textContent()) || '').toContain('"ok"')
   const parsed = JSON.parse((await frame.locator('#result').textContent()) || '{}')
   expect(parsed.ok).toBe(true)
   expect(parsed.result.results).toEqual([expect.objectContaining({ name: 'Oak', outcome: 'queued' })])
@@ -541,6 +542,7 @@ test('d. upload refusal (HTTP 507) shows Retry disabled while sending, enabled w
   expect(walnut.starts).toEqual(['benchy.gcode'])
 
   await dialog.getByTestId('print-many-done').click()
+  await expect.poll(async () => (await frame.locator('#result').textContent()) || '').toContain('"ok"')
   const parsed = JSON.parse((await frame.locator('#result').textContent()) || '{}')
   expect(parsed.ok).toBe(true)
   expect(parsed.result.results).toEqual([
