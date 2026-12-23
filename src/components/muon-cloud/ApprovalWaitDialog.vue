@@ -108,7 +108,7 @@ export default class ApprovalWaitDialog extends Vue {
   }
 
   get outcomeText () {
-    if (this.result === 'admitted') return `${this.printerName} let this device in.`
+    if (this.result === 'admitted') return `${this.printerName.charAt(0).toUpperCase()}${this.printerName.slice(1)} let this device in.`
     return this.result ? APPROVAL_WORDS[this.result] : ''
   }
 

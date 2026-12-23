@@ -18,9 +18,9 @@ const AppDialog = { props: ['value', 'title'], template: '<div v-if="value"><slo
 const Plain = { template: '<div><slot /></div>' }
 const Button = { template: '<button @click="$emit(\'click\')"><slot /></button>' }
 
-function mountWith (watch: ApprovalWatch) {
+function mountWith (watch: ApprovalWatch, printerName = 'Walnut · 8987') {
   return mount(ApprovalWaitDialog, {
-    propsData: { watch, printerName: 'Walnut · 8987' },
+    propsData: { watch, printerName },
     stubs: {
       'app-dialog': AppDialog,
       AppDialog,
@@ -109,5 +109,14 @@ describe('ApprovalWaitDialog', () => {
     outcome('disabled')
     await vi.advanceTimersByTimeAsync(0)
     expect(wrapper.find('[data-tid="approval-outcome"]').text()).toContain('Ask its owner')
+  })
+
+  it('starts its answer with a capital when the printer has no name yet (KAN-2286)', async () => {
+    const { watch, outcome } = fakeWatch()
+    const wrapper = mountWith(watch, 'the printer')
+    outcome('admitted')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wrapper.text()).toContain('The printer let this device in.')
+    expect(wrapper.text()).not.toContain('the printer let')
   })
 })

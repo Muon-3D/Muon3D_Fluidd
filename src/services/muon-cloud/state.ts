@@ -1248,6 +1248,9 @@ export function reachablePrinters (): Array<{ id: string, name: string }> {
   return [...cloudState.printers, ...extra]
 }
 
+/** What a sentence calls a printer until its name is known. Never a piece of its id. */
+export const UNNAMED_PRINTER = 'the printer'
+
 export function printerName (id: string): string {
-  return reachablePrinters().find(p => p.id === id)?.name ?? id.slice(0, 8)
+  return reachablePrinters().find(p => p.id === id)?.name || UNNAMED_PRINTER
 }
