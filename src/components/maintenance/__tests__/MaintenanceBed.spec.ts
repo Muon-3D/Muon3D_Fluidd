@@ -20,7 +20,7 @@ function show (managed = false, component: any = BedMeshTile) {
   store.state.config.apiUrl = managed ? 'https://muon-cloud.invalid' : 'http://mock.local'
   printerTransportBinding.remote = managed
   cloudState.activePrinterId = managed ? 'stable-one' : null
-  Vue.set(store.state.printer.printer, 'bed_mesh', { probed_matrix: [[-0.12, 0.04], [0.02, 0.15]], profile_name: 'default' })
+  Vue.set(store.state.printer.printer, 'bed_mesh', { probed_matrix: [[-0.12, 0.12], [0.12, -0.12]], profile_name: 'default' })
   for (const [key, value] of Object.entries({ 'mesh/getSupportsBedMesh': true, 'printer/getHomedAxes': (): boolean => true, 'server/componentSupport': (): boolean => false })) Vue.set(store.getters, key, value)
   const wrapper = mount(component, { mocks: { $store: store, $waits: {}, $route: { params: { printer: 'mock' } } }, stubs: { ...panelStubs, 'bed-surface': { props: ['bare'], template: '<div data-tid="bed-3d" />' }, 'router-link': { props: ['to'], template: '<a :href="to"><slot /></a>' } } })
   return { wrapper, store }
@@ -60,10 +60,11 @@ it.each([[[]], [[[]]], [[[NaN, null]]]])('says the bed is not levelled, with gre
 
 it('draws the back row at the top and X left to right', () => {
   const { wrapper, store } = show()
-  store.state.printer.printer.bed_mesh.probed_matrix = [[0.01, 0.02, 0.03], [0.04, 0.05, 0.06], [0.07, 0.08, 0.09]]
+  // Flat but for one lifted point, so which way round the map is drawn shows.
+  store.state.printer.printer.bed_mesh.probed_matrix = [[0, 0, 0], [0, 0, 0], [0.36, 0, 0]]
   return Vue.nextTick().then(() => {
     // Klipper's first row is the lowest Y, the back of the plate; it is drawn first.
-    expect(wrapper.findAll('.mmap__cell').wrappers.map(w => w.text())).toEqual(['0.01', '0.02', '0.03', '0.04', '0.05', '0.06', '0.07', '0.08', '0.09'])
+    expect(wrapper.findAll('.mmap__cell').wrappers.map(w => w.text())).toEqual(['-0.04', '0.02', '0.08', '-0.10', '-0.04', '0.02', '0.20', '-0.10', '-0.04'])
     wrapper.destroy()
   })
 })
@@ -114,7 +115,7 @@ it('shows Health a small map of the bed once, with the way into scoped Bed and n
   expect(wrapper.find('[data-tid="mesh-scale"]').exists()).toBe(false)
   expect(wrapper.find('a').attributes('href')).toBe('/mock/tune')
   expect(wrapper.text()).toContain('Spread')
-  expect(wrapper.text()).toContain('0.27 mm')
+  expect(wrapper.text()).toContain('0.24 mm')
   expect(wrapper.text()).toContain('default')
   expect(wrapper.findAll('[role="radio"]').length).toBe(0)
   expect(wrapper.findAll('.mmap__cell').at(0).text()).toBe('-0.12')
