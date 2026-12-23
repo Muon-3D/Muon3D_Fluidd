@@ -689,8 +689,13 @@ export default class UsbBrowser extends Mixins(BrowserMixin) {
     this.printAsk = null
     if (!file || !stick) return
     try {
+      const printer = () => (this.$store.state.config.apiUrl ?? '') as string
+      const connected = () => this.$store.state.socket?.connectionId ?? null
+      const key = printer()
+      const connection = connected()
       const outcome = await guardedStart({
-        key: this.$store.state.config.apiUrl ?? '',
+        key,
+        still: () => printer() === key && connected() === connection,
         start: () => usbPrint(stick.name, file.rel)
       })
       if (outcome.kind === 'held') this.say(outcome.message, true)

@@ -46,6 +46,8 @@ export interface StartOptions<T> {
   start: () => Promise<T> | T;
   /** Reads START_CHECK_QUERY from the same printer (the selected one, when left out). */
   read?: () => Promise<unknown>;
+  /** interruptMark() at the press, when work came between the press and this check. */
+  since?: number;
   /** Asked after the read: false when the printer or the page has moved on, so nothing is sent. */
   still?: () => boolean;
 }
@@ -113,7 +115,7 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
     if (inFlight.get(key) === mine) inFlight.delete(key)
   }
   let sent = false
-  const mark = interruptMark()
+  const mark = options.since ?? interruptMark()
   try {
     let held: StartHeld | null
     try {

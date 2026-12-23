@@ -20,6 +20,7 @@ import type { Store } from 'vuex'
 import { EventBus } from '@/eventBus'
 import { httpClientActions } from '@/api/httpClientActions'
 import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
+import { interruptMark } from '@/services/print-start/interrupt'
 import { SocketActions } from '@/api/socketActions'
 import { isActiveSlug, printerPath } from '@/services/printer-pages'
 import { cloudPrinterConnection } from '@/services/muon-cloud/state'
@@ -250,6 +251,8 @@ export async function sendToPrinter (options: {
   step?: (text: string) => void;
 }): Promise<void> {
   const { router, store, item, setup, target, mode } = options
+  // A stop, cancel or pause from here on means this send starts nothing.
+  const pressed = interruptMark()
   const step = options.step ?? (() => {})
   step('Downloading the G-code…')
   const sharedFacts = options.shared?.expected[setup.file_id]
@@ -259,6 +262,9 @@ export async function sendToPrinter (options: {
     : await fetchGcode(item, setup, await ownFileFacts(item, setup))
   step(`Opening ${target.name}…`)
   await openPrinter(router, store, target)
+  // The printer and connection this is for: a start only goes to these.
+  const printer: string = store.state.config.apiUrl ?? ''
+  const connection = store.state.socket?.connectionId ?? null
 
   // Now that Fluidd is on it, what it has loaded is known for sure.
   const fit = setupFit(setup, activePrinterFacts(store, options.model ?? null))
@@ -314,7 +320,9 @@ export async function sendToPrinter (options: {
       ...(options.shared ? { publication_id: item.id } : typeof item.version === 'number' ? { item_id: item.id, version: item.version } : {})
     })
     const outcome = await guardedStart({
-      key: store.state.config.apiUrl ?? '',
+      key: printer,
+      since: pressed,
+      still: () => (store.state.config.apiUrl ?? '') === printer && (store.state.socket?.connectionId ?? null) === connection,
       start: () => httpClientActions.post('/printer/print/start', { filename: path }, { timeout: START_ANSWER_MS })
     })
     // Already being started: that start says how it went.
