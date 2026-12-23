@@ -185,7 +185,7 @@ import { refusedHere } from '@/services/wifi/panel-only'
 import { settingsPrinter } from '@/services/settings/printer'
 import { installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { updateHttp } from '@/services/updates/route'
-import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, markAfterPrintAsk, printerAtWork, otaComponent, type QueuedInstall } from '@/services/updates/after-print'
+import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, markAfterPrintAsk, noteAfterPrint, printerAtWork, otaComponent, type QueuedInstall } from '@/services/updates/after-print'
 import { afterPrintWait, createAfterPrintRunner } from '@/services/updates/after-print-run'
 import { onlyWhileOpen, openConnectionKey } from '@/services/updates/watched-printer'
 import { SocketActions } from '@/api/socketActions'
@@ -442,7 +442,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     } else if (!connected && this.wasConnected) {
       this.afterPrintRunner.stop()
       // Only the watched printer's own drop says anything about its install (KAN-13070).
-      if (this.watchedIsOpen()) printerLost()
+      if (this.watchedIsOpen()) {
+        printerLost()
+        // What it did while out of sight is unknown.
+        if (afterPrint.queued?.endedAt) markAfterPrintAsk(afterPrint.queued)
+      }
     }
   }
 
@@ -483,7 +487,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   /** "Install after this print": what it waits on. */
   get afterPrintKey (): string {
-    return [updateWatch.printer, this.printerState, updateWatch.status?.target_version ?? '', afterPrint.printer, afterPrint.queued?.at ?? '', this.heatersHot, this.printJob, this.klippyConnected, this.openConnection].join('|')
+    return [updateWatch.printer, this.printerState, updateWatch.status?.target_version ?? '', afterPrint.printer, afterPrint.queued?.at ?? '', this.heatersHot, this.printJob, this.idleState, this.heatersOn, this.klippyConnected, this.openConnection].join('|')
   }
 
   /** A heater is on, or still too hot to leave to a restart. */
@@ -501,7 +505,20 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return this.$store.state.printer?.printer?.print_stats?.filename ?? ''
   }
 
+  /** idle_timeout's state: "Printing" while Klipper runs anything, a print or not. */
+  get idleState (): string {
+    return this.$store.state.printer?.printer?.idle_timeout?.state ?? ''
+  }
+
+  get heatersOn (): boolean {
+    const heaters = (this.$store.getters['printer/getHeaters'] as Array<{ target?: number }>) ?? []
+    return heaters.some(h => (h.target ?? 0) > 0)
+  }
+
   asking = false
+
+  /** Pending "can't see the printer" question: at page load its state has not arrived yet. */
+  unseenTimer: number | null = null
 
   /** Closes the open question without an answer. */
   closeAsk: (() => void) | null = null
@@ -514,19 +531,24 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     const queued = loadAfterPrint(updateWatch.printer)
     if (!queued) return
     const job = this.printJob
-    if (['cancelled', 'error'].includes(job)) markAfterPrintAsk(queued)
-    // A print has started under the open question: it is asked again after it.
-    if (this.closeAsk && this.klippyConnected && printerAtWork(this.printerState, job)) {
-      markAfterPrintAsk(queued)
+    if (this.klippyConnected) noteAfterPrint(queued, { job, idle: this.idleState, heating: this.heatersOn }, Date.now())
+    // The printer started something under the open question: it is asked again after it.
+    if (this.closeAsk && this.klippyConnected && printerAtWork(this.printerState, job, this.idleState)) {
       this.closeAsk()
       return
     }
-    const due = afterPrintDue(queued, this.printerState, updateWatch.status, Date.now(), { hot: this.heatersHot, job, file: this.printJobFile })
+    const due = afterPrintDue(queued, this.printerState, updateWatch.status, Date.now(), { hot: this.heatersHot, job, file: this.printJobFile, idle: this.idleState })
     if (due === 'drop') cancelAfterPrint()
     if (!this.socketConnected || due === 'drop') return
     if (!this.klippyConnected) {
       // Nothing says whether it is busy, so only the person can.
-      if (updateWatch.status) this.askAfterPrint(queued, true).catch(() => undefined)
+      if (updateWatch.status && this.unseenTimer === null) {
+        this.unseenTimer = window.setTimeout(() => {
+          this.unseenTimer = null
+          if (this.klippyConnected || !this.socketConnected || !this.watchedIsOpen() || afterPrint.queued !== queued) return
+          this.askAfterPrint(queued, true).catch(() => undefined)
+        }, 5000)
+      }
       return
     }
     if (due === 'ask') this.askAfterPrint(queued).catch(() => undefined)
@@ -542,9 +564,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     const key = this.openConnection
     const name = this.displayName
     let closed = false
+    const version = updateWatch.status?.target_version
+    const say = (text: string) => { EventBus.bus.$emit('flashMessage', { text, type: 'warning', open: true, timeout: 15000 }) }
     const question = unseen
       ? `I can't see whether the printer is busy. Is it idle and cold? "Don't install" or closing this removes the queued update.`
-      : `You asked for it to install after a print. "Don't install" or closing this removes it from the queue; you can still install it from Software.`
+      : `${version === queued.to ? '' : `The version on offer is now ${version}. `}You asked for it to install after a print. "Don't install" or closing this removes it from the queue; you can still install it from Software.`
     try {
       const yes = await this.$confirm(question, {
         title: `Install the update on ${name} now?`,
@@ -554,7 +578,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       })
       this.closeAsk = null
       if (closed) {
-        EventBus.bus.$emit('flashMessage', { text: `A print started, so nothing was sent. You'll be asked again after it.`, type: 'warning', open: true, timeout: 15000 })
+        say(`The printer is busy, so nothing was sent. You'll be asked again after it.`)
         return
       }
       if (afterPrint.queued !== queued) return
@@ -570,9 +594,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       if (!this.socketConnected || (!this.klippyConnected && !unseen)) return
       if (afterPrintDue(queued, this.printerState, updateWatch.status, Date.now()) === 'drop') return
       // While the printer can be seen, what it says outranks the yes.
-      if (this.klippyConnected && (this.heatersHot || printerAtWork(this.printerState, this.printJob))) return
+      if (this.klippyConnected && printerAtWork(this.printerState, this.printJob, this.idleState)) return say(`The printer is busy, so the update wasn't installed.`)
+      if (this.klippyConnected && this.heatersHot) return say(`The printer started heating, so the update wasn't installed.`)
+      if (updateWatch.status?.target_version !== version) return say(`Another version is on offer now, so nothing was installed.`)
       cancelAfterPrint()
-      this.afterPrintRunner.run(queued).catch(() => undefined)
+      this.afterPrintRunner.run({ ...queued, to: version ?? queued.to }).catch(() => undefined)
     } finally {
       this.closeAsk = null
       this.asking = false
