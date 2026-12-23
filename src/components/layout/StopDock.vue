@@ -133,6 +133,8 @@ export default class StopDock extends Vue {
   top = false
 
   look () {
+    // A page with no card STOP has nothing to cover: nothing is read there.
+    if (!cardStops.list.length && !this.over) return
     // Read after the next paint: measuring as a menu appears would change how its opening animation runs.
     if (this.frame === null) this.frame = window.requestAnimationFrame(() => { this.frame = window.requestAnimationFrame(() => { this.frame = null; this.decide() }) })
     if (this.settle !== null) window.clearTimeout(this.settle)
