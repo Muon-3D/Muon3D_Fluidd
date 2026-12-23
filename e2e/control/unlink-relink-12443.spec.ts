@@ -41,7 +41,7 @@ test('a printer just unlinked can be linked again at once, though the nearby lis
 
 test('at 320 px every button of a found row is on the screen', async ({ page, account }) => {
   account.printers = []
-  await nearby(page, false)
+  await nearby(page, true)
   await page.setViewportSize({ width: 320, height: 800 })
   await page.goto('/?view=list')
   await ready(page)
@@ -49,6 +49,8 @@ test('at 320 px every button of a found row is on the screen', async ({ page, ac
   await expect(row).toBeVisible({ timeout: 30_000 })
   const buttons = await row.getByRole('button').all()
   expect(buttons.length).toBeGreaterThan(1)
+  // The name is not squeezed away by them either.
+  expect((await row.getByText('Newt workshop printer').boundingBox())!.width).toBeGreaterThan(100)
   for (const button of buttons) {
     const box = (await button.boundingBox())!
     expect(box.x, await button.innerText()).toBeGreaterThanOrEqual(0)
