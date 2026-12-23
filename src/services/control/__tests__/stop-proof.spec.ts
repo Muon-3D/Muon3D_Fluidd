@@ -1,0 +1,88 @@
+import Vue from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { sendStop, stopState, useStopRoutes, type StopRoutes, type StopTarget } from '../emergency-stop'
+import { isProven, markProven } from '../connection-proof'
+import { agreedWords } from '@/components/layout/stop-words'
+
+// KAN-13215: "stopped" is said only of a printer shown to be the one meant.
+
+const socket = vi.hoisted(() => ({ stop: vi.fn() }))
+vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: socket.stop } }))
+
+const HERE = 'http://hazel.local'
+const target = (over: Partial<StopTarget> = {}): StopTarget => ({ id: 'hazel', apiUrl: HERE, name: 'Hazel', store: null, ...over })
+
+let who: 'this' | 'unknown' | 'other'
+const sent = vi.fn()
+const routes = (): StopRoutes => ({
+  connected: () => ({ id: 'hazel' }),
+  pagePrinter: () => undefined,
+  ways: t => t.moved ? [] : [{ address: t.apiUrl, send: async () => { sent(); return 'stopped' } }],
+  whoIsAt: async () => who === 'other' ? { who: 'other', name: 'Oak' } : { who }
+})
+
+beforeEach(() => {
+  who = 'this'
+  useStopRoutes(routes())
+})
+afterEach(() => {
+  useStopRoutes(null)
+  delete (Vue as any).$socket
+  vi.useRealTimers()
+  vi.clearAllMocks()
+})
+
+describe('what counts as stopped', () => {
+  it('an answer from an address whose printer says it is this one', async () => {
+    await expect(sendStop(target())).resolves.toBe('stopped')
+  })
+
+  it.each([['the address cannot say who it is', 'hazel'], ['no id is held for it', null], ['the id held is empty', '']])('not when %s: not confirmed, and no name where there is no id', async (_case, id) => {
+    vi.useFakeTimers()
+    who = 'unknown'
+    const outcome = sendStop(target({ id }))
+    await vi.advanceTimersByTimeAsync(100)
+    expect(sent).toHaveBeenCalled()
+    expect(stopState.phase).toBe('failed')
+    expect(stopState.why).toBe('unsure')
+    const words = agreedWords(stopState)!.title
+    expect(words).toContain(id ? "Sent to hazel.local, not confirmed that it's Hazel." : 'Sent to hazel.local, not confirmed.')
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(outcome).resolves.toBe('failed')
+  })
+
+  it('a connection proven for this id, with no question in the press', async () => {
+    who = 'unknown'
+    const connection = { readyState: 1 }
+    ;(Vue as any).$socket = { connection, retryNow: vi.fn() }
+    markProven(connection, 'HAZEL')
+    socket.stop.mockResolvedValue('ok')
+    const store = { state: { config: { apiUrl: HERE } }, getters: {} }
+    await expect(sendStop(target({ store }))).resolves.toBe('stopped')
+  })
+
+  it('is never proven by an empty id, or for another one', () => {
+    const connection = {}
+    markProven(connection, '')
+    expect(isProven(connection, '')).toBe(false)
+    markProven(connection, 'oak')
+    expect(isProven(connection, 'hazel')).toBe(false)
+  })
+})
+
+describe('an address where another printer has answered', () => {
+  it('gets nothing more without being asked first, for as long as the page is open', async () => {
+    vi.useFakeTimers()
+    who = 'other'
+    const first = sendStop(target())
+    await vi.advanceTimersByTimeAsync(10_000)
+    await first
+    sent.mockClear()
+    who = 'this'
+    const again = sendStop(target())
+    await vi.advanceTimersByTimeAsync(10_000)
+    await again
+    // The way that goes without asking is not used for it.
+    expect(sent).not.toHaveBeenCalled()
+  })
+})

@@ -27,7 +27,7 @@ const m = vi.hoisted(() => {
       'auth/getCurrentUser': null as null | { username: string }
     }
   }
-  return { store, route: { path: '/newt-1234', params: {} as Record<string, string>, meta: {} }, lanFetch: vi.fn(), post: vi.fn(), socket: vi.fn() }
+  return { store, route: { path: '/newt-1234', params: {} as Record<string, string>, meta: {} }, lanFetch: vi.fn(), post: vi.fn(), socket: vi.fn(), identity: vi.fn() }
 })
 vi.mock('@/store', () => ({ default: m.store }))
 vi.mock('@/router', () => ({ default: { currentRoute: m.route } }))
@@ -39,7 +39,7 @@ vi.mock('@/services/muon-cloud/activate', () => ({ activateCloudPrinter: vi.fn()
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, activePrinterId: null, printers: [], config: null }, heldConnection: async () => null, accessForStop: vi.fn() }))
 vi.mock('@/services/muon-cloud/discovery', () => ({ discoveryState: { cloud: [], found: [] }, refreshCloudNearby: async () => {}, lanFetch: m.lanFetch, localNetworkPermission: async () => 'granted' }))
 vi.mock('@/services/muon-cloud/endpoint-hooks', async original => ({ ...await original<object>(), cloudRouteOpen: () => false }))
-vi.mock('@/services/muon-cloud/identity-check', () => ({ verifyLocalIdentity: async () => ({ verdict: 'unknown' }) }))
+vi.mock('@/services/muon-cloud/identity-check', () => ({ verifyLocalIdentity: m.identity }))
 vi.mock('@/services/muon-cloud/known-addresses', () => ({ knownAddresses: () => [] }))
 vi.mock('@/services/muon-ble/link', () => ({ backgroundBluetoothFor: () => false, wantsBluetoothFor: () => false, remoteRouteLabel: () => '' }))
 vi.mock('@/services/people-access/identity', () => ({ connectedEndpointId: async () => null }))
@@ -122,6 +122,8 @@ const OWN = { path: '/newt-1234', params: { printer: 'newt-1234' }, meta: {} }
 const SETTINGS = { path: '/settings', params: {}, meta: { printerIndependent: true } }
 
 beforeEach(() => {
+  // An older printer: it answers that it can't say who it is.
+  m.identity.mockResolvedValue({ verdict: 'unknown', cannot: true })
   useStopRoutes(stopRoutes)
   m.lanFetch.mockResolvedValue(new Response(JSON.stringify({ result: 'ok' })))
   m.post.mockResolvedValue({ status: 401, data: null })
@@ -151,6 +153,7 @@ describe('KAN-13215 the stop on the no-access screen', () => {
     for (const [, route, printerFrame] of places) {
       for (const phone of [false, true]) {
         vi.clearAllMocks()
+        m.identity.mockResolvedValue({ verdict: 'unknown', cannot: true })
         m.lanFetch.mockResolvedValue(new Response(JSON.stringify({ result: 'ok' })))
         Object.assign(m.route, route)
         localSession.refused = { ...refusal }
@@ -194,5 +197,20 @@ describe('KAN-13215 the stop on the no-access screen', () => {
         top.destroy()
       }
     }
+  })
+
+  it.each([
+    ['an id the refusal names, and another printer at the address', 'older', { verdict: 'mismatch', foundId: 'newt', foundName: 'Newt' }, false],
+    ['no id yet', null, { verdict: 'unknown' }, true]
+  ])('%s', async (_case, printerId, identity, reaches) => {
+    m.identity.mockResolvedValue(identity)
+    Object.assign(m.route, OWN)
+    localSession.refused = { apiUrl: LAN, printerId }
+    const top = bar(false, true)
+    await offered(top, null)[0]()
+    await flush()
+    const stops = m.lanFetch.mock.calls.filter(c => c[0] === STOP)
+    expect(stops.length > 0).toBe(reaches)
+    top.destroy()
   })
 })

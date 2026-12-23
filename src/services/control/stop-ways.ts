@@ -232,11 +232,14 @@ function overBackgroundBluetooth (id: string): Send {
  * An address it is known by that Control does not have open. Only a printer that says it is this one is stopped there, never
  * one that says nothing. Not tried where the browser would block it or ask the person first.
  */
-function atOtherAddress (id: string, apiUrl: string): Send {
+function atOtherAddress (id: string, apiUrl: string, own = false): Send {
   return async (signal, report) => {
     if (location.protocol === 'https:' && !/^https:/i.test(apiUrl) && await localNetworkPermission() !== 'granted') return 'lost'
     const who = await verifyLocalIdentity(apiUrl, [id], WHO_MS)
-    if (who.verdict !== 'match' || signal.aborted) return 'lost'
+    // At the printer's own address, one that answers that it can't say who it is gets the stop all the same: it is then
+    // reported as not confirmed. Silence, or another printer's answer, does not.
+    const cannot = own && who.verdict === 'unknown' && !!who.cannot
+    if ((who.verdict !== 'match' && !cannot) || signal.aborted) return 'lost'
     report?.sent()
     return bare(apiUrl, signal)
   }
@@ -343,7 +346,10 @@ function refusedPrinter (): StopTarget | undefined {
   const refused = localSession.refused
   if (!refused || refused.apiUrl !== store.state.config.apiUrl) return undefined
   const name = stopName(store.getters['config/getDisplayName'] as string | undefined)
-  return { id: refused.printerId ?? refused.reportedId ?? connected().id, apiUrl: refused.apiUrl, name, store: null }
+  // Only an id the refusal itself carries: one held over from another connection may be another printer's. With one,
+  // the address is asked who it is before anything goes there; with none there is nothing to compare, so it goes.
+  const id = refused.printerId || refused.reportedId || null
+  return { id, apiUrl: refused.apiUrl, name, store: null, ...(id ? { moved: true } : {}) }
 }
 
 /** The page's printer while Control is not on it yet: its own way in, never the printer Control was on before. */
@@ -386,7 +392,11 @@ export const stopRoutes: StopRoutes = {
     if (cloudRouteOpen(id)) ways.push({ send: overMuon3d(id) })
     if (backgroundBluetoothFor(id) && !wantsBluetoothFor(id)) ways.push({ send: overBackgroundBluetooth(id) })
     const others = otherAddresses(target, id)
-    for (const apiUrl of others) ways.push({ send: atOtherAddress(id, apiUrl) })
+    for (const apiUrl of others) {
+      const own = apiUrl === target.apiUrl
+      // Its answer at its own address counts only once it is known who gave it.
+      ways.push({ send: atOtherAddress(id, apiUrl, own), ...(own ? { address: apiUrl } : {}) })
+    }
     ways.push({ send: atNewlyListed(id, [...others, target.apiUrl]) })
     return ways
   }
