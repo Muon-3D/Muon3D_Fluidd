@@ -21,9 +21,9 @@ export function stillLinked (id: string | null | undefined, saidLinked: boolean)
 
 /**
  * Whether to say a printer is another account's: its row or a probe says so, and it is not what this browser has just
- * undone. A probe on this network naming another account still counts.
+ * undone. A probe that names no email names no other account: a printer does not give it out on the network.
  */
 export function namesAnotherAccount (entry: Pick<DirectoryEntry, 'linkedTo' | 'cloud' | 'endpointId' | 'lan'>): boolean {
   if (entry.linkedTo !== 'other') return false
-  return !!entry.cloud || !!entry.lan || !wasJustUnlinked(entry.endpointId)
+  return !!entry.cloud || !!entry.lan?.link?.account || !wasJustUnlinked(entry.endpointId ?? entry.lan?.endpointId)
 }

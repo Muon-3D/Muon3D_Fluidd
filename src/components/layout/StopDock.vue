@@ -298,7 +298,7 @@ export default class StopDock extends Vue {
     overflow-wrap: anywhere;
   }
 
-  // "Stopped" and "NOT stopped" sit under the button, not beside it where they would take the name's room.
+  // "Stopped" and "NOT confirmed" sit under the button, not beside it where they would take the name's room.
   .stop-dock .pstop-wrap {
     flex-direction: column;
     gap: 2px;

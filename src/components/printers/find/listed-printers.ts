@@ -35,13 +35,16 @@ export function alreadyListed (listed: ReturnType<typeof listedPrinters>, tile: 
     if (known.id && candidate.id) return known.id === candidate.id
     if (known.serial && candidate.serial) return known.serial === candidate.serial
     if (known.key === candidate.key) return true
-    // Two names that differ are two printers, whatever address one of them had before.
-    const names = (hosts: string[]) => hosts.filter(h => !/^[\d.]+$|:/.test(h))
+    // Two local names that differ are two printers, whatever address one of them had before. A secure name is no local
+    // name: an account printer renamed, and found on the network by its factory name, is still one.
+    const address = (h: string) => /^[\d.]+$|:/.test(h)
+    const names = (hosts: string[]) => hosts.filter(h => !address(h) && !h.includes('.'))
     const [mine, theirs] = [names(known.hosts), names(candidate.hosts)]
     const shared = mine.some(h => theirs.includes(h))
     if (mine.length && theirs.length && !shared) return false
-    // A printer that has an id says so: one found without it, at its address alone, is another.
-    if (known.id && !candidate.id && candidate.serial) return shared
+    // A printer that has an id says so: one found without it, where only an address is known of the first, is another.
+    const addressOnly = known.hosts.every(h => address(h) || !h.includes('.'))
+    if (known.id && !candidate.id && candidate.serial && addressOnly) return shared
     return known.hosts.some(h => candidate.hosts.includes(h))
   })
 }

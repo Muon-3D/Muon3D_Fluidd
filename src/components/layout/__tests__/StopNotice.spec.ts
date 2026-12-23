@@ -46,7 +46,7 @@ describe('KAN-12607 what became of the stop', () => {
     const notice = w.get(NOTICE)
     expect(notice.attributes('role')).toBe('alert')
     expect(notice.text()).toContain(title)
-    expect(notice.text()).toContain("Use the printer's own screen, or switch it off.")
+    expect(notice.text()).toContain(why === 'unconfirmed' ? 'Look at the printer, press stop again, or unplug it.' : "Use the printer's own screen, or switch it off.")
     expect(notice.text()).toContain('It will not be sent later.')
     await w.get('[data-tid="stop-try-again"]').trigger('click')
     expect(again).toHaveBeenCalledOnce()

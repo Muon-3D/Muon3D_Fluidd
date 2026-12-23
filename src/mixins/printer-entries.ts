@@ -176,7 +176,7 @@ export type PrinterLinkState = 'link' | 'linked' | 'linked_elsewhere'
 export function printerLinkState (entry: DirectoryEntry): PrinterLinkState {
   // Just unlinked here: the probe, row or service list may still say linked until the printer hears of it. That is
   // only stale when it names this account (a probe that says "mine"), or when nothing on the network says otherwise.
-  const unlinkedNow = !entry.cloud && wasJustUnlinked(entry.endpointId)
+  const unlinkedNow = !entry.cloud && wasJustUnlinked(entry.endpointId ?? entry.lan?.endpointId)
   if (entry.cloud?.shared || entry.beside?.access === 'locked') return 'linked_elsewhere'
   if (namesAnotherAccount(entry)) return 'linked_elsewhere'
   if (entry.cloud || (entry.linkedTo === 'mine' && !unlinkedNow)) return 'linked'

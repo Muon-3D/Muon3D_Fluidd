@@ -1230,7 +1230,7 @@ function loadBluetoothOnly (): Record<string, string> {
 }
 
 export function rememberBluetoothOnly (id: string, name: string) {
-  Vue.set(bluetoothOnly.names, id, name)
+  Vue.set(bluetoothOnly.names, normalId(id), name)
   saveBluetoothNames()
 }
 

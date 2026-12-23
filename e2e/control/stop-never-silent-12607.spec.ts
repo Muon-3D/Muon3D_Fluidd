@@ -55,7 +55,7 @@ test('the socket is cut: one press stops the printer over HTTP, with no question
   for (const headers of stops) expect(headers.authorization).toBeUndefined()
 })
 
-test('nothing is reachable: Control says the stop did not reach the printer, and Try again works', async ({ page, open }) => {
+test('nothing answers: Control says the stop is not confirmed, and Try again works', async ({ page, open }) => {
   const printer = await openStored(page, open)
   let reachable = false
   const stops = await httpStop(page, route => reachable ? taken(route) : route.abort('connectionrefused'))
@@ -63,10 +63,11 @@ test('nothing is reachable: Control says the stop did not reach the printer, and
   await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
 
   await stopButton(page).click()
-  await expect(notice(page)).toContainText('did NOT reach', { timeout: 4000 })
+  // It was sent towards the printer and nothing came back: nobody can say it did not arrive.
+  await expect(notice(page)).toContainText('NOT confirmed', { timeout: 4000 })
   await expect(notice(page)).toHaveAttribute('role', 'alert')
-  await expect(notice(page)).toContainText("printer's own screen")
-  await expect(notice(page)).toContainText('switch it off')
+  await expect(notice(page)).toContainText('Look at the printer')
+  await expect(notice(page)).toContainText('unplug')
   // Given up, and said so: it is never sent later, though the printer comes back.
   await expect(notice(page)).toContainText('will not be sent later', { timeout: 10_000 })
   const tried = stops.length

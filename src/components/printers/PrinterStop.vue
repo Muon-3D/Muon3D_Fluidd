@@ -24,7 +24,7 @@
       v-if="docked && !stopped && !failed"
       class="pstop__failed pstop__unsaid"
       aria-hidden="true"
-    >NOT stopped</span>
+    >NOT confirmed</span>
     <span
       v-if="stopped"
       class="pstop__failed pstop__stopped"
@@ -36,7 +36,7 @@
       class="pstop__failed"
       role="alert"
       :data-tid="`stop-failed-${printerKey}`"
-    >NOT stopped</span>
+    >NOT confirmed</span>
   </span>
 </template>
 

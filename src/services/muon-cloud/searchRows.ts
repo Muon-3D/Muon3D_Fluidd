@@ -126,7 +126,7 @@ export function searchRows (sources: SearchSources): SearchRow[] {
     const linked = stillLinked(l.endpointId, l.link.phase === 'linked')
     // KAN-12833: by the printer's id in the account's own list. Its owner's email is hidden from the network.
     const mine = linked && inAccountList(l, sources.owners ?? account, sources.listed ?? cloud, sources.answering ?? found)
-    const { canShow, note } = lanLinkAvailability(l.link, l.endpointId)
+    const { canShow, note } = lanLinkAvailability(l.link, l.endpointId, sources.email ?? undefined)
     rows.push({
       key: l.host,
       name: l.name,

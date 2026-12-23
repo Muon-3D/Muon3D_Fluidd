@@ -189,7 +189,8 @@ export const mutations: MutationTree<ConfigState> = {
   setUpdateInstanceName (state, payload) {
     // `sameAs` (KAN-9809): the EndpointId the entry being changed holds now, '' for none. With it, only that entry at the
     // address is changed: two printers saved at one address are two entries.
-    const { sameAs, ...changes } = payload
+    const { sameAs, ...given } = payload
+    const changes = normalInstance(given)
     const index = state.instances.findIndex(instance => instance.apiUrl === changes.apiUrl &&
       (sameAs === undefined || (instance.endpointId ?? '').toLowerCase() === String(sameAs).toLowerCase()))
     if (index > -1) {
@@ -211,8 +212,8 @@ export const mutations: MutationTree<ConfigState> = {
       (want === undefined || (instance.endpointId ?? '').toLowerCase() === want))
     if (index < 0) return
     const mover = state.instances[index]
-    const moved = payload.changes.apiUrl
-    const endpointId = (payload.changes.endpointId ?? mover.endpointId ?? '').toLowerCase()
+    const moved = normalInstance(payload.changes as InstanceConfig).apiUrl
+    const endpointId = (normalInstance(payload.changes as InstanceConfig).endpointId ?? mover.endpointId ?? '').toLowerCase()
     // Entries already at the new address. One for this same printer (or an old one with no id) is a duplicate; one for
     // another printer is a valid neighbour (two printers can share an address, KAN-9809) and is never removed.
     const here = moved && moved !== payload.apiUrl
@@ -220,7 +221,7 @@ export const mutations: MutationTree<ConfigState> = {
       : []
     const duplicate = here.some(i => !i.endpointId || i.endpointId.toLowerCase() === endpointId)
     if (!duplicate) {
-      Vue.set(state.instances, index, { ...mover, ...payload.changes })
+      Vue.set(state.instances, index, { ...mover, ...normalInstance(payload.changes as InstanceConfig) })
     } else if (!mover.active) {
       // The new address is saved already, for this same printer: drop the duplicate.
       state.instances.splice(index, 1)
