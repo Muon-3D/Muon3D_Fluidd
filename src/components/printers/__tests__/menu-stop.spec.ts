@@ -44,7 +44,7 @@ describe('every kind of card has the menu that ends in Emergency stop (KAN-12956
       .mockImplementationOnce(() => new Promise(resolve => { failAsh = resolve }))
       .mockResolvedValue('stopped')
     const store = { state: { config: { apiUrl: '' } }, getters: {} }
-    const entry = (id: string) => ({ ...tile.entry, key: id, endpointId: id, cloud: null })
+    const entry = (id: string) => ({ ...tile.entry, key: id, endpointId: id, cloud: undefined })
     const mark = (id: string) => mount(StopMark, { propsData: { entry: entry(id), printerKey: id } })
     const ash = mark('ash')
     const hazel = mark('hazel')
