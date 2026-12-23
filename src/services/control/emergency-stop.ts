@@ -110,6 +110,8 @@ export const stopState = Vue.observable({
   /** Failed, and what was already under way may still get there, until CANCEL_AFTER_MS. */
   trying: false,
   why: null as StopFailure | null,
+  /** Control had no open connection to the printer when it was pressed. */
+  offline: false,
   /** Another printer, now at this one's address, took the stop: its name, or 'another printer'. */
   otherPrinter: null as string | null
 })
@@ -402,6 +404,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     live.add(press)
     shown = press
+    stopState.offline = !connected() || Vue.$socket?.connection?.readyState !== PRINTER_SOCKET_OPEN
     show('sending', target, null, null, true)
 
     // The socket came back while the press was waiting: it goes there too, once a connection.

@@ -56,9 +56,8 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 
 /**
- * The three-dot menu that holds the emergency stop where one printer is shown: its pages' top bar, and the screen that
- * says this browser has no access (KAN-13126). No STOP button outside a menu anywhere. Nothing here waits for anything
- * to load, and no connection, role or setting changes it.
+ * The three-dot menu that holds the emergency stop on the screen that says this browser has no access (KAN-13126).
+ * A printer's own pages have HeaderStop instead. Nothing here waits for anything to load.
  */
 @Component({ components: { FrameIcon } })
 export default class StopMenu extends Vue {

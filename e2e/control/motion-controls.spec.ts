@@ -9,7 +9,7 @@
  */
 import { test, expect, type Page, type Locator } from '../fixtures'
 import { frameTimes } from './motion'
-import { stopMenu } from './stop-press'
+import { headerStop } from './stop-press'
 
 // A button every Control page view has, which does nothing until clicked
 // (the tests press and slide off, so it is never clicked).
@@ -71,7 +71,7 @@ test.describe('buttons answer the finger', () => {
 
   test('E-STOP shows its press at once, with nothing easing in', async ({ page, open }) => {
     await open('/')
-    const estop = stopMenu(page)
+    const estop = headerStop(page)
     await expect(estop).toBeVisible()
     // Pressed: no transform eases in (it has none to ease), and nothing about
     // it is delayed; it stays exactly where it is.

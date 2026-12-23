@@ -8,7 +8,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, PRINTER } from '../../fixtures'
 import { usePrinter, useDatabase, PRESETS } from '../printer'
-import { pressStop, stopMenu } from '../stop-press'
+import { pressStop, headerStop } from '../stop-press'
 
 const PERSONAL = 'uiSettings.personal.anonymous'
 /** The mock's /server/muon/identity, with a serial as a printer that reports one would. */
@@ -235,6 +235,6 @@ test.describe('on a phone', () => {
     const box = await layout.boundingBox()
     expect(box!.width).toBeGreaterThan(390 - 48)
     await expect(layout.getByTestId('layout-reset-overview')).toBeVisible()
-    await expect(stopMenu(page)).toBeVisible()
+    await expect(headerStop(page)).toBeVisible()
   })
 })

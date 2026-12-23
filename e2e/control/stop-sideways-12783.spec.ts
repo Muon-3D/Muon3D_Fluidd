@@ -5,7 +5,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { PRESETS, usePrinter } from './printer'
-import { stopEntry, stopMenu } from './stop-press'
+import { headerStop } from './stop-press'
 
 test.use({ serviceWorkers: 'block' })
 test.skip(({ isMobile }) => !isMobile, 'only a phone is turned')
@@ -42,7 +42,7 @@ for (const path of ['/wifi', '/control', '/history']) {
     page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/printer/emergency_stop')) posted++ })
     const sent = () => posted + printer.calls.filter(c => c.method === 'printer.emergency_stop').length
     await open(path)
-    const stop = stopMenu(page)
+    const stop = headerStop(page)
     const press = async (at: string) => {
       await expectWhole(stop, at)
       // The bar may still be laying itself out after a turn: tapped once it stands still.
@@ -55,8 +55,6 @@ for (const path of ['/wifi', '/control', '/history']) {
       }, { intervals: [200] }).toBe(true)
       const before = sent()
       await tap(page, stop)
-      await expectWhole(stopEntry(page), `${at}, the menu's entry`)
-      await tap(page, stopEntry(page))
       await expect.poll(sent, { message: `a tap sends ${at}` }).toBeGreaterThan(before)
     }
     for (const [width, height] of SIZES) {

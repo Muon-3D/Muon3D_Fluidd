@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { CONSOLE } from '../fakes/console'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
-import { stopMenu } from './stop-press'
+import { headerStop } from './stop-press'
 
 test.use({ signedIn: true, serviceWorkers: 'block' })
 
@@ -40,7 +40,7 @@ test('a refused route offers one viewer request and leaves emergency stop usable
   })
 
   await open('/connection')
-  const stop = stopMenu(page)
+  const stop = headerStop(page)
   await expect(stop).toBeEnabled()
   await page.route(`${printer}/access`, route => route.request().method() === 'OPTIONS'
     ? route.fulfill({ status: 204, headers })

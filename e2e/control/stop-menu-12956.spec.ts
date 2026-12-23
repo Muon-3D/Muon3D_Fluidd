@@ -111,7 +111,7 @@ for (const view of ['cards', 'list']) {
     }
     // Boxwood took it; each account printer's was asked for under its own id; the nearby one has no way here.
     await stopFromMenu(page, 'Boxwood')
-    await expect(notice(page)).toContainText('Stopped Boxwood')
+    await expect(notice(page)).toContainText('Boxwood stopped.')
     expect(socket() + sent.filter(to => to === `localhost:${MOCK_PORT}`).length).toBeGreaterThan(0)
     await expect.poll(() => sent).toContain('aaaa1111')
     await expect.poll(() => sent).toContain('bbbb2222')
@@ -125,7 +125,7 @@ for (const view of ['cards', 'list']) {
     await expect(notice(page)).toHaveAttribute('role', 'alert', { timeout: 5000 })
     await expect(notice(page).getByRole('button', { name: 'Try again' })).toBeVisible()
     await stopFromMenu(page, 'Boxwood')
-    await expect(notice(page)).toContainText('Stopped Boxwood')
+    await expect(notice(page)).toContainText('Boxwood stopped.')
     // The one before is still said where it was pressed.
     await expect(page.getByText('NOT confirmed', { exact: true })).toHaveCount(1)
   })

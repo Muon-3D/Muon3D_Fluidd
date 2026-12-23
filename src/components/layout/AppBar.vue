@@ -11,7 +11,7 @@
   >
     <cloud-suite-selector v-if="v3" />
 
-    <!-- A phone: the printer you're on, its alerts, and the menu with the emergency stop. -->
+    <!-- A phone: the printer you're on, its alerts, and the emergency stop. -->
     <template v-if="phone">
       <printer-switch-button
         v-if="printerFrame"
@@ -48,23 +48,19 @@
         >
           <frame-icon name="search" />
         </button>
+        <cloud-account-menu v-if="!printerFrame" />
         <notices-bell :printer="printerNotices" />
-        <cloud-account-menu
-          v-if="!printerFrame"
-          :stop-name-of="stopInAccountMenu ? stopTargetName : null"
-          @stop="emergencyStop()"
-        />
       </div>
 
-      <stop-menu
-        v-if="showEstop && !stopInAccountMenu"
+      <header-stop
+        v-if="showEstop"
         class="app-header__stop"
         :name-of="stopTargetName"
         @stop="emergencyStop()"
       />
     </template>
 
-    <!-- A computer: where you are, what the printer is doing, the menu with the emergency stop. -->
+    <!-- A computer: where you are, what the printer is doing, the emergency stop. -->
     <template v-else>
       <router-link
         v-if="!v3"
@@ -155,16 +151,13 @@
           <span>{{ $t(`app.general.label.turn_device_${topNavPowerDeviceOn ? 'off' : 'on'}`, { device: topNavPowerToggle.name }) }}</span>
         </v-tooltip>
 
-        <notices-bell :printer="printerNotices" />
+        <cloud-account-menu />
 
-        <cloud-account-menu
-          :stop-name-of="stopInAccountMenu ? stopTargetName : null"
-          @stop="emergencyStop()"
-        />
+        <notices-bell :printer="printerNotices" />
       </div>
 
-      <stop-menu
-        v-if="showEstop && !stopInAccountMenu"
+      <header-stop
+        v-if="showEstop"
         class="app-header__stop"
         :name-of="stopTargetName"
         @stop="emergencyStop()"
@@ -193,10 +186,10 @@
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { controlHomeV3, searchLabel } from '@/services/flags'
 import { activeSlug } from '@/services/printer-pages'
-import CloudAccountMenu, { signedOut } from '@/components/muon-cloud/CloudAccountMenu.vue'
+import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
 import { Component, Mixins } from 'vue-property-decorator'
-import StopMenu from './StopMenu.vue'
+import HeaderStop from './HeaderStop.vue'
 import { openPrinter } from '@/services/control/emergency-stop'
 import PendingChangesDialog from '@/components/settings/PendingChangesDialog.vue'
 import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
@@ -218,15 +211,15 @@ import type { Device } from '@/store/power/types'
 /**
  * The header answers three questions in order: where am I (Muon3D, the
  * printer), what is this printer doing (its status, beside its name), and
- * how do I stop it (the three-dot menu alone at the far end, Emergency stop first).
- * On a page with no printer it names the page instead and has no such menu.
+ * how do I stop it (the emergency stop at the far end, beside the bell).
+ * On a page with no printer it names the page instead and has no stop.
  */
 @Component({
   components: {
     CloudAccountMenu,
     NoticesBell,
     PendingChangesDialog,
-    StopMenu,
+    HeaderStop,
     AppSaveConfigAndRestartBtn,
     AppUploadAndPrintBtn,
     PrinterSwitchButton,
@@ -270,19 +263,11 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     return !this.sectionContext.foreign && this.printerFrame
   }
 
-  /** The name the stop would go to, for its menu entry. '' when nothing says. */
+  /** The name the stop would go to. '' when nothing says. */
   stopTargetName (): string {
     // What it was saved as first: with the printer gone, the page's title is only the product's.
     const target = openPrinter(this.$store)
     return target?.savedName ?? target?.name ?? ''
-  }
-
-  /**
-   * Signed out, the header already has a three-dot menu (the account's rows): the stop is its first entry, so there is
-   * only ever one (KAN-13126).
-   */
-  get stopInAccountMenu (): boolean {
-    return this.showEstop && !(this.phone && this.printerFrame) && signedOut(this.$store)
   }
 
   /** A page with no printer names itself: Printers, Fleet, Slice. */
@@ -1008,9 +993,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  // The three-dot menu with the emergency stop stays at the right edge of the screen whatever else is in the bar, and
+  // The emergency stop stays at the right edge of the screen whatever else is in the bar, and
   // however wide it is (KAN-12783, KAN-13126).
-  // :deep, as signed out it is a button inside the account menu's component.
   .app-header :deep(.app-header__stop) {
     position: absolute;
     right: 16px;
@@ -1020,12 +1004,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   .app-header.app-header--phone :deep(.app-header__stop) {
     right: 4px;
-  }
-
-  // Signed out it is the account menu's own button: finger-sized, whatever the narrow bar does to that.
-  .app-header :deep(.muon-account__more.app-header__stop) {
-    width: 44px !important;
-    height: 44px !important;
   }
 
   // Nothing in the bar may widen the page: a phone's browser widens its layout to fit, the fixed bar widens with that,
@@ -1044,7 +1022,14 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   .app-header.app-header--phone:has(.app-header__stop) :deep(.v-toolbar__content) {
     // Over the narrow-phone rules above, which set both sides at once: STOP's place is never given away.
-    padding-right: 52px !important;
+    padding-right: 54px !important;
+  }
+
+  // Where the stop carries its words (HeaderStop.vue) it needs their room too.
+  @media (min-width: 1264px) {
+    .app-header:not(.app-header--phone):has(.app-header__stop) :deep(.v-toolbar__content) {
+      padding-right: 186px;
+    }
   }
 
   // On a phone the title gives way first, so that every button beside STOP stays pressable (KAN-12783): it shrinks to

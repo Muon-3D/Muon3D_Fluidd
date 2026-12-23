@@ -1,0 +1,76 @@
+<template>
+  <button
+    type="button"
+    class="header-stop"
+    :aria-label="words"
+    :title="words"
+    data-tid="header-stop"
+    @mousedown.prevent
+    @pointerenter="look"
+    @focus="look"
+    @keydown.enter="$event.repeat && $event.preventDefault()"
+    @click="$emit('stop')"
+  >
+    <stop-octagon />
+    <span class="header-stop__label">Emergency stop</span>
+  </button>
+</template>
+
+<script lang="ts">
+import { Component, Prop, Vue } from 'vue-property-decorator'
+import StopOctagon from './StopOctagon.vue'
+
+/**
+ * The emergency stop in the top bar of a printer's page, beside the bell (KAN-13215): one press, never asked about, and
+ * never disabled or hidden, whatever the connection or the sign-in says.
+ */
+@Component({ components: { StopOctagon } })
+export default class HeaderStop extends Vue {
+  /** The printer a press goes to now. */
+  @Prop({ type: Function, default: () => '' }) readonly nameOf!: () => string
+
+  seen = 0
+
+  /** The name may have been learned since it was last read. */
+  look () {
+    this.seen++
+  }
+
+  get words (): string {
+    const name = this.seen >= 0 && this.$route?.fullPath !== undefined ? this.nameOf() : ''
+    return name ? `Emergency stop ${name}` : 'Emergency stop'
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+  .header-stop {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 48px;
+    height: 48px;
+    border-radius: var(--m3d-radius-pill);
+    color: var(--m3d-text);
+    // Its press shows at once: nothing of it eases in.
+    transition-property: background-color;
+
+    &:hover { background: var(--m3d-hover); }
+    &:focus-visible { outline: 3px solid var(--m3d-focus-ring); outline-offset: 2px; }
+  }
+
+  .header-stop__label {
+    display: none;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  // Wide windows only: the label takes room that names and buttons need on anything narrower.
+  @media (min-width: 1264px) {
+    .header-stop { padding: 0 12px 0 10px; }
+    .header-stop__label { display: inline; }
+  }
+</style>

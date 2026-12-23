@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
-import StopMenu from '../StopMenu.vue'
-import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
+import HeaderStop from '../HeaderStop.vue'
 import AppBar from '../AppBar.vue'
 import barSource from '../AppBar.vue?raw'
 
@@ -57,10 +56,9 @@ function bar (computed: Record<string, unknown> = {}, hosted = false) {
   })
 }
 
-/** The bar offers the stop: its own menu, or, signed out, as the first entry of the account's (KAN-13126). */
+/** The bar offers the stop: one button of its own (KAN-13215). */
 function stop (w: ReturnType<typeof bar>): boolean {
-  const account = w.findComponent(CloudAccountMenu)
-  return w.findComponent(StopMenu).exists() !== (account.exists() && !!account.props('stopNameOf'))
+  return w.findAllComponents(HeaderStop).length === 1
 }
 
 describe('the top bar', () => {
@@ -75,10 +73,17 @@ describe('the top bar', () => {
     expect(w.find('[aria-label="Keyboard shortcuts"]').exists()).toBe(false)
   })
 
-  it('has Quick actions and the menu with the emergency stop on a printer', () => {
+  it('has Quick actions and the emergency stop on a printer, and no second stop in a menu', () => {
     const w = bar()
     expect(w.find('quickactionsmenu-stub').exists()).toBe(true)
     expect(stop(w)).toBe(true)
+    expect(w.find('stopmenu-stub').exists()).toBe(false)
+    expect(w.find('cloudaccountmenu-stub').attributes('stopnameof')).toBeUndefined()
+  })
+
+  it.each([true, false])('puts the stop right after the bell (phone %s)', phone => {
+    const html = bar({ phone: () => phone }).html()
+    expect(html).toMatch(/<noticesbell-stub[^>]*><\/noticesbell-stub>\s*<\/div>\s*<headerstop-stub/)
   })
 
   it.each([true, false])('shows the stop to everyone with access, whatever the role or route (phone %s)', phone => {
@@ -112,7 +117,7 @@ describe('the top bar', () => {
     expect(stop(w)).toBe(false)
   })
 
-  it('on a phone, Quick actions take the place of the search icon and the menu with the stop stays', () => {
+  it('on a phone, Quick actions take the place of the search icon and the stop stays', () => {
     const w = bar({ phone: () => true })
     expect(w.find('quickactionsmenu-stub').exists()).toBe(true)
     expect(w.find('[data-tid="command-bar-open"]').exists()).toBe(false)

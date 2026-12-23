@@ -47,7 +47,7 @@ test('STOP on a locked printer\'s card stops that printer', async ({ page }) => 
   // Nothing goes to it before the press.
   expect(asked).toEqual([])
   await pressStop(page)
-  await expect(page.getByTestId('stop-notice')).toContainText('Stopped Locked Studio')
+  await expect(page.getByTestId('stop-notice')).toContainText('Locked Studio stopped.')
   expect(asked).toContain('POST /printer/emergency_stop')
   expect(asked.filter(a => !/identity|emergency_stop/.test(a))).toEqual([])
   await expect(page.locator('body')).not.toContainText(ADDRESS)
@@ -56,6 +56,6 @@ test('STOP on a locked printer\'s card stops that printer', async ({ page }) => 
 test('another printer at that address is never sent the stop, and the card says it did not reach it', async ({ page }) => {
   const asked = await lockedNearby(page, 'e5'.repeat(32))
   await pressStop(page)
-  await expect(page.getByTestId('stop-notice')).toContainText('did NOT reach Locked Studio', { timeout: 15_000 })
+  await expect(page.getByTestId('stop-notice')).toContainText(/(did NOT reach|Not connected to) Locked Studio/, { timeout: 15_000 })
   expect(asked).not.toContain('POST /printer/emergency_stop')
 })

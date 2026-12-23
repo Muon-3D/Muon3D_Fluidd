@@ -7,7 +7,7 @@ import { test, expect, ready } from '../fixtures'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
-import { pressStop, stopMenu } from './stop-press'
+import { pressStop, headerStop } from './stop-press'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -38,7 +38,7 @@ async function moved (page: Page, open: (path: string) => Promise<void>, answers
     return route.fulfill({ json: { result: 'ok' }, headers: CORS })
   })
   await open('/wifi')
-  await expect(stopMenu(page)).toBeEnabled()
+  await expect(headerStop(page)).toBeEnabled()
   // Which printer it is, as Control has learned it.
   await expect.poll(() => page.evaluate(async () => {
     const { stopRoutes } = await import(/* @vite-ignore */ ['', 'src', 'services', 'control', 'stop-ways.ts'].join('/'))
@@ -60,7 +60,7 @@ test('the page\'s own address is dead: the stop reaches the printer at the one l
 test('another printer at the listed address is never sent the stop', async ({ page, open }) => {
   const sent = await moved(page, open, 'e5'.repeat(32))
   await pressStop(page)
-  await expect(notice(page)).toContainText('NOT confirmed', { timeout: 5000 })
+  await expect(notice(page)).toContainText('is not confirmed', { timeout: 5000 })
   await expect(notice(page)).toContainText('will not be sent later', { timeout: 10_000 })
   expect(sent).toEqual([])
 })
@@ -108,7 +108,7 @@ test.describe('the last printer\'s open breaks off halfway', () => {
       const app = (document.querySelector('.v-application') as any).__vue__
       emergencyStop(app)
     })
-    await expect(notice(page)).toContainText(`Stopped ${ROUTE_PRINTER.name.split(' ')[0]}`)
+    await expect(notice(page)).toContainText(`${ROUTE_PRINTER.name.split(' ')[0]} stopped.`)
     expect(await page.evaluate(() => (window as any).__stops)).toBeGreaterThan(0)
   })
 })

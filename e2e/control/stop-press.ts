@@ -1,16 +1,9 @@
-import type { Locator, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
-/**
- * The three-dot menu in a printer page's top bar, which holds the emergency stop (KAN-13126): its own, or, signed out on
- * a computer, the account rows'.
- */
-export const stopMenu = (page: Page) => page.locator('[data-stop-menu]:visible').first()
+/** The emergency stop in a printer page's top bar, beside the bell (KAN-13215). */
+export const headerStop = (page: Page) => page.locator('[data-tid="header-stop"]:visible').first()
 
-/** "Emergency stop" in the menu that is open. */
-export const stopEntry = (page: Page): Locator => page.locator('[data-tid="estop"]:visible')
-
-/** Opens the menu and presses Emergency stop. */
+/** One press stops. */
 export async function pressStop (page: Page) {
-  await stopMenu(page).click()
-  await stopEntry(page).click()
+  await headerStop(page).click()
 }

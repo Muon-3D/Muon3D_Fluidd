@@ -7,7 +7,7 @@ import { test, expect, ready } from '../fixtures'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT } from '../ports'
 import { usePrinter, PRESETS, type PrinterHandle } from './printer'
-import { pressStop, stopMenu } from './stop-press'
+import { pressStop, headerStop } from './stop-press'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -64,7 +64,7 @@ test('nothing answers: Control says the stop is not confirmed, and Try again wor
 
   await pressStop(page)
   // It was sent towards the printer and nothing came back: nobody can say it did not arrive.
-  await expect(notice(page)).toContainText('NOT confirmed', { timeout: 4000 })
+  await expect(notice(page)).toContainText('is not confirmed', { timeout: 4000 })
   await expect(notice(page)).toHaveAttribute('role', 'alert')
   await expect(notice(page)).toContainText('Look at the printer')
   await expect(notice(page)).toContainText('unplug')
@@ -88,7 +88,7 @@ test('the button and the key still stop the printer while Control is reconnectin
   const stops = await httpStop(page, taken)
   await printer.offline()
   await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
-  await expect(stopMenu(page)).toBeEnabled()
+  await expect(headerStop(page)).toBeEnabled()
   await pressStop(page)
   await expect.poll(() => stops.length).toBeGreaterThan(0)
   await expect(notice(page)).toContainText('Stopped')
@@ -140,7 +140,7 @@ test.describe('two printers: only the one it was pressed for', () => {
     const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     printer.state.answers['printer.emergency_stop'] = 'ok'
     await open('/')
-    await expect(stopMenu(page)).toBeEnabled()
+    await expect(headerStop(page)).toBeEnabled()
     expect(await page.evaluate(async () => {
       const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
       const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
@@ -157,7 +157,7 @@ test.describe('two printers: only the one it was pressed for', () => {
     const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))
     await pressStop(page)
     await expect.poll(() => stops.length).toBeGreaterThan(0)
-    await expect(notice(page)).toContainText('NOT confirmed: Boxwood has not answered the stop', { timeout: 5000 })
+    await expect(notice(page)).toContainText("Boxwood's stop is not confirmed", { timeout: 5000 })
     await expect(notice(page)).toContainText('will not be sent later', { timeout: 10_000 })
     expect(oakStops).toEqual([])
   })

@@ -10,7 +10,7 @@ import { CONSOLE, serveConsoleHere } from '../fakes/console'
 import { OPEN_PRINTER, useNearbyPrinters } from '../fakes/blePair'
 import { usePrinter, PRESETS } from './printer'
 import { chooseTheme } from './choose-theme'
-import { stopMenu } from './stop-press'
+import { headerStop } from './stop-press'
 
 const app = (page: Page) => page.locator('.v-application').first()
 const stored = (page: Page) => page.evaluate(() => localStorage.getItem('muon3d.appearance'))
@@ -65,7 +65,7 @@ test.describe('the light/dark choice is in the account menu, not the bar (KAN-61
     await usePrinter(page, PRESETS.idleHomed())
     await open('/')
     const viewport = page.viewportSize()!
-    const estop = stopMenu(page)
+    const estop = headerStop(page)
     await expect(estop).toBeVisible()
     const boxes: Array<{ x: number, y: number, width: number, height: number }> = []
     const buttons = page.locator('.app-header button:visible, .app-header a:visible')

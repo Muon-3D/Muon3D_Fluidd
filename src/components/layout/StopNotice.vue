@@ -68,14 +68,17 @@ export default class StopNotice extends Vue {
 
   get title (): string {
     const name = this.state.printerName
+    const Name = name && name[0].toUpperCase() + name.slice(1)
+    // The words for a stop that may not have landed are the same in the phone app (KAN-13215, KAN-13216).
+    const orElse = 'Stop it on the printer\'s screen, or unplug it.'
     if (this.state.phase === 'sending') return `Sending the stop to ${name}…`
-    if (this.state.phase === 'stopped') return `Stopped ${name}`
+    if (this.state.phase === 'stopped') return `${Name} stopped.`
     if (this.state.phase === 'none') return 'No printer is open'
     switch (this.state.why) {
       case 'elsewhere': return `NOT stopped: the stop reached a different printer, not ${name}`
       case 'refused': return `NOT stopped: ${name} did not take the stop`
-      case 'unconfirmed': return `NOT confirmed: ${name} has not answered the stop`
-      default: return `The stop did NOT reach ${name}`
+      case 'unconfirmed': return `${Name}'s stop is not confirmed. ${orElse}`
+      default: return this.state.offline ? `Not connected to ${name}. ${orElse}` : `The stop did NOT reach ${name}. ${orElse}`
     }
   }
 
@@ -88,9 +91,9 @@ export default class StopNotice extends Vue {
       return `It has to restart before it can do anything else.${Other ? ` ${Other}, now at its old address, took the stop too.` : ''}`
     }
     if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
-    // It may have arrived: what to do, nearest first.
-    if (why === 'unconfirmed') return 'Treat it as still running. Look at the printer, press stop again, or unplug it.'
-    return "Treat it as still running. Use the printer's own screen, or switch it off."
+    // The title says what to do for the other two.
+    if (why === 'refused') return "Treat it as still running. Use the printer's own screen, or switch it off."
+    return ''
   }
 
   /** Whether the failed press can still get there: never left to wonder about. */
