@@ -77,7 +77,7 @@ export default class MaintenanceHealth extends Mixins(MaintenanceMixin) {
     const mcus = (this.$store.getters['printer/getMcus'] as MCU[] | undefined) ?? []
     const heaters = (this.$store.getters['printer/getHeaters'] as Heater[] | undefined) ?? []
     const meshAt = this.lastRun.bedMesh
-    const figures = meshFigures(this.mesh)
+    const figures = meshFigures(this.warp)
     return healthRows({
       socketConnected: !!this.$store.getters['socket/getConnectionState'],
       klippyState: this.$store.getters['printer/getKlippyState'] as string,
