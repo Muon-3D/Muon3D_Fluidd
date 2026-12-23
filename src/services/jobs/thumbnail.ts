@@ -7,6 +7,8 @@
  * is read as bytes through the transport and shown from an object URL.
  */
 import Vue from 'vue'
+import { cloudState } from '@/services/muon-cloud/state'
+import { localSession } from '@/services/muon-cloud/local-session'
 
 interface ThumbnailMeta {
   width?: number;
@@ -15,6 +17,13 @@ interface ThumbnailMeta {
 }
 
 const segments = (path: string) => path.split('/').filter(Boolean).map(encodeURIComponent).join('/')
+
+/** The request path of one file under the printer's file roots, each segment encoded. */
+export const printerFilePath = (path: string) => `/server/files/${segments(path)}`
+
+/** Whose pictures these are: a file name and date can be the same on two printers. */
+export const remotePrinterKey = () =>
+  `${cloudState.account?.id ?? ''}|${cloudState.activePrinterId ?? localSession.instance?.endpointId ?? ''}`
 
 /**
  * The request path of a job's largest thumbnail, `dir` being the job's folder
@@ -25,7 +34,7 @@ export function jobThumbnailPath (meta: { thumbnails?: ThumbnailMeta[] }, dir: s
   const usable = (meta.thumbnails ?? []).filter(t => t.relative_path)
   if (!usable.length) return ''
   const biggest = usable.reduce((a, b) => ((a.size ?? a.width ?? 0) >= (b.size ?? b.width ?? 0) ? a : b))
-  return `/server/files/gcodes/${segments(`${dir}/${biggest.relative_path}`)}`
+  return printerFilePath(`gcodes/${dir}/${biggest.relative_path}`)
 }
 
 export const remoteThumbnails = Vue.observable({

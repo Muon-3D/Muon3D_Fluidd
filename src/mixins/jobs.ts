@@ -2,10 +2,8 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import OverviewMixin from './overview'
 import { SocketActions } from '@/api/socketActions'
 import type { AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
-import { cloudState } from '@/services/muon-cloud/state'
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
-import { localSession } from '@/services/muon-cloud/local-session'
-import { jobThumbnailPath, remoteJobThumbnail, thumbnailKey } from '@/services/jobs/thumbnail'
+import { jobThumbnailPath, remoteJobThumbnail, remotePrinterKey, thumbnailKey } from '@/services/jobs/thumbnail'
 import { jobFacts, jobTitle, isGcodeFile, printedBefore } from '@/services/jobs/model'
 
 /** How long a file listing may take before the page says it couldn't load it (KAN-9461). The request is extended, so a big folder on a LAN is slow too; the radio is no faster. */
@@ -207,7 +205,7 @@ export default class JobsMixin extends Mixins(OverviewMixin) {
     const apiUrl = this.$store.state.config.apiUrl as string
     if (!isTransportApiUrl(apiUrl)) return `${apiUrl}${path}?date=${f.modified || Date.now()}`
     return remoteJobThumbnail(
-      this.remotePrinterKey,
+      remotePrinterKey(),
       path,
       f.modified,
       async p => (await this.$httpClient.get(p, { responseType: 'blob' })).data as Blob
@@ -218,11 +216,7 @@ export default class JobsMixin extends Mixins(OverviewMixin) {
   jobPictureKey (f: AppFileWithMeta): string {
     const path = jobThumbnailPath(f, f.path)
     if (!path || !isTransportApiUrl(this.$store.state.config.apiUrl as string)) return ''
-    return thumbnailKey(this.remotePrinterKey, path, f.modified)
-  }
-
-  get remotePrinterKey (): string {
-    return `${cloudState.account?.id ?? ''}|${cloudState.activePrinterId ?? localSession.instance?.endpointId ?? ''}`
+    return thumbnailKey(remotePrinterKey(), path, f.modified)
   }
 
   get folders (): number {

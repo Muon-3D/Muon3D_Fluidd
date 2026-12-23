@@ -177,7 +177,7 @@
           >
             <img
               class="mx-2"
-              :src="getThumbUrl(file, root, file.path, true, file.modified)"
+              :src="getThumbUrl(file, root, file.path, true, file.modified) || undefined"
               :height="150"
             >
           </v-btn>

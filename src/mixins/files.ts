@@ -8,7 +8,8 @@ import consola from 'consola'
 import { EventBus } from '@/eventBus'
 import { plainAddress } from '@/services/printer-credentials'
 import { printerIdentity } from '@/services/printer-identity'
-import { isWebTransportApiUrl } from '@/services/muon-cloud/origin'
+import { isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
+import { printerFilePath, remoteJobThumbnail, remotePrinterKey } from '@/services/jobs/thumbnail'
 
 /**
  * The words a failed upload is reported with: Moonraker's or muon-link's own
@@ -87,10 +88,25 @@ export default class FilesMixin extends Vue {
 
         return {
           ...thumb,
-          url: this.createFileUrl(thumb.relative_path, filepath, date)
+          url: this.getPictureUrl(thumb.relative_path, filepath, date)
         }
       }
     }
+  }
+
+  /**
+   * A picture's address. Over Muon3D, Bluetooth or WebTransport there is none
+   * to link (KAN-721): it is read through the connection and shown from an
+   * object URL, '' until it has arrived.
+   */
+  getPictureUrl (filename: string, path: string, date?: number): string {
+    if (!isTransportApiUrl(this.apiUrl)) return this.createFileUrl(filename, path, date)
+    return remoteJobThumbnail(
+      remotePrinterKey(),
+      printerFilePath(`${path}/${filename}`),
+      date ?? 0,
+      async p => (await this.$httpClient.get(p, { responseType: 'blob' })).data as Blob
+    )
   }
 
   /**

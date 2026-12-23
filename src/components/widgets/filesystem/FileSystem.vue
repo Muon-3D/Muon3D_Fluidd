@@ -832,7 +832,7 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
   }
 
   async handleViewThumbnail (file: AppFileWithMeta) {
-    const thumb = this.getThumb(file, this.currentRoot, file.path, true)
+    const thumb = this.getThumb(file, this.currentRoot, file.path, true, file.modified)
 
     if (thumb) {
       this.filePreviewState = {

@@ -84,7 +84,7 @@
         <img
           v-else
           class="mr-2 file-icon-thumb"
-          :src="getThumbUrl(item.metadata, 'gcodes', getFilePaths(item.filename).path, false, item.metadata.modified)"
+          :src="getThumbUrl(item.metadata, 'gcodes', getFilePaths(item.filename).path, false, item.metadata.modified) || undefined"
           :width="24"
           @error="handleJobThumbnailError(item)"
         >
