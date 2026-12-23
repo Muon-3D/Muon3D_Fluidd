@@ -334,7 +334,8 @@
       <plain-send-dialog
         v-if="plainAsk"
         :printer="name"
-        :ways="encryptedWays"
+        :ways="plainAsk.ownWifi ? ownWifiWays : encryptedWays"
+        :own-wifi="plainAsk.ownWifi"
         :blocked="plainAsk.blocked"
         :unconfirmed="plainAsk.unconfirmed"
         @way="takeWay"
@@ -907,9 +908,11 @@ import { frameSteps, previousStep } from '@/services/muon-setup/steps'
 import { setLocal, setupState } from '@/services/muon-setup/state'
 import { hasAppSetup } from '@/services/muon-setup/types'
 import type { LinkState, SetupLive, SetupNetwork, SetupResult, SetupState, StepId } from '@/services/muon-setup/types'
+import { cloudState } from '@/services/muon-cloud/state'
+import { accountCheck } from '@/services/muon-setup/account'
 import { holderName } from '@/services/muon-setup/device'
 import { joinErrorCopy, validPsk, writeErrorCopy } from '@/services/muon-setup/wifiCopy'
-import { browserForbidsPlain, unconfirmedText, type EncryptedWay } from '@/services/wifi/plain-send'
+import { browserForbidsPlain, OWN_WIFI_WAYS, ownWifiWayText, unconfirmedText, type EncryptedWay } from '@/services/wifi/plain-send'
 import SetupStepCard from './SetupStepCard.vue'
 
 export type PrinterCheck = 'match' | 'mismatch' | 'unknown'
@@ -950,6 +953,10 @@ export default class SetupWifiSteps extends Vue {
   @Prop({ type: Boolean, default: false })
   readonly overBluetooth!: boolean
 
+  /** This is the page of the printer's own Wi-Fi: a password is asked about in that page's own words (KAN-13103). */
+  @Prop({ type: Boolean, default: false })
+  readonly ownWifi!: boolean
+
   /** Over Bluetooth, the six characters as the printer's screen shows them. */
   @Prop({ type: String, default: '' })
   readonly code!: string
@@ -970,7 +977,8 @@ export default class SetupWifiSteps extends Vue {
   readonly checkPrinter!: (() => Promise<PrinterCheck>) | null
 
   /** A join waiting for "send without encryption?". Dropped with the answer: the yes is never kept. */
-  plainAsk: { network: SetupNetwork, psk: string, blocked: boolean, unconfirmed: boolean } | null = null
+  plainAsk: { network: SetupNetwork, psk: string, blocked: boolean, unconfirmed: boolean, ownWifi?: 'sealed' | 'readable' } | null = null
+  readonly ownWifiWays = OWN_WIFI_WAYS
   private checking = false
 
   private autoStarted = false
@@ -1081,6 +1089,27 @@ export default class SetupWifiSteps extends Vue {
   @Watch('liveText', { immediate: true })
   onLive () {
     this.client.sendLive?.(this.live)
+  }
+
+  /** The `account_check` this page already replaced, so it does so once. */
+  private replaced = ''
+
+  /** Whose a waiting account request is, where this page is signed in: its own, somebody else's, or unknown. */
+  get requestIs (): 'own' | 'other' | 'unknown' {
+    const link = this.link
+    const email = cloudState.account?.email
+    if (!this.newWays || link?.phase !== 'offer' || !link.account_check || !email) return 'unknown'
+    return accountCheck(email) === link.account_check ? 'own' : 'other'
+  }
+
+  /** Somebody else's request is cancelled and this account's own started, before anybody is asked to press. */
+  @Watch('requestIs', { immediate: true })
+  async onRequest (whose: string) {
+    const link = this.link
+    if (whose !== 'other' || link?.phase !== 'offer' || this.replaced === link.account_check) return
+    if (this.state?.driver?.client_id !== setupState.local.clientId) return
+    this.replaced = link.account_check ?? ''
+    if (await this.cancelLink()) await this.chooseRemote('cloud')
   }
 
   stopSaid: string | null = null
@@ -1235,6 +1264,7 @@ export default class SetupWifiSteps extends Vue {
     const link = this.link
     if (link?.phase === 'code') return 'Enter this code on the link page, signed in to your Muon3D account.'
     // KAN-12833: a printer may keep its owner's email to itself.
+    if (link?.phase === 'offer' && this.requestIs === 'other') return 'Getting your own code…'
     if (link?.phase === 'offer') return link.account ? `Confirm ${link.account} on ${this.name}'s screen.` : "Confirm on the printer's screen."
     if (link?.phase === 'linked') return link.account ? `Linked to ${link.account}.` : 'Linked to an account.'
     if (link?.phase === 'failed') return ''
@@ -1452,7 +1482,9 @@ export default class SetupWifiSteps extends Vue {
       this.writeError = writeErrorCopy(result.error, this.name)
       return false
     } catch (error) {
-      this.writeError = error instanceof SetupHttpError
+      // By the printer's fixed code, never by its sentence.
+      if (error instanceof SetupHttpError && error.reason === 'nobody_pressed_yet') this.writeError = `Press the knob on ${this.name} once, then try again.`
+      else this.writeError = error instanceof SetupHttpError
         ? `${this.name} refused that: ${error.message}`
         : String((error as Error)?.message ?? error)
       return false
@@ -1499,6 +1531,14 @@ export default class SetupWifiSteps extends Vue {
       return
     }
     this.passwordError = null
+    // The printer's own Wi-Fi: ask once, in its own words. No comparing there, and nothing is asked without a password.
+    if (this.ownWifi && this.needsPassword(n)) {
+      // Whether it really goes encrypted decides what is said.
+      const sealed = !!(this.client as { seals?: (psk: string) => boolean }).seals?.(psk)
+      this.password = ''
+      this.plainAsk = { network: n, psk, blocked: false, unconfirmed: false, ownWifi: sealed ? 'sealed' : 'readable' }
+      return
+    }
     // A password this page cannot send encrypted: ask first, every time (KAN-12698).
     if (this.needsPassword(n) && this.client.sendsPlain?.()) {
       if (this.checking) return
@@ -1524,7 +1564,12 @@ export default class SetupWifiSteps extends Vue {
   }
 
   takeWay (way: string) {
+    const own = !!this.plainAsk?.ownWifi
     this.plainAsk = null
+    if (own) {
+      this.writeError = `The password was not sent. ${ownWifiWayText(way, this.name)}`
+      return
+    }
     this.$emit('encrypted-way', way)
   }
 

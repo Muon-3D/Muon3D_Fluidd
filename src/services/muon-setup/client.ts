@@ -35,9 +35,12 @@ export const ONESHOT_TIMEOUT_MS = 2000
 /** Moonraker refused the request itself: 400, 403 or 415 (02 §5). */
 export class SetupHttpError extends Error {
   readonly status: number
+  /** The printer's fixed code for why, where it gives one (`nobody_pressed_yet`). */
+  readonly reason: string
 
-  constructor (status: number, message: string) {
+  constructor (status: number, message: string, reason = '') {
     super(message)
+    this.reason = reason
     this.name = 'SetupHttpError'
     this.status = status
   }
@@ -188,7 +191,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       const json = await response.json().catch(() => null)
       if (!response.ok) {
         const message = (json as { error?: { message?: string } } | null)?.error?.message ?? response.statusText
-        throw new SetupHttpError(response.status, message)
+        throw new SetupHttpError(response.status, message, (json as { reason?: string } | null)?.reason ?? '')
       }
       return json
     } finally {

@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import { createSetupClient, refusalOf, type SetupClient } from '../client'
+import { accountCheck } from '../account'
 import { holderName, thisDevice } from '../device'
+import { cloudState } from '@/services/muon-cloud/state'
 import { screenFor } from '../screen'
 import { applyState, resetSetupState, setLocal, setupState } from '../state'
 import type { SetupResult, SetupState } from '../types'
@@ -310,6 +312,53 @@ describe('the steps on screen', () => {
     const wrapper = mount(fake().client)
     await flush(wrapper)
     expect(wrapper.text()).toContain('Press the knob on Walnut once')
+  })
+
+  const withNetwork = (wrapper: ReturnType<typeof mount>, security = 'wpa2') => Object.assign(wrapper.vm, {
+    password: 'correct horse battery', selected: 'HomeWiFi', networks: [{ ssid: 'HomeWiFi', security }]
+  })
+
+  it('on the printer\'s own Wi-Fi asks once before a password, and sends nothing for "At the printer"', async () => {
+    setupState.state = newPrinter()
+    const { client, order } = fake()
+    const wrapper = mount(client, { ownWifi: true })
+    withNetwork(wrapper)
+    const vm = wrapper.vm as any
+    await vm.join(vm.networks[0])
+    expect(vm.plainAsk.ownWifi).toBe('readable')
+    vm.takeWay('printer')
+    expect(order).toEqual([])
+    expect(vm.writeError).toContain("on Walnut's screen")
+  })
+
+  it('asks in the words for a sealed password only where it really is sealed, and not without one', async () => {
+    setupState.state = newPrinter()
+    const sealing = Object.assign(fake().client, { seals: () => true })
+    const wrapper = mount(sealing, { ownWifi: true })
+    withNetwork(wrapper)
+    const vm = wrapper.vm as any
+    await vm.join(vm.networks[0])
+    expect(vm.plainAsk.ownWifi).toBe('sealed')
+    vm.plainAsk = null
+    await vm.join({ ssid: 'Cafe', security: 'open' })
+    expect(vm.plainAsk).toBeNull()
+  })
+
+  it.each([
+    ['somebody else\'s', 'other@example.com', ['remote/cancel', 'remote']],
+    ['one\'s own', 'sam@example.com', []]
+  ])('replaces a waiting account request only when it is %s', async (_whose, asking, expected) => {
+    cloudState.account = { email: ' Sam@Example.com ' } as never
+    const state = newPrinter({ cursor: 'remote' })
+    state.driver = { kind: 'web', client_id: ME, since: 1, renewed: 1, lapsed: false }
+    state.steps.remote = { status: 'pending', mode: 'cloud', error: null, link: { phase: 'offer', account: '', authority: 'Muon3D', fingerprint: 'f', account_check: accountCheck(asking) } }
+    setupState.state = state
+    const { client, order } = fake()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    await flush(wrapper)
+    expect(order).toEqual(expected)
+    cloudState.account = null
   })
 
   it('has the red emergency stop during the checks, one press, no question', async () => {

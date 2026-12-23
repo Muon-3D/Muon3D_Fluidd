@@ -67,7 +67,7 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
-import { PLAIN_SEND_ANYWAY, PLAIN_SEND_BLOCKED, PLAIN_SEND_TITLE, plainSendText, unconfirmedText, type EncryptedWay } from '@/services/wifi/plain-send'
+import { OWN_WIFI_TITLE, ownWifiText, PLAIN_SEND_ANYWAY, PLAIN_SEND_BLOCKED, PLAIN_SEND_TITLE, plainSendText, unconfirmedText, type EncryptedWay } from '@/services/wifi/plain-send'
 
 let shown = 0
 
@@ -96,6 +96,10 @@ export default class PlainSendDialog extends Vue {
   @Prop({ default: null })
   readonly returnTo!: HTMLElement | null
 
+  /** On the printer's own Wi-Fi: 'sealed' or 'readable' chooses that question's words instead. */
+  @Prop({ type: String, default: '' })
+  readonly ownWifi!: '' | 'sealed' | 'readable'
+
   readonly textId = `plain-send-text-${++shown}`
   private opener: HTMLElement | null = null
 
@@ -113,12 +117,15 @@ export default class PlainSendDialog extends Vue {
     return unconfirmedText(this.printer)
   }
 
-  readonly title = PLAIN_SEND_TITLE
+  get title (): string {
+    return this.ownWifi ? OWN_WIFI_TITLE : PLAIN_SEND_TITLE
+  }
+
   readonly anyway = PLAIN_SEND_ANYWAY
   readonly blockedText = PLAIN_SEND_BLOCKED
 
   get text (): string {
-    return plainSendText(this.printer)
+    return this.ownWifi ? ownWifiText(this.printer, this.ownWifi === 'sealed') : plainSendText(this.printer)
   }
 }
 </script>

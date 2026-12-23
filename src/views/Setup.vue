@@ -93,6 +93,7 @@
           <setup-wifi-steps
             :client="client"
             :auto-start="autoStart"
+            :own-wifi="ownWifi"
           >
             <template #done>
               <a
@@ -122,7 +123,7 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { loadLocaleMessagesAsync } from '@/plugins/i18n'
-import { setupClient, type SetupClient } from '@/services/muon-setup/client'
+import { HOTSPOT_ADDRESS, setupClient, type SetupClient } from '@/services/muon-setup/client'
 import { pageLanguageFor } from '@/services/muon-setup/language'
 import { screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { frameSteps, type FrameStep } from '@/services/muon-setup/steps'
@@ -158,6 +159,11 @@ export default class Setup extends Vue {
   /** The switcher's choice, before the language step is done. */
   chosenLanguage: string | null = null
   private ticker: number | null = null
+
+  /** Served over the printer's own Wi-Fi. */
+  get ownWifi (): boolean {
+    return window.location.hostname === HOTSPOT_ADDRESS || this.$route?.query?.from === 'hotspot'
+  }
 
   get state (): SetupState | null {
     return setupState.state

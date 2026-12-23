@@ -115,7 +115,8 @@ export type LinkState =
   | { phase: 'connecting' }
   /** With `app_setup`, only answers to the holder's own writes carry `code` and `url`; every other read has neither. */
   | { phase: 'code', code: string, expires_at: number, url: string }
-  | { phase: 'offer', account: string, authority: string, fingerprint: string }
+  /** `account_check`, in answers to the holder: 16 hex of SHA-256 of the asking account's address. */
+  | { phase: 'offer', account: string, authority: string, fingerprint: string, account_check?: string }
   | { phase: 'linked', account: string, connected: boolean }
   | { phase: 'failed', message: string }
 
