@@ -7,6 +7,7 @@
  * No sign-in goes anywhere new. The address Control has open gets what its own HTTP client already sends there; any other
  * address gets a bare request, which the printer takes from someone nearby (LAN_GATE_CONTRACT section 11) or refuses.
  */
+import { normalId } from '@/services/muon-cloud/ids'
 import { wtStopUrl } from '@/services/muon-cloud/wt'
 import store from '@/store'
 import router from '@/router'
@@ -272,7 +273,7 @@ function connected (): { id: string | null, savedName?: string } {
 function deferredPrinter (): StopTarget | undefined {
   const last = deferred.printer
   if (!last?.endpointId || store.state.config.apiUrl) return undefined
-  if (!(store.state.config.instances as InstanceConfig[]).some(i => i.endpointId === last.endpointId)) return undefined
+  if (!(store.state.config.instances as InstanceConfig[]).some(i => !!i.endpointId && normalId(i.endpointId) === normalId(last.endpointId!))) return undefined
   return { id: last.endpointId, apiUrl: '', name: stopName(last.name), savedName: stopName(last.name), store: store as unknown as StopTarget['store'] }
 }
 

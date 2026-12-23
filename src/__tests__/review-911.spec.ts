@@ -24,6 +24,9 @@ import PrintToPrintersDialog from '@/components/slicer/PrintToPrintersDialog.vue
 import PrinterConnection from '@/views/PrinterConnection.vue'
 import { shownUnderFilter } from '@/services/printers-page/grid'
 import { localSession } from '@/services/muon-cloud/local-session'
+import { httpClientActions } from '@/api/httpClientActions'
+import { deferred } from '@/services/muon-cloud/deferred-open'
+import { learnActiveIdentity } from '@/services/printer-pages'
 import { stopRoutes } from '@/services/control/stop-ways'
 
 vi.mock('@/services/muon-cloud/iroh', () => ({ browserEndpoint: vi.fn(), forgetBrowserKey: vi.fn(), IrohPrinter: class {} }))
@@ -148,6 +151,18 @@ describe('the third look at those rows', () => {
     expect(stored().map((i: { endpointId: string }) => i.endpointId)).toEqual([b.endpointId])
     expect(localSession.instance).toBeNull()
     expect(stopRoutes.connected().id).toBe(b.endpointId)
+  })
+
+  it('the id a printer says of itself and the deferred printer are matched whatever their case', async () => {
+    store.state.config.instances = [{ ...saved, endpointId: id.toUpperCase() }]
+    deferred.printer = { ...saved }
+    expect(stopRoutes.pagePrinter()).toMatchObject({ id })
+    deferred.printer = null
+    store.commit('config/setInitApiConfig', { apiUrl: saved.apiUrl, socketUrl: saved.socketUrl, authKey: '' })
+    localSession.instance = { ...saved, endpointId: undefined }
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: { endpoint_id: id.toUpperCase() } } } as never)
+    await learnActiveIdentity()
+    expect(localSession.instance?.learnedId).toBe(id)
   })
 
   it('ids written by the other entries are lower-cased too', () => {
