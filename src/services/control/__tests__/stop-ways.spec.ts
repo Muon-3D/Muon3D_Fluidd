@@ -260,3 +260,20 @@ describe('after an open that broke off, with a printer the page could not start 
     ;(store.state.config as any).instances = []
   })
 })
+
+describe('a refusal that comes before the browser has said whether the request can leave (KAN-12897)', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('is said as sent first, and nothing after it unsays it', async () => {
+    vi.stubGlobal('location', { protocol: 'https:' })
+    let permit: (value: string) => void = () => {}
+    m.permission.mockReturnValue(new Promise(resolve => { permit = resolve }))
+    m.lanFetch.mockImplementation(async () => new Response('', { status: 403 }))
+    const heard: string[] = []
+    const answer = await stopRoutes.ways(target({ id: null, store: null }))[0].send(signal(), { sent: () => heard.push('sent'), refused: () => heard.push('refused') })
+    heard.push(answer)
+    permit('granted')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(heard).toEqual(['sent', 'refused'])
+  })
+})

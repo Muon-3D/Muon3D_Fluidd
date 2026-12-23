@@ -73,6 +73,18 @@ export function webTransportSessionLost (error: unknown): boolean {
   return typeof e.message === 'string' && /^wt: closed/.test(e.message)
 }
 
+/** Every transport not yet closed: its session is closed as the page is left (KAN-12988). */
+const transports = new Set<WebTransportPrinterTransport>()
+/** The page is being left: nothing is dialled. A page brought back (`pageshow`) dials again. */
+let leaving = false
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    leaving = true
+    for (const transport of transports) transport.leave()
+  })
+  window.addEventListener('pageshow', () => { leaving = false })
+}
+
 export class WebTransportPrinterTransport implements PrinterTransport {
   private relay: ManagedIrohRelay | null = null
   private dialling: Promise<ManagedIrohRelay> | null = null
@@ -96,6 +108,7 @@ export class WebTransportPrinterTransport implements PrinterTransport {
 
   private constructor (private readonly o: WebTransportOptions) {
     this.target = o.target
+    transports.add(this)
   }
 
   /** Opens the session: every address is tried at once, and the first that sets up and answers wins. */
@@ -173,8 +186,24 @@ export class WebTransportPrinterTransport implements PrinterTransport {
     }
   }
 
+  /**
+   * WebKit does not close a left page's sessions: they would keep the printer's few places for this address until they
+   * time out, and the next page would be refused. A stop on its way is left to arrive.
+   */
+  leave () {
+    const relay = this.relay
+    if (!relay || this.stops.get(relay)) return
+    this.relay = null
+    this.nextDialAt = 0
+    this.unwatch()
+    closeQuietly(relay)
+    for (const socket of this.sockets.keys()) socket.close()
+    this.sockets.clear()
+  }
+
   close () {
     this.ended = true
+    transports.delete(this)
     this.unwatch()
     const relay = this.relay
     this.relay = null
@@ -187,6 +216,7 @@ export class WebTransportPrinterTransport implements PrinterTransport {
   private ensure (): Promise<ManagedIrohRelay> {
     if (this.ended) return Promise.reject(new Error('WebTransport printer connection is closed'))
     if (this.relay && !this.relay.closed) return Promise.resolve(this.relay)
+    if (leaving) return Promise.reject(new Error('wt: the page is being left'))
     if (this.relay) this.drop(this.relay)
     if (!this.dialling) {
       const dial = this.redial()
@@ -209,7 +239,7 @@ export class WebTransportPrinterTransport implements PrinterTransport {
         } catch { /* the last target is still the best there is */ }
       }
       const { relay, addr } = await this.race(this.target)
-      if (this.ended) {
+      if (this.ended || leaving) {
         closeQuietly(relay)
         throw new Error('WebTransport printer connection is closed')
       }

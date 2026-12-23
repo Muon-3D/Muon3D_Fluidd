@@ -465,3 +465,23 @@ describe('a stop left on a dropped session', () => {
     expect(closed).toHaveBeenCalled()
   })
 })
+
+describe('leaving the page (KAN-12988)', () => {
+  afterEach(() => { window.dispatchEvent(new Event('pageshow')) })
+
+  it('closes the session and dials nothing until the page is shown again', async () => {
+    const relay = fakeRelay()
+    const dial = vi.fn(async () => relay)
+    const t = await connect(dial)
+    const socket = await t.openWebSocket('/websocket')
+    window.dispatchEvent(new Event('pagehide'))
+    expect(relay.close).toHaveBeenCalled()
+    expect(socket.readyState).toBe(3)
+    await expect(t.openWebSocket('/websocket')).rejects.toThrow('being left')
+    expect(dial).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event('pageshow'))
+    await t.fetch('/server/info')
+    expect(dial).toHaveBeenCalledTimes(2)
+    t.close()
+  })
+})

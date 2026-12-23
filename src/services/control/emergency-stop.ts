@@ -345,16 +345,24 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         tries.push(attempt)
         noteSent(attempt)
       }
-      Promise.resolve(SocketActions.printerEmergencyStop()).then(answer => {
+      /** A refusal is an answer; anything else leaves this send in doubt. */
+      const failed = (error: unknown) => {
+        if (requestRefused(error)) noteRefused(attempt)
+        else reword()
+      }
+      // The socket's own answer to a printer's error is `undefined`; what it said comes here, first.
+      let error: unknown
+      Promise.resolve(SocketActions.printerEmergencyStop(e => { error = e })).then(answer => {
         if (carrier === connection) carrierDone = true
-        if (answer === undefined) return otherWays()
+        if (answer === undefined) {
+          otherWays()
+          return error && failed(error)
+        }
         socketStopped = !address
         took(address)
-      }, error => {
-        // A refusal is an answer; anything else leaves this send in doubt.
-        if (requestRefused(error)) Object.assign(attempt, { refused: true })
-        reword()
+      }, thrown => {
         otherWays()
+        failed(thrown)
       })
       if (address) whoIsAt(address)
     }

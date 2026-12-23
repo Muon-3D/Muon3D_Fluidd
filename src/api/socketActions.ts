@@ -377,12 +377,13 @@ export const SocketActions = {
   },
 
   /** The socket's part of an emergency stop. Only services/control/emergency-stop.ts calls it: press `sendStop` instead (KAN-12607). */
-  async printerEmergencyStop () {
+  async printerEmergencyStop (onError?: (error: { code?: number, message?: string }) => void) {
     noteEmergencyStop()
     return baseEmit(
       'printer.emergency_stop', {
         dispatch: 'void',
-        urgent: true
+        urgent: true,
+        onError
       }
     )
   },

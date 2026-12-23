@@ -72,15 +72,25 @@ async function shutByBrowser (): Promise<boolean> {
 function atItsAddress (target: StopTarget): Send {
   return async (signal, report) => {
     // Sent, unless the browser is known to shut this request in. Not waited for: the send goes now.
-    if (location.protocol !== 'https:' || !/^http:/i.test(target.apiUrl)) report?.sent()
-    else shutByBrowser().then(shut => { if (!shut) report?.sent() })
+    let told = false
+    const sent = () => {
+      if (!told) report?.sent()
+      told = true
+    }
+    if (location.protocol !== 'https:' || !/^http:/i.test(target.apiUrl)) sent()
+    else shutByBrowser().then(shut => { if (!shut) sent() })
+    // An answer says it left. Said before the answer is given, never after a refusal: that would unsay it (KAN-12897).
+    const answered = (answer: StopAnswer) => {
+      sent()
+      return answer
+    }
     if (target.store && httpClientActions.defaults.baseURL === target.apiUrl && !printerTransportBinding.remote) {
       let answer = await overOpenClient(signal, true)
       // The sign-in may only have run out: once more, with a fresh one.
       if (answer === 'refused' && httpClientActions.defaults.headers.common.Authorization) answer = await overOpenClient(signal, false)
-      if (answer !== 'refused') return answer
+      if (answer !== 'refused') return answered(answer)
     }
-    return bare(target.apiUrl, signal)
+    return answered(await bare(target.apiUrl, signal))
   }
 }
 
