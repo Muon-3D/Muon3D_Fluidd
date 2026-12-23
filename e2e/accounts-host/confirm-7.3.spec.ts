@@ -156,3 +156,24 @@ test('a login-state mismatch links back to Admin', async ({ page }) => {
   await expect(heading(page, "Sign-in didn't finish")).toBeVisible()
   await expect(page.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', 'https://admin.muon3d.com/')
 })
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`the staff pages show the workshop on the left, and only the form on a phone (${theme})`, async ({ page }, info) => {
+    await install(page, { signedIn: true, hasPasskey: false })
+    await page.addInitScript(mode => localStorage.setItem('muon3d.theme', mode), theme)
+    const loaded: string[] = []
+    page.on('request', request => { if (request.url().includes('/muon3d-scenes/')) loaded.push(request.url()) })
+    for (const path of [confirmUrl, '/staff-only?from=admin']) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      const still = page.locator(`.auth-art img[src*="miniature/gate-show-${theme}"]`)
+      if (page.viewportSize()!.width >= 768) {
+        await expect.poll(() => still.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+      } else {
+        await expect(page.locator('.auth-art')).toHaveCount(0)
+        expect(loaded).toEqual([])
+      }
+      await info.attach(`${path.slice(1, 8)}-${theme}`, { body: await page.screenshot({ scale: 'css' }), contentType: 'image/png' })
+    }
+  })
+}
