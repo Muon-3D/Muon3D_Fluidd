@@ -324,7 +324,8 @@ function deferredPrinter (): StopTarget | undefined {
   const saved = deferred.printer
   const kept = !!saved?.endpointId && (store.state.config.instances as InstanceConfig[])
     .some(i => !!i.endpointId && normalId(i.endpointId) === normalId(saved.endpointId!))
-  const last = kept ? { id: saved!.endpointId!, name: saved!.name } : deferred.opening
+  // The one asked for last comes before the one the page could not start on.
+  const last = deferred.opening ?? (kept ? { id: saved!.endpointId!, name: saved!.name } : null)
   if (!last) return undefined
   return { id: last.id, apiUrl: '', name: stopName(last.name), savedName: stopName(last.name), store: store as unknown as StopTarget['store'] }
 }

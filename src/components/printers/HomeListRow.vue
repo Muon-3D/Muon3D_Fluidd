@@ -32,7 +32,15 @@
             class="tile__detail"
             data-tid="card-detail"
             :title="routeDetail"
-          >{{ routeDetail }}</span>
+          ><v-progress-circular
+            v-if="connecting && narrow"
+            class="hrow__spin"
+            indeterminate
+            size="11"
+            width="2"
+            data-tid="tile-connecting"
+            aria-hidden="true"
+          />{{ routeDetail }}</span>
         </span>
       </a>
     </td>
@@ -46,7 +54,7 @@
       :title="tile.job?.file || undefined"
     >
       <v-progress-circular
-        v-if="connecting"
+        v-if="connecting && !narrow"
         indeterminate
         size="11"
         width="2"
@@ -105,15 +113,15 @@
       {{ tile.groupName || '' }}
     </td>
     <td class="hrow__more">
-      <stop-mark
-        :entry="tile.entry"
-        :printer-key="tile.key"
-      />
       <tile-actions
         :entry="tile.entry"
         :name="tile.name"
         :actions="options"
         @action="onOption"
+      />
+      <stop-mark
+        :entry="tile.entry"
+        :printer-key="tile.key"
       />
     </td>
   </tr>
@@ -141,6 +149,11 @@ export default class HomeListRow extends HomeCard {
   onOption (id: string) {
     if (id === 'share') this.$emit('action', { id })
     else this.$emit('option', id)
+  }
+
+  /** No room for the job column (the styles below, under 800px): what it shows goes under the name. */
+  get narrow (): boolean {
+    return (this.$vuetify?.breakpoint?.width ?? 800) < 800
   }
 
   get progress () {
@@ -259,5 +272,21 @@ export default class HomeListRow extends HomeCard {
   @media (max-width: 699px) {
     .hrow__id { max-width: 30vw; }
     .hrow__job { width: 100%; max-width: 0; }
+  }
+
+  .hrow__spin { margin-right: 5px; }
+
+  // Narrow: the printer's name must never be the thing that goes, which printer a stop is for has to be read. The job
+  // column goes and the state is its coloured dot (the line under the name says both), and what became of a stop is
+  // under ⋯, never pushing it off the screen.
+  @media (max-width: 799px) {
+    .hrow td { padding: 6px 4px; }
+    .hrow .hrow__printer { padding-left: 10px; }
+    .hrow__id { min-width: 80px; }
+    .hrow__job { display: none; }
+    // Still read out, not drawn.
+    .hrow__state :deep(.tone-pill) { gap: 0; padding: 0 6px; font-size: 0; }
+    .hrow__more { text-align: right; }
+    .hrow__more :deep(.stop-mark) { display: block; padding: 2px 0; background: none; font-size: 11px; }
   }
 </style>

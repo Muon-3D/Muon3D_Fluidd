@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { deferred } from '@/services/muon-cloud/deferred-open'
 import { namesAnotherAccount, stillLinked, wasJustUnlinked } from '@/services/muon-cloud/just-unlinked'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import consola from 'consola'
@@ -1418,6 +1419,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     for (const s of e.saved) cancelNearbyRetry(slugForInstance(s))
     stopAsking(e.endpointId ?? e.cloud?.id ?? null)
+    // A removed printer is no target of the stop key.
+    const gone = (e.endpointId ?? e.cloud?.id)?.toLowerCase()
+    if (gone && deferred.opening?.id.toLowerCase() === gone) deferred.opening = null
     for (const s of e.saved) await this.$store.dispatch('config/removeInstance', s)
     if (live) this.$router?.push('/').catch(() => {})
   }

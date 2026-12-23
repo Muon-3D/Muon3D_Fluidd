@@ -20,17 +20,19 @@
       <tone-pill tone="err">
         Offline
       </tone-pill>
-      <stop-mark
-        :entry="tile.entry"
-        :printer-key="tile.key"
-      />
-      <tile-actions
-        button-class="icon-btn"
-        :entry="tile.entry"
-        :name="tile.name"
-        :actions="actionsFor(tile)"
-        @action="$emit('action', tile, $event)"
-      />
+      <div class="row__end">
+        <tile-actions
+          button-class="icon-btn"
+          :entry="tile.entry"
+          :name="tile.name"
+          :actions="actionsFor(tile)"
+          @action="$emit('action', tile, $event)"
+        />
+        <stop-mark
+          :entry="tile.entry"
+          :printer-key="tile.key"
+        />
+      </div>
     </div>
   </div>
   <div
@@ -110,6 +112,21 @@ export default class OfflineList extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  .row__end {
+    display: flex;
+    flex: none;
+    flex-direction: row-reverse;
+    gap: 8px;
+    align-items: center;
+  }
+
+  // Narrow: the name must be read, so what became of a stop goes under ⋯ (KAN-12956).
+  @media (max-width: 799px) {
+    .rows--dim .row > .tone-pill,
+    .rows--dim .row__icon { display: none; }
+    .row__end { flex-direction: column; gap: 2px; }
+  }
+
   .rows--dim .row__icon,
   .rows--dim .row__text {
     opacity: 0.6;

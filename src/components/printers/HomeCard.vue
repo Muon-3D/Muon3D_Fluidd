@@ -110,7 +110,7 @@
     <button
       ref="more"
       type="button"
-      class="hcard__more"
+      class="hcard__more printer-more"
       aria-haspopup="menu"
       :aria-expanded="menuOpen ? 'true' : 'false'"
       :aria-label="$t('app.home_card_menu.more_actions', { name: tile.name }).toString()"
@@ -824,6 +824,12 @@ export default class HomeCard extends Vue {
   @media (hover: none) {
     .hcard__more { opacity: 1; }
     .hcard__timer { right: 44px; }
+  }
+
+  // The way to the stop: finger-sized on a touch screen (KAN-12956).
+  @media (max-width: 599px), (pointer: coarse) {
+    .hcard .hcard__more { width: 44px; height: 44px; }
+    .hcard:hover .hcard__timer, .hcard:focus-within .hcard__timer, .hcard--menu .hcard__timer, .hcard__timer { right: 52px; }
   }
 
   @media (prefers-reduced-motion: reduce) {

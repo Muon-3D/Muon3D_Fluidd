@@ -2,11 +2,12 @@
   <v-menu
     left
     offset-y
+    @input="onMenu"
   >
     <template #activator="{ on, attrs }">
       <button
         type="button"
-        :class="buttonClass"
+        :class="[buttonClass, 'printer-more']"
         :aria-label="label || `Options for ${name}`"
         v-bind="attrs"
         @click.stop
@@ -47,8 +48,12 @@
           class="menu-estop"
           data-action="estop"
           data-tid="menu-estop"
+          draggable="true"
           :aria-label="`Emergency stop ${name}`"
           @click="stop"
+          @dragstart.native.stop.prevent
+          @mousedown.native.stop
+          @pointerdown.native="hold"
         >
           <v-list-item-icon class="mr-3">
             <frame-icon
@@ -69,7 +74,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
-import { pressCardStop } from '@/services/control/card-stop'
+import { holdPointer, pressCardStop, pressedTooSoon } from '@/services/control/card-stop'
 
 @Component({ components: { FrameIcon } })
 export default class TileActions extends Vue {
@@ -84,13 +89,33 @@ export default class TileActions extends Vue {
   /** The button's name, where "Options for" is taken by another menu of the same printer. */
   @Prop({ type: String, default: '' }) readonly label!: string
 
-  stop () {
+  openedAt = 0
+
+  hold = holdPointer
+
+  onMenu (open: boolean) {
+    if (open) this.openedAt = Date.now()
+  }
+
+  stop (event?: MouseEvent) {
+    // Too soon: the menu stays open, so nothing seems sent that was not.
+    if (pressedTooSoon(event, this.openedAt)) return event!.stopPropagation()
     if (this.entry) return pressCardStop(this.entry, this.name, this.$store)
   }
 }
 </script>
 
 <style lang="scss">
+  // The way to the stop: never squeezed, and finger-sized on a touch screen (KAN-12956).
+  .v-application .printer-more { flex: none; }
+
+  @media (max-width: 599px), (pointer: coarse) {
+    .v-application .printer-more {
+      min-width: 44px !important;
+      min-height: 44px !important;
+    }
+  }
+
   // Red, and apart from the rest of the menu. Not scoped: the menu is drawn outside the card.
   // !important: Vuetify's theme and dense rules use it, or out-rank a single class.
   .v-application .v-list-item.menu-estop {

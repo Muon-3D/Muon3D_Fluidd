@@ -64,6 +64,8 @@ async function openMenu (page: Page, name: string) {
     if (!await entry(page).isVisible()) await opener(page, name).first().click({ timeout: 2000 })
     await expect(entry(page)).toBeVisible({ timeout: 2000 })
   }).toPass()
+  // A menu takes no press in its first moments (pressedTooSoon): a person reads it first.
+  await page.waitForTimeout(450)
 }
 
 async function stopFromMenu (page: Page, name: string) {

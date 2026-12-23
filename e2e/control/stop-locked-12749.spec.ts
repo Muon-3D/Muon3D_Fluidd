@@ -36,6 +36,9 @@ const card = (page: Page) => page.locator('article').filter({ hasText: 'Locked S
 /** "Emergency stop" in its card's menu (KAN-12956). */
 async function pressStop (page: Page) {
   await card(page).getByRole('button', { name: 'Options for Locked Studio' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Emergency stop Locked Studio' })).toBeVisible()
+  // A menu takes no press in its first moments.
+  await page.waitForTimeout(450)
   await page.getByRole('menuitem', { name: 'Emergency stop Locked Studio' }).click()
 }
 

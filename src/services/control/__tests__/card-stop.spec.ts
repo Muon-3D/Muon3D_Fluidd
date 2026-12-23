@@ -26,6 +26,12 @@ describe('cardStopTarget', () => {
     expect(cardStopTarget(entry({ endpointId: 'rowan' }), 'Rowan', s)).toMatchObject({ id: 'rowan', apiUrl: '', store: null })
   })
 
+  it('keeps the card\'s address when the open printer has none: its open broke off (KAN-12956)', () => {
+    useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => ({ id: 'ash', apiUrl: '', name: 'Ash', store: null }) } as unknown as StopRoutes)
+    expect(cardStopTarget(entry({ endpointId: 'ash', host: '192.168.1.5' }), 'Ash', store('')))
+      .toMatchObject({ id: 'ash', apiUrl: 'http://192.168.1.5' })
+  })
+
   it('without an id, goes to the address it was saved at, never another printer\'s connection', () => {
     connectedTo('other')
     const saved = [{ apiUrl: 'http://192.168.1.7', socketUrl: '', name: 'Ash', active: false }] as DirectoryEntry['saved']

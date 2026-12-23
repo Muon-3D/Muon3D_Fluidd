@@ -246,3 +246,17 @@ describe('another address, saying that the stop is leaving (KAN-12607)', () => {
     expect(report.sent).toHaveBeenCalledTimes(times as number)
   })
 })
+
+describe('after an open that broke off, with a printer the page could not start on (KAN-12956)', () => {
+  afterEach(() => { deferred.printer = null; deferred.opening = null })
+
+  it('the stop is for the one asked for last', () => {
+    store.state.config.apiUrl = ''
+    deferred.printer = { endpointId: 'pine', name: 'Pine' } as never
+    ;(store.state.config as any).instances = [{ apiUrl: 'http://pine.local', endpointId: 'pine' }]
+    expect(stopRoutes.pagePrinter()).toMatchObject({ id: 'pine' })
+    deferred.opening = { id: 'alder', name: 'Alder' }
+    expect(stopRoutes.pagePrinter()).toMatchObject({ id: 'alder', name: 'Alder' })
+    ;(store.state.config as any).instances = []
+  })
+})

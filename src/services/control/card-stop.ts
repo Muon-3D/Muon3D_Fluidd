@@ -14,6 +14,21 @@ import { markStopped, openPrinter, sendStop, stopMarks, stopName, type StopTarge
 
 type Store = Parameters<typeof openPrinter>[0]
 
+/** A menu just opened takes no press of a pointer this long: the second click of a double click is no stop. */
+export const MENU_ARM_MS = 400
+
+/** A click or tap that soon after the menu opened. Never a key: a keyboard's click has no pointer (detail 0). */
+export function pressedTooSoon (event: MouseEvent | undefined, openedAt: number): boolean {
+  return !!event?.detail && Date.now() - openedAt < MENU_ARM_MS
+}
+
+/** The press stays with the button it began on, though the page moves under it before it ends (KAN-12733). */
+export function holdPointer (event: PointerEvent) {
+  try {
+    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
+  } catch { /* a pointer already gone: the click still works */ }
+}
+
 function addressOf (e: DirectoryEntry): string {
   const secure = secureNameOf(e.cloud) ?? secureNameOf({ secure_name: e.beside?.secureName })
   // The https page can only reach a printer's secure name.
@@ -49,7 +64,8 @@ export function cardStopTarget (e: DirectoryEntry, name: string, store: Store): 
   // The printer Control is connected to keeps its open socket, the quickest way there is. By id, or without one by
   // the very address that is open: never by name.
   const open = openPrinter(store)
-  if (open && (id && open.id ? open.id.toLowerCase() === id.toLowerCase() : !id && e.active === 'local' && open.apiUrl === apiUrl)) return withAddress(open)
+  // Only one with an address: a printer kept for the stop after its open broke off has none, and the card may.
+  if (open?.apiUrl && (id && open.id ? open.id.toLowerCase() === id.toLowerCase() : !id && e.active === 'local' && open.apiUrl === apiUrl)) return withAddress(open)
   // `moved`: a printer at a plain address must say it is this one before the stop goes there (KAN-9809). A secure
   // name, or the address that served this page, is its own proof.
   return withAddress({ id, apiUrl, name: stopName(name), store: null, ...(id && apiUrl && !provesItself(apiUrl) ? { moved: true } : {}) })

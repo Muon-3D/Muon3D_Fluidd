@@ -1,5 +1,8 @@
 <template>
-  <transition name="v-menu-transition">
+  <transition
+    name="v-menu-transition"
+    @after-enter="showLast"
+  >
     <div
       v-if="value"
       class="home-card-menu"
@@ -67,7 +70,11 @@
                 :aria-keyshortcuts="shortcut(row)"
                 @pointerenter="row.id === 'connection' && hoverConnection($event)"
                 @pointerleave="row.id === 'connection' && leaveConnection()"
-                @click="activate(row)"
+                :draggable="row.id === 'estop' ? 'true' : undefined"
+                @dragstart.stop.prevent
+                @mousedown.stop
+                @pointerdown="row.id === 'estop' && hold($event)"
+                @click="activate(row, $event)"
               >
                 <frame-icon :name="row.icon" />
                 <span class="home-card-menu__label">{{ label(row) }}</span>
@@ -105,6 +112,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import { holdPointer, pressedTooSoon } from '@/services/control/card-stop'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import ConnectionSubmenu from '@/components/connection/ConnectionSubmenu.vue'
 import type { ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
@@ -245,12 +253,14 @@ export default class HomeCardMenu extends Vue {
   onValue (open: boolean) {
     this.updateOpener()
     if (open) {
+      this.openedAt = Date.now()
       this.onResize()
       window.addEventListener('resize', this.onResize)
       document.addEventListener('click', this.onOutsideClick)
       this.$nextTick(() => {
         if (this.value) this.focusAt(this.focusLast ? -1 : 0)
         this.focusLast = false
+        this.showLast()
       })
     } else {
       this.cancelHoverClose()
@@ -321,8 +331,19 @@ export default class HomeCardMenu extends Vue {
     return row.hint === 'P' || row.hint === 'S' || row.hint === 'F2' ? row.hint : undefined
   }
 
-  activate (row?: HomeCardMenuAction) {
+  openedAt = 0
+
+  hold = holdPointer
+
+  /** On a short screen the menu runs below the edge: its last entry, Emergency stop, is brought into view. */
+  showLast () {
+    const buttons = this.menuButtons()
+    if (this.value) buttons[buttons.length - 1]?.scrollIntoView?.({ block: 'nearest' })
+  }
+
+  activate (row?: HomeCardMenuAction, event?: MouseEvent) {
     if (!row || row.disabled) return
+    if (row.id === 'estop' && pressedTooSoon(event, this.openedAt)) return
     if (row.id === 'connection') {
       // A click pins a hover preview open; a click on a pinned one closes it.
       this.showConnection(!this.connectionPinned)
@@ -524,6 +545,8 @@ export default class HomeCardMenu extends Vue {
   // Emergency stop: solid red, finger-sized, apart from the rest (KAN-12956).
   &__item.home-card-menu__item--estop {
     min-height: 44px !important;
+    // Scrolled into view, it clears the top bar and a phone's tabs.
+    scroll-margin: 72px 0 104px;
     background: var(--m3d-estop, #e0241f);
     color: #fff !important;
     font-weight: 700;
