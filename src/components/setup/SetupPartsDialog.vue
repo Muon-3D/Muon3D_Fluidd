@@ -93,10 +93,10 @@
     </div>
 
     <template
-      v-if="ready || held"
+      v-if="ready || held || checking"
       #actions
     >
-      <template v-if="ready">
+      <template v-if="ready || checking">
         <button
           type="button"
           class="cbtn cbtn--ghost"
@@ -107,9 +107,11 @@
         </button>
         <button
           type="button"
-          class="cbtn cbtn--primary"
+          class="cbtn cbtn--primary setup-parts__go"
           data-tid="setup-parts-go"
-          @click="goAhead"
+          :disabled="!ready"
+          @keydown="onGoKey"
+          @click="onGo"
         >
           {{ ask.button }}
         </button>
@@ -138,6 +140,9 @@ import { EventBus } from '@/eventBus'
 import { isActiveSlug } from '@/services/printer-pages'
 import { missingForPrint, missingWords, PASSING, printBlock } from '@/services/setup-anim/print-block'
 import { SocketActions } from '@/api/socketActions'
+
+/** The keys that press a button. */
+const PRESS_KEYS = ['Enter', ' ']
 
 /** The picture's side, in CSS pixels. */
 const SIZE = 320
@@ -169,6 +174,11 @@ export default class SetupPartsDialog extends Vue {
 
   readonly pixels = Math.round(SIZE * (typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 3) : 1))
   readonly messages = SETUP_MESSAGES
+
+  /** The pointer and press keys held down now. */
+  pressed: string[] = []
+  /** A press that began before the button was ready is still going: its click does not count. */
+  earlyPress = false
 
   get status (): unknown {
     return this.$store.state.printer.printer
@@ -283,8 +293,41 @@ export default class SetupPartsDialog extends Vue {
     return this.held && this.machine?.asks_before_start !== true
   }
 
+  /**
+   * A waiting print during the printer's short checks: it stays on screen with what it waits for, and its button off,
+   * so nothing vanishes and returns under a click.
+   */
+  get checking (): boolean {
+    return partsGate.pending?.action === 'print' && !this.ready && !this.steps.length && !this.stoppedByOther &&
+      this.otherMissing.length > 0
+  }
+
   get open (): boolean {
-    return this.steps.length > 0 || this.ready || this.held
+    return this.steps.length > 0 || this.ready || this.held || this.checking
+  }
+
+  onPressStart (e: Event) {
+    const key = (e as KeyboardEvent).key
+    if (e.type === 'keydown' && (!PRESS_KEYS.includes(key) || (e as KeyboardEvent).repeat)) return
+    const id = e.type === 'keydown' ? key : 'pointer'
+    if (!this.pressed.includes(id)) this.pressed.push(id)
+    this.earlyPress = false
+  }
+
+  onPressEnd (e: Event) {
+    const id = e.type === 'keyup' ? (e as KeyboardEvent).key : 'pointer'
+    this.pressed = this.pressed.filter(p => p !== id)
+    // The click of this release comes in the same turn, so it is still judged as early.
+    setTimeout(() => { if (!this.pressed.length) this.earlyPress = false })
+  }
+
+  /** A key held down repeats: a repeat is not a press. */
+  onGoKey (e: KeyboardEvent) {
+    if (e.repeat && PRESS_KEYS.includes(e.key)) e.preventDefault()
+  }
+
+  onGo () {
+    if (!this.earlyPress) this.goAhead()
   }
 
   goAhead () {
@@ -328,6 +371,7 @@ export default class SetupPartsDialog extends Vue {
   /** Asking, there is no picture to move. */
   @Watch('ready')
   onReady (ready: boolean) {
+    this.earlyPress = ready && this.pressed.length > 0
     if (ready) this.stop()
     else if (this.open) this.$nextTick(() => this.start())
   }
@@ -343,11 +387,16 @@ export default class SetupPartsDialog extends Vue {
       this.reduced = this.media.matches
       this.media.addEventListener?.('change', this.onMotionPreference)
     }
+    // Captured on the window: a press counts from wherever it began.
+    for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, this.onPressStart, true)
+    for (const type of ['pointerup', 'pointercancel', 'keyup']) window.addEventListener(type, this.onPressEnd, true)
   }
 
   beforeDestroy () {
     this.stop()
     this.media?.removeEventListener?.('change', this.onMotionPreference)
+    for (const type of ['pointerdown', 'keydown']) window.removeEventListener(type, this.onPressStart, true)
+    for (const type of ['pointerup', 'pointercancel', 'keyup']) window.removeEventListener(type, this.onPressEnd, true)
     // The pop-up is gone, so nothing could finish the request.
     clearPending()
   }
@@ -438,6 +487,11 @@ export default class SetupPartsDialog extends Vue {
   align-items: center;
   text-align: center;
   gap: 6px;
+}
+// A press on the button while it is off lands on what is behind it, where it is still seen.
+.setup-parts__go:disabled {
+  pointer-events: none;
+  opacity: 0.5;
 }
 .setup-parts__canvas {
   width: 100%;

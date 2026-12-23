@@ -81,6 +81,96 @@ describe('the question after a part is fitted', () => {
     expect(start).toHaveBeenCalledOnce()
   })
 
+  const report = async (state: any, print: string[]) => {
+    state.printer.printer.m1_machine = { missing: { print }, gate: null, activity: 'idle' }
+    await Vue.nextTick()
+  }
+
+  /** The dialog with its buttons, on the page, so that presses reach the window as they would. */
+  async function onPage () {
+    const state = Vue.observable({
+      socket: { open: true },
+      printer: { printer: { m1_machine: { missing: { print: ['plate_absent'] }, gate: null, activity: 'idle' } as any } }
+    })
+    const start = vi.fn()
+    needParts(state.printer.printer, 'print', start)
+    const wrapper = shallowMount(SetupPartsDialog, {
+      attachTo: document.body,
+      mocks: { $store: { state, getters: {} } },
+      stubs: { M3Dialog: { template: '<div class="dlg"><slot /><slot name="actions" /></div>' } }
+    })
+    const button = () => wrapper.find('[data-tid="setup-parts-go"]').element as HTMLButtonElement
+    const event = (target: EventTarget, type: string, init: KeyboardEventInit = {}) => {
+      const e = type.startsWith('key') ? new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init }) : new Event(type, { bubbles: true, cancelable: true })
+      target.dispatchEvent(e)
+      return e
+    }
+    const settle = () => new Promise(resolve => setTimeout(resolve))
+    const checks = () => report(state, ['bed_power_starting'])
+    const ready = () => report(state, [])
+    return { wrapper, state, start, button, event, settle, checks, ready }
+  }
+
+  it('stays open through the checks with its Start button off, and nothing starts without a press', async () => {
+    const { wrapper, state, start, button, event } = await onPage()
+    for (const print of [['plate_absent'], ['bed_power_starting'], ['hotend_detecting']]) {
+      await report(state, print)
+      expect((wrapper.vm as any).open).toBe(true)
+      if (print[0] !== 'plate_absent') {
+        expect(button().disabled).toBe(true)
+        expect(wrapper.text()).toContain('Wait while')
+        event(button(), 'click')
+      }
+      expect(start).not.toHaveBeenCalled()
+    }
+    await report(state, [])
+    expect((wrapper.vm as any).open).toBe(true)
+    expect(button().disabled).toBe(false)
+    expect(start).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('ignores a click whose pointer went down before the button was ready', async () => {
+    const { wrapper, start, button, event, checks, ready } = await onPage()
+    await checks()
+    event(document.body, 'pointerdown')
+    await ready()
+    event(button(), 'pointerup')
+    event(button(), 'click')
+    expect(start).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it.each([['Enter', 'Enter'], ['Space', ' ']])('ignores %s held down across the change, repeats and all', async (_name, key) => {
+    const { wrapper, start, button, event, settle, checks, ready } = await onPage()
+    await checks()
+    event(document.body, 'keydown', { key })
+    await ready()
+    expect(event(button(), 'keydown', { key, repeat: true }).defaultPrevented).toBe(true)
+    event(button(), 'click')
+    event(button(), 'keydown', { key, repeat: true })
+    event(button(), 'keyup', { key })
+    event(button(), 'click')
+    expect(start).not.toHaveBeenCalled()
+    // Let go, then pressed on purpose.
+    await settle()
+    event(button(), 'keydown', { key })
+    event(button(), 'click')
+    expect(start).toHaveBeenCalledOnce()
+    wrapper.destroy()
+  })
+
+  it('takes a fresh press made after the button is ready', async () => {
+    const { wrapper, start, button, event, checks, ready } = await onPage()
+    await checks()
+    await ready()
+    event(button(), 'pointerdown')
+    event(button(), 'pointerup')
+    event(button(), 'click')
+    expect(start).toHaveBeenCalledOnce()
+    wrapper.destroy()
+  })
+
   it('lets the print go for a lasting reason, even during a check', async () => {
     const { state, start } = show()
     state.printer.printer.m1_machine = { missing: { print: ['bed_power_starting', 'filament_absent'] }, gate: null, activity: 'idle' }

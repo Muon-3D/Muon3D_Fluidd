@@ -4,8 +4,8 @@ export const BUSY_LINE = 'The printer is busy, so this was not started. Try agai
 const CHECKING = ['column_reading', 'plate_unknown']
 
 /**
- * Checks the printer finishes by itself just after a part is fitted. No start is sent while one runs, and a waiting
- * print is kept for when they are done.
+ * Checks the printer finishes by itself just after a part is fitted. This list only keeps a waiting print while one
+ * runs; it blocks nothing.
  */
 export const PASSING = ['bed_power_starting', 'hotend_detecting']
 
