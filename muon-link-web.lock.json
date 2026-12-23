@@ -2,8 +2,8 @@
   "format": 1,
   "name": "muon-link-web",
   "source": "https://github.com/Muon-3D/muon-link",
-  "commit": "6f4aab9b7aa6c4d62d6fc0e41cba152e01581821",
-  "dir": "6f4aab9",
+  "commit": "2c5e3b144b92600ed72222145cf80f585127aeac",
+  "dir": "2c5e3b1",
   "provenance": "ci-release",
   "license": "Apache-2.0",
   "wasmBindgen": "0.2.127",
@@ -36,17 +36,17 @@
     "uuids"
   ],
   "files": {
-    "muon_link_web.js": "8034482675c38b93271f3e06c73fb2b79451b7ffbcbe2395bb2e3d7724994068",
-    "muon_link_web_bg.wasm": "ccc46dc8cb30091df9d6720ca0e50d6f1556b760c6dc16581bb1edf11a7de508",
+    "muon_link_web.js": "92843aac0d730006e9c00768250f1db0f089485d1a4bf332cc27e87f987b1958",
+    "muon_link_web_bg.wasm": "bae9050b6ae7bcbd371535718e8803a4743f80a5957758709f7b74beda74d134",
     "muon_link_web.d.ts": "851d2315eb078d5fade2f568b3ff6fd1e5aa35340073c05d8d3e50caf6d00e93",
     "muon_link_web_bg.wasm.d.ts": "7848500fe0cc42cc62a50be64b6fa7f7483b902fee30b130b05e21f74a7c053c",
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "NOTICE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "THIRD-PARTY-NOTICES.md": "ccd5b7b0455c69ee5a3f69d6ffb7d33ecfcb5a26fd81a2f7cbb3204f9c25204b",
-    "SOURCE.md": "bfde895485c457931ff456abc74c4945e4dbacde5ecd329b764b19003d4c0273"
+    "THIRD-PARTY-NOTICES.md": "d826c085f35358f7110ddbb5b3467aa82be1d3a72c713946b779392feb04c3e7",
+    "SOURCE.md": "c80167e28915a292f2da3e60b8a7dc657606e0a9fda53e60a78dae955191b403"
   },
   "bytes": {
-    "muon_link_web.js": 83779,
+    "muon_link_web.js": 83776,
     "muon_link_web_bg.wasm": 3125538
   },
   "crates": [
