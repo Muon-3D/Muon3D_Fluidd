@@ -279,6 +279,8 @@ describe('Control authority matrix: the Overview header Pause and Stop print (KA
         open(f, role)
         await Vue.nextTick()
         expect(f.wrapper.find('[data-tid="overview-stop"]').attributes('disabled') === undefined, `${scenario}: button enabled`).toBe(allowed)
+        // Connected, only without the right: the reason is not "connect".
+        expect(f.wrapper.find('[data-tid="overview-stop"]').attributes('title')).toBe(allowed ? undefined : 'You can watch this printer, not control it.')
         await (f.wrapper.vm as any).stopPrint()
         expect(socket.printerPrintCancel).toHaveBeenCalledTimes(allowed ? 1 : 0)
         expect(f.confirm).toHaveBeenCalledTimes(allowed ? 1 : 0)

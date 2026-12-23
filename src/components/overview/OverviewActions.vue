@@ -3,12 +3,12 @@
     class="ov-actions"
     data-tid="overview-actions"
   >
-    <template v-if="busy">
+    <template v-if="jobOn">
       <button
         type="button"
         class="ov-actions__btn"
         :disabled="!controlReady"
-        :title="controlLock || undefined"
+        :title="lockReason || undefined"
         data-tid="overview-pause"
         @click="pauseOrResume"
       >
@@ -21,7 +21,7 @@
         type="button"
         class="ov-actions__btn ov-actions__btn--danger"
         :disabled="!controlReady"
-        :title="controlLock || undefined"
+        :title="lockReason || undefined"
         data-tid="overview-stop"
         @click="stopPrint"
       >
@@ -70,8 +70,15 @@ import { scopedPath } from '@/router/printerPagePaths'
 /** Overview's page actions: Pause and Stop while it prints; Upload and Print a file when it doesn't. */
 @Component({})
 export default class OverviewActions extends Mixins(ControlMixin) {
-  get busy (): boolean {
+  /** A print is running or paused. Not named `busy`: that is ControlMixin's, and wider (homing, a macro), and a move waiting to be sent is judged by it. */
+  get jobOn (): boolean {
     return this.printerPrinting || this.printerPaused
+  }
+
+  /** Why Pause and Stop print are off, for the person looking: connected but only watching is not a connection problem. */
+  get lockReason (): string {
+    if (this.socketConnected && !this.commandControlAvailable) return 'You can watch this printer, not control it.'
+    return this.controlLock
   }
 
   get jobsPath (): string {
@@ -80,20 +87,20 @@ export default class OverviewActions extends Mixins(ControlMixin) {
 
   /** Pause or Resume, for whoever may control this printer: not for a viewer, or with no role (same gate as the Overview job tile). */
   pauseOrResume () {
-    if (!this.controlReady || !this.busy) return
+    if (!this.controlReady || !this.jobOn) return
     if (this.printerPaused) this.resumePrint()
     else this.pausePrint()
   }
 
   /** Stop print, asked first, and sent only if the same person may still control the same printer afterwards. */
   async stopPrint () {
-    if (!this.controlReady || !this.busy) return
+    if (!this.controlReady || !this.jobOn) return
     const target = this.panelTarget
     const ok = await this.$confirm(
       "The print stops and can't be picked up again. What has printed stays on the plate: take it off before the next print.",
       { title: 'Cancel this print?', buttonTrueText: 'Cancel the print', buttonFalseText: 'Keep printing', danger: true }
     )
-    if (!ok || target !== this.panelTarget || !this.controlReady || !this.busy) return
+    if (!ok || target !== this.panelTarget || !this.controlReady || !this.jobOn) return
     SocketActions.printerPrintCancel()
     this.addConsoleEntry('CANCEL_PRINT')
   }

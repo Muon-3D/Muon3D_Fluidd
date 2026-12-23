@@ -13,6 +13,7 @@
         data-tid="wifi-route-pill"
       ><frame-icon
         :name="routeIcon"
+        :class="{ 'wifi-route__icon--dim': routeText === notConnected }"
         small
         data-tid="wifi-route-icon"
         :data-route-icon="routeIcon"
@@ -45,7 +46,7 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import BrowserMixin from '@/mixins/browser'
-import RouteLiveMixin from '@/mixins/route-live'
+import RouteLiveMixin, { NOT_CONNECTED } from '@/mixins/route-live'
 import WifiManagerCard from '@/components/widgets/wifi/WifiManagerCard.vue'
 import HotspotManagerCard from '@/components/widgets/wifi/HotspotManagerCard.vue'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
@@ -66,6 +67,8 @@ import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
  */
 @Component({ components: { WifiManagerCard, HotspotManagerCard, FrameIcon, RouteButtons } })
 export default class Wifi extends Mixins(BrowserMixin, RouteLiveMixin) {
+  notConnected = NOT_CONNECTED
+
   /** Display only, from the connection state Control already has: how this browser reaches the printer. */
   get remote (): boolean {
     return !!cloudState.activePrinterId && isManagedApiUrl(this.$store.state.config.apiUrl as string | null)
@@ -102,6 +105,11 @@ export default class Wifi extends Mixins(BrowserMixin, RouteLiveMixin) {
     margin: 0 0 12px;
     color: var(--m3d-text-muted);
     font-size: 13px;
+  }
+
+  .wifi-route__icon--dim {
+    color: var(--m3d-text-subtle);
+    opacity: 0.5;
   }
 
   .wifi-route__pill {

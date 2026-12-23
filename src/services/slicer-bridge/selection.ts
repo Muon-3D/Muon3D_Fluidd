@@ -21,6 +21,7 @@
  * (as the slicer decides for its own copy); a cloud printer's model is the
  * account's, read the same way.
  */
+import { UNNAMED_PRINTER } from '@/services/muon-cloud/unnamed-printer'
 import type { BridgePrinter } from './vendor/printer-client/bridge/protocol'
 
 /** The model name the slicer's profiles know the M1 by. */
@@ -127,7 +128,7 @@ export function bridgePrinterFor (selection: FluiddSelection, identity: Identity
     if (!key) return null
     return {
       key,
-      name: (selection.cloudName || selection.cloud.name || key.slice(0, 8)).slice(0, 64),
+      name: (selection.cloudName || selection.cloud.name || UNNAMED_PRINTER).slice(0, 64),
       model: bridgeModel(selection.cloud.model) ?? MUON_M1,
       route: 'cloud',
       role: cloudRole(selection.cloud),

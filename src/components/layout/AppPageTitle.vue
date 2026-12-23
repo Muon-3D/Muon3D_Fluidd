@@ -77,6 +77,7 @@
             >
               <frame-icon
                 :name="subtitleRouteIcon"
+                :class="{ 'app-page-header__route-icon--dim': subtitleRouteLabel === notConnected }"
                 small
               />
             </button>
@@ -167,7 +168,7 @@ import FrameMixin from '@/mixins/frame'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { clearHostOff, hostPower } from '@/services/system/restart'
 import BrowserMixin from '@/mixins/browser'
-import RouteLiveMixin from '@/mixins/route-live'
+import RouteLiveMixin, { NOT_CONNECTED } from '@/mixins/route-live'
 import { pageMatches, type SectionPage } from '@/router/printerSections'
 import { SECTION_COMPONENTS, openSettingsSection, type SettingsSection } from '@/services/settings/sections'
 import ControlActions from '@/components/control/ControlActions.vue'
@@ -212,6 +213,8 @@ import { FOREIGN_STATE_LABELS, FOREIGN_STATE_TONES, type ForeignStatus } from '@
  */
 @Component({ components: { FilesActions, ChartsActions, ConsoleActions, CameraActions, JobsActions, TimelapseActions, PreviewActions, ControlActions, OverviewActions, PrinterPageMenu, MaintenanceActions, TonePill } })
 export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, PrinterStatusMixin, RouteTooltip, RouteLiveMixin) {
+  notConnected = NOT_CONNECTED
+
   get foreignRecord () {
     const slug = this.$route.params.printer
     return isForeignSlug(slug) ? foreignRecordForSlug(slug) : undefined
@@ -531,6 +534,11 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
     margin: 0;
     color: var(--m3d-text-muted);
     font-size: 14px;
+  }
+
+  .app-page-header__route-icon--dim {
+    color: var(--m3d-text-subtle);
+    opacity: 0.5;
   }
 
   .app-page-header__route {
