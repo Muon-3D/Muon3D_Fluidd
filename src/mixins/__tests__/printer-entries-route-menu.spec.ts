@@ -237,7 +237,7 @@ describe('a held Bluetooth route follows what carries the session (KAN-7832)', (
 
   it('held but the relay is carrying: cloud, and Bluetooth is offered again as a retry', () => {
     link.useBluetoothFor(EID, fakePrinter().device)
-    link.noteBluetoothFellBack(EID, 'The printer answered through Muon3D, not over Bluetooth.')
+    link.noteBluetoothFellBack(EID, 'The printer answered over the cloud, not over Bluetooth.')
     expect(liveRouteOf(e())).toBe('cloud')
     expect(ids(methods.cloudActions(entry({ active: 'cloud' })))).toContain('connect-bluetooth')
     link.stopUsingBluetoothFor(EID)

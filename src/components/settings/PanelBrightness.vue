@@ -95,7 +95,7 @@ export default class PanelBrightness extends Vue {
     } catch (e: any) {
       if (!current() || seq !== this.seq) return
       this.note = e.response?.status === 403
-        ? 'Use the printer panel or connect as its owner through Muon3D.'
+        ? 'Use the printer panel or connect as its owner over the cloud.'
         : write ? 'Could not save brightness. Try again.' : 'Panel brightness unavailable.'
     } finally {
       if (current() && seq === this.seq) this.busy = false

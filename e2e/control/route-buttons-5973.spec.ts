@@ -29,7 +29,7 @@ async function onWifiPageOverMuon3D (page: Page) {
   await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
   await page.getByTestId('view-list').click()
   await page.locator(`button[aria-label="Options for ${ROUTE_PRINTER.name}"]`).click()
-  await page.locator('.v-list-item').getByText('Connect through Muon3D', { exact: true }).click()
+  await page.locator('.v-list-item').getByText('Connect over the cloud', { exact: true }).click()
   await expect.poll(() => where(page), { timeout: REOPEN_MS }).toMatchObject({ socketOpen: true, mode: 'cloud' })
   await page.evaluate(async () => {
     const { default: router } = await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))
@@ -53,7 +53,7 @@ test('local, Muon3D and Bluetooth buttons: a pick connects, shows it is switchin
   await onWifiPageOverMuon3D(page)
   await reachOnLan(page)
   const local = page.getByRole('button', { name: 'Connect locally', exact: true })
-  const cloud = page.getByRole('button', { name: 'Connect over Muon3D', exact: true })
+  const cloud = page.getByRole('button', { name: 'Connect over the cloud', exact: true })
   const ble = page.getByRole('button', { name: 'Connect over Bluetooth', exact: true })
   await expect(local).toBeVisible()
   await expect(cloud).toHaveAttribute('aria-pressed', 'true')

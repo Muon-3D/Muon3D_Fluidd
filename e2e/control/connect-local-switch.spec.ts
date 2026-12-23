@@ -60,7 +60,7 @@ async function onCloud (page: Page) {
   await goToAllPrinters(page)
   await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).click()
-  await item(page, 'Connect through Muon3D').click()
+  await item(page, 'Connect over the cloud').click()
   await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'cloud' })
   await expect(page.getByTestId('printer-switch').first()).toContainText(/Boxwood/i)
 }
@@ -91,7 +91,7 @@ test.describe('Connect locally', () => {
         const before = await routeCounts(page)
         if (route === 'lan') await reachOnLan(page)
         await menu(page, isMobile)
-        await item(page, route === 'lan' ? 'Connect locally' : 'Connect through Muon3D').click()
+        await item(page, route === 'lan' ? 'Connect locally' : 'Connect over the cloud').click()
         await expect.poll(() => where(page)).toMatchObject({
           socketOpen: true, mode: route, carrying: false, activeCloud: route === 'lan' ? null : ROUTE_PRINTER.id
         })

@@ -102,7 +102,7 @@ describe('the live M1 opened part-way through a print', () => {
     wrapper.destroy()
   })
 
-  it('reads the job through Muon3D too, as it does on this network', async () => {
+  it('reads the job over the cloud too, as it does on this network', async () => {
     // Through Muon3D the stage never read the file, and laid the part only
     // from the reports after the page opened.
     cloud.cloudState.activePrinterId = 'boxwood'

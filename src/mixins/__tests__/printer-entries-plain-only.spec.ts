@@ -186,7 +186,7 @@ describe('a printer of the account, linked or shared', () => {
     expect(c.connectCloud).not.toHaveBeenCalled()
   })
 
-  it('a refusal over Muon3D is the answer: no plain address after it', async () => {
+  it('a refusal over the cloud is the answer: no plain address after it', async () => {
     const c = component()
     c.connectCloud = vi.fn(async () => { c.refusedKey = 'cloud:ferret'; return false })
     await c.openCloudEntry(entry(cloud(true)))

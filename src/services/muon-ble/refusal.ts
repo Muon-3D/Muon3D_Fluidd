@@ -28,7 +28,7 @@ export function pairableRefusal (error: unknown): PairableRefusal | null {
 
 /** What the person reads when they chose Bluetooth, the printer has no Bluetooth link and Muon3D was therefore not used. */
 export const BLUETOOTH_NOT_CONNECTED_MESSAGE =
-  "Bluetooth isn't connected to this printer, and you chose Bluetooth, so Muon3D wasn't used. Bring the printer in range and try again, or choose another way to connect."
+  "Bluetooth isn't connected to this printer, and you chose Bluetooth, so the cloud wasn't used. Bring the printer in range and try again, or choose another way to connect."
 
 /** True for muon-link-web's error kind `"bluetooth"`: a pinned printer with no Bluetooth link is never dialled over the relay (muon-link#145). */
 export function bluetoothUnavailable (error: unknown): boolean {

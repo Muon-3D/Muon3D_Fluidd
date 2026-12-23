@@ -61,7 +61,7 @@ describe('route hold on the hosted page', () => {
     expect(routeMode('p1')).toBe('auto')
   })
 
-  it('an automatic connectLocal on https goes through Muon3D, not a blocked local dial', async () => {
+  it('an automatic connectLocal on https goes over the cloud, not a blocked local dial', async () => {
     const c = component()
     await methods.connectLocal.call(c, entry({ host: '192.168.1.20' }), true)
     expect(c.connectCloud).toHaveBeenCalledTimes(1)
@@ -81,7 +81,7 @@ describe('route hold on the hosted page', () => {
     expect(c.connectOverBluetooth).not.toHaveBeenCalled()
   })
 
-  it('an unpicked click that cannot connect locally goes through Muon3D, with no tab', async () => {
+  it('an unpicked click that cannot connect locally goes over the cloud, with no tab', async () => {
     const c = { ...component(), askMuonLocal: false }
     c.connectCloud.mockResolvedValue(true)
     await methods.connectLocal.call(c, entry(), false, false)

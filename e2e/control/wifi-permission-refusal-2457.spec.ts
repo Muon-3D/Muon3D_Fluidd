@@ -24,7 +24,7 @@ async function expectRefusal (page: Page, text = SHARED_TEXT) {
   await expect(notice.getByTestId('permission-refusal-sign-in')).toBeVisible()
   await expect(notice.getByTestId('permission-refusal-detail')).toHaveText('This caller is not allowed to change this.')
   await expect(notice.getByTestId('permission-refusal-instead')).toContainText('over Bluetooth')
-  await expect(notice.getByTestId('permission-refusal-instead')).toContainText('through Muon3D')
+  await expect(notice.getByTestId('permission-refusal-instead')).toContainText('over the cloud')
   // The old wrong reason is gone: not "this printer only lets its own screen ...".
   await expect(page.getByText(PANEL_TEXT, { exact: false })).toHaveCount(0)
   await expect(page.getByText('only lets its own screen', { exact: false })).toHaveCount(0)

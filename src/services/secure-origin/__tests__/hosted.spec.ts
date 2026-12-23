@@ -79,7 +79,7 @@ describe('reachSecureName', () => {
   })
 })
 
-describe('the held "through Muon3D" choice', () => {
+describe('the held "over the cloud" choice', () => {
   beforeEach(() => sessionStorage.clear())
 
   it('is set, read and cleared', () => {

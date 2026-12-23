@@ -459,12 +459,12 @@ describe('route line through a Bluetooth to LAN handoff (KAN-4994)', () => {
   const between = () => cloudEntry('p1', 'Boxwood', { host: null })
   const onLan = () => cloudEntry('p1', 'Boxwood', { host: '10.0.0.5', active: 'local' })
 
-  it('holds the Bluetooth line, not "Remote, through Muon3D", until the LAN is carrying', () => {
+  it('holds the Bluetooth line, not "Remote, over the cloud", until the LAN is carrying', () => {
     const hold = new RouteLabelHold()
     expect(lineOf(bluetooth(), hold, 0)).toBe('Via Bluetooth')
     expect(lineOf(between(), hold, 50)).toBe('Via Bluetooth')
     expect(lineOf(onLan(), hold, 100)).not.toBe('Via Bluetooth')
-    expect(lineOf(onLan(), hold, 100)).not.toBe('Remote, through Muon3D')
+    expect(lineOf(onLan(), hold, 100)).not.toBe('Remote, over the cloud')
   })
 
   it('does not hold forever: with nothing carrying after the hold, its own line shows', () => {
@@ -485,7 +485,7 @@ describe('a held Bluetooth route with no carrying link is never Muon3D (KAN-7832
   }
   afterEach(() => { stopUsingBluetoothFor('p1') })
 
-  it('reads Bluetooth not connected, not "Remote, through Muon3D"', () => {
+  it('reads Bluetooth not connected, not "Remote, over the cloud"', () => {
     const e = cloudEntry('p1', 'Boxwood', { host: null, active: 'cloud' })
     expect(lineOf(e)).toBe('Not connected')
     useBluetoothFor('p1', fakePrinter().device)
@@ -503,7 +503,7 @@ describe('a printer connected by its LAN address (KAN-6283)', () => {
     host: null, active: 'local', saved: [{ name: 'Boxwood', apiUrl: 'http://192.168.1.20', socketUrl: 'ws://192.168.1.20/websocket', active: true }]
   })
 
-  it('reads "Connected on your network, without encryption", not "Remote, through Muon3D"', () => {
+  it('reads "Connected on your network, without encryption", not "Remote, over the cloud"', () => {
     directAddressState.host = '192.168.1.20'
     expect(lineOf(direct())).toBe('Connected on your network, without encryption')
     directAddressState.host = null
@@ -622,7 +622,7 @@ describe('"On this network" is not Connecting (KAN-9445)', () => {
   it('an account printer online at the service only (no sign of being here) still waits, then ends in Not reachable', () => {
     const watch = new ConnectingWatch()
     const at = (now: number) => {
-      const page = printersPage(sources({ directory: { cloud: [cloudEntry('p9', 'Newt', { health: 'available', host: null, detail: 'Available through Muon3D' })], local: [], found: [] }, signedIn: true, connecting: watch, now }))
+      const page = printersPage(sources({ directory: { cloud: [cloudEntry('p9', 'Newt', { health: 'available', host: null, detail: 'Available over the cloud' })], local: [], found: [] }, signedIn: true, connecting: watch, now }))
       return page.groups.flatMap(g => g.tiles).concat(page.offline, page.other)[0]
     }
     expect(at(1000).state).toBe('connecting')

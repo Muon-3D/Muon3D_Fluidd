@@ -20,7 +20,7 @@ describe('PrinterRouteProblem', () => {
 
   it('a failed picked route shows its line and the other routes as buttons, which only emit', async () => {
     const w = mount(PrinterRouteProblem, {
-      propsData: { problem: { line: "Couldn't connect over Bluetooth.", choices: [{ id: 'cloud', label: 'Over Muon3D' }, { id: 'local', label: 'On this network' }] }, ask: false }
+      propsData: { problem: { line: "Couldn't connect over Bluetooth.", choices: [{ id: 'cloud', label: 'Over the cloud' }, { id: 'local', label: 'On this network' }] }, ask: false }
     })
     expect(w.get('[data-tid="route-problem-line"]').text()).toBe("Couldn't connect over Bluetooth.")
     await w.get('[data-tid="route-choice-cloud"]').trigger('click')
