@@ -162,7 +162,7 @@ class Printer {
     }
     // KAN-13065: { status, body } is the printer's answer; without one this muon-link has no such route.
     if (path === '/muon-link/restart' || path === '/machine/reboot') {
-      ;(S().restarts ??= []).push(method + ' ' + path + ' ' + (body?.length ?? 0))
+      (S().restarts ??= []).push(method + ' ' + path + ' ' + (body?.length ?? 0))
       const answer = S().restart ?? { status: 404, body: { error: 'not_found' } }
       return { status: answer.status, headers: ['content-type', 'application/json'], body: text(answer.body) }
     }

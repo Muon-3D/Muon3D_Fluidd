@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { ASK_TIMEOUT_MS, NOT_NOW, askForRestart, askForShutdown, restartOutcome, restartPath, restartWay } from '../printer-restart'
+import { ASK_TIMEOUT_MS, NOT_BACK_AFTER_S, NOT_NOW, RESTART_WORDS, askForRestart, askForShutdown, restartOutcome, restartPath, restartWay } from '../printer-restart'
 
 const COOLING = 'Still cooling, try again in a few minutes.'
 
@@ -11,6 +11,14 @@ describe('restarting the whole printer', () => {
     expect(restartWay(false, true)).toBe('not-here')
     expect(restartPath(false)).toBe('/machine/reboot')
     expect(restartPath(true)).toBe('/muon-link/restart')
+  })
+
+  it('says before it is confirmed how long it takes and what to do if it does not come back', () => {
+    expect(RESTART_WORDS.confirm).toContain('1 to 2 minutes')
+    for (const words of [RESTART_WORDS.confirm, RESTART_WORDS.notBackLine]) {
+      expect(words).toContain(`${NOT_BACK_AFTER_S / 60} minutes`)
+      expect(words).toContain('switch it off and on at the printer')
+    }
   })
 
   it('takes any success as a yes', () => {

@@ -130,12 +130,12 @@
             v-if="layout.advanced.length"
             type="button"
             class="srow sys__advanced"
-            :aria-expanded="String(advancedOpen)"
+            :aria-expanded="advancedOpen ? 'true' : 'false'"
             data-tid="system-restart-advanced"
             @click="advancedOpen = !advancedOpen"
           >
             <span class="srow__t">Advanced</span>
-            <span class="srow__s">{{ advancedOpen ? 'Hide' : 'Restart Klipper only' }}</span>
+            <span class="srow__s">{{ advancedOpen ? 'Hide' : 'Restart only Klipper, the printer\'s firmware' }}</span>
           </button>
           <div
             v-if="offAt"
@@ -150,7 +150,7 @@
           </div>
         </div>
         <p class="stile__note">
-          While printing, a Klipper restart asks first and says the print will stop. Restart the computer and Shut down are refused while printing.
+          {{ restartNote }}
         </p>
       </section>
 
@@ -744,6 +744,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return restartLayout(this.canControlHost)
   }
 
+  get restartNote (): string {
+    return this.checksItself ? RESTART_WORDS.noteAsks : RESTART_WORDS.noteTells
+  }
+
   /** Requests go through muon-link: Bluetooth, the relay, or the encrypted route on this network. */
   get viaLink (): boolean {
     return isTransportApiUrl(this.$store.state.config?.apiUrl)
@@ -835,36 +839,27 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         isUp: () => this.socketConnected && this.klippyReady,
         failure: () => this.klippyFailure
       })
-    } else if (id === 'computer' && this.restartWay === 'ask') {
-      await this.restartPrinter()
     } else if (id === 'computer') {
-      if (!(await this.ask('This page loses touch with it for a minute or two, then reconnects by itself.', `Restart ${this.printerName}'s computer?`, 'Restart'))) return
-      if (this.refusal(id)) return
-      this.hostReboot()
-      this.track(id, {
-        running: 'Restarting the computer…',
-        back: `${this.printerName} is back`,
-        failed: `${this.printerName} didn't come back`,
-        eta: 120,
-        timeout: 300,
-        needsDown: true,
-        isUp: () => this.socketConnected
-      })
+      await this.restartPrinter()
     } else {
       await this.shutDown()
     }
   }
 
-  /** KAN-13065: the printer decides whether it restarts now, and says why not. */
+  /** KAN-13065: the printer decides whether it restarts now, and says why not. An older one is told, as before. */
   async restartPrinter () {
-    if (!(await this.ask('This page loses touch with it for a minute or two, then reconnects by itself.', `Restart ${this.printerName}?`, 'Restart'))) return
+    if (!(await this.ask(RESTART_WORDS.confirm, `Restart ${this.printerName}?`, 'Restart'))) return
     if (this.refusal('computer') || this.rowBusy('computer')) return
     const say = (phase: RowRun['phase'], title: string, line: string) => {
       this.$set(this.runs, 'computer', { phase, title, line, startedAt: Date.now() })
     }
-    say('running', RESTART_WORDS.asking, '')
-    const answer = await askForRestart(this.viaLink, this.$httpClient)
-    if (answer.kind === 'refused') return say('failed', RESTART_WORDS.refused, answer.message)
+    if (this.restartWay === 'ask') {
+      say('running', RESTART_WORDS.asking, '')
+      const answer = await askForRestart(this.viaLink, this.$httpClient)
+      if (answer.kind === 'refused') return say('failed', RESTART_WORDS.refused, answer.message)
+    } else {
+      this.hostReboot()
+    }
     this.track('computer', {
       running: RESTART_WORDS.running,
       runningLine: RESTART_WORDS.runningLine,

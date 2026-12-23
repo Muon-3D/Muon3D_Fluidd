@@ -46,20 +46,41 @@ const PRINTING = {
   virtual_sdcard: { is_active: true, progress: 0.44, file_path: 'M1_bracket.gcode' }
 }
 
+/** The two Klipper restarts are under Advanced (KAN-13065). */
+const advanced = (page: import('@playwright/test').Page) => page.getByTestId('system-restart-advanced').click()
+/** One of them, opened if it has to be. */
+const klipperRow = (page: import('@playwright/test').Page, tid: string) => ({
+  async click () {
+    if (await page.getByTestId(tid).count() === 0) await advanced(page)
+    await page.getByTestId(tid).click()
+  }
+})
+
 const dialog = (page: import('@playwright/test').Page) => page.getByRole('dialog').last()
 const ok = (page: import('@playwright/test').Page) => page.getByRole('dialog').getByTestId('confirm-ok').last().click()
 const cancel = (page: import('@playwright/test').Page) => page.getByRole('dialog').getByTestId('confirm-cancel').last().click()
 
 test.describe('System', () => {
-  test('is tiles: four restart rows mildest first, the host, the load, the boards, programs with a ··· menu, and the logs', async ({ page, open }) => {
+  test('is tiles: Restart and Shut down with the Klipper restarts under Advanced, the host, the load, the boards, programs with a ··· menu, and the logs', async ({ page, open }) => {
     await system(page)
     await open('/system')
     await expect(page.getByTestId('system-page')).toBeVisible()
     await expect(page.getByTestId('system-summary')).toContainText('1 service stopped')
 
     const rows = page.getByTestId('system-restart').locator('[data-row]')
-    await expect(rows).toHaveCount(4)
-    expect(await rows.evaluateAll(els => els.map(e => e.getAttribute('data-row')))).toEqual(['klipper', 'boards', 'computer', 'shutdown'])
+    const ids = () => rows.evaluateAll(els => els.map(e => e.getAttribute('data-row')))
+    await expect(rows).toHaveCount(2)
+    expect(await ids()).toEqual(['computer', 'shutdown'])
+    await expect(page.getByTestId('system-restart-advanced')).toHaveAttribute('aria-expanded', 'false')
+    await advanced(page)
+    await expect(page.getByTestId('system-restart-advanced')).toHaveAttribute('aria-expanded', 'true')
+    expect(await ids()).toEqual(['computer', 'shutdown', 'klipper', 'boards'])
+    // On the screen the Klipper rows come below the row that opened them.
+    const top = async (tid: string) => (await page.getByTestId(tid).boundingBox())!.y
+    expect(await top('system-shutdown')).toBeLessThan(await top('system-restart-advanced'))
+    expect(await top('system-restart-advanced')).toBeLessThan(await top('system-restart-klipper'))
+    // The emergency stop is in the printer's menu, not here.
+    await expect(page.getByTestId('system-page').getByRole('button', { name: /emergency|^stop$/i })).toHaveCount(0)
     // Shut down is the only red one.
     await expect(page.getByTestId('system-shutdown')).toHaveClass(/cbtn--danger/)
     for (const id of ['system-restart-klipper', 'system-firmware-restart', 'system-reboot']) await expect(page.getByTestId(id)).not.toHaveClass(/cbtn--danger/)
@@ -106,7 +127,7 @@ test.describe('System', () => {
   test('Restart Klipper runs at once when idle: a progress line, then it is back', async ({ page, open }) => {
     const printer = await system(page)
     await open('/system')
-    await page.getByTestId('system-restart-klipper').click()
+    await klipperRow(page, 'system-restart-klipper').click()
     const run = page.getByTestId('system-run-klipper')
     await expect(run).toHaveAttribute('data-phase', 'running')
     await expect(run).toContainText('Restarting Klipper…')
@@ -122,7 +143,7 @@ test.describe('System', () => {
   test('a restart that fails says so, with the reason in Klipper\'s words', async ({ page, open }) => {
     const printer = await system(page)
     await open('/system')
-    await page.getByTestId('system-restart-klipper').click()
+    await klipperRow(page, 'system-restart-klipper').click()
     await expect.poll(() => sent(printer)).toEqual(['printer.restart'])
     printer.state.results['server.info'] = { klippy_state: 'error' }
     printer.state.results['printer.info'] = { state: 'error', state_message: "MCU 'mcu' shutdown: Timer too close" }
@@ -136,18 +157,20 @@ test.describe('System', () => {
   test('Restart Klipper and the boards sends a firmware restart, with its own progress line', async ({ page, open }) => {
     const printer = await system(page)
     await open('/system')
-    await page.getByTestId('system-firmware-restart').click()
+    await klipperRow(page, 'system-firmware-restart').click()
     await expect(page.getByTestId('system-run-boards')).toContainText('Restarting Klipper and the boards…')
     await expect.poll(() => sent(printer)).toEqual(['printer.firmware_restart'])
     printer.notify('notify_klippy_disconnected')
     await expect(page.getByTestId('system-run-boards')).toHaveAttribute('data-phase', 'back', { timeout: 15_000 })
   })
 
-  test('Restart the computer asks, shows progress while the page is cut off, and the page comes back', async ({ page, open }) => {
+  test('Restart asks, says how long and what if not, shows progress while the page is cut off, and the page comes back', async ({ page, open }) => {
     const printer = await system(page)
     await open('/system')
     await page.getByTestId('system-reboot').click()
-    await expect(page.getByRole('dialog', { name: /Restart .* computer\?/ })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: /^Restart .+\?$/ })).toBeVisible()
+    await expect(dialog(page)).toContainText('1 to 2 minutes')
+    await expect(dialog(page)).toContainText('switch it off and on at the printer')
     expect(sent(printer)).toEqual([])
     await cancel(page)
     expect(sent(printer)).toEqual([])
@@ -156,12 +179,13 @@ test.describe('System', () => {
     await ok(page)
     await expect.poll(() => sent(printer)).toEqual(['machine.reboot'])
     const run = page.getByTestId('system-run-computer')
-    await expect(run).toContainText('Restarting the computer…')
+    await expect(run).toContainText('Restarting')
+    await expect(run).toContainText('Usually 1 to 2 minutes')
     await printer.offline()
     await page.waitForTimeout(1500)
     printer.online()
     await expect(run).toHaveAttribute('data-phase', 'back', { timeout: 60_000 })
-    await expect(run).toContainText('is back')
+    await expect(run).toContainText('Back')
   })
 
   test.describe('a printer that checks itself before it restarts (KAN-13065)', () => {
@@ -256,14 +280,14 @@ test.describe('System', () => {
       await expect(run).toHaveAttribute('data-phase', 'running')
       await page.clock.runFor(110_000)
       await expect(run).toContainText('Not back yet')
-      await expect(run).toContainText('Switch the printer off and on')
+      await expect(run).toContainText('switch it off and on at the printer')
       printer.online()
       await page.clock.runFor(60_000)
       await expect(run).toHaveAttribute('data-phase', 'back')
     })
   })
 
-  test('while printing, Restart the computer and Shut down are refused in plain words', async ({ page, open }) => {
+  test('while printing, Restart and Shut down are refused in plain words', async ({ page, open }) => {
     const printer = await system(page, PRINTING)
     await open('/system')
     await expect(page.getByTestId('system-reboot')).toBeDisabled()
@@ -277,7 +301,7 @@ test.describe('System', () => {
   test('while printing, Restart Klipper asks "Stop print and restart" and says where the print stops', async ({ page, open }) => {
     const printer = await system(page, PRINTING)
     await open('/system')
-    await page.getByTestId('system-restart-klipper').click()
+    await klipperRow(page, 'system-restart-klipper').click()
     await expect(page.getByRole('dialog', { name: 'Restart Klipper during the print?' })).toBeVisible()
     await expect(dialog(page)).toContainText("M1_bracket stops at 44% and can't be resumed")
     await expect(dialog(page).getByTestId('confirm-ok')).toHaveText('Stop print and restart')
@@ -285,7 +309,7 @@ test.describe('System', () => {
     await cancel(page)
     expect(sent(printer)).toEqual([])
 
-    await page.getByTestId('system-restart-klipper').click()
+    await klipperRow(page, 'system-restart-klipper').click()
     await ok(page)
     await expect.poll(() => sent(printer)).toEqual(['printer.restart'])
   })
@@ -356,6 +380,7 @@ test.describe('System', () => {
   test('buttons are v3 pills: 40px on a desktop, 44px tap targets on a phone', async ({ page, open, isMobile }) => {
     await system(page)
     await open('/system')
+    await advanced(page)
     for (const id of ['system-restart-klipper', 'system-shutdown', 'system-svc-menu-klipper']) {
       const box = await page.getByTestId(id).boundingBox()
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(isMobile ? 44 : 32)
@@ -786,7 +811,7 @@ test.describe('System: power devices, Klipper and activity', () => {
     const printer = await withDevice(page)
     await open('/system')
     expect(printer.called('printer.restart')).toEqual([])
-    await page.getByTestId('system-restart-klipper').click()
+    await klipperRow(page, 'system-restart-klipper').click()
     await expect.poll(() => printer.called('printer.restart').length).toBe(1)
     expect(printer.called('printer.firmware_restart')).toEqual([])
   })
@@ -794,7 +819,7 @@ test.describe('System: power devices, Klipper and activity', () => {
   test('Restart the firmware sends its one call', async ({ page, open }) => {
     const printer = await withDevice(page)
     await open('/system')
-    await page.getByTestId('system-firmware-restart').click()
+    await klipperRow(page, 'system-firmware-restart').click()
     await expect.poll(() => printer.called('printer.firmware_restart').length).toBe(1)
     expect(printer.called('printer.restart')).toEqual([])
   })

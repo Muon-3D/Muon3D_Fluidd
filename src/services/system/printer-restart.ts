@@ -89,18 +89,24 @@ export const askForShutdown = (http: Http): Promise<RestartAnswer> => ask(SHUTDO
 /** The hot end was cool enough for Control and not yet for the printer, which knows its heat sink: ask again after this. */
 export const COOLING_AGAIN_MS = 20_000
 
-/** The words of the progress line, from the request to the end. */
+/**
+ * The words, from the question to the end. The person may be far away: they
+ * say what happens, how long it takes, and what to do if it doesn't come back.
+ */
 export const RESTART_WORDS = {
+  confirm: "Everything on it restarts. It is away for 1 to 2 minutes and comes back by itself; this page waits for it. If it isn't back after 5 minutes, somebody has to switch it off and on at the printer.",
+  noteAsks: 'Restart and Shut down work only while the printer is at rest: not while it prints, moves, heats, updates or is still hot. A Klipper restart during a print asks first and says that the print will stop.',
+  noteTells: 'Restart and Shut down are refused while printing. A Klipper restart during a print asks first and says that the print will stop.',
   asking: 'Asking the printer…',
   running: 'Restarting',
-  runningLine: 'Usually 1 to 2 minutes. This page reconnects by itself.',
+  runningLine: 'Usually 1 to 2 minutes. This page waits for it.',
   back: 'Back',
   refused: 'Not restarted',
   notOff: 'Not switched off',
   notStarted: "The printer didn't restart",
-  notStartedLine: 'It is still on and works as before. Try again.',
+  notStartedLine: 'It is still on and works as before. Try again, or switch it off and on at the printer.',
   notBack: 'Not back yet',
-  notBackLine: 'Switch the printer off and on. This page keeps looking for it.'
+  notBackLine: 'It has been away for 5 minutes. Somebody has to switch it off and on at the printer. This page keeps looking for it.'
 }
 /** Still connected this long after its yes: it did not restart. The printer itself gives up after 45 s. */
 export const NOT_STARTED_AFTER_S = 90

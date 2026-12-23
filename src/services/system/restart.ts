@@ -1,7 +1,7 @@
 /**
- * System › Restart or stop (KAN-1726, KAN-1972): the four rows, mildest
- * first, what each says while it runs, and when one is refused. Pure, so
- * the page and its tests share the words.
+ * System › Restart or stop (KAN-1726, KAN-1972, KAN-13065): the rows, what
+ * each says while it runs, and when one is refused. Pure, so the page and its
+ * tests share the words. Asking the printer is in `printer-restart.ts`.
  */
 import Vue from 'vue'
 import { HOT_C } from '@/services/updates/policy'
@@ -21,30 +21,21 @@ export interface RestartRow {
 export const RESTART_ROWS: RestartRow[] = [
   { id: 'klipper', title: 'Restart Klipper', line: "Reloads the printer's configuration. Back in about 10 s.", button: 'Restart', eta: 10 },
   { id: 'boards', title: 'Restart Klipper and the boards', line: 'After an error that says "firmware restart". Back in about 20 s.', button: 'Restart', eta: 20 },
-  { id: 'computer', title: 'Restart the computer', line: 'Everything restarts. This page reconnects by itself in 1–2 minutes.', button: 'Restart', eta: 120 },
-  { id: 'shutdown', title: 'Shut down', line: "It stays off until it's switched off and on at the printer.", button: 'Shut down…', eta: 0, danger: true }
+  { id: 'computer', title: 'Restart', line: 'The whole printer restarts. It is away for 1 to 2 minutes and comes back by itself.', button: 'Restart…', eta: 120 },
+  { id: 'shutdown', title: 'Shut down', line: 'It stays off until somebody switches it off and on at the printer.', button: 'Shut down…', eta: 0, danger: true }
 ]
-
-/**
- * How the rows are laid out. False: all four, mildest first, as they are now.
- * True: "Restart" and "Shut down", with the two Klipper restarts under
- * "Advanced". One line to change (KAN-13065).
- */
-export const KLIPPER_UNDER_ADVANCED = false
 
 export interface RestartLayout { main: RestartRow[], advanced: RestartRow[] }
 
-/** The rows this page offers, in order. `canControlHost` is false in a container, which has no computer to restart. */
-export function restartLayout (canControlHost: boolean, underAdvanced: boolean = KLIPPER_UNDER_ADVANCED): RestartLayout {
-  const isHost = (row: RestartRow) => row.id === 'computer' || row.id === 'shutdown'
-  const rows = RESTART_ROWS.filter(row => canControlHost || !isHost(row))
-  if (!underAdvanced || !canControlHost) return { main: rows, advanced: [] }
-  return {
-    main: rows.filter(isHost).map(row => row.id === 'computer'
-      ? { ...row, title: 'Restart', line: 'The whole printer restarts. Usually 1 to 2 minutes.' }
-      : row),
-    advanced: rows.filter(row => !isHost(row))
-  }
+/**
+ * The rows this page offers (Jack, 23 Dec 2026): Restart and Shut down, and
+ * under "Advanced" the two that restart only Klipper. In a container there is
+ * no computer to restart (`canControlHost`), so the Klipper rows are all there is.
+ */
+export function restartLayout (canControlHost: boolean): RestartLayout {
+  const advanced = RESTART_ROWS.filter(row => row.id === 'klipper' || row.id === 'boards')
+  if (!canControlHost) return { main: advanced, advanced: [] }
+  return { main: RESTART_ROWS.filter(row => !advanced.includes(row)), advanced }
 }
 
 /** Why the computer can't be restarted or shut down now; null when it can. */
