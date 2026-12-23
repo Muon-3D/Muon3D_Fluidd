@@ -118,6 +118,7 @@
           class="cbtn cbtn--primary setup-parts__go"
           data-tid="setup-parts-go"
           :disabled="!ready"
+          @pointerdown="onDown"
           @keydown="onGoKey"
           @click="onGo"
         >
@@ -152,8 +153,8 @@ import { SocketActions } from '@/api/socketActions'
 /** The keys that press a button. */
 const PRESS_KEYS = ['Enter', ' ']
 
-/** How long after a release its click may still come: on touch it follows later. */
-const CLICK_WAIT_MS = 500
+/** How long the button has been ready before a click with no press counts. */
+const SETTLE_MS = 500
 
 /** How long a waiting action stays on screen while the printer says nothing about its parts. */
 const GAP_MS = 3000
@@ -189,11 +190,10 @@ export default class SetupPartsDialog extends Vue {
   readonly pixels = Math.round(SIZE * (typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 3) : 1))
   readonly messages = SETUP_MESSAGES
 
-  /** The pointer and press keys held down now. */
-  pressed: string[] = []
-  /** The last press began before the button was ready: its click does not count. */
-  earlyPress = false
-  pressTimer = 0
+  /** When the button last became ready; 0 while it is not. */
+  readyAt = 0
+  /** `readyAt` as the last press on the button began; null once its click has come. */
+  press: number | null = null
   /** Holding the pop-up open over a short gap in the printer's report. */
   holding = false
   gapTimer = 0
@@ -340,32 +340,27 @@ export default class SetupPartsDialog extends Vue {
     if (this.holding) this.gapTimer = window.setTimeout(() => { this.holding = false }, GAP_MS)
   }
 
-  onPressStart (e: Event) {
-    const key = (e as KeyboardEvent).key
-    if (e.type === 'keydown' && (!PRESS_KEYS.includes(key) || (e as KeyboardEvent).repeat)) return
-    const id = e.type === 'keydown' ? key : 'pointer'
-    if (!this.pressed.includes(id)) this.pressed.push(id)
-    window.clearTimeout(this.pressTimer)
-    this.earlyPress = !this.ready
+  /** A press that begins on the button. */
+  onDown () {
+    this.press = this.readyAt
   }
 
-  onPressEnd (e: Event) {
-    const id = e.type === 'keyup' ? (e as KeyboardEvent).key : 'pointer'
-    this.pressed = this.pressed.filter(p => p !== id)
-    // Kept for this release's click; given up on if none comes.
-    window.clearTimeout(this.pressTimer)
-    if (!this.pressed.length) this.pressTimer = window.setTimeout(() => { this.earlyPress = false }, CLICK_WAIT_MS)
-  }
-
-  /** A key held down repeats: a repeat is not a press. */
   onGoKey (e: KeyboardEvent) {
-    if (e.repeat && PRESS_KEYS.includes(e.key)) e.preventDefault()
+    if (!PRESS_KEYS.includes(e.key)) return
+    // A key held down repeats: a repeat is not a press.
+    if (e.repeat) e.preventDefault()
+    else this.onDown()
   }
 
-  onGo () {
-    if (!this.earlyPress) return this.goAhead()
-    // Its one click has come. While still held, another may follow.
-    if (!this.pressed.length) this.earlyPress = false
+  /**
+   * A click counts when its press began on the button since it last became ready. A click with no press at all, as a
+   * screen reader sends it, counts once the button has been ready for a moment.
+   */
+  onGo (e: MouseEvent) {
+    const press = this.press
+    this.press = null
+    if (!this.readyAt) return
+    if (press === this.readyAt || (press === null && !e.detail && performance.now() - this.readyAt >= SETTLE_MS)) this.goAhead()
   }
 
   goAhead () {
@@ -407,9 +402,13 @@ export default class SetupPartsDialog extends Vue {
   }
 
   /** Asking, there is no picture to move. */
+  @Watch('ready', { immediate: true })
+  onReadyChange (ready: boolean) {
+    this.readyAt = ready ? performance.now() : 0
+  }
+
   @Watch('ready')
   onReady (ready: boolean) {
-    if (ready && this.pressed.length) this.earlyPress = true
     if (ready) this.stop()
     else if (this.open) this.$nextTick(() => this.start())
   }
@@ -425,18 +424,12 @@ export default class SetupPartsDialog extends Vue {
       this.reduced = this.media.matches
       this.media.addEventListener?.('change', this.onMotionPreference)
     }
-    // Captured on the window: a press counts from wherever it began.
-    for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, this.onPressStart, true)
-    for (const type of ['pointerup', 'pointercancel', 'keyup']) window.addEventListener(type, this.onPressEnd, true)
   }
 
   beforeDestroy () {
     this.stop()
-    window.clearTimeout(this.pressTimer)
     window.clearTimeout(this.gapTimer)
     this.media?.removeEventListener?.('change', this.onMotionPreference)
-    for (const type of ['pointerdown', 'keydown']) window.removeEventListener(type, this.onPressStart, true)
-    for (const type of ['pointerup', 'pointercancel', 'keyup']) window.removeEventListener(type, this.onPressEnd, true)
     // The pop-up is gone, so nothing could finish the request.
     clearPending()
   }

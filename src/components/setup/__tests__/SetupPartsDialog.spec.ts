@@ -101,7 +101,10 @@ describe('the question after a part is fitted', () => {
     })
     const button = () => wrapper.find('[data-tid="setup-parts-go"]').element as HTMLButtonElement
     const event = (target: EventTarget, type: string, init: KeyboardEventInit = {}) => {
-      const e = type.startsWith('key') ? new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init }) : new Event(type, { bubbles: true, cancelable: true })
+      // A click here is a pointer's (detail 1), unless it says otherwise.
+      const e = type.startsWith('key')
+        ? new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init })
+        : new MouseEvent(type === 'reader' ? 'click' : type, { bubbles: true, cancelable: true, detail: type === 'click' ? 1 : 0 })
       target.dispatchEvent(e)
       return e
     }
@@ -212,6 +215,45 @@ describe('the question after a part is fitted', () => {
     event(document.body, 'pointerdown')
     await wait(1000)
     expect((wrapper.vm as any).open).toBe(true)
+    await ready()
+    event(button(), 'pointerup')
+    event(button(), 'click')
+    expect(start).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('takes a screen reader\'s click only once the button has been ready for a moment', async () => {
+    const { wrapper, start, button, event, checks, ready } = await onPage()
+    await checks()
+    await ready()
+    event(button(), 'reader')
+    await wait(100)
+    event(button(), 'reader')
+    expect(start).not.toHaveBeenCalled()
+    await wait(500)
+    event(button(), 'reader')
+    expect(start).toHaveBeenCalledOnce()
+    wrapper.destroy()
+  })
+
+  it('never takes a late pointer click whose press began elsewhere', async () => {
+    const { wrapper, start, button, event, checks, ready } = await onPage()
+    await checks()
+    event(document.body, 'pointerdown')
+    await ready()
+    await wait(700)
+    event(button(), 'click')
+    expect(start).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('does not count a press from before the report dropped', async () => {
+    const { wrapper, state, start, button, event, checks, ready } = await onPage()
+    await checks()
+    await ready()
+    event(button(), 'pointerdown')
+    state.printer.printer.m1_machine = { gate: null, activity: 'idle' }
+    await Vue.nextTick()
     await ready()
     event(button(), 'pointerup')
     event(button(), 'click')
