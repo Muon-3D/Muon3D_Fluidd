@@ -17,7 +17,7 @@ import { panelStore, waits } from './panel-fixture'
 // KAN-13113: Shift+H and the command bar's Home all make Control's own press, with its checks.
 const send = vi.hoisted(() => vi.fn())
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerGcodeScript: send, serverFilesListRoot: vi.fn() } }))
-vi.mock('@/services/printer-pages', async original => ({ ...(await original<object>()), activeSlug: () => 'hazel-1234', isForeignSlug: () => false, knownPrinters: () => [] }))
+vi.mock('@/services/printer-pages', async original => ({ ...(await original<object>()), activeSlug: () => 'hazel-1234', isActiveSlug: (slug: string) => slug === 'hazel-1234', isForeignSlug: () => false, knownPrinters: () => [] }))
 
 type State = 'idle' | 'printing' | 'paused' | 'busy' | 'busy after a cancelled print' | 'not known yet'
 const STATUS: Record<State, [string, string]> = {
@@ -51,10 +51,11 @@ function viewer () {
   printerTransportBinding.remote = true
 }
 
-function pressKey (repeat = false) {
+function pressKey (repeat = false, route: { printer?: string, frame?: boolean } = { printer: 'hazel-1234' }) {
   const page = shallowMount(Vue.extend({
     mixins: [StateMixin],
     data: () => ({ enableKeyboardShortcuts: true, connection: { stale: false }, foreignPrinterRoute: false }),
+    computed: { connectedPrinterPage: () => (App as any).options.computed.connectedPrinterPage.get.call({ printerFrame: !!route.printer && route.frame !== false, $route: { params: route } }) },
     methods: { handleGoKey: () => false },
     render: h => h('div')
   }), { mocks: mocks() })
@@ -132,6 +133,16 @@ describe('Shift+H', () => {
     pressKey()
     expect(send).not.toHaveBeenCalled()
     expect(said).toEqual(['Connect to a printer you can control first.'])
+  })
+
+  it.each([
+    ['All printers', {}],
+    ['another printer that is still being opened', { printer: 'oak-5678' }],
+    ['a page that is no printer\'s', { printer: 'hazel-1234', frame: false }]
+  ])('does nothing on %s', (_, route) => {
+    pressKey(false, route)
+    expect(send).not.toHaveBeenCalled()
+    expect(said).toEqual([])
   })
 
   it('a press that waited too long for the printer says so', async () => {

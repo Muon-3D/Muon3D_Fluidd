@@ -385,6 +385,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return isForeignSlug(this.$route.params.printer)
   }
 
+  /** This page is one printer's, and that printer is the one the connection belongs to. */
+  get connectedPrinterPage (): boolean {
+    return this.printerFrame && isActiveSlug(this.$route.params.printer)
+  }
+
   get printerIndependentRoute (): boolean {
     return this.$route.meta?.printerIndependent === true
   }
@@ -1097,6 +1102,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       }
 
       case 'Shift+H':
+        // Only on a page of the printer that is connected: on All printers nobody sees which one would move.
+        if (!this.connectedPrinterPage) return
         event.preventDefault()
 
         // Held down, the key repeats: one press is one Home.

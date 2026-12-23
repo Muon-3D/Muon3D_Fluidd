@@ -1,14 +1,22 @@
 /** Shift+H is the same Home as the Control page's button, on every page (KAN-13113). */
-import { test, expect } from '../fixtures'
+import { test, expect, goToAllPrinters } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
 
-test('Shift+H homes an idle printer', async ({ page, open }) => {
+test.skip(({ isMobile }) => isMobile, 'no keyboard on a phone')
+
+test('Shift+H homes an idle printer from its own pages, and nothing from All printers', async ({ page, open }) => {
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await open('/system')
   await expect(async () => {
     await page.keyboard.press('Shift+H')
     expect(printer.gcode[0]).toBe('G28')
   }).toPass()
+  const sent = printer.gcode.length
+
+  await goToAllPrinters(page)
+  await page.keyboard.press('Shift+H')
+  await page.waitForTimeout(500)
+  expect(printer.gcode).toHaveLength(sent)
 })
 
 test('Shift+H while a print is paused sends nothing and says why', async ({ page, open }) => {
