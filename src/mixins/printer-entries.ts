@@ -56,7 +56,8 @@ import { allowPlain, plainAsked, plainChosen, wtTargetById } from '@/services/mu
 import { connectByAddress, directFailure, LNA_PREPROMPT, type DirectResult } from '@/services/muon-cloud/direct-address'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
 import { stopAsking } from '@/services/muon-cloud/secure-head-start'
-import { lnaSupported, noWayHereLine, stillTryingLine, waysIn, weakLine } from '@/services/muon-cloud/ways-in'
+import { lnaSupported, lateLine, noWayHereLine, stillTryingLine, waysIn } from '@/services/muon-cloud/ways-in'
+import { printerAnswered } from '@/services/muon-cloud/answered'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
 import { isOpenableAddr, localRoute, mdnsHostFromName, NOT_ON_NETWORK, type LocalRoute } from '@/services/muon-cloud/local-route'
 import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/muon-access/api'
@@ -957,7 +958,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         const last = await this.connectSlowName(e, name, idOf(e), slow)
         if (last.ok) return true
         if (localFailure(idOf(e), last.why === 'slow' ? 'late' : last.why) === 'weak') {
-          this.failRoute(e, 'local', weakLine(e.name), 'weak')
+          this.failRoute(e, 'local', lateLine(e.name, printerAnswered(idOf(e))), 'weak')
           return opened
         }
       }
@@ -983,7 +984,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // KAN-6283 (B): where this network blocks the secure name, or the browser won't let this page reach the printer, the
     // primary choice is the printer's own page on this network, opened only by this click, in a new tab.
     if (why === 'weak') {
-      line = weakLine(e.name)
+      line = lateLine(e.name, printerAnswered(idOf(e)))
       choices.push({ id: 'retry', label: 'Try again' })
     }
     const onNetwork = why === 'rebinding' || (why === 'blocked' && !!besideAddrs(idOf(e)).length)
@@ -1218,7 +1219,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (own) return own.line
         if (why === 'blocked') return LOCAL_ACCESS_BLOCKED
         if (why === 'rebinding') return REBINDING_LINE
-        if (why === 'weak') return weakLine(e.name)
+        if (why === 'weak') return lateLine(e.name, printerAnswered(id))
         return why === 'elsewhere' ? NOT_ON_YOUR_NETWORK : "Couldn't connect locally."
       }
       if (picked) {

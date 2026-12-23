@@ -27,7 +27,7 @@ import { localSession } from '@/services/muon-cloud/local-session'
 import { connectedByAddress, connectedByAnyAddress } from '@/services/muon-cloud/direct-address-state'
 import type { SecureReach } from '@/services/muon-cloud/secure-head-start'
 import { plainPage, plainWays } from '@/services/muon-cloud/known-addresses'
-import { lnaSupported, mdnsHostFromName, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
+import { isLateLine, lnaSupported, mdnsHostFromName, noWayHereLine, secureNameOnlyBrowser, stillTryingLine } from '@/services/muon-cloud/ways-in'
 import { beginOpen, endOpen, routeMode } from '@/services/muon-cloud/route-choice'
 import { hasSession } from '@/services/muon-cloud/api'
 import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor, NEARBY_WAIT_MS, nearbyKnown, refreshCloudNearby, type CloudNearbyPrinter } from '@/services/muon-cloud/discovery'
@@ -528,7 +528,7 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   const late = await secureAgain()
   if (late === 'stale') return late
   if (late === true) printerPagesState.notOpened = null
-  else if (printerPagesState.reason !== weakLine(instance.name)) {
+  else if (!isLateLine(printerPagesState.reason, instance.name)) {
     // The wait is over: its line goes.
     if (printerPagesState.notOpened?.trying) printerPagesState.notOpened = null
     if (stuck) sayNoWayHere(instance)
@@ -566,7 +566,7 @@ async function offerPlain (instance: InstanceConfig, reason: string | null): Pro
     if (reason) printerPagesState.notOpened = { slug: slugForInstance(instance), line: reason, page: null, ask: false }
     return
   }
-  const line = reason === weakLine(instance.name) ? reason : `${instance.name}'s secure address isn't answering on this network.`
+  const line = isLateLine(reason, instance.name) && reason ? reason : `${instance.name}'s secure address isn't answering on this network.`
   printerPagesState.reason = line
   const link = cloudState.printers.some(p => p.id === id) ? null : id
   printerPagesState.notOpened = { slug: slugForInstance(instance), line, page: null, ask: true, action: PLAIN_ACTION, link }
@@ -675,7 +675,7 @@ async function openOverSecureName (id: string | null | undefined, label: string,
   say(line)
   // A slow printer: the page says so, with Try again (KAN-9748).
   const page = pageRouter?.currentRoute?.params?.printer
-  if (line === weakLine(label) && page) printerPagesState.notOpened = { slug: page, line, page: null, ask: false }
+  if (isLateLine(line, label) && line && page) printerPagesState.notOpened = { slug: page, line, page: null, ask: false }
   return false
 }
 
