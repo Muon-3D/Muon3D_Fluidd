@@ -34,7 +34,7 @@ vi.mock('@/services/muon-cloud/state', () => ({
   heldConnection: m.held,
   accessForStop: m.access
 }))
-vi.mock('@/services/muon-cloud/discovery', () => ({ lanFetch: m.lanFetch, localNetworkPermission: m.permission }))
+vi.mock('@/services/muon-cloud/discovery', () => ({ discoveryState: { cloud: [] }, refreshCloudNearby: async () => {}, lanFetch: m.lanFetch, localNetworkPermission: m.permission }))
 vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: m.open }))
 vi.mock('@/services/muon-cloud/identity-check', () => ({ verifyLocalIdentity: m.identity }))
 vi.mock('@/services/muon-cloud/iroh', () => ({ postOnce: m.postOnce }))
@@ -127,7 +127,8 @@ describe('Muon3D and Bluetooth', () => {
     m.open.mockReturnValue(true)
     m.access.mockResolvedValue({ relay_url: 'https://relay.test' })
     m.postOnce.mockImplementation(async () => ok())
-    await expect(all(managed())).resolves.toEqual(['stopped', 'stopped'])
+    // The last way reads the nearby list again, and here it names no address (KAN-12781).
+    await expect(all(managed())).resolves.toEqual(['stopped', 'stopped', 'lost'])
     expect(m.held).toHaveBeenCalledWith('hazel')
     expect(fetch).toHaveBeenCalledWith(STOP, expect.objectContaining({ method: 'POST' }), undefined, undefined)
     expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'cloud', STOP, expect.anything(), undefined)
@@ -150,7 +151,7 @@ describe('Muon3D and Bluetooth', () => {
     m.held.mockReturnValue(new Promise(resolve => setTimeout(() => resolve({ fetch }), 5)))
     const sending = all(managed(), abort.signal)
     abort.abort()
-    await expect(sending).resolves.toEqual(['lost'])
+    await expect(sending).resolves.toEqual(['lost', 'lost'])
     expect(fetch).not.toHaveBeenCalled()
   })
 })
