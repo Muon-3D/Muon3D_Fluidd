@@ -39,10 +39,18 @@ const WHO_STANDS_MS = 1000
  */
 export type StopAnswer = 'stopped' | 'refused' | 'error' | 'lost'
 
+/** What a way says while it is still at work, for the notice's words to be true. */
+export interface StopReport {
+  /** The stop is leaving this device: from now on nobody may say it did not reach the printer. */
+  sent: () => void;
+  /** The printer has answered that it will not take it, though the way has more to try. */
+  refused: () => void;
+}
+
 /** One way to the printer besides the open socket. */
 export interface StopWay {
   /** Must send nothing once `signal` has aborted. */
-  send: (signal: AbortSignal) => Promise<StopAnswer>;
+  send: (signal: AbortSignal, report?: StopReport) => Promise<StopAnswer>;
   /**
    * Set when it reaches whatever printer has this address now. That may be another one (KAN-9809), so an answer counts only
    * once it is known who gave it. The other ways reach a printer by its own key, which no other printer has.
@@ -167,6 +175,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     let othersOut = false
     /** The printer answered some way, and did not stop. */
     let answered = false
+    /** It has left on some way, answered or not. */
+    let sentAny = false
     /** The connection that last took the stop, when, and whether it has answered. */
     let carrier: unknown = null
     let carriedAt = 0
@@ -265,6 +275,16 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       return elsewhere.has(now.apiUrl) || (target.moved && now.apiUrl === target.apiUrl) ? null : now
     }
 
+    const noteSent = () => {
+      sentAny = true
+      if (shown === press && stopState.phase === 'failed' && stopState.why === 'unreachable') stopState.why = 'unconfirmed'
+    }
+    /** Said as soon as the answer is in: another way may still stop it, and then the notice says so. */
+    const noteRefused = () => {
+      answered = true
+      if (!done && !other && shown === press) show('failed', press.target, null, 'refused', !over)
+    }
+
     const overSocket = (apiUrl: string) => {
       const connection = Vue.$socket?.connection ?? null
       if (connection?.readyState === PRINTER_SOCKET_OPEN) {
@@ -272,6 +292,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         carriedAt = Date.now()
         carrierDone = false
         carrierManaged = isTransportApiUrl(apiUrl)
+        noteSent()
       }
       const address = isTransportApiUrl(apiUrl) ? undefined : apiUrl
       Promise.resolve(SocketActions.printerEmergencyStop()).then(answer => {
@@ -288,13 +309,17 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       while (!abort.signal.aborted && !(way.address && elsewhere.has(way.address))) {
         // Over, though not yet expired (the socket is having its moment): nothing more is sent.
         if (over) return
-        const sending = way.send(abort.signal).catch((): StopAnswer => 'lost')
+        const sending = way.send(abort.signal, { sent: noteSent, refused: noteRefused }).catch((): StopAnswer => 'lost')
         if (way.address) whoIsAt(way.address)
         const answer = await sending
         if (answer === 'stopped') return took(way.address)
         if (answer !== 'lost') answered = true
         // Its answer to this caller: asking the same way again does not change it.
-        if (answer === 'refused') return
+        if (answer === 'refused') {
+          // Another printer at that address refusing says nothing about this one.
+          if (!way.address || (await whoIsAt(way.address)).who !== 'other') noteRefused()
+          return
+        }
         await new Promise(resolve => setTimeout(resolve, wait))
         await settling
         wait = Math.min(MAX_RETRY_MS, wait * 2)
@@ -312,7 +337,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const fail = (trying: boolean) => {
       // Read and put away already: giving up on it is no news.
       if (shown !== press || (!trying && stopState.phase !== 'failed')) return
-      show('failed', press.target, other, other ? 'elsewhere' : answered ? 'refused' : carrier ? 'unconfirmed' : 'unreachable', trying)
+      show('failed', press.target, other, other ? 'elsewhere' : answered ? 'refused' : carrier || sentAny ? 'unconfirmed' : 'unreachable', trying)
     }
 
     live.add(press)

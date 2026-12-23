@@ -61,7 +61,8 @@ async function bare (apiUrl: string, signal: AbortSignal): Promise<StopAnswer> {
 }
 
 function atItsAddress (target: StopTarget): Send {
-  return async signal => {
+  return async (signal, report) => {
+    report?.sent()
     if (target.store && httpClientActions.defaults.baseURL === target.apiUrl && !printerTransportBinding.remote) {
       let answer = await overOpenClient(signal, true)
       // The sign-in may only have run out: once more, with a fresh one.
@@ -74,26 +75,30 @@ function atItsAddress (target: StopTarget): Send {
 
 /** The managed connection Control already holds to it, over Bluetooth or Muon3D, whichever it is on. */
 function overHeld (id: string): Send {
-  return async signal => {
+  return async (signal, report) => {
     const transport = await heldConnection(id)
     if (!transport || signal.aborted) return 'lost'
+    report?.sent()
     return readResponse(await transport.fetch(STOP_PATH, { method: 'POST', signal }))
   }
 }
 
 /** A connection of its own through Muon3D: the held one may be on Bluetooth, dead, or waiting out its backoff. */
 function overMuon3d (id: string): Send {
-  return async signal => {
+  return async (signal, report) => {
     const grant = await accessForStop(id, signal)
+    report?.sent()
     return readResponse(await postOnce(grant.relay_url, id, 'cloud', STOP_PATH, signal))
   }
 }
 
 /** The WebTransport session Control holds to it (KAN-9628). */
 function overHeldLan (id: string): Send {
-  return async signal => {
+  return async (signal, report) => {
     const transport = heldLanSession(id)
     if (!transport || signal.aborted) return 'lost'
+    // With its session down nothing leaves until a new one is up.
+    if ((transport as { live?: boolean }).live !== false) report?.sent()
     return readResponse(await transport.fetch(STOP_PATH, { method: 'POST', signal }))
   }
 }
@@ -111,7 +116,7 @@ const STOP_DIAL_GAPS_MS = [500, 1000, 2000]
  * few and spaced, one at a time on each path of each address, and counted: the stop's path first.
  */
 function overNewLan (id: string): Send {
-  return async signal => {
+  return async (signal, report) => {
     const target = wtTargetById(id)
     // A stop raises no browser question: the other ways go at once all the same.
     if (!target || ['prompt', 'denied'].includes(await localNetworkPermission())) return 'lost'
@@ -131,6 +136,7 @@ function overNewLan (id: string): Send {
       try {
         if (signal.aborted || done) return 'lost'
         signal.addEventListener('abort', hangUp, { once: true })
+        report?.sent()
         return await readResponse(await session.fetch(STOP_PATH, { method: 'POST', signal }))
       } catch {
         return 'lost'
@@ -155,6 +161,7 @@ function overNewLan (id: string): Send {
         }
         if (answer === 'refused') {
           refused = true
+          report?.refused()
           return
         }
       }
@@ -185,9 +192,11 @@ function offersLan (id: string): boolean {
 
 /** The Bluetooth link that stays up beside another route (KAN-10442). The link is kept by, and dialled to, this id's key. */
 function overBackgroundBluetooth (id: string): Send {
-  return async signal => backgroundBluetoothFor(id) && cloudState.config
-    ? readResponse(await postOnce(cloudState.config.relay_url, id, 'bluetooth', STOP_PATH, signal))
-    : 'lost'
+  return async (signal, report) => {
+    if (!backgroundBluetoothFor(id) || !cloudState.config) return 'lost'
+    report?.sent()
+    return readResponse(await postOnce(cloudState.config.relay_url, id, 'bluetooth', STOP_PATH, signal))
+  }
 }
 
 /**
@@ -195,10 +204,11 @@ function overBackgroundBluetooth (id: string): Send {
  * one that says nothing. Not tried where the browser would block it or ask the person first.
  */
 function atOtherAddress (id: string, apiUrl: string): Send {
-  return async signal => {
+  return async (signal, report) => {
     if (location.protocol === 'https:' && !/^https:/i.test(apiUrl) && await localNetworkPermission() !== 'granted') return 'lost'
     const who = await verifyLocalIdentity(apiUrl, [id], WHO_MS)
     if (who.verdict !== 'match' || signal.aborted) return 'lost'
+    report?.sent()
     return bare(apiUrl, signal)
   }
 }

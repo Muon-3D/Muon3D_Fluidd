@@ -405,3 +405,39 @@ describe('pressing again', () => {
     await expect(again).resolves.toBe('stopped')
   })
 })
+
+describe('the three sentences of a failed stop', () => {
+  const target = { id: 'p1', apiUrl: '', name: 'Elm', store: null }
+  const only = (send: StopWay['send']) => useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => null, whoIsAt: async () => ({ who: 'this' as const }), ways: () => [{ send }] })
+
+  it('did NOT reach: only when nothing was ever sent', async () => {
+    only(async () => 'lost')
+    sendStop(target)
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable' })
+  })
+
+  it('NOT confirmed: once it was sent and nothing came back, also when it left only after the notice', async () => {
+    only(async (_signal, report) => { report!.sent(); return new Promise(() => {}) })
+    sendStop(target)
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed' })
+
+    only(async (_signal, report) => { setTimeout(report!.sent, FAIL_AFTER_MS + 500); return new Promise(() => {}) })
+    sendStop(target)
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    expect(stopState.why).toBe('unreachable')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(stopState.why).toBe('unconfirmed')
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+  })
+
+  it('did not take the stop: as soon as the refusal is in, while a way is still trying', async () => {
+    only(async (_signal, report) => { report!.sent(); report!.refused(); return new Promise(() => {}) })
+    sendStop(target)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused', trying: true })
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ why: 'refused', trying: false })
+  })
+})

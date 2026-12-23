@@ -104,6 +104,11 @@ export class WebTransportPrinterTransport implements PrinterTransport {
     return transport
   }
 
+  /** Whether a session is up. */
+  get live (): boolean {
+    return !!this.relay && !this.relay.closed
+  }
+
   /** Whether a session is being dialled. */
   get pending (): boolean {
     return !!this.dialling
