@@ -24,8 +24,11 @@ const go = (page: Page, to: string) => page.evaluate(async to => {
   await router.push(to)
 }, to)
 
-/** Opens Maple as a guest does: muon-link refuses it the Owner-only pairing read, so its level decides. */
-async function openMaple (page: Page, before: Fake) {
+/**
+ * Opens Maple as a guest does: muon-link refuses it the Owner-only pairing read, so its level decides. Returns the
+ * printer's address in Control.
+ */
+async function openMaple (page: Page, before: Fake): Promise<string> {
   await useNearbyPrinters(page, MAPLE, { advertise: true, ownerOnly: 'after-160' })
   await page.addInitScript(before => { const { network, ...rest } = before; Object.assign((window as any).__e2ePair, rest); Object.assign((window as any).__e2ePair.network, network ?? {}) }, before)
   await page.goto('/')
@@ -34,19 +37,20 @@ async function openMaple (page: Page, before: Fake) {
   await setPairingGate(page, true)
   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
   await page.getByRole('button', { name: 'Pair over Bluetooth', exact: true }).click()
-  await expect(page).toHaveURL(/\/maple-e5ca(\/|$)/, { timeout: 30_000 })
+  await expect(page).toHaveURL(/maple-e5ca(\/|$)/, { timeout: 30_000 })
   await expect.poll(() => page.evaluate(async id => {
     const { remoteRouteLabel } = await import(/* @vite-ignore */ /* eslint-disable-line import/no-absolute-path */ '/src/services/muon-ble/link.ts')
     return remoteRouteLabel(id)
   }, MAPLE.id), { timeout: 30_000 }).toBe('Via Bluetooth')
+  return `/${new URL(page.url()).pathname.split('/')[1]}`
 }
 
 const connects = async (page: Page) => (await pairEvents(page)).filter(e => e.startsWith('connect ')).length
 
 test('a printer that does not know its level yet: checking, then every right, on the same connection', async ({ page }) => {
-  await openMaple(page, { level: 'starting' })
-  await go(page, '/maple-e5ca/jobs')
-  await go(page, '/maple-e5ca/control')
+  const printer = await openMaple(page, { level: 'starting' })
+  await go(page, `${printer}/jobs`)
+  await go(page, `${printer}/control`)
   const locked = page.getByText(CHECKING)
   await expect(locked.first()).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('body')).not.toContainText('Connect to a printer you can control first')
@@ -56,14 +60,14 @@ test('a printer that does not know its level yet: checking, then every right, on
 
   await fake(page, s => { s.level = 0 })
   await expect(locked).toHaveCount(0, { timeout: 20_000 })
-  await go(page, '/maple-e5ca/jobs')
+  await go(page, `${printer}/jobs`)
   await expect(page.getByTestId('jobs-upload')).toBeEnabled()
   expect(await connects(page)).toBe(before)
 })
 
 test('closing the printer takes the rights at once, opening it brings them back, with no reconnect', async ({ page }) => {
-  await openMaple(page, { level: 0 })
-  await go(page, '/maple-e5ca/jobs')
+  const printer = await openMaple(page, { level: 0 })
+  await go(page, `${printer}/jobs`)
   await expect(page.getByTestId('jobs-upload')).toBeEnabled({ timeout: 30_000 })
   const before = await connects(page)
   await fake(page, s => s.sayLevel(1))
@@ -87,10 +91,9 @@ test('a printer another device is connected to: says that, by its name, and not 
   await expect(failed).not.toContainText('closer')
 })
 
-test('the Wi-Fi page says the network the printer is on while it still scans, and calls the printer Maple', async ({ page }) => {
-  await openMaple(page, { level: 0, network: { scanning: true, saved: [{ name: 'Workshop', device: 'wlan0' }, { name: 'Cafe', device: null }] } })
-  await expect(page.locator('body')).not.toContainText('muon-m1-maple-e5ca')
-  await go(page, '/maple-e5ca/wifi')
+test('the Wi-Fi page says the network the printer is on while it still scans', async ({ page }) => {
+  const printer = await openMaple(page, { level: 0, network: { scanning: true, saved: [{ name: 'Workshop', device: 'wlan0' }, { name: 'Cafe', device: null }] } })
+  await go(page, `${printer}/wifi`)
   const box = page.getByTestId('wifi-box')
   await expect(box.getByTestId('wifi-connected-name')).toHaveText('Workshop')
   await expect(box.getByTestId('wifi-pill')).toHaveText('Online')
@@ -98,4 +101,10 @@ test('the Wi-Fi page says the network the printer is on while it still scans, an
   await fake(page, s => { s.network.scanning = false; s.network.finishScan() })
   await expect(box.locator('[data-ssid="Cafe"]')).toBeVisible()
   await expect(box.getByTestId('wifi-connected-name')).toHaveText('Workshop')
+})
+
+test('a printer is called Maple, never by its Bluetooth name', async ({ page }) => {
+  expect(await openMaple(page, { level: 0 })).toBe('/maple-e5ca')
+  await expect(page.locator('body')).toContainText('Maple')
+  await expect(page.locator('body')).not.toContainText(/muon-m1/i)
 })
