@@ -14,7 +14,6 @@
  * printer advertises the same name its screen shows (`walnut-8987` is
  * "Walnut · 8987", ADR 0032 D6).
  */
-import { knownAddresses } from './known-addresses'
 import type { CloudPrinter } from './api'
 import { lanLinkAvailability, nearbyHost, sameLanPrinter, sameNamedPrinter, type CloudNearbyPrinter, type LanPrinter } from './discovery'
 import { isPrinter, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -59,6 +58,9 @@ export interface SearchSources {
   account: CloudPrinter[];
   /** The account's printers, where `account` is left empty because they are already listed. */
   owners?: CloudPrinter[];
+  /** The service's whole nearby list and everything found here, where `cloud` and `found` are cut to what is not yet shown. */
+  listed?: CloudNearbyPrinter[];
+  answering?: LanPrinter[];
   email: string | null;
 }
 
@@ -91,14 +93,22 @@ function nearbyNote (p: NearbyPrinter, what: string | null): string {
 }
 
 /**
- * KAN-12833: whether a printer found on this network is one of the account's: by the id it reports, and for one that
- * reports none, by an address this browser learned for one of the account's printers.
+ * KAN-12833: whether a printer found on this network is one of the account's: by the id it reports. For one that
+ * reports none, only where the service lists one of the account's printers at its address now, lists no other there, and
+ * nothing else there answers with an id. Otherwise nothing is claimed.
  */
-export function inAccountList (lan: { endpointId?: string | null, host: string }, account: ReadonlyArray<{ id: string }>): boolean {
-  const id = lan.endpointId?.toLowerCase()
-  if (id) return account.some(p => p.id.toLowerCase() === id)
+export function inAccountList (
+  lan: { endpointId?: string | null, host: string },
+  account: ReadonlyArray<{ id: string }>,
+  listed: ReadonlyArray<{ printerId: string, localAddrs: ReadonlyArray<string> }> = [],
+  answering: ReadonlyArray<{ endpointId?: string | null, host: string }> = []
+): boolean {
+  const owns = (id: string) => account.some(p => p.id.toLowerCase() === id.toLowerCase())
+  if (lan.endpointId) return owns(lan.endpointId)
   const host = lan.host.toLowerCase()
-  return account.some(p => knownAddresses(p.id).includes(host))
+  const there = listed.filter(c => c.localAddrs.includes(host))
+  return there.length > 0 && there.every(c => owns(c.printerId)) &&
+    !answering.some(l => !!l.endpointId && l.host.toLowerCase() === host && !owns(l.endpointId))
 }
 
 export function searchRows (sources: SearchSources): SearchRow[] {
@@ -114,7 +124,7 @@ export function searchRows (sources: SearchSources): SearchRow[] {
     }
     const linked = l.link.phase === 'linked'
     // KAN-12833: by the printer's id in the account's own list. Its owner's email is hidden from the network.
-    const mine = linked && inAccountList(l, sources.owners ?? account)
+    const mine = linked && inAccountList(l, sources.owners ?? account, sources.listed ?? cloud, sources.answering ?? found)
     const { canShow, note } = lanLinkAvailability(l.link)
     rows.push({
       key: l.host,

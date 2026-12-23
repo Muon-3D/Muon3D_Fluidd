@@ -1,4 +1,5 @@
 import type { ManagedIrohRelay, PrinterSocket, PrinterTransport, UploadProgress } from './types'
+import { RequestExpired } from './types'
 
 /**
  * KAN-9628: a printer on this network reached over WebTransport, as a `PrinterTransport`.
@@ -103,6 +104,11 @@ export class WebTransportPrinterTransport implements PrinterTransport {
     return transport
   }
 
+  /** Whether a session is being dialled. */
+  get pending (): boolean {
+    return !!this.dialling
+  }
+
   get closed (): boolean {
     return this.ended
   }
@@ -112,6 +118,11 @@ export class WebTransportPrinterTransport implements PrinterTransport {
     if (stop) this.stops += 1
     try {
       const relay = await this.ensure()
+      // Given up while the session was dialled: nothing of it is sent.
+      if (init?.signal?.aborted && init.signal.reason instanceof RequestExpired) throw init.signal.reason
+      // KAN-12607: a request that must not arrive late takes the session with it, at once: what is queued on it goes too.
+      const expired = () => { if (init?.signal?.reason instanceof RequestExpired) this.drop(relay) }
+      init?.signal?.addEventListener('abort', expired)
       try {
         const response = await relay.fetch(path, init, progress && ((sent, total) => {
           this.heard = Date.now()
@@ -122,6 +133,8 @@ export class WebTransportPrinterTransport implements PrinterTransport {
       } catch (error) {
         this.noteFailure(relay, error)
         throw error
+      } finally {
+        init?.signal?.removeEventListener('abort', expired)
       }
     } finally {
       if (stop) this.stops -= 1

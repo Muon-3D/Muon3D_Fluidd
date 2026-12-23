@@ -254,11 +254,12 @@ export function cloudHealth (online: boolean, s: PrinterStatus | undefined, last
   return 'online'
 }
 
-function linkedFrom (lan: LanPrinter | undefined, email: string | null, owners: CloudPrinter[]): LinkedTo {
+function linkedFrom (lan: LanPrinter | undefined, src: DirectorySources): LinkedTo {
   if (!lan) return 'unknown'
   const { phase, account } = lan.link
+  const { email } = src
   // KAN-12833: a printer may keep its owner's email to itself; the account's own list still says which are theirs.
-  if (phase === 'linked') return inAccountList(lan, owners) || (account && email && account === email) ? 'mine' : 'other'
+  if (phase === 'linked') return inAccountList(lan, src.account, src.cloudNearby, src.found) || (account && email && account === email) ? 'mine' : 'other'
   if (phase === 'unlinked' || phase === 'code' || phase === 'failed') return 'none'
   return 'unknown'
 }
@@ -469,7 +470,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       host: lan?.host ?? null,
       active,
       // No LAN probe on the hosted page: the service's nearby list still says whether someone has linked it.
-      linkedTo: lan ? linkedFrom(lan, src.email, src.account) : cloudLinkedTo(src.cloudNearby, endpointId),
+      linkedTo: lan ? linkedFrom(lan, src) : cloudLinkedTo(src.cloudNearby, endpointId),
       saved: [s],
       lan,
       nearby,
@@ -496,6 +497,8 @@ export function printerDirectory (input: DirectorySources): Directory {
     // Account printers are listed already; Discovery shows only what is not.
     account: [],
     owners: src.account,
+    listed: src.cloudNearby,
+    answering: src.found,
     email: src.email
   })
   const found: DirectoryEntry[] = rows.map(row => {
@@ -517,7 +520,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       }
     }
     const linkedTo: LinkedTo = row.linked
-      ? (row.lan ? linkedFrom(row.lan, src.email, src.account) : 'other')
+      ? (row.lan ? linkedFrom(row.lan, src) : 'other')
       : row.lan || row.cloudId ? 'none' : 'unknown'
     return {
       key: `found:${row.key}`,
