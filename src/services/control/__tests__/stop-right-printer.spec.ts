@@ -343,13 +343,15 @@ describe('another printer now has the open address', () => {
     expect(stopState.phase).toBe('stopped')
   })
 
-  it('a printer that does not say who it is still counts: an old image gives no id', async () => {
+  it('a printer that does not say who it is still gets the stop, not said to be stopped from its address alone', async () => {
     delete w.at[HAZEL]
     w.socketOf = 'hazel'
     w.name = 'hazel'
+    w.frozen = new Set(['held', 'muon3d'])
     press()
     await run(50)
-    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel' })
+    expect(w.stops).toContain('hazel')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', sentTo: 'hazel.local', printerName: 'hazel' })
   })
 })
 

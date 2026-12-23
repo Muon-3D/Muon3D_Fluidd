@@ -15,6 +15,7 @@ import { headStatus } from '@/services/control/safe-move'
 import { clearPendingLoadedColour } from '@/services/control/loaded-colour'
 import { noteKlipperRefusal } from '@/services/control/hand-queue'
 import { resetGates } from '@/services/gates/state'
+import { askWhoTheSocketIs } from '@/services/control/emergency-stop'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 
 /** Background reads the page makes for itself; Owner-only for a guest, so "not available to you" and no toast. */
@@ -44,6 +45,7 @@ export const actions: ActionTree<SocketState, RootState> = {
     commit('setSocketOpen', payload)
     if (payload === true) {
       SocketActions.serverInfo()
+      askWhoTheSocketIs()
       SocketActions.identify({
         client_name: Globals.APP_NAME,
         version: `${import.meta.env.VERSION || '0.0.0'}-${import.meta.env.HASH || 'unknown'}`.trim(),
@@ -106,6 +108,8 @@ export const actions: ActionTree<SocketState, RootState> = {
     // Only where Moonraker has `muon_protection`: an older image floored
     // `/machine/update` outright, and its refusal is still worth a toast.
     const method: string | undefined = payload.__request__?.method
+    // A printer that cannot say who it is: an emergency stop then says it is not confirmed. No news before one.
+    if (method === 'server.muon.identity') return
     // muon-link's Owner-only policy refusing a read this person may not make (an Open printer's guest is no owner):
     // the feature is "not available to you", not an error. Nothing to toast, and nothing to ask the printer again.
     if (method && GUEST_UNAVAILABLE_METHODS.includes(method) && policyRefusedText(payload.message)) {

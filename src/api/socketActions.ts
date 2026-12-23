@@ -65,6 +65,10 @@ export const SocketActions = {
     )
   },
 
+  async serverMuonIdentity () {
+    return baseEmit('server.muon.identity', { dispatch: 'void' })
+  },
+
   async serverMuonGetProtection () {
     baseEmit(
       'server.muon.get_protection', {

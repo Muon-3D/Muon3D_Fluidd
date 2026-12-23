@@ -3,7 +3,8 @@
  * file editor, the printer's framed screen and the no-access screen all end in `sendStop`.
  *
  * A press ends in one of three ways the person can see (StopNotice.vue), and never in silence:
- * - stopped: the printer it was pressed for answered that it stopped. Another printer's answer never counts;
+ * - stopped: the printer it was pressed for answered that it stopped. From an address, only once it is known in this
+ *   press that it is that printer, or over a socket that said so when it opened (`askWhoTheSocketIs`);
  * - sending: on its way, for at most FAIL_AFTER_MS;
  * - failed: said loudly, with what to do now and a Try again that sends at once.
  *
@@ -101,7 +102,7 @@ export function useStopRoutes (other: StopRoutes | null) {
   routes = other
 }
 
-export type StopFailure = 'unreachable' | 'unconfirmed' | 'refused' | 'elsewhere'
+export type StopFailure = 'unreachable' | 'unconfirmed' | 'refused' | 'elsewhere' | 'unproven'
 
 /** What StopNotice shows. */
 export const stopState = Vue.observable({
@@ -111,8 +112,23 @@ export const stopState = Vue.observable({
   trying: false,
   why: null as StopFailure | null,
   /** Another printer, now at this one's address, took the stop: its name, or 'another printer'. */
-  otherPrinter: null as string | null
+  otherPrinter: null as string | null,
+  /** 'unproven': the address that took the stop without it being known which printer it is. */
+  sentTo: ''
 })
+
+/** Who each open socket said it is, asked over that socket. A new connection starts with nothing. */
+const socketSaid = new WeakMap<object, string>()
+
+/** Called each time the socket opens. A printer that cannot say stays unproven. */
+export function askWhoTheSocketIs () {
+  const connection = Vue.$socket?.connection
+  if (!connection) return
+  Promise.resolve(SocketActions.serverMuonIdentity()).then(answer => {
+    const id = (answer as { endpoint_id?: unknown } | undefined)?.endpoint_id
+    if (typeof id === 'string' && id.trim()) socketSaid.set(connection, id.trim().toLowerCase())
+  }, () => {})
+}
 
 export type StopOutcome = 'stopped' | 'failed'
 
@@ -207,6 +223,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     let socketStopped = false
     /** The socket the stop went on is Muon3D's. */
     let carrierManaged = false
+    /** An address that took the stop while it was not known which printer is there. */
+    let unproven = ''
     /** The addresses where another printer answered, and who took the stop there. */
     const elsewhere = new Set<string>()
     let other: string | null = null
@@ -281,13 +299,21 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     }
 
     /** A printer answered that it stopped. Over a way that goes by address, first: which printer? */
-    const took = async (address: string | undefined) => {
+    const took = async (address: string | undefined): Promise<void> => {
       if (!address) return confirmed()
       const asking = whoIsAt(address)
       settling = asking
       const found = await asking
       if (settling === asking) settling = null
-      if (found.who !== 'other') return confirmed()
+      if (found.who === 'this') return confirmed()
+      if (found.who === 'unknown') {
+        // Not confirmed: the other ways go on, and it is said unless something confirms it in this press.
+        unproven = address
+        stopState.sentTo = address.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+        otherWays()
+        if (!done && !other && shown === press && stopState.phase !== 'idle') show('failed', press.target, null, 'unproven', !over)
+        return
+      }
       const meant = target.savedName ?? target.name
       other = found.name && stopName(found.name) !== meant ? stopName(found.name) : 'another printer'
       press.target = { ...target, name: meant, moved: true }
@@ -307,6 +333,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const sends = () => tries.filter(t => t.left && !(t.address && elsewhere.has(t.address)))
     /** "Did not take the stop" only when the printer refused it and nothing else that left is still in doubt. */
     const verdict = (): StopFailure => {
+      if (unproven && !elsewhere.has(unproven)) return 'unproven'
       const out = sends()
       if (answered && !out.some(t => !t.refused || t.unanswered)) return 'refused'
       return out.length ? 'unconfirmed' : 'unreachable'
@@ -349,6 +376,11 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         if (carrier === connection) carrierDone = true
         if (answer === undefined) return otherWays()
         socketStopped = !address
+        // The socket that answered said who it is when it opened.
+        const said = connection ? socketSaid.get(connection) : undefined
+        if (said && said === target.id?.toLowerCase()) return confirmed()
+        // It said it is another one: who is at the address now says nothing about this answer.
+        if (said && target.id && address) return otherWays()
         took(address)
       }, error => {
         // A refusal is an answer; anything else leaves this send in doubt.
@@ -373,7 +405,11 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         }).catch((): StopAnswer => 'lost')
         if (way.address) whoIsAt(way.address)
         const answer = await sending
-        if (answer === 'stopped') return took(way.address)
+        if (answer === 'stopped') {
+          await took(way.address)
+          // Not known who took it: asked, and sent, again, so that proof can still come in this press.
+          if (done || over || !way.address || elsewhere.has(way.address)) return
+        }
         // Its answer to this caller: asking the same way again does not change it.
         if (answer === 'refused') {
           // Another printer at that address refusing says nothing about this one.
