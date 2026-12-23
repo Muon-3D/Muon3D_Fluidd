@@ -72,7 +72,8 @@ test.describe('signed in', () => {
     await ready(page)
     await expect(page.getByTestId('group-c')).toBeVisible()
     // Five columns at this width: a (4) and c (1) share the first row, b (2) starts the next.
-    const top = async (id: string) => (await page.getByTestId(`group-${id}`).boundingBox())!.y
+    // NaN while the groups are still moving into place: the poll reads again.
+    const top = async (id: string) => (await page.getByTestId(`group-${id}`).boundingBox())?.y ?? NaN
     await expect.poll(async () => await top('c') - await top('a')).toBe(0)
     // And their cards line up: a one-card group has no hint to wrap under its name.
     const card = async (id: string) => (await page.getByTestId(`group-${id}`).locator('[data-tid^="printer-tile-"]').first().boundingBox())!.y
