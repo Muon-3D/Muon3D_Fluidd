@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stopRoutes } from '../stop-ways'
+import { forgetSeen, noteAnotherThere, noteSeen } from '../connection-proof'
 import type { StopTarget } from '../emergency-stop'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -258,5 +259,51 @@ describe('after an open that broke off, with a printer the page could not start 
     deferred.opening = { id: 'alder', name: 'Alder' }
     expect(stopRoutes.pagePrinter()).toMatchObject({ id: 'alder', name: 'Alder' })
     ;(store.state.config as any).instances = []
+  })
+})
+
+describe('a silent or locked address the printer was seen at (KAN-13215)', () => {
+  const HERE = 'http://hazel.local'
+  const moved = () => target({ moved: true })
+  const press = () => {
+    const report = { sent: vi.fn(), refused: vi.fn(), unsure: vi.fn() }
+    const answers: unknown[] = []
+    for (const way of stopRoutes.ways(moved())) way.send(signal(), report).then(a => answers.push(a), () => {})
+    return { report, answers }
+  }
+  const stops = () => m.lanFetch.mock.calls.map(c => c[0])
+  /** Answers only when the question's own time is up. */
+  const silent = (verdict: string) => (_url: string, _ids: unknown, timeout: number) => new Promise(resolve => setTimeout(() => resolve({ verdict }), timeout))
+
+  beforeEach(() => { forgetSeen(); vi.useFakeTimers() })
+  afterEach(() => vi.useRealTimers())
+
+  it.each(['unknown', 'refused'])('gets the stop within 1.5 s, never counted as stopped (%s)', async verdict => {
+    noteSeen('hazel', HERE)
+    m.identity.mockImplementation(silent(verdict))
+    const { report, answers } = press()
+    await vi.advanceTimersByTimeAsync(1499)
+    expect(stops()).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(stops()).toEqual([`${HERE}${STOP}`])
+    expect(report.unsure).toHaveBeenCalledWith(HERE)
+    expect(answers).not.toContain('stopped')
+  })
+
+  it('gets nothing once another printer has answered there', async () => {
+    noteSeen('hazel', HERE)
+    noteAnotherThere('hazel', HERE)
+    m.identity.mockImplementation(silent('unknown'))
+    press()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stops()).toEqual([])
+  })
+
+  it('never seen there, is only asked', async () => {
+    m.identity.mockImplementation(silent('unknown'))
+    press()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(m.identity).toHaveBeenCalled()
+    expect(stops()).toEqual([])
   })
 })

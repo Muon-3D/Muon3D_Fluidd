@@ -7,6 +7,7 @@
  * No sign-in goes anywhere new. The address Control has open gets what its own HTTP client already sends there; any other
  * address gets a bare request, which the printer takes from someone nearby (LAN_GATE_CONTRACT section 11) or refuses.
  */
+import { noteAnotherThere, noteSeen, seenThere } from './connection-proof'
 import { normalId } from '@/services/muon-cloud/ids'
 import { wtStopUrl } from '@/services/muon-cloud/wt'
 import store from '@/store'
@@ -239,9 +240,17 @@ function atOtherAddress (id: string, apiUrl: string, own = false): Send {
     // At the printer's own address, one that answers that it can't say who it is gets the stop all the same: it is then
     // reported as not confirmed. Silence, or another printer's answer, does not.
     const cannot = own && who.verdict === 'unknown' && !!who.cannot
-    if ((who.verdict !== 'match' && !cannot) || signal.aborted) return 'lost'
+    if (who.verdict === 'match') noteSeen(id, apiUrl)
+    if (who.verdict === 'mismatch') noteAnotherThere(id, apiUrl)
+    // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
+    // time (WHO_MS), and never counted as stopped.
+    const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && seenThere(id, apiUrl)
+    if ((who.verdict !== 'match' && !cannot && !blind) || signal.aborted) return 'lost'
     report?.sent()
-    return bare(apiUrl, signal)
+    const answer = await bare(apiUrl, signal)
+    if (!blind || answer !== 'stopped') return answer
+    report?.unsure?.(apiUrl)
+    return 'lost'
   }
 }
 
@@ -370,12 +379,20 @@ function pagePrinter (): StopTarget | null | undefined {
   return { id, apiUrl: id || printer.kind === 'cloud' ? '' : printer.instance.apiUrl, name: stopName(slug), store: store as unknown as StopTarget['store'] }
 }
 
+/** The sign-in the stop to the page's own printer carries (atItsAddress): the question there carries the same one. */
+function signInFor (apiUrl: string): Record<string, string> | undefined {
+  if (httpClientActions.defaults.baseURL !== apiUrl || printerTransportBinding.remote) return undefined
+  const common = (httpClientActions.defaults.headers?.common ?? {}) as Record<string, unknown>
+  const headers = Object.fromEntries(['Authorization', 'X-Api-Key'].flatMap(name => typeof common[name] === 'string' ? [[name, common[name] as string]] : []))
+  return Object.keys(headers).length ? headers : undefined
+}
+
 export const stopRoutes: StopRoutes = {
   connected,
   pagePrinter,
 
   async whoIsAt (apiUrl, id) {
-    const found = await verifyLocalIdentity(apiUrl, [id], WHO_MS)
+    const found = await verifyLocalIdentity(apiUrl, [id], WHO_MS, signInFor(apiUrl))
     if (found.verdict === 'mismatch') return { who: 'other', name: found.foundName }
     return { who: found.verdict === 'match' ? 'this' : 'unknown' }
   },

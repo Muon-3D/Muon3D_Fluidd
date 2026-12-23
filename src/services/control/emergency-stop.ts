@@ -14,7 +14,7 @@
  * There is no role, route or setting check here, and there must not be: the printer decides (KAN-12440).
  */
 import Vue from 'vue'
-import { isProven } from './connection-proof'
+import { forgetSeen, isProven, noteAnotherThere, noteSeen } from './connection-proof'
 import { SocketActions } from '@/api/socketActions'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
@@ -49,6 +49,8 @@ export interface StopReport {
   refused: () => void;
   /** Something this way sent got no refusal and no answer that stopped it: it may have arrived. */
   unanswered?: () => void;
+  /** It answered that it stopped, at an address that did not say who it is: never counted as stopped. */
+  unsure?: (address: string) => void;
 }
 
 /** One way to the printer besides the open socket. */
@@ -105,6 +107,7 @@ const atAddress = (id: string, address: string) => `${id.toLowerCase()}|${addres
 export function useStopRoutes (other: StopRoutes | null) {
   routes = other
   knownOther.clear()
+  forgetSeen()
 }
 
 /** `unsure`: something answered that it stopped, and it could not be shown to be the printer meant. */
@@ -300,8 +303,10 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         if (found.who === 'other') {
           elsewhere.add(address)
           if (target.id) knownOther.add(atAddress(target.id, address))
+          noteAnotherThere(target.id, address)
           return reword()
         }
+        if (found.who === 'this') noteSeen(target.id, address)
         const forget = () => { if (asked.get(address) === answer) asked.delete(address) }
         if (found.who === 'unknown') forget()
         else setTimeout(forget, WHO_STANDS_MS)
@@ -411,7 +416,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         const sending = way.send(abort.signal, {
           sent: () => noteSent(attempt),
           refused: () => noteRefused(attempt),
-          unanswered: () => { attempt.unanswered = true; reword() }
+          unanswered: () => { attempt.unanswered = true; reword() },
+          unsure: at => { attempt.unsure = true; unsure(at) }
         }).catch((): StopAnswer => 'lost')
         if (way.address) whoIsAt(way.address)
         const answer = await sending

@@ -38,7 +38,7 @@ import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallb
 import { connectedEndpointId } from './services/people-access/identity'
 import { currentOpenGeneration } from './services/printer-pages/generation'
 import { connectByAddress, directFailure, stillTheSamePrinter } from './services/muon-cloud/direct-address'
-import { markProven } from './services/control/connection-proof'
+import { markProven, noteAnotherThere, noteSeen } from './services/control/connection-proof'
 import { isTransportApiUrl } from './services/muon-cloud/origin'
 import {
   activeSlug,
@@ -245,7 +245,11 @@ function startApp () {
           // With no id there is nothing to compare, and a managed route's address is no printer's.
           if (!open?.endpointId || !/^wss?:/i.test(socketUrl) || isTransportApiUrl(open.apiUrl)) return 'silent'
           const who = await stillTheSamePrinter(socketUrl, open.endpointId, open.name || 'the printer')
-          if (who === 'same') markProven(connection, open.endpointId)
+          if (who === 'same') {
+            markProven(connection, open.endpointId)
+            noteSeen(open.endpointId, open.apiUrl)
+          }
+          if (who === 'different') noteAnotherThere(open.endpointId, open.apiUrl)
           return who
         }
       })
