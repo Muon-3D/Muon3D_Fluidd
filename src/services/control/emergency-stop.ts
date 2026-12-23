@@ -205,12 +205,7 @@ function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, othe
 
 /** Sends the stop to `target` now. Resolves once it is confirmed, or once the person has been told it failed. */
 export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
-  let target = pressed
-  // Where another printer has named itself before, nothing more goes without asking first who is there; with no id
-  // there is nothing to ask against, so nothing goes there.
-  if (target?.apiUrl && !target.moved && anotherNamedThere(target.apiUrl)) {
-    target = { ...target, moved: true }
-  }
+  const target = pressed
   if (!target) {
     // A stop still under way keeps the notice: what became of it matters more.
     if (!live.size) {
@@ -219,9 +214,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     }
     return Promise.resolve('failed')
   }
-  const printer = target
   return new Promise(resolve => {
-    const target = printer
     const abort = new AbortController()
     let over = false
     /** The printer it was pressed for has confirmed. */
@@ -343,8 +336,9 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
      * The answer of the living connection is this printer's only if that connection said exactly this id after it opened.
      * With no id there is nothing else to go by than its own answer.
      */
-    const bySocket = (connection: object | null) => !!connection && connection === Vue.$socket?.connection &&
-      (!target.id || isProven(connection, target.id))
+    const bySocket = (connection: object | null, address: string) => !!connection && connection === Vue.$socket?.connection &&
+      // With no id, an address where another printer has named itself is not taken at its own word. It is still sent.
+      (target.id ? isProven(connection, target.id) : !anotherNamedThere(address))
 
     /** A printer answered that it stopped. Over a way that goes by address, first: which printer? */
     const took = async (address: string | undefined, socketOf: object | null = null) => {
@@ -354,7 +348,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       const found = await asking
       if (settling === asking) settling = null
       if (found.who === 'this') return confirmed()
-      if (found.who === 'unknown' && bySocket(socketOf)) return confirmed()
+      if (found.who === 'unknown' && bySocket(socketOf, address)) return confirmed()
       if (found.who === 'unknown') {
         unsure(address)
         return askOn(address)

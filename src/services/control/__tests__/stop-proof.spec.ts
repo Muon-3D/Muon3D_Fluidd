@@ -71,19 +71,17 @@ describe('what counts as stopped', () => {
 })
 
 describe('an address where another printer has answered', () => {
-  it('gets nothing more without being asked first, for as long as the page is open', async () => {
+  it('gets nothing more in that press, and is sent to again by the next one', async () => {
     vi.useFakeTimers()
     who = 'other'
     const first = sendStop(target())
     await vi.advanceTimersByTimeAsync(10_000)
     await first
+    expect(sent).toHaveBeenCalledOnce()
     sent.mockClear()
     who = 'this'
-    const again = sendStop(target())
-    await vi.advanceTimersByTimeAsync(10_000)
-    await again
-    // The way that goes without asking is not used for it.
-    expect(sent).not.toHaveBeenCalled()
+    await expect(sendStop(target())).resolves.toBe('stopped')
+    expect(sent).toHaveBeenCalledOnce()
   })
 })
 
@@ -115,14 +113,18 @@ describe('pressed before the id is known', () => {
     await expect(outcome).resolves.toBe('failed')
   })
 
-  it('nothing goes to an address where another printer has named itself', async () => {
+  it('a record of another printer at an address takes no stop away: with no id it is sent, said to be not confirmed', async () => {
     vi.useFakeTimers()
+    who = 'unknown'
     noteAnotherThere(HERE)
     const outcome = sendStop(target({ id: null }))
+    await vi.advanceTimersByTimeAsync(100)
+    expect(sent).toHaveBeenCalled()
+    expect(stopState.why).toBe('unsure')
     await vi.advanceTimersByTimeAsync(10_000)
-    expect(sent).not.toHaveBeenCalled()
     await outcome
   })
+
 })
 
 describe('the answer of the connection itself', () => {
