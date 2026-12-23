@@ -1069,7 +1069,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
         return
     }
 
-    if (this.foreignPrinterRoute || !this.klippyReady) {
+    // Only on a page of the printer that is connected: on All printers nobody sees which one these keys are for.
+    if (this.foreignPrinterRoute || !this.klippyReady || !this.connectedPrinterPage) {
       return
     }
 
@@ -1102,8 +1103,6 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       }
 
       case 'Shift+H':
-        // Only on a page of the printer that is connected: on All printers nobody sees which one would move.
-        if (!this.connectedPrinterPage) return
         event.preventDefault()
 
         // Held down, the key repeats: one press is one Home.

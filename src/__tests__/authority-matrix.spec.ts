@@ -4,6 +4,7 @@ import Vue from 'vue'
 import { mount, shallowMount, type Wrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ControlMixin from '@/mixins/control'
+import { headStatus } from '@/services/control/safe-move'
 import JobTile from '@/components/widgets/overview/tiles/JobTile.vue'
 import Jobs from '@/views/Jobs.vue'
 import Camera from '@/views/Camera.vue'
@@ -156,7 +157,7 @@ function palette (): Fixture {
 const rows: MatrixRow[] = [
   { name: 'Overview / pause print', command: 'printerPrintPause', mount: overview, control: '[data-tid="job-pause"]', invoke: f => (f.wrapper.vm as any).pauseCurrent() },
   { name: 'Overview / stop print', command: 'printerPrintCancel', mount: overview, control: '[data-tid="job-stop"]', confirm: true, invoke: f => (f.wrapper.vm as any).stopCurrent() },
-  { name: 'Control Move / home', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).home() },
+  { name: 'Control Move / home', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => { headStatus.fresh = true; (f.wrapper.vm as any).home() } },
   { name: 'Control Heat / set nozzle', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).setHeater((f.wrapper.vm as any).nozzle, 220) },
   { name: 'Control Speed / speed factor', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).setSpeed(90) },
   { name: 'Control Filament / flow', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).setFlow(95) },

@@ -725,9 +725,14 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return true
   }
 
-  /** A script or hand move is still in flight, so Home waits behind it. */
+  /** What Control holds is from before a reconnect, or nothing yet: whether a print runs or is paused is not known. */
+  statusUnknown (): boolean {
+    return !headStatus.fresh || this.printerState === 'loading'
+  }
+
+  /** A script or hand move is still in flight, or the status isn't this connection's yet: Home waits, and is then checked afresh. */
   homeMustWait (): boolean {
-    return scriptsInFlight.count > 0 || handMoveSettling(this.$store.state.printer.printer.gcode_move?.gcode_position, this.panelTarget)
+    return this.statusUnknown() || scriptsInFlight.count > 0 || handMoveSettling(this.$store.state.printer.printer.gcode_move?.gcode_position, this.panelTarget)
   }
 
   homeWait (axes = ''): string {
@@ -737,12 +742,11 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   home (axes = '') {
-    // Loading: it has not said yet whether a print runs or is paused.
-    if (!this.controlReady || this.busy || this.printerState === 'loading') return
+    if (!this.controlReady || this.busy) return
     // Parts the printer says Home still needs (toolhead, spine, lever, plate): the pop-up shows them, and the homing goes ahead when they are fitted (KAN-6012).
     const action = axes === 'Z' ? 'home_z' : axes === 'XY' ? 'home_xy' : 'home'
     if (needParts(this.$store.state.printer.printer, action, () => this.home(axes))) return
-    // Home goes behind a move or script still in flight (Klipper would queue it anyway; the page says so), but needs no head position.
+    // Home goes behind a move or script still in flight (Klipper would queue it anyway; the page says so), and behind the first status after a reconnect.
     if (this.homeMustWait()) { this.holdMove(p => p.home(axes), () => !this.homeMustWait()); return }
     noteSent()
     this.sendHandGcode(axes ? `G28 ${axes.split('').join(' ')}` : 'G28', this.homeWait(axes))

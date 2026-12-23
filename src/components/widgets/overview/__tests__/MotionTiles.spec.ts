@@ -33,6 +33,7 @@ describe('PositionTile', () => {
   })
 
   it('has Home XY, Home, Motors off as title-bar icons, sends G28 X Y / G28 / M84, and hides while printing', async () => {
+    headStatus.fresh = true
     const store = tileStore()
     store.state.printer.printer.toolhead.homed_axes = 'xy'
     const w = m(PositionTile, store)
