@@ -22,24 +22,17 @@ export const GRAFANA_ITEM_VISIBLE = false
 
 export const FLEET_URL = 'https://fleet.muon3d.com'
 
-export const OBSERVABILITY_SITE_URL = 'https://observe.muon3d.com'
-
-/**
- * Muon's own observability product (ADR decision 9): its button stays out of the menu until
- * VITE_CONTROL_OBSERVABILITY_LINK=true (default off), so nobody lands on a site that is not live yet.
- */
-export function observabilityUrl (): string | null {
-  return import.meta.env.VITE_CONTROL_OBSERVABILITY_LINK === 'true' ? OBSERVABILITY_SITE_URL : null
-}
-
 export type StaffMenuItem = 'admin' | 'fleet' | 'observability' | 'grafana'
 
-/** The items of the "Muon3D staff" group this role may see. An admin gets Admin, Fleet and (flag on) Observability; a moderator gets Admin only (no Fleet, no Grafana). */
-export function staffMenuItems (role: StaffRole | null, observabilityLink: string | null = observabilityUrl()): StaffMenuItem[] {
+/**
+ * The staff products this role may see: an admin gets Admin, Fleet and Observability, a moderator Admin only. Whether
+ * a product is live is the product list's to say (`services/suite/muon-products.json`: no address, not shown).
+ */
+export function staffMenuItems (role: StaffRole | null): StaffMenuItem[] {
   if (!role) return []
   const items: StaffMenuItem[] = ['admin']
   if (role === 'admin') items.push('fleet')
-  if (role === 'admin' && observabilityLink) items.push('observability')
+  if (role === 'admin') items.push('observability')
   if (role === 'admin' && GRAFANA_ITEM_VISIBLE) items.push('grafana')
   return items
 }

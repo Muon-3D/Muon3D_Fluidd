@@ -47,7 +47,7 @@ function screen (state: 'connecting' | 'unreachable' = 'unreachable', route: obj
     },
     stubs: {
       PrinterAccessRequest: { template: '<p data-tid="no-access-stub">You don\'t have access to this printer</p>' },
-      PrinterThumb: true,
+      PrinterStill: true,
       RouterLink: true
     }
   })
@@ -119,5 +119,22 @@ describe('KAN-12442 no-access screen with the nearby stop', () => {
     expect(w.find('[data-tid="no-access-stub"]').exists()).toBe(false)
     expect(w.find('[data-tid="nearby-stop"]').exists()).toBe(false)
     expect(svc.nearbyStopOffered).not.toHaveBeenCalled()
+  })
+})
+
+describe('the picture while it reconnects (KAN-12889)', () => {
+  it('is today\'s still of the printer, not the old photo', () => {
+    const w = mount(ConnectingScreen, {
+      propsData: { state: 'connecting' },
+      mocks: {
+        $store: {
+          getters: { 'config/getCurrentInstance': { apiUrl: LAN }, 'config/getDisplayName': 'Newt' },
+          state: { socket: { connecting: false }, config: { uiSettings: { theme: { isDark: true }, general: { confirmOnEstop: false } } } }
+        },
+        $socket: {}
+      },
+      stubs: { PrinterAccessRequest: true, RouterLink: true }
+    })
+    expect(w.find('img').attributes('src')).toContain('m1-card-empty-dark')
   })
 })

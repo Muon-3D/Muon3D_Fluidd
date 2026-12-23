@@ -177,14 +177,14 @@
           </li>
         </ul>
         <p
-          v-if="unread(p.id)"
+          v-if="unread(p.id) || approvalsRead === 'failed'"
           class="scentre__problem"
           role="alert"
         >
           Couldn't read who has access.
         </p>
         <p
-          v-else-if="!people(p.id).length && !pending(p.id).length && !linkOn(p.id) && !asking(p.id).length"
+          v-else-if="approvalsRead === 'yes' && !people(p.id).length && !pending(p.id).length && !linkOn(p.id) && !asking(p.id).length"
           class="scentre__note"
         >
           Only you.
@@ -264,8 +264,15 @@ export default class SharingCentre extends Vue {
     return r.requester?.name || r.requester?.email || 'Someone'
   }
 
+  /** Whether who is waiting has been read: "Only you" can't be said before. */
+  approvalsRead: 'no' | 'yes' | 'failed' = 'no'
+
+  readApprovals () {
+    return loadApprovals().then(() => { this.approvalsRead = 'yes' }, () => { this.approvalsRead = 'failed' })
+  }
+
   mounted () {
-    loadApprovals().catch(() => {})
+    this.readApprovals()
     // Removing a row takes the focused button with it: Escape still closes from wherever the focus went.
     document.addEventListener('keydown', this.onKey)
   }
@@ -291,7 +298,7 @@ export default class SharingCentre extends Vue {
       await accountApi.answerApproval(r.id, allow)
       this.message = allow ? `${this.who(r)} can use ${p.name} now.` : 'Refused.'
       forgetSharedWith(p.id)
-      await Promise.all([loadApprovals().catch(() => {}), this.load(p.id)])
+      await Promise.all([this.readApprovals(), this.load(p.id)])
     } catch (error) {
       this.problem = error instanceof Error && error.message ? error.message : 'The Muon3D service did not answer. Try again.'
     }
