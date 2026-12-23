@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { ASK_TIMEOUT_MS, NOT_BACK_AFTER_S, NOT_NOW, RESTART_WORDS, askForRestart, askForShutdown, hostWay, namedOwner, restartOutcome, restartPath } from '../printer-restart'
+import { ASK_TIMEOUT_MS, NOT_BACK_AFTER_S, NOT_NOW, RESTART_WORDS, askForRestart, askForShutdown, hostWay, namedOwner, restartOutcome, restartPath, startedSince } from '../printer-restart'
 
 const COOLING = 'Still cooling, try again in a few minutes.'
 
@@ -49,6 +49,19 @@ describe('restarting the whole printer', () => {
     const { get } = answers(200)
     await namedOwner({ get })
     expect(get.mock.calls[0][0]).toBe('/muon-link/pairing')
+  })
+
+  it("tells a restart from a connection that dropped by the printer's own uptime", async () => {
+    const http = (status: number, data: unknown) => ({ get: vi.fn().mockResolvedValue({ status, data }) })
+    const since = (uptime: unknown, status = 200) => startedSince(1_000_000, http(status, { result: { system_uptime: uptime } }), () => 1_090_000)
+    expect(await since(60)).toBe(true)
+    expect(await since(89.9)).toBe(true)
+    expect(await since(90)).toBe(false)
+    expect(await since(86_400)).toBe(false)
+    for (const unknown of [undefined, null, '60', 0, -1, NaN]) expect(await since(unknown), String(unknown)).toBeNull()
+    expect(await since(60, 403)).toBeNull()
+    expect(await startedSince(1, http(200, null))).toBeNull()
+    expect(await startedSince(1, { get: vi.fn().mockRejectedValue(new Error('Network Error')) })).toBeNull()
   })
 
   it('sends one request without a body, waits for the slow look, and never repeats it', async () => {

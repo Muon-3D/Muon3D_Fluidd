@@ -649,6 +649,7 @@ import {
 } from '@/services/system/printer-restart'
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { HOT_C } from '@/services/updates/policy'
+import { EventBus } from '@/eventBus'
 
 /** An icon and a line for the services people know; any other has neither. */
 function serviceLook (name: string): { icon: string, line: string } {
@@ -1049,7 +1050,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       if (proving) return
       const why = elapsed > 2000 && sawDown ? run.failure?.() : null
       if (why) return finish('failed', run.failed, why)
-      if (up && sawDown && run.proof) return void prove(elapsed)
+      if (up && sawDown && run.proof) {
+        prove(elapsed)
+        return
+      }
       if (up && (sawDown || (!run.needsDown && elapsed > 2500))) return finish('back', run.back, `Restarted ${clock(Date.now())} · ${took(elapsed)}`)
       if (run.notStarted && !sawDown && elapsed > run.notStarted.after * 1000) return finish('failed', run.notStarted.title, run.notStarted.line)
       if (elapsed <= timeout) return
