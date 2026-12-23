@@ -7,7 +7,7 @@
       <button
         type="button"
         :class="buttonClass"
-        :aria-label="`Options for ${name}`"
+        :aria-label="label || `Options for ${name}`"
         v-bind="attrs"
         @click.stop
         v-on="on"
@@ -81,6 +81,9 @@ export default class TileActions extends Vue {
 
   @Prop({ type: String, default: 'tile__menu' }) readonly buttonClass!: string
 
+  /** The button's name, where "Options for" is taken by another menu of the same printer. */
+  @Prop({ type: String, default: '' }) readonly label!: string
+
   stop () {
     if (this.entry) return pressCardStop(this.entry, this.name, this.$store)
   }
@@ -89,14 +92,15 @@ export default class TileActions extends Vue {
 
 <style lang="scss">
   // Red, and apart from the rest of the menu. Not scoped: the menu is drawn outside the card.
-  .v-list-item.menu-estop {
-    min-height: 44px;
+  // !important: Vuetify's theme and dense rules use it, or out-rank a single class.
+  .v-application .v-list-item.menu-estop {
+    min-height: 44px !important;
     background: var(--m3d-estop, #e0241f);
-    color: #fff;
+    color: #fff !important;
     font-weight: 700;
 
     .v-list-item__title,
     .v-list-item__icon,
-    .frame-icon { color: #fff; }
+    .frame-icon { color: #fff !important; }
   }
 </style>

@@ -85,9 +85,12 @@ for (const view of ['cards', 'list']) {
         await page.setViewportSize({ width, height })
         await page.goto(`/?view=${view}`)
         await ready(page)
-        await page.getByRole('button', { name: /^(More actions|Options) for Alder M1$/ }).first().click()
         const stop = page.getByRole('menuitem', { name: /^Emergency stop/ })
-        await expect(stop).toBeVisible()
+        // The card may still be moving into place as the account's list arrives: opened once it stands.
+        await expect(async () => {
+          if (!await stop.isVisible()) await page.getByRole('button', { name: /^(More actions for|Options for) Alder M1$/ }).first().click({ timeout: 2000 })
+          await expect(stop).toBeVisible({ timeout: 2000 })
+        }).toPass()
         // A menu may be longer than a short screen: scrolled to, it is whole.
         await expect(async () => {
           await stop.evaluate(el => el.scrollIntoView({ block: 'nearest' }))

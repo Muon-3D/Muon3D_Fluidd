@@ -523,12 +523,13 @@ export default class HomeCardMenu extends Vue {
 
   // Emergency stop: solid red, finger-sized, apart from the rest (KAN-12956).
   &__item.home-card-menu__item--estop {
-    min-height: 44px;
+    min-height: 44px !important;
     background: var(--m3d-estop, #e0241f);
-    color: #fff;
+    color: #fff !important;
     font-weight: 700;
 
-    .frame-icon { color: #fff; }
+    .frame-icon,
+    .home-card-menu__label { color: #fff !important; }
   }
 
   &__label {

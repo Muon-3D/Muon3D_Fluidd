@@ -51,7 +51,7 @@ async function visit (page: Page, view: string) {
   for (const name of PRINTERS) await expect(opener(page, name).first()).toBeAttached()
 }
 
-const opener = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^(More actions for|Options for) ${name}$`) })
+const opener = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^(More actions for|Options for|Printing options for) ${name}$`) })
 /** The open menu's entry, whichever of the two menus it is. */
 const entry = (page: Page) => page.locator('.menuable__content__active:visible').getByRole('menuitem', { name: /^Emergency stop/ })
 const notice = (page: Page) => page.getByTestId('stop-notice')

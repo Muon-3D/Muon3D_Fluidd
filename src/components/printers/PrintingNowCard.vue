@@ -109,6 +109,7 @@
           button-class="now__btn now__btn--square now__menu"
           :entry="tile.entry"
           :name="tile.name"
+          :label="`Printing options for ${tile.name}`"
           :actions="[]"
         />
         <button
