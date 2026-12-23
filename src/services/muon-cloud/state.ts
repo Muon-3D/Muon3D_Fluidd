@@ -42,6 +42,7 @@ import { forgetOwnAvatar } from '@/services/account/avatar'
 import { bluetoothCarrying, closeBackgroundBluetooth, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { forgetSecureReach } from '@/services/secure-origin/hosted'
+import { stopAsking } from './secure-head-start'
 import { mayDialBluetooth, noteBluetoothFailure, noteBluetoothSuccess } from '@/services/muon-ble/retry'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { cloudRouteOpen, NO_CLOUD_ROUTE, onEndpointRebound, registerAccountHolds, registerCloudRouteGate, registerRelaySessionCheck } from './endpoint-hooks'
@@ -765,6 +766,7 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   forgetOwnAvatar()
   forgetSharedWith()
   forgetSecureReach()
+  stopAsking()
   stopPolling()
   closeBackgroundBluetooth()
   sessionAbort.abort()

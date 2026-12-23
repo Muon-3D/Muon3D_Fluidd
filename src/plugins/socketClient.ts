@@ -271,6 +271,11 @@ export class WebSocketClient {
    * Bind a socket returned by an authorized printer transport. Event handlers
    * are installed before an already-open socket enters the normal open path.
    */
+  /** Whether the socket is one of a printer transport's, which gets it back by itself. */
+  get overTransport (): boolean {
+    return !!this.transportReconnect
+  }
+
   adoptTransportSocket (
     connection: PrinterSocket,
     reconnect?: () => Promise<PrinterSocket>

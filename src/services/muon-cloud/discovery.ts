@@ -37,6 +37,8 @@ import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { cloudApi } from './api'
 import { onAccountCleared } from './account-events'
+import { parseWt } from './wt'
+import type { WtNearby } from './wt'
 import { heldByAccount } from './endpoint-hooks'
 import { plainWays } from './known-addresses'
 import { isOwnHotspot } from './private-address'
@@ -72,6 +74,8 @@ export interface CloudNearbyPrinter {
   localAddrs: string[];
   /** Its own HTTPS name, `<label>.<zone>`, when it holds a certificate (KAN-5459). Absent from an older console. */
   secureName?: string | null;
+  /** Its WebTransport listener on this network (KAN-9628): port and pinned certificate hashes. Absent or null: none. */
+  wt?: WtNearby | null;
 }
 
 export interface LanPrinter {
@@ -255,7 +259,8 @@ function toCloudNearby (p: NearbyRow): CloudNearbyPrinter {
     model: p.model,
     linked: !!p.linked,
     localAddrs: p.access === 'locked' ? [] : p.local_addrs ?? [],
-    secureName: p.access === 'locked' ? null : p.secure_name ?? null
+    secureName: p.access === 'locked' ? null : p.secure_name ?? null,
+    wt: p.access === 'locked' ? null : parseWt(p.wt)
   }
 }
 

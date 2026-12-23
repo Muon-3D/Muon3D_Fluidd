@@ -1,4 +1,5 @@
 // src/composables/useAuxApi.ts
+import { trackActions } from '@/services/http-actions'
 import Vue, { ref, watch } from 'vue'
 import axios from 'axios'
 import { ApApi, UpdateApi, WifiApi, DevModeApi, Configuration } from '@/aux_api'
@@ -9,6 +10,7 @@ import { managedNetworkUrl } from '@/services/wifi/network-route'
 import { guardPlainRequest } from '@/services/printer-credentials'
 
 const auxAxios = axios.create()
+trackActions(auxAxios)
 auxAxios.interceptors.response.use(resp => {
   if (resp?.data && typeof resp.data === 'object' && 'result' in resp.data) {
     return { ...resp, data: resp.data.result }

@@ -1,17 +1,20 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
 import { appInit } from '@/init'
-import { activateCloudPrinter } from '@/services/muon-cloud/activate'
+import { activateCloudPrinter, webTransportReopen } from '@/services/muon-cloud/activate'
 import { tryAccountAfterLocalRefusal } from '@/services/muon-cloud/account-fallback'
 import { cloudState } from '@/services/muon-cloud/state'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isManagedApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { permissionRefused } from '@/services/managed-transport/refusal'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { activeSlug, noteOpenStarted, printerPagesState, retryOverSecureName } from '@/services/printer-pages'
 import { discoverPrinters } from '@/services/muon-cloud/discovery'
 import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
+import { connectInPlace } from '@/services/muon-cloud/connect-in-place'
+import { wtTargetById } from '@/services/muon-cloud/wt-route'
+import { printerName as zonedName } from '@/services/secure-origin'
 import { printerNameParts } from '@/util/printer-name'
 import { plainAddress } from '@/services/printer-credentials'
 import { lnaSupported } from '@/services/muon-cloud/ways-in'
@@ -54,6 +57,8 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
   /** Where it is being reached: its address on this network, or the account. */
   get address (): string {
     if (this.viaCloud) return remoteRouteLabel(cloudState.activePrinterId)
+    // KAN-9628: a WebTransport session has no address to show; it is on this network.
+    if (isWebTransportApiUrl(this.activeInstance?.apiUrl)) return 'On this network, encrypted'
     try {
       return new URL(this.activeInstance?.apiUrl ?? '').host
     } catch {
@@ -98,6 +103,27 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
       })
       return
     }
+    // KAN-9628: a printer open over WebTransport has no address to dial: open its session again.
+    const again = webTransportReopen()
+    if (again) {
+      await again().catch(() => {})
+      return
+    }
+    // Its secure name may be hidden on this network by now, or it has none: the shared open, which dials the way
+    // without the name beside it.
+    const live: string = this.$store.state.config.apiUrl ?? ''
+    const zoned = /^https:/i.test(live) ? zonedName(live.slice('https://'.length).replace(/\/+$/, '')) : null
+    const lanId = isWebTransportApiUrl(live)
+      ? localSession.instance?.endpointId
+      : zoned ? (this.activeInstance as { endpointId?: string | null } | undefined)?.endpointId : null
+    if (lanId && wtTargetById(lanId)) {
+      const result = await connectInPlace({ name: zoned, label: this.printerName, printerId: lanId, headStart: true, isCurrent: () => generation === currentOpenGeneration() })
+        .catch(() => null)
+      if (result?.ok) return
+      if (generation !== currentOpenGeneration()) return
+    }
+    // The WebTransport placeholder is no address: there is nothing else to load.
+    if (isWebTransportApiUrl(live)) return
     // On a printer's own http page the other printers' addresses go stale too: who is there is asked first (KAN-12442).
     if (this.activeInstance?.endpointId) {
       const { verdict } = await verifyLocalIdentity(this.activeInstance.apiUrl, [this.activeInstance.endpointId])

@@ -19,6 +19,45 @@
       </v-btn>
     </template>
 
+    <template v-else-if="looking">
+      <v-progress-circular
+        indeterminate
+        size="40"
+        width="3"
+        color="primary"
+        class="mb-4"
+      />
+      <h2 class="printer-opening__title">
+        Looking for {{ slug }} on this network
+      </h2>
+    </template>
+
+    <template v-else-if="choices">
+      <h2 class="printer-opening__title">
+        More than one printer here is called {{ slug }}
+      </h2>
+      <p class="printer-opening__text">
+        Choose the one you want.
+      </p>
+      <div class="printer-opening__actions">
+        <v-btn
+          v-for="c in choices.rows"
+          :key="c.printerId"
+          :disabled="c.locked"
+          data-tid="printer-opening-choice"
+          @click="choose(c.printerId)"
+        >
+          {{ c.locked ? `${c.label} (locked)` : c.label }}
+        </v-btn>
+        <v-btn
+          text
+          to="/"
+        >
+          All printers
+        </v-btn>
+      </div>
+    </template>
+
     <template v-else-if="missing">
       <v-icon
         x-large
@@ -60,7 +99,7 @@
         $alertCircle
       </v-icon>
       <h2 class="printer-opening__title">
-        {{ offline ? offlineText : presence === 'offline' ? 'Offline' : ask ? `Open ${name}?` : `Couldn't open ${name}` }}
+        {{ offline ? offlineText : notOpened && notOpened.trying ? `Opening ${name}…` : notOpened && notOpened.action ? name : presence === 'offline' ? 'Offline' : ask ? `Open ${name}?` : `Couldn't open ${name}` }}
       </h2>
       <p
         v-if="offline"
@@ -84,6 +123,19 @@
           Open its own page
         </v-btn>
         <v-btn
+          v-if="notOpened && notOpened.link"
+          color="primary"
+          data-tid="printer-opening-link"
+          @click="linking = true"
+        >
+          Link to your account
+        </v-btn>
+        <link-printer-dialog
+          v-if="linking"
+          v-model="linking"
+          :initial-printer-id="notOpened ? notOpened.link : null"
+        />
+        <v-btn
           v-if="pairingOffer"
           color="primary"
           data-tid="pair-offer"
@@ -97,7 +149,7 @@
           data-tid="printer-opening-retry"
           @click="retry"
         >
-          {{ ask ? 'Open' : 'Try again' }}
+          {{ ask ? notOpened && notOpened.action || 'Open' : 'Try again' }}
         </v-btn>
         <v-btn
           text
@@ -132,17 +184,19 @@ import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
-import { openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
+import { openChosen, openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
 
 /**
  * Shown on a printer's page while Fluidd is on another printer: opening the
  * one the address names, or why it can't. Never the last printer's page under
  * this printer's address.
  */
-@Component({ components: { PrinterAccessRequest } })
+@Component({ components: { PrinterAccessRequest, LinkPrinterDialog: () => import('@/components/muon-cloud/LinkPrinterDialog.vue') } })
 export default class PrinterOpening extends Vue {
   @Prop({ type: String, required: true })
   readonly slug!: string
+
+  linking = false
 
   get presence (): CloudPresence {
     const target = resolveSlug(this.slug)
@@ -174,12 +228,26 @@ export default class PrinterOpening extends Vue {
     import('@/services/foreign-printers/load').then(load => load.retryForeignRecords()).catch(() => {})
   }
 
+  get looking (): boolean {
+    return printerPagesState.looking === this.slug
+  }
+
+  get choices () {
+    return printerPagesState.choices?.slug === this.slug ? printerPagesState.choices : null
+  }
+
+  choose (printerId: string) {
+    openChosen(this.slug, printerId).catch(() => {})
+  }
+
   get refusal () {
     return printerPagesState.refused?.slug === this.slug ? printerPagesState.refused : null
   }
 
   get error (): string | null {
-    return activationState.switching ? null : activationState.error ?? this.notOpened?.line ?? null
+    // An offer to connect another way outranks why the last way failed (KAN-12763).
+    if (activationState.switching) return null
+    return this.notOpened?.action ? this.notOpened.line : activationState.error ?? this.notOpened?.line ?? null
   }
 
   /** Why this address's printer was not opened over the network, or that it waits for a click (KAN-12442). */
@@ -189,7 +257,7 @@ export default class PrinterOpening extends Vue {
   }
 
   get ask (): boolean {
-    return !activationState.error && !!this.notOpened?.ask
+    return !!this.notOpened?.action || (!activationState.error && !!this.notOpened?.ask)
   }
 
   /** No network on this device: say that, never that the printer could not be opened. */

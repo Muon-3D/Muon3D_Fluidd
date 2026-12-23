@@ -14,6 +14,7 @@
  */
 import { applyState, setConnection, setupState, undecidedExpired } from './state'
 import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
+import { unencrypted } from '@/services/wifi/plain-send'
 import { isUndecidedState, settleIntervalFor } from './types'
 import type { NetworksResult, SetupError, SetupOptions, SetupResult, SetupState, StepId } from './types'
 
@@ -41,6 +42,13 @@ export class SetupHttpError extends Error {
   }
 }
 
+export interface PostOptions {
+  timeoutMs?: number;
+  rev?: boolean;
+  /** The person was just asked, and said to send this one Wi-Fi password without encryption (KAN-12698). */
+  plainConfirmed?: boolean;
+}
+
 export interface SetupClient {
   start (): void;
   stop (): void;
@@ -51,7 +59,9 @@ export interface SetupClient {
    * Resolves to null when the write got no answer; that is not a failure,
    * and the next state settles it (see `setupState.lostWrite`).
    */
-  post (path: string, body?: Record<string, unknown>, opts?: { timeoutMs?: number, rev?: boolean }): Promise<SetupResult | null>;
+  post (path: string, body?: Record<string, unknown>, opts?: PostOptions): Promise<SetupResult | null>;
+  /** Whether what this client sends is readable on the network: ask before a Wi-Fi password goes (KAN-12698). */
+  sendsPlain (): boolean;
   claimDriver (): Promise<SetupResult | null>;
   /**
    * The owner's clock and time zone (02 §5.4). Only the hotspot and Bluetooth
@@ -141,6 +151,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   let rpcId = 0
 
   const visible = () => doc.visibilityState !== 'hidden'
+  const sendsPlain = () => !options.transport && unencrypted(origin)
 
   const request = async (path: string, init: RequestInit = {}, timeoutMs = WRITE_TIMEOUT_MS) => {
     const controller = new AbortController()
@@ -295,7 +306,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   const post = async (
     path: string,
     body: Record<string, unknown> = {},
-    opts: { timeoutMs?: number, rev?: boolean } = {}
+    opts: PostOptions = {}
   ): Promise<SetupResult | null> => {
     const fullPath = path.startsWith('/') ? path : `${SETUP_PATH}/${path}`
     // The printer stopped giving a usable state while this one is held: the
@@ -304,14 +315,21 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     const payload = opts.rev === false || 'rev' in body
       ? body
       : { ...body, rev: setupState.state?.rev ?? 0 }
-    // A Wi-Fi key never goes to a plain address from an https page (KAN-12442). Bluetooth carries it encrypted.
-    if (!options.transport && plainAddress(origin) && carriesSecret(payload)) throw new SetupHttpError(403, PLAIN_NO_SECRETS)
+    // A secret goes to a plain address from an https page (KAN-12442) only as the Wi-Fi password the person was just
+    // asked about (KAN-12698): that one request, with no sign-in and no redirect.
+    let plain: RequestInit = {}
+    if (!options.transport && carriesSecret(payload)) {
+      const confirmed = !!opts.plainConfirmed && fullPath === `${SETUP_PATH}/network`
+      if (plainAddress(origin) && !confirmed) throw new SetupHttpError(403, PLAIN_NO_SECRETS)
+      if (confirmed && sendsPlain()) plain = { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }
+    }
     let json: unknown
     try {
       json = await request(fullPath, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        ...plain
       }, opts.timeoutMs ?? WRITE_TIMEOUT_MS)
     } catch (error) {
       if (error instanceof SetupHttpError) throw error
@@ -373,6 +391,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
 
     get,
     post,
+    sendsPlain,
     claimDriver,
 
     postClock () {

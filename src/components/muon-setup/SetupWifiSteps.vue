@@ -195,6 +195,17 @@
         {{ writeError }}
       </p>
 
+      <plain-send-dialog
+        v-if="plainAsk"
+        :printer="name"
+        :ways="encryptedWays"
+        :blocked="plainAsk.blocked"
+        :unconfirmed="plainAsk.unconfirmed"
+        @way="takeWay"
+        @send="sendPlainly"
+        @cancel="cancelPlain"
+      />
+
       <div
         v-if="confirmSkip"
         class="muon-setup-steps__confirm"
@@ -753,14 +764,17 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { SetupHttpError, type SetupClient } from '@/services/muon-setup/client'
+import { SetupHttpError, type PostOptions, type SetupClient } from '@/services/muon-setup/client'
 import { pageLanguageFor } from '@/services/muon-setup/language'
 import { screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { frameSteps, previousStep } from '@/services/muon-setup/steps'
 import { setLocal, setupState } from '@/services/muon-setup/state'
 import type { LinkState, SetupNetwork, SetupResult, SetupState, StepId } from '@/services/muon-setup/types'
 import { joinErrorCopy, validPsk, writeErrorCopy } from '@/services/muon-setup/wifiCopy'
+import { browserForbidsPlain, unconfirmedText, type EncryptedWay } from '@/services/wifi/plain-send'
 import SetupStepCard from './SetupStepCard.vue'
+
+export type PrinterCheck = 'match' | 'mismatch' | 'unknown'
 
 type RemoteMode = 'local' | 'cloud' | 'later'
 
@@ -783,7 +797,7 @@ const JOIN_PHASES = ['saving', 'associating', 'authenticating', 'dhcp', 'interne
  * Steps that need someone at the printer (the first calibration, other
  * network, enterprise Wi-Fi and the region picker) stay on its screen.
  */
-@Component({ components: { SetupStepCard } })
+@Component({ components: { SetupStepCard, PlainSendDialog: () => import('@/components/widgets/wifi/PlainSendDialog.vue') } })
 export default class SetupWifiSteps extends Vue {
   @Prop({ type: Object, required: true })
   readonly client!: SetupClient
@@ -797,6 +811,18 @@ export default class SetupWifiSteps extends Vue {
    */
   @Prop({ type: Boolean, default: false })
   readonly autoStart!: boolean
+
+  /** Encrypted ways to this printer that are there now, offered before a plain send (KAN-12698). */
+  @Prop({ type: Array, default: () => [] })
+  readonly encryptedWays!: EncryptedWay[]
+
+  /** Asked before a plain send, and again right before it. Without one the page's own printer is meant. */
+  @Prop({ type: Function, default: null })
+  readonly checkPrinter!: (() => Promise<PrinterCheck>) | null
+
+  /** A join waiting for "send without encryption?". Dropped with the answer: the yes is never kept. */
+  plainAsk: { network: SetupNetwork, psk: string, blocked: boolean, unconfirmed: boolean } | null = null
+  private checking = false
 
   private autoStarted = false
   private gone = false
@@ -1137,7 +1163,7 @@ export default class SetupWifiSteps extends Vue {
   }
 
   /** Posts a write, and says why it was refused. Resolves to whether it went through. */
-  async write (path: string, body: Record<string, unknown> = {}, opts?: { rev?: boolean }): Promise<boolean> {
+  async write (path: string, body: Record<string, unknown> = {}, opts?: PostOptions): Promise<boolean> {
     if (this.busy) return false
     this.busy = true
     this.writeError = null
@@ -1184,6 +1210,60 @@ export default class SetupWifiSteps extends Vue {
       return
     }
     this.passwordError = null
+    // A password this page cannot send encrypted: ask first, every time (KAN-12698).
+    if (this.needsPassword(n) && this.client.sendsPlain?.()) {
+      if (this.checking) return
+      this.checking = true
+      const client = this.client
+      const blocked = browserForbidsPlain()
+      const found = blocked ? 'match' : await this.whoIsThere()
+      this.checking = false
+      if (this.gone || client !== this.client) return
+      this.password = ''
+      if (found === 'mismatch') {
+        this.writeError = this.notSent(found)
+        return
+      }
+      this.plainAsk = { network: n, psk, blocked, unconfirmed: found !== 'match' }
+      return
+    }
+    await this.sendJoin(n, psk)
+  }
+
+  cancelPlain () {
+    this.plainAsk = null
+  }
+
+  takeWay (way: string) {
+    this.plainAsk = null
+    this.$emit('encrypted-way', way)
+  }
+
+  /** "Send anyway": this one join, once, if the address is still this printer's. */
+  async sendPlainly () {
+    const ask = this.plainAsk
+    this.plainAsk = null
+    if (!ask || ask.blocked) return
+    const client = this.client
+    const found = await this.whoIsThere()
+    if (this.gone || client !== this.client) return
+    if (found === 'mismatch' || (found !== 'match' && !ask.unconfirmed)) {
+      this.writeError = this.notSent(found)
+      return
+    }
+    await this.sendJoin(ask.network, ask.psk, { plainConfirmed: true })
+  }
+
+  private whoIsThere (): Promise<PrinterCheck> {
+    return this.checkPrinter ? this.checkPrinter().catch(() => 'unknown' as const) : Promise.resolve('match')
+  }
+
+  private notSent (found: PrinterCheck): string {
+    const why = found === 'mismatch' ? 'This address now reaches a different printer.' : unconfirmedText(this.name)
+    return `${why} The password was not sent.`
+  }
+
+  private async sendJoin (n: SetupNetwork, psk: string, opts?: PostOptions) {
     const rev = this.state?.rev ?? null
     const sent = await this.write('network', {
       kind: 'wifi',
@@ -1193,7 +1273,9 @@ export default class SetupWifiSteps extends Vue {
       ...(this.needsPassword(n) ? { psk } : {}),
       region: null,
       eap: null
-    })
+    }, opts)
+    // A printer that repeats the password in its refusal is not quoted.
+    if (psk && this.writeError?.includes(psk)) this.writeError = `${this.name} refused that.`
     if (sent) setLocal({ joinRev: rev })
     // Never kept: the printer's NetworkManager is the only place it lives.
     this.password = ''
