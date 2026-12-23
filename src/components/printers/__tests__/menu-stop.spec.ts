@@ -35,7 +35,7 @@ describe('every kind of card has the menu that ends in Emergency stop (KAN-12956
     expect(pressedTooSoon(click(1), Date.now())).toBe(true)
     expect(pressedTooSoon(click(2), Date.now())).toBe(true)
     expect(pressedTooSoon(click(0), Date.now())).toBe(false)
-    expect(pressedTooSoon(click(1), Date.now() - 500)).toBe(false)
+    expect(pressedTooSoon(click(1), Date.now() - 600)).toBe(false)
   })
 
   it('a failed press says so on its own card, though another printer was stopped after it; the next press clears it', async () => {

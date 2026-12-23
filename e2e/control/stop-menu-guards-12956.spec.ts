@@ -74,8 +74,10 @@ for (const view of ['cards', 'list']) {
   })
 
   test(`${view}: a double click on the three dots at the bottom edge sends nothing`, async ({ page }) => {
-    await visit(page, view)
     for (const name of ['Alder M1', 'Birch M1', 'Gone M1']) {
+      // Afresh each time: an ignored press leaves its menu open.
+      await page.setViewportSize({ width: page.viewportSize()!.width, height: 900 })
+      await visit(page, view)
       const button = dots(page, name)
       await expect(async () => { await button.scrollIntoViewIfNeeded({ timeout: 2000 }) }).toPass()
       // The window ends just under the button: there is no room below for the menu.
@@ -85,11 +87,10 @@ for (const view of ['cards', 'list']) {
       const at = await middle(button)
       await page.mouse.click(at.x, at.y)
       await page.waitForTimeout(90)
-      await page.mouse.click(at.x, at.y, { clickCount: 2 })
+      await page.mouse.down({ clickCount: 2 })
+      await page.mouse.up({ clickCount: 2 })
       await page.waitForTimeout(1000)
       await expect(notice(page), name).toHaveCount(0)
-      await page.keyboard.press('Escape')
-      await page.setViewportSize({ width: page.viewportSize()!.width, height: 900 })
     }
   })
 }

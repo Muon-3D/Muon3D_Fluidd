@@ -15,7 +15,7 @@ import { markStopped, openPrinter, sendStop, stopMarks, stopName, type StopTarge
 type Store = Parameters<typeof openPrinter>[0]
 
 /** A menu just opened takes no press of a pointer this long: the second click of a double click is no stop. */
-export const MENU_ARM_MS = 400
+export const MENU_ARM_MS = 500
 
 /** A click or tap that soon after the menu opened. Never a key: a keyboard's click has no pointer (detail 0). */
 export function pressedTooSoon (event: MouseEvent | undefined, openedAt: number): boolean {

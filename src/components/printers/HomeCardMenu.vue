@@ -1,8 +1,5 @@
 <template>
-  <transition
-    name="v-menu-transition"
-    @after-enter="showLast"
-  >
+  <transition name="v-menu-transition">
     <div
       v-if="value"
       class="home-card-menu"
@@ -112,7 +109,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { holdPointer, pressedTooSoon } from '@/services/control/card-stop'
+import { holdPointer, MENU_ARM_MS, pressedTooSoon } from '@/services/control/card-stop'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import ConnectionSubmenu from '@/components/connection/ConnectionSubmenu.vue'
 import type { ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
@@ -185,6 +182,7 @@ export default class HomeCardMenu extends Vue {
   }
 
   beforeDestroy () {
+    if (this.shower !== null) clearTimeout(this.shower)
     this.cancelHoverClose()
     window.removeEventListener('resize', this.onResize)
     this.bindOpener(undefined, this.opener)
@@ -260,9 +258,10 @@ export default class HomeCardMenu extends Vue {
       this.$nextTick(() => {
         if (this.value) this.focusAt(this.focusLast ? -1 : 0)
         this.focusLast = false
-        this.showLast()
+        this.shower = setTimeout(this.showLast, MENU_ARM_MS)
       })
     } else {
+      if (this.shower !== null) clearTimeout(this.shower)
       this.cancelHoverClose()
       this.connectionPinned = this.connectionOpen = false
       window.removeEventListener('resize', this.onResize)
@@ -335,7 +334,12 @@ export default class HomeCardMenu extends Vue {
 
   hold = holdPointer
 
-  /** On a short screen the menu runs below the edge: its last entry, Emergency stop, is brought into view. */
+  shower: ReturnType<typeof setTimeout> | null = null
+
+  /**
+   * On a short screen the menu runs below the edge: its last entry, Emergency stop, is brought into view. Not at once:
+   * the second click of a double click on the ⋯ must not find another entry under the pointer.
+   */
   showLast () {
     const buttons = this.menuButtons()
     if (this.value) buttons[buttons.length - 1]?.scrollIntoView?.({ block: 'nearest' })

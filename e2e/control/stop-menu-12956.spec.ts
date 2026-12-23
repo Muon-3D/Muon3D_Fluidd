@@ -65,7 +65,7 @@ async function openMenu (page: Page, name: string) {
     await expect(entry(page)).toBeVisible({ timeout: 2000 })
   }).toPass()
   // A menu takes no press in its first moments (pressedTooSoon): a person reads it first.
-  await page.waitForTimeout(450)
+  await page.waitForTimeout(600)
 }
 
 async function stopFromMenu (page: Page, name: string) {
