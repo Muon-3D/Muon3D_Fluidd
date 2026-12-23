@@ -179,6 +179,7 @@ import { activeSlug } from '@/services/printer-pages'
 import { pathCrumbs, type Crumb } from '@/services/files/manager'
 import { downloadsOnly, opensInEditor, tapDownloads } from '@/services/files/model'
 import { filesView } from '@/services/files/view'
+import { trimThumbnails } from '@/services/jobs/thumbnail'
 import { scopedPath } from '@/router/printerPagePaths'
 
 /**
@@ -293,6 +294,12 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
   }
 
   goToFileDialogOpen = false
+
+  // The list stays open from folder to folder: the pictures of those left behind are cut back.
+  @Watch('currentPath')
+  onFolderChange () {
+    trimThumbnails()
+  }
 
   @Watch('filePreviewState.open')
   onFilePreviewStateChanged (value: boolean) {

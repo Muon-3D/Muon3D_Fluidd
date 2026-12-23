@@ -51,6 +51,8 @@ export const RETRY_AFTER_MS = 1500
 export const MAX_READING = 4
 /** Pictures kept as object URLs after their list has gone; see {@link trimThumbnails}. */
 export const MAX_CACHED = 300
+/** Never more than this, however they are asked for: the ones asked for longest ago, so off screen, go first. */
+export const MAX_HELD = 1000
 
 /** The printer answered that the picture isn't there (or isn't ours to read): asking again won't change that. */
 const isGone = (error: unknown) => {
@@ -66,8 +68,10 @@ const dateOf = (key: string) => Number(key.slice(key.lastIndexOf('|') + 1))
 
 const reading = new Set<string>()
 const waiting: Array<{ key: string, start: () => void }> = []
-/** Keys holding an answer (a URL or null), oldest first. */
-const kept: string[] = []
+/** Keys holding an answer (a URL or null), the one asked for longest ago first. */
+const kept = new Set<string>()
+/** Let go at MAX_HELD: not read again until the next trim, so a list longer than that can't read round and round. */
+const dropped = new Set<string>()
 let running = 0
 
 function pump () {
@@ -83,27 +87,31 @@ function forget (key: string) {
   if (url) URL.revokeObjectURL(url)
   Vue.delete(remoteThumbnails.urls, key)
   Vue.delete(remoteThumbnails.failures, key)
-  const i = kept.indexOf(key)
-  if (i >= 0) kept.splice(i, 1)
   // One let go just as its read ended would otherwise count as still being read, and never be asked for again.
-  if (i >= 0) reading.delete(key)
+  if (kept.delete(key)) reading.delete(key)
 }
 
 function keep (key: string, url: string | null) {
   // An older date of this file is replaced, not kept beside it. Only an older one: two dates asked for side by side
   // would otherwise drop each other's picture and be read for ever.
   const base = baseOf(key)
-  for (const old of kept.filter(k => k !== key && baseOf(k) === base && dateOf(k) < dateOf(key))) forget(old)
+  for (const old of [...kept].filter(k => k !== key && baseOf(k) === base && dateOf(k) < dateOf(key))) forget(old)
   Vue.set(remoteThumbnails.urls, key, url)
-  kept.push(key)
+  kept.add(key)
+  while (kept.size > MAX_HELD) {
+    const [oldest] = kept
+    forget(oldest)
+    dropped.add(oldest)
+  }
 }
 
 /**
- * Lets the oldest pictures past MAX_CACHED go. Called when a list is left or opened, never as a read ends: a long list
+ * Lets the oldest pictures past MAX_CACHED go. Called when a list is left or opened or its folder changes, never as a read ends: a long list
  * shows all of its pictures at once, and dropping one still on screen would only have it read again, without end.
  */
 export function trimThumbnails () {
-  while (kept.length > MAX_CACHED) forget(kept[0])
+  dropped.clear()
+  for (const key of [...kept].slice(0, Math.max(0, kept.size - MAX_CACHED))) forget(key)
 }
 
 /** Jobs was opened again: pictures that gave up get another go. */
@@ -130,6 +138,7 @@ export function clearRemoteThumbnails () {
   remoteThumbnails.failures = {}
   waiting.length = 0
   reading.clear()
+  dropped.clear()
 }
 
 /**
@@ -146,7 +155,12 @@ export function remoteJobThumbnail (
   const key = thumbnailKey(printer, path, date)
   // Ask reactively, so a retry that fails again wakes the caller to ask again.
   const failures = remoteThumbnails.failures[key] ?? 0
-  if (key in remoteThumbnails.urls) return remoteThumbnails.urls[key] ?? ''
+  if (key in remoteThumbnails.urls) {
+    // Moved to the back of the queue for letting go.
+    if (kept.delete(key)) kept.add(key)
+    return remoteThumbnails.urls[key] ?? ''
+  }
+  if (dropped.has(key)) return ''
   if (!reading.has(key)) {
     reading.add(key)
     waiting.push({

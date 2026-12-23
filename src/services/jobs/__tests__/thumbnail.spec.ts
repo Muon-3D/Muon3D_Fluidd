@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cancelQueuedThumbnail, clearRemoteThumbnails, jobThumbnailPath, MAX_CACHED, MAX_READING, MAX_TRIES, remoteJobThumbnail, remoteThumbnails, retryFailedThumbnails, RETRY_AFTER_MS, thumbnailKey, trimThumbnails } from '../thumbnail'
+import { cancelQueuedThumbnail, clearRemoteThumbnails, jobThumbnailPath, MAX_CACHED, MAX_HELD, MAX_READING, MAX_TRIES, remoteJobThumbnail, remoteThumbnails, retryFailedThumbnails, RETRY_AFTER_MS, thumbnailKey, trimThumbnails } from '../thumbnail'
 
 const meta = {
   thumbnails: [
@@ -142,6 +142,28 @@ describe('a job thumbnail over the remote route', () => {
     }
     expect(read).toHaveBeenCalledTimes(350)
   }, 30000)
+
+  it('never holds more than the fixed limit, lets the longest unasked go, and does not read it round again', async () => {
+    let n = 0
+    URL.createObjectURL = vi.fn(() => `blob:h${++n}`)
+    let most = 0
+    const read = vi.fn(async () => {
+      most = Math.max(most, Object.keys(remoteThumbnails.urls).length)
+      return new Blob(['png'])
+    })
+    const total = MAX_HELD + 50
+    const draw = () => Array.from({ length: total }, (_, i) => remoteJobThumbnail('p1', `/h${i}.png`, 1, read))
+    draw()
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(total), { timeout: 20000 })
+    for (let tick = 0; tick < 5; tick++) {
+      draw()
+      await new Promise(resolve => setTimeout(resolve))
+    }
+    expect(read).toHaveBeenCalledTimes(total)
+    expect(most).toBeLessThanOrEqual(MAX_HELD)
+    expect(Object.keys(remoteThumbnails.urls)).toHaveLength(MAX_HELD)
+    expect(remoteThumbnails.urls[thumbnailKey('p1', '/h0.png', 1)]).toBeUndefined()
+  }, 60000)
 
   it('keeps a bounded number of pictures once a list is left, revoking the oldest', async () => {
     let n = 0
