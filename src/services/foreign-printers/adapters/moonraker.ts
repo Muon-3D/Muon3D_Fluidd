@@ -3,6 +3,7 @@ import { clampProgress, fetchJson, httpUrl, SocketAdapter, temp } from './base'
 import { localCameraUrl } from '../address'
 import { uploadChecksum } from '@/utils/uploadChecksum'
 import { guardedStart, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
+import { notePrintInterrupted } from '@/services/print-start/interrupt'
 
 export const MOONRAKER_CAPABILITIES: ForeignCapabilities = {
   pauseResume: true,
@@ -119,9 +120,9 @@ export default class MoonrakerAdapter extends SocketAdapter {
     }, this.credentials?.apiKey)
   }
 
-  pause (): Promise<void> { return this.command('/printer/print/pause') }
+  pause (): Promise<void> { notePrintInterrupted(); return this.command('/printer/print/pause') }
   resume (): Promise<void> { return this.command('/printer/print/resume') }
-  stop (): Promise<void> { return this.command('/printer/print/cancel') }
+  stop (): Promise<void> { notePrintInterrupted(); return this.command('/printer/print/cancel') }
 
   async listFiles (): Promise<ForeignFile[]> {
     const response = await fetchJson(this.deps, httpUrl(this.record.host, '/server/files/list?root=gcodes'), {}, this.credentials?.apiKey)

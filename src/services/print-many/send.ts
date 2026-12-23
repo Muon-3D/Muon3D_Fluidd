@@ -14,7 +14,7 @@ import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { buildUploadBody, type UploadBody } from '@/services/slicer-bridge/vendor/printer-client/multipart/build'
 import { isPrinterError, type PrinterError } from '@/services/slicer-bridge/vendor/printer-client/errors/kinds'
 import { answerText, parsePrinterAnswer, parseUploadAnswer } from '@/services/slicer-bridge/vendor/printer-client/errors/parse'
-import { guardedStart, PAUSED_MESSAGE, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
+import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
 import { printAccess } from './access'
 import { resolveRoute, RouteError, type PrintRoute, type PrintRouteKind, type ResolveRouteDeps } from './route'
 
@@ -116,11 +116,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 function isBusyState (state: string): boolean {
   return state === 'printing' || state === 'paused'
-}
-
-function formatBusyFile (filename: string): string {
-  const trimmed = filename.trim()
-  return trimmed || 'a print'
 }
 
 function extractPrintStats (json: unknown): { state: string, filename: string } | null {
@@ -399,7 +394,7 @@ async function sendOneInternal (
     }
 
     if (job.intent === 'print' && isBusyState(statsBefore.state)) {
-      const reason = statsBefore.state === 'paused' ? PAUSED_MESSAGE : `It's printing ${formatBusyFile(statsBefore.filename)}: choose Queue`
+      const reason = statsBefore.state === 'paused' ? PAUSED_MESSAGE : RUNNING_MESSAGE
       return finish({
         key: target.key,
         name: target.name,
@@ -500,7 +495,7 @@ async function sendOneInternal (
     }
     onUpdate(target.key, { phase: 'starting' })
     const notStarted = (why: string): SendResult => {
-      const message = `Not started: ${why}`
+      const message = `Uploaded, not started: ${why}`
       return finish({
         key: target.key,
         name: target.name,
@@ -515,7 +510,6 @@ async function sendOneInternal (
     // Once start is sent, do NOT pass `signal`: an already-started print is never cancelled by aborting `signal`.
     const outcome = await guardedStart({
       key: target.key,
-      busy: filename => `it's printing ${formatBusyFile(filename)}`,
       read: async () => {
         const res = await raceWithAbort(
           route.request('GET', START_CHECK_QUERY, undefined, undefined, START_CHECK_MS, signal),

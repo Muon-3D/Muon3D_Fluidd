@@ -19,7 +19,7 @@ import type VueRouter from 'vue-router'
 import type { Store } from 'vuex'
 import { EventBus } from '@/eventBus'
 import { httpClientActions } from '@/api/httpClientActions'
-import { guardedStart } from '@/services/print-start/guard'
+import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
 import { SocketActions } from '@/api/socketActions'
 import { isActiveSlug, printerPath } from '@/services/printer-pages'
 import { cloudPrinterConnection } from '@/services/muon-cloud/state'
@@ -264,7 +264,7 @@ export async function sendToPrinter (options: {
   const fit = setupFit(setup, activePrinterFacts(store, options.model ?? null))
   if (fit.kind !== 'ready') throw new Error(fitText(fit).label)
   const busy = printingNow(store)
-  if (mode === 'print' && busy) throw new Error(`${target.name} started printing ${busy}. Add this to its queue instead.`)
+  if (mode === 'print' && busy) throw new Error(store.state.printer?.printer?.print_stats?.state === 'paused' ? PAUSED_MESSAGE : RUNNING_MESSAGE)
 
   const name = gcodeFileName(item)
   EventBus.$emit(`Sending ${item.name} to ${target.name}…`, { timeout: 0 })
@@ -315,7 +315,6 @@ export async function sendToPrinter (options: {
     })
     const outcome = await guardedStart({
       key: store.state.config.apiUrl ?? '',
-      busy: filename => `${target.name} started printing ${filename || 'a print'}. Add this to its queue instead.`,
       start: () => httpClientActions.post('/printer/print/start', { filename: path }, { timeout: START_ANSWER_MS })
     })
     // Already being started: that start says how it went.

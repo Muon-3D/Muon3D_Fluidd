@@ -1,11 +1,15 @@
+import Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { httpClientActions } from '@/api/httpClientActions'
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import {
-  CHECK_FAILED_MESSAGE, guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE, START_CHECK_MS, START_CHECK_QUERY, START_HOLD_MS
+  CHECK_FAILED_MESSAGE, guardedStart, INTERRUPTED_MESSAGE, PAUSED_MESSAGE, RUNNING_MESSAGE, START_CHECK_MS, START_CHECK_QUERY, START_HOLD_MS
 } from '../guard'
 import { startPrintOnSelected, startQueueOnSelected } from '../selected'
+import { noteHttpRequest, noteSocketRequest } from '../interrupt'
+import { sendStop } from '@/services/control/emergency-stop'
+import { WebSocketClient } from '@/plugins/socketClient'
 import { fresh } from './fresh'
 
 const get = () => vi.spyOn(httpClientActions, 'get')
@@ -37,12 +41,6 @@ describe('the check before a start', () => {
     const start = vi.fn()
     await expect(guardedStart({ key: 'held', start })).resolves.toMatchObject({ kind: 'held', message })
     expect(start).not.toHaveBeenCalled()
-  })
-
-  it('uses the path\'s own words for a printing printer', async () => {
-    answer('printing')
-    await expect(guardedStart({ key: 'words', start: vi.fn(), busy: () => 'Hazel is busy.' }))
-      .resolves.toMatchObject({ message: 'Hazel is busy.' })
   })
 
   it('starts nothing when the read fails', async () => {
@@ -101,7 +99,6 @@ describe('the check before a start', () => {
     const emit = vi.fn(async () => 'ok')
     const socket = vi.spyOn(SocketActions, 'printerPrintStart')
     void guardedStart({ key: printer(), start: vi.fn() })
-    const Vue = (await import('vue')).default
     const before = Vue.$socket
     Vue.$socket = { emit } as never
     try {
@@ -115,6 +112,67 @@ describe('the check before a start', () => {
     const sent = (emit.mock.calls as unknown as string[][]).map(call => call[0])
     expect(sent).toEqual(expect.arrayContaining(['printer.print.resume', 'printer.print.pause', 'printer.print.cancel', 'printer.emergency_stop']))
     expect(socket).not.toHaveBeenCalled()
+  })
+})
+
+describe('a stop, cancel or pause pressed while the printer is still being asked', () => {
+  /** The real socket client over a connection that records what is sent. */
+  function socket () {
+    const send = vi.fn()
+    const client = new WebSocketClient({
+      url: 'ws://hazel.local/websocket',
+      store: { state: { socket: { disconnecting: false, connecting: false } }, dispatch: vi.fn(), commit: vi.fn() } as never
+    })
+    client.connection = { readyState: 1, send, close: vi.fn() } as never
+    return { client, send }
+  }
+
+  it.each([
+    ['the stop', 'printer.emergency_stop', () => SocketActions.printerEmergencyStop()],
+    ['cancel', 'printer.print.cancel', () => SocketActions.printerPrintCancel()],
+    ['pause', 'printer.print.pause', () => SocketActions.printerPrintPause()]
+  ])('ends the start: %s goes out at once, once, and the late "standby" starts nothing', async (_name, method, press) => {
+    let late: (value: unknown) => void = () => {}
+    get().mockReturnValue(new Promise(resolve => { late = resolve }) as never)
+    const { client, send } = socket()
+    const before = Vue.$socket
+    Vue.$socket = client as never
+    const start = vi.fn()
+    try {
+      const pending = guardedStart({ key: `press-${method}`, start })
+      void press()
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(send.mock.calls[0][0]).method).toBe(method)
+      late(fresh('standby'))
+      await expect(pending).resolves.toMatchObject({ kind: 'held', why: 'interrupted', message: INTERRUPTED_MESSAGE })
+      expect(start).not.toHaveBeenCalled()
+      expect(send).toHaveBeenCalledTimes(1)
+    } finally {
+      Vue.$socket = before
+    }
+  })
+
+  it.each([
+    ['a stop button', () => { void sendStop(null) }],
+    ['a typed CANCEL_PRINT', () => noteSocketRequest('printer.gcode.script', { script: 'CANCEL_PRINT' })],
+    ['a cancel over HTTP', () => noteHttpRequest('/printer/print/cancel')]
+  ])('ends it too from %s', async (_name, press) => {
+    let late: (value: unknown) => void = () => {}
+    get().mockReturnValue(new Promise(resolve => { late = resolve }) as never)
+    const start = vi.fn()
+    const pending = guardedStart({ key: 'press', start })
+    press()
+    late(fresh('standby'))
+    await expect(pending).resolves.toMatchObject({ why: 'interrupted' })
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('leaves a resume, and a press made before the start was asked for, out of it', async () => {
+    noteSocketRequest('printer.print.cancel')
+    answer()
+    const pending = guardedStart({ key: 'resume', start: vi.fn() })
+    noteSocketRequest('printer.print.resume')
+    await expect(pending).resolves.toMatchObject({ kind: 'sent' })
   })
 })
 

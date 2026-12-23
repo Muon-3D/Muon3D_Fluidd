@@ -290,7 +290,7 @@ describe('sendMany & sendOne', () => {
     expect(printResults[0]).toMatchObject({
       key: busy.key,
       outcome: 'skipped',
-      reason: "It's printing bracket.gcode: choose Queue"
+      reason: 'A print is running. Nothing was started.'
     })
     expect(printRoute.calls.some(c => c.path === '/server/files/upload')).toBe(false)
 
@@ -418,14 +418,14 @@ describe('sendMany & sendOne', () => {
       key: target.key,
       outcome: 'uploaded',
       path: 'benchy.gcode',
-      message: "Not started: it's printing other_job.gcode"
+      message: 'Uploaded, not started: A print is running. Nothing was started.'
     })
     expect(fake.calls.some(c => c.path === '/printer/print/start')).toBe(false)
   })
 
   it.each([
-    ['the printer says paused', () => ({ status: 200, json: { result: { status: { print_stats: { state: 'standby', filename: '' }, pause_resume: { is_paused: true } } } } }), 'Not started: A print is paused. Resume or cancel it first.'],
-    ['the read fails', () => { throw new TypeError('Failed to fetch') }, "Not started: Couldn't check the printer. Nothing was started."]
+    ['the printer says paused', () => ({ status: 200, json: { result: { status: { print_stats: { state: 'standby', filename: '' }, pause_resume: { is_paused: true } } } } }), 'Uploaded, not started: A print is paused. Resume or cancel it first.'],
+    ['the read fails', () => { throw new TypeError('Failed to fetch') }, "Uploaded, not started: Couldn't check the printer. Nothing was started."]
   ])('uploads and starts nothing when, right before the start, %s', async (_what, second, message) => {
     const fake = makeFakeRoute({
       onStats: index => index ? second() : { status: 200, json: { result: { status: { print_stats: { state: 'standby', filename: '' } } } } }

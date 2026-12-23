@@ -9,6 +9,7 @@ import SpoolSelectionDialog from '@/components/widgets/spoolman/SpoolSelectionDi
 import JobQueueCard from '@/components/widgets/job-queue/JobQueueCard.vue'
 import Jobs from '@/views/Jobs.vue'
 import M1Screen from '@/components/m1/M1Screen.vue'
+import UsbBrowser from '@/components/usb/UsbBrowser.vue'
 import MoonrakerAdapter from '@/services/foreign-printers/adapters/moonraker'
 import { PAUSED_MESSAGE } from '../guard'
 import { fresh } from './fresh'
@@ -88,6 +89,16 @@ describe('every start path goes through the check', () => {
     await bridge.host.rpc('printer.print.pause')
     expect(emit).toHaveBeenCalledTimes(3)
     expect(read).not.toHaveBeenCalled()
+  })
+
+  it('a file on a USB stick', async () => {
+    const read = paused()
+    const post = vi.spyOn(httpClientActions, 'post')
+    const say = vi.fn()
+    await method(UsbBrowser, 'print').call({ printAsk: { rel: 'a.gcode', name: 'a.gcode' }, stick: { name: 'S' }, $store: store, say })
+    expect(read).toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+    expect(say).toHaveBeenCalledWith(PAUSED_MESSAGE, true)
   })
 
   it('a printer added directly (Moonraker), both Print and upload-and-print', async () => {

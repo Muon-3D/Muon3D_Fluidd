@@ -149,7 +149,7 @@ import { httpClientActions } from '@/api/httpClientActions'
 import { rememberLibraryFile } from '@/services/library/runs'
 import { printerPath } from '@/services/printer-pages'
 import { preprintFor } from '@/services/jobs/preprint'
-import { guardedStart } from '@/services/print-start/guard'
+import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
 import { plateNoticeFor } from '@/services/plate/ask'
 import '@/scss/muon3d-library.scss'
 
@@ -264,7 +264,7 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
       this.bytes = downloaded.bytes; this.storedSha256 = downloaded.stored_sha256
       const fit = setupFit(this.setup, activePrinterFacts(this.$store, this.modelOf(this.selected.id)))
       if (fit.kind !== 'ready') throw new Error(fitText(fit).label)
-      if (printingNow(this.$store)) throw new Error(`${this.selected.name} is busy.`)
+      if (printingNow(this.$store)) throw new Error(this.$store.state.printer.printer.print_stats?.state === 'paused' ? PAUSED_MESSAGE : RUNNING_MESSAGE)
       const target = this.selected
       if (!target.active) return
       this.step = 'Uploading to the printer…'; this.uploadedPath = await uploadGcode(this.$store, this.fileName, this.bytes)
@@ -289,7 +289,6 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
       try {
         const outcome = await guardedStart({
           key: this.$store.state.config.apiUrl ?? '',
-          busy: () => `${target.name} is busy.`,
           still: () => this.canStart,
           start: () => httpClientActions.post('/printer/print/start', { filename }, { timeout: START_ANSWER_MS })
         })

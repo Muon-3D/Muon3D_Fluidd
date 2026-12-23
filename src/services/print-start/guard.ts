@@ -4,12 +4,14 @@
  * What is on screen can be old, so every start reads the printer again right
  * before the start call: only an idle or finished printer that is not paused
  * may start. A read that fails or is slow starts nothing, and a second press
- * while one start is on its way does nothing.
+ * while one start is on its way does nothing. A stop, cancel or pause pressed
+ * during the read ends the start (interrupt.ts).
  *
  * Only starts go through here. Resume, pause, cancel and the emergency stop
- * never do.
+ * never do, and never wait for it.
  */
 import { httpClientActions } from '@/api/httpClientActions'
+import { interruptMark } from './interrupt'
 
 export const START_CHECK_QUERY = '/printer/objects/query?print_stats=state,filename&pause_resume=is_paused'
 
@@ -21,12 +23,13 @@ export const START_HOLD_MS = 150_000
 
 export const CHECK_FAILED_MESSAGE = "Couldn't check the printer. Nothing was started."
 export const PAUSED_MESSAGE = 'A print is paused. Resume or cancel it first.'
-export const RUNNING_MESSAGE = 'A print is running.'
+export const RUNNING_MESSAGE = 'A print is running. Nothing was started.'
+export const INTERRUPTED_MESSAGE = 'Stopped, paused or cancelled while checking. Nothing was started.'
 
 const STARTABLE = ['standby', 'complete', 'cancelled', 'error']
 
 export type StartHeld =
-  | { kind: 'held', why: 'paused' | 'printing' | 'changed', message: string, filename: string }
+  | { kind: 'held', why: 'paused' | 'printing' | 'changed' | 'interrupted', message: string, filename: string }
   | { kind: 'held', why: 'unchecked', message: string, filename: string, cause: unknown }
 
 export type StartOutcome<T> =
@@ -43,8 +46,6 @@ export interface StartOptions<T> {
   start: () => Promise<T> | T;
   /** Reads START_CHECK_QUERY from the same printer (the selected one, when left out). */
   read?: () => Promise<unknown>;
-  /** The path's own words for a printer that is printing. */
-  busy?: (filename: string) => string;
   /** Asked after the read: false when the printer or the page has moved on, so nothing is sent. */
   still?: () => boolean;
 }
@@ -72,7 +73,7 @@ function within<T> (promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /** Why this answer does not allow a start; null when it does. */
-function refusal (body: unknown, busy: (filename: string) => string): StartHeld | null {
+function refusal (body: unknown): StartHeld | null {
   let value: unknown = typeof body === 'string' ? JSON.parse(body) : body
   if (isRecord(value) && isRecord(value.result)) value = value.result
   const status = isRecord(value) && isRecord(value.status) ? value.status : null
@@ -82,7 +83,7 @@ function refusal (body: unknown, busy: (filename: string) => string): StartHeld 
   const pause = status && isRecord(status.pause_resume) && Object.keys(status.pause_resume).length ? status.pause_resume : null
   const state = stats?.state
   if (state === 'paused' || pause?.is_paused === true) return { kind: 'held', why: 'paused', message: PAUSED_MESSAGE, filename }
-  if (state === 'printing') return { kind: 'held', why: 'printing', message: busy(filename), filename }
+  if (state === 'printing') return { kind: 'held', why: 'printing', message: RUNNING_MESSAGE, filename }
   if (typeof state !== 'string' || !STARTABLE.includes(state) || (pause && pause.is_paused !== false)) {
     return { kind: 'held', why: 'unchecked', message: CHECK_FAILED_MESSAGE, filename, cause: new Error('Unexpected printer status answer') }
   }
@@ -112,14 +113,17 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
     if (inFlight.get(key) === mine) inFlight.delete(key)
   }
   let sent = false
+  const mark = interruptMark()
   try {
     let held: StartHeld | null
     try {
       const body = await within(Promise.resolve((options.read ?? readSelected)()), START_CHECK_MS)
-      held = refusal(body, options.busy ?? (() => RUNNING_MESSAGE))
+      held = refusal(body)
     } catch (cause) {
-      return { kind: 'held', why: 'unchecked', message: CHECK_FAILED_MESSAGE, filename: '', cause }
+      held = { kind: 'held', why: 'unchecked', message: CHECK_FAILED_MESSAGE, filename: '', cause }
     }
+    // Pressed since the start was asked for: whatever the answer says, it is older than the press.
+    if (interruptMark() !== mark) return { kind: 'held', why: 'interrupted', message: INTERRUPTED_MESSAGE, filename: '' }
     if (held) return held
     if (options.still && !options.still()) {
       return { kind: 'held', why: 'changed', message: 'Nothing was started: the printer changed.', filename: '' }

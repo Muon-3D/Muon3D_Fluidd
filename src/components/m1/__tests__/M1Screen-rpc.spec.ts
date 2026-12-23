@@ -28,7 +28,8 @@ describe('print calls from the printer screen', () => {
   })
 
   it('start is refused while busy; pause, resume and cancel only fit the state', () => {
-    expect(refusal('printer.print.start', ctx({ busy: true, printerPrinting: true }))).toMatch(/busy/)
+    expect(refusal('printer.print.start', ctx({ busy: true, printerPrinting: true }))).toBe('A print is running. Nothing was started.')
+    expect(refusal('printer.print.start', ctx({ busy: true, printerPaused: true }))).toMatch(/paused/)
     expect(refusal('printer.print.start', ctx())).toBe('')
     expect(refusal('printer.print.pause', ctx())).not.toBe('')
     expect(refusal('printer.print.pause', ctx({ busy: true, printerPrinting: true }))).toBe('')

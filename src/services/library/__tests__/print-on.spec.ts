@@ -202,7 +202,7 @@ describe('Print on…', () => {
     const store = fakeStore()
     store.printing('other.gcode')
     const { sent } = await send('print', store)
-    await expect(sent).rejects.toThrow('Add this to its queue instead')
+    await expect(sent).rejects.toThrow('A print is running. Nothing was started.')
     expect(mocks.upload).not.toHaveBeenCalled()
 
     mocks.active.slug = null
