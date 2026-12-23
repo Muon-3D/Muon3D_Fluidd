@@ -1,5 +1,6 @@
 import Vue from 'vue'
 import type { AuxUpdateStatus } from './model'
+import { currentAccount } from '@/services/muon-cloud/account-events'
 
 /**
  * "Install after this print" (storyboard settings/updates.md, frame 2;
@@ -16,14 +17,23 @@ export interface QueuedInstall {
   file: string | null;
   /** When it was asked for, ms. */
   at: number;
+  /** Who asked: the account's id, or "signed-out". A queue is only for the person who made it. */
+  account?: string;
 }
 
 export const AFTER_PRINT_MAX_MS = 24 * 60 * 60 * 1000
+/** Older than this, or found again when a page opens, it asks before it sends. */
+export const AFTER_PRINT_ASK_MS = 15 * 60 * 1000
 
 export const afterPrint = Vue.observable({
   printer: '',
-  queued: null as QueuedInstall | null
+  queued: null as QueuedInstall | null,
+  /** It was read back from this browser's storage (a page was opened or reloaded), not made in this page. */
+  restored: false
 })
+
+/** Who is signed in now, as a queue records it. */
+export const accountKey = (): string => currentAccount().id ?? 'signed-out'
 
 const storageKey = (printer: string) => `muon3d.update.after.${printer}`
 
@@ -39,9 +49,14 @@ function save () {
 export function loadAfterPrint (printer: string): QueuedInstall | null {
   if (printer === afterPrint.printer) return afterPrint.queued
   afterPrint.printer = printer
+  afterPrint.restored = false
   try {
     const raw = localStorage.getItem(storageKey(printer))
-    afterPrint.queued = raw ? JSON.parse(raw) as QueuedInstall : null
+    const found = raw ? JSON.parse(raw) as QueuedInstall : null
+    // Another person's queue, or one from before queues named their owner: gone.
+    afterPrint.queued = found && found.account === accountKey() ? found : null
+    afterPrint.restored = !!afterPrint.queued
+    if (found && !afterPrint.queued) localStorage.removeItem(storageKey(printer))
   } catch {
     afterPrint.queued = null
   }
@@ -50,7 +65,8 @@ export function loadAfterPrint (printer: string): QueuedInstall | null {
 
 export function queueAfterPrint (printer: string, queued: QueuedInstall) {
   afterPrint.printer = printer
-  afterPrint.queued = queued
+  afterPrint.queued = { ...queued, account: accountKey() }
+  afterPrint.restored = false
   save()
 }
 
@@ -63,18 +79,25 @@ const PRINT_OVER = ['complete', 'cancelled', 'standby', 'ready', 'idle']
 
 /**
  * What to do with a queued install now: wait while the print runs (or is
- * paused), install once it is over, drop it when it no longer applies (the
- * version changed or was installed, the printer errored, or a day passed).
+ * paused), install once it is over, ask first when it is old or was found again, drop
+ * it when it no longer applies (the version changed or was installed, the printer
+ * errored, another account's, or a day passed).
  */
-export function afterPrintDue (queued: QueuedInstall | null, printerState: string, status: AuxUpdateStatus | null, now: number): 'wait' | 'install' | 'drop' {
+export function afterPrintDue (queued: QueuedInstall | null, printerState: string, status: AuxUpdateStatus | null, now: number, ctx: { hot?: boolean } = {}): 'wait' | 'install' | 'ask' | 'drop' {
   if (!queued) return 'wait'
+  if (queued.account !== accountKey()) return 'drop'
   if (now - queued.at > AFTER_PRINT_MAX_MS) return 'drop'
   if (!status) return 'wait'
   if (!status.update_available || !status.target_version || status.target_version !== queued.to || status.current_version === queued.to) return 'drop'
   const state = printerState.toLowerCase()
   if (state === 'printing' || state === 'paused') return 'wait'
   if (state === 'error') return 'drop'
-  return PRINT_OVER.includes(state) ? 'install' : 'wait'
+  if (!PRINT_OVER.includes(state)) return 'wait'
+  // The nozzle is still hot: nothing is asked or sent until it has cooled.
+  if (ctx.hot) return 'wait'
+  // Found again when a page was opened, or kept a while: the person is asked first.
+  const asks = (afterPrint.queued === queued && afterPrint.restored) || now - queued.at > AFTER_PRINT_ASK_MS
+  return asks ? 'ask' : 'install'
 }
 
 /** The updater's name for MuonOS: the component of type ota. */

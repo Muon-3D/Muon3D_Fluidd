@@ -477,7 +477,7 @@ import {
   AUTO_INSTALL_PATH, AUTO_OFF_TEXT, AUTO_ON_TEXT, KNOB_TEXT, PRESENCE_PATH, STAGED_TEXT,
   anyHot, flagOf, needsKnob, restartBlocked, stagedReady, type PolicyStatus
 } from '@/services/updates/policy'
-import { classifyRefusal, isPanelOnlyRefusal, panelOnlyMessage, permissionMessage } from '@/services/wifi/panel-only'
+import { classifyRefusal, isPanelOnlyRefusal, permissionMessage } from '@/services/wifi/panel-only'
 import { cloudState } from '@/services/muon-cloud/state'
 import type { Heater } from '@/store/printer/types'
 
@@ -756,7 +756,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
         if (which === 'auto') this.autoInstall = kept
         else this.presence = kept
       } else if (isPanelOnlyRefusal({ response: r })) {
-        this.policyNote = panelOnlyMessage('change how it updates')
+        this.policyNote = "The printer didn't take that change from this connection. Its owner can change it, or it can be changed at the printer's screen."
       } else if (classifyRefusal({ response: r }).kind === 'permission') {
         this.policyNote = permissionMessage(classifyRefusal({ response: r }) as Extract<ReturnType<typeof classifyRefusal>, { kind: 'permission' }>, !!cloudState.account)
       } else {

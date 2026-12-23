@@ -105,16 +105,29 @@ export const hostPower = Vue.observable({
   refusedOn: null as string | null
 })
 
-/** Said instead of Restart and Shut down when the printer does not take them over this connection. */
-export const AT_PRINTER_LINE = 'At the printer or on its Wi-Fi'
+/**
+ * Said instead of Restart and Shut down when the printer does not take them over this connection.
+ * Over Bluetooth or Muon3D the person is not on the printer's network, so its Wi-Fi is a way that works. Over
+ * WebTransport they are on it already: what works there is the printer itself, or Control opened at its own address.
+ */
+export const atPrinterLine = (way: 'plain' | 'managed' | 'wt'): string =>
+  way === 'wt' ? 'At the printer, or open Control at its own address' : 'At the printer or on its Wi-Fi'
 
 /** The printer refused a restart or shut down over `connection`: it is not offered there again. */
 export function markHostRefused (connection: string) {
   hostPower.refusedOn = connection
 }
 
-/** The key a refusal is kept under: the way (address placeholder) and the printer. */
-export const hostConnectionKey = (apiUrl: unknown, printerId: string | null | undefined): string => `${apiUrl}|${printerId ?? ''}`
+/**
+ * The key a refusal is kept under: the address placeholder, the printer and the route really in use. Bluetooth and
+ * Muon3D share one placeholder, so a refusal on one must not stand for the other.
+ */
+export const hostConnectionKey = (apiUrl: unknown, printerId: string | null | undefined, route: string): string => `${apiUrl}|${printerId ?? ''}|${route}`
+
+/** The route changed: what one route refused is forgotten. */
+export function syncHostRefusal (key: string) {
+  if (hostPower.refusedOn !== null && hostPower.refusedOn !== key) hostPower.refusedOn = null
+}
 
 /** True for a refusal that is the printer saying no (not a printer that did not answer). */
 export const isRefusal = (error: { code?: number, message?: string } | undefined): boolean =>

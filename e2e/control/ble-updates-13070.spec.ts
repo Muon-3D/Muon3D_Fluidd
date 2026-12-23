@@ -111,3 +111,22 @@ test('System shows what the printer gives; a restart it refuses over Bluetooth s
   await expect(page.locator('body')).not.toContainText('muon-link policy')
   await shoot(page, 'system-bluetooth', testInfo)
 })
+
+test('a question that names a printer is only for that printer: if another is opened before the press, nothing is sent', async ({ page, open }) => {
+  await overBluetooth(page, open, { updates: 'new' })
+  await page.evaluate(async prefix => {
+    const { default: router } = await import(/* @vite-ignore */ '../../../../../../../../src/router/index.ts')
+    await router.push(`${prefix}/system`)
+  }, PRINTER)
+  await page.getByTestId('system-reboot').click()
+  const dialog = page.getByTestId('confirm')
+  await expect(dialog).toContainText(/Restart .+ computer\?/)
+  // A shortcut or Back opens another printer while the question is open.
+  await page.evaluate(async () => {
+    const { cloudState } = await import(/* @vite-ignore */ '../../../../../../../../src/services/muon-cloud/state.ts')
+    cloudState.activePrinterId = 'another-printer'
+  })
+  await dialog.getByTestId('confirm-ok').click()
+  await expect(page.getByText('Not sent: another printer was opened while you were asked. Nothing was changed.')).toBeVisible()
+  expect(await page.evaluate(() => (window as any).managedBle.counts.rpc)).not.toContain('machine.reboot')
+})

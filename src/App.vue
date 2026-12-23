@@ -174,7 +174,7 @@ import PrinterOpening from './components/muon-cloud/PrinterOpening.vue'
 import ConnectionBanner from './components/layout/ConnectionBanner.vue'
 import RecoveryBanner from './components/layout/RecoveryBanner.vue'
 import { recoveryController } from '@/services/recovery/controller'
-import { hostPower } from '@/services/system/restart'
+import { hostPower, needsCooling } from '@/services/system/restart'
 import UploadProgress from './components/jobs/UploadProgress.vue'
 import ConnectingScreen from './components/layout/ConnectingScreen.vue'
 import UpdatingScreen from './components/updates/UpdatingScreen.vue'
@@ -185,7 +185,7 @@ import { refusedHere } from '@/services/wifi/panel-only'
 import { settingsPrinter } from '@/services/settings/printer'
 import { installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { updateHttp } from '@/services/updates/route'
-import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent } from '@/services/updates/after-print'
+import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent, type QueuedInstall } from '@/services/updates/after-print'
 import { afterPrintWait, createAfterPrintRunner } from '@/services/updates/after-print-run'
 import { SocketActions } from '@/api/socketActions'
 import { bannerVisible, offlineScreen, type AuxUpdateStatus } from '@/services/updates/model'
@@ -461,19 +461,69 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   /** "Install after this print": what it waits on. */
   get afterPrintKey (): string {
-    return [updateWatch.printer, this.printerState, updateWatch.status?.target_version ?? '', afterPrint.printer, afterPrint.queued?.at ?? ''].join('|')
+    return [updateWatch.printer, this.printerState, updateWatch.status?.target_version ?? '', afterPrint.printer, afterPrint.queued?.at ?? '', this.nozzleHot].join('|')
   }
+
+  /** The hotend is still too hot to leave to a restart. */
+  get nozzleHot (): boolean {
+    const heater = ((this.$store.getters['printer/getHeaters'] as Array<{ name: string, temperature?: number }>) ?? []).find(h => h.name === 'extruder')
+    return needsCooling(typeof heater?.temperature === 'number' ? heater.temperature : null)
+  }
+
+  /** Which printer is open, by its slug, its address and its Muon3D id. */
+  get openPrinterKey (): string {
+    return `${activeSlug() ?? ''}|${this.$store.state.config.apiUrl}|${cloudState.activePrinterId ?? ''}`
+  }
+
+  asking = false
 
   @Watch('afterPrintKey')
   onAfterPrint () {
     if (!updateWatch.printer || !updateWatch.answered) return
     const queued = loadAfterPrint(updateWatch.printer)
     if (!queued) return
-    const due = afterPrintDue(queued, this.printerState, updateWatch.status, Date.now())
+    const due = afterPrintDue(queued, this.printerState, updateWatch.status, Date.now(), { hot: this.nozzleHot })
     if (due === 'drop') cancelAfterPrint()
-    if (due !== 'install' || !this.socketConnected || !this.klippyConnected) return
+    if (!this.socketConnected || !this.klippyConnected) return
+    if (due === 'ask') this.askAfterPrint(queued).catch(() => undefined)
+    if (due !== 'install') return
+    this.sendAfterPrint(queued)
+  }
+
+  sendAfterPrint (queued: QueuedInstall) {
     cancelAfterPrint()
     this.afterPrintRunner.run(queued).catch(() => undefined)
+  }
+
+  /** A queue that is old, or was found again on opening a page, is only sent if the person says so. No default, no timer. */
+  async askAfterPrint (queued: QueuedInstall) {
+    if (this.asking) return
+    this.asking = true
+    const key = this.openPrinterKey
+    const name = this.displayName
+    try {
+      const yes = await this.$confirm(`You asked for it to install after a print. Install the update on ${name} now?`, {
+        title: `Install the update on ${name} now?`,
+        buttonTrueText: 'Install',
+        buttonFalseText: 'Not now'
+      })
+      if (afterPrint.queued !== queued) return
+      if (!yes) {
+        cancelAfterPrint()
+        return
+      }
+      // The answer is only for the printer that was asked about: a shortcut or Back may have opened another meanwhile.
+      if (this.openPrinterKey !== key) {
+        EventBus.bus.$emit('flashMessage', { text: `Not sent: another printer was opened. Start the update on ${name} from Software.`, type: 'warning', open: true, timeout: 15000 })
+        return
+      }
+      if (!this.socketConnected || !this.klippyConnected) return
+      if (afterPrintDue(queued, this.printerState, updateWatch.status, Date.now(), { hot: this.nozzleHot }) === 'drop') return
+      if (this.nozzleHot || ['printing', 'paused'].includes(this.printerState.toLowerCase())) return
+      this.sendAfterPrint(queued)
+    } finally {
+      this.asking = false
+    }
   }
 
   /** Sends the queued install through the printer's own route, waits for the knob, records it only once it really started (KAN-9342). */

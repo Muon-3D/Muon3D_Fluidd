@@ -601,12 +601,13 @@
 </template>
 
 <script lang="ts">
-import { Component, Mixins } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
 import { entryAt } from '@/store/config/entry-at'
 import ServicesMixin from '@/mixins/services'
 import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
+import { EventBus } from '@/eventBus'
 import type { Device } from '@/store/power/types'
 import type { MCU, Heater } from '@/store/printer/types'
 import type { ServiceInfo, SystemInfo } from '@/store/server/types'
@@ -627,7 +628,7 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import {
-  AT_PRINTER_LINE, RESTART_ROWS, hostConnectionKey, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took,
+  RESTART_ROWS, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took,
   type RestartRow, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import { HOT_C } from '@/services/updates/policy'
@@ -755,13 +756,31 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   refusal (id: RestartRowId): string | null {
-    if (id === 'computer' || id === 'shutdown') return (this.hostRefusedHere ? AT_PRINTER_LINE : null) ?? hostRefusal(this.printerPrinting, this.printerPaused)
+    if (id === 'computer' || id === 'shutdown') return (this.hostRefusedHere ? atPrinterLine(updateWayOf(this.$store.state.config.apiUrl)) : null) ?? hostRefusal(this.printerPrinting, this.printerPaused)
     return null
+  }
+
+  /** Which printer is open, as a question about it names it. */
+  get targetKey (): string {
+    return `${activeSlug() ?? ''}|${this.$store.state.config.apiUrl}|${cloudState.activePrinterId ?? ''}`
+  }
+
+  /** After a question that names a printer: a shortcut or Back may have opened another one. Then nothing is sent, and it says so. */
+  otherPrinterNow (asked: string): boolean {
+    if (asked === this.targetKey) return false
+    EventBus.bus.$emit('flashMessage', { text: 'Not sent: another printer was opened while you were asked. Nothing was changed.', type: 'warning', open: true, timeout: 15000 })
+    return true
   }
 
   /** The way this page reaches the printer, and which printer: a refusal is kept for that pair. */
   get connectionKey (): string {
-    return hostConnectionKey(this.$store.state.config.apiUrl, cloudState.activePrinterId)
+    return hostConnectionKey(this.$store.state.config.apiUrl, cloudState.activePrinterId, remoteRouteLabel(cloudState.activePrinterId))
+  }
+
+  /** The route changed (Bluetooth to Muon3D, or another printer): a refusal on the old one is forgotten. */
+  @Watch('connectionKey', { immediate: true })
+  onConnectionKey (key: string) {
+    syncHostRefusal(key)
   }
 
   /** The printer said no to a restart or shut down over this connection: say where it can be done. */
@@ -821,7 +840,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         failure: () => this.klippyFailure
       })
     } else if (id === 'computer') {
+      const target = this.targetKey
       if (!(await this.ask('This page loses touch with it for a minute or two, then reconnects by itself.', `Restart ${this.printerName}'s computer?`, 'Restart'))) return
+      if (this.otherPrinterNow(target)) return
       if (this.refusal(id)) return
       this.hostReboot(error => this.onHostRefused('computer', error))
       this.track(id, {
@@ -841,7 +862,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   async shutDown () {
     const temp = this.hotendTemp
     const text = ['It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.', shutdownHeatLine(temp)].filter(Boolean).join(' ')
+    const target = this.targetKey
     if (!(await this.ask(text, `Shut down ${this.printerName}?`, 'Shut down'))) return
+    if (this.otherPrinterNow(target)) return
     if (this.refusal('shutdown')) return
     if (!needsCooling(temp)) return this.shutdownNow()
 
@@ -901,7 +924,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       const why = elapsed > 2000 && sawDown ? run.failure?.() : null
       if (why) return finish('failed', run.failed, why)
       if (up && (sawDown || (!run.needsDown && elapsed > 2500))) return finish('back', run.back, `Restarted ${clock(Date.now())} · ${took(elapsed)}`)
-      if (elapsed > timeout) finish('failed', run.failed, `No answer after ${took(elapsed).replace('took ', '')}.`)
+      if (elapsed > timeout) finish('failed', run.failed, `No answer after ${took(elapsed).replace('took ', '')}. Look at the printer.`)
     }
     this.timers[key] = window.setInterval(tick, 500)
   }

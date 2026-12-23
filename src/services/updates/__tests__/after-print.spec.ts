@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { AFTER_PRINT_MAX_MS, afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent, queueAfterPrint } from '../after-print'
+import { announceAccount } from '@/services/muon-cloud/account-events'
+import { AFTER_PRINT_ASK_MS, AFTER_PRINT_MAX_MS, accountKey, afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent, queueAfterPrint } from '../after-print'
 
 const READY = { update_available: true, current_version: '0.9.3', target_version: '0.9.4' }
-const Q = { from: '0.9.3', to: '0.9.4', file: 'M1_bracket.gcode', at: 1000 }
+const Q = { from: '0.9.3', to: '0.9.4', file: 'M1_bracket.gcode', at: 1000, account: 'signed-out' }
 
 describe('install after this print', () => {
   beforeEach(() => {
@@ -45,5 +46,50 @@ describe('install after this print', () => {
   it('names the updater component of type ota', () => {
     expect(otaComponent({ klipper: { configured_type: 'git_repo' }, muonos: { configured_type: 'ota' } })).toBe('muonos')
     expect(otaComponent(null)).toBe('MuonOS')
+  })
+
+  describe('KAN-13070 review', () => {
+    const JACK = { signedIn: true, id: 'acct-jack', name: 'Jack' }
+    const SIGNED_OUT = { signedIn: false, id: null, name: null }
+    beforeEach(() => announceAccount(SIGNED_OUT))
+
+    it('records who asked, and is dropped for anyone else', () => {
+      announceAccount(JACK)
+      expect(accountKey()).toBe('acct-jack')
+      queueAfterPrint('boxwood', { ...Q, account: undefined })
+      expect(afterPrint.queued?.account).toBe('acct-jack')
+      afterPrint.printer = ''
+      expect(loadAfterPrint('boxwood')?.account).toBe('acct-jack')
+      afterPrint.printer = ''
+      announceAccount(SIGNED_OUT)
+      expect(loadAfterPrint('boxwood')).toBeNull()
+      expect(localStorage.getItem('muon3d.update.after.boxwood')).toBeNull()
+      expect(afterPrintDue({ ...Q, account: 'acct-jack' }, 'complete', READY, 2000)).toBe('drop')
+    })
+
+    it('a queue from before queues named their owner is dropped', () => {
+      localStorage.setItem('muon3d.update.after.boxwood', JSON.stringify({ from: '0.9.3', to: '0.9.4', file: null, at: 1000 }))
+      expect(loadAfterPrint('boxwood')).toBeNull()
+    })
+
+    it('asks first when it is older than 15 minutes, and sends at once when it is new', () => {
+      expect(afterPrintDue(Q, 'complete', READY, Q.at + AFTER_PRINT_ASK_MS - 1)).toBe('install')
+      expect(afterPrintDue(Q, 'complete', READY, Q.at + AFTER_PRINT_ASK_MS + 1)).toBe('ask')
+    })
+
+    it('asks first when it was found again on opening a page, not when it was made in this one', () => {
+      queueAfterPrint('boxwood', Q)
+      expect(afterPrintDue(afterPrint.queued, 'complete', READY, 2000)).toBe('install')
+      afterPrint.printer = ''
+      afterPrint.queued = null
+      const found = loadAfterPrint('boxwood')
+      expect(afterPrintDue(found, 'complete', READY, 2000)).toBe('ask')
+    })
+
+    it('waits while the nozzle is hot, even when it would ask', () => {
+      expect(afterPrintDue(Q, 'complete', READY, 2000, { hot: true })).toBe('wait')
+      expect(afterPrintDue(Q, 'complete', READY, Q.at + AFTER_PRINT_ASK_MS + 1, { hot: true })).toBe('wait')
+      expect(afterPrintDue(Q, 'printing', READY, 2000, { hot: true })).toBe('wait')
+    })
   })
 })

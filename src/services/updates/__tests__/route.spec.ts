@@ -116,7 +116,7 @@ describe('over WebTransport, as the printer answers today', () => {
   it('presence is never to be offered there, so it does not say "newer version"', async () => {
     const r = await updateHttp(printer([], WT_TODAY), WT_API_URL, 'Hazel').get('/server/aux/update/presence')
     expect(r.notOffered?.why).toBe('way')
-    expect(r.notOffered?.line).toBe("The press-the-knob setting can't be changed over this connection. Do it at the printer or on its Wi-Fi.")
+    expect(r.notOffered?.line).toBe("The press-the-knob setting can't be changed over this connection. Do it at the printer, or open Control at its own address.")
   })
   it('a refusal that names who may is a refusal for this person, not "not offered"', async () => {
     const refusal = { status: 403, data: { detail: { code: 'permission_restricted', knob: 'update_install', required: 'owner', allowed: ['owner'], message: 'Only the owner.' } } }

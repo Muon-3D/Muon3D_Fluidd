@@ -397,8 +397,36 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     expect(printer.called('machine.update.client')).toEqual([])
 
     printer.report({ print_stats: { state: 'complete', filename: 'M1_bracket.gcode' }, idle_timeout: { state: 'Idle' }, virtual_sdcard: { is_active: false, progress: 1 } })
+    // Found again after a reload: it asks first, and nothing is sent until the person says so.
+    const ask = page.getByTestId('confirm').filter({ hasText: /Install the update on .+ now\?/ })
+    await expect(ask).toBeVisible()
+    await expect(ask.getByTestId('confirm-ok')).toHaveText('Install')
+    await expect(ask.getByTestId('confirm-cancel')).toHaveText('Not now')
+    if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/install-after-print-ask-${test.info().project.name}.png` })
+    await page.waitForTimeout(1500)
+    expect(printer.called('machine.update.client')).toEqual([])
+    await ask.getByTestId('confirm-ok').click()
     await expect.poll(() => printer.called('machine.update.client').length).toBe(1)
     await expect(page.getByTestId('software-queued')).toHaveCount(0)
+  })
+
+  test('Install after this print, found again after a reload: "Not now" removes it and nothing is sent', async ({ page, open }) => {
+    const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL, ...PRINTING })
+    await printerChoices(page, READY)
+    await open('/settings#versions')
+    await page.getByTestId('software-install').click()
+    await page.getByTestId('software-install-dialog').getByTestId('software-install-go').click()
+    await expect(page.getByTestId('software-queued')).toBeVisible()
+    await page.reload()
+    await expect(page.getByTestId('software-queued')).toBeVisible()
+    printer.report({ print_stats: { state: 'complete', filename: 'M1_bracket.gcode' }, idle_timeout: { state: 'Idle' }, virtual_sdcard: { is_active: false, progress: 1 } })
+    const ask = page.getByTestId('confirm').filter({ hasText: /Install the update on .+ now\?/ })
+    await expect(ask).toBeVisible()
+    await ask.getByTestId('confirm-cancel').click()
+    await expect(page.getByTestId('software-queued')).toHaveCount(0)
+    await page.waitForTimeout(1500)
+    expect(printer.called('machine.update.client')).toEqual([])
+    await expect(ask).toHaveCount(0)
   })
 
   test('a queued install can be cancelled and is then never sent', async ({ page, open }) => {
