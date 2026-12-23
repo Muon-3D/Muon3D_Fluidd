@@ -405,7 +405,7 @@ export class WebSocketClient {
       }
       consola.debug(`${this.logPrefix} Response error:`, d.error)
       if (this.store) this.store.dispatch('socket/onSocketError', d.error)
-      request?.onError?.(d.error)
+      request?.onError?.(d.error as { code?: number, message?: string })
       request?.resolve?.(undefined)
       return
     }
