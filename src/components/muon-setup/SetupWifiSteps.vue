@@ -97,7 +97,6 @@
       >
         {{ eyebrow }}
       </p>
-      <slot name="elsewhere" />
     </setup-step-card>
 
     <setup-step-card

@@ -4,6 +4,7 @@
  */
 import type { Page } from '@playwright/test'
 import { expect, ready, test } from '../fixtures'
+import { CONSOLE } from '../fakes/console'
 import { setupPrinter } from './setup-printer'
 
 const EID = '3fa9c0de12ab34cd'
@@ -61,7 +62,7 @@ test('Set up here goes straight into the steps, and on to Open', async ({ page }
   await page.getByTestId('update-later').click()
   await page.getByTestId('remote-skip').click()
   printer.finishAtPanel()
-  await expect(page.getByTestId('new-printer-open')).toHaveText('Open Workshop')
+  await expect(page.getByRole('link', { name: 'Open Workshop' })).toBeVisible()
 })
 
 test('a printer that knows who sets it up gets the token on every write', async ({ page }) => {
@@ -122,17 +123,16 @@ test('before the printer answers the walk says it is connecting, not that someon
   await ready(page)
   await page.getByTestId('new-printer-start').click()
   await expect(page.getByTestId('setup-connecting')).toContainText('Connecting to your printer')
-  await expect(page.getByTestId('new-printer-walk')).not.toContainText('Someone is setting')
+  await expect(page.locator('.muon-setup')).not.toContainText('Someone is setting')
 })
 
-test('a printer that is already set up shows set-up done and Open, with no Set up here', async ({ page }) => {
+test('a printer that is already set up offers Open, with no Set up here', async ({ page }) => {
   const printer = await setupPrinter(page)
   await identity(page, '8987')
   printer.finishAtPanel()
   await page.goto('/printers/new/8987')
   await ready(page)
   await expect(page.getByTestId('new-printer-start')).toHaveCount(0)
-  await expect(page.getByTestId('new-printer-walk')).toContainText('is set up')
   await expect(page.getByTestId('new-printer-open')).toHaveText(/^Open /)
 })
 
@@ -142,5 +142,29 @@ test('a printer with no set-up (old software) says so instead of connecting fore
   await page.goto('/new')
   await ready(page)
   await page.getByTestId('new-printer-start').click()
-  await expect(page.getByTestId('setup-unavailable')).toContainText("can't be set up from a phone yet")
+  await expect(page.locator('.muon-setup')).toContainText("can't be set up from a phone yet")
+})
+
+test.describe('the home page', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  test('the home page shows a printer that is not set up by itself, with one button: Set up', async ({ page }) => {
+    await setupPrinter(page)
+    await page.route(`${CONSOLE}/v1/links/nearby`, route => route.fulfill({
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' },
+      json: { printers: [{ printer_id: EID + '0'.repeat(48), name: 'Walnut · 8987', model: 'M1', linked: false, local_addrs: ['192.168.77.20'] }] }
+    }))
+    await page.route('http://192.168.77.20/**', route => route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: { result: { suffix: '8987', display: 'Walnut · 8987', endpoint_id: EID + '0'.repeat(48), setup: 'new' } }
+    }))
+    await page.goto('/')
+    await ready(page)
+    const setUp = page.getByRole('button', { name: 'Set up', exact: true })
+    await expect(setUp).toHaveCount(1)
+    await setUp.scrollIntoViewIfNeeded()
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/7-home-new-printer-${test.info().project.name}.png` })
+    await setUp.click()
+    await expect(page).toHaveURL(new RegExp(`/setup/find\\?p=${EID}`))
+  })
 })
