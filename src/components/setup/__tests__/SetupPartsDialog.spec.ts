@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import { shallowMount } from '@vue/test-utils'
+import { mount, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SetupPartsDialog from '../SetupPartsDialog.vue'
 import HeldPrintBar from '../HeldPrintBar.vue'
@@ -9,6 +9,8 @@ import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 
 const post = vi.hoisted(() => vi.fn())
+// The app's router, once loaded, puts its own $route on every component, over the one a test gives.
+vi.mock('@/router', () => ({ default: { currentRoute: { params: {} } } }))
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { post } }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerPrintCancel: vi.fn(), printerPrintStart: vi.fn() } }))
 
@@ -129,9 +131,9 @@ describe('Is the plate empty?', () => {
   function show (machine: Record<string, unknown> | null, { control = true, route = { name: 'Control', params: {} } as Record<string, unknown> } = {}) {
     const state = Vue.observable({ config: { apiUrl: 'http://walnut.local' }, socket: { open: true }, printer: { printer: { m1_machine: machine, print_stats: { state: 'printing', message: '' } } as any } })
     const store = { state, getters: { 'config/getDisplayName': 'Walnut', 'socket/getConnectionState': true, 'socket/getApiConnected': true, 'auth/getAuthenticated': control } }
-    const wrapper = shallowMount(SetupPartsDialog, {
+    const wrapper = mount(SetupPartsDialog, {
       mocks: { $store: store, $route: route },
-      stubs: { 'm3-dialog': { props: ['value', 'title', 'eyebrow'], template: '<div v-if="value"><i>{{ eyebrow }}</i><h2>{{ title }}</h2><slot /><slot name="actions" /></div>' } }
+      stubs: { 'v-dialog': { props: ['value'], template: '<div v-if="value"><slot /></div>' }, 'frame-icon': true }
     })
     const tid = (id: string) => wrapper.find(`[data-tid="${id}"]`)
     const bar = shallowMount(HeldPrintBar, { mocks: { $store: store } })
@@ -153,7 +155,7 @@ describe('Is the plate empty?', () => {
     state.printer.printer.m1_machine = asking('q-1')
     await Vue.nextTick()
     expect(wrapper.find('h2').text()).toBe('Is the plate empty?')
-    expect(wrapper.find('i').text()).toBe('Walnut')
+    expect(wrapper.find('.m3-dlg__eyebrow').text()).toBe('Walnut')
     expect(tid('print-confirm-line').text()).toBe('Everything is in place. gear.gcode')
     expect(post).not.toHaveBeenCalled()
     post.mockResolvedValue({})
@@ -169,17 +171,16 @@ describe('Is the plate empty?', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
-  it('somebody who may only watch sees it, has no buttons, and can close it', async () => {
+  it('somebody who may only watch sees it, can only close it, and sends nothing', async () => {
     const { wrapper, vm, tid } = show(asking('q-1'), { control: false })
     expect(tid('setup-parts-watching').text()).toBe('Someone who controls this printer can answer.')
-    expect(wrapper.findAll('button')).toHaveLength(0)
+    expect(wrapper.findAll('button').wrappers.map(b => b.attributes('data-tid'))).toEqual(['m3-dlg-close'])
     await vm.startHeldPrint()
     vm.cancelHeldPrint()
     expect(post).not.toHaveBeenCalled()
     expect(SocketActions.printerPrintCancel).not.toHaveBeenCalled()
-    vm.dismiss()
-    await Vue.nextTick()
-    expect(vm.open).toBe(false)
+    await tid('m3-dlg-close').trigger('click')
+    expect(wrapper.find('h2').exists()).toBe(false)
   })
 
   it('closed, it is one press away, and a new question opens it again', async () => {
