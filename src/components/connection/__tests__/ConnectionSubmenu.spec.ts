@@ -73,11 +73,11 @@ describe('ConnectionSubmenu', () => {
 describe('LostConnectionBanner', () => {
   it('counts what it is told', async () => {
     const w = mount(LostConnectionBanner, { propsData: { route: 'cloud', secondsLeft: 12, next: 'ble' } })
-    expect(w.get(tid('lost-connection-text')).text()).toBe('Lost connection · reconnecting over Muon3D Cloud… 12 s')
+    expect(w.get(tid('lost-connection-text')).text()).toBe('Lost connection · reconnecting over the cloud Cloud… 12 s')
     await w.setProps({ secondsLeft: 11 })
     expect(w.text()).toContain('… 11 s')
     await w.setProps({ secondsLeft: null })
-    expect(w.get(tid('lost-connection-text')).text()).toBe('Lost connection · reconnecting over Muon3D Cloud…')
+    expect(w.get(tid('lost-connection-text')).text()).toBe('Lost connection · reconnecting over the cloud Cloud…')
     expect(w.attributes('role')).toBe('status')
   })
 })

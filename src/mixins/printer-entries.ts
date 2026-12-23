@@ -159,7 +159,7 @@ function localHint (route: LocalRoute, e: DirectoryEntry): string {
   if (route.kind === 'page' && wtTargetById(idOf(e))) return 'Connects on your network, in this tab'
   switch (route.kind) {
     case 'secure': return 'Connects on your network, in this tab'
-    case 'page': return lnaSupported() ? 'Connects on your network, in this tab' : 'Needs its secure address. Use Muon3D or Bluetooth'
+    case 'page': return lnaSupported() ? 'Connects on your network, in this tab' : 'Needs its secure address. Use the cloud or Bluetooth'
     case 'lan': return e.host ?? ''
     case 'none': return route.reason
   }
@@ -205,7 +205,7 @@ function routeActionsOf (e: DirectoryEntry): CardAction[] {
  */
 export function routeButtonsOf (e: DirectoryEntry): Array<{ route: Route, id: string, label: string, icon: string, active: boolean }> {
   const live = liveRouteOf(e)
-  const names: Record<Route, string> = { lan: 'Connect locally', cloud: 'Connect over Muon3D', ble: 'Connect over Bluetooth' }
+  const names: Record<Route, string> = { lan: 'Connect locally', cloud: 'Connect over the cloud', ble: 'Connect over Bluetooth' }
   return routeMenuItems({ ...routeFactsOf(e), mode: 'auto', live: null })
     .filter(i => !i.disabled || i.route === live)
     .map(i => ({ route: i.route, id: i.id, label: names[i.route], icon: i.icon, active: i.route === live }))
@@ -965,7 +965,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (picked !== 'bluetooth' && bluetooth && webBluetooth) {
       choices.push({ id: 'bluetooth', label: onNetwork ? 'Connect over Bluetooth' : 'Over Bluetooth' })
     }
-    if (picked !== 'cloud' && e.cloud?.online) choices.push({ id: 'cloud', label: 'Over Muon3D' })
+    if (picked !== 'cloud' && e.cloud?.online) choices.push({ id: 'cloud', label: 'Over the cloud' })
     if (!onNetwork) {
       if (picked !== 'local' && localRouteOf(e).kind === 'secure') choices.push({ id: 'local', label: 'On this network' })
       // A printer on another network has no muon3d.local to open from here.
@@ -1025,7 +1025,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // A picked route is held: no other is tried, and the person is told and offered the rest.
       if (opened === false && route && !auto && this.refusedKey !== e.key) {
         this.failRoute(e, route === 'relay' ? 'cloud' : 'bluetooth',
-          route === 'relay' ? "Couldn't connect over Muon3D." : "Couldn't connect over Bluetooth.")
+          route === 'relay' ? "Couldn't connect over the cloud." : "Couldn't connect over Bluetooth.")
       }
       return opened
     })

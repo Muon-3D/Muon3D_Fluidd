@@ -175,7 +175,7 @@ test.describe('over Bluetooth and Muon3D', () => {
     await expect(count(page)).toHaveAttribute('title', "3 devices on the printer's hotspot")
   })
 
-  test('over Muon3D: the count shows', async ({ page }) => {
+  test('over the cloud: the count shows', async ({ page }) => {
     test.setTimeout(180_000)
     await connect(page, 'Connect over the cloud', 'cloud', { up: true, count: 1, auto_off_at: null })
     await expect(count(page).getByTestId('hotspot-count-n')).toHaveText('1', { timeout: 20_000 })

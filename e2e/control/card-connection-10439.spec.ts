@@ -52,7 +52,7 @@ test('Auto counts down in Connection when the live cloud socket drops', async ({
   await page.waitForTimeout(1500)
   await page.evaluate(() => (window as any).__e2eRoute.cloud(false))
   const banner = page.getByTestId('lost-connection-text')
-  await expect(banner).toHaveText(/^Lost connection · reconnecting over Muon3D Cloud… [1-9]\d? s$/)
+  await expect(banner).toHaveText(/^Lost connection · reconnecting over the cloud Cloud… [1-9]\d? s$/)
   const first = await banner.innerText()
   await expect(banner).not.toHaveText(first)
   await expect(banner).toBeVisible()

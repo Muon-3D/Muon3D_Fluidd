@@ -37,7 +37,7 @@ export interface RouteMenuFacts {
 
 /** Said when the account does not list the printer, so Muon3D cannot carry it. */
 export const NOT_ON_ACCOUNT = 'Not on your account'
-export const OFFLINE_IN_MUON3D = 'Not connected to Muon3D'
+export const OFFLINE_IN_MUON3D = 'Not connected to the cloud'
 export const NOT_IDENTIFIED = 'Not heard nearby yet'
 
 /** Why Bluetooth cannot be used now, or null when it can. */

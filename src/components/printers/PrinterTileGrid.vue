@@ -669,7 +669,8 @@ export default class PrinterTileGrid extends Vue {
   /** "1 printing · 2 ready", and for your own groups how to rearrange them. */
   groupNote (g: TileGroup): string {
     let note = g.tiles.length ? g.summary : ''
-    if (!this.isPick && g.editable && !this.mobile) note = [note, 'drag printers in or out'].filter(Boolean).join(' · ')
+    // One card is too narrow for the hint: it wrapped, and the card sat lower than its neighbours.
+    if (!this.isPick && g.editable && !this.mobile && this.groupTiles[g.id].length !== 1) note = [note, 'drag printers in or out'].filter(Boolean).join(' · ')
     return note
   }
 

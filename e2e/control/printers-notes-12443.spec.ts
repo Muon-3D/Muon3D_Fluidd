@@ -40,6 +40,8 @@ test.describe('signed in', () => {
     await expect(page.getByTestId('found')).toContainText('Ferret')
     await expect(page.getByTestId('strip-all')).toHaveText('All · 2')
     await expect(page.getByTestId('strip-online')).toHaveText('1 online')
+    // The line under the title says the same number.
+    await expect(page.getByText(/^2 printers · /)).toBeVisible()
     await page.getByTestId('strip-online').click()
     await expect(page.getByTestId('found')).toContainText('Ferret')
     await expect(page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Maple' })).toHaveCount(0)
@@ -72,6 +74,9 @@ test.describe('signed in', () => {
     // Five columns at this width: a (4) and c (1) share the first row, b (2) starts the next.
     const top = async (id: string) => (await page.getByTestId(`group-${id}`).boundingBox())!.y
     await expect.poll(async () => await top('c') - await top('a')).toBe(0)
+    // And their cards line up: a one-card group has no hint to wrap under its name.
+    const card = async (id: string) => (await page.getByTestId(`group-${id}`).locator('[data-tid^="printer-tile-"]').first().boundingBox())!.y
+    expect(Math.abs(await card('c') - await card('a'))).toBeLessThanOrEqual(2)
     expect(await top('b')).toBeGreaterThan(await top('a'))
     const drawn = await page.locator('[data-tid^="group-"]').evaluateAll(all => all.map(el => el.getAttribute('data-tid')))
     expect(drawn).toEqual(['group-a', 'group-c', 'group-b'])

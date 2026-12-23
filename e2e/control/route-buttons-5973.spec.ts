@@ -53,7 +53,7 @@ test('local, Muon3D and Bluetooth buttons: a pick connects, shows it is switchin
   await onWifiPageOverMuon3D(page)
   await reachOnLan(page)
   const local = page.getByRole('button', { name: 'Connect locally', exact: true })
-  const cloud = page.getByRole('button', { name: 'Connect over Muon3D', exact: true })
+  const cloud = page.getByRole('button', { name: 'Connect over the cloud', exact: true })
   const ble = page.getByRole('button', { name: 'Connect over Bluetooth', exact: true })
   await expect(local).toBeVisible()
   await expect(cloud).toHaveAttribute('aria-pressed', 'true')

@@ -980,13 +980,15 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   /** "7 printers · 2 printing · 1 found on this network": one muted line. */
   get summary (): string {
-    const c = this.page.counts
-    const parts = [c.printers === 1 ? '1 printer' : `${c.printers} printers`]
-    if (c.printing) parts.push(`${c.printing} printing`)
-    if (c.ready) parts.push(`${c.ready} ready`)
-    if (c.needsYou) parts.push(`${c.needsYou} ${c.needsYou === 1 ? 'needs' : 'need'} you`)
-    if (c.offline) parts.push(`${c.offline} offline`)
-    if (c.found) parts.push(`${c.found} found on this network`)
+    // The filters' own numbers, so the line and the buttons never say two things about one page.
+    const n = (id: GridFilter) => this.statusStrip.items.find(item => item.id === id)?.count ?? 0
+    const total = n('all')
+    const parts = [total === 1 ? '1 printer' : `${total} printers`]
+    if (n('printing')) parts.push(`${n('printing')} printing`)
+    if (n('idle')) parts.push(`${n('idle')} ready`)
+    if (n('attention')) parts.push(`${n('attention')} ${n('attention') === 1 ? 'needs' : 'need'} you`)
+    if (n('offline')) parts.push(`${n('offline')} offline`)
+    if (this.page.counts.found) parts.push(`${this.page.counts.found} found on this network`)
     return parts.join(' · ')
   }
 
