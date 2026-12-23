@@ -138,7 +138,7 @@
       class="jg__link"
       :disabled="!controlReady || busy"
       data-tid="jog-screws"
-      @click="sendTypedGcode(screwsCommand)"
+      @click="adjustScrews"
     >
       Bed screws and tilt…
     </button>
@@ -172,6 +172,8 @@ import OverviewMixin from '@/mixins/overview'
 import { X_RIGHT, Y_BACK } from '@/services/machine/orientation'
 import { zKeyWords } from '@/services/control/z-keys'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
+import { plateCheckNeeded } from '@/services/jobs/plate'
+import { needParts } from '@/services/setup-anim/gate'
 import TileShell from './TileShell.vue'
 import HeadToolbar from '@/components/control/HeadToolbar.vue'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
@@ -231,6 +233,17 @@ export default class JogTile extends Mixins(OverviewMixin) {
 
   get screwsCommand (): string | null {
     return ['BED_SCREWS_ADJUST', 'SCREWS_TILT_CALCULATE'].find(c => c in this.commands) ?? null
+  }
+
+  /** The head goes down to the plate at each screw: the plate check first, as for a print. */
+  async adjustScrews () {
+    const command = this.screwsCommand
+    if (!command || !this.controlReady || this.busy) return
+    if (needParts(this.$store.state.printer.printer, 'home', () => { this.adjustScrews() }, { line: 'Go on to the bed screws? Keep hands clear.', button: 'Go on' })) return
+    const target = this.panelTarget
+    const ok = await this.$confirm('The nozzle goes to each bed screw, right above the plate.', { title: 'Bed screws and tilt', buttonTrueText: 'Start', plateCheck: plateCheckNeeded(this.$store.state.history?.jobs) })
+    if (!ok || target !== this.panelTarget || !this.controlReady || this.busy) return
+    await this.sendTypedGcode(command)
   }
 }
 </script>

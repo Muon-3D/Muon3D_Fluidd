@@ -180,6 +180,16 @@ describe('Print on…', () => {
     expect(service.events).toHaveLength(1)
   })
 
+  // KAN-13018: the printer asked about is the one Control has switched to, whatever the target was before.
+  it('sends no start to another printer that has no filament', async () => {
+    const store = fakeStore()
+    Object.assign(store.state.printer.printer, { m1_machine: { missing: { print: ['filament_absent'] }, gate: null, activity: 'idle' } })
+    const { sent } = await send('print', store)
+    await sent
+    expect(mocks.upload).toHaveBeenCalled()
+    expect(mocks.start).not.toHaveBeenCalled()
+  })
+
   it('stops before the upload when the printer turns out to have another material loaded', async () => {
     const { sent } = await send('print', fakeStore('PETG'))
     await expect(sent).rejects.toThrow('PETG loaded. This print was sliced for PLA.')

@@ -13,7 +13,7 @@
         small
         class="ms-1 my-1"
         :loading="hasWait($waits.onMeshCalibrate)"
-        :disabled="printerBusy || !allHomed"
+        :disabled="!commandControlAvailable || printerBusy || !allHomed"
         @click="calibrate()"
       >
         {{ $t('app.general.btn.calibrate') }}
@@ -72,7 +72,7 @@
 <script lang="ts">
 import { Component, Mixins, Prop, Ref } from 'vue-property-decorator'
 import BedMeshChart from './BedMeshChart.vue'
-import StateMixin from '@/mixins/state'
+import TypedCommandsMixin from '@/mixins/typed-commands'
 import ToolheadMixin from '@/mixins/toolhead'
 import BrowserMixin from '@/mixins/browser'
 import type { AppMeshes } from '@/store/mesh/types'
@@ -82,7 +82,7 @@ import type { AppMeshes } from '@/store/mesh/types'
     BedMeshChart
   }
 })
-export default class BedMeshCard extends Mixins(StateMixin, ToolheadMixin, BrowserMixin) {
+export default class BedMeshCard extends Mixins(TypedCommandsMixin, ToolheadMixin, BrowserMixin) {
   @Prop({ type: Boolean })
   readonly fullscreen?: boolean
 
@@ -204,6 +204,7 @@ export default class BedMeshCard extends Mixins(StateMixin, ToolheadMixin, Brows
   }
 
   calibrate () {
+    if (!this.commandControlAvailable || this.printerBusy) return
     this.sendGcode('BED_MESH_CALIBRATE', this.$waits.onMeshCalibrate)
   }
 

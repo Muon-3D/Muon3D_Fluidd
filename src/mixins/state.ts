@@ -124,10 +124,6 @@ G1 ${movementGcode} F${rate * 60}
 RESTORE_GCODE_STATE NAME=_ui_movement`
   }
 
-  sendMoveGcode (movementGcode: string, rate: number, absolute = false, wait?: string) {
-    this.sendGcode(this.moveScript(movementGcode, rate, absolute), wait)
-  }
-
   sendExtrudeGcode (amount: number, rate: number, wait?: string) {
     const gcode = `SAVE_GCODE_STATE NAME=_ui_retract
 M83

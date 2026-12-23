@@ -14,6 +14,7 @@ import PrinterTileCard from '@/components/printers/PrinterTileCard.vue'
 import { cloudControlBlocked, homeCardMenuRows, type HomeCardMenuContext } from '@/components/printers/home-card-menu'
 import { panelStore, panelStubs, waits } from '@/components/control/__tests__/panel-fixture'
 import { cloudState } from '@/services/muon-cloud/state'
+import { headStatus } from '@/services/control/safe-move'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { activePrintTile, mountPrintingNow, pressShiftP } from './printers-authority-fixture'
 
@@ -93,6 +94,7 @@ function base (component: any, options: Record<string, any> = {}): Fixture {
 }
 
 function controlHarness (): Fixture {
+  headStatus.fresh = true
   const store = panelStore()
   store.getters['printer/getAllFans'] = [{ name: 'fan', type: 'fan', speed: 0, controllable: true }]
   store.getters['printer/getPins'] = [{ name: 'caselight', value: 0, pwm: true }]

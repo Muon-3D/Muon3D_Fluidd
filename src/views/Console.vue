@@ -153,6 +153,13 @@
           {{ quickNote }}
         </p>
         <p
+          v-if="printerPaused"
+          class="cons__help"
+          data-tid="console-paused"
+        >
+          A print is paused. What you send here runs at once.
+        </p>
+        <p
           v-if="commandRefusal"
           role="alert"
           class="cons__help"
@@ -269,6 +276,7 @@ import { consoleView } from '@/services/console/view'
 import { inspectTypedGcode } from '@/services/console/typed-gcode'
 import { arrowIsHistory, enterAction, MAX_LINE_ROWS } from '@/services/console/keys'
 import type { ShownMacro } from '@/mixins/macros'
+import { holdMacro } from '@/services/macros/moves'
 import { chipText, consoleConfig, quickCommandsFor, accountQuickKey, type ConsoleConfig, type QuickCommand } from '@/services/console/settings'
 import { cloudState } from '@/services/muon-cloud/state'
 import { knowDevMode, showsErrorDetail } from '@/services/dev-mode/state'
@@ -600,6 +608,8 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
 
   /** A macro with no values runs; one that needs values goes in the line to be filled in. */
   onMacro (macro: ShownMacro) {
+    if (macro.disabledWhilePrinting && this.busy) return
+    if (holdMacro(this.$store.state.printer.printer, macro.name, () => this.onMacro(macro))) return
     if (!macro.params.length) { this.sendNow(macro.name); return }
     this.command = `${macro.name} `
     this.open = false

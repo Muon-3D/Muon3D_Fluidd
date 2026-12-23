@@ -12,15 +12,15 @@ const stubs = {
   'v-dialog': { props: ['value'], template: '<div v-if="value" class="dialog"><slot /></div>' }
 }
 
-function show (dialog: Partial<PromptDialog>, displayName = 'Boxwood · 367A') {
+function show (dialog: Partial<PromptDialog>, displayName = 'Boxwood · 367A', control = true) {
   const promptDialog: PromptDialog = { open: true, title: 'Filament Load Failed', items: [], footerButtons: [], ...dialog }
   return mount(ActionCommandPromptDialog, {
     stubs,
     attachTo: document.body,
     mocks: {
       $store: {
-        state: { console: { promptDialog } },
-        getters: { 'config/getDisplayName': displayName },
+        state: { console: { promptDialog }, config: { apiUrl: 'http://boxwood.local' } },
+        getters: { 'config/getDisplayName': displayName, 'socket/getConnectionState': true, 'socket/getApiConnected': true, 'auth/getAuthenticated': control },
         dispatch: vi.fn()
       }
     }
@@ -68,6 +68,20 @@ describe('ActionCommandPromptDialog', () => {
     const wrapper = show({})
     await tid(wrapper, 'm3-dlg-close').trigger('click')
     expect(socket.printerGcodeScript.mock.calls[0][0]).toBe('RESPOND TYPE=command MSG="action:prompt_end"')
+    wrapper.destroy()
+  })
+
+  it('somebody who may not control the printer can read it and close it here, and sends nothing', async () => {
+    const wrapper = show({ items: [{ type: 'button', text: 'Load', command: 'LOAD_FILAMENT' }], footerButtons: [{ text: 'Continue', command: 'HOMING_GATE CALLBACK=G28' }] }, undefined, false)
+    expect(tid(wrapper, 'printer-prompt-locked').text()).toBe('Connect to a printer you can control first.')
+    for (const id of ['printer-prompt-item-0', 'printer-prompt-button-0']) {
+      expect(tid(wrapper, id).attributes('disabled')).toBeDefined()
+      ;(tid(wrapper, id).element as HTMLButtonElement).disabled = false
+      await tid(wrapper, id).trigger('click')
+    }
+    await tid(wrapper, 'm3-dlg-close').trigger('click')
+    expect(wrapper.find('.dialog').exists()).toBe(false)
+    expect(socket.printerGcodeScript).not.toHaveBeenCalled()
     wrapper.destroy()
   })
 

@@ -9,6 +9,8 @@ import { EventBus } from '@/eventBus'
 import { plainAddress } from '@/services/printer-credentials'
 import { printerIdentity } from '@/services/printer-identity'
 import { isWebTransportApiUrl } from '@/services/muon-cloud/origin'
+import { holdPrintStart } from '@/services/setup-anim/gate'
+import { SocketActions } from '@/api/socketActions'
 
 /**
  * The words a failed upload is reported with: Moonraker's or muon-link's own
@@ -275,7 +277,8 @@ export default class FilesMixin extends Vue {
         abortController
       })
 
-      const response = await httpClientActions.serverFilesUploadPost(file, path, root, andPrint, {
+      // Never `print=true`: the printer is asked once the upload has ended (KAN-13018), not before it began.
+      const response = await httpClientActions.serverFilesUploadPost(file, path, root, false, {
         ...options,
         signal: abortController.signal,
         onUploadProgress: (event: AxiosProgressEvent) => {
@@ -294,6 +297,11 @@ export default class FilesMixin extends Vue {
       })
 
       abortController.abort()
+
+      // Asked now that the file is on the printer: earlier, an older file of the same name could be started.
+      if (andPrint && !holdPrintStart(this.$store, () => { SocketActions.printerPrintStart(filepath) })) {
+        SocketActions.printerPrintStart(filepath)
+      }
 
       return response
     } finally {

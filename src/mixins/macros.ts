@@ -10,6 +10,7 @@ import {
   type MacroGroupId,
   type MacroSource
 } from '@/services/macros/arrange'
+import { macroWaits } from '@/services/macros/moves'
 import { normalisePicks, pickedMacros, quickCommandEligible, togglePick, type QuickCommandPicks } from '@/services/control/quick-command-picks'
 
 /** The most the Quick commands tile shows (its largest size), and the automatic pick the Macros page starts from. */
@@ -19,6 +20,7 @@ export const QUICK_COMMANDS_MAX = 11
 export interface ShownMacro extends ArrangedMacro {
   /** The group a person put it in under Settings › Macros, which wins over the automatic one. */
   userGroup: string | null;
+  /** Off while the printer is busy: set by a person, or because the macro moves the head or the plate. */
   disabledWhilePrinting: boolean;
   color: string;
 }
@@ -64,14 +66,14 @@ export default class MacrosMixin extends Vue {
     const used = macroUse(sent, sources.map(s => s.name))
     const stored = new Map((this.$store.getters['macros/getMacros'] as Macro[]).map(m => [m.name.toUpperCase(), m]))
     return arrangeMacros(sources, hooks, used)
-      .filter(m => !m.name.startsWith('_'))
+      .filter(m => !m.name.startsWith('_') && m.name.toUpperCase() !== 'PRINT_START')
       .flatMap(m => {
         const s = stored.get(m.name)
         if (s && !s.visible) return []
         return [{
           ...m,
           userGroup: s?.category?.name ?? null,
-          disabledWhilePrinting: !!s?.disabledWhilePrinting,
+          disabledWhilePrinting: !!s?.disabledWhilePrinting || macroWaits(this.$store.state.printer.printer, m.name),
           color: s?.color ?? ''
         }]
       })

@@ -85,13 +85,14 @@ export async function mountPrintingNow (tile: PrinterTile, mobile: boolean) {
   })
 }
 
-export async function pressShiftP (tile: PrinterTile) {
+export async function pressShiftP (tile: PrinterTile, connectedPrinterPage = true) {
   const { default: App } = await import('@/App.vue')
   const ctx = {
     enableKeyboardShortcuts: true,
     connection: { stale: false },
     handleGoKey: () => false,
     foreignPrinterRoute: false,
+    connectedPrinterPage,
     klippyReady: true,
     printerPrinting: tile.state === 'printing',
     printerPaused: tile.state === 'paused',

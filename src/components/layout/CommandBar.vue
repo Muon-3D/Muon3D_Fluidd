@@ -160,7 +160,8 @@ import { SocketActions } from '@/api/socketActions'
 import { emergencyStop, openPrinter } from '@/services/control/emergency-stop'
 import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
-import { macroGroupOf } from '@/services/macros/arrange'
+import { holdMacro, macroWaits } from '@/services/macros/moves'
+import type { Macro } from '@/store/macros/types'
 import type { MoonrakerRootFile } from '@/store/files/types'
 import { GROUPS, V3_GROUPS, ago, highlight, rankCommands, type Command, type CommandGroup, type Segment } from '@/services/command-bar/rank'
 import { controlHomeV3, helpEnabled, searchLabel } from '@/services/flags'
@@ -176,6 +177,7 @@ import { preprintFor } from '@/services/jobs/preprint'
 import { plateNoticeFor } from '@/services/plate/ask'
 import { printerNameParts } from '@/util/printer-name'
 import { presetCommands, presetSummary } from '@/util/temperature-preset'
+import { holdPrintStart } from '@/services/setup-anim/gate'
 
 /** Enough G-code files to find one by name, without listing a whole archive. */
 const MAX_JOBS = 300
@@ -346,7 +348,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       id: 'send-gcode',
       group: 'Do',
       label: `Send ${gcode}`,
-      hint: this.printerName ?? undefined,
+      hint: this.printerPaused ? 'A print is paused. This runs at once.' : this.printerName ?? undefined,
       icon: 'console',
       verb: 'Send',
       run: () => this.sendTypedGcode(gcode)
@@ -584,6 +586,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       this.$store.commit('spoolman/setDialogState', { show: true, filename: path })
       return
     }
+    if (holdPrintStart(this.$store, () => SocketActions.printerPrintStart(path))) return
     return this.runPaletteCommand(target, () => {
       SocketActions.printerPrintStart(path)
       this.go(printerHomePath())
@@ -593,9 +596,8 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   get macroCommands (): Command[] {
     if (!this.inPrinter || !this.commandControlAvailable || !this.klippyReady) return []
     const target = this.paletteTarget()
-    const printing = this.printerPrinting || this.printerPaused
-    // Moving the toolhead is off while printing (KAN-2606): the macros that are plain moves are not offered.
-    const macros = visibleMacros(this.$store.getters['macros/getVisibleMacros'] as MacroGroup[]).filter(m => !(printing && macroGroupOf(m.name) === 'moving'))
+    // While the printer is busy, the macros that move the head or the plate are not offered (KAN-2606, KAN-13141).
+    const macros = visibleMacros(this.$store.getters['macros/getVisibleMacros'] as MacroGroup[]).filter(m => this.macroCanRun(m))
     return macros.map(m => ({
       id: `macro-${m.name}`,
       group: 'Quick commands' as const,
@@ -604,8 +606,19 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       words: 'macro run',
       verb: 'Run',
       icon: 'console',
-      run: () => this.runPaletteCommand(target, () => this.sendGcode(m.name.toUpperCase()))
+      run: () => this.runMacro(m, target)
     }))
+  }
+
+  macroCanRun (macro: Macro): boolean {
+    return !this.printerBusy || !(macro.disabledWhilePrinting || macroWaits(this.$store.state.printer.printer, macro.name))
+  }
+
+  runMacro (macro: Macro, target: string): boolean {
+    return this.runPaletteCommand(target, () => {
+      const again = () => { if (!this.runMacro(macro, target)) EventBus.$emit(this.commandRefusal, { type: 'warning' }) }
+      if (!holdMacro(this.$store.state.printer.printer, macro.name, again)) this.sendGcode(macro.name.toUpperCase())
+    }, () => this.macroCanRun(macro))
   }
 
   get goCommands (): Command[] {

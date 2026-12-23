@@ -1,3 +1,4 @@
+import { SocketActions } from '@/api/socketActions'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FilesMixin, { UPLOAD_RETRIES, isConnectionCut, uploadErrorText } from '../files'
 import { httpClientActions } from '@/api/httpClientActions'
@@ -6,6 +7,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
 import { EID, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 
+vi.mock('@/api/socketActions', () => ({ SocketActions: { printerPrintStart: vi.fn() } }))
 vi.mock('@/api/httpClientActions', () => ({
   httpClientActions: { serverFilesUploadPost: vi.fn() }
 }))
@@ -202,14 +204,22 @@ describe('a connection cut mid-upload is met by sending the file again', () => {
     })
   })
 
-  it('does not ask for a print again when the printer is already printing', async () => {
-    const owner = uploader()
-    owner.$store.state.printer = { printer: { print_stats: { state: 'printing' } } }
-    vi.mocked(httpClientActions.serverFilesUploadPost).mockReset().mockImplementationOnce(cut(owner)).mockResolvedValue({} as any)
-    const done = owner.uploadFiles([new File(['G28\n'], 'a.gcode')], '', 'gcodes', true)
-    await vi.runAllTimersAsync()
-    await done
-    expect(vi.mocked(httpClientActions.serverFilesUploadPost).mock.calls.map(c => c[3])).toEqual([true, false])
+  // KAN-13018: the file is sent without print=true; the start is asked for once it is on the printer.
+  it('asks for the print only after the upload ended, and not at all on a printer that is printing', async () => {
+    for (const [state, starts] of [['standby', 1], ['printing', 0]] as const) {
+      vi.mocked(SocketActions.printerPrintStart).mockClear()
+      const owner = uploader()
+      owner.$store.state.printer = { printer: { print_stats: { state } } }
+      vi.mocked(httpClientActions.serverFilesUploadPost).mockReset().mockImplementation(async () => {
+        expect(SocketActions.printerPrintStart).not.toHaveBeenCalled()
+        return {} as any
+      })
+      const done = owner.uploadFiles([new File(['G28\n'], 'a.gcode')], '', 'gcodes', true)
+      await vi.runAllTimersAsync()
+      await done
+      expect(vi.mocked(httpClientActions.serverFilesUploadPost).mock.calls.map(c => c[3])).toEqual([false])
+      expect(SocketActions.printerPrintStart).toHaveBeenCalledTimes(starts)
+    }
   })
 
   it('does not try again for an answer from the printer, a stall or a cancel', async () => {

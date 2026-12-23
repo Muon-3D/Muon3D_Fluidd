@@ -107,6 +107,16 @@ describe('Live drag: one MUON_JOG stream per drag', () => {
     s.wrapper.destroy()
   })
 
+  it('does not start while the printer is busy with something else', () => {
+    const s = show()
+    s.store.getters['printer/getPrinterState'] = 'busy'
+    s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
+    s.pad.vm.$emit('drag', { x: 120, y: 100 })
+    vi.advanceTimersByTime(300)
+    expect(sent()).toEqual([])
+    s.wrapper.destroy()
+  })
+
   it('is not stopped by the printer reading busy while the jog itself runs', async () => {
     const s = show()
     s.pad.vm.$emit('drag-start', { x: 110, y: 100 })

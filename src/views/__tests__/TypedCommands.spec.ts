@@ -21,12 +21,12 @@ const configfile = {
   }
 }
 
-function show (component: typeof Console, connected = true) {
+function show (component: typeof Console, connected = true, state = 'ready') {
   return shallowMount(component, {
     mocks: {
       $store: {
         state: { printer: { printer: { configfile } }, console: { console: [], commandHistory: [] }, config: { apiUrl: 'http://hazel.local', uiSettings: { general: {} } } },
-        getters: { 'socket/getConnectionState': connected, 'socket/getApiConnected': connected, 'auth/getAuthenticated': true, 'printer/getKlippyReady': true, 'printer/getKlippyConnected': true, 'printer/getPrinterState': 'ready' },
+        getters: { 'socket/getConnectionState': connected, 'socket/getApiConnected': connected, 'auth/getAuthenticated': true, 'printer/getKlippyReady': true, 'printer/getKlippyConnected': true, 'printer/getPrinterState': state },
         dispatch: vi.fn()
       },
       $vuetify: { breakpoint: { mdAndDown: false } },
@@ -42,6 +42,18 @@ afterEach(() => {
   cloudState.activePrinterId = null
   cloudState.printers = []
   printerTransportBinding.remote = false
+})
+
+it('a paused print is said beside the line, and what is typed still goes', async () => {
+  const wrapper = show(Console)
+  expect(wrapper.find('[data-tid="console-paused"]').exists()).toBe(false)
+  wrapper.destroy()
+  const paused = show(Console, true, 'paused')
+  expect(paused.find('[data-tid="console-paused"]').text()).toBe('A print is paused. What you send here runs at once.')
+  await paused.setData({ command: 'G28' })
+  await (paused.vm as Console).send()
+  expect(SocketActions.printerGcodeScript).toHaveBeenCalledOnce()
+  paused.destroy()
 })
 
 describe.each([Console])('typed batch submission', component => {

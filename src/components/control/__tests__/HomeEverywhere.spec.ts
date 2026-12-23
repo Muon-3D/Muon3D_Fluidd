@@ -8,7 +8,7 @@ import StateMixin from '@/mixins/state'
 import { EventBus } from '@/eventBus'
 import { getters as printerGetters } from '@/store/printer/getters'
 import { HOLD_MS, clearHeld, clearNotice } from '@/services/control/hand-queue'
-import { scriptsInFlight } from '@/services/control/safe-move'
+import { headStatus, scriptsInFlight } from '@/services/control/safe-move'
 import { clearPending, partsGate } from '@/services/setup-anim/gate'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
@@ -76,6 +76,7 @@ function homeInBar () {
 
 beforeEach(() => {
   store = panelStore()
+  headStatus.fresh = true
   store.state.config.uiSettings.general.enableKeyboardShortcuts = true
   Object.assign(store.getters, { 'config/getDisplayName': 'Hazel', 'files/getRootFiles': () => [], 'macros/getVisibleMacros': [] })
   Object.defineProperty(store.getters, 'printer/getPrinterState', { get: () => (printerGetters as any).getPrinterState(store.state.printer) })
@@ -121,6 +122,13 @@ describe('Shift+H', () => {
     expect(said).toEqual([words])
   })
 
+  it('just after a reconnect, before the printer has reported again: sends nothing and says why', () => {
+    headStatus.fresh = false
+    pressKey()
+    expect(send).not.toHaveBeenCalled()
+    expect(said).toEqual(['Wait for the printer status.'])
+  })
+
   it('a part is missing: sends nothing and the pop-up asks for it', () => {
     lacks('plate_absent')
     pressKey()
@@ -152,6 +160,20 @@ describe('Shift+H', () => {
     await vi.advanceTimersByTimeAsync(HOLD_MS + 200)
     expect(send).not.toHaveBeenCalled()
     expect(said).toEqual(['That press waited too long for the printer, so it was not sent. Press it again.'])
+  })
+})
+
+describe('Home on the Control page just after a reconnect', () => {
+  it.each([['idle', 1], ['paused', 0]] as const)('waits for the printer to report, then is checked: %s', async (state, sent) => {
+    vi.useFakeTimers()
+    headStatus.fresh = false
+    ;(mounted[0] as unknown as { vm: HomeCommand }).vm.home()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(send).not.toHaveBeenCalled()
+    printerIs(state)
+    headStatus.fresh = true
+    await vi.advanceTimersByTimeAsync(500)
+    expect(send).toHaveBeenCalledTimes(sent)
   })
 })
 
