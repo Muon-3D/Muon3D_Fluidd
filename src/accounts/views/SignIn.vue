@@ -372,7 +372,7 @@
 <script lang="ts">
 import { mdiKeyOutline } from '@mdi/js'
 import { computed, defineComponent, getCurrentInstance, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, type InjectionKey } from 'vue'
-import type { Dictionary } from 'vue-router/types/router'
+import type { Dictionary, NavigationGuardNext, Route } from 'vue-router/types/router'
 import { cancelledPasskey } from '@/services/account/webauthn'
 import AccountChip from '../components/AccountChip.vue'
 import SpamHint from '../components/SpamHint.vue'
@@ -395,7 +395,7 @@ import { requestLink, type LinkRequest } from '../services/magic-link'
 import { HELP_URL } from '../services/links'
 import { takeDoneNotice, queryNotice, type Notice } from '../services/notices'
 import { signInWithPasskey } from '../services/passkey'
-import { staffSite } from '../services/staff'
+import { staffSignIn, staffSite } from '../services/staff'
 import { getProviders, providerIds, type Provider } from '../services/providers'
 import { setResetAddress } from '../services/reset'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
@@ -461,6 +461,13 @@ export default defineComponent({
     LinkLimitScreen,
     LinkSentScreen,
     TwoStepScreen
+  },
+  // KAN-13151: staff on their way to Admin, Fleet or Observability get the staff page. Here and not in the router, whose
+  // code every page loads first.
+  beforeRouteEnter (to: Route, _from: Route, next: NavigationGuardNext) {
+    const query = staffSignIn(to.query)
+    if (query) next({ path: '/confirm', query, replace: true })
+    else next()
   },
   setup () {
     // A new sign-in is a new person until the console says otherwise: the last one's account tokens go (KAN-9877).
