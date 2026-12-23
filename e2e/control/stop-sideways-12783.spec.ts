@@ -93,7 +93,7 @@ for (const view of ['cards', 'list']) {
         }).toPass()
         // A menu may be longer than a short screen: scrolled to, it is whole.
         await expect(async () => {
-          await stop.evaluate(el => el.scrollIntoView({ block: 'nearest' }))
+          await stop.evaluate(el => el.scrollIntoView({ block: 'center' }))
           await expectWhole(stop, `${width}x${height}`)
         }).toPass()
         await tap(page, stop)
