@@ -62,7 +62,7 @@ export interface StopWay {
 }
 
 interface StoreLike {
-  state: { config?: { apiUrl?: string, uiSettings?: { general?: { confirmOnEstop?: boolean } } }, socket?: { stalled?: boolean } };
+  state: { config?: { apiUrl?: string }, socket?: { stalled?: boolean } };
   getters?: Record<string, any>;
 }
 
@@ -115,6 +115,25 @@ export const stopState = Vue.observable({
 })
 
 export type StopOutcome = 'stopped' | 'failed'
+
+/**
+ * Printers page (KAN-12733): the cards that say "NOT stopped", each with the printer its press was for. A confirmation
+ * from that printer takes the mark away, whoever sent the stop and however late it comes.
+ */
+export const stopMarks = Vue.observable({
+  failed: {} as Record<string, StopTarget>,
+  /** The cards that say "Stopped" for a moment: the notice follows only the last press. */
+  stopped: {} as Record<string, boolean>
+})
+
+/** How long a card says "Stopped". */
+export const CARD_STOPPED_MS = 6000
+
+export function markStopped (key: string) {
+  Vue.delete(stopMarks.failed, key)
+  Vue.set(stopMarks.stopped, key, true)
+  setTimeout(() => Vue.delete(stopMarks.stopped, key), CARD_STOPPED_MS)
+}
 
 interface Press {
   target: StopTarget;
@@ -224,6 +243,9 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       stopped: (overMuon3dSocket = false) => {
         socketStopped = socketStopped || overMuon3dSocket
         done = true
+        for (const [key, marked] of Object.entries(stopMarks.failed)) {
+          if (samePrinter(marked, target)) markStopped(key)
+        }
         end()
         if (shown === press) show('stopped', press.target, other)
         resolve('stopped')
@@ -417,22 +439,12 @@ export function dismissStop () {
 
 interface StopPage {
   $store: StoreLike;
-  $confirm: (message: string, options?: { title?: string, buttonTrueText?: string, buttonFalseText?: string, danger?: boolean }) => Promise<boolean>;
 }
 
 /**
- * A press of any stop button: asks first only when this person turned that on, then sends. What happens to the connection
- * while the question is open changes nothing: a yes is always sent.
+ * A press of any stop button or Ctrl+Shift+E: sent at once. No question, and no setting that could bring one back
+ * (Jack, 21 December): a value saved by an older Control is not read.
  */
-export async function emergencyStop (page: StopPage, target: StopTarget | null = openPrinter(page.$store)): Promise<StopOutcome | 'kept'> {
-  // Under a hand-made panel the question would open behind it and nothing would be sent: STOP sends at once (KAN-12698).
-  const covered = typeof document !== 'undefined' && !!document.querySelector('.sshare, .sacct, .lpp')
-  if (!covered && target && page.$store?.state.config?.uiSettings?.general?.confirmOnEstop) {
-    const sure = await page.$confirm(
-      'Everything stops at once: the print, the heaters and the motors. The printer then has to restart before it can do anything else.',
-      { title: 'Stop the printer now?', buttonTrueText: 'Stop now', buttonFalseText: 'Keep going', danger: true }
-    )
-    if (!sure) return 'kept'
-  }
+export function emergencyStop (page: StopPage, target: StopTarget | null = openPrinter(page.$store)): Promise<StopOutcome> {
   return sendStop(target)
 }

@@ -329,7 +329,7 @@ export const actions: ActionTree<ConfigState, RootState> = {
   },
 
   /**
-   * Saves one of the personal settings (`theme.color`, `general.confirmOnEstop`)
+   * Saves one of the personal settings (`theme.color`, `general.showUploadAndPrint`)
    * as this person's own on this printer; before anyone is known, for the printer.
    */
   async savePersonal ({ state, commit, dispatch }, payload: { path: string, value: unknown }) {

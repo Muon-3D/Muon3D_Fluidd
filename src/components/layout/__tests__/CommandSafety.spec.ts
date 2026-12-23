@@ -97,7 +97,8 @@ describe('palette command safety', () => {
     expect(stop).toBeDefined()
     await stop.run()
     await flushPromises()
-    expect(wrapper.vm.$confirm).toHaveBeenCalledOnce()
+    // A value an older Control saved is ignored: no question.
+    expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
     expect(SocketActions.printerEmergencyStop).toHaveBeenCalledOnce()
     useStopRoutes(null)
     wrapper.destroy()
@@ -113,28 +114,6 @@ describe('palette command safety', () => {
     expect(way).toHaveBeenCalledOnce()
     useStopRoutes(null)
     wrapper.destroy()
-  })
-
-  it('still sends a confirmed Emergency stop, to the printer that was asked about, when the account or the printer changes', async () => {
-    for (const change of ['account', 'printer']) {
-      const wrapper = show()
-      const ways = vi.fn(() => [])
-      useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'this' }), ways })
-      wrapper.vm.$store.state.config.uiSettings.general.confirmOnEstop = true
-      wrapper.vm.$confirm = vi.fn().mockImplementation(async () => {
-        if (change === 'account') cloudState.account = { id: 'account-b' } as any
-        else wrapper.vm.$store.state.config.apiUrl = 'http://oak.local'
-        return true
-      })
-      vi.mocked(SocketActions.printerEmergencyStop).mockClear()
-      await command(wrapper, 'estop', 'ready')!.run()
-      await flushPromises()
-      // Hazel's own socket while it is Hazel's; never Oak's.
-      expect(SocketActions.printerEmergencyStop).toHaveBeenCalledTimes(change === 'account' ? 1 : 0)
-      expect(ways).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: 'http://hazel.local' }))
-      useStopRoutes(null)
-      wrapper.destroy()
-    }
   })
 
   it('refuses cool down when the printer changes during confirmation', async () => {

@@ -13,6 +13,7 @@
  * older image), or a question nothing answers, is never called a mismatch: there is nothing to hold it to.
  */
 import { lanFetch } from './discovery'
+import { provesItself } from './ways-in'
 
 /** The one line the person reads when the printer behind an address is not the one they picked. */
 export const DIFFERENT_PRINTER_LINE = 'This address now reaches a different printer.'
@@ -48,15 +49,7 @@ export function compareIdentity (identity: unknown, expected: ReadonlyArray<stri
 
 const ASK_MS = 4000
 
-/** Whether an answer from `apiUrl` is that printer's without asking: a certificate, or the origin that served this page. */
-export function provesItself (apiUrl: string): boolean {
-  try {
-    const url = new URL(apiUrl, globalThis.location.href)
-    return url.protocol === 'https:' || url.origin === globalThis.location.origin
-  } catch {
-    return false
-  }
-}
+export { provesItself }
 
 /**
  * Whether a refusal (or an asked-for sign-in) from `apiUrl` is the word of the printer with id `id` (KAN-12442). The old

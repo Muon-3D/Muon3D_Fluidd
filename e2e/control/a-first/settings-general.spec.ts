@@ -55,35 +55,13 @@ test('a serial the printer reports is shown with the model', async ({ page, open
   await expect(page.getByTestId('setting-model')).toHaveText('Muon M1 · serial M1-0042')
 })
 
-test('E-STOP: off by default it stops at once; turned on (which asks), it asks first', async ({ page, open }) => {
-  const { printer, db } = await setUp(page)
+test('E-STOP stops at once, and no setting makes it ask (Jack, 21 December)', async ({ page, open }) => {
+  const { printer } = await setUp(page)
   await open('/settings#general')
-  const estopSwitch = general(page).getByRole('switch', { name: 'Emergency stop', exact: true })
-  await expect(estopSwitch).toHaveAttribute('aria-checked', 'false')
-
+  await expect(general(page).getByRole('switch', { name: 'Emergency stop', exact: true })).toHaveCount(0)
   await page.getByTestId('estop').first().click()
   await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
   await expect(page.getByTestId('confirm').filter({ visible: true })).toHaveCount(0)
-
-  await estopSwitch.click()
-  const asking = page.getByTestId('confirm').filter({ visible: true }).filter({ hasText: 'E-STOP will need two presses' })
-  await expect(asking).toBeVisible()
-  await asking.getByTestId('confirm-cancel').click()
-  await expect(page.getByTestId('confirm').filter({ visible: true })).toHaveCount(0)
-  await expect(estopSwitch).toHaveAttribute('aria-checked', 'false')
-  expect(saves(db, `${PERSONAL}.general.confirmOnEstop`)).toEqual([])
-
-  await estopSwitch.click()
-  await page.getByTestId('confirm').filter({ visible: true }).filter({ hasText: 'E-STOP will need two presses' }).getByTestId('confirm-ok').click()
-  await expect(estopSwitch).toHaveAttribute('aria-checked', 'true')
-  await expect.poll(() => saves(db, `${PERSONAL}.general.confirmOnEstop`)).toEqual([true])
-
-  await page.getByTestId('estop').first().click()
-  const stop = page.getByTestId('confirm').filter({ visible: true }).filter({ hasText: 'Stop the printer now?' })
-  await expect(stop).toBeVisible()
-  expect(printer.called('printer.emergency_stop')).toHaveLength(1)
-  await stop.getByTestId('confirm-ok').click()
-  await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(2)
 })
 
 test('the power-switch question shows when the printer has power switches', async ({ page, open }) => {
