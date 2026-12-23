@@ -53,6 +53,6 @@ describe('routeButtonsOf', () => {
   })
 
   it('names each button for what it does', () => {
-    expect(routeButtonsOf(entry()).map(b => b.label)).toEqual(['Connect over Muon3D', 'Connect over Bluetooth'])
+    expect(routeButtonsOf(entry()).map(b => b.label)).toEqual(['Connect over the cloud', 'Connect over Bluetooth'])
   })
 })

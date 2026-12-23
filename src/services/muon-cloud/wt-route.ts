@@ -39,7 +39,7 @@ export function currentWtEnvironment (): WtEnvironment {
  * the entry has no valid `wt`, or it has no private IPv4 address to dial. Whether the wasm client has the call is
  * asked later (`webTransportAvailable`): a page without it skips the route cleanly.
  */
-export function wtTargetFor (nearby: CloudNearbyPrinter | undefined, env: WtEnvironment = currentWtEnvironment()): WtTarget | null {
+export function wtTargetFor (nearby: Pick<CloudNearbyPrinter, 'localAddrs' | 'wt'> | undefined, env: WtEnvironment = currentWtEnvironment()): WtTarget | null {
   if (!env.https || !env.hasWebTransport || !nearby?.wt) return null
   const addrs = nearby.localAddrs.filter(a => isPrivateIpv4(a) && !isOwnHotspot(a)).slice(0, 3)
   return addrs.length ? { addrs, wt: nearby.wt } : null

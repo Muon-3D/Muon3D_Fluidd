@@ -20,21 +20,17 @@ async function signOut (page: Page) {
   await expect(page.getByTestId('signed-out-page')).toBeVisible()
 }
 
-// The page's own: the bar of STOPs (KAN-12733) repeats a printer's name while a dialog or panel is open. What must be
-// gone ("Alice only") is still looked for everywhere, the bar included.
-const bobOnPage = (page: Page) => page.getByRole('main').getByText('Bob only', { exact: true })
-
 async function inlineSignIn (page: Page) {
   await page.getByTestId('signed-out-sign-in').click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Email', { exact: true }).fill('bob@example.test')
   await dialog.getByLabel('Password', { exact: true }).fill('a valid password')
   await dialog.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(bobOnPage(page)).toBeVisible()
+  await expect(page.getByText('Bob only', { exact: true })).toBeVisible()
 }
 
 async function onlyBob (page: Page) {
-  await expect(bobOnPage(page)).toBeVisible()
+  await expect(page.getByText('Bob only', { exact: true })).toBeVisible()
   await expect(page.getByText('Alice only', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Account', exact: true }).click()
   await expect(page.getByRole('menu', { name: 'Account', exact: true })).toContainText('bob@example.test')
@@ -86,7 +82,7 @@ test('signing out closes account 1\'s open cloud printer and account 2 never reo
   await ready(page)
   await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: 'Options for Alice only', exact: true }).click()
-  await page.locator('.v-list-item').getByText('Connect through Muon3D', { exact: true }).click()
+  await page.locator('.v-list-item').getByText('Connect over the cloud', { exact: true }).click()
   await expect.poll(async () => (await routeCounts(page)).routes.at(-1)).toBe('cloud')
   await expect(page).toHaveURL(/\/alice-only$/)
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()

@@ -91,7 +91,7 @@ describe('permissionRefused', () => {
 })
 
 describe('a printer that refused this person (KAN-12380)', () => {
-  it('says so, in place of the muon3d.local question, when Auto opened it over Muon3D', async () => {
+  it('says so, in place of the muon3d.local question, when Auto opened it over the cloud', async () => {
     activate.mockRejectedValue(forbidden())
     const c = component()
     const opened = await methods.openCloudEntry.call(c, entry())
@@ -101,7 +101,7 @@ describe('a printer that refused this person (KAN-12380)', () => {
     expect(c.routeProblem!.line).toBe("You don't have access to this printer")
   })
 
-  it('says so, in place of "Couldn\'t connect over Muon3D", when the person picked Muon3D', async () => {
+  it('says so, in place of "Couldn\'t connect over the cloud", when the person picked Muon3D', async () => {
     activate.mockRejectedValue(policyWords())
     const c = component()
     await methods.connectCloud.call(c, entry(), 'relay')

@@ -61,4 +61,6 @@ export default class NearbyStop extends Vue {
     align-items: center;
     gap: 8px;
   }
+
+  .nearby-stop .cbtn { min-width: 44px; min-height: 44px; }
 </style>

@@ -32,7 +32,7 @@ test.beforeEach(async ({ page, account }) => {
   await expect(page.getByTestId('jobs-upload-input')).toBeAttached()
 })
 
-test('52 MiB through Muon3D shows intermediate byte progress and publishes the file', async ({ page }, info) => {
+test('52 MiB over the cloud shows intermediate byte progress and publishes the file', async ({ page }, info) => {
   await page.evaluate(() => { (window as any).__e2eRoute.upload.maxStep = 1 })
   const bytes = Buffer.alloc(52 * 1024 * 1024, 'G')
   const file = info.outputPath('relay-52mib.gcode')

@@ -73,6 +73,8 @@ vi.mock('@/services/muon-cloud/state', () => ({
   accessForStop: async () => ({ relay_url: 'https://relay.test' })
 }))
 vi.mock('@/services/muon-cloud/discovery', () => ({
+  discoveryState: { cloud: [] },
+  refreshCloudNearby: async () => {},
   lanFetch: async (url: string, i: RequestInit) => { await reach('http', w.at[originOf(url)], i.signal!); return ok() },
   localNetworkPermission: async () => 'granted'
 }))

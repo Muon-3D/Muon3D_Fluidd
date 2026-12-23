@@ -24,7 +24,7 @@
         <span>Choose how to connect to {{ lostSheet.name }}.</span>
       </template>
       <template v-else>
-        <strong>Bluetooth didn't connect, using Muon3D instead</strong>
+        <strong>Bluetooth didn't connect, using the cloud instead</strong>
         <span>{{ reason }}</span>
       </template>
     </div>
@@ -216,7 +216,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     if (lost.route !== 'cloud' && there.cloud) choices.push({ id: 'cloud', label: 'Connect via cloud' })
     if (there.ble) choices.push({ id: 'ble', label: 'Connect over Bluetooth' })
     choices.push({ id: 'auto', label: 'Use Auto' })
-    return { id: lost.id, name: e?.name ?? 'the printer', title: `${lost.route === 'lan' ? 'Local network' : 'Muon3D'} isn't reachable`, choices }
+    return { id: lost.id, name: e?.name ?? 'the printer', title: `${lost.route === 'lan' ? 'Local network' : 'The cloud'} isn't reachable`, choices }
   }
 
   async chooseAfterLoss (choice: Route | 'auto') {

@@ -186,10 +186,10 @@ describe('every route at once, and the connection the printer is watched on (KAN
     return (value: unknown) => answer(value)
   }
 
-  /** The session is over Muon3D: the socket shares the connection the copy goes on. */
+  /** The session is over the cloud: the socket shares the connection the copy goes on. */
   const relayed = () => store(MANAGED_API_URL)
 
-  it('two quick presses over Muon3D: the socket confirms, and no copy takes the shared connection down', async () => {
+  it('two quick presses over the cloud: the socket confirms, and no copy takes the shared connection down', async () => {
     const answers: Array<(value: unknown) => void> = []
     socketActions.printerEmergencyStop.mockImplementation(() => new Promise(resolve => { answers.push(resolve) }))
     const signals: AbortSignal[] = []
@@ -217,7 +217,7 @@ describe('every route at once, and the connection the printer is watched on (KAN
     expect(signal!.reason).toBeInstanceOf(RequestExpired)
   })
 
-  it('another way confirms first over Muon3D: the socket has its second, and nothing more is sent meanwhile', async () => {
+  it('another way confirms first over the cloud: the socket has its second, and nothing more is sent meanwhile', async () => {
     const answer = late()
     let signal: AbortSignal | null = null
     const slow = vi.fn<[AbortSignal], Promise<StopAnswer>>().mockImplementation(async s => { signal = s; return 'lost' })
@@ -425,3 +425,73 @@ describe('the three sentences of a failed stop', () => {
     }
   })
 })
+
+describe('an address that has only claimed to be the printer (KAN-11383)', () => {
+  const claim = vi.fn<[AbortSignal], Promise<StopAnswer>>()
+  const after = (ms: number) => () => new Promise<StopAnswer>(resolve => setTimeout(resolve, ms, 'stopped'))
+  let signals: AbortSignal[]
+
+  beforeEach(() => {
+    drop()
+    signals = []
+    claim.mockImplementation(async signal => { signals.push(signal); return 'stopped' })
+    useStopRoutes({ ...stopRoutes(), ways: () => [{ send: way }, { send: claim, unproven: true }] })
+  })
+
+  it('answers at once: the other way goes on, and its own answer at 5.9 s is what counts', async () => {
+    way.mockImplementation(after(5900))
+    const outcome = sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(stopState.phase).not.toBe('stopped')
+    expect(signals[0].aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(2400)
+    expect(stopState.phase).toBe('stopped')
+    await expect(outcome).resolves.toBe('failed')
+  })
+
+  it('is the only answer: never "stopped", and it says what to do', async () => {
+    const outcome = sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    await expect(outcome).resolves.toBe('failed')
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState.phase).toBe('failed')
+    expect(stopState.why).toBe('unproven')
+    expect(claim).toHaveBeenCalledOnce()
+  })
+
+  it('a refusal from it is ignored: nothing says "did not take the stop", and the other way still decides', async () => {
+    claim.mockImplementation(async signal => { signals.push(signal); return 'refused' })
+    way.mockImplementation(after(5900))
+    sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(stopState.why).toBe('unproven')
+    expect(signals[0].aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(2400)
+    expect(stopState.phase).toBe('stopped')
+  })
+
+  it('a refusal from it, with no other answer, ends as not confirmed', async () => {
+    claim.mockResolvedValue('refused')
+    sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState.phase).toBe('failed')
+    expect(stopState.why).toBe('unproven')
+  })
+
+  it('a proven way that answers first still ends the rest at once', async () => {
+    way.mockResolvedValue('stopped')
+    claim.mockImplementation(signal => { signals.push(signal); return never() })
+    const outcome = sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(outcome).resolves.toBe('stopped')
+    expect(signals[0].aborted).toBe(true)
+  })
+
+  it('is still sent the stop, beside every other way', async () => {
+    sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(way).toHaveBeenCalled()
+    expect(claim).toHaveBeenCalledOnce()
+  })
+})
+

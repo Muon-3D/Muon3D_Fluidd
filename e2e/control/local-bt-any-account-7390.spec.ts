@@ -97,7 +97,7 @@ async function nearbyRoutes (page: Page, sighting: string | null) {
       await expect(route).toBeEnabled()
     }
     await expect(row.getByText('Offline', { exact: true })).toHaveCount(0)
-    await expect(row.getByText('Connect through Muon3D', { exact: true })).toHaveCount(0)
+    await expect(row.getByText('Connect over the cloud', { exact: true })).toHaveCount(0)
   }
   await expect(page.getByTestId('offline')).toHaveCount(0)
 }

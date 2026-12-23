@@ -92,8 +92,12 @@ export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20'
         value: { getDevices: async () => [], getAvailability: async () => true, requestDevice: async () => { throw new DOMException('cancelled', 'NotFoundError') } }
       })
     }
-    let state = mode === 'denied' ? 'denied' : mode === 'supported' ? 'prompt' : 'granted'
-    w.__lanGrant = () => { state = 'granted' }
+    // The browser remembers an answer for this origin, so a grant holds on the next visit too (KAN-12770).
+    let state = mode === 'denied' ? 'denied' : mode === 'supported' && !sessionStorage.getItem('__lanGranted') ? 'prompt' : 'granted'
+    w.__lanGrant = () => {
+      state = 'granted'
+      sessionStorage.setItem('__lanGranted', '1')
+    }
     const query = navigator.permissions.query.bind(navigator.permissions)
     navigator.permissions.query = (d: PermissionDescriptor) =>
       (d as { name: string }).name === 'local-network-access' ? Promise.resolve({ state } as PermissionStatus) : query(d)

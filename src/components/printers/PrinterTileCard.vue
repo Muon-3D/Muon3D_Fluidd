@@ -147,25 +147,15 @@
       </button>
     </div>
 
-    <printer-stop
-      class="tile__stop"
-      :printing="tile.state === 'printing' || tile.state === 'paused'"
+    <stop-mark
       :entry="tile.entry"
-      :name="tile.name"
       :printer-key="tile.key"
     />
-
     <tile-actions
-      v-if="actions.length"
+      :entry="tile.entry"
       :actions="actions"
       :name="tile.name"
       @action="$emit('action', $event)"
-    />
-    <frame-icon
-      v-else-if="variant === 'row'"
-      name="chevronRight"
-      small
-      class="tile__chevron"
     />
   </div>
   <div
@@ -292,7 +282,7 @@ import { cloudControlBlocked } from './home-card-menu'
 import PrinterStage from './PrinterStage.vue'
 import PrinterStill from './PrinterStill.vue'
 import TonePill from './TonePill.vue'
-import PrinterStop from './PrinterStop.vue'
+import StopMark from './StopMark.vue'
 
 const FINISH_RING_CIRCUMFERENCE = 2 * Math.PI * 20
 
@@ -301,7 +291,7 @@ const FINISH_RING_CIRCUMFERENCE = 2 * Math.PI * 20
  * and hover quick actions,
  * or a row in List view, or a selectable checkbox card in pick mode.
  */
-@Component({ components: { TileActions, PrinterStage, PrinterStill, TonePill, PrinterStop } })
+@Component({ components: { TileActions, PrinterStage, PrinterStill, TonePill, StopMark } })
 export default class PrinterTileCard extends Vue {
   @Prop({ type: Object, required: true })
   readonly tile!: PrinterTile
@@ -563,14 +553,6 @@ export default class PrinterTileCard extends Vue {
 
     .tile__stage {
       margin: 8px 8px 0;
-    }
-
-    // Pinned top left, above the Open bar that slides up on hover and focus.
-    .tile__stop {
-      position: absolute;
-      top: 10px;
-      left: 10px;
-      z-index: 5;
     }
 
     .tile__stage-v3 {

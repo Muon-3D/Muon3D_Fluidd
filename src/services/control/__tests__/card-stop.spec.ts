@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
-import { dockOrder, cardStopTarget } from '../card-stop'
+import { cardStopTarget } from '../card-stop'
 import { useStopRoutes, type StopRoutes } from '../emergency-stop'
 
 const entry = (fields: Partial<DirectoryEntry>): DirectoryEntry => Object.assign(activePrintTile('printing', 'operator', false).entry, {
@@ -26,6 +26,12 @@ describe('cardStopTarget', () => {
     expect(cardStopTarget(entry({ endpointId: 'rowan' }), 'Rowan', s)).toMatchObject({ id: 'rowan', apiUrl: '', store: null })
   })
 
+  it('keeps the card\'s address when the open printer has none: its open broke off (KAN-12956)', () => {
+    useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => ({ id: 'ash', apiUrl: '', name: 'Ash', store: null }) } as unknown as StopRoutes)
+    expect(cardStopTarget(entry({ endpointId: 'ash', host: '192.168.1.5' }), 'Ash', store('')))
+      .toMatchObject({ id: 'ash', apiUrl: 'http://192.168.1.5' })
+  })
+
   it('without an id, goes to the address it was saved at, never another printer\'s connection', () => {
     connectedTo('other')
     const saved = [{ apiUrl: 'http://192.168.1.7', socketUrl: '', name: 'Ash', active: false }] as DirectoryEntry['saved']
@@ -44,14 +50,5 @@ describe('cardStopTarget', () => {
   it('brackets an IPv6 address', () => {
     connectedTo('other')
     expect(cardStopTarget(entry({ endpointId: 'ash', host: 'fe80::1:2' }), 'Ash', store('')).apiUrl).toBe('http://[fe80::1:2]')
-  })
-})
-
-describe('the dock order (KAN-12733)', () => {
-  const stop = (id: string, printing: boolean) => ({ uid: 0, name: id, printing, entry: { key: id, endpointId: id, saved: [] } as never })
-
-  it('lists printing printers first, and keeps what it already shows where it is', () => {
-    expect(dockOrder([stop('a', false), stop('b', true)], [])).toEqual(['b', 'a'])
-    expect(dockOrder([stop('a', false), stop('b', true), stop('c', true)], ['a', 'b'])).toEqual(['a', 'b', 'c'])
   })
 })

@@ -127,7 +127,7 @@ describe('openPrinterAt on the https page', () => {
     expect(printerPagesState.notOpened).toMatchObject({ ask: true, action: 'Connect without encryption' })
   })
 
-  it('opens an account printer over its secure name first, and through Muon3D only when that fails', async () => {
+  it('opens an account printer over its secure name first, and over the cloud only when that fails', async () => {
     beside(NAME)
     store.state.config.instances = []
     cloudState.printers = [{ id: NEWT, name: 'Newt ead9', model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: true, online_since: null }] as never
@@ -179,7 +179,7 @@ describe('a refusal on the printer\'s own network is not "no access" (KAN-12490)
     expect(printerPagesState.refused).toBeNull()
   })
 
-  it('an account printer whose secure name refuses is opened through Muon3D, with no refusal', async () => {
+  it('an account printer whose secure name refuses is opened over the cloud, with no refusal', async () => {
     beside(NAME)
     store.state.config.instances = []
     account()

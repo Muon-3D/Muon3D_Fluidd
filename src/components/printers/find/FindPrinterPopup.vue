@@ -91,9 +91,9 @@
             type="button"
             class="find__btn find__btn--primary"
             data-tid="find-search-again"
-            @click="search"
+            @click="search(true)"
           >
-            Search again
+            {{ wifi ? 'Search this Wi-Fi' : 'Search again' }}
           </button>
         </div>
       </div>
@@ -195,6 +195,14 @@ export default class FindPrinterPopup extends Vue {
   @Prop({ type: String, default: '' })
   readonly network!: string
 
+  /** The hosted page, in a browser that can search the Wi-Fi: the button says so, as on the page (KAN-12770). */
+  @Prop({ type: Boolean })
+  readonly wifi?: boolean
+
+  /** The hosted page: how the Wi-Fi search stands, or what it would do. */
+  @Prop({ type: Object, default: null })
+  readonly wifiWords!: { title: string, detail: string } | null
+
   /** Printers found here that can be opened in one tap. */
   @Prop({ type: Array, default: () => [] })
   readonly found!: FindFound[]
@@ -212,6 +220,7 @@ export default class FindPrinterPopup extends Vue {
   }
 
   get status () {
+    if (this.wifiWords && this.phase !== 'found') return this.wifiWords
     return findStatus(this.phase, { network: this.network, found: this.found.length, names: this.found.map(f => f.name) })
   }
 
@@ -237,10 +246,10 @@ export default class FindPrinterPopup extends Vue {
     if (this.focusTimer) clearTimeout(this.focusTimer)
   }
 
-  /** Starts a search through the page and follows it. */
-  search () {
+  /** Starts a search through the page and follows it. `asked`: by the person's press, not the popup opening. */
+  search (asked = false) {
     this.watchSearch()
-    this.$emit('search')
+    this.$emit('search', asked)
   }
 
   /** Follows a search that is running or about to. */

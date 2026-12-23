@@ -261,7 +261,7 @@ describe('switching printers', () => {
   })
 })
 
-describe('opening a printer through Muon3D', () => {
+describe('opening a printer over the cloud', () => {
   it('keeps the held Bluetooth choice and drop state when retrying the same printer fails', async () => {
     cloud.borrowCloudPrinter.mockResolvedValueOnce(transport())
     init.appInit.mockResolvedValue(loaded('https://muon-cloud.invalid'))
@@ -296,7 +296,7 @@ describe('opening a printer through Muon3D', () => {
 
       await vi.advanceTimersByTimeAsync(REMOTE_OPEN_TIMEOUT_MS - LOAD_WAIT_MS)
       await settled
-      expect(activationState.error).toContain("Boxwood · 367A didn't open through Muon3D")
+      expect(activationState.error).toContain("Boxwood · 367A didn't open over the cloud")
       expect(activationState.switching).toBeNull()
       expect(boxwood.close).toHaveBeenCalled()
       expect(cloud.setActiveCloudPrinter).toHaveBeenLastCalledWith(null)
@@ -354,7 +354,7 @@ describe('opening a printer through Muon3D', () => {
 
       expect(boxwood.close).not.toHaveBeenCalled()
       expect(cloud.setActiveCloudPrinter).not.toHaveBeenCalled()
-      expect(activationState.error).toContain("didn't open through Muon3D")
+      expect(activationState.error).toContain("didn't open over the cloud")
     } finally {
       vi.useRealTimers()
     }

@@ -66,18 +66,20 @@
             <span class="sway__title">On this network</span>
             <span class="sway__about">
               <template v-if="found">{{ found }} found. It's listed on the page, under Nearby, not saved.</template>
+              <template v-else-if="wifi && !wifiSupported">This browser can't search your Wi-Fi. Use Chrome or Edge on a computer, or add it by its address.</template>
               <template v-else-if="searching">Looking{{ network ? ` on ${network}` : '' }}…</template>
               <template v-else>Nothing new found yet.</template>
             </span>
           </div>
           <button
+            v-if="!wifi || wifiSupported"
             type="button"
             class="sbtn"
             :disabled="searching"
             data-tid="search-again"
             @click="$emit('rescan')"
           >
-            Search this network
+            {{ wifi ? 'Search this Wi-Fi' : 'Search this network' }}
           </button>
         </div>
 
@@ -129,6 +131,13 @@ export default class AddPrinterSheet extends Vue {
 
   @Prop({ type: Number, default: 0 })
   readonly found!: number
+
+  /** The hosted page, which searches the Wi-Fi only in Chrome and Edge (KAN-12770). */
+  @Prop({ type: Boolean })
+  readonly wifi?: boolean
+
+  @Prop({ type: Boolean })
+  readonly wifiSupported?: boolean
 }
 </script>
 

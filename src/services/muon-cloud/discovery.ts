@@ -78,6 +78,8 @@ export interface CloudNearbyPrinter {
   secureName?: string | null;
   /** Its WebTransport listener on this network (KAN-9628): port and pinned certificate hashes. Absent or null: none. */
   wt?: WtNearby | null;
+  /** A locked printer's ways, for the emergency stop alone (KAN-12749): never shown, never used to connect. */
+  stopAt?: Pick<CloudNearbyPrinter, 'localAddrs' | 'secureName' | 'wt'>;
 }
 
 export interface LanPrinter {
@@ -115,6 +117,11 @@ export interface LanPrinter {
   entry?: 'open' | 'protected';
   /** How it answered the last health check, when it was asked. */
   health?: LanHealth;
+  /**
+   * Heard by the https page's Wi-Fi search (KAN-12770). What it says of itself, its id included, is only its claim:
+   * it changes nothing saved, and it is asked about before anything unencrypted goes to it.
+   */
+  searched?: boolean;
 }
 
 /**
@@ -135,13 +142,13 @@ export interface LanHealth {
 }
 
 /** Networks worth trying when nothing else says where the printers are. */
-const COMMON_NETWORKS = [
+export const COMMON_NETWORKS = [
   '192.168.1', '192.168.0', '10.0.0', '192.168.4', '192.168.68', '192.168.86',
   '192.168.2', '192.168.10', '10.0.1', '172.20.10', '192.168.43', '10.42.0'
 ]
 
 /** Windows Mobile Hotspot always uses this network, with this machine as .1. */
-const WINDOWS_HOTSPOT_NETWORK = '192.168.137'
+export const WINDOWS_HOTSPOT_NETWORK = '192.168.137'
 
 const PROBE_TIMEOUT_MS = 3000
 const ADDRESS_TIMEOUT_MS = 8000
@@ -254,15 +261,15 @@ export function nearbyKnown (ms = NEARBY_WAIT_MS): Promise<void> {
 type NearbyRow = Awaited<ReturnType<typeof cloudApi.nearby>>['printers'][number]
 
 function toCloudNearby (p: NearbyRow): CloudNearbyPrinter {
+  const locked = p.access === 'locked'
+  const ways = { localAddrs: p.local_addrs ?? [], secureName: p.secure_name ?? null, wt: parseWt(p.wt) }
   return {
     printerId: p.printer_id,
     access: p.access,
     name: p.name,
     model: p.model,
     linked: !!p.linked,
-    localAddrs: p.access === 'locked' ? [] : p.local_addrs ?? [],
-    secureName: p.access === 'locked' ? null : p.secure_name ?? null,
-    wt: p.access === 'locked' ? null : parseWt(p.wt)
+    ...(locked ? { localAddrs: [], secureName: null, wt: null, stopAt: ways } : ways)
   }
 }
 
@@ -456,8 +463,10 @@ let running: Promise<void> | null = null
 /**
  * Whether this page was served over https (the hosted site). Such a page must
  * never sweep the network over `http://` (I-134: ~129 requests per load from
- * control.muon3d.com). Discovery by http runs only from a page the printer
- * served over http. The one thing it asks by itself is a printer saved here with
+ * control.muon3d.com). This file's sweep runs only from a page the printer
+ * served over http; the https page's own search of the Wi-Fi is wifi-search.ts
+ * (KAN-12770), `fetch` only and never on every load. Beside that, the one thing
+ * it asks by itself is a printer saved here with
  * only a plain address, at that printer's own known ways in, and only once local
  * network access is granted (`readPlain`, KAN-12442): such a read keeps the
  * tab's lock, and only a `ws://` socket drops it (measured, ways-in.ts).
@@ -563,28 +572,33 @@ export function lanPrinterAt (target: string): LanPrinter {
  */
 export async function lanLinkStatus (apiUrl: string, signal?: AbortSignal): Promise<LanLinkStatus> {
   try {
-    const s = await getJson(`${apiUrl}/server/muon/link`, {}, 3000, signal)
+    const s = await getJson(`${apiUrl}/server/muon/link`, anonymously(), 3000, signal)
     return s && typeof s.phase === 'string' ? s : { phase: 'unsupported' }
   } catch (error) {
     return { phase: error instanceof Error && error.message === 'HTTP 404' ? 'unsupported' : 'unreachable' }
   }
 }
 
+/** From the https page nothing of the person goes to an address they did not choose. */
+function anonymously (): RequestInit {
+  return pageIsSecure() ? { credentials: 'omit', redirect: 'error' } : {}
+}
+
 /** Asks one address whether it is a Muon3D printer. */
-export async function probe (host: string, timeout = PROBE_TIMEOUT_MS, signal?: AbortSignal): Promise<LanPrinter | null> {
+export async function probe (host: string, timeout = PROBE_TIMEOUT_MS, signal?: AbortSignal, health = true): Promise<LanPrinter | null> {
   const apiUrl = apiUrlFor(host)
   let identity: any
   try {
-    identity = await getJson(`${apiUrl}/server/muon/identity`, {}, timeout, signal)
+    identity = await getJson(`${apiUrl}/server/muon/identity`, anonymously(), timeout, signal)
   } catch {
     return null
   }
   if (signal?.aborted) return null
-  return describe(host, identity, signal)
+  return describe(host, identity, signal, health)
 }
 
-/** The rest of a printer whose identity was read at `host`: its link and what it is doing. */
-async function describe (host: string, identity: any, signal?: AbortSignal): Promise<LanPrinter | null> {
+/** The rest of a printer whose identity was read at `host`: its link and, unless not asked, what it is doing. */
+async function describe (host: string, identity: any, signal?: AbortSignal, withHealth = true): Promise<LanPrinter | null> {
   const apiUrl = apiUrlFor(host)
   if (!identity || typeof identity !== 'object') return null
   const name = String(identity.display || identity.name || host)
@@ -593,7 +607,7 @@ async function describe (host: string, identity: any, signal?: AbortSignal): Pro
   const serial = serialFromIdentity(identity)
   const [link, health] = await Promise.all([
     lanLinkStatus(apiUrl, signal),
-    printerHealth(apiUrl, PROBE_TIMEOUT_MS, signal)
+    withHealth ? printerHealth(apiUrl, PROBE_TIMEOUT_MS, signal) : null
   ])
   if (signal?.aborted) return null
   const entry = identity.entry === 'open' ? 'open' as const : undefined
@@ -746,7 +760,7 @@ export function nearbyHost (localAddrs: string[]): string | null {
 }
 
 /** Whether something answered at `host` quickly. A refusal is an answer. */
-async function answersQuickly (host: string, signal?: AbortSignal): Promise<boolean> {
+export async function answersQuickly (host: string, signal?: AbortSignal): Promise<boolean> {
   const controller = new AbortController()
   const started = performance.now()
   const timer = window.setTimeout(() => controller.abort(), GATEWAY_TIMEOUT_MS)
@@ -771,25 +785,29 @@ export function lanAddresses (printer: LanPrinter): string[] {
   return printer.aliases?.length ? printer.aliases : [printer.host]
 }
 
-function remember (printer: LanPrinter, sweep?: AbortController) {
+export function remember (printer: LanPrinter, sweep?: AbortController) {
   if (printer.health) Vue.set(discoveryState.lastContact, printer.endpointId || printer.apiUrl, printer.health.checkedAt)
   // One row per printer: the same EndpointId at another address is the same
   // printer, and keeps both addresses.
-  const i = discoveryState.found.findIndex(p =>
-    lanAddresses(p).includes(printer.host) || (!!printer.endpointId && p.endpointId === printer.endpointId))
+  // What the Wi-Fi search heard is kept apart from what is known some other way, and never writes over it.
+  const i = discoveryState.found.findIndex(p => !!p.searched === !!printer.searched &&
+    (lanAddresses(p).includes(printer.host) || (!!printer.endpointId && p.endpointId === printer.endpointId)))
   const answerMs = discoveryState.found[i]?.answerMs ??
     (sweep && sweep === sweepAbort ? Date.now() - discoveryState.startedAt : undefined)
   if (i < 0) {
     discoveryState.found.push({ ...printer, answerMs, aliases: [printer.host] })
     return
   }
-  const aliases = [...new Set([...lanAddresses(discoveryState.found[i]), printer.host])]
-  discoveryState.found.splice(i, 1, { ...printer, aliases, answerMs })
+  const before = discoveryState.found[i]
+  const aliases = [...new Set([...lanAddresses(before), printer.host])]
+  // Two devices can say one id. The later answer only adds its address: each is asked about before it is used.
+  const kept = printer.searched && lanAddresses(before).includes(before.host) ? before : printer
+  discoveryState.found.splice(i, 1, { ...kept, aliases, answerMs })
 }
 
 /** An address stopped answering. The printer leaves the list when none of its addresses answer. */
-function forget (host: string) {
-  const i = discoveryState.found.findIndex(p => lanAddresses(p).includes(host))
+export function forget (host: string, searched = false) {
+  const i = discoveryState.found.findIndex(p => !!p.searched === searched && lanAddresses(p).includes(host))
   if (i < 0) return
   const printer = discoveryState.found[i]
   const aliases = lanAddresses(printer).filter(a => a !== host)
@@ -797,7 +815,7 @@ function forget (host: string) {
   else discoveryState.found.splice(i, 1, { ...printer, aliases, host: printer.host === host ? aliases[0] : printer.host })
 }
 
-async function pool<T> (items: T[], work: (item: T) => Promise<void>, signal?: AbortSignal) {
+export async function pool<T> (items: T[], work: (item: T) => Promise<void>, signal?: AbortSignal) {
   let next = 0
   const runners = Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
     while (next < items.length && !signal?.aborted) {
@@ -843,6 +861,12 @@ let watching = false
  */
 export function abortSweep () {
   sweepAbort?.abort()
+}
+
+/** Told when the network changes (`invalidateCloudNearby`): what was found on the old one is not here now. */
+const networkListeners = new Set<() => void>()
+export function onNetworkChanged (listener: () => void) {
+  networkListeners.add(listener)
 }
 
 function watchPage () {
@@ -1028,7 +1052,7 @@ async function readPlain (id: string, saved: InstanceConfig): Promise<void> {
   const beside = discoveryState.cloud.find(c => c.printerId.toLowerCase() === id)
   // Nor a printer of the account: Muon3D reads that one, and nothing plain is asked of it by itself.
   if (beside?.secureName || await heldByAccount(id)) return
-  const before = discoveryState.found.find(l => l.endpointId?.toLowerCase() === id)
+  const before = discoveryState.found.find(l => !l.searched && l.endpointId?.toLowerCase() === id)
   // Found already: asked where it is. Everywhere else only when it is not there.
   let found = before ? (await findById([before.host], id)).found : null
   if (!found) {
@@ -1191,6 +1215,7 @@ export async function showLanCode (apiUrl: string): Promise<LanLinkStatus> {
   const timer = window.setTimeout(() => controller.abort(), 5000)
   try {
     const response = await lanFetch(`${apiUrl}/server/muon/link/start`, {
+      ...anonymously(),
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
@@ -1288,4 +1313,5 @@ export function invalidateCloudNearby () {
   nearbyEpoch++
   discoveryState.cloud = []
   discoveryState.cloudAt = 0
+  for (const listener of networkListeners) listener()
 }

@@ -28,7 +28,8 @@ import {
   sameLanPrinter,
   type CloudNearbyPrinter,
   type LanHealth,
-  type LanPrinter
+  type LanPrinter,
+  nearbyHost
 } from './discovery'
 import { inAccountList, searchRows, type SearchRow } from './searchRows'
 import { consolePresence } from './presence'
@@ -91,6 +92,13 @@ export interface DirectoryEntry {
    * account entry keeps the row, and carries this one's secure name and local addresses (KAN-9478).
    */
   beside?: CloudNearbyPrinter;
+  /**
+   * A saved or account printer only: what the Wi-Fi search heard saying it is this one (KAN-12770). A claim, so it is
+   * not `lan`: nothing is sent, moved or stopped there by itself, and opening it asks the person first.
+   */
+  searched?: LanPrinter;
+  /** Where a locked printer answered on this network, for the emergency stop alone (KAN-12749): never shown. */
+  stopOnly?: string;
   /** The transport Fluidd is really using for it, when that is Bluetooth (I-133). */
   route?: 'bluetooth';
   /**
@@ -203,6 +211,13 @@ function suffixesDiffer (a: string | undefined, b: string | undefined): boolean 
 
 /** The LAN printer a saved entry is: by EndpointId, else by address. */
 function lanForSaved (found: LanPrinter[], s: InstanceConfig): LanPrinter | undefined {
+  // A searched printer is matched by the id it says, never by an address or a name.
+  const searched = !!s.endpointId && found.find(l => l.searched && l.endpointId === s.endpointId)
+  const trusted = found.filter(l => !l.searched)
+  return trustedForSaved(trusted, s) ?? (searched || undefined)
+}
+
+function trustedForSaved (found: LanPrinter[], s: InstanceConfig): LanPrinter | undefined {
   if (s.endpointId) {
     const byId = found.find(l => l.endpointId === s.endpointId)
     if (byId) return byId
@@ -359,9 +374,14 @@ export function printerDirectory (input: DirectorySources): Directory {
     return p
   }
 
+  // What was heard some other way comes before what the Wi-Fi search only heard claimed.
+  const heardOrder = [...src.found].sort((a, b) => Number(!!a.searched) - Number(!!b.searched))
+
   const cloud: DirectoryEntry[] = src.account.map(c => {
-    const lan = src.found.find(l => !claimedLan.has(l) && sameLanPrinter(l, c.id, c.name))
-    if (lan) claimedLan.add(lan)
+    const match = heardOrder.find(l => !claimedLan.has(l) && sameLanPrinter(l, c.id, c.name))
+    if (match) claimedLan.add(match)
+    const lan = match?.searched ? undefined : match
+    const searched = match?.searched ? match : undefined
     const saved = src.saved.filter(s =>
       s.endpointId === c.id || (!!lan && lanForSaved([lan], s) === lan) ||
       (!s.endpointId && !!namedOnly(s) && sameExactName(namedOnly(s), c.name)))
@@ -381,7 +401,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       // The service lost it, and it is right here.
       health = fromLanHealth(lan.health)
       detail = `${lanDetail(lan)} · on this network`
-    } else if (lan || besideBrowser(c.id)) {
+    } else if (lan || searched || besideBrowser(c.id)) {
       detail = `${detail} · on this network`
     }
     if (active !== 'cloud') ({ health, detail } = settled(health, detail, lan, besideBrowser(c.id)))
@@ -404,6 +424,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       cloud: c,
       saved,
       lan,
+      searched,
       route,
       nearby,
       beside: besideFor(c.id)
@@ -413,7 +434,9 @@ export function printerDirectory (input: DirectorySources): Directory {
   const local: DirectoryEntry[] = []
   for (const s of src.saved) {
     if (claimedSaved.has(s)) continue
-    const lan = lanForSaved(src.found, s)
+    const match = lanForSaved(src.found, s)
+    const lan = match?.searched ? undefined : match
+    const searched = match?.searched ? match : undefined
     // A saved printer that never recorded its id (an Open printer added by address) is still one printer: the service
     // that sees it beside this browser names it, and its name says which (KAN-5989).
     const named = namedOnly(s)
@@ -436,7 +459,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       if (isLive(s, endpointId)) same.active = 'local'
       continue
     }
-    if (lan) claimedLan.add(lan)
+    if (match) claimedLan.add(match)
     const active = endpointId && src.activeCloudId === endpointId ? 'cloud' : isLive(s, endpointId) ? 'local' : null
     const nearby = nearbyFor(endpointId)
     let health: PrinterHealth
@@ -447,7 +470,7 @@ export function printerDirectory (input: DirectorySources): Directory {
     } else if (lan) {
       health = fromLanHealth(lan.health)
       detail = lanDetail(lan)
-    } else if (besideBrowser(endpointId)) {
+    } else if (searched || besideBrowser(endpointId)) {
       // The service finds it beside this browser, though this page cannot probe it: it is on this network, not lost.
       health = 'available'
       detail = 'On this network'
@@ -473,6 +496,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       linkedTo: lan ? linkedFrom(lan, src) : cloudLinkedTo(src.cloudNearby, endpointId),
       saved: [s],
       lan,
+      searched,
       nearby,
       beside: besideFor(endpointId),
       ...(!lan && !active && src.lanAccess && src.lanAccess !== 'granted' ? { unasked: src.lanAccess } : {})
@@ -516,6 +540,7 @@ export function printerDirectory (input: DirectorySources): Directory {
         active: null,
         linkedTo: 'other',
         saved: [],
+        stopOnly: row.lan?.apiUrl ?? row.host ?? undefined,
         beside
       }
     }
@@ -529,7 +554,8 @@ export function printerDirectory (input: DirectorySources): Directory {
       endpointId: row.lan?.endpointId ?? row.cloudId ?? row.nearby?.endpointId ?? null,
       health: row.lan ? fromLanHealth(row.lan.health) : !row.host && heard(row.nearby) ? 'nearby' : 'available',
       detail: row.meta,
-      host: row.host,
+      // Where the service lists it comes before where the Wi-Fi search only heard its id (KAN-12770).
+      host: (row.lan?.searched && beside && nearbyHost(beside.localAddrs)) || row.host,
       active: null,
       linkedTo,
       saved: [],
@@ -555,7 +581,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       e.detail = NEARBY_DETAIL
     } else {
       e.health = 'available'
-      e.detail = e.lan || besideBrowser(id) ? 'On this network' : 'Available through Muon3D'
+      e.detail = e.lan || e.searched || besideBrowser(id) ? 'On this network' : 'Available over the cloud'
     }
   }
 
@@ -567,7 +593,7 @@ export function printerDirectory (input: DirectorySources): Directory {
 export function cloudDetail (online: boolean, s: PrinterStatus | undefined, lastSeen = 0): string {
   const presence = consolePresence({ online, last_seen: lastSeen })
   if (presence !== 'online') return healthLabel(presence)
-  if (!s) return 'Connecting through Muon3D…'
+  if (!s) return 'Connecting over the cloud…'
   if (!s.reachable && s.error === 'reconnecting') return 'Reconnecting…'
   if (!s.reachable) return s.error === 'offline' ? 'Offline' : s.error === 'refused' ? 'Needs access' : `Unreachable: ${s.error}`
   const state = (s.state ?? 'unknown').replace(/^\w/, c => c.toUpperCase())
@@ -595,7 +621,8 @@ export function savedUpdates (saved: InstanceConfig[], found: LanPrinter[], bloc
   const updates: Array<{ apiUrl: string, changes: Partial<InstanceConfig>, sameAs: string }> = []
   for (const s of saved) {
     if (s.active) continue
-    const lan = lanForSaved(found, s)
+    // A searched printer moves a saved entry only on the person's OK (saved-address.ts).
+    const lan = lanForSaved(found.filter(l => !l.searched), s)
     if (!lan?.endpointId) continue
     const changes: Partial<InstanceConfig> = {}
     if (!s.endpointId) changes.endpointId = lan.endpointId

@@ -30,7 +30,7 @@ const rail = (page: Page) => page.getByTestId('rail-route')
 const subtitleHasRoute = (page: Page) => page.locator('body')
 
 test('connected over Bluetooth, the route says Bluetooth and the icon is the Bluetooth one', async ({ page }) => {
-  await expect(subtitleHasRoute(page)).not.toContainText('Through Muon3D')
+  await expect(subtitleHasRoute(page)).not.toContainText('Over the cloud')
   if (await rail(page).isVisible()) {
     await expect(rail(page)).toContainText('Via Bluetooth')
     await expect(rail(page).getByTestId('route-icon')).toHaveAttribute('data-route-icon', 'bluetooth')
@@ -41,7 +41,7 @@ test('connected over Bluetooth, the route says Bluetooth and the icon is the Blu
 
 test('Bluetooth held but the link hung up: the route never says Muon3D, and the icon is not the cloud', async ({ page }) => {
   await page.evaluate(() => (window as any).managedBle.releaseLink())
-  await expect(subtitleHasRoute(page)).not.toContainText('Through Muon3D')
+  await expect(subtitleHasRoute(page)).not.toContainText('Over the cloud')
   if (await rail(page).isVisible()) {
     await expect(rail(page)).toContainText('Bluetooth not connected')
     await expect(rail(page)).not.toContainText('Muon3D')
@@ -52,7 +52,7 @@ test('Bluetooth held but the link hung up: the route never says Muon3D, and the 
 
 test('Bluetooth held and the link dropped: the route says so and never Muon3D', async ({ page }) => {
   await page.evaluate(() => (window as any).managedBle.dropRoute())
-  await expect(subtitleHasRoute(page)).not.toContainText('Through Muon3D')
+  await expect(subtitleHasRoute(page)).not.toContainText('Over the cloud')
   if (await rail(page).isVisible()) {
     await expect(rail(page)).not.toContainText('Muon3D')
     await expect(rail(page).getByTestId('route-icon')).toHaveAttribute('data-route-icon', 'bluetooth')
@@ -71,7 +71,7 @@ async function linkUpButSilent (page: Page) {
 test('Bluetooth held, link up but silent: the route says it is waiting, with the Bluetooth icon, never Muon3D', async ({ page }) => {
   await linkUpButSilent(page)
   expect(await page.evaluate(() => (window as any).managedBle.label())).toBe(WAITING)
-  await expect(page.locator('body')).not.toContainText('Through Muon3D')
+  await expect(page.locator('body')).not.toContainText('Over the cloud')
   if (await rail(page).isVisible()) {
     await expect(rail(page)).toContainText(WAITING)
     await expect(rail(page).getByTestId('route-icon')).toHaveAttribute('data-route-icon', 'bluetooth')
@@ -96,5 +96,5 @@ test('Bluetooth held, link up but silent, then the session ends: no relay-lost b
   await expect(page.getByTestId('route-lost-title')).toHaveCount(0)
   // The dropped sheet may still OFFER the cloud as a choice; nothing may claim the session is on it.
   const banner = page.getByTestId('bluetooth-fallback')
-  if (await banner.count()) await expect(banner).not.toContainText(/using Muon3D|through Muon3D|relay/i)
+  if (await banner.count()) await expect(banner).not.toContainText(/using Muon3D|over the cloud|relay/i)
 })

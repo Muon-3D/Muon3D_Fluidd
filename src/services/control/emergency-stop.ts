@@ -59,6 +59,11 @@ export interface StopWay {
    * once it is known who gave it. The other ways reach a printer by its own key, which no other printer has.
    */
   address?: string;
+  /**
+   * Set when its address has only claimed to be the printer (KAN-11383). The stop goes there too, but its answer ends no
+   * other way and never counts as stopped.
+   */
+  unproven?: boolean;
 }
 
 interface StoreLike {
@@ -101,7 +106,7 @@ export function useStopRoutes (other: StopRoutes | null) {
   routes = other
 }
 
-export type StopFailure = 'unreachable' | 'unconfirmed' | 'refused' | 'elsewhere'
+export type StopFailure = 'unreachable' | 'unconfirmed' | 'unproven' | 'refused' | 'elsewhere'
 
 /** What StopNotice shows. */
 export const stopState = Vue.observable({
@@ -198,12 +203,12 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     /** The printer answered some way, and did not stop. */
     let answered = false
     /** Each try: where it goes (undefined for a way by the printer's own key), and what became of what it sent. */
-    const tries: Array<{ address?: string, left?: boolean, refused?: boolean, unanswered?: boolean }> = []
+    const tries: Array<{ address?: string, left?: boolean, refused?: boolean, unanswered?: boolean, claim?: boolean }> = []
     /** The connection that last took the stop, when, and whether it has answered. */
     let carrier: unknown = null
     let carriedAt = 0
     let carrierDone = false
-    /** The socket that goes over Muon3D's shared connection, not to a local address, is what said it stopped. */
+    /** The socket that goes over the cloud's shared connection, not to a local address, is what said it stopped. */
     let socketStopped = false
     /** The socket the stop went on is Muon3D's. */
     let carrierManaged = false
@@ -221,7 +226,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       for (const timer of timers) clearTimeout(timer)
       // A stop still queued on a way that went quiet must not land later, after a restart: the reason takes the connection
       // it is queued on down with it, and a socket that has said nothing since it took the stop is let go of.
-      // Confirmed over Muon3D's socket, the other copy on that connection is only spare: an ordinary reason leaves the
+      // Confirmed over the cloud's socket, the other copy on that connection is only spare: an ordinary reason leaves the
       // connection Control watches the printer on up (KAN-9748).
       const expire = () => abort.abort(socketStopped ? new DOMException('The stop is confirmed.', 'AbortError') : new RequestExpired())
       const letGo = () => {
@@ -304,11 +309,12 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     }
 
     /** What has left and may have reached this printer: what went to an address another printer holds did not. */
-    const sends = () => tries.filter(t => t.left && !(t.address && elsewhere.has(t.address)))
+    const sends = () => tries.filter(t => t.left && !t.claim && !(t.address && elsewhere.has(t.address)))
     /** "Did not take the stop" only when the printer refused it and nothing else that left is still in doubt. */
     const verdict = (): StopFailure => {
       const out = sends()
       if (answered && !out.some(t => !t.refused || t.unanswered)) return 'refused'
+      if (tries.some(t => t.claim && !(t.address && elsewhere.has(t.address)))) return 'unproven'
       return out.length ? 'unconfirmed' : 'unreachable'
     }
     /** A send, an answer, or news of who is at an address, can change what the notice says. */
@@ -373,6 +379,11 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         }).catch((): StopAnswer => 'lost')
         if (way.address) whoIsAt(way.address)
         const answer = await sending
+        // An unproven address's answer settles nothing: the other ways go on, to their own answer or time limit.
+        if (way.unproven && (answer === 'stopped' || answer === 'refused')) {
+          attempt.claim = true
+          return reword()
+        }
         if (answer === 'stopped') return took(way.address)
         // Its answer to this caller: asking the same way again does not change it.
         if (answer === 'refused') {

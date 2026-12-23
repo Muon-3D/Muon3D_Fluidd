@@ -1072,6 +1072,13 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     font-size: 12px;
   }
 
+  // A finger needs 44px: a phone either way up, sideways too, where the computer's bar is drawn (KAN-12783).
+  @media (max-width: 599px), (pointer: coarse) {
+    .app-header .app-header__estop {
+      height: 44px;
+    }
+  }
+
   // STOP stays at the right edge of the screen whatever else is in the bar, and however wide it is (KAN-12783). Where the
   // row fits, this changes nothing; where it does not, STOP holds its place and the rest runs under it.
   .app-header .app-header__estop {

@@ -445,7 +445,8 @@ export function lanCandidates (entry: DirectoryEntry): string[] {
     seen.add(key)
     urls.push(trimmed)
   }
-  add(entry.lan?.apiUrl)
+  // Files never go by themselves to an address only the Wi-Fi search heard claimed (KAN-12770).
+  add(entry.lan?.searched ? undefined : entry.lan?.apiUrl)
   for (const saved of entry.saved) {
     add(saved.apiUrl)
   }
@@ -539,7 +540,7 @@ export async function resolveRoute (
         }
         if (answering) return deps.lanRoute(apiUrl, entry)
       }
-    } else if (entry.lan?.apiUrl?.trim()) {
+    } else if (entry.lan?.apiUrl?.trim() && !entry.lan.searched) {
       // Discovery already heard this printer answering on LAN.
       return deps.lanRoute(urls[0], entry)
     } else if (!entry.cloud) {

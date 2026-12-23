@@ -236,7 +236,7 @@ export class RemoteOpenTimeout extends Error {
       : viaBluetooth
         ? `${name} didn't open over Bluetooth within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
           'Keep this computer near the printer and check that it\'s on, then try again.'
-        : `${name} didn't open through Muon3D within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
+        : `${name} didn't open over the cloud within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
           'The printer or its connection may be slow or offline: check that it\'s on and online, then try again.')
     this.name = 'RemoteOpenTimeout'
   }
@@ -283,6 +283,7 @@ export async function activateCloudPrinter (printerId: string) {
   const mine = ++generation
   const superseded = () => mine !== generation
   noteUserOpen(printerId)
+  deferred.opening = { id: printerId, name: printerName(printerId) }
   forgetLocalUnlessHeld()
   activationState.switching = printerId
   activationState.error = null
@@ -447,6 +448,8 @@ export const LOCAL_OPEN_TIMEOUT_MS = 45_000
 export async function activateLocalPrinter (instance: InstanceConfig, printerId?: string | null): Promise<boolean> {
   const mine = ++generation
   noteUserOpen(printerId, `address:${instance.apiUrl}`)
+  const openingId = printerId ?? instance.endpointId
+  deferred.opening = openingId ? { id: openingId, name: instance.name ?? '' } : null
   let timer: ReturnType<typeof setTimeout> | undefined
   const timedOut = new Promise<false>(resolve => {
     timer = setTimeout(() => {
@@ -620,6 +623,7 @@ async function openLanPrinter (
 ): Promise<boolean> {
   const superseded = () => mine !== generation
   noteUserOpen(o.printerId, `wt:${o.printerId}`)
+  deferred.opening = { id: o.printerId, name: o.label }
   activationState.switching = null
   activationState.error = null
   activationState.fallbackUrl = null
@@ -800,6 +804,7 @@ export function forgetUnlinkedPrinter (id: string, resetAt?: number) {
   const local = localSession.instance
   const managed = current?.printerId.toLowerCase() === id.toLowerCase()
   const live = local ? matches(local) : saved.some(s => s.active && s.apiUrl === config.apiUrl)
+  if (deferred.opening?.id.toLowerCase() === id.toLowerCase()) deferred.opening = null
   // An open still waiting must not bring the printer back, as with Remove.
   noteOpenStarted()
   if (activationState.switching?.toLowerCase() === id.toLowerCase()) cancelActivation()

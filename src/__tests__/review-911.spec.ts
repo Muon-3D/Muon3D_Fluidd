@@ -22,7 +22,7 @@ import PrinterSwitcher from '@/components/muon-cloud/PrinterSwitcher.vue'
 import LinkOfferBanner from '@/components/layout/LinkOfferBanner.vue'
 import PrintToPrintersDialog from '@/components/slicer/PrintToPrintersDialog.vue'
 import PrinterConnection from '@/views/PrinterConnection.vue'
-import { shownUnderFilter } from '@/services/printers-page/grid'
+import { matchesStatusFilter } from '@/services/printers-page/grid'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { httpClientActions } from '@/api/httpClientActions'
 import { deferred } from '@/services/muon-cloud/deferred-open'
@@ -244,12 +244,12 @@ describe('the Link it was asked for', () => {
 })
 
 describe('the page', () => {
-  it('a printer only found nearby is not counted in All or online', () => {
+  it('a printer only found nearby is counted like any other (Jack, 21 December)', () => {
     const locked = activePrintTile('printing', undefined, false)
     locked.state = 'locked'
     const page = { groups: [], offline: [], other: [], found: [locked] }
     const strip = getter(Printers, 'statusStrip').call({ page, online: true })
-    expect(strip.items.map((i: { count: number }) => i.count).every((n: number) => n === 0)).toBe(true)
+    expect(strip.items.find((i: { id: string }) => i.id === 'all').count).toBe(1)
   })
 
   it('a found row never has two buttons of one name', () => {
@@ -258,31 +258,19 @@ describe('the page', () => {
     expect(methods.secondary.call(view, {}).map(a => a.id)).toEqual(['details'])
   })
 
-  it('a printer only found nearby is under no status filter, only All', () => {
+  it('a printer only found nearby is under the filters that fit it', () => {
     const tile = activePrintTile('printing', undefined, false)
     tile.entry.section = 'found'
-    expect(shownUnderFilter(tile, 'all')).toBe(true)
-    for (const filter of ['online', 'printing', 'idle', 'attention'] as const) expect(shownUnderFilter(tile, filter)).toBe(false)
+    expect(matchesStatusFilter(tile, 'all')).toBe(true)
+    expect(matchesStatusFilter(tile, 'online')).toBe(true)
+    expect(matchesStatusFilter(tile, 'printing')).toBe(true)
+    expect(matchesStatusFilter(tile, 'offline')).toBe(false)
   })
 
-  it('the signed-out ghost card takes its place in the row', () => {
-    const view = {
-      isPick: false,
-      variant: 'card',
-      gridWidth: 1200,
-      gap: 16,
-      cardMin: 260,
-      homeCardsOn: true,
-      showGhostInGroup: true,
-      showGhostStandalone: false,
-      shownGroups: [{ id: 'saved' }],
-      groupTiles: { saved: [1] },
-      foundShown: [1],
-      otherShown: [],
-      offlineShown: [1]
-    }
-    const styles = getter(PrinterTileGrid, 'sectionStyles').call(view)
-    expect(parseInt(styles['group-saved'].flexBasis)).toBeGreaterThan(500)
+  it('the signed-out hint takes a place after the last printer', () => {
+    const view = { shownGroups: [{ id: 'saved' }], groupTiles: { saved: [1] }, columns: 4, foundShown: [1], otherShown: [], offlineShown: [1], homeCardsOn: true, showGhostCard: true, ghostGroupId: null }
+    const sections = getter(PrinterTileGrid, 'sections').call(view) as Array<{ id: string }>
+    expect(sections.map(s => s.id)).toEqual(['group-saved', 'found', 'offline', 'ghost'])
   })
 
   it('a different printer at an address a listed one once had is still offered', () => {

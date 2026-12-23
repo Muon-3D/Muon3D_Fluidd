@@ -23,6 +23,7 @@ const m = vi.hoisted(() => ({
   wants: vi.fn(),
   instances: [] as Array<{ apiUrl: string, endpointId?: string }>
 }))
+const heard = vi.hoisted(() => ({ list: [] as unknown[] }))
 const route = vi.hoisted(() => ({ params: {} as Record<string, string> }))
 const named = vi.hoisted(() => ({ list: [] as unknown[] }))
 vi.mock('@/router', () => ({ default: { currentRoute: route } }))
@@ -34,7 +35,7 @@ vi.mock('@/services/muon-cloud/state', () => ({
   heldConnection: m.held,
   accessForStop: m.access
 }))
-vi.mock('@/services/muon-cloud/discovery', () => ({ lanFetch: m.lanFetch, localNetworkPermission: m.permission }))
+vi.mock('@/services/muon-cloud/discovery', () => ({ discoveryState: { cloud: [], found: heard.list }, refreshCloudNearby: async () => {}, lanFetch: m.lanFetch, localNetworkPermission: m.permission }))
 vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: m.open }))
 vi.mock('@/services/muon-cloud/identity-check', () => ({ verifyLocalIdentity: m.identity }))
 vi.mock('@/services/muon-cloud/iroh', () => ({ postOnce: m.postOnce }))
@@ -127,7 +128,8 @@ describe('Muon3D and Bluetooth', () => {
     m.open.mockReturnValue(true)
     m.access.mockResolvedValue({ relay_url: 'https://relay.test' })
     m.postOnce.mockImplementation(async () => ok())
-    await expect(all(managed())).resolves.toEqual(['stopped', 'stopped'])
+    // The last way reads the nearby list again, and here it names no address (KAN-12781).
+    await expect(all(managed())).resolves.toEqual(['stopped', 'stopped', 'lost'])
     expect(m.held).toHaveBeenCalledWith('hazel')
     expect(fetch).toHaveBeenCalledWith(STOP, expect.objectContaining({ method: 'POST' }), undefined, undefined)
     expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'cloud', STOP, expect.anything(), undefined)
@@ -150,7 +152,7 @@ describe('Muon3D and Bluetooth', () => {
     m.held.mockReturnValue(new Promise(resolve => setTimeout(() => resolve({ fetch }), 5)))
     const sending = all(managed(), abort.signal)
     abort.abort()
-    await expect(sending).resolves.toEqual(['lost'])
+    await expect(sending).resolves.toEqual(['lost', 'lost'])
     expect(fetch).not.toHaveBeenCalled()
   })
 })
@@ -243,5 +245,50 @@ describe('another address, saying that the stop is leaving (KAN-12607)', () => {
     const report = { sent: vi.fn(), refused: vi.fn() }
     await Promise.all(stopRoutes.ways(target({ apiUrl: 'https://muon-cloud.invalid' })).map(way => way.send(signal(), report).catch(() => {})))
     expect(report.sent).toHaveBeenCalledTimes(times as number)
+  })
+})
+
+describe('after an open that broke off, with a printer the page could not start on (KAN-12956)', () => {
+  afterEach(() => { deferred.printer = null; deferred.opening = null })
+
+  it('the stop is for the one asked for last', () => {
+    store.state.config.apiUrl = ''
+    deferred.printer = { endpointId: 'pine', name: 'Pine' } as never
+    ;(store.state.config as any).instances = [{ apiUrl: 'http://pine.local', endpointId: 'pine' }]
+    expect(stopRoutes.pagePrinter()).toMatchObject({ id: 'pine' })
+    deferred.opening = { id: 'alder', name: 'Alder' }
+    expect(stopRoutes.pagePrinter()).toMatchObject({ id: 'alder', name: 'Alder' })
+    ;(store.state.config as any).instances = []
+  })
+})
+
+// KAN-12770: the Wi-Fi search heard a device saying it is this printer, at an address nothing else knows.
+describe('an address the Wi-Fi search heard', () => {
+  afterEach(() => { heard.list.length = 0; vi.useRealTimers() })
+
+  const hear = () => heard.list.push({ searched: true, endpointId: 'hazel', host: '192.168.1.66', aliases: ['192.168.1.66', '192.168.1.67'] })
+  const unprovenOnes = (ways: Array<{ unproven?: boolean }>) => ways.filter(w => w.unproven).length
+
+  it('gets the stop too, at once, and is marked as not proven', async () => {
+    hear()
+    const ways = stopRoutes.ways(target({ store: null, apiUrl: 'http://192.168.1.5', moved: true }))
+    expect(unprovenOnes(ways)).toBe(2)
+    await Promise.all(ways.map(way => way.send(signal()).catch(() => {})))
+    expect(m.lanFetch.mock.calls.map(c => c[0])).toEqual(expect.arrayContaining([
+      `http://192.168.1.5${STOP}`, `http://192.168.1.66${STOP}`, `http://192.168.1.67${STOP}`
+    ]))
+  })
+
+  it('is not proven as the card\'s own address either', () => {
+    hear()
+    const ways = stopRoutes.ways(target({ store: null, apiUrl: 'http://192.168.1.66', moved: true }))
+    expect(unprovenOnes(ways)).toBe(2)
+  })
+
+  it('counts as before once it is saved or known', () => {
+    hear()
+    m.instances = [{ apiUrl: 'http://192.168.1.66', endpointId: 'hazel' }]
+    m.known.mockReturnValue(['192.168.1.67'])
+    expect(unprovenOnes(stopRoutes.ways(target({ store: null, apiUrl: 'http://192.168.1.5', moved: true })))).toBe(0)
   })
 })

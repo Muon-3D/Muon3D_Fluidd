@@ -144,6 +144,8 @@ export function knownPrinters (): PrinterTarget[] {
     const slug = slugForMdnsHost(lan.mdnsHost)
     if (!slug || used.has(slug)) continue
     const account = lan.endpointId ? cloudState.printers.find(p => p.id === lan.endpointId) : undefined
+    // A printer the Wi-Fi search heard is opened by its address only once the person said so (KAN-12770).
+    if (lan.searched && !account && !plainChosen(`${lan.endpointId ?? 'host'} ${lan.host}`)) continue
     targets.push(account
       ? { kind: 'cloud', slug, printerId: account.id }
       : { kind: 'local', slug, instance: { ...instanceFor(lan), temporary: true } })

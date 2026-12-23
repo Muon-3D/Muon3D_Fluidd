@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { deferred } from '@/services/muon-cloud/deferred-open'
 import { namesAnotherAccount, stillLinked, wasJustUnlinked } from '@/services/muon-cloud/just-unlinked'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import consola from 'consola'
@@ -51,11 +52,11 @@ import { routeMenuItems, type RouteMenuFacts } from '@/services/muon-cloud/route
 import type { BleDevice } from '@/services/muon-ble/webBluetooth'
 import { besideAddrs, connectInPlace, localFailure, noWayHere, ownPageUrl, probeSecureApi, QUICK_MS, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, REBINDING_FIX, REBINDING_LINE, type InPlaceResult, type LocalFailure, type SecureReach } from '@/services/muon-cloud/connect-in-place'
 import { chooseRelay, clearRelayChoice, mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
-import { allowPlain, plainAsked, wtTargetById } from '@/services/muon-cloud/wt-route'
+import { allowPlain, plainAsked, plainChosen, wtTargetById } from '@/services/muon-cloud/wt-route'
 import { connectByAddress, directFailure, LNA_PREPROMPT, type DirectResult } from '@/services/muon-cloud/direct-address'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
 import { stopAsking } from '@/services/muon-cloud/secure-head-start'
-import { lnaSupported, noWayHereLine, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
+import { lnaSupported, noWayHereLine, stillTryingLine, waysIn, weakLine } from '@/services/muon-cloud/ways-in'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
 import { isOpenableAddr, localRoute, mdnsHostFromName, NOT_ON_NETWORK, type LocalRoute } from '@/services/muon-cloud/local-route'
 import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/muon-access/api'
@@ -150,8 +151,41 @@ function namesOf (e: DirectoryEntry): string[] {
 
 /** Every plain way in to this printer that is known here (KAN-12442), best first. */
 function plainWaysOf (e: DirectoryEntry): string[] {
+  const heard = searchedOf(e)
+  const known = knownWaysOf(e)
+  return heard ? [...new Set([...known, ...waysIn({ hosts: [heard.mdnsHost, ...lanAddresses(heard)] })])] : known
+}
+
+/** What the Wi-Fi search heard saying it is this printer (KAN-12770): a claim, on a card of any kind. */
+function searchedOf (e: DirectoryEntry) {
+  return e.searched ?? (e.lan?.searched ? e.lan : undefined)
+}
+
+/** The plain ways in that are known other than by the search's word. */
+function knownWaysOf (e: DirectoryEntry): string[] {
+  // A card the search itself put there has nothing else to go on: its name and address are what was claimed.
+  if (e.section === 'found' && e.lan?.searched) return []
   return plainWays({ id: idOf(e), saved: e.saved, beside: besideOf(e), names: [e.name, e.cloud?.name], hosts: [e.lan?.mdnsHost, e.host] })
 }
+
+/**
+ * The address a printer found nearby may be saved at, or null. One the Wi-Fi search heard is saved only at an address
+ * the person has said OK to once: a saved address is opened without asking (KAN-12770).
+ */
+export function savableAt (e: DirectoryEntry): string | null {
+  if (e.section !== 'found' || e.row?.action !== 'open' || !e.host || e.beside?.access === 'locked') return null
+  if (!e.lan?.searched) return e.host
+  return lanAddresses(e.lan).find(host => plainChosen(`${idOf(e) ?? 'host'} ${host}`)) ?? null
+}
+
+/** Said with the unencrypted question: the address, because the device only claims to be that printer. */
+function claimLine (e: DirectoryEntry): string {
+  const at = askedAddress.get(e.key)?.split(' ').pop()
+  return at ? ` A device at ${at} says it is ${e.name}.` : ''
+}
+
+/** The addresses asked about on the https page, by card, until it opens: the question's button allows that one. */
+const askedAddress = new Map<string, string>()
 
 /** The line under Connect locally: where it goes, or why it cannot. */
 function localHint (route: LocalRoute, e: DirectoryEntry): string {
@@ -159,7 +193,7 @@ function localHint (route: LocalRoute, e: DirectoryEntry): string {
   if (route.kind === 'page' && wtTargetById(idOf(e))) return 'Connects on your network, in this tab'
   switch (route.kind) {
     case 'secure': return 'Connects on your network, in this tab'
-    case 'page': return lnaSupported() ? 'Connects on your network, in this tab' : 'Needs its secure address. Use Muon3D or Bluetooth'
+    case 'page': return lnaSupported() ? 'Connects on your network, in this tab' : 'Needs its secure address. Use the cloud or Bluetooth'
     case 'lan': return e.host ?? ''
     case 'none': return route.reason
   }
@@ -205,7 +239,7 @@ function routeActionsOf (e: DirectoryEntry): CardAction[] {
  */
 export function routeButtonsOf (e: DirectoryEntry): Array<{ route: Route, id: string, label: string, icon: string, active: boolean }> {
   const live = liveRouteOf(e)
-  const names: Record<Route, string> = { lan: 'Connect locally', cloud: 'Connect over Muon3D', ble: 'Connect over Bluetooth' }
+  const names: Record<Route, string> = { lan: 'Connect locally', cloud: 'Connect over the cloud', ble: 'Connect over Bluetooth' }
   return routeMenuItems({ ...routeFactsOf(e), mode: 'auto', live: null })
     .filter(i => !i.disabled || i.route === live)
     .map(i => ({ route: i.route, id: i.id, label: names[i.route], icon: i.icon, active: i.route === live }))
@@ -225,8 +259,8 @@ function routeFactsOf (e: DirectoryEntry): RouteMenuFacts {
 
 /** The secure way without the name failed: the unencrypted one is the person's to choose (KAN-12770). */
 function askPlain (vm: { failRoute: (e: DirectoryEntry, picked: 'local', line: string) => void }, e: DirectoryEntry): boolean {
-  if (!plainAsked(idOf(e))) return false
-  vm.failRoute(e, 'local', `Couldn't make a secure connection to ${e.name}.`)
+  if (!plainAsked(idOf(e)) && !askedAddress.has(e.key)) return false
+  vm.failRoute(e, 'local', `Couldn't make a secure connection to ${e.name}.${claimLine(e)}`)
   return true
 }
 
@@ -582,7 +616,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (e.beside?.access === 'locked') return []
     const actions: CardAction[] = []
     if (e.row?.action === 'open') actions.push({ id: 'connect', label: 'Connect', icon: '$lan', disabled: !e.host })
-    if (e.row?.action === 'open' && e.host) actions.push({ id: 'save', label: 'Save', icon: '$download' })
+    if (savableAt(e)) actions.push({ id: 'save', label: 'Save', icon: '$download' })
     if (e.row?.canLink) actions.push({ id: 'link', label: 'Link to my account', icon: '$linkPrinter' })
     const ask = this.askAction(e)
     if (ask) actions.push(ask)
@@ -645,8 +679,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         return this.connectOverBluetooth(e, device, false, false)
       }
       case 'save': {
-        if (e.section !== 'found' || e.row?.action !== 'open' || !e.host || e.beside?.access === 'locked') return
-        const instance = this.localInstance(e)
+        const at = savableAt(e)
+        if (!at) return
+        const instance = e.lan?.searched ? instanceForHost(at, e.name, e.endpointId, e.lan.mdnsHost) : this.localInstance(e)
         if (instance) this.$store.commit('config/setSaveInstance', instance)
         return
       }
@@ -889,8 +924,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           this.notice = why === 'blocked'
             ? LOCAL_ACCESS_BLOCKED
             : why === 'rebinding'
-              ? `Opened ${e.name} through Muon3D. ${REBINDING_LINE} ${REBINDING_FIX}`
-              : `Opened ${e.name} through Muon3D. This browser can't reach its secure address on this network.`
+              ? `Opened ${e.name} over the cloud. ${REBINDING_LINE} ${REBINDING_FIX}`
+              : `Opened ${e.name} over the cloud. This browser can't reach its secure address on this network.`
         }
       }
       // The service lost it, or it answers on this network: the local way in is the one that works.
@@ -956,7 +991,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       this.routeProblemUrl = own?.page ?? ownPageUrl(idOf(e), why === 'blocked')
       choices.push({ id: 'open-page', label: `Open ${e.name} on this network` })
     }
-    if (plainAsked(idOf(e)) && lnaSupported() && plainWaysOf(e).length) choices.push({ id: 'plain', label: 'Connect without encryption' })
+    if ((plainAsked(idOf(e)) || askedAddress.has(e.key)) && lnaSupported() && plainWaysOf(e).length) choices.push({ id: 'plain', label: 'Connect without encryption' })
     const bluetooth = why === 'elsewhere' ? !!e.nearby : !!(e.nearby || idOf(e))
     const webBluetooth = !onNetwork || bluetoothSupport().supported
     if (picked === 'bluetooth' && idOf(e)) {
@@ -965,7 +1000,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (picked !== 'bluetooth' && bluetooth && webBluetooth) {
       choices.push({ id: 'bluetooth', label: onNetwork ? 'Connect over Bluetooth' : 'Over Bluetooth' })
     }
-    if (picked !== 'cloud' && e.cloud?.online) choices.push({ id: 'cloud', label: 'Over Muon3D' })
+    if (picked !== 'cloud' && e.cloud?.online) choices.push({ id: 'cloud', label: 'Over the cloud' })
     if (!onNetwork) {
       if (picked !== 'local' && localRouteOf(e).kind === 'secure') choices.push({ id: 'local', label: 'On this network' })
       // A printer on another network has no muon3d.local to open from here.
@@ -994,7 +1029,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (id === 'plain') {
       const printer = idOf(e)
       if (printer) allowPlain(printer)
-      return this.connectByAddressFor(e, printer)
+      // The id and the address together: another device saying the same id is asked about again.
+      const address = askedAddress.get(e.key)
+      if (address) allowPlain(address)
+      return this.connectByAddressFor(e, idOf(e))
     }
     if (id === 'retry') return this.connectLocal(e)
     if (id === 'cloud') return this.connectCloud(e, 'relay')
@@ -1025,7 +1063,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // A picked route is held: no other is tried, and the person is told and offered the rest.
       if (opened === false && route && !auto && this.refusedKey !== e.key) {
         this.failRoute(e, route === 'relay' ? 'cloud' : 'bluetooth',
-          route === 'relay' ? "Couldn't connect over Muon3D." : "Couldn't connect over Bluetooth.")
+          route === 'relay' ? "Couldn't connect over the cloud." : "Couldn't connect over Bluetooth.")
       }
       return opened
     })
@@ -1062,6 +1100,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     await this.run(e.key, async () => {
       const generation = currentOpenGeneration()
       direct = await connectByAddress({
+        askFor: searchedOf(e) ? host => knownWaysOf(e).includes(host) ? null : `${id ?? 'host'} ${host}` : undefined,
         temporary: e.section === 'found',
         addrs: plainWaysOf(e),
         label: e.name,
@@ -1071,6 +1110,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         onAsking: () => { this.notice = LNA_PREPROMPT },
         isCurrent: () => generation === currentOpenGeneration()
       }).catch((error: unknown): DirectResult => refusedHere(e, error))
+      if (direct.ok) askedAddress.delete(e.key)
+      else if (direct.why === 'unencrypted' && direct.askKey) askedAddress.set(e.key, direct.askKey)
       if (direct.ok && id) {
         rememberAddresses(id, [direct.host])
         clearRelayChoice(id)
@@ -1154,6 +1195,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (why !== 'rebinding' && why !== 'weak' && (route.kind !== 'secure' || direct.tried)) {
           const page = plainPage(plainWaysOf(e), besideOf(e), direct.why === 'unreachable' || direct.why === 'mismatch')
           const said = directFailure(e.name, direct, page)
+          if (said && direct.why === 'unencrypted') said.line += claimLine(e)
           if (said) own = { ...said, page }
         }
         return false
@@ -1418,6 +1460,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     for (const s of e.saved) cancelNearbyRetry(slugForInstance(s))
     stopAsking(e.endpointId ?? e.cloud?.id ?? null)
+    // A removed printer is no target of the stop key.
+    const gone = (e.endpointId ?? e.cloud?.id)?.toLowerCase()
+    if (gone && deferred.opening?.id.toLowerCase() === gone) deferred.opening = null
     for (const s of e.saved) await this.$store.dispatch('config/removeInstance', s)
     if (live) this.$router?.push('/').catch(() => {})
   }
