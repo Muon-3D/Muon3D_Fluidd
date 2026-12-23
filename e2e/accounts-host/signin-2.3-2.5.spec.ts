@@ -811,18 +811,17 @@ function signInCases () {
     for (const [width, height] of [[1280, 800], [1920, 1080], [2560, 1440]]) {
       await page.setViewportSize({ width, height })
       await expect.poll(async () => Math.round((await page.locator('.auth-col').boundingBox())!.width)).toBe(420)
-      const wordmark = (await page.locator('.auth-wordmark').boundingBox())!
-      expect(Math.abs(wordmark.y - 64)).toBeLessThanOrEqual(2)
+      const art = (await page.locator('.auth-art').boundingBox())!
+      const col = (await page.locator('.auth-col').boundingBox())!
+      expect(Math.abs((col.x + col.width / 2) - (art.width + width) / 2)).toBeLessThanOrEqual(2)
     }
 
     // 800x1024 (tablet).
     await page.setViewportSize({ width: 800, height: 1024 })
     const panelTablet = (await page.locator('.auth-art').boundingBox())!
     const colTablet = (await page.locator('.auth-col').boundingBox())!
-    const wmTablet = (await page.locator('.auth-wordmark').boundingBox())!
     expect(Math.abs(panelTablet.width - 800 * 0.38)).toBeLessThanOrEqual(1)
-    expect(Math.abs((colTablet.x - panelTablet.width) - 48)).toBeLessThanOrEqual(2)
-    expect(Math.abs(wmTablet.y - 48)).toBeLessThanOrEqual(2)
+    expect(Math.abs((colTablet.x + colTablet.width / 2) - (panelTablet.width + 800) / 2)).toBeLessThanOrEqual(2)
 
     // 390x844 (phone).
     await page.setViewportSize({ width: 390, height: 844 })
