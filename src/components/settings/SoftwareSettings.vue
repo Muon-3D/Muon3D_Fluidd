@@ -723,6 +723,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     return restartBlocked({
       status: this.status,
       canControl: this.commandControlAvailable,
+      noControl: this.noControlReason,
       klippyConnected: this.klippyConnected,
       printerState: this.printerState,
       hot: this.hot,
@@ -970,7 +971,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   get installBlocked (): string {
     if (this.waitingForStart) return this.waitingForStart
-    if (!this.commandControlAvailable) return 'Connect to a printer you can control first.'
+    if (!this.commandControlAvailable) return this.noControlReason
     if (!this.klippyConnected) return 'Klipper is not connected.'
     if (this.printerBusyOnly) return 'Not while the printer is busy.'
     if (this.printerBusy) return 'Not while printing.'
@@ -1050,7 +1051,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   get otherUpdateBlocked (): string {
-    if (!this.commandControlAvailable) return 'Connect to a printer you can control first.'
+    if (!this.commandControlAvailable) return this.noControlReason
     if (!this.klippyConnected) return 'Klipper is not connected.'
     if (this.printerBusyOnly) return 'Not while the printer is busy.'
     if (this.printerBusy) return 'Not while printing.'

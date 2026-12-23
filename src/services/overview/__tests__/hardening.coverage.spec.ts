@@ -49,6 +49,14 @@ describe('Overview hardening branches', () => {
     expect(firstLayerAllowed({ m1: true, layer: 1.5, printing: true, ready: true, homed: true, waiting: false, identity: 'p/job' })).toBe(false)
   })
 
+  it('heaterTile: a dip of a few degrees during a print is not "Heating" (KAN-2499)', () => {
+    expect(heaterTile(209, 215, 22, true).status).toBe('at temperature')
+    expect(heaterTile(221, 215, 22, true).status).toBe('at temperature')
+    // Not printing, the same dip still is; and a real climb during a print is too.
+    expect(heaterTile(209, 215).status).toBe('heating')
+    expect(heaterTile(190, 215, 22, true).status).toBe('heating')
+  })
+
   it('heaterTile: heating and cooling only outside the HEATER_DEADBAND_C band (KAN-9460)', () => {
     expect(HEATER_DEADBAND_C).toBe(2)
     expect(heaterTile(30, 0).status).toBe('off')

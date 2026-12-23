@@ -5,6 +5,8 @@ import { SocketActions } from '@/api/socketActions'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 
+// The real module pulls in the app's UI library, which would replace these tests' own stand-in.
+vi.mock('@/services/dev-mode/state', () => ({ knowDevMode: vi.fn(), showsErrorDetail: () => false }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerGcodeScript: vi.fn(), printerEmergencyStop: vi.fn() } }))
 vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'hazel-1234' }))
 vi.mock('@/services/muon-cloud/state', async () => {

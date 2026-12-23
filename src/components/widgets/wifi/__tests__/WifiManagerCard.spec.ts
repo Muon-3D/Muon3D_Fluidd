@@ -193,8 +193,9 @@ describe('WifiManagerCard over Iroh (KAN-3601)', () => {
     const wrapper = shallowMount(WifiManagerCard, { mocks: mocks(false) })
     await vi.advanceTimersByTimeAsync(0)
     expect(wifiScan).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(30000)
-    expect(wifiScan).toHaveBeenCalledTimes(1)
+    // One more look when the first list can't be whole (KAN-12957), and no poll.
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(wifiScan).toHaveBeenCalledTimes(2)
     wrapper.destroy()
   })
 
