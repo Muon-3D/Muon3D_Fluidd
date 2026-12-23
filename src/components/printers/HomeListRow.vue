@@ -106,6 +106,7 @@
     </td>
     <td class="hrow__more">
       <printer-stop
+        :printing="tile.state === 'printing' || tile.state === 'paused'"
         :entry="tile.entry"
         :name="tile.name"
         :printer-key="tile.key"

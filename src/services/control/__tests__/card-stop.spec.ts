@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
-import { cardStopTarget } from '../card-stop'
+import { dockOrder, cardStopTarget } from '../card-stop'
 import { useStopRoutes, type StopRoutes } from '../emergency-stop'
 
 const entry = (fields: Partial<DirectoryEntry>): DirectoryEntry => Object.assign(activePrintTile('printing', 'operator', false).entry, {
@@ -44,5 +44,14 @@ describe('cardStopTarget', () => {
   it('brackets an IPv6 address', () => {
     connectedTo('other')
     expect(cardStopTarget(entry({ endpointId: 'ash', host: 'fe80::1:2' }), 'Ash', store('')).apiUrl).toBe('http://[fe80::1:2]')
+  })
+})
+
+describe('the dock order (KAN-12733)', () => {
+  const stop = (id: string, printing: boolean) => ({ uid: 0, name: id, printing, entry: { key: id, endpointId: id, saved: [] } as never })
+
+  it('lists printing printers first, and keeps what it already shows where it is', () => {
+    expect(dockOrder([stop('a', false), stop('b', true)], [])).toEqual(['b', 'a'])
+    expect(dockOrder([stop('a', false), stop('b', true), stop('c', true)], ['a', 'b'])).toEqual(['a', 'b', 'c'])
   })
 })

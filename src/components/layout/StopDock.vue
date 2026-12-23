@@ -3,7 +3,7 @@
     v-if="shown"
     ref="dock"
     class="stop-dock"
-    :class="{ 'stop-dock--top': top }"
+    :class="{ 'stop-dock--top': top, 'stop-dock--arming': arming }"
     data-tid="stop-dock"
     role="group"
     aria-label="Emergency stops"
@@ -13,7 +13,13 @@
       :key="s.entry.key"
       class="stop-dock__item"
     >
-      <span class="stop-dock__name">{{ s.label }}</span>
+      <span class="stop-dock__who">
+        <span class="stop-dock__name">{{ s.name }}</span>
+        <span
+          v-if="s.mark"
+          class="stop-dock__mark"
+        >{{ s.mark }}</span>
+      </span>
       <printer-stop
         docked
         :entry="s.entry"
@@ -27,23 +33,26 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import PrinterStop from '@/components/printers/PrinterStop.vue'
-import { cardStops, listedStops, twinMark } from '@/services/control/card-stop'
+import { cardStopKey, cardStops, dockOrder, listedStops, twinMark } from '@/services/control/card-stop'
 import { stopState } from '@/services/control/emergency-stop'
 
 /** What takes the whole page: every card is under its scrim. */
 const MODAL = '.v-dialog--active, .sshare, .sacct, .lpp'
 /** What lies over part of it: the dock comes only when a STOP is really under one. */
-const PARTIAL = '.menuable__content__active, .m3-toast'
+const PARTIAL = '.menuable__content__active, .m3-toast, .stop-notice'
 /** The dock stays this long after the last of them: a menu that closes on the pointer going down must not take the press with it. */
 const LINGER_MS = 600
+/** Just appeared or moved, the dock takes no press: the second of a double press goes to what was there before. */
+const ARM_MS = 400
 /** A menu is placed and grown after it first appears: looked at again then. */
 const SETTLE_MS = 350
 
 const onScreen = (el: HTMLElement) => el.getClientRects().length > 0
 
 /**
- * KAN-12733: the emergency stop is never covered. While anything lies over the printers page, or the stop notice is up,
- * every listed printer's STOP is repeated at the bottom, above it all. Dialogs and panels end above it (the styles below).
+ * KAN-12733: the emergency stop is never covered. While a dialog or panel is open, or a menu, toast or the stop notice
+ * lies over a STOP, every listed printer's STOP is repeated at the bottom, above it all. Dialogs and panels end above it
+ * (the styles below).
  */
 @Component({ components: { PrinterStop } })
 export default class StopDock extends Vue {
@@ -53,25 +62,64 @@ export default class StopDock extends Vue {
   linger: number | null = null
 
   get shown (): boolean {
-    return cardStops.list.length > 0 && (this.over || stopState.phase !== 'idle')
+    return cardStops.list.length > 0 && this.over
   }
 
+  arming = false
+  armTimer: number | null = null
+  /** The order on show, kept while the dock is open. */
+  order: string[] = []
+
   get stops () {
-    return listedStops().map(({ entry, name }) => {
-      const mark = twinMark(entry, name)
-      return { entry, name, label: mark ? `${name}, ${mark}` : name }
+    const by = new Map(listedStops().map(s => [cardStopKey(s.entry), s]))
+    return dockOrder([...by.values()], this.order).map(key => {
+      const { entry, name } = by.get(key)!
+      return { entry, name, mark: twinMark(entry, name) }
     })
+  }
+
+  @Watch('stops')
+  onStops () {
+    const order = this.shown ? this.stops.map(s => cardStopKey(s.entry)) : []
+    // Only when it differs: the list is read from this order.
+    if (order.join() !== this.order.join()) this.order = order
+  }
+
+  arm () {
+    this.arming = true
+    if (this.armTimer !== null) window.clearTimeout(this.armTimer)
+    this.armTimer = window.setTimeout(() => { this.arming = false }, ARM_MS)
+  }
+
+  @Watch('top')
+  onMoved () {
+    this.arm()
+  }
+
+  @Watch('stopPhase')
+  onPhase () {
+    this.look()
+  }
+
+  get stopPhase () {
+    return stopState.phase
   }
 
   mounted () {
     this.observer = new MutationObserver(this.look)
     this.observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] })
+    // A scroll can carry a STOP under the notice.
+    window.addEventListener('scroll', this.look, { capture: true, passive: true })
+    window.addEventListener('resize', this.look)
     this.look()
   }
 
   beforeDestroy () {
     this.observer?.disconnect()
     this.sizes?.disconnect()
+    window.removeEventListener('scroll', this.look, { capture: true })
+    window.removeEventListener('resize', this.look)
+    if (this.armTimer !== null) window.clearTimeout(this.armTimer)
     if (this.linger !== null) window.clearTimeout(this.linger)
     if (this.settle !== null) window.clearTimeout(this.settle)
     if (this.frame !== null) window.cancelAnimationFrame(this.frame)
@@ -126,29 +174,42 @@ export default class StopDock extends Vue {
     const modal = !!document.querySelector(MODAL)
     const top = !modal && menus.some(m => m.bottom > window.innerHeight - height) && menus.every(m => m.top >= height)
     if (top !== this.top) this.top = top
-    this.room(top ? 0 : height)
+    this.room(top ? 0 : height, top ? height : 0)
   }
+
+  height = 0
 
   @Watch('shown')
   async onShown () {
+    this.height = 0
+    if (this.shown) this.arm()
     this.sizes?.disconnect()
     await this.$nextTick()
     const dock = this.$refs.dock as HTMLElement | undefined
     if (!dock) {
       this.top = false
+      this.order = []
       return this.room(0)
     }
+    this.onStops()
     this.place()
     if (typeof ResizeObserver === 'undefined') return
-    this.sizes = new ResizeObserver(() => this.place())
+    this.height = dock.offsetHeight
+    this.sizes = new ResizeObserver(() => {
+      if (this.height !== dock.offsetHeight) this.arm()
+      this.height = dock.offsetHeight
+      this.place()
+    })
     this.sizes.observe(dock)
   }
 
-  /** Tells the page how much of its bottom the dock has. */
-  room (height: number) {
+  /** Tells the page how much of its bottom, or top, the dock has. */
+  room (bottom: number, top = 0) {
     const root = document.documentElement
-    root.classList.toggle('has-stop-dock', height > 0)
-    root.style.setProperty('--muon-stopdock', `${height}px`)
+    root.classList.toggle('has-stop-dock', bottom > 0)
+    root.classList.toggle('has-stop-dock-top', top > 0)
+    root.style.setProperty('--muon-stopdock', `${bottom}px`)
+    root.style.setProperty('--muon-stopdock-top', `${top}px`)
   }
 }
 </script>
@@ -171,6 +232,8 @@ export default class StopDock extends Vue {
     color: var(--m3d-text);
     // A modal dialog switches the pointer off around itself in places: never here.
     pointer-events: auto;
+
+    &.stop-dock--arming { pointer-events: none; }
   }
 
   .stop-dock--top {
@@ -187,13 +250,36 @@ export default class StopDock extends Vue {
     min-width: 0;
   }
 
-  .stop-dock__name {
+  .stop-dock__who {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
-    overflow: hidden;
     font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.25;
   }
+
+  .stop-dock__name {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+
+  // What tells twins apart is never cut.
+  .stop-dock__mark {
+    color: var(--m3d-text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  // "Stopped" and "NOT stopped" sit under the button, not beside it where they would take the name's room.
+  .stop-dock .pstop-wrap {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  // The notice never goes under a dock at the top.
+  .has-stop-dock-top div.stop-notice { top: calc(var(--muon-stopdock-top) + 8px); }
 
   // Dialogs and panels end above the dock, so their buttons stay in reach.
   .has-stop-dock {

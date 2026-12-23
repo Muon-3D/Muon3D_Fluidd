@@ -647,7 +647,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     if (this.v3) {
       this.skeletonDelay = window.setTimeout(() => { this.skeletonDelayPassed = true }, SKELETON_DELAY_MS)
     }
-    if (sessionStamp() && !cloudState.printersAsOf) {
+    if (sessionStamp() && !cloudState.printersAsOf && !cloudState.ready) {
       this.holdCards = true
       this.holdTimer = window.setTimeout(() => { this.holdCards = false }, HOLD_CARDS_MS)
     }
@@ -793,6 +793,16 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   @Watch('accountListedAt')
   onAccountListed (at: number) {
     if (at) this.holdCards = false
+  }
+
+  get accountReady () {
+    return cloudState.ready
+  }
+
+  /** The list failed: nothing more is coming to wait for. */
+  @Watch('accountReady')
+  onAccountReady (ready: boolean) {
+    if (ready) this.holdCards = false
   }
 
   get waitingForDirectory () {
@@ -1328,7 +1338,10 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   .printers--holding ::v-deep [data-tid^="printer-tile-"],
-  .printers--holding ::v-deep [data-tid="printing-now"] {
+  .printers--holding ::v-deep [data-tid="printing-now"],
+  .printers--holding ::v-deep [data-tid="found-list"],
+  .printers--holding ::v-deep [data-tid="offline-list"],
+  .printers--holding ::v-deep [data-tid^="locked-card-"] {
     visibility: hidden;
   }
 

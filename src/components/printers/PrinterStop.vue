@@ -55,12 +55,15 @@ export default class PrinterStop extends Vue {
   @Prop({ type: Boolean, default: false }) readonly docked!: boolean
 
   /** The printer the pointer went down on: the press is for that one, whatever the list does meanwhile. */
+  /** It is printing or paused: the dock lists these first. */
+  @Prop({ type: Boolean, default: false }) readonly printing!: boolean
+
   held: { entry: DirectoryEntry, name: string } | null = null
 
   created () {
     if (this.docked) return
     const self = this as PrinterStop
-    cardStops.list.push({ uid: (this as any)._uid, get entry () { return self.entry }, get name () { return self.name } })
+    cardStops.list.push({ uid: (this as any)._uid, get entry () { return self.entry }, get name () { return self.name }, get printing () { return self.printing } })
   }
 
   beforeDestroy () {

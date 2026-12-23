@@ -102,6 +102,7 @@
 
       <div class="now__actions">
         <printer-stop
+          :printing="true"
           :entry="tile.entry"
           :name="tile.name"
           :printer-key="`now-${tile.key}`"

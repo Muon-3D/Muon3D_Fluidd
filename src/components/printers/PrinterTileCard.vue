@@ -149,6 +149,7 @@
 
     <printer-stop
       class="tile__stop"
+      :printing="tile.state === 'printing' || tile.state === 'paused'"
       :entry="tile.entry"
       :name="tile.name"
       :printer-key="tile.key"

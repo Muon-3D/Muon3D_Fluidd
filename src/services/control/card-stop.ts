@@ -67,6 +67,7 @@ export interface CardStop {
   uid: number
   entry: DirectoryEntry
   name: string
+  printing: boolean
 }
 
 /** Every printer with a STOP on the page now: what the stop dock offers, and how two of one name are told apart. */
@@ -74,7 +75,22 @@ export const cardStops = Vue.observable({ list: [] as CardStop[] })
 
 /** One per printer, whatever number of cards show it. */
 export function listedStops (): CardStop[] {
-  return [...new Map(cardStops.list.map(s => [cardStopKey(s.entry), s])).values()]
+  const one = new Map<string, CardStop>()
+  for (const s of cardStops.list) {
+    const key = cardStopKey(s.entry)
+    if (!one.has(key) || s.printing) one.set(key, s)
+  }
+  return [...one.values()]
+}
+
+/**
+ * The order the dock offers them in: those printing first. `held` is the order it already shows, which stays while it is
+ * open (a STOP must not change places under a finger): later ones go after it.
+ */
+export function dockOrder (stops: CardStop[], held: string[]): string[] {
+  const keys = [...stops].sort((a, b) => Number(b.printing) - Number(a.printing)).map(s => cardStopKey(s.entry))
+  const kept = held.filter(k => keys.includes(k))
+  return [...kept, ...keys.filter(k => !kept.includes(k))]
 }
 
 /** What tells this printer from another of the same name: its address, else its model, else the end of its id. '' when the name is enough. */

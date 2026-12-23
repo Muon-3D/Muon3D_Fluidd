@@ -119,9 +119,9 @@ for (const view of VIEWS) {
         const stops = await inDock(page).count() ? inDock(page) : inCards(page)
         for (const stop of await stops.all()) await reachable(stop)
         await press(page, alder(stops))
-        // The notice covers no STOP either.
-        await expect.poll(() => inDock(page).count()).toBeGreaterThan(1)
-        for (const stop of await inDock(page).all()) await reachable(stop)
+        // Nor does the notice.
+        await page.waitForTimeout(600)
+        for (const stop of await (await inDock(page).count() ? inDock(page) : inCards(page)).all()) await reachable(stop)
       })
     }
   }
@@ -188,4 +188,82 @@ test('on the Control a printer serves, the card\'s Open bar does not cover STOP'
       await reachable(stop)
     }
   }
+})
+
+const dock = (page: Page) => page.getByTestId('stop-dock')
+const openDetails = async (page: Page) => {
+  await openMenu(page)
+  await page.getByRole('menuitem', { name: /Details/ }).first().click()
+}
+
+test('the dock takes no press the moment it appears, so a second tap cannot stop another printer', async ({ page }) => {
+  await visit(page, 360, 'cards')
+  await openMenu(page)
+  await page.getByRole('menuitem', { name: /Details/ }).first().click()
+  await dock(page).waitFor()
+  const hit = await inDock(page).first().evaluate(el => {
+    const r = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+  })
+  expect(hit).toBe(false)
+  await reachable(inDock(page).first())
+})
+
+test('a notice that covers no STOP brings no dock', async ({ page }) => {
+  await visit(page, 1440, 'cards')
+  await press(page, alder(inCards(page)))
+  await page.waitForTimeout(900)
+  await expect(dock(page)).toHaveCount(0)
+})
+
+test('the notice is never under a dock at the top', async ({ page }) => {
+  await visit(page, 360, 'cards')
+  await press(page, alder(inCards(page)))
+  await page.evaluate(() => {
+    document.documentElement.classList.add('has-stop-dock-top')
+    document.documentElement.style.setProperty('--muon-stopdock-top', '200px')
+  })
+  expect((await page.getByTestId('stop-notice').boundingBox())!.y).toBeGreaterThanOrEqual(200)
+})
+
+test('at 320 the dock shows the whole of what tells two printers of one name apart', async ({ page, account }) => {
+  account.printers = [printer('aaaa1111', 'The workshop printer by the far window'), printer('bbbb2222', 'The workshop printer by the far window', 'M1 Pro Max')]
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('/')
+  await ready(page)
+  await page.getByRole('button', { name: /(More actions|Options) for The workshop/ }).first().click()
+  await page.waitForTimeout(500)
+  await page.getByRole('menuitem', { name: /Details/ }).first().click()
+  await dock(page).waitFor()
+  const marks = page.locator('.stop-dock__mark')
+  await expect(marks).toHaveCount(2)
+  for (const mark of await marks.all()) {
+    expect(await mark.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+  }
+  const name = page.locator('.stop-dock__name').filter({ hasText: 'workshop' }).first()
+  expect((await name.boundingBox())!.height).toBeGreaterThan(20)
+})
+
+test('the printing printer is first in the dock', async ({ page }) => {
+  await visit(page, 360, 'cards')
+  await expect(page.getByTestId('printing-now')).toBeVisible()
+  await openDetails(page)
+  await expect(page.locator('.stop-dock__name').first()).toHaveText('Boxwood')
+})
+
+test('the dock stays a moment after its reason ends', async ({ page }) => {
+  await visit(page, 360, 'cards')
+  await openDetails(page)
+  await dock(page).waitFor()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.v-dialog--active')).toHaveCount(0)
+  await expect(dock(page)).toHaveCount(1)
+  await expect(dock(page)).toHaveCount(0)
+})
+
+test('a list that has failed releases the cards at once', async ({ page }) => {
+  await page.route('**/v1/printers', route => route.fulfill({ status: 500, json: {} }))
+  await page.goto('/')
+  await ready(page)
+  await expect(inCards(page).first()).toBeVisible({ timeout: 1000 })
 })

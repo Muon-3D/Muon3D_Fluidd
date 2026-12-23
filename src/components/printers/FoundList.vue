@@ -60,6 +60,7 @@
         {{ tile.label }}
       </tone-pill>
       <printer-stop
+        :printing="tile.state === 'printing' || tile.state === 'paused'"
         :entry="tile.entry"
         :name="tile.name"
         :printer-key="tile.key"
