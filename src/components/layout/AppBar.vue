@@ -291,7 +291,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
    * only ever one (KAN-13126).
    */
   get stopInAccountMenu (): boolean {
-    return this.stopMode === 'menu' && signedOut(this.$store)
+    // Not on a phone's printer page, which has no account button to hold it.
+    return this.stopMode === 'menu' && !(this.phone && this.printerFrame) && signedOut(this.$store)
   }
 
   /** A page with no printer names itself: Printers, Fleet, Slice. */

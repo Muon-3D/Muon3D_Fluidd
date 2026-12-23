@@ -22,10 +22,15 @@ vi.mock('@/services/printer-pages', () => ({
 
 const LAN = 'http://newt.local'
 
-function screen (state: 'connecting' | 'unreachable' = 'unreachable') {
+// The bar has no stop on All printers: there the screen's own is the one.
+const ALL = { path: '/', params: {} }
+const OWN_PAGE = { path: '/newt-1234', params: { printer: 'newt-1234' } }
+
+function screen (state: 'connecting' | 'unreachable' = 'unreachable', route: object = ALL) {
   return mount(ConnectingScreen, {
     propsData: { state },
     mocks: {
+      $route: route,
       $store: {
         getters: { 'config/getCurrentInstance': { apiUrl: LAN }, 'config/getDisplayName': 'Newt' },
         state: { socket: { connecting: false }, config: { uiSettings: { general: { confirmOnEstop: false } } } }
@@ -57,6 +62,14 @@ describe('KAN-12442 no-access screen with the nearby stop', () => {
     expect(w.find('[data-tid="no-access-stub"]').exists()).toBe(true)
     expect(svc.nearbyStopOffered).toHaveBeenCalledWith(LAN)
     expect(w.find('[data-tid="nearby-stop-button"]').exists()).toBe(true)
+  })
+
+  it('leaves the stop to the top bar where the bar has it: one is enough (KAN-13215, NoAccessStop proves it)', async () => {
+    localSession.refused = { apiUrl: LAN, printerId: 'newt' }
+    const w = screen('unreachable', OWN_PAGE)
+    await flushPromises()
+    expect(w.find('[data-tid="no-access-stub"]').exists()).toBe(true)
+    expect(w.find('[data-tid="nearby-stop"]').exists()).toBe(false)
   })
 
   it('shows no access without the stop when the printer does not offer it', async () => {

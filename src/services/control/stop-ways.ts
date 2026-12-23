@@ -331,12 +331,23 @@ function deferredPrinter (): StopTarget | undefined {
   return { id: last.id, apiUrl: '', name: stopName(last.name), savedName: stopName(last.name), store: store as unknown as StopTarget['store'] }
 }
 
+/**
+ * The printer on the no-access screen: the one that refused this person (KAN-13215). Its stop goes as to someone with no
+ * access, over no connection or sign-in of the page's. Undefined where nothing was refused.
+ */
+function refusedPrinter (): StopTarget | undefined {
+  const refused = localSession.refused
+  if (!refused || refused.apiUrl !== store.state.config.apiUrl) return undefined
+  const name = stopName(store.getters['config/getDisplayName'] as string | undefined)
+  return { id: refused.printerId ?? refused.reportedId ?? connected().id, apiUrl: refused.apiUrl, name, store: null }
+}
+
 /** The page's printer while Control is not on it yet: its own way in, never the printer Control was on before. */
 function pagePrinter (): StopTarget | null | undefined {
   const slug = router.currentRoute?.params?.printer
-  if (!slug) return deferredPrinter()
+  if (!slug) return refusedPrinter() ?? deferredPrinter()
   if (isForeignSlug(slug)) return null
-  if (isActiveSlug(slug) && (!isManagedApiUrl(store.state.config.apiUrl) || connected().id)) return undefined
+  if (isActiveSlug(slug) && (!isManagedApiUrl(store.state.config.apiUrl) || connected().id)) return refusedPrinter()
   const printer = resolveSlug(slug)
   // A printer only the service's list knows: the stop knows it as soon as the list has named it, unless two share the name.
   if (!printer) {
