@@ -282,7 +282,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     /** Said as soon as the answer is in: another way may still stop it, and then the notice says so. */
     const noteRefused = () => {
       answered = true
-      if (!done && !other && shown === press) show('failed', press.target, null, 'refused', !over)
+      if (!done && !other && shown === press && stopState.phase !== 'idle') show('failed', press.target, null, 'refused', !over)
     }
 
     const overSocket = (apiUrl: string) => {
@@ -310,10 +310,14 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         // Over, though not yet expired (the socket is having its moment): nothing more is sent.
         if (over) return
         const sending = way.send(abort.signal, { sent: noteSent, refused: noteRefused }).catch((): StopAnswer => 'lost')
-        if (way.address) whoIsAt(way.address)
+        const who = way.address ? whoIsAt(way.address) : null
         const answer = await sending
         if (answer === 'stopped') return took(way.address)
-        if (answer !== 'lost') answered = true
+        // Another printer's answer at that address says nothing about this one. A refusal is noted below.
+        if (answer === 'error') {
+          if (!who) answered = true
+          else who.then(found => { if (found.who !== 'other') answered = true })
+        }
         // Its answer to this caller: asking the same way again does not change it.
         if (answer === 'refused') {
           // Another printer at that address refusing says nothing about this one.
@@ -336,7 +340,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     const fail = (trying: boolean) => {
       // Read and put away already: giving up on it is no news.
-      if (shown !== press || (!trying && stopState.phase !== 'failed')) return
+      if (shown !== press || stopState.phase === 'idle' || (!trying && stopState.phase !== 'failed')) return
       show('failed', press.target, other, other ? 'elsewhere' : answered ? 'refused' : carrier || sentAny ? 'unconfirmed' : 'unreachable', trying)
     }
 

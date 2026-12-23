@@ -35,7 +35,7 @@ describe('the emergency stop', () => {
     const held = session()
     holdLanSession('p1', held as never)
     expect(await sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })).toBe('stopped')
-    expect(held.fetch).toHaveBeenCalledWith('/printer/emergency_stop', expect.objectContaining({ method: 'POST' }))
+    expect(held.fetch).toHaveBeenCalledWith('/printer/emergency_stop', expect.objectContaining({ method: 'POST' }), undefined, expect.any(Function))
   })
 
   it('still knows the printer by the session it holds, with nothing else left to say which', () => {

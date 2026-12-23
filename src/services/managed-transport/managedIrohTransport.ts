@@ -93,15 +93,16 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
     return { ...this.currentStatus }
   }
 
-  fetch (path: string, init?: RequestInit, progress?: UploadProgress): Promise<Response> {
-    return this.fetchWithUsage(path, init, 'Http', progress)
+  fetch (path: string, init?: RequestInit, progress?: UploadProgress, sending?: () => void): Promise<Response> {
+    return this.fetchWithUsage(path, init, 'Http', progress, sending)
   }
 
   async fetchWithUsage (
     path: string,
     init: RequestInit | undefined,
     usage: ManagedTransportRequestUsage,
-    progress?: UploadProgress
+    progress?: UploadProgress,
+    sending?: () => void
   ): Promise<Response> {
     this.assertOpen()
     this.updateStatus('connecting', usage)
@@ -112,6 +113,7 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
       // Aborted while it was dialling: nothing goes out, and the new connection is fine.
       if (init?.signal?.aborted) throw init.signal.reason
       sent = true
+      sending?.()
       const response = await open.fetch(path, init, progress)
       this.assertOpen()
       if (response.status === 401 || response.status === 403) {
@@ -339,8 +341,9 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
     }
   }
 
+  /** Called after dropRelay: a relay still held is a newer one, and an old one's failure says nothing about it. */
   private markUnavailableUnlessClosed () {
-    if (this.currentStatus.connection !== 'closed') {
+    if (!this.relayPromise && this.currentStatus.connection !== 'closed') {
       this.updateStatus('unavailable', 'IdleStatus')
     }
   }

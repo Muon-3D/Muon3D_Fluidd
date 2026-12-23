@@ -526,7 +526,7 @@ export async function dialWebTransport (url: string, certHashes: string[], print
  * whatever route the page holds, and changes nothing about it (KAN-12607). The tab's endpoint is used as it is, never
  * replaced, and nobody is asked to approve this browser. Hanging up on abort drops what was not delivered.
  */
-export async function postOnce (relayUrl: string, printerId: string, route: 'bluetooth' | 'cloud', path: string, signal: AbortSignal): Promise<Response> {
+export async function postOnce (relayUrl: string, printerId: string, route: 'bluetooth' | 'cloud', path: string, signal: AbortSignal, sending?: () => void): Promise<Response> {
   const endpoint = await (endpointPromise ?? browserEndpoint(relayUrl))
   if (signal.aborted) throw abortError(signal)
   dialed.add(printerId.toLowerCase())
@@ -539,6 +539,7 @@ export async function postOnce (relayUrl: string, printerId: string, route: 'blu
   signal.addEventListener('abort', hangUp, { once: true })
   try {
     if (signal.aborted) throw abortError(signal)
+    sending?.()
     const answer = await untilAborted(printer.fetch('POST', path, [], new Uint8Array()), signal)
     return new Response(answer.status === 204 ? null : answer.body, { status: answer.status })
   } finally {

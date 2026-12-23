@@ -78,8 +78,7 @@ function overHeld (id: string): Send {
   return async (signal, report) => {
     const transport = await heldConnection(id)
     if (!transport || signal.aborted) return 'lost'
-    report?.sent()
-    return readResponse(await transport.fetch(STOP_PATH, { method: 'POST', signal }))
+    return readResponse(await transport.fetch(STOP_PATH, { method: 'POST', signal }, undefined, report?.sent))
   }
 }
 
@@ -87,8 +86,7 @@ function overHeld (id: string): Send {
 function overMuon3d (id: string): Send {
   return async (signal, report) => {
     const grant = await accessForStop(id, signal)
-    report?.sent()
-    return readResponse(await postOnce(grant.relay_url, id, 'cloud', STOP_PATH, signal))
+    return readResponse(await postOnce(grant.relay_url, id, 'cloud', STOP_PATH, signal, report?.sent))
   }
 }
 
@@ -97,9 +95,7 @@ function overHeldLan (id: string): Send {
   return async (signal, report) => {
     const transport = heldLanSession(id)
     if (!transport || signal.aborted) return 'lost'
-    // With its session down nothing leaves until a new one is up.
-    if ((transport as { live?: boolean }).live !== false) report?.sent()
-    return readResponse(await transport.fetch(STOP_PATH, { method: 'POST', signal }))
+    return readResponse(await transport.fetch(STOP_PATH, { method: 'POST', signal }, undefined, report?.sent))
   }
 }
 
@@ -161,7 +157,8 @@ function overNewLan (id: string): Send {
         }
         if (answer === 'refused') {
           refused = true
-          report?.refused()
+          // Not once another path has stopped it.
+          if (!done) report?.refused()
           return
         }
       }
@@ -194,8 +191,7 @@ function offersLan (id: string): boolean {
 function overBackgroundBluetooth (id: string): Send {
   return async (signal, report) => {
     if (!backgroundBluetoothFor(id) || !cloudState.config) return 'lost'
-    report?.sent()
-    return readResponse(await postOnce(cloudState.config.relay_url, id, 'bluetooth', STOP_PATH, signal))
+    return readResponse(await postOnce(cloudState.config.relay_url, id, 'bluetooth', STOP_PATH, signal, report?.sent))
   }
 }
 

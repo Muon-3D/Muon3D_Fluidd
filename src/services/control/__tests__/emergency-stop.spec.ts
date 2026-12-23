@@ -440,4 +440,20 @@ describe('the three sentences of a failed stop', () => {
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
     expect(stopState).toMatchObject({ why: 'refused', trying: false })
   })
+
+  it.each(['refused', 'error'] as const)('another printer at its old address answering "%s" is not this one refusing', async answer => {
+    useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => null, whoIsAt: async () => ({ who: 'other' as const, name: 'Oak' }), ways: () => [{ address: HAZEL, send: async (_signal, report) => { report!.sent(); return answer } }] })
+    sendStop(target)
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed' })
+  })
+
+  it('a notice that was closed stays closed, whatever is still on its way', async () => {
+    only(async (_signal, report) => { report!.sent(); report!.refused(); setTimeout(report!.refused, 100); return new Promise(() => {}) })
+    sendStop(target)
+    await vi.advanceTimersByTimeAsync(50)
+    dismissStop()
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState.phase).toBe('idle')
+  })
 })

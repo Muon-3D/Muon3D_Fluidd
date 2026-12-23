@@ -89,7 +89,8 @@ export class WebTransportPrinterTransport implements PrinterTransport {
   private asked = false
   /** Emergency stops on their way over this session: it is not taken down under one. */
   private stops = 0
-  private readonly sockets = new Set<PrinterSocket>()
+  /** Each socket with the session it runs on: a session's end closes its own and no other. */
+  private readonly sockets = new Map<PrinterSocket, ManagedIrohRelay>()
   /** The address that answered. */
   addr = ''
 
@@ -118,7 +119,7 @@ export class WebTransportPrinterTransport implements PrinterTransport {
     return this.ended
   }
 
-  async fetch (path: string, init?: RequestInit, progress?: UploadProgress): Promise<Response> {
+  async fetch (path: string, init?: RequestInit, progress?: UploadProgress, sending?: () => void): Promise<Response> {
     const stop = path.includes('emergency_stop')
     if (stop) this.stops += 1
     try {
@@ -129,11 +130,12 @@ export class WebTransportPrinterTransport implements PrinterTransport {
       const expired = () => { if (init?.signal?.reason instanceof RequestExpired) this.drop(relay) }
       init?.signal?.addEventListener('abort', expired)
       try {
+        sending?.()
         const response = await relay.fetch(path, init, progress && ((sent, total) => {
-          this.heard = Date.now()
+          this.hear(relay)
           progress(sent, total)
         }))
-        this.heard = Date.now()
+        this.hear(relay)
         return response
       } catch (error) {
         this.noteFailure(relay, error)
@@ -154,9 +156,14 @@ export class WebTransportPrinterTransport implements PrinterTransport {
         socket.close()
         throw new Error('WebTransport printer connection is closed')
       }
-      this.sockets.add(socket)
-      this.heard = Date.now()
-      socket.addEventListener('message', () => { this.heard = Date.now() })
+      // Its session was dropped while it opened: nothing would ever close it.
+      if (this.relay !== relay) {
+        socket.close()
+        throw new Error('wt: closed')
+      }
+      this.sockets.set(socket, relay)
+      this.hear(relay)
+      socket.addEventListener('message', () => this.hear(relay))
       socket.addEventListener('close', () => this.sockets.delete(socket))
       this.watch ??= setInterval(() => this.listen(), WT_WATCH_MS)
       return socket
@@ -171,7 +178,7 @@ export class WebTransportPrinterTransport implements PrinterTransport {
     this.unwatch()
     const relay = this.relay
     this.relay = null
-    for (const socket of this.sockets) socket.close()
+    for (const socket of this.sockets.keys()) socket.close()
     this.sockets.clear()
     closeQuietly(relay)
   }
@@ -299,6 +306,11 @@ export class WebTransportPrinterTransport implements PrinterTransport {
     return relay
   }
 
+  /** Only the current session's word is the printer speaking now: an old one's, heard late, is not. */
+  private hear (relay: ManagedIrohRelay) {
+    if (this.relay === relay) this.heard = Date.now()
+  }
+
   /** Only a dead session ends it: one stream failing, an answer of 403, an abort, are the request's. */
   private noteFailure (relay: ManagedIrohRelay, error: unknown) {
     if (webTransportSessionLost(error)) this.drop(relay)
@@ -317,7 +329,7 @@ export class WebTransportPrinterTransport implements PrinterTransport {
     const began = Date.now()
     // Any answer, a refusal too, is the printer speaking.
     withinMs(relay.fetch('/server/info').then(() => true), WT_ANSWER_MS).then(answered => {
-      if (answered) this.heard = Date.now()
+      if (answered) this.hear(relay)
       // Far past its time, the page itself was asleep: that says nothing about the printer.
       else if (this.heard < began && !this.stops && Date.now() - began < 2 * WT_ANSWER_MS) this.drop(relay)
     }, error => this.noteFailure(relay, error)).finally(() => { this.asked = false })
@@ -330,8 +342,11 @@ export class WebTransportPrinterTransport implements PrinterTransport {
       this.nextDialAt = this.failures ? Date.now() + (this.o.backoffMs ?? defaultBackoff)(this.failures) : 0
     }
     closeQuietly(relay)
-    for (const socket of this.sockets) socket.close()
-    this.sockets.clear()
+    for (const [socket, session] of this.sockets) {
+      if (session !== relay) continue
+      this.sockets.delete(socket)
+      socket.close()
+    }
   }
 }
 

@@ -129,8 +129,8 @@ describe('Muon3D and Bluetooth', () => {
     m.postOnce.mockImplementation(async () => ok())
     await expect(all(managed())).resolves.toEqual(['stopped', 'stopped'])
     expect(m.held).toHaveBeenCalledWith('hazel')
-    expect(fetch).toHaveBeenCalledWith(STOP, expect.objectContaining({ method: 'POST' }))
-    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'cloud', STOP, expect.anything())
+    expect(fetch).toHaveBeenCalledWith(STOP, expect.objectContaining({ method: 'POST' }), undefined, undefined)
+    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'cloud', STOP, expect.anything(), undefined)
     // The placeholder address is never dialled.
     expect(m.post).not.toHaveBeenCalled()
     expect(m.lanFetch).not.toHaveBeenCalled()
@@ -141,7 +141,7 @@ describe('Muon3D and Bluetooth', () => {
     m.postOnce.mockImplementation(async () => ok())
     await all(target())
     expect(m.postOnce).toHaveBeenCalledOnce()
-    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'bluetooth', STOP, expect.anything())
+    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'bluetooth', STOP, expect.anything(), undefined)
   })
 
   it('sends nothing when the connection only comes up after the press was given up on', async () => {
@@ -215,5 +215,23 @@ describe('a stop on the page of a printer only the service’s list knows', () =
     expect(stopRoutes.pagePrinter()).toBeNull()
     named.list = [{ id: 'hazel', name: 'Hazel 1234', secureName: 'abcdefghijklmnopqrst.muonlan.net' }]
     expect(stopRoutes.pagePrinter()).toMatchObject({ id: 'hazel', apiUrl: 'https://abcdefghijklmnopqrst.muonlan.net' })
+  })
+})
+
+describe('saying that the stop is leaving (KAN-12607)', () => {
+  it('the held connection, Muon3D and Bluetooth leave that to the send itself, after their dials', async () => {
+    const never = () => new Promise<never>(() => {})
+    const fetch = vi.fn(never)
+    m.held.mockReturnValue({ fetch })
+    m.open.mockReturnValue(true)
+    m.access.mockResolvedValue({ relay_url: 'https://relay.test' })
+    m.background.mockReturnValue(true)
+    m.postOnce.mockImplementation(never)
+    const report = { sent: vi.fn(), refused: vi.fn() }
+    for (const way of stopRoutes.ways(target({ apiUrl: '', store: null }))) way.send(signal(), report).catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(report.sent).not.toHaveBeenCalled()
+    expect(fetch.mock.calls.map(c => (c as unknown[])[3])).toEqual([report.sent])
+    expect(m.postOnce.mock.calls.map(c => c[5])).toEqual([report.sent, report.sent])
   })
 })

@@ -515,3 +515,40 @@ describe('a request that must not arrive late (KAN-12607)', () => {
     expect(log).not.toContain('shared:close')
   })
 })
+
+describe('the end of an old relay, heard late', () => {
+  it('does not mark the new one unavailable', async () => {
+    const log: string[] = []
+    let fail!: (error: unknown) => void
+    const first = relay('first', log)
+    first.fetch = () => new Promise<Response>((resolve, reject) => { fail = reject })
+    const openRelay = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(relay('second', log))
+    const transport = new ManagedIrohPrinterTransport({ authorizedSession: session('grant'), createEndpoint: async () => ({ openRelay, close () {} }) })
+    const late = transport.fetch('/late').catch(error => error)
+    await vi.advanceTimersByTimeAsync(0)
+    first.fetch = async () => { throw new Error('connection lost') }
+    await expect(transport.fetch('/a')).rejects.toThrow('connection lost')
+    const next = transport.fetch('/b')
+    await vi.advanceTimersByTimeAsync(MAX_FLAP_DELAY_MS)
+    await next
+    fail(new Error('connection lost'))
+    await late
+    expect(transport.status.connection).toBe('connected')
+    expect(log).not.toContain('second:close')
+  })
+})
+
+describe('saying that a request is leaving', () => {
+  it('only once it has a relay to leave on', async () => {
+    const log: string[] = []
+    const openRelay = vi.fn().mockRejectedValueOnce(new Error('unreachable')).mockResolvedValueOnce(relay('shared', log))
+    const transport = new ManagedIrohPrinterTransport({ authorizedSession: session('grant'), createEndpoint: async () => ({ openRelay, close () {} }) })
+    const sending = vi.fn(() => log.push('sending'))
+    await expect(transport.fetch('/stop', undefined, undefined, sending)).rejects.toThrow('unreachable')
+    expect(sending).not.toHaveBeenCalled()
+    const next = transport.fetch('/stop', undefined, undefined, sending)
+    await vi.advanceTimersByTimeAsync(MAX_FLAP_DELAY_MS)
+    await next
+    expect(log).toEqual(['sending', 'shared:fetch'])
+  })
+})
