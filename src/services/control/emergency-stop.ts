@@ -328,13 +328,15 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const askOn = async (address: string) => {
       if (askingOn.has(address)) return
       askingOn.add(address)
-      while (!over && !done) {
+      const again = async (): Promise<unknown> => {
         await new Promise(resolve => setTimeout(resolve, ASK_AGAIN_MS))
         if (over || done) return
         const found = await whoIsAt(address)
         if (found.who === 'this') return confirmed()
         if (found.who === 'other') return took(address)
+        return again()
       }
+      await again()
     }
 
     /**
