@@ -24,7 +24,7 @@ import busyAsk from './fixtures/app-setup.error.busy-another-question.json'
 
 const ME = 'aaaaaaaa-0000-4000-8000-000000000001'
 const copy = <T>(value: unknown): T => JSON.parse(JSON.stringify(value))
-const result = (fixture: { result: unknown }) => copy<SetupResult>(fixture.result)
+const result = (fixture: unknown) => copy<SetupResult>(fixture)
 
 const newPrinter = (extra: Partial<SetupState> = {}): SetupState => ({
   ...copy<SetupState>(free),
@@ -52,8 +52,7 @@ const clientAnswering = (answer: () => unknown, origin = 'http://10.42.0.1') => 
 describe('the claim and the token', () => {
   it('says what this device is, keeps the token, and sends it with every later write', async () => {
     setupState.state = newPrinter()
-    const answer = { ...copy<{ result: Record<string, unknown> }>(driverOk) }
-    answer.result.driver_token = 'tok-1'
+    const answer = { ...copy<SetupResult>(driverOk), driver_token: 'tok-1' }
     const { client, sent } = clientAnswering(() => answer)
     await client.claimDriver()
     expect(sent[0].body).toMatchObject({ app_setup: 1, client_id: ME, kind: 'phone' })
@@ -77,7 +76,7 @@ describe('the claim and the token', () => {
     setupState.state = newPrinter()
     const { client } = clientAnswering(() => askAnswer)
     await client.claimDriver()
-    expect(setupState.local.driverToken).toBe((askAnswer.result as { driver_token: string }).driver_token)
+    expect(setupState.local.driverToken).toBe(askAnswer.driver_token)
     expect(setupState.local.refusal).toBe('ask_at_printer')
   })
 

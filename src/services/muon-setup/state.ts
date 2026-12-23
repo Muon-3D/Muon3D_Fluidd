@@ -132,7 +132,7 @@ export const setupState = Vue.observable({
   } as SetupLocal
 })
 
-const saveLocal = () => write(LOCAL_KEY, { ...setupState.local, refusal: undefined, refusalUntil: undefined, turnedAwayId: undefined })
+const saveLocal = () => write(LOCAL_KEY, { ...setupState.local, driverToken: setupState.local.driverToken ?? undefined, refusal: undefined, refusalUntil: undefined, turnedAwayId: undefined })
 saveLocal()
 
 /** Updates this tab's flags, and keeps them for a reload. */

@@ -13,7 +13,7 @@ const client = vi.hoisted(() => ({
   post: vi.fn(async () => null),
   options: vi.fn(async () => ({ languages: [] }))
 }))
-vi.mock('@/services/muon-setup/client', () => ({ setupClient: () => client, createSetupClient: () => client }))
+vi.mock('@/services/muon-setup/client', () => ({ setupClient: () => client, createSetupClient: () => client, HOTSPOT_ADDRESS: '10.42.0.1' }))
 
 // Hosted Control is simulated by giving the route: the page under test is on localhost, which is printer-served.
 const hosted = vi.hoisted(() => ({ route: null as unknown, lan: { start: vi.fn(), stop: vi.fn(), get: vi.fn(async () => null) }, chosen: null as unknown }))
