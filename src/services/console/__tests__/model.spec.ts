@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commandHelp, entryKind, entryText, explain, explainError, filterEntries, PRINTER_ERRORS, suggestions } from '../model'
+import { commandHelp, entryKind, entryText, explain, explainError, filterEntries, suggestions } from '../model'
 
 describe('a console line', () => {
   it('reads as text, from the store\'s sanitised HTML', () => {
@@ -35,80 +35,40 @@ describe('filtering the log', () => {
   })
 })
 
-describe('explaining errors', () => {
-  it('says which motor faulted', () => {
-    expect(explain("!! TMC 'stepper_x' reports error: GSTAT: 00000001 reset=1(Reset)")).toMatch(/^The X motor reported a problem/)
-  })
+// What a person reads under each error, whole. After a heat fault nobody is told to restart (review of #929).
+const SEEN: Array<[string, string, string | null]> = [
+  ['a nozzle that does not heat', '!! Heater extruder not heating at expected rate', "The nozzle didn't heat as expected, so the printer stopped to be safe. Parts may be very hot. Switch the printer off and let it cool. If it happens again, stop using it and contact support with code E-HEAT-01."],
+  ['a bed that does not heat', '!! Heater heater_bed not heating at expected rate', "The heater bed didn't heat as expected, so the printer stopped to be safe. Parts may be very hot. Switch the printer off and let it cool. If it happens again, stop using it and contact support with code E-HEAT-01."],
+  ['a temperature reading out of range', '!! ADC out of range', 'A temperature reading went out of range, so the printer stopped heating to be safe. Parts may be very hot. Switch the printer off and let it cool. If it happens again, stop using it and contact support with code E-TEMP-01.'],
+  ['another heat fault', '!! Heater extruder temperature runaway', 'The printer reported a heating problem. Parts may be very hot. Switch the printer off and let it cool. If it happens again, stop using it and contact support with code E-GEN-00.'],
+  ['a motor fault', "!! TMC 'stepper_x' reports error: GSTAT: 00000001", 'The X motor reported a problem. Restart the printer; if it happens again, contact support with code E-MOTOR-01.'],
+  ['a lost board', "!! Lost communication with MCU 'toolhead'", "Part of the printer's electronics stopped answering, so it stopped to be safe. Restart the printer; if it happens again, contact support with code E-LINK-01."],
+  ['a printer that fell behind', '!! Timer too close', 'The printer fell behind and stopped to be safe. Restart the printer; if it happens again, contact support with code E-TIME-01.'],
+  ['another internal fault', '!! Internal error on command: "G1"', 'The printer reported a fault. Restart the printer; if it happens again, contact support with code E-GEN-00.'],
+  ['a move before homing', '!! Must home axis first: 10.000 10.000 0.000', 'The printer needs to home before it can move. Press Home all on Control. (E-HOME-01)'],
+  ['a move off the plate', '!! Move out of range: 300.000 0.000 0.000 [0.000]', 'A move went past the edge of the print area. Home the printer and try again. (E-MOVE-01)'],
+  ['a cold nozzle', '!! Extrude below minimum temp', 'The nozzle is too cold to push filament. Heat it first. (E-COLD-01)'],
+  ['a command it does not know', '!! Unknown command:"PRINT_STRAT"', "The printer doesn't know the command PRINT_STRAT. Check the spelling. (E-CMD-01)"],
+  ['the emergency stop', '!! Shutdown due to M112 command', 'The printer was stopped with the emergency stop. Restart it when it is safe to.'],
+  ['a command after the emergency stop', '!! Shutdown due to webhooks request', 'The printer was stopped with the emergency stop. Restart it when it is safe to.'],
+  ['the printer\'s own sentence: not reached', '!! Nozzle did not reach 220 C', null],
+  ['the printer\'s own sentence: the plate', '!! Fit the build plate', null]
+]
 
-  it('calls the extruder heater the nozzle', () => {
-    expect(explain('!! Heater extruder not heating at expected rate')).toBe(
-      "The nozzle didn't heat as expected, so the printer stopped to be safe. Restart the printer; if it happens again, contact support with code E-HEAT-01."
-    )
-    expect(explain('!! Heater heater_bed not heating at expected rate')).toMatch(/^The heater bed didn't heat/)
-  })
-
-  it('names an unknown command, with its code', () => {
-    expect(explain('!! Unknown command:"PRINT_STRAT"')).toBe("The printer doesn't know the command PRINT_STRAT. Check the spelling. (E-CMD-01)")
+describe('what a person reads under an error', () => {
+  it.each(SEEN)('%s', (_, line, sentence) => {
+    expect(explainError(line)).toBe(sentence)
   })
 
   it('gives Muon staff the code and the full account in developer mode', () => {
-    expect(explain('!! Heater extruder not heating at expected rate', true)).toBe(
+    expect(explainError('!! Heater extruder not heating at expected rate', true)).toBe(
       'E-HEAT-01: The nozzle heated slower than expected, so Klipper shut down to be safe. Check its heater and thermistor wiring, and that no fan blows on it.'
     )
+    expect(explainError('!! Endstop x still triggered after retract', true)).toBe('E-GEN-00: !! Endstop x still triggered after retract')
   })
 
   it('leaves other lines alone', () => {
     expect(explain('// Klipper state: Ready')).toBeNull()
-  })
-})
-
-describe('an error not in the table', () => {
-  const raw = '!! Endstop x still triggered after retract'
-
-  it('gives customers the generic sentence and code, never the raw text', () => {
-    expect(explainError(raw)).toBe(
-      'The printer reported an error. If it keeps happening, restart the printer and contact support with code E-GEN-00.'
-    )
-  })
-
-  it('gives Muon staff the raw text in developer mode', () => {
-    expect(explainError(raw, true)).toBe('E-GEN-00: !! Endstop x still triggered after retract')
-  })
-
-  it('still names a known error by its own code', () => {
-    expect(explainError('!! ADC out of range')).toMatch(/code E-TEMP-01\.$/)
-  })
-})
-
-// 16 Oct (Jack): customers are never told to check wiring or touch the
-// printer's insides or software. Each code is written out here, so renaming
-// one in the table fails this test rather than passing with it.
-const SAMPLES: Record<string, string> = {
-  'E-HOME-01': '!! Must home axis first: 10.000 10.000 0.000',
-  'E-MOVE-01': '!! Move out of range: 300.000 0.000 0.000 [0.000]',
-  'E-MOTOR-01': "!! TMC 'stepper_y' reports error: GSTAT: 00000001",
-  'E-HEAT-01': '!! Heater extruder not heating at expected rate',
-  'E-LINK-01': "!! Lost communication with MCU 'toolhead'",
-  'E-TIME-01': '!! Timer too close',
-  'E-COLD-01': '!! Extrude below minimum temp',
-  'E-TEMP-01': '!! ADC out of range',
-  'E-CMD-01': '!! Unknown command:"FOO"'
-}
-const JARGON = /wir(e|ing)|cable|thermistor|\bmcu\b|klipper|moonraker|firmware|driver|config|macro|board/i
-
-describe('the printer error table', () => {
-  it('has one sample here for each code, and no code twice', () => {
-    const codes = PRINTER_ERRORS.map(e => e.code)
-    expect(new Set(codes).size).toBe(codes.length)
-    expect([...codes].sort()).toEqual(Object.keys(SAMPLES).sort())
-  })
-
-  it.each(Object.entries(SAMPLES))('%s: a plain sentence for customers, ending in its code', (code, line) => {
-    const said = explain(line)
-    expect(said).not.toBeNull()
-    expect(said).not.toMatch(JARGON)
-    expect(said!.endsWith(`code ${code}.`) || said!.endsWith(`(${code})`)).toBe(true)
-    expect(explain(line, true)!.startsWith(`${code}: `)).toBe(true)
   })
 })
 

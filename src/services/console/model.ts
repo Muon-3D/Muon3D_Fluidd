@@ -49,8 +49,11 @@ export function filterEntries<T extends Pick<ConsoleEntry, 'message' | 'type'>> 
 export interface PrinterError {
   code: string;
   pattern: RegExp;
-  /** A fault ends with restart-then-support; a slip in use ends with just the code. */
-  kind: 'fault' | 'use';
+  /**
+   * A heat fault never says to restart: parts may be hot, and Control's recovery holds restarts there.
+   * Another fault ends with restart-then-support; a slip in use ends with just the code.
+   */
+  kind: 'heat' | 'fault' | 'use';
   say: (m: RegExpMatchArray) => string;
   detail: (m: RegExpMatchArray) => string;
 }
@@ -83,7 +86,7 @@ export const PRINTER_ERRORS: PrinterError[] = [
   {
     code: 'E-HEAT-01',
     pattern: /Heater (\S+) not heating at expected rate/i,
-    kind: 'fault',
+    kind: 'heat',
     say: m => `The ${part(m[1])} didn't heat as expected, so the printer stopped to be safe.`,
     detail: m => `The ${part(m[1])} heated slower than expected, so Klipper shut down to be safe. Check its heater and thermistor wiring, and that no fan blows on it.`
   },
@@ -111,7 +114,7 @@ export const PRINTER_ERRORS: PrinterError[] = [
   {
     code: 'E-TEMP-01',
     pattern: /ADC out of range/i,
-    kind: 'fault',
+    kind: 'heat',
     say: () => 'A temperature reading went out of range, so the printer stopped heating to be safe.',
     detail: () => 'A temperature reading went out of range: often a loose thermistor, or a heater running too hot. Check the wiring before heating again.'
   },
@@ -124,6 +127,10 @@ export const PRINTER_ERRORS: PrinterError[] = [
   }
 ]
 
+/** What a person does after a heat fault, ending in the code support looks up. */
+const afterHeat = (code: string) => 'Parts may be very hot. Switch the printer off and let it cool. ' +
+  `If it happens again, stop using it and contact support with code ${code}.`
+
 /**
  * What a common printer error means, in a sentence; null for the rest.
  * Customers get the plain sentence and its code; `detailed` (developer mode)
@@ -135,6 +142,7 @@ export function explain (message: string, detailed = false): string | null {
     const m = text.match(e.pattern)
     if (!m) continue
     if (detailed) return `${e.code}: ${e.detail(m)}`
+    if (e.kind === 'heat') return `${e.say(m)} ${afterHeat(e.code)}`
     return e.kind === 'fault'
       ? `${e.say(m)} Restart the printer; if it happens again, contact support with code ${e.code}.`
       : `${e.say(m)} (${e.code})`
@@ -145,17 +153,25 @@ export function explain (message: string, detailed = false): string | null {
 /** The code for a printer error the table doesn't know. */
 export const GENERIC_ERROR_CODE = 'E-GEN-00'
 
+/** Errors the table doesn't name, told apart by what they are about. Order matters. */
+const EMERGENCY_STOP = /emergency stop|\bM112\b|webhooks request/i
+const HEAT_FAULT = /heater|thermistor|thermocouple|thermal|over-?heat|\bADC\b|(min|max)_?temp|temperature[^.]*(out of range|too high|too low|runaway)/i
+const INTERNAL_FAULT = /internal error|\bmcu\b|lost communication|communication timeout|missed scheduling|rescheduled|move queue|stepper too far|\btmc\b|\bi2c\b|\bspi\b|\bcan(bus)?\b.*error|\buart\b/i
+
 /**
- * An error, always in words a customer can read: the table's sentence, or
- * the generic one, so the printer's raw text never reaches them. Developer
- * mode gets the table's full account, or the raw text with the generic code.
+ * The sentence a customer reads under an error; null where the printer's own
+ * words are already a sentence to act on ("Fit the build plate"), which get
+ * nothing added. The raw line is always shown above it.
  */
-export function explainError (message: string, detailed = false): string {
+export function explainError (message: string, detailed = false): string | null {
   const known = explain(message, detailed)
   if (known) return known
-  return detailed
-    ? `${GENERIC_ERROR_CODE}: ${entryText(message).trim()}`
-    : `The printer reported an error. If it keeps happening, restart the printer and contact support with code ${GENERIC_ERROR_CODE}.`
+  const text = entryText(message).trim()
+  if (detailed) return `${GENERIC_ERROR_CODE}: ${text}`
+  if (EMERGENCY_STOP.test(text)) return 'The printer was stopped with the emergency stop. Restart it when it is safe to.'
+  if (HEAT_FAULT.test(text)) return `The printer reported a heating problem. ${afterHeat(GENERIC_ERROR_CODE)}`
+  if (INTERNAL_FAULT.test(text)) return `The printer reported a fault. Restart the printer; if it happens again, contact support with code ${GENERIC_ERROR_CODE}.`
+  return null
 }
 
 export interface Suggestion {
