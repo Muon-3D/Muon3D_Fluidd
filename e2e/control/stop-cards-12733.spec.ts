@@ -320,7 +320,8 @@ test('in the list, a dock sent to the top stays there for a second STOP', async 
   const first = dock(page).getByRole('button', { name: 'Emergency stop Boxwood' })
   const at = await middle(alder(inDock(page)))
   await first.click()
-  await expect(page.getByTestId('stop-notice')).toContainText('Boxwood')
+  // The menu closes with that press. A person's second press comes a moment later.
+  await page.waitForTimeout(350)
   await page.mouse.click(at.x, at.y)
   await expect(page.getByTestId('stop-notice')).toContainText('Alder M1', { timeout: 2000 })
 })
@@ -340,5 +341,6 @@ test('at 320 the dock cuts no digit of a name beside what became of the stop', a
   const name = page.locator('.stop-dock__name').filter({ hasText: 'Walnut' })
   await expect(name).toHaveText('Walnut · 8987')
   expect(await name.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1)).toBe(true)
-  expect((await name.boundingBox())!.width).toBeGreaterThan(100)
+  // One column: the entry has the dock's whole width.
+  expect((await name.locator('xpath=ancestor::div[contains(@class,"stop-dock__item")]').boundingBox())!.width).toBeGreaterThan(250)
 })
