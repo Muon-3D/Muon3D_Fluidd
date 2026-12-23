@@ -1,6 +1,20 @@
 import Vue from 'vue'
 import type { AxiosRequestConfig, AxiosResponse } from 'axios'
 import { uploadChecksum } from '@/utils/uploadChecksum'
+import { isWebTransportApiUrl } from '@/services/muon-cloud/origin'
+
+/** A printer open over WebTransport (KAN-9628). */
+const overSession = () => isWebTransportApiUrl(Vue.$httpClient?.defaults?.baseURL)
+
+/**
+ * KAN-12816: over WebTransport the gate refuses a database write, and a read of one key, over HTTP. It takes both on
+ * the socket. Answered in the HTTP shape, so no caller can tell.
+ */
+async function socketDatabase<T> (method: string, params: Record<string, unknown>) {
+  const result = await Vue.$socket?.emit(method, { params })
+  if (result === undefined) throw new Error(`${method} did not succeed`)
+  return { data: { result: result as { namespace: string, key: string, value: T } } } as AxiosResponse<{ result: { namespace: string, key: string, value: T } }>
+}
 
 export const httpClientActions = {
   get<T = unknown, R = AxiosResponse<T>, D = unknown> (url: string, options?: AxiosRequestConfig) {
@@ -148,6 +162,8 @@ export const httpClientActions = {
   },
 
   serverDatabaseItemGet<T = unknown> (namespace: string, options?: AxiosRequestConfig) {
+    const key = options?.params?.key
+    if (key && overSession()) return socketDatabase<T>('server.database.get_item', { namespace, key })
     return this.get<{
       result: {
         namespace: string,
@@ -158,6 +174,7 @@ export const httpClientActions = {
   },
 
   serverDatabaseItemPost<T = unknown> (namespace: string, key: string, value: T, options?: AxiosRequestConfig) {
+    if (overSession()) return socketDatabase<T>('server.database.post_item', { namespace, key, value })
     return this.post<{
       result: {
         namespace: string,
@@ -172,6 +189,7 @@ export const httpClientActions = {
   },
 
   serverDatabaseItemDelete<T = unknown> (namespace: string, key: string, options?: AxiosRequestConfig) {
+    if (overSession()) return socketDatabase<T>('server.database.delete_item', { namespace, key })
     return this.delete<{
       result: {
         namespace: string,

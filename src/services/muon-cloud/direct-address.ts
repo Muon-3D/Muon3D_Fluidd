@@ -182,6 +182,7 @@ export async function connectByAddress (o: {
     const first = await secureBeforePlain({ printerId: lanId, label: o.label, endpointId: o.endpointId, temporary: o.temporary, isCurrent: o.isCurrent })
     if (first === 'opened') return { ok: true, host: candidates[0] }
     if (first === 'ask') return { ok: false, why: 'unencrypted', tried: candidates }
+    if (first === 'blocked') return { ok: false, why: 'blocked', tried: candidates }
     if (first === 'stale') return { ok: false, why: 'stale' }
   }
   const permission = await localNetworkPermission()

@@ -3,6 +3,7 @@ import { WT_REFRESH_BUDGET_MS, withinMs, type WebTransportPrinterTransport } fro
 import { clearRelayChoice } from '@/services/secure-origin/hosted'
 import { leaveBluetoothRoute } from '@/services/muon-ble/link'
 import { activateWebTransportPrinter } from './activate'
+import { localNetworkPermission } from './discovery'
 import { directAddressState, rememberByAddress } from './direct-address-state'
 import { asWebTransportTarget, dialLanPrinter, forgetPlain, lanJustFailed, notePlainAsked, plainChosen, realWtDeps, wtTargetById, type WtDeps, type WtTarget } from './wt-route'
 
@@ -31,7 +32,7 @@ export function dialForOpen (printerId: string, target: WtTarget, deps: WtDeps =
  */
 export async function secureBeforePlain (
   o: { printerId: string, label: string, endpointId?: string | null, temporary?: boolean, isCurrent?: () => boolean }
-): Promise<'go' | 'opened' | 'ask' | 'stale'> {
+): Promise<'go' | 'opened' | 'ask' | 'blocked' | 'stale'> {
   const target = wtTargetById(o.printerId)
   if (!target || !(await realWtDeps.available())) return 'go'
   if (!lanJustFailed(o.printerId)) {
@@ -43,6 +44,8 @@ export async function secureBeforePlain (
     if (session && await openOverWebTransport(o, target, realWtDeps, session, o.temporary)) return 'opened'
   }
   if (plainChosen(o.printerId)) return 'go'
+  // KAN-12812: with the browser's permission refused the plain way is shut too: it is not offered.
+  if ((await localNetworkPermission()) === 'denied') return 'blocked'
   notePlainAsked(o.printerId)
   return 'ask'
 }

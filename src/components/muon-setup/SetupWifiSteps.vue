@@ -970,8 +970,9 @@ export default class SetupWifiSteps extends Vue {
   get linkSub (): string {
     const link = this.link
     if (link?.phase === 'code') return 'Enter this code on the link page, signed in to your Muon3D account.'
-    if (link?.phase === 'offer') return `Confirm ${link.account} on ${this.name}'s screen.`
-    if (link?.phase === 'linked') return `Linked to ${link.account}.`
+    // KAN-12833: a printer may keep its owner's email to itself.
+    if (link?.phase === 'offer') return link.account ? `Confirm ${link.account} on ${this.name}'s screen.` : "Confirm on the printer's screen."
+    if (link?.phase === 'linked') return link.account ? `Linked to ${link.account}.` : 'Linked to an account.'
     if (link?.phase === 'failed') return ''
     return 'Getting a code…'
   }

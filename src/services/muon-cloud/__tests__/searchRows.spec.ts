@@ -124,6 +124,13 @@ describe('a printer on the account, heard nearby', () => {
 })
 
 describe('without Bluetooth', () => {
+  it('knows the account\u2019s own printer by its id, with no owner email to be seen (KAN-12833)', () => {
+    const linked = { ...lan('Walnut \u00b7 8987'), endpointId: WALNUT, link: { phase: 'linked' as const, account: '', connected: true } }
+    const meta = (account: ReturnType<typeof owned>[]) => rows({ found: [linked], account }).find(r => r.lan)?.meta
+    expect(meta([owned(WALNUT, 'Walnut', true)])).toContain('in your account')
+    expect(meta([])).toContain('linked to an account')
+  })
+
   it('lists the network as before', () => {
     const list = rows({
       found: [lan('Walnut · 8987')],

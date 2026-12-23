@@ -51,6 +51,13 @@ const WT_DISMISSED_MS = 2_000
 /** How long the browser's local-network question is waited for, as on the plain way. */
 export const WT_ASK_MS = 45_000
 const MAX_REDIAL_DELAY_MS = 30_000
+/**
+ * KAN-12810: a printer with its socket open says something about every second. This long without a word and it is
+ * asked for `/server/info`; unanswered this long too, the session is dead. Chrome alone takes about 30 s to say so.
+ */
+export const WT_QUIET_MS = 2_500
+export const WT_ANSWER_MS = 2_500
+const WT_WATCH_MS = 500
 /** A redial waits this long at most for the service's answer: the cloud may be unreachable while the LAN is not. */
 export const WT_REFRESH_BUDGET_MS = 2_000
 const defaultBackoff = (failures: number) => Math.min(MAX_REDIAL_DELAY_MS, 1000 * 2 ** (failures - 1))
@@ -72,6 +79,12 @@ export class WebTransportPrinterTransport implements PrinterTransport {
   private hadSession = false
   private nextDialAt = 0
   private target: WebTransportTarget
+  /** When the printer last said or took anything. */
+  private heard = 0
+  private watch: ReturnType<typeof setInterval> | null = null
+  private asked = false
+  /** Emergency stops on their way over this session: it is not taken down under one. */
+  private stops = 0
   private readonly sockets = new Set<PrinterSocket>()
   /** The address that answered. */
   addr = ''
@@ -92,12 +105,23 @@ export class WebTransportPrinterTransport implements PrinterTransport {
   }
 
   async fetch (path: string, init?: RequestInit, progress?: UploadProgress): Promise<Response> {
-    const relay = await this.ensure()
+    const stop = path.includes('emergency_stop')
+    if (stop) this.stops += 1
     try {
-      return await relay.fetch(path, init, progress)
-    } catch (error) {
-      this.noteFailure(relay, error)
-      throw error
+      const relay = await this.ensure()
+      try {
+        const response = await relay.fetch(path, init, progress && ((sent, total) => {
+          this.heard = Date.now()
+          progress(sent, total)
+        }))
+        this.heard = Date.now()
+        return response
+      } catch (error) {
+        this.noteFailure(relay, error)
+        throw error
+      }
+    } finally {
+      if (stop) this.stops -= 1
     }
   }
 
@@ -110,7 +134,10 @@ export class WebTransportPrinterTransport implements PrinterTransport {
         throw new Error('WebTransport printer connection is closed')
       }
       this.sockets.add(socket)
+      this.heard = Date.now()
+      socket.addEventListener('message', () => { this.heard = Date.now() })
       socket.addEventListener('close', () => this.sockets.delete(socket))
+      this.watch ??= setInterval(() => this.listen(), WT_WATCH_MS)
       return socket
     } catch (error) {
       this.noteFailure(relay, error)
@@ -120,6 +147,7 @@ export class WebTransportPrinterTransport implements PrinterTransport {
 
   close () {
     this.ended = true
+    this.unwatch()
     const relay = this.relay
     this.relay = null
     for (const socket of this.sockets) socket.close()
@@ -251,7 +279,29 @@ export class WebTransportPrinterTransport implements PrinterTransport {
 
   /** Only a dead session ends it: one stream failing, an answer of 403, an abort, are the request's. */
   private noteFailure (relay: ManagedIrohRelay, error: unknown) {
-    if (!webTransportSessionLost(error)) return
+    if (webTransportSessionLost(error)) this.drop(relay)
+  }
+
+  private unwatch () {
+    if (this.watch) clearInterval(this.watch)
+    this.watch = null
+  }
+
+  private listen () {
+    if (!this.sockets.size) return this.unwatch()
+    const relay = this.relay
+    if (!relay || this.asked || this.stops || Date.now() - this.heard < WT_QUIET_MS) return
+    this.asked = true
+    const began = Date.now()
+    // Any answer, a refusal too, is the printer speaking.
+    withinMs(relay.fetch('/server/info').then(() => true), WT_ANSWER_MS).then(answered => {
+      if (answered) this.heard = Date.now()
+      // Far past its time, the page itself was asleep: that says nothing about the printer.
+      else if (this.heard < began && !this.stops && Date.now() - began < 2 * WT_ANSWER_MS) this.drop(relay)
+    }, error => this.noteFailure(relay, error)).finally(() => { this.asked = false })
+  }
+
+  private drop (relay: ManagedIrohRelay) {
     if (this.relay === relay) this.relay = null
     closeQuietly(relay)
     for (const socket of this.sockets) socket.close()
