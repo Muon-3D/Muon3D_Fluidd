@@ -262,7 +262,7 @@ import FilesMixin from '@/mixins/files'
 import BrowserMixin from '@/mixins/browser'
 import { Globals } from '@/globals'
 import type { ConsoleEntry, GcodeHelp } from '@/store/console/types'
-import { commandHelp, entryKind, explain, filterEntries, suggestions, type LogFilter, type Suggestion } from '@/services/console/model'
+import { commandHelp, entryKind, explain, explainError, filterEntries, suggestions, type LogFilter, type Suggestion } from '@/services/console/model'
 import TonePill from '@/components/printers/TonePill.vue'
 import ConsoleMacros from '@/components/console/ConsoleMacros.vue'
 import { consoleView } from '@/services/console/view'
@@ -271,6 +271,7 @@ import { arrowIsHistory, enterAction, MAX_LINE_ROWS } from '@/services/console/k
 import type { ShownMacro } from '@/mixins/macros'
 import { chipText, consoleConfig, quickCommandsFor, accountQuickKey, type ConsoleConfig, type QuickCommand } from '@/services/console/settings'
 import { cloudState } from '@/services/muon-cloud/state'
+import { knowDevMode, showsErrorDetail } from '@/services/dev-mode/state'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 
@@ -343,10 +344,21 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
         kind,
         time: e.time ? this.$filters.formatTimeWithSeconds(e.time * 1000) : '',
         html: this.linked(e, kind),
-        why: kind === 'error' || kind === 'warning' ? explain(e.message) : null
+        why: this.why(kind, e.message)
       }
     })
     return this.flipped ? lines.reverse() : lines
+  }
+
+  /**
+   * The sentence under a line. Every error gets one for customers, the
+   * generic one when the table doesn't know it; staff already read the raw
+   * line, so they get only a known error's full account.
+   */
+  why (kind: string, message: string): string | null {
+    const detail = showsErrorDetail()
+    if (kind === 'error' && !detail) return explainError(message)
+    return kind === 'error' || kind === 'warning' ? explain(message, detail) : null
   }
 
   /** Commands Klipper knows, in a reply, become links that put them in the line, as Fluidd's console does. */
@@ -366,6 +378,7 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
   // -- the log's scrolling ------------------------------------------------------
 
   mounted () {
+    knowDevMode()
     this.scroller.$el.addEventListener('scroll', this.onScroll)
     this.$nextTick(() => this.toLatest(true))
   }
