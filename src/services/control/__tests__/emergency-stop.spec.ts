@@ -463,4 +463,25 @@ describe('the three sentences of a failed stop', () => {
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
     expect(stopState.phase).toBe('idle')
   })
+
+  it('a 5xx is not the printer refusing: NOT confirmed', async () => {
+    only(async (_signal, report) => { report!.sent(); return 'error' })
+    sendStop(target)
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed' })
+  })
+
+  it('one way refusing while another send is unanswered is NOT confirmed, in either order', async () => {
+    const refusing: StopWay['send'] = async (_signal, report) => { report!.sent(); return 'refused' }
+    const silent: StopWay['send'] = (_signal, report) => { report!.sent(); return new Promise<StopAnswer>(() => {}) }
+    const late: StopWay['send'] = (_signal, report) => { setTimeout(report!.sent, 100); return new Promise<StopAnswer>(() => {}) }
+    for (const sends of [[refusing, silent], [silent, refusing], [refusing, late]]) {
+      useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => null, whoIsAt: async () => ({ who: 'this' as const }), ways: () => sends.map(send => ({ send })) })
+      sendStop(target)
+      await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+      expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed' })
+      await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+      expect(stopState.why).toBe('unconfirmed')
+    }
+  })
 })

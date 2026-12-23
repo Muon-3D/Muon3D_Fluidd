@@ -646,3 +646,23 @@ describe('what an old relay still says and holds', () => {
     expect(log).toContain('first:close')
   })
 })
+
+describe('a first open while the relay is being retired', () => {
+  it('still gets its socket: a 401 retires the relay, it does not drop it', async () => {
+    const log: string[] = []
+    const socket = { readyState: 1, send () {}, close: vi.fn(), addEventListener () {} }
+    let arrive!: () => void
+    const first = relay('first', log)
+    first.openWebSocket = () => new Promise(resolve => { arrive = () => resolve(socket) })
+    first.fetch = async () => new Response(null, { status: 401 })
+    const transport = new ManagedIrohPrinterTransport({ authorizedSession: session('grant'), createEndpoint: async () => ({ openRelay: async () => first, close () {} }) })
+    // The grant must be old enough for a refusal to retire the relay.
+    await vi.advanceTimersByTimeAsync(STABLE_AFTER_MS)
+    const opening = transport.openWebSocket('/websocket')
+    await vi.advanceTimersByTimeAsync(0)
+    await transport.fetch('/server/info')
+    arrive()
+    await expect(opening).resolves.toBe(socket)
+    expect(socket.close).not.toHaveBeenCalled()
+  })
+})

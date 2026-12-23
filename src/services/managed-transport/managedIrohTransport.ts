@@ -173,8 +173,9 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
       this.markUnavailableUnlessClosed()
       throw error
     }
-    // Its relay was dropped or retired while it opened: it is not handed out.
-    if (this.relayPromise !== relay) {
+    // Its relay was dropped while it opened: it is not handed out. One only retired by a refusal is still up, and a
+    // first open is not tried again: it keeps its socket.
+    if (this.gone.has(relay)) {
       socket.close()
       throw new Error('Managed Iroh relay was replaced before socket was ready')
     }

@@ -15,6 +15,7 @@
  */
 import Vue from 'vue'
 import { SocketActions } from '@/api/socketActions'
+import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { shownPrinterName } from '@/util/printer-name'
@@ -45,6 +46,8 @@ export interface StopReport {
   sent: () => void;
   /** The printer has answered that it will not take it, though the way has more to try. */
   refused: () => void;
+  /** Something this way sent got no refusal and no answer that stopped it: it may have arrived. */
+  unanswered?: () => void;
 }
 
 /** One way to the printer besides the open socket. */
@@ -175,8 +178,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     let othersOut = false
     /** The printer answered some way, and did not stop. */
     let answered = false
-    /** Where it has left to, answered or not: an address, or undefined for a way that goes by the printer's own key. */
-    const sentTo = new Set<string | undefined>()
+    /** Each try: where it goes (undefined for a way by the printer's own key), and what became of what it sent. */
+    const tries: Array<{ address?: string, left?: boolean, refused?: boolean, unanswered?: boolean }> = []
     /** The connection that last took the stop, when, and whether it has answered. */
     let carrier: unknown = null
     let carriedAt = 0
@@ -278,39 +281,59 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       return elsewhere.has(now.apiUrl) || (target.moved && now.apiUrl === target.apiUrl) ? null : now
     }
 
-    /** Whether it may have reached this printer: what went to an address another printer holds did not. */
-    const mayHaveReachedIt = () => [...sentTo].some(address => address === undefined || !elsewhere.has(address))
-    /** A send, or news of who is at an address, can change which of the two silences the notice speaks of. */
-    const reword = () => {
-      if (shown !== press || stopState.phase !== 'failed') return
-      if (stopState.why === 'unreachable' || stopState.why === 'unconfirmed') stopState.why = mayHaveReachedIt() ? 'unconfirmed' : 'unreachable'
+    /** What has left and may have reached this printer: what went to an address another printer holds did not. */
+    const sends = () => tries.filter(t => t.left && !(t.address && elsewhere.has(t.address)))
+    /** "Did not take the stop" only when the printer refused it and nothing else that left is still in doubt. */
+    const verdict = (): StopFailure => {
+      const out = sends()
+      if (answered && !out.some(t => !t.refused || t.unanswered)) return 'refused'
+      return out.length ? 'unconfirmed' : 'unreachable'
     }
-    const noteSent = (address: string | undefined) => {
-      sentTo.add(address)
+    /** A send, an answer, or news of who is at an address, can change what the notice says. */
+    const reword = () => {
+      if (shown === press && stopState.phase === 'failed' && stopState.why !== 'elsewhere') stopState.why = verdict()
+    }
+    const noteSent = (attempt: typeof tries[number]) => {
+      attempt.left = true
+      // A way that sends again after a refusal waits for an answer again.
+      attempt.refused = false
       reword()
     }
     /** Said as soon as the answer is in: another way may still stop it, and then the notice says so. */
-    const noteRefused = () => {
+    const noteRefused = (attempt: typeof tries[number]) => {
       answered = true
-      if (!done && !other && shown === press && stopState.phase !== 'idle') show('failed', press.target, null, 'refused', !over)
+      attempt.refused = true
+      if (done || other || shown !== press || stopState.phase === 'idle') return
+      if (verdict() === 'refused') show('failed', press.target, null, 'refused', !over)
+      else reword()
     }
 
     const overSocket = (apiUrl: string) => {
       const connection = Vue.$socket?.connection ?? null
-      if (connection?.readyState === PRINTER_SOCKET_OPEN) {
+      const isOpen = connection?.readyState === PRINTER_SOCKET_OPEN
+      if (isOpen) {
         carrier = connection
         carriedAt = Date.now()
         carrierDone = false
         carrierManaged = isTransportApiUrl(apiUrl)
-        noteSent(isTransportApiUrl(apiUrl) ? undefined : apiUrl)
       }
       const address = isTransportApiUrl(apiUrl) ? undefined : apiUrl
+      const attempt = { address }
+      if (isOpen) {
+        tries.push(attempt)
+        noteSent(attempt)
+      }
       Promise.resolve(SocketActions.printerEmergencyStop()).then(answer => {
         if (carrier === connection) carrierDone = true
         if (answer === undefined) return otherWays()
         socketStopped = !address
         took(address)
-      }, otherWays)
+      }, error => {
+        // A refusal is an answer; anything else leaves this send in doubt.
+        if (requestRefused(error)) Object.assign(attempt, { refused: true })
+        reword()
+        otherWays()
+      })
       if (address) whoIsAt(address)
     }
 
@@ -319,19 +342,20 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       while (!abort.signal.aborted && !(way.address && elsewhere.has(way.address))) {
         // Over, though not yet expired (the socket is having its moment): nothing more is sent.
         if (over) return
-        const sending = way.send(abort.signal, { sent: () => noteSent(way.address), refused: noteRefused }).catch((): StopAnswer => 'lost')
-        const who = way.address ? whoIsAt(way.address) : null
+        const attempt: typeof tries[number] = { address: way.address }
+        tries.push(attempt)
+        const sending = way.send(abort.signal, {
+          sent: () => noteSent(attempt),
+          refused: () => noteRefused(attempt),
+          unanswered: () => { attempt.unanswered = true; reword() }
+        }).catch((): StopAnswer => 'lost')
+        if (way.address) whoIsAt(way.address)
         const answer = await sending
         if (answer === 'stopped') return took(way.address)
-        // Another printer's answer at that address says nothing about this one. A refusal is noted below.
-        if (answer === 'error') {
-          if (!who) answered = true
-          else who.then(found => { if (found.who !== 'other') answered = true })
-        }
         // Its answer to this caller: asking the same way again does not change it.
         if (answer === 'refused') {
           // Another printer at that address refusing says nothing about this one.
-          if (!way.address || (await whoIsAt(way.address)).who !== 'other') noteRefused()
+          if (!way.address || (await whoIsAt(way.address)).who !== 'other') noteRefused(attempt)
           return
         }
         await new Promise(resolve => setTimeout(resolve, wait))
@@ -351,7 +375,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const fail = (trying: boolean) => {
       // Read and put away already: giving up on it is no news.
       if (shown !== press || stopState.phase === 'idle' || (!trying && stopState.phase !== 'failed')) return
-      show('failed', press.target, other, other ? 'elsewhere' : answered ? 'refused' : mayHaveReachedIt() ? 'unconfirmed' : 'unreachable', trying)
+      show('failed', press.target, other, other ? 'elsewhere' : verdict(), trying)
     }
 
     live.add(press)

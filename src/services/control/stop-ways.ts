@@ -130,6 +130,8 @@ function overNewLan (id: string): Send {
     let left = STOP_DIALS_IN_ALL
     let refused = false
     let done = false
+    /** Sends of this way still waiting for their answer. */
+    let out = 0
     let finish!: (answer: StopAnswer) => void
     const answered = new Promise<StopAnswer>(resolve => { finish = resolve })
 
@@ -142,7 +144,17 @@ function overNewLan (id: string): Send {
         if (signal.aborted || done) return 'lost'
         signal.addEventListener('abort', hangUp, { once: true })
         report?.sent()
-        return await readResponse(await session.fetch(STOP_PATH, { method: 'POST', signal }))
+        out += 1
+        try {
+          const answer = await readResponse(await session.fetch(STOP_PATH, { method: 'POST', signal }))
+          if (answer !== 'refused') report?.unanswered?.()
+          return answer
+        } catch (error) {
+          report?.unanswered?.()
+          throw error
+        } finally {
+          out -= 1
+        }
       } catch {
         return 'lost'
       } finally {
@@ -166,8 +178,8 @@ function overNewLan (id: string): Send {
         }
         if (answer === 'refused') {
           refused = true
-          // Not once another path has stopped it.
-          if (!done) report?.refused()
+          // Not once another path has stopped it, nor while another of its sends is unanswered.
+          if (!done && !out) report?.refused()
           return
         }
       }

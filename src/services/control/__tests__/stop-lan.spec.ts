@@ -222,4 +222,18 @@ describe('what the stop says it has sent (KAN-12607)', () => {
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(report.sent).not.toHaveBeenCalled()
   })
+
+  it('its own sessions say "refused" only once none of their sends is unanswered', async () => {
+    nearby()
+    let n = 0
+    vi.spyOn(iroh, 'dialWebTransport').mockImplementation(async () => {
+      const first = n++ === 0
+      return { ...session(), fetch: vi.fn(() => first ? new Promise<Response>(() => {}) : Promise.resolve(new Response('{}', { status: 403 }))) } as never
+    })
+    const { report, abort } = press()
+    await vi.waitFor(() => expect(report.sent).toHaveBeenCalledTimes(2))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(report.refused).not.toHaveBeenCalled()
+    abort.abort()
+  })
 })
