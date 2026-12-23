@@ -153,6 +153,7 @@ export const RESTART_WORDS = {
   goingOffLine: 'It stays off until somebody switches it off and on at the printer.',
   notOff: 'Not switched off',
   notOffLine: 'It is still on and works as before. Try again, or switch it off at the printer.',
+  wayChanged: 'The connection to the printer changed while it cooled. Try again.',
   otherPrinter: 'Not sent. The selected printer changed. Try again.',
   notStarted: "The printer didn't restart",
   notStartedLine: 'It is still on and works as before. Try again, or switch it off and on at the printer.',

@@ -637,7 +637,7 @@ import { networkRouteLabel } from '@/services/hotspot/model'
 import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
 import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
-import { activeSlug } from '@/services/printer-pages'
+import { activeSlug, isActiveSlug } from '@/services/printer-pages'
 import {
   AT_PRINTER_LINE, restartLayout, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took,
   type RestartLayout, type RestartRowId, type RowRun
@@ -744,11 +744,27 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return JSON.stringify([this.$store.state.config?.apiUrl, cloudState.activePrinterId ?? '', this.$route?.params?.printer ?? ''])
   }
 
+  /** The open printer's name in addresses, whatever way it is reached: that can change while it restarts. */
+  get openSlug (): string | null {
+    return activeSlug()
+  }
+
+  shownFor: string | null = null
+
   /** Nothing of the last printer's goes on here: not its progress, and not a shut down that waits for it to cool. */
-  @Watch('target')
-  onOtherPrinter () {
-    Object.keys(this.timers).forEach(key => this.untrack(key))
-    this.runs = {}
+  @Watch('openSlug', { immediate: true })
+  onOpenPrinter (slug: string | null) {
+    if (!slug) return
+    if (!this.stillOpen(this.shownFor)) {
+      Object.keys(this.timers).forEach(key => this.untrack(key))
+      this.runs = {}
+    }
+    this.shownFor = slug
+  }
+
+  /** Whether this is still the printer that was open; one that is just out of reach is. */
+  stillOpen (slug: string | null): boolean {
+    return !slug || !this.openSlug || isActiveSlug(slug)
   }
 
   /** A yes counts only for the printer that was asked about: another one may have been opened under the question. */
@@ -910,10 +926,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     }
     const askedAt = Date.now()
     if (this.hostWay === 'ask') {
-      const target = this.target
+      const slug = this.openSlug
       say('running', RESTART_WORDS.asking, '')
       const answer = await askForRestart(this.viaLink, this.$httpClient)
-      if (target !== this.target) return
+      if (!this.stillOpen(slug)) return
       if (answer.kind === 'refused') return say('failed', RESTART_WORDS.refused, answer.message)
       if (answer.kind === 'silent') return say('failed', RESTART_WORDS.noAnswer, RESTART_WORDS.noAnswerLine)
     } else {
@@ -945,7 +961,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const heaters = (this.$store.getters['printer/getHeaters'] as Heater[]) ?? []
     if (heaters.some(h => (h.target ?? 0) > 0)) this.sendGcode('TURN_OFF_HEATERS')
     const startedAt = Date.now()
+    const target = this.target
     const cooling = () => {
+      if (target !== this.target) {
+        // It would go to whatever is open now.
+        this.untrack('shutdown')
+        this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.wayChanged)
+        return
+      }
       const now = this.hotendTemp
       if (!needsCooling(now) || this.refusal('shutdown')) {
         if (this.refusal('shutdown')) this.$delete(this.runs, 'shutdown')
@@ -988,11 +1011,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Asks the printer to switch itself off. `waiting`: the row says that it cools, and goes on saying so. */
   async shutdownAsked (waiting: boolean) {
-    const target = this.target
+    const slug = this.openSlug
     if (!waiting) this.sayShutdown('running', RESTART_WORDS.asking, '')
     const answer = await askForShutdown(this.$httpClient)
     // Another printer is open now, or the wait was called off meanwhile.
-    if (target !== this.target || (waiting && !this.timers.shutdown)) return
+    if (!this.stillOpen(slug) || (waiting && !this.timers.shutdown)) return
     if (waiting && answer.kind === 'refused' && answer.reason === 'cooling') return
     this.untrack('shutdown')
     if (answer.kind === 'refused') return this.sayShutdown('failed', RESTART_WORDS.notOff, answer.message)

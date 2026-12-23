@@ -3,10 +3,22 @@ import Vue from 'vue'
 import System from '@/views/System.vue'
 import { EventBus } from '@/eventBus'
 import { clearHostOff, hostPower } from '@/services/system/restart'
+import { activeSlug } from '@/services/printer-pages'
 import { NOT_STARTED_AFTER_S, PROOF_WITHIN_MS, RESTART_WORDS } from '@/services/system/printer-restart'
 
 // Restart and Shut down on the System page (KAN-13065): the printer that was asked about, and never "done" without an answer.
 const { methods } = (System as unknown as { options: { methods: Record<string, (...args: any[]) => any> } }).options
+
+vi.mock('@/services/printer-pages', async original => {
+  const open = { slug: 'walnut' as string | null }
+  return {
+    ...await original<Record<string, unknown>>(),
+    activeSlug: () => open.slug,
+    isActiveSlug: (slug: string) => slug === open.slug,
+    open
+  }
+})
+const { open } = await import('@/services/printer-pages') as unknown as { open: { slug: string | null } }
 
 type Answer = { status: number, data: unknown } | Error
 const YES: Answer = { status: 202, data: { restarting: true } }
@@ -18,7 +30,9 @@ function page (options: { answer?: Answer | Answer[], uptime?: () => number | nu
     ...methods,
     timers: {},
     runs: {},
-    target: 'walnut',
+    target: 'walnut over http',
+    get openSlug () { return activeSlug() },
+    shownFor: 'walnut',
     printerName: 'Walnut',
     socketConnected: true,
     checksItself: options.checksItself ?? true,
@@ -52,9 +66,16 @@ function page (options: { answer?: Answer | Answer[], uptime?: () => number | nu
   return ctx
 }
 
+/** Another printer is opened: its address first, then the page is told. */
+const openBoxwood = (ctx: any) => {
+  ctx.target = 'boxwood over http'
+  open.slug = 'boxwood'
+  ctx.onOpenPrinter('boxwood')
+}
+
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-23T18:00:00Z')) })
+beforeEach(() => { open.slug = 'walnut'; vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-23T18:00:00Z')) })
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); clearHostOff() })
 
 describe('the printer that was asked about', () => {
@@ -62,7 +83,7 @@ describe('the printer that was asked about', () => {
     for (const checksItself of [true, false]) {
       const said = vi.spyOn(EventBus.bus, '$emit')
       const ctx = page({ checksItself })
-      ctx.$confirm = vi.fn(async () => { ctx.target = 'boxwood'; return true })
+      ctx.$confirm = vi.fn(async () => { ctx.target = 'boxwood over http'; return true })
       await ctx[method]()
       expect(ctx.$httpClient.post).not.toHaveBeenCalled()
       expect(ctx.hostReboot).not.toHaveBeenCalled()
@@ -75,7 +96,7 @@ describe('the printer that was asked about', () => {
 
   it.each(['restartPrinter', 'shutDown'])('%s shows nothing of the answer on the printer opened meanwhile', async method => {
     const ctx = page()
-    ctx.$httpClient.post = vi.fn(async () => { ctx.target = 'boxwood'; ctx.onOtherPrinter(); return YES })
+    ctx.$httpClient.post = vi.fn(async () => { openBoxwood(ctx); return YES })
     await ctx[method]()
     expect(ctx.runs).toEqual({})
     expect(ctx.timers).toEqual({})
@@ -87,12 +108,38 @@ describe('the printer that was asked about', () => {
     ctx.hotendTemp = 200
     await ctx.shutDown()
     expect(ctx.runs.shutdown.phase).toBe('cooling')
-    ctx.target = 'boxwood'
-    ctx.onOtherPrinter()
+    openBoxwood(ctx)
     ctx.hotendTemp = 24
     await wait(60_000)
     expect(ctx.$httpClient.post).not.toHaveBeenCalled()
     expect(ctx.runs).toEqual({})
+  })
+
+  it('the same wait ends when its connection changes, before the page has noticed which printer is open', async () => {
+    const ctx = page()
+    ctx.hotendTemp = 200
+    await ctx.shutDown()
+    ctx.target = 'boxwood over http'
+    ctx.hotendTemp = 24
+    await wait(60_000)
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off' })
+  })
+
+  it('a restart is followed while the printer is out of reach and when it comes back by another way', async () => {
+    const ctx = page({ uptime: () => 20 })
+    await ctx.restartPrinter()
+    ctx.socketConnected = false
+    open.slug = null
+    ctx.onOpenPrinter(null)
+    await wait(60_000)
+    open.slug = 'walnut'
+    ctx.target = 'walnut over Bluetooth'
+    ctx.onOpenPrinter('walnut')
+    expect(ctx.runs.computer).toMatchObject({ phase: 'running', title: 'Restarting' })
+    ctx.socketConnected = true
+    await wait(1000)
+    expect(ctx.runs.computer).toMatchObject({ phase: 'back', title: 'Back' })
   })
 })
 
