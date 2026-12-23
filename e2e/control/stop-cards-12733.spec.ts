@@ -273,3 +273,39 @@ test('a list that has failed releases the cards at once', async ({ page }) => {
   await ready(page)
   await expect(inCards(page).first()).toBeVisible({ timeout: 1000 })
 })
+
+// Closing review of 535fb96a: an answer must not switch the dock off under the next press.
+for (const [when, label] of [['just after the first answers', 'appears'], ['as the first one\'s "Stopped" goes', 'goes']] as const) {
+  test(`in the dock a second STOP pressed ${when} is sent`, async ({ page }) => {
+    await visit(page, 360, 'cards')
+    await openMenu(page)
+    await page.getByRole('menuitem', { name: /Share/ }).first().click()
+    await dock(page).waitFor()
+    await page.waitForTimeout(600)
+    const first = dock(page).getByRole('button', { name: 'Emergency stop Boxwood' })
+    const second = alder(inDock(page))
+    const at = await middle(second)
+    await first.click()
+    await expect(page.getByTestId('stop-notice')).toContainText('Boxwood')
+    const done = page.locator('[data-tid^="stop-done-dock-"]')
+    await done.waitFor()
+    if (label === 'goes') await done.waitFor({ state: 'detached', timeout: 15_000 })
+    await page.mouse.click(at.x, at.y)
+    await expect(page.getByTestId('stop-notice')).toContainText('Alder M1', { timeout: 2000 })
+  })
+}
+
+test('the dock does not close while a STOP in it is held down', async ({ page }) => {
+  await visit(page, 360, 'cards')
+  await openDetails(page)
+  await dock(page).waitFor()
+  await page.waitForTimeout(600)
+  const stop = alder(inDock(page))
+  const at = await middle(stop)
+  await page.mouse.move(at.x, at.y)
+  await page.mouse.down()
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(1500)
+  await page.mouse.up()
+  await expect(page.getByTestId('stop-notice')).toContainText('Alder M1')
+})

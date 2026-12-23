@@ -7,6 +7,8 @@
     data-tid="stop-dock"
     role="group"
     aria-label="Emergency stops"
+    @pointerdown="hold(['pointerup', 'pointercancel'])"
+    @keydown.space="hold(['keyup'])"
   >
     <div
       v-for="s in stops"
@@ -148,11 +150,31 @@ export default class StopDock extends Vue {
       this.over = true
       this.place()
     } else if (this.over && this.linger === null) {
-      this.linger = window.setTimeout(() => {
-        this.linger = null
-        this.over = false
-      }, LINGER_MS)
+      this.closeLater()
     }
+  }
+
+  closeLater () {
+    this.linger = window.setTimeout(() => {
+      this.linger = null
+      // Never from under a finger: the press must land.
+      if (this.pressed) this.closeLater()
+      else this.over = false
+    }, LINGER_MS)
+  }
+
+  /** A STOP in the dock is down, until the pointer or the key comes up. */
+  pressed = false
+
+  /** Down until what brought it down comes up: a finger's press is not ended by some key. */
+  hold (ends: string[]) {
+    this.pressed = true
+    for (const type of ends) window.addEventListener(type, this.release, { once: true, capture: true })
+  }
+
+  release () {
+    // After the click that the release makes.
+    window.setTimeout(() => { this.pressed = false })
   }
 
   /** Whether a card's STOP in view has one of these over its centre. */
@@ -178,6 +200,7 @@ export default class StopDock extends Vue {
   }
 
   height = 0
+  count = 0
 
   @Watch('shown')
   async onShown () {
@@ -195,9 +218,12 @@ export default class StopDock extends Vue {
     this.place()
     if (typeof ResizeObserver === 'undefined') return
     this.height = dock.offsetHeight
+    this.count = this.stops.length
     this.sizes = new ResizeObserver(() => {
-      if (this.height !== dock.offsetHeight) this.arm()
+      // Its STOPs move only when printers come or go; a height that changes for anything else does not switch it off.
+      if (this.height !== dock.offsetHeight && this.count !== this.stops.length) this.arm()
       this.height = dock.offsetHeight
+      this.count = this.stops.length
       this.place()
     })
     this.sizes.observe(dock)

@@ -19,6 +19,12 @@
     >
       STOP
     </button>
+    <!-- In the dock the label's place is always there: an answer must not change the dock's height under a finger. -->
+    <span
+      v-if="docked && !stopped && !failed"
+      class="pstop__failed pstop__unsaid"
+      aria-hidden="true"
+    >NOT stopped</span>
     <span
       v-if="stopped"
       class="pstop__failed pstop__stopped"
@@ -128,6 +134,7 @@ export default class PrinterStop extends Vue {
   }
 
   .pstop__stopped { color: var(--m3d-success); }
+  .pstop__unsaid { visibility: hidden; }
 
   .pstop {
     flex: none;
