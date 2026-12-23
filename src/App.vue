@@ -121,6 +121,7 @@
         <action-command-prompt-dialog />
         <job-ready-dialog />
         <setup-parts-dialog />
+        <home-command />
 
         <bluetooth-pair-dialog />
         <approval-wait-host />
@@ -154,6 +155,7 @@ import type { FlashMessage } from '@/types'
 import { getFilesFromDataTransfer, hasFilesInDataTransfer } from './util/file-system-entry'
 import type { ThemeConfig } from '@/store/config/types'
 import ActionCommandPromptDialog from './components/common/ActionCommandPromptDialog.vue'
+import HomeCommand from './components/control/HomeCommand'
 import KeyboardShortcutsDialog from './components/common/KeyboardShortcutsDialog.vue'
 import { eventTargetIsContentEditable, keyboardEventToKeyboardShortcut } from './util/event-helpers'
 import { isManagedConsolePath } from '@/router/managedPath'
@@ -250,6 +252,7 @@ useStopRoutes(stopRoutes)
     ShareHost: () => import('@/components/share/ShareHost.vue'),
     JobReadyDialog,
     SetupPartsDialog: () => import('@/components/setup/SetupPartsDialog.vue'),
+    HomeCommand,
     SpoolSelectionDialog,
     FileSystemDownloadDialog,
     ActionCommandPromptDialog,
@@ -1094,11 +1097,10 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       }
 
       case 'Shift+H':
-        if (!this.printerPrinting) {
-          event.preventDefault()
+        event.preventDefault()
 
-          this.homeAll()
-        }
+        // Held down, the key repeats: one press is one Home.
+        if (!event.repeat) this.homeAll()
         break
     }
   }
