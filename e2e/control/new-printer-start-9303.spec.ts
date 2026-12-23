@@ -162,6 +162,7 @@ test.describe('the home page', () => {
     await ready(page)
     const setUp = page.getByRole('button', { name: 'Set up', exact: true })
     await expect(setUp).toHaveCount(1)
+    await expect(page.getByRole('button', { name: /Connect locally|Connect over Bluetooth$|Link printer/ }).and(page.locator('[data-tid^="found"] *'))).toHaveCount(0)
     await setUp.scrollIntoViewIfNeeded()
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/7-home-new-printer-${test.info().project.name}.png` })
     await setUp.click()

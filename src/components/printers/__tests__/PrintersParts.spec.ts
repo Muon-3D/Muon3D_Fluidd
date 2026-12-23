@@ -83,6 +83,11 @@ describe('the found list', () => {
     expect(w.emitted('action')![0]).toEqual([tile, 'connect'])
   })
 
+  it('gives a new printer one button, Set up, and no other action (KAN-13103)', () => {
+    const fresh = shallowMount(FoundList, { propsData: { tiles: [found({ state: 'new', label: 'New', tone: 'info' })], actionsFor: () => [{ id: 'link', label: 'Link printer', icon: '' }] } })
+    expect(fresh.text()).not.toContain('Link printer')
+  })
+
   it('offers Set up for a printer that is new, and nothing for one with no action', () => {
     const fresh = shallowMount(FoundList, { propsData: { tiles: [found({ state: 'new', label: 'New', tone: 'info' })], actionsFor: () => [] } })
     expect(fresh.find('[data-tid="found-set-up"]').exists()).toBe(true)

@@ -173,6 +173,8 @@ const mountApp = () => {
 if (/^\/sign-in(?:\/|$)/.test(window.location.pathname) || (/^\/(?:setup|type|new|printers\/new)(?:\/|$)/.test(window.location.pathname) && !isHostedControl(window.location.hostname))) {
   Vue.use(SocketPlugin, { url: '', store })
   mountApp()
+  // No appInit ran, so nothing darkened the accent for a light page: a first visit drew the dark page's pale one.
+  router.onReady(() => store.dispatch('config/onThemeChange', { ...store.state.config.uiSettings.theme, isDark: vuetify.framework.theme.dark }))
 } else {
   bootControl()
 }

@@ -343,6 +343,8 @@ export default class FoundList extends Vue {
   }
 
   secondary (tile: PrinterTile): CardAction[] {
+    // A printer that is not set up has one button, Set up (KAN-13103).
+    if (tile.state === 'new') return []
     // Never a second button that says what the main one says.
     const main = this.primary(tile).label
     const list = this.actionsFor(tile).filter(a => a.id !== 'connect' && a.label !== main)
