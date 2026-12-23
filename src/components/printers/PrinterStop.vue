@@ -152,7 +152,8 @@ export default class PrinterStop extends Vue {
 
   .pstop:focus-visible { outline: 3px solid var(--m3d-focus-ring); outline-offset: 2px; }
 
-  @media (max-width: 599px) {
+  // A finger needs 44px, on a phone turned sideways too (KAN-12783).
+  @media (max-width: 599px), (pointer: coarse) {
     .pstop { height: 44px; }
   }
 </style>
