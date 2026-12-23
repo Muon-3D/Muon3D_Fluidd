@@ -27,7 +27,9 @@ jobs:
   gate:
     name: Lint and type check (E2E gate)
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))) }}
-    runs-on: ubuntu-latest
+    # Pull requests from this repository run on PR_TESTS_RUNS_ON while that variable is set (paid machines on a busy day).
+    # Pushes to develop, pull requests from forks and an unset variable stay on GitHub's own machines. KAN-11890
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
       NODE_OPTIONS: --experimental-websocket
@@ -53,7 +55,7 @@ jobs:
     needs: [gate]
     # Draft PRs skip. On a develop push the gate is skipped, which counts as fine here.
     if: ${{ !cancelled() && needs.gate.result != 'failure' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || 'ubuntu-latest' }}
     # 40, not 30 (Jack, 13 Nov, D-117): a shard of about 410 tests on 2 workers ran 26-30 min and was
     # cancelled at 30 with no test failing, costing a rerun on most PRs. A green run costs no more.
     timeout-minutes: 40
@@ -135,6 +137,7 @@ jobs:
     needs: [e2e]
     # Draft PRs skip (reported as skipped); otherwise always run so a failed shard fails this check.
     if: ${{ always() && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
+    # Always GitHub's own machine: this job's token may write to Actions.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
