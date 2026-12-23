@@ -225,3 +225,36 @@ for (const scheme of ['dark', 'light'] as const) {
     expect(`rgb(${corner.join(', ')})`).toBe(surface)
   })
 }
+
+// KAN-13018: after the wait the printer asks, and only a yes to that question starts it.
+test('the printer\'s question is shown with the file, and Start printing answers that question once', async ({ page, open }) => {
+  const { printer, status } = await start(page, [])
+  const answers: unknown[] = []
+  await page.route('**/printer/print/confirm', async route => {
+    answers.push(route.request().postDataJSON())
+    await route.fulfill({ json: { result: 'ok' }, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } })
+  })
+  await open('/control')
+  const gate = (more: Record<string, unknown>) => ({ ...status, m1_machine: { ...machine([]).m1_machine, activity: 'waiting', asks_before_start: true, gate: { action: 'print', since: 100, ...more } } })
+  printer.report(gate({ state: 'waiting', missing: ['plate_absent'], confirm_id: null, file: 'parts/gear.gcode' }))
+  await expect(page.getByTestId('print-confirm')).toHaveCount(0)
+  await expect(page.getByTestId('setup-parts-starts')).toHaveCount(0)
+  printer.report(gate({ state: 'confirm', missing: ['start_unconfirmed'], confirm_id: 'q-1', file: 'parts/gear.gcode' }))
+  await expect(page.getByTestId('print-confirm')).toContainText('Is the plate empty?')
+  await expect(page.getByTestId('print-confirm-line')).toHaveText('Everything is in place. gear.gcode')
+  await twoFrames(page)
+  expect(answers).toEqual([])
+  await page.getByTestId('print-confirm-start').click()
+  await expect.poll(() => answers).toEqual([{ id: 'q-1' }])
+  await expect(page.getByTestId('print-confirm-start')).toBeDisabled()
+  printer.report({ ...status, ...machine([]) })
+  await expect(page.getByTestId('print-confirm')).toBeHidden()
+})
+
+test('Cancel on the printer\'s question cancels the print', async ({ page, open }) => {
+  const { printer, status } = await start(page, [])
+  await open('/control')
+  printer.report({ ...status, m1_machine: { ...machine([]).m1_machine, asks_before_start: true, gate: { action: 'print', state: 'confirm', missing: ['start_unconfirmed'], confirm_id: 'q-2', file: 'gear.gcode', since: 100 } } })
+  await page.getByTestId('print-confirm-cancel').click()
+  await expect.poll(() => printer.calls.filter(c => c.method === 'printer.print.cancel').length).toBe(1)
+})

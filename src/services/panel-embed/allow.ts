@@ -33,6 +33,7 @@ export const RPC_FORWARD: ReadonlySet<string> = new Set([
   'printer.gcode.help',
   'printer.query_endstops.status',
   'printer.print.start',
+  'printer.print.confirm',
   'printer.print.pause',
   'printer.print.resume',
   'printer.print.cancel',

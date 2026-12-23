@@ -121,6 +121,7 @@
         <action-command-prompt-dialog />
         <job-ready-dialog />
         <setup-parts-dialog />
+        <print-confirm-dialog />
 
         <bluetooth-pair-dialog />
         <approval-wait-host />
@@ -250,6 +251,7 @@ useStopRoutes(stopRoutes)
     ShareHost: () => import('@/components/share/ShareHost.vue'),
     JobReadyDialog,
     SetupPartsDialog: () => import('@/components/setup/SetupPartsDialog.vue'),
+    PrintConfirmDialog: () => import('@/components/setup/PrintConfirmDialog.vue'),
     SpoolSelectionDialog,
     FileSystemDownloadDialog,
     ActionCommandPromptDialog,
