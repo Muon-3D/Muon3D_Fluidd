@@ -215,7 +215,8 @@
           <account-menu-sections
             :open="menu"
             :signed-in="!!account"
-            :sharing-url="sharingUrl"
+            :can-share="canShare"
+            @share="openSharing"
             @keys="openKeys"
             @forget="doForgetDevice"
             @close="menu = false"
@@ -296,6 +297,7 @@
 </template>
 
 <script lang="ts">
+import { openSharingCentre } from '@/services/share/share-intent'
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
 import { accountsHostAccountUrl } from '@/services/account/links'
@@ -339,9 +341,14 @@ export default class CloudAccountMenu extends Vue {
     return accountsHostAccountUrl()
   }
 
-  get sharingUrl (): string | null {
+  get canShare (): boolean {
     // Match ShareHost: older consoles omit the shared flag for owned printers.
-    return this.account && cloudState.printers.some(p => !p.shared) ? accountsHostAccountUrl('printers') : null
+    return !!this.account && cloudState.printers.some(p => !p.shared)
+  }
+
+  openSharing () {
+    this.menu = false
+    openSharingCentre()
   }
 
   get printerName (): string {

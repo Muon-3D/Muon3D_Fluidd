@@ -13,7 +13,8 @@ export interface SuiteProduct {
   href: string
 }
 
-export const STORE_URL = '' // TODO(Jack): storefront URL
+/** The website, until the shop is public (Jack, 23 December). */
+export const STORE_URL = 'https://muon3d.com'
 export const LIBRARY_URL = 'https://library.muon3d.com'
 export const MUON_APP_URL = 'https://muon3d.com/app'
 export const ANDROID_STORE_URL = 'https://play.google.com/store/apps/details?id=com.muon3d.app'

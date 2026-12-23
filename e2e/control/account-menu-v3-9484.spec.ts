@@ -181,11 +181,33 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await expect(page.getByTestId('account-card')).toBeHidden()
   })
 
-  test('an owner opens the account-wide sharing centre', async ({ page, account }) => {
-    account.printers = [{ id: 'p1', name: 'M1', model: 'M1', state: 'offline', shared: false }]
+  test('an owner gets one sharing centre for every printer of their own: invite to some, remove, cancel', async ({ page, account }) => {
+    account.printers = [
+      { id: 'p1', name: 'Elm', model: 'M1', state: 'offline', shared: false },
+      { id: 'p2', name: 'Cedar', model: 'M1', state: 'offline', shared: false },
+      { id: 'p3', name: 'Theirs', model: 'M1', state: 'offline', shared: true }
+    ]
+    account.shares.p1 = [{ id: 's1', printer_id: 'p1', email: 'alex@example.test', name: 'Alex', role: 'operator', ends_at: null, created_at: 1 }]
     await openMenu(page)
-    await expectNewTab(page, 'https://accounts.muon3d.com/account/printers', () => page.getByTestId('menu-share').click())
+    await page.getByTestId('menu-share').click()
     await expect(page.getByTestId('account-card')).toBeHidden()
+    const centre = page.getByTestId('sharing-centre')
+    await expect(centre.getByRole('heading', { name: 'Share printers' })).toBeVisible()
+    await expect(centre.getByTestId('centre-printer-p1')).toContainText('Alex')
+    await expect(centre.getByTestId('centre-printer-p2')).toContainText('Only you.')
+    await expect(centre.getByTestId('centre-printer-p3')).toHaveCount(0)
+
+    await centre.getByTestId('centre-pick-p1').uncheck()
+    await centre.getByTestId('centre-email').fill('sam@example.test')
+    await centre.getByTestId('centre-invite').click()
+    await expect(centre.getByTestId('centre-message')).toContainText('sam@example.test for Cedar.')
+    await expect(centre.getByTestId('centre-printer-p2')).toContainText('sam@example.test')
+    await expect(centre.getByTestId('centre-printer-p1')).not.toContainText('sam@example.test')
+
+    await centre.getByRole('button', { name: 'Remove Alex from Elm' }).click()
+    await expect(centre.getByTestId('centre-printer-p1')).toContainText('Only you.')
+    await centre.getByRole('button', { name: 'Cancel the invite of sam@example.test to Cedar' }).click()
+    await expect(centre.getByTestId('centre-printer-p2')).toContainText('Only you.')
   })
 
   for (const role of ['admin', 'moderator', null]) {

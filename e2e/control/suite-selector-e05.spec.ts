@@ -238,7 +238,7 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeVisible()
     const rows = menu(page).getByRole('menuitem')
     expect(await rows.evaluateAll(items => items.map(item => item.getAttribute('data-tid')))).toEqual(
-      ['control', 'library', 'slicer', 'app'].map(id => `suite-item-${id}`)
+      ['control', 'library', 'slicer', 'app', 'store'].map(id => `suite-item-${id}`)
     )
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
     await expect(rows.first()).toBeFocused()
@@ -252,7 +252,7 @@ test.describe('cloud', () => {
       await document.fonts.ready
       return elements.map(el => ({ text: el.textContent, scroll: el.scrollWidth, client: el.clientWidth }))
     })
-    expect(copy).toHaveLength(8)
+    expect(copy).toHaveLength(10)
     for (const { text, scroll, client } of copy) {
       expect(scroll, `Menu text fits: ${text}`).toBeLessThanOrEqual(client + 1)
     }
@@ -274,6 +274,14 @@ test.describe('cloud', () => {
     }
     await app.focus()
     await expect(qr).toBeInViewport({ ratio: 1 })
+    if (!isMobile) {
+      // A click keeps the code up and the page where it is.
+      await app.click()
+      await page.getByTestId('suite-item-library').focus()
+      await page.getByTestId('suite-item-library').hover()
+      await expect(qr).toBeInViewport({ ratio: 1 })
+    }
+    await expect(page.getByTestId('suite-item-store')).toHaveAttribute('href', 'https://muon3d.com')
     await page.mouse.click(12, 500)
     await expect(menu(page)).toBeHidden()
   })
@@ -307,11 +315,11 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeHidden()
     await expect(selector(page)).toBeFocused()
     await page.keyboard.press('ArrowUp')
-    await expect(page.getByTestId('suite-item-app')).toBeFocused()
+    await expect(page.getByTestId('suite-item-store')).toBeFocused()
     await page.keyboard.press('Home')
     await expect(page.getByTestId('suite-item-control')).toBeFocused()
     await page.keyboard.press('End')
-    await expect(page.getByTestId('suite-item-app')).toBeFocused()
+    await expect(page.getByTestId('suite-item-store')).toBeFocused()
     await page.keyboard.press('s')
     await expect(page.getByTestId('suite-item-slicer')).toBeFocused()
     await page.keyboard.press('Tab')

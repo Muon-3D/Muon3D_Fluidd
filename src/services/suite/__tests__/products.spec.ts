@@ -16,11 +16,10 @@ describe('suite products', () => {
     expect(suiteProducts('admin').find(p => p.id === 'observability')).toMatchObject({ kind: 'external', href: 'https://observe.muon3d.com' })
   })
 
-  it('hides Store until a storefront is configured', () => {
-    expect(STORE_URL).toBe('')
-    expect(suiteExtras('').map(p => p.id)).toEqual(['slicer', 'app'])
-    const url = 'https://store.example.test'
-    expect(suiteExtras('', url).find(p => p.id === 'store')).toMatchObject({ name: 'Store', kind: 'external', href: url })
+  it('offers the Store, which is the website until the shop is public', () => {
+    expect(STORE_URL).toBe('https://muon3d.com')
+    expect(suiteExtras('').map(p => p.id)).toEqual(['slicer', 'app', 'store'])
+    expect(suiteExtras('').find(p => p.id === 'store')).toMatchObject({ name: 'Store', kind: 'external', href: STORE_URL })
   })
 
   it('library is external', () => {

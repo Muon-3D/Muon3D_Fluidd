@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import CloudAccountMenu from '../CloudAccountMenu.vue'
 import { beginSignOut, forgetThisDevice } from '@/services/account/sign-out'
 import { THEME_CHOICES } from '@/services/account/menu-model'
+import { closeSharingCentre, shareIntent } from '@/services/share/share-intent'
 
 const cloud = vi.hoisted(() => ({ state: null as any }))
 vi.mock('@/services/muon-cloud/state', async () => {
@@ -111,9 +112,10 @@ describe('signed in menu (frame 2.9)', () => {
     expect(share().exists()).toBe(false)
     cloud.state.printers.push({ id: 'mine', shared: false, online: false })
     await Vue.nextTick()
-    expect(share().element.tagName).toBe('A')
     expect(share().text()).toBe('Share printers')
-    expect(share().attributes()).toMatchObject({ href: 'https://accounts.muon3d.com/account/printers', target: '_blank', rel: 'noopener' })
+    await share().trigger('click')
+    expect(shareIntent.centre).toBe(true)
+    closeSharingCentre()
     expect(w.findAll('[role="menuitem"]').wrappers.map(row => row.attributes('data-tid')))
       .toEqual(['account-open', 'menu-share', 'account-settings', 'account-sign-out'])
     cloud.state.printers = [{ id: 'legacy' }]

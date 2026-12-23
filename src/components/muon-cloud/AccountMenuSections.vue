@@ -3,25 +3,19 @@
     class="ams"
     data-tid="account-menu-sections"
   >
-    <a
-      v-if="sharingUrl"
-      :href="sharingUrl"
-      target="_blank"
-      rel="noopener"
+    <button
+      v-if="canShare"
+      type="button"
       class="acct-menu__item"
       role="menuitem"
       data-tid="menu-share"
-      @click="$emit('close')"
+      @click="$emit('share')"
     >
       <frame-icon
         name="userPlus"
         small
-      />Share printers<frame-icon
-        name="external"
-        small
-        class="acct-menu__out"
-      />
-    </a>
+      />Share printers
+    </button>
     <button
       type="button"
       class="acct-menu__item"
@@ -101,7 +95,7 @@ import AccountMenuTheme from './AccountMenuTheme.vue'
 export default class AccountMenuSections extends Vue {
   @Prop({ type: Boolean }) readonly open!: boolean
   @Prop({ type: Boolean }) readonly signedIn!: boolean
-  @Prop({ type: String, default: null }) readonly sharingUrl!: string | null
+  @Prop({ type: Boolean }) readonly canShare!: boolean
 
   expanded = false
   readonly helpUrl = Globals.DOCS_ROOT

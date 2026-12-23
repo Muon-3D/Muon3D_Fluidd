@@ -53,19 +53,19 @@
               role="separator"
             />
             <component
-              :is="product.kind === 'external' ? 'a' : 'button'"
+              :is="isLink(product) ? 'a' : 'button'"
               :key="product.id"
-              :type="product.kind === 'external' ? undefined : 'button'"
-              :href="product.kind === 'external' ? product.href : undefined"
-              :target="product.kind === 'external' ? '_blank' : undefined"
-              :rel="product.kind === 'external' ? 'noopener' : undefined"
+              :type="isLink(product) ? undefined : 'button'"
+              :href="isLink(product) ? product.href : undefined"
+              :target="isLink(product) ? '_blank' : undefined"
+              :rel="isLink(product) ? 'noopener' : undefined"
               role="menuitem"
               tabindex="-1"
               class="suite-menu__row"
               :data-tid="`suite-item-${product.id}`"
               :aria-current="product.id === activeId ? 'page' : undefined"
               :aria-disabled="product.kind === 'soon' ? 'true' : undefined"
-              :aria-label="product.kind === 'external' ? product.name + ', opens in a new tab' : product.name"
+              :aria-label="isLink(product) ? product.name + ', opens in a new tab' : product.name"
               :aria-describedby="`suite-description-${product.id}`"
               @click="select(product)"
               @mouseenter="product.id === 'app' && (hoveredApp = product.href)"
@@ -90,7 +90,7 @@
                 class="suite-menu__check"
               />
               <span
-                v-if="product.kind === 'external'"
+                v-if="isLink(product)"
                 class="suite-menu__external"
                 aria-hidden="true"
               >↗</span>
@@ -98,14 +98,14 @@
           </template>
         </div>
         <div
-          v-if="hoveredApp || focusedApp"
+          v-if="hoveredApp || focusedApp || pinnedApp"
           class="suite-menu__qr v-menu__content menuable__content__active"
           data-tid="suite-app-qr"
           role="presentation"
           aria-hidden="true"
         >
           <suite-qr-code
-            :value="hoveredApp || focusedApp"
+            :value="hoveredApp || focusedApp || pinnedApp"
             :size="110"
           />
           Scan to get the Muon app
@@ -129,6 +129,8 @@ export default class SuiteSelector extends Vue {
   open = false
   hoveredApp = ''
   focusedApp = ''
+  /** A click on Phone app on a computer keeps the code up: a link would leave it for a page. */
+  pinnedApp = ''
 
   get products () {
     return suiteProducts(staffRole(cloudState.account))
@@ -137,6 +139,15 @@ export default class SuiteSelector extends Vue {
   /** The five shared products, then Control's own entries. */
   get rows () {
     return [...this.products, ...suiteExtras(navigator.userAgent)]
+  }
+
+  /** On a phone the app row goes to the store; elsewhere it shows the code to scan. */
+  get onPhone (): boolean {
+    return /android|iphone|ipad|ipod/i.test(navigator.userAgent)
+  }
+
+  isLink (product: SuiteProduct): boolean {
+    return product.kind === 'external' && (product.id !== 'app' || this.onPhone)
   }
 
   get activeId (): SuiteProductId {
@@ -190,6 +201,7 @@ export default class SuiteSelector extends Vue {
     this.open = false
     this.hoveredApp = ''
     this.focusedApp = ''
+    this.pinnedApp = ''
     if (restoreFocus) (this.$refs.trigger as HTMLButtonElement).focus()
   }
 
@@ -208,6 +220,10 @@ export default class SuiteSelector extends Vue {
   async select (product: SuiteProduct) {
     // No address yet: the row is there to say so, and the menu stays open.
     if (product.kind === 'soon') return
+    if (product.id === 'app' && !this.onPhone) {
+      this.pinnedApp = product.href
+      return
+    }
     this.close(true)
     if (product.kind === 'route' && this.$route.path !== product.href) {
       try {
