@@ -1,6 +1,6 @@
 import VueRouter from 'vue-router'
 import Vue from 'vue'
-import { shallowMount } from '@vue/test-utils'
+import { enableAutoDestroy, shallowMount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import SetupPartsDialog from '../SetupPartsDialog.vue'
 import { clearPending, needParts, partsGate } from '@/services/setup-anim/gate'
@@ -10,6 +10,8 @@ vi.mock('@/api/socketActions', () => ({ SocketActions: { printerPrintCancel: vi.
 
 // KAN-13018: a question about starting a print goes stale when the printer does.
 Vue.use(VueRouter)
+// A dialog left mounted would go on acting on the next test's waiting action.
+enableAutoDestroy(afterEach)
 
 describe('the question after a part is fitted', () => {
   afterEach(() => clearPending())
