@@ -126,6 +126,7 @@ describe('setup over Bluetooth from the hosted page', () => {
   it.each([
     ['unreachable', "Couldn't reach Walnut", true],
     ['busy', 'Walnut is connected to another device', true],
+    ['dropped', 'The Bluetooth connection to Walnut dropped', true],
     ['not-ready', "Walnut isn't ready yet", true],
     ['set-up', 'Walnut is set up already', false],
     ['unsupported', "can't set printers up over Bluetooth yet", false]

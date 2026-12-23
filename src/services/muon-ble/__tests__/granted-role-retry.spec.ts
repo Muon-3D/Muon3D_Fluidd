@@ -40,9 +40,36 @@ describe('following what the printer lets this browser do', () => {
     await vi.advanceTimersByTimeAsync(FOLLOW_DELAYS_MS[0] + FOLLOW_DELAYS_MS[1] + FOLLOW_DELAYS_MS[2] + 100)
     expect(checkingRightsFor(ID)).toBe(true)
     expect(grantedRoleFor(ID)).toBeNull()
-    await vi.advanceTimersByTimeAsync(FOLLOW_DELAYS_MS[3] * 3)
+    await vi.advanceTimersByTimeAsync(FOLLOW_DELAYS_MS.reduce((sum, ms) => sum + ms, 0))
     expect(grantedRoleFor(ID)).toBe('operator')
     expect(checkingRightsFor(ID)).toBe(false)
+  })
+
+  it('asks less and less often, and not at all while the page is hidden', async () => {
+    const p = printer(() => new Response('', { status: 503 }))
+    rights = followGrantedRole(ID, p.fetchPath, { admitted })
+    await vi.advanceTimersByTimeAsync(600_000)
+    const seen = p.levels.mock.calls.length
+    expect(seen).toBeGreaterThan(15)
+    expect(seen).toBeLessThan(30)
+
+    const page = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    try {
+      await vi.advanceTimersByTimeAsync(600_000)
+      expect(p.levels.mock.calls.length).toBe(seen)
+      // The printer's own notice asks at once, hidden or not.
+      rights.ask()
+      await now()
+      expect(p.levels.mock.calls.length).toBe(seen + 1)
+      await vi.advanceTimersByTimeAsync(600_000)
+      expect(p.levels.mock.calls.length).toBe(seen + 1)
+      page.mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+      await now()
+      expect(p.levels.mock.calls.length).toBe(seen + 2)
+    } finally {
+      page.mockRestore()
+    }
   })
 
   it('does not wait for ever on an answer that is lost', async () => {

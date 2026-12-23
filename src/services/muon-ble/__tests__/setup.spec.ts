@@ -149,14 +149,14 @@ describe('connectForSetup', () => {
     expect(printer.calls[printer.calls.length - 1]).toBe('disconnect')
   })
 
-  it('says another device is connected when the printer turns this one away, with no advertisement to say so', async () => {
+  it('says the connection dropped when the printer turns this device away, with no advertisement to say why', async () => {
     const printer = fakePrinter({ taken: true })
     const { options } = endpointWith(async () => session(200, {}).printer)
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const result = connectForSetup(nearby(printer.device), options)
       await vi.advanceTimersByTimeAsync(TAKEN_RETRY_MS + 500)
-      expect(await result).toEqual({ ok: false, reason: 'busy', message: 'Another device is connected to Walnut · 8987.' })
+      expect(await result).toEqual({ ok: false, reason: 'dropped', message: 'The Bluetooth connection to Walnut · 8987 dropped.' })
     } finally {
       vi.useRealTimers()
     }

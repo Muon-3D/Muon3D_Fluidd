@@ -132,12 +132,17 @@ function followRights (printerId: string, transport: PrinterTransport) {
   // The level as the open session hears it: the printer tells every connected page when it changes.
   const level = () => cloudState.activePrinterId === printerId ? store.state.protection?.status?.level ?? null : null
   watcher.$watch(level, now => { if (now !== null) followed?.ask(now === LEVEL_PROTECTED) })
-  rights[printerId] = () => {
+  const end = () => {
     watcher.$destroy()
     followed?.stop()
     followed = null
   }
-  return () => { if (!grantedRoleFor(printerId)) followed?.ask() }
+  rights[printerId] = end
+  return {
+    ask: () => { if (!grantedRoleFor(printerId)) followed?.ask() },
+    /** Ends this one, and never what a later open of the same printer started. */
+    end: () => { if (rights[printerId] === end) endRights(printerId) }
+  }
 }
 
 /** Set while the printer open is a WebTransport one (KAN-9628): how to open it again. */
@@ -224,20 +229,27 @@ export const REMOTE_OPEN_TIMEOUT_MS = 30_000
 
 /** Opening a printer through Muon3D took longer than `REMOTE_OPEN_TIMEOUT_MS`. */
 export class RemoteOpenTimeout extends Error {
-  constructor (name: string, viaBluetooth = false) {
-    super(viaBluetooth
-      ? `${name} didn't open over Bluetooth within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
-        'Keep this computer near the printer and check that it\'s on, then try again.'
-      : `${name} didn't open through Muon3D within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
-        'The printer or its connection may be slow or offline: check that it\'s on and online, then try again.')
+  constructor (name: string, viaBluetooth = false, letIn = false) {
+    super(letIn
+      ? `${name} is connected over Bluetooth, but hasn't answered within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
+        'It may still be starting: wait a minute, then try again.'
+      : viaBluetooth
+        ? `${name} didn't open over Bluetooth within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
+          'Keep this computer near the printer and check that it\'s on, then try again.'
+        : `${name} didn't open through Muon3D within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
+          'The printer or its connection may be slow or offline: check that it\'s on and online, then try again.')
     this.name = 'RemoteOpenTimeout'
   }
 }
 
 /** The person cancelled an open in flight: it finds itself replaced at its next step and the page is left as it was. */
 export function cancelActivation () {
+  const cancelled = activationState.switching
   ++generation
   activationState.switching = null
+  activationState.checking = null
+  // Nothing goes on asking a printer the person has turned away from.
+  if (cancelled) endRights(cancelled)
 }
 
 /**
@@ -288,7 +300,7 @@ export async function activateCloudPrinter (printerId: string) {
   })
   // Set inside `open`, so typed here rather than narrowed to null.
   let transport = null as PrinterTransport | null
-  let askRights = () => {}
+  let mineRights: ReturnType<typeof followRights> | null = null
   const open = async () => {
     try {
       await holdRememberedBluetooth(printerId)
@@ -306,7 +318,7 @@ export async function activateCloudPrinter (printerId: string) {
         activationState.checking = null
         // KAN-4309: an Open printer admitted this browser as an Operator guest. The page doesn't wait for the printer to
         // say so: its controls say they are checking, and open by themselves.
-        askRights = followRights(printerId, borrowed)
+        mineRights = followRights(printerId, borrowed)
       }
       if (superseded()) throw new SwitchSuperseded()
       await oneAtATime(mine, async () => {
@@ -334,13 +346,16 @@ export async function activateCloudPrinter (printerId: string) {
         Vue.$socket.adoptTransportSocket(socket, async () => {
           const reopened = await borrowed.openWebSocket('/websocket')
           // The printer is back, and may have changed its mind meanwhile.
-          if (!superseded()) askRights()
+          if (!superseded()) mineRights?.ask()
           return reopened
         })
       })
     } catch (error) {
       // Replaced before it was bound: nothing else will close it.
-      if (transport && current?.transport !== transport) transport.close()
+      if (transport && current?.transport !== transport) {
+        transport.close()
+        mineRights?.end()
+      }
       throw error
     }
   }
@@ -352,7 +367,7 @@ export async function activateCloudPrinter (printerId: string) {
     await Promise.race([
       opening,
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new RemoteOpenTimeout(printerName(printerId), wantsBluetoothFor(printerId))), REMOTE_OPEN_TIMEOUT_MS)
+        timer = setTimeout(() => reject(new RemoteOpenTimeout(printerName(printerId), wantsBluetoothFor(printerId), activationState.checking === printerId)), REMOTE_OPEN_TIMEOUT_MS)
       })
     ])
   } catch (error) {

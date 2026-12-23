@@ -22,7 +22,7 @@ import { registerEndpointBusy } from '@/services/muon-cloud/endpoint-hooks'
 import { SETUP_PATH, type SetupTransport } from '@/services/muon-setup/client'
 import { PENDING_TIMEOUT_MS, SETTLE_TIMEOUT_MS, isPendingState, isUndecidedState, settleIntervalFor } from '@/services/muon-setup/types'
 import type { SetupState } from '@/services/muon-setup/types'
-import { bluetoothTaken, openBleLink, printerNotReady, takesBleLinks, type BleCapableEndpoint, type BleLinkHandle } from './link'
+import { bluetoothHungUp, openBleLink, printerNotReady, takesBleLinks, type BleCapableEndpoint, type BleLinkHandle } from './link'
 import { ConnectTiming } from './timing'
 import type { NearbyPrinter } from './nearby'
 
@@ -44,11 +44,12 @@ export interface BleSetupSession {
  * Why a session did not start:
  * - `unsupported`: the console's muon-link-web takes no Bluetooth links, or has no comparison value (before muon-link#31 and #33).
  * - `busy`: another device holds the printer's one Bluetooth slot.
+ * - `dropped`: it hung up before the connection was made, twice; another device may hold its place (KAN-12957).
  * - `not-ready`: it is near and answers the radio, but its program doesn't yet (KAN-12957).
  * - `unreachable`: out of range, off, or the radio dropped.
  * - `set-up`: the printer is set up already, so it refuses a stranger.
  */
-export type BleSetupFailure = 'unsupported' | 'busy' | 'not-ready' | 'unreachable' | 'set-up'
+export type BleSetupFailure = 'unsupported' | 'busy' | 'dropped' | 'not-ready' | 'unreachable' | 'set-up'
 
 export type BleSetupResult =
   | { ok: true, session: BleSetupSession }
@@ -157,8 +158,10 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
   try {
     link = await openBleLink(endpoint as BleCapableEndpoint, printer.device, { log })
   } catch (error) {
-    log(`bluetooth setup: ${message(error)}`)
-    if (bluetoothTaken(error) || printer.advert?.busy) return { ok: false, reason: 'busy', message: `Another device is connected to ${name}.` }
+    log(`bluetooth setup: ${printerNotReady(error) ? error.detail : message(error)}`)
+    // Only the printer's own word makes it "another device is connected".
+    if (printer.advert?.busy || (bluetoothHungUp(error) && error.said)) return { ok: false, reason: 'busy', message: `Another device is connected to ${name}.` }
+    if (bluetoothHungUp(error)) return { ok: false, reason: 'dropped', message: `The Bluetooth connection to ${name} dropped.` }
     if (printerNotReady(error)) return notReady(name)
     return { ok: false, reason: 'unreachable', message: `${name} stopped answering over Bluetooth.` }
   }

@@ -53,8 +53,11 @@ export function forgetGrantedRole (printerId: string) {
   Vue.delete(granted.roles, printerId.toLowerCase())
 }
 
-/** The waits while a session is followed; the last one repeats for as long as the printer has not answered. */
-export const FOLLOW_DELAYS_MS = [400, 1200, 2500, 5000]
+/**
+ * The waits while a session is followed; the last one repeats for as long as the printer has not answered. A hidden tab
+ * asks nothing after its first question until it is looked at again.
+ */
+export const FOLLOW_DELAYS_MS = [400, 1200, 2500, 5000, 10_000, 20_000, 30_000]
 
 /** An answer that has not come by now was lost: neither the transport nor the radio gives up by itself. */
 export const GRANT_READ_TIMEOUT_MS = 8_000
@@ -141,12 +144,28 @@ export function followGrantedRole (printerId: string, fetchPath: FetchPath, opti
   const delays = options.delaysMs ?? FOLLOW_DELAYS_MS
   let round = 0
   let stopped = false
+  /** Ends the pause under way: its round is over, or the page is looked at again. */
+  let wake: () => void = () => {}
+  const pause = (ms: number) => new Promise<void>(resolve => {
+    const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+    let over = false
+    const done = () => {
+      clearTimeout(timer)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', seen)
+      resolve()
+    }
+    const seen = () => { if (over && !hidden()) done() }
+    const timer = setTimeout(() => { over = true; seen() }, ms)
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', seen)
+    wake = done
+  })
   const settle = (role: GrantedRole | null) => {
     record(id, role)
     Vue.delete(granted.checking, id)
   }
   const run = async () => {
     const mine = ++round
+    wake()
     const current = () => !stopped && mine === round
     // A yes that still stands is not taken away to be asked for again.
     if (!grantedRoleFor(id)) Vue.set(granted.checking, id, true)
@@ -159,7 +178,7 @@ export function followGrantedRole (printerId: string, fetchPath: FetchPath, opti
       }
       // Nothing to wait for while another way carries the session: asked again all the same, as it can come back.
       if (word === 'elsewhere') Vue.delete(granted.checking, id)
-      await new Promise(resolve => setTimeout(resolve, delays[Math.min(attempt, delays.length - 1)]))
+      await pause(delays[Math.min(attempt, delays.length - 1)])
     }
   }
   forgetGrantedRole(id)
@@ -173,6 +192,7 @@ export function followGrantedRole (printerId: string, fetchPath: FetchPath, opti
     stop () {
       if (stopped) return
       stopped = true
+      wake()
       settle(null)
     }
   }

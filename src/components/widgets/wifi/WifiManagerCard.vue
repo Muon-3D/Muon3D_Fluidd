@@ -11,7 +11,7 @@
       <div class="wf__titles">
         <h2>Wi-Fi</h2>
         <p v-if="!locked && powered !== false">
-          {{ connectedNetwork ? `On ${connectedNetwork.ssid} · signal ${connectedNetwork.signal}%` : currentName ? `On ${currentName}` : currentText }}
+          {{ connectedNetwork ? `On ${connectedNetwork.ssid} · signal ${connectedNetwork.signal}%` : currentName ? `On ${currentName}` : onWifi ? 'On Wi-Fi' : currentText }}
         </p>
       </div>
       <p v-if="!locked && powered === false">
@@ -81,7 +81,7 @@
         <h2>Wi-Fi</h2>
         <span class="stile__aside">
           <tone-pill
-            :tone="powered !== false && currentName ? 'ok' : 'off'"
+            :tone="powered !== false && onWifi ? 'ok' : 'off'"
             data-tid="wifi-pill"
           >{{ pillText }}</tone-pill>
           <button
@@ -119,10 +119,10 @@
       <div
         v-if="powered !== false && !toggling"
         class="wf__connected"
-        :class="{ 'wf__connected--on': !!currentName }"
+        :class="{ 'wf__connected--on': onWifi }"
         data-tid="wifi-connected"
       >
-        <template v-if="currentName">
+        <template v-if="onWifi">
           <div class="wf__now">
             <span class="srow__ico wf__now-ico"><frame-icon name="wifi" /></span>
             <div class="wf__now-text">
@@ -130,7 +130,14 @@
                 class="wf__now-name"
                 data-tid="wifi-connected-name"
               >
-                {{ currentName }}
+                {{ currentName || 'Connected to Wi-Fi' }}
+              </div>
+              <div
+                v-if="!currentName"
+                class="stile__note"
+                data-tid="wifi-unnamed"
+              >
+                {{ printerWord }} doesn't share this network's name.
               </div>
               <div
                 v-if="connectedNetwork"
@@ -156,7 +163,10 @@
               <dd>{{ hostname }}.local</dd>
             </div>
           </dl>
-          <div class="wf__now-acts">
+          <div
+            v-if="currentName"
+            class="wf__now-acts"
+          >
             <span
               v-if="!remote && disconnectIsPanelOnly"
               class="wf__note"
@@ -188,7 +198,7 @@
           role="status"
           data-tid="wifi-current-state"
         >
-          {{ currentText }}{{ current === 'none' ? '. Pick one from the list to join it.' : '' }}
+          {{ currentText }}{{ place === 'none' ? '. Pick one from the list to join it.' : '' }}
         </p>
       </div>
 
@@ -538,7 +548,8 @@ import { JOIN_POST_TIMEOUT_MS, JOIN_PROBE_TIMEOUT_MS, confirmJoin, linkDropped, 
 import { validPsk } from '@/services/muon-setup/wifiCopy'
 import { managedNetworkProblem } from '@/services/wifi/network-route'
 import { remoteWarningKind } from '@/services/wifi/route-warning'
-import { setWifiCurrent } from '@/services/wifi/current'
+import { forgetWifiCurrent, setWifiCurrent } from '@/services/wifi/current'
+import { shownPrinterName } from '@/util/printer-name'
 import type { ManagedNetworkProblem } from '@/services/wifi/network-route'
 import { EventBus } from '@/eventBus'
 import { browserForbidsPlain, postPlain, unconfirmedText, unencrypted } from '@/services/wifi/plain-send'
@@ -667,11 +678,13 @@ export default class WifiManagerCard extends Vue {
   private intervalId: ReturnType<typeof setInterval> | null = null
 
   /**
-   * The network the printer is on, as the printer itself last said (KAN-12957): its name, 'none' when it said it is on
-   * none, or null while nobody has read it. A scan that does not list it is not a "no": with one radio for Wi-Fi, the
+   * The network the printer is on, as the printer itself last said (KAN-12957): its name, 'unnamed' when it is on one
+   * and leaves its name out, 'none' when it said it is on none, or null while nobody has read it. A scan that does not list it is not a "no": with one radio for Wi-Fi, the
    * hotspot and Bluetooth, a scan can miss networks, the printer's own among them.
    */
-  current: { ssid: string } | 'none' | null = null
+  current: { ssid: string } | 'unnamed' | 'none' | null = null
+  /** The Wi-Fi address the printer had when this page took it off its network: until it changes it says nothing. */
+  private leftAddress = ''
   /** The one more look a short list gets over a remote route, where nothing polls. */
   private secondLook: ReturnType<typeof setTimeout> | null = null
   private lookedTwice = false
@@ -685,6 +698,12 @@ export default class WifiManagerCard extends Vue {
     this.dropSecondLook()
   }
 
+  /** This page has just taken the printer off its network: what was known of it is old, its address too. */
+  private noteLeft () {
+    this.leftAddress = this.wifiIp
+    this.current = null
+  }
+
   private dropSecondLook () {
     if (this.secondLook) clearTimeout(this.secondLook)
     this.secondLook = null
@@ -692,19 +711,40 @@ export default class WifiManagerCard extends Vue {
 
   /** The name of the network the printer is on, from the scan or its own word; '' when it is on none or it isn't known. */
   get currentName (): string {
-    return this.connectedNetwork?.ssid ?? (this.current && this.current !== 'none' ? this.current.ssid : '')
+    return this.connectedNetwork?.ssid ?? (this.current && typeof this.current === 'object' ? this.current.ssid : '')
+  }
+
+  /**
+   * What is known of where the printer is. MuonOS can leave a network out of its lists, so "on none of the ones listed"
+   * is not "on none": a Wi-Fi address, or a device that says it is connected, outweighs the lists.
+   */
+  get place (): 'named' | 'unnamed' | 'none' | null {
+    if (this.currentName) return 'named'
+    if (this.current === 'unnamed' || (this.wifiIp && this.wifiIp !== this.leftAddress)) return 'unnamed'
+    return this.current === 'none' ? 'none' : null
+  }
+
+  get onWifi (): boolean {
+    return this.place === 'named' || this.place === 'unnamed'
+  }
+
+  /** The printer by its short name, to begin a sentence with. */
+  get printerWord (): string {
+    const name = shownPrinterName(this.printerLabel)
+    return name === 'the printer' ? 'The printer' : name
   }
 
   /** What stands in for a network's name: only a printer that said "none" is said to be on none. */
   get currentText (): string {
-    if (this.current === 'none') return 'Not on a Wi-Fi network'
-    return this.reading ? 'Checking which network the printer is on…' : "Couldn't read which network the printer is on"
+    if (this.place === 'none') return 'Not on a Wi-Fi network'
+    const printer = shownPrinterName(this.printerLabel)
+    return this.reading ? `Checking which network ${printer} is on…` : `Couldn't read which network ${printer} is on`
   }
 
   get pillText (): string {
     if (this.powered === false) return 'Off'
-    if (this.currentName) return 'Online'
-    return this.current === 'none' ? 'Not connected' : this.reading ? 'Checking' : 'Not known'
+    if (this.onWifi) return 'Online'
+    return this.place === 'none' ? 'Not connected' : this.reading ? 'Checking' : 'Not known'
   }
 
   /** The first answers are still on their way. */
@@ -825,7 +865,7 @@ export default class WifiManagerCard extends Vue {
   private async readDevicePower () {
     const { data } = await this.aux(() => this.auxApi.wifi.wifiStatusWifiDeviceStatusGet({ timeout: 10000 }))
     if (typeof data?.state !== 'string') return null
-    if (data.state === 'connected' && data.connection) this.current = { ssid: data.connection }
+    if (data.state === 'connected') this.current = data.connection ? { ssid: data.connection } : 'unnamed'
     else if (data.state === 'disconnected') this.current = 'none'
     return data.state === 'connected' || !data.user_disconnected
   }
@@ -948,19 +988,20 @@ export default class WifiManagerCard extends Vue {
   fetching: boolean = false
 
   // Fetch and mark known SSIDs
-  async fetchDevices (force = false) {
+  async fetchDevices (force = false, second = false) {
     const revision = this.revision
     const onPrinter = this.onPrinterNow()
     if (this.powered === false || this.toggling || this.fetching || this.locked || this.joining || this.joinCheck?.phase === 'checking') return
     this.fetching = true
     // A poll after a failure leaves what is said alone, so it neither flickers nor is read out again.
     if (force) this.scanState = 'loading'
+    if (force) this.dropSecondLook()
     try {
       const scan = () => this.aux(() => withDeadline(this.auxApi.wifi.wifiScanWifiScanGet(true, force ? { params: { force: true } } : undefined), this.remote ? SCAN_DEADLINE_MS : LAN_SCAN_DEADLINE_MS), { delays: SCAN_BUSY_DELAYS_MS })
       const res = await (force ? scan() : readScan(this.nmcliPrinter, this.ownerForPrinter(), scan))
       if (!onPrinter() || revision !== this.revision) return
       if (force) this.wifiError = ''
-      this.takeScan(res.data ?? [])
+      this.takeScan(res.data ?? [], second)
       this.scanState = 'answered'
       // The rail's bottom line reads the same answer (KAN-9221): no second ask.
       const inUse = (res.data ?? []).find(n => n.in_use)
@@ -989,7 +1030,8 @@ export default class WifiManagerCard extends Vue {
       await this.updateKnownSsids()
       if (!onPrinter() || revision !== this.revision) return
       // A scan that missed the printer's own network is not "on none": only the printer's own word is (KAN-12957).
-      if (!this.remote && !inUse && this.current !== null) setWifiCurrent(this.currentName)
+      if (this.remote || inUse) { /* said above, or not asked for here */ } else if (this.place === 'unnamed') forgetWifiCurrent()
+      else if (this.place !== null) setWifiCurrent(this.currentName)
     } catch (e: any) {
       if (!onPrinter() || revision !== this.revision) return
       if (isBusy(e) || isDropped(e)) {
@@ -1014,18 +1056,17 @@ export default class WifiManagerCard extends Vue {
   }
 
   /** Puts a scan's networks on the page, and looks once more where nothing polls and the list can't be whole. */
-  private takeScan (found: DeviceWifi[]) {
-    const second = this.lookedTwice
+  private takeScan (found: DeviceWifi[], second: boolean) {
     const names = new Set(found.map(n => n.ssid))
-    // The second look adds to the first: each can miss what the other heard.
+    // The second look adds to the first: each can miss what the other heard. A search somebody asked for replaces both.
     this.wifi_available_networks = second
       ? [...found, ...this.wifi_available_networks.filter(n => !names.has(n.ssid)).map(n => ({ ...n, in_use: false }))]
       : found
     const inUse = found.find(n => n.in_use)
     if (inUse) this.current = { ssid: (inUse.ssid || '').trim() || HIDDEN_NAME }
-    if (!this.remote || second || (inUse && found.length > 2)) return
+    if (!this.remote || this.lookedTwice || (inUse && found.length > 2)) return
     this.lookedTwice = true
-    this.secondLook = setTimeout(() => { this.secondLook = null; this.fetchDevices() }, SECOND_LOOK_MS)
+    this.secondLook = setTimeout(() => { this.secondLook = null; this.fetchDevices(false, true) }, SECOND_LOOK_MS)
   }
 
   /**
@@ -1072,7 +1113,13 @@ export default class WifiManagerCard extends Vue {
         if (!onPrinter() || revision !== this.revision) return
         const saved = Array.isArray(res.data) ? res.data : []
         this.knownSsids = new Set(saved.map(p => (p.name || '').trim()))
+        const unnamed = this.current === 'unnamed'
         this.takeSaved(saved)
+        // A network left out of the lists: only the device itself can say that the printer has left it.
+        if (unnamed && this.current === 'none') {
+          this.current = 'unnamed'
+          if (!this.remote) await this.readDevicePower().catch((): null => null)
+        }
         return
       } catch (e: any) {
         if (!onPrinter() || revision !== this.revision || e?.response?.status !== 404) return // transient: keep what we know
@@ -1483,6 +1530,7 @@ export default class WifiManagerCard extends Vue {
     try {
       const resp = await this.aux(() => this.auxApi.wifi.wifiDisconnectWifiDisconnectPost())
       if (resp.status === 200) {
+        this.noteLeft()
         await this.fetchDevices()
       }
     } catch (err: any) {
@@ -1538,7 +1586,7 @@ export default class WifiManagerCard extends Vue {
   }
 
   get hostname (): string {
-    return (this.$store.state.printer.printer.info?.hostname as string | undefined) ?? ''
+    return (this.$store.state?.printer?.printer?.info?.hostname as string | undefined) ?? ''
   }
 
   signalText (signal: number): string {
@@ -1589,6 +1637,7 @@ export default class WifiManagerCard extends Vue {
       await this.aux(() => this.auxApi.wifi.wifiForgetWifiForgetDelete(network.ssid))
       this.knownSsids.delete(network.ssid)
       this.testedSsids.delete(network.ssid)
+      if (network.in_use) this.noteLeft()
       await this.fetchDevices()
     } catch (e) {
       if (isDropped(e)) return

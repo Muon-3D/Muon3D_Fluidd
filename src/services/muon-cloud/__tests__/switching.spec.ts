@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import type { InstanceConfig } from '@/store/config/types'
+import { checkingRightsFor } from '@/services/muon-ble/granted-role'
 
 // activate.ts pulls in the store, Fluidd's init and the Iroh transport at
 // import. Each is replaced by something the test can hold back.
@@ -26,7 +27,7 @@ const ble = vi.hoisted(() => ({
 }))
 vi.mock('@/services/muon-ble/link', () => ble)
 
-const { activateCloudPrinter, activateLocalPrinter, activationState, LOAD_WAIT_MS, REMOTE_OPEN_TIMEOUT_MS, RemoteOpenTimeout, SwitchSuperseded } = await import('../activate')
+const { cancelActivation, activateCloudPrinter, activateLocalPrinter, activationState, LOAD_WAIT_MS, REMOTE_OPEN_TIMEOUT_MS, RemoteOpenTimeout, SwitchSuperseded } = await import('../activate')
 
 const walnut: InstanceConfig = {
   name: 'Walnut · 8987',
@@ -56,6 +57,56 @@ beforeEach(() => {
   ble.wantsBluetoothFor.mockReturnValue(false)
   ;(Vue as any).$socket = socket
   ;(Vue as any).$httpClient = {}
+})
+
+// KAN-12957: a printer over Bluetooth is asked what this person may do there for as long as it is the one being opened.
+describe('asking a printer ends when the person leaves it', () => {
+  /** Starting: it lets the page in and does not know its level. */
+  const starting = () => ({ ...transport(), fetch: vi.fn(async (path: string) => new Response('{}', { status: path === '/server/info' ? 200 : 503 })) })
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    ble.wantsBluetoothFor.mockImplementation(id => id === 'maple')
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  const quiet = async (maple: ReturnType<typeof starting>) => {
+    await vi.advanceTimersByTimeAsync(LOAD_WAIT_MS + 100)
+    const asked = maple.fetch.mock.calls.length
+    expect(checkingRightsFor('maple')).toBe(false)
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(maple.fetch.mock.calls.length).toBe(asked)
+  }
+
+  it('by Cancel, while it loads', async () => {
+    const maple = starting()
+    cloud.borrowCloudPrinter.mockResolvedValue(maple)
+    init.appInit.mockReturnValue(new Promise(() => {}))
+    const opening = activateCloudPrinter('maple').catch(e => e)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(checkingRightsFor('maple')).toBe(true)
+    expect(maple.fetch.mock.calls.length).toBeGreaterThan(2)
+    cancelActivation()
+    expect(checkingRightsFor('maple')).toBe(false)
+    await quiet(maple)
+    await vi.advanceTimersByTimeAsync(REMOTE_OPEN_TIMEOUT_MS)
+    await opening
+  })
+
+  it('by opening another printer, while this one still waits its turn', async () => {
+    const maple = starting()
+    init.appInit.mockReturnValue(new Promise(() => {}))
+    cloud.borrowCloudPrinter.mockResolvedValueOnce(transport()).mockResolvedValueOnce(maple).mockResolvedValue(transport())
+    const first = activateCloudPrinter('walnut').catch(e => e)
+    await vi.advanceTimersByTimeAsync(100)
+    const second = activateCloudPrinter('maple').catch(e => e)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(checkingRightsFor('maple')).toBe(true)
+    const third = activateCloudPrinter('boxwood').catch(e => e)
+    await quiet(maple)
+    expect(await second).toBeInstanceOf(SwitchSuperseded)
+    await Promise.all([first, third])
+  })
 })
 
 describe('switching printers', () => {

@@ -18,7 +18,7 @@
 import Vue, { shallowRef } from 'vue'
 import { onEndpointReplacing, relaySessionUp, relaySessionUpSince } from '@/services/muon-cloud/endpoint-hooks'
 import { ConnectTiming } from './timing'
-import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold } from './nearby'
+import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold, saidTaken } from './nearby'
 import {
   decodeInfo,
   displayName,
@@ -142,21 +142,28 @@ export function gattWentDown (error: unknown, gatt: { connected?: boolean }): bo
   return e?.name === 'NetworkError' || /disconnected|\(re\)connect/i.test(e?.message ?? '')
 }
 
+/** The printer by its short name, as its Bluetooth name gives it; for a message. */
+const calledBy = (device: BleDevice): string => displayName(device.name)?.split(' · ')[0] ?? 'the printer'
+
 /**
- * Another device holds the printer's one Bluetooth place (KAN-12957). The printer serves one at a time: it lets a second
- * one connect and read `INFO`, and hangs up on the first thing it writes (Iroh_BLE's compatibility mode; KAN-6090 is
- * several at once). So a printer that answered `INFO` and then dropped the link before `HELLO`, twice, is near, on, and
- * taken. An advertisement can say so too, where the browser passes those on; most don't.
+ * The printer hung up between its `INFO` and its `HELLO`, twice (KAN-12957). It serves one device at a time: it lets a
+ * second one connect and read `INFO`, and hangs up on the first thing it writes (Iroh_BLE's compatibility mode; KAN-6090
+ * is several at once). A weak radio can look the same, so only a printer whose advertisement said it is taken (`said`,
+ * where the browser passes those on) is called taken; else that is named as what it may be.
  */
-export class BluetoothTaken extends Error {
-  readonly kind = 'bluetooth-taken'
-  constructor (device: string | null | undefined) {
-    super(`Another device is connected to ${displayName(device)?.split(' · ')[0] ?? 'the printer'} over Bluetooth, and only one can be at a time. Disconnect it there, then try again.`)
-    this.name = 'BluetoothTaken'
+export class BluetoothHungUp extends Error {
+  readonly kind = 'bluetooth-hung-up'
+  readonly said: boolean
+  constructor (printer: string, said: boolean) {
+    super(said
+      ? `Another device is connected to ${printer} over Bluetooth, and only one can be at a time. Disconnect it there, then try again.`
+      : `The Bluetooth connection to ${printer} dropped. Another device may be connected to it, and only one can be at a time. Check that, then try again.`)
+    this.name = 'BluetoothHungUp'
+    this.said = said
   }
 }
 
-export const bluetoothTaken = (error: unknown): boolean => (error as { kind?: unknown } | null)?.kind === 'bluetooth-taken'
+export const bluetoothHungUp = (error: unknown): error is BluetoothHungUp => (error as { kind?: unknown } | null)?.kind === 'bluetooth-hung-up'
 
 /**
  * The printer is near and its radio answers, but its program does not finish the handshake (KAN-12957): it is still
@@ -164,11 +171,16 @@ export const bluetoothTaken = (error: unknown): boolean => (error as { kind?: un
  */
 export class PrinterNotReady extends Error {
   readonly kind = 'bluetooth-not-ready'
+  /** What went wrong, for the log. */
+  readonly detail: string
+  constructor (printer: string, detail: string) {
+    super(`${printer === 'the printer' ? 'The printer' : printer} is near, but it isn't answering yet. It may still be starting. Wait a minute, then try again.`)
+    this.name = 'PrinterNotReady'
+    this.detail = detail
+  }
 }
 
-export const NOT_READY_MESSAGE = "The printer is near, but it isn't answering yet. It may still be starting. Wait a minute, then try again."
-
-export const printerNotReady = (error: unknown): boolean => (error as { kind?: unknown } | null)?.kind === 'bluetooth-not-ready'
+export const printerNotReady = (error: unknown): error is PrinterNotReady => (error as { kind?: unknown } | null)?.kind === 'bluetooth-not-ready'
 
 /** The printer hung up between its `INFO` and its `HELLO`: taken, or a weak radio. The next try tells the two apart. */
 class DroppedBeforeHello extends Error {
@@ -232,7 +244,7 @@ export async function openBleLink (
     try {
       return await openLinkOnce(endpoint, device, options)
     } catch (again) {
-      throw again instanceof DroppedBeforeHello ? new BluetoothTaken(device.name) : again
+      throw again instanceof DroppedBeforeHello ? new BluetoothHungUp(calledBy(device), saidTaken(device)) : again
     }
   }
 }
@@ -479,7 +491,7 @@ async function openLinkOnce (
     // dropGatt frees the device for another attempt.
     dropGatt()
     if (turnedAway) throw new DroppedBeforeHello()
-    throw notReady ? new PrinterNotReady((error as Error)?.message ?? String(error)) : error
+    throw notReady ? new PrinterNotReady(calledBy(device), (error as Error)?.message ?? String(error)) : error
   }
 }
 

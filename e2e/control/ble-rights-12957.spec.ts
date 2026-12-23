@@ -77,7 +77,7 @@ test('closing the printer takes the rights at once, opening it brings them back,
   expect(await connects(page)).toBe(before)
 })
 
-test('a printer another device is connected to: says that, by its name, and not to come closer', async ({ page }) => {
+test('a printer that hangs up because another device holds it: says so by its name, and not to come closer', async ({ page }) => {
   await useNearbyPrinters(page, MAPLE_NEW, { advertise: true })
   await page.addInitScript(() => { (window as any).__e2ePair.taken = true })
   await page.goto('/')
@@ -86,8 +86,8 @@ test('a printer another device is connected to: says that, by its name, and not 
   await page.getByTestId('found-set-up').click()
   const failed = page.getByTestId('setup-ble-failed')
   await expect(failed).toBeVisible({ timeout: 30_000 })
-  await expect(failed).toContainText('Maple is connected to another device')
-  await expect(failed).toContainText('Only one device at a time')
+  await expect(failed).toContainText('The Bluetooth connection to Maple dropped')
+  await expect(failed).toContainText('Another device may be connected to Maple')
   await expect(failed).not.toContainText('closer')
 })
 

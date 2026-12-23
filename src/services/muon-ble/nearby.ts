@@ -158,6 +158,11 @@ export function holdBluetooth (device: BleDevice, fields: { endpointId?: string 
   return p
 }
 
+/** Whether the printer's own latest advertisement said that another device holds its one Bluetooth place. */
+export function saidTaken (device: BleDevice): boolean {
+  return nearbyState.printers.find(x => x.deviceId === device.id)?.advert?.busy === true
+}
+
 /** The link to `device` dropped, or failed to come up: it is no longer claimed as reachable until it is heard again. */
 export function dropBluetoothHold (device: BleDevice) {
   const p = nearbyState.printers.find(x => x.deviceId === device.id)

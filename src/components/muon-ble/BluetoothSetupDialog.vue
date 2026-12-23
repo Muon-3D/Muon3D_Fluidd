@@ -111,7 +111,7 @@
         flat
         :title="failure === 'set-up' ? `${shortName} is set up already` : failure === 'unsupported'
           ? `This page can't set printers up over Bluetooth yet` : failure === 'busy' ? `${shortName} is connected to another device`
-            : failure === 'not-ready' ? `${shortName} isn't ready yet` : `Couldn't reach ${shortName}`"
+            : failure === 'dropped' ? `The Bluetooth connection to ${shortName} dropped` : failure === 'not-ready' ? `${shortName} isn't ready yet` : `Couldn't reach ${shortName}`"
       >
         <p class="muon-ble-setup__body">
           <template v-if="failure === 'set-up'">
@@ -125,6 +125,10 @@
           <template v-else-if="failure === 'busy'">
             Only one device at a time can use {{ shortName }}'s Bluetooth. Disconnect the other one, then
             try again, or use {{ shortName }}'s Wi-Fi instead.
+          </template>
+          <template v-else-if="failure === 'dropped'">
+            Another device may be connected to {{ shortName }}: only one at a time can use its Bluetooth.
+            Check that, then try again, or use {{ shortName }}'s Wi-Fi instead.
           </template>
           <template v-else-if="failure === 'not-ready'">
             {{ shortName }} is near, but it isn't answering yet. It may still be starting. Wait a minute,
