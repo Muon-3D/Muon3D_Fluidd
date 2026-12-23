@@ -50,6 +50,8 @@ export interface NearbyPrinter {
   held?: boolean;
   /** The latest advertisement's flags; `null` when the browser gave none. */
   advert: BleAdvert | null;
+  /** When that advertisement was heard. */
+  advertAt?: number;
   heardAt: number;
 }
 
@@ -134,6 +136,8 @@ function upsert (device: BleDevice, fields: { localName?: string | null, endpoin
   if (fields.endpointId !== undefined) p.endpointId = fields.endpointId
   if (fields.advert !== undefined && fields.advert !== null) {
     p.advert = fields.advert
+    // To the second, as `heardAt` is below.
+    if (Date.now() - (p.advertAt ?? 0) >= 1000) p.advertAt = Date.now()
     // A factory reset gives the printer a new key: the remembered id is stale.
     if (p.endpointId && !p.endpointId.startsWith(fields.advert.endpointPrefix)) p.endpointId = null
   }
@@ -158,9 +162,13 @@ export function holdBluetooth (device: BleDevice, fields: { endpointId?: string 
   return p
 }
 
-/** Whether the printer's own latest advertisement said that another device holds its one Bluetooth place. */
+/**
+ * Whether the printer's own advertisement, heard in the last {@link NEARBY_FRESH_MS}, said that another device holds
+ * its one Bluetooth place. An older one says nothing about now (KAN-13036).
+ */
 export function saidTaken (device: BleDevice): boolean {
-  return nearbyState.printers.find(x => x.deviceId === device.id)?.advert?.busy === true
+  const p = nearbyState.printers.find(x => x.deviceId === device.id)
+  return p?.advert?.busy === true && Date.now() - (p.advertAt ?? 0) <= NEARBY_FRESH_MS
 }
 
 /** The link to `device` dropped, or failed to come up: it is no longer claimed as reachable until it is heard again. */

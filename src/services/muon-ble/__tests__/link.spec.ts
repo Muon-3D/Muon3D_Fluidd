@@ -82,7 +82,7 @@ describe('openBleLink', () => {
 
   it('says another device is connected only when the printer itself said so', async () => {
     const printer = fakePrinter({ taken: true, name: 'muon-m1-maple-e5ca' })
-    nearbyState.printers.push({ deviceId: printer.device.id, device: printer.device, localName: '', display: '', endpointId: EID, advert: { unclaimed: false, busy: true, endpointPrefix: EID.slice(0, 16) }, heardAt: 0 } as any)
+    nearbyState.printers.push({ deviceId: printer.device.id, device: printer.device, localName: '', display: '', endpointId: EID, advert: { unclaimed: false, busy: true, endpointPrefix: EID.slice(0, 16) }, advertAt: Date.now(), heardAt: 0 } as any)
     try {
       const { endpoint } = fakeEndpoint()
       const refused = await openBleLink(endpoint, printer.device, { takenRetryMs: 1 }).catch(e => e)
