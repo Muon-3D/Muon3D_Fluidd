@@ -209,11 +209,12 @@
 </template>
 
 <script lang="ts">
+import { stillLinked } from '@/services/muon-cloud/just-unlinked'
 import { Component, Prop, VModel, Vue, Watch } from 'vue-property-decorator'
 import { cloudApi } from '@/services/muon-cloud/api'
 import { codeDeadlineMs, codeExpiryLine, codeSecondsLeft, groupLinkCode, LINK_CODE_LENGTH, normalizeLinkCode } from '@/services/muon-cloud/link-code'
 import { deletionState } from '@/services/muon-cloud/deletion'
-import { cloudState, refreshPrinters, wasJustUnlinked } from '@/services/muon-cloud/state'
+import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
 import {
@@ -333,7 +334,7 @@ export default class LinkPrinterDialog extends Vue {
     for (const c of discoveryState.cloud) {
       const mine = cloudState.printers.some(p => p.id === c.printerId)
       // Just unlinked here: the service's nearby list still says linked for a moment (KAN-12443).
-      const linked = c.linked && !wasJustUnlinked(c.printerId)
+      const linked = stillLinked(c.printerId, c.linked)
       out.push({
         key: c.printerId,
         name: c.name,
@@ -346,7 +347,7 @@ export default class LinkPrinterDialog extends Vue {
     }
     for (const l of discoveryState.found) {
       if (discoveryState.cloud.some(c => sameNamedPrinter(c.name, l.name))) continue
-      const { canShow, note } = lanLinkAvailability(l.link)
+      const { canShow, note } = lanLinkAvailability(l.link, l.endpointId, cloudState.account?.email)
       out.push({ key: l.host, name: l.name, lan: l, canShow, note: `${l.host} · ${note}` })
     }
     if (!this.expectedPrinterId) return out

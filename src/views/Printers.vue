@@ -112,7 +112,7 @@
         @connect-bluetooth="onConnectOverBluetooth"
       />
       <printers-status-strip
-        v-if="page.counts.printers || page.found.length"
+        v-if="page.counts.printers"
         v-model="statusFilter"
         :items="statusStrip.items"
       />
@@ -266,7 +266,7 @@
           type="button"
           class="btn btn--sm"
           data-tid="find-printer-link"
-          @click="openFind()"
+          @click="openFindFrom"
         >
           Don't see your printer?
         </button>
@@ -454,6 +454,7 @@
 </template>
 
 <script lang="ts">
+import { namesAnotherAccount } from '@/services/muon-cloud/just-unlinked'
 import { visibleInterval } from '@/util/visible-interval'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
@@ -479,7 +480,7 @@ import {
 import {
   answeredLabel,
   buildStatusStrip,
-  matchesStatusFilter,
+  shownUnderFilter,
   parseViewQuery,
   stripCandidateTiles,
   viewToQuery,
@@ -870,7 +871,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
       ...card,
       connectionFacts: {
         ...card.connectionFacts,
-        linkedElsewhere: tile.entry.linkedTo === 'other' && printerLinkState(tile.entry) === 'linked_elsewhere',
+        linkedElsewhere: namesAnotherAccount(tile.entry),
         canPrefer: !!(tile.entry.cloud?.id ?? tile.entry.endpointId),
         canPair: !!(tile.entry.cloud?.id ?? tile.entry.endpointId ?? tile.entry.nearby?.advert),
         attempt: (busy ? this.openingRoute : null) ?? card.connectionFacts.attempt,
@@ -997,7 +998,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   matches (tile: PrinterTile): boolean {
-    return matchesStatusFilter(tile, this.statusFilter, this.statusStrip.finishingKeys, this.online)
+    return shownUnderFilter(tile, this.statusFilter, this.statusStrip.finishingKeys, this.online)
   }
 
   clearFilters () {
@@ -1196,6 +1197,10 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   @Watch('instanceDialogOpen')
   onInstanceDialogClosed (open: boolean) {
     if (!open) this.instanceInitialUrl = ''
+  }
+
+  openFindFrom (event: Event) {
+    this.openFind(event.currentTarget as HTMLElement)
   }
 
   openFind (trigger?: HTMLElement) {

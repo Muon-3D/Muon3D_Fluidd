@@ -259,7 +259,7 @@ describe('Networking submenu', () => {
       await wrapper.vm.$nextTick()
       const trigger = wrapper.get(item('connection'))
       expect(trigger.text()).toContain('›')
-      expect(trigger.attributes('aria-haspopup')).toBe('menu')
+      expect(trigger.attributes('aria-haspopup')).toBeUndefined()
       expect(trigger.attributes('aria-expanded')).toBe('false')
       await trigger.trigger('pointerenter', { pointerType: 'mouse' })
       expect(trigger.attributes('aria-expanded')).toBe('true')

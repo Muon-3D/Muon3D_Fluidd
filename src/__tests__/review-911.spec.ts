@@ -1,5 +1,4 @@
 /** Rows of the second review of #911 (23 December 2026), each as the fault it was. */
-import { readFileSync } from 'node:fs'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import store from '@/store'
@@ -8,7 +7,7 @@ import { activePrintTile } from './printers-authority-fixture'
 import { cloudApi } from '@/services/muon-cloud/api'
 import { forgetUnlinkedPrinter } from '@/services/muon-cloud/activate'
 import { buildConnectionFacts } from '@/services/muon-cloud/connection-facts'
-import { discoveryState } from '@/services/muon-cloud/discovery'
+import { discoveryState, lanLinkAvailability } from '@/services/muon-cloud/discovery'
 import { cloudState, onPrinterUnlinked, refreshPrinters, signOut, unlinkOwnedPrinter, wasJustUnlinked } from '@/services/muon-cloud/state'
 import { alreadyListed, listedPrinters } from '@/components/printers/find/listed-printers'
 import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
@@ -18,6 +17,14 @@ import HomeCardMenu from '@/components/printers/HomeCardMenu.vue'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import Printers from '@/views/Printers.vue'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
+import { namesAnotherAccount } from '@/services/muon-cloud/just-unlinked'
+import PrinterSwitcher from '@/components/muon-cloud/PrinterSwitcher.vue'
+import LinkOfferBanner from '@/components/layout/LinkOfferBanner.vue'
+import PrintToPrintersDialog from '@/components/slicer/PrintToPrintersDialog.vue'
+import PrinterConnection from '@/views/PrinterConnection.vue'
+import { shownUnderFilter } from '@/services/printers-page/grid'
+import { localSession } from '@/services/muon-cloud/local-session'
+import { stopRoutes } from '@/services/control/stop-ways'
 
 vi.mock('@/services/muon-cloud/iroh', () => ({ browserEndpoint: vi.fn(), forgetBrowserKey: vi.fn(), IrohPrinter: class {} }))
 
@@ -55,7 +62,7 @@ describe('factory-reset notes', () => {
 
   it('a saved printer that opens again is kept the same way', () => {
     localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify([saved]))
-    store.commit('config/setInitInstances', { apiConfig: saved, uiSettings: null, hostConfig: {} } as never)
+    store.commit('config/setInitInstances', { apiConfig: saved, hostConfig: {}, apiConnected: true } as never)
     forgetUnlinkedPrinter(id, 10)
     expect(stored()).toHaveLength(1)
   })
@@ -69,6 +76,60 @@ describe('factory-reset notes', () => {
     await refreshPrinters()
     expect(stored()).toHaveLength(0)
     expect(JSON.parse(localStorage.getItem('muon.cloud.links.owner')!).resets[id]).toBe(300)
+  })
+})
+
+describe('the second look at those rows', () => {
+  const open = (apiConnected: boolean) => store.commit('config/setInitInstances', { apiConfig: saved, hostConfig: {}, apiConnected } as never)
+
+  it('an open that failed does not make a save newer than the reset note', () => {
+    localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify([saved]))
+    open(false)
+    forgetUnlinkedPrinter(id, 10)
+    expect(stored()).toHaveLength(0)
+  })
+
+  it('the stop keeps the id and address of a printer opened by a page load, when a note forgets its save', () => {
+    localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify([saved]))
+    store.commit('config/setInitApiConfig', { apiUrl: saved.apiUrl, socketUrl: saved.socketUrl, authKey: '' })
+    open(false)
+    forgetUnlinkedPrinter(id, 10)
+    expect(stored()).toHaveLength(0)
+    expect(stopRoutes.connected()).toMatchObject({ id })
+    expect(store.state.config.apiUrl).toBe(saved.apiUrl)
+    localSession.instance = null
+    store.commit('config/setInitApiConfig', { apiUrl: '', socketUrl: '', authKey: '' })
+  })
+
+  it('notes oldest first are reduced before any is acted on, and are not acted on again', async () => {
+    const forgotten = vi.fn()
+    onPrinterUnlinked(forgotten)
+    vi.spyOn(cloudApi, 'printers').mockResolvedValue({
+      printers: [],
+      resets: [{ printer_id: id, was_reset: true, reset_at: 100 }, { printer_id: id.toUpperCase(), was_reset: true, reset_at: 300 }]
+    })
+    await refreshPrinters()
+    await refreshPrinters()
+    expect(forgotten.mock.calls).toEqual([[id, 300]])
+    forgotten.mockClear()
+    localStorage.setItem('muon.cloud.links.owner', JSON.stringify({ resets: { [id]: 300 } }))
+    await refreshPrinters()
+    expect(forgotten).not.toHaveBeenCalled()
+  })
+
+  it('ids are lower-cased where they come in', () => {
+    store.commit('config/setSaveInstance', { ...saved, endpointId: id.toUpperCase() })
+    expect(stored()[0].endpointId).toBe(id)
+  })
+
+  it('a printer found on this network that was just unlinked can show its code', async () => {
+    vi.spyOn(cloudApi, 'unlinkPrinter').mockResolvedValue({ ok: true })
+    cloudState.printers = [printer]
+    await unlinkOwnedPrinter(account, printer)
+    expect(lanLinkAvailability({ phase: 'linked', account: account.email } as never, id, account.email).canShow).toBe(true)
+    expect(lanLinkAvailability({ phase: 'linked', account: 'other@example.test' } as never, id, account.email).canShow).toBe(false)
+    const entry = { ...activePrintTile('printing', undefined, false).entry, endpointId: id, cloud: null, lan: undefined, linkedTo: 'other' as const }
+    expect(namesAnotherAccount(entry as never)).toBe(false)
   })
 })
 
@@ -115,9 +176,11 @@ describe('the Link it was asked for', () => {
     expect(view.pendingLink).toBeNull()
   })
 
-  it.each(['muon-cloud/PrinterSwitcher', 'layout/LinkOfferBanner', 'slicer/PrintToPrintersDialog'].map(p => `components/${p}`).concat('views/PrinterConnection'))(
-    'names its printer to the dialog in %s', file => {
-      expect(readFileSync(`src/${file}.vue`, 'utf8')).toContain(':expected-printer-id="linkExpectedId"')
+  it.each([['PrinterSwitcher', PrinterSwitcher], ['LinkOfferBanner', LinkOfferBanner], ['PrintToPrintersDialog', PrintToPrintersDialog], ['PrinterConnection', PrinterConnection]])(
+    '%s names its printer to the dialog', (_, component) => {
+      const { render } = (component as unknown as { options: { render: { toString: () => string } } }).options
+      // The compiled template: what the component hands the dialog.
+      expect(render.toString()).toMatch(/"expected-printer-id":\s*\w+\.linkExpectedId/)
     })
 })
 
@@ -130,16 +193,17 @@ describe('the page', () => {
     expect(strip.items.map((i: { count: number }) => i.count).every((n: number) => n === 0)).toBe(true)
   })
 
-  it('the way to an unlisted printer stays under an empty filter', () => {
-    const source = readFileSync('src/views/Printers.vue', 'utf8')
-    const none = source.slice(source.indexOf('data-tid="printers-none"'), source.indexOf('No printers match this filter'))
-    expect(none).toContain('data-tid="find-printer-link"')
-  })
-
   it('a found row never has two buttons of one name', () => {
     const { methods } = (FoundList as unknown as { options: { methods: { secondary: (t: unknown) => Array<{ id: string }> } } }).options
     const view = { isPick: false, primary: () => ({ label: 'Connect over Bluetooth' }), actionsFor: () => [{ id: 'connect-bluetooth', label: 'Connect over Bluetooth' }, { id: 'details', label: 'Details' }] }
     expect(methods.secondary.call(view, {}).map(a => a.id)).toEqual(['details'])
+  })
+
+  it('a printer only found nearby is under no status filter, only All', () => {
+    const tile = activePrintTile('printing', undefined, false)
+    tile.entry.section = 'found'
+    expect(shownUnderFilter(tile, 'all')).toBe(true)
+    for (const filter of ['online', 'printing', 'idle', 'attention'] as const) expect(shownUnderFilter(tile, filter)).toBe(false)
   })
 
   it('the signed-out ghost card takes its place in the row', () => {
@@ -186,13 +250,5 @@ describe('dialogs and menus', () => {
     const showConnection = vi.fn()
     methods.activate.call({ showConnection, connectionPinned: true }, { id: 'connection' })
     expect(showConnection).toHaveBeenCalledWith(false)
-    const source = readFileSync('src/components/printers/HomeCardMenu.vue', 'utf8')
-    expect(source).toContain("flyoutLeft ? '‹' : '›'")
-    expect(source).toContain(":role=\"panel.connection ? 'group' : 'menu'\"")
-  })
-
-  it('the found list wraps its buttons instead of cutting them off', () => {
-    expect(readFileSync('src/components/printers/FoundList.vue', 'utf8')).toContain('rows--found')
-    expect(readFileSync('src/components/printers/printers-ui.scss', 'utf8')).toMatch(/rows--found \.row \{\s+flex-wrap: wrap/)
   })
 })

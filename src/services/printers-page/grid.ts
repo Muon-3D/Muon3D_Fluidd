@@ -154,6 +154,15 @@ export function matchesStatusFilter (
   }
 }
 
+/**
+ * What the page shows under a status filter. A printer only found nearby is not yours: it is in none of the strip's
+ * counts, so under none of their filters.
+ */
+export function shownUnderFilter (tile: PrinterTile, filter: GridFilter, finishingKeys?: Set<string>, browserOnline = true): boolean {
+  if (filter !== 'all' && tile.entry.section === 'found') return false
+  return matchesStatusFilter(tile, filter, finishingKeys, browserOnline)
+}
+
 /** Collects every unique printer tile shown across a PrintersPage's sections for strip counting. */
 export function stripCandidateTiles ({ groups, offline, other, found }: Pick<PrintersPage, 'groups' | 'offline' | 'other' | 'found'>): PrinterTile[] {
   const seen = new Set<string>()

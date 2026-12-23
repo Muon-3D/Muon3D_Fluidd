@@ -36,9 +36,12 @@ export function alreadyListed (listed: ReturnType<typeof listedPrinters>, tile: 
     if (known.serial && candidate.serial) return known.serial === candidate.serial
     if (known.key === candidate.key) return true
     // Two names that differ are two printers, whatever address one of them had before.
-    const names = (hosts: string[]) => hosts.filter(h => /[g-z]/.test(h))
+    const names = (hosts: string[]) => hosts.filter(h => !/^[\d.]+$|:/.test(h))
     const [mine, theirs] = [names(known.hosts), names(candidate.hosts)]
-    if (mine.length && theirs.length && !mine.some(h => theirs.includes(h))) return false
+    const shared = mine.some(h => theirs.includes(h))
+    if (mine.length && theirs.length && !shared) return false
+    // A printer that has an id says so: one found without it, at its address alone, is another.
+    if (known.id && !candidate.id && candidate.serial) return shared
     return known.hosts.some(h => candidate.hosts.includes(h))
   })
 }

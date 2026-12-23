@@ -365,7 +365,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrintersPage, PrinterTile, TileGroup } from '@/services/printers-page/model'
 import { layoutGroups } from '@/services/printers-page/group-layout'
-import { matchesStatusFilter, type GridFilter } from '@/services/printers-page/grid'
+import { shownUnderFilter, type GridFilter } from '@/services/printers-page/grid'
 import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
 import PrintersSection from './PrintersSection.vue'
 import PrinterTileCard from './PrinterTileCard.vue'
@@ -526,7 +526,7 @@ export default class PrinterTileGrid extends Vue {
   }
 
   matches (tile: PrinterTile): boolean {
-    return matchesStatusFilter(tile, this.filter, this.finishingKeys ?? undefined, this.browserOnline)
+    return shownUnderFilter(tile, this.filter, this.finishingKeys ?? undefined, this.browserOnline)
   }
 
   /** Each group's printers matching the status filter, worked out once per change rather than on every render. */

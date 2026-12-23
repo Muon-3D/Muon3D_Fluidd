@@ -4,6 +4,8 @@
  * Kept outside Vuex on purpose: Fluidd resets its whole store every time it
  * switches printer, and the account must survive the switch.
  */
+import { justUnlinked, wasJustUnlinked } from './just-unlinked'
+import { normalId } from './ids'
 import { visibleInterval } from '@/util/visible-interval'
 import Vue from 'vue'
 import {
@@ -536,9 +538,8 @@ function forgetPrinter (id: string, resetAt?: number) {
     if (cloudState.activePrinterId?.toLowerCase() === id.toLowerCase()) setActiveCloudPrinter(null)
   }
   // A reset note is processed again after a sign-out: it cannot tell a Bluetooth-only entry older than itself from a newer one.
-  const named = Object.keys(bluetoothOnly.names).filter(key => key.toLowerCase() === id.toLowerCase())
-  if (resetAt === undefined && named.length) {
-    for (const key of named) Vue.delete(bluetoothOnly.names, key)
+  if (resetAt === undefined && id in bluetoothOnly.names) {
+    Vue.delete(bluetoothOnly.names, id)
     saveBluetoothNames()
   }
   try {
@@ -551,15 +552,7 @@ function forgetPrinter (id: string, resetAt?: number) {
   }
 }
 
-/** Printers this browser just unlinked, with when. A LAN probe or advert can still say "linked to you" for a while. */
-const justUnlinked = Vue.observable<{ at: Record<string, number> }>({ at: {} })
-const JUST_UNLINKED_MS = 60_000
-
-/** Whether this browser unlinked the printer a moment ago and the account has not listed it since (reconciled by the next list). */
-export function wasJustUnlinked (id: string | null | undefined, now = Date.now()): boolean {
-  const at = id ? justUnlinked.at[id.toLowerCase()] : undefined
-  return at !== undefined && now - at < JUST_UNLINKED_MS
-}
+export { wasJustUnlinked }
 
 /** Signing out: what this browser just unlinked, and the leaving account's reset-note history, are not carried to the next sign-in. */
 function forgetUnlinkMemory (accountId?: string) {
@@ -604,15 +597,21 @@ function reconcileLinks (account: string, printers: CloudPrinter[], resets?: Pri
   // A reset note forgets only the saves older than itself; a save made after it is a new one.
   const newNotes = new Map<string, number>()
   // A manual DELETE has no new reset list. Preserve the notes already handled.
-  const seen: Record<string, number> = resets ? {} : previous?.resets ?? {}
+  const handled: Record<string, number> = {}
+  for (const [id, at] of Object.entries(previous?.resets ?? {})) handled[normalId(id)] = Math.max(at, handled[normalId(id)] ?? 0)
+  // One printer may have several notes, in any order: each is settled to its newest before anything is forgotten.
+  const newest: Record<string, number> = {}
   for (const note of resets ?? []) {
     if (note?.was_reset !== true || typeof note.printer_id !== 'string' || !note.printer_id) continue
-    const { printer_id: id, reset_at: at } = note
+    const at = note.reset_at
     if (!Number.isSafeInteger(at) || at <= 0) continue
-    // One printer may have several notes, in any order: only the newest counts.
-    const newest = Math.max(at, seen[id] ?? 0)
-    seen[id] = newest
-    if (previous?.resets?.[id] !== newest) newNotes.set(id, newest)
+    const id = normalId(note.printer_id)
+    newest[id] = Math.max(at, newest[id] ?? 0)
+  }
+  const seen: Record<string, number> = resets ? {} : handled
+  for (const [id, at] of Object.entries(newest)) {
+    seen[id] = Math.max(at, handled[id] ?? 0)
+    if (at > (handled[id] ?? 0)) newNotes.set(id, at)
   }
   let cleared = true
   for (const id of new Set([...ended, ...newNotes.keys()])) {
@@ -1224,7 +1223,7 @@ function loadBluetoothOnly (): Record<string, string> {
   try {
     const parsed = JSON.parse(localStorage.getItem(BLUETOOTH_ONLY_STORAGE) ?? '{}')
     if (!parsed || typeof parsed !== 'object') return {}
-    return Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === 'string')) as Record<string, string>
+    return Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === 'string').map(([k, v]) => [normalId(k), v])) as Record<string, string>
   } catch {
     return {}
   }

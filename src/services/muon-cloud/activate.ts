@@ -724,6 +724,9 @@ export function forgetUnlinkedPrinter (id: string, resetAt?: number) {
   const saved = config.instances.filter(i => matches(i) && older(i))
   if (resetAt !== undefined) {
     // A reset note may forget the saved entry, never a session that is working now (the emergency stop depends on it).
+    // Opened by a page load, only the saved entry knows who is connected: keep that for the emergency stop.
+    const connected = saved.find(i => i.apiUrl === config.apiUrl && i.active) ?? saved.find(i => i.apiUrl === config.apiUrl)
+    if (connected && !localSession.instance) localSession.instance = { ...connected, active: true }
     for (const instance of saved) {
       cancelNearbyRetry(slugForInstance(instance))
       store.commit('config/setRemoveInstance', instance)
