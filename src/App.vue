@@ -187,6 +187,7 @@ import { installStarted, printerLost, updateWatch, watchUpdates } from '@/servic
 import { updateHttp } from '@/services/updates/route'
 import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent, type QueuedInstall } from '@/services/updates/after-print'
 import { afterPrintWait, createAfterPrintRunner } from '@/services/updates/after-print-run'
+import { onlyWhileOpen, openConnectionKey } from '@/services/updates/watched-printer'
 import { SocketActions } from '@/api/socketActions'
 import { bannerVisible, offlineScreen, type AuxUpdateStatus } from '@/services/updates/model'
 import { printerNameParts, shownPrinterName } from '@/util/printer-name'
@@ -451,17 +452,37 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   watchPrinterUpdates () {
+    this.watchedConnection = this.openConnection
     watchUpdates(activeSlug() ?? String(this.$store.state.config.apiUrl ?? ''), url => this.updates.get(url, { validateStatus: () => true }))
   }
 
-  /** The printer's update routes, by whichever way this page reaches it. */
+  /**
+   * The printer's update routes, by whichever way this page reaches it. Built on watchedHttp, not on the page's client:
+   * each call is checked against the printer that is really connected before it is sent (KAN-13153), over Bluetooth and
+   * Muon3D as over a plain address.
+   */
   get updates () {
-    return updateHttp(this.$httpClient, this.$store.state.config.apiUrl, this.displayName)
+    return updateHttp(this.watchedHttp, this.$store.state.config.apiUrl, this.displayName)
   }
+
+  /** The connection the update watch was started on. The watch moves only on a printer's own page, the connection anywhere (KAN-13153). */
+  watchedConnection = ''
+
+  get openConnection (): string {
+    return openConnectionKey(this.$store.state.config.apiUrl)
+  }
+
+  /** Whether the printer whose updates are watched is the one connected now. */
+  watchedIsOpen (): boolean {
+    return !!this.watchedConnection && this.watchedConnection === this.openConnection
+  }
+
+  /** Fluidd's own HTTP client, for the watched printer only: with another printer connected, nothing is sent. */
+  watchedHttp = onlyWhileOpen(() => this.$httpClient, () => this.watchedIsOpen())
 
   /** "Install after this print": what it waits on. */
   get afterPrintKey (): string {
-    return [updateWatch.printer, this.printerState, updateWatch.status?.target_version ?? '', afterPrint.printer, afterPrint.queued?.at ?? '', this.nozzleHot].join('|')
+    return [updateWatch.printer, this.printerState, updateWatch.status?.target_version ?? '', afterPrint.printer, afterPrint.queued?.at ?? '', this.nozzleHot, this.openConnection].join('|')
   }
 
   /** The hotend is still too hot to leave to a restart. */
@@ -470,16 +491,13 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return needsCooling(typeof heater?.temperature === 'number' ? heater.temperature : null)
   }
 
-  /** Which printer is open, by its slug, its address and its Muon3D id. */
-  get openPrinterKey (): string {
-    return `${activeSlug() ?? ''}|${this.$store.state.config.apiUrl}|${cloudState.activePrinterId ?? ''}`
-  }
-
   asking = false
 
   @Watch('afterPrintKey')
   onAfterPrint () {
     if (!updateWatch.printer || !updateWatch.answered) return
+    // Another printer is connected: its print, its version and its address say nothing of the one this waits for. The queue is kept.
+    if (!this.watchedIsOpen()) return
     const queued = loadAfterPrint(updateWatch.printer)
     if (!queued) return
     const due = afterPrintDue(queued, this.printerState, updateWatch.status, Date.now(), { hot: this.nozzleHot })
@@ -499,7 +517,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   async askAfterPrint (queued: QueuedInstall) {
     if (this.asking) return
     this.asking = true
-    const key = this.openPrinterKey
+    const key = this.openConnection
     const name = this.displayName
     try {
       const yes = await this.$confirm(`You asked for it to install after a print. Install the update on ${name} now?`, {
@@ -513,7 +531,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
         return
       }
       // The answer is only for the printer that was asked about: a shortcut or Back may have opened another meanwhile.
-      if (this.openPrinterKey !== key) {
+      if (this.openConnection !== key || !this.watchedIsOpen()) {
         EventBus.bus.$emit('flashMessage', { text: `Not sent: another printer was opened. Start the update on ${name} from Software.`, type: 'warning', open: true, timeout: 15000 })
         return
       }
@@ -534,7 +552,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       if (r.status !== 200 || !r.data || typeof r.data !== 'object') return null
       return ('result' in r.data ? (r.data as { result: AuxUpdateStatus }).result : r.data) as AuxUpdateStatus
     },
-    fallback: () => SocketActions.machineUpdateClient(otaComponent(this.$store.state.version.version_info)),
+    fallback: () => { if (this.watchedIsOpen()) SocketActions.machineUpdateClient(otaComponent(this.$store.state.version.version_info)) },
     started: (from, to) => installStarted(from, to),
     notify: (text, type) => EventBus.bus.$emit('flashMessage', { text, type, open: true, timeout: type === 'warning' ? 60000 : 15000 })
   })

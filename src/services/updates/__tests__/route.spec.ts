@@ -1,3 +1,5 @@
+import { onlyWhileOpen, openConnectionKey } from '../watched-printer'
+import { cloudState } from '@/services/muon-cloud/state'
 import { describe, expect, it, vi } from 'vitest'
 import { MANAGED_API_URL, WT_API_URL } from '@/services/muon-cloud/origin'
 import { linkUpdateUrl, notOfferedLine, routeOf, updateHttp, updateWayOf } from '../route'
@@ -164,5 +166,26 @@ describe('the three problems stay apart over Bluetooth and Muon3D', () => {
   it('the lines', () => {
     expect(notOfferedLine('history', 'version', 'Hazel')).toBe('The full update history needs a newer version on Hazel.')
     expect(notOfferedLine('auto_install', 'version', 'Hazel')).toBe('Automatic updates need a newer version on Hazel.')
+  })
+
+  describe('queued on A, connected to B, over the managed address (KAN-13153)', () => {
+    const MANAGED = 'https://muon-cloud.invalid'
+    const run = async (guarded: boolean) => {
+      cloudState.activePrinterId = 'printer-a'
+      const client = { get: vi.fn(async () => ({ status: 200 })), post: vi.fn(async () => ({ status: 200 })) }
+      const watched = openConnectionKey(MANAGED)
+      const base = guarded ? onlyWhileOpen(() => client, () => openConnectionKey(MANAGED) === watched) : client
+      const http = updateHttp(base, MANAGED, 'Walnut')
+      cloudState.activePrinterId = 'printer-b' // the same placeholder address, another printer
+      await http.post('/server/aux/update/install', {}).catch(() => undefined)
+      cloudState.activePrinterId = null
+      return client.post.mock.calls.filter(c => c[0] === '/muon-link/update/install').length
+    }
+    it('sends nothing on /muon-link/update/install', async () => {
+      expect(await run(true)).toBe(0)
+    })
+    it('would send it to B on the page client without the check', async () => {
+      expect(await run(false)).toBe(1)
+    })
   })
 })
