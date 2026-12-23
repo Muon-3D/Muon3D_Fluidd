@@ -84,21 +84,21 @@ describe('connectForSetup', () => {
     const refused = Object.assign(new Error('the printer refused this key: no live authorisation'), { kind: 'refused', code: 0x040a })
     const gateway = session(200, {}, { fetch: vi.fn(async () => { throw refused }) })
     const { options } = endpointWith(async () => gateway.printer)
-    expect(await connectForSetup(nearby(printer.device), options)).toEqual({ ok: false, reason: 'set-up', message: 'Walnut · 8987 is set up already.' })
+    expect(await connectForSetup(nearby(printer.device), options)).toEqual({ ok: false, reason: 'set-up', message: 'Walnut is set up already.' })
     expect(gateway.printer.close).toHaveBeenCalledOnce()
     expect(printer.calls[printer.calls.length - 1]).toBe('disconnect')
   })
 
   it('knows a set-up printer from its state too', async () => {
     const { options } = endpointWith(async () => session(200, { result: completeState }).printer)
-    expect(await connectForSetup(nearby(fakePrinter().device), options)).toEqual({ ok: false, reason: 'set-up', message: 'Walnut · 8987 is set up already.' })
+    expect(await connectForSetup(nearby(fakePrinter().device), options)).toEqual({ ok: false, reason: 'set-up', message: 'Walnut is set up already.' })
   })
 
   it.each([401, 403])('treats HTTP %i as the specific set-up refusal and hangs up', async status => {
     const printer = fakePrinter()
     const gateway = session(status, { error: 'refused' })
     const { options } = endpointWith(async () => gateway.printer)
-    expect(await connectForSetup(nearby(printer.device), options)).toEqual({ ok: false, reason: 'set-up', message: 'Walnut · 8987 is set up already.' })
+    expect(await connectForSetup(nearby(printer.device), options)).toEqual({ ok: false, reason: 'set-up', message: 'Walnut is set up already.' })
     expect(gateway.printer.close).toHaveBeenCalledOnce()
     expect(printer.calls[printer.calls.length - 1]).toBe('disconnect')
   })
@@ -114,7 +114,7 @@ describe('connectForSetup', () => {
     expect(await connectForSetup(nearby(printer.device), options)).toEqual({
       ok: false,
       reason: 'unreachable',
-      message: 'Walnut · 8987 answered, but not with its setup.'
+      message: 'Walnut answered, but not with its setup.'
     })
     expect(gateway.printer.close).toHaveBeenCalledOnce()
     expect(printer.calls[printer.calls.length - 1]).toBe('disconnect')
@@ -137,7 +137,7 @@ describe('connectForSetup', () => {
   it('calls anything else unreachable, and hangs up', async () => {
     const printer = fakePrinter()
     const { options } = endpointWith(async () => { throw Object.assign(new Error('lost'), { kind: 'lost' }) })
-    expect(await connectForSetup(nearby(printer.device), options)).toEqual({ ok: false, reason: 'unreachable', message: 'Walnut · 8987 stopped answering over Bluetooth.' })
+    expect(await connectForSetup(nearby(printer.device), options)).toEqual({ ok: false, reason: 'unreachable', message: 'Walnut stopped answering over Bluetooth.' })
     expect(printer.calls[printer.calls.length - 1]).toBe('disconnect')
   })
 

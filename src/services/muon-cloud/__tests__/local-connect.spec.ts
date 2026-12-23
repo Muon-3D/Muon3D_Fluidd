@@ -145,7 +145,7 @@ describe('activateLocalPrinter', () => {
     expect(await activateLocalPrinter(printer)).toBe(false)
     expect(init.appInit).not.toHaveBeenCalled()
     expect(socket.close).not.toHaveBeenCalled()
-    expect(activationState.error).toContain('Muon-boxwood-367a')
+    expect(activationState.error).toContain('Boxwood')
     expect(activationState.fallbackUrl).toBeNull()
   })
 
@@ -208,7 +208,7 @@ describe('activateLocalPrinter', () => {
     moonraker(false)
 
     expect(await activateLocalPrinter(printer)).toBe(false)
-    expect(activationState.error).toBe('Could not connect to Muon-boxwood-367a.')
+    expect(activationState.error).toBe('Could not connect to Boxwood.')
     expect(activationState.fallbackUrl).toBeNull()
   })
 
@@ -229,7 +229,7 @@ describe('activateLocalPrinter', () => {
     moonraker(false, true, false)
 
     expect(await activateLocalPrinter(printer)).toBe(false)
-    expect(activationState.error).toBe('Could not connect to Muon-boxwood-367a.')
+    expect(activationState.error).toBe('Could not connect to Boxwood.')
     expect(localSession.refused).toBeNull()
   })
 })
