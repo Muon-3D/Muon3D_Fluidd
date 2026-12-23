@@ -132,8 +132,10 @@ for (const origin of ['printer-served', 'hosted'] as const) {
             await expect(page.getByTestId('header-product')).toBeHidden()
           } else {
             await expect(page.getByTestId('header-product')).toHaveText('Control')
-            // KAN-9443: CONTROL is a little smaller than MUON3D (15 vs 18 px), in the same face, on the same baseline.
-            expect(product.size).toBe('15px')
+            // KAN-9443: CONTROL is a little smaller than MUON3D, in the same face, on the same baseline; 16 px as in the
+            // hosted lock-up, with its line between them (KAN-13411).
+            expect(product.size).toBe('16px')
+            await expect(page.locator('.app-header__brand-rule')).toBeVisible()
             expect(product.family).toBe(wordmark.family)
             expect(Math.abs(product.bottom - wordmark.bottom)).toBeLessThanOrEqual(1)
           }

@@ -56,8 +56,9 @@ function bar (computed: Record<string, unknown> = {}, hosted = false) {
 }
 
 describe('the top bar', () => {
-  it('uses the tinted background over the banner without a scroll condition (KAN-12451)', () => {
-    expect(barSource).toMatch(/\.muon-shell--banner &\s*\{[^}]*background-color: color-mix\(in srgb, var\(--m3d-bg\) 65%, transparent\)/)
+  it('is opaque on every page, the banner\'s too, without a scroll condition (KAN-13411, KAN-12451)', () => {
+    expect(barSource).toMatch(/\n {2}\.app-header \{[^}]*background-color: var\(--m3d-bg\) !important;/)
+    expect(barSource).not.toContain('muon-shell--banner')
     expect(barSource).not.toContain('muon-shell--scrolled')
   })
 

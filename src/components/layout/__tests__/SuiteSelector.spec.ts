@@ -2,6 +2,7 @@ import Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { cloudState } from '@/services/muon-cloud/state'
+import { stopState } from '@/services/control/emergency-stop'
 import SuiteSelector from '../SuiteSelector.vue'
 
 vi.mock('@/services/muon-cloud/state', async () => {
@@ -13,11 +14,11 @@ function signIn (staff_role: unknown) {
   cloudState.account = { id: 'a', staff_role } as typeof cloudState.account
 }
 
-function selector (path = '/') {
+function selector (path = '/', uploads: Array<{ complete: boolean, cancelled: boolean }> = []) {
   const push = vi.fn().mockResolvedValue(undefined)
   const wrapper = mount(SuiteSelector, {
     attachTo: document.body,
-    mocks: { $route: { path }, $router: { push } },
+    mocks: { $route: { path }, $router: { push }, $store: { state: { files: { uploads } } } },
     stubs: {
       FrameIcon: { props: ['name'], template: '<svg :data-icon="name" />' },
       SuiteQrCode: { props: ['value'], template: '<canvas :data-value="value" />' }
@@ -40,6 +41,7 @@ const state = vi.hoisted(() => ({ app: true }))
 
 afterEach(() => {
   cloudState.account = null
+  stopState.phase = 'idle'
   vi.unstubAllEnvs()
 })
 
@@ -53,12 +55,44 @@ describe('SuiteSelector', () => {
     await key('ArrowDown')
     const library = row('library')
     expect(document.activeElement).toBe(library.element)
-    expect(library.attributes()).toMatchObject({ href: 'https://library.muon3d.com/', target: '_blank', rel: 'noopener', 'aria-label': 'Library, opens in a new tab' })
+    expect(library.attributes()).toMatchObject({ href: 'https://library.muon3d.com/', 'aria-label': 'Library' })
+    expect(library.attributes('target')).toBeUndefined()
     await key('ArrowDown')
     expect(document.activeElement).toBe(row('slicer').element)
     expect(push).not.toHaveBeenCalled()
     await key('Escape')
     expect(document.activeElement).toBe(trigger.element)
+    wrapper.destroy()
+  })
+
+  it.each([['/', 'Control'], ['/slice', 'Slicer']])('at %s the bar names the product the menu ticks: %s', async (path, name) => {
+    const { wrapper, trigger, row } = selector(path)
+    expect(trigger.text()).toMatch(new RegExp(`^MUON3D\\s*${name}$`))
+    expect(trigger.attributes('aria-label')).toBe(`Muon3D ${name}: switch product`)
+    await trigger.trigger('click')
+    expect(row(name.toLowerCase()).attributes('aria-current')).toBe('page')
+    wrapper.destroy()
+  })
+
+  it('opens a new tab, and says so, while leaving would lose an upload or an unconfirmed stop', async () => {
+    const newTab = { target: '_blank', rel: 'noopener', 'aria-label': 'Library, opens in a new tab' }
+    const busy = selector('/', [{ complete: false, cancelled: false }])
+    await busy.trigger.trigger('click')
+    expect(busy.row('library').attributes()).toMatchObject(newTab)
+    busy.wrapper.destroy()
+
+    const { wrapper, trigger, row } = selector('/', [{ complete: true, cancelled: false }, { complete: false, cancelled: true }])
+    await trigger.trigger('click')
+    expect(row('library').attributes('target')).toBeUndefined()
+    // It changes under an open menu too.
+    for (const phase of ['sending', 'failed'] as const) {
+      stopState.phase = phase
+      await Vue.nextTick()
+      expect(row('library').attributes(), phase).toMatchObject(newTab)
+    }
+    stopState.phase = 'stopped'
+    await Vue.nextTick()
+    expect(row('library').attributes('target')).toBeUndefined()
     wrapper.destroy()
   })
 
@@ -98,13 +132,14 @@ describe('SuiteSelector', () => {
     signIn('admin')
     await Vue.nextTick()
     expect(ids()).toEqual([...regular, 'admin', 'fleet'])
-    expect(row('fleet').attributes()).toMatchObject({ href: 'https://fleet.muon3d.com/', target: '_blank', rel: 'noopener' })
+    expect(row('fleet').attributes()).toMatchObject({ href: 'https://fleet.muon3d.com/', 'aria-label': 'Fleet' })
+    expect(row('fleet').attributes('target')).toBeUndefined()
     signIn('moderator')
     await Vue.nextTick()
     expect(ids()).toEqual([...regular, 'admin'])
     await key('a')
     expect(document.activeElement).toBe(row('admin').element)
-    expect(row('admin').attributes()).toMatchObject({ href: 'https://admin.muon3d.com/today', target: '_blank', rel: 'noopener' })
+    expect(row('admin').attributes()).toMatchObject({ href: 'https://admin.muon3d.com/today', 'aria-label': 'Admin' })
     await row('admin').trigger('click')
     expect(push).not.toHaveBeenCalled()
     await trigger.trigger('click')

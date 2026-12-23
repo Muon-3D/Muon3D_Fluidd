@@ -30,6 +30,10 @@
           data-tid="header-wordmark"
         >MUON3D</span>
         <span
+          class="app-header__brand-rule"
+          aria-hidden="true"
+        />
+        <span
           class="app-header__product"
           data-tid="header-product"
         >Control</span>
@@ -83,6 +87,10 @@
           class="muon-wordmark"
           data-tid="header-wordmark"
         >MUON3D</span>
+        <span
+          class="app-header__brand-rule"
+          aria-hidden="true"
+        />
         <span
           class="app-header__product"
           data-tid="header-product"
@@ -636,11 +644,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 <style lang="scss" scoped>
   .app-header {
     border-bottom: 1px solid var(--m3d-border) !important;
+    // Opaque on every page, the banner's too: one colour for every Muon3D product's header (KAN-13411).
     background-color: var(--m3d-bg) !important;
-
-    .muon-shell--banner & {
-      background-color: color-mix(in srgb, var(--m3d-bg) 65%, transparent) !important;
-    }
 
     :deep(.v-toolbar__content) {
       gap: 12px;
@@ -865,15 +870,24 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
+  // The line between MUON3D and the product, as in the suite lock-up (SuiteSelector.vue).
+  .app-header__brand-rule {
+    flex: none;
+    width: 1.5px;
+    height: 13.9px;
+    margin: 0 10px 0 11px;
+    background: var(--m3d-text-muted);
+    opacity: 0.55;
+  }
+
   .app-header__product {
     // KAN-9262: CONTROL in caps, in the MUON3D brand font, accent teal.
     color: var(--m3d-accent-text);
     font-family: var(--m3d-font-display);
     text-transform: uppercase;
-    font-size: 15px; // KAN-9443: a little smaller than MUON3D (18px), on its baseline
+    font-size: 16px; // KAN-9443: a little smaller than MUON3D (18px), on its baseline; the suite lock-up's size (KAN-13411)
     letter-spacing: normal;
     line-height: 1;
-    margin-left: 8px;
     white-space: nowrap;
   }
 
@@ -882,6 +896,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     min-width: 0;
 
     // A phone's bar has no room for both beside five icons: MUON3D alone, at 18px.
+    .app-header__brand-rule,
     .app-header__product {
       display: none;
     }

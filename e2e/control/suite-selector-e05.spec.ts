@@ -242,7 +242,7 @@ test.describe('cloud', () => {
     )
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
     await expect(rows.first()).toBeFocused()
-    await expect(page.getByTestId('suite-item-library')).toHaveAccessibleName(/opens in a new tab$/)
+    await expect(page.getByTestId('suite-item-library')).toHaveAccessibleName('Library')
     const { width, scroll, client } = await menu(page).evaluate(el => ({
       width: el.offsetWidth, scroll: el.scrollWidth, client: el.clientWidth
     }))
@@ -271,21 +271,19 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeHidden()
   })
 
-  test('2.1b Library opens a new tab', async ({ page, context }) => {
+  test('2.1b Library opens in this tab', async ({ page, context }) => {
     await context.route('https://library.muon3d.com/**', route => route.fulfill({ contentType: 'text/html', body: '' }))
-    const current = page.url()
     await selector(page).click()
-    const popup = page.waitForEvent('popup')
     await page.getByTestId('suite-item-library').click()
-    await expect(await popup).toHaveURL(/^https:\/\/library\.muon3d\.com\/?$/)
-    await expect(page).toHaveURL(current)
-    await expect(menu(page)).toBeHidden()
+    await expect(page).toHaveURL(/^https:\/\/library\.muon3d\.com\/?$/)
+    expect(context.pages()).toHaveLength(1)
   })
 
   test('2.1b Slicer stays in this tab', async ({ page, context }) => {
     await selector(page).click()
     await page.getByTestId('suite-item-slicer').click()
     await expect(page).toHaveURL(/\/slice$/)
+    await expect(selector(page)).toHaveAccessibleName('Muon3D Slicer: switch product')
     await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
     expect(context.pages()).toHaveLength(1)
   })

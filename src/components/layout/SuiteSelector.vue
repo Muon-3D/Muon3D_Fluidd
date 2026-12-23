@@ -8,7 +8,7 @@
       aria-haspopup="menu"
       :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="open ? 'suite-products' : undefined"
-      aria-label="Muon3D Control: switch product"
+      :aria-label="`Muon3D ${activeName}: switch product`"
       @click="open ? close() : show(0)"
       @keydown.down.prevent.stop="show(0)"
       @keydown.up.prevent.stop="show(rows.length - 1)"
@@ -19,7 +19,7 @@
           class="suite__rule"
           aria-hidden="true"
         />
-        <span class="suite__product">Control</span>
+        <span class="suite__product">{{ activeName }}</span>
       </span>
       <frame-icon
         name="chevronDown"
@@ -57,14 +57,14 @@
               :key="product.id"
               :type="isLink(product) ? undefined : 'button'"
               :href="isLink(product) ? product.href : undefined"
-              :target="isLink(product) ? '_blank' : undefined"
-              :rel="isLink(product) ? 'noopener' : undefined"
+              :target="opensNewTab(product) ? '_blank' : undefined"
+              :rel="opensNewTab(product) ? 'noopener' : undefined"
               role="menuitem"
               tabindex="-1"
               class="suite-menu__row"
               :data-tid="`suite-item-${product.id}`"
               :aria-current="product.id === activeId ? 'page' : undefined"
-              :aria-label="isLink(product) ? product.name + ', opens in a new tab' : product.name"
+              :aria-label="opensNewTab(product) ? product.name + ', opens in a new tab' : product.name"
               :aria-describedby="`suite-description-${product.id}`"
               @click="select(product)"
               @mouseenter="product.id === 'app' && (hoveredApp = product.href)"
@@ -89,7 +89,7 @@
                 class="suite-menu__check"
               />
               <span
-                v-if="isLink(product)"
+                v-if="opensNewTab(product)"
                 class="suite-menu__external"
                 aria-hidden="true"
               >↗</span>
@@ -119,6 +119,8 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import { isNavigationFailure } from 'vue-router'
 import { cloudState } from '@/services/muon-cloud/state'
 import { staffRole } from '@/services/admin/membership'
+import { stopState } from '@/services/control/emergency-stop'
+import type { FilesUpload } from '@/store/files/types'
 import { suiteProducts, suiteStaffProducts, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
 
 @Component({
@@ -147,6 +149,25 @@ export default class SuiteSelector extends Vue {
 
   isLink (product: SuiteProduct): boolean {
     return product.kind === 'external' && (product.id !== 'app' || this.onPhone)
+  }
+
+  /**
+   * Leaving this page now would lose something: a file still going to a printer, or a stop nobody has confirmed yet.
+   */
+  get keepThisPage (): boolean {
+    const uploads = (this.$store?.state.files?.uploads ?? []) as FilesUpload[]
+    return uploads.some(file => !file.cancelled && !file.complete) ||
+      stopState.phase === 'sending' || stopState.phase === 'failed'
+  }
+
+  /** The products open in this tab (KAN-13411); the phone app's store page, and any of them while this page is needed, in a new one. */
+  opensNewTab (product: SuiteProduct): boolean {
+    return this.isLink(product) && (product.id === 'app' || this.keepThisPage)
+  }
+
+  /** The name in the bar: the product the menu ticks. */
+  get activeName (): string {
+    return this.rows.find(product => product.id === this.activeId)?.name ?? 'Control'
   }
 
   get activeId (): SuiteProductId {
