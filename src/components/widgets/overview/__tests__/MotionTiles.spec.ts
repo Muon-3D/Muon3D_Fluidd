@@ -238,6 +238,22 @@ describe('JogTile', () => {
     expect(w.find('[data-tid="jog-screws"]').exists()).toBe(true)
     w.destroy()
   })
+
+  it('bed screws asks the plate check first, and sends only after the yes', async () => {
+    const store = tileStore()
+    Vue.set(store.getters, 'printer/getAvailableCommands', { BED_SCREWS_ADJUST: {} })
+    Vue.set(store.state, 'history', { jobs: [{ start_time: 1, status: 'completed', filament_used: 500 }] })
+    for (const [answer, lines] of [[false, []], [true, ['BED_SCREWS_ADJUST']]] as const) {
+      const confirm = vi.fn().mockResolvedValue(answer)
+      const mounted = tileMount(store)
+      const w = mount(JogTile, { ...mounted, mocks: { ...mounted.mocks, $confirm: confirm } } as any)
+      await w.find('[data-tid="jog-screws"]').trigger('click')
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(confirm.mock.calls[0][1]).toMatchObject({ plateCheck: true })
+      expect(sent()).toEqual(lines)
+      w.destroy()
+    }
+  })
 })
 
 /* KAN-2120: only a real print says "printing"; the page's own move in flight doesn't lock anything. */

@@ -4,7 +4,6 @@ import Vue from 'vue'
 import { mount, shallowMount, type Wrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ControlMixin from '@/mixins/control'
-import { headStatus } from '@/services/control/safe-move'
 import JobTile from '@/components/widgets/overview/tiles/JobTile.vue'
 import Jobs from '@/views/Jobs.vue'
 import Camera from '@/views/Camera.vue'
@@ -15,6 +14,7 @@ import PrinterTileCard from '@/components/printers/PrinterTileCard.vue'
 import { cloudControlBlocked, homeCardMenuRows, type HomeCardMenuContext } from '@/components/printers/home-card-menu'
 import { panelStore, panelStubs, waits } from '@/components/control/__tests__/panel-fixture'
 import { cloudState } from '@/services/muon-cloud/state'
+import { headStatus } from '@/services/control/safe-move'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { activePrintTile, mountPrintingNow, pressShiftP } from './printers-authority-fixture'
 
@@ -94,6 +94,7 @@ function base (component: any, options: Record<string, any> = {}): Fixture {
 }
 
 function controlHarness (): Fixture {
+  headStatus.fresh = true
   const store = panelStore()
   store.getters['printer/getAllFans'] = [{ name: 'fan', type: 'fan', speed: 0, controllable: true }]
   store.getters['printer/getPins'] = [{ name: 'caselight', value: 0, pwm: true }]
@@ -157,7 +158,7 @@ function palette (): Fixture {
 const rows: MatrixRow[] = [
   { name: 'Overview / pause print', command: 'printerPrintPause', mount: overview, control: '[data-tid="job-pause"]', invoke: f => (f.wrapper.vm as any).pauseCurrent() },
   { name: 'Overview / stop print', command: 'printerPrintCancel', mount: overview, control: '[data-tid="job-stop"]', confirm: true, invoke: f => (f.wrapper.vm as any).stopCurrent() },
-  { name: 'Control Move / home', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => { headStatus.fresh = true; (f.wrapper.vm as any).home() } },
+  { name: 'Control Move / home', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).home() },
   { name: 'Control Heat / set nozzle', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).setHeater((f.wrapper.vm as any).nozzle, 220) },
   { name: 'Control Speed / speed factor', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).setSpeed(90) },
   { name: 'Control Filament / flow', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).setFlow(95) },
