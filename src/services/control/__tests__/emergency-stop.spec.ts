@@ -425,3 +425,29 @@ describe('the three sentences of a failed stop', () => {
     }
   })
 })
+
+describe('a stop the printer refuses over the open socket (KAN-12882)', () => {
+  it('says it did not take the stop, not that it has not answered', async () => {
+    ways.mockReturnValue([])
+    socketActions.printerEmergencyStop.mockImplementation(async (onError: (e: unknown) => void) => {
+      // What the socket does with a printer's error answer.
+      onError({ code: 403, message: 'Forbidden' })
+      return undefined
+    })
+    sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    expect(stopState.phase).toBe('failed')
+    expect(stopState.why).toBe('refused')
+  })
+
+  it('any other error of the printer\'s leaves the stop unconfirmed', async () => {
+    ways.mockReturnValue([])
+    socketActions.printerEmergencyStop.mockImplementation(async (onError: (e: unknown) => void) => {
+      onError({ code: 500, message: 'Klippy not ready' })
+      return undefined
+    })
+    sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    expect(stopState.why).toBe('unconfirmed')
+  })
+})
