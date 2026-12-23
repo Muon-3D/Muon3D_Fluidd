@@ -447,9 +447,12 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
 
     const go = async (way: StopWay) => {
       let wait = RETRY_MS
-      while (!abort.signal.aborted && !(way.address && elsewhere.has(way.address))) {
+      // A way's first send is never held, nor taken away by what was heard since the press.
+      let first = true
+      while (!abort.signal.aborted && (first || !(way.address && elsewhere.has(way.address)))) {
         // Over, though not yet expired (the socket is having its moment): nothing more is sent.
         if (over) return
+        first = false
         const attempt: typeof tries[number] = { address: way.address }
         tries.push(attempt)
         const sending = way.send(abort.signal, {
@@ -475,7 +478,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     }
 
     const otherWays = () => {
-      if (othersOut || over || held()) return
+      if (othersOut || over) return
       othersOut = true
       // A reconnect waiting out its backoff goes now.
       if (connected()) Vue.$socket?.retryNow?.()

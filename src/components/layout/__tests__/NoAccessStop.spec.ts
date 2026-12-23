@@ -205,8 +205,8 @@ describe('KAN-13215 the stop on the no-access screen', () => {
     ['an id the refusal names, and another printer at the address: the first stop has gone, and once', 'older', { verdict: 'mismatch', foundId: 'newt', foundName: 'Newt' }],
     ['no id yet', null, { verdict: 'unknown' }]
   ])('%s', async (_case, printerId, identity) => {
-    // Who is there takes longer to hear than the stop takes to leave.
-    m.identity.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve(identity), 5)))
+    // Even an answer heard at once does not take the first stop away.
+    m.identity.mockResolvedValue(identity)
     Object.assign(m.route, OWN)
     localSession.refused = { apiUrl: LAN, printerId }
     const top = bar(false, true)

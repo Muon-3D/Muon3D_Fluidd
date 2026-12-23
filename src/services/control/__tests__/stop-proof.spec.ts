@@ -226,3 +226,17 @@ describe('the hold while it is asked who answered', () => {
     await vi.advanceTimersByTimeAsync(10_000)
   })
 })
+
+describe('after the socket has answered and before it is known who did', () => {
+  it('the other ways have already started', async () => {
+    vi.useFakeTimers()
+    const byKey = vi.fn(async () => 'lost' as const)
+    ;(Vue as any).$socket = { connection: { readyState: 1 }, retryNow: vi.fn() }
+    socket.stop.mockResolvedValue('ok')
+    useStopRoutes({ ...routes(), ways: () => [{ send: byKey }], whoIsAt: () => new Promise(() => {}) })
+    sendStop(target({ store: { state: { config: { apiUrl: HERE } }, getters: {} } }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(byKey).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(10_000)
+  })
+})
