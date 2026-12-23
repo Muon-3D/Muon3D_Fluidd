@@ -1,7 +1,7 @@
 import Vue from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sendStop, stopState, useStopRoutes, type StopRoutes, type StopTarget } from '../emergency-stop'
-import { isProven, markProven, noteAnotherThere, noteSeen, seenThere, useAliases } from '../connection-proof'
+import { anotherNamedThere, isProven, markProven, noteAnotherThere, noteSeen, seenThere, useAliases } from '../connection-proof'
 import { agreedWords } from '@/components/layout/stop-words'
 
 // KAN-13215: "stopped" is said only of a printer shown to be the one meant.
@@ -163,5 +163,16 @@ describe('one machine, by name and by number', () => {
     expect(seenThere('hazel', HERE)).toBe(false)
     noteAnotherThere(HERE)
     expect(seenThere('oak', BY_NUMBER)).toBe(false)
+  })
+})
+
+describe('the record of another printer at an address', () => {
+  it('is gone once the right one is seen there, and on another network', () => {
+    noteAnotherThere(HERE)
+    noteSeen('hazel', HERE)
+    expect(anotherNamedThere(HERE)).toBe(false)
+    noteAnotherThere(HERE)
+    window.dispatchEvent(new Event('online'))
+    expect(anotherNamedThere(HERE)).toBe(false)
   })
 })

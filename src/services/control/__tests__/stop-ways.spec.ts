@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stopRoutes } from '../stop-ways'
-import { forgetSeen, noteAnotherThere, noteSeen } from '../connection-proof'
+import { forgetAddresses, noteAnotherThere, noteSeen } from '../connection-proof'
 import type { StopTarget } from '../emergency-stop'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -275,7 +275,7 @@ describe('a silent or locked address the printer was seen at (KAN-13215)', () =>
   /** Answers only when the question's own time is up. */
   const silent = (verdict: string) => (_url: string, _ids: unknown, timeout: number) => new Promise(resolve => setTimeout(() => resolve({ verdict }), timeout))
 
-  beforeEach(() => { forgetSeen(); vi.useFakeTimers() })
+  beforeEach(() => { forgetAddresses(); vi.useFakeTimers() })
   afterEach(() => vi.useRealTimers())
 
   it.each(['unknown', 'refused'])('gets the stop within 1.5 s, never counted as stopped (%s)', async verdict => {

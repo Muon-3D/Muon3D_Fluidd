@@ -12,7 +12,14 @@ export function isProven (connection: object | null | undefined, id: string | nu
   return !!connection && !!id && proven.get(connection) === id.toLowerCase()
 }
 
-const plain = (address: string) => address.replace(/\/+$/, '').toLowerCase()
+/** An address by the machine it names, however it is written: a full address, or a bare host. */
+const plain = (address: string) => {
+  try {
+    return new URL(address.includes('://') ? address : `http://${address}`).hostname.toLowerCase()
+  } catch {
+    return address.toLowerCase()
+  }
+}
 
 /** Other spellings of the same machine's address, as far as Control knows them: its network name and the number behind it. */
 let aliasesOf: (address: string) => string[] = () => []
@@ -26,12 +33,18 @@ const spellings = (address: string) => [...new Set([address, ...aliasesOf(addres
  * printer's stop there when it is silent or locked; never enough to call it stopped.
  */
 const last = new Map<string, string>()
-/** Addresses where a printer other than the one meant has named itself, for as long as the page is open. */
+/**
+ * Addresses where a printer other than the one meant has named itself. It only ever withholds "Stopped": no stop is
+ * held back for it. Gone once the right printer is seen there, or on another network.
+ */
 const named = new Set<string>()
 
 export function noteSeen (id: string | null | undefined, address: string) {
   if (!id || !address) return
-  for (const spelt of spellings(address)) last.set(spelt, id.toLowerCase())
+  for (const spelt of spellings(address)) {
+    last.set(spelt, id.toLowerCase())
+    named.delete(spelt)
+  }
 }
 
 export function noteAnotherThere (address: string) {
@@ -46,9 +59,6 @@ export const anotherNamedThere = (address: string): boolean => spellings(address
 
 export const seenThere = (id: string, address: string): boolean => !!id && spellings(address).some(spelt => last.get(spelt) === id.toLowerCase())
 
-export const forgetSeen = () => last.clear()
-
-/** Everything held about addresses: a fresh page. */
 export function forgetAddresses () {
   last.clear()
   named.clear()
@@ -56,7 +66,7 @@ export function forgetAddresses () {
 
 // Another network: an address there may be anyone's.
 if (typeof window !== 'undefined') {
-  window.addEventListener('offline', forgetSeen)
-  window.addEventListener('online', forgetSeen)
-  ;(navigator as { connection?: EventTarget }).connection?.addEventListener?.('change', forgetSeen)
+  window.addEventListener('offline', forgetAddresses)
+  window.addEventListener('online', forgetAddresses)
+  ;(navigator as { connection?: EventTarget }).connection?.addEventListener?.('change', forgetAddresses)
 }
