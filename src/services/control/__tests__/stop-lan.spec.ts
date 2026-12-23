@@ -250,13 +250,13 @@ describe('which printer a fresh session is (KAN-13215)', () => {
     listed({ port: 7128, cert_hashes: [HASH] })
     // Not the pinned certificate, or not this printer's id: the dial itself fails.
     const dial = vi.spyOn(iroh, 'dialWebTransport').mockRejectedValue(new Error('wt: handshake'))
-    const fetched = vi.fn(async (_url: string) => stopped())
+    const fetched = vi.fn(async () => stopped())
     vi.stubGlobal('fetch', fetched)
     expect(await sendStop({ id: 'p1', apiUrl: 'https://elm.example', name: 'Elm', store: null })).toBe('stopped')
     await vi.waitFor(() => expect(dial).toHaveBeenCalled())
     expect(dial.mock.calls.every(c => c[1][0] === HASH && c[2] === 'p1')).toBe(true)
     // The listed address is asked who it is and, unanswered, gets no stop either.
-    expect(fetched.mock.calls.map(c => String(c[0])).filter(u => u.endsWith('/emergency_stop'))).toEqual(['https://elm.example/printer/emergency_stop'])
+    expect((fetched.mock.calls as unknown[][]).map(c => String(c[0])).filter(u => u.endsWith('/emergency_stop'))).toEqual(['https://elm.example/printer/emergency_stop'])
   }, 20000)
 
   it.each([['an empty list', { port: 7128, cert_hashes: [] }], ['none at all', { port: 7128 }]])('with %s of pinned certificates, nothing is dialled', async (_name, wt) => {
