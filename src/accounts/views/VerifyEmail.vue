@@ -53,6 +53,16 @@
       </AuthButton>
     </template>
 
+    <template v-else-if="screen === 'newer'">
+      <p
+        class="auth-text"
+        data-tid="verify-email-newer"
+      >
+        We sent a newer link. Open the latest mail.
+      </p>
+      <SpamHint />
+    </template>
+
     <template v-else-if="screen === 'offline'">
       <p class="auth-text">
         {{ offlineCopy }}
@@ -124,13 +134,14 @@ import { ApiOffline, ApiProblem, apiFetch } from '../services/api'
 import { getPendingSession } from '../services/session'
 import { emailTokenFromLocation, isAlreadyVerified, verifyEmailToken } from '../services/verify-email'
 
-type Screen = 'ready' | 'working' | 'done' | 'already' | 'invalid' | 'offline' | 'server' | 'taken'
+type Screen = 'ready' | 'working' | 'done' | 'already' | 'newer' | 'invalid' | 'offline' | 'server' | 'taken'
 
 const headings: Record<Screen, string> = {
   ready: 'Confirm your email',
   working: 'Confirming your email',
   done: 'Your email is verified',
   already: 'Your email is verified',
+  newer: 'This link is an older one',
   invalid: "That link didn't work",
   offline: "You're offline",
   server: 'Something went wrong on our side',
@@ -202,7 +213,8 @@ export default defineComponent({
             // 400/401/410: a spent, expired or unknown link.
             token = ''
             keepToken('')
-            screen.value = 'invalid'
+            // A newer mail replaced this link, and the address is still to be confirmed (KAN-12643).
+            screen.value = error instanceof ApiProblem && error.ext.replaced === true ? 'newer' : 'invalid'
           }
         }
       }

@@ -239,3 +239,13 @@ it('drops the stored token after a 400 too', async () => {
   expect(window.sessionStorage.length).toBe(0)
   wrapper.destroy()
 })
+
+it('an older link that a newer mail replaced points to the latest mail', async () => {
+  respond = () => new Response(JSON.stringify({ error: 'we sent a newer link; open the latest mail', replaced: true }), { status: 400, headers: { 'Content-Type': 'application/json' } })
+  window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
+  const { wrapper } = mountPage()
+  await press(wrapper)
+  await flush()
+  expect(wrapper.find('[data-tid="verify-email-newer"]').text()).toBe('We sent a newer link. Open the latest mail.')
+  wrapper.destroy()
+})
