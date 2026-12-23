@@ -3,6 +3,7 @@ import { x25519 } from '@noble/curves/ed25519'
 import { createSetupClient } from '../client'
 import { hpkeSeal, SEAL_SUITE, sealPsk } from '../seal'
 import { resetSetupState, setupState } from '../state'
+import { writeErrorCopy } from '../wifiCopy'
 import newState from './fixtures/state.01-new.json'
 
 // KAN-12608: over a plain connection the Wi-Fi password goes encrypted when the printer offers a key.
@@ -95,6 +96,12 @@ describe('the set-up Wi-Fi password', () => {
     await client.post('network', BODY, { sealedOnly: true })
     expect(fetchImpl.mock.calls[0][1]).toMatchObject({ credentials: 'omit', redirect: 'error' })
     expect(fetchImpl.mock.calls[0][1].body).not.toContain(PSK)
+  })
+
+  it('is refused in plain words', () => {
+    const say = (code: string) => writeErrorCopy({ code, message: 'seal the secret to the key in the state' }, 'Elm')
+    expect(say('key_rotated')).toBe("Elm didn't take the password. Try again.")
+    expect(say('sealed_required')).toBe("Elm won't take the password from here unencrypted. Reload the page, or type it on its screen.")
   })
 
   it('is left alone when it does not fit, or the offer is of another kind', () => {
