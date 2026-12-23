@@ -133,7 +133,9 @@ test('a card that moves while the button is down is still stopped', async ({ pag
   await expect(page.getByTestId('stop-notice')).toContainText('Alder M1')
 })
 
-test('in the list, STOP stands clear of the menu', async ({ page }) => {
+test('in the list, STOP stands clear of the menu', async ({ page, account }) => {
+  // Online, so it is a table row of the list and not an Offline entry.
+  account.printers = account.printers.map(p => ({ ...p, online: true }))
   for (const width of WIDTHS) {
     await visit(page, width, 'list')
     const stop = (await alder(inCards(page)).boundingBox())!
@@ -143,7 +145,9 @@ test('in the list, STOP stands clear of the menu', async ({ page }) => {
   }
 })
 
-test('the cards wait for the account, so no STOP moves as its printers arrive', async ({ page }) => {
+test('the cards wait for the account, so no STOP moves as its printers arrive', async ({ page, account }) => {
+  // Online printers of the account are listed above the saved ones.
+  account.printers = account.printers.map(p => ({ ...p, online: true }))
   await page.route('**/v1/printers', async route => {
     await new Promise(resolve => setTimeout(resolve, 900))
     await route.fallback()
