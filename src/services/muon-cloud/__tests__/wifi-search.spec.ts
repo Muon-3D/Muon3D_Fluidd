@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { discoveryState, invalidateCloudNearby } from '../discovery'
-import { resetWifiSearch, searchWifi, searchWifiByItself, stopWifiSearch, wifiSearchState, WIFI_SEARCH_MS } from '../wifi-search'
+import { resetWifiSearch, searchWifi, searchWifiByItself, SEARCHED_AT_KEY, stopWifiSearch, wifiSearchState } from '../wifi-search'
 
 const instances = vi.hoisted(() => ({ list: [] as unknown[] }))
 vi.mock('@/store', () => ({ default: { getters: { get 'config/getInstances' () { return instances.list } } } }))
@@ -20,7 +20,8 @@ let permission = 'granted'
 let printers: string[] = []
 
 beforeEach(() => {
-  vi.useFakeTimers()
+  // `performance` too: how long a router took to refuse is what says a network is there.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
   resetWifiSearch()
   discoveryState.found.splice(0)
   discoveryState.cloud = []
@@ -61,15 +62,19 @@ afterEach(() => {
 const start = async () => {
   let done = false
   searchWifi().then(() => { done = true })
-  await vi.advanceTimersByTimeAsync(WIFI_SEARCH_MS + 1000)
+  // Two silent networks, every address: about 33 seconds.
+  await vi.advanceTimersByTimeAsync(45_000)
   return done
 }
 
 describe('the Wi-Fi search on the https site', () => {
-  it('asks at most 16 at a time, ends in time, asks over fetch only and says when nothing answered', async () => {
+  it('asks every address, at most 16 at a time, over fetch only, and says when nothing answered', async () => {
     expect(await start()).toBe(true)
     expect(most).toBeLessThanOrEqual(16)
-    expect(asked.length).toBeGreaterThan(100)
+    for (const network of ['192.168.1', '192.168.0']) {
+      for (let i = 1; i <= 254; i++) expect(asked).toContain(`http://${network}.${i}/server/muon/identity`)
+    }
+    expect(wifiSearchState.partial).toBe(false)
     expect(sockets).toEqual([])
     expect(wifiSearchState.phase).toBe('done')
     expect(wifiSearchState.found).toBe(0)
@@ -107,6 +112,45 @@ describe('the Wi-Fi search on the https site', () => {
     discoveryState.cloudChecked = false
     await searchWifiByItself()
     expect(asked).toEqual([])
+  })
+
+  it('says when more networks answered than it searches', async () => {
+    // Every router refuses at once, so every common network is there.
+    const silent = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation((url, init) => new URL(String(url)).pathname === '/'
+      ? Promise.reject(new TypeError('refused'))
+      : silent(url, init))
+    await start()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(wifiSearchState.phase).toBe('done')
+    expect(wifiSearchState.partial).toBe(true)
+  })
+
+  it('does not search by itself again within ten minutes, a reload included; the button does', async () => {
+    let done = false
+    searchWifiByItself().then(() => { done = true })
+    await vi.advanceTimersByTimeAsync(45_000)
+    expect(done).toBe(true)
+    const count = asked.length
+    expect(count).toBeGreaterThan(500)
+    // As after a reload: only what the browser kept is left.
+    const at = localStorage.getItem(SEARCHED_AT_KEY)!
+    resetWifiSearch()
+    localStorage.setItem(SEARCHED_AT_KEY, at)
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    await searchWifiByItself()
+    expect(asked.length).toBe(count)
+    await start()
+    expect(asked.length).toBeGreaterThan(count)
+  })
+
+  it('keeps a second device saying the same id from taking the first one\'s place', async () => {
+    printers = ['192.168.1.30', '192.168.1.40']
+    await start()
+    expect(discoveryState.found).toHaveLength(1)
+    expect(discoveryState.found[0].searched).toBe(true)
+    expect(discoveryState.found[0].aliases).toEqual(['192.168.1.30', '192.168.1.40'])
+    expect(discoveryState.found[0].host).toBe('192.168.1.30')
   })
 
   it('forgets what it found when the network changes', async () => {

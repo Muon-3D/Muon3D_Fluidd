@@ -53,6 +53,17 @@ async function start (page: Page, mode: LnaMode, { listed = [] as object[], prin
   await ready(page)
 }
 
+/** Until the page has asked nothing for a while: the search has been to its last address. */
+async function searchOver (page: Page) {
+  let last = -1
+  await expect.poll(async () => {
+    const now = (await lanAsks(page)).length
+    const still = now === last
+    last = now
+    return still
+  }, { intervals: [8000], timeout: 150_000 }).toBe(true)
+}
+
 const search = (page: Page) => page.getByTestId('wifi-search')
 const button = (page: Page) => page.getByTestId('wifi-search-button')
 const title = (page: Page) => page.getByTestId('wifi-search-title')
@@ -60,6 +71,7 @@ const found = (page: Page) => page.getByText(NAME).first()
 const sockets = async (page: Page) => (await lanAsks(page)).filter(a => a.url.startsWith('ws'))
 
 test('first visit: nothing is asked of the network before the click; one click finds the printer; the next visit finds it by itself', async ({ page }) => {
+  test.setTimeout(240_000)
   await start(page, 'supported')
   await expect(button(page)).toBeVisible()
   await expect(search(page)).toContainText('Your browser will ask first, because this looks for devices on your network.')
@@ -74,31 +86,66 @@ test('first visit: nothing is asked of the network before the click; one click f
   await expect(title(page)).toHaveText('Choose Allow in your browser.')
   await page.evaluate(() => (window as any).__lanGrant())
   await expect(found(page)).toBeVisible()
-  await expect(title(page)).toHaveText('Found 1 printer on this Wi-Fi.', { timeout: 30_000 })
+  // With a printer on the page there is no search box on it.
+  await expect(search(page)).toHaveCount(0)
+  await searchOver(page)
   const asks = await lanAsks(page)
   expect(asks.filter(a => a.space !== 'local')).toEqual([])
   expect(await sockets(page)).toEqual([])
   await expect(page.getByTestId('nearby-empty')).toHaveCount(0)
+  // Nobody has read it: it does not say it is idle.
+  await expect(page.getByText('On this network', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Idle', { exact: true })).toHaveCount(0)
 
   // Read, not polled: what was found is not asked again and again over http.
   const count = (await lanAsks(page)).length
-  await page.waitForTimeout(4000)
+  await page.waitForTimeout(8000)
   expect((await lanAsks(page)).length).toBe(count)
 
+  // A reload soon after searches nothing.
+  await page.reload()
+  await ready(page)
+  await page.waitForTimeout(4000)
+  expect(await lanAsks(page)).toEqual([])
+  await expect(button(page)).toBeVisible()
+
+  // Ten minutes on, it searches by itself.
+  await page.evaluate(() => localStorage.setItem('muon.wifiSearchedAt', String(Date.now() - 11 * 60_000)))
   await page.reload()
   await ready(page)
   await expect(found(page)).toBeVisible({ timeout: 30_000 })
   expect(await sockets(page)).toEqual([])
 })
 
-test('the service already lists a printer: no search by itself, though access is allowed; the button is still there', async ({ page }) => {
+test('the service already lists a printer: no search by itself, no box on the page, and "Don\'t see your printer?" has the button', async ({ page }) => {
   await start(page, 'granted', { listed: [{ printer_id: 'cd34'.repeat(16), name: 'Listed one', model: 'M1', linked: false, local_addrs: [] }] })
   await expect(page.getByText('Listed one').first()).toBeVisible()
   await page.waitForTimeout(3000)
   expect(await lanAsks(page)).toEqual([])
-  await expect(button(page)).toBeVisible()
-  await button(page).click()
-  await expect(found(page)).toBeVisible({ timeout: 30_000 })
+  await expect(search(page)).toHaveCount(0)
+  await page.getByTestId('find-printer-link').first().click()
+  const again = page.getByTestId('find-search-again')
+  await expect(again).toHaveText('Search this Wi-Fi')
+  await again.click()
+  await expect(page.getByTestId('find-found')).toContainText(NAME, { timeout: 30_000 })
+})
+
+test('another device saying a saved printer\'s id: the saved address stays, and nothing goes to it without the person\'s OK', async ({ page }) => {
+  const saved = [{ name: NAME, apiUrl: 'http://192.168.1.50', socketUrl: 'ws://192.168.1.50/websocket', active: false, endpointId: ID }]
+  await page.addInitScript(v => { if (!localStorage.getItem('appInstances')) localStorage.setItem('appInstances', v) }, JSON.stringify(saved))
+  await start(page, 'granted')
+  await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`http://${IP}/server/muon/link`)), { timeout: 60_000 }).toBe(true)
+  await page.waitForTimeout(3000)
+  const address = () => page.evaluate(() => JSON.parse(localStorage.getItem('appInstances') ?? '[]').map((i: any) => i.apiUrl))
+  expect(await address()).toEqual(['http://192.168.1.50'])
+  expect(await sockets(page)).toEqual([])
+
+  await page.getByRole('link', { name: `Open ${NAME}`, exact: true }).first().click()
+  await expect(page.getByTestId('route-choice-plain')).toBeVisible({ timeout: 40_000 })
+  expect(await sockets(page)).toEqual([])
+  expect(await address()).toEqual(['http://192.168.1.50'])
+  await page.getByTestId('route-choice-plain').click()
+  await expect.poll(async () => (await sockets(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`)), { timeout: 40_000 }).toBe(true)
 })
 
 test('a found printer asks before it is opened without encryption', async ({ page }) => {
@@ -111,11 +158,13 @@ test('a found printer asks before it is opened without encryption', async ({ pag
   await expect.poll(async () => (await sockets(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`)), { timeout: 30_000 }).toBe(true)
 })
 
-test('nothing answers: the search ends in about 15 seconds and says so, with what to do next', async ({ page }) => {
+test('nothing answers: it says so, says when not every network was searched, and what to do next', async ({ page }) => {
+  test.setTimeout(240_000)
   await start(page, 'granted', { printer: false })
   await button(page).click()
   await expect(title(page)).toHaveText('Searching this Wi-Fi…')
-  await expect(title(page)).toHaveText('No printer answered on this Wi-Fi.', { timeout: 25_000 })
+  // How many networks seem to be there depends on how fast the dead addresses refuse (wifi-search.spec.ts).
+  await expect(title(page)).toHaveText(/^No printer answered on (this Wi-Fi|the networks searched)\.$/, { timeout: 180_000 })
   await expect(page.getByTestId('wifi-search-detail')).toContainText('add it by the address on its screen')
   await expect(button(page)).toBeEnabled()
 })

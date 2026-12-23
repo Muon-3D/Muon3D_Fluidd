@@ -115,6 +115,11 @@ export interface LanPrinter {
   entry?: 'open' | 'protected';
   /** How it answered the last health check, when it was asked. */
   health?: LanHealth;
+  /**
+   * Heard by the https page's Wi-Fi search (KAN-12770). What it says of itself, its id included, is only its claim:
+   * it changes nothing saved, and it is asked about before anything unencrypted goes to it.
+   */
+  searched?: boolean;
 }
 
 /**
@@ -565,11 +570,16 @@ export function lanPrinterAt (target: string): LanPrinter {
  */
 export async function lanLinkStatus (apiUrl: string, signal?: AbortSignal): Promise<LanLinkStatus> {
   try {
-    const s = await getJson(`${apiUrl}/server/muon/link`, {}, 3000, signal)
+    const s = await getJson(`${apiUrl}/server/muon/link`, anonymously(), 3000, signal)
     return s && typeof s.phase === 'string' ? s : { phase: 'unsupported' }
   } catch (error) {
     return { phase: error instanceof Error && error.message === 'HTTP 404' ? 'unsupported' : 'unreachable' }
   }
+}
+
+/** From the https page nothing of the person goes to an address they did not choose. */
+function anonymously (): RequestInit {
+  return pageIsSecure() ? { credentials: 'omit', redirect: 'error' } : {}
 }
 
 /** Asks one address whether it is a Muon3D printer. */
@@ -577,9 +587,7 @@ export async function probe (host: string, timeout = PROBE_TIMEOUT_MS, signal?: 
   const apiUrl = apiUrlFor(host)
   let identity: any
   try {
-    // From the https page nothing of the person goes to an address they did not choose.
-    const init: RequestInit = pageIsSecure() ? { credentials: 'omit', redirect: 'error' } : {}
-    identity = await getJson(`${apiUrl}/server/muon/identity`, init, timeout, signal)
+    identity = await getJson(`${apiUrl}/server/muon/identity`, anonymously(), timeout, signal)
   } catch {
     return null
   }
@@ -779,21 +787,25 @@ export function remember (printer: LanPrinter, sweep?: AbortController) {
   if (printer.health) Vue.set(discoveryState.lastContact, printer.endpointId || printer.apiUrl, printer.health.checkedAt)
   // One row per printer: the same EndpointId at another address is the same
   // printer, and keeps both addresses.
-  const i = discoveryState.found.findIndex(p =>
-    lanAddresses(p).includes(printer.host) || (!!printer.endpointId && p.endpointId === printer.endpointId))
+  // What the Wi-Fi search heard is kept apart from what is known some other way, and never writes over it.
+  const i = discoveryState.found.findIndex(p => !!p.searched === !!printer.searched &&
+    (lanAddresses(p).includes(printer.host) || (!!printer.endpointId && p.endpointId === printer.endpointId)))
   const answerMs = discoveryState.found[i]?.answerMs ??
     (sweep && sweep === sweepAbort ? Date.now() - discoveryState.startedAt : undefined)
   if (i < 0) {
     discoveryState.found.push({ ...printer, answerMs, aliases: [printer.host] })
     return
   }
-  const aliases = [...new Set([...lanAddresses(discoveryState.found[i]), printer.host])]
-  discoveryState.found.splice(i, 1, { ...printer, aliases, answerMs })
+  const before = discoveryState.found[i]
+  const aliases = [...new Set([...lanAddresses(before), printer.host])]
+  // Two devices can say one id. The later answer only adds its address: each is asked about before it is used.
+  const kept = printer.searched && lanAddresses(before).includes(before.host) ? before : printer
+  discoveryState.found.splice(i, 1, { ...kept, aliases, answerMs })
 }
 
 /** An address stopped answering. The printer leaves the list when none of its addresses answer. */
-export function forget (host: string) {
-  const i = discoveryState.found.findIndex(p => lanAddresses(p).includes(host))
+export function forget (host: string, searched = false) {
+  const i = discoveryState.found.findIndex(p => !!p.searched === searched && lanAddresses(p).includes(host))
   if (i < 0) return
   const printer = discoveryState.found[i]
   const aliases = lanAddresses(printer).filter(a => a !== host)
@@ -1038,7 +1050,7 @@ async function readPlain (id: string, saved: InstanceConfig): Promise<void> {
   const beside = discoveryState.cloud.find(c => c.printerId.toLowerCase() === id)
   // Nor a printer of the account: Muon3D reads that one, and nothing plain is asked of it by itself.
   if (beside?.secureName || await heldByAccount(id)) return
-  const before = discoveryState.found.find(l => l.endpointId?.toLowerCase() === id)
+  const before = discoveryState.found.find(l => !l.searched && l.endpointId?.toLowerCase() === id)
   // Found already: asked where it is. Everywhere else only when it is not there.
   let found = before ? (await findById([before.host], id)).found : null
   if (!found) {

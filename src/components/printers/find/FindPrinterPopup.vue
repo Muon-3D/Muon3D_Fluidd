@@ -199,6 +199,10 @@ export default class FindPrinterPopup extends Vue {
   @Prop({ type: Boolean })
   readonly wifi?: boolean
 
+  /** The hosted page: how the Wi-Fi search stands, or what it would do. */
+  @Prop({ type: Object, default: null })
+  readonly wifiWords!: { title: string, detail: string } | null
+
   /** Printers found here that can be opened in one tap. */
   @Prop({ type: Array, default: () => [] })
   readonly found!: FindFound[]
@@ -216,6 +220,7 @@ export default class FindPrinterPopup extends Vue {
   }
 
   get status () {
+    if (this.wifiWords && this.phase !== 'found') return this.wifiWords
     return findStatus(this.phase, { network: this.network, found: this.found.length, names: this.found.map(f => f.name) })
   }
 

@@ -123,11 +123,6 @@
         :items="statusStrip.items"
       />
 
-      <wifi-search
-        v-if="wifiPage"
-        :bluetooth="bluetoothSearch"
-      />
-
       <nearby-empty-hint
         :secure="pageIsSecure()"
         :checked="nearbyChecked"
@@ -420,6 +415,7 @@
       :network="scanNetwork || ''"
       :found="newFoundChoices"
       :wifi="wifiPage && wifiSupported"
+      :wifi-words="findWifiWords"
       @search="onFindSearch"
       @bluetooth="onConnectOverBluetooth"
       @connect="onFindConnect"
@@ -480,7 +476,8 @@ import FilesMixin from '@/mixins/files'
 import { sessionStamp } from '@/services/muon-cloud/api'
 import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
 import { abortSweep, discoverPrinters, discoveryState, lanAddresses, lanFetch, nearbyKnown, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
-import { searchWifi, searchWifiByItself, stopWifiSearch, wifiSearchPage, wifiSearchState, wifiSearchSupported } from '@/services/muon-cloud/wifi-search'
+import { wifiSearchWords } from '@/components/printers/wifi-search-words'
+import { readWifiAccess, searchWifi, searchWifiByItself, stopWifiSearch, wifiSearchPage, wifiSearchState, wifiSearchSupported } from '@/services/muon-cloud/wifi-search'
 import { afterFirstPaint } from '@/services/startup/idle'
 import { jobPicture } from '@/services/printers-page/pictures'
 import { printerLinkState } from '@/mixins/printer-entries'
@@ -1210,6 +1207,17 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   readonly wifiPage = wifiSearchPage()
   readonly wifiSupported = wifiSearchSupported()
 
+  /** What the popup says of the Wi-Fi search, on the hosted page: the same words as the empty page. */
+  get findWifiWords () {
+    if (!this.wifiPage) return null
+    const phase = this.wifiSupported ? wifiSearchState.phase : 'unsupported'
+    const permission = wifiSearchState.permission
+    // Before any search, and nothing to warn of: the popup's own words.
+    if (phase === 'idle' && (permission !== 'prompt' || this.findSearching)) return null
+    const { asking, found, partial } = wifiSearchState
+    return wifiSearchWords({ phase, asking, permission, found, partial, bluetooth: !!this.bluetoothSearch, site: window.location.host })
+  }
+
   get wifiFound (): number {
     return wifiSearchState.found
   }
@@ -1218,6 +1226,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   onFindSearch (asked: boolean) {
     this.rescan()
     if (!this.wifiPage) return
+    if (this.wifiSupported) readWifiAccess().catch(() => {})
     if (asked) searchWifi().catch(() => {})
     else this.searchByItself()
   }

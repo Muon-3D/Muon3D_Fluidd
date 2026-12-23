@@ -55,7 +55,7 @@ import { allowPlain, plainAsked, wtTargetById } from '@/services/muon-cloud/wt-r
 import { connectByAddress, directFailure, LNA_PREPROMPT, type DirectResult } from '@/services/muon-cloud/direct-address'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
 import { stopAsking } from '@/services/muon-cloud/secure-head-start'
-import { lnaSupported, noWayHereLine, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
+import { lnaSupported, noWayHereLine, stillTryingLine, waysIn, weakLine } from '@/services/muon-cloud/ways-in'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
 import { isOpenableAddr, localRoute, mdnsHostFromName, NOT_ON_NETWORK, type LocalRoute } from '@/services/muon-cloud/local-route'
 import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/muon-access/api'
@@ -150,8 +150,25 @@ function namesOf (e: DirectoryEntry): string[] {
 
 /** Every plain way in to this printer that is known here (KAN-12442), best first. */
 function plainWaysOf (e: DirectoryEntry): string[] {
+  const heard = searchedOf(e)
+  const known = knownWaysOf(e)
+  return heard ? [...new Set([...known, ...waysIn({ hosts: [heard.mdnsHost, ...lanAddresses(heard)] })])] : known
+}
+
+/** What the Wi-Fi search heard saying it is this printer (KAN-12770): a claim, on a card of any kind. */
+function searchedOf (e: DirectoryEntry) {
+  return e.searched ?? (e.lan?.searched ? e.lan : undefined)
+}
+
+/** The plain ways in that are known other than by the search's word. */
+function knownWaysOf (e: DirectoryEntry): string[] {
+  // A card the search itself put there has nothing else to go on: its name and address are what was claimed.
+  if (e.section === 'found' && e.lan?.searched) return []
   return plainWays({ id: idOf(e), saved: e.saved, beside: besideOf(e), names: [e.name, e.cloud?.name], hosts: [e.lan?.mdnsHost, e.host] })
 }
+
+/** The addresses asked about on the https page, by card, until it opens: the question's button allows that one. */
+const askedAddress = new Map<string, string>()
 
 /** The line under Connect locally: where it goes, or why it cannot. */
 function localHint (route: LocalRoute, e: DirectoryEntry): string {
@@ -168,19 +185,6 @@ function localHint (route: LocalRoute, e: DirectoryEntry): string {
 /** The id a printer is reached by over any route: the account's, else the one it publishes. */
 function idOf (e: DirectoryEntry): string | null {
   return e.cloud?.id ?? e.endpointId
-}
-
-/**
- * The key the unencrypted way is asked and chosen under: the printer's id, or for one the Wi-Fi search found that
- * gives none, its address. Null when nothing names it.
- */
-function plainKey (e: DirectoryEntry): string | null {
-  return idOf(e) ?? (foundOnWifi(e) ? `host ${e.host}` : null)
-}
-
-/** Listed because this page found it on the Wi-Fi (KAN-12770): the https page finds nothing else by address. */
-function foundOnWifi (e: DirectoryEntry): boolean {
-  return mayTrySecureName() && e.section === 'found' && !!e.lan
 }
 
 export type PrinterLinkState = 'link' | 'linked' | 'linked_elsewhere'
@@ -238,7 +242,7 @@ function routeFactsOf (e: DirectoryEntry): RouteMenuFacts {
 
 /** The secure way without the name failed: the unencrypted one is the person's to choose (KAN-12770). */
 function askPlain (vm: { failRoute: (e: DirectoryEntry, picked: 'local', line: string) => void }, e: DirectoryEntry): boolean {
-  if (!plainAsked(plainKey(e))) return false
+  if (!plainAsked(idOf(e)) && !askedAddress.has(e.key)) return false
   vm.failRoute(e, 'local', `Couldn't make a secure connection to ${e.name}.`)
   return true
 }
@@ -969,7 +973,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       this.routeProblemUrl = own?.page ?? ownPageUrl(idOf(e), why === 'blocked')
       choices.push({ id: 'open-page', label: `Open ${e.name} on this network` })
     }
-    if (plainAsked(plainKey(e)) && lnaSupported() && plainWaysOf(e).length) choices.push({ id: 'plain', label: 'Connect without encryption' })
+    if ((plainAsked(idOf(e)) || askedAddress.has(e.key)) && lnaSupported() && plainWaysOf(e).length) choices.push({ id: 'plain', label: 'Connect without encryption' })
     const bluetooth = why === 'elsewhere' ? !!e.nearby : !!(e.nearby || idOf(e))
     const webBluetooth = !onNetwork || bluetoothSupport().supported
     if (picked === 'bluetooth' && idOf(e)) {
@@ -1005,8 +1009,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     if (!e) return
     if (id === 'plain') {
-      const key = plainKey(e)
-      if (key) allowPlain(key)
+      const printer = idOf(e)
+      if (printer) allowPlain(printer)
+      // The id and the address together: another device saying the same id is asked about again.
+      const address = askedAddress.get(e.key)
+      if (address) allowPlain(address)
       return this.connectByAddressFor(e, idOf(e))
     }
     if (id === 'retry') return this.connectLocal(e)
@@ -1075,7 +1082,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     await this.run(e.key, async () => {
       const generation = currentOpenGeneration()
       direct = await connectByAddress({
-        ask: foundOnWifi(e) ? plainKey(e) : null,
+        askFor: searchedOf(e) ? host => knownWaysOf(e).includes(host) ? null : `${id ?? 'host'} ${host}` : undefined,
         temporary: e.section === 'found',
         addrs: plainWaysOf(e),
         label: e.name,
@@ -1085,6 +1092,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         onAsking: () => { this.notice = LNA_PREPROMPT },
         isCurrent: () => generation === currentOpenGeneration()
       }).catch((error: unknown): DirectResult => refusedHere(e, error))
+      if (direct.ok) askedAddress.delete(e.key)
+      else if (direct.why === 'unencrypted' && direct.askKey) askedAddress.set(e.key, direct.askKey)
       if (direct.ok && id) {
         rememberAddresses(id, [direct.host])
         clearRelayChoice(id)

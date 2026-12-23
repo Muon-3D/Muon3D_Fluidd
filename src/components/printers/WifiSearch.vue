@@ -41,7 +41,7 @@
       type="button"
       class="btn btn--sm"
       data-tid="wifi-search-button"
-      :disabled="searching"
+      :aria-disabled="searching ? 'true' : 'false'"
       @click="search"
     >
       Search this Wi-Fi
@@ -72,6 +72,7 @@ export default class WifiSearch extends Vue {
       asking: wifiSearchState.asking,
       permission: wifiSearchState.permission,
       found: wifiSearchState.found,
+      partial: wifiSearchState.partial,
       bluetooth: !!this.bluetooth,
       site: window.location.host
     })

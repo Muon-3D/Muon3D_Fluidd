@@ -20,16 +20,18 @@ import {
 import { knownAddresses } from './known-addresses'
 import { lnaSupported, waysIn } from './ways-in'
 
-/** The whole search, not counting the person answering the browser's question. */
-export const WIFI_SEARCH_MS = 16_000
 /** One address of a network. At 16 at a time this stays under the rate at which Chromium starts to queue (discovery.ts). */
 const ADDRESS_MS = 1_000
 /** A known address, or a name that has to be looked up. */
 const KNOWN_MS = 3_000
 /** While the browser's question is open, requests are kept waiting this long, so the question has something to answer. */
 const QUESTION_MS = 60_000
-/** A search by itself is not repeated within this long of the last one. */
-const AGAIN_AFTER_MS = 5 * 60_000
+/** Every address of this many networks is asked, about 16 seconds each. More answering than that is said. */
+const MAX_NETWORKS = 3
+/** A search by itself is not made again within this long of the last one, over reloads too. */
+const AGAIN_AFTER_MS = 10 * 60_000
+/** Where the time of the last search is kept. The page cannot know which network it is on: a change it sees clears it. */
+export const SEARCHED_AT_KEY = 'muon.wifiSearchedAt'
 
 export type WifiPhase = 'idle' | 'searching' | 'done' | 'denied' | 'unanswered'
 
@@ -39,11 +41,12 @@ export const wifiSearchState = Vue.observable({
   asking: false,
   /** The browser's local network access, as last looked at. */
   permission: 'unknown' as PermissionState | 'unknown',
-  /** 0 to 1, of the search's time. */
+  /** 0 to 1, of the addresses to ask. */
   progress: 0,
   /** Printers the last search found. */
   found: 0,
-  finishedAt: 0
+  /** The last search left networks that answered unasked. */
+  partial: false
 })
 
 /** Whether this is a page that offers the search: the hosted https one, never a printer's own secure page. */
@@ -83,8 +86,8 @@ function addressesOf (network: string): string[] {
   return [...range(2, 60), ...range(100, 199), ...range(61, 99), ...range(200, 254), `${network}.1`]
 }
 
-/** What one pass over the network heard: the printers, and the addresses they answered at. */
-interface Heard { printers: number, hosts: string[] }
+/** What one pass over the network heard: the printers, the addresses they answered at, and whether all were asked. */
+interface Heard { printers: number, hosts: string[], partial: boolean }
 
 /** One pass over the network. Records what answers. */
 async function pass (signal: AbortSignal): Promise<Heard> {
@@ -94,7 +97,7 @@ async function pass (signal: AbortSignal): Promise<Heard> {
     if (!printer || signal.aborted) return
     found.add(printer.endpointId || printer.host)
     hosts.add(printer.host)
-    remember(printer)
+    remember({ ...printer, searched: true })
     wifiSearchState.found = found.size
   }
   const ask = async (host: string, timeout: number) => keep(await probe(host, timeout, signal, false))
@@ -106,22 +109,32 @@ async function pass (signal: AbortSignal): Promise<Heard> {
   }
 
   const known = knownTargets()
-  await Promise.all([byAnyName(), pool(known, host => ask(host, KNOWN_MS), signal)])
-
   const own = [...new Set(known.map(octets).filter((n): n is string => !!n))]
   const answering = new Set<string>()
-  const gateways = COMMON_NETWORKS.filter(n => !own.includes(n)).flatMap(n => [`${n}.1`, `${n}.254`])
-  await pool(gateways, async host => {
+  const gateway = async (host: string) => {
     if (await answersQuickly(host, signal)) answering.add(host.slice(0, host.lastIndexOf('.')))
-  }, signal)
+  }
+  // The names, the known addresses and the routers, all in one pool: none holds the others back.
+  const first: Array<() => Promise<void>> = [
+    byAnyName,
+    ...known.map(host => () => ask(host, KNOWN_MS)),
+    ...COMMON_NETWORKS.filter(n => !own.includes(n)).flatMap(n => [`${n}.1`, `${n}.254`]).map(host => () => gateway(host))
+  ]
+  await pool(first, work => work(), signal)
 
   let networks = [...own, ...COMMON_NETWORKS.filter(n => answering.has(n))]
   // No router answers on port 80: the two most common home networks are still worth the time.
   if (!networks.length) networks = ['192.168.1', '192.168.0']
   if (/Windows/.test(navigator.userAgent)) networks.push(WINDOWS_HOTSPOT_NETWORK)
+  const partial = networks.length > MAX_NETWORKS
   const seen = new Set(known)
-  await pool(networks.flatMap(addressesOf).filter(h => !seen.has(h)), host => ask(host, ADDRESS_MS), signal)
-  return { printers: found.size, hosts: [...hosts] }
+  const addresses = networks.slice(0, MAX_NETWORKS).flatMap(addressesOf).filter(h => !seen.has(h))
+  let done = 0
+  await pool(addresses, async host => {
+    await ask(host, ADDRESS_MS)
+    if (!signal.aborted) wifiSearchState.progress = ++done / addresses.length
+  }, signal)
+  return { printers: found.size, hosts: [...hosts], partial }
 }
 
 /** The hosts a search added to the list, so the next one can drop those that no longer answer. */
@@ -140,8 +153,12 @@ function stopWaiting () {
   held = null
 }
 
+/** Counts the stops, so a search that was still getting ready does not start after one. */
+let stops = 0
+
 /** Stops the search: its requests are aborted at once. Called when the page is left and when a printer is opened. */
 export function stopWifiSearch () {
+  stops++
   stopWaiting()
   const run = running
   running = null
@@ -160,10 +177,10 @@ function watchPage () {
   // What was found on the last network is not on this one.
   onNetworkChanged(() => {
     stopWifiSearch()
-    for (const host of added) forget(host)
+    for (const host of added) forget(host, true)
     added = []
     wifiSearchState.phase = 'idle'
-    wifiSearchState.finishedAt = 0
+    rememberSearch(0)
     wifiSearchState.found = 0
   })
 }
@@ -180,19 +197,19 @@ async function run (controller: AbortController): Promise<void> {
   const asked = wifiSearchState.permission === 'prompt'
   wifiSearchState.asking = asked
 
-  // One attempt, stopped at its time limit or by the answer to the browser's question.
+  rememberSearch(Date.now())
+
+  // One attempt, stopped by the answer to the browser's question or by leaving.
   let attempt = new AbortController()
-  let startedAt = Date.now()
   let answered = false
   const tick = window.setInterval(async () => {
-    wifiSearchState.progress = Math.min(1, (Date.now() - startedAt) / WIFI_SEARCH_MS)
-    if (Date.now() - startedAt >= WIFI_SEARCH_MS) attempt.abort()
     if (!asked || answered) return
     const now = await localNetworkPermission()
     if (now === 'prompt' || answered || !current()) return
     answered = true
     wifiSearchState.permission = now
     wifiSearchState.asking = false
+    held?.abort()
     attempt.abort()
   }, 200)
   const stop = () => attempt.abort()
@@ -215,7 +232,6 @@ async function run (controller: AbortController): Promise<void> {
       wifiSearchState.asking = false
       attempt.abort()
       attempt = new AbortController()
-      startedAt = Date.now()
       heard = await pass(attempt.signal)
       access = await localNetworkPermission()
     }
@@ -225,12 +241,12 @@ async function run (controller: AbortController): Promise<void> {
     if (access !== 'prompt') held?.abort()
     // The list says what answers now: what an earlier search added, and is silent today, goes.
     if (access === 'granted') {
-      const here = discoveryState.found.flatMap(lanAddresses)
-      for (const host of added) if (!heard.hosts.includes(host) && here.includes(host)) forget(host)
+      const here = discoveryState.found.filter(p => p.searched).flatMap(lanAddresses)
+      for (const host of added) if (!heard.hosts.includes(host) && here.includes(host)) forget(host, true)
       added = heard.hosts
     }
     wifiSearchState.found = heard.printers
-    wifiSearchState.finishedAt = Date.now()
+    wifiSearchState.partial = heard.partial
     wifiSearchState.phase = access === 'denied'
       ? 'denied'
       : access === 'prompt' && !heard.printers ? 'unanswered' : 'done'
@@ -270,15 +286,30 @@ export function searchWifi (): Promise<void> {
   return mine.done
 }
 
+function lastSearch (): number {
+  try {
+    return Number(localStorage.getItem(SEARCHED_AT_KEY)) || 0
+  } catch {
+    return 0
+  }
+}
+
+function rememberSearch (at: number) {
+  try {
+    localStorage.setItem(SEARCHED_AT_KEY, String(at))
+  } catch { /* no storage: this visit only */ }
+}
+
 /**
  * The search by itself, on the printers page: only once the person has already allowed access, only when the service's
- * list has been read and shows no printer here, and not again within a few minutes.
+ * list has been read and shows no printer here, and not again within ten minutes.
  */
 export async function searchWifiByItself (): Promise<void> {
-  if (!wifiSearchPage() || !wifiSearchSupported()) return
+  if (!wifiSearchPage() || !wifiSearchSupported() || running) return
   if (!discoveryState.cloudChecked || discoveryState.cloud.length || document.visibilityState === 'hidden') return
-  if (wifiSearchState.finishedAt && Date.now() - wifiSearchState.finishedAt < AGAIN_AFTER_MS) return
-  if (await localNetworkPermission() !== 'granted') return
+  if (Date.now() - lastSearch() < AGAIN_AFTER_MS) return
+  const before = stops
+  if (await localNetworkPermission() !== 'granted' || before !== stops) return
   await searchWifi()
 }
 
@@ -286,5 +317,6 @@ export async function searchWifiByItself (): Promise<void> {
 export function resetWifiSearch () {
   stopWifiSearch()
   added = []
-  Object.assign(wifiSearchState, { phase: 'idle', permission: 'unknown', progress: 0, found: 0, finishedAt: 0 })
+  rememberSearch(0)
+  Object.assign(wifiSearchState, { phase: 'idle', permission: 'unknown', progress: 0, found: 0, partial: false })
 }

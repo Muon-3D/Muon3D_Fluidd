@@ -7,6 +7,8 @@ export interface WifiWordsInput {
   asking: boolean;
   permission: PermissionState | 'unknown';
   found: number;
+  /** Networks that answered were left unasked. */
+  partial?: boolean;
   /** This browser can also search over Bluetooth. */
   bluetooth: boolean;
   /** The page's own host, as the browser's settings name it. */
@@ -19,18 +21,19 @@ export function wifiSearchWords (i: WifiWordsInput): { title: string, detail: st
     case 'unsupported':
       return {
         title: "This browser can't search your Wi-Fi.",
-        detail: `On the same Wi-Fi, type the address from the printer's screen into the address bar. Or ${other}, or open this page in Chrome or Edge.`
+        detail: `On the same Wi-Fi, type the address from the printer's screen into the address bar. Or ${other}, or open this page in Chrome or Edge on a computer.`
       }
     case 'searching':
       return i.asking
         ? { title: 'Choose Allow in your browser.', detail: 'It asks because this looks for devices on your network.' }
-        : { title: 'Searching this Wi-Fi…', detail: i.found ? `Found ${i.found} so far.` : 'This takes about 15 seconds.' }
+        : { title: 'Searching this Wi-Fi…', detail: i.found ? `Found ${i.found} so far.` : 'This can take up to a minute.' }
     case 'done':
       return i.found
         ? { title: i.found === 1 ? 'Found 1 printer on this Wi-Fi.' : `Found ${i.found} printers on this Wi-Fi.`, detail: '' }
         : {
-            title: 'No printer answered on this Wi-Fi.',
-            detail: `Check it's on and on this Wi-Fi, then search again. Or add it by the address on its screen, or ${other}.`
+            // "On this Wi-Fi" only when every address of each network that answered was asked.
+            title: i.partial ? 'No printer answered on the networks searched.' : 'No printer answered on this Wi-Fi.',
+            detail: `${i.partial ? 'There are more networks here than were searched. ' : ''}Check it's on and on this Wi-Fi, then search again. Or add it by the address on its screen, or ${other}.`
           }
     case 'denied':
       return {

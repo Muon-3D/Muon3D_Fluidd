@@ -103,7 +103,7 @@ test('searching this Wi-Fi keeps the page secure, and a first visit searches not
     // CHROMIUM names a full browser binary where Playwright's own is not installed.
     ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: 'chromium' }),
     args: [
-      `--host-resolver-rules=${[`MAP control.test 127.0.0.1`, `MAP ${IP} 127.0.0.1:${m1Port}`, ...closed].join(', ')}`,
+      `--host-resolver-rules=${['MAP control.test 127.0.0.1', `MAP ${IP} 127.0.0.1:${m1Port}`, ...closed].join(', ')}`,
       `--ip-address-space-overrides=127.0.0.1:${webPort}=public,127.0.0.1:${m1Port}=local`,
       `--ignore-certificate-errors-spki-list=${spki}`
     ]
@@ -131,7 +131,8 @@ test('searching this Wi-Fi keeps the page secure, and a first visit searches not
     await context.grantPermissions(['local-network-access'], { origin })
     await page.locator('[data-tid="wifi-search-button"]').click()
     await expect(page.getByText(NAME).first()).toBeVisible({ timeout: 40_000 })
-    await expect(page.locator('[data-tid="wifi-search-title"]')).toHaveText('Found 1 printer on this Wi-Fi.', { timeout: 40_000 })
+    // The whole search, to its last address.
+    await page.waitForTimeout(25_000)
     expect(asked).toContain('GET /server/muon/identity')
     await page.waitForTimeout(1500)
     expect({ state: lock.state, issues: lock.issues }).toEqual({ state: 'secure', issues: [] })
@@ -139,6 +140,7 @@ test('searching this Wi-Fi keeps the page secure, and a first visit searches not
 
     // The next visit searches by itself, and the page is still secure.
     asked.length = 0
+    await page.evaluate(() => localStorage.removeItem('muon.wifiSearchedAt'))
     await page.reload()
     await expect(page.getByText(NAME).first()).toBeVisible({ timeout: 90_000 })
     await page.waitForTimeout(1500)

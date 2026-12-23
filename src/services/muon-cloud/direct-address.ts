@@ -21,7 +21,7 @@
 import type { InstanceConfig } from '@/store/config/types'
 import { activateLocalPrinter, noteDifferentPrinter } from './activate'
 import { secureBeforePlain } from './wt-open'
-import { notePlainAsked, plainChosen } from './wt-route'
+import { plainChosen } from './wt-route'
 import { compareIdentity, wantedIds, whoIsAt } from './identity-check'
 import { directAddressState, rememberByAddress } from './direct-address-state'
 import { lanFetch, localNetworkPermission, mdnsHostFor } from './discovery'
@@ -122,7 +122,7 @@ export type DirectResult =
    * `asking`: the browser asked the person about local network access and was not told yes. `tried`: the hosts asked,
    * so the person can be told where the printer was looked for.
    */
-  | { ok: false, why: 'unsupported' | 'no-address' | 'blocked' | 'asking' | 'unreachable' | 'mismatch' | 'failed' | 'stale' | 'unencrypted', tried?: string[], unanswered?: boolean }
+  | { ok: false, why: 'unsupported' | 'no-address' | 'blocked' | 'asking' | 'unreachable' | 'mismatch' | 'failed' | 'stale' | 'unencrypted', tried?: string[], unanswered?: boolean, askKey?: string }
 
 const PROBE_MS = 8000
 /** While the browser's own question is open the request waits for the person. */
@@ -175,8 +175,11 @@ export async function connectByAddress (o: {
   onAsking?: () => void;
   /** Another open or a removal since makes this one stale: it then opens nothing. */
   isCurrent?: () => boolean;
-  /** The key to ask the person under before anything unencrypted, when nothing else asks (KAN-12770). */
-  ask?: string | null;
+  /**
+   * For an address that only the Wi-Fi search knows (KAN-12770), the key the person's OK is kept under; null for one
+   * known some other way. Those are asked first, and an address with a key opens only once that OK was given.
+   */
+  askFor?: (host: string) => string | null;
 }): Promise<DirectResult> {
   if (!lnaSupported()) return { ok: false, why: 'unsupported' }
   const candidates = directCandidates(o.addrs)
@@ -193,18 +196,22 @@ export async function connectByAddress (o: {
   }
   const permission = await localNetworkPermission()
   if (permission === 'denied') return { ok: false, why: 'blocked' }
-  // A printer this page found on the Wi-Fi by itself: without encryption only on the person's own OK.
-  if (o.ask && !plainChosen(o.ask)) {
-    notePlainAsked(o.ask)
-    return { ok: false, why: 'unencrypted', tried: candidates }
-  }
   const asking = permission !== 'granted'
   if (asking) {
     o.onAsking?.()
     await new Promise(resolve => setTimeout(resolve, 0))
   }
   const want: ExpectedPrinter = { ids: [o.printerId, o.endpointId], names: [o.label, ...(o.names ?? [])] }
-  const { found, others } = await firstMatch(candidates, (host, stop) => identityAt(host, asking ? ASKING_MS : PROBE_MS, stop), identity => identityMatches(identity, want))
+  const ask = (hosts: string[]) => firstMatch(hosts, (host, stop) => identityAt(host, asking ? ASKING_MS : PROBE_MS, stop), identity => identityMatches(identity, want))
+  // An address known some other way is taken before one that only claims to be the printer, however fast that answers.
+  const claimed = o.askFor ? candidates.filter(h => !!o.askFor!(h)) : []
+  const [first, second] = [ask(candidates.filter(h => !claimed.includes(h))), ask(claimed)]
+  let { found, others } = await first
+  if (!found) {
+    const also = await second
+    found = also.found
+    others = [...others, ...also.others]
+  }
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
   if (!found) {
     // KAN-9809: a printer that names itself as another one at this address is said so, and the address is let go.
@@ -217,6 +224,8 @@ export async function connectByAddress (o: {
     if (now === 'denied') return { ok: false, why: 'blocked' }
     return { ok: false, why: now === 'prompt' ? 'asking' : 'unreachable', tried: candidates }
   }
+  const askKey = o.askFor?.(found.host)
+  if (askKey && !plainChosen(askKey)) return { ok: false, why: 'unencrypted', askKey, tried: [found.host] }
   const says = found.identity as { endpoint_id?: unknown }
   const id = o.printerId ?? o.endpointId ?? (typeof says.endpoint_id === 'string' && says.endpoint_id ? says.endpoint_id : null)
   // Another printer holds an address this one was known by.
