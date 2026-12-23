@@ -38,25 +38,139 @@ export function filterEntries<T extends Pick<ConsoleEntry, 'message' | 'type'>> 
   })
 }
 
-const EXPLAINED: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
-  [/Must home axis first/i, () => 'Home the printer first: Home all on Control, or G28.'],
-  [/Move out of range/i, () => 'A move went past the printer\'s limits. Check the coordinates, or home again.'],
-  [/TMC '([^']+)' reports/i, m => `The ${m[1].replace(/^stepper_/, '').toUpperCase()} motor driver saw a fault. One that clears is harmless; if it keeps happening, check that motor's cable.`],
-  [/Heater (\S+) not heating at expected rate/i, m => `The ${m[1] === 'extruder' ? 'nozzle' : m[1].replace(/_/g, ' ')} heated slower than expected, so Klipper shut down to be safe. Check its heater and thermistor wiring, and that no fan blows on it.`],
-  [/Lost communication with MCU/i, () => 'Klipper lost touch with a control board. Check its cable and power, then Firmware restart.'],
-  [/Timer too close/i, () => 'The computer fell behind the control board, usually because it was busy. Firmware restart, and if it repeats, look at what else is running.'],
-  [/Extrude below minimum temp/i, () => 'The nozzle is too cold to push filament. Heat it first.'],
-  [/ADC out of range/i, () => 'A temperature reading went out of range: often a loose thermistor, or a heater running too hot. Check the wiring before heating again.'],
-  [/Unknown command:?\s*"?([A-Za-z0-9_]+)"?/, m => `Klipper doesn't know ${m[1].toUpperCase()}. Check the spelling, or whether a command by that name is installed.`]
+/**
+ * A printer error a customer may meet, with a stable code support can look up.
+ *
+ * `say` is for customers: plain words, never advice to open the printer or
+ * change its software. A fault adds "restart, then contact support with the
+ * code"; a mistake in use adds only the code. `detail` is the fuller account
+ * for Muon staff, shown only in developer mode.
+ */
+export interface PrinterError {
+  code: string;
+  pattern: RegExp;
+  /**
+   * A heat fault never says to restart: parts may be hot, and Control's recovery holds restarts there.
+   * Another fault ends with restart-then-support; a slip in use ends with just the code.
+   */
+  kind: 'heat' | 'fault' | 'use';
+  say: (m: RegExpMatchArray) => string;
+  detail: (m: RegExpMatchArray) => string;
+}
+
+const part = (heater: string) => heater === 'extruder' ? 'nozzle' : heater.replace(/_/g, ' ')
+const motor = (stepper: string) => stepper.replace(/^stepper_/, '').toUpperCase()
+
+export const PRINTER_ERRORS: PrinterError[] = [
+  {
+    code: 'E-HOME-01',
+    pattern: /Must home axis first/i,
+    kind: 'use',
+    say: () => 'The printer needs to home before it can move. Press Home all on Control.',
+    detail: () => 'Home the printer first: Home all on Control, or G28.'
+  },
+  {
+    code: 'E-MOVE-01',
+    pattern: /Move out of range/i,
+    kind: 'use',
+    say: () => 'A move went past the edge of the print area. Home the printer and try again.',
+    detail: () => "A move went past the printer's limits. Check the coordinates, or home again."
+  },
+  {
+    code: 'E-MOTOR-01',
+    pattern: /TMC '([^']+)' reports/i,
+    kind: 'fault',
+    say: m => `The ${motor(m[1])} motor reported a problem.`,
+    detail: m => `The ${motor(m[1])} motor driver saw a fault. One that clears is harmless; if it keeps happening, check that motor's cable.`
+  },
+  {
+    code: 'E-HEAT-01',
+    pattern: /Heater (\S+) not heating at expected rate/i,
+    kind: 'heat',
+    say: m => `The ${part(m[1])} didn't heat as expected, so the printer stopped to be safe.`,
+    detail: m => `The ${part(m[1])} heated slower than expected, so Klipper shut down to be safe. Check its heater and thermistor wiring, and that no fan blows on it.`
+  },
+  {
+    code: 'E-LINK-01',
+    pattern: /Lost communication with MCU/i,
+    kind: 'fault',
+    say: () => "Part of the printer's electronics stopped answering, so it stopped to be safe.",
+    detail: () => 'Klipper lost touch with a control board. Check its cable and power, then Firmware restart.'
+  },
+  {
+    code: 'E-TIME-01',
+    pattern: /Timer too close/i,
+    kind: 'fault',
+    say: () => 'The printer fell behind and stopped to be safe.',
+    detail: () => 'The computer fell behind the control board, usually because it was busy. Firmware restart, and if it repeats, look at what else is running.'
+  },
+  {
+    code: 'E-COLD-01',
+    pattern: /Extrude below minimum temp/i,
+    kind: 'use',
+    say: () => 'The nozzle is too cold to push filament. Heat it first.',
+    detail: () => 'The nozzle is too cold to push filament. Heat it first.'
+  },
+  {
+    code: 'E-TEMP-01',
+    pattern: /ADC out of range/i,
+    kind: 'heat',
+    say: () => 'A temperature reading went out of range, so the printer stopped heating to be safe.',
+    detail: () => 'A temperature reading went out of range: often a loose thermistor, or a heater running too hot. Check the wiring before heating again.'
+  },
+  {
+    code: 'E-CMD-01',
+    pattern: /Unknown command:?\s*"?([A-Za-z0-9_]+)"?/,
+    kind: 'use',
+    say: m => `The printer doesn't know the command ${m[1].toUpperCase()}. Check the spelling.`,
+    detail: m => `Klipper doesn't know ${m[1].toUpperCase()}. Check the spelling, or whether a command by that name is installed.`
+  }
 ]
 
-/** What a common Klipper error or warning means, in a sentence; null for the rest. */
-export function explain (message: string): string | null {
+/** What a person does after a heat fault, ending in the code support looks up. */
+const afterHeat = (code: string) => 'Parts may be very hot. Switch the printer off and let it cool. ' +
+  `If it happens again, stop using it and contact support with code ${code}.`
+
+/**
+ * What a common printer error means, in a sentence; null for the rest.
+ * Customers get the plain sentence and its code; `detailed` (developer mode)
+ * gets the code and the full account.
+ */
+export function explain (message: string, detailed = false): string | null {
   const text = entryText(message)
-  for (const [pattern, say] of EXPLAINED) {
-    const m = text.match(pattern)
-    if (m) return say(m)
+  for (const e of PRINTER_ERRORS) {
+    const m = text.match(e.pattern)
+    if (!m) continue
+    if (detailed) return `${e.code}: ${e.detail(m)}`
+    if (e.kind === 'heat') return `${e.say(m)} ${afterHeat(e.code)}`
+    return e.kind === 'fault'
+      ? `${e.say(m)} Restart the printer; if it happens again, contact support with code ${e.code}.`
+      : `${e.say(m)} (${e.code})`
   }
+  return null
+}
+
+/** The code for a printer error the table doesn't know. */
+export const GENERIC_ERROR_CODE = 'E-GEN-00'
+
+/** Errors the table doesn't name, told apart by what they are about. Order matters. */
+const EMERGENCY_STOP = /emergency stop|\bM112\b|webhooks request/i
+const HEAT_FAULT = /heater|thermistor|thermocouple|thermal|over-?heat|\bADC\b|(min|max)_?temp|temperature[^.]*(out of range|too high|too low|runaway)/i
+const INTERNAL_FAULT = /internal error|\bmcu\b|lost communication|communication timeout|missed scheduling|rescheduled|move queue|stepper too far|\btmc\b|\bi2c\b|\bspi\b|\bcan(bus)?\b.*error|\buart\b/i
+
+/**
+ * The sentence a customer reads under an error; null where the printer's own
+ * words are already a sentence to act on ("Fit the build plate"), which get
+ * nothing added. The raw line is always shown above it.
+ */
+export function explainError (message: string, detailed = false): string | null {
+  const known = explain(message, detailed)
+  if (known) return known
+  const text = entryText(message).trim()
+  if (detailed) return `${GENERIC_ERROR_CODE}: ${text}`
+  if (EMERGENCY_STOP.test(text)) return 'The printer was stopped with the emergency stop. Restart it when it is safe to.'
+  if (HEAT_FAULT.test(text)) return `The printer reported a heating problem. ${afterHeat(GENERIC_ERROR_CODE)}`
+  if (INTERNAL_FAULT.test(text)) return `The printer reported a fault. Restart the printer; if it happens again, contact support with code ${GENERIC_ERROR_CODE}.`
   return null
 }
 

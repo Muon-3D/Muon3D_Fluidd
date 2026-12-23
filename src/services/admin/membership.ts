@@ -1,5 +1,5 @@
 /**
- * Whether this account is Muon staff, for the account menu's "Muon3D staff" group (KAN-5207, ADR Decision 7).
+ * Whether this account is Muon staff, for the product selector (KAN-5207, ADR Decision 7).
  * The console says so on `GET /v1/me` (`staff_role`: "admin", "moderator" or null).
  * This is the ONE place that reads it, and the menu stays on `/v1/me` permanently. `muon_admin` gates Fleet on the
  * server side. It fails closed: only exactly "admin" and "moderator" count; a missing, unknown (including the old
@@ -30,14 +30,6 @@ export const OBSERVABILITY_SITE_URL = 'https://observe.muon3d.com'
  */
 export function observabilityUrl (): string | null {
   return import.meta.env.VITE_CONTROL_OBSERVABILITY_LINK === 'true' ? OBSERVABILITY_SITE_URL : null
-}
-
-/**
- * The Admin button opens Control's own /admin page, as it always has, until admin.muon3d.com answers.
- * VITE_CONTROL_ADMIN_SITE_LINK=true (default off) sends it to that site in a new tab instead.
- */
-export function adminSiteLink (): boolean {
-  return import.meta.env.VITE_CONTROL_ADMIN_SITE_LINK === 'true'
 }
 
 export type StaffMenuItem = 'admin' | 'fleet' | 'observability' | 'grafana'

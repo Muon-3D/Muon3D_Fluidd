@@ -54,6 +54,20 @@ let loggedFailureEpoch = -1
 type Status = DevModeStatus & { otp_record_armed?: boolean }
 
 /**
+ * Whether to show Muon staff the full account of a printer error rather
+ * than the customer's sentence. Developer mode is the switch: no admin-build
+ * signal reaches this page yet.
+ */
+export function showsErrorDetail (): boolean {
+  return devModeState.enabled === true
+}
+
+/** Asks once, for a page that needs the answer but isn't Settings. */
+export function knowDevMode (): void {
+  if (devModeState.enabled === null && !devModeState.checking) refreshDevMode()
+}
+
+/**
  * Asks the printer again. Keeps the last known state when it can't be reached.
  * Resolves to the value THIS request got, or null when it got none, so a
  * caller that must not trust the shared state (it keeps another printer's

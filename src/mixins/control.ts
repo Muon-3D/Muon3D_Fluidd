@@ -742,7 +742,8 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   home (axes = '') {
-    if (!this.controlReady || this.busy) return
+    // Loading: it has not said yet whether a print runs or is paused.
+    if (!this.controlReady || this.busy || this.printerState === 'loading') return
     // Parts the printer says Home still needs (toolhead, spine, lever, plate): the pop-up shows them, and the homing goes ahead when they are fitted (KAN-6012).
     const action = axes === 'Z' ? 'home_z' : axes === 'XY' ? 'home_xy' : 'home'
     if (needParts(this.$store.state.printer.printer, action, () => this.home(axes))) return

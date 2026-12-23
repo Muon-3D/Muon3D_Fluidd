@@ -23,12 +23,6 @@ app:
     owner: "the owner"
     owner_only: "Only {owner} can rename or share it."
 
-  remote_access:
-    label: Vzdálený přístup
-    reachable: Dostupná
-    unreachable: Momentálně nedostupná
-    not_available: Není k dispozici
-    owner_share: Požádejte vlastníka o sdílení.
   bedmesh:
     msg:
       not_loaded: Síť bodů nenačtena.
