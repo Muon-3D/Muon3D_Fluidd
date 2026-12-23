@@ -107,10 +107,10 @@
       <div class="row">
         <span class="row__icon row__icon--accent"><frame-icon name="plus" /></span>
         <div class="row__text">
-          <span class="row__title">Set up a new printer</span>
+          <span class="row__title">A new printer shows up by itself</span>
           <span class="row__sub welcome__wrap">
-            Turn it on. It makes a Wi-Fi called <span class="mono">Muon-</span> and its name. Join that Wi-Fi and
-            setup opens.<template v-if="bluetoothSearch"> Or find it nearby over Bluetooth.</template>
+            Turn it on. On this network it appears here with a Set up button. Or join its Wi-Fi, called
+            <span class="mono">Muon-</span> and its name.<template v-if="bluetoothSearch"> Or look for it over Bluetooth.</template>
           </span>
         </div>
         <button

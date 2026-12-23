@@ -22,7 +22,7 @@ export const FIND_CHECKS: ReadonlyArray<FindCheck> = [
   { id: 'wifi', title: 'On Wi-Fi? The same network as this device', fix: "Guest and office networks often keep devices apart. Join the printer's network.", extra: null },
   { id: 'address', title: 'Try its address', fix: "Type the IP address shown on the printer's screen, under Settings › Network.", extra: 'address' },
   { id: 'locked', title: 'Locked, or on someone else’s account?', fix: 'Printers are open by default. If its owner locked it, they unlock it or remove it from their account.', extra: null },
-  { id: 'setup', title: 'New or reset? Set it up', fix: 'First-time setup starts its own Wi-Fi hotspot for you to join.', extra: 'setup' }
+  { id: 'setup', title: 'New or reset? It shows up by itself', fix: 'On this network it appears with a Set up button. Or join its own Wi-Fi.', extra: 'setup' }
 ]
 
 /**

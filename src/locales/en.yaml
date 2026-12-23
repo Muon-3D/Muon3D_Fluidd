@@ -833,9 +833,18 @@ app:
         offline: "Getting the app needs the internet: use your mobile data. Already have it? Open it. It finds your printer."
       mismatch: This link is for printer …{link}, but this is …{printer}.
       mismatch_link: This link is for another printer. Scan the code on the screen of the one you want.
-      join_wifi: "Join your printer's Wi-Fi in Settings (its name starts with Muon-). This page then opens by itself."
+      all_printers: All printers
+      find:
+        title: Find your printer
+        looking: Looking on this network…
+        several: More than one new printer is here. Which one?
+        nothing: No new printer found on this network. Your browser can also look over Bluetooth.
+        no_bluetooth: Use the app, or join the printer's Wi-Fi.
+        bluetooth: Look over Bluetooth
+        check_power: Is the printer on, with a greeting or a code on its screen?
+        check_wifi: Is this device on the same network, or on the printer's Wi-Fi (its name starts with Muon-)?
+        check_near: For Bluetooth, stay within a few metres and turn Bluetooth on.
       try_again: Try again
-      unreachable: Can't reach this printer from here. Turn Bluetooth on and stay near it, or join the printer's own Wi-Fi.
       not_now: Not now
     type:
       page_title: Type on your phone

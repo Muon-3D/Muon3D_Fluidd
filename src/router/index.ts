@@ -546,12 +546,23 @@ const routes: Array<RouteConfig> = [
     }
   },
   {
-    // First-run setup, served by the printer and opened by a phone's
-    // captive-portal window. Lazy, so it paints before the rest of Fluidd
-    // loads, and printer-independent, so it renders before any socket.
+    // "Set up here" (KAN-13103): find the printer and set it up, and nothing else.
+    path: '/setup/find',
+    name: 'setup-find',
+    component: () => import('@/views/SetupFind.vue'),
+    props: route => ({ id: route.query.id, p: route.query.p, from: route.query.from }),
+    meta: {
+      printerIndependent: true
+    }
+  },
+  {
+    // The door to first-run set-up: the address people see (muon3d.com/setup forwards here), and what a
+    // phone's captive-portal window opens on the printer. Get the app, or "Set up here". Lazy, so it paints
+    // before the rest of Fluidd loads, and printer-independent, so it renders before any socket.
     path: '/setup',
     name: 'setup',
-    component: () => import('@/views/Setup.vue'),
+    component: () => import('@/views/NewPrinter.vue'),
+    props: route => ({ p: route.query.p, from: route.query.from }),
     meta: {
       printerIndependent: true
     }

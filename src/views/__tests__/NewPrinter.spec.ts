@@ -15,17 +15,12 @@ const client = vi.hoisted(() => ({
 }))
 vi.mock('@/services/muon-setup/client', () => ({ setupClient: () => client, createSetupClient: () => client, HOTSPOT_ADDRESS: '10.42.0.1' }))
 
-// Hosted Control is simulated by giving the route: the page under test is on localhost, which is printer-served.
-const hosted = vi.hoisted(() => ({ route: null as unknown, lan: { start: vi.fn(), stop: vi.fn(), get: vi.fn(async () => null) }, chosen: null as unknown }))
-vi.mock('@/services/muon-setup/route', async importOriginal => {
-  const real = await importOriginal<typeof import('@/services/muon-setup/route')>()
-  return {
-    ...real,
-    resolveSetupRoute: (id: string, signal?: AbortSignal, sources?: unknown) => (hosted.route ? Promise.resolve(hosted.route) : real.resolveSetupRoute(id, signal, sources as never)),
-    setupClientFor: (route: { kind: string } | null) => (route?.kind === 'lan' ? hosted.lan : client)
-  }
-})
-vi.mock('@/services/muon-ble/nearby', () => ({ lookNearby: vi.fn(async () => hosted.chosen) }))
+// Hosted Control is simulated; the page under test is on localhost, which is printer-served.
+const hosted = vi.hoisted(() => ({ on: false }))
+vi.mock('@/services/muon-setup/route', async importOriginal => ({
+  ...await importOriginal<typeof import('@/services/muon-setup/route')>(),
+  hostedPage: () => hosted.on
+}))
 
 type Messages = Record<string, unknown>
 const t = (key: string, params: Record<string, string> = {}): string => {
@@ -37,14 +32,13 @@ Vue.use(VueRouter)
 
 const STORES = { ios: 'https://apps.example/ios', android: 'https://apps.example/android' }
 const stubs = {
-  SetupWifiSteps: { props: { autoStart: Boolean }, template: '<div data-tid="wifi-steps-stub" :data-auto="String(autoStart)"><slot name="done" /></div>' },
   AppQrCode: { props: ['value'], template: '<div data-tid="qr-stub">{{ value }}</div>' },
-  BluetoothSetupDialog: { props: ['printer', 'value', 'expect'], template: '<div data-tid="ble-dialog-stub">{{ printer.localName }}|{{ expect }}</div>' }
-}
+  }
 
+let router: VueRouter
 const mountPage = (props: Record<string, unknown> = { id: '8987' }) => mount(NewPrinter, {
   propsData: props,
-  router: new VueRouter(),
+  router: router = new VueRouter(),
   mocks: { $t: t },
   stubs
 })
@@ -67,9 +61,9 @@ const EID = '3fa9c0de12ab34cd'
 describe('the page behind the printer\'s QR code (/new and /printers/new/{id})', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    hosted.route = null
-    hosted.chosen = null
+    hosted.on = false
     resetSetupState()
+    setupState.local.droveSetup = false
     client.get.mockImplementation(async () => null)
     // No answer from a printer unless a test gives one.
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
@@ -101,7 +95,7 @@ describe('the page behind the printer\'s QR code (/new and /printers/new/{id})',
   it('with the stores filled in: a computer gets a code that carries the printer', async () => {
     const wrapper = mountPage({ stores: STORES, p: EID.toUpperCase() })
     await settled(wrapper)
-    expect(tid(wrapper, 'qr-stub').text()).toBe(`https://control.muon3d.com/new?p=${EID}`)
+    expect(tid(wrapper, 'qr-stub').text()).toBe(`https://muon3d.com/setup?p=${EID}`)
   })
 
   it('on the printer\'s own Wi-Fi: no store button, the download needs mobile data, Set up here is the main one', async () => {
@@ -134,14 +128,11 @@ describe('the page behind the printer\'s QR code (/new and /printers/new/{id})',
     expect(tid(wrapper, 'new-printer-start').text()).toBe('Follow along')
   })
 
-  it('Set up here goes straight into the steps when the printer served the page', async () => {
-    vi.stubGlobal('fetch', identity({ result: { suffix: '8987' } }))
-    const wrapper = mountPage({})
+  it('Set up here goes to the finding page, and takes the printer the link names along', async () => {
+    const wrapper = mountPage({ p: EID })
     await press(wrapper)
-    expect(client.start).toHaveBeenCalledTimes(1)
-    expect(tid(wrapper, 'wifi-steps-stub').attributes('data-auto')).toBe('true')
-    wrapper.destroy()
-    expect(client.stop).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.path).toBe('/setup/find')
+    expect(router.currentRoute.query).toEqual({ p: EID })
   })
 
   it('a link for another printer says so and offers no set-up, by suffix or by EndpointId', async () => {
@@ -165,16 +156,14 @@ describe('the page behind the printer\'s QR code (/new and /printers/new/{id})',
     ['a network error', () => vi.fn(async () => { throw new TypeError('Failed to fetch') })],
     ['an error status', () => identity({}, false)],
     ['no suffix field', () => identity({ result: { name: 'Walnut' } })]
-  ])('%s leaves the printer unknown: set-up is allowed, but nothing starts by itself', async (_name, make) => {
+  ])('%s leaves the printer unknown: set-up is still offered', async (_name, make) => {
     vi.stubGlobal('fetch', make())
-    hosted.route = { kind: 'lan', origin: 'https://abc.muonlan.net', suffix: '' }
     const wrapper = mountPage({ id: '8987' })
-    await press(wrapper)
-    expect(tid(wrapper, 'wifi-steps-stub').attributes('data-auto')).toBe('false')
-    wrapper.destroy()
+    await settled(wrapper)
+    expect(tid(wrapper, 'new-printer-start').exists()).toBe(true)
   })
 
-  it('holds Set up here until the look settles, and drops the look when the page goes', async () => {
+  it('holds Set up here until the printer has answered, and drops the question when the page goes', async () => {
     let signal: AbortSignal | undefined
     vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
       signal = init?.signal as AbortSignal
@@ -187,52 +176,24 @@ describe('the page behind the printer\'s QR code (/new and /printers/new/{id})',
     expect(signal?.aborted).toBe(true)
   })
 
-  it('a set-up printer shows done with an Open link, only once the identity matches', async () => {
-    client.get.mockImplementation(async () => {
-      setupState.state = { state: 'complete', printer: { name: 'Walnut' } } as never
-      return setupState.state as never
-    })
+  it('a set-up printer offers Open instead, only once the identity matches', async () => {
+    setupState.state = { state: 'complete', printer: { name: 'Walnut' } } as never
     let wrapper = mountPage()
     await settled(wrapper)
-    expect(tid(wrapper, 'wifi-steps-stub').exists()).toBe(true)
-    resetSetupState()
+    expect(tid(wrapper, 'new-printer-open').exists()).toBe(false)
     vi.stubGlobal('fetch', identity({ result: { suffix: '8987' } }))
     wrapper = mountPage()
     await settled(wrapper)
     expect(tid(wrapper, 'new-printer-open').text()).toBe('Open Walnut')
   })
 
-  it('hosted, over the LAN: set-up goes through the LAN client', async () => {
-    hosted.route = { kind: 'lan', origin: 'https://abc.muonlan.net', suffix: '8987' }
-    const wrapper = mountPage()
-    await press(wrapper)
-    expect(hosted.lan.start).toHaveBeenCalledTimes(1)
-    expect(client.start).not.toHaveBeenCalled()
-  })
-
-  it('hosted, over Bluetooth: opens the set-up for the printer picked, and passes the link\'s id on', async () => {
-    hosted.route = { kind: 'bluetooth', printer: null }
-    hosted.chosen = { localName: 'walnut-8987', display: '', held: false }
+  it('hosted Control asks no printer anything: the finding page does that', async () => {
+    hosted.on = true
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
     const wrapper = mountPage({ p: EID })
     await press(wrapper)
-    expect(tid(wrapper, 'ble-dialog-stub').text()).toBe(`walnut-8987|${EID}`)
-  })
-
-  it('a printer picked in the chooser that is another one is refused', async () => {
-    hosted.route = { kind: 'bluetooth', printer: null }
-    hosted.chosen = { localName: 'boxwood-367a', display: '', held: false }
-    const wrapper = mountPage({ id: '8987' })
-    await press(wrapper)
-    expect(tid(wrapper, 'ble-dialog-stub').exists()).toBe(false)
-    expect(wrapper.text()).toContain('367A')
-  })
-
-  it('nothing reaches the printer: a phone without Bluetooth is told to join its Wi-Fi', async () => {
-    onDevice(PHONE_UA)
-    hosted.route = { kind: 'none' }
-    const wrapper = mountPage({ p: EID })
-    await press(wrapper)
-    expect(tid(wrapper, 'new-printer-unreachable').text()).toContain('starts with Muon-')
-    expect(tid(wrapper, 'new-printer-retry').exists()).toBe(true)
+    expect(fetch).not.toHaveBeenCalled()
+    expect(router.currentRoute.path).toBe('/setup/find')
   })
 })

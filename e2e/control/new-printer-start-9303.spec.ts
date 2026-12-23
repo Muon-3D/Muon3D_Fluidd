@@ -1,6 +1,6 @@
 /**
- * The page behind the printer's QR code (KAN-13103; frames of KAN-9303 before it): /new, and /printers/new/{id},
- * which is the same page. The printer's muon_setup is faked (./setup-printer.ts); no printer is touched.
+ * The door behind the printer's QR code (KAN-13103; frames of KAN-9303 before it): /setup, /new and
+ * /printers/new/{id} are one page; "Set up here" goes to /setup/find. The printer's muon_setup is faked (./setup-printer.ts); no printer is touched.
  */
 import type { Page } from '@playwright/test'
 import { expect, ready, test } from '../fixtures'
@@ -12,7 +12,7 @@ const identity = (page: Page, suffix: string) =>
 
 const card = (page: Page) => page.locator('.setup-step h1')
 
-for (const address of ['/new', `/new?p=${EID}`, '/printers/new/8987', '/printers/new/8987?from=hotspot']) {
+for (const address of ['/setup', '/new', `/new?p=${EID}`, '/printers/new/8987', '/printers/new/8987?from=hotspot']) {
   test(`${address}: one main button, the app is coming, and nothing that leads nowhere`, async ({ page }) => {
     await setupPrinter(page)
     await identity(page, '8987')

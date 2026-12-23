@@ -136,7 +136,10 @@ export function searchRows (sources: SearchSources): SearchRow[] {
       linked,
       canLink: canShow,
       lan: l,
-      action: 'open'
+      // It says it is waiting to be set up: "New", with one button, as one heard over Bluetooth (KAN-13103).
+      ...((l.setup === 'new' || l.setup === 'in_progress') && !linked && l.endpointId
+        ? { action: 'set-up' as const, status: 'not set up yet' }
+        : { action: 'open' as const })
     })
   }
   for (const c of cloud) {

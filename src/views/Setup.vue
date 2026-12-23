@@ -90,7 +90,10 @@
           :steps="steps"
         />
         <div class="muon-setup__card">
-          <setup-wifi-steps :client="client">
+          <setup-wifi-steps
+            :client="client"
+            :auto-start="autoStart"
+          >
             <template #done>
               <a
                 v-if="screen === 'S8'"
@@ -117,7 +120,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Watch } from 'vue-property-decorator'
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { loadLocaleMessagesAsync } from '@/plugins/i18n'
 import { setupClient, type SetupClient } from '@/services/muon-setup/client'
 import { pageLanguageFor } from '@/services/muon-setup/language'
@@ -145,6 +148,10 @@ const S0_HINT_AFTER_MS = 10000
   }
 })
 export default class Setup extends Vue {
+  /** The person already pressed "Set up here": go straight into the steps. */
+  @Prop({ type: Boolean, default: false })
+  readonly autoStart!: boolean
+
   now = Date.now()
   mountedAt = Date.now()
   languages: SetupOptions['languages'] = []

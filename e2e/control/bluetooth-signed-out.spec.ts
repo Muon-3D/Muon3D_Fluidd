@@ -44,7 +44,7 @@ async function lookNearby (page: Page, printer: NearbyFake, advertise = false) {
   if (!advertise) {
     // A chooser pick has no advertisement: the tile says Connect over Bluetooth, never Set it up (KAN-4828).
     await expect(page.getByTestId('found-set-up')).toHaveText('Connect over Bluetooth')
-    await expect(page.getByRole('button', { name: 'Set it up' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Set up', exact: true })).toHaveCount(0)
     await page.getByTestId('found-set-up').click()
   }
 }
@@ -57,7 +57,7 @@ test('Grid shows Ready and the Bluetooth tooltip and starts Wi-Fi setup for a ne
   if (isMobile) await icon.tap()
   else await icon.hover()
   await expect(card.getByRole('tooltip')).toContainText('Nearby over Bluetooth')
-  await card.getByRole('button', { name: 'Set up Wi-Fi' }).click()
+  await card.getByRole('button', { name: 'Set up', exact: true }).click()
   await expect(page.getByTestId('ble-sheet').getByTestId('setup-ble-compare')).toContainText('Check the code')
 })
 
@@ -81,7 +81,7 @@ test('a printer that is set up and was never paired here is paired over Bluetoot
   await lookNearby(page, NOT_PAIRED_HERE)
   // The printer says it is set up once linked: straight to pairing, no dead end and no Set it up (KAN-4828).
   await expect(page.getByTestId('setup-ble-failed')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Set it up' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Set up', exact: true })).toHaveCount(0)
   await expectNeverAskedToSignIn(page)
 
   const sheet = page.getByTestId('ble-sheet')

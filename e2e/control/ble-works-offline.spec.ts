@@ -105,7 +105,7 @@ test.describe('signed in, browser Offline: Search nearby then Connect over Bluet
       await expect(row).toBeVisible()
       // The printer's own word on whether it is set up decides. A missing answer is never "new".
       await expect(page.getByTestId('found-set-up')).toHaveCount(0)
-      await expect(page.getByRole('button', { name: 'Set it up' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Set up', exact: true })).toHaveCount(0)
       const connect = page.getByTestId('found-connect-bluetooth').or(page.getByTestId('found-pair-bluetooth'))
       await expect(connect.first()).toBeVisible()
       await connect.first().click()
