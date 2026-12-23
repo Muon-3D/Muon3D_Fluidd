@@ -610,6 +610,11 @@ export function bluetoothLinkUp (printerId: string): boolean {
   return routeState.up[printerId.toLowerCase()] === true
 }
 
+/** True while this page holds, or is bringing up, a Bluetooth link to any printer: leaving the page would end it. */
+export function anyBluetoothLink (): boolean {
+  return [routeState.up, routeState.opening].some(printers => Object.values(printers).includes(true))
+}
+
 /** Route label for a printer reached through a managed session (KAN-1566, KAN-7832, SPEC 21.12). */
 export type RemoteRouteLabel =
   | 'Via Bluetooth'

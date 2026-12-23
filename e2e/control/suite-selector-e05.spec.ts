@@ -170,13 +170,14 @@ test.describe('cloud', () => {
     expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(0.5)
   })
 
-  // Signed out at 380-399 px, Sign-in is shown, so CONTROL and its rule are hidden (below 400 px while Sign-in shows).
+  // Signed out at 380-399 px, Sign-in is shown, so only CONTROL fits: MUON3D and the rule are hidden (KAN-13411).
   for (const width of [380, 390, 399]) {
-    test(`the signed-out bar fits at ${width} px with CONTROL hidden beside Sign-in`, async ({ page }) => {
+    test(`the signed-out bar fits at ${width} px with CONTROL alone beside Sign-in`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 })
       await visit(page)
       await expect(page.getByTestId('topbar-sign-in')).toBeVisible()
-      await expect(selector(page).locator('.suite__product')).toBeHidden()
+      await expect(selector(page).locator('.suite__product')).toBeVisible()
+      await expect(selector(page).locator('.suite__mark')).toBeHidden()
       expectFit(await barFit(page), width)
     })
   }
@@ -194,14 +195,16 @@ test.describe('cloud', () => {
 
   test('2.1 the lock-up', async ({ page, isMobile }) => {
     const { mark, product, ruleHeight, before, after } = await lockup(page)
-    expect(mark.size).toBe(isMobile ? '15px' : '18px')
-    expect(['0px', 'normal']).toContain(mark.spacing)
     if (isMobile) {
-      // Below 400 px CONTROL (wide Krona One caps) is hidden with its rule, so the bar fits; MUON3D stands alone.
-      await expect(page.locator('.suite__product')).toBeHidden()
+      // Below 400 px with Sign-in only one of the two fits: CONTROL stands alone, no wider than MUON3D was (KAN-13411).
+      await expect(page.locator('.suite__mark')).toBeHidden()
       await expect(page.locator('.suite__rule')).toBeHidden()
+      expect(product.size).toBe('13px')
+      expect(['0px', 'normal']).toContain(product.spacing)
       return
     }
+    expect(mark.size).toBe('18px')
+    expect(['0px', 'normal']).toContain(mark.spacing)
     expect(product.size).toBe('16px')
     // KAN-9262: CONTROL is caps in the MUON3D display font (Krona One, one weight), in the accent.
     expect(product.weight).toBe('400')
@@ -218,8 +221,8 @@ test.describe('cloud', () => {
   test('R-145 the chevron is centred', async ({ page, isMobile }) => {
     async function centred () {
       await expect.poll(async () => {
-        const { mark, arrowCentre } = await lockup(page)
-        return Math.abs(mark.centre - arrowCentre)
+        const { mark, product, arrowCentre } = await lockup(page)
+        return Math.abs((isMobile ? product : mark).centre - arrowCentre)
       }).toBeLessThanOrEqual(1)
     }
     await centred()
@@ -360,14 +363,27 @@ test.describe('signed in', () => {
     })
   }
 
+  // KAN-13411: between a phone and a computer the bar still says which product this is.
+  for (const [width, mark] of [[600, false], [767, false], [768, true], [959, true]] as const) {
+    test(`the bar names the product at ${width} px, ${mark ? 'beside' : 'without'} MUON3D`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await visit(page)
+      await expect(page.getByTestId('account')).toBeVisible()
+      await expect(selector(page).locator('.suite__product')).toBeVisible()
+      await expect(selector(page).locator('.suite__mark')).toBeVisible({ visible: mark })
+      expectFit(await barFit(page), width)
+    })
+  }
+
   // KAN-9262: CONTROL is Krona One caps, much wider than the Inter it was sized for.
   for (const width of [320, 340, 359, 360, 380, 399]) {
     test(`the signed-in bar fits at ${width} px: no overflow, nothing overlaps the lock-up`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 })
       await visit(page)
       await expect(page.getByTestId('account')).toBeVisible()
-      // Below 380 px the bar has no room for CONTROL's wide caps: it is hidden with its rule, and MUON3D stands alone.
-      await expect(selector(page).locator('.suite__product')).toBeVisible({ visible: width >= 380 })
+      // Below 380 px the bar has no room for both: MUON3D is hidden with the rule, and CONTROL stands alone (KAN-13411).
+      await expect(selector(page).locator('.suite__product')).toBeVisible()
+      await expect(selector(page).locator('.suite__mark')).toBeVisible({ visible: width >= 380 })
       expectFit(await barFit(page), width)
     })
   }

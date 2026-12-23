@@ -642,6 +642,23 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 </style>
 
 <style lang="scss" scoped>
+  // Where MUON3D and the product's name do not both fit, one stands alone: SuiteSelector.vue's --suite-narrow-* say which.
+  // At 13px CONTROL, the widest name, is no wider than MUON3D at its 15px, so the bar fits either way.
+  @mixin narrow-lockup {
+    :deep(.suite__rule) {
+      display: none;
+    }
+
+    :deep(.suite__mark) {
+      display: var(--suite-narrow-mark);
+    }
+
+    :deep(.suite__product) {
+      display: var(--suite-narrow-product);
+      font-size: var(--suite-narrow-product-size, 13px);
+    }
+  }
+
   .app-header {
     border-bottom: 1px solid var(--m3d-border) !important;
     // Opaque on every page, the banner's too: one colour for every Muon3D product's header (KAN-13411).
@@ -785,8 +802,9 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   @media (320px < width < 360px) {
     .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .muon-account__avatar, .app-header__estop--small) {
-      // MUON3D shrinks between the full-size and compact breakpoints; CONTROL is hidden here (below), as its Krona One caps are too wide.
+      // The one that stands alone (below) shrinks between the full-size and compact breakpoints.
       --suite-narrow-mark-size: calc(12vw - 28.2px);
+      --suite-narrow-product-size: calc((12vw - 28.2px) * 0.86);
 
       :deep(.suite__mark) {
         font-size: var(--suite-narrow-mark-size);
@@ -795,22 +813,16 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   @media (max-width: 379px) {
-    // KAN-9262: CONTROL in Krona One caps is wide: signed in, the avatar, bell and toggle leave it no room below 380 px.
+    // KAN-9262: Krona One caps are wide: MUON3D and CONTROL do not both fit below 380 px.
     .app-header--suite.app-header--phone:not(.app-header--printer) {
-      :deep(.suite__rule),
-      :deep(.suite__product) {
-        display: none;
-      }
+      @include narrow-lockup;
     }
   }
 
   @media (max-width: 399px) {
-    // KAN-9262: CONTROL in Krona One caps is wide. With Sign-in beside it the lock-up is MUON3D alone; the avatar is smaller, so signed in it fits.
+    // KAN-9262: with Sign-in beside them they do not both fit below 400 px; the avatar is smaller, so signed in they do.
     .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in) {
-      :deep(.suite__rule),
-      :deep(.suite__product) {
-        display: none;
-      }
+      @include narrow-lockup;
     }
   }
 
@@ -820,10 +832,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
         padding-inline: 4px;
       }
 
-      :deep(.suite__rule),
-      :deep(.suite__product) {
-        display: none;
-      }
+      @include narrow-lockup;
 
       .app-header__estop--small {
         gap: 4px;
@@ -895,9 +904,9 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     flex: 1 1 0;
     min-width: 0;
 
-    // A phone's bar has no room for both beside five icons: MUON3D alone, at 18px.
+    // A phone's bar has no room for both beside five icons: the product's name alone, as in the suite lock-up (KAN-13411).
     .app-header__brand-rule,
-    .app-header__product {
+    .muon-wordmark {
       display: none;
     }
   }
@@ -1165,6 +1174,23 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
         margin-left: 0;
         opacity: .8; // without the name it is the only sign of the switch, also where nothing hovers
       }
+    }
+  }
+
+  // A page with no printer has room for it: both from 768 px, one alone below that (KAN-13411).
+  @media (width >= 768px) and (width < 960px) {
+    .app-header:not(.app-header--phone):not(.app-header--printer) :deep(.suite__lockup) {
+      display: inline-flex;
+    }
+  }
+
+  @media (width >= 600px) and (width < 768px) {
+    .app-header:not(.app-header--phone):not(.app-header--printer) {
+      :deep(.suite__lockup) {
+        display: inline-flex;
+      }
+
+      @include narrow-lockup;
     }
   }
 

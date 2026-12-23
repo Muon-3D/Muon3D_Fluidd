@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import AppBar from '../AppBar.vue'
 import barSource from '../AppBar.vue?raw'
+import selectorSource from '../SuiteSelector.vue?raw'
 
 vi.mock('@/services/flags', () => ({
   controlHomeV3: (config?: { hosted?: boolean }) => config?.hosted === true,
@@ -60,6 +61,13 @@ describe('the top bar', () => {
     expect(barSource).toMatch(/\n {2}\.app-header \{[^}]*background-color: var\(--m3d-bg\) !important;/)
     expect(barSource).not.toContain('muon-shell--banner')
     expect(barSource).not.toContain('muon-shell--scrolled')
+  })
+
+  it('names the product where a narrow bar has room for one half of the lock-up only: one switch decides (KAN-13411)', () => {
+    expect(selectorSource).toMatch(/--suite-narrow-mark: none;\s+--suite-narrow-product: inline;/)
+    // No rule of the bar hides the name by itself.
+    expect(barSource).not.toMatch(/\.suite__product\) \{\s+display: none/)
+    expect(barSource.match(/@include narrow-lockup;/g)).toHaveLength(4)
   })
 
   it('has no separate keyboard shortcuts button: the account menu holds them', () => {

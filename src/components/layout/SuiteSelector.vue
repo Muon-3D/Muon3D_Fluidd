@@ -45,6 +45,14 @@
           >
             Muon3D
           </div>
+          <p
+            v-if="keepReason"
+            class="suite-menu__note"
+            data-tid="suite-menu-note"
+            role="presentation"
+          >
+            {{ keepReason }}
+          </p>
           <template v-for="(product, index) in rows">
             <div
               v-if="index === products.length"
@@ -120,6 +128,7 @@ import { isNavigationFailure } from 'vue-router'
 import { cloudState } from '@/services/muon-cloud/state'
 import { staffRole } from '@/services/admin/membership'
 import { stopState } from '@/services/control/emergency-stop'
+import { anyBluetoothLink } from '@/services/muon-ble/link'
 import type { FilesUpload } from '@/store/files/types'
 import { suiteProducts, suiteStaffProducts, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
 
@@ -152,17 +161,19 @@ export default class SuiteSelector extends Vue {
   }
 
   /**
-   * Leaving this page now would lose something: a file still going to a printer, or a stop nobody has confirmed yet.
+   * What leaving this page now would lose, in the menu's words: a stop nobody has confirmed yet, a live Bluetooth
+   * connection, or a file still going to a printer. '' when nothing.
    */
-  get keepThisPage (): boolean {
+  get keepReason (): string {
+    if (stopState.phase === 'sending' || stopState.phase === 'failed') return 'Opens in a new tab: the emergency stop is not confirmed yet.'
+    if (anyBluetoothLink()) return 'Opens in a new tab, so the printer stays connected over Bluetooth.'
     const uploads = (this.$store?.state.files?.uploads ?? []) as FilesUpload[]
-    return uploads.some(file => !file.cancelled && !file.complete) ||
-      stopState.phase === 'sending' || stopState.phase === 'failed'
+    return uploads.some(file => !file.cancelled && !file.complete) ? 'Opens in a new tab, so the upload carries on.' : ''
   }
 
   /** The products open in this tab (KAN-13411); the phone app's store page, and any of them while this page is needed, in a new one. */
   opensNewTab (product: SuiteProduct): boolean {
-    return this.isLink(product) && (product.id === 'app' || this.keepThisPage)
+    return this.isLink(product) && (product.id === 'app' || this.keepReason !== '')
   }
 
   /** The name in the bar: the product the menu ticks. */
@@ -297,6 +308,11 @@ export default class SuiteSelector extends Vue {
 }
 
 .suite {
+  // THE SWITCH for a narrow bar (KAN-13411): which half of the lock-up stays when both do not fit (AppBar.vue says
+  // when). Now the product's name; for MUON3D instead, swap the two values.
+  --suite-narrow-mark: none;
+  --suite-narrow-product: inline;
+
   display: inline-flex;
   align-items: center;
   height: 40px;
@@ -413,6 +429,16 @@ export default class SuiteSelector extends Vue {
   color: var(--m3d-text-muted);
 }
 
+.suite-menu__note {
+  // The rows set the menu's width, not this.
+  width: 0;
+  min-width: calc(100% - 20px);
+  margin: 4px 10px 6px;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--m3d-text);
+}
+
 .suite-menu__divider {
   margin: 6px 10px;
   border-top: 1px solid var(--m3d-border);
@@ -499,7 +525,7 @@ export default class SuiteSelector extends Vue {
   .suite-switcher { margin: 0 auto 0 0; }
   .suite { padding: 0; }
   .suite__mark { font-size: 15px; }
-  // CONTROL in Krona One caps is wide: 11px from 400 px up, and below that, with Sign-in beside it, MUON3D stands alone.
+  // Beside MUON3D the product is 11px. Where both do not fit, one stands alone (--suite-narrow-*).
   .suite__product { font-size: 11px; }
   .suite__rule { height: 11.5px; margin: 0 8px 0 9px; }
   .suite .suite__chevron { opacity: 0.6; }

@@ -10,6 +10,14 @@ vi.mock('@/services/muon-cloud/state', async () => {
   return { cloudState: V.observable({ account: null }) }
 })
 
+const radio = vi.hoisted(() => ({ link: null as null | { up: boolean } }))
+vi.mock('@/services/muon-ble/link', async () => {
+  const V = (await import('vue')).default
+  const link = V.observable({ up: false })
+  radio.link = link
+  return { anyBluetoothLink: () => link.up }
+})
+
 function signIn (staff_role: unknown) {
   cloudState.account = { id: 'a', staff_role } as typeof cloudState.account
 }
@@ -42,6 +50,7 @@ const state = vi.hoisted(() => ({ app: true }))
 afterEach(() => {
   cloudState.account = null
   stopState.phase = 'idle'
+  radio.link!.up = false
   vi.unstubAllEnvs()
 })
 
@@ -74,23 +83,33 @@ describe('SuiteSelector', () => {
     wrapper.destroy()
   })
 
-  it('opens a new tab, and says so, while leaving would lose an upload or an unconfirmed stop', async () => {
+  it('opens a new tab, and says why, while leaving would lose an upload, a Bluetooth connection or an unconfirmed stop', async () => {
     const newTab = { target: '_blank', rel: 'noopener', 'aria-label': 'Library, opens in a new tab' }
     const busy = selector('/', [{ complete: false, cancelled: false }])
     await busy.trigger.trigger('click')
     expect(busy.row('library').attributes()).toMatchObject(newTab)
+    expect(busy.wrapper.find('[data-tid="suite-menu-note"]').text()).toBe('Opens in a new tab, so the upload carries on.')
     busy.wrapper.destroy()
 
     const { wrapper, trigger, row } = selector('/', [{ complete: true, cancelled: false }, { complete: false, cancelled: true }])
     await trigger.trigger('click')
+    const note = () => wrapper.find('[data-tid="suite-menu-note"]')
     expect(row('library').attributes('target')).toBeUndefined()
+    expect(note().exists()).toBe(false)
     // It changes under an open menu too.
+    radio.link!.up = true
+    await Vue.nextTick()
+    expect(row('library').attributes()).toMatchObject(newTab)
+    expect(note().text()).toContain('Bluetooth')
     for (const phase of ['sending', 'failed'] as const) {
       stopState.phase = phase
       await Vue.nextTick()
       expect(row('library').attributes(), phase).toMatchObject(newTab)
+      // The stop comes first, whatever else is under way.
+      expect(note().text(), phase).toContain('emergency stop')
     }
     stopState.phase = 'stopped'
+    radio.link!.up = false
     await Vue.nextTick()
     expect(row('library').attributes('target')).toBeUndefined()
     wrapper.destroy()
