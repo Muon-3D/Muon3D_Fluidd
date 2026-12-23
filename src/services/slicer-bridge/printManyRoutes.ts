@@ -12,7 +12,7 @@
  */
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { activationState } from '@/services/muon-cloud/activate'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isManagedApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { cloudPrinterConnection, cloudState } from '@/services/muon-cloud/state'
 import { browserEndpoint } from '@/services/muon-cloud/iroh'
 import { relayUrlForBluetooth } from '@/services/muon-cloud/relay'
@@ -74,13 +74,20 @@ function isEntrySelected (
   getEndpointId?: () => string | null | undefined
 ): boolean {
   if (activationState.switching !== null) return false
+  const currentApi = normalizeApiUrl(getApiUrl?.())
+  // Over WebTransport the open printer is known by its id alone (KAN-9628): its saved http:// entry is this one, and a
+  // file for it goes through the session, never over plain http. Asked first: the page's client is bound to a
+  // transport then too, which `isRemote` reads as Muon3D or Bluetooth.
+  if (isWebTransportApiUrl(currentApi)) {
+    const open = getEndpointId?.()?.toLowerCase() || null
+    return !!open && (entry.cloud?.id ?? entry.endpointId ?? entry.nearby?.endpointId)?.toLowerCase() === open
+  }
   if (isRemote()) {
     const activeCloud = cloudState.activePrinterId?.toLowerCase() ?? null
     if (!activeCloud) return false
     const entryId = (entry.cloud?.id ?? entry.endpointId ?? entry.nearby?.endpointId)?.toLowerCase() ?? null
     return entryId !== null && entryId === activeCloud
   }
-  const currentApi = normalizeApiUrl(getApiUrl?.())
   if (!currentApi || isManagedApiUrl(currentApi)) return false
   // Another printer at the open printer's address is not the open one: an upload to it would go to the open printer.
   const openId = getEndpointId?.()?.toLowerCase() || null
@@ -97,19 +104,23 @@ export function createPrintManySendDeps (options: PrintManyRouteOptions): PrintM
 
   const isSelected = (entry: DirectoryEntry): boolean => isEntrySelected(entry, options.remote, options.apiUrl, options.endpointId)
 
+  // A printer open over WebTransport is on this network, whatever the client is bound to.
+  const onLan = () => !options.remote() || isWebTransportApiUrl(normalizeApiUrl(options.apiUrl?.()))
+  const away = () => options.remote() && !isWebTransportApiUrl(normalizeApiUrl(options.apiUrl?.()))
+
   const chosenRouteFor = (entry: DirectoryEntry): PrintRouteKind | null => {
     const id = entry.cloud?.id ?? entry.endpointId ?? entry.nearby?.endpointId
     if (!id) return null
     const mode = routeMode(id)
     if (mode === 'auto') return null
     if (mode === 'ble') {
-      return isSelected(entry) && options.remote() && entry.route === 'bluetooth' ? null : 'bluetooth'
+      return isSelected(entry) && away() && entry.route === 'bluetooth' ? null : 'bluetooth'
     }
     if (mode === 'cloud') {
-      return isSelected(entry) && options.remote() && entry.route !== 'bluetooth' ? null : 'cloud'
+      return isSelected(entry) && away() && entry.route !== 'bluetooth' ? null : 'cloud'
     }
     if (mode === 'lan') {
-      return isSelected(entry) && !options.remote() ? null : 'lan'
+      return isSelected(entry) && onLan() ? null : 'lan'
     }
     return null
   }

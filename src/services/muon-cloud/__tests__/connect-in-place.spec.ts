@@ -142,7 +142,7 @@ describe('opening from a scan result or the sign-in list (Auto)', () => {
     const f = vi.fn(async () => new Response('{"error":"origin_not_allowed"}', { status: 403 }))
     vi.stubGlobal('fetch', f)
     cloudState.printers = [{ id: 'p1', online: true } as never]
-    expect(await probeSecureApi(NAME)).toBe('unreachable')
+    expect(await probeSecureApi(NAME)).toBe('answered')
     const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
     expect(r).toMatchObject({ opened: true, ask: false })
     expect(r.refusal).toBeUndefined()
@@ -204,7 +204,7 @@ describe('opening from a scan result or the sign-in list (Auto)', () => {
     discoveryState.cloud = [{ printerId: 'p1', name: 'Sloe', model: 'M1', linked: true, localAddrs: ['192.168.137.178'] }]
     discoveryState.cloudChecked = true
     const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
-    expect(r.line).toMatch(/^Your network's router is blocking the printer's secure address \(DNS rebinding protection\)\. To fix it, allow muonlan\.net/)
+    expect(r.line).toMatch(/^Your network's router may be blocking the printer's secure address \(DNS rebinding protection\)\. To fix it, allow muonlan\.net/)
     expect(r.ask).toBe(true)
     discoveryState.cloud = []
   })

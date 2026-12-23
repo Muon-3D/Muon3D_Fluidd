@@ -1,4 +1,5 @@
 import _Vue from 'vue'
+import { trackActions } from '@/services/http-actions'
 import { EventBus } from '@/eventBus'
 import { consola } from 'consola'
 import axios, { AxiosError, type InternalAxiosRequestConfig, type AxiosResponse } from 'axios'
@@ -18,6 +19,7 @@ const createHttpClient = (store: Store<RootState>) => {
   })
 
   httpClient.defaults.headers.common['Content-Type'] = 'application/json'
+  trackActions(httpClient)
 
   // For these paths, we force remove the withAuth flag.
   const unauthenticatedPaths = [

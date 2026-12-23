@@ -12,7 +12,7 @@ const binding = vi.hoisted(() => ({
   close: vi.fn(),
   closeEndpoint: vi.fn()
 }))
-vi.mock('../vendor/muon-link-web/8d40fca/muon_link_web.js', () => ({ default: binding.init, MuonEndpoint: { create: binding.create } }))
+vi.mock('../vendor/muon-link-web/6f4aab9/muon_link_web.js', () => ({ default: binding.init, MuonEndpoint: { create: binding.create } }))
 
 const RELAY = 'https://relay.example.test'
 const STOP = '/printer/emergency_stop'

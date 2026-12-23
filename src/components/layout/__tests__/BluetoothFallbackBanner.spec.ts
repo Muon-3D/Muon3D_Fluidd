@@ -3,9 +3,10 @@ import { mount as vueMount } from '@vue/test-utils'
 import BluetoothFallbackBanner from '../BluetoothFallbackBanner.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothDropped, noteBluetoothDropped, noteBluetoothFellBack, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
-import { autoRetry, autoRetryDelay, chooseRouteMode, noteUserOpen, relayLostAt, routeMode } from '@/services/muon-cloud/route-choice'
+import { autoRetry, autoRetryDelay, chooseRouteMode, noteUserOpen, relayLostAt, routeMode, beginOpen, endOpen } from '@/services/muon-cloud/route-choice'
 import { clearRelayChoice, relayChosen } from '@/services/secure-origin/hosted'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
+import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { EID, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 
 const hosted = vi.hoisted(() => ({ on: false }))
@@ -15,9 +16,12 @@ vi.mock('@/services/secure-origin/hosted', async importOriginal => ({
 }))
 
 const inPlace = vi.hoisted(() => vi.fn())
+/** What the secure name does when asked: a working session is left only for two quick answers (KAN-9748). */
+const probe = vi.hoisted(() => vi.fn(async () => 'reached'))
 vi.mock('@/services/muon-cloud/connect-in-place', async importOriginal => ({
   ...await importOriginal<typeof import('@/services/muon-cloud/connect-in-place')>(),
-  connectInPlace: inPlace
+  connectInPlace: inPlace,
+  probeSecureApi: probe
 }))
 
 vi.mock('@/services/muon-cloud/activate', async importOriginal => ({
@@ -277,6 +281,8 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     store.state.socket.apiConnected = false
     auth.on = false
     inPlace.mockReset()
+    probe.mockClear()
+    probe.mockResolvedValue('reached')
   })
 
   it('an in-place LAN session whose socket blips for 5 s while it reconnects itself is never re-activated', async () => {
@@ -390,7 +396,40 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     expect(vm.currentRoute(EID)).toBe('cloud')
     await seconds(12)
     expect(inPlace).toHaveBeenCalledTimes(1)
+    expect(probe).toHaveBeenCalledTimes(2)
     expect(connectCloud).not.toHaveBeenCalled()
+  })
+
+  it('a relay session is not left for a name that answers too slowly (KAN-9748)', async () => {
+    const { connectCloud } = setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
+    probe.mockResolvedValue('late')
+    await seconds(20)
+    expect(probe).toHaveBeenCalled()
+    expect(inPlace).not.toHaveBeenCalled()
+    expect(connectCloud).not.toHaveBeenCalled()
+  })
+
+  it('a move is dropped when another open begins while the name is asked (KAN-9748)', async () => {
+    setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
+    probe.mockImplementation(async () => {
+      noteOpenStarted()
+      return 'reached'
+    })
+    await seconds(12)
+    expect(probe).toHaveBeenCalled()
+    expect(inPlace).not.toHaveBeenCalled()
+  })
+
+  it('nothing is moved while an open is running elsewhere, and it is once that ends (KAN-12763)', async () => {
+    setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
+    inPlace.mockResolvedValue({ ok: true })
+    beginOpen()
+    await seconds(20)
+    expect(probe).not.toHaveBeenCalled()
+    expect(inPlace).not.toHaveBeenCalled()
+    endOpen()
+    await seconds(12)
+    expect(inPlace).toHaveBeenCalled()
   })
 
   it('on a page that cannot dial the LAN, auto still moves a Muon3D session to the LAN exactly once', async () => {

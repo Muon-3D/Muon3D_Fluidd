@@ -89,6 +89,7 @@ import {
   beginOpen,
   dropChoices,
   endOpen,
+  openInFlight,
   nextAutoSeen,
   noteRelayLost,
   relayLostAt,
@@ -564,7 +565,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     if (id && this.lastLook?.id === id && this.lastLook.route === 'cloud' && route === null &&
       this.openingRoute !== 'lan' && this.awaitingLive[id.toLowerCase()]?.to !== 'lan') noteRelayLost(id)
     this.lastLook = id ? { id, route } : null
-    if (!id || this.busyKey || activationState.switching || this.retrying || this.loginPending) {
+    // An open still running elsewhere (a page's own, on its way from Muon3D to the plain address) is not moved (KAN-12763).
+    if (!id || this.busyKey || activationState.switching || this.retrying || this.loginPending || openInFlight()) {
       this.pendingMove = null
       return
     }

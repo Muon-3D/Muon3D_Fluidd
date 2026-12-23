@@ -88,6 +88,28 @@ test('Slice explains why Print now is disabled until all three checks are ticked
   await expect(print).toHaveAccessibleDescription(instruction)
 })
 
+for (const [width, height] of [[360, 640], [780, 360]]) {
+  test(`the print check scrolls inside itself at ${width}x${height}: title, buttons and STOP stay in view`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height })
+    await page.frameLocator('iframe[title="Muon3D Slicer"]').getByRole('button', { name: 'Print now' }).click()
+    const dialog = page.getByTestId('slicer-confirm')
+    const print = dialog.getByRole('button', { name: 'Print now' })
+    for (const shown of [print, dialog.locator('[data-test="slicer-confirm-upload"]'), dialog.getByTestId('preprint-hint')]) {
+      await expect(shown).toBeInViewport({ ratio: 1 })
+    }
+    await expect(dialog.getByRole('heading').first()).toBeInViewport({ ratio: 1 })
+    // The last check is reached by scrolling inside the dialog.
+    await dialog.getByTestId('preprint-clean').click()
+    await expect(dialog.getByTestId('preprint-clean')).toBeInViewport()
+    await expect(print).toBeInViewport({ ratio: 1 })
+    expect(await page.getByTestId('estop').evaluate(el => {
+      const r = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    })).toBe(true)
+    await page.screenshot({ path: info.outputPath(`print-check-${width}x${height}.png`) })
+  })
+}
+
 test('Slice omits the checklist hint when adding to the queue', async ({ page }) => {
   await page.frameLocator('iframe[title="Muon3D Slicer"]').getByRole('button', { name: 'Add to the queue' }).click()
   const dialog = page.getByTestId('slicer-confirm')

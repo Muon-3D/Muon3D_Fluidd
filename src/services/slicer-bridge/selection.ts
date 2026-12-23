@@ -90,6 +90,11 @@ export interface FluiddSelection {
   savedEndpointId?: string | null;
   /** Fluidd's socket to the printer is open. */
   connected: boolean;
+  /**
+   * Who the printer is, where its session already proved it (WebTransport, KAN-9628): not asked, and never kept under
+   * the address, which every such printer shares.
+   */
+  known?: IdentityAnswer;
 }
 
 /** A network printer's identity as asked: whether it answered at all, its EndpointId and its name. */

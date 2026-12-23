@@ -7,6 +7,8 @@ import type { AppTableHeader } from '@/types'
 import type { AppTablePartialHeader } from '@/types/tableheaders'
 import type { MoonrakerRootFile } from '../files/types'
 import md5 from 'md5'
+import { isWebTransportApiUrl } from '@/services/muon-cloud/origin'
+import { localSession } from '@/services/muon-cloud/local-session'
 import { Globals } from '@/globals'
 
 export const getters: GetterTree<ConfigState, RootState> = {
@@ -25,6 +27,9 @@ export const getters: GetterTree<ConfigState, RootState> = {
   },
 
   getCurrentInstance: (state) => {
+    // KAN-9628: a printer open over WebTransport is never saved: it is the live session. Read by the session's id, so
+    // one printer is never taken for another at the same placeholder address (a queued file, a recovery, the slicer).
+    if (isWebTransportApiUrl(state.apiUrl) && localSession.instance?.apiUrl === state.apiUrl) return localSession.instance
     return state.instances.find(instance => instance.active)
   },
 

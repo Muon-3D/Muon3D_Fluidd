@@ -51,7 +51,7 @@ function mount (query: Record<string, string> = {}) {
   const replace = vi.spyOn(router, 'replace')
   const wrapper = shallowMount(PrintHandoff, {
     router,
-    mocks: { $store: { state: { printer: { printer: {} }, config: {} }, getters: {}, dispatch: vi.fn() }, $confirm: mocks.confirm },
+    mocks: { $store: { state: { printer: { printer: {} }, config: {} }, getters: {}, dispatch: vi.fn(), commit: vi.fn() }, $confirm: mocks.confirm },
     stubs: { CloudAccountDialog: true }
   })
   const vm = wrapper.vm as any

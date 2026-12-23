@@ -76,6 +76,8 @@ describe('its page address', () => {
 
   it('found nowhere: says where it looked, with its own page', async () => {
     byAddress.mockResolvedValue({ ok: false, why: 'unreachable', tried: ['muon-ferret-80ed.local', '192.168.2.3'] })
+    // The page offers it first: only that button is consent (KAN-12763).
+    await openPrinterAt(SLUG)
     expect(await openPrinterAt(SLUG, true)).toBe(false)
     expect(printerPagesState.notOpened).toMatchObject({ ask: false, page: 'http://muon-ferret-80ed.local/' })
     expect(printerPagesState.notOpened?.line).toContain('Tried muon-ferret-80ed.local and 192.168.2.3.')
@@ -198,6 +200,8 @@ describe('"Connect locally", picked and held', () => {
   })
 
   it('the click opens it at its plain address when the secure name fails (the person chose the unencrypted way)', async () => {
+    // The page offers it first: only that button is consent (KAN-12763).
+    await openPrinterAt(SLUG)
     expect(await openPrinterAt(SLUG, true)).toBe(true)
     expect(byAddress).toHaveBeenCalledWith(expect.objectContaining({ printerId: FERRET }))
     expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
@@ -215,6 +219,8 @@ describe('"Connect locally", picked and held', () => {
   // Review nit 2: the printer refused the sessionless request at its secure name; a plain one is refused the same.
   it('a refusal at the secure name stops there: no plain http after it, no Muon3D', async () => {
     inPlace.mockRejectedValue({ status: 403 })
+    // The page offers it first: only that button is consent (KAN-12763).
+    await openPrinterAt(SLUG)
     expect(await openPrinterAt(SLUG, true)).toBe(false)
     expect(byAddress).not.toHaveBeenCalled()
     expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
@@ -250,6 +256,8 @@ describe('"Connect locally", picked and held', () => {
   it('a refusal at the plain address says where it stayed; it is not "no access", and it does not move to Muon3D', async () => {
     printerPagesState.refused = null
     byAddress.mockRejectedValue({ status: 403 })
+    // The page offers it first: only that button is consent (KAN-12763).
+    await openPrinterAt(SLUG)
     expect(await openPrinterAt(SLUG, true)).toBe(false)
     expect(printerPagesState.refused).toBeNull()
     expect(printerPagesState.notOpened).toMatchObject({ slug: SLUG, ask: false })

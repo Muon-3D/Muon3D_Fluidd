@@ -123,8 +123,8 @@ export async function resolveSetupRoute (id: string, signal?: AbortSignal, sourc
   const proven = await Promise.all(candidates.map(async origin => ({ origin, suffix: await readIdentity(origin, { fetchImpl, signal, timeoutMs: sources.timeoutMs }) })))
   const lan = proven.find(p => sameSuffix(p.suffix, id))
   const viaLan = (): SetupRoute | null => lan ? { kind: 'lan', origin: lan.origin, suffix: lan.suffix } : null
-  // A secure name carries set-up whole. A plain address cannot take the Wi-Fi key from an https page (KAN-12442), so
-  // Bluetooth, which is encrypted, goes before it; it is still there for a browser with no Bluetooth.
+  // A secure name carries set-up whole. A plain address carries the Wi-Fi password readably (the person is asked first,
+  // KAN-12698), so Bluetooth, which is encrypted, goes before it; it is still there for a browser with no Bluetooth.
   if (lan && !plainAddress(lan.origin)) return viaLan()!
 
   // Bluetooth goes first only when this printer is heard, or when no LAN printer was found: support alone is not a reason
