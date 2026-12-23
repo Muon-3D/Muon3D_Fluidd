@@ -85,10 +85,8 @@ for (const view of ['cards', 'list']) {
       await page.setViewportSize({ width: page.viewportSize()!.width, height: Math.ceil(box.y + box.height + 6) })
       await page.waitForTimeout(300)
       const at = await middle(button)
-      await page.mouse.click(at.x, at.y)
-      await page.waitForTimeout(90)
-      await page.mouse.down({ clickCount: 2 })
-      await page.mouse.up({ clickCount: 2 })
+      // One command, so a loaded machine cannot stretch the two clicks into two separate ones.
+      await page.mouse.dblclick(at.x, at.y)
       await page.waitForTimeout(1000)
       await expect(notice(page), name).toHaveCount(0)
     }
