@@ -1211,7 +1211,8 @@ export default class SetupWifiSteps extends Vue {
       return
     }
     this.passwordError = null
-    // A password this page cannot send encrypted: ask first, every time (KAN-12698).
+    // A password this page cannot send encrypted: ask first, every time (KAN-12698). One that goes encrypted to the
+    // printer's key, to an address that answered as this printer, is not asked about (KAN-12608).
     if (this.needsPassword(n) && this.client.sendsPlain?.()) {
       if (this.checking) return
       this.checking = true
@@ -1223,6 +1224,10 @@ export default class SetupWifiSteps extends Vue {
       this.password = ''
       if (found === 'mismatch') {
         this.writeError = this.notSent(found)
+        return
+      }
+      if (!blocked && found === 'match' && client.seals?.(psk)) {
+        await this.sendJoin(n, psk, { sealedOnly: true })
         return
       }
       this.plainAsk = { network: n, psk, blocked, unconfirmed: found !== 'match' }
