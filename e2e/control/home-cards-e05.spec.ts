@@ -29,7 +29,7 @@ async function home (page: Page) {
 test('2.1 a click anywhere opens the printer', async ({ page }) => {
   for (const area of ['.hcard__media', '.hcard__meta']) {
     await home(page)
-    await boxwood(page).locator(area).click({ position: { x: 24, y: 20 }, force: true })
+    await boxwood(page).locator(area).click({ position: { x: 24, y: area === '.hcard__media' ? 100 : 20 }, force: true })
     await expect(page).toHaveURL(new RegExp(PRINTER))
   }
 })
@@ -98,13 +98,16 @@ test('a saved LAN printer linked to another account offers no Share on its card 
   }
 })
 
-test('J9 card Details opens this printer’s System details', async ({ page }) => {
+test('KAN-12447 card Details shows known information without leaving the grid', async ({ page }) => {
   await home(page)
   await more(page).click()
   await page.getByTestId('card-menu-details').click()
-  await expect(page).toHaveURL(new RegExp(`${PRINTER}/system$`))
-  await expect(page.getByTestId('system-summary')).toContainText('Boxwood')
-  await expect(page.getByTestId('system-facts')).toBeVisible()
+  const details = page.getByTestId('printer-details')
+  await expect(details).toContainText('Boxwood')
+  await expect(details).toContainText('Last seen')
+  await expect(page).toHaveURL(/\/$/)
+  await page.keyboard.press('Escape')
+  await expect(details).toBeHidden()
 })
 
 test('2.1 cards have no Open or Start buttons', async ({ page }) => {
@@ -188,7 +191,7 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
   const menu = page.getByTestId('card-menu')
   await expect(menu).toBeVisible()
   await expect(menu.locator('.home-card-menu__label')).toHaveText([
-    'Open', 'Pause', 'Stop print…', 'Share…', 'Rename', 'Move to bench…', 'Details', 'Networking', 'Remove from Control'
+    'Open', 'Pause', 'Stop print…', 'Share…', 'Rename', 'Move to bench…', 'Link printer', 'Details', 'Networking', 'Remove from Control'
   ])
   if (!phone(page)) {
     const elapsed = await page.evaluate(() => {
@@ -403,6 +406,29 @@ test('2.18 no connection legend with a LAN printer and a cloud printer', async (
   await expect(page.getByTestId('connection-legend')).toHaveCount(0)
 })
 
+test('KAN-12453 a cloud card shown Offline leaves Online while a local printer stays', async ({ page, account }) => {
+  account.printers.push({
+    id: 'relay-m1', name: 'Relay M1', model: 'M1', state: 'idle', online: true, last_seen: Math.floor(Date.now() / 1000)
+  })
+  await home(page)
+  const relay = cards(page).filter({ hasText: 'Relay M1' })
+  await expect(relay).toBeVisible()
+  // Keep the last successful cloud read in the directory across the network change.
+  await page.evaluate(async () => {
+    const { cloudState } = await import(/* @vite-ignore */ '/src/services/muon-cloud/state.ts' as string)
+    cloudState.status = { ...cloudState.status, 'relay-m1': { reachable: true, state: 'idle', updatedAt: Date.now() } }
+  })
+  const online = page.getByTestId('strip-online')
+  await expect(relay.getByTestId('card-state-pill')).toHaveText('Idle')
+  await expect(online).toHaveText('2 online')
+  await page.context().setOffline(true)
+  await expect(relay.getByTestId('card-state-pill')).toHaveText('Offline')
+  await expect(online).toHaveText('1 online')
+  await online.click()
+  await expect(relay).toHaveCount(0)
+  await expect(boxwood(page)).toBeVisible()
+})
+
 test('KAN-10441 cloud cards omit route text while connecting and reconnecting', async ({ page, account }) => {
   const lastSeen = Math.floor(Date.now() / 1000)
   account.printers.push(
@@ -613,7 +639,7 @@ test.describe('Start a print', () => {
     await more(page).click()
     const menu = page.getByTestId('card-menu')
     await expect(menu.locator('.home-card-menu__label')).toHaveText([
-      'Open', 'Start a print…', 'Share…', 'Rename', 'Move to bench…', 'Details', 'Networking', 'Remove from Control'
+      'Open', 'Start a print…', 'Share…', 'Rename', 'Move to bench…', 'Link printer', 'Details', 'Networking', 'Remove from Control'
     ])
     for (const label of await menu.locator('.home-card-menu__label').all()) {
       await expect(label).toHaveCSS('font-size', '13px')
@@ -643,7 +669,7 @@ test.describe('Start a print', () => {
   })
 })
 
-test('nearby locked printers offer only a permission request in Grid and List', async ({ page }) => {
+test('nearby locked printers offer a permission request and no way to connect, in Grid and List', async ({ page }) => {
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' }
   const id = 'd4'.repeat(32)
   await page.route('**/v1/links/nearby', route => route.fulfill({
@@ -663,11 +689,65 @@ test('nearby locked printers offer only a permission request in Grid and List', 
   await expect(nearby).toContainText('Nearby, not saved')
   await expect(nearby).toContainText('Open Workshop')
   const locked = nearby.locator('article').filter({ hasText: 'Locked Studio' })
-  await expect(locked.getByRole('button')).toHaveCount(1)
+  // Request access, the emergency stop (KAN-12733), Details (KAN-12447) and whose link it is, which is off
+  // (KAN-12457). Nothing that connects.
+  await expect(locked.getByRole('button')).toHaveText(['Request access', 'STOP', 'Linked to another account', 'Details'])
+  await expect(locked.getByRole('button', { name: 'Linked to another account' })).toBeDisabled()
   await locked.getByRole('button', { name: 'Request access' }).click()
   await expect(locked.getByTestId('access-status')).toContainText("We've asked the owner")
   await page.getByTestId('view-list').click()
   await expect(page.getByTestId('home-list').getByRole('row').filter({ hasText: 'Boxwood' })).toHaveCount(1)
   await expect(locked.getByTestId('check-access')).toBeEnabled()
   expect(requests).toBe(1)
+})
+
+test('KAN-12733 every card has a STOP that sends at once and says what came of it', async ({ page }) => {
+  const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  printer.state.answers['printer.emergency_stop'] = 'ok'
+  let http = 0
+  await page.route('**/printer/emergency_stop', route => {
+    if (route.request().method() === 'POST') http++
+    return route.fulfill({ json: { result: 'ok' }, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } })
+  })
+  await home(page)
+  const stop = boxwood(page).getByRole('button', { name: 'Emergency stop Boxwood' })
+  await expect(stop).toBeEnabled()
+  // The card's own menu opens below it and never covers it.
+  await more(page).click()
+  await expect(page.getByTestId('card-menu-open')).toBeVisible()
+  await stop.click({ trial: true, timeout: 5000 })
+  await page.keyboard.press('Escape')
+  await stop.click()
+  // The request went out, by the open socket or to the address, and the printer's word came back.
+  await expect.poll(() => printer.called('printer.emergency_stop').length + http).toBeGreaterThan(0)
+  await expect(page.getByTestId('stop-notice')).toContainText('Stopped Boxwood', { timeout: 5000 })
+  // No question in between, and the page stays.
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/$/)
+})
+
+test('KAN-12733 the list view STOP keeps its red, white text and size', async ({ page }) => {
+  await home(page)
+  await page.getByTestId('view-list').click()
+  // The last one is the row's: the Printing now card above has its own.
+  const stop = page.getByRole('button', { name: 'Emergency stop Boxwood' }).last()
+  await expect(stop).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(stop).toHaveCSS('font-size', '12px')
+  await expect(stop).toHaveCSS('height', phone(page) ? '44px' : '32px')
+})
+
+test('KAN-12733 on a phone the list and offline rows keep the name and both buttons on screen', async ({ page, account }) => {
+  test.skip(!phone(page), 'Phone widths')
+  account.printers = [{ id: 'gone-printer', name: 'Gone M1', online: false, model: 'M1', state: 'offline', role: 'viewer' }] as typeof account.printers
+  await home(page)
+  await page.getByTestId('view-list').click()
+  for (const width of [412, 360]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const name of ['Boxwood', 'Gone M1']) {
+      await page.getByTestId('home-list').or(page.getByTestId('offline-list')).getByText(name, { exact: true }).scrollIntoViewIfNeeded()
+      await expect(page.getByTestId('home-list').or(page.getByTestId('offline-list')).getByText(name, { exact: true })).toBeInViewport({ ratio: 1 })
+      await expect(page.getByRole('button', { name: `Emergency stop ${name}` }).last()).toBeInViewport({ ratio: 1 })
+      await expect(page.getByRole('button', { name: `Options for ${name}` }).last()).toBeInViewport({ ratio: 1 })
+    }
+  }
 })

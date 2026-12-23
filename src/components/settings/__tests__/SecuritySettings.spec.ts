@@ -38,6 +38,14 @@ function mounted (apiUrl: string, post: (url: string, body: unknown) => unknown 
 }
 
 describe('Security settings routes', () => {
+  it('is read-only with one sentence why where the printer says this caller may change nothing (KAN-12835)', async () => {
+    const { wrapper } = mounted('http://boxwood.local', undefined, { ...LIST, can_change: false, change_refusal: 'paired_only' })
+    await settle()
+    expect(wrapper.find('[data-tid="security-read-only"]').text()).toContain('paired device')
+    expect(wrapper.find('select').exists()).toBe(false)
+    expect(wrapper.find('[role="switch"]').exists()).toBe(false)
+  })
+
   it('reads and changes over /server/aux on the LAN, and shows the claimed default and the fixed row as printer only', async () => {
     // A printer without the batch route: the per-change routes are used.
     const { wrapper, http } = mounted('http://boxwood.local', (url: string) => (url.endsWith('/apply') ? { status: 404, data: {} } : { status: 200, data: {} }))

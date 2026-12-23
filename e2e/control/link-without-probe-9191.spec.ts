@@ -1,5 +1,5 @@
 /**
- * I-880 / KAN-9191: "Link to my account" said "Not found on this network" for a printer that Connect locally reaches.
+ * I-880 / KAN-9191: the row menu's link action (now "Link printer", KAN-12457; then "Link to my account") said "Not found on this network" for a printer that Connect locally reaches.
  *
  * On the hosted page there is no LAN probe, so a saved printer has no probe host. The service's nearby list still
  * puts it beside this browser, and Link now resolves it the way Connect locally does: enabled, and it opens the
@@ -72,10 +72,10 @@ test.describe('Link to my account without a probe host', () => {
   test('the nearby list has the printer: Link is enabled and opens the code entry', async ({ page, account }) => {
     const asked = await recordLinkStart(page)
     await start(page, account, ['192.168.1.78'])
-    const link = page.locator('.v-list-item', { hasText: 'Link to my account' })
+    const link = page.locator('.v-list-item', { hasText: 'Link printer' })
     await expect(link).not.toContainText('Not found on this network')
     await expect(link).not.toHaveClass(/v-list-item--disabled/)
-    await item(page, 'Link to my account').click()
+    await item(page, 'Link printer').click()
     await expect(page.getByText('Link a printer to your account', { exact: true })).toBeVisible()
     await expect(page.getByText("Or enter the code on the printer's screen")).toBeVisible()
     // It asks the right printer (Sloe) for a code.

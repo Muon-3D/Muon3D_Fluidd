@@ -279,6 +279,8 @@ test.describe('2.9 the Muon3D staff group', () => {
     await expect(fleet).toHaveAttribute('rel', /noopener/)
     await expect(fleet.locator('.acct-menu__out')).toHaveCount(1)
     for (const tid of STAFF_ABSENT_FLAGS_OFF) await expect(page.getByTestId(tid)).toHaveCount(0)
+    // The menu grows in: measure it once it has.
+    await expect.poll(() => menu.evaluate(el => getComputedStyle(el).transform)).toBe('none')
     const boxes = [await rel(menu, admin), await rel(menu, fleet)]
     boxes.forEach((b, i) => near(b.h, ROW_H, `staff button ${i} height`))
     expect(boxes[0].x, 'the staff buttons share a left edge').toBeCloseTo(boxes[1].x, 0)

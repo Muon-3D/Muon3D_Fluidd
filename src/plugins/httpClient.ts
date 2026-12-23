@@ -1,11 +1,12 @@
 import _Vue from 'vue'
+import { trackActions } from '@/services/http-actions'
 import { EventBus } from '@/eventBus'
 import { consola } from 'consola'
 import axios, { AxiosError, type InternalAxiosRequestConfig, type AxiosResponse } from 'axios'
 import { Globals } from '@/globals'
 import type { Store } from 'vuex'
 import type { RootState } from '@/store/types'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 import { isNetworkError, noteNetworkAnswer, noteNetworkError } from '@/services/connection/network'
 import { guardPlainRequest, PlainAddressRefused } from '@/services/printer-credentials'
@@ -18,6 +19,7 @@ const createHttpClient = (store: Store<RootState>) => {
   })
 
   httpClient.defaults.headers.common['Content-Type'] = 'application/json'
+  trackActions(httpClient)
 
   // For these paths, we force remove the withAuth flag.
   const unauthenticatedPaths = [
@@ -132,13 +134,19 @@ const createHttpClient = (store: Store<RootState>) => {
     // The USB routes answer in the page itself (a stick that is gone, no space...).
     const quiet = quietErrorRequests.includes(url) || url.startsWith('/server/muon/usb/')
 
+    // A download the person asked for is not a background read: refused, it is said (its body may not be readable).
+    if (error.response.status === 403 && isTransportApiUrl(store.state.config.apiUrl) && url.startsWith('/server/files/') && error.config?.onDownloadProgress) {
+      EventBus.$emit("This printer didn't allow that download over this connection.", { type: 'error' })
+      return Promise.reject(error)
+    }
+
     // A cloud printer's gateway refuses what a remote session may never
     // reach (Moonraker's users, the Aux API, updates). A read refused that
     // way is expected, and the page shows the feature as unavailable; a
     // toast on each one only said "Server error" (14 Oct 2026).
     if (
       error.response.status === 403 &&
-      isManagedApiUrl(store.state.config.apiUrl) &&
+      isTransportApiUrl(store.state.config.apiUrl) &&
       (error.config?.method ?? 'get').toLowerCase() === 'get' &&
       (/muon-link policy refused/.test(message ?? '') || policyRefusedText(message))
     ) {

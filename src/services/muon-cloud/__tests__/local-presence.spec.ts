@@ -37,7 +37,7 @@ function page (over: Partial<DirectorySources>, online = true, readAgo = 1 * SEC
   return printersPage({ directory, groups: [], status: over.status ?? {}, activeJob: null, signedIn: true, now: NOW, online } as PageSources)
 }
 const only = (p: ReturnType<typeof page>) => [...p.groups.flatMap(g => g.tiles), ...p.offline][0]
-const strip = (p: ReturnType<typeof page>) => buildStatusStrip(stripCandidateTiles(p.groups, p.offline, p.other)).items
+const strip = (p: ReturnType<typeof page>) => buildStatusStrip(stripCandidateTiles(p)).items
 
 describe('the age of the service list', () => {
   it('uses a list of unknown age as given, and a recent one', () => {

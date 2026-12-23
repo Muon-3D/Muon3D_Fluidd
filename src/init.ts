@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { normalInstance } from './services/muon-cloud/ids'
 import { permissionRefused } from '@/services/managed-transport/refusal'
 import { localSession } from '@/services/muon-cloud/local-session'
 import store from './store'
@@ -16,11 +17,15 @@ import sleep from './util/sleep'
 import { setAuxApiBasePath } from './aux_api/useAuxApi'
 import { resetSetupState } from './services/muon-setup/state'
 import { resetGates } from './services/gates/state'
-import { isManagedApiUrl } from './services/muon-cloud/origin'
+import { isManagedApiUrl, isTransportApiUrl } from './services/muon-cloud/origin'
 import { activeSlug, correctAddress, isActiveSlug, learnActiveIdentity } from './services/printer-pages'
 import { configureModelsTransport } from './services/library/transport'
 import { ownEndpoint } from './util/own-endpoint'
 import { refusalIsIts, verifyLocalIdentity } from './services/muon-cloud/identity-check'
+import { printerName } from './services/secure-origin'
+import { HEAD_START_MS } from './services/muon-cloud/secure-head-start'
+import { deferred } from './services/muon-cloud/deferred-open'
+import { rememberByAddress } from './services/muon-cloud/direct-address-state'
 
 export { ownEndpoint }
 
@@ -98,7 +103,7 @@ export const startingPrinter = async (
   answers: (apiUrl: string, timeout: number) => Promise<boolean> = answersWithin,
   identify: typeof verifyLocalIdentity = verifyLocalIdentity
 ): Promise<InstanceConfig | ApiConfig> => {
-  if (!own || isManagedApiUrl(active.apiUrl)) return active
+  if (!own || isTransportApiUrl(active.apiUrl)) return active
   const ownApi = Vue.$filters.getApiUrls(own)
   if (ownApi.apiUrl.replace(/\/+$/, '') === active.apiUrl.replace(/\/+$/, '')) return active
   const [lastAnswers, ownAnswers] = await Promise.all([
@@ -137,10 +142,36 @@ export const withoutOwnOrigin = (
   })
 }
 
+/** Whether `apiUrl` is a printer's secure name, asked from another https page. */
+function isSecureName (apiUrl: string): boolean {
+  if (document.location.protocol !== 'https:') return false
+  try {
+    const host = new URL(apiUrl).hostname
+    return !!printerName(host) && host !== document.location.hostname
+  } catch {
+    return false
+  }
+}
+
+/**
+ * KAN-12763: a saved secure name the network hides used to be started on, so no other way to the printer was ever tried.
+ * One that answers within its head start is started on as before. One that does not is left to its page, which tries the
+ * name, then Muon3D, then the plain address, as every other open does.
+ */
+export const hiddenName = async (
+  active: InstanceConfig,
+  own: string | null,
+  answers: (apiUrl: string, timeout: number) => Promise<boolean> = answersWithin
+): Promise<boolean> => {
+  if (own || !active.endpointId || !isSecureName(active.apiUrl)) return false
+  return !(await answers(active.apiUrl, HEAD_START_MS))
+}
+
 export const getApiConfig = async (hostConfig: HostConfig): Promise<ApiConfig | InstanceConfig> => {
   // Local storage load
   if (Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage) {
-    const saved = JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY]) as InstanceConfig[]
+    const stored = JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY]) as InstanceConfig[]
+    const saved = Array.isArray(stored) ? stored.map(normalInstance) : stored
     const instances = Array.isArray(saved) ? withoutOwnOrigin(saved, ownEndpoint(hostConfig)) : saved
     if (Array.isArray(saved) && instances.length !== saved.length) {
       localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
@@ -151,6 +182,10 @@ export const getApiConfig = async (hostConfig: HostConfig): Promise<ApiConfig | 
         // by the best way there is now: its secure name and Muon3D are asked first, on every reload (KAN-12442).
         if (config.active && !(document.location.protocol === 'https:' && /^http:/i.test(config.apiUrl))) {
           consola.debug('API Config from Local Storage', config)
+          if (await hiddenName(config, ownEndpoint(hostConfig))) {
+            deferred.printer = config
+            return { apiUrl: '', socketUrl: '' } satisfies ApiConfig
+          }
           return startingPrinter(config, ownEndpoint(hostConfig))
         }
       }
@@ -320,6 +355,9 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
     apiConfig = await getApiConfig(hostConfig)
   }
 
+  // KAN-12763: something real is being loaded, so the printer the page could not start on is no longer the one in hand.
+  if (apiConfig.apiUrl) deferred.printer = null
+
   // Setup axios
   if (apiConfig.apiUrl) httpClientActions.defaults.baseURL = apiConfig.apiUrl
 
@@ -408,6 +446,8 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
   // Learn the printer's own slug (its name and serial suffix), and correct an
   // address made before it was known, such as one from a saved IP.
+  // KAN-12763: started on its secure name, so the plain address it once used is no longer a choice that stands.
+  if (apiConnected && isSecureName(apiConfig.apiUrl)) rememberByAddress((apiConfig as InstanceConfig).endpointId, null)
   if (apiConnected && apiAuthenticated) {
     learnActiveIdentity().then(() => correctAddress(router)).catch(() => {})
   }

@@ -14,6 +14,7 @@
  * printer advertises the same name its screen shows (`walnut-8987` is
  * "Walnut · 8987", ADR 0032 D6).
  */
+import { stillLinked } from './just-unlinked'
 import type { CloudPrinter } from './api'
 import { lanLinkAvailability, nearbyHost, sameLanPrinter, sameNamedPrinter, type CloudNearbyPrinter, type LanPrinter } from './discovery'
 import { isPrinter, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -56,6 +57,11 @@ export interface SearchSources {
   nearby: NearbyPrinter[];
   /** The signed-in account's printers. */
   account: CloudPrinter[];
+  /** The account's printers, where `account` is left empty because they are already listed. */
+  owners?: CloudPrinter[];
+  /** The service's whole nearby list and everything found here, where `cloud` and `found` are cut to what is not yet shown. */
+  listed?: CloudNearbyPrinter[];
+  answering?: LanPrinter[];
   email: string | null;
 }
 
@@ -87,20 +93,40 @@ function nearbyNote (p: NearbyPrinter, what: string | null): string {
   return `${what ? `${what} · ` : ''}nearby${busy}`
 }
 
+/**
+ * KAN-12833: whether a printer found on this network is one of the account's: by the id it reports. For one that
+ * reports none, only where the service lists one of the account's printers at its address now, lists no other there, and
+ * nothing else there answers with an id. Otherwise nothing is claimed.
+ */
+export function inAccountList (
+  lan: { endpointId?: string | null, host: string },
+  account: ReadonlyArray<{ id: string }>,
+  listed: ReadonlyArray<{ printerId: string, localAddrs: ReadonlyArray<string> }> = [],
+  answering: ReadonlyArray<{ endpointId?: string | null, host: string }> = []
+): boolean {
+  const owns = (id: string) => account.some(p => p.id.toLowerCase() === id.toLowerCase())
+  if (lan.endpointId) return owns(lan.endpointId)
+  const host = lan.host.toLowerCase()
+  const there = listed.filter(c => c.localAddrs.includes(host))
+  return there.length > 0 && there.every(c => owns(c.printerId)) &&
+    !answering.some(l => !!l.endpointId && l.host.toLowerCase() === host && !owns(l.endpointId))
+}
+
 export function searchRows (sources: SearchSources): SearchRow[] {
-  const { found, cloud, nearby, account, email } = sources
+  const { found, cloud, nearby, account } = sources
   const isMine = (id: string) => account.some(p => p.id === id)
   const rows: SearchRow[] = []
 
   for (const l of found) {
     const c = cloud.find(x => sameLanPrinter(l, x.printerId, x.name))
     if (c) {
-      rows.push(cloudRow(c.printerId, l.name, l.host, c.linked, isMine(c.printerId), c.printerId, l))
+      rows.push(cloudRow(c.printerId, l.name, l.host, stillLinked(c.printerId, c.linked), isMine(c.printerId), c.printerId, l))
       continue
     }
-    const linked = l.link.phase === 'linked'
-    const mine = linked && !!l.link.account && l.link.account === email
-    const { canShow, note } = lanLinkAvailability(l.link)
+    const linked = stillLinked(l.endpointId, l.link.phase === 'linked')
+    // KAN-12833: by the printer's id in the account's own list. Its owner's email is hidden from the network.
+    const mine = linked && inAccountList(l, sources.owners ?? account, sources.listed ?? cloud, sources.answering ?? found)
+    const { canShow, note } = lanLinkAvailability(l.link, l.endpointId, sources.email ?? undefined)
     rows.push({
       key: l.host,
       name: l.name,
@@ -115,7 +141,7 @@ export function searchRows (sources: SearchSources): SearchRow[] {
   }
   for (const c of cloud) {
     if (found.some(l => sameLanPrinter(l, c.printerId, c.name))) continue
-    rows.push(cloudRow(c.printerId, c.name, nearbyHost(c.localAddrs), c.linked, isMine(c.printerId), c.printerId))
+    rows.push(cloudRow(c.printerId, c.name, nearbyHost(c.localAddrs), stillLinked(c.printerId, c.linked), isMine(c.printerId), c.printerId))
   }
 
   for (const p of nearby) {
@@ -128,6 +154,13 @@ export function searchRows (sources: SearchSources): SearchRow[] {
       if (!same.nearby) {
         same.nearby = p
         same.meta = `${same.meta} · nearby`
+        // A reset printer may already be back on Wi-Fi. Offer setup only
+        // with an unclaimed advert matched by identity, never by name alone.
+        const id = same.cloudId ?? same.lan?.endpointId
+        if (id && !same.linked && !isMine(id) && p.advert?.unclaimed && isPrinter(p, id)) {
+          same.action = 'set-up'
+          same.status = 'not set up yet'
+        }
         // The service sees it but this page has no address for it: the radio is the way in.
         if (!same.host && same.cloudId && isMine(same.cloudId)) same.action = 'open-bluetooth'
       }

@@ -7,20 +7,21 @@
  * - sending: on its way, for at most FAIL_AFTER_MS;
  * - failed: said loudly, with what to do now and a Try again that sends at once.
  *
- * The open socket carries it, in the same tick as the press. When the socket is down, answers with an error, or says
- * nothing for OTHER_WAYS_AFTER_MS, every other way there is goes out at once (stop-ways.ts) and the first answer wins.
+ * The open socket carries it, in the same tick as the press, and every other way there is goes out beside it at once
+ * (stop-ways.ts): a weak link can hold the socket for seconds (KAN-9748). The first answer wins and cancels the rest.
  * A press is cancelled at CANCEL_AFTER_MS: a stop must never land minutes later, in the next print.
  *
  * There is no role, route or setting check here, and there must not be: the printer decides (KAN-12440).
  */
 import Vue from 'vue'
 import { SocketActions } from '@/api/socketActions'
+import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { shownPrinterName } from '@/util/printer-name'
 
-/** How long the socket may keep a stop to itself before the other ways are tried beside it. */
-export const OTHER_WAYS_AFTER_MS = 500
+/** After another way confirmed, how long the socket has to answer before it is let go of. */
+export const SOCKET_GRACE_MS = 1000
 /** With no answer by now the person is told, loudly, that the stop did not reach the printer. */
 export const FAIL_AFTER_MS = 2000
 /** What is still under way then gets until now. After this nothing of the press is ever sent. */
@@ -39,10 +40,20 @@ const WHO_STANDS_MS = 1000
  */
 export type StopAnswer = 'stopped' | 'refused' | 'error' | 'lost'
 
+/** What a way says while it is still at work, for the notice's words to be true. */
+export interface StopReport {
+  /** The stop is leaving this device: from now on nobody may say it did not reach the printer. */
+  sent: () => void;
+  /** The printer has answered that it will not take it, though the way has more to try. */
+  refused: () => void;
+  /** Something this way sent got no refusal and no answer that stopped it: it may have arrived. */
+  unanswered?: () => void;
+}
+
 /** One way to the printer besides the open socket. */
 export interface StopWay {
   /** Must send nothing once `signal` has aborted. */
-  send: (signal: AbortSignal) => Promise<StopAnswer>;
+  send: (signal: AbortSignal, report?: StopReport) => Promise<StopAnswer>;
   /**
    * Set when it reaches whatever printer has this address now. That may be another one (KAN-9809), so an answer counts only
    * once it is known who gave it. The other ways reach a printer by its own key, which no other printer has.
@@ -51,7 +62,7 @@ export interface StopWay {
 }
 
 interface StoreLike {
-  state: { config?: { apiUrl?: string, uiSettings?: { general?: { confirmOnEstop?: boolean } } }, socket?: { stalled?: boolean } };
+  state: { config?: { apiUrl?: string }, socket?: { stalled?: boolean } };
   getters?: Record<string, any>;
 }
 
@@ -105,10 +116,29 @@ export const stopState = Vue.observable({
 
 export type StopOutcome = 'stopped' | 'failed'
 
+/**
+ * Printers page (KAN-12733): the cards that say "NOT stopped", each with the printer its press was for. A confirmation
+ * from that printer takes the mark away, whoever sent the stop and however late it comes.
+ */
+export const stopMarks = Vue.observable({
+  failed: {} as Record<string, StopTarget>,
+  /** The cards that say "Stopped" for a moment: the notice follows only the last press. */
+  stopped: {} as Record<string, boolean>
+})
+
+/** How long a card says "Stopped". */
+export const CARD_STOPPED_MS = 6000
+
+export function markStopped (key: string) {
+  Vue.delete(stopMarks.failed, key)
+  Vue.set(stopMarks.stopped, key, true)
+  setTimeout(() => Vue.delete(stopMarks.stopped, key), CARD_STOPPED_MS)
+}
+
 interface Press {
   target: StopTarget;
   /** The printer has stopped, by this press or another one: nothing more of this one is sent. */
-  stopped: () => void;
+  stopped: (overMuon3dSocket?: boolean) => void;
 }
 
 const live = new Set<Press>()
@@ -120,7 +150,7 @@ function connectedPrinter (store: StoreLike): StopTarget | null {
   const apiUrl = store.state.config?.apiUrl ?? ''
   const { id, savedName } = routes?.connected() ?? { id: null, savedName: undefined }
   // Muon3D's placeholder address names no printer: with no id there is none.
-  if (!apiUrl || (isManagedApiUrl(apiUrl) && !id)) return null
+  if (!apiUrl || (isTransportApiUrl(apiUrl) && !id)) return null
   const name = stopName(store.getters?.['config/getDisplayName'] as string | undefined)
   return { id, apiUrl, name, ...(savedName ? { savedName: stopName(savedName) } : {}), store }
 }
@@ -138,7 +168,7 @@ export function stopName (name: string | null | undefined): string {
 /** The same printer by its id, whatever route it is on now; by its own address when an id is not known. */
 function samePrinter (a: StopTarget, b: StopTarget): boolean {
   if (a.id && b.id) return a.id.toLowerCase() === b.id.toLowerCase()
-  return !!a.apiUrl && a.apiUrl === b.apiUrl && !isManagedApiUrl(a.apiUrl)
+  return !!a.apiUrl && a.apiUrl === b.apiUrl && !isTransportApiUrl(a.apiUrl)
 }
 
 function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, other: string | null = null, why: StopFailure | null = null, trying = false) {
@@ -167,10 +197,16 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     let othersOut = false
     /** The printer answered some way, and did not stop. */
     let answered = false
+    /** Each try: where it goes (undefined for a way by the printer's own key), and what became of what it sent. */
+    const tries: Array<{ address?: string, left?: boolean, refused?: boolean, unanswered?: boolean }> = []
     /** The connection that last took the stop, when, and whether it has answered. */
     let carrier: unknown = null
     let carriedAt = 0
     let carrierDone = false
+    /** The socket that goes over Muon3D's shared connection, not to a local address, is what said it stopped. */
+    let socketStopped = false
+    /** The socket the stop went on is Muon3D's. */
+    let carrierManaged = false
     /** The addresses where another printer answered, and who took the stop there. */
     const elsewhere = new Set<string>()
     let other: string | null = null
@@ -185,14 +221,31 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       for (const timer of timers) clearTimeout(timer)
       // A stop still queued on a way that went quiet must not land later, after a restart: the reason takes the connection
       // it is queued on down with it, and a socket that has said nothing since it took the stop is let go of.
-      abort.abort(new RequestExpired())
-      if (carrier && !carrierDone && carrier === Vue.$socket?.connection) Vue.$socket.replaceIfSilentSince?.(carriedAt)
+      // Confirmed over Muon3D's socket, the other copy on that connection is only spare: an ordinary reason leaves the
+      // connection Control watches the printer on up (KAN-9748).
+      const expire = () => abort.abort(socketStopped ? new DOMException('The stop is confirmed.', 'AbortError') : new RequestExpired())
+      const letGo = () => {
+        if (carrier && !carrierDone && carrier === Vue.$socket?.connection) Vue.$socket.replaceIfSilentSince?.(carriedAt)
+      }
+      // Another way confirmed: the socket gets a moment to answer before it is taken for dead. Muon3D's copy shares its
+      // connection, so it waits for that answer too; nothing more is sent meanwhile.
+      if (done && carrierManaged && !carrierDone) {
+        setTimeout(() => { expire(); letGo() }, SOCKET_GRACE_MS)
+      } else {
+        expire()
+        if (done) setTimeout(letGo, SOCKET_GRACE_MS)
+        else letGo()
+      }
     }
 
     const press: Press = {
       target,
-      stopped: () => {
+      stopped: (overMuon3dSocket = false) => {
+        socketStopped = socketStopped || overMuon3dSocket
         done = true
+        for (const [key, marked] of Object.entries(stopMarks.failed)) {
+          if (samePrinter(marked, target)) markStopped(key)
+        }
         end()
         if (shown === press) show('stopped', press.target, other)
         resolve('stopped')
@@ -201,7 +254,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     /** The printer's own word. It also settles every other press for it, so no straggler is sent after a restart. */
     const confirmed = () => {
-      for (const p of [...live]) if (p !== press && samePrinter(p.target, target)) p.stopped()
+      for (const p of [...live]) if (p !== press && samePrinter(p.target, target)) p.stopped(socketStopped)
       press.stopped()
     }
 
@@ -216,7 +269,10 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       const answer = target.id && routes ? routes.whoIsAt(address, target.id) : Promise.resolve({ who: 'unknown' as const })
       asked.set(address, answer)
       answer.then(found => {
-        if (found.who === 'other') return elsewhere.add(address)
+        if (found.who === 'other') {
+          elsewhere.add(address)
+          return reword()
+        }
         const forget = () => { if (asked.get(address) === answer) asked.delete(address) }
         if (found.who === 'unknown') forget()
         else setTimeout(forget, WHO_STANDS_MS)
@@ -247,32 +303,83 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       return elsewhere.has(now.apiUrl) || (target.moved && now.apiUrl === target.apiUrl) ? null : now
     }
 
+    /** What has left and may have reached this printer: what went to an address another printer holds did not. */
+    const sends = () => tries.filter(t => t.left && !(t.address && elsewhere.has(t.address)))
+    /** "Did not take the stop" only when the printer refused it and nothing else that left is still in doubt. */
+    const verdict = (): StopFailure => {
+      const out = sends()
+      if (answered && !out.some(t => !t.refused || t.unanswered)) return 'refused'
+      return out.length ? 'unconfirmed' : 'unreachable'
+    }
+    /** A send, an answer, or news of who is at an address, can change what the notice says. */
+    const reword = () => {
+      if (shown === press && stopState.phase === 'failed' && stopState.why !== 'elsewhere') stopState.why = verdict()
+    }
+    const noteSent = (attempt: typeof tries[number]) => {
+      attempt.left = true
+      // A way that sends again after a refusal waits for an answer again.
+      attempt.refused = false
+      reword()
+    }
+    /** Said as soon as the answer is in: another way may still stop it, and then the notice says so. */
+    const noteRefused = (attempt: typeof tries[number]) => {
+      answered = true
+      attempt.refused = true
+      if (done || other || shown !== press || stopState.phase === 'idle') return
+      if (verdict() === 'refused') show('failed', press.target, null, 'refused', !over)
+      else reword()
+    }
+
     const overSocket = (apiUrl: string) => {
       const connection = Vue.$socket?.connection ?? null
-      if (connection?.readyState === PRINTER_SOCKET_OPEN) {
+      const isOpen = connection?.readyState === PRINTER_SOCKET_OPEN
+      if (isOpen) {
         carrier = connection
         carriedAt = Date.now()
         carrierDone = false
+        carrierManaged = isTransportApiUrl(apiUrl)
       }
-      const address = isManagedApiUrl(apiUrl) ? undefined : apiUrl
+      const address = isTransportApiUrl(apiUrl) ? undefined : apiUrl
+      const attempt = { address }
+      if (isOpen) {
+        tries.push(attempt)
+        noteSent(attempt)
+      }
       Promise.resolve(SocketActions.printerEmergencyStop()).then(answer => {
         if (carrier === connection) carrierDone = true
-        if (answer === undefined) otherWays()
-        else took(address)
-      }, otherWays)
+        if (answer === undefined) return otherWays()
+        socketStopped = !address
+        took(address)
+      }, error => {
+        // A refusal is an answer; anything else leaves this send in doubt.
+        if (requestRefused(error)) Object.assign(attempt, { refused: true })
+        reword()
+        otherWays()
+      })
       if (address) whoIsAt(address)
     }
 
     const go = async (way: StopWay) => {
       let wait = RETRY_MS
       while (!abort.signal.aborted && !(way.address && elsewhere.has(way.address))) {
-        const sending = way.send(abort.signal).catch((): StopAnswer => 'lost')
+        // Over, though not yet expired (the socket is having its moment): nothing more is sent.
+        if (over) return
+        const attempt: typeof tries[number] = { address: way.address }
+        tries.push(attempt)
+        const sending = way.send(abort.signal, {
+          sent: () => noteSent(attempt),
+          refused: () => noteRefused(attempt),
+          unanswered: () => { attempt.unanswered = true; reword() }
+        }).catch((): StopAnswer => 'lost')
         if (way.address) whoIsAt(way.address)
         const answer = await sending
         if (answer === 'stopped') return took(way.address)
-        if (answer !== 'lost') answered = true
         // Its answer to this caller: asking the same way again does not change it.
-        if (answer === 'refused') return
+        if (answer === 'refused') {
+          // Another printer at that address refusing says nothing about this one.
+          if (!way.address || (await whoIsAt(way.address)).who !== 'other') noteRefused(attempt)
+          return
+        }
         await new Promise(resolve => setTimeout(resolve, wait))
         await settling
         wait = Math.min(MAX_RETRY_MS, wait * 2)
@@ -289,8 +396,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     const fail = (trying: boolean) => {
       // Read and put away already: giving up on it is no news.
-      if (shown !== press || (!trying && stopState.phase !== 'failed')) return
-      show('failed', press.target, other, other ? 'elsewhere' : answered ? 'refused' : carrier ? 'unconfirmed' : 'unreachable', trying)
+      if (shown !== press || stopState.phase === 'idle' || (!trying && stopState.phase !== 'failed')) return
+      show('failed', press.target, other, other ? 'elsewhere' : verdict(), trying)
     }
 
     live.add(press)
@@ -305,7 +412,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       if (now) overSocket(now.apiUrl)
     }, SOCKET_LOOK_MS)
     const timers = [
-      setTimeout(otherWays, target.store?.state.socket?.stalled ? 0 : OTHER_WAYS_AFTER_MS),
+      // Not waited for: the socket gets no time to itself (KAN-9748).
+      setTimeout(otherWays, 0),
       setTimeout(() => { fail(true); resolve('failed') }, FAIL_AFTER_MS),
       setTimeout(() => { end(); fail(false) }, CANCEL_AFTER_MS)
     ]
@@ -331,20 +439,12 @@ export function dismissStop () {
 
 interface StopPage {
   $store: StoreLike;
-  $confirm: (message: string, options?: { title?: string, buttonTrueText?: string, buttonFalseText?: string, danger?: boolean }) => Promise<boolean>;
 }
 
 /**
- * A press of any stop button: asks first only when this person turned that on, then sends. What happens to the connection
- * while the question is open changes nothing: a yes is always sent.
+ * A press of any stop button or Ctrl+Shift+E: sent at once. No question, and no setting that could bring one back
+ * (Jack, 21 December): a value saved by an older Control is not read.
  */
-export async function emergencyStop (page: StopPage, target: StopTarget | null = openPrinter(page.$store)): Promise<StopOutcome | 'kept'> {
-  if (target && page.$store?.state.config?.uiSettings?.general?.confirmOnEstop) {
-    const sure = await page.$confirm(
-      'Everything stops at once: the print, the heaters and the motors. The printer then has to restart before it can do anything else.',
-      { title: 'Stop the printer now?', buttonTrueText: 'Stop now', buttonFalseText: 'Keep going', danger: true }
-    )
-    if (!sure) return 'kept'
-  }
+export function emergencyStop (page: StopPage, target: StopTarget | null = openPrinter(page.$store)): Promise<StopOutcome> {
   return sendStop(target)
 }

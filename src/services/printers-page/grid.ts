@@ -1,7 +1,8 @@
 import { shortDuration } from '@/util/short-duration'
-import type { PrinterTile, TileGroup, TileJob, TileTone } from './model'
+import { offlineForBrowser } from '@/services/muon-cloud/local-presence'
+import type { PrintersPage, PrinterTile, TileJob, TileTone } from './model'
 
-export type GridFilter = 'all' | 'printing' | 'finishing' | 'attention' | 'idle' | 'offline'
+export type GridFilter = 'all' | 'online' | 'printing' | 'finishing' | 'attention' | 'idle' | 'offline'
 
 export interface StripItem {
   id: GridFilter;
@@ -68,12 +69,19 @@ export function isNeedsAttention (tile: Pick<PrinterTile, 'state'>): boolean {
   return tile.state === 'error' || tile.state === 'paused' || tile.state === 'locked'
 }
 
+/** Keep the strip and card in sync when the browser loses its cloud connection: the same rule as the card (local-presence.ts, KAN-12454). */
+export function isCardOffline ({ state, entry }: PrinterTile, browserOnline: boolean): boolean {
+  return state === 'offline' || offlineForBrowser(entry, browserOnline)
+}
+
 /**
  * Top strip items above the printer grid (V3-SPEC §1.6):
  * e.g. "All · 7", "2 printing", "1 finishing in 14 min", "1 needs attention", "3 idle", "1 offline".
  */
-export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
-  const printing = tiles.filter(t => t.state === 'printing')
+export function buildStatusStrip (tiles: PrinterTile[], browserOnline = true): StatusStripModel {
+  const matching = (filter: GridFilter) => tiles.filter(t => matchesStatusFilter(t, filter, undefined, browserOnline))
+  const online = matching('online')
+  const printing = matching('printing')
   const timed = printing.filter(t => t.job?.secondsLeft != null && t.job.secondsLeft > 0)
   const soon = timed.filter(t => (t.job!.secondsLeft!) <= FINISHING_SOON_SEC)
   let finishing: PrinterTile[] = []
@@ -85,12 +93,13 @@ export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
   }
   const finishingKeys = new Set(finishing.map(t => t.key))
 
-  const attention = tiles.filter(isNeedsAttention)
-  const idle = tiles.filter(t => t.state === 'ready')
-  const offline = tiles.filter(t => t.state === 'offline' || t.state === 'unreachable')
+  const attention = matching('attention')
+  const idle = matching('idle')
+  const offline = matching('offline')
 
   const items: StripItem[] = [
-    { id: 'all', label: `All · ${tiles.length}`, count: tiles.length, tone: 'all' }
+    { id: 'all', label: `All · ${tiles.length}`, count: tiles.length, tone: 'all' },
+    { id: 'online', label: `${online.length} online`, count: online.length, tone: 'ok' }
   ]
 
   if (printing.length) {
@@ -127,26 +136,35 @@ export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
 export function matchesStatusFilter (
   tile: PrinterTile,
   filter: GridFilter,
-  finishingKeys?: ReadonlySet<string>
+  finishingKeys?: ReadonlySet<string>,
+  browserOnline = true
 ): boolean {
+  if (filter === 'all') return true
+  if (isCardOffline(tile, browserOnline)) return filter === 'offline'
   switch (filter) {
-    case 'all': return true
+    // Discovery or a pending connection alone doesn't confirm a live printer.
+    case 'online': return tile.state === 'ready' || tile.state === 'printing' || isNeedsAttention(tile)
     case 'printing': return tile.state === 'printing'
     case 'finishing':
       if (finishingKeys) return finishingKeys.has(tile.key)
       return tile.state === 'printing' && tile.job?.secondsLeft != null && tile.job.secondsLeft > 0
     case 'attention': return isNeedsAttention(tile)
     case 'idle': return tile.state === 'ready'
-    case 'offline': return tile.state === 'offline' || tile.state === 'unreachable'
+    case 'offline': return tile.state === 'unreachable'
   }
 }
 
+/**
+ * What the page shows under a status filter. A printer only found nearby is not yours: it is in none of the strip's
+ * counts, so under none of their filters.
+ */
+export function shownUnderFilter (tile: PrinterTile, filter: GridFilter, finishingKeys?: Set<string>, browserOnline = true): boolean {
+  if (filter !== 'all' && tile.entry.section === 'found') return false
+  return matchesStatusFilter(tile, filter, finishingKeys, browserOnline)
+}
+
 /** Collects every unique printer tile shown across a PrintersPage's sections for strip counting. */
-export function stripCandidateTiles (
-  groups: TileGroup[],
-  offline: PrinterTile[],
-  other: PrinterTile[]
-): PrinterTile[] {
+export function stripCandidateTiles ({ groups, offline, other, found }: Pick<PrintersPage, 'groups' | 'offline' | 'other' | 'found'>): PrinterTile[] {
   const seen = new Set<string>()
   const out: PrinterTile[] = []
   const add = (tile: PrinterTile) => {
@@ -160,6 +178,7 @@ export function stripCandidateTiles (
   }
   for (const tile of offline) add(tile)
   for (const tile of other) add(tile)
+  for (const tile of found) add(tile)
   return out
 }
 

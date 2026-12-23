@@ -155,7 +155,6 @@ test('the big Connect over Bluetooth button lists only Muon printers', async ({ 
   await openPrinters(page)
   const button = page.getByTestId('connect-bluetooth')
   await expect(button).toBeVisible()
-  await expect(page.getByTestId('add-printer')).toBeVisible()
   await expect(page.getByTestId('bluetooth-needs-chrome')).toHaveCount(0)
   await button.click()
   await expect.poll(async () => (await asks(page)).length).toBe(1)
@@ -189,5 +188,4 @@ test('without Web Bluetooth there is no button, only one quiet line', async ({ p
   await openPrinters(page)
   await expect(page.getByTestId('connect-bluetooth')).toHaveCount(0)
   await expect(page.getByTestId('bluetooth-needs-chrome')).toContainText("This browser can't use Bluetooth")
-  await expect(page.getByTestId('add-printer')).toBeVisible()
 })

@@ -15,6 +15,12 @@
       >
         {{ claimedLine }}
       </p>
+      <p
+        v-if="refusedLine"
+        data-tid="security-read-only"
+      >
+        {{ refusedLine }}
+      </p>
     </header>
 
     <div
@@ -274,7 +280,7 @@ import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { printerNameParts } from '@/util/printer-name'
 import { couldHaveSecureAddress, setSwitchesAutomatically, switchesAutomatically } from '@/services/secure-origin'
 import {
-  parsePermissions, permissionsPath, valueLabel,
+  changeRefusalLine, parsePermissions, permissionsPath, valueLabel,
   type PermissionKnob, type PermissionSwitch
 } from '@/services/permissions/api'
 import { PRESETS, currentPreset, planFor, presetLabel, type PresetId } from '@/services/permissions/presets'
@@ -299,6 +305,8 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   knobs: PermissionKnob[] | null = null
   switches: PermissionSwitch[] = []
   claimed: boolean | null = null
+  /** KAN-12835: the printer's own reason this caller may change nothing, or empty. */
+  refusedLine = ''
   loaded = false
   saving = ''
   staged: Staged = emptyStaged()
@@ -366,7 +374,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
 
   /** The printer lets this browser manage access AND it is the owner: a clear yes from both, else nothing to edit. */
   get mayEdit (): boolean {
-    return this.canManageAccess === true && this.viewer === 'owner'
+    return !this.refusedLine && this.canManageAccess === true && this.viewer === 'owner'
   }
 
   /** Controls are off while a save or a panel confirmation is in flight. */
@@ -484,6 +492,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     this.knobs = null
     this.switches = []
     this.claimed = null
+    this.refusedLine = ''
     if (this.isMuonPrinter === true) this.load()
   }
 
@@ -543,6 +552,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
       this.knobs = list ? list.knobs : null
       this.switches = list ? list.switches : []
       this.claimed = list ? list.claimed : null
+      this.refusedLine = list?.canChange === false ? changeRefusalLine(list.changeRefusal) : ''
       // The rest of Control hides what a non-owner may not do from these same values.
       if (this.gatePrinter !== null && list) keep('perms', this.gatePrinter, Object.fromEntries(list.knobs.map(k => [k.id, k.value])))
     } catch {
@@ -553,6 +563,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   }
 
   reasonFor (k: PermissionKnob): string {
+    if (this.refusedLine) return this.refusedLine
     if (k.generic) return 'Shown as the printer reports it. Change it at the printer.'
     if (k.readOnly) return "You can't change this one."
     if (this.canManageAccess === false || (this.viewer !== null && this.viewer !== 'owner')) return "Only the printer's owner can change this."
@@ -560,6 +571,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   }
 
   switchReason (sw: PermissionSwitch): string {
+    if (this.refusedLine) return this.refusedLine
     if (sw.readOnly || this.canManageAccess === false || (this.viewer !== null && this.viewer !== 'owner')) return "Only the printer's owner can change this."
     return 'Checking whether you can change this…'
   }

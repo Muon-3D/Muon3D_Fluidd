@@ -1,0 +1,239 @@
+/**
+ * @vitest-environment-options { "url": "https://control.muon3d.com/" }
+ *
+ * KAN-9628: the emergency stop on the WebTransport route.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { sendStop, useStopRoutes } from '../emergency-stop'
+import { stopRoutes } from '../stop-ways'
+import { forgetLanMemory, holdLanSession, lanJustFailed } from '@/services/muon-cloud/wt-route'
+import * as iroh from '@/services/muon-cloud/iroh'
+import { discoveryState } from '@/services/muon-cloud/discovery'
+import { localSession } from '@/services/muon-cloud/local-session'
+import { WT_API_URL } from '@/services/muon-cloud/origin'
+import store from '@/store'
+import { WebTransportPrinterTransport } from '@/services/managed-transport/webTransport'
+
+const stopped = () => new Response('{"result":"ok"}', { status: 200 })
+const session = () => ({ closed: false, close: vi.fn(), openWebSocket: vi.fn(), fetch: vi.fn(async () => stopped()) })
+
+beforeEach(() => {
+  forgetLanMemory()
+  Object.assign(window, { WebTransport: class {} })
+  discoveryState.cloud = []
+  useStopRoutes(stopRoutes)
+})
+afterEach(() => {
+  holdLanSession(null)
+  delete (window as any).WebTransport
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('the emergency stop', () => {
+  it('goes over the session Control holds', async () => {
+    const held = session()
+    holdLanSession('p1', held as never)
+    expect(await sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })).toBe('stopped')
+    expect(held.fetch).toHaveBeenCalledWith('/printer/emergency_stop', expect.objectContaining({ method: 'POST' }), undefined, expect.any(Function))
+  })
+
+  it('still knows the printer by the session it holds, with nothing else left to say which', () => {
+    holdLanSession('p1', session() as never)
+    store.state.config.apiUrl = WT_API_URL
+    localSession.instance = null
+    expect(stopRoutes.connected().id).toBe('p1')
+    store.state.config.apiUrl = ''
+  })
+
+  it('raises no local network prompt: it dials nothing while the browser would ask', async () => {
+    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'prompt' }) } })
+    const dial = vi.spyOn(iroh, 'dialWebTransport').mockResolvedValue(session() as never)
+    vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
+    discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
+    await sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
+    expect(dial).not.toHaveBeenCalled()
+  }, 20000)
+})
+
+describe('the stop\u2019s own path (KAN-12853)', () => {
+  const PATH = 'https://192.168.1.20:7128/muon/wt/1'
+  const run = async (stopPath: 'knows' | 'unknown' | 'hangs', ordinary: 'open' | 'full') => {
+    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+    const got: string[] = []
+    const answering = (url: string) => ({ ...session(), fetch: vi.fn(async (path: string) => { got.push(`${url} ${path}`); return stopped() }) })
+    const dial = vi.spyOn(iroh, 'dialWebTransport').mockImplementation((async (url: string) => {
+      if (url.endsWith('/stop')) {
+        if (stopPath === 'unknown') throw new Error('wt: handshake')
+        if (stopPath === 'hangs') await new Promise(() => {})
+      } else if (ordinary === 'full') throw new Error('wt: handshake')
+      return answering(url)
+    }) as never)
+    vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
+    discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
+    const outcome = await sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
+    return { outcome, got, dialled: dial.mock.calls.map(c => c[0]) }
+  }
+
+  it('is dialled beside the ordinary one', async () => {
+    const { outcome, got, dialled } = await run('knows', 'open')
+    expect(outcome).toBe('stopped')
+    expect(dialled).toEqual(expect.arrayContaining([`${PATH}/stop`, PATH]))
+    expect(got).toContain(`${PATH}/stop /printer/emergency_stop`)
+  })
+
+  it.each(['unknown', 'hangs'] as const)('costs no time where the printer\u2019s answer to it is: %s', async stopPath => {
+    const started = Date.now()
+    const { outcome, got } = await run(stopPath, 'open')
+    expect(outcome).toBe('stopped')
+    expect(got).toContain(`${PATH} /printer/emergency_stop`)
+    expect(Date.now() - started).toBeLessThan(1000)
+    expect(lanJustFailed('p1')).toBe(false)
+  })
+
+  it('carries the stop when the ordinary places are full', async () => {
+    const { outcome, got } = await run('knows', 'full')
+    expect(outcome).toBe('stopped')
+    expect(got).toContain(`${PATH}/stop /printer/emergency_stop`)
+  })
+})
+
+describe('what one press asks of the printer (KAN-12853)', () => {
+  const press = async (addresses: string[], behave: 'refuse' | 'hang') => {
+    vi.useFakeTimers()
+    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+    const dialled: string[] = []
+    const pending = new Map<string, number>()
+    let most = 0
+    vi.spyOn(iroh, 'dialWebTransport').mockImplementation((async (url: string) => {
+      dialled.push(url)
+      const addr = new URL(url).hostname
+      pending.set(addr, (pending.get(addr) ?? 0) + 1)
+      most = Math.max(most, pending.get(addr)!)
+      if (behave === 'hang') await new Promise(() => {})
+      pending.set(addr, pending.get(addr)! - 1)
+      throw new Error('wt: handshake')
+    }) as never)
+    vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
+    discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: addresses, wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
+    const outcome = sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
+    await vi.advanceTimersByTimeAsync(20)
+    const first = [...dialled]
+    await vi.advanceTimersByTimeAsync(10_000)
+    await outcome
+    vi.useRealTimers()
+    const per = addresses.map(a => dialled.filter(u => new URL(u).hostname === a).length)
+    return { first, per, total: dialled.length, most }
+  }
+
+  it.each([[1], [2], [3]])('with every dial refused and %i address(es): spaced tries, within the limits', async n => {
+    const addresses = ['192.168.1.20', '192.168.1.21', '192.168.1.22'].slice(0, n)
+    const { first, per, total } = await press(addresses, 'refuse')
+    expect(first.filter(u => u.endsWith('/stop'))).toHaveLength(n)
+    expect(first).toHaveLength(2 * n)
+    for (const count of per) expect(count).toBeLessThanOrEqual(8)
+    expect(total).toBeLessThanOrEqual(16)
+  })
+
+  it('never has more than two dials pending on an address', async () => {
+    expect((await press(['192.168.1.20'], 'hang')).most).toBe(2)
+  })
+})
+
+describe('a stop that was given up (KAN-12607)', () => {
+  it('does not land when the network comes back, and the person was told it failed', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+    const reached: string[] = []
+    let down = false
+    const queued: Array<() => void> = []
+    const relay = {
+      closed: false,
+      close: vi.fn(() => { relay.closed = true }),
+      openWebSocket: vi.fn(),
+      // As QUIC does: what could not be sent goes out when the path returns, unless its session was closed.
+      fetch: vi.fn((path: string) => new Promise<Response>(resolve => {
+        const deliver = () => { if (!relay.closed) { reached.push(path); resolve(stopped()) } }
+        if (down) queued.push(deliver)
+        else deliver()
+      }))
+    }
+    const held = await WebTransportPrinterTransport.connect({ printerId: 'p1', target: { addrs: ['192.168.1.20'], port: 7128, certHashes: [] }, dial: async () => relay as never, urlFor: a => a, probe: false })
+    holdLanSession('p1', held)
+    down = true
+    const outcome = sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
+    await vi.advanceTimersByTimeAsync(7_000)
+    expect(await outcome).toBe('failed')
+    await vi.advanceTimersByTimeAsync(3_000)
+    down = false
+    queued.forEach(deliver => deliver())
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(reached).toEqual([])
+    held.close()
+    vi.useRealTimers()
+  })
+})
+
+describe('what the stop says it has sent (KAN-12607)', () => {
+  const nearby = () => {
+    vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
+    discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
+  }
+  const press = () => {
+    const report = { sent: vi.fn(), refused: vi.fn() }
+    const abort = new AbortController()
+    for (const way of stopRoutes.ways({ id: 'p1', apiUrl: '', name: 'Elm', store: null })) way.send(abort.signal, report).catch(() => {})
+    return { report, abort }
+  }
+
+  it.each([['answers', true], ['does not answer', false]])('a session of its own: only once one is up (the printer %s)', async (_, up) => {
+    nearby()
+    const dialled = session()
+    const dial = vi.spyOn(iroh, 'dialWebTransport')
+    if (up) dial.mockResolvedValue(dialled as never)
+    else dial.mockRejectedValue(new Error('wt: refused'))
+    const { report, abort } = press()
+    await vi.waitFor(() => expect(dial).toHaveBeenCalled())
+    await new Promise(resolve => setTimeout(resolve, 20))
+    abort.abort()
+    expect(report.sent.mock.calls.length > 0).toBe(up)
+  })
+
+  it.each([
+    ['denied', 0], ['granted', 1], ['prompt', 1]
+  ])('to a plain address from this HTTPS page, with local network access %s', async (state, times) => {
+    vi.stubGlobal('navigator', { userAgent: 'Chrome/150', permissions: { query: async () => ({ state }) } })
+    const fetch = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+    vi.stubGlobal('fetch', fetch)
+    const report = { sent: vi.fn(), refused: vi.fn() }
+    const way = stopRoutes.ways({ id: null, apiUrl: 'http://192.168.1.20', name: 'Elm', store: null })[0]
+    await way.send(new AbortController().signal, report).catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, 20))
+    // It is tried all the same: only what is said about it differs.
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(report.sent).toHaveBeenCalledTimes(times as number)
+  })
+
+  it('a browser with no local network access blocks it as mixed content: not sent', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Version/18 Safari/605', permissions: { query: async () => { throw new TypeError('unknown name') } } })
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    const report = { sent: vi.fn(), refused: vi.fn() }
+    await stopRoutes.ways({ id: null, apiUrl: 'http://192.168.1.20', name: 'Elm', store: null })[0].send(new AbortController().signal, report).catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(report.sent).not.toHaveBeenCalled()
+  })
+
+  it('its own sessions say "refused" only once none of their sends is unanswered', async () => {
+    nearby()
+    let n = 0
+    vi.spyOn(iroh, 'dialWebTransport').mockImplementation(async () => {
+      const first = n++ === 0
+      return { ...session(), fetch: vi.fn(() => first ? new Promise<Response>(() => {}) : Promise.resolve(new Response('{}', { status: 403 }))) } as never
+    })
+    const { report, abort } = press()
+    await vi.waitFor(() => expect(report.sent).toHaveBeenCalledTimes(2))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(report.refused).not.toHaveBeenCalled()
+    abort.abort()
+  })
+})

@@ -104,7 +104,6 @@ export interface GeneralConfig {
   useGcodeCoords: boolean;
   zAdjustDistances: number[];
   enableVersionNotifications: boolean;
-  confirmOnEstop: boolean;
   confirmOnPowerDeviceChange: boolean;
   confirmOnSaveConfigAndRestart: boolean;
   sectionsToIgnorePendingConfigurationChanges: string[];
@@ -180,7 +179,7 @@ export interface ThemeConfig {
 /** The Look and Ask before settings someone changed for themselves on this printer. */
 export interface PersonalSettings {
   theme?: Partial<Pick<ThemeConfig, 'color' | 'isDark' | 'mode'>>;
-  general?: Partial<Pick<GeneralConfig, 'confirmOnEstop' | 'confirmOnSaveConfigAndRestart' | 'confirmOnPowerDeviceChange' | 'showUploadAndPrint'>>;
+  general?: Partial<Pick<GeneralConfig, 'confirmOnSaveConfigAndRestart' | 'confirmOnPowerDeviceChange' | 'showUploadAndPrint'>>;
 }
 
 // Config defined in host
@@ -264,6 +263,11 @@ export interface InstanceConfig extends ApiConfig {
    * addresses can still find a printer saved by IP (see `pageBlocksLanIpv4`).
    */
   mdnsHost?: string;
+  /**
+   * When this browser saved the printer (ms since epoch). A reset note only forgets
+   * saves older than itself, so a printer saved again afterwards stays. Absent on old saves.
+   */
+  savedAt?: number;
 }
 
 export interface TemperaturePreset {

@@ -32,7 +32,15 @@
             class="tile__detail"
             data-tid="card-detail"
             :title="routeDetail"
-          >{{ routeDetail }}</span>
+          ><v-progress-circular
+            v-if="connecting && narrow"
+            class="hrow__spin"
+            indeterminate
+            size="11"
+            width="2"
+            data-tid="tile-connecting"
+            aria-hidden="true"
+          />{{ routeDetail }}</span>
         </span>
       </a>
     </td>
@@ -46,7 +54,7 @@
       :title="tile.job?.file || undefined"
     >
       <v-progress-circular
-        v-if="connecting"
+        v-if="connecting && !narrow"
         indeterminate
         size="11"
         width="2"
@@ -105,6 +113,12 @@
       {{ tile.groupName || '' }}
     </td>
     <td class="hrow__more">
+      <printer-stop
+        :printing="tile.state === 'printing' || tile.state === 'paused'"
+        :entry="tile.entry"
+        :name="tile.name"
+        :printer-key="tile.key"
+      />
       <tile-actions
         v-if="options.length"
         :name="tile.name"
@@ -136,6 +150,11 @@ export default class HomeListRow extends HomeCard {
   onOption (id: string) {
     if (id === 'share') this.$emit('action', { id })
     else this.$emit('option', id)
+  }
+
+  /** No room for the job column (the styles below, under 600px): what it shows goes under the name. */
+  get narrow (): boolean {
+    return !!this.$vuetify?.breakpoint?.xsOnly
   }
 
   get progress () {
@@ -207,6 +226,8 @@ export default class HomeListRow extends HomeCard {
     white-space: nowrap;
   }
 
+  .hrow__spin { margin-right: 5px; }
+
   .hrow__job {
     max-width: 220px;
     overflow: hidden;
@@ -240,12 +261,21 @@ export default class HomeListRow extends HomeCard {
     text-transform: uppercase;
   }
 
-  .hrow__more :deep(button) {
+  .hrow__more { white-space: nowrap; }
+
+  // STOP stands clear of ⋯: a slip on one must not be a press on the other.
+  .hrow__more :deep(.pstop-wrap) { margin-right: 8px; }
+
+  // The ⋯ only: STOP keeps its own red, size and type.
+  .hrow__more :deep(.tile__menu) {
     width: 32px;
     height: 32px;
     border-radius: var(--m3d-radius-pill);
     color: var(--m3d-text);
     font-size: 17px;
+
+    display: inline-block;
+    vertical-align: middle;
 
     &:focus-visible { opacity: 1; outline: 2px solid var(--m3d-focus-ring); }
   }
@@ -254,5 +284,18 @@ export default class HomeListRow extends HomeCard {
   @media (max-width: 699px) {
     .hrow__id { max-width: 30vw; }
     .hrow__job { width: 100%; max-width: 0; }
+  }
+
+  // Narrower still: STOP needs room, and the printer's name must never be the thing that goes: which printer a STOP
+  // is for has to be read. The job column goes and the state is its coloured dot: the line under the name says both
+  // (and takes the connecting spinner).
+  @media (max-width: 599px) {
+    .hrow td { padding: 6px 4px; }
+    .hrow .hrow__printer { padding-left: 10px; }
+    .hrow__id { min-width: 80px; }
+    .hrow__job { display: none; }
+    // Still read out, not drawn.
+    .hrow__state :deep(.tone-pill) { gap: 0; padding: 0 6px; font-size: 0; }
+    .hrow__more :deep(.pstop-wrap) { flex-direction: column; gap: 2px; }
   }
 </style>

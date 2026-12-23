@@ -14,7 +14,7 @@ import { isOwnHotspot, isPrivateAddress } from './private-address'
  * Whether the https page may ask a printer at its plain `http://` address. On since KAN-12442, for a printer that has
  * no secure name to use. Measured in Chrome 156 and 159, 22 Dec 2026, from an https page with local network access
  * granted: `fetch` and XHR to a private address or a `.local` name are answered and the tab KEEPS its lock; a `ws://`
- * socket opens and the tab LOSES it. Refused or not yet asked, nothing leaves the browser. So a read may run by itself
+ * socket opens and the tab LOSES it, even when refused or failing (Chromium 156, Chrome 159). So a read may run by itself
  * once access is granted, and a socket is opened only for the person's own click, or for a printer they already opened
  * this way (I-133, KAN-9478).
  */
@@ -60,6 +60,16 @@ function isMdnsHost (host: string): boolean {
 /** `http://` and the host: an IPv6 address in brackets. */
 export function plainUrl (host: string): string {
   return `http://${/^[0-9a-f:]+$/i.test(host) && host.split(':').length > 2 ? `[${host}]` : host}`
+}
+
+/** Whether an answer from `apiUrl` is that printer's without asking: a certificate, or the origin that served this page. */
+export function provesItself (apiUrl: string): boolean {
+  try {
+    const url = new URL(apiUrl, globalThis.location.href)
+    return url.protocol === 'https:' || url.origin === globalThis.location.origin
+  } catch {
+    return false
+  }
 }
 
 /** At most this many are asked at once. */
@@ -111,4 +121,40 @@ export function firstMatch (hosts: string[], ask: (host: string, signal: AbortSi
       })
     }
   })
+}
+
+/**
+ * The one line for a browser whose only way in on this network is the secure name (no Local Network Access: Safari,
+ * Firefox), for a printer Muon3D cannot carry, when that name does not answer (KAN-9748).
+ */
+export function noWayHereLine (label: string): string {
+  return `${label}'s secure address isn't answering in this browser. Link the printer to your Muon3D account, or open this page in Chrome on a computer.`
+}
+
+/** Safari or Firefox (and every browser on an iPhone or iPad): no way to a printer on this network but its secure name. */
+export function secureNameOnlyBrowser (): boolean {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
+  return /Safari|Firefox|FxiOS|CriOS|EdgiOS/.test(ua) && !/Chrome\/|Chromium\/|Edg\//.test(ua) && !lnaSupported()
+}
+
+/**
+ * A name or address that fails in less than this did not resolve (or was refused): a printer on a weak link fails late
+ * or runs into the time limit. A browser gives the same error for both; only the time tells them apart (KAN-9748).
+ */
+export const FAILS_AT_ONCE_MS = 1000
+
+/** The line for a printer on this network whose answer did not come in time. Never the router's doing. */
+export function weakLine (label: string): string {
+  return `${label} is on this network but answers slowly. Its Wi-Fi signal may be weak: move it nearer the router, then try again.`
+}
+
+/** Said from the end of the name's head start while nothing has opened the printer yet (KAN-9748). */
+export function stillTryingLine (label: string): string {
+  return `Still trying to reach ${label} on this network. Its Wi-Fi may be weak; this can take up to 30 seconds.`
+}
+
+/** Chrome or Edge on a computer: the only browsers with a Secure DNS setting worth naming. */
+export function desktopChromium (): boolean {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
+  return /Chrome\/|Edg\//.test(ua) && !/Android|Mobile|iPhone|iPad|CriOS|EdgiOS/.test(ua)
 }

@@ -27,10 +27,11 @@ import { InlineSvgPlugin } from 'vue-inline-svg'
 
 // Init.
 import { appInit } from './init'
-import { initCloud } from './services/muon-cloud/state'
+import { deferred } from './services/muon-cloud/deferred-open'
+import { initCloud, onPrinterUnlinked } from './services/muon-cloud/state'
 import { startCloudSession } from './services/muon-cloud/api'
 import { checkCentralSession, setPageBusyCheck, shouldRedirectToAccounts, startCentralSignIn } from './services/muon-cloud/centralLogin'
-import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance } from './services/muon-cloud/activate'
+import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance, forgetUnlinkedPrinter } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
 import { localSession } from './services/muon-cloud/local-session'
 import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallback'
@@ -43,7 +44,7 @@ import {
   isActiveSlug,
   isPrintersOwnPage,
   learnActiveIdentity,
-  openPrinterAt,
+  openPrinterAt, slugForInstance,
   ownPageHome,
   preferSavedPrinterFor,
   printerPagesState
@@ -192,6 +193,7 @@ function bootControl () {
 }
 
 function startApp () {
+  onPrinterUnlinked(forgetUnlinkedPrinter)
   // The cookie check and appInit run independently: even a stalled console
   // must not hold up mounting the app. initCloud adopts its result later.
   const sessionCheck = checkCentralSession()
@@ -278,7 +280,10 @@ function startApp () {
           if (!(id && routeMode(id) === 'lan')) await tryAccountAfterLocalRefusal({ printerId: id, apiUrl: config.apiConfig.apiUrl, isCurrent: () => currentOpenGeneration() === loadGeneration })
         }
 
-        const wanted = router.currentRoute.params.printer
+        // KAN-12763: the last printer, left to its page because its secure name did not answer, is opened from any address.
+        // Not once the person has opened something else while the account was restoring: that open stands.
+        const last = deferred.printer && currentOpenGeneration() === loadGeneration ? deferred.printer : null
+        const wanted = router.currentRoute.params.printer ?? (last ? slugForInstance(last) : undefined)
         if (wanted) {
           // The account's printers are known now: one of them may be it.
           if (!isActiveSlug(wanted)) openPrinterAt(wanted).catch((e) => consola.debug('Could not open the printer', e))

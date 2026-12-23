@@ -64,23 +64,24 @@ describe('the model line', () => {
 describe('personal settings', () => {
   const ui = {
     theme: { color: '#80d6d1', isDark: true, logo: { src: '' }, backgroundLogo: false, style: 'glass' as const },
-    general: { confirmOnEstop: false, confirmOnSaveConfigAndRestart: true, confirmOnPowerDeviceChange: true, showUploadAndPrint: true, locale: 'en' }
+    general: { confirmOnSaveConfigAndRestart: true, confirmOnPowerDeviceChange: true, showUploadAndPrint: true, locale: 'en' }
   }
 
   it('are Look and Ask before only', () => {
     expect(pickPersonal(ui as never)).toEqual({
       theme: { color: '#80d6d1', isDark: true },
-      general: { confirmOnEstop: false, confirmOnSaveConfigAndRestart: true, confirmOnPowerDeviceChange: true, showUploadAndPrint: true }
+      general: { confirmOnSaveConfigAndRestart: true, confirmOnPowerDeviceChange: true, showUploadAndPrint: true }
     })
     expect(isPersonalPath('theme.color')).toBe(true)
-    expect(isPersonalPath('general.confirmOnEstop')).toBe(true)
+    expect(isPersonalPath('general.confirmOnSaveConfigAndRestart')).toBe(true)
+    expect(isPersonalPath('general.confirmOnEstop')).toBe(false)
     expect(isPersonalPath('general.locale')).toBe(false)
   })
 
   it('lay someone\'s own over the printer\'s', () => {
-    const merged = mergePersonal(pickPersonal(ui as never), { theme: { color: '#7aa7ff' }, general: { confirmOnEstop: true } })
+    const merged = mergePersonal(pickPersonal(ui as never), { theme: { color: '#7aa7ff' }, general: { confirmOnSaveConfigAndRestart: false } })
     expect(merged.theme).toEqual({ color: '#7aa7ff', isDark: true })
-    expect(merged.general.confirmOnEstop).toBe(true)
+    expect(merged.general.confirmOnSaveConfigAndRestart).toBe(false)
     expect(merged.general.showUploadAndPrint).toBe(true)
   })
 })
@@ -88,7 +89,7 @@ describe('personal settings', () => {
 describe('restoring a copy', () => {
   const current = {
     uiSettings: {
-      general: { instanceName: 'Boxwood', confirmOnEstop: false },
+      general: { instanceName: 'Boxwood', confirmOnPowerDeviceChange: false },
       theme: { color: '#80d6d1', isDark: true },
       dashboard: { overviewMacros: ['a', 'b'] },
       editor: { autoSave: true, tabs: 2 }
@@ -100,7 +101,7 @@ describe('restoring a copy', () => {
   it('lists each setting that changes as old → new, and sections of other changes as a count', () => {
     const copy = {
       uiSettings: {
-        general: { instanceName: 'Boxwood', confirmOnEstop: true },
+        general: { instanceName: 'Boxwood', confirmOnPowerDeviceChange: true, confirmOnEstop: true },
         theme: { color: '#7aa7ff', isDark: true },
         dashboard: { overviewMacros: ['a', 'b', 'c'] },
         editor: { autoSave: false, tabs: 4 }
@@ -108,7 +109,7 @@ describe('restoring a copy', () => {
       macros: { stored: [] }
     }
     expect(restoreChanges(current, copy)).toEqual([
-      { label: 'Ask before an emergency stop', value: 'Off → On' },
+      { label: 'Ask before turning off a power switch', value: 'Off → On' },
       { label: 'Accent colour', value: 'Teal → Blue' },
       { label: 'Quick commands on Overview', value: '1 added' },
       { label: 'Files and editor', value: '2 changed' }

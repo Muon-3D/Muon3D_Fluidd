@@ -1,0 +1,66 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { activePrintTile } from '@/__tests__/printers-authority-fixture'
+import type { DirectoryEntry } from '@/services/muon-cloud/directory'
+import { cardStopKey, pressCardStop } from '../card-stop'
+import { CANCEL_AFTER_MS, dismissStop, emergencyStop, FAIL_AFTER_MS, stopMarks, tryStopAgain, useStopRoutes, type StopAnswer } from '../emergency-stop'
+
+const socketStop = vi.hoisted(() => vi.fn())
+vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: socketStop } }))
+
+const entry = (id: string): DirectoryEntry => Object.assign(activePrintTile('printing', 'operator', false).entry, {
+  key: id, endpointId: id, cloud: null, beside: null, lan: null, nearby: null, host: null, saved: [], active: null
+})
+const nothingOpen = { state: { config: { apiUrl: '' } }, getters: {} }
+const marked = (id: string) => !!stopMarks.failed[cardStopKey(entry(id))]
+
+/** What the printer says to the next try, and when. */
+let say: () => Promise<StopAnswer>
+let connected: string | null = null
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  connected = null
+  say = async () => 'refused'
+  useStopRoutes({ connected: () => ({ id: connected }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'this' }), ways: () => [{ send: () => say() }] })
+})
+afterEach(async () => {
+  await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+  vi.useRealTimers()
+  useStopRoutes(null)
+  dismissStop()
+  stopMarks.failed = {}
+})
+
+/** A press that is still unconfirmed when the 2 s are up. */
+async function failedPress (id: string) {
+  const press = pressCardStop(entry(id), id, nothingOpen)
+  await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+  await press
+  expect(marked(id)).toBe(true)
+}
+
+describe('a card says "NOT stopped" only while that is so (KAN-12733)', () => {
+  it('a confirmation at 4 s takes the mark away', async () => {
+    say = () => new Promise(resolve => setTimeout(() => resolve('stopped'), 4000))
+    await failedPress('ash')
+    await vi.advanceTimersByTimeAsync(4000 - FAIL_AFTER_MS)
+    expect(marked('ash')).toBe(false)
+  })
+
+  it('Try again, confirmed, takes it away', async () => {
+    await failedPress('birch')
+    say = async () => 'stopped'
+    await tryStopAgain()
+    expect(marked('birch')).toBe(false)
+  })
+
+  it('the toolbar STOP takes it away for its own printer, and leaves another printer\'s', async () => {
+    await failedPress('cedar')
+    await failedPress('elm')
+    connected = 'cedar'
+    socketStop.mockResolvedValue('ok')
+    await emergencyStop({ $store: { state: { config: { apiUrl: 'http://cedar.local' } }, getters: {} } })
+    expect(marked('cedar')).toBe(false)
+    expect(marked('elm')).toBe(true)
+  })
+})

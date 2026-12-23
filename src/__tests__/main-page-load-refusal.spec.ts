@@ -3,7 +3,7 @@
  * route at once, as Try again does, once the account is restored.
  * @vitest-environment-options { "url": "https://app.muon3d.com/" }
  */
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const boot = vi.hoisted(() => ({
   mount: vi.fn(),
@@ -18,6 +18,7 @@ const boot = vi.hoisted(() => ({
   redirect: vi.fn(() => false),
   navigate: vi.fn(async () => {}),
   retire: vi.fn(),
+  openPrinterAt: vi.fn(async () => true),
   ready: null as null | (() => Promise<void>)
 }))
 vi.mock('vue', () => ({
@@ -32,7 +33,7 @@ vi.mock('vue', () => ({
 vi.mock('@/init', () => ({ appInit: boot.appInit }))
 vi.mock('@/services/retired-storage', () => ({ retireProStorage: boot.retire }))
 vi.mock('@/services/muon-cloud/api', () => ({ startCloudSession: boot.start }))
-vi.mock('@/services/muon-cloud/state', () => ({ initCloud: boot.initCloud }))
+vi.mock('@/services/muon-cloud/state', () => ({ initCloud: boot.initCloud, onPrinterUnlinked: vi.fn() }))
 vi.mock('@/services/muon-cloud/centralLogin', () => ({ shouldRedirectToAccounts: boot.redirect, checkCentralSession: boot.check, startCentralSignIn: boot.navigate, setPageBusyCheck: vi.fn(), captureCallbackEarly: vi.fn() }))
 vi.mock('@/App.vue', () => ({ default: {} }))
 vi.mock('@/router', () => ({ default: { onReady: (fn: () => Promise<void>) => { boot.ready = fn }, currentRoute: { name: 'Printers', params: {} }, replace: vi.fn(async () => {}) } }))
@@ -62,11 +63,11 @@ vi.mock('@/util/glass-icons', () => ({ applyGlassIcons: vi.fn() }))
 vi.mock('@/services/m1-3d/device-settings', () => ({ followMotionSetting: vi.fn() }))
 vi.mock('@/services/startup/heard', () => ({ followStartup: vi.fn() }))
 vi.mock('@/services/startup/first-paint/state', () => ({ startFirstPaint: vi.fn() }))
-vi.mock('@/services/muon-cloud/activate', () => ({ forgetManagedInstance: vi.fn(), activateCloudPrinter: vi.fn(), activateLocalPrinter: vi.fn() }))
+vi.mock('@/services/muon-cloud/activate', () => ({ forgetManagedInstance: vi.fn(), forgetUnlinkedPrinter: vi.fn(), activateCloudPrinter: vi.fn(), activateLocalPrinter: vi.fn() }))
 vi.mock('@/services/muon-cloud/connect-in-place', () => ({ connectInPlace: vi.fn(), permissionLine: vi.fn(), openFailureLine: vi.fn() }))
 vi.mock('@/services/muon-cloud/direct-address', () => ({ connectByAddress: vi.fn(), directFailure: vi.fn(), stillTheSamePrinter: vi.fn() }))
 vi.mock('@/services/muon-cloud/local-session', () => ({ localSession: { instance: null, refused: null } }))
-vi.mock('@/services/printer-pages', () => ({ preferSavedPrinterFor: vi.fn(), installPrinterPages: vi.fn(), activeSlug: () => null, isActiveSlug: () => false, openPrinterAt: vi.fn(async () => true), printerPagesState: {}, learnActiveIdentity: vi.fn(async () => null), ownPageHome: () => null, isPrintersOwnPage: () => false }))
+vi.mock('@/services/printer-pages', () => ({ preferSavedPrinterFor: vi.fn(), installPrinterPages: vi.fn(), activeSlug: () => null, isActiveSlug: () => false, openPrinterAt: boot.openPrinterAt, slugForInstance: () => 'newt-ead9', printerPagesState: {}, learnActiveIdentity: vi.fn(async () => null), ownPageHome: () => null, isPrintersOwnPage: () => false }))
 vi.mock('@/services/startup/snapshot', () => ({ readSnapshot: vi.fn(), renderCachedState: vi.fn() }))
 vi.mock('@/services/startup/idle', () => ({ NO_PREFETCH_PATHS: /setup/, afterFirstPaint: vi.fn(), prefetchRoutes: vi.fn() }))
 vi.mock('@/views/Printers.vue', () => ({ default: {} }))
@@ -118,4 +119,27 @@ it('leaves a printer held on "Connect locally" where it is: the account is not t
   boot.held.add('ead9ead9')
   await load()
   expect(boot.tryAccount).not.toHaveBeenCalled()
+})
+
+// KAN-12763: the last printer, not started on because its name did not answer, is opened once the account is restored.
+describe('the printer the page could not start on', () => {
+  const restore = async (opensMeanwhile: boolean) => {
+    boot.appInit.mockResolvedValue({ apiConfig: { socketUrl: '', apiUrl: '' }, localRefusal: false })
+    await import('@/main')
+    await vi.waitFor(() => expect(boot.ready).not.toBeNull())
+    const { deferred } = await import('@/services/muon-cloud/deferred-open')
+    deferred.printer = { name: 'Newt ead9', apiUrl: 'https://x.muonlan.net', socketUrl: '', active: true, endpointId: 'ead9ead9' }
+    if (opensMeanwhile) boot.gen.value++
+    await boot.ready!()
+  }
+
+  it('is opened when nothing else was', async () => {
+    await restore(false)
+    expect(boot.openPrinterAt).toHaveBeenCalledWith('newt-ead9')
+  })
+
+  it('is left alone when the person opened another meanwhile', async () => {
+    await restore(true)
+    expect(boot.openPrinterAt).not.toHaveBeenCalled()
+  })
 })

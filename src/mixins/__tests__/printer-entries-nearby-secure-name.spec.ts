@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import PrinterEntriesMixin from '../printer-entries'
 import { connectInPlace } from '@/services/muon-cloud/connect-in-place'
+import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 
@@ -53,6 +54,18 @@ describe('Connect locally for a nearby printer that is not on the account', () =
     expect(await methods.connectLocalFromHostedPage.call(c, found, route, false)).toBe(true)
     expect(inPlace).toHaveBeenCalledWith(expect.objectContaining({ name: NAME, label: 'Sloe b26d' }))
     expect(c.askMuonLocal).toBe(false)
+  })
+
+  it('explains the browser\u2019s local network question before the dial raises it (KAN-12812)', async () => {
+    nearby(NAME)
+    vi.stubGlobal('navigator', { ...navigator, permissions: { query: async () => ({ state: 'prompt' }) } })
+    const c = component()
+    let said = ''
+    inPlace.mockImplementation(async () => { said = c.notice; return { ok: true } })
+    await methods.connectLocalFromHostedPage.call(c, found, (methods.localRouteFor as Fn).call(c, found), false)
+    expect(said).toBe(LNA_PREPROMPT)
+    expect(c.notice).toBe(null)
+    vi.unstubAllGlobals()
   })
 
   it('with nothing else to try, asks about muon3d.local instead of opening the printer\'s address', async () => {

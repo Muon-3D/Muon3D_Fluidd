@@ -28,12 +28,14 @@
       v-if="linkDialog"
       v-model="linkDialog"
       :initial-printer-id="linkPrinterId"
+      :expected-printer-id="linkExpectedId"
       :initial-host="linkHost"
     />
   </div>
 </template>
 
 <script lang="ts">
+import { namesAnotherAccount } from '@/services/muon-cloud/just-unlinked'
 import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
@@ -94,7 +96,7 @@ export default class PrinterConnection extends Mixins(PrinterEntriesMixin) {
       name: entry.name,
       facts: {
         ...facts,
-        linkedElsewhere: entry.linkedTo === 'other',
+        linkedElsewhere: namesAnotherAccount(entry),
         canPair: identified,
         canPrefer: identified,
         bleScan: this.pairingCardKey === entry.key ? { state: 'pairing' } : facts.bleScan
