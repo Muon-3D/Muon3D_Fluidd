@@ -3,6 +3,7 @@ import store from '@/store'
 import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { useAuxApi } from '@/aux_api/useAuxApi'
+import { interfaceIp } from '@/services/system/model'
 import { forgetWifiCurrent, setWifiCurrent, wifiCurrentAge, wifiCurrentState } from './current'
 
 /**
@@ -71,7 +72,10 @@ export async function pollWifiCurrentOnce (): Promise<void> {
     const response = await useAuxApi().wifi.wifiCurrentWifiCurrentGet(false, { timeout: WIFI_CURRENT_TIMEOUT_MS })
     if (gen !== generation) return
     const data = response.data as { ssid?: string | null } | string | null
-    setWifiCurrent(typeof data === 'string' ? data : data?.ssid ?? '')
+    const ssid = typeof data === 'string' ? data : data?.ssid ?? ''
+    // The printer can leave its network's name out. With a Wi-Fi address it is not "not connected": say nothing (KAN-12957).
+    if (!ssid && interfaceIp(store.getters['server/getSystemInfo']?.network, ['wlan', 'wl'])) forgetWifiCurrent()
+    else setWifiCurrent(ssid)
   } catch (e) {
     if (gen !== generation) return
     forgetWifiCurrent()

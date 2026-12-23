@@ -80,7 +80,7 @@ describe('dialPrinter', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const dialled = expect(dialPrinter(ep, EID)).rejects
-        .toThrow(/Couldn't reach the printer over Bluetooth: The Bluetooth handshake timed out/)
+        .toThrow(/Walnut is near, but it isn't answering yet/)
       await vi.advanceTimersByTimeAsync(11_000)
       await dialled
       expect(ep.connect).not.toHaveBeenCalled()

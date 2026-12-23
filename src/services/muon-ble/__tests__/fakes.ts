@@ -36,6 +36,11 @@ export interface FakePrinterOptions {
   infoValue?: Uint8Array;
   /** Whether the printer answers HELLO. */
   answers?: boolean;
+  /**
+   * Another device holds the printer's one place: it reads out INFO and hangs up on the first write, as Iroh_BLE's
+   * compatibility mode does. A number: only that many times.
+   */
+  taken?: boolean | number;
   /** Offer `watchAdvertisements`. */
   watch?: boolean;
 }
@@ -58,6 +63,14 @@ export function fakePrinter (opts: FakePrinterOptions = {}) {
     writeValueWithoutResponse: async (value: Uint8Array) => {
       const bytes = new Uint8Array(value)
       written.push(bytes)
+      if (opts.taken === true || (typeof opts.taken === 'number' && opts.taken-- > 0)) {
+        setTimeout(() => {
+          if (!connected) return
+          connected = false
+          device.dispatchEvent(new Event('gattserverdisconnected'))
+        }, 0)
+        return
+      }
       if (bytes[0] === 1 && opts.answers !== false) setTimeout(() => notify(new Uint8Array([2])), 0)
     }
   }

@@ -10,6 +10,8 @@ describe('a printer name, as the frame shows it', () => {
     ['boxwood-367a', 'Boxwood', '367A'],
     ['Boxwood · 367A', 'Boxwood', '367A'],
     ['Workshop One · 1C04', 'Workshop One', '1C04'],
+    ['muon-m1-maple-e5ca', 'Maple', 'E5CA'],
+    ['Maple · e5ca', 'Maple', 'E5CA'],
     ['Ender 3 V2', 'Ender 3 V2', null],
     ['Voron-2.4', 'Voron-2.4', null],
     ['Workshop-ABCD', 'Workshop-ABCD', null],

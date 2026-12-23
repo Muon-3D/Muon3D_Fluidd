@@ -25,15 +25,16 @@ import { discoverPrinters, isOwnHotspot, pageReach } from './discovery'
 import { compareIdentity, mismatchLine, verifyLocalIdentity, wantedIds } from './identity-check'
 import { forgetAddress, rememberAddresses } from './known-addresses'
 import { connectedByAddress, rememberByAddress } from './direct-address-state'
-import { forgetGrantedRole, grantedRoleFor, readGrantedRole } from '@/services/muon-ble/granted-role'
+import { followGrantedRole, forgetGrantedRole, grantedRoleFor, type FollowedRights } from '@/services/muon-ble/granted-role'
 import { carriedByBluetooth } from '@/services/muon-ble/carried'
-import { closeBackgroundBluetooth, leaveBluetoothRoute, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { bluetoothLinkUp, closeBackgroundBluetooth, leaveBluetoothRoute, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { permittedPrinterFor } from '@/services/muon-ble/nearby'
 import { pairableRefusal, type PairableRefusal } from '@/services/muon-ble/refusal'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { onApprovalWatch, type ApprovalWatch } from './approval'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { holdLanSession, plainBarred } from './wt-route'
+import { LEVEL_PROTECTED } from '@/store/protection/types'
 
 export { MANAGED_API_URL, MANAGED_SOCKET_URL }
 
@@ -48,6 +49,8 @@ export const activationState = Vue.observable({
    * to pair this browser appears for nothing else.
    */
   pairing: null as string | null,
+  /** The printer let this browser's connection in and has not said yet what it may do there (KAN-12957). */
+  checking: null as string | null,
   /** The wait for the printer's owner to accept this browser (I-170), when the printer is holding it. */
   approval: null as ApprovalWatch | null,
   /** The printer that wait is for, so Try again dials the same one. */
@@ -100,6 +103,48 @@ export function notPairedMessage (refusal: PairableRefusal): string {
 }
 
 let current: { printerId: string, transport: PrinterTransport, release: () => void } | null = null
+/**
+ * What the printer open over Bluetooth lets this browser do, followed while its session lasts (KAN-12957). An account's
+ * own printer has its role from the console; the printer is asked only while no account of this person's holds it.
+ */
+const rights: Record<string, () => void> = {}
+
+function endRights (printerId: string) {
+  rights[printerId]?.()
+  delete rights[printerId]
+  forgetGrantedRole(printerId)
+}
+
+function followRights (printerId: string, transport: PrinterTransport) {
+  endRights(printerId)
+  let followed: FollowedRights | null = null
+  const watcher = new Vue()
+  const held = () => cloudState.printers.some(p => p.id === printerId)
+  // The account's list can arrive, or lose the printer, while the session is open.
+  watcher.$watch(held, now => {
+    if (now) {
+      followed?.stop()
+      followed = null
+    } else {
+      followed = followGrantedRole(printerId, path => transport.fetch(path), { admitted: () => carriedByBluetooth(printerId) })
+    }
+  }, { immediate: true })
+  // The level as the open session hears it: the printer tells every connected page when it changes.
+  const level = () => cloudState.activePrinterId === printerId ? store.state.protection?.status?.level ?? null : null
+  watcher.$watch(level, now => { if (now !== null) followed?.ask(now === LEVEL_PROTECTED) })
+  const end = () => {
+    watcher.$destroy()
+    followed?.stop()
+    followed = null
+  }
+  rights[printerId] = end
+  return {
+    ask: () => { if (!grantedRoleFor(printerId)) followed?.ask() },
+    /** Ends this one, and never what a later open of the same printer started. */
+    end: () => { if (rights[printerId] === end) endRights(printerId) }
+  }
+}
+
 /** Set while the printer open is a WebTransport one (KAN-9628): how to open it again. */
 let webTransportOpen: { printerId: string, reopen: () => Promise<boolean> } | null = null
 let generation = 0
@@ -164,7 +209,7 @@ async function releaseCurrent (nextPrinterId?: string) {
   previous.release()
   previous.transport.close()
   if (previous.printerId !== nextPrinterId) {
-    forgetGrantedRole(previous.printerId)
+    endRights(previous.printerId)
     const hangingUp = releaseBluetoothLink(previous.printerId)
     stopUsingBluetoothFor(previous.printerId)
     await hangingUp
@@ -184,20 +229,27 @@ export const REMOTE_OPEN_TIMEOUT_MS = 30_000
 
 /** Opening a printer through Muon3D took longer than `REMOTE_OPEN_TIMEOUT_MS`. */
 export class RemoteOpenTimeout extends Error {
-  constructor (name: string, viaBluetooth = false) {
-    super(viaBluetooth
-      ? `${name} didn't open over Bluetooth within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
-        'Keep this computer near the printer and check that it\'s on, then try again.'
-      : `${name} didn't open through Muon3D within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
-        'The printer or its connection may be slow or offline: check that it\'s on and online, then try again.')
+  constructor (name: string, viaBluetooth = false, letIn = false) {
+    super(letIn
+      ? `${name} is connected over Bluetooth, but hasn't answered within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
+        'It may still be starting: wait a minute, then try again.'
+      : viaBluetooth
+        ? `${name} didn't open over Bluetooth within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
+          'Keep this computer near the printer and check that it\'s on, then try again.'
+        : `${name} didn't open through Muon3D within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
+          'The printer or its connection may be slow or offline: check that it\'s on and online, then try again.')
     this.name = 'RemoteOpenTimeout'
   }
 }
 
 /** The person cancelled an open in flight: it finds itself replaced at its next step and the page is left as it was. */
 export function cancelActivation () {
+  const cancelled = activationState.switching
   ++generation
   activationState.switching = null
+  activationState.checking = null
+  // Nothing goes on asking a printer the person has turned away from.
+  if (cancelled) endRights(cancelled)
 }
 
 /**
@@ -236,7 +288,8 @@ export async function activateCloudPrinter (printerId: string) {
   activationState.error = null
   activationState.fallbackUrl = null
   activationState.pairing = null
-  forgetGrantedRole(printerId)
+  activationState.checking = null
+  endRights(printerId)
   activationState.approval?.cancel()
   activationState.approval = null
   activationState.mismatch = null
@@ -247,6 +300,7 @@ export async function activateCloudPrinter (printerId: string) {
   })
   // Set inside `open`, so typed here rather than narrowed to null.
   let transport = null as PrinterTransport | null
+  let mineRights: ReturnType<typeof followRights> | null = null
   const open = async () => {
     try {
       await holdRememberedBluetooth(printerId)
@@ -257,10 +311,14 @@ export async function activateCloudPrinter (printerId: string) {
       // knows this key. Asking here, ahead of the page's own load, lets that
       // refusal arrive as itself.
       if (wantsBluetoothFor(printerId)) {
+        // A printer that has just started keeps this waiting until it knows whether it is open (KAN-12957).
+        activationState.checking = printerId
         await borrowed.fetch('/server/info')
-        // KAN-4309: an Open printer admitted this browser as an Operator guest. An account's own printer has its role from the console.
-        if (!cloudState.printers.some(p => p.id === printerId)) await readGrantedRole(printerId, path => borrowed.fetch(path), { admitted: () => carriedByBluetooth(printerId) })
-        else forgetGrantedRole(printerId)
+        if (superseded()) throw new SwitchSuperseded()
+        activationState.checking = null
+        // KAN-4309: an Open printer admitted this browser as an Operator guest. The page doesn't wait for the printer to
+        // say so: its controls say they are checking, and open by themselves.
+        mineRights = followRights(printerId, borrowed)
       }
       if (superseded()) throw new SwitchSuperseded()
       await oneAtATime(mine, async () => {
@@ -287,16 +345,17 @@ export async function activateCloudPrinter (printerId: string) {
         }
         Vue.$socket.adoptTransportSocket(socket, async () => {
           const reopened = await borrowed.openWebSocket('/websocket')
-          // A grant that never came (every read failed) is asked for again once the printer is back.
-          if (wantsBluetoothFor(printerId) && !grantedRoleFor(printerId) && !cloudState.printers.some(p => p.id === printerId) && !superseded()) {
-            readGrantedRole(printerId, path => borrowed.fetch(path), { keep: true, admitted: () => carriedByBluetooth(printerId) }).catch(() => {})
-          }
+          // The printer is back, and may have changed its mind meanwhile.
+          if (!superseded()) mineRights?.ask()
           return reopened
         })
       })
     } catch (error) {
       // Replaced before it was bound: nothing else will close it.
-      if (transport && current?.transport !== transport) transport.close()
+      if (transport && current?.transport !== transport) {
+        transport.close()
+        mineRights?.end()
+      }
       throw error
     }
   }
@@ -308,11 +367,12 @@ export async function activateCloudPrinter (printerId: string) {
     await Promise.race([
       opening,
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new RemoteOpenTimeout(printerName(printerId), wantsBluetoothFor(printerId))), REMOTE_OPEN_TIMEOUT_MS)
+        timer = setTimeout(() => reject(new RemoteOpenTimeout(printerName(printerId), wantsBluetoothFor(printerId), activationState.checking === printerId && bluetoothLinkUp(printerId))), REMOTE_OPEN_TIMEOUT_MS)
       })
     ])
   } catch (error) {
     if (!superseded() && !(error instanceof SwitchSuperseded)) {
+      endRights(printerId)
       // The relay did not work for this printer: auto mode stays off it for a while (a refusal says nothing about a route).
       if (!wantsBluetoothFor(printerId) && !requestRefused(error)) noteRelayLost(printerId)
       const refusal = wantsBluetoothFor(printerId) ? pairableRefusal(error) : null
@@ -340,7 +400,10 @@ export async function activateCloudPrinter (printerId: string) {
     throw error
   } finally {
     clearTimeout(timer)
-    if (!superseded()) activationState.switching = null
+    if (!superseded()) {
+      activationState.switching = null
+      activationState.checking = null
+    }
   }
 }
 
@@ -461,7 +524,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
         leaveBluetoothRoute(target)
         dropCloudConnection(target)
       }
-      if (current && current.printerId === target) forgetGrantedRole(current.printerId)
+      if (current && current.printerId === target) endRights(current.printerId)
       await releaseCurrent(target)
       if (superseded()) throw new SwitchSuperseded()
       setActiveCloudPrinter(null)
@@ -585,7 +648,7 @@ async function openLanPrinter (
         leaveBluetoothRoute(o.printerId)
         dropCloudConnection(o.printerId)
       }
-      if (current && current.printerId === o.printerId) forgetGrantedRole(current.printerId)
+      if (current && current.printerId === o.printerId) endRights(current.printerId)
       await releaseCurrent(o.printerId)
       if (superseded()) throw new SwitchSuperseded()
       setActiveCloudPrinter(null)

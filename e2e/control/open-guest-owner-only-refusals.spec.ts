@@ -39,9 +39,12 @@ test('on a printer that refuses every Owner-only read, protection included, a si
   await expect(page.getByTestId('pair-code-step')).toHaveCount(0)
   await expect(page.getByTestId('jobs-readonly')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByTestId('jobs-upload')).toBeDisabled()
-  const refused = await ownerOnlyRefusals(page)
-  expect(refused.paths.some(p => p.startsWith('/muon-link/pairing'))).toBe(true)
-  expect(refused.paths.some(p => p.startsWith('/server/muon/protection'))).toBe(true)
+  // The page opens before the printer has said what this person may do (KAN-12957): wait until both reads were refused,
+  // and until the page has taken that for its answer, before saying that nothing was guessed.
+  await expect.poll(async () => (await ownerOnlyRefusals(page)).paths.some(p => p.startsWith('/muon-link/pairing'))).toBe(true)
+  await expect.poll(async () => (await ownerOnlyRefusals(page)).paths.some(p => p.startsWith('/server/muon/protection')), { timeout: 30_000 }).toBe(true)
+  await expect(page.getByTestId('jobs-readonly')).toContainText("isn't taking commands")
+  await expect(page.getByTestId('jobs-upload')).toBeDisabled()
   await expect(page.locator('body')).not.toContainText('Owner-only')
 })
 

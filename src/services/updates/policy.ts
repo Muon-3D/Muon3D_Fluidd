@@ -49,6 +49,8 @@ export function stagedReady (status: AuxUpdateStatus | null): boolean {
 export interface RestartGuardInput {
   status: AuxUpdateStatus | null;
   canControl: boolean;
+  /** Why not, when it can't: not known yet is not a no (KAN-12957). */
+  noControl?: string;
   klippyConnected: boolean;
   printerState: string;
   /** Any heater set or still warm. */
@@ -59,7 +61,7 @@ export interface RestartGuardInput {
 
 /** Why "Restart now to update" can't be pressed now, or '' when it can. */
 export function restartBlocked (i: RestartGuardInput): string {
-  if (!i.canControl) return 'Connect to a printer you can control first.'
+  if (!i.canControl) return i.noControl ?? 'Connect to a printer you can control first.'
   if (!i.klippyConnected) return 'Klipper is not connected.'
   const state = i.printerState.toLowerCase()
   if (state === 'printing') return 'Not while printing.'
