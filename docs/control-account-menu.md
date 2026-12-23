@@ -1,25 +1,38 @@
 # Control account menu · KAN-12461
 
 ```text
-Manage your MUON3D account
+[picture]  Name
+           mail
+           Manage account   ↗
+─────────────────────────────
 Share printers              [only with a printer of your own]
-Settings                    ›
+Settings                    ⌄
 ─────────────────────────────
 Sign out
 ```
 
-The account card identifies the session and opens profile and security.
+The account button at the right end of the header and its menu are the
+same on every Muon3D site: `src/services/suite/account-menu.ts` (change it
+here first, then copy it to the other repositories; their CI compares the
+copies). A site gives it at most two rows of its own, and no other product:
+those are in the product selector. It draws itself in a shadow root, so
+only the colour tokens and the font of a site reach it.
+
 Share printers opens the sharing centre: every printer you own with the
 people, pending invites, link and requests to join of each (Let in, Refuse,
 Remove, Cancel), one invite for the printers you tick (none ticked to start), and Change for one printer's full share sheet.
-Hide it without an owned printer. Settings groups theme,
+Hide it without an owned printer. Settings unfolds theme,
 help, shortcuts and the less common option to sign out and forget this
-device. Sign out stays one click away.
+device. Sign out stays one click away; if it fails, the menu says that the
+person is still signed in.
 
-Products and permitted staff tools belong in the top-left selector.
-Remote access duplicated printer Settings → People and access. Keep
-printer-local login controls separate. Signed out, offer sign-in,
-account creation and Settings.
+The account pages have the same menu with Open Control and Theme. Their
+`/sign-out` page asks before it signs this browser out of every Muon3D site;
+the accounts server's `GET /logout` leads there.
+
+On a printer's own page the menu stays a different one, with the printer's
+own login. Remote access duplicated printer Settings → People and access.
+Signed out, offer sign-in, account creation and Settings.
 
 ## The product selector
 

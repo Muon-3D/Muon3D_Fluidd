@@ -254,7 +254,7 @@ forEachTheme(theme => {
     await expect(page.getByText('Sign-in alerts')).toBeVisible()
     await attachShot(page, info, `account-notifications-${theme}`)
 
-    await page.locator('[data-tid="account-avatar-menu"]:visible').first().click()
+    await page.locator('[data-tid="account"]:visible').first().click()
     await page.locator('[data-tid="account-sign-out"]:visible').first().click()
     await expect(page).toHaveURL(/\/signin/)
     expect(state.loggedOut).toBe(1)

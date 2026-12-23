@@ -45,7 +45,7 @@ test.describe('KAN-12597 the bare address', () => {
     await expect(lockup(page)).toBeVisible()
     const visited: string[] = []
     page.on('framenavigated', frame => { if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname) })
-    await page.locator('[data-tid="account-avatar-menu"]').click()
+    await page.locator('[data-tid="account"]').click()
     await page.locator('[data-tid="account-sign-out"]').click()
     await expect(page).toHaveURL(/\/signin$/)
     await page.waitForTimeout(3000)
@@ -82,4 +82,18 @@ test.describe('KAN-12597 the bare address', () => {
       expect(new URL(state.handoffs[0]).searchParams.get('next')).toBe(next)
     })
   }
+
+  // Where the server's GET /logout leads: a sign-out from a site that cannot end the Muon3D session itself.
+  test('/sign-out asks first; the button ends the session, the link keeps it', async ({ page }) => {
+    const state = await install(page, true)
+    await page.goto('/sign-out')
+    await expect(page.getByRole('heading', { name: 'Sign out of Muon3D in this browser?' })).toBeVisible()
+    expect(state.loggedOut).toBe(0)
+    await page.getByRole('link', { name: 'Stay signed in' }).click()
+    await expect(lockup(page)).toBeVisible()
+    await page.goto('/sign-out')
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page).toHaveURL(/\/signin/)
+    expect(state.loggedOut).toBe(1)
+  })
 })

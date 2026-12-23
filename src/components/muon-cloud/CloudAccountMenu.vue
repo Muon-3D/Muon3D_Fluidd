@@ -12,6 +12,26 @@
       Sign in
     </app-btn>
 
+    <!-- Signed in: the button and menu every Muon3D site shares. -->
+    <account-menu-host
+      v-else-if="account && !printerPage"
+      ref="shared"
+      :person="person"
+      :items="items"
+      :manage="{ href: accountsAccountUrl, newTab: true }"
+      :sign-out="doSignOut"
+      :opened="readApprovals"
+      panel-of="settings"
+    >
+      <account-menu-settings
+        signed-in
+        @keys="openKeys"
+        @forget="doForgetDevice"
+        @close="closeMenu"
+      />
+      <app-user-menu @click="closeMenu" />
+    </account-menu-host>
+
     <v-menu
       v-else-if="account || printerUser"
       v-model="menu"
@@ -174,69 +194,15 @@
         </template>
 
         <template v-else>
-          <div
-            v-if="account"
-            class="acct-card"
-            data-tid="account-card"
-          >
-            <div class="acct-card__banner">
-              <account-banner />
-            </div>
-            <div class="acct-card__who">
-              <span
-                class="acct-menu__avatar acct-card__avatar"
-                data-tid="account-card-avatar"
-              ><photo-face
-                :photo="photo"
-                :letter="initials"
-              /></span>
-              <span class="acct-card__names">
-                <b data-tid="account-card-name">{{ account.name }}</b>
-                <span data-tid="account-card-email">{{ account.email }}</span>
-              </span>
-            </div>
-            <a
-              :href="accountsAccountUrl"
-              target="_blank"
-              rel="noopener"
-              class="acct-card__manage"
-              role="menuitem"
-              data-tid="account-open"
-              @click="menu = false"
-            >
-              Manage your MUON3D account
-            </a>
-          </div>
           <sign-in-card
-            v-else
             @sign-in="menu = false; openDialog('sign-in')"
             @sign-up="menu = false; openDialog('sign-up')"
           />
           <account-menu-sections
             :open="menu"
-            :signed-in="!!account"
-            :can-share="canShare"
-            :waiting="waiting"
-            @share="openSharing"
             @keys="openKeys"
-            @forget="doForgetDevice"
             @close="menu = false"
           />
-          <template v-if="account">
-            <div class="acct-menu__rule" />
-            <button
-              type="button"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-sign-out"
-              @click="doSignOut"
-            >
-              <frame-icon
-                name="logout"
-                small
-              />Sign out
-            </button>
-          </template>
           <app-user-menu @click="menu = false" />
         </template>
       </div>
@@ -312,22 +278,27 @@ import { printerNameParts } from '@/util/printer-name'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 import { initialsOf } from '@/services/account/model'
+import type { AccountItem, AccountPerson } from '@/services/suite/account-menu'
 import { EventBus } from '@/eventBus'
 import CloudAccountDialog from './CloudAccountDialog.vue'
+import AccountMenuHost from './AccountMenuHost.vue'
 import AccountMenuSections from './AccountMenuSections.vue'
+import AccountMenuSettings from './AccountMenuSettings.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 import SignInCard from './SignInCard.vue'
-import AccountBanner from './AccountBanner.vue'
 import PhotoFace from '@/components/account/profile/PhotoFace.vue'
 import { forgetOwnAvatar, loadOwnAvatar, ownAvatar } from '@/services/account/avatar'
 import AppUserMenu from '@/components/layout/AppUserMenu.vue'
 import UserPasswordDialog from '@/components/settings/auth/UserPasswordDialog.vue'
 
+const SHARE = 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6'
+const SETTINGS = 'M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4M16 4v4M8 10v4M14 16v4'
+
 /** A trusted client or an API key has no name to show, password or log out. */
 const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
 
 /** Cloud account actions and the separate Moonraker login on a printer's own page. */
-@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace } })
+@Component({ components: { CloudAccountDialog, AccountMenuHost, AccountMenuSections, AccountMenuSettings, AccountMenuTheme, SignInCard, AppUserMenu, UserPasswordDialog, PhotoFace } })
 export default class CloudAccountMenu extends Vue {
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
@@ -348,11 +319,21 @@ export default class CloudAccountMenu extends Vue {
     return !!this.account && cloudState.printers.some(p => !p.shared)
   }
 
-  openSharing () {
+  get person (): AccountPerson {
+    return { name: this.account?.name, email: this.account?.email, picture: this.photo }
+  }
+
+  /** Control's own rows of the shared menu. */
+  get items (): AccountItem[] {
+    const settings = { id: 'settings', label: 'Settings', icon: SETTINGS }
+    if (!this.canShare) return [settings]
+    const badge = this.waiting ? { text: String(this.waiting), label: `${this.waiting} waiting` } : undefined
+    return [{ id: 'share', label: 'Share printers', icon: SHARE, badge, select: openSharingCentre }, settings]
+  }
+
+  closeMenu () {
     this.menu = false
-    // The box gives the focus back to what had it: the menu's row goes with the menu, so the account button.
-    ;(this.$el.querySelector('[data-tid="account"]') as HTMLElement | null)?.focus()
-    openSharingCentre()
+    ;(this.$refs.shared as { close?: () => void } | undefined)?.close?.()
   }
 
   /** Requests to use one of your printers, waiting for you. */
@@ -360,9 +341,8 @@ export default class CloudAccountMenu extends Vue {
     return accountState.approvals?.length ?? 0
   }
 
-  @Watch('menu')
-  onMenu (open: boolean) {
-    if (open && this.account) loadApprovals().catch(() => {})
+  readApprovals () {
+    loadApprovals().catch(() => {})
   }
 
   get printerName (): string {
@@ -450,7 +430,7 @@ export default class CloudAccountMenu extends Vue {
   }
 
   openKeys () {
-    this.menu = false
+    this.closeMenu()
     EventBus.bus.$emit('keyboard-shortcuts')
   }
 
@@ -460,7 +440,7 @@ export default class CloudAccountMenu extends Vue {
   }
 
   doForgetDevice () {
-    this.menu = false
+    this.closeMenu()
     return forgetThisDevice(this.$router)
   }
 
@@ -582,8 +562,7 @@ export default class CloudAccountMenu extends Vue {
     }
   }
 
-  // The signed-in header card (frame 2.9): the hanging contours across the top, the picture over its edge
-  // (18 px of the banner), then who you are, then Manage. Signed out (2.8) uses the same card and banner.
+  // The signed-out header card (frame 2.8): the hanging contours across the top.
   // (Also the account pages' card class: its side padding does not apply in the menu.)
   .acct-menu .acct-card {
     display: flex;
@@ -595,61 +574,9 @@ export default class CloudAccountMenu extends Vue {
     background: var(--m3d-surface-2);
   }
 
-  .acct-card__banner,
   .acct-signin__banner {
     flex: none;
     height: 64px;
-  }
-
-  .acct-card__who {
-    display: flex;
-    gap: 10px;
-    position: relative;
-    z-index: 1;
-    margin-top: -18px;
-    padding: 0 12px;
-  }
-
-  .acct-card__avatar {
-    width: 52px;
-    height: 52px;
-    font-size: 19px;
-    box-shadow: 0 0 0 3px var(--m3d-surface-2);
-  }
-
-  .acct-card__names {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-    padding-top: 30px;
-
-    b {
-      font-size: 14px;
-      font-weight: 700;
-      line-height: 18px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    span {
-      overflow: hidden;
-      color: var(--m3d-text-muted);
-      font-size: 12.5px;
-      line-height: 15px;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-  }
-
-  .acct-card__manage {
-    margin: 10px 12px 12px;
-    color: var(--m3d-accent) !important;
-    font-size: 12.5px;
-    font-weight: 500;
-    line-height: 18px;
-    text-decoration: none;
   }
 
   .acct-menu__item {

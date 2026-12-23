@@ -1,7 +1,7 @@
 import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CloudAccountMenu from '../CloudAccountMenu.vue'
-import PhotoFace from '@/components/account/profile/PhotoFace.vue'
+import AccountMenuHost from '../AccountMenuHost.vue'
 import { modelsAssertion } from '@/services/library/assertion'
 import { CloudError, cloudApi } from '@/services/muon-cloud/api'
 import { forgetOwnAvatar } from '@/services/account/avatar'
@@ -29,7 +29,7 @@ vi.mock('../LinkPrinterDialog.vue', () => ({ default: { template: '<div />' } })
 function mount () {
   return shallowMount(CloudAccountMenu, {
     mocks: { $store: { state: { config: { apiUrl: 'http://x' }, socket: { open: false } }, getters: { 'config/getDisplayName': 'M1', 'config/getInstances': [], 'auth/getCurrentUser': null } } },
-    stubs: { 'v-menu': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /><slot /></div>' }, 'router-link': { template: '<a><slot /></a>' }, 'frame-icon': true, PhotoFace }
+    stubs: { 'v-menu': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /><slot /></div>' }, 'router-link': { template: '<a><slot /></a>' }, 'frame-icon': true, AccountMenuHost }
   })
 }
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))

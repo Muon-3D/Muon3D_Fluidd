@@ -74,7 +74,7 @@ test.describe('KAN-9877 Manage account from Control', () => {
     await expect(lockup(page)).toBeVisible()
     const tokenA = await storedToken(page)
     expect(tokenA).toBeTruthy()
-    await page.locator('[data-tid="account-avatar-menu"]').click()
+    await page.locator('[data-tid="account"]').click()
     await page.locator('[data-tid="account-sign-out"]').click()
     await expect(page).toHaveURL(/\/signin/)
     // The client's own session ended too, not just the browser's.
@@ -94,7 +94,7 @@ test.describe('KAN-9877 Manage account from Control', () => {
     const refresh = await page.evaluate(() => localStorage.getItem('muon.accounts.refresh'))
     expect(access).toBeTruthy()
     expect(refresh).toBeTruthy()
-    await page.locator('[data-tid="account-avatar-menu"]').click()
+    await page.locator('[data-tid="account"]').click()
     await page.locator('[data-tid="account-sign-out"]').click()
     await expect(page).toHaveURL(/\/signin/)
     expect(state.signOutOrder).toEqual(['sign-out', 'logout'])
@@ -117,7 +117,7 @@ test.describe('KAN-9877 Manage account from Control', () => {
     await page.goto('/account')
     await expect(lockup(page)).toBeVisible()
     state.expireAccess(true)
-    await page.locator('[data-tid="account-avatar-menu"]').click()
+    await page.locator('[data-tid="account"]').click()
     await page.locator('[data-tid="account-sign-out"]').click()
     await expect(page).toHaveURL(/\/signin/)
     // The refresh was refused, so step 1 was skipped; the logout and the local clear still happened.

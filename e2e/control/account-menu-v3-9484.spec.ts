@@ -134,20 +134,18 @@ test.describe('2.9 the avatar menu, signed in', () => {
   async function openMenu (page: Page) {
     await visit(page, '/settings/appearance')
     await visible(page, 'account').click()
-    await expect(page.getByTestId('account-card').first()).toBeVisible()
+    await expect(page.getByTestId('account-menu')).toBeVisible()
   }
 
   test('the header card, Settings and Sign out when there are no printers', async ({ page }) => {
     await openMenu(page)
-    const card = page.getByTestId('account-card')
-    await expect(card).toContainText('@')
-    await expect(card.getByTestId('account-open')).toContainText('Manage your MUON3D account')
-    for (const id of ['menu-share', 'menu-remote', 'menu-app', 'menu-library', 'account-forget-device']) await expect(page.getByTestId(id)).toHaveCount(0)
+    const menu = page.getByTestId('account-menu')
+    await expect(menu).toContainText('@')
+    await expect(menu.getByRole('menuitem')).toHaveText(['Manage account', 'Settings', 'Sign out'])
+    await expect(page.getByTestId('account-forget-device')).toBeHidden()
     await page.getByTestId('account-settings').click()
     await expect(page.getByTestId('menu-theme').getByRole('radio')).toHaveCount(3)
-    const menu = page.locator('.acct-menu')
-    await expect(menu.getByTestId('account-sign-out')).toHaveText(/^\s*Sign out\s*$/)
-    await expect(menu.getByTestId('account-forget-device')).toContainText('Sign out and forget this device')
+    await expect(page.getByTestId('account-forget-device')).toContainText('Sign out and forget this device')
     await expect(page.getByTestId('account-library')).toHaveCount(0)
   })
 
@@ -162,10 +160,10 @@ test.describe('2.9 the avatar menu, signed in', () => {
     expect(await page.evaluate(() => localStorage.getItem('muon3d.appearance'))).toBe('{"mode":"dark"}')
   })
 
-  test('Manage your MUON3D account opens a new tab and closes the menu', async ({ page }) => {
+  test('Manage account opens a new tab and closes the menu', async ({ page }) => {
     await openMenu(page)
-    await expectNewTab(page, 'https://accounts.muon3d.com/account', () => page.getByTestId('account-open').click())
-    await expect(page.getByTestId('account-card')).toBeHidden()
+    await expectNewTab(page, 'https://accounts.muon3d.com/account', () => page.getByTestId('account-manage').click())
+    await expect(page.getByTestId('account-menu')).toBeHidden()
   })
 
   test('an owner gets one sharing centre for every printer of their own: invite to some, remove, cancel', async ({ page, account }) => {
@@ -177,9 +175,9 @@ test.describe('2.9 the avatar menu, signed in', () => {
     account.shares.p1 = [{ id: 's1', printer_id: 'p1', email: 'alex@example.test', name: 'Alex', role: 'operator', ends_at: null, created_at: 1 }]
     account.approvals = [{ id: 'r1', kind: 'access_request', printer_id: 'p2', role: 'operator', state: 'pending', requester: { name: 'Kim' }, created_at: 1, expires_at: 4_000_000_000 }] as never
     await openMenu(page)
-    await expect(page.getByTestId('menu-share-waiting')).toHaveText('1')
-    await page.getByTestId('menu-share').click()
-    await expect(page.getByTestId('account-card')).toBeHidden()
+    await expect(page.getByTestId('account-share').getByLabel('1 waiting')).toHaveText('1')
+    await page.getByTestId('account-share').click()
+    await expect(page.getByTestId('account-menu')).toBeHidden()
     const centre = page.getByTestId('sharing-centre')
     await expect(centre.getByRole('heading', { name: 'Share printers' })).toBeVisible()
     await expect(centre.getByTestId('centre-printer-p1')).toContainText('Alex')
@@ -212,7 +210,7 @@ test.describe('2.9 the avatar menu, signed in', () => {
     account.links.p2 = [{ id: 'l1', printer_id: 'p2' }]
     await page.route('**/v1/printers/p1/invites', route => route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, json: { error: 'boom' } }))
     await openMenu(page)
-    await page.getByTestId('menu-share').click()
+    await page.getByTestId('account-share').click()
     const centre = page.getByTestId('sharing-centre')
     await expect(centre.getByTestId('centre-printer-p1')).toContainText("Couldn't read who has access.")
     await expect(centre.getByTestId('centre-printer-p1')).not.toContainText('Only you.')
@@ -259,7 +257,7 @@ test.describe('the account menu on a printer\'s own page', () => {
     await visible(page, 'account').click()
     const pill = page.getByTestId('menu-theme')
     await expect(pill).toBeVisible()
-    await expect(page.getByTestId('account-card')).toHaveCount(0)
+    await expect(page.getByTestId('account-menu')).toHaveCount(0)
     await page.getByTestId('menu-theme-dark').click()
     await expect(page.locator('.v-application')).toHaveClass(/theme--dark/)
     await page.getByTestId('menu-theme-light').click()
