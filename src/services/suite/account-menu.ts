@@ -34,6 +34,8 @@ export interface AccountMenuOptions {
   /** At most two, or the menu is no longer short. No other product: those are in the product menu. */
   items?: [] | [AccountItem] | [AccountItem, AccountItem]
   manage: { href: string, newTab?: boolean }
+  /** The site's own picture across the top of the card. */
+  banner?: HTMLElement
   /** Goes to the sign-in. Leave it out where this page cannot sign in: then there is no button. */
   signIn?: () => void
   signingIn?: boolean
@@ -69,8 +71,12 @@ button,a{margin:0;border:0;background:none;color:inherit;font:inherit;letter-spa
 .in:hover{background:var(--raised)}
 .in[aria-disabled]{color:var(--quiet);cursor:default}
 .panel{position:fixed;inset:auto;z-index:1000;width:320px;max-width:calc(100vw - 16px);max-height:calc(100vh - 72px);margin:0;padding:6px;overflow:hidden auto;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--text);box-shadow:0 8px 24px rgb(0 0 0/35%)}
+.banner{height:64px;overflow:hidden;border-radius:10px 10px 0 0;background:var(--raised)}
+.banner ::slotted(*){height:100%}
 .who{display:flex;gap:12px;align-items:center;padding:12px 12px 4px;border-radius:10px 10px 0 0;background:var(--raised)}
 .who .face{width:48px;height:48px;font-size:19px}
+.banner+.who{align-items:flex-end;padding-top:0;border-radius:0}
+.banner+.who .face{z-index:1;width:52px;height:52px;margin-top:-18px;box-shadow:0 0 0 3px var(--raised)}
 .who div{display:grid;min-width:0}
 .who b,.who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .who b{font-weight:600}
@@ -82,6 +88,7 @@ button,a{margin:0;border:0;background:none;color:inherit;font:inherit;letter-spa
 .row span{flex:1;min-width:0;overflow-wrap:anywhere}
 .row[aria-expanded=true]>svg:last-child{rotate:180deg}
 .manage{min-height:36px;padding-left:72px;border-radius:0 0 10px 10px;background:var(--raised);color:var(--link);font-size:13px;font-weight:500}
+.banner~div .manage{padding-left:76px}
 .manage:hover span{text-decoration:underline}
 hr{height:1px;margin:6px 0;border:0;background:var(--line)}
 .badge{flex:none!important;min-width:22px;padding:0 7px;border-radius:999px;background:color-mix(in srgb,var(--m3d-warning,var(--accent)) 18%,transparent);font-size:12px;font-weight:600;text-align:center}
@@ -192,7 +199,7 @@ export function mountAccountMenu (host: HTMLElement, options: AccountMenuOptions
     panel?.querySelector('.wrong')?.remove()
     try {
       await now.signOut()
-      close(false)
+      close(!!root.activeElement)
     } catch {
       label.textContent = 'Sign out'
       row.removeAttribute('aria-disabled')
@@ -281,7 +288,12 @@ export function mountAccountMenu (host: HTMLElement, options: AccountMenuOptions
       }
     }
     list.push(el('hr', { role: 'separator' }), out)
+    if (now.banner) {
+      now.banner.slot = 'banner'
+      if (now.banner.parentNode !== host) host.append(now.banner)
+    }
     return [
+      now.banner && el('div', { class: 'banner', 'aria-hidden': 'true' }, el('slot', { name: 'banner' })),
       el('div', { class: 'who', id: 'who' }, face(person, 26), el('div', {}, el('b', {}, name), name !== person.email && person.email ? el('span', {}, person.email) : null)),
       el('div', { role: 'menu', 'aria-label': 'Account', 'aria-describedby': 'who' }, ...list)
     ]

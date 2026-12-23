@@ -1,7 +1,8 @@
 /**
  * Storyboard alignment train 1 (I-1036, I-1038): the ⋯ menu, signed out, against frame 2.8, measured at 1440 and 390.
  * Settings now contains the theme controls. Signed in it is the account menu every Muon3D site shares
- * (services/suite/account-menu.ts): frame 2.9's width, corners and padding, with a plain card.
+ * (services/suite/account-menu.ts): frame 2.9's width, corners and padding, and Control's
+ * contours across the top of the card.
  *
  * The numbers are the storyboard's own, read from its frames (CSS px, relative to the menu's outer box):
  * the menu is 320 wide with 14 px corners and 6 px padding; the header card is 308 wide with a 64 px banner;
@@ -184,6 +185,9 @@ test.describe('2.9 the avatar menu, signed in', () => {
     near(box.y, button.y + button.height + 8, 'menu top')
     expect(box.x).toBeGreaterThanOrEqual(8)
     expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width - 8)
+    const banner = page.locator('.muon-account').getByTestId('menu-banner')
+    await expect(banner).toBeVisible()
+    near((await banner.boundingBox())!.height, 64, 'picture height')
   })
 
   test('at 320 px it fits, and every row is reachable', async ({ page }) => {

@@ -99,7 +99,11 @@ describe('signed in: the account menu every Muon3D site shares', () => {
     signIn(role)
     const w = open()
     const { root, rows, labels, row, openMenu } = shared(w)
+    // The picture is Control's own, and is not loaded before somebody opens the menu.
+    expect(w.find('[data-tid="menu-banner"]').exists()).toBe(false)
     openMenu()
+    await Vue.nextTick()
+    expect(root.querySelector<HTMLSlotElement>('.banner slot')!.assignedElements()[0].querySelector('[data-tid="menu-banner"]')).not.toBeNull()
     expect(root.querySelector('.who')!.textContent).toBe('SPSample Personsample@example.test')
     expect(labels()).toEqual(['Manage account', 'Settings', 'Sign out'])
     expect(rows()[0].getAttribute('href')).toBe('https://accounts.muon3d.com/account')

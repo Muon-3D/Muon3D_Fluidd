@@ -20,9 +20,14 @@
       :items="items"
       :manage="{ href: accountsAccountUrl, newTab: true }"
       :sign-out="doSignOut"
-      :opened="readApprovals"
+      :opened="onOpened"
+      banner
       panel-of="settings"
     >
+      <template #banner>
+        <!-- From the first time the menu opens: the page does not load the picture before. -->
+        <account-banner v-if="seen" />
+      </template>
       <account-menu-settings
         signed-in
         @keys="openKeys"
@@ -286,6 +291,7 @@ import AccountMenuSections from './AccountMenuSections.vue'
 import AccountMenuSettings from './AccountMenuSettings.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 import SignInCard from './SignInCard.vue'
+import AccountBanner from './AccountBanner.vue'
 import PhotoFace from '@/components/account/profile/PhotoFace.vue'
 import { forgetOwnAvatar, loadOwnAvatar, ownAvatar } from '@/services/account/avatar'
 import AppUserMenu from '@/components/layout/AppUserMenu.vue'
@@ -298,11 +304,12 @@ const SETTINGS = 'M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4M16 4v4M8 10v4M14
 const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
 
 /** Cloud account actions and the separate Moonraker login on a printer's own page. */
-@Component({ components: { CloudAccountDialog, AccountMenuHost, AccountMenuSections, AccountMenuSettings, AccountMenuTheme, SignInCard, AppUserMenu, UserPasswordDialog, PhotoFace } })
+@Component({ components: { CloudAccountDialog, AccountMenuHost, AccountMenuSections, AccountMenuSettings, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace } })
 export default class CloudAccountMenu extends Vue {
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
   menu = false
+  seen = false
   passwordDialog = false
 
   /** Not the console's page: passkeys, its cookie and the Library's CORS don't reach here. */
@@ -341,7 +348,8 @@ export default class CloudAccountMenu extends Vue {
     return accountState.approvals?.length ?? 0
   }
 
-  readApprovals () {
+  onOpened () {
+    this.seen = true
     loadApprovals().catch(() => {})
   }
 

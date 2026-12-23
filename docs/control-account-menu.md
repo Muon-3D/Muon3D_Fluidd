@@ -1,6 +1,7 @@
 # Control account menu · KAN-12461
 
 ```text
+[the hanging contours]
 [picture]  Name
            mail
            Manage account   ↗
@@ -15,7 +16,8 @@ The account button at the right end of the header and its menu are the
 same on every Muon3D site: `src/services/suite/account-menu.ts` (change it
 here first, then copy it to the other repositories; their CI compares the
 copies). A site gives it at most two rows of its own, and no other product:
-those are in the product selector. It draws itself in a shadow root, so
+those are in the product selector. A site may give the card its own picture
+across the top; Control does. It draws itself in a shadow root, so
 only the colour tokens and the font of a site reach it.
 
 Share printers opens the sharing centre: every printer you own with the

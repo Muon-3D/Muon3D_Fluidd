@@ -123,6 +123,18 @@ describe('the menu', () => {
     expect(labels()).toEqual(['Manage account', 'Share printers2', 'Theme: Dark', 'Sign out'])
   })
 
+  it('shows a site\'s own picture across the top of the card, hidden from screen readers', () => {
+    const banner = document.createElement('div')
+    draw({ banner })
+    button().click()
+    const strip = root().querySelector('.banner')!
+    expect(strip.nextElementSibling!.className).toBe('who')
+    expect(strip.getAttribute('aria-hidden')).toBe('true')
+    expect(strip.querySelector('slot')!.assignedElements()).toEqual([banner])
+    menu.update({ person: { name: 'Sam Sample' } })
+    expect(root().querySelector('.banner slot')).not.toBeNull()
+  })
+
   it('names a person without a name by the mail address, once', () => {
     draw({ person: { email: 'sam@example.test' } })
     button().click()
@@ -277,5 +289,16 @@ describe('Sign out', () => {
     await settle()
     expect(signOut).toHaveBeenCalledTimes(2)
     expect(root().querySelector('[role=menu]')).toBeNull()
+  })
+
+  it.each(['before', 'after'])('gives the keyboard Sign in when the site draws it %s signing out has finished', async (when) => {
+    draw({ signIn: vi.fn() })
+    if (when === 'before') signOut.mockImplementationOnce(async () => { menu.update({ person: null }) })
+    button().click()
+    rows()[1].focus()
+    rows()[1].click()
+    await settle()
+    if (when === 'after') menu.update({ person: null })
+    expect(root().activeElement!.textContent).toBe('Sign in')
   })
 })
