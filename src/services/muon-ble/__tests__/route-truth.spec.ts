@@ -76,7 +76,7 @@ describe('the real route is the link that is up, not the click (KAN-1396)', () =
       expect(bluetoothCarrying(EID)).toBe(false)
       expect(bluetoothFellBack(EID)).toBe(NOT_ON_BLUETOOTH_REASON)
       // The relay really is carrying (KAN-7832, D-080: the held choice is not the carrier): Muon3D, and the cloud icon.
-      expect(remoteRouteLabel(EID)).toBe('Through Muon3D, Bluetooth not answering')
+      expect(remoteRouteLabel(EID)).toBe('Over the cloud, Bluetooth not answering')
       expect(remoteRouteIcon(EID)).toBe('cloud')
       expect(remoteRouteKind(EID)).toBe('cloud')
       // The printer then speaks over the radio: it is on Bluetooth after all, and the note goes.
@@ -140,7 +140,7 @@ describe('Bluetooth, when chosen, is pinned (D-080)', () => {
 })
 
 describe('one label for the route, from the link that is up (KAN-1566)', () => {
-  it('says Bluetooth not connected until the Bluetooth link is up, then Through Muon3D while the printer is silent on it, then Via Bluetooth, then not connected again once hung up (KAN-1566, KAN-7832)', async () => {
+  it('says Bluetooth not connected until the Bluetooth link is up, then Over the cloud while the printer is silent on it, then Via Bluetooth, then not connected again once hung up (KAN-1566, KAN-7832)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const printer = fakePrinter()
@@ -256,7 +256,7 @@ describe('a Bluetooth link that fails is never swallowed (KAN-1396)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const endpoint = relayOnly()
-      const dialled = expect(dialPrinter(endpoint, EID)).rejects.toThrow(/Bluetooth/)
+      const dialled = expect(dialPrinter(endpoint, EID)).rejects.toThrow(/is near, but it isn't answering yet/)
       await vi.advanceTimersByTimeAsync(11_000)
       await dialled
       expect(endpoint.connect).not.toHaveBeenCalled()
@@ -265,7 +265,7 @@ describe('a Bluetooth link that fails is never swallowed (KAN-1396)', () => {
     }
     expect(bluetoothCarrying(EID)).toBe(false)
     expect(bluetoothFellBack(EID)).toBeNull()
-    expect(bluetoothDropped(EID)).toMatch(/handshake timed out/)
+    expect(bluetoothDropped(EID)).toMatch(/isn't answering yet/)
   })
 
   it('records nothing when the link comes up', async () => {
@@ -287,7 +287,7 @@ describe('a Bluetooth link that fails is never swallowed (KAN-1396)', () => {
     useBluetoothFor(EID, printer.device)
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      const dialled = expect(dialPrinter(relayOnly(), EID)).rejects.toThrow(/Bluetooth/)
+      const dialled = expect(dialPrinter(relayOnly(), EID)).rejects.toThrow(/is near, but it isn't answering yet/)
       await vi.advanceTimersByTimeAsync(11_000)
       await dialled
     } finally {
@@ -409,7 +409,7 @@ describe('the chosen route is the only route, and a drop is said, not hidden (KA
       expect(bluetoothDropped(EID)).toBeNull()
       expect(link!.isOpen()).toBe(true)
       expect(bluetoothFellBack(EID)).toBe(NOT_ON_BLUETOOTH_REASON)
-      expect(remoteRouteLabel(EID)).toBe('Through Muon3D, Bluetooth not answering')
+      expect(remoteRouteLabel(EID)).toBe('Over the cloud, Bluetooth not answering')
     } finally {
       vi.useRealTimers()
     }

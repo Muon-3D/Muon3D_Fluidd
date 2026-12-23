@@ -18,9 +18,10 @@
 import Vue, { shallowRef } from 'vue'
 import { onEndpointReplacing, relaySessionUp, relaySessionUpSince } from '@/services/muon-cloud/endpoint-hooks'
 import { ConnectTiming } from './timing'
-import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold } from './nearby'
+import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold, saidTaken } from './nearby'
 import {
   decodeInfo,
+  displayName,
   gattDroppedMessage,
   MUON_BLE_INFO,
   MUON_BLE_RX,
@@ -108,6 +109,8 @@ export interface BleLinkHandle {
 export interface OpenLinkOptions {
   connectTimeoutMs?: number;
   helloTimeoutMs?: number;
+  /** For tests: the pause before a second try at a printer that hung up before `HELLO`. */
+  takenRetryMs?: number;
   log?: (line: string) => void;
 }
 
@@ -138,6 +141,57 @@ export function gattWentDown (error: unknown, gatt: { connected?: boolean }): bo
   const e = error as { name?: string, message?: string } | null
   return e?.name === 'NetworkError' || /disconnected|\(re\)connect/i.test(e?.message ?? '')
 }
+
+/** The printer by its short name, as its Bluetooth name gives it; for a message. */
+const calledBy = (device: BleDevice): string => displayName(device.name)?.split(' · ')[0] ?? 'the printer'
+
+/**
+ * The printer hung up between its `INFO` and its `HELLO`, twice (KAN-12957). It serves one device at a time: it lets a
+ * second one connect and read `INFO`, and hangs up on the first thing it writes (Iroh_BLE's compatibility mode; KAN-6090
+ * is several at once). A weak radio can look the same, so only a printer whose advertisement said it is taken (`said`,
+ * where the browser passes those on) is called taken; else that is named as what it may be.
+ */
+export class BluetoothHungUp extends Error {
+  readonly kind = 'bluetooth-hung-up'
+  readonly said: boolean
+  constructor (printer: string, said: boolean) {
+    super(said
+      ? `Another device is connected to ${printer} over Bluetooth, and only one can be at a time. Disconnect it there, then try again.`
+      : `The Bluetooth connection to ${printer} dropped. Another device may be connected to it, and only one can be at a time. Check that, then try again.`)
+    this.name = 'BluetoothHungUp'
+    this.said = said
+  }
+}
+
+export const bluetoothHungUp = (error: unknown): error is BluetoothHungUp => (error as { kind?: unknown } | null)?.kind === 'bluetooth-hung-up'
+
+/**
+ * The printer is near and its radio answers, but its program does not finish the handshake (KAN-12957): it is still
+ * starting, as after a restart or an update. Distance has nothing to do with it.
+ */
+export class PrinterNotReady extends Error {
+  readonly kind = 'bluetooth-not-ready'
+  /** What went wrong, for the log. */
+  readonly detail: string
+  constructor (printer: string, detail: string) {
+    super(`${printer === 'the printer' ? 'The printer' : printer} is near, but it isn't answering yet. It may still be starting. Wait a minute, then try again.`)
+    this.name = 'PrinterNotReady'
+    this.detail = detail
+  }
+}
+
+export const printerNotReady = (error: unknown): error is PrinterNotReady => (error as { kind?: unknown } | null)?.kind === 'bluetooth-not-ready'
+
+/** The printer hung up between its `INFO` and its `HELLO`: taken, or a weak radio. The next try tells the two apart. */
+class DroppedBeforeHello extends Error {
+  constructor () { super('The printer went away while connecting.') }
+}
+
+/**
+ * The pause before asking again after that. This computer's own last connection may still hold the place: Windows keeps
+ * it about 3.3 s after the page lets go (see {@link GATT_RETRY_MS}).
+ */
+export const TAKEN_RETRY_MS = 3_500
 
 class GattDropped extends Error {
   constructor () { super('The printer went away while connecting.') }
@@ -181,6 +235,25 @@ export async function openBleLink (
   device: BleDevice,
   options: OpenLinkOptions = {}
 ): Promise<BleLinkHandle> {
+  try {
+    return await openLinkOnce(endpoint, device, options)
+  } catch (error) {
+    if (!(error instanceof DroppedBeforeHello)) throw error
+    options.log?.('bluetooth: the printer hung up before HELLO; asking once more')
+    await sleep(options.takenRetryMs ?? TAKEN_RETRY_MS)
+    try {
+      return await openLinkOnce(endpoint, device, options)
+    } catch (again) {
+      throw again instanceof DroppedBeforeHello ? new BluetoothHungUp(calledBy(device), saidTaken(device)) : again
+    }
+  }
+}
+
+async function openLinkOnce (
+  endpoint: BleCapableEndpoint,
+  device: BleDevice,
+  options: OpenLinkOptions
+): Promise<BleLinkHandle> {
   const log = options.log ?? (() => {})
   const gatt = device.gatt
   if (!gatt) throw new Error('The printer offered no GATT connection.')
@@ -194,6 +267,14 @@ export async function openBleLink (
   let link: WasmBleLink | null = null
   let tx: GattCharacteristic | null = null
   let radioUp = true
+  /** This page hung up: the drop that follows is not the printer's doing. */
+  let hungUp = false
+  let wrote = false
+  let met = false
+  /** The printer read out its `INFO`: it is near, and on. */
+  let near = false
+  /** It said `BYE` before the radio went: it chose to hang up, and that is not how it turns a second device away. */
+  let farewell = false
   const early: Uint8Array[] = []
   let resolveClosed: () => void = () => {}
   const closed = new Promise<void>(resolve => { resolveClosed = resolve })
@@ -217,6 +298,7 @@ export async function openBleLink (
     radioUp = false
     device.removeEventListener('gattserverdisconnected', onGone)
     tx?.removeEventListener('characteristicvaluechanged', onNotification)
+    farewell = link?.isClosed() === true
     link?.onDisconnected()
     if (owners.get(device) === handle || owners.get(device) === 'opening') owners.delete(device)
     log('bluetooth: GATT disconnected')
@@ -225,6 +307,7 @@ export async function openBleLink (
 
   const dropGatt = () => {
     if (!radioUp) return
+    hungUp = true
     try {
       gatt.disconnect()
     } catch { /* already gone */ }
@@ -310,6 +393,7 @@ export async function openBleLink (
     const { info, rx, tx: txChar } = await withTimeout(setUpWithRetries(), options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS, 'Connecting over Bluetooth')
       .catch(error => { abandoned = true; throw error })
     tx = txChar
+    near = true
     device.addEventListener('gattserverdisconnected', onGone)
     if (gatt.connected === false) onGone()
     if (!radioUp) throw new Error('The printer went away while connecting.')
@@ -351,6 +435,7 @@ export async function openBleLink (
         if (!radioUp) continue
         // Don't interleave a control message with a fragmented datagram.
         writing = true
+        wrote = true
         try {
           await write(rx, segment, withResponse)
           lastTraffic = Date.now()
@@ -384,6 +469,7 @@ export async function openBleLink (
     } finally {
       clearInterval(retry)
     }
+    met = true
     if (printerId.toLowerCase() !== info.endpointId) {
       throw new Error("The printer's INFO and HELLO name different printers.")
     }
@@ -394,6 +480,9 @@ export async function openBleLink (
     log(`bluetooth: link up to ${printerId.slice(0, 10)}`)
     return handle
   } catch (error) {
+    // The printer's own hang-up with no BYE, before this page gave up: what a second device meets.
+    const turnedAway = near && !met && wrote && !radioUp && !hungUp && !farewell
+    const notReady = near && !met && (radioUp || farewell || link?.isClosed() === true)
     if (link?.isClosed()) {
       // The link closed itself (a BYE from the printer): let its BYE go out.
       await Promise.race([drained, sleep(DRAIN_MS)])
@@ -401,7 +490,8 @@ export async function openBleLink (
     link?.onDisconnected()
     // dropGatt frees the device for another attempt.
     dropGatt()
-    throw error
+    if (turnedAway) throw new DroppedBeforeHello()
+    throw notReady ? new PrinterNotReady(calledBy(device), (error as Error)?.message ?? String(error)) : error
   }
 }
 
@@ -479,7 +569,7 @@ const radioState = Vue.observable({ heard: {} as Record<string, boolean> })
 /** How long after the link comes up the printer may stay silent on it before the session is called "not on Bluetooth". */
 export const NOT_ON_BLUETOOTH_MS = 10_000
 
-export const NOT_ON_BLUETOOTH_REASON = 'The printer answered through Muon3D, not over Bluetooth. Connect over Bluetooth again to retry.'
+export const NOT_ON_BLUETOOTH_REASON = 'The printer answered over the cloud, not over Bluetooth. Connect over Bluetooth again to retry.'
 
 /**
  * Watches `link` for the printer's own packets after it came up. Sets
@@ -523,12 +613,12 @@ export function bluetoothLinkUp (printerId: string): boolean {
 /** Route label for a printer reached through a managed session (KAN-1566, KAN-7832, SPEC 21.12). */
 export type RemoteRouteLabel =
   | 'Via Bluetooth'
-  | 'Through Muon3D'
+  | 'Over the cloud'
   | 'Bluetooth dropped'
   | 'Not connected'
   | 'Bluetooth not connected'
   | 'Bluetooth, waiting for the printer…'
-  | 'Through Muon3D, Bluetooth not answering'
+  | 'Over the cloud, Bluetooth not answering'
 
 /**
  * How the open printer is reached when it came through Muon3D's session: the
@@ -540,11 +630,11 @@ export function remoteRouteLabel (printerId: string | null | undefined): RemoteR
   // Radio truth (KAN-2531, SPEC 21.12): "Via Bluetooth" only while the printer is heard over the radio.
   if (bluetoothCarrying(printerId)) return 'Via Bluetooth'
   // SPEC 21.12 rule 2 vs 3: a drop with no other route up says "Bluetooth dropped"; only a relay answer after the drop falls to rule 3.
-  if (bluetoothDropped(printerId)) return relaySessionUpSince(printerId, bluetoothDroppedAt(printerId)) ? 'Through Muon3D' : 'Bluetooth dropped'
-  if (!wantsBluetoothFor(printerId)) return relaySessionUp(printerId) ? 'Through Muon3D' : 'Not connected'
+  if (bluetoothDropped(printerId)) return relaySessionUpSince(printerId, bluetoothDroppedAt(printerId)) ? 'Over the cloud' : 'Bluetooth dropped'
+  if (!wantsBluetoothFor(printerId)) return relaySessionUp(printerId) ? 'Over the cloud' : 'Not connected'
   // Bluetooth is the held route (KAN-7832, D-080), but the held choice is not the carrier: when the relay really answers
   // (the fall-back note is set) the session is on Muon3D, and that is said. Otherwise nothing carries yet, and it is Bluetooth's.
-  if (bluetoothFellBack(printerId)) return 'Through Muon3D, Bluetooth not answering'
+  if (bluetoothFellBack(printerId)) return 'Over the cloud, Bluetooth not answering'
   return bluetoothLinkUp(printerId) ? 'Bluetooth, waiting for the printer…' : 'Bluetooth not connected'
 }
 

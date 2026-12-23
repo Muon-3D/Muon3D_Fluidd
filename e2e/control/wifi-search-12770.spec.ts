@@ -76,8 +76,9 @@ test('first visit: nothing is asked of the network before the click; one click f
   await expect(button(page)).toBeVisible()
   await expect(search(page)).toContainText('Your browser will ask first, because this looks for devices on your network.')
   // Long enough for a search by itself to have begun, had there been one.
-  await expect(page.getByTestId('nearby-empty')).toBeVisible()
+  // Nothing has been searched yet, so nothing says that nothing was found.
   await page.waitForTimeout(3000)
+  await expect(page.getByTestId('nearby-empty')).toHaveCount(0)
   expect(await lanAsks(page)).toEqual([])
   // One search control, not two.
   await expect(page.getByRole('button', { name: /^Search (again|this)/ })).toHaveCount(1)
@@ -151,8 +152,11 @@ test('another device saying a saved printer\'s id: the saved address stays, and 
 test('a found printer asks before it is opened without encryption', async ({ page }) => {
   await start(page, 'granted')
   await expect(found(page)).toBeVisible({ timeout: 30_000 })
+  // Not to be saved before the person has said OK: a saved address opens without asking.
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
   await page.getByRole('link', { name: `Open ${NAME}`, exact: true }).first().click()
   await expect(page.getByTestId('route-problem-line')).toContainText(`Couldn't make a secure connection to ${NAME}.`)
+  await expect(page.getByTestId('route-problem-line')).toContainText(`A device at ${IP} says it is ${NAME}.`)
   expect(await sockets(page)).toEqual([])
   await page.getByTestId('route-choice-plain').click()
   await expect.poll(async () => (await sockets(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`)), { timeout: 30_000 }).toBe(true)
@@ -163,8 +167,7 @@ test('nothing answers: it says so, says when not every network was searched, and
   await start(page, 'granted', { printer: false })
   await button(page).click()
   await expect(title(page)).toHaveText('Searching this Wi-Fi…')
-  // How many networks seem to be there depends on how fast the dead addresses refuse (wifi-search.spec.ts).
-  await expect(title(page)).toHaveText(/^No printer answered on (this Wi-Fi|the networks searched)\.$/, { timeout: 180_000 })
+  await expect(title(page)).toHaveText('No printer answered at the addresses searched.', { timeout: 180_000 })
   await expect(page.getByTestId('wifi-search-detail')).toContainText('add it by the address on its screen')
   await expect(button(page)).toBeEnabled()
 })

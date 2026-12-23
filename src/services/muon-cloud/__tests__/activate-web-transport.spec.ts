@@ -261,7 +261,7 @@ describe('the session still open keeps the printer the stop is for', () => {
     expect(binding.release).not.toHaveBeenCalled()
   }
 
-  it('while another printer is being opened through Muon3D', async () => {
+  it('while another printer is being opened over the cloud', async () => {
     await openP1()
     cloud.borrowCloudPrinter.mockReturnValue(new Promise(() => {}))
     activateCloudPrinter('p2').catch(() => {})
@@ -300,7 +300,7 @@ describe('another printer refused at once', () => {
     expect(webTransportReopen()).not.toBeNull()
   })
 
-  it('leaves a session through Muon3D open too', async () => {
+  it('leaves a session over the cloud open too', async () => {
     init.appInit.mockResolvedValue(loaded())
     cloud.borrowCloudPrinter.mockResolvedValueOnce(transport())
     await activateCloudPrinter('p1')

@@ -14,7 +14,7 @@ import type {
   ManagedIrohRelay,
   PrinterSocket
 } from '@/services/managed-transport'
-import { backgroundBluetoothFor, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
+import { bluetoothHungUp, printerNotReady, backgroundBluetoothFor, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
 import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFileSize, isLongBluetoothUpload, watchBluetoothUpload } from '@/services/muon-ble/upload'
 import { EventBus } from '@/eventBus'
 import { pinnedBluetoothError } from '@/services/muon-ble/refusal'
@@ -470,9 +470,10 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
     link = await bluetoothRouteFor(endpoint, printerId)
     if (wantsBluetoothFor(printerId) && !link) throw new Error('Bluetooth is unavailable on this endpoint.')
   } catch (error) {
-    const message = (error as Error).message
-    noteBluetoothDropped(printerId, message)
-    throw new Error(`Couldn't reach the printer over Bluetooth: ${message}`)
+    // KAN-12957: a printer that is taken, or still starting, is not out of reach, and is not said to be.
+    const known = bluetoothHungUp(error) || printerNotReady(error) ? error.message : null
+    noteBluetoothDropped(printerId, known ?? (error as Error).message)
+    throw new Error(known ?? `Couldn't reach the printer over Bluetooth: ${(error as Error).message}`)
   }
   // KAN-7616: no Bluetooth choice and no session or link for Muon3D: there is no route left to dial, and the relay
   // is never tried for it.

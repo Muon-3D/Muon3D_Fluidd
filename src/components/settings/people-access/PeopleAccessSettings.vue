@@ -666,7 +666,7 @@
     >
       <template v-if="askState === 'idle' || askState === 'expired'">
         <span v-if="askState === 'expired'">Nobody answered in a day. </span>
-        <span>{{ printerName }} isn't shared with you. You can ask its owner for access over Muon3D.</span>
+        <span>{{ printerName }} isn't shared with you. You can ask its owner for access over the cloud.</span>
         <button
           type="button"
           class="lib-btn lib-btn--sm lib-btn--pri"
@@ -690,7 +690,7 @@
         </button>
       </template>
       <template v-else-if="askState === 'allowed'">
-        <span data-tid="pa-ask-allowed">Allowed. {{ printerName }} is now on your printers over Muon3D.</span>
+        <span data-tid="pa-ask-allowed">Allowed. {{ printerName }} is now on your printers over the cloud.</span>
       </template>
       <template v-else-if="askState === 'refused'">
         <span data-tid="pa-ask-refused">The owner didn't allow it.</span>

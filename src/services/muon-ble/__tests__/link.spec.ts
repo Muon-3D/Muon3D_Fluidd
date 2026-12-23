@@ -1,6 +1,6 @@
 import Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bluetoothCarrying, bluetoothLinkUp, bluetoothRouteFor, cappedSegment, MAX_WRITE_SEGMENT, noteBluetoothDropped, openBleLink, releaseBluetoothLink, remoteRouteIcon, remoteRouteLabel, stopUsingBluetoothFor, takesBleLinks, useBluetoothFor, wantsBluetoothFor } from '../link'
+import { bluetoothCarrying, bluetoothLinkUp, bluetoothRouteFor, bluetoothHungUp, printerNotReady, cappedSegment, MAX_WRITE_SEGMENT, noteBluetoothDropped, openBleLink, releaseBluetoothLink, remoteRouteIcon, remoteRouteLabel, stopUsingBluetoothFor, takesBleLinks, useBluetoothFor, wantsBluetoothFor } from '../link'
 import { cloudState } from '@/services/muon-cloud/state'
 import { heardRecently, NEARBY_FRESH_MS } from '../heard'
 import { nearbyState } from '../nearby'
@@ -69,13 +69,48 @@ describe('openBleLink', () => {
     expect(printer.calls[printer.calls.length - 1]).toBe('disconnect')
   })
 
+  // KAN-12957: the printer serves one device at a time and turns a second one away after it has read INFO.
+  it('says the connection dropped, and what may hold it, when the printer hangs up on this device twice', async () => {
+    const printer = fakePrinter({ taken: true, name: 'muon-m1-maple-e5ca' })
+    const { endpoint } = fakeEndpoint()
+    const refused = await openBleLink(endpoint, printer.device, { takenRetryMs: 1 }).catch(e => e)
+    expect(bluetoothHungUp(refused)).toBe(true)
+    // A weak radio looks the same: not said as a fact.
+    expect(refused.message).toBe('The Bluetooth connection to Maple dropped. Another device may be connected to it, and only one can be at a time. Check that, then try again.')
+    expect(printer.calls.filter(c => c === 'connect')).toHaveLength(2)
+  })
+
+  it('says another device is connected only when the printer itself said so', async () => {
+    const printer = fakePrinter({ taken: true, name: 'muon-m1-maple-e5ca' })
+    nearbyState.printers.push({ deviceId: printer.device.id, device: printer.device, localName: '', display: '', endpointId: EID, advert: { unclaimed: false, busy: true, endpointPrefix: EID.slice(0, 16) }, heardAt: 0 } as any)
+    try {
+      const { endpoint } = fakeEndpoint()
+      const refused = await openBleLink(endpoint, printer.device, { takenRetryMs: 1 }).catch(e => e)
+      expect(refused.message).toBe('Another device is connected to Maple over Bluetooth, and only one can be at a time. Disconnect it there, then try again.')
+    } finally {
+      nearbyState.printers.splice(0)
+    }
+  })
+
+  it('connects on the second try when the place was still held by the link before, or the radio dropped once', async () => {
+    const printer = fakePrinter({ taken: 1 })
+    const { endpoint } = fakeEndpoint()
+    const link = await openBleLink(endpoint, printer.device, { takenRetryMs: 1 })
+    expect(link.printerId).toBe(EID)
+    await link.disconnect()
+  })
+
   it('gives up when HELLO gets no answer, and frees the device for another try', async () => {
     const printer = fakePrinter({ answers: false })
     const { endpoint } = fakeEndpoint()
-    await expect(openBleLink(endpoint, printer.device, { helloTimeoutMs: 50 })).rejects.toThrow(/handshake timed out/)
+    const error = await openBleLink(endpoint, printer.device, { helloTimeoutMs: 50 }).catch(e => e)
+    expect(error.message).toMatch(/is near, but it isn't answering yet/)
+    expect(error.detail).toMatch(/handshake timed out/)
+    expect(printerNotReady(error)).toBe(true)
+    expect(bluetoothHungUp(error)).toBe(false)
     expect(printer.calls[printer.calls.length - 1]).toBe('disconnect')
     // The failed attempt does not hold the device: a second one gets as far as HELLO again.
-    await expect(openBleLink(endpoint, printer.device, { helloTimeoutMs: 50 })).rejects.toThrow(/handshake timed out/)
+    await expect(openBleLink(endpoint, printer.device, { helloTimeoutMs: 50 })).rejects.toThrow(/isn't answering yet/)
   })
 
   it('connects again when the first connection goes down before its services are read (Boxwood, 5 Nov)', async () => {
@@ -266,8 +301,8 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
 
   it('relay up', () => {
     Vue.set(cloudState.status, EID, { reachable: true, via: 'relay', updatedAt: Date.now() })
-    expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
-    expect(remoteRouteLabel(EID.toUpperCase())).toBe('Through Muon3D')
+    expect(remoteRouteLabel(EID)).toBe('Over the cloud')
+    expect(remoteRouteLabel(EID.toUpperCase())).toBe('Over the cloud')
     expect(remoteRouteIcon(EID)).toBe('cloud')
   })
 
@@ -306,7 +341,7 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
   })
 
   it.each([
-    { description: 'dropped then the relay answers reads Through Muon3D', via: 'relay', label: 'Through Muon3D', icon: 'cloud' },
+    { description: 'dropped then the relay answers reads Over the cloud', via: 'relay', label: 'Over the cloud', icon: 'cloud' },
     { description: 'fresh status over Bluetooth after the drop reads Bluetooth dropped', via: 'bluetooth', label: 'Bluetooth dropped', icon: 'bluetooth' }
   ] as const)('$description', async ({ via, label, icon }) => {
     vi.useFakeTimers({ shouldAdvanceTime: true })

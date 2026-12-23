@@ -126,7 +126,7 @@ for (const shape of ['fails at once', 'hangs'] as const) {
       expect(new URL(page.url()).origin).toBe(HOSTED)
     })
 
-    test('a printer on the account shows a temperature quickly over Muon3D, with no plain request', async ({ page, account }) => {
+    test('a printer on the account shows a temperature quickly over the cloud, with no plain request', async ({ page, account }) => {
       await useAllRoutes(page, account, { printer: BEHIND_RELAY })
       ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
       await usePrinter(page, PRESETS.idleHomed(), { ticks: false })

@@ -371,7 +371,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     detail = jobName(job.file) ?? e.detail
   } else if (state === 'ready') {
     const relayUp = !!(e.cloud && src.status[e.cloud.id]?.reachable)
-    const line = viaBluetooth ? 'Via Bluetooth' : heldBluetooth ? remoteRouteLabel(heldId) : remote ? (relayUp ? 'Remote, through Muon3D' : 'Not connected') : (e.active === 'local' && [e.host, ...(e.saved ?? []).map(s => s.apiUrl)].map(byAddressLabel).find(Boolean)) || entryRouteLabel(e.active, e.host)
+    const line = viaBluetooth ? 'Via Bluetooth' : heldBluetooth ? remoteRouteLabel(heldId) : remote ? (relayUp ? 'Remote, over the cloud' : 'Not connected') : (e.active === 'local' && [e.host, ...(e.saved ?? []).map(s => s.apiUrl)].map(byAddressLabel).find(Boolean)) || entryRouteLabel(e.active, e.host)
     // A route is carrying when Bluetooth is bound, the LAN has an address, or the relay or a local socket is the one Fluidd is on.
     const carrying = viaBluetooth || !!e.host || e.active !== null
     detail = src.routeHold ? src.routeHold.line(e.key, line, carrying, src.now ?? Date.now()) : line

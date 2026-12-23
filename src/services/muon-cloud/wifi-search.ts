@@ -33,7 +33,7 @@ const AGAIN_AFTER_MS = 10 * 60_000
 /** Where the time of the last search is kept. The page cannot know which network it is on: a change it sees clears it. */
 export const SEARCHED_AT_KEY = 'muon.wifiSearchedAt'
 /** The common home networks, and those of routers the printer's own page does not try. */
-const NETWORKS = [...COMMON_NETWORKS, '192.168.50', '192.168.178', '192.168.8', '192.168.31']
+const networks = () => [...COMMON_NETWORKS, '192.168.50', '192.168.178', '192.168.8', '192.168.31']
 
 export type WifiPhase = 'idle' | 'searching' | 'done' | 'denied' | 'unanswered'
 
@@ -120,17 +120,17 @@ async function pass (signal: AbortSignal): Promise<Heard> {
   const first: Array<() => Promise<void>> = [
     byAnyName,
     ...known.map(host => () => ask(host, KNOWN_MS)),
-    ...NETWORKS.filter(n => !own.includes(n)).flatMap(n => [`${n}.1`, `${n}.254`]).map(host => () => gateway(host))
+    ...networks().filter(n => !own.includes(n)).flatMap(n => [`${n}.1`, `${n}.254`]).map(host => () => gateway(host))
   ]
   await pool(first, work => work(), signal)
 
-  let networks = [...own, ...NETWORKS.filter(n => answering.has(n))]
-  // No router answers on port 80: the two most common home networks are still worth the time.
-  if (!networks.length) networks = ['192.168.1', '192.168.0']
-  if (/Windows/.test(navigator.userAgent)) networks.push(WINDOWS_HOTSPOT_NETWORK)
-  const partial = networks.length > MAX_NETWORKS
+  let search = [...own, ...networks().filter(n => answering.has(n))]
+  // No router answers on port 80: the two most common home search are still worth the time.
+  if (!search.length) search = ['192.168.1', '192.168.0']
+  if (/Windows/.test(navigator.userAgent)) search.push(WINDOWS_HOTSPOT_NETWORK)
+  const partial = search.length > MAX_NETWORKS
   const seen = new Set(known)
-  const addresses = networks.slice(0, MAX_NETWORKS).flatMap(addressesOf).filter(h => !seen.has(h))
+  const addresses = search.slice(0, MAX_NETWORKS).flatMap(addressesOf).filter(h => !seen.has(h))
   let done = 0
   await pool(addresses, async host => {
     await ask(host, ADDRESS_MS)
@@ -222,7 +222,7 @@ async function run (controller: AbortController): Promise<void> {
     // While the question is open these stay waiting on it: the routers, and the name every printer answers to.
     if (asked) {
       held = new AbortController()
-      for (const host of ['muon3d.local', ...knownTargets(), ...NETWORKS.map(n => `${n}.1`)]) {
+      for (const host of ['muon3d.local', ...knownTargets(), ...networks().map(n => `${n}.1`)]) {
         probe(host, QUESTION_MS, held.signal, false).catch(() => {})
       }
     }

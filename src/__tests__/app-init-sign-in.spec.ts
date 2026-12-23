@@ -109,7 +109,7 @@ describe('appInit and the printer\'s own login', () => {
     expect(localSession.refused).toBeNull()
   })
 
-  it('a 403 through Muon3D (the account route) is not a local refusal either, and does not touch the connecting screen', async () => {
+  it('a 403 over the cloud (the account route) is not a local refusal either, and does not touch the connecting screen', async () => {
     http.serverDatabaseItemGet.mockRejectedValueOnce(refusedWith(403))
     const config = await appInit(cloud, HOST as never)
     expect(config.localRefusal).toBe(false)
@@ -131,7 +131,7 @@ describe('appInit and the printer\'s own login', () => {
     expect(fake.state.auth.authenticated).toBe(false)
   })
 
-  it('never asks for Moonraker\'s login through Muon3D, even on a 401', async () => {
+  it('never asks for Moonraker\'s login over the cloud, even on a 401', async () => {
     http.serverDatabaseItemGet.mockRejectedValue(refusedWith(401))
     const config = await appInit(cloud, HOST as never)
 

@@ -18,7 +18,7 @@ const cards = (page: Page) => page.locator('article[data-tid^="printer-tile-"]')
 const boxwood = (page: Page) => cards(page).filter({ hasText: 'Boxwood' })
 const more = (page: Page) => boxwood(page).getByRole('button', { name: /More actions/ })
 const phone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 600
-const connectedVia = /through Muon3D|· (?:on this network|connected locally|via Bluetooth)/i
+const connectedVia = /over the cloud|· (?:on this network|connected locally|via Bluetooth)/i
 
 async function home (page: Page) {
   await page.goto('/')
