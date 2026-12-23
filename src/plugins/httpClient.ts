@@ -6,7 +6,7 @@ import axios, { AxiosError, type InternalAxiosRequestConfig, type AxiosResponse 
 import { Globals } from '@/globals'
 import type { Store } from 'vuex'
 import type { RootState } from '@/store/types'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 import { isNetworkError, noteNetworkAnswer, noteNetworkError } from '@/services/connection/network'
 import { guardPlainRequest, PlainAddressRefused } from '@/services/printer-credentials'
@@ -140,7 +140,7 @@ const createHttpClient = (store: Store<RootState>) => {
     // toast on each one only said "Server error" (14 Oct 2026).
     if (
       error.response.status === 403 &&
-      isManagedApiUrl(store.state.config.apiUrl) &&
+      isTransportApiUrl(store.state.config.apiUrl) &&
       (error.config?.method ?? 'get').toLowerCase() === 'get' &&
       (/muon-link policy refused/.test(message ?? '') || policyRefusedText(message))
     ) {
