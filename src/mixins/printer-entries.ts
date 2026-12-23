@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import { Component, Mixins } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import consola from 'consola'
 import type { InstanceConfig } from '@/store/config/types'
 import StateMixin from './state'
@@ -793,7 +793,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         return
       }
     }
-    if (!cloudState.printers.some(p => p.id === id)) rememberBluetoothOnly(id, heard.display || heard.localName || e.name)
+    if (!cloudState.printers.some(p => p.id.toLowerCase() === id.toLowerCase())) rememberBluetoothOnly(id, heard.display || heard.localName || e.name)
     retryBluetooth(id)
     const opened = await (hold === undefined
       ? this.connectCloud(e, heard.device, auto)
@@ -1376,6 +1376,12 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     this.linkPrinterId = nearbyId
     this.linkHost = nearbyId ? '' : (target?.host ?? '')
     this.linkDialog = true
+  }
+
+  /** The sign-in was closed without signing in: the Link it was for is dropped, not kept for a later one. */
+  @Watch('accountDialog')
+  onAccountDialog (open: boolean) {
+    if (!open && !this.account) this.pendingLink = null
   }
 
   onSignedIn () {

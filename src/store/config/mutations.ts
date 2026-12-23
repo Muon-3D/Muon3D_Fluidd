@@ -118,9 +118,18 @@ export const mutations: MutationTree<ConfigState> = {
   setSaveInstance (state, instance: InstanceConfig) {
     const instances: InstanceConfig[] = JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]')
     const id = instance.endpointId?.toLowerCase()
-    if (instances.some(saved => id && saved.endpointId
+    const match = (saved: InstanceConfig) => id && saved.endpointId
       ? saved.endpointId.toLowerCase() === id
-      : saved.apiUrl === instance.apiUrl)) return
+      : saved.apiUrl === instance.apiUrl
+    const at = instances.findIndex(match)
+    if (at >= 0) {
+      // Saved again: a factory-reset note older than this must not forget it.
+      instances[at].savedAt = Date.now()
+      localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
+      const held = state.instances.find(match)
+      if (held) Vue.set(held, 'savedAt', instances[at].savedAt)
+      return
+    }
     instances.push({ ...instance, active: false, savedAt: instance.savedAt ?? Date.now() })
     localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
     Vue.set(state, 'instances', instances)
@@ -159,6 +168,8 @@ export const mutations: MutationTree<ConfigState> = {
     } else {
       instances.forEach((instance, index) => {
         instance.active = (index === i)
+        // It opened: newer than any factory-reset note from before now.
+        if (index === i && (uiSettings || uiSettings === null)) instance.savedAt = Date.now()
         if (index === i && instance.name !== '') {
           instance.name = state.uiSettings.general.instanceName
         }

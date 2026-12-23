@@ -9,15 +9,15 @@ export interface GroupPlacement {
   width: number
 }
 
-/** First fit in display order. Empty editable groups still need a drop target.
+/** Next fit, in display order: a later section never goes above an earlier one, so what is seen and what Tab does agree. Empty editable groups still need a drop target.
  * Oversized groups get their own row and wrap cards inside it. */
 export function layoutGroups (groups: readonly GroupSize[], columns: number): GroupPlacement[][] {
   const capacity = Math.max(1, Math.floor(columns))
   const rows: Array<{ used: number, groups: GroupSize[] }> = []
   for (const { id, count } of groups) {
     const slots = Math.min(capacity, Math.max(1, count))
-    let row = rows.find(r => r.used + slots <= capacity)
-    if (!row) {
+    let row = rows[rows.length - 1]
+    if (!row || row.used + slots > capacity) {
       row = { used: 0, groups: [] }
       rows.push(row)
     }

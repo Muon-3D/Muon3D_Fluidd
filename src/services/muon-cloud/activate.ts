@@ -731,11 +731,11 @@ export function forgetUnlinkedPrinter (id: string, resetAt?: number) {
     return
   }
   const local = localSession.instance
-  const managed = current?.printerId === id
+  const managed = current?.printerId.toLowerCase() === id.toLowerCase()
   const live = local ? matches(local) : saved.some(s => s.active && s.apiUrl === config.apiUrl)
   // An open still waiting must not bring the printer back, as with Remove.
   noteOpenStarted()
-  if (activationState.switching === id) cancelActivation()
+  if (activationState.switching?.toLowerCase() === id.toLowerCase()) cancelActivation()
   if (managed) releaseCurrent().catch(() => {})
   if (live) {
     Vue.$socket?.close()

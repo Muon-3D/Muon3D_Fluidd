@@ -34,6 +34,11 @@ export function alreadyListed (listed: ReturnType<typeof listedPrinters>, tile: 
     // A reassigned LAN address must not hide a different printer.
     if (known.id && candidate.id) return known.id === candidate.id
     if (known.serial && candidate.serial) return known.serial === candidate.serial
-    return known.key === candidate.key || known.hosts.some(h => candidate.hosts.includes(h))
+    if (known.key === candidate.key) return true
+    // Two names that differ are two printers, whatever address one of them had before.
+    const names = (hosts: string[]) => hosts.filter(h => /[g-z]/.test(h))
+    const [mine, theirs] = [names(known.hosts), names(candidate.hosts)]
+    if (mine.length && theirs.length && !mine.some(h => theirs.includes(h))) return false
+    return known.hosts.some(h => candidate.hosts.includes(h))
   })
 }

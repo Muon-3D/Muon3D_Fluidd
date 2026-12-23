@@ -1,0 +1,191 @@
+/** Rows of the second review of #911 (23 December 2026), each as the fault it was. */
+import { readFileSync } from 'node:fs'
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import store from '@/store'
+import { Globals } from '@/globals'
+import { activePrintTile } from './printers-authority-fixture'
+import { cloudApi } from '@/services/muon-cloud/api'
+import { forgetUnlinkedPrinter } from '@/services/muon-cloud/activate'
+import { buildConnectionFacts } from '@/services/muon-cloud/connection-facts'
+import { discoveryState } from '@/services/muon-cloud/discovery'
+import { cloudState, onPrinterUnlinked, refreshPrinters, signOut, unlinkOwnedPrinter, wasJustUnlinked } from '@/services/muon-cloud/state'
+import { alreadyListed, listedPrinters } from '@/components/printers/find/listed-printers'
+import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
+import M3Dialog from '@/components/ui/M3Dialog.vue'
+import HomeCardMenu from '@/components/printers/HomeCardMenu.vue'
+import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
+import Printers from '@/views/Printers.vue'
+import PrinterEntriesMixin from '@/mixins/printer-entries'
+
+vi.mock('@/services/muon-cloud/iroh', () => ({ browserEndpoint: vi.fn(), forgetBrowserKey: vi.fn(), IrohPrinter: class {} }))
+
+const id = 'ab'.repeat(32)
+const account = { id: 'owner', name: 'Owner', email: 'owner@example.test', created_at: 1 }
+const printer = { id, name: 'Newt', model: 'M1', version: '1', linked_at: 1, last_seen: 1, online: false, online_since: null, shared: false }
+const saved = { name: 'Newt', endpointId: id, apiUrl: 'http://newt.local', socketUrl: 'ws://newt.local', active: false, savedAt: 1000 }
+const stored = () => JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]')
+const getter = (component: unknown, name: string) => (component as { options: { computed: Record<string, { get: () => any }> } }).options.computed[name].get
+
+beforeEach(() => {
+  localStorage.clear()
+  store.state.config.instances = []
+  cloudState.account = account
+  cloudState.printers = []
+  onPrinterUnlinked(forgetUnlinkedPrinter)
+})
+afterEach(async () => {
+  vi.spyOn(cloudApi, 'signOut').mockResolvedValue({ ok: true })
+  await signOut()
+  vi.restoreAllMocks()
+  onPrinterUnlinked(() => {})
+  discoveryState.cloud = []
+  localStorage.clear()
+})
+
+describe('factory-reset notes', () => {
+  it('a printer saved again is kept when an older note arrives, so a deferred STOP still has its target', () => {
+    store.commit('config/setSaveInstance', saved)
+    store.commit('config/setSaveInstance', saved)
+    forgetUnlinkedPrinter(id, 10)
+    expect(stored()).toHaveLength(1)
+    expect(store.state.config.instances).toHaveLength(1)
+  })
+
+  it('a saved printer that opens again is kept the same way', () => {
+    localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify([saved]))
+    store.commit('config/setInitInstances', { apiConfig: saved, uiSettings: null, hostConfig: {} } as never)
+    forgetUnlinkedPrinter(id, 10)
+    expect(stored()).toHaveLength(1)
+  })
+
+  it('of several notes for one printer the newest counts, in any order', async () => {
+    store.commit('config/setSaveInstance', { ...saved, savedAt: 200_000 })
+    vi.spyOn(cloudApi, 'printers').mockResolvedValue({
+      printers: [],
+      resets: [{ printer_id: id, was_reset: true, reset_at: 300 }, { printer_id: id, was_reset: true, reset_at: 100 }]
+    })
+    await refreshPrinters()
+    expect(stored()).toHaveLength(0)
+    expect(JSON.parse(localStorage.getItem('muon.cloud.links.owner')!).resets[id]).toBe(300)
+  })
+})
+
+describe('just unlinked', () => {
+  const unlink = async () => {
+    vi.spyOn(cloudApi, 'unlinkPrinter').mockResolvedValue({ ok: true })
+    cloudState.printers = [printer]
+    await unlinkOwnedPrinter(account, printer)
+    expect(wasJustUnlinked(id)).toBe(true)
+  }
+
+  it('the Link dialog offers it while the service still lists it as linked', async () => {
+    await unlink()
+    discoveryState.cloud = [{ printerId: id, linked: true, model: 'M1', name: 'Newt', localAddrs: [] }]
+    const rows = getter(LinkPrinterDialog, 'nearby').call({ expectedPrinterId: '' })
+    expect(rows[0]).toMatchObject({ canShow: true, note: 'Not linked · show its code' })
+  })
+
+  it('Networking does not call it this account\'s on the word of a stale probe', async () => {
+    await unlink()
+    const entry = { ...activePrintTile('printing', undefined, false).entry, endpointId: id, cloud: null, linkedTo: 'mine' as const } as never
+    expect(buildConnectionFacts(entry, { signedIn: true, cloudReachable: true }).linkedMine).toBe(false)
+  })
+
+  it('another account signing in over this one does not inherit it', async () => {
+    await unlink()
+    vi.spyOn(cloudApi, 'me').mockResolvedValue({ account: { ...account, id: 'other' } } as never)
+    const state = await import('@/services/muon-cloud/state')
+    vi.spyOn(cloudApi, 'signIn').mockResolvedValue({ token: 'mock', account: { ...account, id: 'other' } } as never)
+    vi.spyOn(cloudApi, 'printers').mockResolvedValue({ printers: [], resets: [] })
+    vi.spyOn(cloudApi, 'getLayout').mockRejectedValue(new Error('none'))
+    await state.signIn('other@example.test', 'mock-password').catch(() => {})
+    expect(cloudState.account?.id).toBe('other')
+    expect(wasJustUnlinked(id)).toBe(false)
+    expect(localStorage.getItem('muon.cloud.links.owner')).toBeNull()
+  })
+})
+
+describe('the Link it was asked for', () => {
+  it('is dropped when the sign-in is closed without signing in', () => {
+    const { methods } = (PrinterEntriesMixin as unknown as { options: { methods: { onAccountDialog: (open: boolean) => void } } }).options
+    const view = { account: null, pendingLink: {} as unknown }
+    methods.onAccountDialog.call(view, false)
+    expect(view.pendingLink).toBeNull()
+  })
+
+  it.each(['muon-cloud/PrinterSwitcher', 'layout/LinkOfferBanner', 'slicer/PrintToPrintersDialog'].map(p => `components/${p}`).concat('views/PrinterConnection'))(
+    'names its printer to the dialog in %s', file => {
+      expect(readFileSync(`src/${file}.vue`, 'utf8')).toContain(':expected-printer-id="linkExpectedId"')
+    })
+})
+
+describe('the page', () => {
+  it('a printer only found nearby is not counted in All or online', () => {
+    const locked = activePrintTile('printing', undefined, false)
+    locked.state = 'locked'
+    const page = { groups: [], offline: [], other: [], found: [locked] }
+    const strip = getter(Printers, 'statusStrip').call({ page, online: true })
+    expect(strip.items.map((i: { count: number }) => i.count).every((n: number) => n === 0)).toBe(true)
+  })
+
+  it('the way to an unlisted printer stays under an empty filter', () => {
+    const source = readFileSync('src/views/Printers.vue', 'utf8')
+    const none = source.slice(source.indexOf('data-tid="printers-none"'), source.indexOf('No printers match this filter'))
+    expect(none).toContain('data-tid="find-printer-link"')
+  })
+
+  it('the signed-out ghost card takes its place in the row', () => {
+    const view = {
+      isPick: false,
+      variant: 'card',
+      gridWidth: 1200,
+      gap: 16,
+      cardMin: 260,
+      homeCardsOn: true,
+      showGhostInGroup: true,
+      showGhostStandalone: false,
+      shownGroups: [{ id: 'saved' }],
+      groupTiles: { saved: [1] },
+      foundShown: [1],
+      otherShown: [],
+      offlineShown: [1]
+    }
+    const styles = getter(PrinterTileGrid, 'sectionStyles').call(view)
+    expect(parseInt(styles['group-saved'].flexBasis)).toBeGreaterThan(500)
+  })
+
+  it('a different printer at an address a listed one once had is still offered', () => {
+    const tile = (key: string, over: object) => ({ key, entry: { key, name: key, endpointId: null, saved: [], host: '192.168.1.20', ...over } }) as never
+    const listed = listedPrinters({ groups: [], offline: [tile('a', { endpointId: 'aaa', lan: { mdnsHost: 'muon-walnut-8987.local' } })], other: [], found: [] } as never)
+    expect(alreadyListed(listed, tile('b', { lan: { serial: 'M1-999', mdnsHost: 'muon-sloe-1111.local' } }))).toBe(false)
+  })
+})
+
+describe('dialogs and menus', () => {
+  it('a dialog taken away while open gives the focus back', async () => {
+    const button = document.body.appendChild(document.createElement('button'))
+    button.focus()
+    const wrapper = mount(M3Dialog, { propsData: { value: true, title: 'Printer details' }, stubs: { 'v-dialog': true, 'frame-icon': true } })
+    button.blur()
+    wrapper.destroy()
+    await new Promise(resolve => setTimeout(resolve))
+    expect(document.activeElement).toBe(button)
+    button.remove()
+  })
+
+  it('a second click on Networking closes it, and the arrow points where it opens', async () => {
+    const methods = (HomeCardMenu as unknown as { options: { methods: { activate: (row: object) => void } } }).options.methods
+    const showConnection = vi.fn()
+    methods.activate.call({ showConnection, connectionPinned: true }, { id: 'connection' })
+    expect(showConnection).toHaveBeenCalledWith(false)
+    const source = readFileSync('src/components/printers/HomeCardMenu.vue', 'utf8')
+    expect(source).toContain("flyoutLeft ? '‹' : '›'")
+    expect(source).toContain(":role=\"panel.connection ? 'group' : 'menu'\"")
+  })
+
+  it('the found list wraps its buttons instead of cutting them off', () => {
+    expect(readFileSync('src/components/printers/FoundList.vue', 'utf8')).toContain('rows--found')
+    expect(readFileSync('src/components/printers/printers-ui.scss', 'utf8')).toMatch(/rows--found \.row \{\s+flex-wrap: wrap/)
+  })
+})

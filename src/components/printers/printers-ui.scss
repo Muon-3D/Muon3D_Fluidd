@@ -173,3 +173,10 @@
     code { display: block; margin-top: 4px; overflow-wrap: anywhere; }
   }
 }
+
+// Found rows carry up to four buttons: they wrap under the name on a narrow screen and never leave it (KAN-12443).
+.printers .rows--found .row {
+  flex-wrap: wrap;
+
+  .row__text { flex: 1 1 140px; }
+}

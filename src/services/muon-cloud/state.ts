@@ -533,11 +533,12 @@ function forgetPrinter (id: string, resetAt?: number) {
     dropCloudConnection(id)
     grants.delete(id)
     Vue.delete(cloudState.status, id)
-    if (cloudState.activePrinterId === id) setActiveCloudPrinter(null)
+    if (cloudState.activePrinterId?.toLowerCase() === id.toLowerCase()) setActiveCloudPrinter(null)
   }
   // A reset note is processed again after a sign-out: it cannot tell a Bluetooth-only entry older than itself from a newer one.
-  if (resetAt === undefined && id in bluetoothOnly.names) {
-    Vue.delete(bluetoothOnly.names, id)
+  const named = Object.keys(bluetoothOnly.names).filter(key => key.toLowerCase() === id.toLowerCase())
+  if (resetAt === undefined && named.length) {
+    for (const key of named) Vue.delete(bluetoothOnly.names, key)
     saveBluetoothNames()
   }
   try {
@@ -598,7 +599,7 @@ function reconcileLinks (account: string, printers: CloudPrinter[], resets?: Pri
     raw = localStorage.getItem(key)
     if (raw) previous = JSON.parse(raw)
   } catch { /* no saved history */ }
-  const current = new Set(printers.map(p => p.id))
+  const current = new Set(printers.map(p => p.id.toLowerCase()))
   const ended = new Set<string>(deleted ? [deleted] : [])
   // A reset note forgets only the saves older than itself; a save made after it is a new one.
   const newNotes = new Map<string, number>()
@@ -608,12 +609,14 @@ function reconcileLinks (account: string, printers: CloudPrinter[], resets?: Pri
     if (note?.was_reset !== true || typeof note.printer_id !== 'string' || !note.printer_id) continue
     const { printer_id: id, reset_at: at } = note
     if (!Number.isSafeInteger(at) || at <= 0) continue
-    seen[id] = at
-    if (previous?.resets?.[id] !== at) newNotes.set(id, at)
+    // One printer may have several notes, in any order: only the newest counts.
+    const newest = Math.max(at, seen[id] ?? 0)
+    seen[id] = newest
+    if (previous?.resets?.[id] !== newest) newNotes.set(id, newest)
   }
   let cleared = true
   for (const id of new Set([...ended, ...newNotes.keys()])) {
-    if (!current.has(id) && !forgetPrinter(id, newNotes.get(id))) cleared = false
+    if (!current.has(id.toLowerCase()) && !forgetPrinter(id, newNotes.get(id))) cleared = false
   }
   if (!cleared) return false
   const next = JSON.stringify({ resets: seen })
@@ -815,6 +818,7 @@ async function adoptSession (token: string, account: CloudAccount, fresh = false
   // Signed in as someone else without a sign-out first (signIn while signed in): the groups on screen are not theirs.
   if (cloudState.account?.id !== account.id) {
     forgetSharedWith()
+    forgetUnlinkMemory(cloudState.account?.id)
     cloudState.printers = []
     cloudState.printersAsOf = 0
     cloudState.layout = defaultLayout()

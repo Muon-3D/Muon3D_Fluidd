@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="!isPick"
-    :class="cards ? 'printers__grid printers__grid--card' : 'rows'"
+    :class="cards ? 'printers__grid printers__grid--card' : 'rows rows--found'"
     data-tid="found-list"
   >
     <div

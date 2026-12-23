@@ -12,7 +12,7 @@
         :class="{ 'home-card-menu__flyout': panel.flyout, 'home-card-menu__flyout--left': panel.flyout && flyoutLeft }"
         :style="panel.flyout ? { top: flyoutTop + 'px', maxWidth: flyoutMaxWidth } : undefined"
         :tabindex="panel.connection ? -1 : undefined"
-        role="menu"
+        :role="panel.connection ? 'group' : 'menu'"
         :aria-label="text(panel.connection ? 'connection_actions' : 'printer_actions', { name })"
         :data-tid="panel.connection ? 'card-connection-menu' : 'card-menu'"
         @pointerenter="panel.connection && cancelHoverClose()"
@@ -82,7 +82,7 @@
                   v-if="row.id === 'connection'"
                   class="home-card-menu__chevron"
                   aria-hidden="true"
-                >›</span>
+                >{{ !phone && flyoutLeft ? '‹' : '›' }}</span>
                 <kbd
                   v-else-if="row.hint && !row.disabled"
                   class="home-card-menu__hint"
@@ -325,7 +325,8 @@ export default class HomeCardMenu extends Vue {
   activate (row?: HomeCardMenuAction) {
     if (!row || row.disabled) return
     if (row.id === 'connection') {
-      this.showConnection(true)
+      // A click pins a hover preview open; a click on a pinned one closes it.
+      this.showConnection(!this.connectionPinned)
       return
     }
     this.close()
