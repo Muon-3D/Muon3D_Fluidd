@@ -1195,7 +1195,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (why !== 'rebinding' && why !== 'weak' && (route.kind !== 'secure' || direct.tried)) {
           const page = plainPage(plainWaysOf(e), besideOf(e), direct.why === 'unreachable' || direct.why === 'mismatch')
           const said = directFailure(e.name, direct, page)
-        if (said && direct.why === 'unencrypted') said.line += claimLine(e)
+          if (said && direct.why === 'unencrypted') said.line += claimLine(e)
           if (said) own = { ...said, page }
         }
         return false

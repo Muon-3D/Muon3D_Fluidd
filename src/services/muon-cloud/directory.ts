@@ -28,7 +28,9 @@ import {
   sameLanPrinter,
   type CloudNearbyPrinter,
   type LanHealth,
-  type LanPrinter, nearbyHost } from './discovery'
+  type LanPrinter,
+  nearbyHost
+} from './discovery'
 import { inAccountList, searchRows, type SearchRow } from './searchRows'
 import { consolePresence } from './presence'
 import { knownReachable, secureNameOf } from '@/services/secure-origin/hosted'
