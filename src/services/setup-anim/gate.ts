@@ -14,7 +14,11 @@ export interface PendingParts {
   proceed: () => void
 }
 
-export const partsGate = Vue.observable({ pending: null as PendingParts | null })
+export const partsGate = Vue.observable({
+  pending: null as PendingParts | null,
+  /** The printer's own wait (question.ts holdKey) whose pop-up was closed here. */
+  closedHold: ''
+})
 
 /**
  * Whether `action` has to wait for parts. When the printer lists parts the

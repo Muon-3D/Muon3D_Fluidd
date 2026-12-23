@@ -52,6 +52,7 @@ const createHttpClient = (store: Store<RootState>) => {
     '/server/muon/dev_mode/request',
     '/server/muon/identity/name',
     '/server/muon/timezone',
+    '/printer/print/confirm',
     '/access/settings'
   ]
 

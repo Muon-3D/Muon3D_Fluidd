@@ -2,6 +2,7 @@
   <m3-dialog
     :value="open"
     :title="dialogTitle"
+    :eyebrow="held ? printerName : ''"
     :max-width="380"
     close-label="Close"
     data-tid="setup-parts"
@@ -62,6 +63,24 @@
       </ul>
     </div>
 
+    <!-- The printer's own question: everything is fitted, and it waits for a yes (KAN-13018). -->
+    <template v-if="question">
+      <p
+        class="setup-parts__hint"
+        data-tid="print-confirm-line"
+      >
+        Everything is in place. <b>{{ question.file }}</b>
+      </p>
+      <p
+        v-if="refused"
+        class="setup-parts__hint"
+        role="alert"
+        data-tid="print-confirm-refused"
+      >
+        {{ refused }}
+      </p>
+    </template>
+
     <!-- A print the printer is holding (KAN-13018): what else it waits for, and that an older printer starts by itself. -->
     <div
       v-if="held || otherMissing.length"
@@ -90,10 +109,17 @@
       >
         Control has lost the printer, so it can't cancel from here. Use the printer's screen.
       </p>
+      <p
+        v-if="held && !mayAnswer"
+        class="setup-parts__hint"
+        data-tid="setup-parts-watching"
+      >
+        Someone who controls this printer can answer.
+      </p>
     </div>
 
     <template
-      v-if="ready || held"
+      v-if="ready || (held && mayAnswer)"
       #actions
     >
       <template v-if="ready">
@@ -112,6 +138,25 @@
           @click="goAhead"
         >
           {{ ask.button }}
+        </button>
+      </template>
+      <template v-else-if="question">
+        <button
+          type="button"
+          class="cbtn cbtn--ghost"
+          data-tid="print-confirm-cancel"
+          @click="cancelHeldPrint"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="cbtn cbtn--primary"
+          :disabled="sending"
+          data-tid="print-confirm-start"
+          @click="startHeldPrint"
+        >
+          Start printing
         </button>
       </template>
       <button
@@ -137,6 +182,9 @@ import { clearPending, holdPrintStart, partsGate } from '@/services/setup-anim/g
 import { EventBus } from '@/eventBus'
 import { isActiveSlug } from '@/services/printer-pages'
 import { missingForPrint, missingWords, printBlock } from '@/services/setup-anim/print-block'
+import { holdKey, holdsPrint, questionOf, sayYes, waitRanOut, type PrinterQuestion } from '@/services/setup-anim/question'
+import { commandControlAvailableFor } from '@/mixins/typed-commands'
+import { printerNameParts } from '@/util/printer-name'
 import { SocketActions } from '@/api/socketActions'
 
 /** The picture's side, in CSS pixels. */
@@ -150,13 +198,19 @@ const SIZE = 320
  * time), the step's words, and a checklist of every part missing. It follows the
  * printer live; when nothing is missing, an action asked for here is asked
  * about again ("Home now?") and runs only on that press (KAN-13018).
+ * The printer's own question ("Is the plate empty?") is asked here too, so there is one pop-up for a print that waits.
+ * It is never answered for the person: no timer, nothing preselected, and the yes names the question on the screen.
  * The drawing is the design lab's, drawn from here with Control's own colours.
  * With reduced motion it draws one still; the frame loop runs only while open.
  */
 @Component({ components: { M3Dialog } })
 export default class SetupPartsDialog extends Vue {
-  /** The held print's pop-up as it was closed; it returns when what is missing changes. */
-  closedHold = ''
+  /** A yes is on its way, or was taken. */
+  sending = false
+  /** Why the printer didn't take the yes. */
+  refused = ''
+  /** This page saw the printer wait: only then is it news that the wait ran out. */
+  sawHold = false
   raf = 0
   t0 = 0
   /** Whether the frame loop is on (the pop-up open, motion allowed): for the specs. */
@@ -248,16 +302,58 @@ export default class SetupPartsDialog extends Vue {
     }
   }
 
-  /** A print the printer itself is holding. Its question, on a printer that asks, has its own dialog. */
-  get heldByPrinter (): boolean {
-    const gate = this.machine?.gate
-    return !!gate && gate.action !== 'resume' && gate.state !== 'confirm'
+  /** Which wait of the printer's this is. */
+  get holdKey (): string {
+    return holdKey(this.status)
   }
 
-  /** Which hold this is: closing the pop-up holds until what is missing changes. */
-  get holdKey (): string {
-    const gate = this.machine?.gate as { missing?: unknown, since?: unknown } | null | undefined
-    return gate ? JSON.stringify([gate.since ?? null, gate.missing ?? null]) : ''
+  /** Whose print waits. */
+  get printerName (): string {
+    return printerNameParts((this.$store.getters['config/getDisplayName'] as string | undefined) ?? '').name
+  }
+
+  /** Whoever may start a print here may answer for one that waits; anybody else sees it and can close it. */
+  get mayAnswer (): boolean {
+    return commandControlAvailableFor(this.$store)
+  }
+
+  get question (): PrinterQuestion | null {
+    return this.held ? questionOf(this.status) : null
+  }
+
+  @Watch('question.id')
+  onQuestion () {
+    this.sending = false
+    this.refused = ''
+  }
+
+  async startHeldPrint () {
+    const question = this.question
+    if (!question || this.sending || !this.mayAnswer) return
+    this.sending = true
+    this.refused = ''
+    const refused = await sayYes(question.id)
+    // Another question by now: this answer is not about it.
+    if (!refused || this.question?.id !== question.id) return
+    this.refused = refused
+    this.sending = false
+  }
+
+  @Watch('holdKey', { immediate: true })
+  onHold (key: string) {
+    if (key) this.sawHold = true
+  }
+
+  /** The printer gave up waiting: said once, in its own reason, by a page that saw it wait. */
+  get ranOut (): string | null {
+    return waitRanOut((this.status as { print_stats?: { state?: string, message?: string } }).print_stats)
+  }
+
+  @Watch('ranOut')
+  onRanOut (why: string | null) {
+    if (!why || !this.sawHold || !this.onItsPage) return
+    this.sawHold = false
+    EventBus.$emit(why, { type: 'warning' })
   }
 
   /** Said on that printer's own pages, while it can be reached; never over All printers. */
@@ -268,7 +364,7 @@ export default class SetupPartsDialog extends Vue {
   }
 
   get held (): boolean {
-    return !partsGate.pending && this.heldByPrinter && this.linkUp && this.onItsPage && this.closedHold !== this.holdKey
+    return !partsGate.pending && holdsPrint(this.status) && this.linkUp && this.onItsPage && partsGate.closedHold !== this.holdKey
   }
 
   /** What the held print waits for that has no picture: filament and faults. */
@@ -280,7 +376,7 @@ export default class SetupPartsDialog extends Vue {
 
   /** A printer that doesn't ask starts a held print by itself. */
   get startsByItself (): boolean {
-    return this.held && this.machine?.asks_before_start !== true
+    return this.held && !this.question && this.machine?.asks_before_start !== true
   }
 
   get open (): boolean {
@@ -297,11 +393,13 @@ export default class SetupPartsDialog extends Vue {
   }
 
   cancelHeldPrint () {
+    if (!this.mayAnswer) return
     SocketActions.printerPrintCancel()
   }
 
   get dialogTitle (): string {
     if (this.ready) return 'Everything is in place'
+    if (this.question) return 'Is the plate empty?'
     if (!this.steps.length) return 'Waiting to print'
     return this.steps.length > 1 ? 'Fit these parts first' : 'Fit this part first'
   }
@@ -358,7 +456,7 @@ export default class SetupPartsDialog extends Vue {
   }
 
   dismiss () {
-    if (!partsGate.pending && this.heldByPrinter) this.closedHold = this.holdKey
+    if (this.held) partsGate.closedHold = this.holdKey
     clearPending()
     this.stop()
   }

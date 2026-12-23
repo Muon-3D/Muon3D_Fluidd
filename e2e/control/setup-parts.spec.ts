@@ -9,7 +9,7 @@
  * Object shape: Muon3D_Klipper (klippy/extras/m1_machine.py).
  */
 import type { Page } from '@playwright/test'
-import { test, expect } from '../fixtures'
+import { test, expect, goToAllPrinters } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
 
 type Step = 'toolhead' | 'spine' | 'lever' | 'plate'
@@ -243,10 +243,10 @@ test('the printer\'s question is shown with the file, and Start printing answers
   await open('/control')
   const gate = (more: Record<string, unknown>) => ({ ...status, m1_machine: { ...machine([]).m1_machine, activity: 'waiting', asks_before_start: true, gate: { action: 'print', since: 100, ...more } } })
   printer.report(gate({ state: 'waiting', missing: ['plate_absent'], confirm_id: null, file: 'parts/gear.gcode' }))
-  await expect(page.getByTestId('print-confirm')).toHaveCount(0)
+  await expectStep(page, 'plate', ['plate'])
   await expect(page.getByTestId('setup-parts-starts')).toHaveCount(0)
   printer.report(gate({ state: 'confirm', missing: ['start_unconfirmed'], confirm_id: 'q-1', file: 'parts/gear.gcode' }))
-  await expect(page.getByTestId('print-confirm')).toContainText('Is the plate empty?')
+  await expect(popup(page)).toContainText('Is the plate empty?')
   await expect(page.getByTestId('print-confirm-line')).toHaveText('Everything is in place. gear.gcode')
   await twoFrames(page)
   expect(answers).toEqual([])
@@ -254,13 +254,44 @@ test('the printer\'s question is shown with the file, and Start printing answers
   await expect.poll(() => answers).toEqual([{ id: 'q-1' }])
   await expect(page.getByTestId('print-confirm-start')).toBeDisabled()
   printer.report({ ...status, ...machine([]) })
-  await expect(page.getByTestId('print-confirm')).toBeHidden()
+  await expect(popup(page)).toBeHidden()
+})
+
+const asking = (status: Record<string, unknown>, id: string) => ({ ...status, m1_machine: { ...machine([]).m1_machine, activity: 'waiting', asks_before_start: true, gate: { action: 'print', state: 'confirm', missing: ['start_unconfirmed'], confirm_id: id, file: 'gear.gcode', since: 100 } } })
+
+test('the printer\'s question can be closed and opened again, and stays off All printers', async ({ page, open }) => {
+  const { printer, status } = await start(page, [])
+  await open('/control')
+  printer.report(asking(status, 'q-3'))
+  await expect(popup(page)).toContainText('Is the plate empty?')
+  await page.getByTestId('m3-dlg-close').click()
+  await expect(popup(page)).toBeHidden()
+  await page.getByTestId('held-print-show').click()
+  await expect(popup(page)).toBeVisible()
+  await page.getByTestId('m3-dlg-close').click()
+  await goToAllPrinters(page)
+  // A new question while All printers is open: it waits until that printer's page is.
+  printer.report(asking(status, 'q-4'))
+  await twoFrames(page)
+  await expect(popup(page)).toBeHidden()
+  await page.goBack()
+  await expect(popup(page)).toContainText('Is the plate empty?')
+  expect(printer.calls.filter(c => c.method === 'printer.print.cancel')).toEqual([])
+})
+
+test('STOP works with the printer\'s question open', async ({ page, open }) => {
+  const { printer, status } = await start(page, [])
+  await open('/control')
+  printer.report(asking(status, 'q-5'))
+  await expect(popup(page)).toContainText('Is the plate empty?')
+  await page.getByTestId('estop').click()
+  await expect.poll(() => printer.calls.filter(c => c.method === 'printer.emergency_stop').length).toBe(1)
 })
 
 test('Cancel on the printer\'s question cancels the print', async ({ page, open }) => {
   const { printer, status } = await start(page, [])
   await open('/control')
-  printer.report({ ...status, m1_machine: { ...machine([]).m1_machine, asks_before_start: true, gate: { action: 'print', state: 'confirm', missing: ['start_unconfirmed'], confirm_id: 'q-2', file: 'gear.gcode', since: 100 } } })
+  printer.report(asking(status, 'q-2'))
   await page.getByTestId('print-confirm-cancel').click()
   await expect.poll(() => printer.calls.filter(c => c.method === 'printer.print.cancel').length).toBe(1)
 })

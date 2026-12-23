@@ -7,6 +7,8 @@
   >
     <machine-fault-bar />
 
+    <held-print-bar />
+
     <plate-clear-bar />
 
     <div class="control-page__bar">
@@ -187,6 +189,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import ControlActions from '@/components/control/ControlActions.vue'
 import PlateClearBar from '@/components/ui/PlateClearBar.vue'
 import MachineFaultBar from '@/components/ui/MachineFaultBar.vue'
+import HeldPrintBar from '@/components/setup/HeldPrintBar.vue'
 import { controlTiles, type ControlTileDef } from '@/components/control/registry'
 import { addTile, defaultLayout, moveBy, nudgeSize, removeTile, type OverviewLayout, type PlacedTile } from '@/services/overview/layout'
 import { layoutContext, savedLayouts, saveServerLayout } from '@/services/layout/layout-access'
@@ -201,7 +204,7 @@ type DrawnTile = ControlTileDef & PlacedTile
  * with Edit layout (the same layout rules as the Overview). While editing,
  * the tiles are inert: nothing is sent to the printer.
  */
-@Component({ components: { ControlActions, MachineFaultBar, PlateClearBar } })
+@Component({ components: { ControlActions, HeldPrintBar, MachineFaultBar, PlateClearBar } })
 export default class Control extends Mixins(BrowserMixin) {
   readonly defs = controlTiles
   layout: OverviewLayout = defaultLayout(controlTiles)

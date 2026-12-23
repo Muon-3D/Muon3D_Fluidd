@@ -75,6 +75,8 @@
 
     <machine-fault-bar />
 
+    <held-print-bar />
+
     <plate-clear-bar />
 
     <div
@@ -293,6 +295,7 @@ import DevGuardMixin from '@/mixins/dev-guard'
 import { cloudState } from '@/services/muon-cloud/state'
 import PlateClearBar from '@/components/ui/PlateClearBar.vue'
 import MachineFaultBar from '@/components/ui/MachineFaultBar.vue'
+import HeldPrintBar from '@/components/setup/HeldPrintBar.vue'
 import { overviewTiles, type OverviewTileDef } from '@/components/widgets/overview/registry'
 import {
   addTile, defaultLayout, dropIndex, moveBy, moveTile, nudgeSize, removeTile, resizeTile, sizeKeyOf,
@@ -321,7 +324,7 @@ const SPRING = 'overview-spring'
  * sit and how big they are is this person's saved layout (services/overview),
  * changed with Edit. While editing the tiles are inert: nothing is sent to the printer.
  */
-@Component({ components: { MachineFaultBar, PlateClearBar } })
+@Component({ components: { HeldPrintBar, MachineFaultBar, PlateClearBar } })
 export default class Overview extends Mixins(DevGuardMixin) {
   layout: OverviewLayout = defaultLayout(overviewTiles)
   draft: OverviewLayout | null = null
