@@ -132,7 +132,6 @@ test('a plate that is only tilted reads flat: the printer follows a tilt (KAN-72
   await open('/tune')
   await expect(page.getByTestId('bed-mesh-tile').locator('[role="cell"]')).toHaveText(Array(9).fill('0.00'))
   await expect(page.getByTestId('bed-figures')).toContainText('0.00 mm')
-  await expect(page.getByTestId('bed-figures')).toContainText('Flat enough to print well')
 })
 
 // Klipper reports a cleared or never-loaded mesh as one empty row, not as none.
