@@ -5,7 +5,6 @@ import {
 } from '@/services/muon-ble/link'
 import { isPrinter, nearbyState } from '@/services/muon-ble/nearby'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
-import type { CloudPrinter } from './api'
 import type { DirectoryEntry } from './directory'
 import { relaySessionUp, relaySessionUpSince } from './endpoint-hooks'
 import { localRoute, type LocalRouteInput } from './local-route'
@@ -59,12 +58,6 @@ export function relayRouteReachable (
   now = Date.now()
 ): boolean {
   return sessionUp || (cloudReachable && !!printer && consolePresence(printer, now) === 'online')
-}
-
-export function printerRelayReachable (printer: CloudPrinter): boolean {
-  const id = printer.id
-  const sessionUp = bluetoothDropped(id) ? relaySessionUpSince(id, bluetoothDroppedAt(id)) : relaySessionUp(id)
-  return relayRouteReachable(printer, sessionUp)
 }
 
 /** Read the existing route facts without probing or starting a connection. */

@@ -15,15 +15,26 @@ export interface ShareIntent {
   printerId: string | null;
   /** The displayed name when a card or printer page asked to share this specific printer. */
   printerName: string | null;
+  /** The sharing centre for all your printers was asked for (the account menu). */
+  centre: boolean;
 }
 
-export const shareIntent = Vue.observable<ShareIntent>({ open: false, printerId: null, printerName: null })
+export const shareIntent = Vue.observable<ShareIntent>({ open: false, printerId: null, printerName: null, centre: false })
 
 /** Open Share. Call it from a button's click; no route change is needed. */
 export function openShare (printerId: string | null = null, printerName: string | null = null): void {
   shareIntent.printerId = printerId
   shareIntent.printerName = printerName
   shareIntent.open = true
+}
+
+/** Open the sharing centre: every printer you own, in one place. */
+export function openSharingCentre (): void {
+  shareIntent.centre = true
+}
+
+export function closeSharingCentre (): void {
+  shareIntent.centre = false
 }
 
 export function closeShare (): void {

@@ -161,6 +161,24 @@ export async function answerConsole (route: Route, state: ConsoleState) {
     state.shares[id] = (state.shares[id] as Array<{ id: string }> | undefined)?.filter(x => x.id !== shareGone[2]) ?? []
     return json(route, { ok: true })
   }
+  const inviteRoute = url.pathname.match(/^\/v1\/printers\/([^/]+)\/invites(?:\/([^/]+))?$/)
+  if (inviteRoute && !inviteRoute[2] && request.method() === 'POST') {
+    const id = decodeURIComponent(inviteRoute[1])
+    const body = request.postDataJSON() as { email: string, role: string, ends_at: number | null }
+    const made = { id: `invite-${body.email}`, printer_id: id, email: body.email, role: body.role, ends_at: body.ends_at ?? null, created_at: 1 }
+    state.invites[id] = [...((state.invites[id] as Array<{ email: string }> | undefined) ?? []).filter(x => x.email !== body.email), made]
+    return json(route, { invite: made }, 201)
+  }
+  if (inviteRoute && inviteRoute[2] && request.method() === 'DELETE') {
+    const id = decodeURIComponent(inviteRoute[1])
+    state.invites[id] = (state.invites[id] as Array<{ id: string }> | undefined)?.filter(x => x.id !== decodeURIComponent(inviteRoute[2])) ?? []
+    return json(route, { ok: true })
+  }
+  const answered = url.pathname.match(/^\/v1\/approvals\/([^/]+)$/)
+  if (answered && request.method() === 'POST') {
+    state.approvals = (state.approvals as Array<{ id: string }>).filter(a => a.id !== decodeURIComponent(answered[1]))
+    return json(route, { approval: { id: answered[1] } })
+  }
   const list = url.pathname.match(PRINTER_LIST)
   if (list && request.method() === 'GET') {
     const [, id, kind] = list

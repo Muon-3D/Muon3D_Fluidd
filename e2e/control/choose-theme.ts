@@ -6,7 +6,12 @@ import type { Page } from '@playwright/test'
  */
 export async function chooseTheme (page: Page, mode: 'light' | 'dark' | 'auto') {
   await page.locator('[data-tid="account"]:visible, [data-tid="topbar-more"]:visible').first().click()
-  await page.getByTestId(`menu-theme-${mode}`).click()
+  const settings = page.getByTestId('account-settings')
+  const choice = page.getByTestId(`menu-theme-${mode}`)
+  // Printer-hosted pages still show the theme controls directly.
+  await settings.or(choice).first().waitFor({ state: 'visible' })
+  if (await settings.isVisible()) await settings.click()
+  await choice.click()
   await page.keyboard.press('Escape')
-  await page.getByTestId(`menu-theme-${mode}`).waitFor({ state: 'hidden' })
+  await choice.waitFor({ state: 'hidden' })
 }
