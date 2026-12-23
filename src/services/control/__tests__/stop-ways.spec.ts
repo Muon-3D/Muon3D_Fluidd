@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stopRoutes } from '../stop-ways'
-import { forgetAddresses, noteAnotherThere, noteSeen } from '../connection-proof'
+import { forgetAddresses, noteAnotherThere, noteSeen, useAliases } from '../connection-proof'
 import type { StopTarget } from '../emergency-stop'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -297,6 +297,18 @@ describe('a silent or locked address the printer was seen at (KAN-13215)', () =>
     press()
     await vi.advanceTimersByTimeAsync(10_000)
     expect(stops()).toEqual([])
+  })
+
+  it('gets nothing once another printer answered at its number, learnt to be the same machine only later', async () => {
+    noteAnotherThere('http://192.168.1.20')
+    noteSeen('hazel', HERE)
+    noteAnotherThere('http://192.168.1.20')
+    useAliases(address => address === HERE ? ['http://192.168.1.20'] : [])
+    m.identity.mockImplementation(silent('refused'))
+    press()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stops()).toEqual([])
+    useAliases(() => [])
   })
 
   it('never seen there, is only asked', async () => {

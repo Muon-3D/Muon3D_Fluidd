@@ -34,7 +34,9 @@ const spellings = (address: string) => [...new Set([address, ...aliasesOf(addres
  * Who was last to show or name itself at an address since this page last changed network. Good enough to send that
  * printer's stop there when it is silent or locked; never enough to call it stopped.
  */
-const last = new Map<string, string>()
+const last = new Map<string, { id: string | null, turn: number }>()
+/** Counts what is noted, so the newest of a machine's spellings is the one that counts. */
+let turns = 0
 /**
  * Addresses where a printer other than the one meant has named itself. It only ever withholds "Stopped": no stop is
  * held back for it. Gone once the right printer is seen there, or on another network.
@@ -43,26 +45,34 @@ const named = new Set<string>()
 
 export function noteSeen (id: string | null | undefined, address: string) {
   if (!id || !address) return
+  const turn = ++turns
   for (const spelt of spellings(address)) {
-    last.set(spelt, id.toLowerCase())
+    last.set(spelt, { id: id.toLowerCase(), turn })
     named.delete(spelt)
   }
 }
 
 export function noteAnotherThere (address: string) {
   if (!address) return
+  const turn = ++turns
   for (const spelt of spellings(address)) {
     named.add(spelt)
-    last.delete(spelt)
+    last.set(spelt, { id: null, turn })
   }
 }
 
 export const anotherNamedThere = (address: string): boolean => spellings(address).some(spelt => named.has(spelt))
 
-export const seenThere = (id: string, address: string): boolean => !!id && spellings(address).some(spelt => last.get(spelt) === id.toLowerCase())
+/**
+ * Who was last shown or named at an address, under any of its spellings, if anyone was: null too once another printer
+ * has named itself there since. The spellings may only be known to be one machine after it was noted.
+ */
+export function knownThere (address: string): string | null {
+  const noted = spellings(address).flatMap(spelt => last.get(spelt) ?? [])
+  return noted.sort((a, b) => b.turn - a.turn)[0]?.id ?? null
+}
 
-/** Who was last shown or named at an address, if anyone was. */
-export const knownThere = (address: string): string | null => spellings(address).map(spelt => last.get(spelt)).find(Boolean) ?? null
+export const seenThere = (id: string, address: string): boolean => !!id && knownThere(address) === id.toLowerCase()
 
 export function forgetAddresses () {
   last.clear()
