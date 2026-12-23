@@ -23,6 +23,8 @@ const w = vi.hoisted(() => ({
   socketOf: null as string | null,
   held: new Set<string>(),
   signals: [] as AbortSignal[],
+  /** A printer that says who it is to nobody without a sign-in: what the signed-in question gets. */
+  locked: null as number | null,
   route: { params: {} as { printer?: string } },
   active: null as string | null,
   slugs: {} as Record<string, unknown>,
@@ -64,6 +66,7 @@ vi.mock('@/api/socketActions', () => ({
 vi.mock('@/api/httpClientActions', () => ({
   httpClientActions: {
     get defaults () { return { baseURL: w.baseURL, headers: { common: {} } } },
+    get: async () => w.locked === null ? { status: 404 } : { status: w.locked },
     post: async (_url: string, _data: unknown, o: { signal: AbortSignal }) => { await reach('http', w.at[w.baseURL], o.signal); return { status: 200, data: { result: 'ok' } } }
   }
 }))
@@ -80,6 +83,7 @@ vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: (id: st
 vi.mock('@/services/muon-cloud/identity-check', () => ({
   verifyLocalIdentity: async (url: string, [id]: string[]) => {
     await new Promise(resolve => setTimeout(resolve, 20))
+    if (w.locked !== null) return { verdict: 'refused' }
     const found = w.at[originOf(url)]
     return !found ? { verdict: 'unknown' } : found === id ? { verdict: 'match' } : { verdict: 'mismatch', foundId: found, foundName: found }
   }
@@ -119,7 +123,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   Vue.$socket = socket as never
   socket.connection = { readyState: 1 }
-  Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '' })
+  Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null })
   Object.assign(w.config, { apiUrl: '', instances: [] })
   w.frozen.clear()
   w.held.clear()
@@ -343,15 +347,13 @@ describe('another printer now has the open address', () => {
     expect(stopState.phase).toBe('stopped')
   })
 
-  it('a printer that does not say who it is still gets the stop, not said to be stopped from its address alone', async () => {
+  it('a printer that does not say who it is still counts: an old image gives no id', async () => {
     delete w.at[HAZEL]
     w.socketOf = 'hazel'
     w.name = 'hazel'
-    w.frozen = new Set(['held', 'muon3d'])
     press()
     await run(50)
-    expect(w.stops).toContain('hazel')
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', sentTo: 'hazel.local', printerName: 'hazel' })
+    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel' })
   })
 })
 
@@ -398,5 +400,31 @@ describe('nothing is sent once the printer has confirmed', () => {
     expect(stopState.phase).toBe('stopped')
     expect(w.stops).toEqual(['hazel'])
     expect(socket.replaceIfSilentSince).not.toHaveBeenCalled()
+  })
+})
+
+describe('a locked printer', () => {
+  it('whose question is refused still gets the stop with the sign-in, and is not said to be stopped', async () => {
+    onLocal('hazel', HAZEL)
+    w.locked = 401
+    socket.connection = null
+    w.socketOf = null
+    w.frozen = new Set(['muon3d'])
+    // The address takes the stop with the sign-in, and will not say who it is.
+    press()
+    await run(1000)
+    expect(w.stops).toContain('hazel')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+  })
+
+  it('is asked with the sign-in the stop carries, and so can say who it is', async () => {
+    onLocal('hazel', HAZEL)
+    const get = vi.fn(async () => ({ status: 200, data: { result: { endpoint_id: 'hazel' } } }))
+    const { httpClientActions } = await import('@/api/httpClientActions') as unknown as { httpClientActions: Record<string, unknown> }
+    const was = httpClientActions.get
+    httpClientActions.get = get
+    await expect(stopRoutes.whoIsAt(HAZEL, 'hazel')).resolves.toEqual({ who: 'this' })
+    expect(get).toHaveBeenCalledWith('/server/muon/identity', expect.objectContaining({ withAuth: false }))
+    httpClientActions.get = was
   })
 })

@@ -41,11 +41,11 @@ export const actions: ActionTree<SocketState, RootState> = {
   /**
     * Fired when the socket opens.
     */
-  async onSocketOpen ({ commit }, payload) {
+  async onSocketOpen ({ commit, rootState }, payload) {
     commit('setSocketOpen', payload)
     if (payload === true) {
       SocketActions.serverInfo()
-      askWhoTheSocketIs()
+      askWhoTheSocketIs(rootState?.config?.apiUrl)
       SocketActions.identify({
         client_name: Globals.APP_NAME,
         version: `${import.meta.env.VERSION || '0.0.0'}-${import.meta.env.HASH || 'unknown'}`.trim(),

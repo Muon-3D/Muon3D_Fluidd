@@ -19,7 +19,7 @@ import { lanFetch, localNetworkPermission } from '@/services/muon-cloud/discover
 import { localSession } from '@/services/muon-cloud/local-session'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { cloudRouteOpen } from '@/services/muon-cloud/endpoint-hooks'
-import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
+import { compareIdentity, verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { postOnce } from '@/services/muon-cloud/iroh'
 import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById } from '@/services/muon-cloud/wt-route'
 import { knownAddresses } from '@/services/muon-cloud/known-addresses'
@@ -295,12 +295,32 @@ function pagePrinter (): StopTarget | null | undefined {
   return { id, apiUrl: id || printer.kind === 'cloud' ? '' : printer.instance.apiUrl, name: stopName(slug), store: store as unknown as StopTarget['store'] }
 }
 
+/**
+ * The page's own printer, asked with the sign-in its stop carries, so a locked one can say who it is. Null when this
+ * is not that printer's address, or it did not say.
+ */
+async function signedInWho (apiUrl: string, id: string) {
+  if (httpClientActions.defaults.baseURL !== apiUrl || printerTransportBinding.remote) return null
+  const ask = (urgent: boolean) => httpClientActions.get('/server/muon/identity', { urgent, withAuth: false, validateStatus: () => true, timeout: WHO_MS })
+  try {
+    let response = await ask(true)
+    // The sign-in may only have run out, as for the stop itself.
+    if ([401, 403].includes(response.status) && httpClientActions.defaults.headers.common.Authorization) response = await ask(false)
+    if (response.status !== 200) return null
+    const body = response.data as { result?: unknown } | undefined
+    const found = compareIdentity(body?.result ?? body, [id])
+    return found.verdict === 'unknown' ? null : found
+  } catch {
+    return null
+  }
+}
+
 export const stopRoutes: StopRoutes = {
   connected,
   pagePrinter,
 
   async whoIsAt (apiUrl, id) {
-    const found = await verifyLocalIdentity(apiUrl, [id], WHO_MS)
+    const found = await signedInWho(apiUrl, id) ?? await verifyLocalIdentity(apiUrl, [id], WHO_MS)
     if (found.verdict === 'mismatch') return { who: 'other', name: found.foundName }
     return { who: found.verdict === 'match' ? 'this' : 'unknown' }
   },
