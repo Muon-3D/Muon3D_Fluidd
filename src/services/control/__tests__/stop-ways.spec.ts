@@ -276,7 +276,7 @@ describe('a silent or locked address the printer was seen at (KAN-13215)', () =>
   const silent = (verdict: string) => (_url: string, _ids: unknown, timeout: number) => new Promise(resolve => setTimeout(() => resolve({ verdict }), timeout))
 
   beforeEach(() => { forgetAddresses(); vi.useFakeTimers() })
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => { vi.useRealTimers() })
 
   it.each(['unknown', 'refused'])('gets the stop within 1.5 s, never counted as stopped (%s)', async verdict => {
     noteSeen('hazel', HERE)

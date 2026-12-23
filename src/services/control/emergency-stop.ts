@@ -450,8 +450,6 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const tookOnSocket = (connection: object, address: string, meant: string) => {
       unproven = address
       owed.set(connection, { address, meant })
-      // Before the question of who answered: the other ways do not wait for it.
-      otherWays()
       const question = new Promise<Who | null>(resolve => {
         const unknown = { who: 'unknown' as const }
         let left = 2

@@ -95,7 +95,9 @@ describe('the menu with the stop never opens over the point that opened it (KAN-
     const wrapper = mount(TileActions, { i18n, propsData: { name: 'Hazel', actions: [], entry: tile.entry }, stubs })
     const dots = wrapper.find('button')
     dots.element.getBoundingClientRect = () => ({ left: x, right: x + 44, top: y, bottom: y + 44, width: 44, height: 44 }) as DOMRect
-    await dots.trigger('click', { detail: 1, clientX: x + 22, clientY: y + 22 })
+    // A real event: `detail`, which tells a press from a key, can only be given when it is made.
+    dots.element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: x + 22, clientY: y + 22 }))
+    await wrapper.vm.$nextTick()
     const menu = wrapper.findComponent({ name: 'v-menu' }).props()
     const width = Number(menu.maxWidth)
     const from = menu.right ? x + Number(menu.nudgeRight) : x + 44 - width - Number(menu.nudgeLeft)
