@@ -60,6 +60,13 @@ describe('displayName', () => {
   it("shows an advertised name as the printer's screen does (ADR 0032 D6)", () => {
     expect(displayName('walnut-8987')).toBe('Walnut · 8987')
     expect(displayName('Muon-boxwood-367A')).toBe('Boxwood · 367a')
+    // KAN-12957: what muon-link-ble advertises now, whole, cut to 15 bytes, and with no name yet.
+    expect(displayName('muon-m1-maple-e5ca')).toBe('Maple · e5ca')
+    expect(displayName('muon-m1-mape5ca')).toBe('M1 · e5ca')
+    expect(displayName('muon-m1-e5ca')).toBe('M1 · e5ca')
+    // A name its owner gave, one of them with an end that looks like the four characters.
+    expect(displayName('muon-m1-lab-printer')).toBe('Lab Printer')
+    expect(displayName('muon-m1-cascade')).toBe('Cascade')
   })
 
   it("leaves a name that is not an M1's alone", () => {

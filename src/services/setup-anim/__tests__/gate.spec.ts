@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BUSY_LINE, clearPending, holdPrintStart, partsGate } from '../gate'
+import { BUSY_LINE, clearPending, holdPrintStart, holdQueueStart, partsGate } from '../gate'
 import { EventBus } from '@/eventBus'
 
 const store = (m1: Record<string, unknown> | undefined, state = 'ready') => ({
@@ -30,5 +30,14 @@ describe('a print start (KAN-13018)', () => {
   it('goes on an idle printer with nothing missing, and on one that says nothing about parts', () => {
     expect(holdPrintStart(store({ missing: { print: [] }, gate: null }), vi.fn())).toBe(false)
     expect(holdPrintStart(store(undefined), vi.fn())).toBe(false)
+  })
+})
+
+describe('the queue (KAN-13018)', () => {
+  it('may be set going behind a print, but not on an idle printer with a part missing', () => {
+    const missing = { missing: { print: ['plate_absent'] }, gate: null }
+    expect(holdQueueStart(store(missing, 'printing'), vi.fn())).toBe(false)
+    expect(holdQueueStart(store(missing), vi.fn())).toBe(true)
+    clearPending()
   })
 })

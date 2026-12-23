@@ -91,7 +91,12 @@
       class="jobs__readonly"
       data-tid="jobs-readonly"
     >
-      {{ printerName }} isn't taking commands right now, so Print, Upload, Rename and Delete are off. You can still look through its files.
+      <template v-if="noControlReason === checkingRights && !commandControlAvailable">
+        {{ checkingRights }} You can look through its files meanwhile.
+      </template>
+      <template v-else>
+        {{ printerName }} isn't taking commands right now, so Print, Upload, Rename and Delete are off. You can still look through its files.
+      </template>
     </p>
 
     <nav
@@ -603,6 +608,7 @@ import consola from 'consola'
 import JobsMixin, { type JobFile } from '@/mixins/jobs'
 import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
+import { holdQueueStart } from '@/services/setup-anim/gate'
 import { EventBus } from '@/eventBus'
 import type { QueuedJob } from '@/store/jobQueue/types'
 import type { AppDirectory, AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
@@ -621,6 +627,7 @@ import { retryFailedThumbnails } from '@/services/jobs/thumbnail'
 import TonePill from '@/components/printers/TonePill.vue'
 import UsbBrowser from '@/components/usb/UsbBrowser.vue'
 import { usb, watchUsb } from '@/services/usb/state'
+import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 
 /** A row of the list: a folder, or a G-code file in the folder that's open. */
 interface ListRow {
@@ -670,6 +677,7 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
   usbOpen = false
   stopUsbWatch: (() => void) | null = null
 
+  readonly checkingRights = CHECKING_RIGHTS
   readonly listDuration = listDuration
   readonly fileSize = fileSize
   readonly lastPrinted = lastPrinted
@@ -1361,7 +1369,7 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
   }
 
   startQueue () {
-    if (this.controlReady) SocketActions.serverJobQueueStart()
+    if (this.controlReady && !holdQueueStart(this.$store, () => { SocketActions.serverJobQueueStart() })) SocketActions.serverJobQueueStart()
   }
 
   async moveQueued (job: QueuedJob, by: number) {

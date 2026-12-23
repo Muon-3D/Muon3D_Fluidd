@@ -29,9 +29,11 @@ interface Answerable {
 
 /** Moonraker's protection answer (`GET /server/muon/protection`), bare or wrapped in `result`: true only for exactly level 0. */
 export const PROTECTION_PATH = '/server/muon/protection'
+export function parsedProtection (body: unknown) {
+  return parseProtectionStatus((body as { result?: unknown } | null)?.result ?? body)
+}
 export function openByProtection (body: unknown): boolean {
-  const inner = (body as { result?: unknown } | null)?.result ?? body
-  return parseProtectionStatus(inner)?.level === LEVEL_OPEN
+  return parsedProtection(body)?.level === LEVEL_OPEN
 }
 
 export interface ReadEntryOptions {

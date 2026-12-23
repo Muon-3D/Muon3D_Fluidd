@@ -1,6 +1,7 @@
 import Vue from 'vue'
 import { EventBus } from '@/eventBus'
 import { missingFor, type PartsAction } from './parts'
+import { BUSY_LINE, printBlock } from './print-block'
 
 /**
  * An action Control asked for that the printer says needs parts (KAN-6012).
@@ -31,7 +32,7 @@ export function clearPending (): void {
   partsGate.pending = null
 }
 
-export const BUSY_LINE = 'The printer is busy, so this was not started. Try again when it has finished.'
+export { BUSY_LINE }
 
 /**
  * Whether a print start must not be sent now (KAN-13018): a part is missing
@@ -40,10 +41,13 @@ export const BUSY_LINE = 'The printer is busy, so this was not started. Try agai
 export function holdPrintStart (store: { state: any, getters: any }, start: () => void): boolean {
   const status = store.state.printer?.printer
   if (needParts(status, 'print', start)) return true
+  const why = printBlock(status, store.getters['printer/getPrinterState'] as string | undefined)
+  if (why) EventBus.$emit(why, { type: 'warning' })
+  return !!why
+}
+
+/** The queue may be set going behind a running print; with the printer idle it starts one, so the same rule holds. */
+export function holdQueueStart (store: { state: any, getters: any }, start: () => void): boolean {
   const state = store.getters['printer/getPrinterState'] as string | undefined
-  if (status?.m1_machine?.gate || ['printing', 'paused', 'busy'].includes(state ?? '')) {
-    EventBus.$emit(BUSY_LINE, { type: 'warning' })
-    return true
-  }
-  return false
+  return state !== 'printing' && state !== 'paused' && holdPrintStart(store, start)
 }

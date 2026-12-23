@@ -30,6 +30,10 @@ function setup (options: { reportsProgress?: boolean, http?: HttpClient } = {}) 
 
 const signal = () => new AbortController().signal
 
+/** The printer's answer to the question asked before a start: nothing missing and nothing running, unless said. */
+const idle = (status: Record<string, unknown> = {}) =>
+  vi.fn(async () => ({ status: 200, statusText: '', headers: {}, config: {} as any, data: JSON.stringify({ result: { status } }) }))
+
 describe('the reads', () => {
   it('encodes every parameter it puts in a URL, so an injected name stays one name', () => {
     expect(readRoute('server.files.metadata', { filename: 'a.gcode&print=true' }))
@@ -160,7 +164,7 @@ describe('start, queue and cancel', () => {
   it('posts each once, as JSON, with the start\'s answer limit', async () => {
     const posts: Array<[string, unknown, any]> = []
     const http: HttpClient = {
-      get: vi.fn(),
+      get: idle(),
       post: vi.fn(async (url, data, config) => {
         posts.push([url, data, config])
         return { status: 200, statusText: '', headers: {}, config: {} as any, data: '{"result":"ok"}' }
@@ -180,17 +184,28 @@ describe('start, queue and cancel', () => {
   })
 
   it('takes a lost answer to a start as lost (it may have reached the printer), never as not done', async () => {
-    const http: HttpClient = { get: vi.fn(), post: vi.fn(async () => { throw Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }) }) }
+    const http: HttpClient = { get: idle(), post: vi.fn(async () => { throw Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }) }) }
     const { adapter } = setup({ http })
     await expect(adapter.start(WALNUT.key, 'a.gcode', signal())).rejects.toMatchObject({ kind: 'lost' })
   })
 
   it('passes the printer\'s refusal with its words', async () => {
     const http: HttpClient = {
-      get: vi.fn(),
+      get: idle(),
       post: vi.fn(async () => ({ status: 403, statusText: '', headers: {}, config: {} as any, data: '{"error":{"code":403,"message":"access-denied:print: Viewers watch only"}}' }))
     }
     const { adapter } = setup({ http })
     await expect(adapter.start(WALNUT.key, 'a.gcode', signal())).rejects.toMatchObject({ kind: 'denied', action: 'print' })
+  })
+
+  // KAN-13018: the Slice page's start obeys the same rule as every other.
+  it.each([
+    ['with a part missing', { m1_machine: { missing: { print: ['plate_absent'] }, gate: null } }, /part is missing/],
+    ['while printing', { print_stats: { state: 'printing' } }, /busy/]
+  ])('sends no start %s', async (_, status, words) => {
+    const http: HttpClient = { get: idle(status), post: vi.fn() }
+    const { adapter } = setup({ http })
+    await expect(adapter.start(WALNUT.key, 'a.gcode', signal())).rejects.toMatchObject({ kind: 'busy', message: expect.stringMatching(words) })
+    expect(http.post).not.toHaveBeenCalled()
   })
 })

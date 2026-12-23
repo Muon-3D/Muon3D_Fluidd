@@ -18,7 +18,10 @@
  * In the page, `window.__e2ePair`:
  * - `events`: what the client was asked, in order (`connect <name>`,
  *   `refused <name>`, `beginPairing <name>`, `submitCode <digits>`, `paired <name>`);
- * - `paired`: the EndpointIds the printer holds a key for.
+ * - `paired`: the EndpointIds the printer holds a key for;
+ * - `level` (KAN-12957): what Moonraker says of its protection level: a number, `'starting'` while it doesn't know, or
+ *   left out for the mock printer's own answer. `sayLevel(n)` changes it and tells every open page, as the printer does;
+ * - `taken`: another device holds the printer's one Bluetooth place, so it hangs up on the first write.
  */
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
@@ -38,9 +41,13 @@ export const PAIRED_BEFORE: NearbyFake = { id: '3fa9c0de'.repeat(8), advertised:
 export const NOT_PAIRED_HERE: NearbyFake = { id: '9b1e44a0'.repeat(8), advertised: 'muon-sloe-5522', kind: 'set-up' }
 /** Set up and Open (D-166): any browser is admitted over Bluetooth as an Operator guest, with no code and no prompt. */
 export const OPEN_PRINTER: NearbyFake = { id: '5c7d1e22'.repeat(8), advertised: 'muon-alder-6601', kind: 'set-up', entry: 'open' }
+/** Open, and called what muon-link-ble advertises now: the model is in the name (KAN-12957). */
+export const MAPLE: NearbyFake = { id: '4e9f5a44'.repeat(8), advertised: 'muon-m1-maple-e5ca', kind: 'set-up', entry: 'open' }
+/** The same name, on a printer nobody has set up. */
+export const MAPLE_NEW: NearbyFake = { id: '7a3b6c55'.repeat(8), advertised: 'muon-m1-maple-77c1', kind: 'new' }
 /** Set up and locked down: a stranger is refused and needs the code. */
 export const PROTECTED_PRINTER: NearbyFake = { id: '6d8e2f33'.repeat(8), advertised: 'muon-birch-7702', kind: 'set-up', entry: 'protected' }
-export const PRINTERS = [NEW_PRINTER, PAIRED_BEFORE, NOT_PAIRED_HERE, OPEN_PRINTER, PROTECTED_PRINTER]
+export const PRINTERS = [NEW_PRINTER, PAIRED_BEFORE, NOT_PAIRED_HERE, OPEN_PRINTER, PROTECTED_PRINTER, MAPLE, MAPLE_NEW]
 /** What the person types: the eight digits the printer's panel shows. */
 export const PANEL_CODE = '12345678'
 /** The six characters both screens show. */
@@ -59,6 +66,7 @@ const PANEL_CODE = ${JSON.stringify(PANEL_CODE)}
 const S = () => window.__e2ePair
 const POLICY = 'muon-link policy refused this request: not on the remote allowlist; unlisted endpoints are Owner-only by default'
 const log = line => S().events.push(line)
+const levelAnswer = () => ({ level: S().level, name: S().level ? 'protected' : 'open', protected_surfaces: [], excluded_surfaces: [], caller_has_identity: true, changeable_by_caller: false })
 const nameOf = id => S().printers.find(p => p.id === id)?.advertised ?? id
 
 export default async function init () {}
@@ -74,6 +82,7 @@ class Socket {
     })
     this.ws.onmessage = e => this.push(e.data)
     this.ws.onclose = () => { this.closed = true; this.push(null) }
+    ;(S().live ??= new Set()).add(this)
   }
   push (item) {
     const next = this.waiting.shift()
@@ -82,6 +91,15 @@ class Socket {
   }
   async send (data) {
     await this.open
+    if (S().level !== undefined) {
+      let request = null
+      try { request = JSON.parse(data) } catch {}
+      if (request?.method === 'server.muon.get_protection') {
+        const known = typeof S().level === 'number'
+        this.push(JSON.stringify({ jsonrpc: '2.0', id: request.id, ...(known ? { result: levelAnswer() } : { error: { code: 503, message: 'starting' } }) }))
+        return
+      }
+    }
     // A non-owner on an Open printer: muon-link's policy answers these itself, as a JSON-RPC error.
     if (S().ownerOnly) {
       let request = null
@@ -124,6 +142,11 @@ class Printer {
       S().refusedPaths.push(path)
       return { status: 403, headers: ['content-type', 'application/json'], body: text({ error: POLICY }) }
     }
+    if (path.startsWith('/server/muon/protection') && S().level !== undefined) {
+      S().levelReads = (S().levelReads ?? 0) + 1
+      if (typeof S().level !== 'number') return { status: 503, headers: ['content-type', 'application/json'], body: text({ error: 'starting' }) }
+      return { status: 200, headers: ['content-type', 'application/json'], body: text({ result: levelAnswer() }) }
+    }
     if (path.startsWith('/muon-link/pairing')) {
       const entry = S().printers.find(p => p.id === this.id)?.entry
       return { status: 200, headers: ['content-type', 'application/json'], body: text(entry ? { accepting: entry === 'open', entry } : { accepting: false }) }
@@ -137,6 +160,7 @@ class Printer {
       const json = (status, value) => ({ status, headers: ['content-type', 'application/json'], body: text(value) })
       if (net.mode === 'not_found') return json(404, { error: 'not_found' })
       if (method === 'GET' && tail === '/wifi/scan') {
+        if (net.scanning) await new Promise(resolve => { net.finishScan = resolve })
         if (rawQuery && rawQuery !== 'force=true') return json(400, { error: 'bad_request', detail: 'unexpected scan query' })
         return json(200, net.scan)
       }
@@ -191,14 +215,18 @@ class Link {
     this.timer = setInterval(() => this.wake(), 2000)
   }
   wake () { const w = this.waiters.shift(); if (w) w() }
-  async connected () { return S().heard }
+  // A taken printer never answers HELLO: it hangs up on the first write.
+  async connected () {
+    if (!S().taken) return S().heard
+    return new Promise((_resolve, reject) => { this.refused = () => reject(new Error('the link closed')) })
+  }
   async nextSegment () {
     if (this.closed) return undefined
     await new Promise(resolve => this.waiters.push(resolve))
     return this.closed ? undefined : new Uint8Array([0x4b])
   }
   onSegment () {}
-  retryHandshake () { return true }
+  retryHandshake () { if (S().taken) this.wake(); return true }
   isClosed () { return this.closed }
   onDisconnected () { this.close() }
   close () {
@@ -206,6 +234,7 @@ class Link {
     this.closed = true
     clearInterval(this.timer)
     this.waiters.splice(0).forEach(w => w())
+    this.refused?.()
   }
 }
 
@@ -375,6 +404,10 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
       readValue: async () => new DataView(new ArrayBuffer(0)),
       writeValueWithoutResponse: async (segment: BufferSource) => {
         if (!connected) throw new DOMException('GATT Server is disconnected.', 'NetworkError')
+        if (state.taken) {
+          setTimeout(() => device.gatt.disconnect(), 5)
+          return
+        }
         setTimeout(() => {
           if (!connected || state.bleLive <= 0) return
           tx.value = new DataView(new Uint8Array(segment as ArrayBuffer).slice().buffer)
@@ -417,6 +450,11 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     // The link alone drops (the page's GATT link is cut); the radio stays on and the printer is still heard, but it does
     // not take a new link, so the page's own reconnect (BluetoothFallbackBanner) cannot win the race with the check.
     state.dropLink = () => { state.refuseLink = true; device.gatt.disconnect() }
+    state.sayLevel = (level: number) => {
+      state.level = level
+      const message = JSON.stringify({ jsonrpc: '2.0', method: 'notify_muon_protection_changed', params: [{ level, name: level ? 'protected' : 'open' }] })
+      for (const socket of state.live ?? []) socket.push(message)
+    }
     // The printer walks off: the link drops and it stops advertising.
     state.goAway = () => { state.advertising = false; device.gatt.disconnect() }
     // The radio goes away: the link drops and nothing connects until it is back.
