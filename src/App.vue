@@ -566,7 +566,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     const version = updateWatch.status?.target_version
     const say = (text: string) => { EventBus.bus.$emit('flashMessage', { text, type: 'warning', open: true, timeout: 15000 }) }
     const question = unseen
-      ? `I can't see whether the printer is busy. Is it idle and cold? "Don't install" or closing this removes the queued update.`
+      ? 'I can\'t see whether the printer is busy. Is it idle and cold? "Don\'t install" or closing this removes the queued update.'
       : `${version === queued.to ? '' : `The version on offer is now ${version}. `}You asked for it to install after a print. "Don't install" or closing this removes it from the queue; you can still install it from Software.`
     try {
       const yes = await this.$confirm(question, {
@@ -577,7 +577,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       })
       this.closeAsk = null
       if (closed) {
-        say(`The printer is busy, so nothing was sent. You'll be asked again after it.`)
+        say('The printer is busy, so nothing was sent. You\'ll be asked again after it.')
         return
       }
       if (afterPrint.queued !== queued) return
@@ -593,9 +593,9 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       if (!this.socketConnected || (!this.klippyConnected && !unseen)) return
       if (afterPrintDue(queued, this.printerState, updateWatch.status, Date.now()) === 'drop') return
       // While the printer can be seen, what it says outranks the yes.
-      if (this.klippyConnected && printerAtWork(this.printerState, this.printJob, this.idleState)) return say(`The printer is busy, so the update wasn't installed.`)
-      if (this.klippyConnected && this.heatersHot) return say(`The printer started heating, so the update wasn't installed.`)
-      if (updateWatch.status?.target_version !== version) return say(`Another version is on offer now, so nothing was installed.`)
+      if (this.klippyConnected && printerAtWork(this.printerState, this.printJob, this.idleState)) return say('The printer is busy, so the update wasn\'t installed.')
+      if (this.klippyConnected && this.heatersHot) return say('The printer started heating, so the update wasn\'t installed.')
+      if (updateWatch.status?.target_version !== version) return say('Another version is on offer now, so nothing was installed.')
       cancelAfterPrint()
       this.afterPrintRunner.run({ ...queued, to: version ?? queued.to }).catch(() => undefined)
     } finally {
