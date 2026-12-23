@@ -97,7 +97,7 @@ describe('a click on the card', () => {
   })
 
   it.each([
-    ['blocked', /set to keep control\.muon3d\.com away from devices on your network/],
+    ['blocked', /^Your browser is blocking Ferret\.$/],
     ['asking', /needs your permission/],
     ['unsupported', /This browser can't reach/]
   ] as const)('%s by the browser: says that, and offers its page where the service lists it', async (why, line) => {
