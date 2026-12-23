@@ -95,6 +95,11 @@
               <div class="srow__text">
                 <span class="srow__t">{{ runs[row.id].title }}</span>
                 <span class="srow__s">{{ runs[row.id].line }}</span>
+                <span
+                  v-if="runs[row.id].phase === 'cooling' && coolingFor"
+                  class="srow__s"
+                  data-tid="system-keep-open"
+                >{{ keepOpenLine }}</span>
               </div>
               <span class="srow__act">
                 <button
@@ -614,6 +619,7 @@
 
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import type { NavigationGuardNext, Route } from 'vue-router'
 import OverviewMixin from '@/mixins/overview'
 import { entryAt } from '@/store/config/entry-at'
 import ServicesMixin from '@/mixins/services'
@@ -680,8 +686,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** Each restart's progress line, by row id or `svc-<name>`. */
   runs: Record<string, RowRun> = {}
   timers: Record<string, number> = {}
+  removeLeaveGuard: (() => void) | null = null
 
   beforeDestroy () {
+    this.removeLeaveGuard?.()
+    window.removeEventListener('beforeunload', this.onBeforeUnload)
+    // Gone without a navigation to ask about (another screen took the page's place): said, never silent.
+    const waiting = this.waitingName()
+    if (waiting) this.warn(RESTART_WORDS.leftPage(waiting))
     Object.keys(this.timers).forEach(key => this.untrack(key))
   }
 
@@ -698,6 +710,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Moonraker reports the disk's use with a folder's listing; the G-code folder's is cheap. */
   mounted () {
+    // A guard of the router's, not of the route: this page is drawn inside Settings.
+    this.removeLeaveGuard = this.$router.beforeEach(this.onLeave) as () => void
+    window.addEventListener('beforeunload', this.onBeforeUnload)
     if (!(this.$store.getters['files/getUsage'] as { total?: number } | undefined)?.total) {
       SocketActions.serverFilesGetDirectory('gcodes', 'gcodes')
     }
@@ -873,6 +888,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   /** Klipper is running something, a print or not: the rule updates use. Only a Klipper that is ready says so. */
+  get keepOpenLine (): string {
+    return this.coolingFor ? RESTART_WORDS.keepOpen(this.coolingFor.name) : ''
+  }
+
   get atWork (): boolean {
     if (!this.klippyReady) return false
     const printer = this.$store.state.printer?.printer
@@ -1099,6 +1118,33 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.coolingFor = bound
     cooling()
     if (this.runs.shutdown) this.timers.shutdown = window.setInterval(cooling, 1000)
+  }
+
+  /** The printer whose shut down this page is still waiting to send; it is lost with the page. */
+  waitingName (): string | null {
+    return this.coolingFor && this.runs.shutdown?.phase === 'cooling' ? this.coolingFor.name : null
+  }
+
+  onBeforeUnload (event: BeforeUnloadEvent) {
+    const name = this.waitingName()
+    if (!name) return
+    event.preventDefault()
+    event.returnValue = RESTART_WORDS.keepOpen(name)
+  }
+
+  async onLeave (to: Route, from: Route, next: NavigationGuardNext) {
+    const name = this.waitingName()
+    // A change of the address's query alone keeps this page.
+    const stays = to.name === from.name && to.hash === from.hash && to.params.printer === from.params.printer
+    if (!name || stays) return next()
+    const leave = await this.$confirm(RESTART_WORDS.leaveCancels(name), { title: 'Leave this page?', buttonTrueText: 'Leave', buttonFalseText: 'Keep waiting', danger: true })
+    if (!leave) return next(false)
+    if (this.waitingName()) {
+      this.coolingFor = null
+      this.untrack('shutdown')
+      this.$delete(this.runs, 'shutdown')
+    }
+    next()
   }
 
   async shutdownNow () {

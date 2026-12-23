@@ -182,6 +182,65 @@ describe('the wait for a hot hot end stays with its printer', () => {
   })
 })
 
+describe('leaving the page while it waits to shut down', () => {
+  const route = (name: string, hash = '') => ({ name, hash, params: { printer: 'walnut' } })
+  const cooling = async (checksItself = false) => {
+    const ctx = page({ checksItself })
+    ctx.hotendTemp = 200
+    await ctx.shutDown()
+    ctx.$confirm = vi.fn(async () => false)
+    return ctx
+  }
+  const unload = () => ({ preventDefault: vi.fn(), returnValue: '' })
+
+  it.each([true, false])('asks, naming the printer, and goes on waiting when the answer is no (checks itself: %s)', async checksItself => {
+    const ctx = await cooling(checksItself)
+    const next = vi.fn()
+    await ctx.onLeave(route('Jobs'), route('System'), next)
+    expect(ctx.$confirm).toHaveBeenCalledWith(RESTART_WORDS.leaveCancels('Walnut'), expect.anything())
+    expect(next).toHaveBeenCalledWith(false)
+    ctx.hotendTemp = 50
+    await wait(1_000)
+    expect(checksItself ? ctx.$httpClient.post : ctx.hostShutdown).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels the wait only on a yes', async () => {
+    const ctx = await cooling()
+    ctx.$confirm = vi.fn(async () => true)
+    const next = vi.fn()
+    await ctx.onLeave(route('Jobs'), route('System'), next)
+    expect(next).toHaveBeenCalledWith()
+    expect(ctx.runs.shutdown).toBeUndefined()
+    ctx.hotendTemp = 24
+    await wait(5_000)
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+  })
+
+  it('asks nothing when the page stays, or nothing waits', async () => {
+    const ctx = await cooling()
+    const next = vi.fn()
+    await ctx.onLeave(route('System'), route('System'), next)
+    ctx.hotendTemp = 24
+    await wait(1_000)
+    await ctx.onLeave(route('Jobs'), route('System'), next)
+    expect(ctx.$confirm).not.toHaveBeenCalled()
+    expect(next.mock.calls).toEqual([[], []])
+  })
+
+  it('warns on closing the tab, only while it waits', async () => {
+    const ctx = await cooling()
+    const event = unload()
+    ctx.onBeforeUnload(event)
+    expect(event.preventDefault).toHaveBeenCalled()
+    expect(event.returnValue).toBe(RESTART_WORDS.keepOpen('Walnut'))
+    ctx.hotendTemp = 24
+    await wait(1_000)
+    const after = unload()
+    ctx.onBeforeUnload(after)
+    expect(after.preventDefault).not.toHaveBeenCalled()
+  })
+})
+
 describe('no answer is never a yes', () => {
   it.each([['restartPrinter', 'computer'], ['shutDown', 'shutdown']])('%s says so, and to look at the printer', async (method, row) => {
     const ctx = page({ answer: new Error('timeout') })
