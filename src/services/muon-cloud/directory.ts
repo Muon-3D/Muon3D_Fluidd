@@ -30,7 +30,7 @@ import {
   type LanHealth,
   type LanPrinter
 } from './discovery'
-import { searchRows, type SearchRow } from './searchRows'
+import { inAccountList, searchRows, type SearchRow } from './searchRows'
 import { consolePresence } from './presence'
 import { knownReachable, secureNameOf } from '@/services/secure-origin/hosted'
 import { freshNearby } from './local-presence'
@@ -254,10 +254,11 @@ export function cloudHealth (online: boolean, s: PrinterStatus | undefined, last
   return 'online'
 }
 
-function linkedFrom (lan: LanPrinter | undefined, email: string | null): LinkedTo {
+function linkedFrom (lan: LanPrinter | undefined, email: string | null, owners: CloudPrinter[]): LinkedTo {
   if (!lan) return 'unknown'
   const { phase, account } = lan.link
-  if (phase === 'linked') return account && email && account === email ? 'mine' : 'other'
+  // KAN-12833: a printer may keep its owner's email to itself; the account's own list still says which are theirs.
+  if (phase === 'linked') return inAccountList(lan, owners) || (account && email && account === email) ? 'mine' : 'other'
   if (phase === 'unlinked' || phase === 'code' || phase === 'failed') return 'none'
   return 'unknown'
 }
@@ -468,7 +469,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       host: lan?.host ?? null,
       active,
       // No LAN probe on the hosted page: the service's nearby list still says whether someone has linked it.
-      linkedTo: lan ? linkedFrom(lan, src.email) : cloudLinkedTo(src.cloudNearby, endpointId),
+      linkedTo: lan ? linkedFrom(lan, src.email, src.account) : cloudLinkedTo(src.cloudNearby, endpointId),
       saved: [s],
       lan,
       nearby,
@@ -494,6 +495,7 @@ export function printerDirectory (input: DirectorySources): Directory {
     nearby: src.nearby.filter(n => !claimedNearby.has(n) && ![...listedIds].some(id => isPrinter(n, id))),
     // Account printers are listed already; Discovery shows only what is not.
     account: [],
+    owners: src.account,
     email: src.email
   })
   const found: DirectoryEntry[] = rows.map(row => {
@@ -515,7 +517,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       }
     }
     const linkedTo: LinkedTo = row.linked
-      ? (row.lan ? linkedFrom(row.lan, src.email) : 'other')
+      ? (row.lan ? linkedFrom(row.lan, src.email, src.account) : 'other')
       : row.lan || row.cloudId ? 'none' : 'unknown'
     return {
       key: `found:${row.key}`,

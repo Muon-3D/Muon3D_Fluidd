@@ -14,6 +14,7 @@
  * printer advertises the same name its screen shows (`walnut-8987` is
  * "Walnut · 8987", ADR 0032 D6).
  */
+import { knownAddresses } from './known-addresses'
 import type { CloudPrinter } from './api'
 import { lanLinkAvailability, nearbyHost, sameLanPrinter, sameNamedPrinter, type CloudNearbyPrinter, type LanPrinter } from './discovery'
 import { isPrinter, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -56,6 +57,8 @@ export interface SearchSources {
   nearby: NearbyPrinter[];
   /** The signed-in account's printers. */
   account: CloudPrinter[];
+  /** The account's printers, where `account` is left empty because they are already listed. */
+  owners?: CloudPrinter[];
   email: string | null;
 }
 
@@ -87,6 +90,17 @@ function nearbyNote (p: NearbyPrinter, what: string | null): string {
   return `${what ? `${what} · ` : ''}nearby${busy}`
 }
 
+/**
+ * KAN-12833: whether a printer found on this network is one of the account's: by the id it reports, and for one that
+ * reports none, by an address this browser learned for one of the account's printers.
+ */
+export function inAccountList (lan: { endpointId?: string | null, host: string }, account: ReadonlyArray<{ id: string }>): boolean {
+  const id = lan.endpointId?.toLowerCase()
+  if (id) return account.some(p => p.id.toLowerCase() === id)
+  const host = lan.host.toLowerCase()
+  return account.some(p => knownAddresses(p.id).includes(host))
+}
+
 export function searchRows (sources: SearchSources): SearchRow[] {
   const { found, cloud, nearby, account } = sources
   const isMine = (id: string) => account.some(p => p.id === id)
@@ -100,7 +114,7 @@ export function searchRows (sources: SearchSources): SearchRow[] {
     }
     const linked = l.link.phase === 'linked'
     // KAN-12833: by the printer's id in the account's own list. Its owner's email is hidden from the network.
-    const mine = linked && !!l.endpointId && isMine(l.endpointId)
+    const mine = linked && inAccountList(l, sources.owners ?? account)
     const { canShow, note } = lanLinkAvailability(l.link)
     rows.push({
       key: l.host,

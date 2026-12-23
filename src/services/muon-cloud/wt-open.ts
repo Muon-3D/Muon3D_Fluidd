@@ -32,7 +32,7 @@ export function dialForOpen (printerId: string, target: WtTarget, deps: WtDeps =
  */
 export async function secureBeforePlain (
   o: { printerId: string, label: string, endpointId?: string | null, temporary?: boolean, isCurrent?: () => boolean }
-): Promise<'go' | 'opened' | 'ask' | 'blocked' | 'stale'> {
+): Promise<'go' | 'opened' | 'ask' | 'unanswered' | 'blocked' | 'stale'> {
   const target = wtTargetById(o.printerId)
   if (!target || !(await realWtDeps.available())) return 'go'
   if (!lanJustFailed(o.printerId)) {
@@ -45,9 +45,10 @@ export async function secureBeforePlain (
   }
   if (plainChosen(o.printerId)) return 'go'
   // KAN-12812: with the browser's permission refused the plain way is shut too: it is not offered.
-  if ((await localNetworkPermission()) === 'denied') return 'blocked'
+  const permission = await localNetworkPermission()
+  if (permission === 'denied') return 'blocked'
   notePlainAsked(o.printerId)
-  return 'ask'
+  return permission === 'prompt' ? 'unanswered' : 'ask'
 }
 
 /**
