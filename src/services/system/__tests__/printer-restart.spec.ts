@@ -1,14 +1,14 @@
 import { describe, it, expect, vi } from 'vitest'
-import { ASK_TIMEOUT_MS, NOT_BACK_AFTER_S, NOT_NOW, RESTART_WORDS, askForRestart, askForShutdown, restartOutcome, restartPath, restartWay } from '../printer-restart'
+import { ASK_TIMEOUT_MS, NOT_BACK_AFTER_S, NOT_NOW, RESTART_WORDS, askForRestart, askForShutdown, hostWay, namedOwner, restartOutcome, restartPath } from '../printer-restart'
 
 const COOLING = 'Still cooling, try again in a few minutes.'
 
 describe('restarting the whole printer', () => {
-  it('asks a printer that can say no, tells an older one at home, and offers nothing it could not do from away', () => {
-    expect(restartWay(true, false)).toBe('ask')
-    expect(restartWay(true, true)).toBe('ask')
-    expect(restartWay(false, false)).toBe('tell')
-    expect(restartWay(false, true)).toBe('not-here')
+  it('asks a printer that can say no; an older one is told at home or by its owner, and not by anybody else from away', () => {
+    for (const viaLink of [true, false]) for (const owner of [true, false]) expect(hostWay(true, viaLink, owner)).toBe('ask')
+    expect(hostWay(false, false, false)).toBe('tell')
+    expect(hostWay(false, true, true)).toBe('tell')
+    expect(hostWay(false, true, false)).toBe('not-here')
     expect(restartPath(false)).toBe('/machine/reboot')
     expect(restartPath(true)).toBe('/muon-link/restart')
   })
@@ -39,6 +39,16 @@ describe('restarting the whole printer', () => {
     for (const data of [undefined, null, '', 'Bad Gateway', [], { detail: 'Not Found' }, { error: { message: 'x' } }]) {
       expect(restartOutcome(502, data)).toEqual({ kind: 'refused', reason: 'unknown', message: NOT_NOW })
     }
+  })
+
+  it("takes only the printer's own word for its owner", async () => {
+    const answers = (status: number) => ({ get: vi.fn().mockResolvedValue({ status, data: { entry: 'open', role: 'owner' } }) })
+    expect(await namedOwner(answers(200))).toBe(true)
+    for (const status of [401, 403, 404, 500, 503]) expect(await namedOwner(answers(status)), String(status)).toBe(false)
+    expect(await namedOwner({ get: vi.fn().mockRejectedValue(new Error('Network Error')) })).toBe(false)
+    const { get } = answers(200)
+    await namedOwner({ get })
+    expect(get.mock.calls[0][0]).toBe('/muon-link/pairing')
   })
 
   it('sends one request without a body, waits for the slow look, and never repeats it', async () => {

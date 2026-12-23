@@ -14,8 +14,9 @@ type Fake = Record<string, any>
 const fake = (page: Page, set: (s: Fake) => void) => page.evaluate(`(${set})(window.__e2ePair)`)
 const restarts = (page: Page) => page.evaluate(() => (window as any).__e2ePair.restarts ?? [])
 
-async function openSystem (page: Page, before: Fake) {
-  await useNearbyPrinters(page, MAPLE, { advertise: true, ownerOnly: 'after-160' })
+/** `owner`: this device is the printer's owner's, so muon-link refuses it nothing. */
+async function openSystem (page: Page, before: Fake, owner = false) {
+  await useNearbyPrinters(page, MAPLE, { advertise: true, ...(owner ? {} : { ownerOnly: 'after-160' as const }) })
   await page.addInitScript(before => { Object.assign((window as any).__e2ePair, before) }, before)
   await page.goto('/')
   await ready(page)
@@ -48,9 +49,19 @@ test('over Bluetooth the printer is asked through muon-link, and its refusal is 
   await expect(run).toContainText('Usually 1 to 2 minutes')
 })
 
-test('a printer that is too old to be asked says where it can be restarted, and nothing is sent', async ({ page }) => {
+test('a printer that is too old to be asked says where it can be done, and nothing is sent', async ({ page }) => {
   await openSystem(page, { level: 0 })
-  await expect(page.getByTestId('system-refused-computer')).toContainText('At the printer or on its Wi-Fi')
-  await expect(page.getByTestId('system-reboot')).toBeDisabled()
+  for (const [row, button] of [['computer', 'system-reboot'], ['shutdown', 'system-shutdown']]) {
+    await expect(page.getByTestId(`system-refused-${row}`)).toHaveText('At the printer or on its Wi-Fi')
+    await expect(page.getByTestId(button)).toBeDisabled()
+  }
   expect(await restarts(page)).toEqual([])
+})
+
+test("on such a printer its owner's device keeps both, because the printer names it as the owner's", async ({ page }) => {
+  await openSystem(page, { level: 0 }, true)
+  await expect(page.getByTestId('system-reboot')).toBeEnabled({ timeout: 20_000 })
+  await expect(page.getByTestId('system-shutdown')).toBeEnabled()
+  await expect(page.getByTestId('system-refused-computer')).toHaveCount(0)
+  expect(await restarts(page), 'nothing is sent before it is asked for').toEqual([])
 })

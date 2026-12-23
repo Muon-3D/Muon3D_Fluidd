@@ -613,7 +613,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Mixins } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
 import { entryAt } from '@/store/config/entry-at'
 import ServicesMixin from '@/mixins/services'
@@ -644,8 +644,8 @@ import {
 } from '@/services/system/restart'
 import {
   COOLING_AGAIN_MS, NOT_BACK_AFTER_S, NOT_HERE, NOT_STARTED_AFTER_S, RESTART_COMPONENT, RESTART_WORDS, askForRestart,
-  askForShutdown, restartWay,
-  type RestartWay
+  askForShutdown, hostWay, namedOwner,
+  type HostWay
 } from '@/services/system/printer-restart'
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { HOT_C } from '@/services/updates/policy'
@@ -758,8 +758,25 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return this.$store.getters['server/componentSupport'](RESTART_COMPONENT) as boolean
   }
 
-  get restartWay (): RestartWay {
-    return restartWay(this.checksItself, this.viaLink)
+  /** The printer has named this very session as its owner's. */
+  ownerHere = false
+
+  get hostWay (): HostWay {
+    return hostWay(this.checksItself, this.viaLink, this.ownerHere)
+  }
+
+  /** Which connection this is. Another one, or a new one, is asked again. */
+  get hostConnection (): string | null {
+    if (!this.socketConnected || !this.viaLink) return null
+    return `${this.$store.state.config.apiUrl}|${cloudState.activePrinterId ?? ''}|${this.checksItself}`
+  }
+
+  @Watch('hostConnection', { immediate: true })
+  async onHostConnection (connection: string | null) {
+    this.ownerHere = false
+    if (!connection || this.checksItself) return
+    const owner = await namedOwner(this.$httpClient)
+    if (this.hostConnection === connection) this.ownerHere = owner
   }
 
   get updatesTo (): string {
@@ -792,7 +809,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   refusal (id: RestartRowId): string | null {
-    if (id === 'computer' && this.restartWay === 'not-here') return NOT_HERE
+    if ((id === 'computer' || id === 'shutdown') && this.hostWay === 'not-here') return NOT_HERE
     if (id === 'computer' || id === 'shutdown') return hostRefusal(this.printerPrinting, this.printerPaused)
     return null
   }
@@ -853,7 +870,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const say = (phase: RowRun['phase'], title: string, line: string) => {
       this.$set(this.runs, 'computer', { phase, title, line, startedAt: Date.now() })
     }
-    if (this.restartWay === 'ask') {
+    if (this.hostWay === 'ask') {
       say('running', RESTART_WORDS.asking, '')
       const answer = await askForRestart(this.viaLink, this.$httpClient)
       if (answer.kind === 'refused') return say('failed', RESTART_WORDS.refused, answer.message)

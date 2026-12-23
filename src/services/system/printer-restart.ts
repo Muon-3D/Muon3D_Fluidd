@@ -8,7 +8,9 @@
  * `server.info`, which every page reads over every route. An older one:
  *   - reached over plain HTTP at home: `machine.reboot`, as before;
  *   - reached through muon-link (Bluetooth, the relay, the encrypted local
- *     route): there is no way to ask it, and the row says where there is one.
+ *     route): it takes `machine.reboot` and `machine.shutdown` from its owner's
+ *     devices alone. A session it names as one keeps the buttons; for anybody
+ *     else the row says where it can be done.
  *
  * Contract (Moonraker components/muon_restart.py, MuonOS system_routes.py,
  * muon-link docs/NETWORK_ROUTES.md):
@@ -27,15 +29,16 @@ export const ASK_TIMEOUT_MS = 70_000
 
 export const restartPath = (viaLink: boolean): string => (viaLink ? LINK_RESTART_PATH : RESTART_PATH)
 
-/** How the printer can be restarted from this page: asked, told as before, or not from here. */
-export type RestartWay = 'ask' | 'tell' | 'not-here'
+/** How the printer can be restarted or switched off from this page: asked, told as before, or not from here. */
+export type HostWay = 'ask' | 'tell' | 'not-here'
 
-export function restartWay (supported: boolean, viaLink: boolean): RestartWay {
+/** The one rule for both rows. `owner`: the printer itself has named this session as its owner's (`namedOwner`). */
+export function hostWay (supported: boolean, viaLink: boolean, owner: boolean): HostWay {
   if (supported) return 'ask'
-  return viaLink ? 'not-here' : 'tell'
+  return !viaLink || owner ? 'tell' : 'not-here'
 }
 
-export const NOT_HERE = "At the printer or on its Wi-Fi. This printer's version can't be restarted from here yet."
+export const NOT_HERE = 'At the printer or on its Wi-Fi'
 
 export type RestartAnswer =
   | { kind: 'restarting' }
@@ -69,12 +72,30 @@ export function restartOutcome (status: number, data: unknown): RestartAnswer {
   return { kind: 'refused', reason, message: own || SENTENCES[reason] || NOT_NOW }
 }
 
+/** muon-link answers this read to an owner's device and refuses it to every other role, in every version. */
+export const OWNERS_READ = '/muon-link/pairing'
+
+/**
+ * Whether the printer itself takes this session for its owner's. Only its own
+ * answer counts: the accounts service calls a linked owner an operator, and
+ * what a page remembers may be old. No answer is a no.
+ */
+export async function namedOwner (http: Pick<Http, 'get'>): Promise<boolean> {
+  try {
+    const r = await http.get(OWNERS_READ, { validateStatus: () => true, timeout: 10_000 })
+    return r.status === 200
+  } catch {
+    return false
+  }
+}
+
 interface Http {
+  get: (url: string, config?: Record<string, unknown>) => Promise<{ status: number, data: unknown }>
   post: (url: string, data?: unknown, config?: Record<string, unknown>) => Promise<{ status: number, data: unknown }>
 }
 
 /** One request, never repeated by itself: it happens when a person asks, once. */
-async function ask (path: string, http: Http): Promise<RestartAnswer> {
+async function ask (path: string, http: Pick<Http, 'post'>): Promise<RestartAnswer> {
   try {
     const r = await http.post(path, undefined, { validateStatus: () => true, timeout: ASK_TIMEOUT_MS })
     return restartOutcome(r.status, r.data)
@@ -83,8 +104,8 @@ async function ask (path: string, http: Http): Promise<RestartAnswer> {
   }
 }
 
-export const askForRestart = (viaLink: boolean, http: Http): Promise<RestartAnswer> => ask(restartPath(viaLink), http)
-export const askForShutdown = (http: Http): Promise<RestartAnswer> => ask(SHUTDOWN_PATH, http)
+export const askForRestart = (viaLink: boolean, http: Pick<Http, 'post'>): Promise<RestartAnswer> => ask(restartPath(viaLink), http)
+export const askForShutdown = (http: Pick<Http, 'post'>): Promise<RestartAnswer> => ask(SHUTDOWN_PATH, http)
 
 /** The hot end was cool enough for Control and not yet for the printer, which knows its heat sink: ask again after this. */
 export const COOLING_AGAIN_MS = 20_000
