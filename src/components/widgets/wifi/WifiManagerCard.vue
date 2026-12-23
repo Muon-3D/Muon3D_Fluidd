@@ -133,7 +133,7 @@
                 {{ currentName || 'Connected to Wi-Fi' }}
               </div>
               <div
-                v-if="!currentName"
+                v-if="!currentName && current !== null"
                 class="stile__note"
                 data-tid="wifi-unnamed"
               >

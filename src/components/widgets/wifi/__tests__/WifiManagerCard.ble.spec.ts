@@ -179,6 +179,18 @@ describe('the Wi-Fi card over Bluetooth', () => {
       expect(wrapper.find('[data-tid=wifi-disconnect]').exists()).toBe(false)
     })
 
+    it('does not say that a name is kept back before the printer has listed its networks', async () => {
+      network = { wlan0: { ip_addresses: [{ family: 'ipv4', address: '192.0.2.7' }] } }
+      scan = never
+      saved = never
+      const wrapper = await open()
+      expect(wrapper.find('[data-tid=wifi-connected-name]').text()).toBe('Connected to Wi-Fi')
+      expect(wrapper.find('[data-tid=wifi-unnamed]').exists()).toBe(false)
+      // Nor when that read is lost.
+      await vi.advanceTimersByTimeAsync(46_000)
+      expect(wrapper.find('[data-tid=wifi-unnamed]').exists()).toBe(false)
+    })
+
     it('an address the printer had on the network this page took it off does not keep it "connected"', async () => {
       network = { wlan0: { ip_addresses: [{ family: 'ipv4', address: '192.0.2.7' }] } }
       scan = json([net('Office net', true), net('Guest net')])

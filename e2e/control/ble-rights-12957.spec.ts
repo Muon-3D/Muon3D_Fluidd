@@ -50,6 +50,8 @@ const connects = async (page: Page) => (await pairEvents(page)).filter(e => e.st
 test('a printer that does not know its level yet: checking, then every right, on the same connection', async ({ page }) => {
   const printer = await openMaple(page, { level: 'starting' })
   await go(page, `${printer}/jobs`)
+  await expect(page.getByTestId('jobs-readonly')).toContainText(CHECKING)
+  await expect(page.getByTestId('jobs-readonly')).not.toContainText("isn't taking commands")
   await go(page, `${printer}/control`)
   const locked = page.getByText(CHECKING)
   await expect(locked.first()).toBeVisible({ timeout: 30_000 })

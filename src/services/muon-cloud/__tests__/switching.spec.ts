@@ -20,6 +20,7 @@ vi.mock('../discovery', () => ({ pageReach: vi.fn(async () => 'reached'), isOwnH
 vi.mock('@/services/managed-session/httpTransportBinding', () => ({ bindHttpClientToPrinterTransport: vi.fn(() => () => {}) }))
 const ble = vi.hoisted(() => ({
   wantsBluetoothFor: vi.fn<[string], boolean>(() => false),
+  bluetoothLinkUp: vi.fn<[string], boolean>(() => false),
   releaseBluetoothLink: vi.fn<[string], Promise<void>>(async () => {}),
   closeBackgroundBluetooth: vi.fn(async () => {}),
   leaveBluetoothRoute: vi.fn(),
@@ -91,6 +92,18 @@ describe('asking a printer ends when the person leaves it', () => {
     await quiet(maple)
     await vi.advanceTimersByTimeAsync(REMOTE_OPEN_TIMEOUT_MS)
     await opening
+  })
+
+  it.each([
+    ['the link is up: it may be starting', true, /is connected over Bluetooth, but hasn't answered/],
+    ['the link never came up: it is not called connected', false, /didn't open over Bluetooth/]
+  ])('gives up after the time limit and says the truth when %s', async (_, up, words) => {
+    ble.bluetoothLinkUp.mockReturnValue(up)
+    cloud.borrowCloudPrinter.mockResolvedValue({ ...transport(), fetch: vi.fn(() => new Promise(() => {})) })
+    const opening = activateCloudPrinter('maple').catch(e => e)
+    await vi.advanceTimersByTimeAsync(REMOTE_OPEN_TIMEOUT_MS + 100)
+    expect((await opening).message).toMatch(words)
+    ble.bluetoothLinkUp.mockReturnValue(false)
   })
 
   it('by opening another printer, while this one still waits its turn', async () => {

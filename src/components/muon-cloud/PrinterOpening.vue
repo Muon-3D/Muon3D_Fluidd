@@ -192,6 +192,7 @@ import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
+import { bluetoothLinkUp } from '@/services/muon-ble/link'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
 import { openChosen, openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
 
@@ -212,7 +213,7 @@ export default class PrinterOpening extends Vue {
   /** Connected, and the printer has not answered yet: it may still be starting (KAN-12957). */
   get checking (): boolean {
     const target = resolveSlug(this.slug)
-    return target?.kind === 'cloud' && activationState.checking === target.printerId
+    return target?.kind === 'cloud' && activationState.checking === target.printerId && bluetoothLinkUp(target.printerId)
   }
 
   get presence (): CloudPresence {
