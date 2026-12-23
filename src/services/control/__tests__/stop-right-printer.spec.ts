@@ -420,6 +420,25 @@ describe('a locked printer', () => {
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
   })
 
+  it('asks again with a renewed sign-in when the first is refused', async () => {
+    onLocal('hazel', HAZEL)
+    w.locked = 401
+    const { httpClientActions } = await import('@/api/httpClientActions') as unknown as { httpClientActions: Record<string, unknown> }
+    const was = { get: httpClientActions.get, defaults: Object.getOwnPropertyDescriptor(httpClientActions, 'defaults')! }
+    Object.defineProperty(httpClientActions, 'defaults', { configurable: true, get: () => ({ baseURL: w.baseURL, headers: { common: { Authorization: 'Bearer test' } } }) })
+    const get = vi.fn(async (_url: string, options: { urgent: boolean }) => options.urgent
+      ? { status: 401 }
+      : { status: 200, data: { result: { endpoint_id: 'hazel' } } })
+    httpClientActions.get = get
+    let who: unknown = null
+    stopRoutes.whoIsAt(HAZEL, 'hazel').then(found => { who = found })
+    await run(100)
+    expect(who).toEqual({ who: 'this' })
+    expect(get).toHaveBeenCalledTimes(2)
+    httpClientActions.get = was.get
+    Object.defineProperty(httpClientActions, 'defaults', was.defaults)
+  })
+
   it('is asked with the sign-in the stop carries, and so can say who it is', async () => {
     onLocal('hazel', HAZEL)
     const get = vi.fn(async () => ({ status: 200, data: { result: { endpoint_id: 'hazel' } } }))

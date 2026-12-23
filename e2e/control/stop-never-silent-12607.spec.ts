@@ -26,9 +26,18 @@ async function httpStop (page: Page, answer: (route: Route) => Promise<void>) {
 
 const taken = (route: Route) => route.fulfill({ json: { result: 'ok' }, headers: CORS })
 
-async function openStored (page: Page, open: (path: string) => Promise<void>): Promise<PrinterHandle> {
+/** The mock as an ordinary Muon: it says who it is, over the socket and at its address. */
+const IDENTITY = { name: 'Boxwood', display: 'Boxwood', derived_name: 'boxwood', suffix: '367a', endpoint_id: 'b0c5'.repeat(16) }
+
+/** `says: false` is an older printer, which has no way to say who it is. */
+async function openStored (page: Page, open: (path: string) => Promise<void>, says = true): Promise<PrinterHandle> {
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   printer.state.answers['printer.emergency_stop'] = 'ok'
+  if (says) printer.state.answers['server.muon.identity'] = IDENTITY
+  else printer.state.failOn['server.muon.identity'] = 'Method not found'
+  await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => says
+    ? route.fulfill({ json: { ...IDENTITY, result: IDENTITY }, headers: CORS })
+    : route.fulfill({ status: 404, json: {}, headers: CORS }))
   await open('/')
   await page.evaluate(async () => {
     const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
@@ -53,6 +62,18 @@ test('the socket is cut: one press stops the printer over HTTP, with no question
   expect(printer.called('printer.emergency_stop')).toHaveLength(0)
   // The mock's address is plain http and never got a sign-in: it gets none now.
   for (const headers of stops) expect(headers.authorization).toBeUndefined()
+})
+
+test('an older printer that cannot say who it is: the stop goes, and is not called confirmed', async ({ page, open }) => {
+  const printer = await openStored(page, open, false)
+  const stops = await httpStop(page, taken)
+  await printer.offline()
+  await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
+
+  await stopButton(page).click()
+  await expect.poll(() => stops.length, { timeout: 4000 }).toBeGreaterThan(0)
+  await expect(notice(page)).toContainText('NOT confirmed: sent to', { timeout: 5000 })
+  await expect(notice(page)).toContainText("Stop it on the printer's screen, or unplug it.")
 })
 
 test('nothing answers: Control says the stop is not confirmed, and Try again works', async ({ page, open }) => {

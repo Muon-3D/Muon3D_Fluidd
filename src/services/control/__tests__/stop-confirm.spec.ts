@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import {
-  CANCEL_AFTER_MS, askWhoTheSocketIs, dismissStop, openPrinter, sendStop, stopState, useStopRoutes,
+  CANCEL_AFTER_MS, askWhoTheSocketIs, dismissStop, forgetSocket, openPrinter, sendStop, stopState, useStopRoutes,
   type StopRoutes, type StopWay
 } from '../emergency-stop'
+import { noteOpenStarted } from '@/services/printer-pages/generation'
 
 // When a stop counts as confirmed: the living socket's own answer, unless it says it is another printer or can no longer
 // say who it is; from an address, only once the address says in that press which printer it is.
@@ -110,21 +111,63 @@ describe('over the living socket', () => {
     await expect(press()).resolves.toBe('stopped')
   })
 
-  it('stopped for a printer that cannot say who it is, without waiting for an address that says nothing', async () => {
+  it('a saved printer, first connection to an address where the device cannot say: not confirmed, and the others go on', async () => {
     await connect()
-    whoIsAt.mockReturnValue(new Promise(() => {}))
-    const outcome = press()
-    await run(0)
-    expect(stopState.phase).toBe('stopped')
-    await expect(outcome).resolves.toBe('stopped')
+    press()
     expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
+    await run(1500)
+    expect(byKey).toHaveBeenCalled()
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', printerName: 'Hazel', sentTo: at.slice(7) })
   })
 
-  it('a saved printer, first connection to an address where the device cannot say: its answer counts', async () => {
-    // The page shows that device under the saved name. Nothing has said it is another one.
+  it('waits for a socket that has not said yet, so a press right after it opens is not a false alarm', async () => {
+    socketActions.serverMuonIdentity.mockReturnValue(new Promise(resolve => setTimeout(() => resolve({ endpoint_id: 'hazel' }), 800)))
+    askWhoTheSocketIs(at)
+    press()
+    const phases = new Set<string>()
+    for (let i = 0; i < 20; i++) { await run(50); phases.add(stopState.phase) }
+    expect([...phases]).toEqual(['sending', 'stopped'])
+  })
+
+  it('asks again when the question was refused before the sign-in, at the latest when a stop needs it', async () => {
     await connect()
+    socketActions.serverMuonIdentity.mockResolvedValue({ endpoint_id: 'hazel' })
     await expect(press()).resolves.toBe('stopped')
-    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'Hazel' })
+    // Opened again, refused while the sign-in was renewed, then answered.
+    forgetSocket()
+    await connect()
+    socketActions.serverMuonIdentity.mockResolvedValue({ endpoint_id: 'hazel' })
+    await expect(press()).resolves.toBe('stopped')
+  })
+
+  it('asks after every identified connection, and forgets when the socket closes', async () => {
+    await connect('hazel')
+    forgetSocket()
+    socketActions.serverMuonIdentity.mockResolvedValue(undefined)
+    press()
+    await run(1500)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+    socketActions.serverMuonIdentity.mockClear()
+    const actions = (await import('@/store/socket/actions')).actions as unknown as Record<string, (context: unknown, payload: unknown) => void>
+    actions.onConnectionId({ commit: vi.fn(), rootState: { config: { apiUrl: at } } }, { connection_id: 1 })
+    expect(socketActions.serverMuonIdentity).toHaveBeenCalledOnce()
+  })
+
+  it('a printer opened anew is not held to what the address said before', async () => {
+    id = null
+    await connect('hazel')
+    noteOpenStarted()
+    await connect('oak')
+    await expect(press()).resolves.toBe('stopped')
+  })
+
+  it('with no id of its own, a cut socket is stopped at the address that says what the socket said', async () => {
+    id = null
+    await connect('hazel')
+    noSocket()
+    whoIsAt.mockResolvedValue({ who: 'this' })
+    await expect(press()).resolves.toBe('stopped')
+    expect(whoIsAt).toHaveBeenCalledWith(at, 'hazel')
   })
 
   it('stopped on a page with no id of its own, as the page a printer serves itself', async () => {
