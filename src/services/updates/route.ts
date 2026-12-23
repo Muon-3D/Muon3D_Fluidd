@@ -73,7 +73,9 @@ export type NotOfferedWhy = 'version' | 'way'
 /** One plain line for what is not offered. Never says the printer is up to date. */
 export function notOfferedLine (route: UpdateRoute, why: NotOfferedWhy, printer: string): string {
   const { name, verb } = WHAT[route]
-  if (why === 'way') return `${name} can't be changed over this connection. Do it at the printer or on its Wi-Fi.`
+  // Only WebTransport has a route that never will: the person is on the printer's Wi-Fi already, and what works is
+  // the printer itself or Control opened at its own address.
+  if (why === 'way') return `${name} can't be changed over this connection. Do it at the printer, or open Control at its own address.`
   return `${name} ${verb} a newer version on ${printer}.`
 }
 

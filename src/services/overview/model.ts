@@ -12,11 +12,17 @@ export interface HeaterTile {
 /** Within this many °C of its target a heater is at temperature: the deadband that keeps sensor noise from flickering Heating/Cooling (KAN-9460). */
 export const HEATER_DEADBAND_C = 2
 
-export function heaterTile (temperature: number, target: number, ambient = 22): HeaterTile {
+/**
+ * The same, while a print runs (KAN-2499): the part fan or a new layer's target takes a nozzle a few degrees off
+ * for a moment, which is not the printer heating up again.
+ */
+export const HEATER_PRINTING_DEADBAND_C = 8
+
+export function heaterTile (temperature: number, target: number, ambient = 22, printing = false): HeaterTile {
   if (!Number.isFinite(temperature) || !Number.isFinite(target)) return { temperature, target, status: 'unknown', progress: 0 }
   if (!target) return { temperature, target: 0, status: 'off', progress: 0 }
   const progress = Math.min(1, Math.max(0, (temperature - ambient) / Math.max(1, target - ambient)))
-  if (Math.abs(temperature - target) <= HEATER_DEADBAND_C) return { temperature, target, status: 'at temperature', progress: 1 }
+  if (Math.abs(temperature - target) <= (printing ? HEATER_PRINTING_DEADBAND_C : HEATER_DEADBAND_C)) return { temperature, target, status: 'at temperature', progress: 1 }
   return { temperature, target, status: temperature < target ? 'heating' : 'cooling', progress }
 }
 

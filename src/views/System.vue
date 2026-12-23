@@ -619,6 +619,7 @@ import { entryAt } from '@/store/config/entry-at'
 import ServicesMixin from '@/mixins/services'
 import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
+import { EventBus } from '@/eventBus'
 import type { Device } from '@/store/power/types'
 import type { MCU, Heater } from '@/store/printer/types'
 import type { ServiceInfo, SystemInfo } from '@/store/server/types'
@@ -639,7 +640,7 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug, isActiveSlug } from '@/services/printer-pages'
 import {
-  AT_PRINTER_LINE, restartLayout, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took,
+  restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took,
   type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import {
@@ -648,6 +649,7 @@ import {
   type HostWay
 } from '@/services/system/printer-restart'
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
+import { updateWayOf } from '@/services/updates/route'
 import { HOT_C } from '@/services/updates/policy'
 import { EventBus } from '@/eventBus'
 
@@ -870,14 +872,33 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   refusal (id: RestartRowId): string | null {
-    if ((id === 'computer' || id === 'shutdown') && this.hostWay === 'not-here') return AT_PRINTER_LINE
-    if (id === 'computer' || id === 'shutdown') return hostRefusal(this.printerPrinting, this.printerPaused)
+    if (id === 'computer' || id === 'shutdown') {
+      if (this.hostWay === 'not-here' || this.hostRefusedHere) return atPrinterLine(updateWayOf(this.$store.state.config.apiUrl))
+      return hostRefusal(this.printerPrinting, this.printerPaused)
+    }
     return null
   }
 
-  /** A printer from before KAN-13065 refused it over this connection after all: say where it can be done. */
+  /** The way this page reaches the printer, and which printer: a refusal is kept for that pair. */
+  get connectionKey (): string {
+    return hostConnectionKey(this.$store.state.config.apiUrl, cloudState.activePrinterId, remoteRouteLabel(cloudState.activePrinterId))
+  }
+
+  /** The route changed (Bluetooth to Muon3D, or another printer): a refusal on the old one is forgotten. */
+  @Watch('connectionKey', { immediate: true })
+  onConnectionKey (key: string) {
+    syncHostRefusal(key)
+  }
+
+  /** The printer said no to a restart or shut down over this connection: say where it can be done. */
+  get hostRefusedHere (): boolean {
+    return hostPower.refusedOn === this.connectionKey
+  }
+
+  /** Over Bluetooth, Muon3D or WebTransport the printer decides who may restart its computer. Its refusal ends the progress line and says where. */
   onHostRefused (id: 'computer' | 'shutdown', error: { code?: number }) {
     if (!isRefusal(error) || !this.viaLink) return
+    markHostRefused(this.connectionKey)
     this.ownerHere = false
     this.untrack(id)
     this.$delete(this.runs, id)

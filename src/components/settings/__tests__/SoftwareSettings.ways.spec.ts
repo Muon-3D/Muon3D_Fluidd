@@ -157,4 +157,14 @@ describe('Updates on the printer\'s own address', () => {
     expect(http.get.mock.calls.map(c => c[0]).sort()).toEqual(['/server/aux/update/auto_install', '/server/aux/update/presence'])
     wrapper.destroy()
   })
+  it('a refused knob setting does not say only the printer\'s screen can change it: its owner can', async () => {
+    const { wrapper, http } = mount('http://hazel.local', ['/server/aux/update/auto_install', '/server/aux/update/presence'], NO_ROUTE)
+    await flush()
+    http.post.mockResolvedValue({ status: 403, data: {} })
+    await (wrapper.vm as any).setFlag('presence', true)
+    const note = (wrapper.vm as any).policyNote as string
+    expect(note).toBe("The printer didn't take that change from this connection. Its owner can change it, or it can be changed at the printer's screen.")
+    expect(note).not.toMatch(/only lets its own screen/)
+    wrapper.destroy()
+  })
 })

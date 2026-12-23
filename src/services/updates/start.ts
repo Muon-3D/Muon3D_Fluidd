@@ -16,11 +16,41 @@ export type StartResult =
 
 type Post = (url: string, body: unknown, config: { validateStatus: () => boolean }) => Promise<{ status: number, data?: unknown, notOffered?: { line: string } }>
 
+/** What the printer's own codes mean, in a sentence. No code is ever shown as it is. */
+const CODE_TEXT: Record<string, string> = {
+  aux_unavailable: "The printer's update service isn't available just now. Nothing was changed. Try again in a minute.",
+  aux_timeout: 'The printer took too long to answer. Nothing was changed. Try again.',
+  password_required: 'The printer asks for its connection password first. Enter it, then try again.',
+  forbidden: "This connection isn't paired as a user of the printer, so it can't start an update.",
+  viewer_read_only: 'This connection can watch the printer but not start an update.',
+  path_disabled: "The printer's owner has turned off updates over this connection.",
+  reauth_required: 'The printer wants you to sign in again before it starts an update.',
+  permission_restricted: "This printer isn't letting this browser start an update."
+}
+/** For a code this list does not know. */
+const GENERAL_TEXT = "The printer couldn't start the update. Nothing was changed. Try again."
+
+/** A raw code: one lowercase word with underscores or digits, as the printer names a fault. */
+const isCode = (text: string): boolean => /^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*$/.test(text)
+
+function plain (text: string): string {
+  const known = CODE_TEXT[text]
+  if (known) return known
+  return isCode(text) ? GENERAL_TEXT : text
+}
+
+/** The printer's reason in plain words, or '' when it gave none. A message that is already a sentence is kept. */
 function messageOf (data: unknown): string {
-  const body = (data && typeof data === 'object' && 'error' in data ? (data as { error: unknown }).error : data) as { message?: unknown, detail?: unknown } | string | null | undefined
-  if (typeof body === 'string') return body
-  const text = body && typeof body === 'object' ? (body.message ?? body.detail) : undefined
-  return typeof text === 'string' ? text : ''
+  const body = (data && typeof data === 'object' && 'error' in data ? (data as { error: unknown }).error : data) as { message?: unknown, detail?: unknown, code?: unknown } | string | null | undefined
+  if (typeof body === 'string') return plain(body)
+  if (!body || typeof body !== 'object') return ''
+  const detail = body.detail && typeof body.detail === 'object' ? body.detail as { code?: unknown, message?: unknown } : null
+  const code = [body.code, detail?.code].find((c): c is string => typeof c === 'string' && c in CODE_TEXT)
+  if (code) return CODE_TEXT[code]
+  const text = body.message ?? (detail ? detail.message : body.detail)
+  if (typeof text === 'string') return plain(text)
+  const raw = body.code ?? detail?.code
+  return typeof raw === 'string' && raw ? GENERAL_TEXT : ''
 }
 
 /** The knob challenge the printer opened, or null when this answer is not one. */
@@ -46,7 +76,7 @@ export async function startInstall (post: Post, challengeId?: string): Promise<S
   try {
     r = await post(START_PATH, challengeId ? { challenge_id: challengeId } : {}, { validateStatus: () => true })
   } catch {
-    return { kind: 'refused', message: "The printer didn't answer, so nothing was started. Try again.", status: 0 }
+    return { kind: 'refused', message: 'No answer. Look at the printer.', status: 0 }
   }
   // This printer version or way has no install route: say so. The socket call is for the printer's own address only.
   if (r.notOffered) return { kind: 'refused', message: r.notOffered.line, status: r.status }
