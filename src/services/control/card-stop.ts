@@ -14,12 +14,24 @@ import { markStopped, openPrinter, sendStop, stopMarks, stopName, type StopTarge
 
 type Store = Parameters<typeof openPrinter>[0]
 
-/** A menu just opened takes no press of a pointer this long: the second click of a double click is no stop. */
-export const MENU_ARM_MS = 500
+/** The second click of a double click on a menu's button comes this soon, and this near, after the first. */
+export const DOUBLE_CLICK_MS = 500
+export const DOUBLE_CLICK_PX = 10
 
-/** A click or tap that soon after the menu opened. Never a key: a keyboard's click has no pointer (detail 0). */
-export function pressedTooSoon (event: MouseEvent | undefined, openedAt: number): boolean {
-  return !!event?.detail && Date.now() - openedAt < MENU_ARM_MS
+/** The press that opened a menu. Null when a key opened it. */
+export type OpeningPress = { at: number, x: number, y: number } | null
+
+export function openingPress (event: MouseEvent): OpeningPress {
+  return event.detail ? { at: Date.now(), x: event.clientX, y: event.clientY } : null
+}
+
+/**
+ * Whether a press on a menu's entry is the second click of the double click that opened it (KAN-12956): soon after,
+ * and where the first one was. Every other press is taken at once, and a key's always is (its click has detail 0).
+ */
+export function secondClick (event: MouseEvent, opened: OpeningPress): boolean {
+  return !!event.detail && !!opened && Date.now() - opened.at < DOUBLE_CLICK_MS &&
+    Math.hypot(event.clientX - opened.x, event.clientY - opened.y) <= DOUBLE_CLICK_PX
 }
 
 /** The press stays with the button it began on, though the page moves under it before it ends (KAN-12733). */

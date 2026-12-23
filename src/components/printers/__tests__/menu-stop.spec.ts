@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 import * as stop from '@/services/control/emergency-stop'
-import { pressCardStop, pressedTooSoon } from '@/services/control/card-stop'
+import { openingPress, pressCardStop, secondClick } from '@/services/control/card-stop'
 import LockedPrinterCard from '@/components/share/LockedPrinterCard.vue'
 import FoundList from '../FoundList.vue'
 import OfflineList from '../OfflineList.vue'
@@ -30,12 +30,17 @@ describe('every kind of card has the menu that ends in Emergency stop (KAN-12956
     wrapper.destroy()
   })
 
-  it('a click just after the menu opened is too soon; a key never is', () => {
-    const click = (detail: number) => ({ detail }) as MouseEvent
-    expect(pressedTooSoon(click(1), Date.now())).toBe(true)
-    expect(pressedTooSoon(click(2), Date.now())).toBe(true)
-    expect(pressedTooSoon(click(0), Date.now())).toBe(false)
-    expect(pressedTooSoon(click(1), Date.now() - 600)).toBe(false)
+  it('only the second click of a double click is dropped: soon after, and where the first was', () => {
+    const at = (detail: number, x: number, y: number) => ({ detail, clientX: x, clientY: y }) as MouseEvent
+    const opened = openingPress(at(1, 100, 100))
+    expect(secondClick(at(2, 100, 100), opened)).toBe(true)
+    expect(secondClick(at(1, 106, 94), opened)).toBe(true)
+    // Elsewhere, later, or by a key: taken at once.
+    expect(secondClick(at(1, 100, 160), opened)).toBe(false)
+    expect(secondClick(at(0, 100, 100), opened)).toBe(false)
+    expect(secondClick(at(1, 100, 100), { ...opened!, at: Date.now() - 600 })).toBe(false)
+    expect(openingPress(at(0, 0, 0))).toBeNull()
+    expect(secondClick(at(1, 0, 0), null)).toBe(false)
   })
 
   it('a failed press says so on its own card, though another printer was stopped after it; the next press clears it', async () => {

@@ -2,7 +2,6 @@
   <v-menu
     left
     offset-y
-    @input="onMenu"
   >
     <template #activator="{ on, attrs }">
       <button
@@ -10,13 +9,16 @@
         :class="[buttonClass, 'printer-more']"
         :aria-label="label || `Options for ${name}`"
         v-bind="attrs"
-        @click.stop
+        @click.stop="onOpener"
         v-on="on"
       >
         <frame-icon name="more" />
       </button>
     </template>
-    <v-list dense>
+    <v-list
+      dense
+      @click.capture.native="guard"
+    >
       <v-list-item
         v-for="a in actions"
         :key="a.id"
@@ -49,7 +51,6 @@
           data-action="estop"
           data-tid="menu-estop"
           draggable="true"
-          :aria-label="`Emergency stop ${name}`"
           @click="stop"
           @dragstart.native.stop.prevent
           @mousedown.native.stop
@@ -62,7 +63,9 @@
             />
           </v-list-item-icon>
           <v-list-item-content>
-            <v-list-item-title>Emergency stop</v-list-item-title>
+            <v-list-item-title class="menu-estop__title">
+              Emergency stop, {{ name }}
+            </v-list-item-title>
           </v-list-item-content>
         </v-list-item>
       </template>
@@ -74,7 +77,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
-import { holdPointer, pressCardStop, pressedTooSoon } from '@/services/control/card-stop'
+import { holdPointer, openingPress, pressCardStop, secondClick, type OpeningPress } from '@/services/control/card-stop'
 
 @Component({ components: { FrameIcon } })
 export default class TileActions extends Vue {
@@ -89,17 +92,22 @@ export default class TileActions extends Vue {
   /** The button's name, where "Options for" is taken by another menu of the same printer. */
   @Prop({ type: String, default: '' }) readonly label!: string
 
-  openedAt = 0
+  opened: OpeningPress = null
 
   hold = holdPointer
 
-  onMenu (open: boolean) {
-    if (open) this.openedAt = Date.now()
+  onOpener (event: MouseEvent) {
+    this.opened = openingPress(event)
   }
 
-  stop (event?: MouseEvent) {
-    // Too soon: the menu stays open, so nothing seems sent that was not.
-    if (pressedTooSoon(event, this.openedAt)) return event!.stopPropagation()
+  /** Before any entry hears it: the second click of a double click does nothing, and the menu stays open. */
+  guard (event: MouseEvent) {
+    if (!secondClick(event, this.opened)) return
+    event.stopPropagation()
+    event.preventDefault()
+  }
+
+  stop () {
     if (this.entry) return pressCardStop(this.entry, this.name, this.$store)
   }
 }
@@ -123,6 +131,9 @@ export default class TileActions extends Vue {
     background: var(--m3d-estop, #e0241f);
     color: #fff !important;
     font-weight: 700;
+
+    // The printer's name is read whole.
+    .menu-estop__title { white-space: normal; }
 
     .v-list-item__title,
     .v-list-item__icon,

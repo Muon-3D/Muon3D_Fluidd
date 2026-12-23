@@ -121,7 +121,7 @@ export default class OfflineList extends Vue {
   }
 
   // Narrow: the name must be read, so what became of a stop goes under ⋯ (KAN-12956).
-  @media (max-width: 799px) {
+  @media (max-width: 1099px) {
     .rows--dim .row > .tone-pill,
     .rows--dim .row__icon { display: none; }
     .row__end { flex-direction: column; gap: 2px; }

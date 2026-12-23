@@ -38,6 +38,7 @@
         <div
           v-if="!panel.connection"
           class="v-list"
+          @click.capture="guard"
         >
           <template v-for="(row, index) in panel.rows">
             <div
@@ -65,13 +66,13 @@
                 :aria-expanded="row.id === 'connection' ? (connectionOpen ? 'true' : 'false') : undefined"
                 :aria-controls="row.id === 'connection' && connectionOpen ? connectionMenuId : undefined"
                 :aria-keyshortcuts="shortcut(row)"
+                :draggable="row.id === 'estop' ? 'true' : undefined"
                 @pointerenter="row.id === 'connection' && hoverConnection($event)"
                 @pointerleave="row.id === 'connection' && leaveConnection()"
-                :draggable="row.id === 'estop' ? 'true' : undefined"
                 @dragstart.stop.prevent
                 @mousedown.stop
                 @pointerdown="row.id === 'estop' && hold($event)"
-                @click="activate(row, $event)"
+                @click="activate(row)"
               >
                 <frame-icon :name="row.icon" />
                 <span class="home-card-menu__label">{{ label(row) }}</span>
@@ -109,7 +110,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { holdPointer, MENU_ARM_MS, pressedTooSoon } from '@/services/control/card-stop'
+import { holdPointer, openingPress, secondClick, type OpeningPress } from '@/services/control/card-stop'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import ConnectionSubmenu from '@/components/connection/ConnectionSubmenu.vue'
 import type { ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
@@ -182,7 +183,6 @@ export default class HomeCardMenu extends Vue {
   }
 
   beforeDestroy () {
-    if (this.shower !== null) clearTimeout(this.shower)
     this.cancelHoverClose()
     window.removeEventListener('resize', this.onResize)
     this.bindOpener(undefined, this.opener)
@@ -251,17 +251,15 @@ export default class HomeCardMenu extends Vue {
   onValue (open: boolean) {
     this.updateOpener()
     if (open) {
-      this.openedAt = Date.now()
       this.onResize()
       window.addEventListener('resize', this.onResize)
       document.addEventListener('click', this.onOutsideClick)
       this.$nextTick(() => {
-        if (this.value) this.focusAt(this.focusLast ? -1 : 0)
+        if (this.value) this.focusAt(this.focusLast ? -1 : 0, false, { preventScroll: true })
         this.focusLast = false
-        this.shower = setTimeout(this.showLast, MENU_ARM_MS)
+        if (this.value) this.showLast()
       })
     } else {
-      if (this.shower !== null) clearTimeout(this.shower)
       this.cancelHoverClose()
       this.connectionPinned = this.connectionOpen = false
       window.removeEventListener('resize', this.onResize)
@@ -277,7 +275,8 @@ export default class HomeCardMenu extends Vue {
     }
   }
 
-  onOpenerClick () {
+  onOpenerClick (event: MouseEvent) {
+    this.opened = openingPress(event)
     this.$emit('input', !this.value)
   }
 
@@ -289,6 +288,7 @@ export default class HomeCardMenu extends Vue {
     }
     if (!['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) return
     event.preventDefault()
+    this.opened = null
     this.focusLast = event.key === 'ArrowUp'
     if (this.value) {
       this.focusAt(this.focusLast ? -1 : 0)
@@ -298,9 +298,9 @@ export default class HomeCardMenu extends Vue {
     }
   }
 
-  focusAt (index: number, connection = false) {
+  focusAt (index: number, connection = false, options?: FocusOptions) {
     const buttons = connection ? this.connectionButtons() : this.menuButtons()
-    buttons[(index + buttons.length) % buttons.length]?.focus()
+    buttons[(index + buttons.length) % buttons.length]?.focus(options)
   }
 
   close () {
@@ -317,7 +317,8 @@ export default class HomeCardMenu extends Vue {
   }
 
   label (row: HomeCardMenuAction): string {
-    return this.text(row.label)
+    // Which printer it stops is read in the entry itself.
+    return row.id === 'estop' ? this.text('emergency_stop_named', { name: this.name }) : this.text(row.label)
   }
 
   description (row: HomeCardMenuAction): string | undefined {
@@ -330,24 +331,34 @@ export default class HomeCardMenu extends Vue {
     return row.hint === 'P' || row.hint === 'S' || row.hint === 'F2' ? row.hint : undefined
   }
 
-  openedAt = 0
+  opened: OpeningPress = null
 
   hold = holdPointer
 
-  shower: ReturnType<typeof setTimeout> | null = null
-
-  /**
-   * On a short screen the menu runs below the edge: its last entry, Emergency stop, is brought into view. Not at once:
-   * the second click of a double click on the ⋯ must not find another entry under the pointer.
-   */
-  showLast () {
-    const buttons = this.menuButtons()
-    if (this.value) buttons[buttons.length - 1]?.scrollIntoView?.({ block: 'nearest' })
+  /** Before any entry hears it: the second click of a double click does nothing. */
+  guard (event: MouseEvent) {
+    if (!secondClick(event, this.opened)) return
+    event.stopPropagation()
+    event.preventDefault()
   }
 
-  activate (row?: HomeCardMenuAction, event?: MouseEvent) {
+  /**
+   * On a short screen the menu runs below the edge: the page is scrolled so that its last entry, Emergency stop, is on
+   * it. As the menu opens, before it is drawn, so no entry ever moves under a finger. Measured by layout: the opening
+   * animation's scale says nothing about where the menu will be.
+   */
+  showLast () {
+    const menu = this.$el as HTMLElement
+    const card = menu.offsetParent as HTMLElement | null
+    if (!card) return
+    // Under 600px the tabs lie over the bottom of the screen.
+    const below = window.innerWidth < 600 ? 104 : 12
+    const over = card.getBoundingClientRect().top + menu.offsetTop + menu.offsetHeight + below - window.innerHeight
+    if (over > 0) window.scrollBy({ top: over, behavior: 'instant' as ScrollBehavior })
+  }
+
+  activate (row?: HomeCardMenuAction) {
     if (!row || row.disabled) return
-    if (row.id === 'estop' && pressedTooSoon(event, this.openedAt)) return
     if (row.id === 'connection') {
       // A click pins a hover preview open; a click on a pinned one closes it.
       this.showConnection(!this.connectionPinned)
@@ -549,8 +560,6 @@ export default class HomeCardMenu extends Vue {
   // Emergency stop: solid red, finger-sized, apart from the rest (KAN-12956).
   &__item.home-card-menu__item--estop {
     min-height: 44px !important;
-    // Scrolled into view, it clears the top bar and a phone's tabs.
-    scroll-margin: 72px 0 104px;
     background: var(--m3d-estop, #e0241f);
     color: #fff !important;
     font-weight: 700;

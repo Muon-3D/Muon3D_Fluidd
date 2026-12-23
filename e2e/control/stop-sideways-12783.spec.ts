@@ -91,8 +91,6 @@ for (const view of ['cards', 'list']) {
           if (!await stop.isVisible()) await page.getByRole('button', { name: /^(More actions for|Options for) Alder M1$/ }).first().click({ timeout: 2000 })
           await expect(stop).toBeVisible({ timeout: 2000 })
         }).toPass()
-        // A menu takes no press in its first moments.
-        await page.waitForTimeout(600)
         // A menu may be longer than a short screen: scrolled to, it is whole.
         await expect(async () => {
           await stop.evaluate(el => el.scrollIntoView({ block: 'center' }))

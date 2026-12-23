@@ -151,9 +151,9 @@ export default class HomeListRow extends HomeCard {
     else this.$emit('option', id)
   }
 
-  /** No room for the job column (the styles below, under 800px): what it shows goes under the name. */
+  /** No room for the job column (the styles below, under 1100px): what it shows goes under the name. */
   get narrow (): boolean {
-    return (this.$vuetify?.breakpoint?.width ?? 800) < 800
+    return (this.$vuetify?.breakpoint?.width ?? 1100) < 1100
   }
 
   get progress () {
@@ -279,7 +279,7 @@ export default class HomeListRow extends HomeCard {
   // Narrow: the printer's name must never be the thing that goes, which printer a stop is for has to be read. The job
   // column goes and the state is its coloured dot (the line under the name says both), and what became of a stop is
   // under ⋯, never pushing it off the screen.
-  @media (max-width: 799px) {
+  @media (max-width: 1099px) {
     .hrow td { padding: 6px 4px; }
     .hrow .hrow__printer { padding-left: 10px; }
     .hrow__id { min-width: 80px; }

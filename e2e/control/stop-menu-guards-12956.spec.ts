@@ -29,13 +29,12 @@ const dots = (page: Page, name: string) => page.getByRole('button', { name: new 
 const entry = (page: Page) => page.locator('.menuable__content__active:visible').getByRole('menuitem', { name: /^Emergency stop/ })
 const notice = (page: Page) => page.getByTestId('stop-notice')
 
-/** Opens the menu and waits until it takes a press and stands still. */
+/** Opens the menu. No wait after: a press is taken at once. */
 async function openMenu (page: Page, name: string) {
   await expect(async () => {
     if (!await entry(page).isVisible()) await dots(page, name).click({ timeout: 2000 })
     await expect(entry(page)).toBeVisible({ timeout: 2000 })
   }).toPass()
-  await page.waitForTimeout(600)
 }
 
 const middle = async (target: Locator) => {
@@ -96,6 +95,41 @@ for (const view of ['cards', 'list']) {
   })
 }
 
+for (const view of ['cards', 'list']) {
+  test(`${view}: a press 150 ms after the menu opened is sent`, async ({ page }) => {
+    await visit(page, view)
+    await expect(async () => {
+      if (!await entry(page).isVisible()) await dots(page, 'Alder M1').click({ timeout: 2000 })
+      await expect(entry(page)).toBeVisible({ timeout: 2000 })
+    }).toPass()
+    await page.waitForTimeout(150)
+    await entry(page).click()
+    await expect(notice(page)).toContainText('Alder M1')
+  })
+}
+
+for (const [width, height] of [[320, 568], [390, 844], [844, 390], [1024, 600], [1440, 900]]) {
+  test(`cards at ${width}x${height}: no entry of the menu moves once it is open`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await visit(page, 'cards')
+    // Low on the screen, so the menu does not fit below it.
+    await dots(page, 'Alder M1').evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - window.innerHeight * 0.7))
+    await page.waitForTimeout(300)
+    const places = () => page.evaluate(() => Array.from(document.querySelectorAll('.menuable__content__active [data-action]'))
+      .map(el => Math.round((el as HTMLElement).getBoundingClientRect().top + 0)).join())
+    await dots(page, 'Alder M1').click()
+    await expect(entry(page)).toBeVisible()
+    // The opening animation scales it for a moment; the page under it must not move at all.
+    const scrolled = await page.evaluate(() => window.scrollY)
+    await page.waitForTimeout(350)
+    const at = await places()
+    await page.waitForTimeout(700)
+    expect(await places()).toBe(at)
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrolled)
+    expect(await whole(entry(page))).toBe(true)
+  })
+}
+
 for (const [width, height] of [[320, 568], [568, 320], [844, 390], [1024, 600]]) {
   test(`cards at ${width}x${height}: Emergency stop is on screen when the menu opens`, async ({ page }) => {
     await page.setViewportSize({ width, height })
@@ -120,9 +154,9 @@ test('narrow lists keep every name and every three dots on screen, also after a 
   await entry(page).click()
   await expect(page.getByText('NOT confirmed', { exact: true })).toBeVisible({ timeout: 10_000 })
   await notice(page).getByTestId('stop-close').click()
-  for (const width of [320, 360, 390, 412, 700, 768]) {
+  for (const width of [320, 360, 390, 412, 700, 768, 800, 844, 900, 932, 1000, 1024, 1099, 1100, 1280]) {
     await page.setViewportSize({ width, height: 844 })
-    for (const name of ['Alder M1', 'Birch M1', 'Gone M1']) {
+    for (const name of ['Alder M1', 'Birch M1', 'Gone M1', 'Boxwood']) {
       const lists = page.getByTestId('home-list').or(page.getByTestId('offline-list'))
       const label = lists.getByText(name, { exact: true })
       await label.scrollIntoViewIfNeeded()

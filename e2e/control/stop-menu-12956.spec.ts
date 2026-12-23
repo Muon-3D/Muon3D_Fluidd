@@ -64,8 +64,6 @@ async function openMenu (page: Page, name: string) {
     if (!await entry(page).isVisible()) await opener(page, name).first().click({ timeout: 2000 })
     await expect(entry(page)).toBeVisible({ timeout: 2000 })
   }).toPass()
-  // A menu takes no press in its first moments (pressedTooSoon): a person reads it first.
-  await page.waitForTimeout(600)
 }
 
 async function stopFromMenu (page: Page, name: string) {
@@ -142,7 +140,7 @@ for (const view of ['cards', 'list']) {
     for (let i = 0; i < 15; i++) {
       const on = await page.evaluate(() => {
         const item = document.querySelector('.menuable__content__active [role="menuitem"].v-list-item--highlighted') ?? document.activeElement
-        return item?.getAttribute('aria-label') ?? ''
+        return item?.getAttribute('aria-label') ?? item?.textContent?.trim() ?? ''
       })
       if (on.startsWith('Emergency stop')) break
       await page.keyboard.press('ArrowDown')
