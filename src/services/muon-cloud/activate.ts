@@ -188,7 +188,7 @@ export class RemoteOpenTimeout extends Error {
     super(viaBluetooth
       ? `${name} didn't open over Bluetooth within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
         'Keep this computer near the printer and check that it\'s on, then try again.'
-      : `${name} didn't open through Muon3D within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
+      : `${name} didn't open over the cloud within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
         'The printer or its connection may be slow or offline: check that it\'s on and online, then try again.')
     this.name = 'RemoteOpenTimeout'
   }

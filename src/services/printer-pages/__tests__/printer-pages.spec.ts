@@ -269,7 +269,7 @@ describe('a printer the network search found', () => {
     store.state.config.instances = saved
   })
 
-  it('is the open printer under its own address once it has said who it is through Muon3D', async () => {
+  it('is the open printer under its own address once it has said who it is over the cloud', async () => {
     cloudState.printers = [{ id: BOXWOOD_ID, name: 'Boxwood · 367A' } as never]
     store.state.config.apiUrl = MANAGED_API_URL
     cloudState.activePrinterId = BOXWOOD_ID
@@ -395,7 +395,7 @@ describe('a printer opened by its address', () => {
     expect(printerPageNeedsLogin({ ...page, routePrinter: undefined, printerIndependent: true }, on)).toBe(false)
   })
 
-  it("never asks for Moonraker's login through Muon3D", () => {
+  it("never asks for Moonraker's login over the cloud", () => {
     // 14 Oct: Boxwood opened through Muon3D showed the login page, whose
     // password went to /access/login, which muon-link refuses to every role.
     expect(printerPageNeedsLogin({ ...page, managed: true }, on)).toBe(false)
@@ -435,7 +435,7 @@ describe('which entry opens a shared address on an https page (KAN-5972)', () =>
     expect(pickTarget([secure, cloud('sloe-1a2b', 'ff00')], true)).toBe(secure)
   })
 
-  it('still opens an account printer through Muon3D', () => {
+  it('still opens an account printer over the cloud', () => {
     cloudState.printers = [{ id: 'ff00', name: 'Sloe' } as never]
     expect(pickTarget([secure, cloud('sloe-1a2b', 'ff00')], true)).toMatchObject({ kind: 'cloud' })
     cloudState.printers = []

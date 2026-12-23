@@ -479,7 +479,7 @@ const radioState = Vue.observable({ heard: {} as Record<string, boolean> })
 /** How long after the link comes up the printer may stay silent on it before the session is called "not on Bluetooth". */
 export const NOT_ON_BLUETOOTH_MS = 10_000
 
-export const NOT_ON_BLUETOOTH_REASON = 'The printer answered through Muon3D, not over Bluetooth. Connect over Bluetooth again to retry.'
+export const NOT_ON_BLUETOOTH_REASON = 'The printer answered over the cloud, not over Bluetooth. Connect over Bluetooth again to retry.'
 
 /**
  * Watches `link` for the printer's own packets after it came up. Sets
@@ -523,12 +523,12 @@ export function bluetoothLinkUp (printerId: string): boolean {
 /** Route label for a printer reached through a managed session (KAN-1566, KAN-7832, SPEC 21.12). */
 export type RemoteRouteLabel =
   | 'Via Bluetooth'
-  | 'Through Muon3D'
+  | 'Over the cloud'
   | 'Bluetooth dropped'
   | 'Not connected'
   | 'Bluetooth not connected'
   | 'Bluetooth, waiting for the printer…'
-  | 'Through Muon3D, Bluetooth not answering'
+  | 'Over the cloud, Bluetooth not answering'
 
 /**
  * How the open printer is reached when it came through Muon3D's session: the
@@ -540,11 +540,11 @@ export function remoteRouteLabel (printerId: string | null | undefined): RemoteR
   // Radio truth (KAN-2531, SPEC 21.12): "Via Bluetooth" only while the printer is heard over the radio.
   if (bluetoothCarrying(printerId)) return 'Via Bluetooth'
   // SPEC 21.12 rule 2 vs 3: a drop with no other route up says "Bluetooth dropped"; only a relay answer after the drop falls to rule 3.
-  if (bluetoothDropped(printerId)) return relaySessionUpSince(printerId, bluetoothDroppedAt(printerId)) ? 'Through Muon3D' : 'Bluetooth dropped'
-  if (!wantsBluetoothFor(printerId)) return relaySessionUp(printerId) ? 'Through Muon3D' : 'Not connected'
+  if (bluetoothDropped(printerId)) return relaySessionUpSince(printerId, bluetoothDroppedAt(printerId)) ? 'Over the cloud' : 'Bluetooth dropped'
+  if (!wantsBluetoothFor(printerId)) return relaySessionUp(printerId) ? 'Over the cloud' : 'Not connected'
   // Bluetooth is the held route (KAN-7832, D-080), but the held choice is not the carrier: when the relay really answers
   // (the fall-back note is set) the session is on Muon3D, and that is said. Otherwise nothing carries yet, and it is Bluetooth's.
-  if (bluetoothFellBack(printerId)) return 'Through Muon3D, Bluetooth not answering'
+  if (bluetoothFellBack(printerId)) return 'Over the cloud, Bluetooth not answering'
   return bluetoothLinkUp(printerId) ? 'Bluetooth, waiting for the printer…' : 'Bluetooth not connected'
 }
 

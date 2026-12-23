@@ -691,7 +691,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
         id: `printer-${target.slug}`,
         group: 'Printers',
         label: parts.name,
-        hint: [parts.suffix, here ? 'open now' : target.kind === 'cloud' ? (remoteRouteIcon(target.printerId) === 'bluetooth' ? remoteRouteLabel(target.printerId).replace(/^Via /, 'via ') : 'through Muon3D') : null].filter(Boolean).join(' · ') || undefined,
+        hint: [parts.suffix, here ? 'open now' : target.kind === 'cloud' ? (remoteRouteIcon(target.printerId) === 'bluetooth' ? remoteRouteLabel(target.printerId).replace(/^Via /, 'via ') : 'over the cloud') : null].filter(Boolean).join(' · ') || undefined,
         words: `${target.slug} printer switch`,
         verb: 'Open',
         icon: 'printers',

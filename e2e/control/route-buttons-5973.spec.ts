@@ -29,7 +29,7 @@ async function onWifiPageOverMuon3D (page: Page) {
   await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
   await page.getByTestId('view-list').click()
   await page.locator(`button[aria-label="Options for ${ROUTE_PRINTER.name}"]`).click()
-  await page.locator('.v-list-item').getByText('Connect through Muon3D', { exact: true }).click()
+  await page.locator('.v-list-item').getByText('Connect over the cloud', { exact: true }).click()
   await expect.poll(() => where(page), { timeout: REOPEN_MS }).toMatchObject({ socketOpen: true, mode: 'cloud' })
   await page.evaluate(async () => {
     const { default: router } = await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))

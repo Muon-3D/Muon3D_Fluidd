@@ -68,7 +68,7 @@ describe('commandControlAvailable', () => {
   })
   it('is not widened onto the cloud relay', async () => {
     await readGrantedRole(ID, reply({ entry: 'open' }))
-    route.label = 'Through Muon3D'
+    route.label = 'Over the cloud'
     expect(available.call(ctx())).toBe(false)
     route.label = 'Bluetooth dropped'
     expect(available.call(ctx())).toBe(false)

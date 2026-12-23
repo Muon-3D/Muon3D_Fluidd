@@ -166,7 +166,7 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     await start(page, account, 'granted', [IP], { id: ROUTE_PRINTER.id })
     await page.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).first().click()
     // This page's relay never finishes opening, so what is said is which route was taken.
-    await expect(page.getByTestId('route-notice')).toContainText(`Opened ${ROUTE_PRINTER.name} through Muon3D`)
+    await expect(page.getByTestId('route-notice')).toContainText(`Opened ${ROUTE_PRINTER.name} over the cloud`)
     expect((await lanAsks(page)).filter(a => a.url.includes(IP))).toEqual([])
   })
 

@@ -63,7 +63,7 @@ export function routeMenuItems (f: RouteMenuFacts): RouteMenuItem[] {
   // A printer that is not on this account has no Muon3D route to offer: hide it rather than grey it out (Jack, 17 Nov).
   if (held !== 'cloud' && f.cloud.listed) {
     const reason = !f.cloud.online ? OFFLINE_IN_MUON3D : undefined
-    items.push({ id: 'connect-cloud', route: 'cloud', label: 'Connect through Muon3D', icon: '$cloud', hint: reason, disabled: !!reason })
+    items.push({ id: 'connect-cloud', route: 'cloud', label: 'Connect over the cloud', icon: '$cloud', hint: reason, disabled: !!reason })
   }
   if (held !== 'ble') {
     const reason = bluetoothReason(f.ble)

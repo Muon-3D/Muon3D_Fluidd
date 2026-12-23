@@ -149,7 +149,7 @@ test.describe('over Bluetooth and Muon3D', () => {
   })
 
   /** All printers, then the printer's own menu; `stations` is what muon-link answers from the start (none: a 404). */
-  async function connect (page: Page, action: 'Connect over Bluetooth' | 'Connect through Muon3D', route: 'ble' | 'cloud', stations: unknown = null) {
+  async function connect (page: Page, action: 'Connect over Bluetooth' | 'Connect over the cloud', route: 'ble' | 'cloud', stations: unknown = null) {
     await page.goto('/')
     await ready(page)
     await setStations(page, stations)
@@ -177,7 +177,7 @@ test.describe('over Bluetooth and Muon3D', () => {
 
   test('over Muon3D: the count shows', async ({ page }) => {
     test.setTimeout(180_000)
-    await connect(page, 'Connect through Muon3D', 'cloud', { up: true, count: 1, auto_off_at: null })
+    await connect(page, 'Connect over the cloud', 'cloud', { up: true, count: 1, auto_off_at: null })
     await expect(count(page).getByTestId('hotspot-count-n')).toHaveText('1', { timeout: 20_000 })
     await expect(count(page)).toHaveAttribute('title', "1 device on the printer's hotspot")
   })

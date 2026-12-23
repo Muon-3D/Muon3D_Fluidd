@@ -590,7 +590,7 @@ export default class HomeCard extends Vue {
 
   get routeFreeTileDetail () {
     const detail = this.tile.detail.replace(/(?: · (?:on this network|connected locally|via Bluetooth))+$/, '')
-    return /^(?:Connecting through Muon3D(?:…|\.\.\.)|Available through Muon3D)$/.test(detail) ? '' : detail
+    return /^(?:Connecting over the cloud(?:…|\.\.\.)|Available over the cloud)$/.test(detail) ? '' : detail
   }
 
   get baseDetail () {

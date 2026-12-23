@@ -889,8 +889,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           this.notice = why === 'blocked'
             ? LOCAL_ACCESS_BLOCKED
             : why === 'rebinding'
-              ? `Opened ${e.name} through Muon3D. ${REBINDING_LINE} ${REBINDING_FIX}`
-              : `Opened ${e.name} through Muon3D. This browser can't reach its secure address on this network.`
+              ? `Opened ${e.name} over the cloud. ${REBINDING_LINE} ${REBINDING_FIX}`
+              : `Opened ${e.name} over the cloud. This browser can't reach its secure address on this network.`
         }
       }
       // The service lost it, or it answers on this network: the local way in is the one that works.

@@ -385,7 +385,7 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     expect(connectCloud).not.toHaveBeenCalled()
   })
 
-  it('a relay session with the secure name reachable moves to the LAN exactly once, in place, never through Muon3D', async () => {
+  it('a relay session with the secure name reachable moves to the LAN exactly once, in place, never over the cloud', async () => {
     const { vm, connectCloud } = setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
     inPlace.mockImplementation(async () => {
       // What an in-place open does: the session is now on the printer's own name, no account printer is active.

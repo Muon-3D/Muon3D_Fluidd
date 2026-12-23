@@ -69,7 +69,7 @@ describe('choosing the way in (KAN-1253)', () => {
     run: async (_key: string, work: () => Promise<boolean>) => { if (!busy) await work() }
   })
 
-  it('keeps hearing BLE heartbeat ticks after connecting through Muon3D (KAN-10442)', async () => {
+  it('keeps hearing BLE heartbeat ticks after connecting over the cloud (KAN-10442)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const printer = fakePrinter()
