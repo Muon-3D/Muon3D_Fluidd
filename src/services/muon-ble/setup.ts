@@ -53,7 +53,7 @@ export type BleSetupFailure = 'unsupported' | 'busy' | 'dropped' | 'not-ready' |
 
 export type BleSetupResult =
   | { ok: true, session: BleSetupSession }
-  | { ok: false, reason: BleSetupFailure, message: string }
+  | { ok: false, reason: BleSetupFailure, message: string, again?: boolean }
 
 interface SessionPrinter {
   printerId (): string;
@@ -195,6 +195,10 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
     let answer = await transport.fetch(SETUP_PATH)
     if (answer.status === 401 || answer.status === 403) {
       await hangUp()
+      // A new printer lets two devices set it up at once; a third is turned away from these routes for now.
+      if (answer.status === 403 && printer.advert?.unclaimed) {
+        return { ok: false, reason: 'busy', message: `${name} is busy with other devices. This page tries again.`, again: true }
+      }
       return alreadySetUp()
     }
     const parse = async (response: Response) => {

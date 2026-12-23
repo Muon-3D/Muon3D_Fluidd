@@ -330,6 +330,32 @@
         {{ writeError }}
       </p>
 
+      <!-- Over Bluetooth: the six characters are compared once, before the first password (`app_setup`). -->
+      <div
+        v-if="comparing"
+        class="muon-setup-steps__confirm"
+        data-tid="ble-password-compare"
+      >
+        <p>{{ name }}'s screen shows <strong>{{ code }}</strong>. Is it the same there?</p>
+        <v-btn
+          small
+          text
+          data-tid="ble-password-differs"
+          @click="codeDiffers"
+        >
+          They don't match
+        </v-btn>
+        <v-btn
+          small
+          text
+          color="primary"
+          data-tid="ble-password-match"
+          @click="codeMatches"
+        >
+          They match
+        </v-btn>
+      </div>
+
       <plain-send-dialog
         v-if="plainAsk"
         :printer="name"
@@ -1111,6 +1137,24 @@ export default class SetupWifiSteps extends Vue {
     if (await this.cancelLink()) await this.chooseRemote('cloud')
   }
 
+  /** A join waiting for "are the six characters the same?". */
+  comparing: { network: SetupNetwork, psk: string } | null = null
+  private compared = false
+
+  async codeMatches () {
+    const waiting = this.comparing
+    this.comparing = null
+    this.compared = true
+    if (waiting) await this.sendJoin(waiting.network, waiting.psk)
+  }
+
+  /** Not the same: nothing is sent, and the page around this one hangs up. */
+  codeDiffers () {
+    this.comparing = null
+    this.password = ''
+    this.$emit('code-differs')
+  }
+
   stopSaid: string | null = null
 
   async stop () {
@@ -1482,10 +1526,12 @@ export default class SetupWifiSteps extends Vue {
       return false
     } catch (error) {
       // By the printer's fixed code, never by its sentence.
-      if (error instanceof SetupHttpError && error.reason === 'nobody_pressed_yet') this.writeError = `Press the knob on ${this.name} once, then try again.`
-      else this.writeError = error instanceof SetupHttpError
-        ? `${this.name} refused that: ${error.message}`
-        : String((error as Error)?.message ?? error)
+      const unpressed = error instanceof SetupHttpError && error.reason === 'nobody_pressed_yet'
+      this.writeError = unpressed
+        ? `Press the knob on ${this.name} once, then try again.`
+        : error instanceof SetupHttpError
+          ? `${this.name} refused that: ${error.message}`
+          : String((error as Error)?.message ?? error)
       return false
     } finally {
       this.busy = false
@@ -1530,6 +1576,10 @@ export default class SetupWifiSteps extends Vue {
       return
     }
     this.passwordError = null
+    if (this.overBluetooth && this.newWays && this.needsPassword(n) && !this.compared) {
+      this.comparing = { network: n, psk }
+      return
+    }
     // The printer's own Wi-Fi: ask once, in its own words. No comparing there, and nothing is asked without a password.
     if (this.ownWifi && this.needsPassword(n)) {
       // Whether it really goes encrypted decides what is said.

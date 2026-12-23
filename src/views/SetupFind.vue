@@ -61,7 +61,7 @@
           </p>
           <button
             v-for="printer in several"
-            :key="printer.endpointId"
+            :key="printer.host"
             type="button"
             class="lib-btn setup-find__main"
             data-tid="setup-find-choice"

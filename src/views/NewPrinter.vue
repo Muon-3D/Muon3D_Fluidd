@@ -57,6 +57,13 @@
         </figure>
       </template>
 
+      <p
+        class="new-printer__note"
+        data-tid="new-printer-app"
+      >
+        {{ appLine }}
+      </p>
+
       <a
         v-if="complete && identityMatches"
         class="lib-btn lib-btn--pri new-printer__main"
@@ -74,13 +81,6 @@
       >
         {{ $t(heldBy ? 'app.muon.new_printer.follow' : 'app.muon.new_printer.start') }}
       </button>
-
-      <p
-        class="new-printer__note"
-        data-tid="new-printer-app"
-      >
-        {{ appLine }}
-      </p>
 
       <a
         class="new-printer__back"

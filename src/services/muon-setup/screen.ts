@@ -56,6 +56,10 @@ export const screenFor = (state: SetupState | null, local: SetupLocal): ScreenId
 
   // 2. Setup is complete.
   if (state.state === 'complete') {
+    // Linking still waits for its code or its press (`app_setup`): the claim gives a token for the account only.
+    const linking = state.steps.remote
+    if (hasAppSetup(state) && local.droveSetup && linking.status === 'pending' && linking.mode === 'cloud' &&
+      (linking.link?.phase === 'code' || linking.link?.phase === 'offer')) return 'S6'
     if (local.droveSetup) return 'S8'
     if (local.changingWifi) {
       if (joining(state)) return 'S4'

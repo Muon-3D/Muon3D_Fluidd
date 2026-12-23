@@ -127,19 +127,18 @@ export function searchRows (sources: SearchSources): SearchRow[] {
     // KAN-12833: by the printer's id in the account's own list. Its owner's email is hidden from the network.
     const mine = linked && inAccountList(l, sources.owners ?? account, sources.listed ?? cloud, sources.answering ?? found)
     const { canShow, note } = lanLinkAvailability(l.link, l.endpointId, sources.email ?? undefined)
+    // It says it is waiting to be set up: "New", with one button, as one heard over Bluetooth (KAN-13103).
+    const unset = (l.setup === 'new' || l.setup === 'in_progress') && !linked && !!l.endpointId
     rows.push({
       key: l.host,
       name: l.name,
       host: l.host,
       meta: `${l.host} · ${linked ? (mine ? 'in your account' : 'linked to an account') : note}`,
-      status: note,
+      status: unset ? 'not set up yet' : note,
       linked,
       canLink: canShow,
       lan: l,
-      // It says it is waiting to be set up: "New", with one button, as one heard over Bluetooth (KAN-13103).
-      ...((l.setup === 'new' || l.setup === 'in_progress') && !linked && l.endpointId
-        ? { action: 'set-up' as const, status: 'not set up yet' }
-        : { action: 'open' as const })
+      action: unset ? 'set-up' : 'open'
     })
   }
   for (const c of cloud) {

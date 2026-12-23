@@ -361,6 +361,37 @@ describe('the steps on screen', () => {
     cloudState.account = null
   })
 
+  it('over Bluetooth compares the six characters once before a password, and sends nothing if they differ', async () => {
+    setupState.state = newPrinter()
+    const { client, order } = fake()
+    const wrapper = mount(client, { overBluetooth: true, code: 'F6Q TDH' })
+    withNetwork(wrapper)
+    const vm = wrapper.vm as any
+    await vm.join(vm.networks[0])
+    await wrapper.vm.$nextTick()
+    expect(order).toEqual([])
+    expect(vm.comparing).not.toBeNull()
+    vm.codeDiffers()
+    expect(wrapper.emitted('code-differs')).toHaveLength(1)
+    expect(order).toEqual([])
+    vm.password = 'correct horse battery'
+    await vm.join(vm.networks[0])
+    await vm.codeMatches()
+    expect(order).toEqual(['network'])
+    vm.password = 'correct horse battery'
+    await vm.join(vm.networks[0])
+    expect(order).toEqual(['network', 'network'])
+  })
+
+  it('claims for the account after set-up while linking still waits', () => {
+    setLocal({ droveSetup: true })
+    const state = newPrinter({ state: 'complete', cursor: 'finish' })
+    state.steps.remote = { status: 'pending', mode: 'cloud', error: null, link: { phase: 'code', code: '', expires_at: 9, url: '' } }
+    expect(screenFor(state, setupState.local)).toBe('S6')
+    state.steps.remote = { status: 'done', mode: 'cloud', error: null, link: null }
+    expect(screenFor(state, setupState.local)).toBe('S8')
+  })
+
   it('has the red emergency stop during the checks, one press, no question', async () => {
     const state = copy<SetupState>(ready)
     state.driver!.client_id = ME

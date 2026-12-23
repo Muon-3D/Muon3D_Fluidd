@@ -215,6 +215,7 @@
         :code="codeLine"
         :auto-start="autoStart"
         @installing="installing = true"
+        @code-differs="theyDiffer"
       >
         <template #done>
           <p class="muon-ble-setup__body">
@@ -293,6 +294,9 @@ import { afterSetupRefusal } from '@/services/muon-ble/setupOffer'
 import { createSetupClient, type SetupClient } from '@/services/muon-setup/client'
 import { applyState, resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
 import { PENDING_TIMEOUT_MS, SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS, hasAppSetup } from '@/services/muon-setup/types'
+
+/** A third device is turned away for a moment: how long before it tries again. */
+const BUSY_REDIAL_MS = 5000
 
 type Phase = 'connecting' | 'other' | 'compare' | 'mismatch' | 'failed' | 'hotspot' | 'setup' | 'lost'
 
@@ -410,6 +414,8 @@ export default class BluetoothSetupDialog extends Vue {
         (this.connectRequested || afterSetupRefusal(this.printer, result.reason) === 'pair')) return this.pairInstead()
       this.failure = result.reason
       this.phase = 'failed'
+      // A place frees up by itself: connect again shortly (hanging up clears this).
+      if (result.again) this.redialTimer = setTimeout(() => { this.redialTimer = null; this.connect(true) }, BUSY_REDIAL_MS)
       return
     }
     const session = result.session

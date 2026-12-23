@@ -82,6 +82,13 @@ describe('the page behind the printer\'s QR code (/new and /printers/new/{id})',
     expect(tid(wrapper, 'new-printer-qr').exists()).toBe(false)
   })
 
+  it('speaks of the app first, then offers Set up here', async () => {
+    const wrapper = mountPage({})
+    await settled(wrapper)
+    const html = wrapper.html()
+    expect(html.indexOf('new-printer-app')).toBeLessThan(html.indexOf('new-printer-start'))
+  })
+
   it('with the stores filled in: a phone gets its own store first, Set up here second', async () => {
     onDevice(PHONE_UA)
     const wrapper = mountPage({ stores: STORES })
