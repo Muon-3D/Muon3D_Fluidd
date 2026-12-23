@@ -170,6 +170,19 @@ function idOf (e: DirectoryEntry): string | null {
   return e.cloud?.id ?? e.endpointId
 }
 
+/**
+ * The key the unencrypted way is asked and chosen under: the printer's id, or for one the Wi-Fi search found that
+ * gives none, its address. Null when nothing names it.
+ */
+function plainKey (e: DirectoryEntry): string | null {
+  return idOf(e) ?? (foundOnWifi(e) ? `host ${e.host}` : null)
+}
+
+/** Listed because this page found it on the Wi-Fi (KAN-12770): the https page finds nothing else by address. */
+function foundOnWifi (e: DirectoryEntry): boolean {
+  return mayTrySecureName() && e.section === 'found' && !!e.lan
+}
+
 export type PrinterLinkState = 'link' | 'linked' | 'linked_elsewhere'
 
 /** Local access, including an open LAN route, doesn't confer account ownership. */
@@ -225,7 +238,7 @@ function routeFactsOf (e: DirectoryEntry): RouteMenuFacts {
 
 /** The secure way without the name failed: the unencrypted one is the person's to choose (KAN-12770). */
 function askPlain (vm: { failRoute: (e: DirectoryEntry, picked: 'local', line: string) => void }, e: DirectoryEntry): boolean {
-  if (!plainAsked(idOf(e))) return false
+  if (!plainAsked(plainKey(e))) return false
   vm.failRoute(e, 'local', `Couldn't make a secure connection to ${e.name}.`)
   return true
 }
@@ -956,7 +969,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       this.routeProblemUrl = own?.page ?? ownPageUrl(idOf(e), why === 'blocked')
       choices.push({ id: 'open-page', label: `Open ${e.name} on this network` })
     }
-    if (plainAsked(idOf(e)) && lnaSupported() && plainWaysOf(e).length) choices.push({ id: 'plain', label: 'Connect without encryption' })
+    if (plainAsked(plainKey(e)) && lnaSupported() && plainWaysOf(e).length) choices.push({ id: 'plain', label: 'Connect without encryption' })
     const bluetooth = why === 'elsewhere' ? !!e.nearby : !!(e.nearby || idOf(e))
     const webBluetooth = !onNetwork || bluetoothSupport().supported
     if (picked === 'bluetooth' && idOf(e)) {
@@ -992,9 +1005,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     if (!e) return
     if (id === 'plain') {
-      const printer = idOf(e)
-      if (printer) allowPlain(printer)
-      return this.connectByAddressFor(e, printer)
+      const key = plainKey(e)
+      if (key) allowPlain(key)
+      return this.connectByAddressFor(e, idOf(e))
     }
     if (id === 'retry') return this.connectLocal(e)
     if (id === 'cloud') return this.connectCloud(e, 'relay')
@@ -1062,6 +1075,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     await this.run(e.key, async () => {
       const generation = currentOpenGeneration()
       direct = await connectByAddress({
+        ask: foundOnWifi(e) ? plainKey(e) : null,
         temporary: e.section === 'found',
         addrs: plainWaysOf(e),
         label: e.name,

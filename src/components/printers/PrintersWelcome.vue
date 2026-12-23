@@ -60,35 +60,38 @@
       </button>
     </div>
 
-    <div class="welcome__search">
-      <v-progress-circular
-        v-if="searching"
-        indeterminate
-        size="16"
-        width="2"
-      />
-      <frame-icon
-        v-else
-        name="wifi"
-        small
-      />
-      <span class="welcome__search-text">
-        {{ searching ? 'Looking on this network…' : 'Nothing found on this network yet.' }}
-        <span
-          v-if="network"
-          class="dim"
-        > {{ network }}</span>
-      </span>
-      <button
-        type="button"
-        class="btn btn--sm"
-        :disabled="searching"
-        data-tid="search-again"
-        @click="$emit('rescan')"
-      >
-        Search again
-      </button>
-    </div>
+    <!-- The hosted page puts its Wi-Fi search here: one search control, not two (KAN-12770). -->
+    <slot name="search">
+      <div class="welcome__search">
+        <v-progress-circular
+          v-if="searching"
+          indeterminate
+          size="16"
+          width="2"
+        />
+        <frame-icon
+          v-else
+          name="wifi"
+          small
+        />
+        <span class="welcome__search-text">
+          {{ searching ? 'Looking on this network…' : 'Nothing found on this network yet.' }}
+          <span
+            v-if="network"
+            class="dim"
+          > {{ network }}</span>
+        </span>
+        <button
+          type="button"
+          class="btn btn--sm"
+          :disabled="searching"
+          data-tid="search-again"
+          @click="$emit('rescan')"
+        >
+          Search again
+        </button>
+      </div>
+    </slot>
 
     <slot name="hint" />
 

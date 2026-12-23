@@ -21,6 +21,7 @@
 import type { InstanceConfig } from '@/store/config/types'
 import { activateLocalPrinter, noteDifferentPrinter } from './activate'
 import { secureBeforePlain } from './wt-open'
+import { notePlainAsked, plainChosen } from './wt-route'
 import { compareIdentity, wantedIds, whoIsAt } from './identity-check'
 import { directAddressState, rememberByAddress } from './direct-address-state'
 import { lanFetch, localNetworkPermission, mdnsHostFor } from './discovery'
@@ -174,6 +175,8 @@ export async function connectByAddress (o: {
   onAsking?: () => void;
   /** Another open or a removal since makes this one stale: it then opens nothing. */
   isCurrent?: () => boolean;
+  /** The key to ask the person under before anything unencrypted, when nothing else asks (KAN-12770). */
+  ask?: string | null;
 }): Promise<DirectResult> {
   if (!lnaSupported()) return { ok: false, why: 'unsupported' }
   const candidates = directCandidates(o.addrs)
@@ -190,6 +193,11 @@ export async function connectByAddress (o: {
   }
   const permission = await localNetworkPermission()
   if (permission === 'denied') return { ok: false, why: 'blocked' }
+  // A printer this page found on the Wi-Fi by itself: without encryption only on the person's own OK.
+  if (o.ask && !plainChosen(o.ask)) {
+    notePlainAsked(o.ask)
+    return { ok: false, why: 'unencrypted', tried: candidates }
+  }
   const asking = permission !== 'granted'
   if (asking) {
     o.onAsking?.()

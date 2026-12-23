@@ -88,11 +88,17 @@
       @sign-in="accountDialog = true"
       @find-printer="openFind"
     >
+      <template
+        v-if="wifiPage"
+        #search
+      >
+        <wifi-search :bluetooth="bluetoothSearch" />
+      </template>
       <template #hint>
         <nearby-empty-hint
           :secure="pageIsSecure()"
           :checked="nearbyChecked"
-          :count="nearbyCount"
+          :count="nearbyCount + wifiFound"
           :signed-in="!!account"
           @sign-in="accountDialog = true"
         />
@@ -117,10 +123,15 @@
         :items="statusStrip.items"
       />
 
+      <wifi-search
+        v-if="wifiPage"
+        :bluetooth="bluetoothSearch"
+      />
+
       <nearby-empty-hint
         :secure="pageIsSecure()"
         :checked="nearbyChecked"
-        :count="nearbyCount"
+        :count="nearbyCount + wifiFound"
         :signed-in="!!account"
         @sign-in="accountDialog = true"
       />
@@ -394,8 +405,10 @@
       :searching="searching"
       :network="scanNetwork || ''"
       :found="page.found.length"
+      :wifi="wifiPage"
+      :wifi-supported="wifiSupported"
       @look-nearby="addSheetOpen = false; onLookNearby()"
-      @rescan="rescan"
+      @rescan="onFindSearch(true)"
       @address="addSheetOpen = false; instanceDialogOpen = true"
       @hook:mounted="addSheetMounted = true"
     />
@@ -406,7 +419,8 @@
       :bluetooth-search="bluetoothSearch"
       :network="scanNetwork || ''"
       :found="newFoundChoices"
-      @search="rescan"
+      :wifi="wifiPage && wifiSupported"
+      @search="onFindSearch"
       @bluetooth="onConnectOverBluetooth"
       @connect="onFindConnect"
       @address="onFindAddress"
@@ -465,7 +479,8 @@ import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
 import { sessionStamp } from '@/services/muon-cloud/api'
 import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
-import { abortSweep, discoverPrinters, discoveryState, lanAddresses, lanFetch, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
+import { abortSweep, discoverPrinters, discoveryState, lanAddresses, lanFetch, nearbyKnown, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
+import { searchWifi, searchWifiByItself, stopWifiSearch, wifiSearchPage, wifiSearchState, wifiSearchSupported } from '@/services/muon-cloud/wifi-search'
 import { afterFirstPaint } from '@/services/startup/idle'
 import { jobPicture } from '@/services/printers-page/pictures'
 import { printerLinkState } from '@/mixins/printer-entries'
@@ -500,6 +515,7 @@ import { alreadyListed, listedPrinters } from '@/components/printers/find/listed
 import { searchRunning } from '@/components/printers/find/find-state'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import NearbyEmptyHint from '@/components/printers/NearbyEmptyHint.vue'
+import WifiSearch from '@/components/printers/WifiSearch.vue'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import PrinterDetailsDialog from '@/components/printers/PrinterDetailsDialog.vue'
@@ -555,6 +571,7 @@ function readView (): View {
     PrintersSection,
     PrintersWelcome,
     NearbyEmptyHint,
+    WifiSearch,
     PrinterAccessRequest,
     PrinterRouteProblem,
     AddPrinterSheet: () => import('@/components/printers/AddPrinterSheet.vue'),
@@ -662,6 +679,8 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     afterFirstPaint(() => {
       if (!this.gone) discoverPrinters(false, { nearby: false }).catch(() => {})
     })
+    // The hosted page searches the Wi-Fi by itself only once that is allowed and the service lists nothing (KAN-12770).
+    if (this.wifiPage) this.searchByItself()
     startNearby().catch(() => {})
     this.stopPresence = watchPresence()
     this.timer = visibleInterval(() => { refreshKnownPrinters().catch(() => {}) }, HEALTH_EVERY_MS)
@@ -681,6 +700,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     this.statusTimer?.()
     window.removeEventListener('keydown', this.onDigit)
     abortSweep()
+    stopWifiSearch()
     stopNearby()
   }
 
@@ -1182,9 +1202,29 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
       .map(t => ({ key: t.key, name: t.name, detail: t.entry.host ?? t.detail }))
   }
 
-  /** The popup's search: the scan, or the nearby list still being read (all there is on the hosted page). */
+  /** The popup's search: the scan or the Wi-Fi search, or the nearby list still being read. */
   get findSearching (): boolean {
-    return searchRunning({ scanning: this.searching, cloudChecked: this.nearbyChecked })
+    return searchRunning({ scanning: this.searching || wifiSearchState.phase === 'searching', cloudChecked: this.nearbyChecked })
+  }
+
+  readonly wifiPage = wifiSearchPage()
+  readonly wifiSupported = wifiSearchSupported()
+
+  get wifiFound (): number {
+    return wifiSearchState.found
+  }
+
+  /** The popup's and the sheet's search. `asked`: the person pressed the button, so the browser may ask them. */
+  onFindSearch (asked: boolean) {
+    this.rescan()
+    if (!this.wifiPage) return
+    if (asked) searchWifi().catch(() => {})
+    else this.searchByItself()
+  }
+
+  /** Once the service's list is known. What may start it is decided in wifi-search.ts. */
+  searchByItself () {
+    nearbyKnown().then(() => { if (!this.gone) return searchWifiByItself() }).catch(() => {})
   }
 
   /** KAN-12812: the line is at the foot of the page; the browser's question, and the way back from Block, are to be seen. */
@@ -1231,10 +1271,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     this.onPickFound(key)
   }
 
-  /** A printer being opened (by Connect, or over Bluetooth) closes the popup. */
+  /** A printer being opened (by Connect, or over Bluetooth) closes the popup, and ends the Wi-Fi search. */
   @Watch('openingKey')
   onOpeningForFind (key: string | null) {
-    if (key) this.findOpen = false
+    if (!key) return
+    this.findOpen = false
+    stopWifiSearch()
   }
 
   onPickFound (key: string) {

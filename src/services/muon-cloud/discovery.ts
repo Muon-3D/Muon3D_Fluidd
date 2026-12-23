@@ -135,13 +135,13 @@ export interface LanHealth {
 }
 
 /** Networks worth trying when nothing else says where the printers are. */
-const COMMON_NETWORKS = [
+export const COMMON_NETWORKS = [
   '192.168.1', '192.168.0', '10.0.0', '192.168.4', '192.168.68', '192.168.86',
   '192.168.2', '192.168.10', '10.0.1', '172.20.10', '192.168.43', '10.42.0'
 ]
 
 /** Windows Mobile Hotspot always uses this network, with this machine as .1. */
-const WINDOWS_HOTSPOT_NETWORK = '192.168.137'
+export const WINDOWS_HOTSPOT_NETWORK = '192.168.137'
 
 const PROBE_TIMEOUT_MS = 3000
 const ADDRESS_TIMEOUT_MS = 8000
@@ -456,8 +456,10 @@ let running: Promise<void> | null = null
 /**
  * Whether this page was served over https (the hosted site). Such a page must
  * never sweep the network over `http://` (I-134: ~129 requests per load from
- * control.muon3d.com). Discovery by http runs only from a page the printer
- * served over http. The one thing it asks by itself is a printer saved here with
+ * control.muon3d.com). This file's sweep runs only from a page the printer
+ * served over http; the https page's own search of the Wi-Fi is wifi-search.ts
+ * (KAN-12770), `fetch` only and never on every load. Beside that, the one thing
+ * it asks by itself is a printer saved here with
  * only a plain address, at that printer's own known ways in, and only once local
  * network access is granted (`readPlain`, KAN-12442): such a read keeps the
  * tab's lock, and only a `ws://` socket drops it (measured, ways-in.ts).
@@ -571,20 +573,22 @@ export async function lanLinkStatus (apiUrl: string, signal?: AbortSignal): Prom
 }
 
 /** Asks one address whether it is a Muon3D printer. */
-export async function probe (host: string, timeout = PROBE_TIMEOUT_MS, signal?: AbortSignal): Promise<LanPrinter | null> {
+export async function probe (host: string, timeout = PROBE_TIMEOUT_MS, signal?: AbortSignal, health = true): Promise<LanPrinter | null> {
   const apiUrl = apiUrlFor(host)
   let identity: any
   try {
-    identity = await getJson(`${apiUrl}/server/muon/identity`, {}, timeout, signal)
+    // From the https page nothing of the person goes to an address they did not choose.
+    const init: RequestInit = pageIsSecure() ? { credentials: 'omit', redirect: 'error' } : {}
+    identity = await getJson(`${apiUrl}/server/muon/identity`, init, timeout, signal)
   } catch {
     return null
   }
   if (signal?.aborted) return null
-  return describe(host, identity, signal)
+  return describe(host, identity, signal, health)
 }
 
-/** The rest of a printer whose identity was read at `host`: its link and what it is doing. */
-async function describe (host: string, identity: any, signal?: AbortSignal): Promise<LanPrinter | null> {
+/** The rest of a printer whose identity was read at `host`: its link and, unless not asked, what it is doing. */
+async function describe (host: string, identity: any, signal?: AbortSignal, withHealth = true): Promise<LanPrinter | null> {
   const apiUrl = apiUrlFor(host)
   if (!identity || typeof identity !== 'object') return null
   const name = String(identity.display || identity.name || host)
@@ -593,7 +597,7 @@ async function describe (host: string, identity: any, signal?: AbortSignal): Pro
   const serial = serialFromIdentity(identity)
   const [link, health] = await Promise.all([
     lanLinkStatus(apiUrl, signal),
-    printerHealth(apiUrl, PROBE_TIMEOUT_MS, signal)
+    withHealth ? printerHealth(apiUrl, PROBE_TIMEOUT_MS, signal) : null
   ])
   if (signal?.aborted) return null
   const entry = identity.entry === 'open' ? 'open' as const : undefined
@@ -746,7 +750,7 @@ export function nearbyHost (localAddrs: string[]): string | null {
 }
 
 /** Whether something answered at `host` quickly. A refusal is an answer. */
-async function answersQuickly (host: string, signal?: AbortSignal): Promise<boolean> {
+export async function answersQuickly (host: string, signal?: AbortSignal): Promise<boolean> {
   const controller = new AbortController()
   const started = performance.now()
   const timer = window.setTimeout(() => controller.abort(), GATEWAY_TIMEOUT_MS)
@@ -771,7 +775,7 @@ export function lanAddresses (printer: LanPrinter): string[] {
   return printer.aliases?.length ? printer.aliases : [printer.host]
 }
 
-function remember (printer: LanPrinter, sweep?: AbortController) {
+export function remember (printer: LanPrinter, sweep?: AbortController) {
   if (printer.health) Vue.set(discoveryState.lastContact, printer.endpointId || printer.apiUrl, printer.health.checkedAt)
   // One row per printer: the same EndpointId at another address is the same
   // printer, and keeps both addresses.
@@ -788,7 +792,7 @@ function remember (printer: LanPrinter, sweep?: AbortController) {
 }
 
 /** An address stopped answering. The printer leaves the list when none of its addresses answer. */
-function forget (host: string) {
+export function forget (host: string) {
   const i = discoveryState.found.findIndex(p => lanAddresses(p).includes(host))
   if (i < 0) return
   const printer = discoveryState.found[i]
@@ -797,7 +801,7 @@ function forget (host: string) {
   else discoveryState.found.splice(i, 1, { ...printer, aliases, host: printer.host === host ? aliases[0] : printer.host })
 }
 
-async function pool<T> (items: T[], work: (item: T) => Promise<void>, signal?: AbortSignal) {
+export async function pool<T> (items: T[], work: (item: T) => Promise<void>, signal?: AbortSignal) {
   let next = 0
   const runners = Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
     while (next < items.length && !signal?.aborted) {
@@ -843,6 +847,12 @@ let watching = false
  */
 export function abortSweep () {
   sweepAbort?.abort()
+}
+
+/** Told when the network changes (`invalidateCloudNearby`): what was found on the old one is not here now. */
+const networkListeners = new Set<() => void>()
+export function onNetworkChanged (listener: () => void) {
+  networkListeners.add(listener)
 }
 
 function watchPage () {
@@ -1288,4 +1298,5 @@ export function invalidateCloudNearby () {
   nearbyEpoch++
   discoveryState.cloud = []
   discoveryState.cloudAt = 0
+  for (const listener of networkListeners) listener()
 }
