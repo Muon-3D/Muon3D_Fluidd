@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
 import SignIn, { signInHooks, type KnownAccount } from '../views/SignIn.vue'
+import { leaveDoneNotice } from '../services/notices'
 
 // The lazy OAuth chunk is gone (a tab left open across a deploy): the sign-in page must still drop the old tokens.
 vi.mock('../services/oauth', () => { throw new Error('chunk 404') })
@@ -172,17 +173,21 @@ it('with the finish route registered, only providers the console enables are cli
   }
 })
 
-it('says the password changed when sign-in is reached from the reset', async () => {
+it.each([
+  ['says the password changed when sign-in is reached from the reset', true, {}],
+  ['a link from somebody else cannot make sign-in say that the password changed', false, { reset: 'done', done: 'password' }]
+])('%s', async (_name, left, query) => {
+  if (left) leaveDoneNotice('Password changed. Sign in with your new password.')
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ accounts: [], providers: [] }))))
   const wrapper = mount(SignIn as unknown as ComponentOptions<Vue>, {
-    mocks: { $route: { query: { reset: 'done' } }, $router: { getRoutes: () => [] } },
+    mocks: { $route: { query }, $router: { getRoutes: () => [] } },
     stubs: ['ArtPanel', 'router-link']
   })
   try {
     await vi.advanceTimersByTimeAsync(1000)
-    expect(wrapper.text()).toContain('Password changed. Sign in with your new password.')
+    expect(wrapper.text().includes('Password changed. Sign in with your new password.')).toBe(left)
   } finally {
     wrapper.destroy()
   }

@@ -4,6 +4,8 @@
       Overview
     </h1>
 
+    <AccountInvites />
+
     <!-- Row 1 Left: Printers card (span 8) -->
     <ACard
       class="ov-printers"
@@ -686,7 +688,7 @@ function arcPath (r: number, startDeg: number, sweepDeg: number): string {
 
 export default defineComponent({
   name: 'AccountOverviewPage',
-  components: { AButton, ACard, AEmpty, AErrorCard, AIcon, AMenu },
+  components: { AccountInvites: () => import('./AccountInvites.vue'), AButton, ACard, AEmpty, AErrorCard, AIcon, AMenu },
   setup () {
     const page = useAccountPage()
     const route = useRoute()

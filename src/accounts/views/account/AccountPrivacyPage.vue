@@ -175,8 +175,8 @@
 <script lang="ts">
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router/composables'
-import { accountsApi, ApiProblem, isUnauthorized, redirectToSignIn, type AccountExportItem, type AccountPreferences } from '../../services/account-api'
-import { epochSeconds, fullDateText } from '../../services/account-models'
+import { accountsApi, ApiProblem, isUnauthorized, redirectToSignIn, signInAfter, type AccountExportItem, type AccountPreferences } from '../../services/account-api'
+import { fullDateText } from '../../services/account-models'
 import AButton from '../../ui/AButton.vue'
 import ACard from '../../ui/ACard.vue'
 import ADialog from '../../ui/ADialog.vue'
@@ -199,6 +199,7 @@ export default defineComponent({
     const requestingExport = ref(false)
     const loadingExports = ref(true)
     let loadGeneration = 0
+    let toggles = 0
     const deleteOpen = ref(false)
     const deleteConfirmed = ref(false)
     const deletingBusy = ref(false)
@@ -237,6 +238,7 @@ export default defineComponent({
 
     async function load () {
       const generation = ++loadGeneration
+      const before = toggles
       loadingExports.value = true
       const [p, ex] = await Promise.all([
         accountsApi.preferences().catch(err => {
@@ -248,12 +250,14 @@ export default defineComponent({
       ])
       if (generation !== loadGeneration) return
       loadingExports.value = false
-      prefs.value = p
+      // A switch pressed meanwhile is newer than this answer.
+      if (before === toggles) prefs.value = p
       exportsList.value = ex ?? []
     }
 
     async function togglePref (key: 'auto_reports' | 'email_news', value: boolean) {
       if (!prefs.value) return
+      toggles++
       const prev = prefs.value[key]
       prefs.value = { ...prefs.value, [key]: value }
       savingKey.value = key
@@ -315,9 +319,8 @@ export default defineComponent({
         const res = await page.withReauth(reauth => accountsApi.deleteAccount(reauth), 'Confirm it’s you to delete your account.')
         if (!res) return
         deleteOpen.value = false
-        const when = res.delete_after ? fullDateText(epochSeconds(res.delete_after) ?? Math.floor(Date.now() / 1000) + 14 * 86_400) : deleteDateText.value
-        showToast({ kind: 'success', text: `Your account will be deleted on ${when}.` })
-        await page.refreshMe()
+        // Asking for it signs the account out everywhere, here too.
+        signInAfter('deletion')
       } catch (err) {
         showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't schedule account deletion." })
       } finally {

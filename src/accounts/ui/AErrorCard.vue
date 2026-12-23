@@ -34,7 +34,7 @@
       size="sm"
       @click="$emit('retry')"
     >
-      Try again
+      {{ action }}
     </AButton>
   </div>
 </template>
@@ -51,6 +51,7 @@ export default defineComponent({
   props: {
     title: { type: String, default: "We couldn't load this page." },
     unaffected: { type: String, default: "Your printers keep working and you're still signed in." },
+    action: { type: String, default: 'Try again' },
     code: { type: String, default: '' },
     requestId: { type: String, default: '' },
     compact: Boolean
