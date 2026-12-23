@@ -154,7 +154,12 @@ test('Jobs: 52 MiB LAN upload displays increasing real byte progress and publish
   const bytes = Buffer.alloc(52 * 1024 * 1024, 'G')
   const file = info.outputPath('lan-large.gcode')
   await writeFile(file, bytes)
-  await page.getByTestId('jobs-upload-input').setInputFiles(file)
+  // Fluidd hashes the entire file before sending it. Start the progress
+  // checks at the POST so checksum time doesn't consume the transfer window.
+  await Promise.all([
+    page.waitForRequest(req => req.method() === 'POST' && req.url() === `${MOCK}/server/files/upload`),
+    page.getByTestId('jobs-upload-input').setInputFiles(file)
+  ])
   const panel = page.getByTestId('upload-progress')
   const progress = panel.getByRole('progressbar')
   await expect(async () => {
