@@ -15,15 +15,16 @@ import { httpClientActions } from '@/api/httpClientActions'
 import type { InstanceConfig } from '@/store/config/types'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { accessForStop, cloudState, heldConnection } from '@/services/muon-cloud/state'
-import { lanFetch, localNetworkPermission } from '@/services/muon-cloud/discovery'
+import { discoveryState, lanFetch, localNetworkPermission, refreshCloudNearby } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { cloudRouteOpen } from '@/services/muon-cloud/endpoint-hooks'
 import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { postOnce } from '@/services/muon-cloud/iroh'
-import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById } from '@/services/muon-cloud/wt-route'
+import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { knownAddresses } from '@/services/muon-cloud/known-addresses'
-import { lnaSupported } from '@/services/muon-cloud/ways-in'
+import { lnaSupported, plainUrl } from '@/services/muon-cloud/ways-in'
+import { secureNameOf } from '@/services/secure-origin/hosted'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { isActiveSlug, isForeignSlug, resolveSlug, unsavedFor } from '@/services/printer-pages'
@@ -123,7 +124,7 @@ const STOP_DIAL_GAPS_MS = [500, 1000, 2000]
  */
 function overNewLan (id: string): Send {
   return async (signal, report) => {
-    const target = wtTargetById(id)
+    const target = stopWtTarget(id)
     // A stop raises no browser question: the other ways go at once all the same.
     if (!target || ['prompt', 'denied'].includes(await localNetworkPermission())) return 'lost'
     // A session Control holds spends tries of its own when it redials: they come out of the ordinary path's share.
@@ -200,10 +201,15 @@ function overNewLan (id: string): Send {
   }
 }
 
+/** Where to dial it over WebTransport: as for connecting, or a locked printer's way kept for the stop (KAN-12749). */
+function stopWtTarget (id: string) {
+  return wtTargetById(id) ?? wtTargetFor(discoveryState.cloud.find(p => p.printerId.toLowerCase() === id.toLowerCase())?.stopAt)
+}
+
 /** Whether the list offers that way. Never a reason for the other ways not to be sent. */
 function offersLan (id: string): boolean {
   try {
-    return !!wtTargetById(id)
+    return !!stopWtTarget(id)
   } catch {
     return false
   }
@@ -231,12 +237,74 @@ function atOtherAddress (id: string, apiUrl: string): Send {
   }
 }
 
+/**
+ * Every address Muon3D's nearby list has for it now, a locked printer's too (KAN-12781). Never a reason for the other
+ * ways not to be sent.
+ */
+function listedAddresses (id: string): string[] {
+  try {
+    const listed = discoveryState.cloud.find(p => p.printerId.toLowerCase() === id.toLowerCase())
+    return [listed, listed?.stopAt].flatMap(at => {
+      if (!at) return []
+      const secure = secureNameOf({ secure_name: at.secureName })
+      return [...(secure ? [`https://${secure}`] : []), ...at.localAddrs.map(plainUrl)]
+    })
+  } catch {
+    return []
+  }
+}
+
+/** The answer of whichever stops it, at once; else the last to come in. */
+function firstStopped (sends: Array<Promise<StopAnswer>>): Promise<StopAnswer> {
+  return new Promise(resolve => {
+    let left = sends.length
+    if (!left) resolve('lost')
+    for (const send of sends) send.then(answer => { if (answer === 'stopped' || !--left) resolve(answer) })
+  })
+}
+
+/**
+ * The list is read again as the stop goes, once a press: the printer may have moved since it was last read, or no page
+ * has read it. What it has that `tried` does not is stopped there, each once it says it is this printer (KAN-12781).
+ */
+function atNewlyListed (id: string, tried: string[]): Send {
+  let read: Promise<unknown> | null = null
+  return async (signal, report) => {
+    read ??= refreshCloudNearby().catch(() => {})
+    await read
+    if (signal.aborted) return 'lost'
+    const fresh = listedAddresses(id).filter(url => !tried.includes(url))
+    return firstStopped(fresh.map(url => atOtherAddress(id, url)(signal, report).catch((): StopAnswer => 'lost')))
+  }
+}
+
+/** Every address the Wi-Fi search heard saying it is this printer (KAN-12770). */
+function heardAddresses (id: string): string[] {
+  try {
+    return discoveryState.found
+      .filter(p => p.searched && p.endpointId?.toLowerCase() === id.toLowerCase())
+      .flatMap(p => (p.aliases?.length ? p.aliases : [p.host]).map(plainUrl))
+  } catch {
+    return []
+  }
+}
+
+/** An address only the search heard: the stop goes there too, but its "stopped" does not at once end the other ways. */
+const CLAIMED_GRACE_MS = 3_000
+function claimed (send: Send): Send {
+  return async (signal, report) => {
+    const answer = await send(signal, report)
+    if (answer === 'stopped') await new Promise(resolve => setTimeout(resolve, CLAIMED_GRACE_MS))
+    return answer
+  }
+}
+
 function otherAddresses (target: StopTarget, id: string): string[] {
   const saved = ((store.getters['config/getInstances'] ?? []) as InstanceConfig[])
     .filter(i => i.endpointId?.toLowerCase() === id.toLowerCase())
     .map(i => i.apiUrl)
   const known = knownAddresses(id).map(host => `http://${host.includes(':') ? `[${host}]` : host}`)
-  const all = [...new Set([...saved, ...known])].filter(url => url && url !== target.apiUrl)
+  const all = [...new Set([...saved, ...known, ...listedAddresses(id)])].filter(url => url && url !== target.apiUrl)
   // Its own address, where another printer answered last time: now only once it proves itself.
   if (target.moved && target.apiUrl) all.push(target.apiUrl)
   return all.filter(url => !isTransportApiUrl(url))
@@ -267,14 +335,20 @@ function connected (): { id: string | null, savedName?: string } {
 }
 
 /**
- * KAN-12763: the last printer, while nothing is open because its secure name did not answer. The stop still goes to it,
- * by its id, from any page. Undefined once something is open, or it has been removed.
+ * The last printer, while nothing is open that a stop could name: its secure name did not answer (KAN-12763), or opening
+ * it is still under way or broke off halfway (KAN-12781). The stop goes to it by its id, from any page. Undefined once
+ * something is open, or it has been removed.
  */
 function deferredPrinter (): StopTarget | undefined {
-  const last = deferred.printer
-  if (!last?.endpointId || store.state.config.apiUrl) return undefined
-  if (!(store.state.config.instances as InstanceConfig[]).some(i => !!i.endpointId && normalId(i.endpointId) === normalId(last.endpointId!))) return undefined
-  return { id: last.endpointId, apiUrl: '', name: stopName(last.name), savedName: stopName(last.name), store: store as unknown as StopTarget['store'] }
+  const apiUrl = store.state.config.apiUrl
+  if (apiUrl && (!isTransportApiUrl(apiUrl) || connected().id)) return undefined
+  const saved = deferred.printer
+  const kept = !!saved?.endpointId && (store.state.config.instances as InstanceConfig[])
+    .some(i => !!i.endpointId && normalId(i.endpointId) === normalId(saved.endpointId!))
+  // The one asked for last comes before the one the page could not start on.
+  const last = deferred.opening ?? (kept ? { id: saved!.endpointId!, name: saved!.name } : null)
+  if (!last) return undefined
+  return { id: last.id, apiUrl: '', name: stopName(last.name), savedName: stopName(last.name), store: store as unknown as StopTarget['store'] }
 }
 
 /** The page's printer while Control is not on it yet: its own way in, never the printer Control was on before. */
@@ -316,7 +390,12 @@ export const stopRoutes: StopRoutes = {
     if (offersLan(id)) ways.push({ send: overNewLan(id) })
     if (cloudRouteOpen(id)) ways.push({ send: overMuon3d(id) })
     if (backgroundBluetoothFor(id) && !wantsBluetoothFor(id)) ways.push({ send: overBackgroundBluetooth(id) })
-    for (const apiUrl of otherAddresses(target, id)) ways.push({ send: atOtherAddress(id, apiUrl) })
+    const others = otherAddresses(target, id)
+    for (const apiUrl of others) ways.push({ send: atOtherAddress(id, apiUrl) })
+    for (const apiUrl of heardAddresses(id)) {
+      if (apiUrl !== target.apiUrl && !others.includes(apiUrl)) ways.push({ send: claimed(atOtherAddress(id, apiUrl)) })
+    }
+    ways.push({ send: atNewlyListed(id, [...others, target.apiUrl]) })
     return ways
   }
 }

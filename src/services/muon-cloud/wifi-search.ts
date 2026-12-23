@@ -32,6 +32,8 @@ const MAX_NETWORKS = 3
 const AGAIN_AFTER_MS = 10 * 60_000
 /** Where the time of the last search is kept. The page cannot know which network it is on: a change it sees clears it. */
 export const SEARCHED_AT_KEY = 'muon.wifiSearchedAt'
+/** The common home networks, and those of routers the printer's own page does not try. */
+const NETWORKS = [...COMMON_NETWORKS, '192.168.50', '192.168.178', '192.168.8', '192.168.31']
 
 export type WifiPhase = 'idle' | 'searching' | 'done' | 'denied' | 'unanswered'
 
@@ -118,11 +120,11 @@ async function pass (signal: AbortSignal): Promise<Heard> {
   const first: Array<() => Promise<void>> = [
     byAnyName,
     ...known.map(host => () => ask(host, KNOWN_MS)),
-    ...COMMON_NETWORKS.filter(n => !own.includes(n)).flatMap(n => [`${n}.1`, `${n}.254`]).map(host => () => gateway(host))
+    ...NETWORKS.filter(n => !own.includes(n)).flatMap(n => [`${n}.1`, `${n}.254`]).map(host => () => gateway(host))
   ]
   await pool(first, work => work(), signal)
 
-  let networks = [...own, ...COMMON_NETWORKS.filter(n => answering.has(n))]
+  let networks = [...own, ...NETWORKS.filter(n => answering.has(n))]
   // No router answers on port 80: the two most common home networks are still worth the time.
   if (!networks.length) networks = ['192.168.1', '192.168.0']
   if (/Windows/.test(navigator.userAgent)) networks.push(WINDOWS_HOTSPOT_NETWORK)
@@ -172,7 +174,8 @@ function watchPage () {
   watching = true
   window.addEventListener('pagehide', stopWifiSearch)
   store.subscribe?.((mutation: { type: string, payload: unknown }) => {
-    if (mutation.type === 'socket/setSocketConnecting' && mutation.payload === true) stopWifiSearch()
+    // A printer that opened, not each attempt to get a lost one back.
+    if (mutation.type === 'socket/setSocketOpen' && mutation.payload === true) stopWifiSearch()
   })
   // What was found on the last network is not on this one.
   onNetworkChanged(() => {
@@ -219,7 +222,7 @@ async function run (controller: AbortController): Promise<void> {
     // While the question is open these stay waiting on it: the routers, and the name every printer answers to.
     if (asked) {
       held = new AbortController()
-      for (const host of ['muon3d.local', ...knownTargets(), ...COMMON_NETWORKS.map(n => `${n}.1`)]) {
+      for (const host of ['muon3d.local', ...knownTargets(), ...NETWORKS.map(n => `${n}.1`)]) {
         probe(host, QUESTION_MS, held.signal, false).catch(() => {})
       }
     }

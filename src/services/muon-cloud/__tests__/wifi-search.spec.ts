@@ -8,7 +8,13 @@ import { discoveryState, invalidateCloudNearby } from '../discovery'
 import { resetWifiSearch, searchWifi, searchWifiByItself, SEARCHED_AT_KEY, stopWifiSearch, wifiSearchState } from '../wifi-search'
 
 const instances = vi.hoisted(() => ({ list: [] as unknown[] }))
-vi.mock('@/store', () => ({ default: { getters: { get 'config/getInstances' () { return instances.list } } } }))
+const commits = vi.hoisted(() => ({ told: [] as Array<(m: { type: string, payload: unknown }) => void> }))
+vi.mock('@/store', () => ({
+  default: {
+    getters: { get 'config/getInstances' () { return instances.list } },
+    subscribe: (f: (m: { type: string, payload: unknown }) => void) => { commits.told.push(f) }
+  }
+}))
 vi.mock('../api', () => ({ cloudApi: { nearby: vi.fn(async () => ({ printers: [] })) } }))
 
 let asked: string[] = []
@@ -151,6 +157,28 @@ describe('the Wi-Fi search on the https site', () => {
     expect(discoveryState.found[0].searched).toBe(true)
     expect(discoveryState.found[0].aliases).toEqual(['192.168.1.30', '192.168.1.40'])
     expect(discoveryState.found[0].host).toBe('192.168.1.30')
+  })
+
+  it('goes on while a lost printer is being tried again, and stops when a printer opens', async () => {
+    searchWifi()
+    await vi.advanceTimersByTimeAsync(2000)
+    for (const told of commits.told) told({ type: 'socket/setSocketConnecting', payload: true })
+    expect(wifiSearchState.phase).toBe('searching')
+    for (const told of commits.told) told({ type: 'socket/setSocketOpen', payload: true })
+    expect(wifiSearchState.phase).toBe('idle')
+  })
+
+  it('also tries the home networks of routers that use other numbers', async () => {
+    const silent = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation((url, init) => new URL(String(url)).pathname === '/' && String(url).includes('192.168.178.')
+      ? Promise.reject(new TypeError('refused'))
+      : silent(url, init))
+    printers = ['192.168.178.40']
+    await start()
+    expect(wifiSearchState.found).toBe(1)
+    for (const network of ['192.168.50', '192.168.8', '192.168.31']) {
+      expect(asked).toContain(`http://${network}.1/`)
+    }
   })
 
   it('forgets what it found when the network changes', async () => {

@@ -66,7 +66,7 @@
             <span class="sway__title">On this network</span>
             <span class="sway__about">
               <template v-if="found">{{ found }} found. It's listed on the page, under Nearby, not saved.</template>
-              <template v-else-if="wifi && !wifiSupported">This browser can't search your Wi-Fi. Use Chrome or Edge, or add it by its address.</template>
+              <template v-else-if="wifi && !wifiSupported">This browser can't search your Wi-Fi. Use Chrome or Edge on a computer, or add it by its address.</template>
               <template v-else-if="searching">Looking{{ network ? ` on ${network}` : '' }}…</template>
               <template v-else>Nothing new found yet.</template>
             </span>

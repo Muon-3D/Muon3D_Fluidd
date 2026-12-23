@@ -9,6 +9,8 @@ app:
     rename: "Rename"
     move: "Move to bench…"
     details: "Details"
+    emergency_stop: "Emergency stop"
+    emergency_stop_named: "Emergency stop, {name}"
     connection: "Networking"
     link: "Link printer"
     linked: "Linked"

@@ -22,12 +22,20 @@
       <span
         class="wifi__title"
         data-tid="wifi-search-title"
-      >{{ words.title }}</span>
+      ><template v-for="(part, i) in unbroken(words.title)"><span
+        v-if="part === 'Wi-Fi'"
+        :key="i"
+        class="wifi__word"
+      >Wi-Fi</span><template v-else>{{ part }}</template></template></span>
       <span
         v-if="words.detail"
         class="wifi__detail"
         data-tid="wifi-search-detail"
-      >{{ words.detail }}</span>
+      ><template v-for="(part, i) in unbroken(words.detail)"><span
+        v-if="part === 'Wi-Fi'"
+        :key="i"
+        class="wifi__word"
+      >Wi-Fi</span><template v-else>{{ part }}</template></template></span>
       <v-progress-linear
         v-if="searching"
         :value="progress"
@@ -82,6 +90,11 @@ export default class WifiSearch extends Vue {
     if (this.supported) readWifiAccess().catch(() => {})
   }
 
+  /** The text in parts, so that "Wi-Fi" is never broken across two lines. */
+  unbroken (text: string): string[] {
+    return text.split(/(Wi-Fi)/).filter(Boolean)
+  }
+
   search () {
     searchWifi().catch(() => {})
     this.$emit('search')
@@ -116,6 +129,9 @@ export default class WifiSearch extends Vue {
   }
 
   .wifi__detail { font-size: 13px; }
+
+  .wifi__word,
+  .wifi .btn { white-space: nowrap; }
 
   .wifi__bar { margin-top: 4px; }
 </style>

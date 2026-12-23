@@ -78,6 +78,8 @@ export interface CloudNearbyPrinter {
   secureName?: string | null;
   /** Its WebTransport listener on this network (KAN-9628): port and pinned certificate hashes. Absent or null: none. */
   wt?: WtNearby | null;
+  /** A locked printer's ways, for the emergency stop alone (KAN-12749): never shown, never used to connect. */
+  stopAt?: Pick<CloudNearbyPrinter, 'localAddrs' | 'secureName' | 'wt'>;
 }
 
 export interface LanPrinter {
@@ -259,15 +261,15 @@ export function nearbyKnown (ms = NEARBY_WAIT_MS): Promise<void> {
 type NearbyRow = Awaited<ReturnType<typeof cloudApi.nearby>>['printers'][number]
 
 function toCloudNearby (p: NearbyRow): CloudNearbyPrinter {
+  const locked = p.access === 'locked'
+  const ways = { localAddrs: p.local_addrs ?? [], secureName: p.secure_name ?? null, wt: parseWt(p.wt) }
   return {
     printerId: p.printer_id,
     access: p.access,
     name: p.name,
     model: p.model,
     linked: !!p.linked,
-    localAddrs: p.access === 'locked' ? [] : p.local_addrs ?? [],
-    secureName: p.access === 'locked' ? null : p.secure_name ?? null,
-    wt: p.access === 'locked' ? null : parseWt(p.wt)
+    ...(locked ? { localAddrs: [], secureName: null, wt: null, stopAt: ways } : ways)
   }
 }
 
@@ -1213,6 +1215,7 @@ export async function showLanCode (apiUrl: string): Promise<LanLinkStatus> {
   const timer = window.setTimeout(() => controller.abort(), 5000)
   try {
     const response = await lanFetch(`${apiUrl}/server/muon/link/start`, {
+      ...anonymously(),
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',

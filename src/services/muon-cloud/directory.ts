@@ -28,8 +28,7 @@ import {
   sameLanPrinter,
   type CloudNearbyPrinter,
   type LanHealth,
-  type LanPrinter
-} from './discovery'
+  type LanPrinter, nearbyHost } from './discovery'
 import { inAccountList, searchRows, type SearchRow } from './searchRows'
 import { consolePresence } from './presence'
 import { knownReachable, secureNameOf } from '@/services/secure-origin/hosted'
@@ -96,6 +95,8 @@ export interface DirectoryEntry {
    * not `lan`: nothing is sent, moved or stopped there by itself, and opening it asks the person first.
    */
   searched?: LanPrinter;
+  /** Where a locked printer answered on this network, for the emergency stop alone (KAN-12749): never shown. */
+  stopOnly?: string;
   /** The transport Fluidd is really using for it, when that is Bluetooth (I-133). */
   route?: 'bluetooth';
   /**
@@ -537,6 +538,7 @@ export function printerDirectory (input: DirectorySources): Directory {
         active: null,
         linkedTo: 'other',
         saved: [],
+        stopOnly: row.lan?.apiUrl ?? row.host ?? undefined,
         beside
       }
     }
@@ -550,7 +552,8 @@ export function printerDirectory (input: DirectorySources): Directory {
       endpointId: row.lan?.endpointId ?? row.cloudId ?? row.nearby?.endpointId ?? null,
       health: row.lan ? fromLanHealth(row.lan.health) : !row.host && heard(row.nearby) ? 'nearby' : 'available',
       detail: row.meta,
-      host: row.host,
+      // Where the service lists it comes before where the Wi-Fi search only heard its id (KAN-12770).
+      host: (row.lan?.searched && beside && nearbyHost(beside.localAddrs)) || row.host,
       active: null,
       linkedTo,
       saved: [],
@@ -576,7 +579,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       e.detail = NEARBY_DETAIL
     } else {
       e.health = 'available'
-      e.detail = e.lan || besideBrowser(id) ? 'On this network' : 'Available through Muon3D'
+      e.detail = e.lan || e.searched || besideBrowser(id) ? 'On this network' : 'Available through Muon3D'
     }
   }
 

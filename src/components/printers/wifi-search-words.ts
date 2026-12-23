@@ -31,8 +31,8 @@ export function wifiSearchWords (i: WifiWordsInput): { title: string, detail: st
       return i.found
         ? { title: i.found === 1 ? 'Found 1 printer on this Wi-Fi.' : `Found ${i.found} printers on this Wi-Fi.`, detail: '' }
         : {
-            // "On this Wi-Fi" only when every address of each network that answered was asked.
-            title: i.partial ? 'No printer answered on the networks searched.' : 'No printer answered on this Wi-Fi.',
+            // A browser cannot see which networks are here: only the usual ones are tried, never "the whole Wi-Fi".
+            title: 'No printer answered at the addresses searched.',
             detail: `${i.partial ? 'There are more networks here than were searched. ' : ''}Check it's on and on this Wi-Fi, then search again. Or add it by the address on its screen, or ${other}.`
           }
     case 'denied':

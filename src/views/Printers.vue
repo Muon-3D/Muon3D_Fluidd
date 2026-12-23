@@ -97,7 +97,7 @@
       <template #hint>
         <nearby-empty-hint
           :secure="pageIsSecure()"
-          :checked="nearbyChecked"
+          :checked="nearbyEmptyKnown"
           :count="nearbyCount + wifiFound"
           :signed-in="!!account"
           @sign-in="accountDialog = true"
@@ -125,7 +125,7 @@
 
       <nearby-empty-hint
         :secure="pageIsSecure()"
-        :checked="nearbyChecked"
+        :checked="nearbyEmptyKnown"
         :count="nearbyCount + wifiFound"
         :signed-in="!!account"
         @sign-in="accountDialog = true"
@@ -1216,6 +1216,11 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     if (phase === 'idle' && (permission !== 'prompt' || this.findSearching)) return null
     const { asking, found, partial } = wifiSearchState
     return wifiSearchWords({ phase, asking, permission, found, partial, bluetooth: !!this.bluetoothSearch, site: window.location.host })
+  }
+
+  /** "No printers found" is said only once something was searched: on a page that can search, after its search. */
+  get nearbyEmptyKnown (): boolean {
+    return this.nearbyChecked && (!this.wifiPage || !this.wifiSupported || wifiSearchState.phase === 'done')
   }
 
   get wifiFound (): number {

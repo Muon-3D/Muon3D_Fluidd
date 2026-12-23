@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { deferred } from '@/services/muon-cloud/deferred-open'
 import { namesAnotherAccount, stillLinked, wasJustUnlinked } from '@/services/muon-cloud/just-unlinked'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import consola from 'consola'
@@ -51,7 +52,7 @@ import { routeMenuItems, type RouteMenuFacts } from '@/services/muon-cloud/route
 import type { BleDevice } from '@/services/muon-ble/webBluetooth'
 import { besideAddrs, connectInPlace, localFailure, noWayHere, ownPageUrl, probeSecureApi, QUICK_MS, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, REBINDING_FIX, REBINDING_LINE, type InPlaceResult, type LocalFailure, type SecureReach } from '@/services/muon-cloud/connect-in-place'
 import { chooseRelay, clearRelayChoice, mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
-import { allowPlain, plainAsked, wtTargetById } from '@/services/muon-cloud/wt-route'
+import { allowPlain, plainAsked, plainChosen, wtTargetById } from '@/services/muon-cloud/wt-route'
 import { connectByAddress, directFailure, LNA_PREPROMPT, type DirectResult } from '@/services/muon-cloud/direct-address'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
 import { stopAsking } from '@/services/muon-cloud/secure-head-start'
@@ -167,6 +168,22 @@ function knownWaysOf (e: DirectoryEntry): string[] {
   return plainWays({ id: idOf(e), saved: e.saved, beside: besideOf(e), names: [e.name, e.cloud?.name], hosts: [e.lan?.mdnsHost, e.host] })
 }
 
+/**
+ * The address a printer found nearby may be saved at, or null. One the Wi-Fi search heard is saved only at an address
+ * the person has said OK to once: a saved address is opened without asking (KAN-12770).
+ */
+export function savableAt (e: DirectoryEntry): string | null {
+  if (e.section !== 'found' || e.row?.action !== 'open' || !e.host || e.beside?.access === 'locked') return null
+  if (!e.lan?.searched) return e.host
+  return lanAddresses(e.lan).find(host => plainChosen(`${idOf(e) ?? 'host'} ${host}`)) ?? null
+}
+
+/** Said with the unencrypted question: the address, because the device only claims to be that printer. */
+function claimLine (e: DirectoryEntry): string {
+  const at = askedAddress.get(e.key)?.split(' ').pop()
+  return at ? ` A device at ${at} says it is ${e.name}.` : ''
+}
+
 /** The addresses asked about on the https page, by card, until it opens: the question's button allows that one. */
 const askedAddress = new Map<string, string>()
 
@@ -243,7 +260,7 @@ function routeFactsOf (e: DirectoryEntry): RouteMenuFacts {
 /** The secure way without the name failed: the unencrypted one is the person's to choose (KAN-12770). */
 function askPlain (vm: { failRoute: (e: DirectoryEntry, picked: 'local', line: string) => void }, e: DirectoryEntry): boolean {
   if (!plainAsked(idOf(e)) && !askedAddress.has(e.key)) return false
-  vm.failRoute(e, 'local', `Couldn't make a secure connection to ${e.name}.`)
+  vm.failRoute(e, 'local', `Couldn't make a secure connection to ${e.name}.${claimLine(e)}`)
   return true
 }
 
@@ -599,7 +616,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (e.beside?.access === 'locked') return []
     const actions: CardAction[] = []
     if (e.row?.action === 'open') actions.push({ id: 'connect', label: 'Connect', icon: '$lan', disabled: !e.host })
-    if (e.row?.action === 'open' && e.host) actions.push({ id: 'save', label: 'Save', icon: '$download' })
+    if (savableAt(e)) actions.push({ id: 'save', label: 'Save', icon: '$download' })
     if (e.row?.canLink) actions.push({ id: 'link', label: 'Link to my account', icon: '$linkPrinter' })
     const ask = this.askAction(e)
     if (ask) actions.push(ask)
@@ -662,8 +679,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         return this.connectOverBluetooth(e, device, false, false)
       }
       case 'save': {
-        if (e.section !== 'found' || e.row?.action !== 'open' || !e.host || e.beside?.access === 'locked') return
-        const instance = this.localInstance(e)
+        const at = savableAt(e)
+        if (!at) return
+        const instance = e.lan?.searched ? instanceForHost(at, e.name, e.endpointId, e.lan.mdnsHost) : this.localInstance(e)
         if (instance) this.$store.commit('config/setSaveInstance', instance)
         return
       }
@@ -1177,6 +1195,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (why !== 'rebinding' && why !== 'weak' && (route.kind !== 'secure' || direct.tried)) {
           const page = plainPage(plainWaysOf(e), besideOf(e), direct.why === 'unreachable' || direct.why === 'mismatch')
           const said = directFailure(e.name, direct, page)
+        if (said && direct.why === 'unencrypted') said.line += claimLine(e)
           if (said) own = { ...said, page }
         }
         return false
@@ -1441,6 +1460,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     for (const s of e.saved) cancelNearbyRetry(slugForInstance(s))
     stopAsking(e.endpointId ?? e.cloud?.id ?? null)
+    // A removed printer is no target of the stop key.
+    const gone = (e.endpointId ?? e.cloud?.id)?.toLowerCase()
+    if (gone && deferred.opening?.id.toLowerCase() === gone) deferred.opening = null
     for (const s of e.saved) await this.$store.dispatch('config/removeInstance', s)
     if (live) this.$router?.push('/').catch(() => {})
   }
