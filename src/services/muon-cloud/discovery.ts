@@ -31,6 +31,8 @@
  * that connect to it from this browser's public address
  * (`refreshCloudNearby`), linked or not.
  */
+import { normalId } from './ids'
+import { wasJustUnlinked } from './just-unlinked'
 import Vue from 'vue'
 import { serialFromIdentity } from '@/services/settings/general'
 import store from '@/store'
@@ -586,7 +588,7 @@ async function describe (host: string, identity: any, signal?: AbortSignal): Pro
   const apiUrl = apiUrlFor(host)
   if (!identity || typeof identity !== 'object') return null
   const name = String(identity.display || identity.name || host)
-  const endpointId = typeof identity.endpoint_id === 'string' && identity.endpoint_id ? identity.endpoint_id : null
+  const endpointId = typeof identity.endpoint_id === 'string' && identity.endpoint_id ? normalId(identity.endpoint_id) : null
   const mdnsHost = mdnsHostFor(identity)
   const serial = serialFromIdentity(identity)
   const [link, health] = await Promise.all([
@@ -1251,8 +1253,10 @@ export function instanceFor (printer: LanPrinter): InstanceConfig {
  * Whether a printer found on the LAN can show a link code now, and what to
  * tell the person when it cannot.
  */
-export function lanLinkAvailability (link: LanLinkStatus): { canShow: boolean, note: string } {
-  switch (link.phase) {
+export function lanLinkAvailability (link: LanLinkStatus, id?: string | null, email?: string): { canShow: boolean, note: string } {
+  // Just unlinked here: the probe has not heard yet. One naming another account still counts.
+  const stale = link.phase === 'linked' && wasJustUnlinked(id) && (!link.account || link.account === email)
+  switch (stale ? 'unlinked' : link.phase) {
     case 'unlinked':
       return { canShow: true, note: 'not linked · show its code' }
     case 'code':

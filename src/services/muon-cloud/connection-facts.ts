@@ -1,5 +1,5 @@
 import { heardRecently } from '@/services/muon-ble/heard'
-import { wasJustUnlinked } from './state'
+import { wasJustUnlinked } from './just-unlinked'
 import {
   backgroundBluetoothFor, bluetoothCarrying, bluetoothDeviceFor, bluetoothDropped, bluetoothDroppedAt, bluetoothLinkUp, bluetoothOpening
 } from '@/services/muon-ble/link'

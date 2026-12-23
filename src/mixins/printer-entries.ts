@@ -1,9 +1,10 @@
 import Vue from 'vue'
+import { namesAnotherAccount, stillLinked, wasJustUnlinked } from '@/services/muon-cloud/just-unlinked'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import consola from 'consola'
 import type { InstanceConfig } from '@/store/config/types'
 import StateMixin from './state'
-import { cloudState, dropCloudConnection, rememberBluetoothOnly, wasJustUnlinked } from '@/services/muon-cloud/state'
+import { cloudState, dropCloudConnection, rememberBluetoothOnly } from '@/services/muon-cloud/state'
 import { addressesOfNetwork, plainPage, plainWays, rememberAddresses } from '@/services/muon-cloud/known-addresses'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { deletionState } from '@/services/muon-cloud/deletion'
@@ -119,12 +120,14 @@ export function localRouteOf (e: DirectoryEntry): LocalRoute {
  */
 export function linkTargetOf (e: DirectoryEntry): { printerId: string, host: string } | null {
   const id = idOf(e)
-  const printerId = e.row?.cloudId || (id ? nearbyOf(id)?.printerId : undefined) || e.cloud?.id || ''
+  let printerId = e.row?.cloudId || (id ? nearbyOf(id)?.printerId : undefined) || e.cloud?.id || ''
   // The address of the open local connection; an https one is kept whole so the dialog does not drop its scheme.
   const live = e.active === 'local'
     ? (e.saved ?? []).map(s => /^https:\/\//i.test(s.apiUrl) ? s.apiUrl.replace(/\/+$/, '') : hostOf(s.apiUrl)).find(Boolean) ?? ''
     : ''
   const host = e.host || live
+  // Just unlinked: the service's entry is the stale one, so a printer with an address here is asked there.
+  if (host && wasJustUnlinked(id)) printerId = ''
   if (printerId || host) return { printerId, host: host ?? '' }
   // The route Connect locally would take names where the printer is: its secure name, or the address the page can open.
   const route = localRouteOf(e)
@@ -175,7 +178,7 @@ export function printerLinkState (entry: DirectoryEntry): PrinterLinkState {
   // only stale when it names this account (a probe that says "mine"), or when nothing on the network says otherwise.
   const unlinkedNow = !entry.cloud && wasJustUnlinked(entry.endpointId)
   if (entry.cloud?.shared || entry.beside?.access === 'locked') return 'linked_elsewhere'
-  if (entry.linkedTo === 'other' && !(unlinkedNow && !entry.lan)) return 'linked_elsewhere'
+  if (namesAnotherAccount(entry)) return 'linked_elsewhere'
   if (entry.cloud || (entry.linkedTo === 'mine' && !unlinkedNow)) return 'linked'
   // Only a probe naming another account (above) still counts: the row and service list are what the unlink just made stale.
   if (unlinkedNow) return 'link'
@@ -547,7 +550,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       id: 'ask',
       label: 'Ask for access',
       icon: '$printerAsk',
-      hint: e.linkedTo === 'other' ? 'Linked to another account' : 'It wants access',
+      hint: namesAnotherAccount(e) ? 'Linked to another account' : 'It wants access',
       disabled: !e.host
     }
   }
@@ -794,7 +797,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         return
       }
     }
-    if (!cloudState.printers.some(p => p.id.toLowerCase() === id.toLowerCase())) rememberBluetoothOnly(id, heard.display || heard.localName || e.name)
+    if (!cloudState.printers.some(p => p.id === id.toLowerCase())) rememberBluetoothOnly(id, heard.display || heard.localName || e.name)
     retryBluetooth(id)
     const opened = await (hold === undefined
       ? this.connectCloud(e, heard.device, auto)
@@ -1368,7 +1371,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   link (e: DirectoryEntry) {
     // Repeat the check after sign-in, when the account or nearby list may have changed.
     const id = e.endpointId || e.row?.cloudId
-    if (printerLinkState(e) !== 'link' || (id && ((!wasJustUnlinked(id) && nearbyOf(id)?.linked) || cloudState.printers.some(p => p.id === id)))) {
+    if (printerLinkState(e) !== 'link' || (id && (stillLinked(id, !!nearbyOf(id)?.linked) || cloudState.printers.some(p => p.id === id)))) {
       this.notice = 'This printer is already linked.'
       return
     }

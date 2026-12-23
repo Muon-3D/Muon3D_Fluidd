@@ -5,6 +5,7 @@ import { Globals } from '@/globals'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { printersPage } from '@/services/printers-page/model'
 import { cloudApi } from '../api'
+import { localSession } from '../local-session'
 import { forgetUnlinkedPrinter } from '../activate'
 import { printerDirectory } from '../directory'
 import { cloudState, onPrinterUnlinked, refreshPrinters } from '../state'
@@ -183,8 +184,10 @@ it('a reset note forgets an old unstamped save but never closes a live session',
   ;(Vue as unknown as { $socket: { close: () => void } }).$socket = { close }
   store.commit('config/setInitApiConfig', { apiUrl: saved.apiUrl, socketUrl: saved.socketUrl, authKey: '' })
   await refreshPrinters()
+  expect(instances()).toEqual([])
   expect(close).not.toHaveBeenCalled()
   expect(store.state.config.apiUrl).toBe(saved.apiUrl)
+  localSession.instance = null
 })
 
 it('never forgets a save or closes a session because an owned printer is missing from a list', async () => {

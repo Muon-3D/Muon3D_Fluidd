@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { normalInstance } from '@/services/muon-cloud/ids'
 import type { MutationTree } from 'vuex'
 import type { ThemeMode, ConfigState, UiSettings, SaveByPath, InstanceConfig, InitConfig, UiStyle, PersonalSettings } from './types'
 import { defaultState } from './state'
@@ -115,11 +116,12 @@ export const mutations: MutationTree<ConfigState> = {
     state.hostConfig.themePresets = payload.themePresets
   },
 
-  setSaveInstance (state, instance: InstanceConfig) {
-    const instances: InstanceConfig[] = JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]')
-    const id = instance.endpointId?.toLowerCase()
+  setSaveInstance (state, given: InstanceConfig) {
+    const instance = normalInstance(given)
+    const instances: InstanceConfig[] = (JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]') as InstanceConfig[]).map(normalInstance)
+    const id = instance.endpointId
     const match = (saved: InstanceConfig) => id && saved.endpointId
-      ? saved.endpointId.toLowerCase() === id
+      ? saved.endpointId === id
       : saved.apiUrl === instance.apiUrl
     const at = instances.findIndex(match)
     if (at >= 0) {
@@ -140,8 +142,10 @@ export const mutations: MutationTree<ConfigState> = {
     const apiConfig = payload.apiConfig
     // const uiSettings = payload.uiSettings
     const uiSettings = state.uiSettings
+    // Only an open the printer answered counts as newer than a factory-reset note.
+    const openedAt = payload.apiConnected ? Date.now() : undefined
     if (Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage) {
-      instances = JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY])
+      instances = (JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY]) as InstanceConfig[]).map(normalInstance)
     }
 
     if ('temporary' in apiConfig && apiConfig.temporary) {
@@ -163,13 +167,12 @@ export const mutations: MutationTree<ConfigState> = {
       ) {
         // Ensures we only add instances we've had a successful connection to.
         instances.forEach(instance => { instance.active = false })
-        instances.push({ ...apiConfig, active: true, name: state.uiSettings.general.instanceName, savedAt: Date.now() })
+        instances.push({ ...normalInstance(apiConfig as InstanceConfig), active: true, name: state.uiSettings.general.instanceName, ...(openedAt ? { savedAt: openedAt } : {}) })
       }
     } else {
       instances.forEach((instance, index) => {
         instance.active = (index === i)
-        // It opened: newer than any factory-reset note from before now.
-        if (index === i && (uiSettings || uiSettings === null)) instance.savedAt = Date.now()
+        if (index === i && openedAt) instance.savedAt = openedAt
         if (index === i && instance.name !== '') {
           instance.name = state.uiSettings.general.instanceName
         }

@@ -14,6 +14,7 @@
  * printer advertises the same name its screen shows (`walnut-8987` is
  * "Walnut · 8987", ADR 0032 D6).
  */
+import { stillLinked } from './just-unlinked'
 import { knownAddresses } from './known-addresses'
 import type { CloudPrinter } from './api'
 import { lanLinkAvailability, nearbyHost, sameLanPrinter, sameNamedPrinter, type CloudNearbyPrinter, type LanPrinter } from './discovery'
@@ -109,13 +110,13 @@ export function searchRows (sources: SearchSources): SearchRow[] {
   for (const l of found) {
     const c = cloud.find(x => sameLanPrinter(l, x.printerId, x.name))
     if (c) {
-      rows.push(cloudRow(c.printerId, l.name, l.host, c.linked, isMine(c.printerId), c.printerId, l))
+      rows.push(cloudRow(c.printerId, l.name, l.host, stillLinked(c.printerId, c.linked), isMine(c.printerId), c.printerId, l))
       continue
     }
-    const linked = l.link.phase === 'linked'
+    const linked = stillLinked(l.endpointId, l.link.phase === 'linked')
     // KAN-12833: by the printer's id in the account's own list. Its owner's email is hidden from the network.
     const mine = linked && inAccountList(l, sources.owners ?? account)
-    const { canShow, note } = lanLinkAvailability(l.link)
+    const { canShow, note } = lanLinkAvailability(l.link, l.endpointId)
     rows.push({
       key: l.host,
       name: l.name,
@@ -130,7 +131,7 @@ export function searchRows (sources: SearchSources): SearchRow[] {
   }
   for (const c of cloud) {
     if (found.some(l => sameLanPrinter(l, c.printerId, c.name))) continue
-    rows.push(cloudRow(c.printerId, c.name, nearbyHost(c.localAddrs), c.linked, isMine(c.printerId), c.printerId))
+    rows.push(cloudRow(c.printerId, c.name, nearbyHost(c.localAddrs), stillLinked(c.printerId, c.linked), isMine(c.printerId), c.printerId))
   }
 
   for (const p of nearby) {
