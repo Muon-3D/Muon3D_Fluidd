@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { staffMenuItems, staffRole } from '../membership'
 
 describe('staffRole fails closed', () => {
