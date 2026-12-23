@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  RESTART_ROWS, canStopService, clearHostOff, hostPower, hostRefusal, markHostOff, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took
+  AT_PRINTER_LINE, RESTART_ROWS, canStopService, clearHostOff, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took
 } from '../restart'
 
 describe('System restart rows', () => {
@@ -54,5 +54,24 @@ describe('System restart rows', () => {
     expect(hostPower.offAt).toBe(1000)
     clearHostOff()
     expect(hostPower.offAt).toBeNull()
+  })
+})
+
+describe('a restart the printer refuses over this connection (KAN-13070)', () => {
+  it('says where it can be done, in the words the page agreed', () => {
+    expect(AT_PRINTER_LINE).toBe('At the printer or on its Wi-Fi')
+  })
+  it('only a 401 or 403 is a refusal: a printer that does not answer is not one', () => {
+    expect(isRefusal({ code: 403 })).toBe(true)
+    expect(isRefusal({ code: 401 })).toBe(true)
+    expect(isRefusal({ code: 500 })).toBe(false)
+    expect(isRefusal({ code: -32601 })).toBe(false)
+    expect(isRefusal(undefined)).toBe(false)
+  })
+  it('is kept for that connection only', () => {
+    markHostRefused('https://a.invalid|printer-a')
+    expect(hostPower.refusedOn).toBe('https://a.invalid|printer-a')
+    expect(hostPower.refusedOn === 'https://a.invalid|printer-b').toBe(false)
+    hostPower.refusedOn = null
   })
 })

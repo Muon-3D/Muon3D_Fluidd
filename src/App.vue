@@ -184,6 +184,7 @@ import { resetDevMode } from '@/services/dev-mode/state'
 import { refusedHere } from '@/services/wifi/panel-only'
 import { settingsPrinter } from '@/services/settings/printer'
 import { installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
+import { updateHttp } from '@/services/updates/route'
 import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent } from '@/services/updates/after-print'
 import { afterPrintWait, createAfterPrintRunner } from '@/services/updates/after-print-run'
 import { SocketActions } from '@/api/socketActions'
@@ -450,7 +451,12 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   watchPrinterUpdates () {
-    watchUpdates(activeSlug() ?? String(this.$store.state.config.apiUrl ?? ''), url => this.$httpClient.get(url, { validateStatus: () => true }), !!this.cloudPrinter)
+    watchUpdates(activeSlug() ?? String(this.$store.state.config.apiUrl ?? ''), url => this.updates.get(url, { validateStatus: () => true }))
+  }
+
+  /** The printer's update routes, by whichever way this page reaches it. */
+  get updates () {
+    return updateHttp(this.$httpClient, this.$store.state.config.apiUrl, this.displayName)
   }
 
   /** "Install after this print": what it waits on. */
@@ -472,9 +478,9 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   /** Sends the queued install through the printer's own route, waits for the knob, records it only once it really started (KAN-9342). */
   afterPrintRunner = createAfterPrintRunner({
-    post: (url, body, config) => this.$httpClient.post(url, body, config),
+    post: (url, body, config) => this.updates.post(url, body, config),
     status: async () => {
-      const r = await this.$httpClient.get('/server/aux/update/status', { validateStatus: () => true })
+      const r = await this.updates.get('/server/aux/update/status', { validateStatus: () => true })
       if (r.status !== 200 || !r.data || typeof r.data !== 'object') return null
       return ('result' in r.data ? (r.data as { result: AuxUpdateStatus }).result : r.data) as AuxUpdateStatus
     },

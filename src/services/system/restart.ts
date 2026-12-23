@@ -98,7 +98,22 @@ export function serviceLog (name: string): string | null {
  * The computer was shut down from here: until it answers again, the page
  * and the printer chip say "Off", not "Offline" or "Disconnected".
  */
-export const hostPower = Vue.observable({ offAt: null as number | null })
+export const hostPower = Vue.observable({
+  offAt: null as number | null,
+  /** The connection this printer refused a restart or shut down over (the way and the printer), or null. */
+  refusedOn: null as string | null
+})
+
+/** Said instead of Restart and Shut down when the printer does not take them over this connection. */
+export const AT_PRINTER_LINE = 'At the printer or on its Wi-Fi'
+
+/** The printer refused a restart or shut down over `connection`: it is not offered there again. */
+export function markHostRefused (connection: string) {
+  hostPower.refusedOn = connection
+}
+
+/** True for a refusal that is the printer saying no (not a printer that did not answer). */
+export const isRefusal = (error: { code?: number } | undefined): boolean => error?.code === 401 || error?.code === 403
 
 export function markHostOff (at = Date.now()) {
   hostPower.offAt = at

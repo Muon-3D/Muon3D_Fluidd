@@ -50,4 +50,8 @@ describe('startInstall (KAN-9228)', () => {
     const p = vi.fn(async () => { throw new Error('offline') })
     expect((await startInstall(p)).kind).toBe('refused')
   })
+  it('a printer version or way with no install route says so, and never falls back to the socket', async () => {
+    const p = vi.fn(async () => ({ status: 404, data: {}, notOffered: { line: 'Installing from here needs a newer version on Hazel.' } }))
+    expect(await startInstall(p)).toEqual({ kind: 'refused', message: 'Installing from here needs a newer version on Hazel.', status: 404 })
+  })
 })

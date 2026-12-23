@@ -39,7 +39,7 @@ export function installRunning (status: AuxUpdateStatus | null, queued: QueuedIn
 }
 
 export interface RunnerDeps {
-  post: (url: string, body: unknown, config: { validateStatus: () => boolean }) => Promise<{ status: number, data?: unknown }>;
+  post: (url: string, body: unknown, config: { validateStatus: () => boolean }) => Promise<{ status: number, data?: unknown, notOffered?: { line: string } }>;
   /** The printer's /server/aux/update/status now, or null when it does not answer. */
   status: () => Promise<AuxUpdateStatus | null>;
   /** The socket call, for a printer without the aux install route. */

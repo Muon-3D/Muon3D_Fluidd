@@ -22,10 +22,18 @@ export const updateWatch = Vue.observable({
   /** The printer has answered (any answer) since this page loaded: what the browser kept is believed only after that. */
   answered: false,
   /** Ticks while an install is under way, so the screens can say when the restart is taking long. */
-  now: Date.now()
+  now: Date.now(),
+  /** Why there is no status: the version or way does not offer it, this person was refused, or the printer did not answer. Null while it answers. */
+  problem: null as UpdateProblem | null
 })
 
-type Get = (url: string) => Promise<{ status?: number, data?: unknown }>
+/** `line` is the printer version's or way's own line, when it has one; the screens word the other two. */
+export interface UpdateProblem {
+  kind: 'not-offered' | 'refused' | 'no-answer'
+  line?: string
+}
+
+type Get = (url: string) => Promise<{ status?: number, data?: unknown, notOffered?: { line: string } }>
 
 const storageKey = (printer: string) => `muon3d.update.${printer}`
 
@@ -114,7 +122,7 @@ function schedule (delay?: number) {
   else stopTicker()
 }
 
-/** Reads the printer's update status now. A refusal (network protection, over Iroh) shows nothing and stops the polling. */
+/** Reads the printer's update status now, by whichever way Control reaches it (route.ts). A refusal, or a route this version does not have, is kept as `updateWatch.problem` and stops the polling. */
 export async function poll (): Promise<void> {
   if (!get) return
   const mine = generation
@@ -122,6 +130,7 @@ export async function poll (): Promise<void> {
     const answer = await get('/server/aux/update/status')
     if (mine !== generation) return
     const denied = answer.status === 401 || answer.status === 403
+    updateWatch.problem = problemOf(answer)
     if (denied && retryDenied) {
       retryDenied = false
       refused = false
@@ -129,10 +138,11 @@ export async function poll (): Promise<void> {
       schedule(RETRY_DENIED_MS)
       return
     }
-    refused = denied
+    // Asking again changes nothing for a refusal or a route this version does not have: the watch starts afresh on a reconnect.
+    refused = denied || !!answer.notOffered
     // A refusal confirms nothing: what was believed before the restart is not believed now.
-    if (denied) updateWatch.answered = false
-    if (denied && expired(updateWatch.remembered, Date.now())) {
+    if (denied || answer.notOffered) updateWatch.answered = false
+    if ((denied || answer.notOffered) && expired(updateWatch.remembered, Date.now())) {
       // Nothing can confirm it any more: a stale entry does not wait for ever on a refused route.
       updateWatch.remembered = null
       save()
@@ -151,28 +161,35 @@ export async function poll (): Promise<void> {
       }
       save()
     }
-  } catch { /* the next poll tries again */ }
+  } catch {
+    // The next poll tries again.
+    if (mine === generation) updateWatch.problem = { kind: 'no-answer' }
+  }
   if (mine !== generation) return
   updateWatch.now = Date.now()
   schedule()
 }
 
+/** What an answer that carries no status means. Null for a good answer. */
+function problemOf (answer: { status?: number, notOffered?: { line: string } }): UpdateProblem | null {
+  if (answer.notOffered) return { kind: 'not-offered', line: answer.notOffered.line }
+  if (answer.status === 401 || answer.status === 403) return { kind: 'refused' }
+  if (answer.status === 200) return null
+  // 404 or 405 on the printer's own address: an old printer with no such route.
+  if (answer.status === 404 || answer.status === 405) return { kind: 'not-offered' }
+  return { kind: 'no-answer' }
+}
+
 /** Starts watching `printer`, with Fluidd's own HTTP client. */
-export function watchUpdates (printer: string, http: Get, managed = false) {
+export function watchUpdates (printer: string, http: Get) {
   stopWatching()
-  if (managed) {
-    updateWatch.printer = printer
-    updateWatch.status = null
-    updateWatch.answered = false
-    updateWatch.remembered = null
-    return
-  }
   get = http
   refused = false
   retryDenied = true
   if (printer !== updateWatch.printer) {
     updateWatch.printer = printer
     updateWatch.status = null
+    updateWatch.problem = null
     updateWatch.answered = false
     updateWatch.remembered = load(printer)
   }

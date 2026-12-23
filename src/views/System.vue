@@ -627,10 +627,11 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import {
-  RESTART_ROWS, canStopService, clock, hostPower, hostRefusal, markHostOff, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took,
+  AT_PRINTER_LINE, RESTART_ROWS, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took,
   type RestartRow, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import { HOT_C } from '@/services/updates/policy'
+import { updateWayOf } from '@/services/updates/route'
 
 /** An icon and a line for the services people know; any other has neither. */
 function serviceLook (name: string): { icon: string, line: string } {
@@ -754,8 +755,27 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   refusal (id: RestartRowId): string | null {
-    if (id === 'computer' || id === 'shutdown') return hostRefusal(this.printerPrinting, this.printerPaused)
+    if (id === 'computer' || id === 'shutdown') return (this.hostRefusedHere ? AT_PRINTER_LINE : null) ?? hostRefusal(this.printerPrinting, this.printerPaused)
     return null
+  }
+
+  /** The way this page reaches the printer, and which printer: a refusal is kept for that pair. */
+  get connectionKey (): string {
+    return `${this.$store.state.config.apiUrl}|${cloudState.activePrinterId ?? ''}`
+  }
+
+  /** The printer said no to a restart or shut down over this connection: say where it can be done. */
+  get hostRefusedHere (): boolean {
+    return hostPower.refusedOn === this.connectionKey
+  }
+
+  /** Over Bluetooth, Muon3D or WebTransport the printer decides who may restart its computer. Its refusal ends the progress line and says where. */
+  onHostRefused (id: 'computer' | 'shutdown', error: { code?: number }) {
+    if (!isRefusal(error) || updateWayOf(this.$store.state.config.apiUrl) === 'plain') return
+    markHostRefused(this.connectionKey)
+    this.untrack(id)
+    this.$delete(this.runs, id)
+    clearHostOff()
   }
 
   svcKey (name: string): string {
@@ -803,7 +823,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     } else if (id === 'computer') {
       if (!(await this.ask('This page loses touch with it for a minute or two, then reconnects by itself.', `Restart ${this.printerName}'s computer?`, 'Restart'))) return
       if (this.refusal(id)) return
-      this.hostReboot()
+      this.hostReboot(error => this.onHostRefused('computer', error))
       this.track(id, {
         running: 'Restarting the computer…',
         back: `${this.printerName} is back`,
@@ -851,7 +871,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   shutdownNow () {
     this.untrack('shutdown')
     this.$delete(this.runs, 'shutdown')
-    this.hostShutdown()
+    this.hostShutdown(error => this.onHostRefused('shutdown', error))
     markHostOff()
   }
 
