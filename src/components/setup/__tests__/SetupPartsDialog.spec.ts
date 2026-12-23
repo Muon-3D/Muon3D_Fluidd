@@ -57,3 +57,58 @@ describe('the question after a part is fitted', () => {
     expect(partsGate.pending).toBeNull()
   })
 })
+
+// The printer's own held print (review of #938).
+describe('a print the printer is holding', () => {
+  afterEach(() => clearPending())
+
+  const gate = { action: 'print', missing: ['plate_absent', 'filament_absent'], since: 1 }
+  const show = (machine: Record<string, unknown>, route: Record<string, unknown> = { name: 'Control', params: {} }) => {
+    const state = Vue.observable({ socket: { open: true }, printer: { printer: { m1_machine: machine as any } } })
+    const wrapper = shallowMount(SetupPartsDialog, { mocks: { $store: { state, getters: {} }, $route: route } })
+    return { vm: wrapper.vm as any, state }
+  }
+  const held = () => ({ missing: { print: [] }, gate: { ...gate }, activity: 'waiting' })
+
+  it('can be closed, and comes back when what is missing changes', async () => {
+    const { vm, state } = show(held())
+    expect(vm.open).toBe(true)
+    expect(vm.otherMissing).toEqual(['Load filament'])
+    vm.dismiss()
+    expect(vm.open).toBe(false)
+    state.printer.printer.m1_machine = { missing: { print: [] }, gate: { ...gate, missing: ['filament_absent'] } }
+    await Vue.nextTick()
+    expect(vm.open).toBe(true)
+  })
+
+  it('is not shown over All printers, nor while the printer cannot be reached', async () => {
+    expect(show(held(), { name: 'Printers', params: {} }).vm.open).toBe(false)
+    const { vm, state } = show(held())
+    state.socket.open = false
+    await Vue.nextTick()
+    expect(vm.open).toBe(false)
+  })
+
+  it('takes the place of a Home that was waiting here: nothing is asked while it holds', async () => {
+    const machine = { missing: { home_z: ['plate_absent'], home_xy: [], print: [] }, gate: null, activity: 'idle' }
+    const proceed = vi.fn()
+    needParts({ m1_machine: machine }, 'home', proceed)
+    const { vm, state } = show(machine)
+    state.printer.printer.m1_machine = { missing: { home_z: ['plate_absent'], home_xy: [], print: ['plate_absent'] }, gate: { action: 'print', missing: ['plate_absent'], since: 2 } }
+    await Vue.nextTick()
+    expect(partsGate.pending).toBeNull()
+    expect(vm.held).toBe(true)
+    vm.goAhead()
+    expect(proceed).not.toHaveBeenCalled()
+  })
+
+  it('a waiting print that lacks filament once its parts are on is let go', async () => {
+    const machine = { missing: { print: ['plate_absent', 'filament_absent'] }, gate: null, activity: 'idle' }
+    needParts({ m1_machine: machine }, 'print', vi.fn())
+    const { vm, state } = show(machine, { name: 'Jobs', params: {} })
+    expect(vm.otherMissing).toEqual(['Load filament'])
+    state.printer.printer.m1_machine = { missing: { print: ['filament_absent'] }, gate: null, activity: 'idle' }
+    await Vue.nextTick()
+    expect(partsGate.pending).toBeNull()
+  })
+})

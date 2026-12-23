@@ -277,9 +277,8 @@ export default class FilesMixin extends Vue {
         abortController
       })
 
-      // Upload only when a print must not start now (KAN-13018); the file is then in Jobs.
-      const startToo = andPrint && !holdPrintStart(this.$store, () => { SocketActions.printerPrintStart(filepath) })
-      const response = await httpClientActions.serverFilesUploadPost(file, path, root, startToo, {
+      // Never `print=true`: the printer is asked once the upload has ended (KAN-13018), not before it began.
+      const response = await httpClientActions.serverFilesUploadPost(file, path, root, false, {
         ...options,
         signal: abortController.signal,
         onUploadProgress: (event: AxiosProgressEvent) => {
@@ -298,6 +297,11 @@ export default class FilesMixin extends Vue {
       })
 
       abortController.abort()
+
+      // Asked now that the file is on the printer: earlier, an older file of the same name could be started.
+      if (andPrint && !holdPrintStart(this.$store, () => { SocketActions.printerPrintStart(filepath) })) {
+        SocketActions.printerPrintStart(filepath)
+      }
 
       return response
     } finally {

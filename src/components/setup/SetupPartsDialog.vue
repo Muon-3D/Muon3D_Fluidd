@@ -4,8 +4,6 @@
     :title="dialogTitle"
     :max-width="380"
     close-label="Close"
-    :closable="!held"
-    :persistent="held"
     data-tid="setup-parts"
     @close="dismiss"
   >
@@ -66,7 +64,7 @@
 
     <!-- A print the printer is holding (KAN-13018): what else it waits for, and that an older printer starts by itself. -->
     <div
-      v-if="held"
+      v-if="held || otherMissing.length"
       class="setup-parts__held"
     >
       <p
@@ -136,7 +134,9 @@ import M3Dialog from '@/components/ui/M3Dialog.vue'
 import { drawSetup, SETUP_MESSAGES, SETUP_THEMES, type SetupStep } from '@/services/setup-anim/setup-anim'
 import { gateMissing, missingFor, stepToShow } from '@/services/setup-anim/parts'
 import { clearPending, holdPrintStart, partsGate } from '@/services/setup-anim/gate'
-import { BUSY_LINE, missingForPrint, missingWords, printBlock } from '@/services/setup-anim/print-block'
+import { EventBus } from '@/eventBus'
+import { isActiveSlug } from '@/services/printer-pages'
+import { missingForPrint, missingWords, printBlock } from '@/services/setup-anim/print-block'
 import { SocketActions } from '@/api/socketActions'
 
 /** The picture's side, in CSS pixels. */
@@ -155,6 +155,8 @@ const SIZE = 320
  */
 @Component({ components: { M3Dialog } })
 export default class SetupPartsDialog extends Vue {
+  /** The held print's pop-up as it was closed; it returns when what is missing changes. */
+  closedHold = ''
   raf = 0
   t0 = 0
   /** Whether the frame loop is on (the pop-up open, motion allowed): for the specs. */
@@ -175,7 +177,7 @@ export default class SetupPartsDialog extends Vue {
   get steps (): SetupStep[] {
     const pending = partsGate.pending
     if (pending) return missingFor(this.status, pending.action)
-    return gateMissing(this.status)
+    return this.held ? gateMissing(this.status) : []
   }
 
   get step (): SetupStep | null {
@@ -205,16 +207,37 @@ export default class SetupPartsDialog extends Vue {
     return pending.action !== 'print' || !printBlock(this.status, this.$store.getters['printer/getPrinterState'])
   }
 
-  /** Something here was waiting to be asked, and the printer has gone or has other work: that question is over. */
-  get askIsOver (): boolean {
-    const pending = partsGate.pending
-    if (!pending) return false
-    return !this.linkUp || (pending.action === 'print' && printBlock(this.status, this.$store.getters['printer/getPrinterState']) === BUSY_LINE)
+  /** The printer holds or runs a print: nothing waiting here may be asked about any more. */
+  get printerHasPrint (): boolean {
+    const state = (this.status as { print_stats?: { state?: string } }).print_stats?.state
+    return !!this.machine?.gate || state === 'printing' || (state === 'paused' && partsGate.pending?.action !== 'resume')
   }
 
-  @Watch('askIsOver')
+  /** Something here was waiting to be asked, and the printer has gone or has other work: that question is over. */
+  get askIsOver (): boolean {
+    return !!partsGate.pending && (!this.linkUp || this.printerHasPrint)
+  }
+
+  @Watch('askIsOver', { immediate: true })
   onAskIsOver (over: boolean) {
     if (over) clearPending()
+  }
+
+  /**
+   * A waiting print whose pictured parts are all on and that still can't start (no filament, a fault): it is said and
+   * let go, so that "Start printing now?" never turns up long afterwards.
+   */
+  get stoppedByOther (): string | null {
+    const pending = partsGate.pending
+    if (!pending || pending.action !== 'print' || missingFor(this.status, 'print').length) return null
+    return printBlock(this.status, this.$store.getters['printer/getPrinterState'])
+  }
+
+  @Watch('stoppedByOther')
+  onStoppedByOther (why: string | null) {
+    if (!why) return
+    clearPending()
+    EventBus.$emit(why, { type: 'warning' })
   }
 
   get ask (): { line: string, button: string } {
@@ -226,15 +249,33 @@ export default class SetupPartsDialog extends Vue {
   }
 
   /** A print the printer itself is holding. Its question, on a printer that asks, has its own dialog. */
-  get held (): boolean {
+  get heldByPrinter (): boolean {
     const gate = this.machine?.gate
-    return !partsGate.pending && !!gate && gate.action !== 'resume' && gate.state !== 'confirm'
+    return !!gate && gate.action !== 'resume' && gate.state !== 'confirm'
+  }
+
+  /** Which hold this is: closing the pop-up holds until what is missing changes. */
+  get holdKey (): string {
+    const gate = this.machine?.gate as { missing?: unknown, since?: unknown } | null | undefined
+    return gate ? JSON.stringify([gate.since ?? null, gate.missing ?? null]) : ''
+  }
+
+  /** Said on that printer's own pages, while it can be reached; never over All printers. */
+  get onItsPage (): boolean {
+    const route = this.$route as { name?: string | null, params?: { printer?: string } } | undefined
+    const slug = route?.params?.printer
+    return slug ? isActiveSlug(slug) : route?.name !== 'Printers'
+  }
+
+  get held (): boolean {
+    return !partsGate.pending && this.heldByPrinter && this.linkUp && this.onItsPage && this.closedHold !== this.holdKey
   }
 
   /** What the held print waits for that has no picture: filament and faults. */
   get otherMissing (): string[] {
     const pictured = ['toolhead_disconnected', 'column_absent', 'column_unlocked', 'column_unknown', 'plate_absent']
-    return missingForPrint(this.machine?.gate?.missing).filter(code => !pictured.includes(code)).map(missingWords)
+    const codes = partsGate.pending?.action === 'print' ? this.machine?.missing?.print : this.held ? this.machine?.gate?.missing : null
+    return missingForPrint(codes).filter(code => !pictured.includes(code)).map(missingWords)
   }
 
   /** A printer that doesn't ask starts a held print by itself. */
@@ -317,6 +358,7 @@ export default class SetupPartsDialog extends Vue {
   }
 
   dismiss () {
+    if (!partsGate.pending && this.heldByPrinter) this.closedHold = this.holdKey
     clearPending()
     this.stop()
   }

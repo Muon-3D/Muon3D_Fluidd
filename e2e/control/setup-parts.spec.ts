@@ -159,7 +159,6 @@ test('a print the printer is holding for a part opens the pop-up by itself, and 
   await expectStep(page, 'plate', ['plate'])
   // This printer doesn't ask before it starts: the person is told so, and can cancel.
   await expect(page.getByTestId('setup-parts-starts')).toHaveText('It starts by itself as soon as the part is fitted. Cancel first.')
-  await expect(page.getByTestId('m3-dlg-close')).toHaveCount(0)
   await page.getByTestId('setup-parts-cancel-print').click()
   await expect.poll(() => printer.calls.filter(c => c.method === 'printer.print.cancel').length).toBe(1)
   // It stays until the printer no longer holds the print.

@@ -488,6 +488,7 @@ test('c. Queue intent: printing printer becomes pickable, no plate tick asked, q
   expect(oak.starts).toEqual([])
 
   await dialog.getByTestId('print-many-done').click()
+  await expect.poll(async () => (await frame.locator('#result').textContent()) || '').toContain('"ok"')
   const parsed = JSON.parse((await frame.locator('#result').textContent()) || '{}')
   expect(parsed.ok).toBe(true)
   expect(parsed.result.results).toEqual([expect.objectContaining({ name: 'Oak', outcome: 'queued' })])
@@ -541,6 +542,7 @@ test('d. upload refusal (HTTP 507) shows Retry disabled while sending, enabled w
   expect(walnut.starts).toEqual(['benchy.gcode'])
 
   await dialog.getByTestId('print-many-done').click()
+  await expect.poll(async () => (await frame.locator('#result').textContent()) || '').toContain('"ok"')
   const parsed = JSON.parse((await frame.locator('#result').textContent()) || '{}')
   expect(parsed.ok).toBe(true)
   expect(parsed.result.results).toEqual([
