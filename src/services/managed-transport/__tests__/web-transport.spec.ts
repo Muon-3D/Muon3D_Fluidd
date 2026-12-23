@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebTransportPrinterTransport } from '../webTransport'
+import { RequestExpired } from '../types'
 import type { ManagedIrohRelay, PrinterSocket } from '../types'
 import { wtUrl } from '@/services/muon-cloud/wt'
 
@@ -313,5 +314,154 @@ describe('a link that flaps', () => {
     await flap(1_000)
     expect(waits).toEqual([1, 2, 3, 1])
     expect(dials).toBe(6)
+  })
+})
+
+describe('the end of an old session, heard late', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  /** A request still out on the first session when it dies, and a second session with its socket open. */
+  const redialled = async (init: RequestInit = {}) => {
+    let fail!: (error: unknown) => void
+    const first = fakeRelay()
+    const second = fakeRelay()
+    const dial = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    const t = await connect(dial)
+    first.fetch = vi.fn(() => new Promise<Response>((resolve, reject) => { fail = reject }))
+    const late = t.fetch('/late', init).catch(error => error)
+    await vi.waitFor(() => expect(first.fetch).toHaveBeenCalled())
+    first.fetch = vi.fn(async () => { throw lost() })
+    await expect(t.fetch('/a')).rejects.toThrow('wt: closed')
+    const socket = await t.openWebSocket('/websocket') as FakeSocket
+    const closed = vi.fn()
+    socket.addEventListener('close', closed)
+    const got: string[] = []
+    socket.addEventListener('message', e => got.push(e.data))
+    const stillOpen = () => {
+      socket.emit('message', { data: 'here' })
+      expect(closed).not.toHaveBeenCalled()
+      expect(socket.readyState).toBe(1)
+      expect(got).toEqual(['here'])
+      expect(second.close).not.toHaveBeenCalled()
+      expect(t.live).toBe(true)
+    }
+    return { t, first, second, late, fail: () => fail(lost()), stillOpen }
+  }
+
+  it('a late "closed" from it leaves the new session\'s socket open, with its messages', async () => {
+    const { late, fail, stillOpen } = await redialled()
+    fail()
+    await late
+    stillOpen()
+  })
+
+  it('a request on it expiring late leaves the new session\'s socket open', async () => {
+    const controller = new AbortController()
+    const { late, fail, stillOpen } = await redialled({ signal: controller.signal })
+    controller.abort(new RequestExpired())
+    fail()
+    await late
+    stillOpen()
+  })
+
+  it('an emergency stop on the new session keeps its session and its answer', async () => {
+    const { t, second, late, fail, stillOpen } = await redialled()
+    let answer!: (response: Response) => void
+    second.fetch = vi.fn(() => new Promise<Response>(resolve => { answer = resolve }))
+    const stop = t.fetch('/printer/emergency_stop', { method: 'POST' })
+    await vi.waitFor(() => expect(second.fetch).toHaveBeenCalled())
+    fail()
+    await late
+    answer(new Response('"ok"'))
+    expect(await (await stop).text()).toBe('"ok"')
+    stillOpen()
+  })
+
+  it('a socket it hands over after it was dropped is closed, not kept', async () => {
+    let arrive!: () => void
+    const stale = new FakeSocket()
+    const first = fakeRelay({ openWebSocket: vi.fn(() => new Promise<PrinterSocket>(resolve => { arrive = () => resolve(stale) })) })
+    const dial = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(fakeRelay())
+    const t = await connect(dial)
+    const opening = t.openWebSocket('/websocket')
+    await vi.waitFor(() => expect(first.openWebSocket).toHaveBeenCalled())
+    first.fetch = vi.fn(async () => { throw lost() })
+    await expect(t.fetch('/a')).rejects.toThrow()
+    arrive()
+    await expect(opening).rejects.toThrow('wt: closed')
+    expect(stale.readyState).toBe(3)
+  })
+
+  it('an answer or a message from it is not the new session speaking', async () => {
+    vi.useFakeTimers()
+    let answer!: (response: Response) => void
+    const first = fakeRelay()
+    const second = fakeRelay()
+    const dial = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    const t = await connect(dial)
+    const old = await t.openWebSocket('/websocket') as FakeSocket
+    first.fetch = vi.fn(() => new Promise<Response>(resolve => { answer = resolve }))
+    const late = t.fetch('/late')
+    await vi.advanceTimersByTimeAsync(0)
+    first.fetch = vi.fn(async () => { throw lost() })
+    await expect(t.fetch('/a')).rejects.toThrow()
+    const socket = await t.openWebSocket('/websocket') as FakeSocket
+    const closed = vi.fn()
+    socket.addEventListener('close', closed)
+    second.fetch = vi.fn(() => new Promise<Response>(() => {}))
+    await vi.advanceTimersByTimeAsync(2_000)
+    answer(new Response('{}'))
+    await late
+    old.emit('message', { data: '{}' })
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(closed).toHaveBeenCalled()
+  })
+})
+
+describe('saying that a request is leaving', () => {
+  it('after the redial, not before, and never when the dial fails', async () => {
+    const order: string[] = []
+    const first = Object.assign(fakeRelay(), { closed: false })
+    const second = fakeRelay({
+      fetch: vi.fn(async (path: string, _init?: RequestInit, _progress?: unknown, sending?: () => void) => {
+        sending?.()
+        order.push(path)
+        return new Response('{}')
+      })
+    })
+    const dial = vi.fn()
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(new Error('wt: handshake'))
+      .mockResolvedValueOnce(second)
+    const t = await connect(dial)
+    first.closed = true
+    const sending = () => order.push('sending')
+    await expect(t.fetch('/stop', undefined, undefined, sending)).rejects.toThrow('wt: handshake')
+    expect(order).toEqual([])
+    await t.fetch('/stop', undefined, undefined, sending)
+    expect(order).toEqual(['/server/info', 'sending', '/stop'])
+  })
+})
+
+describe('a stop left on a dropped session', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('does not keep the watch off the new one', async () => {
+    vi.useFakeTimers()
+    const never = () => new Promise<Response>(() => {})
+    const first = Object.assign(fakeRelay(), { closed: false })
+    const second = fakeRelay()
+    const dial = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    const t = await connect(dial)
+    first.fetch = vi.fn(never)
+    t.fetch('/printer/emergency_stop', { method: 'POST' }).catch(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    first.closed = true
+    const socket = await t.openWebSocket('/websocket') as FakeSocket
+    const closed = vi.fn()
+    socket.addEventListener('close', closed)
+    second.fetch = vi.fn(never)
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(closed).toHaveBeenCalled()
   })
 })

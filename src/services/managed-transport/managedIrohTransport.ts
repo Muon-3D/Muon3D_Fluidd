@@ -77,6 +77,8 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
   private flaps = 0
   private relayUpAt = 0
   private readonly sockets = new Set<PrinterSocket>()
+  /** Relays dropped or found closed: nothing they still say is about the printer's connection now. */
+  private readonly gone = new WeakSet<Promise<ManagedIrohRelay>>()
   private currentStatus: ManagedTransportStatus = {
     contractVersion: 'managed-iroh/v1',
     connection: 'idle',
@@ -93,15 +95,16 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
     return { ...this.currentStatus }
   }
 
-  fetch (path: string, init?: RequestInit, progress?: UploadProgress): Promise<Response> {
-    return this.fetchWithUsage(path, init, 'Http', progress)
+  fetch (path: string, init?: RequestInit, progress?: UploadProgress, sending?: () => void): Promise<Response> {
+    return this.fetchWithUsage(path, init, 'Http', progress, sending)
   }
 
   async fetchWithUsage (
     path: string,
     init: RequestInit | undefined,
     usage: ManagedTransportRequestUsage,
-    progress?: UploadProgress
+    progress?: UploadProgress,
+    sending?: () => void
   ): Promise<Response> {
     this.assertOpen()
     this.updateStatus('connecting', usage)
@@ -112,18 +115,20 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
       // Aborted while it was dialling: nothing goes out, and the new connection is fine.
       if (init?.signal?.aborted) throw init.signal.reason
       sent = true
-      const response = await open.fetch(path, init, progress)
+      // The relay says when the request leaves it: one whose radio has gone sends nothing.
+      const say: [] | [() => void] = sending ? [sending] : []
+      const response = await open.fetch(path, init, progress, ...say)
       this.assertOpen()
       if (response.status === 401 || response.status === 403) {
         // Inspect a copy so the caller still receives the printer's original explanation.
         const policy = response.status === 403 && await response.clone().text().then(routePolicyText, () => false)
         if (!policy) this.noteRefused(relay)
-      } else if (this.relayUpAt > 0 && Date.now() - this.relayUpAt >= STABLE_AFTER_MS) {
+      } else if (this.relayPromise === relay && this.relayUpAt > 0 && Date.now() - this.relayUpAt >= STABLE_AFTER_MS) {
         // An answer from a relay that has stayed up: the path is good, so failed dials stop counting.
         this.failedDials = 0
         this.flaps = 0
       }
-      this.updateStatus('connected', 'IdleStatus')
+      this.answeredOn(relay)
       return response
     } catch (error) {
       // Cancelling an upload or file read must not disconnect every other
@@ -134,14 +139,14 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
       const denied = policyRefusal(error)
       if (denied || requestRefused(error)) {
         if (!denied) this.noteRefused(relay)
-        this.updateStatus('connected', 'IdleStatus')
+        this.answeredOn(relay)
         throw error
       }
       // The printer ended this one request's stream (QUIC STOP_SENDING or
       // RESET_STREAM): the connection is still up, and dropping it would fail
       // every other request in flight on it with "closed".
       if (isStreamLevelError(error)) throw error
-      this.dropRelay(relay)
+      this.dropRelay(relay, !!init?.signal?.aborted && init.signal.reason instanceof RequestExpired)
       this.markUnavailableUnlessClosed()
       throw error
     }
@@ -151,31 +156,36 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
     this.assertOpen()
     this.updateStatus('connecting', 'WebSocket')
     const relay = this.relay()
+    let socket: PrinterSocket
     try {
-      const socket = await (await relay).openWebSocket(path)
+      socket = await (await relay).openWebSocket(path)
       if (this.currentStatus.connection === 'closed') {
         socket.close()
         throw new Error('Managed Iroh printer selection closed before socket was ready')
       }
-      this.sockets.add(socket)
-      this.updateStatus('connected', 'WebSocket')
-      socket.addEventListener('close', () => {
-        this.sockets.delete(socket)
-        if (this.currentStatus.connection !== 'closed') {
-          this.updateStatus('connected', 'IdleStatus')
-        }
-      })
-      return socket
     } catch (error) {
       if (requestRefused(error)) {
         this.noteRefused(relay)
-        this.updateStatus('connected', 'IdleStatus')
+        this.answeredOn(relay)
         throw error
       }
       this.dropRelay(relay)
       this.markUnavailableUnlessClosed()
       throw error
     }
+    // Its relay was dropped while it opened: it is not handed out. One only retired by a refusal is still up, and a
+    // first open is not tried again: it keeps its socket.
+    if (this.gone.has(relay)) {
+      socket.close()
+      throw new Error('Managed Iroh relay was replaced before socket was ready')
+    }
+    this.sockets.add(socket)
+    this.updateStatus('connected', 'WebSocket')
+    socket.addEventListener('close', () => {
+      this.sockets.delete(socket)
+      if (this.currentStatus.connection !== 'closed') this.answeredOn(relay)
+    })
+    return socket
   }
 
   close () {
@@ -193,7 +203,10 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
   private relay (): Promise<ManagedIrohRelay> {
     // A relay that closed itself (a cancelled Bluetooth upload closes the
     // session) is dead: dial a new one now, so the very next call works.
-    if (this.relayPromise && this.dialled.get(this.relayPromise)?.closed) this.relayPromise = null
+    if (this.relayPromise && this.dialled.get(this.relayPromise)?.closed) {
+      this.gone.add(this.relayPromise)
+      this.relayPromise = null
+    }
     if (!this.relayPromise) {
       const dial = this.dial(this.selectionGeneration)
       this.relayPromise = dial
@@ -282,6 +295,8 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
     // the owner's own printer (its ask missed the grace) still retires once,
     // so the redial's handoff can bring the owner's grant.
     if (this.session.grantless && this.session.regrantable === false) return
+    // An old relay's refusal says nothing about the grant in hand now.
+    if (this.isOld(relay)) return
     this.grantSuspect = true
     if (Date.now() - this.grantedAt < STABLE_AFTER_MS || this.relayPromise !== relay) return
     this.failedDials += 1
@@ -317,11 +332,26 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
     }
   }
 
-  /** A request failed on `relay`: close it, so the next request dials a new one. */
-  private dropRelay (relay: Promise<ManagedIrohRelay>) {
-    if (this.relayPromise !== relay) return
+  /** Dropped, found closed, or another relay has taken its place. One retired by a refusal is not old until then. */
+  private isOld (relay: Promise<ManagedIrohRelay>): boolean {
+    return this.gone.has(relay) || (!!this.relayPromise && this.relayPromise !== relay)
+  }
+
+  /** An answer on `relay`: the connection's status, unless that relay is an old one. */
+  private answeredOn (relay: Promise<ManagedIrohRelay>) {
+    if (!this.isOld(relay)) this.updateStatus('connected', 'IdleStatus')
+  }
+
+  /**
+   * A request failed on `relay`: close it, so the next request dials a new one. One already retired stays up for the
+   * answers still on it, unless a request on it `expired`: that must not arrive late, so it closes at once.
+   */
+  private dropRelay (relay: Promise<ManagedIrohRelay>, expired = false) {
+    const current = this.relayPromise === relay
+    this.gone.add(relay)
+    if (current || expired) relay.then(r => r.close()).catch(() => {})
+    if (!current) return
     this.relayPromise = null
-    relay.then(r => r.close()).catch(() => {})
     // KAN-6081: a relay that fell soon after its dial is a failed dial, whatever
     // the dial itself said; without this the status poll redialled every 3 s.
     if (this.relayUpAt > 0) {
@@ -339,8 +369,9 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
     }
   }
 
+  /** Called after dropRelay: a relay still held is a newer one, and an old one's failure says nothing about it. */
   private markUnavailableUnlessClosed () {
-    if (this.currentStatus.connection !== 'closed') {
+    if (!this.relayPromise && this.currentStatus.connection !== 'closed') {
       this.updateStatus('unavailable', 'IdleStatus')
     }
   }
