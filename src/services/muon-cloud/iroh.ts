@@ -384,7 +384,7 @@ export class IrohPrinter implements ManagedIrohRelay {
     if (dropped) throw new Error(`Bluetooth dropped: ${dropped} Reconnect, or choose how to connect.`)
   }
 
-  async fetch (path: string, init?: RequestInit, progress?: UploadProgress): Promise<Response> {
+  async fetch (path: string, init?: RequestInit, progress?: UploadProgress, sending?: () => void): Promise<Response> {
     this.assertRoute()
     const signal = init?.signal
     if (signal?.aborted) throw abortError(signal)
@@ -428,6 +428,7 @@ export class IrohPrinter implements ManagedIrohRelay {
       const size = bluetoothUploadFileSize(init?.body, body.length)
       if (isLongBluetoothUpload(size)) EventBus.$emit(bluetoothLargeFileMessage(size), { type: 'warning', timeout: 12000 })
     }
+    sending?.()
     const send = (report?: UploadProgress) => this.printer.fetchWithProgress
       ? this.printer.fetchWithProgress(method, path, headers, body, report)
       : this.printer.fetch(method, path, headers, body)

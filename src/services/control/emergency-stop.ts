@@ -175,8 +175,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     let othersOut = false
     /** The printer answered some way, and did not stop. */
     let answered = false
-    /** It has left on some way, answered or not. */
-    let sentAny = false
+    /** Where it has left to, answered or not: an address, or undefined for a way that goes by the printer's own key. */
+    const sentTo = new Set<string | undefined>()
     /** The connection that last took the stop, when, and whether it has answered. */
     let carrier: unknown = null
     let carriedAt = 0
@@ -244,7 +244,10 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       const answer = target.id && routes ? routes.whoIsAt(address, target.id) : Promise.resolve({ who: 'unknown' as const })
       asked.set(address, answer)
       answer.then(found => {
-        if (found.who === 'other') return elsewhere.add(address)
+        if (found.who === 'other') {
+          elsewhere.add(address)
+          return reword()
+        }
         const forget = () => { if (asked.get(address) === answer) asked.delete(address) }
         if (found.who === 'unknown') forget()
         else setTimeout(forget, WHO_STANDS_MS)
@@ -275,9 +278,16 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       return elsewhere.has(now.apiUrl) || (target.moved && now.apiUrl === target.apiUrl) ? null : now
     }
 
-    const noteSent = () => {
-      sentAny = true
-      if (shown === press && stopState.phase === 'failed' && stopState.why === 'unreachable') stopState.why = 'unconfirmed'
+    /** Whether it may have reached this printer: what went to an address another printer holds did not. */
+    const mayHaveReachedIt = () => [...sentTo].some(address => address === undefined || !elsewhere.has(address))
+    /** A send, or news of who is at an address, can change which of the two silences the notice speaks of. */
+    const reword = () => {
+      if (shown !== press || stopState.phase !== 'failed') return
+      if (stopState.why === 'unreachable' || stopState.why === 'unconfirmed') stopState.why = mayHaveReachedIt() ? 'unconfirmed' : 'unreachable'
+    }
+    const noteSent = (address: string | undefined) => {
+      sentTo.add(address)
+      reword()
     }
     /** Said as soon as the answer is in: another way may still stop it, and then the notice says so. */
     const noteRefused = () => {
@@ -292,7 +302,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         carriedAt = Date.now()
         carrierDone = false
         carrierManaged = isTransportApiUrl(apiUrl)
-        noteSent()
+        noteSent(isTransportApiUrl(apiUrl) ? undefined : apiUrl)
       }
       const address = isTransportApiUrl(apiUrl) ? undefined : apiUrl
       Promise.resolve(SocketActions.printerEmergencyStop()).then(answer => {
@@ -309,7 +319,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       while (!abort.signal.aborted && !(way.address && elsewhere.has(way.address))) {
         // Over, though not yet expired (the socket is having its moment): nothing more is sent.
         if (over) return
-        const sending = way.send(abort.signal, { sent: noteSent, refused: noteRefused }).catch((): StopAnswer => 'lost')
+        const sending = way.send(abort.signal, { sent: () => noteSent(way.address), refused: noteRefused }).catch((): StopAnswer => 'lost')
         const who = way.address ? whoIsAt(way.address) : null
         const answer = await sending
         if (answer === 'stopped') return took(way.address)
@@ -341,7 +351,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const fail = (trying: boolean) => {
       // Read and put away already: giving up on it is no news.
       if (shown !== press || stopState.phase === 'idle' || (!trying && stopState.phase !== 'failed')) return
-      show('failed', press.target, other, other ? 'elsewhere' : answered ? 'refused' : carrier || sentAny ? 'unconfirmed' : 'unreachable', trying)
+      show('failed', press.target, other, other ? 'elsewhere' : answered ? 'refused' : mayHaveReachedIt() ? 'unconfirmed' : 'unreachable', trying)
     }
 
     live.add(press)

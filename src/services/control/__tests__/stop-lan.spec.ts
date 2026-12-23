@@ -173,3 +173,53 @@ describe('a stop that was given up (KAN-12607)', () => {
     vi.useRealTimers()
   })
 })
+
+describe('what the stop says it has sent (KAN-12607)', () => {
+  const nearby = () => {
+    vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
+    discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
+  }
+  const press = () => {
+    const report = { sent: vi.fn(), refused: vi.fn() }
+    const abort = new AbortController()
+    for (const way of stopRoutes.ways({ id: 'p1', apiUrl: '', name: 'Elm', store: null })) way.send(abort.signal, report).catch(() => {})
+    return { report, abort }
+  }
+
+  it.each([['answers', true], ['does not answer', false]])('a session of its own: only once one is up (the printer %s)', async (_, up) => {
+    nearby()
+    const dialled = session()
+    const dial = vi.spyOn(iroh, 'dialWebTransport')
+    if (up) dial.mockResolvedValue(dialled as never)
+    else dial.mockRejectedValue(new Error('wt: refused'))
+    const { report, abort } = press()
+    await vi.waitFor(() => expect(dial).toHaveBeenCalled())
+    await new Promise(resolve => setTimeout(resolve, 20))
+    abort.abort()
+    expect(report.sent.mock.calls.length > 0).toBe(up)
+  })
+
+  it.each([
+    ['denied', 0], ['granted', 1], ['prompt', 1]
+  ])('to a plain address from this HTTPS page, with local network access %s', async (state, times) => {
+    vi.stubGlobal('navigator', { userAgent: 'Chrome/150', permissions: { query: async () => ({ state }) } })
+    const fetch = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+    vi.stubGlobal('fetch', fetch)
+    const report = { sent: vi.fn(), refused: vi.fn() }
+    const way = stopRoutes.ways({ id: null, apiUrl: 'http://192.168.1.20', name: 'Elm', store: null })[0]
+    await way.send(new AbortController().signal, report).catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, 20))
+    // It is tried all the same: only what is said about it differs.
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(report.sent).toHaveBeenCalledTimes(times as number)
+  })
+
+  it('a browser with no local network access blocks it as mixed content: not sent', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Version/18 Safari/605', permissions: { query: async () => { throw new TypeError('unknown name') } } })
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    const report = { sent: vi.fn(), refused: vi.fn() }
+    await stopRoutes.ways({ id: null, apiUrl: 'http://192.168.1.20', name: 'Elm', store: null })[0].send(new AbortController().signal, report).catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(report.sent).not.toHaveBeenCalled()
+  })
+})

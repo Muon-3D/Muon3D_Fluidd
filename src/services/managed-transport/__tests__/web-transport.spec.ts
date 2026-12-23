@@ -422,7 +422,13 @@ describe('saying that a request is leaving', () => {
   it('after the redial, not before, and never when the dial fails', async () => {
     const order: string[] = []
     const first = Object.assign(fakeRelay(), { closed: false })
-    const second = fakeRelay({ fetch: vi.fn(async (path: string) => { order.push(path); return new Response('{}') }) })
+    const second = fakeRelay({
+      fetch: vi.fn(async (path: string, _init?: RequestInit, _progress?: unknown, sending?: () => void) => {
+        sending?.()
+        order.push(path)
+        return new Response('{}')
+      })
+    })
     const dial = vi.fn()
       .mockResolvedValueOnce(first)
       .mockRejectedValueOnce(new Error('wt: handshake'))
@@ -434,5 +440,28 @@ describe('saying that a request is leaving', () => {
     expect(order).toEqual([])
     await t.fetch('/stop', undefined, undefined, sending)
     expect(order).toEqual(['/server/info', 'sending', '/stop'])
+  })
+})
+
+describe('a stop left on a dropped session', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('does not keep the watch off the new one', async () => {
+    vi.useFakeTimers()
+    const never = () => new Promise<Response>(() => {})
+    const first = Object.assign(fakeRelay(), { closed: false })
+    const second = fakeRelay()
+    const dial = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    const t = await connect(dial)
+    first.fetch = vi.fn(never)
+    t.fetch('/printer/emergency_stop', { method: 'POST' }).catch(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    first.closed = true
+    const socket = await t.openWebSocket('/websocket') as FakeSocket
+    const closed = vi.fn()
+    socket.addEventListener('close', closed)
+    second.fetch = vi.fn(never)
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(closed).toHaveBeenCalled()
   })
 })

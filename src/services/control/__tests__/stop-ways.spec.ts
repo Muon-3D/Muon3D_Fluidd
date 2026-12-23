@@ -235,3 +235,13 @@ describe('saying that the stop is leaving (KAN-12607)', () => {
     expect(m.postOnce.mock.calls.map(c => c[5])).toEqual([report.sent, report.sent])
   })
 })
+
+describe('another address, saying that the stop is leaving (KAN-12607)', () => {
+  it.each([['match', 1], ['mismatch', 0]])('only once the printer there has said it is this one: %s', async (verdict, times) => {
+    m.known.mockReturnValue(['192.168.1.20'])
+    m.identity.mockResolvedValue({ verdict })
+    const report = { sent: vi.fn(), refused: vi.fn() }
+    await Promise.all(stopRoutes.ways(target({ apiUrl: 'https://muon-cloud.invalid' })).map(way => way.send(signal(), report).catch(() => {})))
+    expect(report.sent).toHaveBeenCalledTimes(times as number)
+  })
+})

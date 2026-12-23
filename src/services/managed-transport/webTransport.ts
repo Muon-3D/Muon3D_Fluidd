@@ -87,8 +87,8 @@ export class WebTransportPrinterTransport implements PrinterTransport {
   private heard = 0
   private watch: ReturnType<typeof setInterval> | null = null
   private asked = false
-  /** Emergency stops on their way over this session: it is not taken down under one. */
-  private stops = 0
+  /** Emergency stops on their way over each session: it is not taken down under one. */
+  private readonly stops = new WeakMap<ManagedIrohRelay, number>()
   /** Each socket with the session it runs on: a session's end closes its own and no other. */
   private readonly sockets = new Map<PrinterSocket, ManagedIrohRelay>()
   /** The address that answered. */
@@ -121,20 +121,20 @@ export class WebTransportPrinterTransport implements PrinterTransport {
 
   async fetch (path: string, init?: RequestInit, progress?: UploadProgress, sending?: () => void): Promise<Response> {
     const stop = path.includes('emergency_stop')
-    if (stop) this.stops += 1
+    const relay = await this.ensure()
+    if (stop) this.stops.set(relay, (this.stops.get(relay) ?? 0) + 1)
     try {
-      const relay = await this.ensure()
       // Given up while the session was dialled: nothing of it is sent.
       if (init?.signal?.aborted && init.signal.reason instanceof RequestExpired) throw init.signal.reason
       // KAN-12607: a request that must not arrive late takes the session with it, at once: what is queued on it goes too.
       const expired = () => { if (init?.signal?.reason instanceof RequestExpired) this.drop(relay) }
       init?.signal?.addEventListener('abort', expired)
       try {
-        sending?.()
+        const say: [] | [() => void] = sending ? [sending] : []
         const response = await relay.fetch(path, init, progress && ((sent, total) => {
           this.hear(relay)
           progress(sent, total)
-        }))
+        }), ...say)
         this.hear(relay)
         return response
       } catch (error) {
@@ -144,7 +144,7 @@ export class WebTransportPrinterTransport implements PrinterTransport {
         init?.signal?.removeEventListener('abort', expired)
       }
     } finally {
-      if (stop) this.stops -= 1
+      if (stop) this.stops.set(relay, this.stops.get(relay)! - 1)
     }
   }
 
@@ -324,14 +324,14 @@ export class WebTransportPrinterTransport implements PrinterTransport {
   private listen () {
     if (!this.sockets.size) return this.unwatch()
     const relay = this.relay
-    if (!relay || this.asked || this.stops || Date.now() - this.heard < WT_QUIET_MS) return
+    if (!relay || this.asked || this.stops.get(relay) || Date.now() - this.heard < WT_QUIET_MS) return
     this.asked = true
     const began = Date.now()
     // Any answer, a refusal too, is the printer speaking.
     withinMs(relay.fetch('/server/info').then(() => true), WT_ANSWER_MS).then(answered => {
       if (answered) this.hear(relay)
       // Far past its time, the page itself was asleep: that says nothing about the printer.
-      else if (this.heard < began && !this.stops && Date.now() - began < 2 * WT_ANSWER_MS) this.drop(relay)
+      else if (this.heard < began && !this.stops.get(relay) && Date.now() - began < 2 * WT_ANSWER_MS) this.drop(relay)
     }, error => this.noteFailure(relay, error)).finally(() => { this.asked = false })
   }
 

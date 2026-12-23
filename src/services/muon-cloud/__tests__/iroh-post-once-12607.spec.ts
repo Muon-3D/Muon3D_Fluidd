@@ -61,3 +61,15 @@ describe('postOnce', () => {
     expect(binding.close).toHaveBeenCalled()
   })
 })
+
+describe('postOnce, saying that the request is leaving', () => {
+  it('after the dial, as it is sent; never when the dial fails', async () => {
+    const sending = vi.fn()
+    binding.connect.mockRejectedValueOnce(new Error('unreachable'))
+    await expect(postOnce(RELAY, 'hazel', 'cloud', STOP, new AbortController().signal, sending)).rejects.toThrow('unreachable')
+    expect(sending).not.toHaveBeenCalled()
+    await postOnce(RELAY, 'hazel', 'cloud', STOP, new AbortController().signal, sending)
+    expect(sending).toHaveBeenCalledOnce()
+    expect(sending.mock.invocationCallOrder[0]).toBeLessThan(binding.fetch.mock.invocationCallOrder[0])
+  })
+})

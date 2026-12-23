@@ -22,6 +22,7 @@ import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { postOnce } from '@/services/muon-cloud/iroh'
 import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById } from '@/services/muon-cloud/wt-route'
 import { knownAddresses } from '@/services/muon-cloud/known-addresses'
+import { lnaSupported } from '@/services/muon-cloud/ways-in'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { isActiveSlug, isForeignSlug, resolveSlug, unsavedFor } from '@/services/printer-pages'
@@ -60,9 +61,17 @@ async function bare (apiUrl: string, signal: AbortSignal): Promise<StopAnswer> {
   }))
 }
 
+/** Whether this HTTPS page's plain request never leaves: mixed content, or local network access refused. */
+async function shutByBrowser (): Promise<boolean> {
+  const permission = await localNetworkPermission()
+  return permission === 'denied' || (permission === 'unknown' && !lnaSupported())
+}
+
 function atItsAddress (target: StopTarget): Send {
   return async (signal, report) => {
-    report?.sent()
+    // Sent, unless the browser is known to shut this request in. Not waited for: the send goes now.
+    if (location.protocol !== 'https:' || !/^http:/i.test(target.apiUrl)) report?.sent()
+    else shutByBrowser().then(shut => { if (!shut) report?.sent() })
     if (target.store && httpClientActions.defaults.baseURL === target.apiUrl && !printerTransportBinding.remote) {
       let answer = await overOpenClient(signal, true)
       // The sign-in may only have run out: once more, with a fresh one.

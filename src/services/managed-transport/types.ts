@@ -90,7 +90,7 @@ export interface AuthorizedManagedRelaySession {
 }
 
 export interface ManagedIrohRelay {
-  fetch(path: string, init?: RequestInit, progress?: UploadProgress): Promise<Response>;
+  fetch(path: string, init?: RequestInit, progress?: UploadProgress, sending?: () => void): Promise<Response>;
   openWebSocket(path: string): Promise<PrinterSocket>;
   close(): void;
   /** True once the relay closed itself; the transport then dials a new one. */

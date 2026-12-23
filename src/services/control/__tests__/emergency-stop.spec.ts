@@ -445,6 +445,13 @@ describe('the three sentences of a failed stop', () => {
     useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => null, whoIsAt: async () => ({ who: 'other' as const, name: 'Oak' }), ways: () => [{ address: HAZEL, send: async (_signal, report) => { report!.sent(); return answer } }] })
     sendStop(target)
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable' })
+  })
+
+  it('a send to another printer\'s address does not hide one that may have reached this one', async () => {
+    useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => null, whoIsAt: async () => ({ who: 'other' as const, name: 'Oak' }), ways: () => [{ address: HAZEL, send: async (_signal, report) => { report!.sent(); return 'error' as const } }, { send: (_signal, report) => { report!.sent(); return new Promise<StopAnswer>(() => {}) } }] })
+    sendStop(target)
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed' })
   })
 
