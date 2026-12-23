@@ -247,6 +247,9 @@ export default class HomeListRow extends HomeCard {
 
   .hrow__more { white-space: nowrap; }
 
+  // STOP stands clear of ⋯: a slip on one must not be a press on the other.
+  .hrow__more :deep(.pstop-wrap) { margin-right: 8px; }
+
   // The ⋯ only: STOP keeps its own red, size and type.
   .hrow__more :deep(.tile__menu) {
     width: 32px;

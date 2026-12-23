@@ -25,6 +25,7 @@
     />
 
     <stop-notice />
+    <stop-dock />
 
     <app-tab-bar v-if="showTabBar" />
 
@@ -212,6 +213,7 @@ import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
 import StopNotice from '@/components/layout/StopNotice.vue'
+import StopDock from '@/components/layout/StopDock.vue'
 import { useStopRoutes } from '@/services/control/emergency-stop'
 import { stopRoutes } from '@/services/control/stop-ways'
 
@@ -236,6 +238,7 @@ useStopRoutes(stopRoutes)
     ConnectionBanner,
     ControlBanner,
     StopNotice,
+    StopDock,
     RecoveryBanner,
     UploadProgress,
     ConnectingScreen,

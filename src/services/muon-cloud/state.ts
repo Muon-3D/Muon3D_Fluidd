@@ -168,13 +168,13 @@ function deletionRefusal (): CloudError | null {
 }
 
 /** Asks the console for a grant, retrying only temporary (503) failures until `signal` aborts. */
-async function askConsole (printerId: string, signal: AbortSignal): Promise<AccessHandoff> {
+async function askConsole (printerId: string, signal: AbortSignal, evenIfOffline = false): Promise<AccessHandoff> {
   await ensureEndpoint()
   let delay = 1000
   for (;;) {
     signal.throwIfAborted()
     const printer = cloudState.printers.find(p => p.id === printerId)
-    if (printer && consolePresence(printer) === 'offline') throw new CloudError('Printer is offline', 503)
+    if (!evenIfOffline && printer && consolePresence(printer) === 'offline') throw new CloudError('Printer is offline', 503)
     try {
       const grant = await cloudApi.access(printerId)
       signal.throwIfAborted()
@@ -202,7 +202,8 @@ export function requestAccess (printerId: string): Promise<AccessHandoff> {
 
 /** A grant for one emergency stop (KAN-12607). Asked for on its own, so that the ask ends with the stop. */
 export function accessForStop (printerId: string, signal: AbortSignal): Promise<AccessHandoff> {
-  return askConsole(printerId, signal)
+  // The list's "offline" may be out of date: a stop asks all the same.
+  return askConsole(printerId, signal, true)
 }
 
 /**

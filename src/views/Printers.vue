@@ -1,7 +1,7 @@
 <template>
   <div
     class="printers"
-    :class="{ 'printers--phone': isMobileViewport, 'printers--home-cards': homeGrid }"
+    :class="{ 'printers--phone': isMobileViewport, 'printers--home-cards': homeGrid, 'printers--holding': holdCards }"
   >
     <deletion-notice
       v-if="deletionPending"
@@ -443,6 +443,7 @@ import { networkState } from '@/services/connection/network'
 import { watchPresence } from '@/services/muon-cloud/presence-watch'
 import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
+import { sessionStamp } from '@/services/muon-cloud/api'
 import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
 import { abortSweep, discoverPrinters, discoveryState, lanAddresses, lanFetch, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
@@ -498,6 +499,8 @@ const HEALTH_EVERY_MS = 15_000
 /** How often what the printers found on this network are doing is read again: a print moves. */
 const STATUS_EVERY_MS = 3_000
 const SKELETON_DELAY_MS = 300 // SPEC 4.11
+/** The longest the cards wait for the account's list (KAN-12733). */
+const HOLD_CARDS_MS = 2000
 const FOUND_OUTLINE_MS = 6000 // SPEC 4.4
 const CLOUD_LIST_GRACE_MS = 1500
 const VIEW_KEY = 'muon3d.printers.view'
@@ -549,6 +552,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   view: View = readView()
   stopPresence: (() => void) | null = null
   skeletonDelayPassed = false
+  /**
+   * KAN-12733: signed in and the account's list not in yet. No card is drawn, briefly: the list lands above the saved
+   * printers, and a STOP must not move from under a finger. After HOLD_CARDS_MS the cards show whatever has arrived.
+   */
+  holdCards = false
+  holdTimer: number | undefined = undefined
   skeletonDelay: number | undefined = undefined
   cloudListProblem: { code: string } | null = null
   cloudListRetryAccount: Printers['account'] = null
@@ -619,6 +628,10 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     if (this.v3) {
       this.skeletonDelay = window.setTimeout(() => { this.skeletonDelayPassed = true }, SKELETON_DELAY_MS)
     }
+    if (sessionStamp() && !cloudState.printersAsOf) {
+      this.holdCards = true
+      this.holdTimer = window.setTimeout(() => { this.holdCards = false }, HOLD_CARDS_MS)
+    }
     loadForeign().then(() => connectAll()).catch(() => {})
     if (new URLSearchParams(location.search).get('addPrinter') === '1') this.instanceDialogOpen = true
     // The console's list of printers on this network is one request, and its
@@ -639,6 +652,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   beforeDestroy () {
     this.gone = true
     window.clearTimeout(this.skeletonDelay)
+    window.clearTimeout(this.holdTimer)
     window.clearTimeout(this.foundTimeout)
     window.clearTimeout(this.cloudListTimeout)
     this.stopPresence?.()
@@ -751,6 +765,15 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   /** KAN-9701: the saved browser-only printers are not read yet: not "none", so no empty state. */
   get foreignLoading (): boolean {
     return foreignRegistry.loading
+  }
+
+  get accountListedAt () {
+    return cloudState.printersAsOf
+  }
+
+  @Watch('accountListedAt')
+  onAccountListed (at: number) {
+    if (at) this.holdCards = false
   }
 
   get waitingForDirectory () {
@@ -1275,6 +1298,11 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     // The page's own container already gives the 24 px side margin of storyboard 2.1.
     padding: 12px 0 40px;
     color: var(--m3d-text);
+  }
+
+  .printers--holding ::v-deep [data-tid^="printer-tile-"],
+  .printers--holding ::v-deep [data-tid="printing-now"] {
+    visibility: hidden;
   }
 
   .printers--phone {

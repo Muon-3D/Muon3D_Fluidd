@@ -6,16 +6,25 @@
     <button
       type="button"
       class="pstop"
-      :aria-label="`Emergency stop ${name}`"
+      draggable="true"
+      :aria-label="label"
       title="Emergency stop"
       :data-tid="`printer-stop-${printerKey}`"
       @click.stop.prevent="stop"
       @mousedown.stop
-      @keydown.enter.stop
+      @pointerdown="hold"
+      @dragstart.stop.prevent
+      @keydown.enter.stop="ignoreRepeat"
       @keydown.space.stop
     >
       STOP
     </button>
+    <span
+      v-if="stopped"
+      class="pstop__failed pstop__stopped"
+      role="status"
+      :data-tid="`stop-done-${printerKey}`"
+    >Stopped</span>
     <span
       v-if="failed"
       class="pstop__failed"
@@ -28,7 +37,7 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
-import { cardStopKey, pressCardStop } from '@/services/control/card-stop'
+import { cardStopKey, cardStops, pressCardStop, twinMark } from '@/services/control/card-stop'
 import { stopMarks } from '@/services/control/emergency-stop'
 
 /**
@@ -42,12 +51,54 @@ export default class PrinterStop extends Vue {
   @Prop({ type: String, required: true }) readonly name!: string
   @Prop({ type: String, default: '' }) readonly printerKey!: string
 
+  /** The stop dock's own buttons are not listed again. */
+  @Prop({ type: Boolean, default: false }) readonly docked!: boolean
+
+  /** The printer the pointer went down on: the press is for that one, whatever the list does meanwhile. */
+  held: { entry: DirectoryEntry, name: string } | null = null
+
+  created () {
+    if (this.docked) return
+    const self = this as PrinterStop
+    cardStops.list.push({ uid: (this as any)._uid, get entry () { return self.entry }, get name () { return self.name } })
+  }
+
+  beforeDestroy () {
+    const at = cardStops.list.findIndex(s => s.uid === (this as any)._uid)
+    if (at >= 0) cardStops.list.splice(at, 1)
+  }
+
+  get label (): string {
+    const mark = twinMark(this.entry, this.name)
+    return `Emergency stop ${this.name}${mark ? `, ${mark}` : ''}`
+  }
+
+  get stopped (): boolean {
+    return !!stopMarks.stopped[cardStopKey(this.entry)]
+  }
+
   get failed (): boolean {
     return !!stopMarks.failed[cardStopKey(this.entry)]
   }
 
-  stop () {
-    return pressCardStop(this.entry, this.name, this.$store)
+  /** Captured, so the release counts even when the card has moved from under the pointer. */
+  hold (event: PointerEvent) {
+    this.held = { entry: this.entry, name: this.name }
+    try {
+      (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
+    } catch { /* a pointer already gone: the click still works */ }
+  }
+
+  /** A held Enter is one press. */
+  ignoreRepeat (event: KeyboardEvent) {
+    if (event.repeat) event.preventDefault()
+  }
+
+  stop (event?: MouseEvent) {
+    // A click from the keyboard has no pointer before it (detail 0).
+    const { entry, name } = (event?.detail && this.held) || this
+    this.held = null
+    return pressCardStop(entry, name, this.$store)
   }
 }
 </script>
@@ -73,8 +124,11 @@ export default class PrinterStop extends Vue {
     white-space: nowrap;
   }
 
+  .pstop__stopped { color: var(--m3d-success); }
+
   .pstop {
     flex: none;
+    touch-action: manipulation;
     min-width: 56px;
     height: 32px;
     padding: 0 12px;

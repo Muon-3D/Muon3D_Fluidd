@@ -148,6 +148,7 @@
     </div>
 
     <printer-stop
+      class="tile__stop"
       :entry="tile.entry"
       :name="tile.name"
       :printer-key="tile.key"
@@ -561,6 +562,14 @@ export default class PrinterTileCard extends Vue {
 
     .tile__stage {
       margin: 8px 8px 0;
+    }
+
+    // Pinned top left, above the Open bar that slides up on hover and focus.
+    .tile__stop {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 5;
     }
 
     .tile__stage-v3 {

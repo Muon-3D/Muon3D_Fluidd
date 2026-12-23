@@ -9,7 +9,7 @@ import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { plainUrl, provesItself } from '@/services/muon-cloud/ways-in'
 import { secureNameOf } from '@/services/secure-origin/hosted'
-import { openPrinter, sendStop, stopMarks, stopName, type StopTarget } from './emergency-stop'
+import { markStopped, openPrinter, sendStop, stopMarks, stopName, type StopTarget } from './emergency-stop'
 
 type Store = Parameters<typeof openPrinter>[0]
 
@@ -55,7 +55,38 @@ export async function pressCardStop (e: DirectoryEntry, name: string, store: Sto
   const key = cardStopKey(e)
   const press = presses[key] = (presses[key] ?? 0) + 1
   Vue.delete(stopMarks.failed, key)
+  Vue.delete(stopMarks.stopped, key)
   const target = cardStopTarget(e, name, store)
   const outcome = await sendStop(target)
-  if (presses[key] === press && outcome === 'failed') Vue.set(stopMarks.failed, key, target)
+  if (presses[key] !== press) return
+  if (outcome === 'failed') Vue.set(stopMarks.failed, key, target)
+  else markStopped(key)
+}
+
+export interface CardStop {
+  uid: number
+  entry: DirectoryEntry
+  name: string
+}
+
+/** Every printer with a STOP on the page now: what the stop dock offers, and how two of one name are told apart. */
+export const cardStops = Vue.observable({ list: [] as CardStop[] })
+
+/** One per printer, whatever number of cards show it. */
+export function listedStops (): CardStop[] {
+  return [...new Map(cardStops.list.map(s => [cardStopKey(s.entry), s])).values()]
+}
+
+/** What tells this printer from another of the same name: its address, else its model, else the end of its id. '' when the name is enough. */
+export function twinMark (e: DirectoryEntry, name: string): string {
+  const key = cardStopKey(e)
+  const twins = listedStops().filter(s => s.name === name && cardStopKey(s.entry) !== key)
+  if (!twins.length) return ''
+  const address = (x: DirectoryEntry) => addressOf(x).replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+  const model = (x: DirectoryEntry) => x.cloud?.model ?? ''
+  for (const read of [address, model]) {
+    const mine = read(e)
+    if (mine && twins.every(s => read(s.entry) !== mine)) return mine
+  }
+  return `ID ending ${key.slice(-4)}`
 }

@@ -109,7 +109,20 @@ export type StopOutcome = 'stopped' | 'failed'
  * Printers page (KAN-12733): the cards that say "NOT stopped", each with the printer its press was for. A confirmation
  * from that printer takes the mark away, whoever sent the stop and however late it comes.
  */
-export const stopMarks = Vue.observable({ failed: {} as Record<string, StopTarget> })
+export const stopMarks = Vue.observable({
+  failed: {} as Record<string, StopTarget>,
+  /** The cards that say "Stopped" for a moment: the notice follows only the last press. */
+  stopped: {} as Record<string, boolean>
+})
+
+/** How long a card says "Stopped". */
+export const CARD_STOPPED_MS = 6000
+
+export function markStopped (key: string) {
+  Vue.delete(stopMarks.failed, key)
+  Vue.set(stopMarks.stopped, key, true)
+  setTimeout(() => Vue.delete(stopMarks.stopped, key), CARD_STOPPED_MS)
+}
 
 interface Press {
   target: StopTarget;
@@ -218,7 +231,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         socketStopped = socketStopped || overMuon3dSocket
         done = true
         for (const [key, marked] of Object.entries(stopMarks.failed)) {
-          if (samePrinter(marked, target)) Vue.delete(stopMarks.failed, key)
+          if (samePrinter(marked, target)) markStopped(key)
         }
         end()
         if (shown === press) show('stopped', press.target, other)
