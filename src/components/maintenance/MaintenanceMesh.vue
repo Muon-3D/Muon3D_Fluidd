@@ -65,7 +65,7 @@ export default class MaintenanceMesh extends Mixins(MaintenanceMixin) {
   }
 
   get figures (): MeshFigures | null {
-    return meshFigures(this.mesh)
+    return meshFigures(this.warp)
   }
 
   get profileName (): string {

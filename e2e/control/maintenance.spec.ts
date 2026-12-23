@@ -118,10 +118,21 @@ test('the mesh is a 2D heat map with heights and a scale, and 3D swaps it for th
 })
 
 test('the back row of the plate is at the top and X runs left to right', async ({ page, open }) => {
-  await usePrinter(page, { ...idle(), bed_mesh: { probed_matrix: [[0.01, 0.02, 0.03], [0.04, 0.05, 0.06], [0.07, 0.08, 0.09]] } })
+  // A tilted plate with one corner lifted: the tilt is taken out, the lifted corner stays.
+  await usePrinter(page, { ...idle(), bed_mesh: { probed_matrix: [[0.01, 0.02, 0.03], [0.04, 0.05, 0.06], [0.07, 0.08, 0.45]] } })
   await open('/tune')
   // Klipper's first row is the lowest Y: the back of the plate, drawn first.
-  await expect(page.getByTestId('bed-mesh-tile').locator('[role="cell"]')).toHaveText(['0.01', '0.02', '0.03', '0.04', '0.05', '0.06', '0.07', '0.08', '0.09'])
+  await expect(page.getByTestId('bed-mesh-tile').locator('[role="cell"]')).toHaveText(['0.08', '0.02', '-0.04', '0.02', '-0.04', '-0.10', '-0.04', '-0.10', '0.20'])
+  await expect(page.getByTestId('bed-mesh-tile')).toContainText('Tilt taken out')
+})
+
+test('a plate that is only tilted reads flat: the printer follows a tilt (KAN-722)', async ({ page, open }) => {
+  // 0.8 mm from corner to corner, and perfectly flat.
+  await usePrinter(page, { ...idle(), bed_mesh: { probed_matrix: [[0, 0.2, 0.4], [0.2, 0.4, 0.6], [0.4, 0.6, 0.8]] } })
+  await open('/tune')
+  await expect(page.getByTestId('bed-mesh-tile').locator('[role="cell"]')).toHaveText(Array(9).fill('0.00'))
+  await expect(page.getByTestId('bed-figures')).toContainText('0.00 mm')
+  await expect(page.getByTestId('bed-figures')).toContainText('Flat enough to print well')
 })
 
 // Klipper reports a cleared or never-loaded mesh as one empty row, not as none.

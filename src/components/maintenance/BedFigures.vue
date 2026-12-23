@@ -58,7 +58,7 @@ import { meshFigures, signedMm, type MeshFigures } from '@/services/maintenance/
 @Component({ components: { MaintenanceTile } })
 export default class BedFigures extends Mixins(MaintenanceMixin) {
   get figures (): MeshFigures | null {
-    return meshFigures(this.mesh)
+    return meshFigures(this.warp)
   }
 
   get notice (): { tone: 'ok' | 'warn' | 'err', text: string } | null {
