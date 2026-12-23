@@ -2,15 +2,17 @@
 
 ```text
 Manage your MUON3D account
-Share printers              [owners only]
+Share printers              [only with a printer of your own]
 Settings                    ›
 ─────────────────────────────
 Sign out
 ```
 
 The account card identifies the session and opens profile and security.
-Share printers opens the full Printers list with Manage sharing for each
-owned printer. Hide it without an owned printer. Settings groups theme,
+Share printers opens the sharing centre: every printer you own with the
+people and pending invites of each, Remove and Cancel, one invite for as
+many printers as you tick, and Change for one printer's full share sheet.
+Hide it without an owned printer. Settings groups theme,
 help, shortcuts and the less common option to sign out and forget this
 device. Sign out stays one click away.
 
@@ -28,4 +30,6 @@ Observability is a disabled "Coming soon" row until its site exists.
 Admin opens https://admin.muon3d.com in a new tab.
 
 Under a divider, Control's own entries: Slicer (the in-app `/slice` page),
-Phone app (QR on hover and focus) and Store, hidden until it has an address.
+Phone app and Store (https://muon3d.com until the shop is public). On a
+computer Phone app shows a QR code on hover, focus and click; on a phone it
+opens the app's store page.
