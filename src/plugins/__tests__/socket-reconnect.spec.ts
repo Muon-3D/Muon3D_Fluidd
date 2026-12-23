@@ -374,6 +374,8 @@ describe('WebSocketClient without a one-shot token', () => {
     let refuse!: (error: unknown) => void
     tokens.get.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject }))
     const waiting = client.connect()
+    // The ticket is asked for first, so wait until the token has really been asked for: the refusal comes after that.
+    await vi.waitFor(() => expect(tokens.get).toHaveBeenCalled())
 
     client.close()
     refuse(answered(403))

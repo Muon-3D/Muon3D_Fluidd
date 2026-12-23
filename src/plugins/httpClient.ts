@@ -7,6 +7,7 @@ import { Globals } from '@/globals'
 import type { Store } from 'vuex'
 import type { RootState } from '@/store/types'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { forgetPrinterSession, heldSessionFor, isGateErrorCode, SESSION_HEADER } from '@/services/muon-cloud/printer-session'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 import { isNetworkError, noteNetworkAnswer, noteNetworkError } from '@/services/connection/network'
 import { guardPlainRequest, PlainAddressRefused } from '@/services/printer-credentials'
@@ -70,6 +71,13 @@ const createHttpClient = (store: Store<RootState>) => {
         if (token) config.headers.Authorization = `Bearer ${token}`
       }
     }
+
+    // A printer session already obtained for this printer rides on its calls (KAN-9775); none held, nothing added.
+    // Only when the request really goes to the printer the session belongs to.
+    let target = ''
+    try { target = httpClient.getUri(config) } catch { /* no address: no session */ }
+    const session = /^https?:/i.test(target) ? heldSessionFor(target) : null
+    if (session) config.headers.set(SESSION_HEADER, session)
 
     // If this is a request for an api path known to not be authenticated, then
     // remove the withAuth flag.
@@ -161,7 +169,12 @@ const createHttpClient = (store: Store<RootState>) => {
         }
         break
       case 401:
-        if (error.config?.withAuth) {
+        // The printer's gate refusing a session is not Moonraker refusing the user's sign-in (KAN-9775).
+        // A session the printer no longer knows is forgotten, so it is not sent again; the next call takes a fresh one.
+        if ((error.response.data as { error?: unknown } | undefined)?.error === 'session_invalid') {
+          try { forgetPrinterSession(httpClient.getUri(error.config)) } catch { /* no address: nothing to forget */ }
+        }
+        if (error.config?.withAuth && !isGateErrorCode((error.response.data as { error?: unknown } | undefined)?.error)) {
         // logout.
           store.dispatch('auth/logout')
         }
