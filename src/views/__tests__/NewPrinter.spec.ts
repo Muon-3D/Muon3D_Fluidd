@@ -32,16 +32,14 @@ Vue.use(VueRouter)
 
 const STORES = { ios: 'https://apps.example/ios', android: 'https://apps.example/android' }
 const stubs = {
-  AppQrCode: { props: ['value'], template: '<div data-tid="qr-stub">{{ value }}</div>' },
-  }
+  AppQrCode: { props: ['value'], template: '<div data-tid="qr-stub">{{ value }}</div>' }
+}
 
 let router: VueRouter
-const mountPage = (props: Record<string, unknown> = { id: '8987' }) => mount(NewPrinter, {
-  propsData: props,
-  router: router = new VueRouter(),
-  mocks: { $t: t },
-  stubs
-})
+const mountPage = (props: Record<string, unknown> = { id: '8987' }) => {
+  router = new VueRouter()
+  return mount(NewPrinter, { propsData: props, router, mocks: { $t: t }, stubs })
+}
 type Page = ReturnType<typeof mountPage>
 const settled = async (wrapper: { vm: Vue }) => {
   await new Promise(resolve => setTimeout(resolve, 0))

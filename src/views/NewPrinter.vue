@@ -8,79 +8,79 @@
     </header>
 
     <main class="new-printer__body">
-        <h1 class="new-printer__title">
-          {{ $t('app.muon.new_printer.title') }}
-        </h1>
-        <p
-          v-if="printerLabel"
-          class="new-printer__name"
-          data-tid="new-printer-name"
-        >
-          {{ printerLabel }}
-        </p>
+      <h1 class="new-printer__title">
+        {{ $t('app.muon.new_printer.title') }}
+      </h1>
+      <p
+        v-if="printerLabel"
+        class="new-printer__name"
+        data-tid="new-printer-name"
+      >
+        {{ printerLabel }}
+      </p>
 
-        <p
-          v-if="mismatch"
-          class="new-printer__note is-boxed"
-          role="alert"
-          data-tid="new-printer-mismatch"
-        >
-          {{ mismatchText }}
-        </p>
-        <p
-          v-else-if="heldBy"
-          class="new-printer__note is-boxed"
-          role="status"
-          data-tid="new-printer-held"
-        >
-          {{ $t('app.muon.new_printer.held', { device: heldBy }) }}
-        </p>
+      <p
+        v-if="mismatch"
+        class="new-printer__note is-boxed"
+        role="alert"
+        data-tid="new-printer-mismatch"
+      >
+        {{ mismatchText }}
+      </p>
+      <p
+        v-else-if="heldBy"
+        class="new-printer__note is-boxed"
+        role="status"
+        data-tid="new-printer-held"
+      >
+        {{ $t('app.muon.new_printer.held', { device: heldBy }) }}
+      </p>
 
-        <!-- The app, only once it is in the stores (APP_STORES), and never from the printer's own Wi-Fi: no internet there. -->
-        <template v-if="offerDownload">
-          <a
-            v-if="storeUrl"
-            class="lib-btn lib-btn--pri new-printer__main"
-            :href="storeUrl"
-            data-tid="new-printer-get-app"
-          >{{ $t('app.muon.new_printer.get_app') }}</a>
-          <figure
-            v-else
-            class="new-printer__qr"
-            data-tid="new-printer-qr"
-          >
-            <app-qr-code
-              :value="phoneLink"
-              :size="160"
-            />
-            <figcaption>{{ $t('app.muon.new_printer.scan') }}</figcaption>
-          </figure>
-        </template>
-
+      <!-- The app, only once it is in the stores (APP_STORES), and never from the printer's own Wi-Fi: no internet there. -->
+      <template v-if="offerDownload">
         <a
-          v-if="complete && identityMatches"
+          v-if="storeUrl"
           class="lib-btn lib-btn--pri new-printer__main"
-          :href="printerUrl"
-          data-tid="new-printer-open"
-        >{{ $t('app.muon.setup.open', { name: printerName }) }}</a>
-        <button
-          v-else-if="!mismatch"
-          type="button"
-          class="lib-btn new-printer__main"
-          :class="{ 'lib-btn--pri': !offerDownload }"
-          data-tid="new-printer-start"
-          :disabled="checking"
-          @click="start"
+          :href="storeUrl"
+          data-tid="new-printer-get-app"
+        >{{ $t('app.muon.new_printer.get_app') }}</a>
+        <figure
+          v-else
+          class="new-printer__qr"
+          data-tid="new-printer-qr"
         >
-          {{ $t(heldBy ? 'app.muon.new_printer.follow' : 'app.muon.new_printer.start') }}
-        </button>
+          <app-qr-code
+            :value="phoneLink"
+            :size="160"
+          />
+          <figcaption>{{ $t('app.muon.new_printer.scan') }}</figcaption>
+        </figure>
+      </template>
 
-        <p
-          class="new-printer__note"
-          data-tid="new-printer-app"
-        >
-          {{ appLine }}
-        </p>
+      <a
+        v-if="complete && identityMatches"
+        class="lib-btn lib-btn--pri new-printer__main"
+        :href="printerUrl"
+        data-tid="new-printer-open"
+      >{{ $t('app.muon.setup.open', { name: printerName }) }}</a>
+      <button
+        v-else-if="!mismatch"
+        type="button"
+        class="lib-btn new-printer__main"
+        :class="{ 'lib-btn--pri': !offerDownload }"
+        data-tid="new-printer-start"
+        :disabled="checking"
+        @click="start"
+      >
+        {{ $t(heldBy ? 'app.muon.new_printer.follow' : 'app.muon.new_printer.start') }}
+      </button>
+
+      <p
+        class="new-printer__note"
+        data-tid="new-printer-app"
+      >
+        {{ appLine }}
+      </p>
 
       <a
         class="new-printer__back"
@@ -88,7 +88,6 @@
         href="/"
       >{{ $t('app.muon.new_printer.not_now') }}</a>
     </main>
-
   </div>
 </template>
 
