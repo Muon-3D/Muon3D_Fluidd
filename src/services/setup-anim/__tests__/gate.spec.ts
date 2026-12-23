@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUSY_LINE, clearPending, holdPrintStart, holdQueueStart, partsGate } from '../gate'
 import { EventBus } from '@/eventBus'
+import { printBlock } from '../print-block'
 
 const store = (m1: Record<string, unknown> | undefined, state = 'ready') => ({
   state: { printer: { printer: m1 ? { m1_machine: m1 } : {} } },
@@ -39,5 +40,26 @@ describe('the queue (KAN-13018)', () => {
     expect(holdQueueStart(store(missing, 'printing'), vi.fn())).toBe(false)
     expect(holdQueueStart(store(missing), vi.fn())).toBe(true)
     clearPending()
+  })
+})
+
+describe('what a start is held on (KAN-13018)', () => {
+  const block = (m1: Record<string, unknown>, state?: string) => printBlock({ m1_machine: m1 }, state)
+
+  it('everything the printer lists, filament and faults included, but not what it is only checking', () => {
+    expect(block({ missing: { print: ['filament_absent'] } })).toBe('Not started. Load filament.')
+    expect(block({ missing: { print: ['fan_fault', 'plate_absent'] } })).toBe('Not started. The hot-end fan has a fault. Fit the build plate.')
+    expect(block({ missing: { print: ['column_reading', 'plate_unknown'] } })).toBeNull()
+  })
+
+  it('a printer that is homing or loading after a cancelled print', () => {
+    expect(block({ missing: { print: [] }, activity: 'busy' }, 'cancelled')).toBe(BUSY_LINE)
+    expect(block({ missing: { print: [] }, activity: 'idle' }, 'cancelled')).toBeNull()
+  })
+
+  it('the start itself, with only filament missing', () => {
+    const start = vi.fn()
+    expect(holdPrintStart(store({ missing: { print: ['filament_absent'] }, gate: null }), start)).toBe(true)
+    expect(start).not.toHaveBeenCalled()
   })
 })

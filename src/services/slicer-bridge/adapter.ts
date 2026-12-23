@@ -178,7 +178,7 @@ export function createFluiddAdapter (options: AdapterOptions): HostAdapter {
 
     async start (key, path, signal) {
       // The same rule as every other start (KAN-13018), from the printer's own answer just before.
-      const now = await get(key, '/printer/objects/query?print_stats=state&m1_machine=missing,gate', signal)
+      const now = await get(key, '/printer/objects/query?print_stats=state&m1_machine=missing,gate,activity', signal)
       const why = printBlock(isRecord(now) ? now.status : null)
       if (why) throw printerError('busy', why)
       await write(key, '/printer/print/start', { filename: path }, signal)
