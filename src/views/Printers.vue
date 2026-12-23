@@ -1,7 +1,7 @@
 <template>
   <div
     class="printers"
-    :class="{ 'printers--phone': isMobileViewport, 'printers--home-cards': homeGrid }"
+    :class="{ 'printers--phone': isMobileViewport, 'printers--home-cards': homeGrid, 'printers--holding': holdCards }"
   >
     <deletion-notice
       v-if="deletionPending"
@@ -103,7 +103,7 @@
       <printers-header
         :summary="summary"
         :view="view"
-        :show-view="!!page.counts.printers"
+        :show-view="!!(page.counts.printers || page.found.length)"
         :bluetooth-search="bluetoothSearch"
         :bluetooth-off="bluetoothOff"
         :connecting="bluetoothBusy"
@@ -112,7 +112,7 @@
         @connect-bluetooth="onConnectOverBluetooth"
       />
       <printers-status-strip
-        v-if="page.counts.printers || page.found.length"
+        v-if="page.counts.printers"
         v-model="statusFilter"
         :items="statusStrip.items"
       />
@@ -145,6 +145,14 @@
       >
         This browser won't let this page reach printers by their IP address, because the page was opened by
         name. Add a printer by its name instead, as shown on its screen, such as muon-walnut-8987.
+        <button
+          type="button"
+          class="btn btn--sm"
+          data-tid="add-by-name"
+          @click="instanceDialogOpen = true"
+        >
+          Add by name
+        </button>
       </p>
 
       <div
@@ -253,6 +261,15 @@
         class="printers__none"
         data-tid="printers-none"
       >
+        <!-- The way to a printer that is not listed stays, whatever the filter hides. -->
+        <button
+          type="button"
+          class="btn btn--sm"
+          data-tid="find-printer-link"
+          @click="openFindFrom"
+        >
+          Don't see your printer?
+        </button>
         <template v-if="homeGrid">
           <b>No printers match this filter.</b>
           <a
@@ -310,6 +327,7 @@
     <p
       v-if="notice"
       class="note"
+      ref="routeNotice"
       role="status"
       data-tid="route-notice"
     >
@@ -436,13 +454,16 @@
 </template>
 
 <script lang="ts">
+import { namesAnotherAccount } from '@/services/muon-cloud/just-unlinked'
 import { visibleInterval } from '@/util/visible-interval'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
 import PrintersPageMixin from '@/mixins/printers-page'
 import { networkState } from '@/services/connection/network'
 import { watchPresence } from '@/services/muon-cloud/presence-watch'
 import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
+import { sessionStamp } from '@/services/muon-cloud/api'
 import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
 import { abortSweep, discoverPrinters, discoveryState, lanAddresses, lanFetch, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
@@ -459,7 +480,7 @@ import {
 import {
   answeredLabel,
   buildStatusStrip,
-  matchesStatusFilter,
+  shownUnderFilter,
   parseViewQuery,
   stripCandidateTiles,
   viewToQuery,
@@ -498,6 +519,8 @@ const HEALTH_EVERY_MS = 15_000
 /** How often what the printers found on this network are doing is read again: a print moves. */
 const STATUS_EVERY_MS = 3_000
 const SKELETON_DELAY_MS = 300 // SPEC 4.11
+/** The longest the cards wait for the account's list (KAN-12733). */
+const HOLD_CARDS_MS = 2000
 const FOUND_OUTLINE_MS = 6000 // SPEC 4.4
 const CLOUD_LIST_GRACE_MS = 1500
 const VIEW_KEY = 'muon3d.printers.view'
@@ -549,6 +572,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   view: View = readView()
   stopPresence: (() => void) | null = null
   skeletonDelayPassed = false
+  /**
+   * KAN-12733: signed in and the account's list not in yet. No card is drawn, briefly: the list lands above the saved
+   * printers, and a STOP must not move from under a finger. After HOLD_CARDS_MS the cards show whatever has arrived.
+   */
+  holdCards = false
+  holdTimer: number | undefined = undefined
   skeletonDelay: number | undefined = undefined
   cloudListProblem: { code: string } | null = null
   cloudListRetryAccount: Printers['account'] = null
@@ -619,6 +648,10 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     if (this.v3) {
       this.skeletonDelay = window.setTimeout(() => { this.skeletonDelayPassed = true }, SKELETON_DELAY_MS)
     }
+    if (sessionStamp() && !cloudState.printersAsOf && !cloudState.ready) {
+      this.holdCards = true
+      this.holdTimer = window.setTimeout(() => { this.holdCards = false }, HOLD_CARDS_MS)
+    }
     loadForeign().then(() => connectAll()).catch(() => {})
     if (new URLSearchParams(location.search).get('addPrinter') === '1') this.instanceDialogOpen = true
     // The console's list of printers on this network is one request, and its
@@ -639,6 +672,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   beforeDestroy () {
     this.gone = true
     window.clearTimeout(this.skeletonDelay)
+    window.clearTimeout(this.holdTimer)
     window.clearTimeout(this.foundTimeout)
     window.clearTimeout(this.cloudListTimeout)
     this.stopPresence?.()
@@ -753,6 +787,25 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return foreignRegistry.loading
   }
 
+  get accountListedAt () {
+    return cloudState.printersAsOf
+  }
+
+  @Watch('accountListedAt')
+  onAccountListed (at: number) {
+    if (at) this.holdCards = false
+  }
+
+  get accountReady () {
+    return cloudState.ready
+  }
+
+  /** The list failed: nothing more is coming to wait for. */
+  @Watch('accountReady')
+  onAccountReady (ready: boolean) {
+    if (ready) this.holdCards = false
+  }
+
   get waitingForDirectory () {
     return this.skeletonDelayPassed && !this.directoryReady
   }
@@ -818,7 +871,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
       ...card,
       connectionFacts: {
         ...card.connectionFacts,
-        linkedElsewhere: tile.entry.linkedTo === 'other',
+        linkedElsewhere: namesAnotherAccount(tile.entry),
         canPrefer: !!(tile.entry.cloud?.id ?? tile.entry.endpointId),
         canPair: !!(tile.entry.cloud?.id ?? tile.entry.endpointId ?? tile.entry.nearby?.advert),
         attempt: (busy ? this.openingRoute : null) ?? card.connectionFacts.attempt,
@@ -939,12 +992,13 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   /** Status strip counts and finishing-soon set (V3-SPEC §1.6). */
   get statusStrip (): StatusStripModel {
-    const tiles = stripCandidateTiles(this.page)
+    // Printers only found nearby are not yours: not in All or online, they have their own "found" number (KAN-12443).
+    const tiles = stripCandidateTiles({ ...this.page, found: [] })
     return buildStatusStrip(tiles, this.online)
   }
 
   matches (tile: PrinterTile): boolean {
-    return matchesStatusFilter(tile, this.statusFilter, this.statusStrip.finishingKeys, this.online)
+    return shownUnderFilter(tile, this.statusFilter, this.statusStrip.finishingKeys, this.online)
   }
 
   clearFilters () {
@@ -1133,9 +1187,20 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return searchRunning({ scanning: this.searching, cloudChecked: this.nearbyChecked })
   }
 
+  /** KAN-12812: the line is at the foot of the page; the browser's question, and the way back from Block, are to be seen. */
+  @Watch('notice')
+  onRouteNotice (notice: string | null) {
+    if (notice !== LNA_PREPROMPT) return
+    this.$nextTick(() => (this.$refs.routeNotice as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' }))
+  }
+
   @Watch('instanceDialogOpen')
   onInstanceDialogClosed (open: boolean) {
     if (!open) this.instanceInitialUrl = ''
+  }
+
+  openFindFrom (event: Event) {
+    this.openFind(event.currentTarget as HTMLElement)
   }
 
   openFind (trigger?: HTMLElement) {
@@ -1275,6 +1340,14 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     // The page's own container already gives the 24 px side margin of storyboard 2.1.
     padding: 12px 0 40px;
     color: var(--m3d-text);
+  }
+
+  .printers--holding ::v-deep [data-tid^="printer-tile-"],
+  .printers--holding ::v-deep [data-tid="printing-now"],
+  .printers--holding ::v-deep [data-tid="found-list"],
+  .printers--holding ::v-deep [data-tid="offline-list"],
+  .printers--holding ::v-deep [data-tid^="locked-card-"] {
+    visibility: hidden;
   }
 
   .printers--phone {

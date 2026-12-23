@@ -22,6 +22,7 @@ beforeEach(() => {
 
 describe('openFailureLine', () => {
   it('a name that does not resolve for a printer beside this browser says so, with both fixes', () => {
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (Windows NT 10.0) Chrome/150.0.0.0 Safari/537.36' })
     discoveryState.cloud = [{ printerId: ID, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: ['192.168.137.44'], secureName: NAME }]
     const line = openFailureLine({ why: 'unreachable', printerId: ID, label: 'Newt', secureName: NAME })
     expect(line).toBe(cantFindLine('Newt', NAME))

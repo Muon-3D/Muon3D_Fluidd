@@ -118,11 +118,13 @@ describe('openPrinterAt on the https page', () => {
   })
 
   it('says why when the name did not answer although the service puts the printer beside this browser', async () => {
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (Windows NT 10.0) Chrome/150.0.0.0 Safari/537.36' })
     beside(NAME)
     inPlace.connect.mockResolvedValue({ ok: false, why: 'unreachable' })
     await expect(openPrinterAt(slugForInstance(stale()))).resolves.toBe(false)
-    expect(printerPagesState.reason).toContain(NAME)
-    expect(printerPagesState.reason).toContain('Secure DNS')
+    // KAN-12763: a printer never opened here without encryption is offered it, under one line.
+    expect(printerPagesState.reason).toBe("Newt ead9's secure address isn't answering on this network.")
+    expect(printerPagesState.notOpened).toMatchObject({ ask: true, action: 'Connect without encryption' })
   })
 
   it('opens an account printer over its secure name first, and through Muon3D only when that fails', async () => {
@@ -451,6 +453,7 @@ describe('a stale open leaves no trace for the newer one', () => {
   })
 
   it('the old open does not wipe the line a newer open set', async () => {
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (Windows NT 10.0) Chrome/150.0.0.0 Safari/537.36' })
     beside(NAME)
     onPage(slug())
     const release = gatedConnect()

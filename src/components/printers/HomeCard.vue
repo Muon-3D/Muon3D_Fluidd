@@ -118,6 +118,13 @@
     >
       ⋯
     </button>
+    <printer-stop
+      class="hcard__stop"
+      :printing="tile.state === 'printing' || tile.state === 'paused'"
+      :entry="tile.entry"
+      :name="tile.name"
+      :printer-key="tile.key"
+    />
     <home-card-menu
       :value="menuOpen"
       :opener="opener"
@@ -162,6 +169,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
+import PrinterStop from './PrinterStop.vue'
 import RouteIcons from './RouteIcons.vue'
 import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
@@ -452,6 +460,7 @@ let nextDescriptionId = 0
 
 @Component({
   components: {
+    PrinterStop,
     HomeCardMenu,
     PrinterStill,
     RouteIcons,
@@ -642,6 +651,13 @@ export default class HomeCard extends Vue {
   .hcard--found { box-shadow: 0 0 0 1.5px var(--m3d-accent); transition: none; }
 
   .hcard__save { position: relative; z-index: 2; }
+  // On the picture's top left, above where the card's menu starts (52 px), so an open menu never covers STOP. The card
+  // keeps the storyboard's shape; the timer and ⋯ keep the right.
+  .hcard .hcard__stop { position: absolute; top: 14px; left: 14px; }
+
+  @media (max-width: 599px) {
+    .hcard .hcard__stop { top: 8px; left: 12px; }
+  }
 
   .hcard__link {
     position: absolute;

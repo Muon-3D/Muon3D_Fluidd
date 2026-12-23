@@ -2,7 +2,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { IrohPrinter } from '../iroh'
 import { chooseRouteMode } from '../route-choice'
-import { bluetoothCarrying } from '@/services/muon-ble/link'
+import { bluetoothCarrying, noteBluetoothDropped, reconnectBluetooth, useBluetoothFor } from '@/services/muon-ble/link'
 import { bluetoothLargeFileMessage, MAX_BLUETOOTH_UPLOAD_BYTES } from '@/services/muon-ble/upload'
 import { ManagedIrohPrinterTransport } from '@/services/managed-transport'
 
@@ -55,4 +55,19 @@ it('a local size refusal leaves the shared managed connection available', async 
   await expect(transport.fetch('/server/files/upload', { method: 'POST', body })).rejects.toMatchObject({ kind: 'refused', message: bluetoothLargeFileMessage(MAX_BLUETOOTH_UPLOAD_BYTES + 1) })
   expect(transport.status.connection).toBe('connected')
   expect(close).not.toHaveBeenCalled()
+})
+
+it('a held Bluetooth connection whose radio has gone sends nothing, and does not say it did', async () => {
+  const fetch = vi.fn()
+  const printer = new IrohPrinter({ printerId: () => 'gone', fetch } as any)
+  useBluetoothFor('gone', {} as never)
+  noteBluetoothDropped('gone', 'The link closed.')
+  const sending = vi.fn()
+  await expect(printer.fetch('/printer/emergency_stop', { method: 'POST' }, undefined, sending)).rejects.toThrow('Bluetooth dropped')
+  expect(sending).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
+  reconnectBluetooth('gone')
+  fetch.mockResolvedValue({ status: 200, headers: [], body: new Uint8Array() })
+  await printer.fetch('/printer/emergency_stop', { method: 'POST' }, undefined, sending)
+  expect(sending).toHaveBeenCalledOnce()
 })

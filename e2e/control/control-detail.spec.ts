@@ -41,15 +41,15 @@ test('a viewer can emergency-stop on every route and never reads network setting
     const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
     const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
     const id = 'a'.repeat(64)
+    // A value an older Control saved: ignored.
     store.state.config.uiSettings.general.confirmOnEstop = true
     cloudState.printers = [{ id, role: 'viewer', name: 'Test' }]
     cloudState.activePrinterId = id
   })
   const stop = page.locator('[data-tid="estop"]:visible').first()
-  const confirm = page.getByRole('button', { name: 'Stop now' })
   await expect(stop).toBeEnabled()
   await stop.click()
-  await confirm.click()
+  await expect(page.getByRole('button', { name: 'Stop now' })).toHaveCount(0)
   await expect.poll(() => printer.called('printer.emergency_stop')).toHaveLength(1)
   expect(settingsChecks).toBe(0)
 })

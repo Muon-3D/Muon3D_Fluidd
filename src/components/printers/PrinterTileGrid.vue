@@ -176,6 +176,7 @@
     <div
       v-if="showGhostStandalone"
       :class="gridClass"
+      :style="sectionStyles.ghost"
     >
       <div
         class="ghost-card"
@@ -263,6 +264,7 @@
           :name="tile.name"
           :printer-key="tile.key"
           :printer-id="tile.entry.endpointId"
+          :entry="tile.entry"
           :actions="foundActionsFor(tile)"
           @action="onFoundAction(tile, $event)"
           @sign-in="$emit('sign-in')"
@@ -363,7 +365,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrintersPage, PrinterTile, TileGroup } from '@/services/printers-page/model'
 import { layoutGroups } from '@/services/printers-page/group-layout'
-import { matchesStatusFilter, type GridFilter } from '@/services/printers-page/grid'
+import { shownUnderFilter, type GridFilter } from '@/services/printers-page/grid'
 import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
 import PrintersSection from './PrintersSection.vue'
 import PrinterTileCard from './PrinterTileCard.vue'
@@ -524,7 +526,7 @@ export default class PrinterTileGrid extends Vue {
   }
 
   matches (tile: PrinterTile): boolean {
-    return matchesStatusFilter(tile, this.filter, this.finishingKeys ?? undefined, this.browserOnline)
+    return shownUnderFilter(tile, this.filter, this.finishingKeys ?? undefined, this.browserOnline)
   }
 
   /** Each group's printers matching the status filter, worked out once per change rather than on every render. */
@@ -581,7 +583,9 @@ export default class PrinterTileGrid extends Vue {
     const styles: Record<string, { order: number, flexBasis: string }> = {}
     if (this.isPick || this.variant !== 'card' || !this.gridWidth) return styles
     const columns = Math.max(1, Math.floor((this.gridWidth + this.gap) / (this.cardMin + this.gap)))
-    const sections = this.shownGroups.map(g => ({ id: `group-${g.id}`, count: this.groupTiles[g.id].length }))
+    // The signed-out ghost card takes a place too: in the last group, or on its own when there is none.
+    const sections = this.shownGroups.map((g, i) => ({ id: `group-${g.id}`, count: this.groupTiles[g.id].length + (this.showGhostInGroup && i === this.shownGroups.length - 1 ? 1 : 0) }))
+    if (this.showGhostStandalone) sections.push({ id: 'ghost', count: 1 })
     if (this.foundShown.length) sections.push({ id: 'found', count: this.foundShown.length })
     // Other brands always use a full-width list.
     if (this.otherShown.length) sections.push({ id: 'other-printers', count: columns })

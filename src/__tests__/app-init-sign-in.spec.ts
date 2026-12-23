@@ -1,3 +1,6 @@
+/**
+ * @vitest-environment-options { "url": "https://control.muon3d.com/" }
+ */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
@@ -40,6 +43,7 @@ const http = vi.hoisted(() => ({
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: http }))
 
 const { appInit } = await import('@/init')
+const { deferred } = await import('@/services/muon-cloud/deferred-open')
 
 const lan = { apiUrl: 'http://192.168.137.73', socketUrl: 'ws://192.168.137.73/websocket' }
 const cloud = { apiUrl: MANAGED_API_URL, socketUrl: 'wss://muon-cloud.invalid/websocket' }
@@ -133,5 +137,28 @@ describe('appInit and the printer\'s own login', () => {
 
     expect(config.apiAuthenticated).toBe(true)
     expect(fake.commits).not.toContainEqual(['auth/setAuthenticated', false])
+  })
+})
+
+// KAN-12763: what a load says about the printer the page could not start on, and about an old choice of the plain address.
+describe('appInit after a secure name did not answer', () => {
+  const entry = { name: 'Newt', apiUrl: 'https://zjojhyrfupejxhzzjsuw.muonlan.net', socketUrl: 'wss://x/websocket', active: true, endpointId: 'ead9ead9' }
+
+  it('drops the deferred printer once a real address is loaded, and keeps it on an empty one', async () => {
+    http.serverDatabaseItemGet.mockResolvedValue({ data: { result: { value: {} } } })
+    deferred.printer = entry
+    await appInit({ apiUrl: '', socketUrl: '' }, HOST as never)
+    expect(deferred.printer).toBe(entry)
+    await appInit(lan, HOST as never)
+    expect(deferred.printer).toBeNull()
+  })
+
+  it('a start on the name ends the choice of the plain address, also where the printer asks for a password', async () => {
+    localStorage.setItem('muonByAddress', JSON.stringify({ ead9ead9: '192.168.1.20' }))
+    http.serverDatabaseItemGet.mockRejectedValueOnce(refusedWith(401))
+    const config = await appInit(entry, HOST as never)
+    expect(config.apiAuthenticated).toBe(false)
+    expect(localStorage.getItem('muonByAddress')).toBe('{}')
+    localStorage.clear()
   })
 })

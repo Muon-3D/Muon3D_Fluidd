@@ -203,21 +203,6 @@
       <div class="gs__row">
         <div class="gs__grow">
           <div class="gs__t">
-            Emergency stop
-          </div>
-          <div class="gs__s">
-            Off: one press stops {{ printerName }} at once. On: it asks first.
-          </div>
-        </div>
-        <toggle-switch
-          :value="confirmOnEstop"
-          label="Emergency stop"
-          @input="setConfirmOnEstop"
-        />
-      </div>
-      <div class="gs__row">
-        <div class="gs__grow">
-          <div class="gs__t">
             Saving the configuration
           </div>
           <div class="gs__s">
@@ -853,22 +838,6 @@ export default class GeneralSettings extends Mixins(StateMixin) {
 
   set enableKeyboardShortcuts (value: boolean) {
     this.saveGeneral('enableKeyboardShortcuts', value)
-  }
-
-  get confirmOnEstop (): boolean {
-    return !!this.general.confirmOnEstop
-  }
-
-  async setConfirmOnEstop (value: boolean) {
-    const { current } = settingsPrinter(this.$store)
-    if (value) {
-      const sure = await this.$confirm(
-        `Every emergency stop you start on ${this.printerName} will ask first, so it takes a second press. Anyone else here keeps their own setting.`,
-        { title: 'E-STOP will need two presses', buttonTrueText: 'Ask first', buttonFalseText: 'Keep one press' }
-      )
-      if (!sure || !current()) return
-    }
-    this.savePersonal('general.confirmOnEstop', value)
   }
 
   get confirmOnSaveConfigAndRestart (): boolean {

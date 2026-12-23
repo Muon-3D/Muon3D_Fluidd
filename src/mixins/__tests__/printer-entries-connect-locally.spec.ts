@@ -101,7 +101,7 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
     discoveryState.cloud = [{ printerId: 'p1', name: 'Boxwood', model: 'M1', linked: true, localAddrs: ['192.168.1.20'] }]
     const c = component()
     await methods.connectLocal.call(c, entry(NAME))
-    expect(c.routeProblem?.line).toBe("Your network's router is blocking the printer's secure address (DNS rebinding protection).")
+    expect(c.routeProblem?.line).toBe("Your network's router may be blocking the printer's secure address (DNS rebinding protection).")
     expect(c.routeProblem?.detail).toMatch(/allow muonlan\.net in the router's DNS rebind exceptions/)
     // KAN-6283 (B): the printer's own page first; Bluetooth only where the browser has it.
     expect(c.routeProblem?.choices).toEqual([{ id: 'open-page', label: 'Open Boxwood on this network' }, { id: 'cloud', label: 'Over Muon3D' }])

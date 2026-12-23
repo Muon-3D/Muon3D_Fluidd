@@ -101,7 +101,7 @@ export function startSlicerHost (options: SlicerHostOptions): SlicerHost {
     // Fluidd's socket came back (a restart, a switch): an identity that failed is asked again at once.
     if (selection.connected && !connected) identity.forgetFailures()
     connected = selection.connected
-    if (!selection.cloud && selection.apiUrl && !selection.switching && identity.due(selection.apiUrl)) {
+    if (!selection.cloud && !selection.known && selection.apiUrl && !selection.switching && identity.due(selection.apiUrl)) {
       identity.ask(selection.apiUrl).then((answer) => {
         refresh()
         if (answer.answered || closed) return
@@ -110,7 +110,7 @@ export function startSlicerHost (options: SlicerHostOptions): SlicerHost {
         retry = setTimeout(() => { retry = null; refresh() }, identity.retryIn(selection.apiUrl))
       }, () => {})
     }
-    return bridgePrinterFor(selection, selection.apiUrl ? identity.get(selection.apiUrl) : undefined)
+    return bridgePrinterFor(selection, selection.known ?? (selection.apiUrl ? identity.get(selection.apiUrl) : undefined))
   }
 
   /** Tells the frame of a change first, then answers about the printer selected now. */

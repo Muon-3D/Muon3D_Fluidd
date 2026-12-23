@@ -1,4 +1,5 @@
 import { heardRecently } from '@/services/muon-ble/heard'
+import { wasJustUnlinked } from './just-unlinked'
 import {
   backgroundBluetoothFor, bluetoothCarrying, bluetoothDeviceFor, bluetoothDropped, bluetoothDroppedAt, bluetoothLinkUp, bluetoothOpening
 } from '@/services/muon-ble/link'
@@ -69,7 +70,8 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
   const dropped = !!id && !!bluetoothDropped(id)
   const sessionUp = sources.signedIn && !!id &&
     (dropped ? relaySessionUpSince(id, bluetoothDroppedAt(id)) : relaySessionUp(id))
-  const linkedMine = sources.signedIn && entry.linkedTo === 'mine'
+  // Just unlinked here: a probe may still say "mine" for a moment.
+  const linkedMine = sources.signedIn && entry.linkedTo === 'mine' && !(!entry.cloud && wasJustUnlinked(entry.endpointId))
   const shared = sources.signedIn && entry.cloud?.shared === true
   const local = sources.localRouteInput && localRoute(sources.localRouteInput)
   const knownLocal = !!local && local.kind !== 'none' && !(local.kind === 'page' && local.unconfirmed)

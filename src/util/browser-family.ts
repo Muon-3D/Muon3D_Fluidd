@@ -1,6 +1,8 @@
 export type BrowserFamily = 'chrome' | 'firefox' | 'safari' | 'other'
 
 export function browserFamily (userAgent: string = navigator.userAgent): BrowserFamily {
+  // Every browser on an iPhone or iPad is WebKit underneath, and behaves as Safari.
+  if (/(CriOS|FxiOS|EdgiOS|OPiOS)\//i.test(userAgent)) return 'safari'
   if (/Firefox\//i.test(userAgent)) return 'firefox'
   if (/Safari\//i.test(userAgent) && !/(Chrome|Chromium|CriOS|Edg|OPR)\//i.test(userAgent)) return 'safari'
   if (/(Chrome|Chromium|CriOS|Edg|OPR)\//i.test(userAgent)) return 'chrome'

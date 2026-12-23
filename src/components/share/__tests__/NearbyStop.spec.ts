@@ -14,11 +14,11 @@ const way = vi.fn()
 const ways = vi.fn()
 
 const LAN = 'http://newt.local'
-const render = (confirm?: boolean | null, apiUrl = LAN) => mount(NearbyStop, {
+const render = (apiUrl = LAN) => mount(NearbyStop, {
   propsData: { apiUrl, printerId: 'newt' },
   mocks: {
-    $confirm: vi.fn().mockResolvedValue(confirm),
-    $store: { getters: {}, state: { config: { apiUrl: 'http://walnut.local', uiSettings: { general: { confirmOnEstop: confirm !== undefined } } } } }
+    $confirm: vi.fn().mockResolvedValue(false),
+    $store: { getters: {}, state: { config: { apiUrl: 'http://walnut.local', uiSettings: { general: { confirmOnEstop: true } } } } }
   }
 })
 
@@ -78,17 +78,12 @@ describe('KAN-12442 the emergency stop on the no-access screen', () => {
     expect(stopState.phase).toBe('sending')
   })
 
-  it('asks first when the person has Stop confirmation on, and does nothing if they keep going', async () => {
-    const w = render(false)
+  it('never asks, even with a value an older Control saved', async () => {
+    const w = render()
     await flushPromises()
     await w.get('[data-tid="nearby-stop-button"]').trigger('click')
     await flushPromises()
-    expect(way).not.toHaveBeenCalled()
-
-    const yes = render(true)
-    await flushPromises()
-    await yes.get('[data-tid="nearby-stop-button"]').trigger('click')
-    await flushPromises()
+    expect(w.vm.$confirm).not.toHaveBeenCalled()
     expect(way).toHaveBeenCalledTimes(1)
   })
 

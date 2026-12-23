@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { normalInstance } from '@/services/muon-cloud/ids'
 import type { MutationTree } from 'vuex'
 import type { ThemeMode, ConfigState, UiSettings, SaveByPath, InstanceConfig, InitConfig, UiStyle, PersonalSettings } from './types'
 import { defaultState } from './state'
@@ -115,12 +116,22 @@ export const mutations: MutationTree<ConfigState> = {
     state.hostConfig.themePresets = payload.themePresets
   },
 
-  setSaveInstance (state, instance: InstanceConfig) {
-    const instances: InstanceConfig[] = JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]')
-    const id = instance.endpointId?.toLowerCase()
-    if (instances.some(saved => id && saved.endpointId
-      ? saved.endpointId.toLowerCase() === id
-      : saved.apiUrl === instance.apiUrl)) return
+  setSaveInstance (state, given: InstanceConfig) {
+    const instance = normalInstance(given)
+    const instances: InstanceConfig[] = (JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]') as InstanceConfig[]).map(normalInstance)
+    const id = instance.endpointId
+    const match = (saved: InstanceConfig) => id && saved.endpointId
+      ? saved.endpointId === id
+      : saved.apiUrl === instance.apiUrl
+    const at = instances.findIndex(match)
+    if (at >= 0) {
+      // Saved again: a factory-reset note older than this must not forget it.
+      instances[at].savedAt = Date.now()
+      localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
+      const held = state.instances.find(match)
+      if (held) Vue.set(held, 'savedAt', instances[at].savedAt)
+      return
+    }
     instances.push({ ...instance, active: false, savedAt: instance.savedAt ?? Date.now() })
     localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
     Vue.set(state, 'instances', instances)
@@ -131,8 +142,10 @@ export const mutations: MutationTree<ConfigState> = {
     const apiConfig = payload.apiConfig
     // const uiSettings = payload.uiSettings
     const uiSettings = state.uiSettings
+    // Only an open the printer answered counts as newer than a factory-reset note.
+    const openedAt = payload.apiConnected ? Date.now() : undefined
     if (Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage) {
-      instances = JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY])
+      instances = (JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY]) as InstanceConfig[]).map(normalInstance)
     }
 
     if ('temporary' in apiConfig && apiConfig.temporary) {
@@ -154,11 +167,12 @@ export const mutations: MutationTree<ConfigState> = {
       ) {
         // Ensures we only add instances we've had a successful connection to.
         instances.forEach(instance => { instance.active = false })
-        instances.push({ ...apiConfig, active: true, name: state.uiSettings.general.instanceName, savedAt: Date.now() })
+        instances.push({ ...normalInstance(apiConfig as InstanceConfig), active: true, name: state.uiSettings.general.instanceName, ...(openedAt ? { savedAt: openedAt } : {}) })
       }
     } else {
       instances.forEach((instance, index) => {
         instance.active = (index === i)
+        if (index === i && openedAt) instance.savedAt = openedAt
         if (index === i && instance.name !== '') {
           instance.name = state.uiSettings.general.instanceName
         }
@@ -175,7 +189,8 @@ export const mutations: MutationTree<ConfigState> = {
   setUpdateInstanceName (state, payload) {
     // `sameAs` (KAN-9809): the EndpointId the entry being changed holds now, '' for none. With it, only that entry at the
     // address is changed: two printers saved at one address are two entries.
-    const { sameAs, ...changes } = payload
+    const { sameAs, ...given } = payload
+    const changes = normalInstance(given)
     const index = state.instances.findIndex(instance => instance.apiUrl === changes.apiUrl &&
       (sameAs === undefined || (instance.endpointId ?? '').toLowerCase() === String(sameAs).toLowerCase()))
     if (index > -1) {
@@ -197,8 +212,8 @@ export const mutations: MutationTree<ConfigState> = {
       (want === undefined || (instance.endpointId ?? '').toLowerCase() === want))
     if (index < 0) return
     const mover = state.instances[index]
-    const moved = payload.changes.apiUrl
-    const endpointId = (payload.changes.endpointId ?? mover.endpointId ?? '').toLowerCase()
+    const moved = normalInstance(payload.changes as InstanceConfig).apiUrl
+    const endpointId = (normalInstance(payload.changes as InstanceConfig).endpointId ?? mover.endpointId ?? '').toLowerCase()
     // Entries already at the new address. One for this same printer (or an old one with no id) is a duplicate; one for
     // another printer is a valid neighbour (two printers can share an address, KAN-9809) and is never removed.
     const here = moved && moved !== payload.apiUrl
@@ -206,7 +221,7 @@ export const mutations: MutationTree<ConfigState> = {
       : []
     const duplicate = here.some(i => !i.endpointId || i.endpointId.toLowerCase() === endpointId)
     if (!duplicate) {
-      Vue.set(state.instances, index, { ...mover, ...payload.changes })
+      Vue.set(state.instances, index, { ...mover, ...normalInstance(payload.changes as InstanceConfig) })
     } else if (!mover.active) {
       // The new address is saved already, for this same printer: drop the duplicate.
       state.instances.splice(index, 1)

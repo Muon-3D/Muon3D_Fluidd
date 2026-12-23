@@ -15,16 +15,23 @@
         </dd>
       </template>
     </dl>
+    <printer-stop
+      :printing="tile.state === 'printing' || tile.state === 'paused'"
+      :entry="tile.entry"
+      :name="tile.name"
+      :printer-key="`details-${tile.key}`"
+    />
   </m3-dialog>
 </template>
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
+import PrinterStop from './PrinterStop.vue'
 import type { PrinterTile } from '@/services/printers-page/model'
 import { formatLastSeenAge, lastSeenSeconds } from '@/services/printers-page/grid'
 
-@Component({ components: { M3Dialog } })
+@Component({ components: { M3Dialog, PrinterStop } })
 export default class PrinterDetailsDialog extends Vue {
   @Prop({ type: Object, required: true }) readonly tile!: PrinterTile
 

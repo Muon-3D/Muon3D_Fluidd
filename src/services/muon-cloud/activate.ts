@@ -13,15 +13,16 @@ import { appInit } from '@/init'
 import type { InstanceConfig } from '@/store/config/types'
 import { cancelNearbyRetry, slugForInstance } from '@/services/printer-pages'
 import { localSession } from './local-session'
+import { deferred } from './deferred-open'
 import { Globals } from '@/globals'
 import { bindHttpClientToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
 import { type PrinterTransport } from '@/services/managed-transport'
 import { borrowCloudPrinter, cloudState, dropCloudConnection, printerName, reachablePrinters, setActiveCloudPrinter } from './state'
-import { MANAGED_API_URL, MANAGED_SOCKET_URL } from './origin'
+import { MANAGED_API_URL, MANAGED_SOCKET_URL, WT_API_URL, WT_SOCKET_URL } from './origin'
 import { chooseRouteMode, noteRelayLost, noteUserOpen } from './route-choice'
 import { PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { discoverPrinters, isOwnHotspot, pageReach } from './discovery'
-import { mismatchLine, verifyLocalIdentity, wantedIds } from './identity-check'
+import { compareIdentity, mismatchLine, verifyLocalIdentity, wantedIds } from './identity-check'
 import { forgetAddress, rememberAddresses } from './known-addresses'
 import { connectedByAddress, rememberByAddress } from './direct-address-state'
 import { forgetGrantedRole, grantedRoleFor, readGrantedRole } from '@/services/muon-ble/granted-role'
@@ -32,6 +33,7 @@ import { pairableRefusal, type PairableRefusal } from '@/services/muon-ble/refus
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { onApprovalWatch, type ApprovalWatch } from './approval'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
+import { holdLanSession, plainBarred } from './wt-route'
 
 export { MANAGED_API_URL, MANAGED_SOCKET_URL }
 
@@ -98,6 +100,8 @@ export function notPairedMessage (refusal: PairableRefusal): string {
 }
 
 let current: { printerId: string, transport: PrinterTransport, release: () => void } | null = null
+/** Set while the printer open is a WebTransport one (KAN-9628): how to open it again. */
+let webTransportOpen: { printerId: string, reopen: () => Promise<boolean> } | null = null
 let generation = 0
 
 /**
@@ -142,11 +146,20 @@ async function oneAtATime<T> (mine: number, work: () => Promise<T>): Promise<T> 
   return run
 }
 
+/** An open that goes nowhere yet forgets the last local printer, unless its WebTransport session is still held. */
+function forgetLocalUnlessHeld () {
+  if (!(webTransportOpen && localSession.instance?.apiUrl === WT_API_URL)) localSession.instance = null
+}
+
 async function releaseCurrent (nextPrinterId?: string) {
   const closing = closeBackgroundBluetooth(nextPrinterId)
   if (!current) return closing
   const previous = current
   current = null
+  // The WebTransport printer is let go of here and nowhere earlier: until then it is the one a stop is for.
+  if (webTransportOpen && localSession.instance?.apiUrl === WT_API_URL) localSession.instance = null
+  webTransportOpen = null
+  holdLanSession(null)
   Vue.$socket?.releaseTransportSocket(true)
   previous.release()
   previous.transport.close()
@@ -218,7 +231,7 @@ export async function activateCloudPrinter (printerId: string) {
   const mine = ++generation
   const superseded = () => mine !== generation
   noteUserOpen(printerId)
-  localSession.instance = null
+  forgetLocalUnlessHeld()
   activationState.switching = printerId
   activationState.error = null
   activationState.fallbackUrl = null
@@ -305,8 +318,12 @@ export async function activateCloudPrinter (printerId: string) {
       const refusal = wantsBluetoothFor(printerId) ? pairableRefusal(error) : null
       activationState.error = refusal ? notPairedMessage(refusal) : errorText(error)
       activationState.pairing = refusal && panelCodePairing() ? printerId : null
-      // Timed out before this printer was bound: the one Fluidd is on stays.
-      const bound = !(error instanceof RemoteOpenTimeout) || (!!transport && current?.transport === transport)
+      // Timed out before this printer was bound: the one Fluidd is on stays. So does another printer's live session when
+      // this one is refused at once: closing it would leave an emergency stop with no target (KAN-9628). Over
+      // WebTransport only what this open bound is let go of; else also this same printer's own old session.
+      const mine = !!transport && current?.transport === transport
+      const anothers = !mine && !!current && (!!webTransportOpen || current.printerId !== printerId)
+      const bound = !anothers && (!(error instanceof RemoteOpenTimeout) || mine)
       if (bound) {
         setActiveCloudPrinter(null)
         await releaseCurrent(printerId)
@@ -395,9 +412,14 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
   activationState.mismatch = null
   const name = instance.name || instance.apiUrl
   try {
+    // KAN-12770: not even one `ws://` while the secure way is offered and the person has not chosen the plain one.
+    if (location.protocol === 'https:' && /^http:/i.test(instance.apiUrl) && await plainBarred(printerId ?? instance.endpointId)) {
+      activationState.error = `Could not make a secure connection to ${name}.`
+      return false
+    }
     const reach = await pageReach(instance.apiUrl)
     if (reach !== 'reached') {
-      localSession.instance = null
+      forgetLocalUnlessHeld()
       if (superseded()) throw new SwitchSuperseded()
       const host = hostOf(instance.apiUrl)
       // The printer's own page is offered only where it would open: the
@@ -472,6 +494,187 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
   }
 }
 
+export const LAN_OPEN_TIMEOUT_MS = 45_000
+
+/**
+ * A WebTransport open that failed after it was bound leaves no printer: the placeholder address goes, and the printer
+ * the page could not start on is in hand again, so an emergency stop still has its target.
+ */
+function forgetLanAddress (lastDeferred: InstanceConfig | null) {
+  if (store.state.config.apiUrl !== WT_API_URL || localSession.instance || webTransportOpen) return
+  store.dispatch('config/onInitApiConfig', { apiUrl: '', socketUrl: '' }).catch(() => {})
+  deferred.printer = lastDeferred
+}
+
+/**
+ * KAN-9628: opens a printer on this network over WebTransport, as a LOCAL printer (not the account's relay): its
+ * requests and socket travel through `connect()`'s session, and the page shows it as connected locally, encrypted, with
+ * no by-address notice. `connect` makes the session (see wt-route.ts). Resolves true once Moonraker answered, as
+ * `activateLocalPrinter` does; false leaves the reason in `activationState.error` and opens nothing.
+ */
+export async function activateWebTransportPrinter (
+  o: { printerId: string, label: string, endpointId?: string | null, temporary?: boolean, mayTakeOver?: () => boolean },
+  connect: () => Promise<PrinterTransport & { addr?: string }>
+): Promise<boolean> {
+  const mine = ++generation
+  let session: PrinterTransport | null = null
+  // The printer the page could not start on (KAN-12763), should this open fail after it was let go of.
+  const lastDeferred = deferred.printer
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // As long as any local open (KAN-9446). Closing the session ends whatever still waits on it.
+  const timedOut = new Promise<false>(resolve => {
+    timer = setTimeout(() => {
+      if (mine === generation) {
+        activationState.error = `${o.label} didn't open within ${LAN_OPEN_TIMEOUT_MS / 1000} seconds.`
+        ++generation
+        // Only what this open bound: the printer that is still open keeps its session.
+        if (session && current?.transport === session) {
+          releaseCurrent(o.printerId).catch(() => {})
+          localSession.instance = null
+          forgetLanAddress(lastDeferred)
+        }
+      }
+      session?.close()
+      resolve(false)
+    }, LAN_OPEN_TIMEOUT_MS)
+  })
+  try {
+    const opened = await Promise.race([openLanPrinter(o, async () => { const made = await connect(); session = made; return made }, mine), timedOut])
+    if (!opened && mine === generation) forgetLanAddress(lastDeferred)
+    return opened
+  } catch (error) {
+    if (mine === generation) forgetLanAddress(lastDeferred)
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function openLanPrinter (
+  o: { printerId: string, label: string, endpointId?: string | null, temporary?: boolean, mayTakeOver?: () => boolean },
+  connect: () => Promise<PrinterTransport & { addr?: string }>,
+  mine: number
+): Promise<boolean> {
+  const superseded = () => mine !== generation
+  noteUserOpen(o.printerId, `wt:${o.printerId}`)
+  activationState.switching = null
+  activationState.error = null
+  activationState.fallbackUrl = null
+  activationState.mismatch = null
+  let transport: PrinterTransport | null = null
+  try {
+    const dialled = await connect()
+    transport = dialled
+    if (superseded()) throw new SwitchSuperseded()
+    const opened = dialled
+    // KAN-9809: the session is pinned to a certificate, and the printer behind it still says which one it is. Read
+    // before anything is torn down. No answer is not a yes here.
+    const verdict = compareIdentity(await identityOver(opened), [o.printerId])
+    if (superseded()) throw new SwitchSuperseded()
+    if (verdict.verdict !== 'match') {
+      if (verdict.verdict === 'mismatch') noteDifferentPrinter(o.label, o.printerId, dialled.addr ?? '', verdict.foundId, verdict.foundName)
+      else activationState.error = `Could not connect to ${o.label}.`
+      transport.close()
+      return false
+    }
+    const connected = await oneAtATime(mine, async () => {
+      // Asked again at the last moment: something may have started while the session was set up.
+      if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
+      Vue.$socket?.releaseTransportSocket(true)
+      if (wantsBluetoothFor(o.printerId)) {
+        leaveBluetoothRoute(o.printerId)
+        dropCloudConnection(o.printerId)
+      }
+      if (current && current.printerId === o.printerId) forgetGrantedRole(current.printerId)
+      await releaseCurrent(o.printerId)
+      if (superseded()) throw new SwitchSuperseded()
+      setActiveCloudPrinter(null)
+      forgetManagedInstance()
+      Vue.$socket?.close()
+      const release = bindHttpClientToPrinterTransport(Vue.$httpClient, opened, { remote: false })
+      current = { printerId: o.printerId, transport: opened, release }
+      holdLanSession(o.printerId, opened)
+      const instance: InstanceConfig = {
+        name: o.label,
+        apiUrl: WT_API_URL,
+        socketUrl: WT_SOCKET_URL,
+        active: true,
+        endpointId: o.endpointId ?? o.printerId,
+        // Moonraker's tokens are kept under md5(authKey || apiUrl), and every WebTransport printer has this one
+        // placeholder url: without a key of its own, printer A's token would be sent to printer B.
+        authKey: wtAuthKey(o.printerId)
+      }
+      // `temporary` here is the list's: opened from "found", not kept. The store never saves one of these.
+      localSession.instance = { ...instance, ...(o.temporary ? { temporary: true } : {}) }
+      const config = await appInit({ ...instance, temporary: true } as InstanceConfig, store.state.config.hostConfig, { isCurrent: () => !superseded() })
+      if (superseded()) throw new SwitchSuperseded()
+      if (!config.apiConnected) {
+        // The printer's own 403 carried no Muon3D session: the caller tries the account (KAN-12536).
+        if (config.localRefusal) throw new PrinterAccessRefused()
+        return false
+      }
+      // A printer that wants Moonraker's own login cannot be signed in to over this session (it carries no
+      // Authorization header): another way has to take it, not a login page that reloads for ever.
+      if (!config.apiAuthenticated) return false
+      const socket = await opened.openWebSocket('/websocket')
+      if (superseded()) {
+        socket.close()
+        throw new SwitchSuperseded()
+      }
+      Vue.$socket.adoptTransportSocket(socket, () => opened.openWebSocket('/websocket'))
+      webTransportOpen = { printerId: o.printerId, reopen: () => activateWebTransportPrinter(o, connect) }
+      return true
+    })
+    if (!connected) {
+      activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${o.label}.`
+      await releaseCurrent()
+      localSession.instance = null
+      transport.close()
+    }
+    return connected
+  } catch (error) {
+    // Replaced after it was bound: no successor has released it yet, and one may never come (a cancel).
+    if (transport && current?.transport === transport && superseded()) await releaseCurrent(o.printerId)
+    else if (transport && current?.transport !== transport) transport.close()
+    if (error instanceof SwitchSuperseded) {
+      if (current?.transport !== transport) transport?.close()
+      return false
+    }
+    if (!superseded()) {
+      // Only what this open bound: a reopen that could not dial leaves the printer whose session is still held.
+      if (transport && current?.transport === transport) {
+        await releaseCurrent()
+        localSession.instance = null
+      } else forgetLocalUnlessHeld()
+      if (error instanceof PrinterAccessRefused) throw error
+      activationState.error = errorText(error)
+    }
+    return false
+  }
+}
+
+/** What the printer at the other end of `transport` says it is; null when it does not say. */
+async function identityOver (transport: PrinterTransport): Promise<unknown> {
+  try {
+    const response = await transport.fetch('/server/muon/identity')
+    if (!response.ok) return null
+    const body = await response.json()
+    return body?.result ?? body
+  } catch {
+    return null
+  }
+}
+
+/** The key one WebTransport printer's Moonraker tokens are kept under (`config/getTokenKeys`). */
+export function wtAuthKey (printerId: string): string {
+  return `wt:${printerId.toLowerCase()}`
+}
+
+/** When the printer open now is over WebTransport: a way to open it again (the reconnect control). */
+export function webTransportReopen (): (() => Promise<boolean>) | null {
+  return webTransportOpen && current?.printerId === webTransportOpen.printerId ? webTransportOpen.reopen : null
+}
+
 /**
  * The printer at this address is another one (KAN-9809). Say so, take the address off the printer it was thought to be
  * (cached addresses follow a printer's identity, not the other way round), give it to the printer that answered, and
@@ -501,7 +704,7 @@ export function forgetManagedInstance () {
     const raw = localStorage.getItem(key)
     if (!raw) return
     const instances: InstanceConfig[] = JSON.parse(raw)
-    const kept = instances.filter(i => i.apiUrl !== MANAGED_API_URL)
+    const kept = instances.filter(i => i.apiUrl !== MANAGED_API_URL && i.apiUrl !== WT_API_URL)
     if (kept.length === instances.length) return
     if (kept.length && !kept.some(i => i.active)) kept[0].active = true
     if (kept.length) localStorage.setItem(key, JSON.stringify(kept))
@@ -521,6 +724,10 @@ export function forgetUnlinkedPrinter (id: string, resetAt?: number) {
   const saved = config.instances.filter(i => matches(i) && older(i))
   if (resetAt !== undefined) {
     // A reset note may forget the saved entry, never a session that is working now (the emergency stop depends on it).
+    // Opened by a page load, only the saved entry knows who is connected: keep that for the emergency stop.
+    // Only the active entry is what is connected: another printer saved at the same address never becomes the target.
+    const connected = saved.find(i => i.apiUrl === config.apiUrl && i.active)
+    if (connected && !localSession.instance) localSession.instance = { ...connected, active: true }
     for (const instance of saved) {
       cancelNearbyRetry(slugForInstance(instance))
       store.commit('config/setRemoveInstance', instance)
@@ -528,11 +735,11 @@ export function forgetUnlinkedPrinter (id: string, resetAt?: number) {
     return
   }
   const local = localSession.instance
-  const managed = current?.printerId === id
+  const managed = current?.printerId.toLowerCase() === id.toLowerCase()
   const live = local ? matches(local) : saved.some(s => s.active && s.apiUrl === config.apiUrl)
   // An open still waiting must not bring the printer back, as with Remove.
   noteOpenStarted()
-  if (activationState.switching === id) cancelActivation()
+  if (activationState.switching?.toLowerCase() === id.toLowerCase()) cancelActivation()
   if (managed) releaseCurrent().catch(() => {})
   if (live) {
     Vue.$socket?.close()

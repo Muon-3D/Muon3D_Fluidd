@@ -1,3 +1,4 @@
+import { rememberAddresses } from '../known-addresses'
 import { describe, expect, it } from 'vitest'
 import { searchRows, type SearchSources } from '../searchRows'
 import type { CloudPrinter } from '../api'
@@ -124,6 +125,26 @@ describe('a printer on the account, heard nearby', () => {
 })
 
 describe('without Bluetooth', () => {
+  it('knows the account\u2019s own printer by its id, with no owner email to be seen (KAN-12833)', () => {
+    const linked = { ...lan('Walnut \u00b7 8987'), endpointId: WALNUT, link: { phase: 'linked' as const, account: '', connected: true } }
+    const meta = (account: ReturnType<typeof owned>[]) => rows({ found: [linked], account }).find(r => r.lan)?.meta
+    expect(meta([owned(WALNUT, 'Walnut', true)])).toContain('in your account')
+    expect(meta([])).toContain('linked to an account')
+  })
+
+  it('claims a printer that reports no id only where the account\u2019s is listed at its address now, alone', () => {
+    const silent = { ...lan('Walnut \u00b7 8987'), endpointId: null, link: { phase: 'linked' as const, account: '', connected: true } }
+    const at = (printerId: string) => ({ printerId, name: 'x', model: 'M1', linked: true, localAddrs: [silent.host] })
+    const meta = (more: Parameters<typeof rows>[0]) => rows({ found: [silent], owners: [owned(WALNUT, 'Walnut', true)], cloud: [], ...more }).find(r => r.lan)?.meta
+    // Learned once, not listed now.
+    rememberAddresses(WALNUT, [silent.host])
+    expect(meta({})).toContain('linked to an account')
+    localStorage.clear()
+    expect(meta({ listed: [at(WALNUT)] })).toContain('in your account')
+    expect(meta({ listed: [at(WALNUT), at(BOXWOOD)] })).toContain('linked to an account')
+    expect(meta({ listed: [at(WALNUT)], answering: [silent, { ...silent, endpointId: BOXWOOD }] })).toContain('linked to an account')
+  })
+
   it('lists the network as before', () => {
     const list = rows({
       found: [lan('Walnut · 8987')],
