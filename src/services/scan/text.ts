@@ -50,7 +50,7 @@ export interface ScanState {
 export const CLOUD_ACCOUNT = "your printers' secure addresses"
 export const CLOUD_NEARBY = 'the Muon3D list of printers on this network'
 export const LAN_UNANSWERED_WHY = "The browser's question about devices on your network wasn't answered, so printers here weren't checked. Scan again and choose Allow."
-export const LAN_BLOCKED_WHY = "Your browser is set to keep this page away from devices on your network. Allow \"Local network access\" in the site settings, then scan again."
+export const LAN_BLOCKED_WHY = 'Your browser is set to keep this page away from devices on your network. Allow "Local network access" in the site settings, then scan again.'
 export const SCAN_TIMEOUT_MS = 6000
 export const OFFLINE_WHY = "Couldn't reach the Muon3D service from here, so your account's printers and the same-network list were not checked. Check your internet connection."
 

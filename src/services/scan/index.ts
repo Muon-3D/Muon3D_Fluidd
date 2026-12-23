@@ -1,13 +1,12 @@
 /**
  * The page's scan (KAN-5409): the real sources wired into `runScan`.
  */
-import { localNetworkPermission } from '@/services/muon-cloud/discovery'
 import { cloudApi } from '@/services/muon-cloud/api'
 import { cloudState } from '@/services/muon-cloud/state'
 import { lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { bluetoothWhy } from '@/services/muon-ble/unavailable'
 import { probeSecureApi } from '@/services/muon-cloud/connect-in-place'
-import { refreshCloudNearby } from '@/services/muon-cloud/discovery'
+import { localNetworkPermission, refreshCloudNearby } from '@/services/muon-cloud/discovery'
 import { parseWt } from '@/services/muon-cloud/wt'
 import { dialLanPrinter, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { runScan, type ScanDeps } from './scan'
