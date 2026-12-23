@@ -652,7 +652,6 @@ import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { updateWayOf } from '@/services/updates/route'
 import { HOT_C } from '@/services/updates/policy'
 import { heatersHot, printerAtWork } from '@/services/updates/after-print'
-import { EventBus } from '@/eventBus'
 
 /** An icon and a line for the services people know; any other has neither. */
 function serviceLook (name: string): { icon: string, line: string } {
