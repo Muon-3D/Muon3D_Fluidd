@@ -177,3 +177,10 @@ test('on the Control a printer serves, the card\'s Open bar covers neither the d
   await button.click()
   await expect.poll(() => whole(entry(page))).toBe(true)
 })
+
+test('a list that has failed releases the cards at once', async ({ page }) => {
+  await page.route('**/v1/printers', route => route.fulfill({ status: 500, json: {} }))
+  await page.goto('/')
+  await ready(page)
+  await expect(page.getByRole('button', { name: /^(More actions for|Options for) / }).first()).toBeVisible({ timeout: 1000 })
+})
