@@ -216,6 +216,7 @@
             :open="menu"
             :signed-in="!!account"
             :can-share="canShare"
+            :waiting="waiting"
             @share="openSharing"
             @keys="openKeys"
             @forget="doForgetDevice"
@@ -298,6 +299,7 @@
 
 <script lang="ts">
 import { openSharingCentre } from '@/services/share/share-intent'
+import { accountState, loadApprovals } from '@/services/account/state'
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
 import { accountsHostAccountUrl } from '@/services/account/links'
@@ -348,7 +350,19 @@ export default class CloudAccountMenu extends Vue {
 
   openSharing () {
     this.menu = false
+    // The box gives the focus back to what had it: the menu's row goes with the menu, so the account button.
+    ;(this.$el.querySelector('[data-tid="account"]') as HTMLElement | null)?.focus()
     openSharingCentre()
+  }
+
+  /** Requests to use one of your printers, waiting for you. */
+  get waiting (): number {
+    return accountState.approvals?.length ?? 0
+  }
+
+  @Watch('menu')
+  onMenu (open: boolean) {
+    if (open && this.account) loadApprovals().catch(() => {})
   }
 
   get printerName (): string {

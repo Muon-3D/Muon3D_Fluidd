@@ -188,17 +188,23 @@ test.describe('2.9 the avatar menu, signed in', () => {
       { id: 'p3', name: 'Theirs', model: 'M1', state: 'offline', shared: true }
     ]
     account.shares.p1 = [{ id: 's1', printer_id: 'p1', email: 'alex@example.test', name: 'Alex', role: 'operator', ends_at: null, created_at: 1 }]
+    account.approvals = [{ id: 'r1', kind: 'access_request', printer_id: 'p2', role: 'operator', state: 'pending', requester: { name: 'Kim' }, created_at: 1, expires_at: 4_000_000_000 }] as never
     await openMenu(page)
+    await expect(page.getByTestId('menu-share-waiting')).toHaveText('1')
     await page.getByTestId('menu-share').click()
     await expect(page.getByTestId('account-card')).toBeHidden()
     const centre = page.getByTestId('sharing-centre')
     await expect(centre.getByRole('heading', { name: 'Share printers' })).toBeVisible()
     await expect(centre.getByTestId('centre-printer-p1')).toContainText('Alex')
-    await expect(centre.getByTestId('centre-printer-p2')).toContainText('Only you.')
     await expect(centre.getByTestId('centre-printer-p3')).toHaveCount(0)
+    await expect(centre.getByTestId('centre-printer-p2')).toContainText('Kim wants to join')
+    await centre.getByRole('button', { name: 'Let Kim in to Cedar' }).click()
+    await expect(centre.getByTestId('centre-printer-p2')).toContainText('Only you.')
 
-    await centre.getByTestId('centre-pick-p1').uncheck()
+    // Nothing is ticked for you.
     await centre.getByTestId('centre-email').fill('sam@example.test')
+    await expect(centre.getByTestId('centre-invite')).toBeDisabled()
+    await centre.getByTestId('centre-pick-p2').check()
     await centre.getByTestId('centre-invite').click()
     await expect(centre.getByTestId('centre-message')).toContainText('sam@example.test for Cedar.')
     await expect(centre.getByTestId('centre-printer-p2')).toContainText('sam@example.test')
@@ -208,6 +214,23 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await expect(centre.getByTestId('centre-printer-p1')).toContainText('Only you.')
     await centre.getByRole('button', { name: 'Cancel the invite of sam@example.test to Cedar' }).click()
     await expect(centre.getByTestId('centre-printer-p2')).toContainText('Only you.')
+
+    await page.keyboard.press('Escape')
+    await expect(centre).toBeHidden()
+    await expect(page.getByTestId('account')).toBeFocused()
+  })
+
+  test('the centre never says "Only you" when it could not read who has access, and shows a link that is on', async ({ page, account }) => {
+    account.printers = [{ id: 'p1', name: 'Elm', model: 'M1', state: 'offline', shared: false }, { id: 'p2', name: 'Cedar', model: 'M1', state: 'offline', shared: false }]
+    account.links.p2 = [{ id: 'l1', printer_id: 'p2' }]
+    await page.route('**/v1/printers/p1/invites', route => route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, json: { error: 'boom' } }))
+    await openMenu(page)
+    await page.getByTestId('menu-share').click()
+    const centre = page.getByTestId('sharing-centre')
+    await expect(centre.getByTestId('centre-printer-p1')).toContainText("Couldn't read who has access.")
+    await expect(centre.getByTestId('centre-printer-p1')).not.toContainText('Only you.')
+    await expect(centre.getByTestId('centre-printer-p2')).toContainText('Anyone with the link')
+    await expect(centre.getByTestId('centre-printer-p2')).not.toContainText('Only you.')
   })
 
   for (const role of ['admin', 'moderator', null]) {

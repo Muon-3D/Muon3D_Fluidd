@@ -14,7 +14,12 @@
       <frame-icon
         name="userPlus"
         small
-      />Share printers
+      />Share printers<span
+        v-if="waiting"
+        class="acct-menu__badge"
+        :aria-label="`${waiting} waiting`"
+        data-tid="menu-share-waiting"
+      >{{ waiting }}</span>
     </button>
     <button
       type="button"
@@ -96,6 +101,8 @@ export default class AccountMenuSections extends Vue {
   @Prop({ type: Boolean }) readonly open!: boolean
   @Prop({ type: Boolean }) readonly signedIn!: boolean
   @Prop({ type: Boolean }) readonly canShare!: boolean
+  /** People waiting to be let in to one of your printers. */
+  @Prop({ type: Number, default: 0 }) readonly waiting!: number
 
   expanded = false
   readonly helpUrl = Globals.DOCS_ROOT
@@ -114,6 +121,21 @@ export default class AccountMenuSections extends Vue {
     flex-direction: column;
     padding-top: 3px;
     border-top: 1px solid var(--m3d-border);
+  }
+
+  .acct-menu__badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    margin-left: auto;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--m3d-warning) 14%, transparent);
+    color: var(--m3d-warning);
+    font-size: 11.5px;
+    font-weight: 600;
   }
 
   .ams__row {

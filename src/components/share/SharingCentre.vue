@@ -55,7 +55,7 @@
         >
           <input
             type="checkbox"
-            :checked="!skipped[p.id]"
+            :checked="!!picked[p.id]"
             :data-tid="`centre-pick-${p.id}`"
             @change="toggle(p.id)"
           >
@@ -99,60 +99,97 @@
           Change
         </button>
       </header>
+      <ul v-if="asking(p.id).length">
+        <li
+          v-for="r in asking(p.id)"
+          :key="r.id"
+          :data-tid="`centre-request-${r.id}`"
+        >
+          <span class="scentre__who">{{ who(r) }} wants to join</span>
+          <span class="scentre__role">{{ labelOf(r.role) }}</span>
+          <button
+            type="button"
+            class="scentre__link"
+            :disabled="busy"
+            :aria-label="`Refuse ${who(r)} on ${p.name}`"
+            :data-tid="`centre-refuse-${r.id}`"
+            @click="answer(p, r, false)"
+          >
+            Refuse
+          </button>
+          <button
+            type="button"
+            class="scentre__link"
+            :disabled="busy"
+            :aria-label="`Let ${who(r)} in to ${p.name}`"
+            :data-tid="`centre-allow-${r.id}`"
+            @click="answer(p, r, true)"
+          >
+            Let in
+          </button>
+        </li>
+      </ul>
       <p
         v-if="!loaded[p.id]"
         class="scentre__note"
       >
         Loading…
       </p>
-      <p
-        v-else-if="loadProblem(p.id)"
-        class="scentre__problem"
-      >
-        {{ loadProblem(p.id) }}
-      </p>
-      <p
-        v-else-if="!people(p.id).length && !pending(p.id).length"
-        class="scentre__note"
-      >
-        Only you.
-      </p>
-      <ul v-else>
-        <li
-          v-for="s in people(p.id)"
-          :key="s.id"
-        >
-          <span class="scentre__who">{{ s.name || s.email }}</span>
-          <span class="scentre__role">{{ labelOf(s.role) }}</span>
-          <button
-            type="button"
-            class="scentre__link"
-            :disabled="busy"
-            :aria-label="`Remove ${s.name || s.email} from ${p.name}`"
-            :data-tid="`centre-remove-${s.id}`"
-            @click="remove(p, s)"
+      <template v-else>
+        <ul v-if="people(p.id).length || pending(p.id).length || linkOn(p.id)">
+          <li
+            v-for="s in people(p.id)"
+            :key="s.id"
           >
-            Remove
-          </button>
-        </li>
-        <li
-          v-for="i in pending(p.id)"
-          :key="i.id"
-        >
-          <span class="scentre__who">{{ i.email }}</span>
-          <span class="scentre__role">{{ labelOf(i.role) }} · invited</span>
-          <button
-            type="button"
-            class="scentre__link"
-            :disabled="busy"
-            :aria-label="`Cancel the invite of ${i.email} to ${p.name}`"
-            :data-tid="`centre-cancel-${i.id}`"
-            @click="cancel(p, i)"
+            <span class="scentre__who">{{ s.name || s.email }}</span>
+            <span class="scentre__role">{{ labelOf(s.role) }}</span>
+            <button
+              type="button"
+              class="scentre__link"
+              :disabled="busy"
+              :aria-label="`Remove ${s.name || s.email} from ${p.name}`"
+              :data-tid="`centre-remove-${s.id}`"
+              @click="remove(p, s)"
+            >
+              Remove
+            </button>
+          </li>
+          <li
+            v-for="i in pending(p.id)"
+            :key="i.id"
           >
-            Cancel
-          </button>
-        </li>
-      </ul>
+            <span class="scentre__who">{{ i.email }}</span>
+            <span class="scentre__role">{{ labelOf(i.role) }} · invited</span>
+            <button
+              type="button"
+              class="scentre__link"
+              :disabled="busy"
+              :aria-label="`Cancel the invite of ${i.email} to ${p.name}`"
+              :data-tid="`centre-cancel-${i.id}`"
+              @click="cancel(p, i)"
+            >
+              Cancel
+            </button>
+          </li>
+          <li v-if="linkOn(p.id)">
+            <span class="scentre__who">Anyone with the link</span>
+            <span class="scentre__role">On. Change turns it off.</span>
+          </li>
+        </ul>
+        <p
+          v-if="unread(p.id)"
+          class="scentre__problem"
+          role="alert"
+        >
+          Couldn't read who has access.
+        </p>
+        <p
+          v-else-if="!people(p.id).length && !pending(p.id).length && !linkOn(p.id) && !asking(p.id).length"
+          class="scentre__note"
+        >
+          Only you.
+        </p>
+      </template>
     </section>
   </m3-dialog>
 </template>
@@ -162,7 +199,8 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import type { CloudPrinter } from '@/services/muon-cloud/api'
-import type { PrinterInvite, PrinterShare } from '@/services/account/api'
+import { accountApi, type JoinApproval, type PrinterInvite, type PrinterShare } from '@/services/account/api'
+import { accountState, loadApprovals } from '@/services/account/state'
 import { WRITABLE_SHARE_LEVELS, shareLevelLabel, type ShareLevel } from '@/services/people-access/model'
 import * as sharing from '@/services/sharing/api'
 import type { Sharing } from '@/services/sharing/api'
@@ -173,8 +211,8 @@ import { forgetSharedWith } from '@/services/sharing/shared-with-cache'
 export default class SharingCentre extends Vue {
   readonly levels = WRITABLE_SHARE_LEVELS
   loaded: Record<string, Sharing> = {}
-  /** Unticked printers: a printer is offered ticked. */
-  skipped: Record<string, boolean> = {}
+  /** The printers ticked for the next invite: none until chosen. */
+  picked: Record<string, boolean> = {}
   email = ''
   level: ShareLevel = 'print'
   busy = false
@@ -187,7 +225,8 @@ export default class SharingCentre extends Vue {
   }
 
   get chosen (): CloudPrinter[] {
-    return this.printers.filter(p => !this.skipped[p.id])
+    // With one printer there is nothing to choose.
+    return this.printers.length === 1 ? this.printers : this.printers.filter(p => this.picked[p.id])
   }
 
   get canInvite (): boolean {
@@ -206,13 +245,47 @@ export default class SharingCentre extends Vue {
     return r?.ok ? r.value : []
   }
 
-  loadProblem (id: string): string {
-    const r = this.loaded[id]?.shares
-    return r && !r.ok && !r.unsupported ? r.message : ''
+  linkOn (id: string): boolean {
+    const r = this.loaded[id]?.links
+    return !!r?.ok && !!r.value.length
+  }
+
+  /** A list that did not come back, so "Only you" can't be said. A console without invites or links has none to read. */
+  unread (id: string): boolean {
+    const l = this.loaded[id]
+    return !!l && (!l.shares.ok || [l.invites, l.links].some(r => !r.ok && !r.unsupported))
+  }
+
+  asking (id: string): JoinApproval[] {
+    return (accountState.approvals ?? []).filter(a => a.printer_id === id && a.state === 'pending')
+  }
+
+  who (r: JoinApproval): string {
+    return r.requester?.name || r.requester?.email || 'Someone'
+  }
+
+  mounted () {
+    loadApprovals().catch(() => {})
   }
 
   toggle (id: string) {
-    this.$set(this.skipped, id, !this.skipped[id])
+    this.$set(this.picked, id, !this.picked[id])
+  }
+
+  async answer (p: CloudPrinter, r: JoinApproval, allow: boolean) {
+    if (this.busy) return
+    this.busy = true
+    this.message = ''
+    this.problem = ''
+    try {
+      await accountApi.answerApproval(r.id, allow)
+      this.message = allow ? `${this.who(r)} can use ${p.name} now.` : 'Refused.'
+      forgetSharedWith(p.id)
+      await Promise.all([loadApprovals().catch(() => {}), this.load(p.id)])
+    } catch (error) {
+      this.problem = error instanceof Error && error.message ? error.message : 'The Muon3D service did not answer. Try again.'
+    }
+    this.busy = false
   }
 
   @Watch('printers', { immediate: true })

@@ -174,6 +174,11 @@ export async function answerConsole (route: Route, state: ConsoleState) {
     state.invites[id] = (state.invites[id] as Array<{ id: string }> | undefined)?.filter(x => x.id !== decodeURIComponent(inviteRoute[2])) ?? []
     return json(route, { ok: true })
   }
+  const answered = url.pathname.match(/^\/v1\/approvals\/([^/]+)$/)
+  if (answered && request.method() === 'POST') {
+    state.approvals = (state.approvals as Array<{ id: string }>).filter(a => a.id !== decodeURIComponent(answered[1]))
+    return json(route, { approval: { id: answered[1] } })
+  }
   const list = url.pathname.match(PRINTER_LIST)
   if (list && request.method() === 'GET') {
     const [, id, kind] = list
