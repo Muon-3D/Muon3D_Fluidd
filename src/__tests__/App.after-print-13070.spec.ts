@@ -17,6 +17,9 @@ function page () {
     printerState: 'ready',
     printJob: 'complete',
     printJobFile: 'part.gcode',
+    idleState: 'Ready',
+    heatersOn: false,
+    unseenTimer: null,
     heatersHot: false,
     socketConnected: true,
     klippyConnected: true,
@@ -61,7 +64,12 @@ describe('KAN-13070 queued install', () => {
   it('asks when the printer can\'t be seen, and sends only on a yes', async () => {
     const app = page()
     app.klippyConnected = false
+    vi.useFakeTimers()
     methods.onAfterPrint.call(app)
+    // Not at once: at page load the printer's state has not arrived yet.
+    expect(app.$confirm).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(5000)
+    vi.useRealTimers()
     expect(app.$confirm.mock.calls[0][0]).toContain("I can't see whether the printer is busy. Is it idle and cold?")
     expect(app.afterPrintRunner.run).not.toHaveBeenCalled()
     app.answer(true)
@@ -78,6 +86,19 @@ describe('KAN-13070 queued install', () => {
     await flush()
     expect(afterPrint.queued).toBeNull()
     expect(app.afterPrintRunner.run).not.toHaveBeenCalled()
+  })
+
+  it('says so when a heater came on before Install was pressed', async () => {
+    const said = vi.spyOn(EventBus.bus, '$emit')
+    const app = page()
+    app.printJob = 'standby'
+    methods.onAfterPrint.call(app)
+    app.heatersHot = true
+    app.answer(true)
+    await flush()
+    expect(app.afterPrintRunner.run).not.toHaveBeenCalled()
+    expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: "The printer started heating, so the update wasn't installed." }))
+    expect(afterPrint.queued).not.toBeNull()
   })
 
   it('closes the question when a print starts, keeps the install, and asks again after it', async () => {

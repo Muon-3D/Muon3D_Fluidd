@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { announceAccount } from '@/services/muon-cloud/account-events'
-import { AFTER_PRINT_MAX_MS, accountKey, afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent, queueAfterPrint } from '../after-print'
+import { AFTER_PRINT_SOON_MS, accountKey, afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, noteAfterPrint, otaComponent, queueAfterPrint } from '../after-print'
 
 const READY = { update_available: true, current_version: '0.9.3', target_version: '0.9.4' }
 const Q = { from: '0.9.3', to: '0.9.4', file: 'M1_bracket.gcode', at: 1000, account: 'signed-out' }
@@ -21,10 +21,8 @@ describe('install after this print', () => {
   })
 
   it('is dropped, never sent, when it no longer applies', () => {
-    expect(afterPrintDue(Q, 'complete', { ...READY, target_version: '0.9.5' }, 2000)).toBe('drop')
     expect(afterPrintDue(Q, 'complete', { ...READY, update_available: false }, 2000)).toBe('drop')
     expect(afterPrintDue(Q, 'complete', { ...READY, current_version: '0.9.4' }, 2000)).toBe('drop')
-    expect(afterPrintDue(Q, 'printing', READY, Q.at + AFTER_PRINT_MAX_MS + 1)).toBe('drop')
   })
 
   it('a print that failed a minute after queueing installs nothing until idle and cold, and then asks', () => {
@@ -38,6 +36,58 @@ describe('install after this print', () => {
   it('asks when another file was the one that finished, or something failed first', () => {
     expect(afterPrintDue(Q, 'ready', READY, 2000, { job: 'complete', file: 'other.gcode' })).toBe('ask')
     expect(afterPrintDue({ ...Q, ask: true }, 'ready', READY, 2000, { job: 'complete' })).toBe('ask')
+  })
+
+  describe('the yes counts for that print and that version', () => {
+    const rest = { job: 'complete', idle: 'Ready', heating: false }
+    /** Queued, its print seen to finish at 10 000 with the printer at rest, then whatever `then` shows. */
+    function after (...then: Array<Partial<typeof rest>>) {
+      queueAfterPrint('boxwood', Q)
+      const queued = afterPrint.queued!
+      noteAfterPrint(queued, rest, 10_000)
+      for (const seen of then) noteAfterPrint(queued, { ...rest, ...seen }, 11_000)
+      return queued
+    }
+    const due = (queued: any, now = 20_000, status = READY) => afterPrintDue(queued, 'ready', status, now, { job: 'complete', file: Q.file, idle: 'Ready' })
+
+    it('finished, then idle and cold within two hours: it installs', () => {
+      expect(due(after(), 10_000 + AFTER_PRINT_SOON_MS)).toBe('install')
+    })
+
+    it('asks after more than two hours since the print ended', () => {
+      expect(due(after(), 10_001 + AFTER_PRINT_SOON_MS)).toBe('ask')
+    })
+
+    it('asks after another print, homing or a macro, or heating in between', () => {
+      expect(due(after({ job: 'printing', idle: 'Printing' }, {}))).toBe('ask')
+      expect(due(after({ idle: 'Printing' }, {}))).toBe('ask')
+      expect(due(after({ heating: true }, {}))).toBe('ask')
+    })
+
+    it('the print\'s own last moves are not something in between', () => {
+      queueAfterPrint('boxwood', Q)
+      const queued = afterPrint.queued!
+      noteAfterPrint(queued, { job: 'complete', idle: 'Printing', heating: true }, 10_000)
+      noteAfterPrint(queued, rest, 11_000)
+      expect(due(queued)).toBe('install')
+    })
+
+    it('asks when the version on offer is another one', () => {
+      expect(due(after(), 20_000, { ...READY, target_version: '0.9.5' })).toBe('ask')
+    })
+
+    it('asks when the print failed or was cancelled', () => {
+      for (const job of ['error', 'cancelled']) {
+        queueAfterPrint('boxwood', Q)
+        noteAfterPrint(afterPrint.queued!, { ...rest, job }, 10_000)
+        expect(afterPrintDue(afterPrint.queued, 'ready', READY, 20_000, { job: 'standby' })).toBe('ask')
+      }
+    })
+
+    it('after a cancelled print, a macro with cold heaters is work: nothing is asked until it ends', () => {
+      expect(afterPrintDue(Q, 'cancelled', READY, 2000, { job: 'cancelled', idle: 'Printing' })).toBe('wait')
+      expect(afterPrintDue(Q, 'cancelled', READY, 2000, { job: 'cancelled', idle: 'Ready' })).toBe('ask')
+    })
   })
 
   it('waits when nothing is known yet, and does nothing with nothing queued', () => {
