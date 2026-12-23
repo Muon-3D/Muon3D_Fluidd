@@ -129,5 +129,5 @@ test('without access and with no id yet, the stop still goes, said to be not con
   await pressStop(page)
   await expect.poll(() => stops).toBeGreaterThan(0)
   await expect(page.getByTestId('stop-notice')).toContainText('Sent to localhost:')
-  await expect(page.getByTestId('stop-notice')).toContainText('not confirmed')
+  await expect(page.getByTestId('stop-notice')).toContainText(/not confirmed/i)
 })

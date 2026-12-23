@@ -349,10 +349,12 @@ describe('another printer now has the open address', () => {
     delete w.at[HAZEL]
     w.socketOf = 'hazel'
     w.name = 'hazel'
+    // Its own key's way is left unanswered: what counts is the answer from the address.
+    w.frozen = new Set(['muon3d'])
     press()
     await run(50)
     expect(w.stops).toContain('hazel')
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'unsure', printerName: 'hazel' })
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', printerName: 'hazel' })
   })
 })
 

@@ -4,10 +4,11 @@
  *
  * Imported by App.vue, never lazily: a chunk that has to be fetched when the connection is down may be on the printer.
  *
- * No sign-in goes anywhere new. The address Control has open gets what its own HTTP client already sends there; any other
+ * No sign-in goes anywhere new. The address Control has open gets what its own HTTP client already sends there (sign-in.ts); any other
  * address gets a bare request, which the printer takes from someone nearby (LAN_GATE_CONTRACT section 11) or refuses.
  */
 import { noteAnotherThere, noteSeen, seenThere, useAliases } from './connection-proof'
+import { signInFor } from './sign-in'
 import { normalId } from '@/services/muon-cloud/ids'
 import { wtStopUrl } from '@/services/muon-cloud/wt'
 import store from '@/store'
@@ -58,10 +59,10 @@ async function overOpenClient (signal: AbortSignal, urgent: boolean): Promise<St
   return read(response.status, response.data)
 }
 
-/** With no sign-in at all. */
-async function bare (apiUrl: string, signal: AbortSignal): Promise<StopAnswer> {
+/** With no sign-in, but for the one the page already sends to this address (signInFor). */
+async function bare (apiUrl: string, signal: AbortSignal, headers?: Record<string, string>): Promise<StopAnswer> {
   return readResponse(await lanFetch(`${apiUrl.replace(/\/+$/, '')}${STOP_PATH}`, {
-    method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error', signal
+    method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error', signal, ...(headers ? { headers } : {})
   }))
 }
 
@@ -145,6 +146,8 @@ function overNewLan (id: string): Send {
       // receives the stop. No pinned certificate means no dial.
       const session = await dialLanPrinter(id, { ...target, addrs: [addr] }, realWtDeps, { probe: false, urlFor })
       if (!session) return 'lost'
+      // Shown by its own key to be at this address.
+      noteSeen(id, plainUrl(addr))
       const hangUp = () => session.close()
       try {
         if (signal.aborted || done) return 'lost'
@@ -236,7 +239,8 @@ function overBackgroundBluetooth (id: string): Send {
 function atOtherAddress (id: string, apiUrl: string, own = false): Send {
   return async (signal, report) => {
     if (location.protocol === 'https:' && !/^https:/i.test(apiUrl) && await localNetworkPermission() !== 'granted') return 'lost'
-    const who = await verifyLocalIdentity(apiUrl, [id], WHO_MS)
+    const signIn = signInFor(apiUrl)
+    const who = await verifyLocalIdentity(apiUrl, [id], WHO_MS, signIn)
     // At the printer's own address, one that answers that it can't say who it is gets the stop all the same: it is then
     // reported as not confirmed. Silence, or another printer's answer, does not.
     const cannot = own && who.verdict === 'unknown' && !!who.cannot
@@ -247,7 +251,7 @@ function atOtherAddress (id: string, apiUrl: string, own = false): Send {
     const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && seenThere(id, apiUrl)
     if ((who.verdict !== 'match' && !cannot && !blind) || signal.aborted) return 'lost'
     report?.sent()
-    const answer = await bare(apiUrl, signal)
+    const answer = await bare(apiUrl, signal, signIn)
     if (!blind || answer !== 'stopped') return answer
     report?.unsure?.(apiUrl)
     return 'lost'
@@ -348,19 +352,18 @@ function deferredPrinter (): StopTarget | undefined {
 }
 
 /**
- * The printer on the no-access screen: the one that refused this person (KAN-13215). Its stop goes as to someone with no
- * access, over no connection or sign-in of the page's. Undefined where nothing was refused.
+ * The printer on the no-access screen: the one that refused this person (KAN-13215). Its stop goes to that address as for
+ * the open printer, with the sign-in the page has for it, and at once. Undefined where nothing was refused.
  */
 function refusedPrinter (): StopTarget | undefined {
   const refused = localSession.refused
   if (!refused || refused.apiUrl !== store.state.config.apiUrl) return undefined
   const name = stopName(store.getters['config/getDisplayName'] as string | undefined)
-  // Only an id the refusal itself carries: one held over from another connection may be another printer's. With one,
-  // the address is asked who it is before anything goes there; with none there is nothing to compare, so it goes.
+  // Only an id the refusal itself carries: one held over from another connection may be another printer's.
   const id = refused.printerId || refused.reportedId || null
   // With no id yet, it may still be learned while the press lasts (ConnectingScreen).
   const lateId = () => localSession.refused?.apiUrl === refused.apiUrl ? localSession.refused.printerId || localSession.refused.reportedId || null : null
-  return { id, apiUrl: refused.apiUrl, name, store: null, ...(id ? { moved: true } : { lateId }) }
+  return { id, apiUrl: refused.apiUrl, name, store: store as unknown as StopTarget['store'], openAddress: true, ...(id ? {} : { lateId }) }
 }
 
 /** The page's printer while Control is not on it yet: its own way in, never the printer Control was on before. */
@@ -379,14 +382,6 @@ function pagePrinter (): StopTarget | null | undefined {
   const id = printer.kind === 'cloud' ? printer.printerId : printer.instance.endpointId ?? null
   // With an id, a saved address is one to check first (otherAddresses). Without one, the address is all there is.
   return { id, apiUrl: id || printer.kind === 'cloud' ? '' : printer.instance.apiUrl, name: stopName(slug), store: store as unknown as StopTarget['store'] }
-}
-
-/** The sign-in the stop to the page's own printer carries (atItsAddress): the question there carries the same one. */
-function signInFor (apiUrl: string): Record<string, string> | undefined {
-  if (httpClientActions.defaults.baseURL !== apiUrl || printerTransportBinding.remote) return undefined
-  const common = (httpClientActions.defaults.headers?.common ?? {}) as Record<string, unknown>
-  const headers = Object.fromEntries(['Authorization', 'X-Api-Key'].flatMap(name => typeof common[name] === 'string' ? [[name, common[name] as string]] : []))
-  return Object.keys(headers).length ? headers : undefined
 }
 
 /** The network name and the numbers the Wi-Fi search heard for one machine are one address (KAN-13215). */

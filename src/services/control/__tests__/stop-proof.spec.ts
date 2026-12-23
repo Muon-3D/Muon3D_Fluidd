@@ -1,8 +1,7 @@
 import Vue from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { sendStop, stopState, useStopRoutes, type StopRoutes, type StopTarget } from '../emergency-stop'
+import { sendStop, stopState, tryStopAgain, useStopRoutes, type StopRoutes, type StopTarget } from '../emergency-stop'
 import { anotherNamedThere, isProven, markProven, noteAnotherThere, noteSeen, seenThere, useAliases } from '../connection-proof'
-import { agreedWords } from '@/components/layout/stop-words'
 
 // KAN-13215: "stopped" is said only of a printer shown to be the one meant.
 
@@ -37,16 +36,15 @@ describe('what counts as stopped', () => {
     await expect(sendStop(target())).resolves.toBe('stopped')
   })
 
-  it.each([['the address cannot say who it is', 'hazel'], ['no id is held for it', null], ['the id held is empty', '']])('not when %s: not confirmed, and no name where there is no id', async (_case, id) => {
+  it.each([['the address cannot say who it is', 'hazel'], ['no id is held for it', null], ['the id held is empty', '']])('not when %s: not confirmed, and the address is said', async (_case, id) => {
     vi.useFakeTimers()
     who = 'unknown'
     const outcome = sendStop(target({ id }))
     await vi.advanceTimersByTimeAsync(100)
     expect(sent).toHaveBeenCalled()
     expect(stopState.phase).toBe('failed')
-    expect(stopState.why).toBe('unsure')
-    const words = agreedWords(stopState)!.title
-    expect(words).toContain(id ? "Sent to hazel.local, not confirmed that it's Hazel." : 'Sent to hazel.local, not confirmed.')
+    expect(stopState.why).toBe('unproven')
+    expect(stopState.sentTo).toBe('hazel.local')
     await vi.advanceTimersByTimeAsync(10_000)
     await expect(outcome).resolves.toBe('failed')
   })
@@ -97,7 +95,7 @@ describe('pressed before the id is known', () => {
     const outcome = sendStop(later())
     await vi.advanceTimersByTimeAsync(1)
     expect(sent).toHaveBeenCalledOnce()
-    expect(stopState.why).toBe('unsure')
+    expect(stopState.why).toBe('unproven')
     await vi.advanceTimersByTimeAsync(1000)
     expect(stopState.phase).toBe('stopped')
     await expect(outcome).resolves.toBe('stopped')
@@ -120,11 +118,45 @@ describe('pressed before the id is known', () => {
     const outcome = sendStop(target({ id: null }))
     await vi.advanceTimersByTimeAsync(100)
     expect(sent).toHaveBeenCalled()
-    expect(stopState.why).toBe('unsure')
+    expect(stopState.why).toBe('unproven')
     await vi.advanceTimersByTimeAsync(10_000)
     await outcome
   })
 
+})
+
+describe('a printer without an id', () => {
+  it('at an address where another was before and names itself now: one stop, not confirmed', async () => {
+    vi.useFakeTimers()
+    who = 'other'
+    noteSeen('hazel', HERE)
+    const outcome = sendStop(target({ id: null }))
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(outcome).resolves.toBe('failed')
+    expect(sent).toHaveBeenCalledOnce()
+    expect(stopState.why).toBe('elsewhere')
+  })
+
+  it('Try again still goes to its address, the only way there is', async () => {
+    vi.useFakeTimers()
+    who = 'other'
+    noteSeen('hazel', HERE)
+    sendStop(target({ id: null }))
+    await vi.advanceTimersByTimeAsync(10_000)
+    sent.mockClear()
+    tryStopAgain()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(sent).toHaveBeenCalledOnce()
+  })
+
+  it('where nothing was known before, nothing is asked and nothing is taken away', async () => {
+    vi.useFakeTimers()
+    who = 'other'
+    const outcome = sendStop(target({ id: null }))
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(outcome).resolves.toBe('failed')
+    expect(stopState.why).toBe('unproven')
+  })
 })
 
 describe('the answer of the connection itself', () => {
@@ -145,7 +177,7 @@ describe('the answer of the connection itself', () => {
     vi.useFakeTimers()
     const outcome = press('hazel', said)
     await vi.advanceTimersByTimeAsync(100)
-    expect(stopState.why).toBe('unsure')
+    expect(stopState.why).toBe('unproven')
     await vi.advanceTimersByTimeAsync(10_000)
     await outcome
   })

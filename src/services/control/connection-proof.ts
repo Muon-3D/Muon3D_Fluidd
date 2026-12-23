@@ -15,7 +15,9 @@ export function isProven (connection: object | null | undefined, id: string | nu
 /** An address by the machine it names, however it is written: a full address, or a bare host. */
 const plain = (address: string) => {
   try {
-    return new URL(address.includes('://') ? address : `http://${address}`).hostname.toLowerCase()
+    // A bare IPv6 address needs its brackets.
+    const bare = /^[0-9a-f]*(:[0-9a-f.]*){2,}$/i.test(address) ? `[${address}]` : address
+    return new URL(address.includes('://') ? address : `http://${bare}`).hostname.toLowerCase()
   } catch {
     return address.toLowerCase()
   }
@@ -58,6 +60,9 @@ export function noteAnotherThere (address: string) {
 export const anotherNamedThere = (address: string): boolean => spellings(address).some(spelt => named.has(spelt))
 
 export const seenThere = (id: string, address: string): boolean => !!id && spellings(address).some(spelt => last.get(spelt) === id.toLowerCase())
+
+/** Who was last shown or named at an address, if anyone was. */
+export const knownThere = (address: string): string | null => spellings(address).map(spelt => last.get(spelt)).find(Boolean) ?? null
 
 export function forgetAddresses () {
   last.clear()

@@ -37,9 +37,8 @@ import { localSession } from './services/muon-cloud/local-session'
 import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallback'
 import { connectedEndpointId } from './services/people-access/identity'
 import { currentOpenGeneration } from './services/printer-pages/generation'
-import { connectByAddress, directFailure, stillTheSamePrinter } from './services/muon-cloud/direct-address'
-import { markProven, noteAnotherThere, noteSeen } from './services/control/connection-proof'
-import { isTransportApiUrl } from './services/muon-cloud/origin'
+import { connectByAddress, directFailure } from './services/muon-cloud/direct-address'
+import { askAfterOpen, askBeforeReconnect } from './services/control/after-open'
 import {
   activeSlug,
   installPrinterPages,
@@ -236,22 +235,8 @@ function startApp () {
         reconnectEnabled: true,
         reconnectInterval: Globals.SOCKET_RETRY_DELAY,
         store,
-        stillThere: socketUrl => {
-          const open = localSession.instance ?? store.getters['config/getCurrentInstance']
-          return stillTheSamePrinter(socketUrl, open?.endpointId, open?.name || 'the printer')
-        },
-        opened: async (socketUrl, connection) => {
-          const open = localSession.instance ?? store.getters['config/getCurrentInstance']
-          // With no id there is nothing to compare, and a managed route's address is no printer's.
-          if (!open?.endpointId || !/^wss?:/i.test(socketUrl) || isTransportApiUrl(open.apiUrl)) return 'silent'
-          const who = await stillTheSamePrinter(socketUrl, open.endpointId, open.name || 'the printer')
-          if (who === 'same') {
-            markProven(connection, open.endpointId)
-            noteSeen(open.endpointId, open.apiUrl)
-          }
-          if (who === 'different') noteAnotherThere(open.apiUrl)
-          return who
-        }
+        stillThere: socketUrl => askBeforeReconnect(socketUrl, localSession.instance ?? store.getters['config/getCurrentInstance']),
+        opened: (socketUrl, connection) => askAfterOpen(socketUrl, connection, localSession.instance ?? store.getters['config/getCurrentInstance'])
       })
 
       if (config.apiConfig.socketUrl && config.apiConnected && config.apiAuthenticated) {

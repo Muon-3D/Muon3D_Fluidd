@@ -40,9 +40,10 @@ describe('KAN-12607 what became of the stop', () => {
   it.each([
     ['unreachable', "The stop did NOT reach Hazel. Stop it on the printer's screen, or unplug it."],
     ['unconfirmed', "Hazel's stop is not confirmed. Stop it on the printer's screen, or unplug it."],
-    ['refused', 'NOT stopped: Hazel did not take the stop']
+    ['refused', 'NOT stopped: Hazel did not take the stop'],
+    ['unproven', "NOT confirmed: sent to hazel.local, which did not say it's Hazel"]
   ] as const)('%s: loud, with what to do now and a Try again, and it stays', async (why, title) => {
-    const w = show({ phase: 'failed', why })
+    const w = show({ phase: 'failed', why, sentTo: 'hazel.local' })
     const notice = w.get(NOTICE)
     expect(notice.attributes('role')).toBe('alert')
     expect(notice.text()).toContain(title)

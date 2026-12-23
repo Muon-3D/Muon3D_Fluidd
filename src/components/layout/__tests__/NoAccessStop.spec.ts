@@ -10,8 +10,8 @@ import HeaderStop from '../HeaderStop.vue'
 import StopMenu from '../StopMenu.vue'
 import ConnectingScreen from '../ConnectingScreen.vue'
 
-// KAN-13215: the no-access screen under the real top bar. Exactly one stop, and a press on it goes out as for someone
-// with no access, not over the connection that refused them.
+// KAN-13215: the no-access screen under the real top bar. Exactly one stop, and a press on it goes to that printer's
+// address at once, with the sign-in the page has for it.
 
 const LAN = 'http://newt.local'
 const STOP = `${LAN}/printer/emergency_stop`
@@ -127,7 +127,8 @@ beforeEach(() => {
   useStopRoutes(stopRoutes)
   m.lanFetch.mockResolvedValue(new Response(JSON.stringify({ result: 'ok' })))
   m.post.mockResolvedValue({ status: 401, data: null })
-  m.socket.mockResolvedValue('ok')
+  // The answer takes a moment, as over a network: the other ways have gone by then.
+  m.socket.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve('ok'), 5)))
   ;(Vue as any).$socket = { connection: { readyState: 1 }, retryNow: vi.fn() }
   m.store.getters['auth/getCurrentUser'] = null
 })
@@ -149,7 +150,7 @@ describe('KAN-13215 the stop on the no-access screen', () => {
     // Refused, approval asked for and waiting, and access taken away while the page was open: the same refusal.
     ['refused, the printer named', { apiUrl: LAN, printerId: 'newt' }],
     ['refused, the printer not named (approval pending, access withdrawn)', { apiUrl: LAN, printerId: null }]
-  ])('%s: one stop everywhere, sent with no sign-in and not over the refused connection', async (_case, refusal) => {
+  ])('%s: one stop everywhere, sent at once to that address as for the open printer', async (_case, refusal) => {
     for (const [, route, printerFrame] of places) {
       for (const phone of [false, true]) {
         vi.clearAllMocks()
@@ -165,8 +166,9 @@ describe('KAN-13215 the stop on the no-access screen', () => {
         await stops[0]()
         await flush()
         expect(m.lanFetch).toHaveBeenCalledWith(STOP, expect.objectContaining({ method: 'POST', credentials: 'omit' }))
-        expect(m.socket).not.toHaveBeenCalled()
-        expect(m.post).not.toHaveBeenCalled()
+        // The page's own client and its open socket carry it too.
+        expect(m.socket).toHaveBeenCalled()
+        expect(m.post).toHaveBeenCalled()
         top.destroy()
         under.destroy()
       }
@@ -200,17 +202,18 @@ describe('KAN-13215 the stop on the no-access screen', () => {
   })
 
   it.each([
-    ['an id the refusal names, and another printer at the address', 'older', { verdict: 'mismatch', foundId: 'newt', foundName: 'Newt' }, false],
-    ['no id yet', null, { verdict: 'unknown' }, true]
-  ])('%s', async (_case, printerId, identity, reaches) => {
-    m.identity.mockResolvedValue(identity)
+    ['an id the refusal names, and another printer at the address: the first stop has gone, and once', 'older', { verdict: 'mismatch', foundId: 'newt', foundName: 'Newt' }],
+    ['no id yet', null, { verdict: 'unknown' }]
+  ])('%s', async (_case, printerId, identity) => {
+    // Who is there takes longer to hear than the stop takes to leave.
+    m.identity.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve(identity), 5)))
     Object.assign(m.route, OWN)
     localSession.refused = { apiUrl: LAN, printerId }
     const top = bar(false, true)
     await offered(top, null)[0]()
     await flush()
     const stops = m.lanFetch.mock.calls.filter(c => c[0] === STOP)
-    expect(stops.length > 0).toBe(reaches)
+    expect(stops).toHaveLength(1)
     top.destroy()
   })
 })

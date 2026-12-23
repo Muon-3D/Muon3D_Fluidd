@@ -13,6 +13,7 @@ import { appInit } from '@/init'
 import type { InstanceConfig } from '@/store/config/types'
 import { cancelNearbyRetry, slugForInstance } from '@/services/printer-pages'
 import { localSession } from './local-session'
+import { noteAnotherThere, noteSeen } from '@/services/control/connection-proof'
 import { deferred } from './deferred-open'
 import { Globals } from '@/globals'
 import { bindHttpClientToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
@@ -644,6 +645,8 @@ async function openLanPrinter (
       transport.close()
       return false
     }
+    // Shown by its own key to be at this address (KAN-13215).
+    noteSeen(o.printerId, dialled.addr ?? '')
     const connected = await oneAtATime(mine, async () => {
       // Asked again at the last moment: something may have started while the session was set up.
       if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
@@ -749,6 +752,8 @@ export function webTransportReopen (): (() => Promise<boolean>) | null {
  */
 export function noteDifferentPrinter (label: string, wanted: string, address: string, foundId: string, foundName: string | null) {
   const host = address.toLowerCase().replace(/^\[|\]$/g, '')
+  // For the emergency stop: nothing at this address is called stopped without its own word.
+  noteAnotherThere(host)
   activationState.error = mismatchLine(label, foundName)
   activationState.mismatch = { wanted, foundId, foundName, host }
   try {
