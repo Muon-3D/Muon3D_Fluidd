@@ -229,6 +229,13 @@ export default class SetupPartsDialog extends Vue {
     this.stop()
   }
 
+  /** Asking, there is no picture to move. */
+  @Watch('ready')
+  onReady (ready: boolean) {
+    if (ready) this.stop()
+    else if (this.open) this.$nextTick(() => this.start())
+  }
+
   @Watch('dark')
   onTheme () {
     this.$nextTick(() => { this.readColours(); this.redraw() })
