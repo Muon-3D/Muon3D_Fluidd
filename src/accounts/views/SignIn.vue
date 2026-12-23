@@ -369,7 +369,7 @@ import { ApiProblem, apiFetch, clearTokensNow } from '../services/api'
 import { getClient } from '../services/clients'
 import { requestLink, type LinkRequest } from '../services/magic-link'
 import { HELP_URL } from '../services/links'
-import { queryNotice, type Notice } from '../services/notices'
+import { takeDoneNotice, queryNotice, type Notice } from '../services/notices'
 import { signInWithPasskey } from '../services/passkey'
 import { getProviders, providerIds, type Provider } from '../services/providers'
 import { setResetAddress } from '../services/reset'
@@ -483,9 +483,7 @@ export default defineComponent({
     const notice = ref<Notice | null>(initialScreen === 'choose'
       ? (query.verify === '1'
           ? { text: 'Sign in to finish verifying your email.', variant: 'info' }
-          : query.reset === 'done'
-            ? { text: 'Password changed. Sign in with your new password.', variant: 'info' }
-            : queryNotice(query.error, query.provider))
+          : takeDoneNotice() ?? queryNotice(query.error, query.provider))
       : null)
     const challenge = ref<Challenge | null>(null)
     const linkRequest = ref<LinkRequest | null>(null)

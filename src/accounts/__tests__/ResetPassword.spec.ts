@@ -99,7 +99,8 @@ it('trades the code for a ticket, then sets the password with it', async () => {
   expect(calls[1].body).toEqual({ token: TOKEN, password: 'a long enough one' })
   expect(wrapper.text()).toContain('Password changed')
   await wrapper.find('button').trigger('click')
-  expect(push).toHaveBeenCalledWith({ path: '/signin', query: { reset: 'done' } })
+  expect(push).toHaveBeenCalledWith('/signin')
+  expect(sessionStorage.getItem('muon3d.account.done')).toBe('Password changed. Sign in with your new password.')
   wrapper.destroy()
 })
 

@@ -2,6 +2,24 @@ import { providerIds, providerNames } from './providers'
 
 export type Notice = { text: string, variant: 'danger' | 'warning' | 'info' }
 
+// In this tab's storage, not in the address: a link from somebody else can't make sign-in say that something was changed.
+const DONE_KEY = 'muon3d.account.done'
+
+export function leaveDoneNotice (text: string) {
+  try { sessionStorage.setItem(DONE_KEY, text) } catch { /* Sign-in then says nothing extra. */ }
+}
+
+/** On /signin: what the person just changed, when the change signed them out (`signInAfter`). Said once. */
+export function takeDoneNotice (): Notice | null {
+  try {
+    const text = sessionStorage.getItem(DONE_KEY)
+    sessionStorage.removeItem(DONE_KEY)
+    return text ? { text, variant: 'info' } : null
+  } catch {
+    return null
+  }
+}
+
 /** The `?error=` copy shared by /signin and /signup (SPEC 7.1, 4.2). */
 export function queryNotice (error: unknown, providerId: unknown): Notice | null {
   const provider = providerIds.find(id => id === providerId)

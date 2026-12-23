@@ -20,6 +20,8 @@
       />
     </div>
 
+    <AccountInvites />
+
     <ACard
       v-if="!rows.length"
       class="prs-span-12"
@@ -439,7 +441,7 @@ import { useAccountPage } from './page-state'
 
 export default defineComponent({
   name: 'AccountPrintersPage',
-  components: { AButton, ACard, ADialog, AEmpty, AIcon, AMenu, ASegmented, ASheet, AStatePill, AuthField },
+  components: { AccountInvites: () => import('./AccountInvites.vue'), AButton, ACard, ADialog, AEmpty, AIcon, AMenu, ASegmented, ASheet, AStatePill, AuthField },
   setup () {
     const page = useAccountPage()
     const route = useRoute()
