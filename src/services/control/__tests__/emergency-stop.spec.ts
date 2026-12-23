@@ -459,6 +459,25 @@ describe('an address that has only claimed to be the printer (KAN-11383)', () =>
     expect(claim).toHaveBeenCalledOnce()
   })
 
+  it('a refusal from it is ignored: nothing says "did not take the stop", and the other way still decides', async () => {
+    claim.mockImplementation(async signal => { signals.push(signal); return 'refused' })
+    way.mockImplementation(after(5900))
+    sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(stopState.why).toBe('unproven')
+    expect(signals[0].aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(2400)
+    expect(stopState.phase).toBe('stopped')
+  })
+
+  it('a refusal from it, with no other answer, ends as not confirmed', async () => {
+    claim.mockResolvedValue('refused')
+    sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState.phase).toBe('failed')
+    expect(stopState.why).toBe('unproven')
+  })
+
   it('a proven way that answers first still ends the rest at once', async () => {
     way.mockResolvedValue('stopped')
     claim.mockImplementation(signal => { signals.push(signal); return never() })

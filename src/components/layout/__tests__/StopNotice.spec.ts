@@ -40,7 +40,7 @@ describe('KAN-12607 what became of the stop', () => {
   it.each([
     ['unreachable', 'The stop did NOT reach Hazel'],
     ['unconfirmed', 'NOT confirmed: Hazel has not answered the stop'],
-    ['unproven', 'NOT confirmed: the stop of Hazel'],
+    ['unproven', "Hazel's stop is not confirmed"],
     ['refused', 'NOT stopped: Hazel did not take the stop']
   ] as const)('%s: loud, with what to do now and a Try again, and it stays', async (why, title) => {
     const w = show({ phase: 'failed', why })

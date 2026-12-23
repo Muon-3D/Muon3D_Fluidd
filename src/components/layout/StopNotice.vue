@@ -75,7 +75,7 @@ export default class StopNotice extends Vue {
       case 'elsewhere': return `NOT stopped: the stop reached a different printer, not ${name}`
       case 'refused': return `NOT stopped: ${name} did not take the stop`
       case 'unconfirmed': return `NOT confirmed: ${name} has not answered the stop`
-      case 'unproven': return `NOT confirmed: the stop of ${name}`
+      case 'unproven': return `${name}'s stop is not confirmed`
       default: return `The stop did NOT reach ${name}`
     }
   }
