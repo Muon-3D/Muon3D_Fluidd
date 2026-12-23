@@ -13,11 +13,14 @@
       <div class="jobs__next-head">
         <h2>Up next</h2>
         <span class="jobs__count">{{ queue.length }}</span>
-        <span class="jobs__hint">Starts when the plate is lifted off and put back</span>
+        <span
+          class="jobs__hint"
+          data-tid="jobs-queue-hint"
+        >{{ queueHint }}</span>
         <button
           type="button"
           class="jobs__link"
-          :disabled="!controlReady"
+          :disabled="!controlReady || (printLocked && !queueStartsByItself)"
           data-tid="jobs-queue-start"
           @click="startQueue"
         >
@@ -34,6 +37,14 @@
           Clear
         </button>
       </div>
+      <p
+        v-if="queueStartsByItself"
+        class="jobs__warn"
+        role="note"
+        data-tid="jobs-queue-automatic"
+      >
+        This printer starts the next print by itself, even with the last one still on the plate. Clear the queue if you can't take it off in time.
+      </p>
       <div class="jobs__next-list">
         <div
           v-for="queued in queue"
@@ -608,6 +619,10 @@ import consola from 'consola'
 import JobsMixin, { type JobFile } from '@/mixins/jobs'
 import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
+import { holdQueueStart } from '@/services/setup-anim/gate'
+import { preprintFor } from '@/services/jobs/preprint'
+import { plateNoticeFor } from '@/services/plate/ask'
+import type { ServerConfig } from '@/store/server/types'
 import { EventBus } from '@/eventBus'
 import type { QueuedJob } from '@/store/jobQueue/types'
 import type { AppDirectory, AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
@@ -1367,8 +1382,38 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
     if (ok && target === this.commandTarget && this.controlReady) SocketActions.serverJobQueueDeleteJobs(jobs)
   }
 
-  startQueue () {
-    if (this.controlReady) SocketActions.serverJobQueueStart()
+  /** Moonraker's own setting ([job_queue] automatic_transition): only then does the queue read "ready". MuonOS leaves it off. */
+  get queueStartsByItself (): boolean {
+    const config = this.$store.getters['server/getConfig'] as ServerConfig | undefined
+    return config?.job_queue?.automatic_transition === true || this.$store.state.jobQueue?.queue_state === 'ready'
+  }
+
+  /** When the next job starts. */
+  get queueHint (): string {
+    if (this.queueStartsByItself) return ''
+    return this.printLocked ? 'Waits for Start, after this print' : 'Waits for Start'
+  }
+
+  /** The next job is a print like any other: the same questions first, then the same rule for a missing part or a busy printer (KAN-13162). */
+  async startQueue () {
+    const next = this.queue[0]
+    if (!this.controlReady || !next) return
+    const start = () => { SocketActions.serverJobQueueStart() }
+    // Behind a running print nothing starts now; a printer that goes on by itself is told to.
+    if (this.printLocked) {
+      if (this.queueStartsByItself) start()
+      return
+    }
+    const target = this.commandTarget
+    const preprint = await preprintFor(this, next.filename)
+    if (target !== this.commandTarget || !this.controlReady) return
+    const ok = await this.$confirm('', { buttonTrueText: 'Start print', width: 620, preprint, plateNotice: plateNoticeFor(this.$store.state) })
+    if (!ok || target !== this.commandTarget || !this.controlReady) return
+    if (this.queue[0]?.job_id !== next.job_id) {
+      EventBus.$emit('The queue has changed. Press Start again.', { type: 'warning' })
+      return
+    }
+    if (!holdQueueStart(this.$store, start)) start()
   }
 
   async moveQueued (job: QueuedJob, by: number) {
@@ -1441,6 +1486,12 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
     background: var(--m3d-surface-2);
     font-size: 12px;
     font-weight: 600;
+  }
+
+  .jobs__warn {
+    margin: 0;
+    color: var(--m3d-warning);
+    font-size: 13px;
   }
 
   .jobs__hint {

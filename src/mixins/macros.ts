@@ -64,7 +64,7 @@ export default class MacrosMixin extends Vue {
     const used = macroUse(sent, sources.map(s => s.name))
     const stored = new Map((this.$store.getters['macros/getMacros'] as Macro[]).map(m => [m.name.toUpperCase(), m]))
     return arrangeMacros(sources, hooks, used)
-      .filter(m => !m.name.startsWith('_'))
+      .filter(m => !m.name.startsWith('_') && m.name.toUpperCase() !== 'PRINT_START')
       .flatMap(m => {
         const s = stored.get(m.name)
         if (s && !s.visible) return []

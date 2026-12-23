@@ -164,7 +164,7 @@ const rows: MatrixRow[] = [
   { name: 'Control Macros / run macro', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).sendTypedGcode('PARK') },
   { name: 'Control actions / restart', command: 'printerGcodeScript', mount: controlHarness, control: 'button', confirm: true, needsKlipper: false, invoke: f => (f.wrapper.vm as any).sendTypedGcode('RESTART') },
   { name: 'Maintenance / input-shaper calibration', command: 'printerGcodeScript', mount: maintenance, confirm: true, invoke: f => (f.wrapper.vm as any).runCheck((f.wrapper.vm as any).checks[0]) },
-  { name: 'Jobs / start queue', command: 'serverJobQueueStart', mount: jobs, control: '[data-tid="jobs-queue-start"]', invoke: f => (f.wrapper.vm as any).startQueue() },
+  { name: 'Jobs / start queue', command: 'serverJobQueueStart', mount: jobs, control: '[data-tid="jobs-queue-start"]', confirm: true, invoke: f => (f.wrapper.vm as any).startQueue() },
   { name: 'Camera / case light', command: 'printerGcodeScript', mount: () => { const f = base(Camera, { computed: { cameras: () => [], lightsPin: () => ({ name: 'caselight', value: 0, pwm: true }), hasLights: () => true }, stubs: { 'camera-item': true, 'camera-actions': true, 'router-link': true } }); return f }, invoke: f => (f.wrapper.vm as any).setLights(true) },
   { name: 'Settings / install MuonOS update', command: 'machineUpdateClient', mount: software, control: '[data-tid="software-install"]', confirm: true, needsKlipper: true, invoke: f => (f.wrapper.vm as any).install() },
   { name: 'Ctrl K / typed G-code', command: 'printerGcodeScript', mount: palette, invoke: async f => { await f.wrapper.setData({ open: true, query: '> M105' }); await (f.wrapper.vm as any).runAt(0) } }

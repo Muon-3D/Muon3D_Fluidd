@@ -150,6 +150,7 @@ import { rememberLibraryFile } from '@/services/library/runs'
 import { printerPath } from '@/services/printer-pages'
 import { preprintFor } from '@/services/jobs/preprint'
 import { plateNoticeFor } from '@/services/plate/ask'
+import { holdPrintStart } from '@/services/setup-anim/gate'
 import '@/scss/muon3d-library.scss'
 
 @Component({ components: { CloudAccountDialog } })
@@ -280,6 +281,7 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
       const preprint = await preprintFor(this, this.uploadedPath)
       const ok = await this.$confirm('', { buttonTrueText: 'Start print', width: 620, preprint, plateNotice: plateNoticeFor(this.$store.state) })
       if (!ok || !this.canStart) return
+      if (holdPrintStart(this.$store, () => { this.start() })) return
       this.rememberRun()
       // Counted while it is out: Control does not change routes under a print start (KAN-9748).
       this.$store.commit('wait/setAddWait', 'printStart')

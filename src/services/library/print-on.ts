@@ -29,6 +29,7 @@ import { fitText, setupFit, type PrinterFacts } from './fit'
 import { cleanName } from './save'
 import { libraryClient, recordPrinted } from './store'
 import { rememberLibraryFile } from './runs'
+import { holdPrintStart } from '@/services/setup-anim/gate'
 
 /** One of the account's printers, as Print on… lists it. */
 export interface PrintTarget {
@@ -307,6 +308,8 @@ export async function sendToPrinter (options: {
     store.commit('spoolman/setDialogState', { show: true, filename: path })
     return
   }
+  // A missing part or a busy printer: nothing is sent (KAN-13018). The file is on the printer, in its Jobs.
+  if (holdPrintStart(store, () => { SocketActions.printerPrintStart(path) })) return
   try {
     rememberLibraryFile(path, {
       gcode_sha256: stored_sha256,

@@ -167,9 +167,9 @@ describe('sendMany & sendOne', () => {
       { key: t2.key, name: 'Oak', outcome: 'started', path: 'benchy.gcode', route: 'cloud' }
     ])
     expect(p1.calls.map(c => `${c.method} ${c.path}`)).toEqual([
-      'GET /printer/objects/query?print_stats=state,filename',
+      'GET /printer/objects/query?print_stats=state,filename&m1_machine=missing,gate,activity',
       'POST /server/files/upload',
-      'GET /printer/objects/query?print_stats=state,filename',
+      'GET /printer/objects/query?print_stats=state,filename&m1_machine=missing,gate,activity',
       'POST /printer/print/start'
     ])
     expect(p1.calls[3].body).toEqual({
@@ -308,7 +308,7 @@ describe('sendMany & sendOne', () => {
       path: 'benchy.gcode'
     })
     expect(queueRoute.calls.map(c => c.path)).toEqual([
-      '/printer/objects/query?print_stats=state,filename',
+      '/printer/objects/query?print_stats=state,filename&m1_machine=missing,gate,activity',
       '/server/files/upload',
       '/server/job_queue/job'
     ])
@@ -336,7 +336,7 @@ describe('sendMany & sendOne', () => {
       route: 'cloud'
     })
     expect(fake.calls.map(c => c.path)).toEqual([
-      '/printer/objects/query?print_stats=state,filename',
+      '/printer/objects/query?print_stats=state,filename&m1_machine=missing,gate,activity',
       '/server/files/upload'
     ])
   })
