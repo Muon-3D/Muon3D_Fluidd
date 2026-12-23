@@ -39,6 +39,7 @@ describe('a print\'s picture (KAN-721)', () => {
     await Vue.nextTick()
     expect(get).toHaveBeenCalledWith('/server/files/gcodes/parts/.thumbs/gear%20%232-32x32.png', { responseType: 'blob' })
     expect(wrapper.attributes('src')).toBe('blob:picture')
+    wrapper.destroy()
   })
 
   it('is linked by address on the printer\'s own network', async () => {
