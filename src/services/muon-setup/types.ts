@@ -206,6 +206,21 @@ export interface SetupResult {
   driver_token?: string;
 }
 
+/**
+ * What this page is doing right now, for the printer's own screen to follow (`app_setup`). A password is never in it,
+ * only its number of characters.
+ */
+export interface SetupLive {
+  step: StepId;
+  field?: 'name' | 'password';
+  /** What stands in the field now, 32 characters at most. Never with a password. */
+  text?: string;
+  /** With a password only. */
+  length?: number;
+  /** The highlighted entry of this page's list. */
+  choice?: string;
+}
+
 /** Whether the printer speaks the token and `held` contract. */
 export const hasAppSetup = (state: SetupState | null | undefined): boolean => state?.capabilities?.app_setup === 1
 

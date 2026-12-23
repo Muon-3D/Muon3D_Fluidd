@@ -76,6 +76,17 @@ test('a printer that knows who sets it up gets the token on every write', async 
   expect(printer.posts.slice(1).map(p => p.body.driver_token)).toEqual(['tok-e2e', 'tok-e2e'])
 })
 
+test("the printer's screen follows the typing, and never gets the password", async ({ page }) => {
+  const printer = await setupPrinter(page, { appSetup: true })
+  await identity(page, '8987')
+  await page.goto('/setup/find')
+  await ready(page)
+  await page.getByTestId('wifi-HomeWiFi').click()
+  await page.getByTestId('wifi-password').fill('correct horse battery staple')
+  await expect.poll(() => (printer.live.at(-1)?.live as { length?: number } | undefined)?.length).toBe(28)
+  expect(JSON.stringify(printer.live)).not.toContain('correct horse')
+})
+
 test('a second device sees who is setting it up, and takes over only when it says so', async ({ page }) => {
   const printer = await setupPrinter(page, { appSetup: true })
   printer.holdFromPhone()

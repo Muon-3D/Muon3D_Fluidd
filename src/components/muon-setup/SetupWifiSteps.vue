@@ -892,7 +892,7 @@ import { screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { frameSteps, previousStep } from '@/services/muon-setup/steps'
 import { setLocal, setupState } from '@/services/muon-setup/state'
 import { hasAppSetup } from '@/services/muon-setup/types'
-import type { LinkState, SetupNetwork, SetupResult, SetupState, StepId } from '@/services/muon-setup/types'
+import type { LinkState, SetupLive, SetupNetwork, SetupResult, SetupState, StepId } from '@/services/muon-setup/types'
 import { holderName } from '@/services/muon-setup/device'
 import { joinErrorCopy, validPsk, writeErrorCopy } from '@/services/muon-setup/wifiCopy'
 import { browserForbidsPlain, unconfirmedText, type EncryptedWay } from '@/services/wifi/plain-send'
@@ -1029,6 +1029,42 @@ export default class SetupWifiSteps extends Vue {
   /** An older printer takes no stop over a set-up Bluetooth link; every other way does. */
   get stopWorks (): boolean {
     return !this.overBluetooth || this.newWays
+  }
+
+  /** What the printer's screen follows while this page sets it up. The password goes as its length only. */
+  get live (): SetupLive | null {
+    if (!this.newWays || this.state?.driver?.client_id !== setupState.local.clientId) return null
+    switch (this.screen) {
+      case 'S3': {
+        const network = this.selectedNetwork
+        return {
+          step: 'network',
+          ...(network ? { choice: network.ssid } : {}),
+          ...(network && this.needsPassword(network) ? { field: 'password' as const, length: Math.min(this.password.length, 64) } : {})
+        }
+      }
+      case 'S4':
+      case 'S4r':
+        return { step: 'network' }
+      case 'S5':
+        if (this.cursor === 'name') return { step: 'name', field: 'name', text: this.nameDraft.slice(0, 32) }
+        return { step: this.cursor === 'update' ? 'update' : 'remote' }
+      case 'S6':
+        return { step: 'remote' }
+      case 'S7':
+        return { step: 'ready' }
+      default:
+        return null
+    }
+  }
+
+  get liveText (): string {
+    return JSON.stringify(this.live)
+  }
+
+  @Watch('liveText', { immediate: true })
+  onLive () {
+    this.client.sendLive?.(this.live)
   }
 
   stopSaid: string | null = null

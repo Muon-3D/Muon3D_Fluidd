@@ -17,7 +17,7 @@ import { thisDevice } from './device'
 import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
 import { unencrypted } from '@/services/wifi/plain-send'
 import { hasAppSetup, isUndecidedState, settleIntervalFor } from './types'
-import type { NetworksResult, SetupError, SetupOptions, SetupResult, SetupState, StepId } from './types'
+import type { NetworksResult, SetupError, SetupLive, SetupOptions, SetupResult, SetupState, StepId } from './types'
 
 export const SETUP_PATH = '/server/muon/setup'
 /** The printer's own address on its hotspot, ap0. */
@@ -69,6 +69,8 @@ export interface SetupClient {
    * sent at once. Whether the printer took it.
    */
   emergencyStop (): Promise<boolean>;
+  /** Tells the printer's screen what this page is doing: at once, at most five a second, always the last one. */
+  sendLive (live: SetupLive | null): void;
   /**
    * The owner's clock and time zone (02 §5.4). Only the hotspot and Bluetooth
    * callers may post it; a refusal is not an error here.
@@ -146,6 +148,9 @@ export const refusalOf = (result: SetupResult): { refusal: Refusal | null, refus
   if (error?.code === 'busy' && error.detail?.op === 'ask') return { ...none, refusal: 'busy_ask', refusalUntil: inSeconds(error.detail.retry_in) }
   return none
 }
+
+/** At most five a second. */
+export const LIVE_INTERVAL_MS = 200
 
 export const createSetupClient = (options: SetupClientOptions = {}): SetupClient => {
   const origin = options.origin ?? (options.transport ? TRANSPORT_ORIGIN : window.location.origin)
@@ -368,6 +373,24 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     return result
   }
 
+  let liveNext: { value: SetupLive | null } | null = null
+  let liveTimer: ReturnType<typeof setTimeout> | null = null
+
+  const flushLive = () => {
+    liveTimer = null
+    const token = hasAppSetup(setupState.state) ? setupState.local.driverToken : null
+    if (!liveNext || !token) return
+    const live = liveNext.value
+    liveNext = null
+    liveTimer = setTimeout(flushLive, LIVE_INTERVAL_MS)
+    // A mirror for the printer's screen: it is never retried and nothing waits for it.
+    request(`${SETUP_PATH}/driver/live`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ driver_token: token, live })
+    }).catch(() => undefined)
+  }
+
   const claimDriver = async () => {
     const claim = { kind: driverKind, client_id: setupState.local.clientId }
     // An older printer gets exactly what it always got.
@@ -430,6 +453,11 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     post,
     sendsPlain,
     claimDriver,
+
+    sendLive (live) {
+      liveNext = { value: live }
+      if (liveTimer === null) flushLive()
+    },
 
     async emergencyStop () {
       try {

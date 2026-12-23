@@ -99,6 +99,25 @@ describe('the claim and the token', () => {
   })
 })
 
+describe('what the printer\'s screen follows', () => {
+  it('goes at most five a second and always sends the last one, and only with a token', async () => {
+    vi.useFakeTimers()
+    try {
+      setupState.state = newPrinter()
+      const { client, sent } = clientAnswering(() => ({ result: { ok: true, error: null } }))
+      client.sendLive({ step: 'name' })
+      expect(sent).toEqual([])
+      setLocal({ driverToken: 'tok-1' })
+      for (const text of ['W', 'Wa', 'Wal']) client.sendLive({ step: 'name', field: 'name', text })
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(sent.map(s => (s.body as { live: { text: string } }).live.text)).toEqual(['W', 'Wal'])
+      expect(sent[0]).toMatchObject({ path: '/server/muon/setup/driver/live', body: { driver_token: 'tok-1' } })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('which screen', () => {
   const local = () => setupState.local
 
@@ -150,6 +169,7 @@ describe('the steps on screen', () => {
         post: vi.fn(async (path: string) => { order.push(path); return { ok: true, error: null, state: null } }),
         claimDriver: vi.fn(async () => { order.push('driver'); return claim() }),
         postClock: vi.fn(async () => { order.push('clock'); return null }),
+        sendLive: vi.fn(),
         emergencyStop: vi.fn(async () => { order.push('stop'); return true }),
         networks: vi.fn(async () => ({ ok: true, networks: [] })),
         options: vi.fn(async () => ({ languages: [] })),
@@ -228,6 +248,21 @@ describe('the steps on screen', () => {
     await flush(wrapper)
     expect(wrapper.find('[data-tid="setup-again"]').exists()).toBe(true)
     wrapper.destroy()
+  })
+
+  it('tells the screen how long the password is, never what it is', async () => {
+    const state = copy<SetupState>(heldState)
+    state.driver!.client_id = ME
+    state.cursor = 'network'
+    setupState.state = state
+    const { client } = fake()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    Object.assign(wrapper.vm, { networks: [{ ssid: 'HomeWiFi', security: 'wpa2' }], selected: 'HomeWiFi', password: 'secret words' })
+    await wrapper.vm.$nextTick()
+    const said = vi.mocked(client.sendLive).mock.calls
+    expect(said[said.length - 1][0]).toEqual({ step: 'network', choice: 'HomeWiFi', field: 'password', length: 12 })
+    expect(JSON.stringify(said)).not.toContain('secret')
   })
 
   it('has the red emergency stop during the checks, one press, no question', async () => {
