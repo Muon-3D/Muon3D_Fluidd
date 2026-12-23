@@ -250,7 +250,8 @@ describe('which printer a fresh session is (KAN-13215)', () => {
     listed({ port: 7128, cert_hashes: [HASH] })
     // Not the pinned certificate, or not this printer's id: the dial itself fails.
     const dial = vi.spyOn(iroh, 'dialWebTransport').mockRejectedValue(new Error('wt: handshake'))
-    const fetched = vi.fn(async () => stopped())
+    // The open address says it is this printer when asked; everything else answers as a stop would.
+    const fetched = vi.fn(async (...args: unknown[]) => String(args[0]) === 'https://elm.example/server/muon/identity' ? new Response('{"result":{"endpoint_id":"p1"}}') : stopped())
     vi.stubGlobal('fetch', fetched)
     expect(await sendStop({ id: 'p1', apiUrl: 'https://elm.example', name: 'Elm', store: null })).toBe('stopped')
     await vi.waitFor(() => expect(dial).toHaveBeenCalled())
