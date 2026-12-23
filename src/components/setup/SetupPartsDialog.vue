@@ -92,11 +92,19 @@
       </p>
     </div>
 
+    <p
+      v-if="open && !shows"
+      class="setup-parts__hint"
+      data-tid="setup-parts-gap"
+    >
+      Waiting for the printer.
+    </p>
+
     <template
-      v-if="ready || held || checking"
+      v-if="ready || held || waiting"
       #actions
     >
-      <template v-if="ready || checking">
+      <template v-if="ready || waiting">
         <button
           type="button"
           class="cbtn cbtn--ghost"
@@ -144,6 +152,12 @@ import { SocketActions } from '@/api/socketActions'
 /** The keys that press a button. */
 const PRESS_KEYS = ['Enter', ' ']
 
+/** How long after a release its click may still come: on touch it follows later. */
+const CLICK_WAIT_MS = 500
+
+/** How long a waiting action stays on screen while the printer says nothing about its parts. */
+const GAP_MS = 3000
+
 /** The picture's side, in CSS pixels. */
 const SIZE = 320
 
@@ -177,8 +191,12 @@ export default class SetupPartsDialog extends Vue {
 
   /** The pointer and press keys held down now. */
   pressed: string[] = []
-  /** A press that began before the button was ready is still going: its click does not count. */
+  /** The last press began before the button was ready: its click does not count. */
   earlyPress = false
+  pressTimer = 0
+  /** Holding the pop-up open over a short gap in the printer's report. */
+  holding = false
+  gapTimer = 0
 
   get status (): unknown {
     return this.$store.state.printer.printer
@@ -302,8 +320,24 @@ export default class SetupPartsDialog extends Vue {
       this.otherMissing.length > 0
   }
 
-  get open (): boolean {
+  get shows (): boolean {
     return this.steps.length > 0 || this.ready || this.held || this.checking
+  }
+
+  get open (): boolean {
+    return this.shows || (this.holding && !!partsGate.pending)
+  }
+
+  /** The buttons stay, with Start off. */
+  get waiting (): boolean {
+    return this.checking || (this.open && !this.shows)
+  }
+
+  @Watch('shows')
+  onShows (shows: boolean) {
+    window.clearTimeout(this.gapTimer)
+    this.holding = !shows && !!partsGate.pending
+    if (this.holding) this.gapTimer = window.setTimeout(() => { this.holding = false }, GAP_MS)
   }
 
   onPressStart (e: Event) {
@@ -311,14 +345,16 @@ export default class SetupPartsDialog extends Vue {
     if (e.type === 'keydown' && (!PRESS_KEYS.includes(key) || (e as KeyboardEvent).repeat)) return
     const id = e.type === 'keydown' ? key : 'pointer'
     if (!this.pressed.includes(id)) this.pressed.push(id)
-    this.earlyPress = false
+    window.clearTimeout(this.pressTimer)
+    this.earlyPress = !this.ready
   }
 
   onPressEnd (e: Event) {
     const id = e.type === 'keyup' ? (e as KeyboardEvent).key : 'pointer'
     this.pressed = this.pressed.filter(p => p !== id)
-    // The click of this release comes in the same turn, so it is still judged as early.
-    setTimeout(() => { if (!this.pressed.length) this.earlyPress = false })
+    // Kept for this release's click; given up on if none comes.
+    window.clearTimeout(this.pressTimer)
+    if (!this.pressed.length) this.pressTimer = window.setTimeout(() => { this.earlyPress = false }, CLICK_WAIT_MS)
   }
 
   /** A key held down repeats: a repeat is not a press. */
@@ -327,7 +363,9 @@ export default class SetupPartsDialog extends Vue {
   }
 
   onGo () {
-    if (!this.earlyPress) this.goAhead()
+    if (!this.earlyPress) return this.goAhead()
+    // Its one click has come. While still held, another may follow.
+    if (!this.pressed.length) this.earlyPress = false
   }
 
   goAhead () {
@@ -345,7 +383,7 @@ export default class SetupPartsDialog extends Vue {
 
   get dialogTitle (): string {
     if (this.ready) return 'Everything is in place'
-    if (!this.steps.length) return 'Waiting to print'
+    if (!this.steps.length) return partsGate.pending?.action === 'print' ? 'Waiting to print' : 'Waiting for the printer'
     return this.steps.length > 1 ? 'Fit these parts first' : 'Fit this part first'
   }
 
@@ -371,7 +409,7 @@ export default class SetupPartsDialog extends Vue {
   /** Asking, there is no picture to move. */
   @Watch('ready')
   onReady (ready: boolean) {
-    this.earlyPress = ready && this.pressed.length > 0
+    if (ready && this.pressed.length) this.earlyPress = true
     if (ready) this.stop()
     else if (this.open) this.$nextTick(() => this.start())
   }
@@ -394,6 +432,8 @@ export default class SetupPartsDialog extends Vue {
 
   beforeDestroy () {
     this.stop()
+    window.clearTimeout(this.pressTimer)
+    window.clearTimeout(this.gapTimer)
     this.media?.removeEventListener?.('change', this.onMotionPreference)
     for (const type of ['pointerdown', 'keydown']) window.removeEventListener(type, this.onPressStart, true)
     for (const type of ['pointerup', 'pointercancel', 'keyup']) window.removeEventListener(type, this.onPressEnd, true)

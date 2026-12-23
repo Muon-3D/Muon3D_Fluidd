@@ -171,6 +171,54 @@ describe('the question after a part is fitted', () => {
     wrapper.destroy()
   })
 
+  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+  it.each([50, 300])('ignores a touch whose click comes %i ms after it lifts, and takes a fresh tap', async ms => {
+    const { wrapper, start, button, event, checks, ready } = await onPage()
+    await checks()
+    event(document.body, 'pointerdown')
+    await ready()
+    event(button(), 'pointerup')
+    await wait(ms)
+    event(button(), 'click')
+    expect(start).not.toHaveBeenCalled()
+    event(button(), 'pointerdown')
+    event(button(), 'pointerup')
+    event(button(), 'click')
+    expect(start).toHaveBeenCalledOnce()
+    wrapper.destroy()
+  })
+
+  it('ignores a touch that lifted during the checks and clicks after them', async () => {
+    const { wrapper, start, button, event, checks, ready } = await onPage()
+    await checks()
+    event(document.body, 'pointerdown')
+    event(document.body, 'pointerup')
+    await ready()
+    event(button(), 'click')
+    expect(start).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('stays open over a short gap in the report, and a press begun in it starts nothing', async () => {
+    const { wrapper, state, start, button, event, checks, ready } = await onPage()
+    await checks()
+    state.printer.printer.m1_machine = { gate: null, activity: 'idle' }
+    await Vue.nextTick()
+    await Vue.nextTick()
+    expect((wrapper.vm as any).open).toBe(true)
+    expect(button().disabled).toBe(true)
+    expect(wrapper.text()).toContain('Waiting for the printer.')
+    event(document.body, 'pointerdown')
+    await wait(1000)
+    expect((wrapper.vm as any).open).toBe(true)
+    await ready()
+    event(button(), 'pointerup')
+    event(button(), 'click')
+    expect(start).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
   it('lets the print go for a lasting reason, even during a check', async () => {
     const { state, start } = show()
     state.printer.printer.m1_machine = { missing: { print: ['bed_power_starting', 'filament_absent'] }, gate: null, activity: 'idle' }
