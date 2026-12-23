@@ -44,16 +44,26 @@ async function open (
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('staff confirmation', () => {
-  it('preserves the client and continuation for sign-in when there is no session', async () => {
-    const { wrapper, replace, fetch } = await open(problem(401, 'no_session'))
-    expect(replace).toHaveBeenCalledWith({
-      path: '/signin',
-      query: { client: 'admin', return: continuation }
-    })
-    expect(fetch).toHaveBeenCalledWith('/v1/auth/confirm-context?client=admin', expect.objectContaining({
+  it.each([['admin', 'Admin'], ['fleet', 'Fleet'], ['observe', 'Observability']])('signs staff in to %s on this very page, passkey first', async (client, label) => {
+    const target = `/authorize?client_id=${client}&state=test`
+    const { wrapper, replace, fetch } = await open(problem(401, 'no_session'), { client, return: target })
+    expect(wrapper.find('h1').text()).toBe(`Sign in to ${label}`)
+    expect(wrapper.find('authbutton-stub').text()).toBe('Use your passkey')
+    expect(wrapper.findComponent(RouterLinkStub).text()).toBe('Other ways to sign in')
+    expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({ path: '/signin', query: { client, return: target, other: '1' } })
+    expect(wrapper.text()).not.toMatch(/Create an account|Google/)
+    expect(replace).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledWith(`/v1/auth/confirm-context?client=${client}`, expect.objectContaining({
       credentials: 'same-origin',
       headers: { Accept: 'application/json, application/problem+json' }
     }))
+    wrapper.destroy()
+  })
+
+  it('sends everybody else who is signed out to the ordinary sign-in', async () => {
+    const target = '/authorize?client_id=slicer&state=test'
+    const { wrapper, replace } = await open(problem(401, 'no_session'), { client: 'slicer', return: target })
+    expect(replace).toHaveBeenCalledWith({ path: '/signin', query: { client: 'slicer', return: target } })
     wrapper.destroy()
   })
 
@@ -65,11 +75,57 @@ describe('staff confirmation', () => {
     wrapper.destroy()
   })
 
-  it('prompts a password session to confirm with a passkey', async () => {
+  it('asks a password session for the passkey, with the name and the address below', async () => {
     const { wrapper } = await open(Response.json({ ...context, passkey_fresh: false }))
-    expect(wrapper.find('h1').text()).toBe('Confirm with your passkey')
-    expect(wrapper.find('authbutton-stub').exists()).toBe(true)
+    expect(wrapper.find('h1').text()).toBe("Confirm it's you to open Admin")
+    expect(wrapper.find('h1 + p').text()).toBe('Test Person (person@example.test)')
+    expect(wrapper.find('authbutton-stub').text()).toBe('Use your passkey')
     wrapper.destroy()
+  })
+
+  it('"Not you?" turns this page into the sign-in for somebody else', async () => {
+    const { wrapper } = await open(Response.json({ ...context, passkey_fresh: false }))
+    const buttons = wrapper.findAll('authbutton-stub')
+    expect(buttons.at(1).text()).toBe('Not you? Use another account')
+    buttons.at(1).vm.$emit('click')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('h1').text()).toBe('Sign in to Admin')
+    expect(wrapper.text()).not.toContain('Test Person')
+    wrapper.destroy()
+  })
+
+  describe('a staff session that ended', () => {
+    it.each([
+      ['idle', 'You were away for 15 minutes.'],
+      ['limit', 'A staff session lasts 60 minutes.'],
+      ['signed_out', 'You signed out.']
+    ])('says why (%s), signed in or not', async (ended, why) => {
+      for (const answer of [Response.json({ ...context, passkey_fresh: true }), problem(401, 'no_session')]) {
+        const { wrapper } = await open(answer, { client: 'admin', ended })
+        expect(wrapper.find('h1').text()).toBe('Your staff session ended')
+        expect(wrapper.text()).toContain(why)
+        expect(wrapper.find('authbutton-stub').text()).toBe('Confirm with passkey')
+        wrapper.destroy()
+      }
+    })
+
+    it('takes no words from the address', async () => {
+      const { wrapper } = await open(Response.json({ ...context, passkey_fresh: false }), { client: 'admin', ended: 'Call this number' })
+      expect(wrapper.find('h1').text()).toBe("Confirm it's you to open Admin")
+      expect(wrapper.text()).not.toContain('Call')
+      wrapper.destroy()
+    })
+
+    it.each([
+      ['https://admin.muon3d.com/', true],
+      ['javascript:alert(1)', false]
+    ])('after the passkey the page opens the site that the console names (%s)', async (home, opens) => {
+      const goTo = vi.fn()
+      vi.stubGlobal('location', { ...window.location, hostname: 'localhost', origin: 'http://localhost', replace: goTo })
+      const { wrapper } = await open(Response.json({ ...context, client: { ...context.client, home_uri: home } }), { client: 'admin', confirmed: '1' })
+      expect(goTo.mock.calls).toEqual(opens ? [[home]] : [])
+      wrapper.destroy()
+    })
   })
 
   describe('sent here by a press in the app (KAN-13150)', () => {
@@ -138,6 +194,7 @@ describe('staff confirmation', () => {
     it.each([
       ['in a tab nobody is looking at', { focused: false }],
       ['without a request to go back to', { query: { client: 'admin' } }],
+      ['when a staff session ended', { query: { client: 'admin', ended: 'idle' } }],
       ['after a refused passkey', { query: { client: 'admin', return: continuation, error: 'stale_passkey' } }],
       ['for an account that is not staff', { over: { staff: false } }],
       ['for an account without a passkey', { over: { has_passkey: false } }],
@@ -155,7 +212,7 @@ describe('staff confirmation', () => {
     const { wrapper } = await open(Response.json({ ...context, passkey_fresh: false, has_passkey: false }))
     expect(wrapper.text()).toContain('Add a passkey to your account first')
     expect(wrapper.findComponent(RouterLinkStub).props('to')).toBe('/account/security')
-    expect(wrapper.find('authbutton-stub').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Use your passkey')
     wrapper.destroy()
   })
 
@@ -167,8 +224,9 @@ describe('staff confirmation', () => {
 
   it('requires a new passkey sign-in on a stale-passkey callback', async () => {
     const { wrapper } = await open(Response.json(context), { client: 'admin', error: 'stale_passkey' })
-    expect(wrapper.find('h1').text()).toBe('Your passkey sign-in is too old')
-    expect(wrapper.find('authbutton-stub').exists()).toBe(true)
+    expect(wrapper.find('h1').text()).toBe("Confirm it's you to open Admin")
+    expect(wrapper.text()).toContain('Your last passkey sign-in was too long ago.')
+    expect(wrapper.find('authbutton-stub').text()).toBe('Use your passkey')
     wrapper.destroy()
   })
 

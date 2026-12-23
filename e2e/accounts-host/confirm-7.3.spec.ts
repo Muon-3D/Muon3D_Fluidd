@@ -58,21 +58,55 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/vendor/muon3d-scenes/element.js', route => route.abort())
 })
 
-test('signed-out confirmation keeps the OAuth request through passkey sign-in', async ({ page }) => {
+test('signed out, from either address: one page names the site, and one press on it signs in and goes back', async ({ page }) => {
   const { account, state } = await install(page)
   const authenticator = await addVirtualAuthenticator(page)
   try {
-    await page.goto(confirmUrl)
-    await expect(page).toHaveURL(url => url.pathname === '/signin' &&
-      url.searchParams.get('client') === 'admin' && url.searchParams.get('return') === target)
+    for (const from of [confirmUrl, confirmUrl.replace('/confirm?', '/signin?')]) {
+      await page.goto(from)
+      await expect(page).toHaveURL(url => url.pathname === '/confirm' &&
+        url.searchParams.get('client') === 'admin' && url.searchParams.get('return') === target)
+      await expect(heading(page, 'Sign in to Admin')).toBeVisible()
+    }
+    // Nothing opened by itself: a link could have brought anybody here.
+    expect(state.seen).not.toContain('POST /v1/auth/passkey/options')
     account.passkeys[0].id = await makePasskey(page)
     const authorize = requestedAuthorize(page)
-    await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
+    await page.getByRole('button', { name: 'Use your passkey' }).click()
     await authorize
     await expect(page).toHaveURL(url => url.pathname + url.search === target)
     expect(state.cookieSession).toBe(true)
     expect(state.signedInWith).toBe('passkey')
-    expect(state.seen).toContain('GET /v1/auth/clients/admin')
+  } finally {
+    await authenticator.remove()
+  }
+})
+
+test('other ways to sign in: the ordinary choices for this site, and the way back to the passkey', async ({ page }) => {
+  await install(page)
+  await page.goto(confirmUrl)
+  await page.getByRole('link', { name: 'Other ways to sign in' }).click()
+  await expect(heading(page, 'Sign in to Admin')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Email' })).toBeVisible()
+  await expect(page.getByText('Create an account')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Back to your passkey' }).click()
+  await expect(page.getByRole('button', { name: 'Use your passkey' })).toBeVisible()
+  await expect(page).toHaveURL(url => url.pathname === '/confirm' && url.searchParams.get('return') === target)
+})
+
+test('a staff session that ended: one press, and the site opens', async ({ page }) => {
+  const { account } = await install(page, { signedIn: true })
+  const site = 'https://fleet.muon3d.com/'
+  await page.route(site, route => route.fulfill({ contentType: 'text/html', body: '<h1>Fleet</h1>' }))
+  const authenticator = await addVirtualAuthenticator(page)
+  try {
+    await page.goto('/confirm?client=fleet&ended=idle')
+    await expect(heading(page, 'Your staff session ended')).toBeVisible()
+    await expect(page.getByText('You were away for 15 minutes.')).toBeVisible()
+    await expect(page.getByText('Test Person (tester@example.test)')).toBeVisible()
+    account.passkeys[0].id = await makePasskey(page)
+    await page.getByRole('button', { name: 'Confirm with passkey' }).click()
+    await expect(page).toHaveURL(site)
   } finally {
     await authenticator.remove()
   }
@@ -112,8 +146,8 @@ test('a closed passkey sheet leaves the button, and one press on it goes on', as
     account.passkeys[0].id = await makePasskey(page)
     await authenticator.setUserVerified(false)
     await page.goto(confirmUrl)
-    await expect(heading(page, 'Confirm with your passkey')).toBeVisible()
-    const button = page.getByRole('button', { name: 'Confirm with your passkey' })
+    await expect(heading(page, "Confirm it's you to open Admin")).toBeVisible()
+    const button = page.getByRole('button', { name: 'Use your passkey' })
     await expect(button).toBeEnabled()
     await expect(page.getByRole('alert')).toHaveCount(0)
     expect(state.signedInWith).not.toBe('passkey')
@@ -132,7 +166,7 @@ test('an account without a passkey is directed to Security', async ({ page }) =>
   await page.goto(confirmUrl)
   await expect(page.getByText('Add a passkey to your account first.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Open Security' })).toHaveAttribute('href', '/account/security')
-  await expect(page.getByRole('button', { name: 'Confirm with your passkey' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Use your passkey' })).toHaveCount(0)
 })
 
 test('a non-staff account is greeted on the staff-only page', async ({ page }) => {
@@ -146,8 +180,8 @@ test('a non-staff account is greeted on the staff-only page', async ({ page }) =
 test('a stale-passkey callback asks for a new passkey sign-in', async ({ page }) => {
   await install(page, { signedIn: true })
   await page.goto('/confirm?client=admin&error=stale_passkey')
-  await expect(heading(page, 'Your passkey sign-in is too old')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Confirm with your passkey' })).toBeEnabled()
+  await expect(heading(page, "Confirm it's you to open Admin")).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Use your passkey' })).toBeEnabled()
 })
 
 test('a login-state mismatch links back to Admin', async ({ page }) => {
@@ -163,7 +197,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.addInitScript(mode => localStorage.setItem('muon3d.theme', mode), theme)
     const loaded: string[] = []
     page.on('request', request => { if (request.url().includes('/muon3d-scenes/')) loaded.push(request.url()) })
-    for (const path of [confirmUrl, '/staff-only?from=admin']) {
+    for (const path of [confirmUrl, '/confirm?client=fleet&ended=limit', '/staff-only?from=admin']) {
       await page.goto(path)
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       const still = page.locator(`.auth-art img[src*="miniature/gate-show-${theme}"]`)
@@ -173,7 +207,7 @@ for (const theme of ['dark', 'light'] as const) {
         await expect(page.locator('.auth-art')).toHaveCount(0)
         expect(loaded).toEqual([])
       }
-      await info.attach(`${path.slice(1, 8)}-${theme}`, { body: await page.screenshot({ scale: 'css' }), contentType: 'image/png' })
+      await info.attach(`${path.slice(1).split('&')[0].replace(/\W+/g, '-')}-${theme}`, { body: await page.screenshot({ scale: 'css' }), contentType: 'image/png' })
     }
   })
 }

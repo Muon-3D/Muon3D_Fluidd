@@ -72,13 +72,13 @@ export default defineComponent({
   },
   setup (props) {
     const page = ref<HTMLElement>()
-    // Not only hidden: a phone doesn't load the drawing either.
-    const phone = window.matchMedia?.('(width < 768px)')
+    // Staff pages only. Not just hidden: a phone doesn't load the drawing either.
+    const phone = props.art === 'gate' ? window.matchMedia?.('(width < 768px)') : undefined
     const isPhone = ref(!!phone?.matches)
     const resized = () => { isPhone.value = !!phone?.matches }
-    onMounted(() => phone?.addEventListener('change', resized))
-    onBeforeUnmount(() => phone?.removeEventListener('change', resized))
-    const showArt = computed(() => props.art !== 'gate' || !isPhone.value)
+    onMounted(() => phone?.addEventListener?.('change', resized))
+    onBeforeUnmount(() => phone?.removeEventListener?.('change', resized))
+    const showArt = computed(() => !isPhone.value)
     return { page, showArt, links, homeUrl: HOME_URL, fadeOutAndGo: useAuthHandoff(page) }
   }
 })

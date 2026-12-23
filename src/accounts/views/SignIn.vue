@@ -1,6 +1,7 @@
 <template>
   <AuthLayout
     v-slot="{ fadeOutAndGo }"
+    :art="staff ? 'gate' : 'signin'"
     :step="scene"
   >
     <div
@@ -77,9 +78,18 @@
           class="auth-h1"
           tabindex="-1"
         >
-          Sign in
+          {{ staff ? 'Sign in to ' + staff : 'Sign in' }}
         </h1>
-        <p class="auth-sub">
+        <p
+          v-if="staff"
+          class="auth-sub"
+        >
+          Then you confirm with your passkey.
+        </p>
+        <p
+          v-else
+          class="auth-sub"
+        >
           to continue to <b>{{ clientName }}</b>
         </p>
         <InlineAlert
@@ -89,7 +99,7 @@
           {{ notice.text }}
         </InlineAlert>
         <AuthButton
-          v-if="hasWebAuthn"
+          v-if="hasWebAuthn && !staff"
           :disabled="busy || needsHandoff"
           :loading="busy"
           @click="passkey(fadeOutAndGo)"
@@ -144,7 +154,21 @@
             Continue
           </AuthButton>
         </form>
-        <p class="auth-text auth-small">
+        <p
+          v-if="staff"
+          class="auth-text auth-small"
+        >
+          <router-link
+            class="auth-link"
+            :to="{ path: '/confirm', query: forwardQuery }"
+          >
+            Back to your passkey
+          </router-link>
+        </p>
+        <p
+          v-else
+          class="auth-text auth-small"
+        >
           New to MUON3D? <router-link
             v-if="clientChecked"
             class="auth-link"
@@ -371,6 +395,7 @@ import { requestLink, type LinkRequest } from '../services/magic-link'
 import { HELP_URL } from '../services/links'
 import { takeDoneNotice, queryNotice, type Notice } from '../services/notices'
 import { signInWithPasskey } from '../services/passkey'
+import { staffSite } from '../services/staff'
 import { getProviders, providerIds, type Provider } from '../services/providers'
 import { setResetAddress } from '../services/reset'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
@@ -445,6 +470,8 @@ export default defineComponent({
     const hooks = inject(signInHooks, {})
     const returnTo = parseReturn(query)
     const clientId = clientIdOf(query)
+    // "Other ways to sign in" of the staff page (KAN-13151): its drawing and heading, and no new accounts.
+    const staff = staffSite(clientId)
     const initialScreen = query.reset === '1' ? 'forgot' : 'choose'
     const resetAddressEntry = ref(initialScreen === 'forgot')
     const forgotFromPassword = ref(false)
@@ -699,7 +726,8 @@ export default defineComponent({
       return {
         go,
         active: () => version === started,
-        next: nextPath.value
+        // Staff without a sign-in that waits (their session ended) go back to the staff page, which opens the site.
+        next: staff && !validReturn.value ? '/confirm?' + new URLSearchParams({ client: clientId!, confirmed: '1' }) : nextPath.value
       }
     }
 
@@ -941,6 +969,7 @@ export default defineComponent({
       serverCopy,
       setScreen,
       signIn,
+      staff,
       busy,
       validReturn,
       help: HELP_URL

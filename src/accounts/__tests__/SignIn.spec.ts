@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { mount, RouterLinkStub } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
@@ -227,6 +227,30 @@ it('drops the account tokens on setup, synchronously, even when the OAuth chunk 
   try {
     expect(localStorage.getItem('muon.accounts.token')).toBeNull()
     expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
+  } finally {
+    wrapper.destroy()
+  }
+})
+
+it('"Other ways to sign in" for staff: the site by name, the way back to the passkey, no new accounts (KAN-13151)', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('PublicKeyCredential', function () { /* the browser knows passkeys */ })
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => path.startsWith('/v1/auth/clients/')
+    ? new Response(JSON.stringify({ status: 404, code: 'not_found' }), { status: 404, headers: { 'Content-Type': 'application/problem+json' } })
+    : new Response(JSON.stringify({ accounts: [], providers: [] }))))
+  const query = { client: 'fleet', return: '/authorize?client_id=fleet&state=test', other: '1' }
+  const wrapper = mount(SignIn as unknown as ComponentOptions<Vue>, {
+    mocks: { $route: { query }, $router: { getRoutes: () => [] } },
+    stubs: { ArtPanel: true, RouterLink: RouterLinkStub }
+  })
+  try {
+    await vi.waitFor(() => expect(wrapper.find('#accounts-signin-email').exists()).toBe(true))
+    expect(wrapper.find('h1').text()).toBe('Sign in to Fleet')
+    expect(wrapper.text()).toContain('Then you confirm with your passkey.')
+    expect(wrapper.text()).not.toMatch(/Create an account|Sign in with a passkey/)
+    await vi.waitFor(() => expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({
+      path: '/confirm', query: { client: 'fleet', return: query.return }
+    }))
   } finally {
     wrapper.destroy()
   }
