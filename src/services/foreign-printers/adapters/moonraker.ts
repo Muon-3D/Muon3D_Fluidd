@@ -2,6 +2,7 @@ import type { AdapterDeps, ForeignCapabilities, ForeignCredentials, ForeignFile,
 import { clampProgress, fetchJson, httpUrl, SocketAdapter, temp } from './base'
 import { localCameraUrl } from '../address'
 import { uploadChecksum } from '@/utils/uploadChecksum'
+import { guardedStart, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
 
 export const MOONRAKER_CAPABILITIES: ForeignCapabilities = {
   pauseResume: true,
@@ -133,8 +134,14 @@ export default class MoonrakerAdapter extends SocketAdapter {
     }))
   }
 
-  printFile (path: string): Promise<void> {
-    return this.commandWithBody('/printer/print/start', { filename: path })
+  async printFile (path: string): Promise<void> {
+    const outcome = await guardedStart({
+      key: `direct:${this.record.host}`,
+      read: () => fetchJson(this.deps, httpUrl(this.record.host, START_CHECK_QUERY), {}, this.credentials?.apiKey, START_CHECK_MS),
+      start: () => this.commandWithBody('/printer/print/start', { filename: path })
+    })
+    if (outcome.kind === 'held') throw new Error(outcome.message)
+    if (outcome.kind === 'sent') await outcome.done
   }
 
   private async commandWithBody (path: string, body: unknown) {
@@ -150,7 +157,6 @@ export default class MoonrakerAdapter extends SocketAdapter {
     form.append('checksum', await uploadChecksum(file))
     form.append('file', file, name)
     form.append('root', 'gcodes')
-    if (print) form.append('print', 'true')
     const headers = this.credentials?.apiKey ? { 'X-Api-Key': this.credentials.apiKey } : undefined
     const response = await this.deps.fetch(httpUrl(this.record.host, '/server/files/upload'), {
       method: 'POST',
@@ -159,6 +165,8 @@ export default class MoonrakerAdapter extends SocketAdapter {
       cache: 'no-store'
     })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    await response.json()
+    const stored = await response.json()
+    // Started as its own step, so it goes through the same check as every other start.
+    if (print) await this.printFile(String(stored?.item?.path ?? stored?.result?.item?.path ?? name))
   }
 }

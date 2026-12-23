@@ -169,7 +169,7 @@ describe('sendMany & sendOne', () => {
     expect(p1.calls.map(c => `${c.method} ${c.path}`)).toEqual([
       'GET /printer/objects/query?print_stats=state,filename',
       'POST /server/files/upload',
-      'GET /printer/objects/query?print_stats=state,filename',
+      'GET /printer/objects/query?print_stats=state,filename&pause_resume=is_paused',
       'POST /printer/print/start'
     ])
     expect(p1.calls[3].body).toEqual({
@@ -420,6 +420,18 @@ describe('sendMany & sendOne', () => {
       path: 'benchy.gcode',
       message: "Not started: it's printing other_job.gcode"
     })
+    expect(fake.calls.some(c => c.path === '/printer/print/start')).toBe(false)
+  })
+
+  it.each([
+    ['the printer says paused', () => ({ status: 200, json: { result: { status: { print_stats: { state: 'standby', filename: '' }, pause_resume: { is_paused: true } } } } }), 'Not started: A print is paused. Resume or cancel it first.'],
+    ['the read fails', () => { throw new TypeError('Failed to fetch') }, "Not started: Couldn't check the printer. Nothing was started."]
+  ])('uploads and starts nothing when, right before the start, %s', async (_what, second, message) => {
+    const fake = makeFakeRoute({
+      onStats: index => index ? second() : { status: 200, json: { result: { status: { print_stats: { state: 'standby', filename: '' } } } } }
+    })
+    const result = await sendOne(makeJob(), makeTarget('1', 'Held'), { resolveRoute: () => fake.route }, () => {})
+    expect(result).toMatchObject({ outcome: 'uploaded', path: 'benchy.gcode', message })
     expect(fake.calls.some(c => c.path === '/printer/print/start')).toBe(false)
   })
 

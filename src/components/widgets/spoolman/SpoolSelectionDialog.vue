@@ -204,6 +204,7 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import DevGuardMixin from '@/mixins/dev-guard'
 import { SocketActions } from '@/api/socketActions'
+import { startPrintOnSelected } from '@/services/print-start/selected'
 import type { MacroWithSpoolId, Spool } from '@/store/spoolman/types'
 import BrowserMixin from '@/mixins/browser'
 import QRReader from '@/components/widgets/spoolman/QRReader.vue'
@@ -504,9 +505,8 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
     }
 
     await SocketActions.serverSpoolmanPostSpoolId(this.selectedSpool ?? undefined)
-    if (this.filename) {
-      await SocketActions.printerPrintStart(this.filename)
-
+    const printer = () => this.$store.state.config.apiUrl
+    if (this.filename && await startPrintOnSelected(this.filename, { printer })) {
       const home = printerHomePath()
       if (this.$router.currentRoute.path !== home) {
         this.$router.push({ path: home })

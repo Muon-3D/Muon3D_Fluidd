@@ -149,6 +149,7 @@ import { httpClientActions } from '@/api/httpClientActions'
 import { rememberLibraryFile } from '@/services/library/runs'
 import { printerPath } from '@/services/printer-pages'
 import { preprintFor } from '@/services/jobs/preprint'
+import { guardedStart } from '@/services/print-start/guard'
 import { plateNoticeFor } from '@/services/plate/ask'
 import '@/scss/muon3d-library.scss'
 
@@ -283,9 +284,22 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
       this.rememberRun()
       // Counted while it is out: Control does not change routes under a print start (KAN-9748).
       this.$store.commit('wait/setAddWait', 'printStart')
-      await httpClientActions.post('/printer/print/start', { filename: this.uploadedPath }, { timeout: START_ANSWER_MS })
-        .finally(() => this.$store.commit('wait/setRemoveWait', 'printStart'))
-      this.$router.push('/' + this.selected.slug).catch(() => {})
+      const target = this.selected
+      const filename = this.uploadedPath
+      try {
+        const outcome = await guardedStart({
+          key: this.$store.state.config.apiUrl ?? '',
+          busy: () => `${target.name} is busy.`,
+          still: () => this.canStart,
+          start: () => httpClientActions.post('/printer/print/start', { filename }, { timeout: START_ANSWER_MS })
+        })
+        if (outcome.kind === 'held') this.actionError = outcome.message
+        if (outcome.kind !== 'sent') return
+        await outcome.done
+      } finally {
+        this.$store.commit('wait/setRemoveWait', 'printStart')
+      }
+      this.$router.push('/' + target.slug).catch(() => {})
     } catch (error) { this.actionError = error instanceof Error ? error.message : String(error) } finally { this.busy = false }
   }
 }

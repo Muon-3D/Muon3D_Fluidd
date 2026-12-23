@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FileSystem from '../FileSystem.vue'
 import FileSystemBrowser from '../FileSystemBrowser.vue'
 import { SocketActions } from '@/api/socketActions'
+import { httpClientActions } from '@/api/httpClientActions'
+import { fresh } from '@/services/print-start/__tests__/fresh'
 import { EventBus } from '@/eventBus'
 import { Filters as filters } from '@/plugins/filters'
 import { Globals } from '@/globals'
@@ -266,6 +268,7 @@ describe('file manager: context menu actions', () => {
 
   it('print asks first, as Jobs does, and starts only on yes', async () => {
     const yes = mountFiles()
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh() as never)
     const start = vi.spyOn(SocketActions, 'printerPrintStart').mockImplementation(vi.fn() as any)
     await yes.vm.handlePrint(file('a.gcode', { path: 'parts' }))
     expect(yes.$confirm).toHaveBeenCalledTimes(1)

@@ -9,9 +9,11 @@ import { gzip, sha256Hex } from '../bytes'
 import { downloadSharedGcode, fetchGcode, gcodeFileName, sendToPrinter, watchForStart, type PrintTarget, type SendMode } from '../print-on'
 import { resetLibrary, setLibraryClient } from '../store'
 import { fakeService } from './fakeService'
+import { fresh } from '@/services/print-start/__tests__/fresh'
 
 const mocks = vi.hoisted(() => ({
   upload: vi.fn(),
+  read: vi.fn(),
   start: vi.fn(),
   queue: vi.fn(),
   remember: vi.fn(),
@@ -21,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/api/httpClientActions', () => ({
   httpClientActions: {
     serverFilesUploadPost: mocks.upload,
+    get: mocks.read,
     post: (url: string, data: { filename: string }) => (url === '/printer/print/start' ? mocks.start(data.filename) : Promise.reject(new Error(url)))
   }
 }))
@@ -96,6 +99,7 @@ beforeEach(() => {
   mocks.active.slug = null
   for (const m of [mocks.upload, mocks.start, mocks.queue, mocks.remember]) m.mockReset()
   mocks.upload.mockImplementation(async (file: File) => ({ data: { item: { path: file.name } } }))
+  mocks.read.mockReset().mockResolvedValue(fresh())
 })
 
 describe('Print on…', () => {
@@ -147,6 +151,13 @@ describe('Print on…', () => {
     await expect(fetchGcode(item, setup, { ...expected, sha256: 'f'.repeat(64) })).rejects.toThrow('did not match')
     await expect(fetchGcode(item, setup, { ...expected, size_bytes: expected.size_bytes + 1 })).rejects.toThrow('did not match')
     await expect(fetchGcode(item, setup, expected)).resolves.toMatchObject({ stored_sha256: expected.sha256 })
+  })
+
+  it('starts nothing when the screen says ready and the printer, read right before, says paused', async () => {
+    mocks.read.mockResolvedValue(fresh('paused'))
+    const { sent } = await send('print')
+    await expect(sent).rejects.toThrow('A print is paused. Resume or cancel it first.')
+    expect(mocks.start).not.toHaveBeenCalled()
   })
 
   it('counts nothing when the printer refuses the start', async () => {

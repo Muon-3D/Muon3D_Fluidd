@@ -19,6 +19,7 @@ import type VueRouter from 'vue-router'
 import type { Store } from 'vuex'
 import { EventBus } from '@/eventBus'
 import { httpClientActions } from '@/api/httpClientActions'
+import { guardedStart } from '@/services/print-start/guard'
 import { SocketActions } from '@/api/socketActions'
 import { isActiveSlug, printerPath } from '@/services/printer-pages'
 import { cloudPrinterConnection } from '@/services/muon-cloud/state'
@@ -312,7 +313,15 @@ export async function sendToPrinter (options: {
       gcode_sha256: stored_sha256,
       ...(options.shared ? { publication_id: item.id } : typeof item.version === 'number' ? { item_id: item.id, version: item.version } : {})
     })
-    await httpClientActions.post('/printer/print/start', { filename: path }, { timeout: START_ANSWER_MS })
+    const outcome = await guardedStart({
+      key: store.state.config.apiUrl ?? '',
+      busy: filename => `${target.name} started printing ${filename || 'a print'}. Add this to its queue instead.`,
+      start: () => httpClientActions.post('/printer/print/start', { filename: path }, { timeout: START_ANSWER_MS })
+    })
+    // Already being started: that start says how it went.
+    if (outcome.kind === 'pending') return
+    if (outcome.kind === 'held') throw new Error(outcome.message)
+    await outcome.done
   } catch (error) {
     EventBus.$emit(`${target.name} didn't start ${item.name}. It's in its Jobs.`, { type: 'error', timeout: 0 })
     throw error

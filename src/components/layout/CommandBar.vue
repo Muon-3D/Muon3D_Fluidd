@@ -173,6 +173,7 @@ import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { savedName } from '@/services/muon-cloud/directory'
 import { jobName } from '@/services/printers-page/model'
 import { preprintFor } from '@/services/jobs/preprint'
+import { startPrintOnSelected } from '@/services/print-start/selected'
 import { plateNoticeFor } from '@/services/plate/ask'
 import { printerNameParts } from '@/util/printer-name'
 import { presetCommands, presetSummary } from '@/util/temperature-preset'
@@ -584,10 +585,12 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       this.$store.commit('spoolman/setDialogState', { show: true, filename: path })
       return
     }
-    return this.runPaletteCommand(target, () => {
-      SocketActions.printerPrintStart(path)
-      this.go(printerHomePath())
-    }, idle)
+    const sent = await startPrintOnSelected(path, {
+      printer: () => this.$store.state.config.apiUrl,
+      still: () => this.runPaletteCommand(target, () => {}, idle)
+    })
+    if (sent) this.go(printerHomePath())
+    return sent
   }
 
   get macroCommands (): Command[] {

@@ -14,6 +14,7 @@ import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { buildUploadBody, type UploadBody } from '@/services/slicer-bridge/vendor/printer-client/multipart/build'
 import { isPrinterError, type PrinterError } from '@/services/slicer-bridge/vendor/printer-client/errors/kinds'
 import { answerText, parsePrinterAnswer, parseUploadAnswer } from '@/services/slicer-bridge/vendor/printer-client/errors/parse'
+import { guardedStart, PAUSED_MESSAGE, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
 import { printAccess } from './access'
 import { resolveRoute, RouteError, type PrintRoute, type PrintRouteKind, type ResolveRouteDeps } from './route'
 
@@ -398,7 +399,7 @@ async function sendOneInternal (
     }
 
     if (job.intent === 'print' && isBusyState(statsBefore.state)) {
-      const reason = `It's printing ${formatBusyFile(statsBefore.filename)}: choose Queue`
+      const reason = statsBefore.state === 'paused' ? PAUSED_MESSAGE : `It's printing ${formatBusyFile(statsBefore.filename)}: choose Queue`
       return finish({
         key: target.key,
         name: target.name,
@@ -498,42 +499,34 @@ async function sendOneInternal (
       return fail(makeSendError('cancelled', 'Cancelled'), { route: route.kind, path: uploadedPath })
     }
     onUpdate(target.key, { phase: 'starting' })
-    try {
-      const recheckRes = await raceWithAbort(
-        route.request('GET', PRINT_STATS_QUERY, undefined, undefined, READ_ANSWER_MS, signal),
-        signal
-      )
-      const parsedError = parsePrinterAnswer({ status: recheckRes.status, body: recheckRes.json })
-      if (parsedError) {
-        return fail(mapPrinterError(parsedError, recheckRes.json), { route: route.kind, path: uploadedPath })
-      }
-      const statsAfter = extractPrintStats(recheckRes.json)
-      if (!statsAfter) {
-        return fail(makeSendError('refused', 'Unexpected printer status answer'), { route: route.kind, path: uploadedPath })
-      }
-      if (isBusyState(statsAfter.state)) {
-        const message = `Not started: it's printing ${formatBusyFile(statsAfter.filename)}`
-        return finish({
-          key: target.key,
-          name: target.name,
-          outcome: 'uploaded',
-          path: uploadedPath,
-          route: route.kind,
-          reason: message,
-          message
-        })
-      }
-    } catch (err) {
-      return fail(mapThrownError(err, { routeKind: route.kind, signal }), { route: route.kind, path: uploadedPath })
-    }
-
-    if (signal?.aborted) {
-      return fail(makeSendError('cancelled', 'Cancelled'), { route: route.kind, path: uploadedPath })
+    const notStarted = (why: string): SendResult => {
+      const message = `Not started: ${why}`
+      return finish({
+        key: target.key,
+        name: target.name,
+        outcome: 'uploaded',
+        path: uploadedPath,
+        route: route.kind,
+        reason: message,
+        message
+      })
     }
 
     // Once start is sent, do NOT pass `signal`: an already-started print is never cancelled by aborting `signal`.
-    try {
-      const startRes = await raceWithTimeout(
+    const outcome = await guardedStart({
+      key: target.key,
+      busy: filename => `it's printing ${formatBusyFile(filename)}`,
+      read: async () => {
+        const res = await raceWithAbort(
+          route.request('GET', START_CHECK_QUERY, undefined, undefined, START_CHECK_MS, signal),
+          signal
+        )
+        const parsedError = parsePrinterAnswer({ status: res.status, body: res.json })
+        if (parsedError) throw parsedError
+        return res.json
+      },
+      still: () => !signal?.aborted,
+      start: () => raceWithTimeout(
         route.request(
           'POST',
           START_PATH,
@@ -543,6 +536,23 @@ async function sendOneInternal (
         ),
         startAnswerMs
       )
+    })
+
+    if (signal?.aborted && outcome.kind !== 'sent') {
+      return fail(makeSendError('cancelled', 'Cancelled'), { route: route.kind, path: uploadedPath })
+    }
+    if (outcome.kind === 'pending') return notStarted('a start is already on its way')
+    if (outcome.kind === 'held') {
+      // Access taken away is its own answer, as before the upload.
+      if (outcome.why === 'unchecked' && isPrinterError(outcome.cause)) {
+        const error = mapPrinterError(outcome.cause)
+        if (error.kind === 'forbidden') return fail(error, { route: route.kind, path: uploadedPath })
+      }
+      return notStarted(outcome.message)
+    }
+
+    try {
+      const startRes = await outcome.done
       const parsedError = parsePrinterAnswer({ status: startRes.status, body: startRes.json })
       if (parsedError) {
         return fail(mapPrinterError(parsedError, startRes.json), { route: route.kind, path: uploadedPath })

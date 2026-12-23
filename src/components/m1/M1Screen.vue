@@ -98,6 +98,7 @@ import type { Verb } from '@/services/panel-embed/protocol'
 import { PanelBridge } from '@/services/panel-embed/bridge'
 import Vue from 'vue'
 import { httpClientActions } from '@/api/httpClientActions'
+import { guardedStart } from '@/services/print-start/guard'
 import { cloudState } from '@/services/muon-cloud/state'
 import { loadPanelBundle, PANEL_URL, type PanelBundle } from '@/services/panel-embed/bundle'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
@@ -310,8 +311,21 @@ export default class M1Screen extends Mixins(ControlMixin) {
           if (await sendStop(openPrinter(this.$store)) !== 'stopped') throw new Error(stopState.why === 'unreachable' ? 'The stop did not reach the printer.' : 'The stop is not confirmed.')
           return { result: 'ok' }
         }
-        const result = await this.$socket.emit(method, { params })
-        if (result === undefined) throw new Error('The printer refused that.')
+        let sentence = ''
+        const send = () => this.$socket.emit(method, { params, onError: error => { if (error.code === 409) sentence = error.message ?? '' } })
+        let result: unknown
+        // A start is checked against the printer itself first (KAN-13311); everything else goes straight out.
+        if (method === 'printer.print.start' || method === 'server.job_queue.start') {
+          const printer = () => this.$store.state.config.apiUrl ?? ''
+          const key = printer()
+          const outcome = await guardedStart({ key, busy: () => 'Not while the printer is busy.', still: () => printer() === key && !this.rpcRefusal(method, params), start: send })
+          if (outcome.kind === 'pending') throw new Error('A start is already on its way.')
+          if (outcome.kind === 'held') { this.say(outcome.message); throw new Error(outcome.message) }
+          result = await outcome.done
+        } else {
+          result = await send()
+        }
+        if (result === undefined) throw new Error(sentence || 'The printer refused that.')
         return result
       },
       auxGet: async path => (await httpClientActions.get(`/server/aux${path}`)).data,

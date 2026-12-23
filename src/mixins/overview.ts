@@ -8,6 +8,7 @@ import type { HistoryItem } from '@/store/history/types'
 import type { QueuedJob } from '@/store/jobQueue/types'
 import { jobName } from '@/services/printers-page/model'
 import { preprintFor } from '@/services/jobs/preprint'
+import { startPrintOnSelected } from '@/services/print-start/selected'
 import { plateNoticeFor } from '@/services/plate/ask'
 import { filamentFact, heaterTile, longDuration, spoolFact, type HeaterTile } from '@/services/overview/model'
 import { activeSlug, printerHomePath } from '@/services/printer-pages'
@@ -204,7 +205,11 @@ export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
       this.$store.commit('spoolman/setDialogState', { show: true, filename })
       return
     }
-    SocketActions.printerPrintStart(filename)
+    const sent = await startPrintOnSelected(filename, {
+      printer: () => this.$store.state.config.apiUrl,
+      still: () => target === this.panelTarget && this.controlReady && !this.busy
+    })
+    if (!sent) return
     if (this.$route.path !== printerHomePath()) this.$router.push(printerHomePath()).catch(() => {})
   }
 }
