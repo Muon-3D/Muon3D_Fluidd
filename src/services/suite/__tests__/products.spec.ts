@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { ANDROID_STORE_URL, appLinkFor, LIBRARY_URL, MUON_APP_URL, SUITE_PRODUCTS } from '../products'
+import { ANDROID_STORE_URL, appLinkFor, LIBRARY_URL, MUON_APP_URL, SLICER_URL, SUITE_PRODUCTS } from '../products'
 
 describe('suite products', () => {
   it('four products in order', () => {
     expect(SUITE_PRODUCTS.map(product => product.id)).toEqual(['control', 'slicer', 'library', 'app'])
+  })
+
+  it('slicer is external to the hosted slicer', () => {
+    expect(SLICER_URL).toBe('https://slicer.muon3d.com/')
+    expect(SUITE_PRODUCTS.find(product => product.id === 'slicer')).toMatchObject({
+      kind: 'external',
+      href: SLICER_URL
+    })
   })
 
   it('library is external', () => {
