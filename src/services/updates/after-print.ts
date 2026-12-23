@@ -19,12 +19,11 @@ export interface QueuedInstall {
   at: number;
   /** Who asked: the account's id, or "signed-out". A queue is only for the person who made it. */
   account?: string;
+  /** Something other than that print finishing has happened: it asks before it sends. */
+  ask?: boolean;
 }
 
 export const AFTER_PRINT_MAX_MS = 24 * 60 * 60 * 1000
-/** Older than this, or found again when a page opens, it asks before it sends. */
-export const AFTER_PRINT_ASK_MS = 15 * 60 * 1000
-
 export const afterPrint = Vue.observable({
   printer: '',
   queued: null as QueuedInstall | null,
@@ -75,28 +74,40 @@ export function cancelAfterPrint () {
   save()
 }
 
-const PRINT_OVER = ['complete', 'cancelled', 'standby', 'ready', 'idle']
+/** The queued install asks from now on, also after a reload. */
+export function markAfterPrintAsk (queued: QueuedInstall) {
+  if (queued.ask || afterPrint.queued !== queued) return
+  Vue.set(queued, 'ask', true)
+  save()
+}
+
+const PRINT_OVER = ['complete', 'cancelled', 'error', 'standby', 'ready', 'idle']
+
+/** The printer is doing something: nothing is asked or sent. */
+export const printerAtWork = (printerState: string, job = ''): boolean =>
+  ['printing', 'paused', 'busy'].includes(printerState.toLowerCase()) || ['printing', 'paused'].includes(job.toLowerCase())
 
 /**
- * What to do with a queued install now: wait while the print runs (or is
- * paused), install once it is over, ask first when it is old or was found again, drop
- * it when it no longer applies (the version changed or was installed, the printer
- * errored, another account's, or a day passed).
+ * What to do with a queued install now. It waits until the printer itself
+ * reports idle with cold heaters. It then installs only when the print it was
+ * queued behind finished; after anything else (failed, cancelled, another file,
+ * found again on opening a page) it asks. It is dropped when it no longer
+ * applies (the version changed or was installed, another account's, or a day
+ * passed). `job` and `file` are print_stats' state and file.
  */
-export function afterPrintDue (queued: QueuedInstall | null, printerState: string, status: AuxUpdateStatus | null, now: number, ctx: { hot?: boolean } = {}): 'wait' | 'install' | 'ask' | 'drop' {
+export function afterPrintDue (queued: QueuedInstall | null, printerState: string, status: AuxUpdateStatus | null, now: number, ctx: { hot?: boolean, job?: string, file?: string | null } = {}): 'wait' | 'install' | 'ask' | 'drop' {
   if (!queued) return 'wait'
   if (queued.account !== accountKey()) return 'drop'
   if (now - queued.at > AFTER_PRINT_MAX_MS) return 'drop'
   if (!status) return 'wait'
   if (!status.update_available || !status.target_version || status.target_version !== queued.to || status.current_version === queued.to) return 'drop'
   const state = printerState.toLowerCase()
-  if (state === 'printing' || state === 'paused') return 'wait'
-  if (state === 'error') return 'drop'
-  if (!PRINT_OVER.includes(state)) return 'wait'
-  // The nozzle is still hot: nothing is asked or sent until it has cooled.
+  const job = (ctx.job || state).toLowerCase()
+  if (printerAtWork(state, job) || !PRINT_OVER.includes(state)) return 'wait'
+  // A heater is on or still hot: nothing is asked or sent until it has cooled.
   if (ctx.hot) return 'wait'
-  // Found again when a page was opened, or kept a while: the person is asked first.
-  const asks = (afterPrint.queued === queued && afterPrint.restored) || now - queued.at > AFTER_PRINT_ASK_MS
+  const finished = job === 'complete' && !(queued.file && ctx.file && ctx.file !== queued.file)
+  const asks = !finished || queued.ask || (afterPrint.queued === queued && afterPrint.restored)
   return asks ? 'ask' : 'install'
 }
 

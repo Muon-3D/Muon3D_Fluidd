@@ -3,6 +3,7 @@
  * first, what each says while it runs, and when one is refused. Pure, so
  * the page and its tests share the words.
  */
+import { currentAccount } from '@/services/muon-cloud/account-events'
 import Vue from 'vue'
 import { HOT_C } from '@/services/updates/policy'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
@@ -122,7 +123,8 @@ export function markHostRefused (connection: string) {
  * The key a refusal is kept under: the address placeholder, the printer and the route really in use. Bluetooth and
  * Muon3D share one placeholder, so a refusal on one must not stand for the other.
  */
-export const hostConnectionKey = (apiUrl: unknown, printerId: string | null | undefined, route: string): string => `${apiUrl}|${printerId ?? ''}|${route}`
+export const hostConnectionKey = (apiUrl: unknown, printerId: string | null | undefined, route: string): string =>
+  `${apiUrl}|${printerId ?? ''}|${route}|${currentAccount().id ?? ''}`
 
 /** The route changed: what one route refused is forgotten. */
 export function syncHostRefusal (key: string) {
