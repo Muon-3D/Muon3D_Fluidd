@@ -117,4 +117,29 @@ describe('KAN-13070 queued install', () => {
     methods.onAfterPrint.call(app)
     expect(app.$confirm).toHaveBeenCalledTimes(2)
   })
+
+  it('asks when the connection dropped during the print and came back after its end', async () => {
+    const app = page()
+    app.printerState = app.printJob = 'printing'
+    methods.onAfterPrint.call(app)
+    methods.onSocketConnected.call(app, false)
+    app.printerState = 'ready'
+    app.printJob = 'complete'
+    methods.onAfterPrint.call(app)
+    await flush()
+    expect(app.$confirm).toHaveBeenCalledTimes(1)
+    expect(app.afterPrintRunner.run).not.toHaveBeenCalled()
+  })
+
+  it('leaves no timer behind when the page goes', () => {
+    vi.useFakeTimers()
+    const app = page()
+    app.klippyConnected = false
+    methods.onAfterPrint.call(app)
+    const hooks = ([] as Array<() => void>).concat((App as any).options.beforeDestroy)
+    hooks[hooks.length - 1].call(app)
+    vi.advanceTimersByTime(10_000)
+    vi.useRealTimers()
+    expect(app.$confirm).not.toHaveBeenCalled()
+  })
 })
