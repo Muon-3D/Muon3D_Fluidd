@@ -23,12 +23,6 @@ app:
     owner: "the owner"
     owner_only: "Only {owner} can rename or share it."
 
-  remote_access:
-    label: الوصول عن بُعد
-    reachable: يمكن الوصول
-    unreachable: يتعذّر الوصول حاليًا
-    not_available: غير متاح
-    owner_share: اطلب من المالك مشاركتها.
   bedmesh:
     msg:
       not_loaded: لم يتم تحميل شبكة

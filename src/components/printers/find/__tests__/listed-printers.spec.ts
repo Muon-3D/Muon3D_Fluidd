@@ -80,4 +80,24 @@ describe('printers already on the page when Find opens (KAN-12450)', () => {
     expect(alreadyListed(listed, tile('lan', { host: 'ANOTHER.local.' }))).toBe(true)
     expect(alreadyListed(listed, tile('lan', { name: 'Ferret · 5678' }))).toBe(false)
   })
+
+  it("offers a printer that isn't linked at an offline account printer's old address (KAN-12896)", () => {
+    const page = pageWith([])
+    page.offline.push(tile('bench', {
+      name: 'Bench 1',
+      endpointId: 'aaa',
+      cloud: { id: 'aaa', secure_name: 'abc.muonlan.net' } as DirectoryEntry['cloud'],
+      saved: [{ apiUrl: 'http://192.168.1.20', socketUrl: 'ws://192.168.1.20/websocket', name: 'Bench 1', active: false }]
+    }))
+    const listed = listedPrinters(page)
+    const found = (link: LanPrinter['link']) => tile('lan', {
+      host: '192.168.1.20',
+      lan: reply('192.168.1.20', { serial: 'M1-999', mdnsHost: 'muon-sloe-1111.local', link })
+    })
+    expect(alreadyListed(listed, found({ phase: 'unlinked' }))).toBe(false)
+    expect(alreadyListed(listed, found({ phase: 'unsupported' }))).toBe(false)
+    // Linked, or not read: it may be the renamed account printer itself, which is offered once.
+    expect(alreadyListed(listed, found({ phase: 'linked' }))).toBe(true)
+    expect(alreadyListed(listed, found({ phase: 'unreachable' }))).toBe(true)
+  })
 })

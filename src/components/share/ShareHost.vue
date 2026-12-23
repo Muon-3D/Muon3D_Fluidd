@@ -1,10 +1,15 @@
 <template>
   <div
-    v-if="intent.open"
+    v-if="intent.open || (intent.centre && account)"
     data-tid="share-host"
   >
+    <sharing-centre
+      v-if="intent.centre && account"
+      @manage="manage"
+      @close="closeCentre"
+    />
     <account-needed-sheet
-      v-if="!account"
+      v-if="intent.open && !account"
       :value="!dialogMounted"
       :printer-name="printerName"
       @input="onNeededInput"
@@ -12,7 +17,7 @@
       @create-account="ask('sign-up')"
     />
     <share-sheet
-      v-else-if="target || namedPrinterUnavailable"
+      v-else-if="intent.open && (target || namedPrinterUnavailable)"
       :key="target ? target.id : printerName"
       :value="true"
       :printer-id="target ? target.id : ''"
@@ -36,7 +41,7 @@ import ShareSheet from './ShareSheet.vue'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import type { CloudPrinter } from '@/services/muon-cloud/api'
-import { closeShare, openShare, printerFromQuery, shareIntent } from '@/services/share/share-intent'
+import { closeShare, closeSharingCentre, openShare, printerFromQuery, shareIntent } from '@/services/share/share-intent'
 import { entryAt } from '@/store/config/entry-at'
 import type { InstanceConfig } from '@/store/config/types'
 import { EventBus } from '@/eventBus'
@@ -46,7 +51,14 @@ import { EventBus } from '@/eventBus'
  * account-needed sheet; signed in it is the share sheet for one printer you own. Signing in from the
  * first sheet lands back on the second (2.7, "return to intent"). Mounted once, in the shell.
  */
-@Component({ components: { AccountNeededSheet, ShareSheet, CloudAccountDialog } })
+@Component({
+  components: {
+    AccountNeededSheet,
+    ShareSheet,
+    CloudAccountDialog,
+    SharingCentre: () => import('./SharingCentre.vue')
+  }
+})
 export default class ShareHost extends Vue {
   readonly intent = shareIntent
   /** The sign-in dialog is drawn closed first and then opened, so Vuetify's own open step moves focus into it (Escape then works). */
@@ -105,6 +117,22 @@ export default class ShareHost extends Vue {
 
   close () {
     closeShare()
+  }
+
+  closeCentre () {
+    closeSharingCentre()
+  }
+
+  /** One printer's full sheet (levels, the link), from the centre. */
+  manage (printer: CloudPrinter) {
+    closeSharingCentre()
+    openShare(printer.id, printer.name)
+  }
+
+  /** Signed out, or another account: the centre was the last one's. */
+  @Watch('account.id')
+  onAccountId () {
+    closeSharingCentre()
   }
 
   @Watch('$route.query', { immediate: true })

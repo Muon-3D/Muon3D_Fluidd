@@ -88,12 +88,7 @@ export const getters: GetterTree<PrinterState, RootState> = {
     // Possible values are;
     // printing, busy, paused, cancelled, ready, idle, standby
     if (state1 && state2) {
-      if (
-        state2.toLowerCase() === 'paused' ||
-        state2.toLowerCase() === 'cancelled'
-      ) {
-        return state2.toLowerCase()
-      }
+      if (state2.toLowerCase() === 'paused') return 'paused'
       if (
         state1.toLowerCase() === 'printing' &&
         state2.toLowerCase() !== 'printing'
@@ -103,6 +98,8 @@ export const getters: GetterTree<PrinterState, RootState> = {
         // helps aleviate that confusion.
         return 'busy'
       }
+      // After the busy check: it stays cancelled until the next print, whatever the printer does meanwhile (KAN-13113).
+      if (state2.toLowerCase() === 'cancelled') return 'cancelled'
       return state1.toLowerCase()
     } else {
       return 'loading'

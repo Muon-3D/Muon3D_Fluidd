@@ -176,10 +176,10 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
     expect(buildStatusStrip(printers, true).items.find(i => i.id === 'online')?.count).toBe(4)
   })
 
-  it('includes nearby-only discoveries in All while their status is unknown', () => {
+  it('counts a printer on this network as online before it is read, and a Bluetooth-only one in All only', () => {
     const found = [makeTile('a', 'A', 'here'), makeTile('b', 'B', 'nearby')]
     const candidates = stripCandidateTiles({ groups: [], offline: [], other: [], found })
-    expect(buildStatusStrip(candidates).items.map(i => i.label)).toEqual(['All · 2', '0 online'])
+    expect(buildStatusStrip(candidates).items.map(i => i.label)).toEqual(['All · 2', '1 online'])
   })
 
   it('deduplicates strip candidate tiles across groups, offline and other', () => {

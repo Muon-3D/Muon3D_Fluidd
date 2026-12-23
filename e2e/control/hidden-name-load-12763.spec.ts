@@ -162,7 +162,7 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${IP}`)), { timeout: 30_000 }).toBe(true)
   })
 
-  test('an account printer is opened over Muon3D, with no plain request', async ({ page, account }) => {
+  test('an account printer is opened over the cloud, with no plain request', async ({ page, account }) => {
     await useAllRoutes(page, account, { printer: BEHIND_RELAY })
     ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })

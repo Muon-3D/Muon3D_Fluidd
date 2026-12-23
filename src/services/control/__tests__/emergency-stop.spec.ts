@@ -186,10 +186,10 @@ describe('every route at once, and the connection the printer is watched on (KAN
     return (value: unknown) => answer(value)
   }
 
-  /** The session is over Muon3D: the socket shares the connection the copy goes on. */
+  /** The session is over the cloud: the socket shares the connection the copy goes on. */
   const relayed = () => store(MANAGED_API_URL)
 
-  it('two quick presses over Muon3D: the socket confirms, and no copy takes the shared connection down', async () => {
+  it('two quick presses over the cloud: the socket confirms, and no copy takes the shared connection down', async () => {
     const answers: Array<(value: unknown) => void> = []
     socketActions.printerEmergencyStop.mockImplementation(() => new Promise(resolve => { answers.push(resolve) }))
     const signals: AbortSignal[] = []
@@ -217,7 +217,7 @@ describe('every route at once, and the connection the printer is watched on (KAN
     expect(signal!.reason).toBeInstanceOf(RequestExpired)
   })
 
-  it('another way confirms first over Muon3D: the socket has its second, and nothing more is sent meanwhile', async () => {
+  it('another way confirms first over the cloud: the socket has its second, and nothing more is sent meanwhile', async () => {
     const answer = late()
     let signal: AbortSignal | null = null
     const slow = vi.fn<[AbortSignal], Promise<StopAnswer>>().mockImplementation(async s => { signal = s; return 'lost' })

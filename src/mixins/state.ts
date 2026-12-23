@@ -1,5 +1,6 @@
 import Vue from 'vue'
 import { SocketActions } from '@/api/socketActions'
+import { EventBus } from '@/eventBus'
 import { emergencyStop } from '@/services/control/emergency-stop'
 import { Component } from 'vue-property-decorator'
 
@@ -170,7 +171,8 @@ RESTORE_GCODE_STATE NAME=_ui_retract`
     this.addConsoleEntry('RESUME')
   }
 
+  /** Home all with Control's own checks, from anywhere: components/control/HomeCommand makes the press (KAN-13113). */
   homeAll () {
-    this.sendGcode('G28', this.$waits.onHomeAll)
+    EventBus.bus.$emit('home-all')
   }
 }

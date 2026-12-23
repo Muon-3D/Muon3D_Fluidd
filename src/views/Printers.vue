@@ -112,17 +112,9 @@
         @connect-bluetooth="onConnectOverBluetooth"
       />
       <printers-status-strip
-        v-if="page.counts.printers"
+        v-if="page.counts.printers || page.found.length"
         v-model="statusFilter"
         :items="statusStrip.items"
-      />
-
-      <nearby-empty-hint
-        :secure="pageIsSecure()"
-        :checked="nearbyChecked"
-        :count="nearbyCount"
-        :signed-in="!!account"
-        @sign-in="accountDialog = true"
       />
 
       <p
@@ -253,6 +245,15 @@
         @drag-over="onDragOver"
         @drag-leave="dropTarget = null"
         @drop="onDrop"
+      />
+
+      <!-- Under the printers: a hint never comes before one (Jack, 23 December). -->
+      <nearby-empty-hint
+        :secure="pageIsSecure()"
+        :checked="nearbyChecked"
+        :count="nearbyCount"
+        :signed-in="!!account"
+        @sign-in="accountDialog = true"
       />
 
       <!-- Nothing matches: say so, and how to get back, in every view. -->
@@ -480,7 +481,7 @@ import {
 import {
   answeredLabel,
   buildStatusStrip,
-  shownUnderFilter,
+  matchesStatusFilter,
   parseViewQuery,
   stripCandidateTiles,
   viewToQuery,
@@ -980,25 +981,26 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   /** "7 printers · 2 printing · 1 found on this network": one muted line. */
   get summary (): string {
-    const c = this.page.counts
-    const parts = [c.printers === 1 ? '1 printer' : `${c.printers} printers`]
-    if (c.printing) parts.push(`${c.printing} printing`)
-    if (c.ready) parts.push(`${c.ready} ready`)
-    if (c.needsYou) parts.push(`${c.needsYou} ${c.needsYou === 1 ? 'needs' : 'need'} you`)
-    if (c.offline) parts.push(`${c.offline} offline`)
-    if (c.found) parts.push(`${c.found} found on this network`)
+    // The filters' own numbers, so the line and the buttons never say two things about one page.
+    const n = (id: GridFilter) => this.statusStrip.items.find(item => item.id === id)?.count ?? 0
+    const total = n('all')
+    const parts = [total === 1 ? '1 printer' : `${total} printers`]
+    if (n('printing')) parts.push(`${n('printing')} printing`)
+    if (n('idle')) parts.push(`${n('idle')} ready`)
+    if (n('attention')) parts.push(`${n('attention')} ${n('attention') === 1 ? 'needs' : 'need'} you`)
+    if (n('offline')) parts.push(`${n('offline')} offline`)
+    if (this.page.counts.found) parts.push(`${this.page.counts.found} found on this network`)
     return parts.join(' · ')
   }
 
   /** Status strip counts and finishing-soon set (V3-SPEC §1.6). */
   get statusStrip (): StatusStripModel {
-    // Printers only found nearby are not yours: not in All or online, they have their own "found" number (KAN-12443).
-    const tiles = stripCandidateTiles({ ...this.page, found: [] })
-    return buildStatusStrip(tiles, this.online)
+    // Every printer on the page counts, the ones only found nearby too (KAN-12453).
+    return buildStatusStrip(stripCandidateTiles(this.page), this.online)
   }
 
   matches (tile: PrinterTile): boolean {
-    return shownUnderFilter(tile, this.statusFilter, this.statusStrip.finishingKeys, this.online)
+    return matchesStatusFilter(tile, this.statusFilter, this.statusStrip.finishingKeys, this.online)
   }
 
   clearFilters () {

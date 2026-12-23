@@ -19,6 +19,16 @@ export const jobPictures = Vue.observable({
 
 const reading = new Map<string, Promise<void>>()
 
+/** The file each printer's card asked for last: one picture is kept per printer. */
+const wanted = new Map<string, string>()
+
+/** Forgets a printer's earlier picture and gives back the memory its bytes held. */
+function forget (key: string) {
+  const url = jobPictures.urls[key]
+  if (url) URL.revokeObjectURL(url)
+  Vue.delete(jobPictures.urls, key)
+}
+
 interface Thumbnail {
   width?: number;
   relative_path?: string;
@@ -38,33 +48,39 @@ export function thumbnailPath (filename: string, relativePath: string): string {
   return `/server/files/gcodes/${`${folder}${relativePath}`.split('/').map(encodeURIComponent).join('/')}`
 }
 
-async function load (key: string, filename: string, read: PrinterRead) {
-  try {
-    const answer = await read(`/server/files/metadata?filename=${encodeURIComponent(filename)}`)
-    if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
-    const thumbnail = cardThumbnail((await answer.json())?.result?.thumbnails)
-    if (!thumbnail?.relative_path) {
-      Vue.set(jobPictures.urls, key, null)
-      return
-    }
-    const picture = await read(thumbnailPath(filename, thumbnail.relative_path))
-    if (!picture.ok) throw new Error(`HTTP ${picture.status}`)
-    Vue.set(jobPictures.urls, key, URL.createObjectURL(await picture.blob()))
-  } catch {
-    Vue.set(jobPictures.urls, key, null)
-  }
+async function pictureBytes (filename: string, read: PrinterRead): Promise<Blob | null> {
+  const answer = await read(`/server/files/metadata?filename=${encodeURIComponent(filename)}`)
+  if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
+  const thumbnail = cardThumbnail((await answer.json())?.result?.thumbnails)
+  if (!thumbnail?.relative_path) return null
+  const picture = await read(thumbnailPath(filename, thumbnail.relative_path))
+  if (!picture.ok) throw new Error(`HTTP ${picture.status}`)
+  return picture.blob()
+}
+
+async function load (printer: string, filename: string, read: PrinterRead) {
+  const blob = await pictureBytes(filename, read).catch(() => null)
+  // The printer has moved on to another file: nothing would show this one.
+  if (wanted.get(printer) !== filename) return
+  Vue.set(jobPictures.urls, `${printer}|${filename}`, blob ? URL.createObjectURL(blob) : null)
 }
 
 /**
  * The picture of `filename` on the printer `printer` (any key that names it,
  * such as its address), or null until it has been read. The first ask reads
- * it; the answer arrives through `jobPictures`, which is reactive.
+ * it; the answer arrives through `jobPictures`, which is reactive. Asking for
+ * another file on the same printer lets the earlier picture go.
  */
 export function jobPicture (printer: string, filename: string, read: PrinterRead): string | null {
   const key = `${printer}|${filename}`
+  const before = wanted.get(printer)
+  if (before !== filename) {
+    wanted.set(printer, filename)
+    if (before !== undefined) forget(`${printer}|${before}`)
+  }
   if (key in jobPictures.urls) return jobPictures.urls[key]
   if (!reading.has(key)) {
-    reading.set(key, load(key, filename, read).finally(() => reading.delete(key)))
+    reading.set(key, load(printer, filename, read).finally(() => reading.delete(key)))
   }
   return null
 }

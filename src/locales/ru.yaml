@@ -23,12 +23,6 @@ app:
     owner: "the owner"
     owner_only: "Only {owner} can rename or share it."
 
-  remote_access:
-    label: Удалённый доступ
-    reachable: На связи
-    unreachable: Сейчас нет связи
-    not_available: Недоступно
-    owner_share: Попросите владельца поделиться принтером.
   bedmesh:
     label:
       base: Базовый

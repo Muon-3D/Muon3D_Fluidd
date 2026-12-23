@@ -53,7 +53,7 @@ describe('the Bluetooth fallback banner (KAN-1396)', () => {
     useBluetoothFor(EID, fakePrinter().device)
     noteBluetoothFellBack(EID, 'The Bluetooth handshake timed out')
     const text = mount(BluetoothFallbackBanner, { stubs: { RouterLink: true } }).text()
-    expect(text).toContain("Bluetooth didn't connect, using Muon3D instead")
+    expect(text).toContain("Bluetooth didn't connect, using the cloud instead")
     expect(text).toContain('The Bluetooth handshake timed out')
   })
 
@@ -73,7 +73,7 @@ describe('the Bluetooth fallback banner (KAN-1396)', () => {
     const text = mount(BluetoothFallbackBanner, { stubs: { RouterLink: true } }).text()
     expect(text).toContain('Bluetooth dropped')
     expect(text).toContain('Choose how to connect')
-    expect(text).not.toContain('using Muon3D instead')
+    expect(text).not.toContain('using the cloud instead')
   })
 
   it('offers no cloud for a printer that is not on the account, and keeps Try Bluetooth again (KAN-3592)', () => {
@@ -385,7 +385,7 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     expect(connectCloud).not.toHaveBeenCalled()
   })
 
-  it('a relay session with the secure name reachable moves to the LAN exactly once, in place, never through Muon3D', async () => {
+  it('a relay session with the secure name reachable moves to the LAN exactly once, in place, never over the cloud', async () => {
     const { vm, connectCloud } = setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
     inPlace.mockImplementation(async () => {
       // What an in-place open does: the session is now on the printer's own name, no account printer is active.

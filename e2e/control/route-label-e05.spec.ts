@@ -35,7 +35,7 @@ async function openBluetoothSession (page: Page, phone: boolean) {
 test('Bluetooth session shows the Bluetooth icon and “Via Bluetooth”', async ({ page }, testInfo) => {
   const phone = testInfo.project.name.includes('phone')
   await openBluetoothSession(page, phone)
-  await expect(page.locator('body')).not.toContainText('Through Muon3D')
+  await expect(page.locator('body')).not.toContainText('Over the cloud')
   expect(await page.evaluate(() => (window as any).managedBle.label())).toBe('Via Bluetooth')
   if (phone) {
     // On phone, AppRail is not rendered and AppPageTitle suppresses its subtitle on overview;
@@ -55,7 +55,7 @@ test('Bluetooth session shows the Bluetooth icon and “Via Bluetooth”', async
   }
 })
 
-test('a dropped Bluetooth link reads "Bluetooth dropped", never "Through Muon3D"', async ({ page }, testInfo) => {
+test('a dropped Bluetooth link reads "Bluetooth dropped", never "Over the cloud"', async ({ page }, testInfo) => {
   const phone = testInfo.project.name.includes('phone')
   await openBluetoothSession(page, phone)
   await page.evaluate(async () => {
@@ -74,7 +74,7 @@ test('a dropped Bluetooth link reads "Bluetooth dropped", never "Through Muon3D"
   })).toBe(true)
   await page.evaluate(() => (window as any).managedBle.dropRoute())
   await expect.poll(() => page.evaluate(() => (window as any).managedBle.label())).toBe('Bluetooth dropped')
-  await expect(page.locator('body')).not.toContainText('Through Muon3D')
+  await expect(page.locator('body')).not.toContainText('Over the cloud')
   if (phone) {
     await expect(wifiPill(page)).toHaveText('Bluetooth dropped')
   } else {
@@ -86,17 +86,17 @@ test('a dropped Bluetooth link reads "Bluetooth dropped", never "Through Muon3D"
   }
 })
 
-test('no session shows “Not connected”, never “Through Muon3D”', async ({ page }, testInfo) => {
+test('no session shows “Not connected”, never “Over the cloud”', async ({ page }, testInfo) => {
   const phone = testInfo.project.name.includes('phone')
   await openBluetoothSession(page, phone)
   await page.evaluate(() => (window as any).managedBle.forgetBluetooth())
   await expect.poll(() => page.evaluate(() => (window as any).managedBle.label())).toBe('Not connected')
-  await expect(page.locator('body')).not.toContainText('Through Muon3D')
+  await expect(page.locator('body')).not.toContainText('Over the cloud')
   if (phone) {
     await expect(wifiPill(page)).toHaveText('Not connected')
   } else {
     await expect(rail(page)).toContainText('Not connected')
-    await expect(rail(page)).not.toContainText('Through Muon3D')
+    await expect(rail(page)).not.toContainText('Over the cloud')
     const icon = rail(page).getByTestId('route-icon')
     await expect(icon).toHaveAttribute('data-route-icon', 'cloud')
     await expect(icon).toHaveCSS('opacity', '0.5')
