@@ -81,10 +81,11 @@ test('with "Ask before an emergency stop" on, STOP under a hand-made panel sends
   await expect(page.getByTestId('confirm-ok')).toHaveCount(0)
 })
 
-for (const [name, opener, dialog, close] of [
-  ['Add a printer', 'add-printer', 'add-printer-sheet', '.sheet__close'],
-  ["Don't see your printer?", 'find-printer-link', 'find-printer', '[data-tid="find-close"]']
-]) {
+// The printers page has no Add button of its own (KAN-12443): the sheet opens from the find popup.
+for (const [name, openers, dialog, close] of [
+  ['Add a printer', ['find-printer-link', 'find-setup'], 'add-printer-sheet', '.sheet__close'],
+  ["Don't see your printer?", ['find-printer-link'], 'find-printer', '[data-tid="find-close"]']
+] as const) {
   test.describe(name, () => {
     test.use({ signedIn: true, serviceWorkers: 'block' })
 
@@ -92,7 +93,7 @@ for (const [name, opener, dialog, close] of [
       await page.goto('/')
       await ready(page)
       await expect(page.getByTestId('estop')).toHaveCount(0)
-      await page.getByTestId(opener).first().click()
+      for (const opener of openers) await page.getByTestId(opener).first().click()
       const shown = page.getByTestId(dialog)
       await expect(shown).toBeVisible()
       const button = page.locator(close)
