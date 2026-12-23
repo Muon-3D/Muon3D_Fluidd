@@ -11,8 +11,13 @@ const overSession = () => isWebTransportApiUrl(Vue.$httpClient?.defaults?.baseUR
  * the socket. Answered in the HTTP shape, so no caller can tell.
  */
 async function socketDatabase<T> (method: string, params: Record<string, unknown>) {
-  const result = await Vue.$socket?.emit(method, { params })
-  if (result === undefined) throw new Error(`${method} did not succeed`)
+  let refused: { code?: number, message?: string } | undefined
+  const result = await Vue.$socket?.emit(method, { params, onError: error => { refused = error } })
+  if (result === undefined) {
+    const failure = new Error(refused?.message ?? `${method} did not succeed`)
+    // As the HTTP client would throw it: a caller reads an absent key from the status and the printer's words.
+    throw refused ? Object.assign(failure, { response: { status: refused.code, data: { error: refused } } }) : failure
+  }
   return { data: { result: result as { namespace: string, key: string, value: T } } } as AxiosResponse<{ result: { namespace: string, key: string, value: T } }>
 }
 

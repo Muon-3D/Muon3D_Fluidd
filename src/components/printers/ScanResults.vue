@@ -58,6 +58,14 @@
       Found over Bluetooth: {{ state.heard.display || state.heard.localName }}
     </p>
     <p
+      v-if="state.lanWhy"
+      class="scan__note"
+      role="status"
+      data-tid="scan-lan-why"
+    >
+      {{ state.lanWhy }}
+    </p>
+    <p
       v-if="state.cloud === 'skipped' && state.cloudWhy"
       class="scan__note"
       data-tid="scan-cloud-skipped"

@@ -283,3 +283,35 @@ describe('a printer that stops answering (KAN-12810)', () => {
     expect(closed).not.toHaveBeenCalled()
   })
 })
+
+describe('a link that flaps', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('waits longer each time, until a session has lived 30 s', async () => {
+    vi.useFakeTimers()
+    let dials = 0
+    let current!: { closed: boolean }
+    const dial = async () => {
+      dials += 1
+      const relay = Object.assign(fakeRelay(), { closed: false })
+      current = relay
+      return relay
+    }
+    const waits: number[] = []
+    const t = await connect(dial, ['192.168.1.20'], { backoffMs: (n: number) => { waits.push(n); return 0 } })
+    const flap = async (after: number) => {
+      await vi.advanceTimersByTimeAsync(after)
+      current.closed = true
+      await t.fetch('/server/info')
+    }
+    await flap(1_000)
+    await flap(1_000)
+    await flap(1_000)
+    expect(waits).toEqual([1, 2, 3])
+    await flap(31_000)
+    expect(waits).toEqual([1, 2, 3])
+    await flap(1_000)
+    expect(waits).toEqual([1, 2, 3, 1])
+    expect(dials).toBe(6)
+  })
+})

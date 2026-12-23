@@ -16,10 +16,12 @@
  * Every part has a time limit and a failure in one never stops the others. The state is passed in so a
  * test can read it; the page passes a Vue observable.
  */
+import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
+import { WT_ASK_MS } from '@/services/managed-transport/webTransport'
 import { secureNameOf } from '@/services/secure-origin/hosted'
 import type { CloudNearbyPrinter } from '@/services/muon-cloud/discovery'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
-import { CLOUD_ACCOUNT, CLOUD_NEARBY, OFFLINE_WHY, SCAN_TIMEOUT_MS, newScanState, type ScanAccountPrinter, type ScanState } from './text'
+import { CLOUD_ACCOUNT, CLOUD_NEARBY, OFFLINE_WHY, SCAN_TIMEOUT_MS, newScanState, LAN_BLOCKED_WHY, LAN_UNANSWERED_WHY, type ScanAccountPrinter, type ScanState } from './text'
 
 export * from './text'
 
@@ -35,6 +37,8 @@ export interface ScanDeps {
    * where this browser has none.
    */
   reachLan?: (printer: CloudNearbyPrinter) => Promise<boolean>;
+  /** The browser's local network permission, which `reachLan` may raise the question for. */
+  permission?: () => Promise<string>;
   /** Opens the Bluetooth chooser; null when this browser cannot. Must be called from the click. */
   bluetooth: (() => Promise<NearbyPrinter | null>) | null;
   /** Why Bluetooth cannot be used here, when `bluetooth` is null. */
@@ -90,12 +94,23 @@ async function scanCloud (deps: ScanDeps, st: ScanState) {
   }))
   // The secure way without a name (KAN-9628), for one the name did not reach: it has none, or this network hides it.
   if (deps.reachLan) {
-    await Promise.all(beside.filter(p => !reached.has(p.printerId.toLowerCase())).map(async p => {
-      if (!await limited(deps.reachLan!(p), ms).catch(() => false) || reached.has(p.printerId.toLowerCase())) return
+    const rest = beside.filter(p => !reached.has(p.printerId.toLowerCase()))
+    // KAN-12812: the question is explained before the dial raises it, and then waited for.
+    const asking = rest.some(p => p.wt) && (await deps.permission?.()) === 'prompt'
+    if (asking) {
+      st.lanWhy = LNA_PREPROMPT
+      await new Promise(resolve => setTimeout(resolve, 0))
+    }
+    await Promise.all(rest.map(async p => {
+      if (!await limited(deps.reachLan!(p), asking ? ms + WT_ASK_MS : ms).catch(() => false) || reached.has(p.printerId.toLowerCase())) return
       reached.add(p.printerId.toLowerCase())
       const secureName = secureNameOf({ secure_name: p.secureName })
       st.secure.push({ id: p.printerId, name: p.name, secureName, url: secureName ? `https://${secureName}/` : '' })
     }))
+    if (asking) {
+      const after = await deps.permission!()
+      st.lanWhy = after === 'denied' ? LAN_BLOCKED_WHY : after === 'prompt' ? LAN_UNANSWERED_WHY : null
+    }
   }
   st.secure.sort((a, b) => a.name.localeCompare(b.name))
 

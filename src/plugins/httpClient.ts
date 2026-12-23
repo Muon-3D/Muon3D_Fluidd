@@ -134,6 +134,12 @@ const createHttpClient = (store: Store<RootState>) => {
     // The USB routes answer in the page itself (a stick that is gone, no space...).
     const quiet = quietErrorRequests.includes(url) || url.startsWith('/server/muon/usb/')
 
+    // A download the person asked for is not a background read: refused, it is said (its body may not be readable).
+    if (error.response.status === 403 && isTransportApiUrl(store.state.config.apiUrl) && url.startsWith('/server/files/') && error.config?.onDownloadProgress) {
+      EventBus.$emit("This printer didn't allow that download over this connection.", { type: 'error' })
+      return Promise.reject(error)
+    }
+
     // A cloud printer's gateway refuses what a remote session may never
     // reach (Moonraker's users, the Aux API, updates). A read refused that
     // way is expected, and the page shows the feature as unavailable; a

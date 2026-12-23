@@ -7,6 +7,7 @@
  * No sign-in goes anywhere new. The address Control has open gets what its own HTTP client already sends there; any other
  * address gets a bare request, which the printer takes from someone nearby (LAN_GATE_CONTRACT section 11) or refuses.
  */
+import { wtStopUrl } from '@/services/muon-cloud/wt'
 import store from '@/store'
 import router from '@/router'
 import { httpClientActions } from '@/api/httpClientActions'
@@ -97,14 +98,17 @@ function overHeldLan (id: string): Send {
   }
 }
 
-/** A WebTransport session of its own on this network: the held one may be dead, or the printer not open yet. */
-function overNewLan (id: string): Send {
+/**
+ * A WebTransport session of its own on this network: the held one may be dead, or the printer not open yet. With
+ * `urlFor`, on the stop's own path (KAN-12853).
+ */
+function overNewLan (id: string, urlFor?: typeof wtStopUrl): Send {
   return async signal => {
     const target = wtTargetById(id)
     // A stop raises no browser question: the other ways go at once all the same.
     if (!target || ['prompt', 'denied'].includes(await localNetworkPermission())) return 'lost'
     // Nothing is proved before the stop: the session itself checks which printer answered.
-    const session = await dialLanPrinter(id, target, realWtDeps, { probe: false })
+    const session = await dialLanPrinter(id, target, realWtDeps, { probe: false, urlFor })
     if (!session) return 'lost'
     const hangUp = () => session.close()
     try {
@@ -229,7 +233,8 @@ export const stopRoutes: StopRoutes = {
     const id = cloudState.printers.find(p => p.id.toLowerCase() === target.id!.toLowerCase())?.id ?? target.id
     ways.push({ send: overHeld(id) })
     if (heldLanSession(id)) ways.push({ send: overHeldLan(id) })
-    if (offersLan(id)) ways.push({ send: overNewLan(id) })
+    // Both paths at once: a printer that has no stop path, or no place left on it, loses no time (KAN-12853).
+    if (offersLan(id)) ways.push({ send: overNewLan(id, wtStopUrl) }, { send: overNewLan(id) })
     if (cloudRouteOpen(id)) ways.push({ send: overMuon3d(id) })
     if (backgroundBluetoothFor(id) && !wantsBluetoothFor(id)) ways.push({ send: overBackgroundBluetooth(id) })
     for (const apiUrl of otherAddresses(target, id)) ways.push({ send: atOtherAddress(id, apiUrl) })

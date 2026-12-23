@@ -6,7 +6,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { bluetoothWhy } from '@/services/muon-ble/unavailable'
 import { probeSecureApi } from '@/services/muon-cloud/connect-in-place'
-import { refreshCloudNearby } from '@/services/muon-cloud/discovery'
+import { localNetworkPermission, refreshCloudNearby } from '@/services/muon-cloud/discovery'
 import { parseWt } from '@/services/muon-cloud/wt'
 import { dialLanPrinter, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { runScan, type ScanDeps } from './scan'
@@ -47,11 +47,12 @@ export function liveScanDeps (): ScanDeps {
         if (!target) return false
         // The shared list, which the open that follows reads the hashes from.
         await refreshCloudNearby()
-        const session = await dialLanPrinter(printer.printerId, target)
+        const session = await dialLanPrinter(printer.printerId, target, undefined, { asks: true })
         session?.close()
         return !!session
       }
       : undefined,
+    permission: localNetworkPermission,
     bluetooth: canBluetooth ? () => lookNearby() : null,
     bluetoothUnavailable: bluetoothWhy()?.text ?? null,
     pageHost: location.hostname
