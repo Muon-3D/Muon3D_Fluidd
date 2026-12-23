@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import AppRail from '../AppRail.vue'
 import { sectionOf } from '@/router/printerSections'
+import { forgetWifiCurrent, setWifiCurrent } from '@/services/wifi/current'
 
 // The route line at the foot of the rail says what the connection is now.
 const open = vi.hoisted(() => ({ slug: 'hazel-1234' }))
@@ -9,6 +10,7 @@ const open = vi.hoisted(() => ({ slug: 'hazel-1234' }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/printer-pages', () => ({
   activeSlug: () => open.slug,
+  isActiveSlug: (slug: string) => slug === open.slug,
   isForeignSlug: () => false,
   knownPrinters: () => []
 }))
@@ -48,12 +50,14 @@ function rail (socketUp: boolean, page: string) {
 const line = (wrapper: ReturnType<typeof rail>) => wrapper.find('.app-rail__route-name').text()
 const icon = (wrapper: ReturnType<typeof rail>) => wrapper.find('[data-tid="route-icon"]')
 
-afterEach(() => { open.slug = 'hazel-1234' })
+afterEach(() => { open.slug = 'hazel-1234'; forgetWifiCurrent() })
 
-describe('the rail route line follows the live connection (KAN-12955)', () => {
+describe('the rail route line follows the live connection (KAN-12955, KAN-12805)', () => {
   it('says Connected locally while the socket to the open printer is up', () => {
+    setWifiCurrent('Workshop')
     const wrapper = rail(true, 'hazel-1234')
     expect(line(wrapper)).toBe('Connected locally')
+    expect(wrapper.text()).toContain('Workshop')
     expect(icon(wrapper).classes()).not.toContain('app-rail__route-icon--dim')
   })
 
@@ -61,5 +65,19 @@ describe('the rail route line follows the live connection (KAN-12955)', () => {
     const wrapper = rail(false, 'hazel-1234')
     expect(line(wrapper)).toBe('Not connected')
     expect(icon(wrapper).classes()).toContain('app-rail__route-icon--dim')
+  })
+
+  it('never says Connected on the page of a printer this browser is not on, even with a live socket to the last one', () => {
+    setWifiCurrent('Workshop')
+    const wrapper = rail(true, 'maple-9999')
+    expect(wrapper.text()).not.toContain('Connected')
+    expect(wrapper.text()).not.toContain('Workshop')
+    expect(line(wrapper)).toBe('Not connected')
+    expect(icon(wrapper).classes()).toContain('app-rail__route-icon--dim')
+  })
+
+  it('does not call it connected when no printer is open at all', () => {
+    open.slug = ''
+    expect(line(rail(true, 'maple-9999'))).toBe('Not connected')
   })
 })

@@ -11,4 +11,9 @@ describe('the page header route tooltip follows the live connection (KAN-12955)'
     expect(header.subtitleRouteLabel.get.call({ shownRoute, socketConnected: true, $store: store })).toBe('Connected locally')
     expect(header.subtitleRouteLabel.get.call({ shownRoute, socketConnected: false, $store: store })).toBe('Not connected')
   })
+
+  it('says Not connected on the page of a printer that is not the open one, whatever the last socket says', () => {
+    const context = { shownRoute, socketConnected: true, $store: store, onOtherPrinter: true }
+    expect(header.subtitleRouteLabel.get.call(context)).toBe('Not connected')
+  })
 })

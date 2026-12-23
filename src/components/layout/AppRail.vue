@@ -199,6 +199,8 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin, RouteLiveM
   get wifiLine (): RailWifiLine | null {
     // Reading both fields makes the line follow the shared poll.
     const { ssid, known } = wifiCurrentState
+    // Another printer's network, or the last answer of one that has dropped, is not this printer's to show under "Not connected".
+    if (this.routeIconDim) return null
     return railWifiLine(this.remote, { ssid, known })
   }
 
