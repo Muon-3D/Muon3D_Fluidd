@@ -89,6 +89,16 @@ export const answersWithin = async (apiUrl: string, timeout: number): Promise<bo
 }
 
 /**
+ * The page says another printer answers at the saved address, in the words Control already uses for it (KAN-9809). It is
+ * loaded on its own so the start does not wait for it, and so this file does not import the open itself.
+ */
+export const saySomeoneElseAnswers = (label: string, wanted: string, address: string, foundId: string, foundName: string | null): void => {
+  import('./services/muon-cloud/activate')
+    .then(m => m.noteDifferentPrinter(label, wanted, new URL(address).hostname, foundId, foundName))
+    .catch(() => {})
+}
+
+/**
  * The printer to start on, given the one used last. A printer's own page
  * whose last printer is somewhere else, such as an address from another
  * network, used to wait for the operating system's connection timeout
@@ -101,11 +111,29 @@ export const startingPrinter = async (
   active: InstanceConfig,
   own: string | null,
   answers: (apiUrl: string, timeout: number) => Promise<boolean> = answersWithin,
-  identify: typeof verifyLocalIdentity = verifyLocalIdentity
+  identify: typeof verifyLocalIdentity = verifyLocalIdentity,
+  say: typeof saySomeoneElseAnswers = saySomeoneElseAnswers
 ): Promise<InstanceConfig | ApiConfig> => {
   if (!own || isTransportApiUrl(active.apiUrl)) return active
   const ownApi = Vue.$filters.getApiUrls(own)
-  if (ownApi.apiUrl.replace(/\/+$/, '') === active.apiUrl.replace(/\/+$/, '')) return active
+  if (ownApi.apiUrl.replace(/\/+$/, '') === active.apiUrl.replace(/\/+$/, '')) {
+    // KAN-9815: the saved address is the page's own, yet another printer may hold it by now. One short read of who
+    // answers, with the same 3 s limit as below; no answer, or an entry with no id, starts as it always did.
+    if (!active.endpointId) return active
+    const who = await identify(active.apiUrl, [active.endpointId], SAVED_PRINTER_ANSWER_MS)
+    if (who.verdict !== 'mismatch') return active
+    // Start on the printer that really answers, never under the saved name. It is not saved by this start.
+    const found: InstanceConfig = {
+      ...ownApi,
+      name: who.foundName ?? '',
+      active: true,
+      temporary: true,
+      endpointId: who.foundId
+    }
+    localSession.instance = { ...found }
+    say(active.name || 'the printer', active.endpointId, ownApi.apiUrl, who.foundId, who.foundName)
+    return found
+  }
   const [lastAnswers, ownAnswers] = await Promise.all([
     answers(active.apiUrl, SAVED_PRINTER_ANSWER_MS),
     answers(ownApi.apiUrl, SAVED_PRINTER_ANSWER_MS)
