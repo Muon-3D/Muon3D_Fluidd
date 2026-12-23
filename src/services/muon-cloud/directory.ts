@@ -642,15 +642,15 @@ export function cloudDetail (online: boolean, s: PrinterStatus | undefined, last
 
 /**
  * Saved entries to bring up to date from what the search found: record the
- * EndpointId a saved printer published, and follow a printer saved at an IP
- * address to its new one. A printer saved by name keeps its name: mDNS follows
- * it already. The entry Fluidd is connected through is left alone.
+ * EndpointId a saved printer published, and its `.local` name. Only an answer
+ * at the saved address counts: an entry never follows to a new address
+ * from here (KAN-11383). The entry Fluidd is connected through is left alone.
  */
 /**
  * What to change about saved printers, given what the search found: the
- * EndpointId they lacked, their `.local` name, and the address they answer at
- * now. `blocked` says this page may not reach IPv4 addresses, so a printer
- * saved by IP moves to the `.local` name it answered at.
+ * EndpointId they lacked and their `.local` name. `blocked` says this page may
+ * not reach IPv4 addresses, so a printer saved by IP that answers there moves to
+ * the `.local` name it answered at.
  */
 export function savedUpdates (saved: InstanceConfig[], found: LanPrinter[], blocked = false): Array<{ apiUrl: string, changes: Partial<InstanceConfig>, sameAs: string }> {
   const updates: Array<{ apiUrl: string, changes: Partial<InstanceConfig>, sameAs: string }> = []
@@ -667,12 +667,8 @@ export function savedUpdates (saved: InstanceConfig[], found: LanPrinter[], bloc
     if (lan.mdnsHost && s.mdnsHost !== lan.mdnsHost) changes.mdnsHost = lan.mdnsHost
     const host = hostOf(s.apiUrl)
     const savedByIp = /^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(host)
-    const ipNow = lanAddresses(lan).find(a => /^\d{1,3}(\.\d{1,3}){3}$/.test(a))
     const nameNow = lanAddresses(lan).find(a => a.endsWith('.local'))
-    if (savedByIp && ipNow && !lanAddresses(lan).includes(host)) {
-      changes.apiUrl = `http://${ipNow}`
-      changes.socketUrl = `ws://${ipNow}/websocket`
-    } else if (savedByIp && blocked && nameNow) {
+    if (savedByIp && blocked && nameNow) {
       changes.apiUrl = `http://${nameNow}`
       changes.socketUrl = `ws://${nameNow}/websocket`
     }
