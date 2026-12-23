@@ -196,6 +196,7 @@ import { bluetoothLinkUp } from '@/services/muon-ble/link'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
 import { namesakeKeyFor, openChosen, openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
 import { watchPresence } from '@/services/muon-cloud/presence-watch'
+import { discoveryState, refreshCloudNearby } from '@/services/muon-cloud/discovery'
 
 /**
  * Shown on a printer's page while Fluidd is on another printer: opening the
@@ -222,6 +223,8 @@ export default class PrinterOpening extends Vue {
   /** The service's list of this network is read again while this page is open (bounded: presence-watch.ts), so a printer that appears is seen. */
   created () {
     this.stopPresence = watchPresence()
+    // Read once now, not at the first refresh: a printer with this name may be listed already.
+    if (!discoveryState.cloudChecked) refreshCloudNearby().catch(() => {})
   }
 
   beforeDestroy () {

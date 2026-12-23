@@ -60,7 +60,7 @@ describe('the same name with another identity (b)', () => {
   it('is never joined: the saved card says so, and the new printer is its own card that says it is new', () => {
     const d = dir([saved()], { cloudNearby: [beside(NEW, 'Maple')] })
     expect(d.local).toHaveLength(1)
-    expect(d.local[0]).toMatchObject({ endpointId: OLD, health: 'offline', detail: 'Not on this network. A printer with the same name and a new identity is.' })
+    expect(d.local[0]).toMatchObject({ endpointId: OLD, health: 'offline', detail: 'Not here. Same name, new identity.' })
     expect(d.local[0].namesakes?.map(p => p.printerId)).toEqual([NEW])
     expect(d.found).toHaveLength(1)
     expect(d.found[0]).toMatchObject({ endpointId: NEW, detail: expect.stringContaining('new identity'), namesakeOf: { only: true } })
@@ -75,7 +75,7 @@ describe('the same name with another identity (b)', () => {
   it('two nearby printers with the name: none is guessed', () => {
     const d = dir([saved()], { cloudNearby: [beside(NEW, 'Maple'), beside(THIRD, 'Maple', null)] })
     expect(d.local[0].namesakes).toHaveLength(2)
-    expect(d.local[0].detail).toBe('Not on this network. More than one printer here has the same name.')
+    expect(d.local[0].detail).toBe('Not here. Several share its name.')
     expect(d.found.map(e => e.namesakeOf?.only)).toEqual([false, false])
   })
 

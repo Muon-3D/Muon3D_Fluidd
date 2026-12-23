@@ -685,6 +685,8 @@ export function namesakeKeyFor (slug: string): string {
  * Several: none is guessed, the person picks. Nothing is joined, saved or removed by this.
  */
 async function holdForNamesake (slug: string, instance: InstanceConfig, namesakes: CloudNearbyPrinter[], clicked: boolean): Promise<boolean> {
+  // An open of the saved printer that is still waiting must not write over what this says.
+  noteOpenStarted()
   // The one the person chose in this tab, if it is still here; else the only one; with several, none.
   const chosenOne = namesakes.find(p => p.printerId === chosen.get(slug))
   const picked = chosenOne ?? (namesakes.length === 1 ? namesakes[0] : undefined)

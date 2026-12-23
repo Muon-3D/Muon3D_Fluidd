@@ -58,7 +58,7 @@ test('the printers page: the saved printer says it is not here and the new one s
   await start(page, [row(NEW, 'Maple')])
   await page.goto(`${HOSTED}/`)
   await ready(page)
-  const saved = page.getByText('A printer with the same name and a new identity is.')
+  const saved = page.getByText('Not here. Same name, new identity.')
   await expect(saved).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('new identity', { exact: false }).first()).toBeVisible()
   const hrefs = await page.locator('a[href^="/"]').evaluateAll(links => links.map(l => l.getAttribute('href')))

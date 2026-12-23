@@ -509,8 +509,8 @@ export function printerDirectory (input: DirectorySources): Directory {
       namesakes = namesakesOf(s, src.cloudNearby, takenIds)
       if (namesakes.length && !src.searching) {
         detail = namesakes.length === 1
-          ? 'Not on this network. A printer with the same name and a new identity is.'
-          : 'Not on this network. More than one printer here has the same name.'
+          ? 'Not here. Same name, new identity.'
+          : 'Not here. Several share its name.'
       }
     }
     if (active !== 'cloud') ({ health, detail } = settled(health, detail, lan, besideBrowser(endpointId)))

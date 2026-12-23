@@ -123,8 +123,13 @@ describe('the saved printer is not here, and one with its name and a new identit
 
 describe('a reload', () => {
   it('reopens the printer that was open under the address, told apart by its id, not the saved one with the same slug', async () => {
-    rememberOpenedAs(SLUG, NEW)
-    await expect(openPrinterAt(SLUG)).resolves.toBe(true)
+    // Another saved printer than the tests above: nothing was chosen for it in this tab.
+    const slug = 'cedar-0c0c'
+    router.currentRoute.params.printer = slug
+    store.state.config.instances = [{ name: 'Cedar · 0C0C', apiUrl: 'http://192.168.2.6', socketUrl: 'ws://192.168.2.6/websocket', active: false, endpointId: OLD }]
+    discoveryState.cloud = [row(NEW, 'Cedar')]
+    rememberOpenedAs(slug, NEW)
+    await expect(openPrinterAt(slug)).resolves.toBe(true)
     expect(asked()).toEqual([NEW])
     expect(openers.activateLocalPrinter).not.toHaveBeenCalled()
     expect(printerPagesState.notOpened).toBeNull()
