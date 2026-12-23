@@ -307,7 +307,8 @@ export default defineComponent({
     }
 
     function signIn () {
-      vm.$router.push({ path: '/signin', query: { reset: 'done' } })
+      leaveDoneNotice('Password changed. Sign in with your new password.')
+      vm.$router.push('/signin')
     }
 
     return {

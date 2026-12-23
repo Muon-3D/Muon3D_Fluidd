@@ -483,9 +483,7 @@ export default defineComponent({
     const notice = ref<Notice | null>(initialScreen === 'choose'
       ? (query.verify === '1'
           ? { text: 'Sign in to finish verifying your email.', variant: 'info' }
-          : query.reset === 'done'
-            ? { text: 'Password changed. Sign in with your new password.', variant: 'info' }
-            : takeDoneNotice() ?? queryNotice(query.error, query.provider))
+          : takeDoneNotice() ?? queryNotice(query.error, query.provider))
       : null)
     const challenge = ref<Challenge | null>(null)
     const linkRequest = ref<LinkRequest | null>(null)

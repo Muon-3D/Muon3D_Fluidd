@@ -3,8 +3,11 @@ import { providerIds, providerNames } from './providers'
 export type Notice = { text: string, variant: 'danger' | 'warning' | 'info' }
 
 // In this tab's storage, not in the address: a link from somebody else can't make sign-in say that something was changed.
-// `signInAfter` (account-api.ts) writes this key; importing it from there would load the account pages' code here.
 const DONE_KEY = 'muon3d.account.done'
+
+export function leaveDoneNotice (text: string) {
+  try { sessionStorage.setItem(DONE_KEY, text) } catch { /* Sign-in then says nothing extra. */ }
+}
 
 /** On /signin: what the person just changed, when the change signed them out (`signInAfter`). Said once. */
 export function takeDoneNotice (): Notice | null {

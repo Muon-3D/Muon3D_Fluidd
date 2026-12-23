@@ -247,5 +247,7 @@ it('an older link that a newer mail replaced points to the latest mail', async (
   await press(wrapper)
   await flush()
   expect(wrapper.find('[data-tid="verify-email-newer"]').text()).toBe('We sent a newer link. Open the latest mail.')
+  // Without the sign-up session there is still a way to a new link.
+  expect(wrapper.text()).toContain('Sign in to get a new one')
   wrapper.destroy()
 })

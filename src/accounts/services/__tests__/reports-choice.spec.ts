@@ -45,3 +45,20 @@ it('a choice made on another device counts here once the account has loaded', as
   leavePage()
   expect(reports()).toBe(0)
 })
+
+it('a slow answer from before the switch does not turn the reports on again', async () => {
+  let late: (response: Response) => void = () => {}
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    sent.push(url)
+    return init?.method === 'PUT'
+      ? Promise.resolve(new Response(JSON.stringify({ auto_reports: false })))
+      : new Promise<Response>(resolve => { late = resolve })
+  }))
+  const slow = accountsApi.preferences()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  await accountsApi.setPreferences({ auto_reports: false })
+  late(new Response(JSON.stringify({ auto_reports: true })))
+  await slow
+  leavePage()
+  expect(reports()).toBe(0)
+})

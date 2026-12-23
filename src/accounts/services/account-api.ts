@@ -8,6 +8,7 @@
  * disabled state cleanly.
  */
 import { ApiOffline, ApiProblem, apiFetch, clearTokensNow, mayTripToSignIn } from './api'
+import { leaveDoneNotice } from './notices'
 
 export { ApiOffline, ApiProblem }
 
@@ -294,7 +295,7 @@ export function signInAfter (done: DoneKind, go: (url: string) => void = url => 
 
 /** The second half, for a page that dropped the tokens when the session ended and still had something to show. */
 export function goToSignInAfter (done: DoneKind, go: (url: string) => void = url => window.location.assign(url)) {
-  try { window.sessionStorage.setItem('muon3d.account.done', doneTexts[done]) } catch { /* Sign-in then says nothing extra. */ }
+  leaveDoneNotice(doneTexts[done])
   go(`/signin?return=${encodeURIComponent(done === 'deletion' ? '/account' : window.location.pathname)}`)
 }
 
@@ -345,8 +346,10 @@ export function normalizeMe (raw: AccountMe): AccountMe {
 }
 
 /** This page's own speed and error reports (`vitals.ts`) follow the account's "Crash and failure reports" switch. */
-function keepReportsChoice (prefs: AccountPreferences): AccountPreferences {
-  if (typeof prefs.auto_reports === 'boolean') {
+let choiceSaves = 0
+function keepReportsChoice (prefs: AccountPreferences, saves = choiceSaves): AccountPreferences {
+  // A slow answer from before a save must not bring the old choice back.
+  if (saves === choiceSaves && typeof prefs.auto_reports === 'boolean') {
     try {
       window.localStorage.setItem('muon3d.reports', prefs.auto_reports ? 'on' : 'off')
     } catch { /* No storage: `vitals.ts` can't read a choice either. */ }
@@ -444,12 +447,16 @@ export const accountsApi = {
     req<{ ok: boolean, client_id: string, sessions_ended: number }>('DELETE', `/v1/me/connected-apps/${encodeURIComponent(clientId)}`),
 
   preferences: async () => {
+    const saves = choiceSaves
     const raw = await optionalReq<AccountPreferences | { preferences: AccountPreferences }>('GET', '/v1/me/preferences')
     if (!raw) return null
-    return keepReportsChoice('preferences' in raw ? raw.preferences : raw)
+    return keepReportsChoice('preferences' in raw ? raw.preferences : raw, saves)
   },
   setPreferences: async (patch: Partial<AccountPreferences>) => {
+    choiceSaves++
     const raw = await req<AccountPreferences | { preferences: AccountPreferences }>('PUT', '/v1/me/preferences', patch)
+    // Again: a read that began while this was on its way may carry the old choice too.
+    choiceSaves++
     return keepReportsChoice('preferences' in raw ? raw.preferences : raw)
   },
 
