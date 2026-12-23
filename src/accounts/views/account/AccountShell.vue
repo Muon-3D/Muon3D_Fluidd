@@ -223,7 +223,8 @@
               class="acct-span-12"
               :code="errorCode"
               :request-id="errorRequestId"
-              @retry="state.retry()"
+              v-bind="signedOut ? { title: 'You are signed out.', unaffected: 'Your printers keep working. Sign in to see your account.', action: 'Sign in' } : {}"
+              @retry="signedOut ? signIn() : state.retry()"
             />
             <router-view v-else />
           </div>
@@ -250,7 +251,7 @@ import { useRoute } from 'vue-router/composables'
 import { applyTheme, readTheme, type ThemeMode } from '../../theme'
 import { CONTROL_URL, HELP_URL } from '../../services/links'
 import { signOut } from '../../services/session'
-import { accountsApi, ApiProblem } from '../../services/account-api'
+import { accountsApi, ApiProblem, isUnauthorized } from '../../services/account-api'
 import { fullDateText, initialsOf } from '../../services/account-models'
 import AButton from '../../ui/AButton.vue'
 import AErrorCard from '../../ui/AErrorCard.vue'
@@ -297,6 +298,12 @@ export default defineComponent({
       return err instanceof ApiProblem ? err.code : ''
     })
 
+    const signedOut = computed(() => isUnauthorized(state.firstLoadError.value))
+
+    function signIn () {
+      window.location.assign(`/signin?return=${encodeURIComponent(window.location.pathname)}`)
+    }
+
     const errorRequestId = computed(() => {
       const err = state.firstLoadError.value
       return err instanceof ApiProblem ? (err.request_id || '') : ''
@@ -334,8 +341,9 @@ export default defineComponent({
       cancellingDeletion.value = true
       try {
         await accountsApi.cancelDeletion()
-        showToast({ kind: 'success', text: 'Account deletion cancelled.' })
-        await state.refreshMe()
+        showToast({ kind: 'success', text: 'Your account is kept.' })
+        // Everything on the page was refused while the account waited to be deleted: load it all again.
+        state.retry()
       } catch (err) {
         const msg = err instanceof ApiProblem ? (err.title || err.detail) : "We couldn't cancel deletion. Try again."
         showToast({ kind: 'error', text: msg })
@@ -353,6 +361,8 @@ export default defineComponent({
       updateTitle()
       state.refreshMe()
       state.refreshPrinters()
+      // Reads the reports switch, so that a choice made on another device counts in this browser too.
+      accountsApi.preferences().catch(() => { /* The page works without it. */ })
     })
 
     onBeforeUnmount(() => {
@@ -386,6 +396,8 @@ export default defineComponent({
       cancellingDeletion,
       errorCode,
       errorRequestId,
+      signedOut,
+      signIn,
       isCurrent,
       onThemeChange,
       onSignOut,

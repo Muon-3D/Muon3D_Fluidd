@@ -77,6 +77,13 @@
         />
         <span>{{ signedMm(scale.max) }} mm</span>
       </div>
+
+      <p
+        v-if="large && !run"
+        class="mmap__note"
+      >
+        Tilt taken out: the printer follows it. These are the plate's high and low spots.
+      </p>
     </div>
 
     <div
@@ -140,7 +147,8 @@ export default class MeshMap extends Mixins(MaintenanceMixin) {
 
   /** Rows by Y ascending: the mesh being measured, else the last one. */
   get grid (): Array<Array<number | null>> {
-    const grid = this.run ? (this.run.points.length ? this.run.grid : []) : this.mesh
+    // While measuring there's no whole plate to fit a plane to: the heights as they arrive.
+    const grid = this.run ? (this.run.points.length ? this.run.grid : []) : this.warp
     return grid.map(row => row.map(value => typeof value === 'number' && Number.isFinite(value) ? value : null))
   }
 
@@ -264,6 +272,12 @@ export default class MeshMap extends Mixins(MaintenanceMixin) {
     color: var(--m3d-text-muted);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
+  }
+
+  .mmap__note {
+    margin: 0;
+    color: var(--m3d-text-muted);
+    font-size: 12px;
   }
 
   .mmap__scale-bar {

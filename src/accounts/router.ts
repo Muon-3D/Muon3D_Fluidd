@@ -85,18 +85,18 @@ const routes: RouteConfig[] = [
     path: '/account',
     component: () => import('./views/account/AccountShell.vue'),
     children: [
-      { path: '', name: 'AccountOverview', component: () => import('./views/account/AccountOverviewPage.vue') },
-      { path: 'profile', name: 'AccountProfile', component: () => import('./views/account/AccountProfilePage.vue') },
-      { path: 'security', name: 'AccountSecurity', component: () => import('./views/account/AccountSecurityPage.vue') },
-      { path: 'sessions', name: 'AccountSessions', component: () => import('./views/account/AccountSessionsPage.vue') },
+      { path: '', component: () => import('./views/account/AccountOverviewPage.vue') },
+      { path: 'profile', component: () => import('./views/account/AccountProfilePage.vue') },
+      { path: 'security', component: () => import('./views/account/AccountSecurityPage.vue') },
+      { path: 'sessions', component: () => import('./views/account/AccountSessionsPage.vue') },
       { path: 'devices', redirect: '/account/sessions' },
-      { path: 'apps', name: 'AccountApps', component: () => import('./views/account/AccountAppsPage.vue') },
-      { path: 'tokens', name: 'AccountTokens', component: () => import('./views/account/AccountTokensPage.vue') },
-      { path: 'printers', name: 'AccountPrinters', component: () => import('./views/account/AccountPrintersPage.vue') },
-      { path: 'privacy', name: 'AccountPrivacy', component: () => import('./views/account/AccountPrivacyPage.vue') },
+      { path: 'apps', component: () => import('./views/account/AccountAppsPage.vue') },
+      { path: 'tokens', component: () => import('./views/account/AccountTokensPage.vue') },
+      { path: 'printers', component: () => import('./views/account/AccountPrintersPage.vue') },
+      { path: 'privacy', component: () => import('./views/account/AccountPrivacyPage.vue') },
       { path: 'data', redirect: '/account/privacy' },
       { path: 'delete', redirect: '/account/privacy#delete' },
-      { path: 'notifications', name: 'AccountNotifications', component: () => import('./views/account/AccountNotificationsPage.vue') }
+      { path: 'notifications', component: () => import('./views/account/AccountNotificationsPage.vue') }
     ]
   },
   { path: '/confirm', name: 'Confirm', component: () => import('./views/Confirm.vue') },

@@ -9,6 +9,7 @@ import type {
 } from './types'
 import type { RootState } from '../types'
 import { transformMesh } from '@/util/transform-mesh'
+import { levelMesh } from '@/services/maintenance/mesh-level'
 
 export const getters: GetterTree<MeshState, RootState> = {
 
@@ -61,27 +62,21 @@ export const getters: GetterTree<MeshState, RootState> = {
     const klipperProfiles = bedMesh.profiles ?? getters.getLegacyBedMeshProfiles as Record<string, KlipperBedMeshProfile>
 
     for (const [name, profile] of Object.entries(klipperProfiles)) {
-      const points = profile.points.flatMap(x => x)
-      const min = Math.min(...points)
-      const max = Math.max(...points)
-
       profiles.push({
         name,
         active: name === bedMesh.profile_name,
         adaptive: false,
-        range: Math.abs(min - max)
+        // Tilt taken out, as the live mesh is shown: one mesh, one figure (KAN-722).
+        range: levelMesh(profile.points)?.range ?? 0
       })
     }
 
     if (bedMesh.profile_name && !(bedMesh.profile_name in klipperProfiles)) {
-      const min = Math.min(...(bedMesh.mesh_matrix?.flat() ?? [0]))
-      const max = Math.max(...(bedMesh.mesh_matrix?.flat() ?? [0]))
-
       profiles.push({
         name: bedMesh.profile_name,
         active: true,
         adaptive: true,
-        range: max - min
+        range: levelMesh(bedMesh.mesh_matrix)?.range ?? 0
       })
     }
 
