@@ -3,6 +3,7 @@
     v-if="shown"
     ref="dock"
     class="stop-dock"
+    :class="{ 'stop-dock--top': top }"
     data-tid="stop-dock"
     role="group"
     aria-label="Emergency stops"
@@ -29,10 +30,16 @@ import PrinterStop from '@/components/printers/PrinterStop.vue'
 import { cardStops, listedStops, twinMark } from '@/services/control/card-stop'
 import { stopState } from '@/services/control/emergency-stop'
 
-/** Whatever can lie over a card: dialogs, menus, the hand-made panels and the toast. */
-const OVER = '.v-dialog--active, .menuable__content__active, .sshare, .sacct, .lpp, .m3-toast'
+/** What takes the whole page: every card is under its scrim. */
+const MODAL = '.v-dialog--active, .sshare, .sacct, .lpp'
+/** What lies over part of it: the dock comes only when a STOP is really under one. */
+const PARTIAL = '.menuable__content__active, .m3-toast'
 /** The dock stays this long after the last of them: a menu that closes on the pointer going down must not take the press with it. */
 const LINGER_MS = 600
+/** A menu is placed and grown after it first appears: looked at again then. */
+const SETTLE_MS = 350
+
+const onScreen = (el: HTMLElement) => el.getClientRects().length > 0
 
 /**
  * KAN-12733: the emergency stop is never covered. While anything lies over the printers page, or the stop notice is up,
@@ -66,37 +73,60 @@ export default class StopDock extends Vue {
     this.observer?.disconnect()
     this.sizes?.disconnect()
     if (this.linger !== null) window.clearTimeout(this.linger)
+    if (this.settle !== null) window.clearTimeout(this.settle)
+    if (this.frame !== null) window.cancelAnimationFrame(this.frame)
     this.room(0)
   }
 
+  settle: number | null = null
+  frame: number | null = null
+  top = false
+
   look () {
-    const open = Array.from(document.querySelectorAll<HTMLElement>(OVER)).some(el => el.getClientRects().length > 0)
-    if (open) {
+    // Read after the next paint: measuring as a menu appears would change how its opening animation runs.
+    if (this.frame === null) this.frame = window.requestAnimationFrame(() => { this.frame = window.requestAnimationFrame(() => { this.frame = null; this.decide() }) })
+    if (this.settle !== null) window.clearTimeout(this.settle)
+    this.settle = window.setTimeout(this.decide, SETTLE_MS)
+  }
+
+  decide () {
+    const open = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(onScreen)
+    const partial = open(PARTIAL)
+    // Once there it stays while anything is open: it must not come and go under the pointer.
+    const wanted = open(MODAL).length > 0 || (partial.length > 0 && (this.over || this.covered(partial)))
+    if (wanted) {
       if (this.linger !== null) window.clearTimeout(this.linger)
       this.linger = null
       this.over = true
+      this.place()
     } else if (this.over && this.linger === null) {
       this.linger = window.setTimeout(() => {
         this.linger = null
         this.over = false
       }, LINGER_MS)
     }
-    this.liftMenus()
   }
 
-  /** A menu was placed before the dock was there: one that runs under it moves up, so its last items stay in reach. */
-  liftMenus () {
+  /** Whether a card's STOP in view has one of these over its centre. */
+  covered (overlays: HTMLElement[]): boolean {
+    return Array.from(document.querySelectorAll<HTMLElement>('.pstop')).some(stop => {
+      if (stop.closest('.stop-dock') || !onScreen(stop)) return false
+      const box = stop.getBoundingClientRect()
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+      return !!hit && overlays.some(o => o.contains(hit))
+    })
+  }
+
+  /** At the bottom, unless a menu reaches there and there is room at the top: a menu is never moved. */
+  place () {
     const dock = this.$refs.dock as HTMLElement | undefined
-    const floor = window.innerHeight - (dock?.offsetHeight ?? 0) - 8
-    for (const menu of Array.from(document.querySelectorAll<HTMLElement>('.menuable__content__active'))) {
-      const lifted = Number(menu.dataset.dockLift ?? 0)
-      const box = menu.getBoundingClientRect()
-      if (!box.height) continue
-      const lift = Math.round(Math.max(0, Math.min(box.bottom + lifted - floor, box.top + lifted - 8)))
-      if (Math.abs(lift - lifted) < 2) continue
-      menu.dataset.dockLift = String(lift)
-      menu.style.marginTop = lift ? `-${lift}px` : ''
-    }
+    if (!dock) return
+    const height = dock.offsetHeight
+    const menus = Array.from(document.querySelectorAll<HTMLElement>('.menuable__content__active')).filter(onScreen).map(m => m.getBoundingClientRect())
+    const modal = !!document.querySelector(MODAL)
+    const top = !modal && menus.some(m => m.bottom > window.innerHeight - height) && menus.every(m => m.top >= height)
+    if (top !== this.top) this.top = top
+    this.room(top ? 0 : height)
   }
 
   @Watch('shown')
@@ -104,11 +134,13 @@ export default class StopDock extends Vue {
     this.sizes?.disconnect()
     await this.$nextTick()
     const dock = this.$refs.dock as HTMLElement | undefined
-    if (!dock) return this.room(0)
-    this.room(dock.offsetHeight)
-    this.liftMenus()
+    if (!dock) {
+      this.top = false
+      return this.room(0)
+    }
+    this.place()
     if (typeof ResizeObserver === 'undefined') return
-    this.sizes = new ResizeObserver(() => this.room(dock.offsetHeight))
+    this.sizes = new ResizeObserver(() => this.place())
     this.sizes.observe(dock)
   }
 
@@ -141,6 +173,12 @@ export default class StopDock extends Vue {
     pointer-events: auto;
   }
 
+  .stop-dock--top {
+    top: 0;
+    bottom: auto;
+    padding-top: calc(env(safe-area-inset-top, 0px) + 8px);
+  }
+
   .stop-dock__item {
     display: flex;
     align-items: center;
@@ -161,7 +199,6 @@ export default class StopDock extends Vue {
   .has-stop-dock {
     .v-dialog__content { height: calc(100% - var(--muon-stopdock)); }
     .v-dialog { max-height: calc(100% - 24px); }
-    .menuable__content__active { max-height: calc(100vh - var(--muon-stopdock) - 16px) !important; overflow-y: auto; }
     .v-dialog--fullscreen { height: calc(100% - var(--muon-stopdock)); max-height: calc(100% - var(--muon-stopdock)); }
     .sshare, .sacct, .lpp { bottom: var(--muon-stopdock) !important; }
     .muon-content { padding-bottom: var(--muon-stopdock); }

@@ -32,7 +32,8 @@ async function visit (page: Page, width: number, view: string) {
 
 /** What a press at the middle of `stop` would land on is `stop` itself. */
 async function reachable (stop: Locator) {
-  await stop.scrollIntoViewIfNeeded()
+  // The card may be drawn again as its status arrives.
+  await expect(() => stop.scrollIntoViewIfNeeded({ timeout: 2000 })).toPass()
   await expect.poll(() => stop.evaluate(el => {
     const r = el.getBoundingClientRect()
     return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
@@ -113,10 +114,13 @@ for (const view of VIEWS) {
           await page.keyboard.press('Escape')
         }
         await open(page)
-        await expect.poll(() => inDock(page).count()).toBeGreaterThan(1)
-        for (const stop of await inDock(page).all()) await reachable(stop)
-        await press(page, alder(inDock(page)))
+        // A menu that covers no STOP brings no dock: then the cards' own are the ones to reach.
+        await page.waitForTimeout(600)
+        const stops = await inDock(page).count() ? inDock(page) : inCards(page)
+        for (const stop of await stops.all()) await reachable(stop)
+        await press(page, alder(stops))
         // The notice covers no STOP either.
+        await expect.poll(() => inDock(page).count()).toBeGreaterThan(1)
         for (const stop of await inDock(page).all()) await reachable(stop)
       })
     }
