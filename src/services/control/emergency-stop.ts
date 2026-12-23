@@ -34,6 +34,8 @@ const MAX_RETRY_MS = 1200
 const SOCKET_LOOK_MS = 100
 /** How long an answer to "who is at this address" stands. The network can drop and return with another printer there. */
 const WHO_STANDS_MS = 1000
+/** How long after the press the questions of who answered may hold anything back, all of them together. */
+export const HOLD_MS = 1500
 
 /**
  * What one try came to. `stopped` only on the printer's own word. `refused`: it answered, and will not do it for this
@@ -237,6 +239,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     let other: string | null = null
     /** An answer came from an address and who gave it is being asked: nothing more is sent until that is known. */
     let settling: Promise<unknown> | null = null
+    const holdUntil = Date.now() + HOLD_MS
+    const held = () => !!settling && Date.now() < holdUntil
 
     const end = () => {
       if (over) return
@@ -465,13 +469,13 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           return
         }
         await new Promise(resolve => setTimeout(resolve, wait))
-        await settling
+        if (held()) await Promise.race([settling, new Promise(resolve => setTimeout(resolve, holdUntil - Date.now()))])
         wait = Math.min(MAX_RETRY_MS, wait * 2)
       }
     }
 
     const otherWays = () => {
-      if (othersOut || over || settling) return
+      if (othersOut || over || held()) return
       othersOut = true
       // A reconnect waiting out its backoff goes now.
       if (connected()) Vue.$socket?.retryNow?.()
@@ -492,7 +496,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     // The socket came back while the press was waiting: it goes there too, once a connection.
     const look = setInterval(() => {
       const connection = Vue.$socket?.connection
-      if (settling || !connection || connection === carrier || connection.readyState !== PRINTER_SOCKET_OPEN) return
+      if (held() || !connection || connection === carrier || connection.readyState !== PRINTER_SOCKET_OPEN) return
       const now = connected()
       if (now) overSocket(now.apiUrl)
     }, SOCKET_LOOK_MS)

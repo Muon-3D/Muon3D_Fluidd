@@ -208,3 +208,21 @@ describe('the record of another printer at an address', () => {
     expect(anotherNamedThere(HERE)).toBe(false)
   })
 })
+
+describe('the hold while it is asked who answered', () => {
+  it('ends 1.5 s after the press, however long the questions take', async () => {
+    vi.useFakeTimers()
+    const byKey = vi.fn(async () => 'lost' as const)
+    useStopRoutes({
+      ...routes(),
+      ways: () => [{ address: HERE, send: async () => 'stopped' }, { send: byKey }],
+      whoIsAt: () => new Promise(resolve => setTimeout(() => resolve({ who: 'unknown' }), 5000))
+    })
+    sendStop(target())
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(byKey).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(byKey).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(10_000)
+  })
+})
