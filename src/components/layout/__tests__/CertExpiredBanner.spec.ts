@@ -22,6 +22,10 @@ describe('certLine', () => {
       })
     }
   }
+  it('says nothing of "once online" for a printer that has been online', () => {
+    const now = 1_000_000_000_000
+    expect(certLine(printer({ state: 'none', not_after: null }, false, { last_seen: now / 1000 - 600 }), now)).toBeNull()
+  })
   it('is hidden for a null cert, a missing cert and no printer', () => {
     expect(certLine(printer(null, false))).toBeNull()
     expect(certLine(printer(undefined, false))).toBeNull()

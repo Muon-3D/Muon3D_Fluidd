@@ -842,6 +842,14 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
         type: 'image/any',
         width: thumb.width
       }
+      // Over a transport the picture may still be on its way: it goes into the preview when it arrives.
+      if (!thumb.url) {
+        const stop = this.$watch(() => this.getThumb(file, this.currentRoot, file.path, true, file.modified)?.url, (url?: string) => {
+          if (!url) return
+          stop()
+          if (this.filePreviewState.open && this.filePreviewState.filename === file.filename) this.filePreviewState.src = url
+        })
+      }
     }
   }
 

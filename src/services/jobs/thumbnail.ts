@@ -62,6 +62,7 @@ export const thumbnailKey = (printer: string, path: string, date: number) => `${
 
 /** The same picture whatever its date: a changed file replaces its old one. */
 const baseOf = (key: string) => key.slice(0, key.lastIndexOf('|'))
+const dateOf = (key: string) => Number(key.slice(key.lastIndexOf('|') + 1))
 
 const reading = new Set<string>()
 const waiting: Array<{ key: string, start: () => void }> = []
@@ -87,9 +88,10 @@ function forget (key: string) {
 }
 
 function keep (key: string, url: string | null) {
-  // An older date of this file is replaced, not kept beside it.
+  // An older date of this file is replaced, not kept beside it. Only an older one: two dates asked for side by side
+  // would otherwise drop each other's picture and be read for ever.
   const base = baseOf(key)
-  for (const old of kept.filter(k => k !== key && baseOf(k) === base)) forget(old)
+  for (const old of kept.filter(k => k !== key && baseOf(k) === base && dateOf(k) < dateOf(key))) forget(old)
   Vue.set(remoteThumbnails.urls, key, url)
   kept.push(key)
   while (kept.length > MAX_CACHED) forget(kept[0])

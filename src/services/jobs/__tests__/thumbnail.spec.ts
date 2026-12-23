@@ -159,6 +159,22 @@ describe('a job thumbnail over the remote route', () => {
     release.splice(0).forEach(r => r())
   })
 
+  // One file name printed in two versions (sliced again, same name): History asks for both, again on every redraw.
+  it('stops reading when two versions of one file are both shown', async () => {
+    let n = 0
+    URL.createObjectURL = vi.fn(() => `blob:${n++}`)
+    URL.revokeObjectURL = vi.fn()
+    const read = vi.fn(async () => new Blob(['png']))
+    for (let draw = 0; draw < 20; draw++) {
+      remoteJobThumbnail('p1', '/v.png', 1, read)
+      remoteJobThumbnail('p1', '/v.png', 2, read)
+      await new Promise(resolve => setTimeout(resolve))
+    }
+    expect(read.mock.calls.length).toBeLessThanOrEqual(3)
+    expect(remoteJobThumbnail('p1', '/v.png', 1, read)).toMatch(/^blob:/)
+    expect(remoteJobThumbnail('p1', '/v.png', 2, read)).toMatch(/^blob:/)
+  })
+
   it('reads again when the file changed', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:new')
     const read = vi.fn(async () => new Blob(['png']))

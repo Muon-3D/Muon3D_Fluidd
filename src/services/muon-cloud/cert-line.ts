@@ -14,5 +14,7 @@ export function certLine (printer: Pick<CloudPrinter, 'online' | 'last_seen' | '
   const state = printer.cert?.state
   if (state !== 'expired' && state !== 'none') return null
   if (consolePresence(printer, now) !== 'offline') return null
+  // "none" also covers a printer that has been online and never asked (older software): nothing is said of those.
+  if (state === 'none' && printer.last_seen > 0) return null
   return state === 'expired' ? CERT_EXPIRED_LINE : CERT_NONE_LINE
 }

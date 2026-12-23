@@ -593,7 +593,8 @@ export default class History extends Mixins(OverviewMixin, BrowserMixin) {
       title: jobTitle(item.filename),
       exists: item.exists,
       result: historyResult(item.status, item.filament_used, meta?.filament_total),
-      thumbnail: meta?.thumbnails?.length
+      // A file that is gone or was sliced again has no picture to ask for.
+      thumbnail: item.exists && meta?.thumbnails?.length
         ? this.getThumbUrl(meta as never, 'gcodes', getFilePaths(item.filename, 'gcodes').path, false, meta.modified) || ''
         : '',
       material: fileFilament(meta),
