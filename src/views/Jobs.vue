@@ -608,6 +608,7 @@ import consola from 'consola'
 import JobsMixin, { type JobFile } from '@/mixins/jobs'
 import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
+import { holdQueueStart } from '@/services/setup-anim/gate'
 import { EventBus } from '@/eventBus'
 import type { QueuedJob } from '@/store/jobQueue/types'
 import type { AppDirectory, AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
@@ -1368,7 +1369,7 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
   }
 
   startQueue () {
-    if (this.controlReady) SocketActions.serverJobQueueStart()
+    if (this.controlReady && !holdQueueStart(this.$store, () => { SocketActions.serverJobQueueStart() })) SocketActions.serverJobQueueStart()
   }
 
   async moveQueued (job: QueuedJob, by: number) {

@@ -213,6 +213,7 @@ import QrScanner from 'qr-scanner'
 import type { AppTableHeader } from '@/types'
 import getFilePaths from '@/util/get-file-paths'
 import { printerHomePath } from '@/services/printer-pages'
+import { holdPrintStart } from '@/services/setup-anim/gate'
 
 @Component({
   components: { QRReader, DevOnlyNote }
@@ -505,7 +506,8 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
 
     await SocketActions.serverSpoolmanPostSpoolId(this.selectedSpool ?? undefined)
     if (this.filename) {
-      await SocketActions.printerPrintStart(this.filename)
+      const filename = this.filename
+      if (!holdPrintStart(this.$store, () => SocketActions.printerPrintStart(filename))) await SocketActions.printerPrintStart(filename)
 
       const home = printerHomePath()
       if (this.$router.currentRoute.path !== home) {

@@ -177,6 +177,7 @@ import { preprintFor } from '@/services/jobs/preprint'
 import { plateNoticeFor } from '@/services/plate/ask'
 import { printerNameParts } from '@/util/printer-name'
 import { presetCommands, presetSummary } from '@/util/temperature-preset'
+import { holdPrintStart } from '@/services/setup-anim/gate'
 
 /** Enough G-code files to find one by name, without listing a whole archive. */
 const MAX_JOBS = 300
@@ -585,6 +586,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       this.$store.commit('spoolman/setDialogState', { show: true, filename: path })
       return
     }
+    if (holdPrintStart(this.$store, () => SocketActions.printerPrintStart(path))) return
     return this.runPaletteCommand(target, () => {
       SocketActions.printerPrintStart(path)
       this.go(printerHomePath())
