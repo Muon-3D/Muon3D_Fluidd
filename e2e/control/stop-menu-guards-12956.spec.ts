@@ -20,6 +20,9 @@ async function visit (page: Page, view: string) {
   await page.goto(`/?view=${view}`)
   await ready(page)
   await expect(dots(page, 'Alder M1')).toBeAttached()
+  // Printing now, the account's list and the statuses each redraw cards once, closing a menu: let them arrive first.
+  await expect(page.getByTestId('printing-now')).toBeAttached()
+  await page.waitForTimeout(1500)
 }
 
 const dots = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^(More actions for|Options for) ${name}$`) }).first()
@@ -74,7 +77,7 @@ for (const view of ['cards', 'list']) {
     await visit(page, view)
     for (const name of ['Alder M1', 'Birch M1', 'Gone M1']) {
       const button = dots(page, name)
-      await button.scrollIntoViewIfNeeded()
+      await expect(async () => { await button.scrollIntoViewIfNeeded({ timeout: 2000 }) }).toPass()
       // The window ends just under the button: there is no room below for the menu.
       const box = (await button.boundingBox())!
       await page.setViewportSize({ width: page.viewportSize()!.width, height: Math.ceil(box.y + box.height + 6) })
