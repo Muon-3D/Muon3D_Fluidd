@@ -227,6 +227,7 @@ export interface ServerConfig {
   server: ServerConfiguration;
   data_store?: DataStoreConfiguration;
   spoolman?: SpoolmanConfiguration;
+  job_queue?: { automatic_transition?: boolean };
 }
 
 export interface ServerAuthorization {
