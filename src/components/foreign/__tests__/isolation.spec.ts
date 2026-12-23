@@ -81,7 +81,8 @@ describe('foreign printer command isolation', () => {
   })
 
   it('hides the selected Moonraker printer emergency stop on foreign pages', () => {
-    const context = { sectionContext: { foreign: true }, printerFrame: true, authenticated: true, socketConnected: true }
-    expect((AppBar as any).options.computed.showEstop.get.call(context)).toBe(false)
+    // Another printer's own page, the selected one still open behind: the bar offers neither the octagon nor the entry.
+    const context = { sectionContext: { foreign: true }, $route: { path: '/oak-1234', params: { printer: 'oak-1234' }, meta: {} } }
+    expect((AppBar as any).options.computed.stopMode.get.call(context)).toBe('none')
   })
 })
