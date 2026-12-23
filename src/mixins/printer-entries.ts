@@ -49,7 +49,7 @@ import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, leaveBluetoothR
 import { beginOpen, chooseRouteMode, endOpen, routeMode, type Route, type RouteMode } from '@/services/muon-cloud/route-choice'
 import { routeMenuItems, type RouteMenuFacts } from '@/services/muon-cloud/route-menu'
 import type { BleDevice } from '@/services/muon-ble/webBluetooth'
-import { besideAddrs, connectInPlace, localFailure, noWayHere, ownPageUrl, probeSecureApi, QUICK_MS, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, REBINDING_FIX, REBINDING_LINE, type InPlaceResult, type LocalFailure, type SecureReach } from '@/services/muon-cloud/connect-in-place'
+import { connectInPlace, localFailure, noWayHere, ownPageUrl, probeSecureApi, QUICK_MS, LOCAL_ACCESS_BLOCKED, ALLOW_LOCAL_ACCESS, NOT_ON_YOUR_NETWORK, REBINDING_FIX, REBINDING_LINE, type InPlaceResult, type LocalFailure, type SecureReach } from '@/services/muon-cloud/connect-in-place'
 import { chooseRelay, clearRelayChoice, mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { allowPlain, plainAsked, wtTargetById } from '@/services/muon-cloud/wt-route'
 import { connectByAddress, directFailure, LNA_PREPROMPT, type DirectResult } from '@/services/muon-cloud/direct-address'
@@ -62,6 +62,7 @@ import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/
 import type { RouteProblem } from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import { noPermissionProblem, permissionRefused, PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { printerName } from '@/services/secure-origin'
+import { distinctName, spokenName } from '@/util/printer-name'
 
 /**
  * The longest a row stays busy with one open. The slowest open is bounded
@@ -226,7 +227,7 @@ function routeFactsOf (e: DirectoryEntry): RouteMenuFacts {
 /** The secure way without the name failed: the unencrypted one is the person's to choose (KAN-12770). */
 function askPlain (vm: { failRoute: (e: DirectoryEntry, picked: 'local', line: string) => void }, e: DirectoryEntry): boolean {
   if (!plainAsked(idOf(e))) return false
-  vm.failRoute(e, 'local', `Couldn't make a secure connection to ${e.name}.`)
+  vm.failRoute(e, 'local', `Couldn't make a secure connection to ${spokenName(e.name)}.`)
   return true
 }
 
@@ -639,7 +640,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (!device) return
         const id = idOf(e)
         if (!(id ? isPrinter(device, id) : expected && device.endpointId && isPrinter(expected, device.endpointId))) {
-          this.notice = `That device isn't ${e.name}. Choose ${e.name} in the Bluetooth list.`
+          this.notice = `That device isn't ${distinctName(e.name)}. Choose ${distinctName(e.name)} in the Bluetooth list.`
           return
         }
         return this.connectOverBluetooth(e, device, false, false)
@@ -654,8 +655,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       case 'pair-bluetooth': return this.pairNearby(e, true)
       case 'link': return this.link(e)
       case 'remove':
-        if (await this.$confirm(`Control forgets ${e.name} in this browser.`, {
-          title: `Remove ${e.name}?`, buttonTrueText: 'Remove', danger: true
+        if (await this.$confirm(`Control forgets ${distinctName(e.name)} in this browser.`, {
+          title: `Remove ${distinctName(e.name)}?`, buttonTrueText: 'Remove', danger: true
         })) return this.remove(e)
         return
       case 'access': return this.openAccess(e)
@@ -779,7 +780,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       const picked = chosen ?? await lookNearby()
       if (!picked?.endpointId) return
       if (!isPrinter(expected, picked.endpointId)) {
-        this.notice = `That device isn't ${e.name}. Choose ${e.name} in the Bluetooth list.`
+        this.notice = `That device isn't ${distinctName(e.name)}. Choose ${distinctName(e.name)} in the Bluetooth list.`
         return
       }
       return this.connectOverBluetooth({ ...e, endpointId: picked.endpointId }, picked, auto, hold)
@@ -793,7 +794,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (!heard) return
       // A device that names no printer (no EndpointId, no advertisement) is not this one either.
       if (!isPrinter(heard, id)) {
-        this.notice = `That device isn't ${e.name}. Choose ${e.name} in the Bluetooth list.`
+        this.notice = `That device isn't ${distinctName(e.name)}. Choose ${distinctName(e.name)} in the Bluetooth list.`
         return
       }
     }
@@ -889,8 +890,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           this.notice = why === 'blocked'
             ? LOCAL_ACCESS_BLOCKED
             : why === 'rebinding'
-              ? `Opened ${e.name} through Muon3D. ${REBINDING_LINE} ${REBINDING_FIX}`
-              : `Opened ${e.name} through Muon3D. This browser can't reach its secure address on this network.`
+              ? `Opened ${spokenName(e.name)} through Muon3D. ${REBINDING_LINE} ${REBINDING_FIX}`
+              : `Opened ${spokenName(e.name)} through Muon3D. This browser can't reach its secure address on this network.`
         }
       }
       // The service lost it, or it answers on this network: the local way in is the one that works.
@@ -945,16 +946,27 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // KAN-9809: the printer that answered was not the one picked. That is the whole story; no other reason is true.
     if (activationState.mismatch && activationState.error) line = activationState.error
     const choices: Array<{ id: string, label: string }> = []
-    // KAN-6283 (B): where this network blocks the secure name, or the browser won't let this page reach the printer, the
+    // KAN-12952: the person refused the browser's permission. Only they can give it back, so say how, and offer
+    // the ways that need no permission. Never the printer's own address.
+    if (why === 'blocked' && !activationState.mismatch) {
+      choices.push({ id: 'retry', label: 'Try again' })
+      if (picked !== 'bluetooth' && (e.nearby || idOf(e)) && bluetoothSupport().supported) choices.push({ id: 'bluetooth', label: 'Connect over Bluetooth' })
+      if (picked !== 'cloud' && e.cloud?.online) choices.push({ id: 'cloud', label: 'Over Muon3D' })
+      this.routeProblem = { line: `Your browser is blocking ${spokenName(e.name)}.`, steps: [...ALLOW_LOCAL_ACCESS], choices }
+      this.routeProblemEntry = e
+      this.routeProblemUrl = null
+      return
+    }
+    // KAN-6283 (B): where this network blocks the secure name, the
     // primary choice is the printer's own page on this network, opened only by this click, in a new tab.
     if (why === 'weak') {
       line = weakLine(e.name)
       choices.push({ id: 'retry', label: 'Try again' })
     }
-    const onNetwork = why === 'rebinding' || (why === 'blocked' && !!besideAddrs(idOf(e)).length)
+    const onNetwork = why === 'rebinding'
     if (onNetwork || own?.page) {
-      this.routeProblemUrl = own?.page ?? ownPageUrl(idOf(e), why === 'blocked')
-      choices.push({ id: 'open-page', label: `Open ${e.name} on this network` })
+      this.routeProblemUrl = own?.page ?? ownPageUrl(idOf(e))
+      choices.push({ id: 'open-page', label: `Open ${spokenName(e.name)} on this network` })
     }
     if (plainAsked(idOf(e)) && lnaSupported() && plainWaysOf(e).length) choices.push({ id: 'plain', label: 'Connect without encryption' })
     const bluetooth = why === 'elsewhere' ? !!e.nearby : !!(e.nearby || idOf(e))
@@ -1205,7 +1217,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (own && why !== 'weak') {
         this.notice = null
         this.failRoute(e, 'local', lineNow(), why, own)
-      } else if (why === 'elsewhere' || why === 'rebinding' || why === 'weak' || (why === 'blocked' && besideAddrs(id).length)) this.failRoute(e, 'local', lineNow(), why)
+      } else if (why === 'elsewhere' || why === 'rebinding' || why === 'weak' || why === 'blocked') this.failRoute(e, 'local', lineNow(), why)
       else if (!askPlain(this, e)) this.askMuonLocal = true
       return opened
     } finally {
@@ -1289,7 +1301,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (!instance) {
       // The service found it beside this browser but gave no address to use
       // (only the printer's own hotspot): there is nothing to open here.
-      this.notice = `${e.name} is on this network, but Muon3D doesn't know its address here. ` +
+      this.notice = `${spokenName(e.name)} is on this network, but Muon3D doesn't know its address here. ` +
         'Search again, or add it by the IP address its screen shows under System.'
       return
     }
@@ -1305,7 +1317,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         // KAN-12575: the printer's own 403 carried no Muon3D session, so it says nothing about this person's access: the
         // account may still hold the printer online. Only a refusal of that route (it carries the session) is "no access".
         if (!e.cloud?.online) {
-          activationState.error = `Could not connect to ${e.name} at its own address.`
+          activationState.error = `Could not connect to ${spokenName(e.name)} at its own address.`
           return false
         }
         // The 'lan' just held was a choice of this network, which cannot be opened: Auto again, so a later drop still fails over.

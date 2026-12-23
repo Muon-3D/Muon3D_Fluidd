@@ -286,9 +286,11 @@ describe('a saved printer whose address moved (KAN-12442)', () => {
       })
     })
     it('the permission by name when that is what stopped it, refused or not yet given', () => {
-      expect(told('blocked')?.detail).toContain('Allow "Local network access" for control.muon3d.com')
+      expect(told('blocked')?.detail).toContain('allow "Local network access"')
+      // Refused: how to allow it, and never the printer's own address (KAN-12952).
+      expect(told('blocked')?.detail).not.toContain(page)
       expect(told('asking')?.detail).toContain('choose Allow when the browser asks')
-      for (const why of ['blocked', 'asking', 'unsupported']) expect(told(why)?.detail).toContain(page)
+      for (const why of ['asking', 'unsupported']) expect(told(why)?.detail).toContain(page)
     })
     it('what to do next when another printer has the old address, and nothing when a newer open took over', () => {
       expect(told('mismatch')?.detail).toContain('add it again')

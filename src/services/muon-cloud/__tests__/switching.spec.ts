@@ -296,7 +296,7 @@ describe('opening a printer through Muon3D', () => {
 
       await vi.advanceTimersByTimeAsync(REMOTE_OPEN_TIMEOUT_MS - LOAD_WAIT_MS)
       await settled
-      expect(activationState.error).toContain("Boxwood · 367A didn't open through Muon3D")
+      expect(activationState.error).toContain("Boxwood didn't open through Muon3D")
       expect(activationState.switching).toBeNull()
       expect(boxwood.close).toHaveBeenCalled()
       expect(cloud.setActiveCloudPrinter).toHaveBeenLastCalledWith(null)

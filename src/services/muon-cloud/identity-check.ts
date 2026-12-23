@@ -14,6 +14,7 @@
  */
 import { lanFetch } from './discovery'
 import { provesItself } from './ways-in'
+import { distinctName, spokenName } from '@/util/printer-name'
 
 /** The one line the person reads when the printer behind an address is not the one they picked. */
 export const DIFFERENT_PRINTER_LINE = 'This address now reaches a different printer.'
@@ -111,12 +112,16 @@ export async function whoIsAt (socketUrl: string, id: string | null | undefined,
 
 /** The line for the person: what happened, who answered, and that the search runs again. */
 export function mismatchLine (label: string, foundName: string | null): string {
-  // Two printers can carry one name (a second M1 given the same name): the id told them apart, the person cannot.
-  const sameName = !!foundName && sameLabel(foundName, label)
-  const who = sameName
-    ? ` Another printer also called ${label} answered instead of the one you picked.`
-    : foundName ? ` ${foundName} answered instead of ${label}.` : ''
-  return `${DIFFERENT_PRINTER_LINE}${who} Looking for ${label} on this network again.`
+  // Two printers can carry one name (an old and a new Maple): the id told them apart, so the line has to as well.
+  const shared = !!foundName && sameLabel(spokenName(foundName), spokenName(label))
+  const told = shared && !sameLabel(distinctName(foundName!), distinctName(label))
+  const say = told ? distinctName : spokenName
+  const asked = say(label)
+  const found = foundName && say(foundName)
+  const who = shared && !told
+    ? ` Another printer also called ${asked} answered instead of the one you picked.`
+    : found ? ` ${found} answered instead of ${asked}.` : ''
+  return `${DIFFERENT_PRINTER_LINE}${who} Looking for ${asked} on this network again.`
 }
 
 const sameLabel = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase()

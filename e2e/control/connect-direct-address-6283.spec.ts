@@ -214,11 +214,16 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     await expect(page).toHaveURL(`${HOSTED}/?view=list`)
   })
 
-  test('the person refused the browser question: the permission line, the printer page and Bluetooth; nothing is dialled', async ({ page, account }) => {
+  test('the person refused the browser question: how to allow it at the card, Try again and Bluetooth, never the printer page (KAN-12952)', async ({ page, account }) => {
     await start(page, account, 'denied', [IP])
     await connectLocally(page)
-    await expect(page.getByTestId('route-problem-line')).toContainText("Allow 'local network access'")
-    await expectFallbackButtons(page)
+    await expect(page.getByTestId('route-problem-line')).toContainText('Your browser is blocking')
+    await expect(page.getByTestId('route-problem-steps').locator('li')).toHaveCount(2)
+    await expect(page.getByTestId('route-choice-retry')).toHaveText('Try again')
+    await expect(page.getByTestId('route-choice-bluetooth')).toHaveText('Connect over Bluetooth')
+    await expect(page.getByTestId('route-choice-open-page')).toHaveCount(0)
+    await expect(page.getByTestId('route-problem')).not.toContainText(IP)
+    await expect(page.locator('.hrow [data-tid="route-problem"], .hcard [data-tid="route-problem"]')).toBeVisible()
     expect((await lanAsks(page)).filter(a => a.url.includes(IP))).toEqual([])
   })
 

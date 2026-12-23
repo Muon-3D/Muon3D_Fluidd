@@ -35,6 +35,7 @@ import { onApprovalWatch, type ApprovalWatch } from './approval'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { holdLanSession, plainBarred } from './wt-route'
 import { LEVEL_PROTECTED } from '@/store/protection/types'
+import { spokenName } from '@/util/printer-name'
 
 export { MANAGED_API_URL, MANAGED_SOCKET_URL }
 
@@ -230,6 +231,7 @@ export const REMOTE_OPEN_TIMEOUT_MS = 30_000
 /** Opening a printer through Muon3D took longer than `REMOTE_OPEN_TIMEOUT_MS`. */
 export class RemoteOpenTimeout extends Error {
   constructor (name: string, viaBluetooth = false, letIn = false) {
+    name = spokenName(name)
     super(letIn
       ? `${name} is connected over Bluetooth, but hasn't answered within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
         'It may still be starting: wait a minute, then try again.'
@@ -473,7 +475,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
   activationState.error = null
   activationState.fallbackUrl = null
   activationState.mismatch = null
-  const name = instance.name || instance.apiUrl
+  const name = instance.name ? spokenName(instance.name) : instance.apiUrl
   try {
     // KAN-12770: not even one `ws://` while the secure way is offered and the person has not chosen the plain one.
     if (location.protocol === 'https:' && /^http:/i.test(instance.apiUrl) && await plainBarred(printerId ?? instance.endpointId)) {

@@ -89,15 +89,25 @@ describe('a click on the card', () => {
     direct.mockResolvedValue({ ok: false, why: 'unreachable', tried: ['muon-ferret-80ed.local', '192.168.2.3'] })
     const c = component()
     await c.openLocalEntry(entry())
-    expect(c.routeProblem.line).toBe("Couldn't find Ferret · 80ED on this network. Tried muon-ferret-80ed.local and 192.168.2.3.")
+    expect(c.routeProblem.line).toBe("Couldn't find Ferret on this network. Tried muon-ferret-80ed.local and 192.168.2.3.")
     expect(c.routeProblem.detail).toContain('add it again')
     expect(c.routeProblem.choices[0].id).toBe('open-page')
     expect(c.routeProblemUrl).toBe('http://muon-ferret-80ed.local/')
     expect(c.askMuonLocal).toBe(false)
   })
 
+  it('refused by the browser: says how to allow it and never offers the printer\'s own address (KAN-12952)', async () => {
+    direct.mockResolvedValue({ ok: false, why: 'blocked' })
+    const c = component()
+    // An address left over from an earlier problem goes too.
+    c.routeProblemUrl = 'http://192.168.137.177/'
+    await c.openLocalEntry(entry())
+    expect(c.routeProblem.line).toBe('Your browser is blocking Ferret.')
+    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).not.toContain('open-page')
+    expect(c.routeProblemUrl).toBeNull()
+  })
+
   it.each([
-    ['blocked', /set to keep control\.muon3d\.com away from devices on your network/],
     ['asking', /needs your permission/],
     ['unsupported', /This browser can't reach/]
   ] as const)('%s by the browser: says that, and offers its page where the service lists it', async (why, line) => {

@@ -95,3 +95,16 @@ test('a printer that never answers is named from its address and said to be offl
   await expect(page.locator('.printer-switch__status-text:visible').first()).toHaveText(/Offline/)
   await expect(page).toHaveTitle('Control · Boxwood · Overview')
 })
+
+// KAN-2295: a printer that takes seconds to answer is not a printer that isn't there.
+test('a slow printer is never said to be missing while it is still answering', async ({ page, open }) => {
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      if (document.body?.textContent?.includes('No printer called')) (window as unknown as { __missing: boolean }).__missing = true
+    }).observe(document, { childList: true, subtree: true, characterData: true })
+  })
+  await slowPrinter(page, 6000)
+  await open('/')
+  await expect(page.locator('.printer-switch__status-text').first()).toHaveText(/Printing/, { timeout: 60_000 })
+  expect(await page.evaluate(() => (window as unknown as { __missing?: boolean }).__missing ?? false)).toBe(false)
+})

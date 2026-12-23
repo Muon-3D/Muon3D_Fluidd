@@ -48,6 +48,7 @@ import {
   slugSuffix,
   slugify
 } from './slug'
+import { knowM1Name, spokenName } from '@/util/printer-name'
 
 export type PrinterTarget =
   | { kind: 'local', slug: string, instance: InstanceConfig }
@@ -285,6 +286,7 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
     }
     const slug = slugForIdentity(identity as any)
     if (!slug) return null
+    knowM1Name(slug)
     // A hosted route is the complete account ID, never identity/display text.
     // Learning a name must not change what printer that route identifies,
     // but the printer's own address is another name for it while it is open,
@@ -453,7 +455,7 @@ export const NEARBY_WAIT_PLAIN_MS = 1500
 
 /** The page's line for a printer held on "Connect locally" that this network's printer would not open for (no session was carried). */
 function stayedLocal (label: string, slug: string): false {
-  printerPagesState.reason = `${label} did not accept this browser on your own network. It stays on this network, as you chose; choose Auto or Muon3D to reach it through your account.`
+  printerPagesState.reason = `${spokenName(label)} did not accept this browser on your own network. It stays on this network, as you chose; choose Auto or Muon3D to reach it through your account.`
   printerPagesState.notOpened = { slug, line: printerPagesState.reason, page: null, ask: false }
   return false
 }
@@ -564,7 +566,7 @@ async function offerPlain (instance: InstanceConfig, reason: string | null): Pro
     if (reason) printerPagesState.notOpened = { slug: slugForInstance(instance), line: reason, page: null, ask: false }
     return
   }
-  const line = reason === weakLine(instance.name) ? reason : `${instance.name}'s secure address isn't answering on this network.`
+  const line = reason === weakLine(instance.name) ? reason : `${spokenName(instance.name)}'s secure address isn't answering on this network.`
   printerPagesState.reason = line
   const link = cloudState.printers.some(p => p.id === id) ? null : id
   printerPagesState.notOpened = { slug: slugForInstance(instance), line, page: null, ask: true, action: PLAIN_ACTION, link }
@@ -884,7 +886,7 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
         if (!accepted && !connectedByAnyAddress(target.printerId)) {
           printerPagesState.notOpened = {
             slug: target.slug,
-            line: `${label} connects over your own network, without encryption, so ${location.host} opens it when you choose to.`,
+            line: `${spokenName(label)} connects over your own network, without encryption, so ${location.host} opens it when you choose to.`,
             page: null,
             ask: true,
             action: PLAIN_ACTION
@@ -1080,14 +1082,14 @@ async function openUnsaved (slug: string, clicked: boolean): Promise<boolean> {
     const opened = await openListed(picked, slug, isCurrent, accepted)
     // Never "Opening" for ever: where nothing opened and nothing was said, that is said.
     if (!opened && isCurrent() && !printerPagesState.notOpened) {
-      printerPagesState.notOpened = { slug, line: printerPagesState.reason ?? `${picked.name} didn't open`, page: null, ask: false }
+      printerPagesState.notOpened = { slug, line: printerPagesState.reason ?? `${spokenName(picked.name)} didn't open`, page: null, ask: false }
     }
     return opened
   } catch (error) {
     if (!isCurrent()) return false
     if (permissionRefused(error)) printerPagesState.refused = { slug, printerId: chosen.get(slug) ?? nearbyNamed(slug)[0]?.printerId ?? null }
     // Anything else that stopped it, a printer that wants a sign-in among them, is said too (KAN-12801).
-    else printerPagesState.notOpened = { slug, line: `${nearbyNamed(slug)[0]?.name ?? slug} didn't open`, page: null, ask: false }
+    else printerPagesState.notOpened = { slug, line: `${spokenName(nearbyNamed(slug)[0]?.name ?? slug)} didn't open`, page: null, ask: false }
     return false
   } finally {
     endOpen()
@@ -1099,7 +1101,7 @@ async function openUnsaved (slug: string, clicked: boolean): Promise<boolean> {
 /** Opens a listed printer by the shared ways, without saving it: its name, Muon3D, then its address with consent. */
 async function openListed (p: CloudNearbyPrinter, slug: string, isCurrent: () => boolean, accepted: boolean): Promise<boolean> {
   if (p.access === 'locked') {
-    printerPagesState.notOpened = { slug, line: `${p.name} is locked: only people its owner has let in can open it.`, page: null, ask: false }
+    printerPagesState.notOpened = { slug, line: `${spokenName(p.name)} is locked: only people its owner has let in can open it.`, page: null, ask: false }
     return false
   }
   const name = secureNameOf({ secure_name: p.secureName })
@@ -1118,7 +1120,7 @@ async function openListed (p: CloudNearbyPrinter, slug: string, isCurrent: () =>
   if (opened === false && !name && !before && !accepted && lnaSupported() && isCurrent()) {
     printerPagesState.notOpened = {
       slug,
-      line: `${p.name} connects over your own network, without encryption, so ${location.host} opens it when you choose to.`,
+      line: `${spokenName(p.name)} connects over your own network, without encryption, so ${location.host} opens it when you choose to.`,
       page: null,
       ask: true,
       action: PLAIN_ACTION

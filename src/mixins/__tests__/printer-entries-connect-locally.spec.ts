@@ -45,7 +45,7 @@ const component = () => ({
   askMuonLocal: false,
   accountDialog: false,
   routeProblemUrl: null as string | null,
-  routeProblem: null as { line: string, detail?: string, choices: Array<{ id: string, label?: string }> } | null,
+  routeProblem: null as { line: string, detail?: string, steps?: string[], choices: Array<{ id: string, label?: string }> } | null,
   failRoute: methods.failRoute,
   $store: { state: { socket: { open: false, ready: false } } },
   afterOpen: vi.fn(),
@@ -151,13 +151,15 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
     expect(c.routeProblem?.choices[0].id).toBe('open-page')
   })
 
-  it('the person refuses the address attempt: the permission line, and the printer page is still offered', async () => {
+  it('the person refuses the address attempt: how to allow it, Try again and Bluetooth, never the printer\'s address (KAN-12952)', async () => {
+    withBluetooth()
     discoveryState.cloud = [{ printerId: 'p1', name: 'Boxwood', model: 'M1', linked: true, localAddrs: ['192.168.1.20'] }]
     direct.mockResolvedValue({ ok: false, why: 'blocked' })
     const c = component()
     await methods.connectLocal.call(c, entry(NAME))
-    expect(c.routeProblem?.line).toMatch(/blocked access to printers on your network/)
-    expect(c.routeProblem?.choices[0]).toMatchObject({ id: 'open-page' })
+    expect(c.routeProblem?.line).toBe('Your browser is blocking Boxwood.')
+    expect(c.routeProblem?.steps).toEqual(['Press the icon at the left of the address bar.', 'Allow "Local network access", then press Try again.'])
+    expect(c.routeProblem?.choices.map(x => x.label)).toEqual(['Try again', 'Connect over Bluetooth', 'Over Muon3D'])
   })
 
   it('Auto, the name blocked: Muon3D carries it, and the plain address only when Muon3D does not (KAN-12442)', async () => {
@@ -194,9 +196,8 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
     inPlace.mockResolvedValue({ ok: false, why: 'blocked' })
     const c = component()
     await methods.connectLocal.call(c, entry(NAME))
-    expect(c.routeProblem?.line).toBe(
-      "Your browser blocked access to printers on your network. Allow 'local network access' for control.muon3d.com in the address bar, then try again."
-    )
+    expect(c.routeProblem?.line).toBe('Your browser is blocking Boxwood.')
+    expect(c.routeProblem?.choices.map(x => x.id)).not.toContain('open-page')
   })
 
   it('with only the addresses from the service (no secure name): not usable from this page, and never opens an address', async () => {

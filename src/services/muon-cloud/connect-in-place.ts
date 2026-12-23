@@ -44,10 +44,17 @@ import { heardRecently } from '@/services/muon-ble/heard'
 import { reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { retryBluetooth } from '@/services/muon-ble/retry'
 import { startPairing } from '@/services/muon-ble/pairing'
+import { spokenName } from '@/util/printer-name'
 
 /** Said when the browser's local-network question was refused. One line: the person's next step is in it. */
 export const LOCAL_ACCESS_BLOCKED =
   "Your browser blocked access to printers on your network. Allow 'local network access' for control.muon3d.com in the address bar, then try again."
+
+/** How to take back a refused local-network permission, in two steps (KAN-12952). */
+export const ALLOW_LOCAL_ACCESS = [
+  'Press the icon at the left of the address bar.',
+  'Allow "Local network access", then press Try again.'
+] as const
 
 /**
  * Said when the secure name did not answer although the printer is on this network (KAN-6283): the router's DNS
@@ -64,6 +71,7 @@ export const NOT_ON_YOUR_NETWORK = "This printer isn't on your network."
  * browser: the name never resolved (Chrome's Secure DNS, or the router's rebind protection).
  */
 export function cantFindLine (label: string, secureName: string): string {
+  label = spokenName(label)
   if (!desktopChromium()) return `This browser can't reach ${label} at its secure address. The router may be blocking it, or the printer's certificate may have expired.`
   return `Your network or browser can't find ${label}'s local address (${secureName}). ` +
     "Turn off Chrome's Secure DNS (Settings › Privacy and security › Security), " +
