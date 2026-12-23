@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import HeaderStop from '../HeaderStop.vue'
+import FrameIcon from '@/components/ui/FrameIcon.vue'
 
 const button = (nameOf: () => string) => mount(HeaderStop, { propsData: { nameOf }, mocks: { $route: { fullPath: '/hazel' } } })
 
@@ -37,5 +38,14 @@ describe('KAN-13215 the stop in the top bar', () => {
     const repeat = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true })
     w.element.dispatchEvent(repeat)
     expect(repeat.defaultPrevented).toBe(true)
+  })
+})
+
+describe('KAN-13215 one drawing of the stop', () => {
+  it('a menu entry\'s icon is the same mark as the top bar\'s', () => {
+    const paths = (w: ReturnType<typeof mount>) => w.findAll('path').wrappers.map(p => p.attributes('d'))
+    const menu = mount(FrameIcon, { propsData: { name: 'estop', small: true } })
+    expect(paths(menu)).toEqual(paths(button(() => 'Hazel')))
+    expect(menu.classes()).toEqual(expect.arrayContaining(['stop-octagon', 'frame-icon', 'frame-icon--small']))
   })
 })

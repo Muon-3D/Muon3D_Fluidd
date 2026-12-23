@@ -1,5 +1,12 @@
 <template>
+  <!-- The emergency stop has one drawing everywhere (KAN-13215). -->
+  <stop-octagon
+    v-if="name === 'estop'"
+    class="frame-icon"
+    :class="{ 'frame-icon--small': small, 'frame-icon--large': large }"
+  />
   <svg
+    v-else
     class="frame-icon"
     :class="{ 'frame-icon--small': small, 'frame-icon--large': large }"
     viewBox="0 0 24 24"
@@ -34,6 +41,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
+import StopOctagon from '@/components/layout/StopOctagon.vue'
 
 type Shape = { d?: string, c?: number[], r?: number[] }
 
@@ -57,7 +65,6 @@ const ICONS: Record<string, Shape[]> = {
   chevronRight: [{ d: 'm9 6 6 6-6 6' }],
   chevronLeft: [{ d: 'm15 18-6-6 6-6' }],
   list: [{ d: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' }],
-  estop: [{ d: 'M7.9 2h8.2L22 7.9v8.2L16.1 22H7.9L2 16.1V7.9z' }, { d: 'M12 7v6M12 16.5h.01' }],
   // Quick actions: the lightning bolt, drawn at the frame's stroke weight like the rest.
   bolt: [{ d: 'M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z' }],
   wifi: [{ d: 'M5 12.6a11 11 0 0 1 14 0M1.4 9a16 16 0 0 1 21.2 0M8.5 16.1a6 6 0 0 1 7 0M12 20h.01' }],
@@ -151,7 +158,7 @@ const ICONS: Record<string, Shape[]> = {
   radar: [{ c: [12, 12, 1.5] }, { c: [12, 12, 5.4] }, { c: [12, 12, 8.7] }, { c: [12, 12, 11] }, { d: 'M12 12l8.1-6.3' }]
 }
 
-@Component({})
+@Component({ components: { StopOctagon } })
 export default class FrameIcon extends Vue {
   @Prop({ type: String, required: true })
   readonly name!: string
