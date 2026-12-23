@@ -43,6 +43,10 @@ function page (options: { answer?: Answer | Answer[], uptime?: () => number | nu
     hotendTemp: 24,
     klippyReady: true,
     shutdownAskedAt: 0,
+    lastLookAt: 0,
+    leaveAsking: false,
+    leaveChosen: false,
+    sentTo: null,
     refusal: () => null,
     hostReboot: vi.fn(),
     hostShutdown: vi.fn(),
@@ -204,16 +208,115 @@ describe('leaving the page while it waits to shut down', () => {
     expect(checksItself ? ctx.$httpClient.post : ctx.hostShutdown).toHaveBeenCalledTimes(1)
   })
 
-  it('cancels the wait only on a yes', async () => {
-    const ctx = await cooling()
-    ctx.$confirm = vi.fn(async () => true)
+  /** The question, left open until `answer` is called. */
+  const asking = (ctx: any) => {
+    let answer: (yes: boolean) => void = () => {}
+    ctx.$confirm = vi.fn(() => new Promise(resolve => { answer = resolve }))
     const next = vi.fn()
-    await ctx.onLeave(route('Jobs'), route('System'), next)
-    expect(next).toHaveBeenCalledWith()
-    expect(ctx.runs.shutdown).toBeUndefined()
+    const done = ctx.onLeave(route('Jobs'), route('System'), next)
+    return { next, answer: async (yes: boolean) => { answer(yes); await done } }
+  }
+
+  it.each([true, false])('sends nothing while the question is open, though it has cooled (checks itself: %s)', async checksItself => {
+    const ctx = await cooling(checksItself)
+    const question = asking(ctx)
+    ctx.hotendTemp = 24
+    await wait(30_000)
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    await question.answer(false)
+    await wait(1_000)
+    expect(checksItself ? ctx.$httpClient.post : ctx.hostShutdown).toHaveBeenCalledTimes(1)
+  })
+
+  it('lets the page go on a yes, sends nothing and says nothing', async () => {
+    const said = vi.spyOn(EventBus.bus, '$emit')
+    const ctx = await cooling()
+    const question = asking(ctx)
     ctx.hotendTemp = 24
     await wait(5_000)
+    await question.answer(true)
+    expect(question.next).toHaveBeenCalledWith()
+    // The page goes.
+    ctx.sayWaitLost()
+    ctx.untrack('shutdown')
+    await wait(5_000)
     expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    expect(said).not.toHaveBeenCalled()
+  })
+
+  it('keeps the wait when the page does not go after all', async () => {
+    const ctx = await cooling()
+    const question = asking(ctx)
+    await question.answer(true)
+    ctx.hotendTemp = 24
+    await wait(3_000)
+    expect(ctx.hostShutdown).toHaveBeenCalledTimes(1)
+  })
+
+  it('says it was already sent when the printer took it under the question', async () => {
+    const said = vi.spyOn(EventBus.bus, '$emit')
+    const ctx = await cooling(true)
+    let take: (answer: unknown) => void = () => {}
+    ctx.$httpClient.post = vi.fn(() => new Promise(resolve => { take = resolve }))
+    ctx.hotendTemp = 24
+    await wait(1_000)
+    const question = asking(ctx)
+    take(YES)
+    await wait(0)
+    await question.answer(true)
+    expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: RESTART_WORDS.alreadySent('Walnut') }))
+    expect(question.next).toHaveBeenCalledWith()
+  })
+
+  it('says it was asked when the page goes with the request unanswered', async () => {
+    const said = vi.spyOn(EventBus.bus, '$emit')
+    const ctx = await cooling(true)
+    ctx.$httpClient.post = vi.fn(() => new Promise(() => {}))
+    ctx.hotendTemp = 24
+    await wait(1_000)
+    await asking(ctx).answer(true)
+    ctx.sayWaitLost()
+    expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: RESTART_WORDS.askedAlready('Walnut') }))
+  })
+
+  it('asks once: a second way out is not taken, and the wait stays', async () => {
+    const ctx = await cooling()
+    const question = asking(ctx)
+    const second = vi.fn()
+    await ctx.onLeave(route('History'), route('System'), second)
+    expect(second).toHaveBeenCalledWith(false)
+    expect(ctx.$confirm).toHaveBeenCalledTimes(1)
+    await question.answer(false)
+    expect(ctx.runs.shutdown.phase).toBe('cooling')
+  })
+
+  it.each([true, false])('ends unsent, and says so, after the page slept (checks itself: %s)', async checksItself => {
+    const said = vi.spyOn(EventBus.bus, '$emit')
+    const ctx = await cooling(checksItself)
+    ctx.hotendTemp = 24
+    vi.setSystemTime(Date.now() + 6_000)
+    await wait(5_000)
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', line: RESTART_WORDS.slept('Walnut') })
+    expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: RESTART_WORDS.slept('Walnut') }))
+  })
+
+  it('"Shut down now" just after a sleep sends nothing', async () => {
+    const ctx = await cooling()
+    vi.setSystemTime(Date.now() + 6_000)
+    await ctx.shutdownNow()
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    expect(ctx.runs.shutdown.line).toBe(RESTART_WORDS.slept('Walnut'))
+  })
+
+  it('says one thing when another printer takes the page', async () => {
+    const said = vi.spyOn(EventBus.bus, '$emit')
+    const ctx = await cooling()
+    ctx.target = 'boxwood over http'
+    ctx.sayWaitLost()
+    expect(said.mock.calls.map(c => (c[1] as { text: string }).text)).toEqual([RESTART_WORDS.notSent('Walnut', 'Walnut')])
   })
 
   it('asks nothing when the page stays, or nothing waits', async () => {

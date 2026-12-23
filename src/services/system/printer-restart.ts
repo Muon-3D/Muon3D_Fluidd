@@ -132,6 +132,9 @@ export const PROOF_WITHIN_MS = 30_000
 /** The hot end was cool enough for Control and not yet for the printer, which knows its heat sink: ask again after this. */
 export const COOLING_AGAIN_MS = 20_000
 
+/** Longer than this between two looks of the cooling wait, and the page was asleep. */
+export const ASLEEP_AFTER_MS = 5000
+
 /**
  * The words, from the question to the end. The person may be far away: they
  * say what happens, how long it takes, and what to do if it doesn't come back.
@@ -154,7 +157,10 @@ export const RESTART_WORDS = {
   busyKlipper: 'The printer is busy or heating. A Klipper restart stops what it is doing and turns the heaters off.',
   otherPrint: 'Another print is on the printer now, so nothing was sent.',
   keepOpen: (name: string) => `Keep this page open until ${name} has shut down.`,
-  leaveCancels: (name: string) => `Leaving cancels the shut-down of ${name}. Leave anyway?`,
+  leaveCancels: (name: string) => `Leaving cancels the shut-down of ${name}. Its heaters are already off. Leave anyway?`,
+  alreadySent: (name: string) => `${name} was already sent the shut-down.`,
+  askedAlready: (name: string) => `${name} was already asked to shut down. Look at the printer to see whether it did.`,
+  slept: (name: string) => `The page was asleep, so ${name} was not shut down.`,
   leftPage: (name: string) => `You left the page, so ${name} was not shut down.`,
   coolingBusyLine: 'Waiting for the printer to finish what it is doing.',
   updating: 'Not while an update is installing. It can be restarted when the update has finished.',

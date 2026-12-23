@@ -650,7 +650,7 @@ import {
   type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import {
-  COOLING_AGAIN_MS, NOT_BACK_AFTER_S, NOT_STARTED_AFTER_S, PROOF_WITHIN_MS, RESTART_COMPONENT, RESTART_WORDS, askForRestart,
+  ASLEEP_AFTER_MS, COOLING_AGAIN_MS, NOT_BACK_AFTER_S, NOT_STARTED_AFTER_S, PROOF_WITHIN_MS, RESTART_COMPONENT, RESTART_WORDS, askForRestart,
   askForShutdown, hostWay, namedOwner, startedSince,
   type HostWay
 } from '@/services/system/printer-restart'
@@ -687,13 +687,16 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   runs: Record<string, RowRun> = {}
   timers: Record<string, number> = {}
   removeLeaveGuard: (() => void) | null = null
+  leaveAsking = false
+  leaveChosen = false
+  lastLookAt = 0
+  /** The printer a shut down went to, since the question about leaving was asked. */
+  sentTo: string | null = null
 
   beforeDestroy () {
     this.removeLeaveGuard?.()
     window.removeEventListener('beforeunload', this.onBeforeUnload)
-    // Gone without a navigation to ask about (another screen took the page's place): said, never silent.
-    const waiting = this.waitingName()
-    if (waiting) this.warn(RESTART_WORDS.leftPage(waiting))
+    this.sayWaitLost()
     Object.keys(this.timers).forEach(key => this.untrack(key))
   }
 
@@ -1083,12 +1086,20 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const startedAt = Date.now()
     const bound = { target: this.target, name: this.printerName }
     const cooling = () => {
+      if (this.endIfAsleep()) return
+      this.lastLookAt = Date.now()
       // It would go to whatever is open now, or nowhere that can be checked.
       const why = this.coolingEnds(bound)
       if (why) {
         this.coolingFor = null
         this.untrack('shutdown')
         this.sayShutdown('failed', RESTART_WORDS.notOff, why)
+        return
+      }
+      // Nothing is sent while the question about leaving is open, nor on the look right after "Leave".
+      if (this.leaveAsking) return
+      if (this.leaveChosen) {
+        this.leaveChosen = false
         return
       }
       const read = this.heatNow()
@@ -1116,6 +1127,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     }
     this.untrack('shutdown')
     this.coolingFor = bound
+    this.lastLookAt = Date.now()
     cooling()
     if (this.runs.shutdown) this.timers.shutdown = window.setInterval(cooling, 1000)
   }
@@ -1123,6 +1135,26 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** The printer whose shut down this page is still waiting to send; it is lost with the page. */
   waitingName (): string | null {
     return this.coolingFor && this.runs.shutdown?.phase === 'cooling' ? this.coolingFor.name : null
+  }
+
+  /** The page goes while it waits: one message for what became of the shut down, unless leaving was just chosen. */
+  sayWaitLost () {
+    const name = this.waitingName()
+    if (!name) return
+    if (this.coolingFor?.target !== this.target) return this.warn(RESTART_WORDS.notSent(name, this.printerName))
+    if (this.shutdownAsking) return this.warn(RESTART_WORDS.askedAlready(name))
+    if (!this.leaveChosen) this.warn(RESTART_WORDS.leftPage(name))
+  }
+
+  /** A gap between two looks means the page slept: what it reads may be from before. The wait ends, unsent. */
+  endIfAsleep (): boolean {
+    const name = this.coolingFor?.name
+    if (!name || Date.now() - this.lastLookAt <= ASLEEP_AFTER_MS) return false
+    this.coolingFor = null
+    this.untrack('shutdown')
+    this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.slept(name))
+    this.warn(RESTART_WORDS.slept(name))
+    return true
   }
 
   onBeforeUnload (event: BeforeUnloadEvent) {
@@ -1137,17 +1169,26 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     // A change of the address's query alone keeps this page.
     const stays = to.name === from.name && to.hash === from.hash && to.params.printer === from.params.printer
     if (!name || stays) return next()
-    const leave = await this.$confirm(RESTART_WORDS.leaveCancels(name), { title: 'Leave this page?', buttonTrueText: 'Leave', buttonFalseText: 'Keep waiting', danger: true })
-    if (!leave) return next(false)
-    if (this.waitingName()) {
-      this.coolingFor = null
-      this.untrack('shutdown')
-      this.$delete(this.runs, 'shutdown')
+    // One question at a time: another way out is not taken while it is open.
+    if (this.leaveAsking) return next(false)
+    this.leaveAsking = true
+    this.leaveChosen = false
+    this.sentTo = null
+    let leave = false
+    try {
+      leave = !!(await this.$confirm(RESTART_WORDS.leaveCancels(name), { title: 'Leave this page?', buttonTrueText: 'Leave', buttonFalseText: 'Keep waiting', danger: true }))
+    } finally {
+      this.leaveAsking = false
     }
+    if (!leave) return next(false)
+    // The wait ends with the page, not here: if the navigation does not happen, it goes on.
+    if (this.sentTo) this.warn(RESTART_WORDS.alreadySent(this.sentTo))
+    else this.leaveChosen = true
     next()
   }
 
   async shutdownNow () {
+    if (this.endIfAsleep()) return
     const why = this.coolingFor ? this.coolingEnds(this.coolingFor) ?? (this.atWork ? RESTART_WORDS.busy : null) ?? (this.heatNow() ? null : RESTART_WORDS.unreadable(this.coolingFor.name)) : null
     this.coolingFor = null
     this.untrack('shutdown')
@@ -1156,6 +1197,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (this.checksItself) return this.shutdownAsked(false)
     // A heater may have been set again during the wait; this printer does not check for itself.
     this.sendGcode('TURN_OFF_HEATERS')
+    this.sentTo = this.printerName
     this.hostShutdown(error => this.onHostRefused('shutdown', error))
     // An older printer gives no answer to this, so it is never shown as done.
     this.sayShutdown('failed', RESTART_WORDS.sentOff, RESTART_WORDS.sentOffLine(this.printerName))
@@ -1185,7 +1227,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   async shutdownAsked (waiting: boolean) {
     const slug = this.openSlug
     if (!waiting) this.sayShutdown('running', RESTART_WORDS.asking, '')
+    const name = this.printerName
     const answer = await askForShutdown(this.$httpClient)
+    // Taken, or no answer: it may be going off.
+    if (answer.kind !== 'refused') this.sentTo = name
     // Another printer is open now, or the wait was called off meanwhile.
     if (!this.stillOpen(slug) || (waiting && !this.timers.shutdown)) return
     if (waiting && answer.kind === 'refused' && answer.reason === 'cooling') return
