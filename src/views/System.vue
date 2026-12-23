@@ -639,11 +639,11 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import {
-  restartLayout, canStopService, clock, hostPower, hostRefusal, markHostOff, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took,
+  AT_PRINTER_LINE, hostConnectionKey, restartLayout, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took,
   type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import {
-  COOLING_AGAIN_MS, NOT_BACK_AFTER_S, NOT_HERE, NOT_STARTED_AFTER_S, RESTART_COMPONENT, RESTART_WORDS, askForRestart,
+  COOLING_AGAIN_MS, NOT_BACK_AFTER_S, NOT_STARTED_AFTER_S, RESTART_COMPONENT, RESTART_WORDS, askForRestart,
   askForShutdown, hostWay, namedOwner,
   type HostWay
 } from '@/services/system/printer-restart'
@@ -679,6 +679,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   beforeDestroy () {
     Object.keys(this.timers).forEach(key => this.untrack(key))
+  }
+
+  /** Asked for in the command palette: this page asks, by its own rule and in its own words. */
+  get askedElsewhere () {
+    return hostPower.asked
+  }
+
+  @Watch('askedElsewhere', { immediate: true })
+  onAskedElsewhere () {
+    const id = takeAsked()
+    if (id) this.$nextTick(() => this.runRow(id))
   }
 
   /** Moonraker reports the disk's use with a folder's listing; the G-code folder's is cheap. */
@@ -762,13 +773,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   ownerHere = false
 
   get hostWay (): HostWay {
-    return hostWay(this.checksItself, this.viaLink, this.ownerHere)
+    return hostWay(this.checksItself, this.viaLink, this.ownerHere && !this.hostRefusedHere)
   }
 
   /** Which connection this is. Another one, or a new one, is asked again. */
   get hostConnection (): string | null {
     if (!this.socketConnected || !this.viaLink) return null
-    return `${this.$store.state.config.apiUrl}|${cloudState.activePrinterId ?? ''}|${this.checksItself}`
+    return `${this.connectionKey}|${this.checksItself}`
   }
 
   @Watch('hostConnection', { immediate: true })
@@ -809,9 +820,28 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   refusal (id: RestartRowId): string | null {
-    if ((id === 'computer' || id === 'shutdown') && this.hostWay === 'not-here') return NOT_HERE
+    if ((id === 'computer' || id === 'shutdown') && this.hostWay === 'not-here') return AT_PRINTER_LINE
     if (id === 'computer' || id === 'shutdown') return hostRefusal(this.printerPrinting, this.printerPaused)
     return null
+  }
+
+  /** The way this page reaches the printer, and which printer: a refusal is kept for that pair. */
+  get connectionKey (): string {
+    return hostConnectionKey(this.$store.state.config.apiUrl, cloudState.activePrinterId)
+  }
+
+  /** The printer said no to a restart or shut down over this connection: say where it can be done. */
+  get hostRefusedHere (): boolean {
+    return hostPower.refusedOn === this.connectionKey
+  }
+
+  /** Over Bluetooth, Muon3D or WebTransport the printer decides who may restart its computer. Its refusal ends the progress line and says where. */
+  onHostRefused (id: 'computer' | 'shutdown', error: { code?: number }) {
+    if (!isRefusal(error) || !this.viaLink) return
+    markHostRefused(this.connectionKey)
+    this.untrack(id)
+    this.$delete(this.runs, id)
+    clearHostOff()
   }
 
   svcKey (name: string): string {
@@ -875,7 +905,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       const answer = await askForRestart(this.viaLink, this.$httpClient)
       if (answer.kind === 'refused') return say('failed', RESTART_WORDS.refused, answer.message)
     } else {
-      this.hostReboot()
+      this.hostReboot(error => this.onHostRefused('computer', error))
     }
     this.track('computer', {
       running: RESTART_WORDS.running,
@@ -929,7 +959,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       const answer = await askForShutdown(this.$httpClient)
       if (answer.kind === 'refused') return this.notSwitchedOff(answer.message)
     } else {
-      this.hostShutdown()
+      this.hostShutdown(error => this.onHostRefused('shutdown', error))
     }
     markHostOff()
   }

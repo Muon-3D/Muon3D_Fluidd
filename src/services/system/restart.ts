@@ -5,6 +5,7 @@
  */
 import Vue from 'vue'
 import { HOT_C } from '@/services/updates/policy'
+import { policyRefusedText } from '@/services/managed-transport/refusal'
 
 export type RestartRowId = 'klipper' | 'boards' | 'computer' | 'shutdown'
 
@@ -111,7 +112,40 @@ export function serviceLog (name: string): string | null {
  * The computer was shut down from here: until it answers again, the page
  * and the printer chip say "Off", not "Offline" or "Disconnected".
  */
-export const hostPower = Vue.observable({ offAt: null as number | null })
+export const hostPower = Vue.observable({
+  offAt: null as number | null,
+  /** The connection this printer refused a restart or shut down over (the way and the printer), or null. */
+  refusedOn: null as string | null,
+  /** Asked for outside the System page (KAN-13065); see `askOnSystemPage`. */
+  asked: null as { id: 'computer' | 'shutdown', at: number } | null
+})
+
+/** The System page opens and asks: there is one place that restarts a printer or shuts it down, with one rule. */
+export function askOnSystemPage (id: 'computer' | 'shutdown', at = Date.now()) {
+  hostPower.asked = { id, at }
+}
+
+/** What was asked for, once. A page that opens later than this was opened for something else. */
+export function takeAsked (now = Date.now()): 'computer' | 'shutdown' | null {
+  const asked = hostPower.asked
+  hostPower.asked = null
+  return asked && now - asked.at < 10_000 ? asked.id : null
+}
+
+/** Said instead of Restart and Shut down when the printer does not take them over this connection. */
+export const AT_PRINTER_LINE = 'At the printer or on its Wi-Fi'
+
+/** The printer refused a restart or shut down over `connection`: it is not offered there again. */
+export function markHostRefused (connection: string) {
+  hostPower.refusedOn = connection
+}
+
+/** The key a refusal is kept under: the way (address placeholder) and the printer. */
+export const hostConnectionKey = (apiUrl: unknown, printerId: string | null | undefined): string => `${apiUrl}|${printerId ?? ''}`
+
+/** True for a refusal that is the printer saying no (not a printer that did not answer). */
+export const isRefusal = (error: { code?: number, message?: string } | undefined): boolean =>
+  error?.code === 401 || error?.code === 403 || policyRefusedText(error?.message)
 
 export function markHostOff (at = Date.now()) {
   hostPower.offAt = at

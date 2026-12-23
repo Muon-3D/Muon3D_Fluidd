@@ -157,6 +157,8 @@ import BrowserMixin from '@/mixins/browser'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { EventBus } from '@/eventBus'
 import { SocketActions } from '@/api/socketActions'
+import { askOnSystemPage } from '@/services/system/restart'
+import { scopedPath } from '@/router/printerPagePaths'
 import { emergencyStop, openPrinter } from '@/services/control/emergency-stop'
 import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
@@ -471,8 +473,8 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     }
     if (this.inPrinter && this.commandControlAvailable) {
       if (!this.restartRefusal) {
-        list.push({ id: 'reboot', group: 'Do', label: "Restart the printer's computer", words: 'reboot host power', icon: 'power', run: () => this.hostCommand('reboot', target) })
-        list.push({ id: 'shutdown', group: 'Do', label: "Shut down the printer's computer", words: 'shutdown host power off', icon: 'power', run: () => this.hostCommand('shutdown', target) })
+        list.push({ id: 'reboot', group: 'Do', label: 'Restart the printer', words: 'reboot host computer power', icon: 'power', run: () => this.hostCommand('reboot', target) })
+        list.push({ id: 'shutdown', group: 'Do', label: 'Shut down the printer', words: 'shutdown host computer power off', icon: 'power', run: () => this.hostCommand('shutdown', target) })
       }
     }
     list.push({ id: 'keys', group: 'Do', label: 'Keyboard shortcuts', words: 'keys cheat sheet help', keys: ['?'], icon: 'keyboard', run: () => { EventBus.bus.$emit('keyboard-shortcuts') } })
@@ -524,23 +526,12 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     return true
   }
 
-  async hostCommand (what: 'reboot' | 'shutdown', target = this.paletteTarget()) {
-    this.commandRefusal = this.restartRefusal
-    if (this.commandRefusal) return false
-    const reboot = what === 'reboot'
-    const ok = await this.$confirm(
-      reboot ? 'The printer is out of reach for a minute or two while it restarts.' : 'It stays off until it is switched off and on again at the printer.',
-      {
-        title: reboot ? "Restart the printer's computer?" : "Shut down the printer's computer?",
-        buttonTrueText: reboot ? 'Restart' : 'Shut down',
-        danger: true
-      }
-    )
-    if (!ok) return false
+  /** The System page asks, checks and says how it goes (KAN-13065). */
+  hostCommand (what: 'reboot' | 'shutdown', target = this.paletteTarget()): boolean {
     this.commandRefusal = target !== this.paletteTarget() ? 'Not sent. The selected printer changed. Try again.' : this.restartRefusal
     if (this.commandRefusal) return false
-    if (reboot) SocketActions.machineReboot()
-    else SocketActions.machineShutdown()
+    askOnSystemPage(what === 'reboot' ? 'computer' : 'shutdown')
+    this.go(scopedPath('/system', activeSlug()))
     return true
   }
 

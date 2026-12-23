@@ -16,9 +16,14 @@ import { clearPendingLoadedColour } from '@/services/control/loaded-colour'
 import { noteKlipperRefusal } from '@/services/control/hand-queue'
 import { resetGates } from '@/services/gates/state'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
+import { isRefusal } from '@/services/system/restart'
+import { updateWayOf } from '@/services/updates/route'
 
 /** Background reads the page makes for itself; Owner-only for a guest, so "not available to you" and no toast. */
 export const GUEST_UNAVAILABLE_METHODS = ['server.config', 'server.muon.get_protection', 'machine.update.status']
+
+/** Restart and shut down: over Bluetooth, Muon3D or WebTransport a refusal is said in place ("At the printer or on its Wi-Fi"), not toasted. */
+const HOST_POWER_METHODS = ['machine.reboot', 'machine.shutdown']
 
 let retryTimeout: number
 
@@ -110,6 +115,10 @@ export const actions: ActionTree<SocketState, RootState> = {
     // the feature is "not available to you", not an error. Nothing to toast, and nothing to ask the printer again.
     if (method && GUEST_UNAVAILABLE_METHODS.includes(method) && policyRefusedText(payload.message)) {
       consola.debug('Not available to this user:', method, payload.message)
+      return
+    }
+    if (method && HOST_POWER_METHODS.includes(method) && isRefusal(payload) && updateWayOf(rootState.config?.apiUrl) !== 'plain') {
+      consola.debug('Host power refused over this way:', method)
       return
     }
     // A key nothing has written yet is an answer, not a fault (over HTTP it is a quiet 404).

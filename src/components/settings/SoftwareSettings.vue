@@ -44,8 +44,18 @@
       </header>
 
       <p
+        v-if="checkNote"
+        class="soft__note soft__note--warn"
+        role="status"
+        data-tid="software-check-note"
+      >
+        {{ checkNote }}
+      </p>
+
+      <p
         v-if="!status"
         class="soft__note"
+        data-tid="software-unavailable"
       >
         {{ unavailableText }}
       </p>
@@ -190,52 +200,67 @@
       class="soft__panel"
       data-tid="software-policy"
     >
-      <template v-if="autoInstall !== null">
-        <div class="soft__row">
-          <div class="soft__titles">
-            <h3>Automatic updates</h3>
-            <p data-tid="software-auto-text">
-              {{ autoText }}
-            </p>
-          </div>
-          <toggle-switch
-            :value="autoInstall"
-            :disabled="saving !== ''"
-            label="Automatic updates"
-            data-tid="software-auto"
-            @input="setFlag('auto', $event)"
-          />
+      <div
+        v-if="autoInstall !== null"
+        class="soft__row"
+      >
+        <div class="soft__titles">
+          <h3>Automatic updates</h3>
+          <p data-tid="software-auto-text">
+            {{ autoText }}
+          </p>
         </div>
-        <div
-          v-if="presence !== null"
-          class="soft__row"
-        >
-          <div class="soft__titles">
-            <h3>Confirm on the printer before installing</h3>
-            <p>Someone presses the knob on the printer before a new version installs.</p>
-          </div>
-          <toggle-switch
-            :value="presence"
-            :disabled="saving !== ''"
-            label="Confirm on the printer before installing"
-            data-tid="software-presence"
-            @input="setFlag('presence', $event)"
-          />
-        </div>
-        <p
-          v-if="policyNote"
-          class="soft__note soft__note--warn"
-          data-tid="software-policy-note"
-        >
-          {{ policyNote }}
-        </p>
-      </template>
+        <toggle-switch
+          :value="autoInstall"
+          :disabled="saving !== ''"
+          label="Automatic updates"
+          data-tid="software-auto"
+          @input="setFlag('auto', $event)"
+        />
+      </div>
       <p
-        v-else
+        v-else-if="autoLine"
+        class="soft__note"
+        data-tid="software-auto-unavailable"
+      >
+        {{ autoLine }}
+      </p>
+      <div
+        v-if="presence !== null"
+        class="soft__row"
+      >
+        <div class="soft__titles">
+          <h3>Confirm on the printer before installing</h3>
+          <p>Someone presses the knob on the printer before a new version installs.</p>
+        </div>
+        <toggle-switch
+          :value="presence"
+          :disabled="saving !== ''"
+          label="Confirm on the printer before installing"
+          data-tid="software-presence"
+          @input="setFlag('presence', $event)"
+        />
+      </div>
+      <p
+        v-else-if="presenceLine"
+        class="soft__note"
+        data-tid="software-presence-unavailable"
+      >
+        {{ presenceLine }}
+      </p>
+      <p
+        v-if="policyNote"
+        class="soft__note soft__note--warn"
+        data-tid="software-policy-note"
+      >
+        {{ policyNote }}
+      </p>
+      <p
+        v-if="autoInstall === null && presence === null && !autoLine && !presenceLine"
         class="soft__note"
         data-tid="software-policy-unknown"
       >
-        {{ policyLoaded ? "This printer doesn't report its update settings yet." : 'Asking the printer…' }}
+        {{ policyUnknownText }}
       </p>
       <div class="soft__row">
         <div class="soft__titles">
@@ -300,6 +325,13 @@
         data-tid="software-history-empty"
       >
         {{ installed !== 'unknown' ? `On ${installed}. ` : '' }}No completed updates to show.
+      </p>
+      <p
+        v-if="historyNote"
+        class="soft__note"
+        data-tid="software-history-note"
+      >
+        {{ historyNote }}
       </p>
     </section>
 
@@ -439,6 +471,7 @@ import LockedRow from '@/components/settings/gates/LockedRow.vue'
 import MuonGatesMixin from '@/mixins/muon-gates'
 import { afterPrint, cancelAfterPrint, loadAfterPrint, otaComponent, queueAfterPrint, type QueuedInstall } from '@/services/updates/after-print'
 import { startInstall, type StartResult } from '@/services/updates/start'
+import { updateHttp } from '@/services/updates/route'
 import { fetchPrinterHistory, historyLine, loadHistory, historyAuditKey, printerHistory, updateHistory, type HistoryEntry } from '@/services/updates/history'
 import {
   AUTO_INSTALL_PATH, AUTO_OFF_TEXT, AUTO_ON_TEXT, KNOB_TEXT, PRESENCE_PATH, STAGED_TEXT,
@@ -486,6 +519,9 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   presence: boolean | null = null
   policyLoaded = false
   policyNote = ''
+  /** The line for each setting a printer version or way does not give. */
+  autoLine = ''
+  presenceLine = ''
   saving = ''
   installDialog = false
   when: When | null = null
@@ -507,6 +543,14 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   historyReady = false
   historyRequest = 0
+  /** Why the printer's own history is not here, when its version or this way does not have it. */
+  historyNote = ''
+  checkNote = ''
+
+  /** The printer's update routes, by whichever way this page reaches it. */
+  get updates () {
+    return updateHttp(this.$httpClient, this.$store.state.config.apiUrl, this.printerName)
+  }
 
   get auditKey (): string | null {
     return this.historyReady ? historyAuditKey(this.watchedPrinter, this.status) : null
@@ -517,8 +561,16 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     const request = ++this.historyRequest
     this.fetchedHistory = null
     if (key === null) return
-    const list = await fetchPrinterHistory(url => this.$httpClient.get(url, { validateStatus: () => true }))
-    if (request === this.historyRequest && key === this.auditKey) this.fetchedHistory = list
+    let note = ''
+    const list = await fetchPrinterHistory(async url => {
+      const r = await this.updates.get(url, { validateStatus: () => true })
+      note = r.notOffered?.line ?? ''
+      return r
+    })
+    if (request === this.historyRequest && key === this.auditKey) {
+      this.fetchedHistory = list
+      this.historyNote = note
+    }
   }
 
   @Watch('active')
@@ -657,19 +709,29 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   async loadPolicy () {
+    const lines: Record<string, string> = {}
     const get = async (url: string) => {
       try {
-        const r = await this.$httpClient.get(url, { validateStatus: () => true })
+        const r = await this.updates.get(url, { validateStatus: () => true })
+        lines[url] = r.notOffered?.line ?? ''
         return r.status >= 200 && r.status < 300 ? r.data : null
       } catch {
         return null
       }
     }
     const [auto, presence] = await Promise.all([get(AUTO_INSTALL_PATH), get(PRESENCE_PATH)])
+    this.autoLine = lines[AUTO_INSTALL_PATH] ?? ''
+    this.presenceLine = lines[PRESENCE_PATH] ?? ''
+    this.policyNote = ''
     const status = this.status as PolicyStatus | null
     this.autoInstall = flagOf(auto, 'enabled') ?? (typeof status?.auto_install === 'boolean' ? status.auto_install : null)
     this.presence = flagOf(presence, 'required') ?? (typeof status?.install_presence_required === 'boolean' ? status.install_presence_required : null)
     this.policyLoaded = true
+  }
+
+  get policyUnknownText (): string {
+    if (!this.policyLoaded) return 'Asking the printer…'
+    return "This printer doesn't report its update settings yet."
   }
 
   get autoText (): string {
@@ -684,8 +746,10 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     const url = which === 'auto' ? AUTO_INSTALL_PATH : PRESENCE_PATH
     const body = which === 'auto' ? { enabled: value } : { required: value }
     try {
-      const r = await this.$httpClient.post(url, body, { validateStatus: () => true })
-      if (r.status === 202 || needsKnob(r.data)) {
+      const r = await this.updates.post(url, body, { validateStatus: () => true })
+      if (r.notOffered) {
+        this.policyNote = r.notOffered.line
+      } else if (r.status === 202 || needsKnob(r.data)) {
         this.policyNote = `${KNOB_TEXT}. The setting changes when you do.`
       } else if (r.status >= 200 && r.status < 300) {
         const kept = flagOf(r.data, which === 'auto' ? 'enabled' : 'required') ?? value
@@ -783,7 +847,11 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   get unavailableText (): string {
     if (this.locked) return 'Network protection is on, so updates are only managed from the printer\'s panel or a device paired with it.'
-    return 'Asking the printer…'
+    const problem = updateWatch.problem
+    if (!problem) return 'Asking the printer…'
+    if (problem.kind === 'not-offered') return problem.line ?? `${this.printerName} doesn't give its update details to this connection.`
+    if (problem.kind === 'refused') return `${this.printerName} didn't let this connection see its updates. Ask its owner.`
+    return `${this.printerName} isn't answering. Control keeps trying.`
   }
 
   /** What was remembered, but an install "under way" only if the printer has confirmed it in this page and it is within its time: a stale entry never blocks or badges anything. */
@@ -849,7 +917,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     }
     this.starting = true
     try {
-      const result = await startInstall((url, body, config) => this.$httpClient.post(url, body, config), challengeId)
+      const result = await startInstall((url, body, config) => this.updates.post(url, body, config), challengeId)
       if (snapshot.target !== this.commandTarget) return null
       if (result.kind !== 'fallback') return result
       // A challenge proves the route exists. Never retry it as an unrelated socket command.
@@ -1029,8 +1097,27 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   async check () {
     this.checking = true
+    this.checkNote = ''
     try {
-      SocketActions.machineUpdateRefresh(this.otaKey)
+      let r: { status: number, notOffered?: { line: string } } | null = null
+      try {
+        r = await this.updates.check(() => SocketActions.machineUpdateRefresh(this.otaKey))
+      } catch {
+        this.checkNote = `${this.printerName} didn't answer. Try again.`
+        return
+      }
+      if (r.notOffered) {
+        this.checkNote = r.notOffered.line
+        return
+      }
+      if (r.status === 401 || r.status === 403) {
+        this.checkNote = `${this.printerName} didn't let this connection check for updates. Ask its owner.`
+        return
+      }
+      if (r.status >= 400) {
+        this.checkNote = `${this.printerName} couldn't check just now. Try again.`
+        return
+      }
       await new Promise(resolve => setTimeout(resolve, 3000))
       await poll()
     } finally {

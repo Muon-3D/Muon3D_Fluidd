@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  RESTART_ROWS, canStopService, clearHostOff, hostPower, hostRefusal, markHostOff, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, took
+  AT_PRINTER_LINE, RESTART_ROWS, askOnSystemPage, canStopService, clearHostOff, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took
 } from '../restart'
 
 describe('System restart rows', () => {
@@ -63,5 +63,36 @@ describe('System restart rows', () => {
     expect(hostPower.offAt).toBe(1000)
     clearHostOff()
     expect(hostPower.offAt).toBeNull()
+  })
+})
+
+describe('a restart asked for outside the System page (KAN-13065)', () => {
+  it('is taken up once, and not by a page that is opened later for something else', () => {
+    askOnSystemPage('computer', 1000)
+    expect(takeAsked(2000)).toBe('computer')
+    expect(takeAsked(2000)).toBeNull()
+    askOnSystemPage('shutdown', 1000)
+    expect(takeAsked(12_000)).toBeNull()
+    expect(takeAsked(1001)).toBeNull()
+  })
+})
+
+describe('a restart the printer refuses over this connection (KAN-13070)', () => {
+  it('says where it can be done, in the words the page agreed', () => {
+    expect(AT_PRINTER_LINE).toBe('At the printer or on its Wi-Fi')
+  })
+  it('only a 401 or 403 is a refusal: a printer that does not answer is not one', () => {
+    expect(isRefusal({ code: 403 })).toBe(true)
+    expect(isRefusal({ code: 401 })).toBe(true)
+    expect(isRefusal({ code: 500 })).toBe(false)
+    expect(isRefusal({ code: -32601 })).toBe(false)
+    expect(isRefusal(undefined)).toBe(false)
+    expect(isRefusal({ message: 'muon-link policy refused this request: not on the remote allowlist' })).toBe(true)
+  })
+  it('is kept for that connection only', () => {
+    markHostRefused('https://a.invalid|printer-a')
+    expect(hostPower.refusedOn).toBe('https://a.invalid|printer-a')
+    expect(hostPower.refusedOn === 'https://a.invalid|printer-b').toBe(false)
+    hostPower.refusedOn = null
   })
 })

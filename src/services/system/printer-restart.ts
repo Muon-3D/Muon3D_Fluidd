@@ -32,13 +32,14 @@ export const restartPath = (viaLink: boolean): string => (viaLink ? LINK_RESTART
 /** How the printer can be restarted or switched off from this page: asked, told as before, or not from here. */
 export type HostWay = 'ask' | 'tell' | 'not-here'
 
-/** The one rule for both rows. `owner`: the printer itself has named this session as its owner's (`namedOwner`). */
+/**
+ * The one rule for both rows. `owner`: the printer itself has named this session as its owner's (`namedOwner`), and
+ * hasn't refused it a restart or a shut down since.
+ */
 export function hostWay (supported: boolean, viaLink: boolean, owner: boolean): HostWay {
   if (supported) return 'ask'
   return !viaLink || owner ? 'tell' : 'not-here'
 }
-
-export const NOT_HERE = 'At the printer or on its Wi-Fi'
 
 export type RestartAnswer =
   | { kind: 'restarting' }

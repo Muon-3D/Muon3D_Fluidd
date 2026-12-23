@@ -14,7 +14,7 @@ export type StartResult =
   | { kind: 'fallback' }
   | { kind: 'refused', message: string, status: number }
 
-type Post = (url: string, body: unknown, config: { validateStatus: () => boolean }) => Promise<{ status: number, data?: unknown }>
+type Post = (url: string, body: unknown, config: { validateStatus: () => boolean }) => Promise<{ status: number, data?: unknown, notOffered?: { line: string } }>
 
 function messageOf (data: unknown): string {
   const body = (data && typeof data === 'object' && 'error' in data ? (data as { error: unknown }).error : data) as { message?: unknown, detail?: unknown } | string | null | undefined
@@ -42,12 +42,14 @@ function consentOf (data: unknown): { challengeId: string | null, expiresAt: num
  * so "ask again" would never get past the knob.
  */
 export async function startInstall (post: Post, challengeId?: string): Promise<StartResult> {
-  let r: { status: number, data?: unknown }
+  let r: { status: number, data?: unknown, notOffered?: { line: string } }
   try {
     r = await post(START_PATH, challengeId ? { challenge_id: challengeId } : {}, { validateStatus: () => true })
   } catch {
     return { kind: 'refused', message: "The printer didn't answer, so nothing was started. Try again.", status: 0 }
   }
+  // This printer version or way has no install route: say so. The socket call is for the printer's own address only.
+  if (r.notOffered) return { kind: 'refused', message: r.notOffered.line, status: r.status }
   // A knob press is wanted: directly a 202, through Moonraker a 200 { result: { consent_required, challenge_id } }.
   // Nothing is installed until the request is sent again with the challenge after the press, so this is not "started".
   const consent = consentOf(r.data)
