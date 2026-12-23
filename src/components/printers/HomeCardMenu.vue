@@ -3,6 +3,7 @@
     <div
       v-if="value"
       class="home-card-menu"
+      :class="{ 'home-card-menu--aside': aside }"
     >
       <div
         v-for="panel in panels"
@@ -110,7 +111,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { holdPointer, openingPress, swallowedClick, underPress, type OpeningPress } from '@/services/control/card-stop'
+import { holdPointer, openingPress, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import ConnectionSubmenu from '@/components/connection/ConnectionSubmenu.vue'
 import type { ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
@@ -335,6 +336,14 @@ export default class HomeCardMenu extends Vue {
 
   hold = holdPointer
 
+  /**
+   * Opened by a press, the menu stands beside the three dots, never under them (KAN-13215): the stop then cannot be
+   * under that press, wherever the card is and however the page scrolls. Nothing is measured.
+   */
+  get aside (): boolean {
+    return !!this.opened && this.panels[0].rows.some(row => row.id === 'estop')
+  }
+
   /** Before any entry hears it: the second click of a double click does nothing. */
   guard (event: MouseEvent) {
     if (!swallowedClick(event, this.opened)) return
@@ -355,20 +364,6 @@ export default class HomeCardMenu extends Vue {
     const below = window.innerWidth < 600 ? 104 : 12
     const over = card.getBoundingClientRect().top + menu.offsetTop + menu.offsetHeight + below - window.innerHeight
     if (over > 0) window.scrollBy({ top: over, behavior: 'instant' as ScrollBehavior })
-    this.keepStopFromUnder(menu, card)
-  }
-
-  /**
-   * The stop is never under the press that opened the menu (KAN-13215): where the scroll above, or a short screen, would
-   * put it there, the menu opens beside the three dots instead. Measured by layout, as above.
-   */
-  keepStopFromUnder (menu: HTMLElement, card: HTMLElement) {
-    const stop = menu.querySelector<HTMLElement>('[data-action="estop"]')
-    if (!stop) return
-    const at = card.getBoundingClientRect()
-    const left = at.left + menu.offsetLeft
-    const top = at.top + menu.offsetTop + stop.offsetTop
-    if (underPress({ left, right: left + menu.offsetWidth, top, bottom: top + stop.offsetHeight }, this.opened)) menu.classList.add('home-card-menu--aside')
   }
 
   activate (row?: HomeCardMenuAction) {

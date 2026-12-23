@@ -1,10 +1,13 @@
 <template>
   <v-menu
     v-model="open"
-    left
+    :left="!toRight"
+    :right="toRight"
     offset-y
-    :nudge-left="aside"
-    :max-width="room"
+    :nudge-left="toRight ? 0 : aside"
+    :nudge-right="toRight ? aside : 0"
+    :min-width="width || undefined"
+    :max-width="width || 'auto'"
     z-index="10001"
     :close-on-content-click="false"
   >
@@ -87,6 +90,8 @@ import FrameIcon from '@/components/ui/FrameIcon.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { holdPointer, openingPress, pressCardStop, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
 
+const MENU_PX = 260
+
 @Component({ components: { FrameIcon } })
 export default class TileActions extends Vue {
   @Prop({ type: String, required: true }) readonly name!: string
@@ -105,22 +110,28 @@ export default class TileActions extends Vue {
   open = false
 
   /**
-   * The menu opens left of the three dots, not over them (KAN-13215): short of room below it moves up, and the stop
-   * would lie under the press that opened it. Not where the screen leaves it too little width there.
+   * With the stop in it the menu stands beside the three dots, never over them (KAN-13215): short of room below it
+   * moves up, and the stop would lie under the press that opened it. Its width is fixed, so where it stands does not
+   * depend on how wide its words came out when it was measured.
    */
   aside = 0
 
-  room: number | string = 'auto'
+  width = 0
+
+  toRight = false
 
   hold = holdPointer
 
   onOpener (event: MouseEvent) {
     this.opened = openingPress(event)
     const dots = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect()
-    const room = dots ? dots.left - 20 : 0
-    const fits = !!this.entry && room >= 200
-    this.aside = fits ? dots!.width + 8 : 0
-    this.room = fits ? room : 'auto'
+    if (!this.entry || !dots) return
+    // What is left beside the button on each side, past an 8 px gap and a 12 px margin.
+    const onLeft = dots.left - 20
+    const onRight = (document.documentElement.clientWidth || window.innerWidth) - dots.right - 20
+    this.toRight = onLeft < MENU_PX && onRight > onLeft
+    this.width = Math.max(0, Math.min(MENU_PX, this.toRight ? onRight : onLeft))
+    this.aside = dots.width + 8
   }
 
   /** Before any entry hears it: the second click of a double click does nothing, and the menu stays open. */

@@ -49,7 +49,7 @@ test('the socket is cut: one press stops the printer over HTTP, with no question
 
   await pressStop(page)
   await expect.poll(() => stops.length, { timeout: 4000 }).toBeGreaterThan(0)
-  await expect(notice(page)).toContainText('Stopped')
+  await expect(notice(page)).toContainText('stopped.')
   expect(printer.called('printer.emergency_stop')).toHaveLength(0)
   // The mock's address is plain http and never got a sign-in: it gets none now.
   for (const headers of stops) expect(headers.authorization).toBeUndefined()
@@ -80,7 +80,7 @@ test('nothing answers: Control says the stop is not confirmed, and Try again wor
 
   await notice(page).getByRole('button', { name: 'Try again' }).click()
   await expect.poll(() => printer.called('printer.emergency_stop').length + stops.length - tried).toBeGreaterThan(0)
-  await expect(notice(page)).toContainText('Stopped')
+  await expect(notice(page)).toContainText('stopped.')
 })
 
 test('the button and the key still stop the printer while Control is reconnecting', async ({ page, open, isMobile }) => {
@@ -91,7 +91,7 @@ test('the button and the key still stop the printer while Control is reconnectin
   await expect(headerStop(page)).toBeEnabled()
   await pressStop(page)
   await expect.poll(() => stops.length).toBeGreaterThan(0)
-  await expect(notice(page)).toContainText('Stopped')
+  await expect(notice(page)).toContainText('stopped.')
   if (isMobile) return
   const before = stops.length
   await page.keyboard.press('Control+Shift+E')
@@ -105,7 +105,7 @@ test('a socket that took the stop and went quiet is not trusted: the stop goes o
   await pressStop(page)
   await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
   await expect.poll(() => stops.length).toBeGreaterThan(0)
-  await expect(notice(page)).toContainText('Stopped')
+  await expect(notice(page)).toContainText('stopped.')
 })
 
 test.describe('two printers: only the one it was pressed for', () => {

@@ -85,3 +85,26 @@ describe('KAN-13215 a press on the stop is never dropped', () => {
     expect(underPress(box, null)).toBe(false)
   })
 })
+
+describe('the menu with the stop never opens over the point that opened it (KAN-13215)', () => {
+  // The three dots near each corner of a phone and of a computer window.
+  const corners = [360, 1280].flatMap(win => [[12, 60], [win - 56, 60], [12, 700], [win - 56, 700]].map(([x, y]) => [win, x, y]))
+
+  it.each(corners)('a %i px window, the dots at %i, %i', async (win, x, y) => {
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(win)
+    const wrapper = mount(TileActions, { i18n, propsData: { name: 'Hazel', actions: [], entry: tile.entry }, stubs })
+    const dots = wrapper.find('button')
+    dots.element.getBoundingClientRect = () => ({ left: x, right: x + 44, top: y, bottom: y + 44, width: 44, height: 44 }) as DOMRect
+    await dots.trigger('click', { detail: 1, clientX: x + 22, clientY: y + 22 })
+    const menu = wrapper.findComponent({ name: 'v-menu' }).props()
+    const width = Number(menu.maxWidth)
+    const from = menu.right ? x + Number(menu.nudgeRight) : x + 44 - width - Number(menu.nudgeLeft)
+    expect(width).toBeGreaterThanOrEqual(200)
+    expect(Number(menu.minWidth)).toBe(width)
+    expect(from).toBeGreaterThanOrEqual(0)
+    expect(from + width).toBeLessThanOrEqual(win)
+    // Farther than a double click reaches from the press.
+    expect(x + 22 < from - 10 || x + 22 > from + width + 10).toBe(true)
+    wrapper.destroy()
+  })
+})

@@ -53,7 +53,7 @@ async function moved (page: Page, open: (path: string) => Promise<void>, answers
 test('the page\'s own address is dead: the stop reaches the printer at the one listed now', async ({ page, open }) => {
   const sent = await moved(page, open, ID)
   await pressStop(page)
-  await expect(notice(page)).toContainText('Stopped')
+  await expect(notice(page)).toContainText('stopped.')
   expect(sent.length).toBeGreaterThan(0)
 })
 

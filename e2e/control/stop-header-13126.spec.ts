@@ -23,12 +23,18 @@ async function printerPage (page: Page, open: (path: string) => Promise<void>, p
 }
 
 // All printers itself: the `open` fixture would give a printer's own page, which has its stop in the bar.
-test('on / there is no STOP button outside a menu', async ({ page }) => {
+test('on / there is no STOP button outside a menu', async ({ page, open }) => {
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await page.goto('/')
   await ready(page)
   await expect(page.locator('.app-header')).toBeVisible()
+  // All printers, with its list: not a printer's own page.
+  await expect(page.getByTestId('page-title')).toBeVisible()
+  await expect(page.locator('[data-tid^="printer-tile-"]').first()).toBeVisible()
   await expect(stopButtons(page)).toHaveCount(0)
+  // The printer's own page has exactly one, in its bar.
+  await open('/')
+  await expect(stopButtons(page)).toHaveCount(1)
 })
 
 test('with no printer open the account menu has no stop', async ({ page, isMobile }) => {
