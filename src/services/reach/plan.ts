@@ -36,9 +36,9 @@ export interface Rules {
   resetsHeldMode: boolean
   /**
    * Where the plain address comes: after Muon3D and Bluetooth; before them unless something better is there;
-   * straight after the secure ways; only where it was opened that way before; only with no secure name; not at all.
+   * straight after the secure ways; only where it was opened that way before; not at all.
    */
-  plain: 'after-others' | 'first-unless-better' | 'at-once' | 'if-opened-before' | 'without-name' | 'never'
+  plain: 'after-others' | 'first-unless-better' | 'at-once' | 'if-opened-before' | 'never'
   /** Which addresses a plain try may use. */
   plainFrom: 'known' | 'listed'
   /** Muon3D is asked even when the account's list says the printer is offline. */
@@ -64,10 +64,11 @@ export const RULES: Readonly<Record<Asker, Rules>> = {
   'pick-muon3d': { secureNameHeld: 'ignored', resetsHeldMode: false, plain: 'never', plainFrom: 'known', asksOfflineMuon3D: true, bluetoothAfterMuon3D: false, retriesSlowName: false, asks: false },
   // printer-entries.ts connectOverBluetooth (774).
   'pick-bluetooth': { secureNameHeld: 'ignored', resetsHeldMode: false, plain: 'never', plainFrom: 'known', asksOfflineMuon3D: false, bluetoothAfterMuon3D: false, retriesSlowName: false, asks: false },
-  // services/printer-pages/index.ts openSavedPlain (472), savedByName (587), openPrinterAt (867).
+  // services/printer-pages/index.ts openSavedPlain (472), savedByName (587), openPrinterAt (777).
   reload: { secureNameHeld: 'relay-or-bluetooth', resetsHeldMode: false, plain: 'if-opened-before', plainFrom: 'known', asksOfflineMuon3D: true, bluetoothAfterMuon3D: false, retriesSlowName: true, asks: false },
-  // components/layout/BluetoothFallbackBanner.vue autoTick (551), availability (396), lanReachable (180).
-  'automatic-move': { secureNameHeld: 'any-route', resetsHeldMode: false, plain: 'without-name', plainFrom: 'known', asksOfflineMuon3D: false, bluetoothAfterMuon3D: true, retriesSlowName: false, asks: false },
+  // components/layout/BluetoothFallbackBanner.vue autoTick (551), availability (396), lanReachable (180): this
+  // network is automatic only over a secure name on the https page, so a plain address is never its way.
+  'automatic-move': { secureNameHeld: 'any-route', resetsHeldMode: false, plain: 'never', plainFrom: 'known', asksOfflineMuon3D: false, bluetoothAfterMuon3D: true, retriesSlowName: false, asks: false },
   // services/muon-cloud/connect-in-place.ts tryNetworkRoutes (558).
   'signed-out': { secureNameHeld: 'ignored', resetsHeldMode: false, plain: 'after-others', plainFrom: 'listed', asksOfflineMuon3D: false, bluetoothAfterMuon3D: false, retriesSlowName: true, asks: true },
   // services/print-many/route.ts resolveRoute (508), services/slicer-bridge/printManyRoutes.ts chosenRouteFor (111).
@@ -119,26 +120,28 @@ class Draft {
   }
 
   /** The secure name, and WebTransport beside it once it has had its head start. False when neither is there. */
-  secure (quick = false): boolean {
+  secure (o: { quick?: boolean, ignoreHeld?: boolean, afterName?: boolean } = {}): boolean {
     const { printer, browser, rules } = this
     if (!browser.hosted) return false
-    const held = rules.secureNameHeld === 'relay-or-bluetooth' && (printer.held.relay || printer.held.bluetooth)
+    const held = !o.ignoreHeld && rules.secureNameHeld === 'relay-or-bluetooth' && (printer.held.relay || printer.held.bluetooth)
     if (held) {
       this.skip('secure-name', 'Muon3D or Bluetooth is held')
       this.skip('webtransport', 'Muon3D or Bluetooth is held')
       return false
     }
     const name = this.name
-    const nameLimit = quick ? LIMITS.secureNameQuick : LIMITS.secureName
+    const nameLimit = o.quick ? LIMITS.secureNameQuick : LIMITS.secureName
     if (name) this.add('secure-name', 'its own secure name on this network', { target: name, limitMs: nameLimit, needs: browser.localNetwork === 'prompt' ? 'permission' : 'nothing' })
     else this.skip('secure-name', printer.secureName ? 'this page is already on that name' : 'it has no secure name')
     if (this.nameless) {
       // With the browser's question open and no Muon3D to fall to, the name is waited for in full.
       const asking = browser.localNetwork === 'prompt' && !this.muon3dOnline
       const headStart = printer.slowName ? REMEMBERED_HEAD_START_MS : HEAD_START_MS
+      // Without a head start the dial waits for the name to fail (connect-in-place.ts connectInPlace, 342).
+      const beside = !!name && !o.afterName
       this.add('webtransport', 'the secure way without the name', {
-        startAfterMs: !name ? 0 : asking ? nameLimit : headStart,
-        ...(name ? { beside: true as const } : {}),
+        startAfterMs: !beside ? 0 : asking ? nameLimit : headStart,
+        ...(beside ? { beside: true as const } : {}),
         limitMs: this.muon3dOnline ? LIMITS.webTransportBeside : null
       })
     } else this.skip('webtransport', printer.webTransport ? 'this browser has no WebTransport' : 'no listing for it')
@@ -161,7 +164,6 @@ class Draft {
   bluetooth (why: string) {
     const { printer, browser } = this
     if (!browser.bluetooth) return this.skip('bluetooth', 'this browser has no Bluetooth')
-    if (browser.radioOff) return this.skip('bluetooth', "this device's Bluetooth is off")
     this.add('bluetooth', why, { needs: printer.bluetooth ? 'nothing' : 'permission' })
   }
 
@@ -201,7 +203,12 @@ function accountCard (d: Draft) {
     d.muon3d()
     return d.done()
   }
-  if (printer.account) d.secure()
+  // printer-entries.ts 866-867: on the page's own name neither secure way is tried.
+  if (printer.secureName === browser.pageHost) {
+    d.skip('secure-name', 'this page is already on that name')
+    d.skip('webtransport', 'this page is already on that name')
+  }
+  if (printer.account && printer.secureName !== browser.pageHost) d.secure()
   if (d.muon3dOnline) d.muon3d()
   else if (printer.bluetooth === 'heard') d.bluetooth('heard here, and not on Muon3D')
   d.plain()
@@ -220,7 +227,11 @@ function unpicked (d: Draft) {
   d.secure()
   const better = d.muon3dOnline || (!!d.name && printer.bluetooth === 'heard')
   if (!better) d.plain()
-  if (d.muon3dOnline) d.muon3d()
+  // printer-entries.ts 1188-1189 opens these as automatic moves, which 257 and 263 refuse while a route is held.
+  if (heldRoute(printer) !== 'auto') {
+    d.skip('muon3d', 'a route is held')
+    d.skip('bluetooth', 'a route is held')
+  } else if (d.muon3dOnline) d.muon3d()
   else if (printer.bluetooth === 'heard') d.bluetooth('heard here')
   if (better) d.plain('nothing encrypted carried it')
   d.slowName()
@@ -253,12 +264,14 @@ function reload (d: Draft) {
       d.direct()
       return d.done(false)
     }
-    // Saved by its secure name and held on a route: it is opened at that name and no other way.
-    if (printer.savedAs === 'secure-name' && (heldRoute(printer) === 'cloud' || heldRoute(printer) === 'ble' || printer.held.bluetooth)) {
+    // printer-pages/index.ts savedByName (587) passes over a held one; openPrinterAt then opens a saved entry at its
+    // name and no other way. An account's printer goes on to the account's path below (not written here).
+    if (printer.savedAs === 'secure-name' && !printer.account && (heldRoute(printer) === 'cloud' || heldRoute(printer) === 'ble' || printer.held.bluetooth)) {
       d.add('secure-name', 'the address it was saved at', { target: printer.secureName, limitMs: LIMITS.direct })
       return d.done(false)
     }
-    d.secure()
+    // openSavedPlain (472) asks the name whatever is held.
+    d.secure({ ignoreHeld: true })
     if (heldRoute(printer) === 'lan') d.skip('muon3d', 'Connect locally is held')
     else if (d.muon3dOnline) d.muon3d()
     else d.skip('muon3d', printer.account ? 'not connected to Muon3D' : 'not on this account')
@@ -298,22 +311,25 @@ function automaticMove (d: Draft) {
   // This network is an automatic way only over a name (hosted), or at an address (a printer's own page).
   if (above > RANK.lan) {
     if (!browser.hosted) d.direct()
-    else if (d.name) d.secure(!!printer.movingFrom)
+    // connectLocalInPlaceAuto (printer-entries.ts 1233): no head start.
+    else if (d.name) d.secure({ quick: !!printer.movingFrom, afterName: true })
     else {
       d.skip('secure-name', 'it has no secure name')
       d.skip('webtransport', 'an automatic move needs a secure name')
     }
   }
+  // One move dials one of these, the best there is (route-choice.ts autoMove, 103); the order is their rank.
   if (above > RANK.cloud) {
     if (d.muon3dOnline && !printer.account?.relayJustLost) d.add('muon3d', 'through Muon3D')
     else d.skip('muon3d', printer.account ? 'not connected to Muon3D' : 'not on this account')
   }
   if (above > RANK.ble) {
-    if (printer.bluetooth) d.bluetooth('heard or already allowed')
+    // BluetoothFallbackBanner.vue availability (396): only the automatic move looks at the radio.
+    if (browser.radioOff) d.skip('bluetooth', "this device's Bluetooth is off")
+    else if (printer.bluetooth) d.bluetooth('heard or already allowed')
     else d.skip('bluetooth', 'not heard, and an automatic move opens no chooser')
   }
-  if (!d.name) d.skip('plain', 'an automatic move on this network needs a secure name')
-  else d.skip('plain', 'it has a secure name')
+  d.skip('plain', 'an automatic move never takes it')
   return d.done()
 }
 
@@ -324,7 +340,9 @@ function signedOut (d: Draft) {
   if (d.printer.bluetooth) d.bluetooth('heard or already allowed')
   else d.skip('bluetooth', 'not heard nearby')
   const at = d.tries.length
-  d.plain()
+  // connect-in-place.ts 603: the address follows a name that did not answer; with no name it is never tried.
+  if (d.name) d.plain()
+  else d.skip('plain', 'no secure name was asked first')
   const plain = d.tries[at]
   if (plain && !plain.when && d.tries.some(t => t.way === 'secure-name')) plain.when = 'name-not-blocked'
   d.slowName()
@@ -369,7 +387,8 @@ const ASKERS: Readonly<Record<Asker, (d: Draft) => Plan>> = {
 
 export function plan (printer: PlanPrinter, browser: PlanBrowser, asker: Asker): Plan {
   const rules = RULES[asker]
-  // A card for the printer that is already open goes to it, and tries nothing (openCloudEntry, openLocalEntry).
+  // A card for the printer that is already open goes to it, and tries nothing (openCloudEntry 852; openLocalEntry 1327,
+  // where being the chosen printer is enough).
   if (printer.open && (asker === 'account-card' || asker === 'saved-card')) {
     const d = new Draft(printer, browser, rules)
     d.add('current', 'it is open already', { limitMs: null })

@@ -51,7 +51,7 @@ const ROWS: Array<[string, Asker, Partial<PlanPrinter>, string, Partial<PlanBrow
   ['offline, unheard', 'account-card', { ...offline, ...noBluetooth }, `${SECURE} ${PLAIN} muon3d ${LATE}`],
   ['only Bluetooth hears it', 'account-card', { ...offline, onlyHeardOverBluetooth: true }, 'bluetooth'],
   ['open already', 'account-card', { open: true }, 'current'],
-  ['relay chosen', 'account-card', { held: held(null, { relay: true }) }, `muon3d bluetooth plain(consent)?not-on-webtransport`],
+  ['relay chosen', 'account-card', { held: held(null, { relay: true }) }, 'muon3d bluetooth plain(consent)?not-on-webtransport'],
   ['menu choice is forgotten by the click', 'account-card', { held: held('cloud') }, `${SECURE} muon3d bluetooth ${PLAIN} ${LATE}`],
   ['no name', 'account-card', { ...nameless, ...noBluetooth }, `webtransport muon3d ${PLAIN}`],
   ['name only', 'account-card', { ...nameOnly, ...noBluetooth }, `secure-name muon3d plain ${LATE}`],
@@ -66,6 +66,8 @@ const ROWS: Array<[string, Asker, Partial<PlanPrinter>, string, Partial<PlanBrow
   ['nothing better', 'saved-card', { ...noAccount, ...noBluetooth }, `${SECURE} ${PLAIN} ${LATE}`],
   ['heard, no account', 'saved-card', { ...noAccount, ...nameless }, `webtransport ${PLAIN} bluetooth`],
   ['relay chosen is not looked at', 'saved-card', { held: held(null, { relay: true }), ...noAccount, ...noBluetooth }, `${SECURE} ${PLAIN} ${LATE}`],
+  ['menu route held', 'saved-card', { held: held('cloud') }, `${SECURE} ${PLAIN} ${LATE}`],
+  ["on the page's own name", 'account-card', { ...noBluetooth }, 'muon3d plain(consent)?not-on-webtransport', { pageHost: 'abc.muonlan.net' }],
   ['served page', 'saved-card', {}, 'direct', SERVED],
 
   ["the account's own, offline", 'found-tile', offline, 'muon3d'],
@@ -91,24 +93,26 @@ const ROWS: Array<[string, Asker, Partial<PlanPrinter>, string, Partial<PlanBrow
   ['saved, never plain', 'reload', { savedAs: 'plain' }, `${SECURE} muon3d ${LATE}`],
   ['saved, opened plain before', 'reload', { savedAs: 'plain', openedPlainBefore: true, plainChosen: true }, `${SECURE} muon3d plain?not-on-webtransport ${LATE}`],
   ['saved, Connect locally held', 'reload', { savedAs: 'secure-name', held: held('lan') }, `${SECURE} ${LATE}`],
-  ['saved by name, Muon3D held', 'reload', { savedAs: 'secure-name', held: held('cloud') }, 'secure-name'],
+  ['saved by name, Muon3D held', 'reload', { ...noAccount, savedAs: 'secure-name', held: held('cloud') }, 'secure-name'],
+  ['saved plain, relay chosen', 'reload', { savedAs: 'plain', held: held(null, { relay: true }) }, 'secure-name webtransport+700 muon3d secure-name?name-was-slow'],
   ['served page, saved', 'reload', { savedAs: 'plain' }, 'direct', SERVED],
   ['served page, account', 'reload', {}, 'muon3d', SERVED],
 
-  ['from nothing', 'automatic-move', {}, `${SECURE} muon3d bluetooth`],
-  ['from Muon3D', 'automatic-move', { movingFrom: 'cloud' }, SECURE],
-  ['from Bluetooth', 'automatic-move', { movingFrom: 'ble' }, `${SECURE} muon3d`],
+  ['from nothing', 'automatic-move', {}, 'secure-name webtransport muon3d bluetooth'],
+  ['from Muon3D', 'automatic-move', { movingFrom: 'cloud' }, 'secure-name webtransport'],
+  ['from Bluetooth', 'automatic-move', { movingFrom: 'ble' }, 'secure-name webtransport muon3d'],
   ['from this network', 'automatic-move', { movingFrom: 'lan' }, ''],
   ['no name', 'automatic-move', { ...nameless, ...noBluetooth }, 'muon3d'],
-  ['relay just lost', 'automatic-move', { account: { online: true, relayJustLost: true }, ...noBluetooth }, SECURE],
+  ['relay just lost', 'automatic-move', { account: { online: true, relayJustLost: true }, ...noBluetooth }, 'secure-name webtransport'],
   ['a route held', 'automatic-move', { held: held('ble') }, ''],
   ['offline device', 'automatic-move', {}, '', { offline: true }],
-  ['radio off', 'automatic-move', {}, SECURE + ' muon3d', { radioOff: true }],
+  ['radio off', 'automatic-move', {}, 'secure-name webtransport muon3d', { radioOff: true }],
   ['served page', 'automatic-move', noBluetooth, 'direct muon3d', SERVED],
 
   ['signed out', 'signed-out', { ...noAccount, ...noBluetooth }, `${SECURE} ${PLAIN} ${LATE}`],
   ['signed out, heard, no listing', 'signed-out', { ...noAccount, ...nameOnly }, `secure-name bluetooth plain?name-not-blocked ${LATE}`],
   ['signed in', 'signed-out', {}, `${SECURE} muon3d bluetooth ${PLAIN} ${LATE}`],
+  ['signed out, no name', 'signed-out', { ...noAccount, ...noBluetooth, ...nameless }, 'webtransport'],
 
   ['open', 'print', { open: true }, 'current'],
   ['answering', 'print', { answering: true }, 'direct muon3d bluetooth'],
@@ -152,8 +156,32 @@ function * combinations (): Generator<[PlanPrinter, PlanBrowser]> {
   }
 }
 
+/** The rest of what a caller can know, crossed over the shapes that decide the order. */
+function * situations (): Generator<[PlanPrinter, PlanBrowser]> {
+  const browsers: PlanBrowser[] = [HOSTED, SERVED, { ...HOSTED, radioOff: true }, { ...HOSTED, offline: true },
+    { ...HOSTED, bluetooth: false }, { ...HOSTED, webTransport: false }, { ...HOSTED, pageHost: 'abc.muonlan.net' }]
+  const toggles: Array<Partial<PlanPrinter>> = [{ open: true }, { answering: true }, { held: held(null, { relay: true }) },
+    { held: held('ble', { bluetooth: true }) }, { onlyHeardOverBluetooth: true }, { slowName: true }, { plainChosen: true },
+    { address: null }, { plain: { known: [], listed: [] } }]
+  for (const account of [null, { online: true }, { online: false }, { online: true, relayJustLost: true }]) {
+    for (const secureName of ['abc.muonlan.net', null]) {
+      for (const bluetooth of ['heard', null] as const) {
+        for (const movingFrom of [null, 'lan', 'cloud', 'ble'] as const) {
+          const base = { account, secureName, bluetooth, movingFrom }
+          // Every pair of toggles, each one alone included.
+          for (let i = 0; i < toggles.length; i++) {
+            for (let j = i; j < toggles.length; j++) {
+              for (const b of browsers) yield [printer({ ...base, ...toggles[i], ...toggles[j] }), b]
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 describe('over every asker and combination', () => {
-  const all = [...combinations()].flatMap(([p, b]) => ASKERS.map(asker => ({ p, b, asker, plan: plan(p, b, asker) })))
+  const all = [...combinations(), ...situations()].flatMap(([p, b]) => ASKERS.map(asker => ({ p, b, asker, plan: plan(p, b, asker) })))
   const broken = (bad: (c: typeof all[number]) => boolean) => all.filter(bad).slice(0, 3).map(c => `${c.asker}: ${read(c.plan)} ${JSON.stringify([c.p, c.b])}`)
   const ways = (p: Plan) => p.tries.map(t => t.way)
 
@@ -173,7 +201,6 @@ describe('over every asker and combination', () => {
       const after = ways(c.plan).slice(at + 1)
       switch (RULES[c.asker].plain) {
         case 'never': return true
-        case 'without-name': return !!c.p.secureName
         case 'if-opened-before': return !c.p.openedPlainBefore
         case 'at-once': return after.includes('muon3d') || after.includes('bluetooth')
         // Before Muon3D only where neither Muon3D nor a name heard over Bluetooth is there.

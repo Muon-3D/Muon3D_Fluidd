@@ -17,10 +17,11 @@ function files (dir: string): string[] {
   })
 }
 
-describe('the emergency stop stays apart from the order of ways', () => {
+describe('the stop path stays independent', () => {
   it('imports neither plan nor open in any file of the stop', () => {
-    const stop = files(SRC).filter(path => /stop/i.test(relative(SRC, path)))
-    expect(stop.map(path => relative(SRC, path))).toEqual(expect.arrayContaining([
+    const name = (path: string) => relative(SRC, path).replace(/\\/g, '/')
+    const stop = files(SRC).filter(path => /stop/i.test(name(path)))
+    expect(stop.map(name)).toEqual(expect.arrayContaining([
       'services/control/emergency-stop.ts', 'services/control/stop-ways.ts', 'services/control/card-stop.ts'
     ]))
     expect(stop.filter(path => ORDERED.test(readFileSync(path, 'utf8')))).toEqual([])

@@ -28,7 +28,7 @@ export type Asker =
 export type HeldMode = 'auto' | 'lan' | 'cloud' | 'ble'
 
 export interface PlanPrinter {
-  /** Its session is open and ready now. */
+  /** Its session is open and ready now. For a saved card: it is the chosen printer (openLocalEntry). */
   open: boolean;
   /** The account holds it, or null. `relayJustLost`: its relay dropped under the session a moment ago. */
   account: { online: boolean, relayJustLost?: boolean } | null;
@@ -64,7 +64,7 @@ export interface PlanPrinter {
     /** The session is meant to be carried over Bluetooth. */
     bluetooth: boolean;
   };
-  /** How it was saved, when the address bar names a saved printer rather than an account's. */
+  /** How it was saved, when the reload opens a saved entry (also an account's printer saved by its name). */
   savedAs?: 'secure-name' | 'plain' | null;
   /** The route the open session is on: an automatic move only goes up from it. */
   movingFrom?: 'lan' | 'cloud' | 'ble' | null;
