@@ -1041,16 +1041,26 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     })
   }
 
+  /** The hot end and the heaters as the printer reports them now; null when that can't be read. */
+  heatNow (): { hot: boolean, heating: boolean } | null {
+    const temp = this.hotendTemp
+    if (!this.socketConnected || !this.klippyReady || temp === null) return null
+    const heaters = (this.$store.getters['printer/getHeaters'] as Heater[]) ?? []
+    return { hot: needsCooling(temp), heating: heaters.some(h => (h.target ?? 0) > 0) }
+  }
+
   async shutDown () {
     const temp = this.hotendTemp
     const text = ['It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.', shutdownHeatLine(temp)].filter(Boolean).join(' ')
     if (!(await this.ask(text, `Shut down ${this.printerName}?`, 'Shut down'))) return
     if (this.refusal('shutdown')) return
-    if (!needsCooling(temp)) return this.shutdownNow()
+    // Read again after the yes: it may have been heated while the question was open.
+    const heat = this.heatNow()
+    if (!heat) return this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.unreadable(this.printerName))
+    if (!heat.hot && !heat.heating) return this.shutdownNow()
 
     // Hot: heaters off, the hotend fan cools it, then the computer powers off.
-    const heaters = (this.$store.getters['printer/getHeaters'] as Heater[]) ?? []
-    if (heaters.some(h => (h.target ?? 0) > 0)) this.sendGcode('TURN_OFF_HEATERS')
+    if (heat.heating) this.sendGcode('TURN_OFF_HEATERS')
     const startedAt = Date.now()
     const bound = { target: this.target, name: this.printerName }
     const cooling = () => {
@@ -1062,8 +1072,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         this.sayShutdown('failed', RESTART_WORDS.notOff, why)
         return
       }
-      const now = this.hotendTemp
-      const hot = needsCooling(now)
+      const read = this.heatNow()
+      const hot = !!read?.hot
       if (this.hostBlocked()) {
         this.untrack('shutdown')
         this.coolingFor = null
@@ -1071,15 +1081,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         return
       }
       // Cool, but running something: it waits. Turning the heaters off can itself show as that for a moment.
-      if (!hot && !this.atWork) {
+      if (read && !hot && !read.heating && !this.atWork) {
         if (this.checksItself) this.shutdownWhenCool()
         else this.shutdownNow()
         return
       }
       this.$set(this.runs, 'shutdown', {
         phase: 'cooling',
-        title: hot ? `Cooling the hotend: ${Math.round(now ?? 0)} °C` : 'Cooled',
-        line: hot ? `It shuts down at ${HOT_C} °C. The fan is cooling it.` : RESTART_WORDS.coolingBusyLine,
+        title: hot ? `Cooling the hotend: ${Math.round(this.hotendTemp ?? 0)} °C` : 'Waiting',
+        line: !read
+          ? RESTART_WORDS.coolingUnreadable(bound.name)
+          : hot ? `It shuts down at ${HOT_C} °C. The fan is cooling it.` : read.heating ? RESTART_WORDS.coolingHeaterLine : RESTART_WORDS.coolingBusyLine,
         startedAt
       })
     }
@@ -1090,7 +1102,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   async shutdownNow () {
-    const why = this.coolingFor ? this.coolingEnds(this.coolingFor) ?? (this.atWork ? RESTART_WORDS.busy : null) : null
+    const why = this.coolingFor ? this.coolingEnds(this.coolingFor) ?? (this.atWork ? RESTART_WORDS.busy : null) ?? (this.heatNow() ? null : RESTART_WORDS.unreadable(this.coolingFor.name)) : null
     this.coolingFor = null
     this.untrack('shutdown')
     this.$delete(this.runs, 'shutdown')

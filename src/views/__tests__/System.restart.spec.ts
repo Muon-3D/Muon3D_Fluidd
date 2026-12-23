@@ -41,6 +41,7 @@ function page (options: { answer?: Answer | Answer[], uptime?: () => number | nu
     viaLink: false,
     ownerHere: true,
     hotendTemp: 24,
+    klippyReady: true,
     shutdownAskedAt: 0,
     refusal: () => null,
     hostReboot: vi.fn(),
@@ -428,5 +429,58 @@ describe('an update on a printer that does not check for one itself', () => {
     know(INSTALLING)
     expect(held('tell')).toBe('installing')
     expect(held('ask')).toBeNull()
+  })
+})
+
+describe('the heat is read again after the yes to Shut down', () => {
+  const heater = (target: number) => ({ temperature: 24, target })
+
+  it.each([true, false])('cools first when it was heated under the question (checks itself: %s)', async checksItself => {
+    const ctx = page({ checksItself })
+    ctx.$confirm = vi.fn(async () => { ctx.hotendTemp = 200; return true })
+    await ctx.shutDown()
+    expect(ctx.runs.shutdown.phase).toBe('cooling')
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+  })
+
+  it('turns off a heater that is set on a still cold printer, and waits for that', async () => {
+    const ctx = page({ checksItself: false })
+    ctx.$store = { getters: { 'printer/getHeaters': [heater(210)] } }
+    await ctx.shutDown()
+    expect(ctx.sendGcode).toHaveBeenCalledWith('TURN_OFF_HEATERS')
+    await wait(3_000)
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'cooling', line: RESTART_WORDS.coolingHeaterLine })
+    ctx.$store.getters['printer/getHeaters'] = [heater(0)]
+    await wait(1_000)
+    expect(ctx.hostShutdown).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['Klipper is not ready', { klippyReady: false }],
+    ['there is no temperature', { hotendTemp: null }],
+    ['the printer does not answer', { socketConnected: false }]
+  ])('sends nothing and says so when %s', async (_, lost) => {
+    for (const checksItself of [true, false]) {
+      const ctx = page({ checksItself })
+      ctx.$confirm = vi.fn(async () => { Object.assign(ctx, lost); return true })
+      await ctx.shutDown()
+      expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+      expect(ctx.hostShutdown).not.toHaveBeenCalled()
+      expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', line: RESTART_WORDS.unreadable('Walnut') })
+    }
+  })
+
+  it('waits, naming the printer, when Klipper drops while it cools', async () => {
+    const ctx = page({ checksItself: false })
+    ctx.hotendTemp = 200
+    await ctx.shutDown()
+    Object.assign(ctx, { klippyReady: false, hotendTemp: null })
+    await wait(5_000)
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'cooling', line: RESTART_WORDS.coolingUnreadable('Walnut') })
+    await ctx.shutdownNow()
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
   })
 })
