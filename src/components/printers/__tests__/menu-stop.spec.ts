@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 import * as stop from '@/services/control/emergency-stop'
-import { openingPress, pressCardStop, secondClick } from '@/services/control/card-stop'
+import { openingPress, pressCardStop, secondClick, swallowedClick, underPress } from '@/services/control/card-stop'
 import LockedPrinterCard from '@/components/share/LockedPrinterCard.vue'
 import FoundList from '../FoundList.vue'
 import OfflineList from '../OfflineList.vue'
@@ -64,5 +64,24 @@ describe('every kind of card has the menu that ends in Emergency stop (KAN-12956
     await pressCardStop(entry('ash'), 'ash', store)
     expect(ash.text()).not.toContain('NOT confirmed')
     expect(send).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('KAN-13215 a press on the stop is never dropped', () => {
+  const press = (target: Element) => ({ detail: 2, clientX: 100, clientY: 100, target }) as unknown as MouseEvent
+  const opened = { at: Date.now(), x: 100, y: 100 }
+
+  it('drops the second click of a double click on another entry, never on the stop', () => {
+    document.body.innerHTML = '<div data-action="estop"><span id="words">Emergency stop</span></div><div data-action="open" id="open" />'
+    expect(swallowedClick(press(document.getElementById('open')!), { ...opened, at: Date.now() })).toBe(true)
+    expect(swallowedClick(press(document.getElementById('words')!), { ...opened, at: Date.now() })).toBe(false)
+    document.body.innerHTML = ''
+  })
+
+  it('knows when the stop would lie under the press that opened the menu', () => {
+    const box = { left: 40, right: 240, top: 90, bottom: 134 }
+    expect(underPress(box, opened)).toBe(true)
+    expect(underPress({ ...box, right: 80 }, opened)).toBe(false)
+    expect(underPress(box, null)).toBe(false)
   })
 })

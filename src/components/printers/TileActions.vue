@@ -3,6 +3,8 @@
     v-model="open"
     left
     offset-y
+    :nudge-left="aside"
+    :max-width="room"
     z-index="10001"
     :close-on-content-click="false"
   >
@@ -83,7 +85,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
-import { holdPointer, openingPress, pressCardStop, secondClick, type OpeningPress } from '@/services/control/card-stop'
+import { holdPointer, openingPress, pressCardStop, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
 
 @Component({ components: { FrameIcon } })
 export default class TileActions extends Vue {
@@ -102,15 +104,28 @@ export default class TileActions extends Vue {
 
   open = false
 
+  /**
+   * The menu opens left of the three dots, not over them (KAN-13215): short of room below it moves up, and the stop
+   * would lie under the press that opened it. Not where the screen leaves it too little width there.
+   */
+  aside = 0
+
+  room: number | string = 'auto'
+
   hold = holdPointer
 
   onOpener (event: MouseEvent) {
     this.opened = openingPress(event)
+    const dots = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect()
+    const room = dots ? dots.left - 20 : 0
+    const fits = !!this.entry && room >= 200
+    this.aside = fits ? dots!.width + 8 : 0
+    this.room = fits ? room : 'auto'
   }
 
   /** Before any entry hears it: the second click of a double click does nothing, and the menu stays open. */
   guard (event: MouseEvent) {
-    if (!secondClick(event, this.opened)) return
+    if (!swallowedClick(event, this.opened)) return
     event.stopPropagation()
     event.preventDefault()
   }

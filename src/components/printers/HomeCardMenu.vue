@@ -110,7 +110,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { holdPointer, openingPress, secondClick, type OpeningPress } from '@/services/control/card-stop'
+import { holdPointer, openingPress, swallowedClick, underPress, type OpeningPress } from '@/services/control/card-stop'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import ConnectionSubmenu from '@/components/connection/ConnectionSubmenu.vue'
 import type { ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
@@ -337,7 +337,7 @@ export default class HomeCardMenu extends Vue {
 
   /** Before any entry hears it: the second click of a double click does nothing. */
   guard (event: MouseEvent) {
-    if (!secondClick(event, this.opened)) return
+    if (!swallowedClick(event, this.opened)) return
     event.stopPropagation()
     event.preventDefault()
   }
@@ -355,6 +355,20 @@ export default class HomeCardMenu extends Vue {
     const below = window.innerWidth < 600 ? 104 : 12
     const over = card.getBoundingClientRect().top + menu.offsetTop + menu.offsetHeight + below - window.innerHeight
     if (over > 0) window.scrollBy({ top: over, behavior: 'instant' as ScrollBehavior })
+    this.keepStopFromUnder(menu, card)
+  }
+
+  /**
+   * The stop is never under the press that opened the menu (KAN-13215): where the scroll above, or a short screen, would
+   * put it there, the menu opens beside the three dots instead. Measured by layout, as above.
+   */
+  keepStopFromUnder (menu: HTMLElement, card: HTMLElement) {
+    const stop = menu.querySelector<HTMLElement>('[data-action="estop"]')
+    if (!stop) return
+    const at = card.getBoundingClientRect()
+    const left = at.left + menu.offsetLeft
+    const top = at.top + menu.offsetTop + stop.offsetTop
+    if (underPress({ left, right: left + menu.offsetWidth, top, bottom: top + stop.offsetHeight }, this.opened)) menu.classList.add('home-card-menu--aside')
   }
 
   activate (row?: HomeCardMenuAction) {
@@ -482,6 +496,12 @@ export default class HomeCardMenu extends Vue {
   max-width: calc(100% - 24px);
   overflow: visible;
   transform-origin: top right;
+
+  // Left of the three dots, which stand 12px in from the card's edge and are 44px wide.
+  &.home-card-menu--aside {
+    right: 68px;
+    max-width: calc(100% - 80px);
+  }
 
   &__panel {
     position: relative;

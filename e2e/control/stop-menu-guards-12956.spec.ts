@@ -155,6 +155,30 @@ for (const [width, height] of [[320, 568], [390, 844], [844, 390], [1024, 600], 
   })
 }
 
+// KAN-13215: a real press on the stop always counts, so the menu keeps it from under the press that opened it.
+for (const width of [316, 320, 390]) {
+  for (const view of ['cards', 'list']) {
+    test(`${view} at ${width} px: the stop is not under the three dots' press, and a press at once sends it`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 })
+      await visit(page, view)
+      const button = dots(page, 'Alder M1')
+      await expect(async () => { await button.scrollIntoViewIfNeeded({ timeout: 2000 }) }).toPass()
+      const box = (await button.boundingBox())!
+      // No room below: the case in which the menu came up under the finger.
+      await page.setViewportSize({ width, height: Math.ceil(box.y + box.height + 6) })
+      await page.waitForTimeout(300)
+      const at = await middle(button)
+      await page.mouse.click(at.x, at.y)
+      await expect(entry(page)).toBeVisible()
+      await still(entry(page))
+      const stop = (await entry(page).boundingBox())!
+      expect(at.x > stop.x && at.x < stop.x + stop.width && at.y > stop.y && at.y < stop.y + stop.height).toBe(false)
+      await entry(page).click()
+      await expect(notice(page)).toContainText('Alder M1')
+    })
+  }
+}
+
 for (const [width, height] of [[320, 568], [568, 320], [844, 390], [1024, 600]]) {
   test(`cards at ${width}x${height}: Emergency stop is on screen when the menu opens`, async ({ page }) => {
     await page.setViewportSize({ width, height })

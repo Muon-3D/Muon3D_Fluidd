@@ -34,6 +34,20 @@ export function secondClick (event: MouseEvent, opened: OpeningPress): boolean {
     Math.hypot(event.clientX - opened.x, event.clientY - opened.y) <= DOUBLE_CLICK_PX
 }
 
+/**
+ * The click a menu drops as the second half of the opening double click. Never one on the stop (KAN-13215): a real press
+ * there always counts, and the menus keep the stop from under the press that opened them instead.
+ */
+export function swallowedClick (event: MouseEvent, opened: OpeningPress): boolean {
+  return !(event.target as Element | null)?.closest?.('[data-action="estop"]') && secondClick(event, opened)
+}
+
+/** Whether a press at `opened` lands on `box`, or as near as a double click reaches. */
+export function underPress (box: { left: number, right: number, top: number, bottom: number }, opened: OpeningPress): boolean {
+  return !!opened && opened.x >= box.left - DOUBLE_CLICK_PX && opened.x <= box.right + DOUBLE_CLICK_PX &&
+    opened.y >= box.top - DOUBLE_CLICK_PX && opened.y <= box.bottom + DOUBLE_CLICK_PX
+}
+
 /** The press stays with the button it began on, though the page moves under it before it ends (KAN-12733). */
 export function holdPointer (event: PointerEvent) {
   try {
