@@ -88,6 +88,8 @@ export default class StopNotice extends Vue {
       return `It has to restart before it can do anything else.${Other ? ` ${Other}, now at its old address, took the stop too.` : ''}`
     }
     if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
+    // It may have arrived: what to do, nearest first.
+    if (why === 'unconfirmed') return 'Treat it as still running. Look at the printer, press stop again, or unplug it.'
     return "Treat it as still running. Use the printer's own screen, or switch it off."
   }
 
