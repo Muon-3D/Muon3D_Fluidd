@@ -12,6 +12,7 @@ import { discoveryState } from '@/services/muon-cloud/discovery'
 import { cloudState, onPrinterUnlinked, refreshPrinters, signOut, unlinkOwnedPrinter, wasJustUnlinked } from '@/services/muon-cloud/state'
 import { alreadyListed, listedPrinters } from '@/components/printers/find/listed-printers'
 import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
+import FoundList from '@/components/printers/FoundList.vue'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import HomeCardMenu from '@/components/printers/HomeCardMenu.vue'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
@@ -133,6 +134,12 @@ describe('the page', () => {
     const source = readFileSync('src/views/Printers.vue', 'utf8')
     const none = source.slice(source.indexOf('data-tid="printers-none"'), source.indexOf('No printers match this filter'))
     expect(none).toContain('data-tid="find-printer-link"')
+  })
+
+  it('a found row never has two buttons of one name', () => {
+    const { methods } = (FoundList as unknown as { options: { methods: { secondary: (t: unknown) => Array<{ id: string }> } } }).options
+    const view = { isPick: false, primary: () => ({ label: 'Connect over Bluetooth' }), actionsFor: () => [{ id: 'connect-bluetooth', label: 'Connect over Bluetooth' }, { id: 'details', label: 'Details' }] }
+    expect(methods.secondary.call(view, {}).map(a => a.id)).toEqual(['details'])
   })
 
   it('the signed-out ghost card takes its place in the row', () => {

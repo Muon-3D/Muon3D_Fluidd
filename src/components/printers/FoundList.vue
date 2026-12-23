@@ -335,7 +335,9 @@ export default class FoundList extends Vue {
   }
 
   secondary (tile: PrinterTile): CardAction[] {
-    const list = this.actionsFor(tile).filter(a => a.id !== 'connect')
+    // Never a second button that says what the main one says.
+    const main = this.primary(tile).label
+    const list = this.actionsFor(tile).filter(a => a.id !== 'connect' && a.label !== main)
     if (!this.isPick) return list
     return list.filter(a => a.id === 'ask' || a.id === 'connect-bluetooth')
   }
