@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
 import { defineComponent, h, provide, ref } from 'vue'
-import { doneNotice } from '../services/notices'
+import { takeDoneNotice } from '../services/notices'
 import { signInAfter } from '../services/account-api'
 import AccountProfilePage from '../views/account/AccountProfilePage.vue'
 import AccountSecurityPage from '../views/account/AccountSecurityPage.vue'
@@ -62,20 +62,25 @@ it('keeps the recovery codes on the screen until they are saved, though every se
   // One more request would answer 401 and send the person to sign-in, without the codes.
   expect(refreshMe).not.toHaveBeenCalled()
   expect(assign).not.toHaveBeenCalled()
-  await w.find('[data-tid="codes-saved"]').trigger('click')
-  expect(assign).toHaveBeenCalledWith('/signin?done=two_step_on&return=%2Faccount%2Fsecurity')
   expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+  // Another tab signs in while the codes are on the screen: its session stays.
+  localStorage.setItem('muon.accounts.token', 'other-tab')
+  await w.find('[data-tid="codes-saved"]').trigger('click')
+  expect(assign).toHaveBeenCalledWith('/signin?return=%2Faccount%2Fsecurity')
+  expect(localStorage.getItem('muon.accounts.token')).toBe('other-tab')
+  expect(takeDoneNotice()?.text).toContain('Two-step verification is on.')
   w.destroy()
 })
 
-it('a change that signs you out ends on sign-in, which says what happened', () => {
+it('a change that signs you out ends on sign-in, which says once what happened', () => {
   const go = vi.fn()
   signInAfter('password', go)
-  expect(go).toHaveBeenCalledWith('/signin?done=password&return=%2Faccount%2Fsecurity')
+  expect(go).toHaveBeenCalledWith('/signin?return=%2Faccount%2Fsecurity')
+  expect(takeDoneNotice()?.text).toBe('Password changed. Sign in with your new password.')
+  expect(takeDoneNotice()).toBeNull()
   signInAfter('deletion', go)
-  expect(go).toHaveBeenLastCalledWith('/signin?done=deletion&return=%2Faccount')
-  expect(doneNotice('password')?.text).toBe('Password changed. Sign in with your new password.')
-  for (const other of ['constructor', '<b>x</b>', undefined, ['password']]) expect(doneNotice(other)).toBeNull()
+  expect(go).toHaveBeenLastCalledWith('/signin?return=%2Faccount')
+  expect(takeDoneNotice()?.text).toContain('press Keep my account')
 })
 
 it('asks for a new email address, and shows it as waiting until the link is opened', async () => {

@@ -8,10 +8,8 @@
  * disabled state cleanly.
  */
 import { ApiOffline, ApiProblem, apiFetch, clearTokensNow, mayTripToSignIn } from './api'
-import type { DoneKind } from './notices'
 
 export { ApiOffline, ApiProblem }
-export type { DoneKind }
 
 export interface AccountDeletion {
   requested_at: number
@@ -272,13 +270,32 @@ export function redirectToSignIn (go: (url: string) => void = url => window.loca
   return true
 }
 
+/** What sign-in says after a change that ended this session. */
+const doneTexts = {
+  password: 'Password changed. Sign in with your new password.',
+  two_step_on: 'Two-step verification is on. Sign in again with a code from your app.',
+  two_step_off: 'Two-step verification is off. Sign in again.',
+  recovery_codes: 'Your new recovery codes are ready to use. Sign in again.',
+  passkey_removed: 'Passkey removed. Sign in again.',
+  provider_unlinked: 'Sign-in unlinked. Sign in again.',
+  deletion: 'Your account will be deleted in 14 days. To keep it, sign in before then and press Keep my account.'
+} as const
+
+export type DoneKind = keyof typeof doneTexts
+
 /**
- * The console ended this session together with the change (`signed_out` in its answer). The tokens are spent, so they go,
+ * The console ended this session together with the change (`signed_out` in its answer): the tokens are spent, so they go,
  * and sign-in says what happened instead of a load error. Never held back by the loop guard: the person did this.
  */
 export function signInAfter (done: DoneKind, go: (url: string) => void = url => window.location.assign(url)) {
   clearTokensNow()
-  go(`/signin?done=${done}&return=${encodeURIComponent(done === 'deletion' ? '/account' : window.location.pathname)}`)
+  goToSignInAfter(done, go)
+}
+
+/** The second half, for a page that dropped the tokens when the session ended and still had something to show. */
+export function goToSignInAfter (done: DoneKind, go: (url: string) => void = url => window.location.assign(url)) {
+  try { window.sessionStorage.setItem('muon3d.account.done', doneTexts[done]) } catch { /* Sign-in then says nothing extra. */ }
+  go(`/signin?return=${encodeURIComponent(done === 'deletion' ? '/account' : window.location.pathname)}`)
 }
 
 /**
@@ -325,6 +342,16 @@ export function normalizeMe (raw: AccountMe): AccountMe {
     email_verified: account.email_verified,
     sign_in: signIn
   }
+}
+
+/** This page's own speed and error reports (`vitals.ts`) follow the account's "Crash and failure reports" switch. */
+function keepReportsChoice (prefs: AccountPreferences): AccountPreferences {
+  if (typeof prefs.auto_reports === 'boolean') {
+    try {
+      window.localStorage.setItem('muon3d.reports', prefs.auto_reports ? 'on' : 'off')
+    } catch { /* No storage: `vitals.ts` can't read a choice either. */ }
+  }
+  return prefs
 }
 
 export const accountsApi = {
@@ -419,11 +446,11 @@ export const accountsApi = {
   preferences: async () => {
     const raw = await optionalReq<AccountPreferences | { preferences: AccountPreferences }>('GET', '/v1/me/preferences')
     if (!raw) return null
-    return 'preferences' in raw ? raw.preferences : raw
+    return keepReportsChoice('preferences' in raw ? raw.preferences : raw)
   },
   setPreferences: async (patch: Partial<AccountPreferences>) => {
     const raw = await req<AccountPreferences | { preferences: AccountPreferences }>('PUT', '/v1/me/preferences', patch)
-    return 'preferences' in raw ? raw.preferences : raw
+    return keepReportsChoice('preferences' in raw ? raw.preferences : raw)
   },
 
   exports: async () => {

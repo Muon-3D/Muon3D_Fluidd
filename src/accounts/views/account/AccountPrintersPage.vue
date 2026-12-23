@@ -437,12 +437,11 @@ import ASegmented from '../../ui/ASegmented.vue'
 import ASheet from '../../ui/ASheet.vue'
 import AStatePill from '../../ui/AStatePill.vue'
 import { showToast } from '../../ui/toast'
-import AccountInvites from './AccountInvites.vue'
 import { useAccountPage } from './page-state'
 
 export default defineComponent({
   name: 'AccountPrintersPage',
-  components: { AccountInvites, AButton, ACard, ADialog, AEmpty, AIcon, AMenu, ASegmented, ASheet, AStatePill, AuthField },
+  components: { AccountInvites: () => import('./AccountInvites.vue'), AButton, ACard, ADialog, AEmpty, AIcon, AMenu, ASegmented, ASheet, AStatePill, AuthField },
   setup () {
     const page = useAccountPage()
     const route = useRoute()

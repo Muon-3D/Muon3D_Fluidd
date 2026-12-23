@@ -361,6 +361,8 @@ export default defineComponent({
       updateTitle()
       state.refreshMe()
       state.refreshPrinters()
+      // Reads the reports switch, so that a choice made on another device counts in this browser too.
+      accountsApi.preferences().catch(() => { /* The page works without it. */ })
     })
 
     onBeforeUnmount(() => {

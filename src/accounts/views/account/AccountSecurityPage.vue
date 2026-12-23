@@ -569,6 +569,7 @@ import { computed, defineComponent, onMounted, ref, watch } from 'vue'
 import { cancelledPasskey, createPasskey, deviceLabel, passkeysSupported } from '@/services/account/webauthn'
 import AuthField from '../../components/AuthField.vue'
 import ProviderMark from '../../components/ProviderMark.vue'
+import { clearTokensNow } from '../../services/api'
 import { getProviders, providerIds, providerNames, startProvider, type Provider, type ProviderId } from '../../services/providers'
 import {
   accountsApi,
@@ -576,6 +577,7 @@ import {
   isMissingEndpoint,
   isUnauthorized,
   redirectToSignIn,
+  goToSignInAfter,
   signInAfter,
   type DoneKind,
   type AccountIdentity,
@@ -875,7 +877,9 @@ export default defineComponent({
     async function showCodes (res: { recovery_codes: string[], signed_out?: boolean }, done: DoneKind) {
       recoveryCodes.value = res.recovery_codes ?? []
       afterCodes = res.signed_out ? done : null
-      if (!res.signed_out) await page.refreshMe()
+      // Now, not when the codes are saved: by then another tab may have signed in, and its tokens are not ours to drop.
+      if (res.signed_out) clearTokensNow()
+      else await page.refreshMe()
     }
 
     async function copyCodes () {
@@ -890,7 +894,7 @@ export default defineComponent({
     function codesSaved () {
       twoStepOpen.value = false
       recoveryCodes.value = []
-      if (afterCodes) signInAfter(afterCodes)
+      if (afterCodes) goToSignInAfter(afterCodes)
     }
 
     // Escape or a press beside the box must not lose the codes: only "I've saved them" does.

@@ -2,23 +2,19 @@ import { providerIds, providerNames } from './providers'
 
 export type Notice = { text: string, variant: 'danger' | 'warning' | 'info' }
 
-const doneTexts = {
-  password: 'Password changed. Sign in with your new password.',
-  two_step_on: 'Two-step verification is on. Sign in again with a code from your app.',
-  two_step_off: 'Two-step verification is off. Sign in again.',
-  recovery_codes: 'Your new recovery codes are ready to use. Sign in again.',
-  passkey_removed: 'Passkey removed. Sign in again.',
-  provider_unlinked: 'Sign-in unlinked. Sign in again.',
-  deletion: 'Your account will be deleted in 14 days. Sign in before then to keep it.'
-} as const
+// In this tab's storage, not in the address: a link from somebody else can't make sign-in say that something was changed.
+// `signInAfter` (account-api.ts) writes this key; importing it from there would load the account pages' code here.
+const DONE_KEY = 'muon3d.account.done'
 
-export type DoneKind = keyof typeof doneTexts
-
-/** The `?done=` copy on /signin: what the person just changed, when the change signed them out. */
-export function doneNotice (done: unknown): Notice | null {
-  return typeof done === 'string' && Object.prototype.hasOwnProperty.call(doneTexts, done)
-    ? { text: doneTexts[done as DoneKind], variant: 'info' }
-    : null
+/** On /signin: what the person just changed, when the change signed them out (`signInAfter`). Said once. */
+export function takeDoneNotice (): Notice | null {
+  try {
+    const text = sessionStorage.getItem(DONE_KEY)
+    sessionStorage.removeItem(DONE_KEY)
+    return text ? { text, variant: 'info' } : null
+  } catch {
+    return null
+  }
 }
 
 /** The `?error=` copy shared by /signin and /signup (SPEC 7.1, 4.2). */

@@ -58,9 +58,24 @@
         class="auth-text"
         data-tid="verify-email-newer"
       >
-        We sent a newer link. Open the latest mail.
+        {{ resent ? 'We sent a new link. Check your email.' : 'We sent a newer link. Open the latest mail.' }}
       </p>
       <SpamHint />
+      <AuthButton
+        v-if="canResend && !resent"
+        variant="secondary"
+        :loading="resending"
+        @click="resend"
+      >
+        Send a new link
+      </AuthButton>
+      <AuthButton
+        v-if="!canResend"
+        variant="secondary"
+        @click="next"
+      >
+        Sign in to get a new one
+      </AuthButton>
     </template>
 
     <template v-else-if="screen === 'offline'">
