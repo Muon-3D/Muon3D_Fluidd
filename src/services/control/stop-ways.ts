@@ -139,7 +139,9 @@ function overNewLan (id: string): Send {
     const answered = new Promise<StopAnswer>(resolve => { finish = resolve })
 
     const once = async (addr: string, urlFor?: typeof wtStopUrl): Promise<StopAnswer> => {
-      // Nothing is proved before the stop: the session itself checks which printer answered.
+      // Each fresh session is bound to this printer before any request: the browser accepts only the certificate pinned for
+      // this printer id, and the session then checks the printer's own id. A different printer at the same address never
+      // receives the stop. No pinned certificate means no dial.
       const session = await dialLanPrinter(id, { ...target, addrs: [addr] }, realWtDeps, { probe: false, urlFor })
       if (!session) return 'lost'
       const hangUp = () => session.close()
@@ -204,7 +206,9 @@ function overNewLan (id: string): Send {
 
 /** Where to dial it over WebTransport: as for connecting, or a locked printer's way kept for the stop (KAN-12749). */
 function stopWtTarget (id: string) {
-  return wtTargetById(id) ?? wtTargetFor(discoveryState.cloud.find(p => p.printerId.toLowerCase() === id.toLowerCase())?.stopAt)
+  const listed = discoveryState.cloud.find(p => p.printerId.toLowerCase() === id.toLowerCase())
+  // With no certificate pinned for it nothing is dialled: there would be nothing to know the printer by.
+  return [wtTargetById(id), wtTargetFor(listed?.stopAt)].find(target => !!target?.wt.cert_hashes?.length) ?? null
 }
 
 /** Whether the list offers that way. Never a reason for the other ways not to be sent. */
