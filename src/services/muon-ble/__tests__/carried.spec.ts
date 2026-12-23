@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { carriedByBluetooth } from '../carried'
 import { noteBluetoothFellBack, stopUsingBluetoothFor, useBluetoothFor } from '../link'
-import { readGrantedRole, forgetGrantedRole, grantedRoleFor } from '../granted-role'
+import { checkingRightsFor, followGrantedRole, grantedRoleFor } from '../granted-role'
 import { EID, fakePrinter } from './fakes'
 
 afterEach(() => {
   stopUsingBluetoothFor(EID)
-  forgetGrantedRole(EID)
   vi.unstubAllGlobals()
 })
 
@@ -36,7 +35,11 @@ describe('carriedByBluetooth: when a chosen Bluetooth route needs no waiting', (
     useBluetoothFor(EID, fakePrinter().device)
     noteBluetoothFellBack(EID, 'relay')
     expect(await carriedByBluetooth(EID)).toBe(false)
-    await readGrantedRole(EID, async path => refusedByPolicy(path), { delaysMs: [], admitted: () => carriedByBluetooth(EID) })
+    const rights = followGrantedRole(EID, async path => refusedByPolicy(path), { admitted: () => carriedByBluetooth(EID) })
+    await new Promise(resolve => setTimeout(resolve, 50))
     expect(grantedRoleFor(EID)).toBeNull()
+    // Nothing is being waited for either: the session goes another way.
+    expect(checkingRightsFor(EID)).toBe(false)
+    rights.stop()
   })
 })
