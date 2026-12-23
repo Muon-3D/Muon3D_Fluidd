@@ -25,7 +25,9 @@ describe('header dots (KAN-12452)', () => {
       const wraps = positions.slice(1).filter((p, i) => p < positions[i])
       expect(wraps).toHaveLength(1)
       expect(wraps[0]).toBeLessThan(0)
-      expect(Math.max(...positions)).toBeGreaterThan(1)
+      // Well off the arc at both ends: the trail has left the page before the dot starts again.
+      expect(Math.max(...positions)).toBeGreaterThan(1.18)
+      expect(Math.min(...positions)).toBeLessThan(-0.05)
       expect(positions[100]).toBeCloseTo(positions[0])
     }
     expect(uniforms.u_flyOn(input)).toEqual([0, 0, 0])
