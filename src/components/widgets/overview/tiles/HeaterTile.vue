@@ -252,7 +252,7 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
 
   get locked (): boolean { return !this.heater || this.disconnected }
   get maxTemp (): number { return this.heater?.maxTemp || 300 }
-  get reading (): HeaterReading | null { return this.heater ? heaterTile(this.heater.temperature, this.heater.target) : null }
+  get reading (): HeaterReading | null { return this.heater ? heaterTile(this.heater.temperature, this.heater.target, undefined, this.$store.state.printer.printer.print_stats?.state === 'printing') : null }
 
   get status (): { label: string, tone: string } {
     const r = this.reading
