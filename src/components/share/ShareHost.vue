@@ -51,12 +51,14 @@ import { EventBus } from '@/eventBus'
  * account-needed sheet; signed in it is the share sheet for one printer you own. Signing in from the
  * first sheet lands back on the second (2.7, "return to intent"). Mounted once, in the shell.
  */
-@Component({ components: {
-  AccountNeededSheet,
-  ShareSheet,
-  CloudAccountDialog,
-  SharingCentre: () => import('./SharingCentre.vue')
-} })
+@Component({
+  components: {
+    AccountNeededSheet,
+    ShareSheet,
+    CloudAccountDialog,
+    SharingCentre: () => import('./SharingCentre.vue')
+  }
+})
 export default class ShareHost extends Vue {
   readonly intent = shareIntent
   /** The sign-in dialog is drawn closed first and then opened, so Vuetify's own open step moves focus into it (Escape then works). */
