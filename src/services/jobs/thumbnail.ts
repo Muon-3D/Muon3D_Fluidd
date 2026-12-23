@@ -85,6 +85,8 @@ function forget (key: string) {
   Vue.delete(remoteThumbnails.failures, key)
   const i = kept.indexOf(key)
   if (i >= 0) kept.splice(i, 1)
+  // One let go just as its read ended would otherwise count as still being read, and never be asked for again.
+  if (i >= 0) reading.delete(key)
 }
 
 function keep (key: string, url: string | null) {

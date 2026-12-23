@@ -36,6 +36,22 @@ describe('where a job thumbnail lives', () => {
 })
 
 describe('a job thumbnail over the remote route', () => {
+  // One file name printed in two versions (sliced again, same name): History asks for both, again on every redraw.
+  it('stops reading when two versions of one file are both shown', async () => {
+    let n = 0
+    URL.createObjectURL = vi.fn(() => `blob:${n++}`)
+    URL.revokeObjectURL = vi.fn()
+    const read = vi.fn(async () => new Blob(['png']))
+    for (let draw = 0; draw < 20; draw++) {
+      remoteJobThumbnail('p1', '/v.png', 1, read)
+      remoteJobThumbnail('p1', '/v.png', 2, read)
+      await new Promise(resolve => setTimeout(resolve))
+    }
+    expect(read.mock.calls.length).toBeLessThanOrEqual(3)
+    expect(remoteJobThumbnail('p1', '/v.png', 1, read)).toMatch(/^blob:/)
+    expect(remoteJobThumbnail('p1', '/v.png', 2, read)).toMatch(/^blob:/)
+  })
+
   it('is fetched as bytes through the transport, once, and shown from an object URL', async () => {
     // A plain <img src> pointed at https://muon-cloud.invalid and never loaded (5 Nov 2026).
     URL.createObjectURL = vi.fn(() => 'blob:thumb-1')
@@ -157,22 +173,6 @@ describe('a job thumbnail over the remote route', () => {
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(MAX_READING + 1))
     expect(read).not.toHaveBeenCalledWith(`/w${MAX_READING}.png`)
     release.splice(0).forEach(r => r())
-  })
-
-  // One file name printed in two versions (sliced again, same name): History asks for both, again on every redraw.
-  it('stops reading when two versions of one file are both shown', async () => {
-    let n = 0
-    URL.createObjectURL = vi.fn(() => `blob:${n++}`)
-    URL.revokeObjectURL = vi.fn()
-    const read = vi.fn(async () => new Blob(['png']))
-    for (let draw = 0; draw < 20; draw++) {
-      remoteJobThumbnail('p1', '/v.png', 1, read)
-      remoteJobThumbnail('p1', '/v.png', 2, read)
-      await new Promise(resolve => setTimeout(resolve))
-    }
-    expect(read.mock.calls.length).toBeLessThanOrEqual(3)
-    expect(remoteJobThumbnail('p1', '/v.png', 1, read)).toMatch(/^blob:/)
-    expect(remoteJobThumbnail('p1', '/v.png', 2, read)).toMatch(/^blob:/)
   })
 
   it('reads again when the file changed', async () => {
