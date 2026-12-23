@@ -79,6 +79,24 @@ describe('the set-up Wi-Fi password', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3)
   })
 
+  it('that was not asked about is never sent as typed', async () => {
+    setupState.state = withOffer()
+    const client = make()
+    expect(client.seals(PSK)).toBe(false)
+    await expect(client.post('network', BODY, { sealedOnly: true })).rejects.toThrow('The password was not sent')
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('goes encrypted from the hosted page without a question, with no sign-in and no redirect', async () => {
+    vi.stubGlobal('location', new URL('https://control.example.test/'))
+    setupState.state = withOffer(offer(1))
+    const client = createSetupClient({ origin: ORIGIN, href: 'https://control.example.test/', fetchImpl })
+    expect(client.seals(PSK)).toBe(true)
+    await client.post('network', BODY, { sealedOnly: true })
+    expect(fetchImpl.mock.calls[0][1]).toMatchObject({ credentials: 'omit', redirect: 'error' })
+    expect(fetchImpl.mock.calls[0][1].body).not.toContain(PSK)
+  })
+
   it('is left alone when it does not fit, or the offer is of another kind', () => {
     expect(sealPsk(offer(1), 'é'.repeat(40), 'wpa2', 'n')).toBeNull()
     expect(sealPsk({ ...offer(1), suite: 'other' }, PSK, 'wpa2', 'n')).toBeNull()
