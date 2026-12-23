@@ -95,8 +95,8 @@ test('All printers has none in the bar', async ({ page, open }) => {
   await expect(page.locator('[data-tid="header-stop"]')).toHaveCount(0)
 })
 
-// In a short window the account's menu lies over its own button, the stop under the finger.
-test('signed out in a window 316 px high, a double tap on the menu\'s button does not stop; a press on the entry does', async ({ page, isMobile }) => {
+// In a short window a menu below its button would lie over it, the stop under the finger: it opens beside it instead.
+test('signed out in a window 316 px high, the menu opens beside its button, and a press on the stop at once counts', async ({ page, isMobile }) => {
   test.skip(isMobile, 'the height is set here')
   await page.setViewportSize({ width: 900, height: 316 })
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
@@ -106,13 +106,10 @@ test('signed out in a window 316 px high, a double tap on the menu\'s button doe
   await expect(page.locator('[data-tid="header-stop"]')).toHaveCount(0)
   const button = page.locator('.app-header [data-stop-menu]')
   const box = (await button.boundingBox())!
-  // The page's clock stands, so a loaded machine cannot make two slow clicks of a double click.
-  await page.evaluate(() => { const now = Date.now(); Date.now = () => now })
-  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2, { delay: 90 })
-  await page.waitForTimeout(1000)
-  expect(printer.called('printer.emergency_stop').length).toBe(0)
-  await page.evaluate(() => { const then = Date.now(); Date.now = () => then + 1000 })
-  if (!await page.locator('[data-tid="estop"]:visible').count()) await button.click()
-  await page.locator('[data-tid="estop"]:visible').click()
+  await button.click()
+  const entry = page.locator('[data-tid="estop"]:visible')
+  await expect(entry).toBeVisible()
+  await expect.poll(async () => { const e = (await entry.boundingBox())!; return e.x + e.width <= box.x }).toBe(true)
+  await entry.click()
   await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
 })

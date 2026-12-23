@@ -36,7 +36,8 @@ export default class StopOctagon extends Vue {}
   // On a red menu entry it is the other way round, or the octagon would not show.
   .stop-menu__stop,
   .home-card-menu__item--estop,
-  .menu-estop {
+  .menu-estop,
+  .acct-menu__stop {
     --stop-octagon-fill: #fff;
     --stop-octagon-glyph: var(--m3d-estop, #e0241f);
   }

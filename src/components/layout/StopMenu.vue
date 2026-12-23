@@ -5,6 +5,7 @@
       v-model="open"
       left
       offset-y
+      :nudge-left="BESIDE"
       z-index="10001"
       :close-on-content-click="false"
     >
@@ -19,7 +20,6 @@
           v-bind="attrs"
           v-on="on"
           @mousedown.prevent
-          @click="onOpener"
         >
           <frame-icon name="more" />
         </button>
@@ -28,7 +28,6 @@
       <v-list
         dense
         class="py-0"
-        @click.capture.native="guard"
       >
         <!-- First, red, never disabled and never asked about (KAN-13126). -->
         <v-list-item
@@ -56,7 +55,7 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
-import { openingPress, secondClick, type OpeningPress } from '@/services/control/card-stop'
+import { BESIDE_DOTS_PX } from '@/services/control/card-stop'
 
 /**
  * The three-dot menu that holds the emergency stop on the screen that says this browser has no access (KAN-13126).
@@ -69,18 +68,8 @@ export default class StopMenu extends Vue {
 
   open = false
 
-  opened: OpeningPress = null
-
-  onOpener (event: MouseEvent) {
-    this.opened = openingPress(event)
-  }
-
-  /** Where the menu lies over its own button, the second half of the opening double tap does nothing (KAN-13215). */
-  guard (event: MouseEvent) {
-    if (!secondClick(event, this.opened)) return
-    event.stopPropagation()
-    event.preventDefault()
-  }
+  /** The menu opens beside its button, not over it: the stop is never under the press that opened it (KAN-13215). */
+  readonly BESIDE = BESIDE_DOTS_PX
 
   /** The menu closes only as the stop goes: no press beside the entry closes it with nothing sent. */
   press () {

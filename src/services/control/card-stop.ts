@@ -17,6 +17,8 @@ type Store = Parameters<typeof openPrinter>[0]
 /** The second click of a double click on a menu's button comes this soon, and this near, after the first. */
 export const DOUBLE_CLICK_MS = 500
 export const DOUBLE_CLICK_PX = 10
+/** How far a menu of the top bar opens to the left of its button: the button's 44px and a gap. */
+export const BESIDE_DOTS_PX = 52
 
 /** The press that opened a menu. Null when a key opened it. */
 export type OpeningPress = { at: number, x: number, y: number } | null

@@ -252,8 +252,9 @@
       offset-y
       :close-on-content-click="false"
       nudge-bottom="8"
-      min-width="320"
-      max-width="320"
+      :nudge-left="stopNameOf ? BESIDE : 0"
+      :min-width="signedOutWidth"
+      :max-width="signedOutWidth"
       content-class="muon-account__menu"
     >
       <template #activator="{ on, attrs }">
@@ -277,7 +278,6 @@
         role="menu"
         aria-label="More"
         data-tid="signed-out-menu"
-        @click.capture="guard"
       >
         <!-- On a printer's pages, first and red (KAN-13126): one press, never asked about. -->
         <button
@@ -320,7 +320,7 @@
 </template>
 
 <script lang="ts">
-import { openingPress, secondClick, type OpeningPress } from '@/services/control/card-stop'
+import { BESIDE_DOTS_PX } from '@/services/control/card-stop'
 import { openSharingCentre } from '@/services/share/share-intent'
 import { accountState, loadApprovals } from '@/services/account/state'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
@@ -368,21 +368,18 @@ export default class CloudAccountMenu extends Vue {
 
   /** Opened by a key, the menu puts the keyboard on the stop, its first entry: it is drawn outside the bar. */
   focusStop (event: MouseEvent) {
-    this.opened = openingPress(event)
     if (event.detail || !this.stopNameOf) return
     setTimeout(() => (this.$refs.stop as HTMLElement | undefined)?.focus(), 50)
   }
 
-  opened: OpeningPress = null
+  readonly BESIDE = BESIDE_DOTS_PX
 
   /**
-   * In a short window the menu lies over its own button, the stop under it: the second half of the opening double tap
-   * does nothing (KAN-13215). A press after that always counts.
+   * With the stop in it, the menu opens beside its button, not over it (KAN-13215): in a short window it would lie
+   * under the press that opened it. Narrower where the screen leaves less room there.
    */
-  guard (event: MouseEvent) {
-    if (!secondClick(event, this.opened)) return
-    event.stopPropagation()
-    event.preventDefault()
+  get signedOutWidth (): number {
+    return this.menu && this.stopNameOf ? Math.min(320, window.innerWidth - BESIDE_DOTS_PX - 16) : 320
   }
 
   dialog = false
