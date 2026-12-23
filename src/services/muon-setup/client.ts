@@ -48,6 +48,8 @@ export interface PostOptions {
   rev?: boolean;
   /** The person was just asked, and said to send this one Wi-Fi password without encryption (KAN-12698). */
   plainConfirmed?: boolean;
+  /** Nobody was asked, because the password goes encrypted: send it that way or not at all (KAN-12608). */
+  sealedOnly?: boolean;
 }
 
 export interface SetupClient {
@@ -63,6 +65,8 @@ export interface SetupClient {
   post (path: string, body?: Record<string, unknown>, opts?: PostOptions): Promise<SetupResult | null>;
   /** Whether what this client sends is readable on the network: ask before a Wi-Fi password goes (KAN-12698). */
   sendsPlain (): boolean;
+  /** Whether this Wi-Fi password would go encrypted over that connection (KAN-12608). */
+  seals (psk: string): boolean;
   claimDriver (): Promise<SetupResult | null>;
   /**
    * The owner's clock and time zone (02 §5.4). Only the hotspot and Bluetooth
@@ -153,6 +157,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
 
   const visible = () => doc.visibilityState !== 'hidden'
   const sendsPlain = () => !options.transport && unencrypted(origin)
+  const seals = (psk: string) => sendsPlain() && sealPsk(setupState.state?.capabilities?.psk_seal, psk, '', '') !== null
 
   const request = async (path: string, init: RequestInit = {}, timeoutMs = WRITE_TIMEOUT_MS) => {
     const controller = new AbortController()
@@ -320,7 +325,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     // asked about (KAN-12698): that one request, with no sign-in and no redirect.
     let plain: RequestInit = {}
     if (!options.transport && carriesSecret(payload)) {
-      const confirmed = !!opts.plainConfirmed && fullPath === `${SETUP_PATH}/network`
+      const confirmed = (!!opts.plainConfirmed || !!opts.sealedOnly) && fullPath === `${SETUP_PATH}/network`
       if (plainAddress(origin) && !confirmed) throw new SetupHttpError(403, PLAIN_NO_SECRETS)
       if (confirmed && sendsPlain()) plain = { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }
     }
@@ -334,12 +339,17 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       return sealed ? { ...rest, psk_sealed: sealed } : payload
     }
     const send = async (): Promise<SetupResult | null> => {
+      const outgoing = sealedPayload()
+      // The offer can be gone by now (the printer restarted): a password nobody said yes to then stays here.
+      if (opts.sealedOnly && !('psk_sealed' in outgoing)) {
+        throw new SetupHttpError(403, 'The password was not sent. Try again.')
+      }
       let json: unknown
       try {
         json = await request(fullPath, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(sealedPayload()),
+          body: JSON.stringify(outgoing),
           ...plain
         }, opts.timeoutMs ?? WRITE_TIMEOUT_MS)
       } catch (error) {
@@ -411,6 +421,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     get,
     post,
     sendsPlain,
+    seals,
     claimDriver,
 
     postClock () {
