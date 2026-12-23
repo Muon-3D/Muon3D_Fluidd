@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { distinctName, spokenName } from '../printer-name'
+import { distinctName, knowM1Name, printerNameParts, shownPrinterName, spokenName } from '../printer-name'
 import { mismatchLine } from '@/services/muon-cloud/identity-check'
 import { noWayHereLine, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
 import { directFailure } from '@/services/muon-cloud/direct-address'
+
+knowM1Name('maple-e5ca')
+
+describe('only what Control knows is an M1 is renamed', () => {
+  // By design: until it answers or the account lists it, its address is what the person knows.
+  it.each(['walnut-8987', 'walnut-8987.local', 'voron-2401', 'voron-2401.local', 'garage-bed1'])('%s is shown as typed', raw => {
+    expect(spokenName(raw)).toBe(raw)
+    expect(shownPrinterName(raw)).toBe(raw)
+  })
+
+  it('once it is known, the message, header, switcher and picker name it alike', () => {
+    knowM1Name('muon-boxwood-2401')
+    for (const raw of ['boxwood-2401', 'boxwood-2401.local']) expect(spokenName(raw)).toBe('Boxwood')
+    expect(shownPrinterName('', 'boxwood-2401')).toBe('Boxwood')
+    expect(printerNameParts('boxwood-2401')).toEqual({ name: 'Boxwood', suffix: '2401' })
+    expect(distinctName('boxwood-2401')).toBe('Boxwood · 2401')
+  })
+})
 
 describe('a printer is called by its friendly name', () => {
   it.each([
@@ -14,8 +32,7 @@ describe('a printer is called by its friendly name', () => {
     ['Workshop printer', 'Workshop printer'],
     ['voron-2401', 'voron-2401'],
     ['bench-0001', 'bench-0001'],
-    ['muon-m1-walnut-8987', 'Walnut'],
-    ['walnut-8987.local', 'Walnut']
+    ['muon-m1-walnut-8987', 'Walnut']
   ])('%s is said as %s', (raw, said) => {
     expect(spokenName(raw)).toBe(said)
   })

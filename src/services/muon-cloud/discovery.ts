@@ -46,7 +46,7 @@ import { plainWays } from './known-addresses'
 import { isOwnHotspot } from './private-address'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 import { firstMatch, lnaSupported, plainUrl, type FirstMatch } from './ways-in'
-import { spokenName } from '@/util/printer-name'
+import { knowM1Name, spokenName } from '@/util/printer-name'
 
 export { isOwnHotspot }
 
@@ -255,6 +255,7 @@ export function nearbyKnown (ms = NEARBY_WAIT_MS): Promise<void> {
 type NearbyRow = Awaited<ReturnType<typeof cloudApi.nearby>>['printers'][number]
 
 function toCloudNearby (p: NearbyRow): CloudNearbyPrinter {
+  knowM1Name(p.name)
   return {
     printerId: p.printer_id,
     access: p.access,

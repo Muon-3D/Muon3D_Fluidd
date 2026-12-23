@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
-import { printerNameParts, shownPrinterName } from '../printer-name'
+import { knowM1Name, printerNameParts, shownPrinterName } from '../printer-name'
 import { shortDuration } from '../short-duration'
+
+knowM1Name('boxwood-367a')
 
 describe('a printer name, as the frame shows it', () => {
   test.each([

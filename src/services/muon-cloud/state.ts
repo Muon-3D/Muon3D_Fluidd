@@ -50,6 +50,7 @@ import { requestRefused } from '@/services/managed-transport/refusal'
 import { cloudRouteOpen, NO_CLOUD_ROUTE, onEndpointRebound, registerAccountHolds, registerCloudRouteGate, registerRelaySessionCheck } from './endpoint-hooks'
 import { ENDED_KEY, reconnectIfTokenChanged, sessionStreamAvailable, startSessionStream, stopSessionStream } from './session-events'
 import { forgetSignedOut, noteSignedOut, scopeOfReason } from '@/services/account/signed-out-note'
+import { knowM1Name } from '@/util/printer-name'
 
 const ACTIVE_KEY = 'muon.cloud.active'
 
@@ -634,6 +635,7 @@ export async function loadPrinterList (current: () => boolean) {
   appliedRequest = request
   reconcileLinks(account.id, printers, resets)
   for (const p of printers) Vue.delete(justUnlinked.at, p.id.toLowerCase())
+  for (const p of printers) knowM1Name(p.name)
   cloudState.printers = printers
   cloudState.printersAsOf = sentAt
 }

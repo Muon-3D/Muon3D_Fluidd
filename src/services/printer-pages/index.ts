@@ -48,7 +48,7 @@ import {
   slugSuffix,
   slugify
 } from './slug'
-import { spokenName } from '@/util/printer-name'
+import { knowM1Name, spokenName } from '@/util/printer-name'
 
 export type PrinterTarget =
   | { kind: 'local', slug: string, instance: InstanceConfig }
@@ -286,6 +286,7 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
     }
     const slug = slugForIdentity(identity as any)
     if (!slug) return null
+    knowM1Name(slug)
     // A hosted route is the complete account ID, never identity/display text.
     // Learning a name must not change what printer that route identifies,
     // but the printer's own address is another name for it while it is open,
