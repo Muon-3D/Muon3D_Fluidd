@@ -7,9 +7,10 @@
       <button
         type="button"
         class="ov-actions__btn"
-        :disabled="!klippyReady"
+        :disabled="!controlReady"
+        :title="controlLock || undefined"
         data-tid="overview-pause"
-        @click="printerPaused ? resumePrint() : pausePrint()"
+        @click="pauseOrResume"
       >
         <v-icon small>
           {{ printerPaused ? '$resume' : '$pause' }}
@@ -19,9 +20,10 @@
       <button
         type="button"
         class="ov-actions__btn ov-actions__btn--danger"
-        :disabled="!klippyReady"
+        :disabled="!controlReady"
+        :title="controlLock || undefined"
         data-tid="overview-stop"
-        @click="cancelPrint()"
+        @click="stopPrint"
       >
         <v-icon small>
           $stop
@@ -59,20 +61,41 @@
 
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
-import StateMixin from '@/mixins/state'
+import ControlMixin from '@/mixins/control'
+import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 
 /** Overview's page actions: Pause and Stop while it prints; Upload and Print a file when it doesn't. */
 @Component({})
-export default class OverviewActions extends Mixins(StateMixin) {
+export default class OverviewActions extends Mixins(ControlMixin) {
   get busy (): boolean {
     return this.printerPrinting || this.printerPaused
   }
 
   get jobsPath (): string {
     return scopedPath('/jobs', activeSlug())
+  }
+
+  /** Pause or Resume, for whoever may control this printer: not for a viewer, or with no role (same gate as the Overview job tile). */
+  pauseOrResume () {
+    if (!this.controlReady || !this.busy) return
+    if (this.printerPaused) this.resumePrint()
+    else this.pausePrint()
+  }
+
+  /** Stop print, asked first, and sent only if the same person may still control the same printer afterwards. */
+  async stopPrint () {
+    if (!this.controlReady || !this.busy) return
+    const target = this.panelTarget
+    const ok = await this.$confirm(
+      "The print stops and can't be picked up again. What has printed stays on the plate: take it off before the next print.",
+      { title: 'Cancel this print?', buttonTrueText: 'Cancel the print', buttonFalseText: 'Keep printing', danger: true }
+    )
+    if (!ok || target !== this.panelTarget || !this.controlReady || !this.busy) return
+    SocketActions.printerPrintCancel()
+    this.addConsoleEntry('CANCEL_PRINT')
   }
 
   upload () {
