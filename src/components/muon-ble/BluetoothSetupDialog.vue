@@ -110,7 +110,8 @@
       <setup-step-card
         flat
         :title="failure === 'set-up' ? `${shortName} is set up already` : failure === 'unsupported'
-          ? `This page can't set printers up over Bluetooth yet` : `Couldn't reach ${shortName}`"
+          ? `This page can't set printers up over Bluetooth yet` : failure === 'busy' ? `${shortName} is connected to another device`
+            : failure === 'not-ready' ? `${shortName} isn't ready yet` : `Couldn't reach ${shortName}`"
       >
         <p class="muon-ble-setup__body">
           <template v-if="failure === 'set-up'">
@@ -122,8 +123,12 @@
             instead.
           </template>
           <template v-else-if="failure === 'busy'">
-            Another device is connected to {{ shortName }}. Try again once it has finished, or use
-            {{ shortName }}'s Wi-Fi instead.
+            Only one device at a time can use {{ shortName }}'s Bluetooth. Disconnect the other one, then
+            try again, or use {{ shortName }}'s Wi-Fi instead.
+          </template>
+          <template v-else-if="failure === 'not-ready'">
+            {{ shortName }} is near, but it isn't answering yet. It may still be starting. Wait a minute,
+            then try again.
           </template>
           <template v-else>
             {{ shortName }} stopped answering over Bluetooth. Bring this computer closer, or use
@@ -441,7 +446,7 @@ export default class BluetoothSetupDialog extends Vue {
         this.redialTimer = setTimeout(() => { this.redialTimer = null; this.connect(true) }, SETTLE_INTERVAL_MS)
         return
       }
-      this.failure = 'unreachable'
+      this.failure = 'not-ready'
       this.phase = 'failed'
       return
     }

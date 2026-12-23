@@ -22,7 +22,7 @@ import { registerEndpointBusy } from '@/services/muon-cloud/endpoint-hooks'
 import { SETUP_PATH, type SetupTransport } from '@/services/muon-setup/client'
 import { PENDING_TIMEOUT_MS, SETTLE_TIMEOUT_MS, isPendingState, isUndecidedState, settleIntervalFor } from '@/services/muon-setup/types'
 import type { SetupState } from '@/services/muon-setup/types'
-import { openBleLink, takesBleLinks, type BleCapableEndpoint, type BleLinkHandle } from './link'
+import { bluetoothTaken, openBleLink, printerNotReady, takesBleLinks, type BleCapableEndpoint, type BleLinkHandle } from './link'
 import { ConnectTiming } from './timing'
 import type { NearbyPrinter } from './nearby'
 
@@ -44,10 +44,11 @@ export interface BleSetupSession {
  * Why a session did not start:
  * - `unsupported`: the console's muon-link-web takes no Bluetooth links, or has no comparison value (before muon-link#31 and #33).
  * - `busy`: another device holds the printer's one Bluetooth slot.
- * - `unreachable`: out of range, off, or it stopped answering.
+ * - `not-ready`: it is near and answers the radio, but its program doesn't yet (KAN-12957).
+ * - `unreachable`: out of range, off, or the radio dropped.
  * - `set-up`: the printer is set up already, so it refuses a stranger.
  */
-export type BleSetupFailure = 'unsupported' | 'busy' | 'unreachable' | 'set-up'
+export type BleSetupFailure = 'unsupported' | 'busy' | 'not-ready' | 'unreachable' | 'set-up'
 
 export type BleSetupResult =
   | { ok: true, session: BleSetupSession }
@@ -90,6 +91,8 @@ async function consoleEndpoint (): Promise<unknown> {
   // Bluetooth setup never needs the cloud: cloud value, else cached, else built in.
   return browserEndpoint(relayUrlForBluetooth(cloudState.config?.relay_url))
 }
+
+const notReady = (name: string): BleSetupResult => ({ ok: false, reason: 'not-ready', message: `${name} is near, but isn't ready yet.` })
 
 const errorKind = (error: unknown) => (error as { kind?: string } | null)?.kind
 const message = (error: unknown) => (error as Error)?.message ?? String(error)
@@ -155,9 +158,9 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
     link = await openBleLink(endpoint as BleCapableEndpoint, printer.device, { log })
   } catch (error) {
     log(`bluetooth setup: ${message(error)}`)
-    return printer.advert?.busy
-      ? { ok: false, reason: 'busy', message: `Another device is connected to ${name}.` }
-      : { ok: false, reason: 'unreachable', message: `${name} stopped answering over Bluetooth.` }
+    if (bluetoothTaken(error) || printer.advert?.busy) return { ok: false, reason: 'busy', message: `Another device is connected to ${name}.` }
+    if (printerNotReady(error)) return notReady(name)
+    return { ok: false, reason: 'unreachable', message: `${name} stopped answering over Bluetooth.` }
   }
 
   let session: SessionPrinter | null = null
@@ -227,7 +230,7 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
     }
     if (!answer.ok || !state || isUndecidedState(state) || typeof state.rev !== 'number') {
       await hangUp()
-      return { ok: false, reason: 'unreachable', message: `${name} answered, but not with its setup.` }
+      return { ok: false, reason: 'not-ready', message: `${name} answered, but not with its setup.` }
     }
     if (state.state === 'complete') {
       await hangUp()
@@ -246,9 +249,12 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
     }
   } catch (error) {
     log(`bluetooth setup: ${message(error)}`)
+    // Before hanging up: a link that is still open says the printer is near, whatever its program did.
+    const near = link.isOpen()
     await hangUp()
     // muon-link refuses a stranger once setup is complete (ADR 0032 D4).
     if (errorKind(error) === 'refused') return alreadySetUp()
+    if (near) return notReady(name)
     return { ok: false, reason: 'unreachable', message: `${name} stopped answering over Bluetooth.` }
   }
 }

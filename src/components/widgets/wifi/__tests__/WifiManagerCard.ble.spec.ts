@@ -126,6 +126,57 @@ describe('the Wi-Fi card over Bluetooth', () => {
     expect((wrapper.vm as any).fetching).toBe(false)
   })
 
+  // KAN-12957: "Not connected" was said of a printer that was on the office Wi-Fi, before anything had been read.
+  describe('which network the printer is on', () => {
+    const net = (ssid: string, in_use = false) => ({ ssid, signal: 60, security: 'WPA2', in_use })
+    const pill = (w: ReturnType<typeof shallowMount>) => (w.vm as any).pillText as string
+    const onNow = (w: ReturnType<typeof shallowMount>) => w.find('[data-tid=wifi-connected]').text()
+
+    it('says the network at once, while the scan is still running', async () => {
+      scan = never
+      saved = json([{ name: 'Office net', uuid: '1', device: 'wlan0' }, { name: 'Home net', uuid: '2', device: null }])
+      const wrapper = await open()
+      expect(pill(wrapper)).toBe('Online')
+      expect(wrapper.find('[data-tid=wifi-connected-name]').text()).toBe('Office net')
+      expect(state(wrapper)).toBe('Looking for networks…')
+    })
+
+    it('says it is checking until the printer has answered, and never "not connected" for an answer that did not come', async () => {
+      scan = never
+      saved = never
+      const wrapper = await open()
+      expect(pill(wrapper)).toBe('Checking')
+      expect(onNow(wrapper)).toBe('Checking which network the printer is on…')
+      await vi.advanceTimersByTimeAsync(46_000)
+      expect(pill(wrapper)).toBe('Not known')
+      expect(onNow(wrapper)).toContain("Couldn't read which network the printer is on")
+      expect(wrapper.text()).not.toMatch(/not connected|not on a wi-fi/i)
+    })
+
+    it('says it is on none when the printer says so', async () => {
+      scan = json([net('Example net')])
+      saved = json([{ name: 'Home net', uuid: '2', device: null }])
+      const wrapper = await open()
+      expect(pill(wrapper)).toBe('Not connected')
+      expect(onNow(wrapper)).toContain('Not on a Wi-Fi network. Pick one from the list')
+    })
+
+    it('a scan that heard only one network does not take the printer off its own, and is looked at once more', async () => {
+      scan = json([net('Phone hotspot')])
+      saved = json([{ name: 'Office net', uuid: '1', device: 'wlan0' }])
+      const wrapper = await open()
+      expect(wrapper.find('[data-tid=wifi-connected-name]').text()).toBe('Office net')
+      scan = json([net('Office net', true), net('Guest net')])
+      await vi.advanceTimersByTimeAsync(12_000)
+      const rows = wrapper.findAll('[data-ssid]').wrappers.map(w => w.attributes('data-ssid')).sort()
+      expect(rows).toEqual(['Guest net', 'Phone hotspot'])
+      expect(wrapper.find('[data-tid=wifi-connected-name]').text()).toBe('Office net')
+      const scans = asked.filter(a => a.endsWith('/wifi/scan')).length
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(asked.filter(a => a.endsWith('/wifi/scan'))).toHaveLength(scans)
+    })
+  })
+
   it('a name typed by hand joins over Bluetooth, with no encryption question', async () => {
     scan = json({ error: 'aux_unavailable' }, 502)
     const wrapper = await open()

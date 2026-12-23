@@ -171,6 +171,14 @@
       <h2 class="printer-opening__title">
         {{ presence === 'reconnecting' ? 'Reconnecting…' : `Opening ${name}…` }}
       </h2>
+      <p
+        v-if="checking"
+        class="printer-opening__text"
+        role="status"
+        data-tid="printer-opening-checking"
+      >
+        {{ checkingText }}
+      </p>
     </template>
   </div>
 </template>
@@ -183,6 +191,7 @@ import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
 import { startPairing } from '@/services/muon-ble/pairing'
+import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
 import { openChosen, openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
 
@@ -197,6 +206,14 @@ export default class PrinterOpening extends Vue {
   readonly slug!: string
 
   linking = false
+
+  readonly checkingText = CHECKING_RIGHTS
+
+  /** Connected, and the printer has not answered yet: it may still be starting (KAN-12957). */
+  get checking (): boolean {
+    const target = resolveSlug(this.slug)
+    return target?.kind === 'cloud' && activationState.checking === target.printerId
+  }
 
   get presence (): CloudPresence {
     const target = resolveSlug(this.slug)

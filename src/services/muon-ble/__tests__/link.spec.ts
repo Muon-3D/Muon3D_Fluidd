@@ -1,6 +1,6 @@
 import Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bluetoothCarrying, bluetoothLinkUp, bluetoothRouteFor, cappedSegment, MAX_WRITE_SEGMENT, noteBluetoothDropped, openBleLink, releaseBluetoothLink, remoteRouteIcon, remoteRouteLabel, stopUsingBluetoothFor, takesBleLinks, useBluetoothFor, wantsBluetoothFor } from '../link'
+import { bluetoothCarrying, bluetoothLinkUp, bluetoothRouteFor, bluetoothTaken, printerNotReady, cappedSegment, MAX_WRITE_SEGMENT, noteBluetoothDropped, openBleLink, releaseBluetoothLink, remoteRouteIcon, remoteRouteLabel, stopUsingBluetoothFor, takesBleLinks, useBluetoothFor, wantsBluetoothFor } from '../link'
 import { cloudState } from '@/services/muon-cloud/state'
 import { heardRecently, NEARBY_FRESH_MS } from '../heard'
 import { nearbyState } from '../nearby'
@@ -69,10 +69,31 @@ describe('openBleLink', () => {
     expect(printer.calls[printer.calls.length - 1]).toBe('disconnect')
   })
 
+  // KAN-12957: the printer serves one device at a time and turns a second one away after it has read INFO.
+  it('says another device is connected when the printer turns this one away twice', async () => {
+    const printer = fakePrinter({ taken: true, name: 'muon-m1-maple-e5ca' })
+    const { endpoint } = fakeEndpoint()
+    const refused = await openBleLink(endpoint, printer.device, { takenRetryMs: 1 }).catch(e => e)
+    expect(bluetoothTaken(refused)).toBe(true)
+    expect(refused.message).toBe('Another device is connected to Maple over Bluetooth, and only one can be at a time. Disconnect it there, then try again.')
+    expect(printer.calls.filter(c => c === 'connect')).toHaveLength(2)
+  })
+
+  it('connects on the second try when the place was still held by the link before, or the radio dropped once', async () => {
+    const printer = fakePrinter({ taken: 1 })
+    const { endpoint } = fakeEndpoint()
+    const link = await openBleLink(endpoint, printer.device, { takenRetryMs: 1 })
+    expect(link.printerId).toBe(EID)
+    await link.disconnect()
+  })
+
   it('gives up when HELLO gets no answer, and frees the device for another try', async () => {
     const printer = fakePrinter({ answers: false })
     const { endpoint } = fakeEndpoint()
-    await expect(openBleLink(endpoint, printer.device, { helloTimeoutMs: 50 })).rejects.toThrow(/handshake timed out/)
+    const error = await openBleLink(endpoint, printer.device, { helloTimeoutMs: 50 }).catch(e => e)
+    expect(error.message).toMatch(/handshake timed out/)
+    expect(printerNotReady(error)).toBe(true)
+    expect(bluetoothTaken(error)).toBe(false)
     expect(printer.calls[printer.calls.length - 1]).toBe('disconnect')
     // The failed attempt does not hold the device: a second one gets as far as HELLO again.
     await expect(openBleLink(endpoint, printer.device, { helloTimeoutMs: 50 })).rejects.toThrow(/handshake timed out/)

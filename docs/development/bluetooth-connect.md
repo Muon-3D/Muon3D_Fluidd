@@ -33,3 +33,24 @@ Compare phases before proposing changes. A slow chooser warrants a separate
 run using an already permitted device. For slow GATT or discovery, compare
 the setup probe path with a known printer. For slow first status, compare
 subscription payload sizes. Fake radio tests cannot establish hardware latency.
+
+# What the page says while it connects
+
+Nothing is said that was not read from the printer or the radio (KAN-12957).
+
+| What happened | What the page says | Where |
+| --- | --- | --- |
+| The printer let the page in and has not said yet what it may do | "Checking what you can do here…" on every control, and the controls open by themselves | `followGrantedRole` in `granted-role.ts` |
+| The printer read out `INFO`, then hung up on the first write, twice | It is connected to another device: only one at a time can use its Bluetooth | `BluetoothTaken` in `link.ts` |
+| The printer read out `INFO` and then did not answer | It is near, but isn't ready yet | `PrinterNotReady` in `link.ts` |
+| The radio did not connect, or dropped | Couldn't reach it: come closer | `setup.ts` |
+
+What the page may do follows the printer for as long as the connection lasts. A read with no answer is asked again and is
+never a no. The printer tells every open page when its protection level changes, and the page asks again at once; if the
+printer was locked, the page gives its controls up first. The emergency stop is not part of any of this.
+
+A printer's Bluetooth name (`muon-m1-maple-e5ca`) is shown as "Maple" (`displayName` in `webBluetooth.ts`). The name in an
+advertisement can be cut to 15 bytes (`muon-m1-mape5ca`); that one is shown as "M1" with the same four characters.
+
+On the Wi-Fi page the network the printer is on comes from its saved networks, which name the interface each is active on
+and need no scan. A scan that does not list that network does not take the printer off it.
