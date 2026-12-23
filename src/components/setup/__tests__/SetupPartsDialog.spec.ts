@@ -4,6 +4,7 @@ import { shallowMount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import SetupPartsDialog from '../SetupPartsDialog.vue'
 import { clearPending, needParts, partsGate } from '@/services/setup-anim/gate'
+import { SocketActions } from '@/api/socketActions'
 
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerPrintCancel: vi.fn(), printerPrintStart: vi.fn() } }))
 
@@ -49,6 +50,42 @@ describe('the question after a part is fitted', () => {
     await Vue.nextTick()
     expect(vm.ready).toBe(false)
     vm.goAhead()
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('keeps the waiting print while the printer finishes its checks, then asks, and starts only on the press', async () => {
+    const { vm, state, start } = show()
+    const report = async (print: string[]) => {
+      state.printer.printer.m1_machine = { missing: { print }, gate: null, activity: 'idle' }
+      await Vue.nextTick()
+    }
+    for (const print of [['plate_absent'], ['plate_unknown'], ['bed_power_starting'], ['bed_power_starting', 'hotend_detecting'], ['hotend_detecting']]) {
+      await report(print)
+      expect(partsGate.pending).not.toBeNull()
+      expect(start).not.toHaveBeenCalled()
+      // Nothing is sent while a check is still running, even on a press.
+      if (print.includes('bed_power_starting') || print.includes('hotend_detecting')) {
+        expect(vm.ready).toBe(false)
+        vm.goAhead()
+        expect(start).not.toHaveBeenCalled()
+      }
+    }
+    await report([])
+    expect(vm.ready).toBe(true)
+    expect(vm.open).toBe(true)
+    expect(vm.ask.line).toBe('Start printing now? Check the plate is empty.')
+    expect(partsGate.pending).not.toBeNull()
+    expect(start).not.toHaveBeenCalled()
+    expect(SocketActions.printerPrintStart).not.toHaveBeenCalled()
+    vm.goAhead()
+    expect(start).toHaveBeenCalledOnce()
+  })
+
+  it('lets the print go for a lasting reason, even during a check', async () => {
+    const { state, start } = show()
+    state.printer.printer.m1_machine = { missing: { print: ['bed_power_starting', 'filament_absent'] }, gate: null, activity: 'idle' }
+    await Vue.nextTick()
+    expect(partsGate.pending).toBeNull()
     expect(start).not.toHaveBeenCalled()
   })
 

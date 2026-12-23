@@ -136,7 +136,7 @@ import { gateMissing, missingFor, stepToShow } from '@/services/setup-anim/parts
 import { clearPending, holdPrintStart, partsGate } from '@/services/setup-anim/gate'
 import { EventBus } from '@/eventBus'
 import { isActiveSlug } from '@/services/printer-pages'
-import { missingForPrint, missingWords, printBlock } from '@/services/setup-anim/print-block'
+import { missingForPrint, missingWords, PASSING, printBlock } from '@/services/setup-anim/print-block'
 import { SocketActions } from '@/api/socketActions'
 
 /** The picture's side, in CSS pixels. */
@@ -225,12 +225,12 @@ export default class SetupPartsDialog extends Vue {
 
   /**
    * A waiting print whose pictured parts are all on and that still can't start (no filament, a fault): it is said and
-   * let go, so that "Start printing now?" never turns up long afterwards.
+   * let go, so that "Start printing now?" never turns up long afterwards. The printer's own short checks are waited out.
    */
   get stoppedByOther (): string | null {
     const pending = partsGate.pending
     if (!pending || pending.action !== 'print' || missingFor(this.status, 'print').length) return null
-    return printBlock(this.status, this.$store.getters['printer/getPrinterState'])
+    return printBlock(this.status, this.$store.getters['printer/getPrinterState'], PASSING)
   }
 
   @Watch('stoppedByOther')

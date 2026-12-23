@@ -3,6 +3,12 @@ export const BUSY_LINE = 'The printer is busy, so this was not started. Try agai
 /** Codes that only say the printer is still looking; a moment at start-up, not something to fix. */
 const CHECKING = ['column_reading', 'plate_unknown']
 
+/**
+ * Checks the printer finishes by itself just after a part is fitted. No start is sent while one runs, and a waiting
+ * print is kept for when they are done.
+ */
+export const PASSING = ['bed_power_starting', 'hotend_detecting']
+
 /** The printer's missing codes, in a person's words (Klipper's m1_machine gives the codes; the words are Control's). */
 const WORDS: Record<string, string> = {
   column_absent: 'Fit the Z column',
@@ -38,11 +44,12 @@ const BUSY_ACTIVITIES = ['busy', 'printing', 'paused', 'preparing', 'waiting']
 
 /**
  * Why a print must not be started on a printer with this status (KAN-13018); null when it may. The one rule for every
- * way a start is sent. `state` is the printer's state where the caller knows more than `print_stats` ('busy').
+ * way a start is sent. `state` is the printer's state where the caller knows more than `print_stats` ('busy'). `besides`
+ * are codes the caller waits out itself.
  */
-export function printBlock (status: unknown, state?: string): string | null {
+export function printBlock (status: unknown, state?: string, besides: string[] = []): string | null {
   const s = status as Status | null | undefined
-  const missing = missingForPrint(s?.m1_machine?.missing?.print)
+  const missing = missingForPrint(s?.m1_machine?.missing?.print).filter(code => !besides.includes(code))
   if (missing.length) return `Not started. ${missing.map(missingWords).join('. ')}.`
   if (s?.m1_machine?.gate ||
     BUSY_ACTIVITIES.includes(s?.m1_machine?.activity ?? '') ||
