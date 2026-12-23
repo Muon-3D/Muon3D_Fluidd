@@ -1,51 +1,119 @@
-import { describe, expect, it, vi } from 'vitest'
+import Vue from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { cloudState } from '@/services/muon-cloud/state'
 import SuiteSelector from '../SuiteSelector.vue'
 
-function selector (route: { name?: string, path: string } = { name: 'Printers', path: '/' }) {
-  const push = vi.fn().mockResolvedValue(undefined)
-  const wrapper = mount(SuiteSelector, {
-    mocks: {
-      $route: route,
-      $router: { push }
-    },
-    stubs: {
-      FrameIcon: { props: ['name'], template: '<svg :data-icon="name" />' },
-      SuiteQrCode: { template: '<canvas />' }
-    }
-  })
-  return { wrapper, push }
+vi.mock('@/services/muon-cloud/state', async () => {
+  const V = (await import('vue')).default
+  return { cloudState: V.observable({ account: null }) }
+})
+
+function signIn (staff_role: unknown) {
+  cloudState.account = { id: 'a', staff_role } as typeof cloudState.account
 }
 
+function selector (path = '/') {
+  const push = vi.fn().mockResolvedValue(undefined)
+  const wrapper = mount(SuiteSelector, {
+    attachTo: document.body,
+    mocks: { $route: { path }, $router: { push } },
+    stubs: {
+      FrameIcon: { props: ['name'], template: '<svg :data-icon="name" />' },
+      SuiteQrCode: { props: ['value'], template: '<canvas :data-value="value" />' }
+    }
+  })
+  const trigger = wrapper.find('[data-tid="suite-selector"]')
+  const row = (id: string) => wrapper.find(`[data-tid="suite-item-${id}"]`)
+  const key = (key: string) => wrapper.find('[role="menu"]').trigger('keydown', { key })
+  const qr = () => wrapper.find('[data-tid="suite-app-qr"] canvas')
+  return { wrapper, push, trigger, row, key, qr }
+}
+
+// The phone app has no address yet, so the list hides it: the code's behaviour is tried against a list that has one.
+vi.mock('@/services/suite/muon-products.json', async importOriginal => {
+  const real = (await importOriginal<{ default: { products: Array<{ id: string, address: string | null }> } }>()).default
+  const products = real.products.map(p => p.id === 'app' ? { ...p, get address () { return state.app ? 'https://muon3d.com/app' : null } } : p)
+  return { default: { ...real, products } }
+})
+const state = vi.hoisted(() => ({ app: true }))
+
+afterEach(() => {
+  cloudState.account = null
+  vi.unstubAllEnvs()
+})
+
 describe('SuiteSelector', () => {
-  it('Library is an external link to library.muon3d.com in a new tab', async () => {
-    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
-    const { wrapper, push } = selector()
-
-    await wrapper.find('[data-tid="suite-selector"]').trigger('click')
-    const library = wrapper.find('[data-tid="suite-item-library"]')
-    expect(library.exists()).toBe(true)
-    expect(library.attributes('aria-label')).toBe('Library, opens in a new tab')
-    expect(library.find('[data-icon="external"]').exists()).toBe(true)
-
-    await library.trigger('click')
-    expect(openSpy).toHaveBeenCalledWith('https://library.muon3d.com', '_blank', 'noopener')
+  it('has Library as a native link and Slicer as a page of Control, reachable by keyboard', async () => {
+    const { wrapper, trigger, row, key, push } = selector('/slice')
+    await trigger.trigger('click')
+    expect(row('slicer').attributes('aria-current')).toBe('page')
+    expect(row('control').attributes('aria-current')).toBeUndefined()
+    expect(document.activeElement).toBe(row('control').element)
+    await key('ArrowDown')
+    const library = row('library')
+    expect(document.activeElement).toBe(library.element)
+    expect(library.attributes()).toMatchObject({ href: 'https://library.muon3d.com/', target: '_blank', rel: 'noopener', 'aria-label': 'Library, opens in a new tab' })
+    await key('ArrowDown')
+    expect(document.activeElement).toBe(row('slicer').element)
     expect(push).not.toHaveBeenCalled()
-    openSpy.mockRestore()
+    await key('Escape')
+    expect(document.activeElement).toBe(trigger.element)
+    wrapper.destroy()
   })
 
-  it.each([
-    [{ name: 'Library (no printer)', path: '/library' }, 'control'],
-    [{ name: 'Slice (no printer)', path: '/slice' }, 'slicer'],
-    [{ name: 'Account (no printer)', path: '/account/library' }, 'control'],
-    [{ name: 'Printers', path: '/' }, 'control']
-  ])('marks the current product for %o as %s, never Library', async (route, currentId) => {
-    const { wrapper } = selector(route)
-    await wrapper.find('[data-tid="suite-selector"]').trigger('click')
-    for (const id of ['control', 'slicer', 'library', 'app']) {
-      const row = wrapper.find(`[data-tid="suite-item-${id}"]`)
-      expect(row.attributes('aria-current')).toBe(id === currentId ? 'page' : undefined)
-      expect(row.find('[data-icon="check"]').exists()).toBe(id === currentId)
+  it('shows the phone link QR on hover or keyboard focus until both leave', async () => {
+    const { wrapper, trigger, row, key, qr } = selector()
+    await trigger.trigger('click')
+    const app = row('app')
+    expect(app.text()).toContain('Phone app')
+    expect(qr().exists()).toBe(false)
+    await app.trigger('mouseenter')
+    expect(qr().attributes('data-value')).toBe('https://muon3d.com/app')
+    await app.trigger('mouseleave')
+    expect(qr().exists()).toBe(false)
+    await key('End')
+    await key('ArrowUp')
+    expect(document.activeElement).toBe(app.element)
+    expect(qr().attributes('data-value')).toBe('https://muon3d.com/app')
+    await app.trigger('mouseenter')
+    await app.trigger('mouseleave')
+    expect(qr().exists()).toBe(true)
+    await key('Home')
+    expect(qr().exists()).toBe(false)
+    // A click keeps it up: the menu stays, and nothing navigates away.
+    await app.trigger('click')
+    expect(qr().attributes('data-value')).toBe('https://muon3d.com/app')
+    expect(app.attributes('href')).toBeUndefined()
+    wrapper.destroy()
+  })
+
+  it('follows the current staff permissions as accounts change, and hides what has no address', async () => {
+    state.app = false
+    const { wrapper, trigger, row, key, push } = selector()
+    await trigger.trigger('click')
+    const ids = () => wrapper.findAll('[role="menuitem"]').wrappers.map(w => w.element.getAttribute('data-tid')?.slice('suite-item-'.length))
+    const regular = ['control', 'library', 'slicer', 'design', 'store']
+    expect(ids()).toEqual(regular)
+    signIn('admin')
+    await Vue.nextTick()
+    expect(ids()).toEqual([...regular, 'admin', 'fleet'])
+    expect(row('fleet').attributes()).toMatchObject({ href: 'https://fleet.muon3d.com/', target: '_blank', rel: 'noopener' })
+    signIn('moderator')
+    await Vue.nextTick()
+    expect(ids()).toEqual([...regular, 'admin'])
+    await key('a')
+    expect(document.activeElement).toBe(row('admin').element)
+    expect(row('admin').attributes()).toMatchObject({ href: 'https://admin.muon3d.com/today', target: '_blank', rel: 'noopener' })
+    await row('admin').trigger('click')
+    expect(push).not.toHaveBeenCalled()
+    await trigger.trigger('click')
+    for (const role of [undefined, null, 'owner', true, 'staff', { role: 'admin' }]) {
+      signIn(role)
+      await Vue.nextTick()
+      expect(ids()).toEqual(regular)
     }
+    wrapper.destroy()
+    state.app = true
   })
 })
