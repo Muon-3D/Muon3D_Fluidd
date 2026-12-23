@@ -1,7 +1,7 @@
 import Vue from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sendStop, stopState, useStopRoutes, type StopRoutes, type StopTarget } from '../emergency-stop'
-import { isProven, markProven, markReconnected, noteAnotherThere, noteSeen, seenThere, useAliases } from '../connection-proof'
+import { isProven, markProven, noteAnotherThere, noteSeen, seenThere, useAliases } from '../connection-proof'
 import { agreedWords } from '@/components/layout/stop-words'
 
 // KAN-13215: "stopped" is said only of a printer shown to be the one meant.
@@ -126,22 +126,22 @@ describe('pressed before the id is known', () => {
 })
 
 describe('the answer of the connection itself', () => {
-  const press = (id: string | null, reconnected: boolean) => {
+  const press = (id: string | null, said: string | null) => {
     who = 'unknown'
     const connection = { readyState: 1 }
     ;(Vue as any).$socket = { connection, retryNow: vi.fn() }
-    if (reconnected) markReconnected(connection)
+    markProven(connection, said)
     socket.stop.mockResolvedValue('ok')
     return sendStop(target({ id, store: { state: { config: { apiUrl: HERE } }, getters: {} } }))
   }
 
-  it.each([['the first connection', 'hazel', false], ['no id to hold it to', '', true]])('counts: %s', async (_case, id, reconnected) => {
-    await expect(press(id, reconnected)).resolves.toBe('stopped')
+  it.each([['it said exactly this id', 'hazel', 'hazel'], ['no id to hold it to', '', null]])('counts: %s', async (_case, id, said) => {
+    await expect(press(id, said)).resolves.toBe('stopped')
   })
 
-  it('does not count on a connection opened again where nothing says who is there', async () => {
+  it.each([['said nothing', null], ['said another id', 'oak']])('does not count with a known id where the connection %s', async (_case, said) => {
     vi.useFakeTimers()
-    const outcome = press('hazel', true)
+    const outcome = press('hazel', said)
     await vi.advanceTimersByTimeAsync(100)
     expect(stopState.why).toBe('unsure')
     await vi.advanceTimersByTimeAsync(10_000)

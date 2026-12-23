@@ -54,11 +54,6 @@ export function forgetAddresses () {
   named.clear()
 }
 
-/** Connections opened after an earlier one to the same address had been open: its printer may have changed. */
-const again = new WeakSet<object>()
-export const markReconnected = (connection: object) => { again.add(connection) }
-export const isReconnected = (connection: object): boolean => again.has(connection)
-
 // Another network: an address there may be anyone's.
 if (typeof window !== 'undefined') {
   window.addEventListener('offline', forgetSeen)

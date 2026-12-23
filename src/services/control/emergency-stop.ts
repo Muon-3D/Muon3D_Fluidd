@@ -14,7 +14,7 @@
  * There is no role, route or setting check here, and there must not be: the printer decides (KAN-12440).
  */
 import Vue from 'vue'
-import { anotherNamedThere, forgetAddresses, isProven, isReconnected, noteAnotherThere, noteSeen } from './connection-proof'
+import { anotherNamedThere, forgetAddresses, isProven, noteAnotherThere, noteSeen } from './connection-proof'
 import { SocketActions } from '@/api/socketActions'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
@@ -340,11 +340,11 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     }
 
     /**
-     * The answer of the living connection itself is this printer's, unless that connection was opened again and nothing
-     * shows who is on it now. With no id there is nothing else to go by.
+     * The answer of the living connection is this printer's only if that connection said exactly this id after it opened.
+     * With no id there is nothing else to go by than its own answer.
      */
     const bySocket = (connection: object | null) => !!connection && connection === Vue.$socket?.connection &&
-      (!target.id || isProven(connection, target.id) || !isReconnected(connection))
+      (!target.id || isProven(connection, target.id))
 
     /** A printer answered that it stopped. Over a way that goes by address, first: which printer? */
     const took = async (address: string | undefined, socketOf: object | null = null) => {
@@ -354,7 +354,6 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       const found = await asking
       if (settling === asking) settling = null
       if (found.who === 'this') return confirmed()
-      // It did not say it is another one.
       if (found.who === 'unknown' && bySocket(socketOf)) return confirmed()
       if (found.who === 'unknown') {
         unsure(address)

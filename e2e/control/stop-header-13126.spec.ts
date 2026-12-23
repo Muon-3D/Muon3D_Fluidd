@@ -94,6 +94,32 @@ test('without access, the one stop is the top bar\'s', async ({ page }) => {
   await page.evaluate(async () => {
     const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
     const { localSession } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'local-session.ts'].join('/'))
+    localSession.refused = { apiUrl: store.state.config.apiUrl, printerId: 'mockendpointboxwood367a' }
+  })
+  const card = page.getByTestId('nearby-stop')
+  // The one stop is the top bar's, beside the printer's name; the screen adds none of its own (KAN-13215).
+  await expect(card).toHaveCount(0)
+  await expect(stopButtons(page)).toHaveCount(1)
+  await pressStop(page)
+  await expect.poll(() => stops).toBeGreaterThan(0)
+  await expect(page.getByTestId('stop-notice')).toContainText('Boxwood stopped.')
+})
+
+test('without access and with no id yet, the stop still goes, said to be not confirmed', async ({ page }) => {
+  const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  printer.state.offline = true
+  let stops = 0
+  await page.route(`http://localhost:${MOCK_PORT}/muon/session`, route => route.fulfill({ json: { nearby_estop: true }, headers: CORS }))
+  await page.route(`http://localhost:${MOCK_PORT}/printer/emergency_stop`, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
+    stops++
+    return route.fulfill({ json: { result: 'ok' }, headers: CORS })
+  })
+  await page.goto('/wifi')
+  await expect(page.locator('[data-tid^="connection-"]').first()).toBeVisible()
+  await page.evaluate(async () => {
+    const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+    const { localSession } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'local-session.ts'].join('/'))
     localSession.refused = { apiUrl: store.state.config.apiUrl, printerId: null }
   })
   const card = page.getByTestId('nearby-stop')
@@ -102,5 +128,6 @@ test('without access, the one stop is the top bar\'s', async ({ page }) => {
   await expect(stopButtons(page)).toHaveCount(1)
   await pressStop(page)
   await expect.poll(() => stops).toBeGreaterThan(0)
-  await expect(page.getByTestId('stop-notice')).toContainText('stopped.')
+  await expect(page.getByTestId('stop-notice')).toContainText('Sent to localhost:')
+  await expect(page.getByTestId('stop-notice')).toContainText('not confirmed')
 })

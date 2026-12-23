@@ -11,8 +11,14 @@
     @keydown.enter="$event.repeat && $event.preventDefault()"
     @click="$emit('stop')"
   >
-    <stop-octagon />
-    <span class="header-stop__label">Emergency stop</span>
+    <!-- "estop" is the stop's name wherever it is offered, this button and the menus' entry alike. -->
+    <span
+      class="header-stop__stop"
+      data-tid="estop"
+    >
+      <stop-octagon />
+      <span class="header-stop__label">Emergency stop</span>
+    </span>
   </button>
 </template>
 
@@ -56,6 +62,8 @@ export default class HeaderStop extends Vue {
     color: var(--m3d-text);
     // Its press shows at once: nothing of it eases in.
     transition-property: background-color;
+
+    &__stop { display: contents; }
 
     &:hover { background: var(--m3d-hover); }
     &:focus-visible { outline: 3px solid var(--m3d-focus-ring); outline-offset: 2px; }

@@ -103,7 +103,7 @@ const BY_ADDRESS = 'Connected on your network, without encryption'
 /** The stop is pressed on the plain route, and the page says the printer took it. */
 async function stops (page: Page) {
   await pressStop(page)
-  await expect(page.getByTestId('stop-notice')).toContainText('Stopped')
+  await expect(page.getByTestId('stop-notice')).toContainText('Boxwood stopped.')
 }
 
 /** A wide screen names the route: never as a secure one. A phone's header has no room for it. */

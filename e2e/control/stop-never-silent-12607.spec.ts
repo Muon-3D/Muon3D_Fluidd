@@ -66,7 +66,7 @@ test('nothing answers: Control says the stop is not confirmed, and Try again wor
   // It was sent towards the printer and nothing came back: nobody can say it did not arrive.
   await expect(notice(page)).toContainText('is not confirmed', { timeout: 4000 })
   await expect(notice(page)).toHaveAttribute('role', 'alert')
-  await expect(notice(page)).toContainText('Look at the printer')
+  await expect(notice(page)).toContainText("Stop it on the printer's screen, or unplug it.")
   await expect(notice(page)).toContainText('unplug')
   // Given up, and said so: it is never sent later, though the printer comes back.
   await expect(notice(page)).toContainText('will not be sent later', { timeout: 10_000 })
@@ -164,11 +164,15 @@ test.describe('two printers: only the one it was pressed for', () => {
 
   test('another printer now has the address: it is not called stopped, and the notice says what to do', async ({ page, account, open }) => {
     await lastActiveIsOak(page, account, { endpoint_id: LOCAL_ID, display: 'Boxwood' })
-    await onBoxwood(page, open)
+    const printer = await onBoxwood(page, open)
     await page.route(`${HERE}/server/muon/identity`, route => {
       const identity = { name: 'Walnut', display: 'Walnut', derived_name: 'walnut', suffix: 'aaaa', endpoint_id: 'c0de'.repeat(16) }
       return route.fulfill({ json: { ...identity, result: identity }, headers: CORS })
     })
+    // The connection that was open said it is Boxwood: the stop has to go by the address for the address to matter.
+    await httpStop(page, taken)
+    await printer.offline()
+    await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
     await pressStop(page)
     await expect(notice(page)).toContainText('NOT stopped: the stop reached a different printer, not Boxwood', { timeout: 5000 })
     await expect(notice(page)).toContainText("Walnut is at Boxwood's address now")
