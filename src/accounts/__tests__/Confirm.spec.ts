@@ -98,7 +98,7 @@ describe('staff confirmation', () => {
     it.each([
       ['idle', 'You were away for 15 minutes.'],
       ['limit', 'A staff session lasts 60 minutes.'],
-      ['signed_out', 'You signed out.']
+      ['signed_out', 'You were signed out.']
     ])('says why (%s), signed in or not', async (ended, why) => {
       for (const answer of [Response.json({ ...context, passkey_fresh: true }), problem(401, 'no_session')]) {
         const { wrapper } = await open(answer, { client: 'admin', ended })
