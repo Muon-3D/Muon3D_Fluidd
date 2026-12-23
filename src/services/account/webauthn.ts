@@ -73,8 +73,9 @@ export async function createPasskey (publicKey: Json): Promise<Json> {
   return credentialJson(credential)
 }
 
-export async function usePasskey (publicKey: Json): Promise<Json> {
-  const credential = await navigator.credentials.get({ publicKey: requestOptions(publicKey) }) as PublicKeyCredential | null
+/** `signal` closes the browser's sheet when the page that asked goes away: an open one would refuse the next request. */
+export async function usePasskey (publicKey: Json, signal?: AbortSignal): Promise<Json> {
+  const credential = await navigator.credentials.get({ publicKey: requestOptions(publicKey), signal }) as PublicKeyCredential | null
   if (!credential) throw new DOMException('No passkey was chosen.', 'NotAllowedError')
   return credentialJson(credential)
 }

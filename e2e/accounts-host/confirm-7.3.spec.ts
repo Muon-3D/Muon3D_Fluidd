@@ -89,15 +89,37 @@ test('a fresh passkey session continues to the original authorize URL', async ({
   await expect(page).toHaveURL(url => url.pathname + url.search === target)
 })
 
-test('a password session needs passkey confirmation', async ({ page }) => {
+test('sent here to confirm: the passkey sheet opens by itself and the app gets its answer, with no press (KAN-13150)', async ({ page }) => {
   const { account, state } = await install(page, { signedIn: true })
   const authenticator = await addVirtualAuthenticator(page)
   try {
-    await page.goto(confirmUrl)
-    await expect(heading(page, 'Confirm with your passkey')).toBeVisible()
+    await page.goto('/staff-only?from=admin')
     account.passkeys[0].id = await makePasskey(page)
     const authorize = requestedAuthorize(page)
-    await page.getByRole('button', { name: 'Confirm with your passkey' }).click()
+    await page.goto(confirmUrl).catch(() => undefined) // the page may already be on its way back to the app
+    await authorize
+    expect(state.signedInWith).toBe('passkey')
+  } finally {
+    await authenticator.remove()
+  }
+})
+
+test('a closed passkey sheet leaves the button, and one press on it goes on', async ({ page }) => {
+  const { account, state } = await install(page, { signedIn: true })
+  const authenticator = await addVirtualAuthenticator(page)
+  try {
+    await page.goto('/staff-only?from=admin')
+    account.passkeys[0].id = await makePasskey(page)
+    await authenticator.setUserVerified(false)
+    await page.goto(confirmUrl)
+    await expect(heading(page, 'Confirm with your passkey')).toBeVisible()
+    const button = page.getByRole('button', { name: 'Confirm with your passkey' })
+    await expect(button).toBeEnabled()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    expect(state.signedInWith).not.toBe('passkey')
+    await authenticator.setUserVerified(true)
+    const authorize = requestedAuthorize(page)
+    await button.click()
     await authorize
     expect(state.signedInWith).toBe('passkey')
   } finally {

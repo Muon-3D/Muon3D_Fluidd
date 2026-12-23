@@ -82,6 +82,9 @@ import { confirmReturn } from '../services/return'
 import { keepPendingSession, retryHandoff } from '../services/session'
 import AButton from '../ui/AButton.vue'
 
+const OPENED_KEY = 'muon3d.confirm.opened'
+const OPEN_AGAIN_MS = 60_000
+
 const waitCopy = 'Wait a moment and try again.'
 const headings = {
   loading: 'Checking your sign-in…',
@@ -128,7 +131,10 @@ export default defineComponent({
         if (mismatch) mode.value = 'mismatch'
         else if (!result.staff) await vm.$router.replace({ path: '/staff-only', query: { from: client } })
         else if (query.error === 'stale_passkey') mode.value = 'stale'
-        else mode.value = result.passkey_fresh ? 'fresh' : 'passkey'
+        else {
+          mode.value = result.passkey_fresh ? 'fresh' : 'passkey'
+          if (mode.value === 'passkey' && result.has_passkey && target && lookedAt() && passkeysSupported() && firstArrival()) confirmPasskey()
+        }
       } catch (error) {
         if (signal.aborted) return
         if (mismatch) mode.value = 'mismatch'
@@ -140,6 +146,26 @@ export default defineComponent({
         else mode.value = 'failed'
       }
     })
+
+    // KAN-13150: people come here from an app where they pressed "Confirm with passkey", so the browser's sheet opens at once:
+    // one press, not two. A browser that wants a press on this page refuses, and the button is there for it.
+    // Never in a tab that nobody is looking at.
+    function lookedAt () {
+      return document.visibilityState === 'visible' && document.hasFocus()
+    }
+
+    // Once a minute in each tab: somebody who is sent back here right after the sheet decides for themselves whether to go on.
+    function firstArrival () {
+      const now = Date.now()
+      try {
+        const last = Number(sessionStorage.getItem(OPENED_KEY))
+        if (last > 0 && now >= last && now - last < OPEN_AGAIN_MS) return false
+        sessionStorage.setItem(OPENED_KEY, String(now))
+        return true
+      } catch {
+        return false // without storage nobody can tell, so the button it is
+      }
+    }
 
     function continueToApp () {
       if (target) window.location.assign(target)

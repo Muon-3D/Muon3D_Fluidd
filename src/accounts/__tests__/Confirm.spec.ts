@@ -25,11 +25,12 @@ function problem (status: number, code: string) {
 }
 
 async function open (
-  response: Response,
+  response: Response | Response[],
   query: Record<string, string> = { client: 'admin', return: continuation },
   component: typeof Confirm | typeof StaffOnly = Confirm
 ) {
-  const fetch = vi.fn().mockResolvedValue(response)
+  const fetch = vi.fn()
+  for (const one of [response].flat()) fetch.mockResolvedValueOnce(one)
   const replace = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('fetch', fetch)
   const wrapper = shallowMount(component, {
@@ -69,6 +70,85 @@ describe('staff confirmation', () => {
     expect(wrapper.find('h1').text()).toBe('Confirm with your passkey')
     expect(wrapper.find('authbutton-stub').exists()).toBe(true)
     wrapper.destroy()
+  })
+
+  describe('sent here by a press in the app (KAN-13150)', () => {
+    const asked = (seen: { focused?: boolean, answer?: () => Promise<never>, query?: Record<string, string>, over?: object } = {}) => {
+      const get = vi.fn(seen.answer ?? (() => new Promise<never>(() => undefined)))
+      vi.stubGlobal('PublicKeyCredential', function () { /* the browser knows passkeys */ })
+      Object.defineProperty(navigator, 'credentials', { configurable: true, value: { get } })
+      vi.spyOn(document, 'hasFocus').mockReturnValue(seen.focused ?? true)
+      const answers = [
+        Response.json({ ...context, passkey_fresh: false, ...seen.over }),
+        Response.json({ ceremony_id: 'cer_1', options: { publicKey: { challenge: 'Y2g' } } })
+      ]
+      return { get, page: open(answers, seen.query) }
+    }
+    const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+      sessionStorage.clear()
+      Reflect.deleteProperty(navigator, 'credentials')
+    })
+
+    it('opens the passkey sheet at once, with no second press', async () => {
+      const { get, page } = asked()
+      const { wrapper } = await page
+      await settle()
+      expect(get).toHaveBeenCalledTimes(1)
+      wrapper.destroy()
+      // Leaving the page closes the sheet, so the next page can open its own.
+      expect((get.mock.calls as unknown as [CredentialRequestOptions][])[0][0].signal?.aborted).toBe(true)
+    })
+
+    it('leaves the button, and no error, when the browser wants a press on this page or the person closes the sheet', async () => {
+      const { page } = asked({ answer: () => Promise.reject(new DOMException('no', 'NotAllowedError')) })
+      const { wrapper } = await page
+      await settle()
+      const button = wrapper.find('authbutton-stub')
+      expect(button.exists()).toBe(true)
+      expect(button.attributes('disabled')).toBeUndefined()
+      expect(wrapper.find('inlinealert-stub').exists()).toBe(false)
+      wrapper.destroy()
+    })
+
+    it('opens by itself once a minute in a tab: sent back at once, the person gets the button', async () => {
+      const refused = () => Promise.reject(new DOMException('no', 'NotAllowedError'))
+      const first = asked({ answer: refused })
+      const before = await first.page
+      await settle()
+      before.wrapper.destroy()
+      expect(first.get).toHaveBeenCalledTimes(1)
+      const second = asked({ answer: refused })
+      const { wrapper } = await second.page
+      await settle()
+      expect(second.get).not.toHaveBeenCalled()
+      expect(wrapper.find('authbutton-stub').attributes('disabled')).toBeUndefined()
+      wrapper.destroy()
+      const now = Date.now()
+      vi.spyOn(Date, 'now').mockReturnValue(now + 61_000)
+      const later = asked({ answer: refused })
+      const after = await later.page
+      await settle()
+      after.wrapper.destroy()
+      expect(later.get).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['in a tab nobody is looking at', { focused: false }],
+      ['without a request to go back to', { query: { client: 'admin' } }],
+      ['after a refused passkey', { query: { client: 'admin', return: continuation, error: 'stale_passkey' } }],
+      ['for an account that is not staff', { over: { staff: false } }],
+      ['for an account without a passkey', { over: { has_passkey: false } }],
+      ['when the passkey is fresh', { over: { passkey_fresh: true } }]
+    ])('opens nothing %s', async (_when, seen) => {
+      const { get, page } = asked(seen)
+      const { wrapper } = await page
+      await settle()
+      expect(get).not.toHaveBeenCalled()
+      wrapper.destroy()
+    })
   })
 
   it('links to Security when there is no passkey', async () => {
