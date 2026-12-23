@@ -135,6 +135,9 @@ export const COOLING_AGAIN_MS = 20_000
 /** Longer than this between two looks of the cooling wait, and the page was asleep. */
 export const ASLEEP_AFTER_MS = 5000
 
+/** "Leave" was chosen and the page is still here after this: the wait ends, unsent. */
+export const LEAVE_STUCK_MS = 30_000
+
 /**
  * The words, from the question to the end. The person may be far away: they
  * say what happens, how long it takes, and what to do if it doesn't come back.
@@ -157,7 +160,13 @@ export const RESTART_WORDS = {
   busyKlipper: 'The printer is busy or heating. A Klipper restart stops what it is doing and turns the heaters off.',
   otherPrint: 'Another print is on the printer now, so nothing was sent.',
   keepOpen: (name: string) => `Keep this page open until ${name} has shut down.`,
-  leaveCancels: (name: string) => `Leaving cancels the shut-down of ${name}. Its heaters are already off. Leave anyway?`,
+  leaveCancels: (name: string, heat: string) => `Leaving cancels the shut-down of ${name}. ${heat} Leave anyway?`,
+  leaveAsked: (name: string) => `${name} was already asked to shut down. Leave anyway?`,
+  heatersOff: 'Its heaters are off.',
+  heaterSet: (heater: string, target: number) => `${heater} is still set to ${target} °C.`,
+  heatersUnseen: 'Control can\'t see whether its heaters are off.',
+  backgrounded: (name: string) => `The page was in the background, so ${name} was not shut down.`,
+  choseLeave: (name: string) => `You chose to leave, so ${name} was not shut down.`,
   alreadySent: (name: string) => `${name} was already sent the shut-down.`,
   askedAlready: (name: string) => `${name} was already asked to shut down. Look at the printer to see whether it did.`,
   slept: (name: string) => `The page was asleep, so ${name} was not shut down.`,

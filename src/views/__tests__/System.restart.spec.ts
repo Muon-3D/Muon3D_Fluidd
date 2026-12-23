@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
+import VueRouter from 'vue-router'
 import System from '@/views/System.vue'
 import { EventBus } from '@/eventBus'
 import { clearHostOff, hostPower } from '@/services/system/restart'
@@ -45,7 +46,9 @@ function page (options: { answer?: Answer | Answer[], uptime?: () => number | nu
     shutdownAskedAt: 0,
     lastLookAt: 0,
     leaveAsking: false,
-    leaveChosen: false,
+    leaveChosenAt: 0,
+    leftFrom: null,
+    isMobileUserAgent: true,
     sentTo: null,
     refusal: () => null,
     hostReboot: vi.fn(),
@@ -201,7 +204,7 @@ describe('leaving the page while it waits to shut down', () => {
     const ctx = await cooling(checksItself)
     const next = vi.fn()
     await ctx.onLeave(route('Jobs'), route('System'), next)
-    expect(ctx.$confirm).toHaveBeenCalledWith(RESTART_WORDS.leaveCancels('Walnut'), expect.anything())
+    expect(ctx.$confirm).toHaveBeenCalledWith(RESTART_WORDS.leaveCancels('Walnut', RESTART_WORDS.heatersOff), expect.anything())
     expect(next).toHaveBeenCalledWith(false)
     ctx.hotendTemp = 50
     await wait(1_000)
@@ -309,6 +312,99 @@ describe('leaving the page while it waits to shut down', () => {
     await ctx.shutdownNow()
     expect(ctx.hostShutdown).not.toHaveBeenCalled()
     expect(ctx.runs.shutdown.line).toBe(RESTART_WORDS.slept('Walnut'))
+  })
+
+  /** A real router whose other page takes 2 s to load, or fails to. */
+  const router = (ctx: any, fails = false) => {
+    const view = { render: (h: any) => h('div') }
+    const made = new VueRouter({
+      mode: 'abstract',
+      routes: [
+        { path: '/system', name: 'System', component: view },
+        { path: '/jobs', name: 'Jobs', component: () => new Promise<typeof view>((resolve, reject) => setTimeout(() => fails ? reject(new Error('no page')) : resolve(view), 2_000)) }
+      ]
+    })
+    made.push('/system')
+    ctx.watchNavigation(made)
+    ctx.$confirm = vi.fn(async () => true)
+    return made
+  }
+
+  it('sends nothing while a slow page loads after "Leave", though it has cooled', async () => {
+    const said = vi.spyOn(EventBus.bus, '$emit')
+    const ctx = await cooling()
+    const made = router(ctx)
+    ctx.hotendTemp = 24
+    const gone = made.push('/jobs')
+    await wait(1_900)
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    await wait(200)
+    await gone
+    // The page goes.
+    ctx.sayWaitLost()
+    ctx.unwatchNavigation()
+    ctx.untrack('shutdown')
+    await wait(5_000)
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    expect(said).not.toHaveBeenCalled()
+  })
+
+  it('goes on waiting when the page fails to load', async () => {
+    const ctx = await cooling()
+    const made = router(ctx, true)
+    ctx.hotendTemp = 24
+    const gone = made.push('/jobs').catch(() => 'failed')
+    await wait(2_000)
+    expect(await gone).toBe('failed')
+    await wait(1_000)
+    expect(ctx.hostShutdown).toHaveBeenCalledTimes(1)
+  })
+
+  it('ends unsent when the page never goes and nothing says why', async () => {
+    const ctx = await cooling()
+    const question = asking(ctx)
+    await question.answer(true)
+    ctx.hotendTemp = 24
+    await wait(40_000)
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', line: RESTART_WORDS.choseLeave('Walnut') })
+  })
+
+  it.each([
+    ['all targets are 0', [{ name: 'extruder', prettyName: 'Extruder', temperature: 90, target: 0 }], {}, RESTART_WORDS.heatersOff],
+    ['one is set again', [{ name: 'extruder', prettyName: 'Extruder', temperature: 90, target: 210 }], {}, 'Extruder is still set to 210 °C.'],
+    ['nothing can be read', [], { hotendTemp: null }, RESTART_WORDS.heatersUnseen]
+  ])('words the question from a fresh read when %s', async (_, heaters, change, words) => {
+    const ctx = await cooling()
+    ctx.$store = { getters: { 'printer/getHeaters': heaters } }
+    Object.assign(ctx, change)
+    await asking(ctx).answer(false)
+    expect(ctx.$confirm).toHaveBeenCalledWith(RESTART_WORDS.leaveCancels('Walnut', words), expect.anything())
+  })
+
+  it('does not say "cancels" while a request is out', async () => {
+    const ctx = await cooling(true)
+    ctx.$httpClient.post = vi.fn(() => new Promise(() => {}))
+    ctx.hotendTemp = 24
+    await wait(1_000)
+    await asking(ctx).answer(false)
+    expect(ctx.$confirm).toHaveBeenCalledWith(RESTART_WORDS.leaveAsked('Walnut'), expect.anything())
+  })
+
+  it('says "in the background" on a computer', async () => {
+    const ctx = await cooling()
+    ctx.isMobileUserAgent = false
+    vi.setSystemTime(Date.now() + 6_000)
+    await wait(1_000)
+    expect(ctx.runs.shutdown.line).toBe(RESTART_WORDS.backgrounded('Walnut'))
+  })
+
+  it('leaves no record of a wait the printer answered', async () => {
+    const ctx = await cooling(true)
+    ctx.hotendTemp = 24
+    await wait(1_000)
+    expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
+    expect(ctx.coolingFor).toBeNull()
   })
 
   it('says one thing when another printer takes the page', async () => {

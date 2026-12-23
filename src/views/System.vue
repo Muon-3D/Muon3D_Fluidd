@@ -619,6 +619,7 @@
 
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import type VueRouter from 'vue-router'
 import type { NavigationGuardNext, Route } from 'vue-router'
 import OverviewMixin from '@/mixins/overview'
 import { entryAt } from '@/store/config/entry-at'
@@ -650,7 +651,7 @@ import {
   type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import {
-  ASLEEP_AFTER_MS, COOLING_AGAIN_MS, NOT_BACK_AFTER_S, NOT_STARTED_AFTER_S, PROOF_WITHIN_MS, RESTART_COMPONENT, RESTART_WORDS, askForRestart,
+  ASLEEP_AFTER_MS, COOLING_AGAIN_MS, LEAVE_STUCK_MS, NOT_BACK_AFTER_S, NOT_STARTED_AFTER_S, PROOF_WITHIN_MS, RESTART_COMPONENT, RESTART_WORDS, askForRestart,
   askForShutdown, hostWay, namedOwner, startedSince,
   type HostWay
 } from '@/services/system/printer-restart'
@@ -670,6 +671,10 @@ function serviceLook (name: string): { icon: string, line: string } {
   return { icon: 'code', line: '' }
 }
 
+const watchedRouters = new WeakSet<object>()
+/** Who hears that a page failed to load, while it waits to shut a printer down. */
+let routeFailed: (() => void) | null = null
+
 type Points = Array<Record<string, unknown> & { date: Date }>
 
 /**
@@ -686,15 +691,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** Each restart's progress line, by row id or `svc-<name>`. */
   runs: Record<string, RowRun> = {}
   timers: Record<string, number> = {}
-  removeLeaveGuard: (() => void) | null = null
+  unwatchNavigation: (() => void) | null = null
   leaveAsking = false
-  leaveChosen = false
+  /** When "Leave" was chosen, while the page has not gone yet; 0 otherwise. Nothing is sent meanwhile. */
+  leaveChosenAt = 0
+  leftFrom: Route | null = null
   lastLookAt = 0
   /** The printer a shut down went to, since the question about leaving was asked. */
   sentTo: string | null = null
 
   beforeDestroy () {
-    this.removeLeaveGuard?.()
+    this.unwatchNavigation?.()
     window.removeEventListener('beforeunload', this.onBeforeUnload)
     this.sayWaitLost()
     Object.keys(this.timers).forEach(key => this.untrack(key))
@@ -713,8 +720,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Moonraker reports the disk's use with a folder's listing; the G-code folder's is cheap. */
   mounted () {
-    // A guard of the router's, not of the route: this page is drawn inside Settings.
-    this.removeLeaveGuard = this.$router.beforeEach(this.onLeave) as () => void
+    this.watchNavigation(this.$router)
     window.addEventListener('beforeunload', this.onBeforeUnload)
     if (!(this.$store.getters['files/getUsage'] as { total?: number } | undefined)?.total) {
       SocketActions.serverFilesGetDirectory('gcodes', 'gcodes')
@@ -1096,11 +1102,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         this.sayShutdown('failed', RESTART_WORDS.notOff, why)
         return
       }
-      // Nothing is sent while the question about leaving is open, nor on the look right after "Leave".
+      // Nothing is sent while the question about leaving is open, nor once "Leave" was chosen.
       if (this.leaveAsking) return
-      if (this.leaveChosen) {
-        this.leaveChosen = false
-        return
+      if (this.leaveChosenAt) {
+        if (Date.now() - this.leaveChosenAt <= LEAVE_STUCK_MS) return
+        // The page never went and nothing said why: the wait ends, unsent.
+        this.coolingFor = null
+        this.untrack('shutdown')
+        return this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.choseLeave(bound.name))
       }
       const read = this.heatNow()
       const hot = !!read?.hot
@@ -1127,6 +1136,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     }
     this.untrack('shutdown')
     this.coolingFor = bound
+    this.leaveChosenAt = 0
     this.lastLookAt = Date.now()
     cooling()
     if (this.runs.shutdown) this.timers.shutdown = window.setInterval(cooling, 1000)
@@ -1143,7 +1153,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (!name) return
     if (this.coolingFor?.target !== this.target) return this.warn(RESTART_WORDS.notSent(name, this.printerName))
     if (this.shutdownAsking) return this.warn(RESTART_WORDS.askedAlready(name))
-    if (!this.leaveChosen) this.warn(RESTART_WORDS.leftPage(name))
+    if (!this.leaveChosenAt) this.warn(RESTART_WORDS.leftPage(name))
   }
 
   /** A gap between two looks means the page slept: what it reads may be from before. The wait ends, unsent. */
@@ -1152,8 +1162,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (!name || Date.now() - this.lastLookAt <= ASLEEP_AFTER_MS) return false
     this.coolingFor = null
     this.untrack('shutdown')
-    this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.slept(name))
-    this.warn(RESTART_WORDS.slept(name))
+    // A computer doesn't sleep a page: its browser holds it back while it is not looked at.
+    const words = this.isMobileUserAgent ? RESTART_WORDS.slept(name) : RESTART_WORDS.backgrounded(name)
+    this.sayShutdown('failed', RESTART_WORDS.notOff, words)
+    this.warn(words)
     return true
   }
 
@@ -1164,31 +1176,71 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     event.returnValue = RESTART_WORDS.keepOpen(name)
   }
 
+  /** Guards of the router's, not of the route: this page is drawn inside Settings. */
+  watchNavigation (router: VueRouter) {
+    const leave = router.beforeEach(this.onLeave) as () => void
+    const after = router.afterEach(this.onNavigated) as unknown as () => void
+    routeFailed = this.onNavigationFailed
+    // There is no taking an error handler off again: one for each router, told who listens now.
+    if (!watchedRouters.has(router)) {
+      watchedRouters.add(router)
+      router.onError(() => routeFailed?.())
+    }
+    this.unwatchNavigation = () => {
+      leave?.()
+      after?.()
+      if (routeFailed === this.onNavigationFailed) routeFailed = null
+    }
+  }
+
+  /** Whether going from one to the other keeps this page; a change of the address's query alone does. */
+  samePage (to: Route, from: Route): boolean {
+    return to.name === from.name && to.hash === from.hash && to.params.printer === from.params.printer
+  }
+
+  /** It ended on this page after all: the wait goes on. */
+  onNavigated (to: Route) {
+    if (this.leftFrom && this.samePage(to, this.leftFrom)) this.leaveChosenAt = 0
+  }
+
+  onNavigationFailed () {
+    this.leaveChosenAt = 0
+  }
+
+  /** What the heaters are set to now, for the question about leaving. */
+  heatWords (): string {
+    if (!this.heatNow()) return RESTART_WORDS.heatersUnseen
+    const set = ((this.$store.getters['printer/getHeaters'] as Array<Heater & { prettyName?: string }>) ?? []).filter(h => (h.target ?? 0) > 0)
+    if (!set.length) return RESTART_WORDS.heatersOff
+    return set.map(h => RESTART_WORDS.heaterSet(h.prettyName ?? h.name, Math.round(h.target))).join(' ')
+  }
+
   async onLeave (to: Route, from: Route, next: NavigationGuardNext) {
     const name = this.waitingName()
-    // A change of the address's query alone keeps this page.
-    const stays = to.name === from.name && to.hash === from.hash && to.params.printer === from.params.printer
-    if (!name || stays) return next()
+    if (!name || this.samePage(to, from)) return next()
     // One question at a time: another way out is not taken while it is open.
     if (this.leaveAsking) return next(false)
     this.leaveAsking = true
-    this.leaveChosen = false
+    this.leaveChosenAt = 0
+    this.leftFrom = from
     this.sentTo = null
+    const question = this.shutdownAsking ? RESTART_WORDS.leaveAsked(name) : RESTART_WORDS.leaveCancels(name, this.heatWords())
     let leave = false
     try {
-      leave = !!(await this.$confirm(RESTART_WORDS.leaveCancels(name), { title: 'Leave this page?', buttonTrueText: 'Leave', buttonFalseText: 'Keep waiting', danger: true }))
+      leave = !!(await this.$confirm(question, { title: 'Leave this page?', buttonTrueText: 'Leave', buttonFalseText: 'Keep waiting', danger: true }))
     } finally {
       this.leaveAsking = false
     }
     if (!leave) return next(false)
     // The wait ends with the page, not here: if the navigation does not happen, it goes on.
     if (this.sentTo) this.warn(RESTART_WORDS.alreadySent(this.sentTo))
-    else this.leaveChosen = true
+    else this.leaveChosenAt = Date.now()
     next()
   }
 
   async shutdownNow () {
     if (this.endIfAsleep()) return
+    this.leaveChosenAt = 0
     const why = this.coolingFor ? this.coolingEnds(this.coolingFor) ?? (this.atWork ? RESTART_WORDS.busy : null) ?? (this.heatNow() ? null : RESTART_WORDS.unreadable(this.coolingFor.name)) : null
     this.coolingFor = null
     this.untrack('shutdown')
@@ -1235,6 +1287,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (!this.stillOpen(slug) || (waiting && !this.timers.shutdown)) return
     if (waiting && answer.kind === 'refused' && answer.reason === 'cooling') return
     this.untrack('shutdown')
+    // The wait is over, whatever the answer: nothing of it is left for the next one.
+    this.coolingFor = null
     if (answer.kind === 'refused') return this.sayShutdown('failed', RESTART_WORDS.notOff, answer.message)
     if (answer.kind === 'silent') return this.sayShutdown('failed', RESTART_WORDS.noAnswer, RESTART_WORDS.noAnswerLine)
     this.sayShutdown('running', RESTART_WORDS.goingOff, RESTART_WORDS.goingOffLine)
