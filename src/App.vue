@@ -534,6 +534,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     if (this.klippyConnected) noteAfterPrint(queued, { job, idle: this.idleState, heating: this.heatersOn }, Date.now())
     // The printer started something under the open question: it is asked again after it.
     if (this.closeAsk && this.klippyConnected && printerAtWork(this.printerState, job, this.idleState)) {
+      markAfterPrintAsk(queued)
       this.closeAsk()
       return
     }
