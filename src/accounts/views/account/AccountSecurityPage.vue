@@ -682,7 +682,9 @@ export default defineComponent({
       try {
         const opts = await accountsApi.passkeyCreateOptions()
         const cred = await createPasskey(opts.options.publicKey)
-        await page.withReauth(reauth => accountsApi.passkeyCreate(opts.ceremony_id, cred, deviceLabel(), reauth), 'Confirm it’s you to add a passkey.')
+        const added = await page.withReauth(reauth => accountsApi.passkeyCreate(opts.ceremony_id, cred, deviceLabel(), reauth), 'Confirm it’s you to add a passkey.')
+        // Nothing was added when the person closes the confirmation.
+        if (!added) return
         passkeyJustAdded.value = true
         othersSignedOut.value = false
         othersError.value = ''

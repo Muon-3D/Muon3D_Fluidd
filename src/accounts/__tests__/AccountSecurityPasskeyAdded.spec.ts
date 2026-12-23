@@ -47,12 +47,14 @@ function ctx (): AccountPageState {
     retry: vi.fn(),
     refreshMe: vi.fn(async () => {}),
     refreshPrinters: vi.fn(async () => {}),
-    withReauth: vi.fn(async fn => fn({})),
+    withReauth: vi.fn(async fn => withReauth(fn)),
     submitReauth: vi.fn(),
-    cancelReauth: vi.fn(),
+    cancelReauth: vi.fn()
   } as unknown as AccountPageState
 }
 
+// What the "confirm it's you" box does; closing it makes no call and gives nothing back.
+let withReauth: (fn: (body: object) => Promise<unknown>) => Promise<unknown> = fn => fn({})
 let calls: Array<{ method: string, url: string }>
 let othersStatus = 200
 
@@ -106,6 +108,7 @@ async function addPasskey () {
 beforeEach(() => {
   localStorage.setItem('muon.accounts.token', 'account-token')
   othersStatus = 200
+  withReauth = fn => fn({})
   stubFetch()
 })
 
@@ -122,6 +125,14 @@ describe('Security page: after adding a passkey (KAN-12670)', () => {
     expect(w.find('[data-tid="sign-out-others"]').text()).toBe('Sign out other devices')
     expect(w.find('[data-tid="security-passkeys"]').exists()).toBe(true)
     expect(otherDeleteCalls()).toHaveLength(0)
+    w.destroy()
+  })
+
+  it('closing the confirmation adds nothing and says nothing', async () => {
+    withReauth = async () => undefined
+    const w = await addPasskey()
+    expect(w.find('[data-tid="passkey-added"]').exists()).toBe(false)
+    expect(calls.filter(c => c.method === 'POST' && c.url.endsWith('/v1/me/passkeys'))).toHaveLength(0)
     w.destroy()
   })
 
