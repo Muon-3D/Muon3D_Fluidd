@@ -267,24 +267,10 @@ describe('the page', () => {
     expect(matchesStatusFilter(tile, 'offline')).toBe(false)
   })
 
-  it('the signed-out ghost card takes its place in the row', () => {
-    const view = {
-      isPick: false,
-      variant: 'card',
-      gridWidth: 1200,
-      gap: 16,
-      cardMin: 260,
-      homeCardsOn: true,
-      showGhostInGroup: true,
-      showGhostStandalone: false,
-      shownGroups: [{ id: 'saved' }],
-      groupTiles: { saved: [1] },
-      foundShown: [1],
-      otherShown: [],
-      offlineShown: [1]
-    }
-    const styles = getter(PrinterTileGrid, 'sectionStyles').call(view)
-    expect(parseInt(styles['group-saved'].flexBasis)).toBeGreaterThan(500)
+  it('the signed-out hint takes a place after the last printer', () => {
+    const view = { shownGroups: [{ id: 'saved' }], groupTiles: { saved: [1] }, columns: 4, foundShown: [1], otherShown: [], offlineShown: [1], homeCardsOn: true, showGhostCard: true }
+    const sections = getter(PrinterTileGrid, 'sections').call(view) as Array<{ id: string }>
+    expect(sections.map(s => s.id)).toEqual(['group-saved', 'found', 'offline', 'ghost'])
   })
 
   it('a different printer at an address a listed one once had is still offered', () => {

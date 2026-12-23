@@ -130,8 +130,23 @@
             <frame-icon name="plus" />
             <span>{{ dropHint(block.group) }}</span>
           </div>
+        </div>
+      </printers-section>
+
+      <div
+        v-else-if="block.id === 'ghost'"
+        :key="block.id"
+        class="ghost-block"
+        :style="sectionStyles.ghost"
+      >
+        <!-- Beside printers it takes a heading's room, so it lines up with their cards. -->
+        <div
+          v-if="ghostSharesRow"
+          class="ghost-block__head"
+          aria-hidden="true"
+        />
+        <div :class="gridClass">
           <div
-            v-if="showGhostInGroup && block.group.id === shownGroups[shownGroups.length - 1].id"
             class="ghost-card"
             data-tid="printer-ghost-card"
           >
@@ -172,55 +187,6 @@
               Sign in
             </button>
           </div>
-        </div>
-      </printers-section>
-
-      <div
-        v-else-if="block.id === 'ghost'"
-        :key="block.id"
-        :class="gridClass"
-        :style="sectionStyles.ghost"
-      >
-        <div
-          class="ghost-card ghost-card--alone"
-          data-tid="printer-ghost-card"
-        >
-          <svg
-            class="ghost-card__icon"
-            viewBox="0 0 64 64"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.3"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <rect
-              x="8"
-              y="10"
-              width="48"
-              height="44"
-              rx="10"
-              stroke-dasharray="4 4"
-            />
-            <path d="M14 18h36M32 18v8" />
-            <circle
-              cx="32"
-              cy="38"
-              r="8"
-            />
-          </svg>
-          <p class="ghost-card__text">
-            Printers on other networks appear when you sign in
-          </p>
-          <button
-            type="button"
-            class="btn btn--sm"
-            data-tid="sign-in"
-            @click="$emit('sign-in')"
-          >
-            Sign in
-          </button>
         </div>
       </div>
 
@@ -586,31 +552,45 @@ export default class PrinterTileGrid extends Vue {
     this.observer.observe(grid)
   }
 
-  /** The sections of the page, in the order they are drawn. */
-  get blocks (): Array<{ id: string, group?: TileGroup }> {
-    const blocks: Array<{ id: string, group?: TileGroup }> = this.shownGroups.map(group => ({ id: `group-${group.id}`, group }))
-    if (this.foundShown.length) blocks.push({ id: 'found' })
-    if (this.otherShown.length) blocks.push({ id: 'other-printers' })
-    if (this.offlineShown.length) blocks.push({ id: 'offline' })
-    // Signed out, the hint to sign in comes after what was found (KAN-12923).
-    if (this.showGhostStandalone) blocks.push({ id: 'ghost' })
-    const styles = this.sectionStyles
-    return blocks.sort((a, b) => (styles[a.id]?.order ?? 0) - (styles[b.id]?.order ?? 0))
-  }
-
-  get sectionStyles () {
-    const styles: Record<string, { order: number, flexBasis: string }> = {}
-    if (this.isPick || this.variant !== 'card' || !this.gridWidth) return styles
-    const columns = Math.max(1, Math.floor((this.gridWidth + this.gap) / (this.cardMin + this.gap)))
-    // The signed-out ghost card takes a place too: in the last group, or on its own when there is none.
-    const sections = this.shownGroups.map((g, i) => ({ id: `group-${g.id}`, count: this.groupTiles[g.id].length + (this.showGhostInGroup && i === this.shownGroups.length - 1 ? 1 : 0) }))
+  /**
+   * The sections of the page in their own order: the ones with printers, then the placeholders (a group with none,
+   * the signed-out hint), which never come before a printer (Jack, 23 December).
+   */
+  get sections (): Array<{ id: string, count: number, group?: TileGroup, last?: boolean }> {
+    const columns = this.columns
+    const groups = this.shownGroups.map(group => ({ id: `group-${group.id}`, group, count: this.groupTiles[group.id].length }))
+    const sections: Array<{ id: string, count: number, group?: TileGroup, last?: boolean }> = groups.filter(g => g.count)
     if (this.foundShown.length) sections.push({ id: 'found', count: this.foundShown.length })
     // Other brands always use a full-width list.
     if (this.otherShown.length) sections.push({ id: 'other-printers', count: columns })
     if (this.offlineShown.length) sections.push({ id: 'offline', count: this.homeCardsOn ? this.offlineShown.length : columns })
-    if (this.showGhostStandalone) sections.push({ id: 'ghost', count: 1 })
+    sections.push(...groups.filter(g => !g.count).map(g => ({ ...g, last: true })))
+    if (this.showGhostCard) sections.push({ id: 'ghost', count: 1, last: true })
+    return sections
+  }
 
-    const rows = layoutGroups(sections, columns)
+  /** The sections in the order they are drawn. */
+  get blocks () {
+    const styles = this.sectionStyles
+    return [...this.sections].sort((a, b) => (styles[a.id]?.order ?? 0) - (styles[b.id]?.order ?? 0))
+  }
+
+  get columns (): number {
+    return Math.max(1, Math.floor((this.gridWidth + this.gap) / (this.cardMin + this.gap)))
+  }
+
+  get rows () {
+    if (this.isPick || this.variant !== 'card' || !this.gridWidth) return []
+    return layoutGroups(this.sections, this.columns)
+  }
+
+  get ghostSharesRow (): boolean {
+    return this.rows.some(row => row.length > 1 && row.some(g => g.id === 'ghost'))
+  }
+
+  get sectionStyles () {
+    const styles: Record<string, { order: number, flexBasis: string }> = {}
+    const rows = this.rows
     rows.forEach((row, order) => {
       for (const { id, width } of row) {
         // Round down so fractional pixels never push the final section onto another line.
@@ -621,16 +601,9 @@ export default class PrinterTileGrid extends Vue {
     return styles
   }
 
-  get canShowGhost (): boolean {
-    return this.showGhost && !this.isPick && this.variant === 'card' && this.filter === 'all'
-  }
-
-  get showGhostInGroup (): boolean {
-    return this.canShowGhost && this.shownGroups.length > 0
-  }
-
-  get showGhostStandalone (): boolean {
-    return this.canShowGhost && this.shownGroups.length === 0 && (this.foundShown.length > 0 || this.otherShown.length > 0 || this.offlineShown.length > 0)
+  get showGhostCard (): boolean {
+    const printers = this.shownGroups.length + this.foundShown.length + this.otherShown.length + this.offlineShown.length
+    return this.showGhost && !this.isPick && this.variant === 'card' && this.filter === 'all' && printers > 0
   }
 
   get foundShown (): PrinterTile[] {
@@ -812,8 +785,13 @@ export default class PrinterTileGrid extends Vue {
     text-align: center;
   }
 
+  // The room a section's heading takes (PrintersSection: a 32 px row and its 12 px gap).
+  .ghost-block__head {
+    height: 44px;
+  }
+
   // On a phone, with no card beside it to match, it is a small card (KAN-12923).
-  .printer-tile-grid--phone .ghost-card--alone {
+  .printer-tile-grid--phone .ghost-card {
     aspect-ratio: auto;
     min-height: 0;
     padding: 16px;

@@ -117,14 +117,6 @@
         :items="statusStrip.items"
       />
 
-      <nearby-empty-hint
-        :secure="pageIsSecure()"
-        :checked="nearbyChecked"
-        :count="nearbyCount"
-        :signed-in="!!account"
-        @sign-in="accountDialog = true"
-      />
-
       <p
         v-if="searching && !page.found.length"
         role="status"
@@ -253,6 +245,15 @@
         @drag-over="onDragOver"
         @drag-leave="dropTarget = null"
         @drop="onDrop"
+      />
+
+      <!-- Under the printers: a hint never comes before one (Jack, 23 December). -->
+      <nearby-empty-hint
+        :secure="pageIsSecure()"
+        :checked="nearbyChecked"
+        :count="nearbyCount"
+        :signed-in="!!account"
+        @sign-in="accountDialog = true"
       />
 
       <!-- Nothing matches: say so, and how to get back, in every view. -->

@@ -107,3 +107,55 @@ test('no Scan for printers, printer search or Add printer button on the page', a
   await expect(page.getByRole('button', { name: /^(Scan for printers|Add printer)$/i })).toHaveCount(0)
   await expect(page.getByPlaceholder('Search printers', { exact: true })).toHaveCount(0)
 })
+
+/** Jack, 23 December: the sign-in card "should never come before a printer". */
+for (const width of [390, 768, 1440, 1900]) {
+  test(`at ${width} px the sign-in card comes after the last printer, also when one appears later`, async ({ page, isMobile }) => {
+    test.skip(isMobile, 'the widths are set here')
+    await page.setViewportSize({ width, height: 900 })
+    let found = false
+    await page.route('**/v1/links/nearby', route => route.fulfill({
+      headers: cors,
+      json: { printers: found ? [{ printer_id: FOUND, name: 'Ferret', model: 'M1', linked: false, local_addrs: ['192.168.1.45'] }] : [] }
+    }))
+    await page.goto('/')
+    await ready(page)
+    const hint = page.getByTestId('printer-ghost-card')
+    const cards = page.locator('article[data-tid^="printer-tile-"]')
+    /** Every printer card is above the hint, or left of it on its row, and before it for Tab. */
+    const afterEveryPrinter = async () => hint.evaluate(card => {
+      const h = card.getBoundingClientRect()
+      return [...document.querySelectorAll('article[data-tid^="printer-tile-"]')].every(el => {
+        const c = el.getBoundingClientRect()
+        const seen = h.top >= c.bottom - 1 || (h.left >= c.right - 1 && h.bottom > c.top)
+        return seen && !!(el.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)
+      })
+    })
+    await expect(cards).toHaveCount(1)
+    await expect.poll(afterEveryPrinter).toBe(true)
+
+    found = true
+    await page.evaluate(async () => {
+      const { refreshCloudNearby } = await import(/* @vite-ignore */ '/src/services/muon-cloud/discovery.ts' as string)
+      await refreshCloudNearby()
+    })
+    await expect(cards).toHaveCount(2)
+    await expect.poll(afterEveryPrinter).toBe(true)
+  })
+}
+
+test.describe('signed in, a group with no printer', () => {
+  test.use({ signedIn: true })
+
+  test('its drop card comes after the last printer', async ({ page, account }) => {
+    await noSaved(page)
+    account.printers = [printer('p-elm', 'Elm')] as never
+    await page.route(`${CONSOLE}/v1/fleet/layout`, route => route.request().method() === 'OPTIONS'
+      ? route.fulfill({ status: 204, headers: cors })
+      : route.fulfill({ headers: cors, json: { layout: { groups: [{ id: 'e', name: 'Empty', printers: [] }, { id: 'f', name: 'Full', printers: ['p-elm'] }] } } }))
+    await page.goto('/')
+    await ready(page)
+    await expect(page.getByTestId('group-e')).toBeVisible()
+    await expect.poll(() => page.locator('[data-tid^="group-"]').evaluateAll(all => all.map(el => el.getAttribute('data-tid')))).toEqual(['group-f', 'group-e'])
+  })
+})

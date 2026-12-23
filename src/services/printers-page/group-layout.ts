@@ -1,6 +1,8 @@
 interface GroupSize {
   id: string
   count: number
+  /** A placeholder: only ever in the last row, so it never comes before a printer (Jack, 23 December). */
+  last?: boolean
 }
 
 export interface GroupPlacement {
@@ -16,9 +18,9 @@ export interface GroupPlacement {
 export function layoutGroups (groups: readonly GroupSize[], columns: number): GroupPlacement[][] {
   const capacity = Math.max(1, Math.floor(columns))
   const rows: Array<{ used: number, groups: GroupSize[] }> = []
-  for (const { id, count } of groups) {
+  for (const { id, count, last } of groups) {
     const slots = Math.min(capacity, Math.max(1, count))
-    let row = rows.find(r => r.used + slots <= capacity)
+    let row = (last ? rows.slice(-1) : rows).find(r => r.used + slots <= capacity)
     if (!row) {
       row = { used: 0, groups: [] }
       rows.push(row)

@@ -52,4 +52,9 @@ describe('printer group rows', () => {
   it('falls back to one column before the grid is measured', () => {
     expect(layout([1, 1], 0)).toHaveLength(2)
   })
+
+  it('never puts a placeholder before a printer, even where an earlier row has room', () => {
+    const rows = layoutGroups([{ id: 'a', count: 2 }, { id: 'b', count: 4 }, { id: 'hint', count: 1, last: true }], 4)
+    expect(rows.map(row => row.map(g => g.id))).toEqual([['a'], ['b'], ['hint']])
+  })
 })
