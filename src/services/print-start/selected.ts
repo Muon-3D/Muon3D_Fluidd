@@ -1,7 +1,8 @@
 /** Starts on the printer Control is on, over its own connection, through the one check (guard.ts). */
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
-import { guardedStart } from './guard'
+import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE } from './guard'
+import { typedIsResume } from './typed'
 
 export interface SelectedStartOptions {
   /** The printer selected now (its address): read again after the check, so a switch sends nothing. */
@@ -35,4 +36,42 @@ export function startPrintOnSelected (filename: string, options: SelectedStartOp
 
 export function startQueueOnSelected (options: SelectedStartOptions): Promise<boolean> {
   return startSelected(() => SocketActions.serverJobQueueStart(), options)
+}
+
+/** For a path that refuses on what the screen shows, before anything is read: says why, in the same words. */
+export function sayPrintHeld (screen: { printerPrinting: boolean, printerPaused: boolean }) {
+  const message = screen.printerPaused ? PAUSED_MESSAGE : screen.printerPrinting ? RUNNING_MESSAGE : ''
+  if (message) EventBus.$emit(message, { type: 'error', timeout: 5000 })
+}
+
+export interface TypedStartOptions extends SelectedStartOptions {
+  /** What the screen shows: an M24 on a paused print is a resume, and goes as resume does. */
+  paused: () => boolean;
+}
+
+/**
+ * A typed submission that starts a print: sent whole or not at all. True when
+ * it was sent.
+ */
+export async function sendTypedStart (script: string, send: () => unknown, options: TypedStartOptions): Promise<boolean> {
+  const resume = typedIsResume(script)
+  if (resume && options.paused()) {
+    send()
+    return true
+  }
+  const key = options.printer()
+  const same = () => options.printer() === key && (options.still?.() ?? true)
+  const outcome = await guardedStart({ key, still: same, start: send })
+  if (outcome.kind === 'sent') {
+    outcome.done.catch(() => {})
+    return true
+  }
+  if (outcome.kind !== 'held') return false
+  // The printer says paused where the screen did not yet: the same resume.
+  if (resume && outcome.why === 'paused' && same()) {
+    send()
+    return true
+  }
+  EventBus.$emit(outcome.message, { type: 'error', timeout: 5000 })
+  return false
 }

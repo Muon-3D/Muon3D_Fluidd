@@ -10,6 +10,8 @@ import JobQueueCard from '@/components/widgets/job-queue/JobQueueCard.vue'
 import Jobs from '@/views/Jobs.vue'
 import M1Screen from '@/components/m1/M1Screen.vue'
 import UsbBrowser from '@/components/usb/UsbBrowser.vue'
+import History from '@/views/History.vue'
+import PrintOnMixin from '@/mixins/print-on'
 import MoonrakerAdapter from '@/services/foreign-printers/adapters/moonraker'
 import { PAUSED_MESSAGE } from '../guard'
 import { fresh } from './fresh'
@@ -100,6 +102,50 @@ describe('every start path goes through the check', () => {
     expect(read).toHaveBeenCalled()
     expect(post).not.toHaveBeenCalled()
     expect(say).toHaveBeenCalledWith(PAUSED_MESSAGE, true)
+  })
+
+  it('closes the command palette and the spool dialog before the printer is read', async () => {
+    const open: boolean[] = []
+    const bar = { open: true, $store: store, $confirm: async () => true, printerBusy: false, runPaletteCommand: () => true, paletteTarget: () => 't', go: vi.fn() }
+    const spool = { open: true, $store: store, $tc: (k: string) => k, $confirm: async () => true, availableSpools: [], filename: 'a.gcode' }
+    spies()
+    vi.spyOn(SocketActions, 'serverSpoolmanPostSpoolId').mockResolvedValue(undefined)
+    let ctx: { open: boolean } = bar
+    vi.spyOn(httpClientActions, 'get').mockImplementation((async () => { open.push(ctx.open); return fresh('paused') }) as never)
+    await method(CommandBar, 'printJob').call(bar, 'a.gcode', 't')
+    ctx = spool
+    await method(SpoolSelectionDialog, 'handleSelectSpool').call(spool)
+    expect(open).toEqual([false, false])
+  })
+
+  it('closes the History details before the start', async () => {
+    const ctx = { detailId: 'job', printAgain: vi.fn(async () => {}) as any }
+    ctx.printAgain.mockImplementation(async () => { expect(ctx.detailId).toBeNull() })
+    await method(History, 'printFromDetail').call(ctx, 'a.gcode')
+    expect(ctx.printAgain).toHaveBeenCalledWith('a.gcode')
+  })
+
+  it('closes the Print on… window at the press, and shows a refusal as a notice', async () => {
+    paused()
+    const { said } = spies()
+    const emitted: string[] = []
+    await method(PrintOnMixin, 'send').call({ item: {}, sending: false, $emit: (e: string) => emitted.push(e), $store: store, $router: {}, modelOf: () => null, shared: null }, { fit: { kind: 'ready', setup: {} }, id: 'x' }, 'print')
+    expect(emitted).toEqual(['close'])
+    expect(said).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ type: 'error' }))
+  })
+
+  it('says the same words when print again is refused on what the screen shows', async () => {
+    const { said } = spies()
+    await method(OverviewMixin, 'printAgain').call({ controlReady: true, busy: true, printerPrinting: true, printerPaused: false }, 'a.gcode')
+    expect(said).toHaveBeenCalledWith('A print is running. Nothing was started.', expect.anything())
+  })
+
+  it('a USB print starts nothing once the printer has changed during the read', async () => {
+    const post = vi.spyOn(httpClientActions, 'post')
+    const moving = { ...store, state: { ...store.state, config: { apiUrl: 'http://hazel.local' } } }
+    vi.spyOn(httpClientActions, 'get').mockImplementation((async () => { moving.state.config.apiUrl = 'http://oak.local'; return fresh() }) as never)
+    await method(UsbBrowser, 'print').call({ printAsk: { rel: 'a.gcode', name: 'a.gcode' }, stick: { name: 'S' }, $store: moving, say: vi.fn() })
+    expect(post).not.toHaveBeenCalled()
   })
 
   it('a printer added directly (Moonraker), both Print and upload-and-print', async () => {

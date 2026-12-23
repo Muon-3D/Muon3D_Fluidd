@@ -6,8 +6,9 @@ import { EventBus } from '@/eventBus'
 import {
   CHECK_FAILED_MESSAGE, guardedStart, INTERRUPTED_MESSAGE, PAUSED_MESSAGE, RUNNING_MESSAGE, START_CHECK_MS, START_CHECK_QUERY, START_HOLD_MS
 } from '../guard'
-import { startPrintOnSelected, startQueueOnSelected } from '../selected'
-import { noteHttpRequest, noteSocketRequest } from '../interrupt'
+import { sendTypedStart, startPrintOnSelected, startQueueOnSelected } from '../selected'
+import { typedStartsPrint } from '../typed'
+import { interruptMark, noteHttpRequest, noteSocketRequest } from '../interrupt'
 import { sendStop } from '@/services/control/emergency-stop'
 import { WebSocketClient } from '@/plugins/socketClient'
 import { fresh } from './fresh'
@@ -178,6 +179,74 @@ describe('a stop, cancel or pause pressed while the printer is still being asked
     const pending = guardedStart({ key: 'resume', start: vi.fn() })
     noteSocketRequest('printer.print.resume')
     await expect(pending).resolves.toMatchObject({ kind: 'sent' })
+  })
+})
+
+describe('typed G-code that starts a print', () => {
+  const options = (paused = false) => ({ printer, paused: () => paused })
+
+  it.each([
+    ['SDCARD_PRINT_FILE FILENAME=a.gcode', true],
+    ['sdcard_print_file filename=a.gcode', true],
+    ['M24', true],
+    ['M23 a.gcode\nM24', true],
+    ['M23 a.gcode', false],
+    ['M112', false],
+    ['G28', false],
+    ['; M24', false]
+  ])('%j starts a print: %s', (script, starts) => {
+    expect(typedStartsPrint(script)).toBe(starts)
+  })
+
+  it('sends the whole submission once the printer allows it, and none of it when it does not', async () => {
+    const send = vi.fn()
+    answer('printing')
+    await expect(sendTypedStart('G28\nSDCARD_PRINT_FILE FILENAME=a.gcode', send, options())).resolves.toBe(false)
+    expect(send).not.toHaveBeenCalled()
+    answer('standby')
+    await expect(sendTypedStart('G28\nSDCARD_PRINT_FILE FILENAME=a.gcode', send, options())).resolves.toBe(true)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends M24 on a paused print as the resume it is, whether the screen or the printer says paused', async () => {
+    const send = vi.fn()
+    const read = answer('paused')
+    await expect(sendTypedStart('M24', send, options(true))).resolves.toBe(true)
+    expect(read).not.toHaveBeenCalled()
+    await expect(sendTypedStart('M24', send, options(false))).resolves.toBe(true)
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  it('checks M23 with M24 as a new start', async () => {
+    const send = vi.fn()
+    answer('paused')
+    await expect(sendTypedStart('M23 b.gcode\nM24', send, options(true))).resolves.toBe(false)
+    expect(send).not.toHaveBeenCalled()
+  })
+})
+
+describe('one start at a time, and only for the printer that was asked', () => {
+  it('sends one print for two presses while the printer has not answered', async () => {
+    answer()
+    const emit = vi.fn(() => new Promise(() => {}))
+    const before = Vue.$socket
+    Vue.$socket = { emit } as never
+    try {
+      await startPrintOnSelected('a.gcode', { printer: () => 'http://one.local' })
+      await startPrintOnSelected('a.gcode', { printer: () => 'http://one.local' })
+    } finally {
+      Vue.$socket = before
+    }
+    expect(emit).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts a press made since the work began, not only since the read', async () => {
+    answer()
+    const since = interruptMark()
+    noteSocketRequest('printer.print.cancel')
+    const start = vi.fn()
+    await expect(guardedStart({ key: 'since', since, start })).resolves.toMatchObject({ why: 'interrupted' })
+    expect(start).not.toHaveBeenCalled()
   })
 })
 

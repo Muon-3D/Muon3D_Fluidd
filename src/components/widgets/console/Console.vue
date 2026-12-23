@@ -60,6 +60,9 @@ import StateMixin from '@/mixins/state'
 import ConsoleCommand from './ConsoleCommand.vue'
 import ConsoleItem from './ConsoleItem.vue'
 import { openPrinter, sendStop } from '@/services/control/emergency-stop'
+import { SocketActions } from '@/api/socketActions'
+import { sendTypedStart } from '@/services/print-start/selected'
+import { typedStartsPrint } from '@/services/print-start/typed'
 import { Globals } from '@/globals'
 import type { DinamicScroller } from 'vue-virtual-scroller'
 import type { ConsoleEntry } from '@/store/console/types'
@@ -183,12 +186,22 @@ export default class Console extends Mixins(StateMixin) {
     }
   }
 
-  sendCommand (command?: string) {
+  async sendCommand (command?: string) {
     if (command && command.length) {
       // M112 is an emergency stop, not a line of G-code to queue.
       if (command.trim().toLowerCase() === 'm112') {
         sendStop(openPrinter(this.$store))
         this.addConsoleEntry(command)
+      } else if (typedStartsPrint(command)) {
+        // A typed start is checked against the printer first; the line stays in the box if it is not sent.
+        const sent = await sendTypedStart(command, () => {
+          this.addConsoleEntry(command)
+          return SocketActions.printerGcodeScript(command)
+        }, {
+          printer: () => this.$store.state.config.apiUrl ?? '',
+          paused: () => this.printerPaused
+        })
+        if (!sent) return
       } else {
         this.sendGcode(command)
       }

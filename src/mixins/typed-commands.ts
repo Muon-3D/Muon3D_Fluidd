@@ -1,6 +1,9 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
 import { openPrinter, sendStop } from '@/services/control/emergency-stop'
+import { SocketActions } from '@/api/socketActions'
+import { sendTypedStart } from '@/services/print-start/selected'
+import { typedStartsPrint } from '@/services/print-start/typed'
 import { inspectTypedGcode, RECOVERY_COMMANDS } from '@/services/console/typed-gcode'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerIdentity } from '@/services/printer-identity'
@@ -156,6 +159,17 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
     // Re-read config after a confirmation as well as connection, identity and busy state.
     this.commandRefusal = inspectTypedGcode(gcode, this.$store.state.printer.printer.configfile).refusal ?? ''
     if (this.commandRefusal) return false
+    if (typedStartsPrint(gcode)) {
+      const target = this.commandTarget
+      return sendTypedStart(gcode, () => {
+        this.addConsoleEntry(gcode)
+        return SocketActions.printerGcodeScript(gcode)
+      }, {
+        printer: () => this.$store.state.config?.apiUrl ?? '',
+        paused: () => this.printerPaused,
+        still: () => target === this.commandTarget && this.commandControlAvailable
+      })
+    }
     this.sendGcode(gcode)
     return true
   }

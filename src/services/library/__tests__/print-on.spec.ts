@@ -160,6 +160,14 @@ describe('Print on…', () => {
     expect(mocks.start).not.toHaveBeenCalled()
   })
 
+  it('starts nothing when the connection changed during the read', async () => {
+    const store = fakeStore()
+    mocks.read.mockImplementation(async () => { store.state.config.apiUrl = 'http://oak.local'; return fresh() })
+    const { sent } = await send('print', store)
+    await expect(sent).rejects.toThrow('the printer changed')
+    expect(mocks.start).not.toHaveBeenCalled()
+  })
+
   it('counts nothing when the printer refuses the start', async () => {
     mocks.start.mockRejectedValueOnce(new Error('Printer is busy'))
     const { service, sent } = await send('print')
