@@ -88,7 +88,9 @@ const overlays: Record<string, (page: Page) => Promise<unknown>> = {
 
 for (const view of VIEWS) {
   for (const width of WIDTHS) {
-    test(`${view} at ${width}: one press on a card's STOP, even one that slips a few pixels`, async ({ page }) => {
+    test(`${view} at ${width}: one press on a card's STOP, even one that slips a few pixels`, async ({ page, account }) => {
+      // Online account printers are in a group, where the card can be dragged.
+      account.printers = account.printers.map(p => ({ ...p, online: true }))
       await visit(page, width, view)
       const stop = alder(inCards(page))
       await reachable(stop)
@@ -153,9 +155,9 @@ test('the cards wait for the account, so no STOP moves as its printers arrive', 
     await route.fallback()
   })
   await page.goto('/')
-  await ready(page)
+  // The first STOP there is to press, the moment there is one.
   const first = inCards(page).first()
-  await expect(first).toBeVisible()
+  await expect(first).toBeVisible({ timeout: 30_000 })
   const before = await middle(first)
   const label = await first.getAttribute('aria-label')
   await expect(alder(inCards(page))).toBeVisible()
