@@ -468,7 +468,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     const how = heldPreparation()
     const result = await handOverModels(this.host?.bridge, giveUp || this.featuresSettled, this.prepare)
     if (result !== 'none') window.clearTimeout(this.heldTimer)
-    if (result === 'sent-plain' && how) EventBus.$emit(sliceYourselfText(names, how.filament), { type: 'primary', timeout: 10000 })
+    if (result === 'sent-plain' && how) EventBus.$emit(sliceYourselfText(names, how.filament, how.auto), { type: 'primary', timeout: 10000 })
     if (typeof result === 'object') EventBus.$emit(result.problem, { type: 'warning', timeout: 10000 })
     if (result === 'not-taken') EventBus.$emit(addModelText(names), { type: 'warning', timeout: 10000 })
   }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { addModelText, dropHeldModels, handOverModels, heldModels, holdModels, isSlicerModel, MODEL_ACCEPT, SLICER_MODEL_EXTENSIONS, type ModelsBridge, type Preparation } from '../handover'
+import { sliceYourselfText, addModelText, dropHeldModels, handOverModels, heldModels, holdModels, isSlicerModel, MODEL_ACCEPT, SLICER_MODEL_EXTENSIONS, type ModelsBridge, type Preparation } from '../handover'
 import { ACCEPTED, OPEN_MODELS, sendPrepared } from '../prepared'
 import type { ModelsOpen } from '../vendor/printer-client/bridge/protocol'
 import { isModelFile } from '@/services/jobs/model'
@@ -128,6 +128,13 @@ describe('handing models over to be sliced by themselves (KAN-12617)', () => {
     const prepare = async () => { throw new Error('an older slicer does not hear this') }
     expect(await handOverModels(b, false, prepare)).toBe('sent-plain')
     expect(sent[0].files[0].name).toBe('bracket.stl')
+  })
+
+  it('an older slicer and Open Slice: the person is told the chosen filament did not go with it', async () => {
+    holdModels([stl()], { ...PETG, auto: false })
+    const { b } = bridge(['models.open'])
+    expect(await handOverModels(b, false, async () => { throw new Error('an older slicer does not hear this') })).toBe('sent-plain')
+    expect(sliceYourselfText(['bracket.stl'], 'PETG', false)).toBe("bracket.stl is in Slice. This slicer can't take your filament choice yet: choose PETG there.")
   })
 
   it('says so when the slicer never says it has them, and does not send them a second way, which could put them on the plate twice', async () => {

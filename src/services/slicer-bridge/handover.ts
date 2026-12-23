@@ -126,7 +126,7 @@ export interface ModelsBridge {
   modelsOpen (open: ModelsOpen): boolean
 }
 
-/** `sent-plain`: the slicer has the models, but is too old to slice them by itself. */
+/** `sent-plain`: the slicer has the models, but is too old to take the chosen filament or to slice by itself. */
 export type HandOver = 'none' | 'sent' | 'sent-plain' | 'not-taken' | HandOverProblem
 
 /** Sends models with their Preparation; true once the slicer has them (prepared.ts sendPrepared). */
@@ -164,12 +164,15 @@ export async function handOverModels (bridge: ModelsBridge | null | undefined, g
     return { problem: `Slice didn't answer about ${files.map(f => f.name).join(', ')}. If ${files.length === 1 ? "it isn't" : "they aren't"} on the plate, add ${files.length === 1 ? 'it' : 'them'} there with Add model.` }
   }
   if (!bridge.modelsOpen(open)) return 'not-taken'
-  return how?.auto ? 'sent-plain' : 'sent'
+  return how ? 'sent-plain' : 'sent'
 }
 
 /** What the person is told when the slicer has the models but can't slice them by itself. */
-export function sliceYourselfText (names: readonly string[], filament: string): string {
-  return `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} in Slice. This slicer can't slice by itself yet: check it says ${filament}, then press Slice.`
+export function sliceYourselfText (names: readonly string[], filament: string, auto = true): string {
+  const there = `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} in Slice.`
+  return auto
+    ? `${there} This slicer can't slice by itself yet: check it says ${filament}, then press Slice.`
+    : `${there} This slicer can't take your filament choice yet: choose ${filament} there.`
 }
 
 /** What the person is told when the models can't go to the slicer. */
