@@ -12,6 +12,7 @@
  * setup routes only. The state is read every 2 s instead, which also keeps
  * the Bluetooth code on the printer's screen.
  */
+import { sealPsk } from './seal'
 import { applyState, setConnection, setupState, undecidedExpired } from './state'
 import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
 import { unencrypted } from '@/services/wifi/plain-send'
@@ -323,23 +324,41 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       if (plainAddress(origin) && !confirmed) throw new SetupHttpError(403, PLAIN_NO_SECRETS)
       if (confirmed && sendsPlain()) plain = { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }
     }
-    let json: unknown
-    try {
-      json = await request(fullPath, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        ...plain
-      }, opts.timeoutMs ?? WRITE_TIMEOUT_MS)
-    } catch (error) {
-      if (error instanceof SetupHttpError) throw error
-      // No answer. Not a failure: wait for the state to say what happened.
-      setupState.lostWrite = { step: stepOf(fullPath, body), failed: false }
-      get()
-      return null
+    // Over a plain connection the Wi-Fi password goes encrypted when the printer offers a key (KAN-12608). Bluetooth is
+    // encrypted already. Without an offer the request is as it was.
+    const sealedPayload = (): Record<string, unknown> => {
+      const { psk, ...rest } = payload as Record<string, unknown>
+      if (fullPath !== `${SETUP_PATH}/network` || typeof psk !== 'string' || !sendsPlain()) return payload
+      const sealed = sealPsk(setupState.state?.capabilities?.psk_seal, psk,
+        String(rest.security ?? ''), String(rest.ssid ?? ''))
+      return sealed ? { ...rest, psk_sealed: sealed } : payload
     }
-    const result = unwrap<SetupResult>(json)
-    if (result?.state) applyState(result.state)
+    const send = async (): Promise<SetupResult | null> => {
+      let json: unknown
+      try {
+        json = await request(fullPath, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(sealedPayload()),
+          ...plain
+        }, opts.timeoutMs ?? WRITE_TIMEOUT_MS)
+      } catch (error) {
+        if (error instanceof SetupHttpError) throw error
+        // No answer. Not a failure: wait for the state to say what happened.
+        setupState.lostWrite = { step: stepOf(fullPath, body), failed: false }
+        get()
+        return null
+      }
+      const result = unwrap<SetupResult>(json)
+      if (result?.state) applyState(result.state)
+      return result
+    }
+    const result = await send()
+    // The printer has a new key since the state was read (it restarted): read it, and send once more.
+    if (result && !result.ok && result.error?.code === 'key_rotated') {
+      await get()
+      return send()
+    }
     return result
   }
 
