@@ -84,6 +84,8 @@
         <div
           ref="stage"
           class="camera-stage"
+          :class="{ 'camera-stage--full': full }"
+          :style="full ? { top: `${fullTop}px` } : undefined"
           data-tid="camera-stage"
           @error.capture="onStreamError"
         >
@@ -175,7 +177,7 @@
                 name="expand"
                 small
               />
-              Full screen
+              {{ full ? 'Exit full screen' : 'Full screen' }}
             </button>
           </div>
         </div>
@@ -584,6 +586,7 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
     EventBus.bus.$on('camera-snapshot', this.snapshot)
     EventBus.bus.$on('camera-fullscreen', this.fillScreen)
     document.addEventListener('click', this.onDocumentClick)
+    document.addEventListener('fullscreenchange', this.onFullscreen)
   }
 
   beforeDestroy () {
@@ -592,6 +595,25 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
     EventBus.bus.$off('camera-snapshot', this.snapshot)
     EventBus.bus.$off('camera-fullscreen', this.fillScreen)
     document.removeEventListener('click', this.onDocumentClick)
+    document.removeEventListener('fullscreenchange', this.onFullscreen)
+    if (this.full) document.exitFullscreen().catch(() => {})
+    this.setFull(false)
+  }
+
+  /** The whole of Control is full screen, the picture filling it below the top bar, so E-STOP stays (KAN-12792). */
+  full = false
+
+  get fullTop (): number {
+    return this.isMobileViewport ? this.$globals.HEADER_HEIGHT_PHONE : this.$globals.HEADER_HEIGHT
+  }
+
+  onFullscreen () {
+    this.setFull(this.full && !!document.fullscreenElement)
+  }
+
+  setFull (full: boolean) {
+    this.full = full
+    document.documentElement.classList.toggle('camera-full', full)
   }
 
   onDocumentClick (event: MouseEvent) {
@@ -601,10 +623,14 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   }
 
   fillScreen () {
-    const stage = this.$refs.stage as HTMLElement | undefined
-    if (!stage) return
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
-    else stage.requestFullscreen?.().catch(() => {})
+    if (!this.$refs.stage) return
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {})
+      return
+    }
+    // Where the browser has no full screen (an iPhone), the picture still fills the page.
+    this.setFull(!this.full)
+    if (this.full) document.documentElement.requestFullscreen?.().catch(() => {})
   }
 
   /**
@@ -868,7 +894,15 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
     background: #0b0d0e;
   }
 
-  .camera-stage:fullscreen {
+  // Over the page and its rail and tabs, under the top bar, with its STOP (KAN-12792).
+  .camera-stage.camera-stage--full {
+    position: fixed;
+    z-index: 100;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    min-height: 0;
+    border-radius: 0;
     background: #000;
   }
 
@@ -892,8 +926,9 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
     }
   }
 
-  .camera-stage:fullscreen .camera-stage__item :deep(.camera-image) {
-    max-height: 100vh;
+  .camera-stage--full .camera-stage__item :deep(.camera-image) {
+    max-height: calc(100vh - 64px);
+    max-height: calc(100dvh - 64px);
   }
 
   .camera-stage__live,
@@ -1014,4 +1049,11 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
       max-height: calc(100vh - 300px);
     }
   }
+</style>
+
+<style lang="scss">
+  // Above the full-screen picture; a dialog's own rule still ranks higher.
+  .camera-full .v-app-bar.app-header { z-index: 101 !important; }
+  // The page's own layer holds the picture: lifted over the rail and the tabs.
+  .camera-full .muon-content { z-index: 100 !important; }
 </style>

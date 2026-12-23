@@ -310,4 +310,35 @@ export default class M3Confirm extends Vue {
       }
     }
   }
+
+  // A very short screen (a small phone turned sideways) left the print check no height at all: everything around it
+  // draws closer, and what there is to tick keeps at least 96 px (KAN-12792).
+  @media (max-height: 420px) {
+    .v-dialog.m3-confirm-preprint-frame,
+    .v-dialog.m3-dlg-frame.m3-confirm-preprint-frame {
+      .m3-dlg {
+        gap: 6px;
+        padding: 8px 14px;
+      }
+
+      .m3-dlg__body { min-height: 96px; }
+
+      .m3-dlg__actions {
+        flex-flow: row wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+
+        .cbtn {
+          width: auto;
+          min-height: 44px;
+        }
+      }
+
+      .m3-confirm__hint {
+        margin-right: auto;
+        text-align: left;
+      }
+    }
+  }
 </style>
