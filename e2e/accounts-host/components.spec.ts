@@ -79,6 +79,14 @@ forEachTheme(theme => {
     expect(last.x + last.width).toBeCloseTo(row.x + row.width)
   })
 
+  test('an alert that is still fading in is audited as it ends up (KAN-13012)', async ({ page }) => {
+    // The audit runs after each test (themes.ts). With a fade this slow it always met the alert half-faded.
+    await page.addStyleTag({ content: ':root, body { --m3d-motion-fast: 60s !important; }' })
+    const alert = page.getByRole('alert').filter({ hasText: 'We could not sign you in.' })
+    await expect(alert).toBeVisible({ timeout: 5000 })
+    await expect.poll(() => alert.evaluate(element => element.getAnimations({ subtree: true }).some(a => a.playState === 'running'))).toBe(true)
+  })
+
   test('5.11 alerts announce status and copy the code and request ID', async ({ page, context }, testInfo) => {
     await expect(page.getByRole('alert').getByText('We could not sign you in.')).toBeVisible({ timeout: 5000 })
     await expect(page.getByRole('status').getByText('Check your email for the code.')).toBeVisible()
