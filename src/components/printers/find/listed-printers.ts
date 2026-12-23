@@ -20,7 +20,9 @@ function identity ({ entry, key }: PrinterTile) {
     // The factory name contains the serial suffix. An owner's display name alone isn't an identity.
     mdnsHostFromName(entry.name), mdnsHostFromName(nearby?.localName), mdnsHostFromName(lan?.name)
   ].flatMap(value => value ? [host(value)] : []).filter(Boolean)
-  return { key, id: id?.trim().toLowerCase(), serial: lan?.serial?.trim().toLowerCase(), hosts }
+  // What the printer itself answers when asked about the account link: it has none.
+  const unlinked = ['unlinked', 'code', 'offer', 'failed', 'unsupported'].includes(lan?.link?.phase ?? '')
+  return { key, id: id?.trim().toLowerCase(), serial: lan?.serial?.trim().toLowerCase(), hosts, inAccount: !!cloud, unlinked }
 }
 
 /** Capture values before the popup starts discovery. Nearby is rebuilt while the popup is open. */
@@ -42,6 +44,8 @@ export function alreadyListed (listed: ReturnType<typeof listedPrinters>, tile: 
     const [mine, theirs] = [names(known.hosts), names(candidate.hosts)]
     const shared = mine.some(h => theirs.includes(h))
     if (mine.length && theirs.length && !shared) return false
+    // A printer in the account is linked, so one that says it isn't, at an address the first had, is another.
+    if (known.inAccount && candidate.unlinked && !shared) return false
     // A printer that has an id says so: one found without it, where only an address is known of the first, is another.
     const addressOnly = known.hosts.every(h => address(h) || !h.includes('.'))
     if (known.id && !candidate.id && candidate.serial && addressOnly) return shared
