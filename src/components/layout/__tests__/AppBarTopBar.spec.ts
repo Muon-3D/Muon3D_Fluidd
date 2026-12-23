@@ -11,6 +11,8 @@ vi.mock('@/services/flags', () => ({
   helpEnabled: () => false,
   searchLabel: (config?: { hosted?: boolean }) => config?.hosted === true ? 'Search printers, files and actions' : 'Search or run a command'
 }))
+// The app's router is not installed here: installed, it takes $route from the mocks below and leaves the bar none.
+vi.mock('@/router', () => ({ default: { currentRoute: { params: {} } } }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, activePrinterId: null, printers: [] } }))
 vi.mock('@/services/printer-pages', () => ({

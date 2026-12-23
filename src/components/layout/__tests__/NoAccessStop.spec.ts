@@ -182,6 +182,8 @@ describe('KAN-13215 the stop on the no-access screen', () => {
         vi.clearAllMocks()
         m.lanFetch.mockResolvedValue(new Response(JSON.stringify({ result: 'ok' })))
         m.post.mockResolvedValue({ status: 401, data: null })
+        // As the real one does with no open socket: nothing was sent.
+        m.socket.mockResolvedValue(undefined)
         Object.assign(m.route, route)
         const top = bar(phone, printerFrame)
         const stops = offered(top, null)

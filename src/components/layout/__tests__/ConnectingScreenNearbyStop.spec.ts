@@ -6,6 +6,8 @@ import ConnectingScreen from '../ConnectingScreen.vue'
 const flushPromises = () => new Promise(resolve => setTimeout(resolve, 0))
 const svc = vi.hoisted(() => ({ nearbyStopOffered: vi.fn() }))
 vi.mock('@/services/recovery/nearby-stop', () => svc)
+// The app's router is not installed here: installed, it takes $route from the mocks below and leaves the bar none.
+vi.mock('@/router', () => ({ default: { currentRoute: { params: {} } } }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/init', () => ({ appInit: vi.fn() }))
 vi.mock('@/services/muon-cloud/activate', () => ({ activateCloudPrinter: vi.fn() }))
