@@ -4,6 +4,7 @@ import type { ActionTree } from 'vuex'
 import type { CanbusUuid, Peripherals, ServerInfo, ServerState, ServerThrottledState, ServiceState, SystemInfo } from './types'
 import type { RootState } from '../types'
 import { SocketActions } from '@/api/socketActions'
+import { isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { Globals } from '@/globals'
 import type { AppPushNotification } from '../notifications/types'
 import { EventBus } from '@/eventBus'
@@ -96,11 +97,12 @@ export const actions: ActionTree<ServerState, RootState> = {
   /**
    * On server info
    */
-  async onServerInfo ({ commit, dispatch, state }, payload: ServerInfo) {
+  async onServerInfo ({ commit, dispatch, state, rootState }, payload: ServerInfo) {
     // This payload should return a list of enabled components
     // and root directories that are available.
     SocketActions.printerInfo()
-    SocketActions.serverConfig()
+    // KAN-12816: over WebTransport the config is refused to a guest, and only Spoolman's address is needed from it.
+    if (!isWebTransportApiUrl(rootState.config?.apiUrl) || payload.components?.includes('spoolman')) SocketActions.serverConfig()
     SocketActions.machineProcStats()
     SocketActions.machineSystemInfo()
 

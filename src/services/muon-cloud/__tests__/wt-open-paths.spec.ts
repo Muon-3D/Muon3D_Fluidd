@@ -189,6 +189,13 @@ describe('the unencrypted way while the secure one is offered', () => {
     expect(world.sockets).toEqual([])
   })
 
+  it('with the local network permission refused says so and offers no plain way (KAN-12812)', async () => {
+    nearby({ wt: { port: 7128, cert_hashes: [WRONG] } })
+    vi.stubGlobal('navigator', { ...navigator, permissions: { query: async () => ({ state: 'denied' }) } })
+    expect(await plain()).toMatchObject({ ok: false, why: 'blocked' })
+    expect(world.sockets).toEqual([])
+  }, 20000)
+
   it('after the secure way fails, waits for the person to choose it', async () => {
     nearby({ wt: { port: 7128, cert_hashes: [WRONG] } })
     expect(await plain()).toMatchObject({ ok: false, why: 'unencrypted' })

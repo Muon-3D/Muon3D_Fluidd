@@ -567,3 +567,13 @@ describe('a Wi-Fi password this page cannot send encrypted (KAN-12698)', () => {
     expect(vm.writeError).toContain('The password was not sent.')
   })
 })
+
+describe('a printer that keeps its owner\u2019s email to itself (KAN-12833)', () => {
+  const sub = Object.getOwnPropertyDescriptor((SetupWifiSteps as any).options.computed, 'linkSub')!.value
+  const say = (link: object) => (sub.get ?? sub).call({ link, name: 'Elm' })
+  it('says to confirm on the screen, and that it is linked', () => {
+    expect(say({ phase: 'offer', account: '' })).toBe("Confirm on the printer's screen.")
+    expect(say({ phase: 'linked', account: '' })).toBe('Linked to an account.')
+    expect(say({ phase: 'linked', account: 'a@example.com' })).toBe('Linked to a@example.com.')
+  })
+})

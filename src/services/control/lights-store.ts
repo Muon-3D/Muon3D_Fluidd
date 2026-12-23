@@ -1,8 +1,10 @@
 import Vue from 'vue'
 import { SocketActions } from '@/api/socketActions'
 import { httpClientActions } from '@/api/httpClientActions'
+import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import {
   DEFAULT_LIGHT,
+  LEGACY_LIGHTS_NAMESPACE,
   LedModeBackend,
   MAX_FAVOURITES,
   MAX_SAVED_PRESETS,
@@ -41,6 +43,8 @@ export const moonrakerTransport: LightsTransport = {
     // KAN-9449: Moonraker answers 404 "Namespace ... not found" for a namespace nothing has written, which is the
     // normal state of an older image (and of a new printer). That is "no library yet", not an error: empty, and
     // not asked again on this page.
+    // The first build's namespace is read once to move an old library. A transport's gate refuses it (KAN-12816).
+    if (namespace === LEGACY_LIGHTS_NAMESPACE && isTransportApiUrl(httpClientActions.defaults?.baseURL)) return {}
     const absentKey = absentKeyFor(namespace)
     if (absentNamespaces.has(absentKey)) return {}
     let response

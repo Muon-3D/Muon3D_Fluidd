@@ -327,6 +327,7 @@
     <p
       v-if="notice"
       class="note"
+      ref="routeNotice"
       role="status"
       data-tid="route-notice"
     >
@@ -455,6 +456,7 @@
 <script lang="ts">
 import { visibleInterval } from '@/util/visible-interval'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
 import PrintersPageMixin from '@/mixins/printers-page'
 import { networkState } from '@/services/connection/network'
 import { watchPresence } from '@/services/muon-cloud/presence-watch'
@@ -1172,6 +1174,13 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   /** The popup's search: the scan, or the nearby list still being read (all there is on the hosted page). */
   get findSearching (): boolean {
     return searchRunning({ scanning: this.searching, cloudChecked: this.nearbyChecked })
+  }
+
+  /** KAN-12812: the line is at the foot of the page; the browser's question, and the way back from Block, are to be seen. */
+  @Watch('notice')
+  onRouteNotice (notice: string | null) {
+    if (notice !== LNA_PREPROMPT) return
+    this.$nextTick(() => (this.$refs.routeNotice as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' }))
   }
 
   @Watch('instanceDialogOpen')

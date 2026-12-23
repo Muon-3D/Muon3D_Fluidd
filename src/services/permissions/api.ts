@@ -15,11 +15,16 @@
  * A printer from before the contract (three values, no `claimed`) is still read:
  * its developer-mode row stays printer-only, and a 202 means a knob press.
  */
+import Vue from 'vue'
+import { isWebTransportApiUrl } from '@/services/muon-cloud/origin'
+
 export const PERMISSIONS_PATH = '/server/aux/permissions'
 export const MANAGED_PERMISSIONS_PATH = '/muon-link/permissions'
 
 /** The route's base path: managed sessions go over muon-link. */
-export const permissionsPath = (managed: boolean): string => (managed ? MANAGED_PERMISSIONS_PATH : PERMISSIONS_PATH)
+export const permissionsPath = (managed: boolean): string =>
+  // KAN-12816: over WebTransport too, muon-link answers and the Aux API is refused.
+  managed || isWebTransportApiUrl(Vue.$httpClient?.defaults?.baseURL) ? MANAGED_PERMISSIONS_PATH : PERMISSIONS_PATH
 export const switchPath = (managed: boolean): string => `${permissionsPath(managed)}/switch`
 
 export type PermissionValue = 'anyone' | 'owner_and_shared' | 'owner' | 'owner_at_printer'
@@ -65,7 +70,15 @@ export interface PermissionList {
   claimed: boolean | null;
   knobs: PermissionKnob[];
   switches: PermissionSwitch[];
+  /** KAN-12835: false when the printer says this caller may change none of them. Absent on a printer from before it. */
+  canChange?: false;
+  changeRefusal?: string;
 }
+
+/** KAN-12835: why the settings are read-only, in one sentence. */
+export const changeRefusalLine = (refusal: string | null | undefined): string => refusal === 'owner_only'
+  ? "Only the printer's owner can change these."
+  : "Only the owner, somebody at the printer's screen or a paired device can change these."
 
 /** Control's words for the settings it knows; anything else shows as the printer names it. */
 export const KNOWN_KNOBS: Record<string, { label: string, description: string }> = {
@@ -151,7 +164,8 @@ export function parsePermissions (data: unknown): PermissionList | null {
   return {
     claimed,
     knobs: list.map(k => parseKnob(k, devModeLocked)).filter((k): k is PermissionKnob => k !== null),
-    switches
+    switches,
+    ...(object?.can_change === false ? { canChange: false as const, changeRefusal: String(object.change_refusal ?? '') } : {})
   }
 }
 
