@@ -137,7 +137,8 @@ jobs:
     needs: [e2e]
     # Draft PRs skip (reported as skipped); otherwise always run so a failed shard fails this check.
     if: ${{ always() && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || 'ubuntu-latest' }}
+    # Always GitHub's own machine: this job's token may write to Actions.
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
