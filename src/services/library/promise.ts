@@ -29,7 +29,8 @@ export const PROMISE_LINES: readonly string[] = [
   'Your printer does not need this, and your models stay on this phone either way.'
 ]
 
-export const PROMISE_URL = 'https://muon3d.com/privacy/model-services'
+// Both texts in full, public. muon3d.com/privacy/model-services was linked before and never existed (KAN-12616).
+export const PROMISE_URL = 'https://accounts.muon3d.com/legal/library'
 
 /** The promise in one paragraph, as the slicer's card shows it. */
 export const PROMISE_SUMMARY = `${PROMISE_TITLE}. ${PROMISE_LINES.join(' ')}`
