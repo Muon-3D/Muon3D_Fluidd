@@ -241,6 +241,7 @@ export default class SetupPartsDialog extends Vue {
   }
 
   get ask (): { line: string, button: string } {
+    if (partsGate.pending?.ask) return partsGate.pending.ask
     switch (partsGate.pending?.action) {
       case 'print': return { line: 'Start printing now? Check the plate is empty.', button: 'Start printing' }
       case 'resume': return { line: 'Resume now? Keep hands clear.', button: 'Resume' }

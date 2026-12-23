@@ -239,7 +239,7 @@ export default class JogTile extends Mixins(OverviewMixin) {
   async adjustScrews () {
     const command = this.screwsCommand
     if (!command || !this.controlReady || this.busy) return
-    if (needParts(this.$store.state.printer.printer, 'home', () => { this.adjustScrews() })) return
+    if (needParts(this.$store.state.printer.printer, 'home', () => { this.adjustScrews() }, { line: 'Go on to the bed screws? Keep hands clear.', button: 'Go on' })) return
     const target = this.panelTarget
     const ok = await this.$confirm('The nozzle goes to each bed screw, right above the plate.', { title: 'Bed screws and tilt', buttonTrueText: 'Start', plateCheck: plateCheckNeeded(this.$store.state.history?.jobs) })
     if (!ok || target !== this.panelTarget || !this.controlReady || this.busy) return

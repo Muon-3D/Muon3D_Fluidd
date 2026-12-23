@@ -78,7 +78,8 @@ describe('a macro that moves', () => {
     offered(bar(), 'center').run()
     expect(partsGate.pending?.action).toBe('home_xy')
     expect(send).not.toHaveBeenCalled()
-    // Fitted: the same press goes on.
+    // Fitted: the pop-up asks about this macro, and only its button goes on.
+    expect(partsGate.pending!.ask).toEqual({ line: 'Run “Center” now? Keep hands clear.', button: 'Run it' })
     lacks([], [])
     partsGate.pending!.proceed()
     expect(send.mock.calls.map(c => c[0])).toEqual(['CENTER'])

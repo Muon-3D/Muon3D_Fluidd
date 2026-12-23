@@ -1,4 +1,4 @@
-import { macroGroupOf } from './arrange'
+import { macroGroupOf, macroTitle } from './arrange'
 import { needParts } from '../setup-anim/gate'
 import type { PartsAction } from '../setup-anim/parts'
 
@@ -45,5 +45,5 @@ export const macroWaits = (status: unknown, name: string): boolean => macroMoves
 /** Whether a moving macro is held for a missing part: the pop-up shows it, as for Home, and `again` makes the press once it is fitted. */
 export function holdMacro (status: unknown, name: string, again: () => void): boolean {
   const action = macroParts(name, gcodeOf(status, name))
-  return !!action && needParts(status, action, again)
+  return !!action && needParts(status, action, again, { line: `Run “${macroTitle(name)}” now? Keep hands clear.`, button: 'Run it' })
 }

@@ -12,6 +12,8 @@ import { BUSY_LINE, printBlock } from './print-block'
 export interface PendingParts {
   action: PartsAction
   proceed: () => void
+  /** What is asked once the part is fitted, when it isn't Home, Start or Resume. */
+  ask?: { line: string, button: string }
 }
 
 export const partsGate = Vue.observable({ pending: null as PendingParts | null })
@@ -22,9 +24,9 @@ export const partsGate = Vue.observable({ pending: null as PendingParts | null }
  * once the last part is fitted, and true comes back (the caller does nothing now). A printer that
  * doesn't say (no `m1_machine`) never holds an action back.
  */
-export function needParts (status: unknown, action: PartsAction, proceed: () => void): boolean {
+export function needParts (status: unknown, action: PartsAction, proceed: () => void, ask?: PendingParts['ask']): boolean {
   if (missingFor(status, action).length === 0) return false
-  partsGate.pending = { action, proceed }
+  partsGate.pending = ask ? { action, proceed, ask } : { action, proceed }
   return true
 }
 
