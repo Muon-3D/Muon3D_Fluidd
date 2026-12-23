@@ -27,7 +27,9 @@ jobs:
   # spec files; together they run every test exactly once. The "build-result" job below aggregates the result.
   unit:
     name: Unit tests (shard ${{ matrix.shard }}/3)
-    runs-on: ubuntu-latest
+    # Pull requests from this repository run on PR_TESTS_RUNS_ON while that variable is set (paid machines on a busy day).
+    # Pushes to develop, pull requests from forks and an unset variable stay on GitHub's own machines. KAN-11890
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +57,7 @@ jobs:
   # Lint, type check, circular check and builds (everything in the old Build job except the unit tests).
   build:
     name: Lint, type check and build
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || 'ubuntu-latest' }}
     env:
       NODE_OPTIONS: --experimental-websocket
     steps:
@@ -152,7 +154,7 @@ jobs:
     name: Build
     needs: [unit, build]
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || 'ubuntu-latest' }}
     steps:
       - name: Require every unit shard and the build job to pass
         run: |
