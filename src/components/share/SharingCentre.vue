@@ -37,7 +37,7 @@
         </select>
         <button
           type="submit"
-          class="btn btn--sm"
+          class="scentre__send"
           data-tid="centre-invite"
           :disabled="!canInvite"
         >
@@ -290,6 +290,18 @@ export default class SharingCentre extends Vue {
   background: var(--m3d-surface-2);
   color: var(--m3d-text);
   font-size: 15px;
+}
+
+.scentre__send {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: var(--m3d-radius-pill);
+  background: var(--m3d-accent);
+  color: var(--m3d-bg);
+  font-size: 14px;
+  font-weight: 600;
+
+  &:disabled { opacity: 0.5; }
 }
 
 .scentre__pick {
