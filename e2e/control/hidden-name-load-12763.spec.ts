@@ -89,10 +89,11 @@ async function savedByName (page: Page, plainBefore: boolean) {
 
 /** An unlinked printer at its address, saying it is the one saved. */
 async function atItsAddress (page: Page) {
+  const identity = { name: ROUTE_PRINTER.name, display: ROUTE_PRINTER.name, endpoint_id: ROUTE_PRINTER.id, derived_name: 'boxwood', suffix: '367a' }
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-  await lna(page, 'granted', IP)
+  await lna(page, 'granted', IP, identity)
   await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
-    json: { name: ROUTE_PRINTER.name, display: ROUTE_PRINTER.name, endpoint_id: ROUTE_PRINTER.id, derived_name: 'boxwood', suffix: '367a' },
+    json: identity,
     headers: { 'access-control-allow-origin': '*' }
   }))
 }

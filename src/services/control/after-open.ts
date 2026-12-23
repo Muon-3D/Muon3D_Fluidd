@@ -1,9 +1,10 @@
 /**
- * Who is at the other end of the printer socket (KAN-13215): asked when it has opened, and before it goes back to a
- * plain address by itself. Handed to the socket client by main.ts.
+ * Whether the address of the printer socket is still that printer's (KAN-13215): asked when it has opened, and before it
+ * goes back to a plain address by itself. Handed to the socket client by main.ts. Nothing here confirms a stop: only the
+ * socket's own word does (emergency-stop.ts).
  */
 import Vue from 'vue'
-import { markProven, noteSeen } from './connection-proof'
+import { noteSeen } from './connection-proof'
 import { signInFor } from './sign-in'
 import { noteDifferentPrinter } from '@/services/muon-cloud/activate'
 import { stillTheSamePrinter } from '@/services/muon-cloud/direct-address'
@@ -29,7 +30,7 @@ async function ask (open: OpenPrinter, id: string): Promise<IdentityVerdict> {
 }
 
 /**
- * After each open. `same` marks the connection as that printer's. `different`, which ends the connection, only when
+ * After each open. `same` notes that printer at the address. `different`, which ends the connection, only when
  * another printer names itself: no answer and a refusal say nothing about who is there.
  */
 export async function askAfterOpen (socketUrl: string, connection: object, open: OpenPrinter | null | undefined): Promise<Who> {
@@ -43,7 +44,6 @@ export async function askAfterOpen (socketUrl: string, connection: object, open:
       asked = signIn
       const found = await ask(open, id)
       if (found.verdict === 'match') {
-        markProven(connection, id)
         noteSeen(id, open.apiUrl)
         return 'same'
       }

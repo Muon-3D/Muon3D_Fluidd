@@ -41,7 +41,8 @@ export function idle (text: string): string {
   return JSON.stringify(body)
 }
 
-export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20') {
+/** `identity`: who the printer says it is over the socket, where the test routes `/server/muon/identity` to another answer. */
+export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20', identity?: Record<string, string>) {
   // The mock printer is on loopback, which a public https page may not reach without the browser's own permission
   // (Chrome 142+). What the page asks of it is answered from here instead, so it never depends on that check. An
   // identity registered after this answers first. (`database: true` on usePrinter would be answered by this first: not used here.)
@@ -74,7 +75,12 @@ export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20'
       server.on('message', (data, binary) => ws.send(binary ? (data as Buffer) : idle(data.toString())))
       server.on('close', () => { ws.close().catch(() => {}) })
       server.on('error', () => { ws.close().catch(() => {}) })
-      ws.onMessage(message => { if (server.readyState === NodeSocket.OPEN) server.send(message); else waiting.push(message) })
+      ws.onMessage(message => {
+        const asked = identity ? JSON.parse(String(message)) as { id: number, method: string } : null
+        if (asked?.method === 'server.muon.identity') return ws.send(JSON.stringify({ jsonrpc: '2.0', id: asked.id, result: identity }))
+        if (server.readyState === NodeSocket.OPEN) server.send(message)
+        else waiting.push(message)
+      })
       ws.onClose(() => server.close())
     })
   }

@@ -21,7 +21,7 @@ import { discoveryState, lanFetch, localNetworkPermission, refreshCloudNearby } 
 import { localSession } from '@/services/muon-cloud/local-session'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { cloudRouteOpen } from '@/services/muon-cloud/endpoint-hooks'
-import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
+import { compareIdentity, verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { postOnce } from '@/services/muon-cloud/iroh'
 import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { knownAddresses } from '@/services/muon-cloud/known-addresses'
@@ -384,6 +384,49 @@ function pagePrinter (): StopTarget | null | undefined {
   return { id, apiUrl: id || printer.kind === 'cloud' ? '' : printer.instance.apiUrl, name: stopName(slug), store: store as unknown as StopTarget['store'] }
 }
 
+/**
+ * The page's own printer, asked with the sign-in its stop carries, so a locked one can say who it is. Null when this
+ * is not that printer's address, or it did not say.
+ */
+async function signedInWho (apiUrl: string, id: string) {
+  if (httpClientActions.defaults.baseURL !== apiUrl || printerTransportBinding.remote) return null
+  const ask = (urgent: boolean) => httpClientActions.get('/server/muon/identity', { urgent, withAuth: false, validateStatus: () => true, timeout: WHO_MS })
+  try {
+    let response = await ask(true)
+    // The sign-in may only have run out, as for the stop itself.
+    if ([401, 403].includes(response.status) && httpClientActions.defaults.headers.common.Authorization) response = await ask(false)
+    if (response.status !== 200) return null
+    const body = response.data as { result?: unknown } | undefined
+    const found = compareIdentity(body?.result ?? body, [id])
+    return found.verdict === 'unknown' ? null : found
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Both questions at once, within WHO_MS in all: the first that names a printer counts, so one that says nothing never
+ * holds the other up.
+ */
+function askWho (apiUrl: string, id: string) {
+  type Named = Awaited<ReturnType<typeof signedInWho>>
+  return new Promise<Named>(resolve => {
+    let left = 2
+    const done = (found: Named) => {
+      clearTimeout(timer)
+      resolve(found)
+    }
+    const timer = setTimeout(done, WHO_MS, null)
+    const take = (found: Named) => {
+      left -= 1
+      if (found?.verdict === 'match' || found?.verdict === 'mismatch') done(found)
+      else if (!left) done(null)
+    }
+    signedInWho(apiUrl, id).then(take, () => take(null))
+    verifyLocalIdentity(apiUrl, [id], WHO_MS).then(take as (found: unknown) => void, () => take(null))
+  })
+}
+
 /** The network name and the numbers the Wi-Fi search heard for one machine are one address (KAN-13215). */
 useAliases(address => {
   try {
@@ -400,9 +443,9 @@ export const stopRoutes: StopRoutes = {
   pagePrinter,
 
   async whoIsAt (apiUrl, id) {
-    const found = await verifyLocalIdentity(apiUrl, [id], WHO_MS, signInFor(apiUrl))
-    if (found.verdict === 'mismatch') return { who: 'other', name: found.foundName }
-    return { who: found.verdict === 'match' ? 'this' : 'unknown' }
+    const found = await askWho(apiUrl, id)
+    if (found?.verdict === 'mismatch') return { who: 'other', name: found.foundName }
+    return { who: found ? 'this' : 'unknown' }
   },
 
   ways (target) {

@@ -1,12 +1,12 @@
 import Vue from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { sendStop, stopState, tryStopAgain, useStopRoutes, type StopRoutes, type StopTarget } from '../emergency-stop'
-import { anotherNamedThere, isProven, markProven, noteAnotherThere, noteSeen, seenThere, useAliases } from '../connection-proof'
+import { askWhoTheSocketIs, sendStop, stopState, tryStopAgain, useStopRoutes, type StopRoutes, type StopTarget } from '../emergency-stop'
+import { knownThere, noteAnotherThere, noteSeen, seenThere, useAliases } from '../connection-proof'
 
 // KAN-13215: "stopped" is said only of a printer shown to be the one meant.
 
-const socket = vi.hoisted(() => ({ stop: vi.fn() }))
-vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: socket.stop } }))
+const socket = vi.hoisted(() => ({ stop: vi.fn(), said: vi.fn() }))
+vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: socket.stop, serverMuonIdentity: socket.said } }))
 
 const HERE = 'http://hazel.local'
 const target = (over: Partial<StopTarget> = {}): StopTarget => ({ id: 'hazel', apiUrl: HERE, name: 'Hazel', store: null, ...over })
@@ -49,23 +49,6 @@ describe('what counts as stopped', () => {
     await expect(outcome).resolves.toBe('failed')
   })
 
-  it('a connection proven for this id, with no question in the press', async () => {
-    who = 'unknown'
-    const connection = { readyState: 1 }
-    ;(Vue as any).$socket = { connection, retryNow: vi.fn() }
-    markProven(connection, 'HAZEL')
-    socket.stop.mockResolvedValue('ok')
-    const store = { state: { config: { apiUrl: HERE } }, getters: {} }
-    await expect(sendStop(target({ store }))).resolves.toBe('stopped')
-  })
-
-  it('is never proven by an empty id, or for another one', () => {
-    const connection = {}
-    markProven(connection, '')
-    expect(isProven(connection, '')).toBe(false)
-    markProven(connection, 'oak')
-    expect(isProven(connection, 'hazel')).toBe(false)
-  })
 })
 
 describe('an address where another printer has answered', () => {
@@ -159,30 +142,6 @@ describe('a printer without an id', () => {
   })
 })
 
-describe('the answer of the connection itself', () => {
-  const press = (id: string | null, said: string | null) => {
-    who = 'unknown'
-    const connection = { readyState: 1 }
-    ;(Vue as any).$socket = { connection, retryNow: vi.fn() }
-    markProven(connection, said)
-    socket.stop.mockResolvedValue('ok')
-    return sendStop(target({ id, store: { state: { config: { apiUrl: HERE } }, getters: {} } }))
-  }
-
-  it.each([['it said exactly this id', 'hazel', 'hazel'], ['no id to hold it to', '', null]])('counts: %s', async (_case, id, said) => {
-    await expect(press(id, said)).resolves.toBe('stopped')
-  })
-
-  it.each([['said nothing', null], ['said another id', 'oak']])('does not count with a known id where the connection %s', async (_case, said) => {
-    vi.useFakeTimers()
-    const outcome = press('hazel', said)
-    await vi.advanceTimersByTimeAsync(100)
-    expect(stopState.why).toBe('unproven')
-    await vi.advanceTimersByTimeAsync(10_000)
-    await outcome
-  })
-})
-
 describe('one machine, by name and by number', () => {
   const BY_NUMBER = 'http://192.168.1.20'
   afterEach(() => useAliases(() => []))
@@ -198,14 +157,13 @@ describe('one machine, by name and by number', () => {
   })
 })
 
-describe('the record of another printer at an address', () => {
-  it('is gone once the right one is seen there, and on another network', () => {
+describe('the record of who is at an address', () => {
+  it('follows the right printer seen there again, and is gone on another network', () => {
     noteAnotherThere(HERE)
     noteSeen('hazel', HERE)
-    expect(anotherNamedThere(HERE)).toBe(false)
-    noteAnotherThere(HERE)
+    expect(knownThere(HERE)).toBe('hazel')
     window.dispatchEvent(new Event('online'))
-    expect(anotherNamedThere(HERE)).toBe(false)
+    expect(knownThere(HERE)).toBe(null)
   })
 })
 
@@ -233,6 +191,7 @@ describe('after the socket has answered and before it is known who did', () => {
     const byKey = vi.fn(async () => 'lost' as const)
     ;(Vue as any).$socket = { connection: { readyState: 1 }, retryNow: vi.fn() }
     socket.stop.mockResolvedValue('ok')
+    socket.said.mockReturnValue(new Promise(() => {}))
     useStopRoutes({ ...routes(), ways: () => [{ send: byKey }], whoIsAt: () => new Promise(() => {}) })
     sendStop(target({ store: { state: { config: { apiUrl: HERE } }, getters: {} } }))
     await vi.advanceTimersByTimeAsync(0)

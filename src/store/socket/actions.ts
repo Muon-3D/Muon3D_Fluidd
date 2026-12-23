@@ -15,6 +15,7 @@ import { headStatus } from '@/services/control/safe-move'
 import { clearPendingLoadedColour } from '@/services/control/loaded-colour'
 import { noteKlipperRefusal } from '@/services/control/hand-queue'
 import { resetGates } from '@/services/gates/state'
+import { askWhoTheSocketIs, forgetSocket } from '@/services/control/emergency-stop'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 
 /** Background reads the page makes for itself; Owner-only for a guest, so "not available to you" and no toast. */
@@ -44,6 +45,8 @@ export const actions: ActionTree<SocketState, RootState> = {
     commit('setSocketOpen', payload)
     if (payload === true) {
       SocketActions.serverInfo()
+      // Any answer to "who are you" from before this open no longer counts.
+      forgetSocket()
       SocketActions.identify({
         client_name: Globals.APP_NAME,
         version: `${import.meta.env.VERSION || '0.0.0'}-${import.meta.env.HASH || 'unknown'}`.trim(),
@@ -59,6 +62,7 @@ export const actions: ActionTree<SocketState, RootState> = {
    * Fired when the socket closes.
    */
   async onSocketClose ({ dispatch, commit }, event: { code?: number, reason?: string, wasClean: boolean }) {
+    forgetSocket()
     // Every gate answer was the old connection's; a reconnect asks again.
     resetGates()
     // Whatever the reason, the head position held now is from the old connection.
@@ -106,6 +110,8 @@ export const actions: ActionTree<SocketState, RootState> = {
     // Only where Moonraker has `muon_protection`: an older image floored
     // `/machine/update` outright, and its refusal is still worth a toast.
     const method: string | undefined = payload.__request__?.method
+    // A printer that cannot say who it is: an emergency stop then says it is not confirmed. No news before one.
+    if (method === 'server.muon.identity') return
     // muon-link's Owner-only policy refusing a read this person may not make (an Open printer's guest is no owner):
     // the feature is "not available to you", not an error. Nothing to toast, and nothing to ask the printer again.
     if (method && GUEST_UNAVAILABLE_METHODS.includes(method) && policyRefusedText(payload.message)) {
@@ -166,8 +172,10 @@ export const actions: ActionTree<SocketState, RootState> = {
    * Fired when the socket [identifies](https://moonraker.readthedocs.io/en/latest/web_api/#identify-connection).
    * Required for [HTTP-based subscriptions](https://moonraker.readthedocs.io/en/latest/web_api/#subscribe-to-printer-object-status).
    */
-  async onConnectionId ({ commit }, { connection_id }) {
+  async onConnectionId ({ commit, rootState }, { connection_id }) {
     commit('setConnectionId', connection_id)
+    // Signed in and identified: asked now, after every connect, so a stop need not wait for it.
+    askWhoTheSocketIs(rootState?.config?.apiUrl)
   },
 
   async onServerRead ({ dispatch }, payload: {namespace: string, key?: string, value: unknown}) {

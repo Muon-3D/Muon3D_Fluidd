@@ -89,6 +89,7 @@ export default class StopNotice extends Vue {
     if (this.state.phase === 'stopped') {
       return `It has to restart before it can do anything else.${Other ? ` ${Other}, now at its old address, took the stop too.` : ''}`
     }
+    if (why === 'elsewhere' && this.state.sentTo) return `${this.state.sentTo} answered as ${other}, not ${name}, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'unproven') return "Stop it on the printer's screen, or unplug it."
     // It may have arrived: what to do, nearest first.

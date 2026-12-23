@@ -1,16 +1,4 @@
-/**
- * Which connections have shown which printer is at their other end (KAN-13215): marked when the printer said so after
- * that connection opened. A new connection starts unmarked, and an empty id is never a match.
- */
-const proven = new WeakMap<object, string>()
-
-export function markProven (connection: object, id: string | null | undefined) {
-  if (id) proven.set(connection, id.toLowerCase())
-}
-
-export function isProven (connection: object | null | undefined, id: string | null | undefined): boolean {
-  return !!connection && !!id && proven.get(connection) === id.toLowerCase()
-}
+/** Which printer was last shown or named at each address (KAN-13215), for where a stop may still go. */
 
 /** An address by the machine it names, however it is written: a full address, or a bare host. */
 const plain = (address: string) => {
@@ -37,31 +25,20 @@ const spellings = (address: string) => [...new Set([address, ...aliasesOf(addres
 const last = new Map<string, { id: string | null, turn: number }>()
 /** Counts what is noted, so the newest of a machine's spellings is the one that counts. */
 let turns = 0
-/**
- * Addresses where a printer other than the one meant has named itself. It only ever withholds "Stopped": no stop is
- * held back for it. Gone once the right printer is seen there, or on another network.
- */
-const named = new Set<string>()
 
 export function noteSeen (id: string | null | undefined, address: string) {
   if (!id || !address) return
   const turn = ++turns
   for (const spelt of spellings(address)) {
     last.set(spelt, { id: id.toLowerCase(), turn })
-    named.delete(spelt)
   }
 }
 
 export function noteAnotherThere (address: string) {
   if (!address) return
   const turn = ++turns
-  for (const spelt of spellings(address)) {
-    named.add(spelt)
-    last.set(spelt, { id: null, turn })
-  }
+  for (const spelt of spellings(address)) last.set(spelt, { id: null, turn })
 }
-
-export const anotherNamedThere = (address: string): boolean => spellings(address).some(spelt => named.has(spelt))
 
 /**
  * Who was last shown or named at an address, under any of its spellings, if anyone was: null too once another printer
@@ -76,7 +53,6 @@ export const seenThere = (id: string, address: string): boolean => !!id && known
 
 export function forgetAddresses () {
   last.clear()
-  named.clear()
 }
 
 // Another network: an address there may be anyone's.

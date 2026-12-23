@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrinterSocket } from '@/services/managed-transport'
 import { WebSocketClient } from '@/plugins/socketClient'
 import { askAfterOpen, askBeforeReconnect, type OpenPrinter } from '../after-open'
-import { isProven } from '../connection-proof'
-import { sendStop, useStopRoutes } from '../emergency-stop'
+import { forgetAddresses, seenThere } from '../connection-proof'
+import { askWhoTheSocketIs, sendStop, useStopRoutes } from '../emergency-stop'
 
 // KAN-13215: who is at the other end of the socket, asked once it is open and with the page's sign-in.
 
@@ -13,12 +13,13 @@ const m = vi.hoisted(() => ({
   different: vi.fn(),
   still: vi.fn(),
   stop: vi.fn(),
+  said: vi.fn(),
   defaults: { baseURL: 'http://hazel.local', headers: { common: {} as Record<string, string> } }
 }))
 vi.mock('@/services/muon-cloud/identity-check', () => ({ verifyLocalIdentity: m.identity }))
 vi.mock('@/services/muon-cloud/activate', () => ({ noteDifferentPrinter: m.different }))
 vi.mock('@/services/muon-cloud/direct-address', () => ({ stillTheSamePrinter: m.still }))
-vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: m.stop } }))
+vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: m.stop, serverMuonIdentity: m.said } }))
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { defaults: m.defaults, accessOneshotTokenGet: async () => ({ data: { result: 'token' } }) } }))
 
 const HERE = 'http://hazel.local'
@@ -61,6 +62,7 @@ beforeEach(() => {
 afterEach(() => {
   client?.close()
   useStopRoutes(null)
+  forgetAddresses()
   delete (Vue as any).$socket
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -68,7 +70,7 @@ afterEach(() => {
 })
 
 describe('the question after opening', () => {
-  it('is asked once the socket has opened, with its sign-in, and marks the connection', async () => {
+  it('is asked once the socket has opened, with its sign-in, and notes the printer there', async () => {
     m.defaults.headers.common.Authorization = 'Bearer key'
     await connect()
     expect(m.identity).not.toHaveBeenCalled()
@@ -76,7 +78,7 @@ describe('the question after opening', () => {
     await vi.advanceTimersByTimeAsync(10)
     expect(m.identity).toHaveBeenCalledOnce()
     expect(m.identity).toHaveBeenCalledWith(HERE, ['hazel'], expect.any(Number), { Authorization: 'Bearer key' })
-    expect(isProven(socket, 'hazel')).toBe(true)
+    expect(seenThere('hazel', HERE)).toBe(true)
   })
 
   it('refused, it is asked again once the page has signed in', async () => {
@@ -85,21 +87,21 @@ describe('the question after opening', () => {
     socket.open()
     await vi.advanceTimersByTimeAsync(2000)
     expect(m.identity).toHaveBeenCalledOnce()
-    expect(isProven(socket, 'hazel')).toBe(false)
+    expect(seenThere('hazel', HERE)).toBe(false)
     m.defaults.headers.common.Authorization = 'Bearer key'
     await vi.advanceTimersByTimeAsync(1000)
-    expect(isProven(socket, 'hazel')).toBe(true)
+    expect(seenThere('hazel', HERE)).toBe(true)
     expect(socket.closed).toBe(false)
   })
 
-  it('a password printer asked with the sign-in gives "stopped"', async () => {
-    m.defaults.headers.common.Authorization = 'Bearer key'
-    m.identity.mockImplementation(locked)
+  it('a password printer, whose socket is signed in and says who it is, gives "stopped"', async () => {
+    m.identity.mockResolvedValue({ verdict: 'refused' })
+    m.said.mockResolvedValue({ endpoint_id: 'hazel' })
     m.stop.mockResolvedValue('ok')
     await connect()
     socket.open()
-    await vi.advanceTimersByTimeAsync(10)
     useStopRoutes({ connected: () => ({ id: 'hazel' }), pagePrinter: () => undefined, ways: () => [], whoIsAt: async () => ({ who: 'unknown' }) })
+    await askWhoTheSocketIs(HERE)
     const store = { state: { config: { apiUrl: HERE } }, getters: {} }
     const outcome = sendStop({ id: 'hazel', apiUrl: HERE, name: 'Hazel', store })
     await vi.advanceTimersByTimeAsync(100)
@@ -128,7 +130,7 @@ describe('the question after opening', () => {
     await connect({ apiUrl: HERE, learnedId: 'hazel' })
     socket.open()
     await vi.advanceTimersByTimeAsync(10)
-    expect(isProven(socket, 'hazel')).toBe(true)
+    expect(seenThere('hazel', HERE)).toBe(true)
   })
 })
 

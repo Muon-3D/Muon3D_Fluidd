@@ -10,6 +10,7 @@ import { localSession } from '@/services/muon-cloud/local-session'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { discoveryState } from '@/services/muon-cloud/discovery'
+import { currentOpenGeneration, currentPrinterGeneration } from '@/services/printer-pages/generation'
 
 vi.mock('@/services/muon-cloud/activate', async orig => ({ ...(await orig<object>()), activateCloudPrinter: vi.fn() }))
 
@@ -147,6 +148,15 @@ describe('Try again (tryNow)', () => {
       expect(activateCloudPrinter).not.toHaveBeenCalled()
       expect(localSession.refused).toBeNull()
     })
+  })
+
+  it('cancels an open that waits, and does not count as another printer', async () => {
+    const [opens, printers] = [currentOpenGeneration(), currentPrinterGeneration()]
+    await methods.tryNow.call({ ...context().c, activeInstance: { ...saved, endpointId: undefined } })
+    expect(currentOpenGeneration()).toBeGreaterThan(opens)
+    expect(currentPrinterGeneration()).toBe(printers)
+    noteOpenStarted()
+    expect(currentPrinterGeneration()).toBe(printers + 1)
   })
 
   it('falls back to the socket retry when the list has no secure name for it', async () => {

@@ -5,8 +5,8 @@ import { printerTransportBinding } from '@/services/managed-session/httpTranspor
 import { cloudState } from '@/services/muon-cloud/state'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { deferred } from '@/services/muon-cloud/deferred-open'
-import { CANCEL_AFTER_MS, sendStop, emergencyStop, useStopRoutes, type StopTarget } from '../emergency-stop'
-import { markProven, noteAnotherThere } from '../connection-proof'
+import { CANCEL_AFTER_MS, askWhoTheSocketIs, sendStop, emergencyStop, useStopRoutes, type StopTarget } from '../emergency-stop'
+import { noteAnotherThere } from '../connection-proof'
 import { stopRoutes } from '../stop-ways'
 
 // KAN-13215: over every way there is, a press sends at least what develop sent, case by case. "Stopped" is the only word
@@ -41,7 +41,7 @@ vi.mock('@/services/printer-pages', () => ({
   resolveSlug: (slug: string) => w.slugs[slug] ?? null,
   unsavedFor: () => null
 }))
-vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: async () => { w.sends.push('socket'); return later({ result: 'ok' }) } } }))
+vi.mock('@/api/socketActions', () => ({ SocketActions: { serverMuonIdentity: async () => ({ endpoint_id: 'hazel' }), printerEmergencyStop: async () => { w.sends.push('socket'); return later({ result: 'ok' }) } } }))
 vi.mock('@/api/httpClientActions', () => ({
   httpClientActions: {
     get defaults () { return { baseURL: w.baseURL, headers: { common: {} } } },
@@ -85,9 +85,9 @@ const target = (over: Partial<StopTarget>): StopTarget => ({ id: 'hazel', apiUrl
 const OPEN = ['socket', `signed:${HERE}`, 'held', 'muon3d']
 
 const cases: Array<[string, () => unknown, string[]]> = [
-  ['open, the socket proven', () => { open('hazel'); markProven(connection, 'hazel'); return press() }, OPEN],
+  ['open, the socket proven', () => { open('hazel'); askWhoTheSocketIs(HERE); return press() }, OPEN],
   ['open, a password printer not proven', () => { open('hazel'); w.identity = 'refused'; return press() }, OPEN],
-  ['open and proven, another once named there', () => { open('hazel'); markProven(connection, 'hazel'); noteAnotherThere(HERE); return press() }, OPEN],
+  ['open and proven, another once named there', () => { open('hazel'); askWhoTheSocketIs(HERE); noteAnotherThere(HERE); return press() }, OPEN],
   ['open, not proven, another once named there', () => { open('hazel'); w.identity = 'refused'; noteAnotherThere(HERE); return press() }, OPEN],
   ['open with no id, another once named there', () => { open(null); noteAnotherThere(HERE); return press() }, ['socket', `signed:${HERE}`]],
   ['a printer page not connected, with a saved address', () => {

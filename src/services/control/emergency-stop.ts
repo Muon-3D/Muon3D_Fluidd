@@ -3,7 +3,9 @@
  * file editor, the printer's framed screen and the no-access screen all end in `sendStop`.
  *
  * A press ends in one of three ways the person can see (StopNotice.vue), and never in silence:
- * - stopped: the printer it was pressed for answered that it stopped. Another printer's answer never counts;
+ * - stopped: the printer it was pressed for answered that it stopped. Over the living socket, when that socket has said it
+ *   is that printer since it opened (`askWhoTheSocketIs`), or, where Control knows no id at all, on its answer alone
+ *   unless it opened again since it was known who is there. From an address, only once it is known in this press;
  * - sending: on its way, for at most FAIL_AFTER_MS;
  * - failed: said loudly, with what to do now and a Try again that sends at once.
  *
@@ -14,12 +16,13 @@
  * There is no role, route or setting check here, and there must not be: the printer decides (KAN-12440).
  */
 import Vue from 'vue'
-import { anotherNamedThere, forgetAddresses, isProven, knownThere, noteAnotherThere, noteSeen } from './connection-proof'
+import { forgetAddresses, knownThere, noteAnotherThere, noteSeen } from './connection-proof'
 import { SocketActions } from '@/api/socketActions'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { shownPrinterName } from '@/util/printer-name'
+import { currentPrinterGeneration } from '@/services/printer-pages/generation'
 
 /** After another way confirmed, how long the socket has to answer before it is let go of. */
 export const SOCKET_GRACE_MS = 1000
@@ -34,6 +37,8 @@ const MAX_RETRY_MS = 1200
 const SOCKET_LOOK_MS = 100
 /** How long an answer to "who is at this address" stands. The network can drop and return with another printer there. */
 const WHO_STANDS_MS = 1000
+/** How long, in all, a stop's answer over the socket holds the other ways up until it is known who gave it. */
+const WHO_LIMIT_MS = 1500
 /** How long after the press the questions of who answered may hold anything back, all of them together. */
 export const HOLD_MS = 1500
 
@@ -105,17 +110,13 @@ export interface StopRoutes {
 
 let routes: StopRoutes | null = null
 
-/** How long after an unanswered "who is there" it is asked again, while the press lasts. */
-const ASK_AGAIN_MS = 500
-
 /** App.vue hands in the other ways (stop-ways.ts). Not imported here: this file is under every component's mixin. */
 export function useStopRoutes (other: StopRoutes | null) {
   routes = other
   forgetAddresses()
 }
 
-/** `unproven`: something answered that it stopped, and it could not be shown to be the printer meant. */
-export type StopFailure = 'unreachable' | 'unconfirmed' | 'unproven' | 'refused' | 'elsewhere'
+export type StopFailure = 'unreachable' | 'unconfirmed' | 'refused' | 'elsewhere' | 'unproven'
 
 /** What StopNotice shows. */
 export const stopState = Vue.observable({
@@ -128,9 +129,63 @@ export const stopState = Vue.observable({
   offline: false,
   /** Another printer, now at this one's address, took the stop: its name, or 'another printer'. */
   otherPrinter: null as string | null,
-  /** For `unproven`: the address that answered. */
+  /** The address that took the stop, when it is not known to be this printer's, or answered as another one. */
   sentTo: ''
 })
+
+type Said = { id: string, name: string }
+/** Who each open socket said it is, asked over that socket. A new or re-opened connection starts with nothing. */
+const socketSaid = new WeakMap<object, Said>()
+/** The question still open on a socket. */
+const socketAsking = new WeakMap<object, Promise<Said | undefined>>()
+/** Who the first socket to each address said it is, until the person opens a printer anew. */
+const firstSaid = new Map<string, { id: string, generation: number }>()
+
+/** The id this page's own socket named at `apiUrl`: the page's printer, where Control knows no id of its own. */
+function knownAt (apiUrl: string): string | undefined {
+  const known = firstSaid.get(apiUrl)
+  return known && known.generation === currentPrinterGeneration() ? known.id : undefined
+}
+
+/** The socket opened or closed: what it said before no longer counts. */
+export function forgetSocket () {
+  const connection = Vue.$socket?.connection
+  if (!connection) return
+  socketSaid.delete(connection)
+  socketAsking.delete(connection)
+  // An answer it gave before this is not explained by what it says after.
+  for (const press of live) press.heard(connection, null)
+}
+
+/**
+ * Asks the open socket who it is, once it is signed in. A question it refuses, or a printer that cannot say, leaves it
+ * unproven, and it is asked again when a stop needs it.
+ */
+export function askWhoTheSocketIs (apiUrl = ''): Promise<Said | undefined> {
+  const connection = Vue.$socket?.connection
+  if (!connection) return Promise.resolve(undefined)
+  const open = socketAsking.get(connection)
+  if (open) return open
+  // From here only the answer to this question counts, not what it said before.
+  socketSaid.delete(connection)
+  const asking: Promise<Said | undefined> = new Promise(resolve => resolve(SocketActions.serverMuonIdentity())).then(answer => {
+    const identity = answer as { endpoint_id?: unknown, display?: unknown, name?: unknown } | undefined
+    const id = typeof identity?.endpoint_id === 'string' ? identity.endpoint_id.trim().toLowerCase() : ''
+    // Opened again meanwhile: this answer is the old one's.
+    if (!id || socketAsking.get(connection) !== asking) return undefined
+    const name = [identity?.display, identity?.name].find((n): n is string => typeof n === 'string' && n.trim() !== '')
+    const said = { id, name: name?.trim() ?? '' }
+    socketSaid.set(connection, said)
+    // It has named itself at that address.
+    if (apiUrl && !isTransportApiUrl(apiUrl)) noteSeen(id, apiUrl)
+    if (apiUrl && !knownAt(apiUrl)) firstSaid.set(apiUrl, { id, generation: currentPrinterGeneration() })
+    for (const press of [...live]) press.heard(connection, said)
+    return said
+  }).catch((): undefined => undefined)
+  socketAsking.set(connection, asking)
+  asking.then(() => { if (socketAsking.get(connection) === asking) socketAsking.delete(connection) })
+  return asking
+}
 
 export type StopOutcome = 'stopped' | 'failed'
 
@@ -157,6 +212,8 @@ interface Press {
   target: StopTarget;
   /** The printer has stopped, by this press or another one: nothing more of this one is sent. */
   stopped: (overMuon3dSocket?: boolean) => void;
+  /** A socket said who it is, or (null) was opened again: what became of the stop it had answered before. */
+  heard: (connection: object, said: Said | null) => void;
 }
 
 const live = new Set<Press>()
@@ -179,14 +236,6 @@ export function openPrinter (store: StoreLike): StopTarget | null {
   return page === undefined ? connectedPrinter(store) : page
 }
 
-function hostOf (address: string): string {
-  try {
-    return new URL(address).host
-  } catch {
-    return address
-  }
-}
-
 export function stopName (name: string | null | undefined): string {
   return shownPrinterName(name ?? '') || 'the printer'
 }
@@ -197,7 +246,10 @@ function samePrinter (a: StopTarget, b: StopTarget): boolean {
   return !!a.apiUrl && a.apiUrl === b.apiUrl && !isTransportApiUrl(a.apiUrl)
 }
 
-function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, other: string | null = null, why: StopFailure | null = null, trying = false) {
+const hostOf = (address: string) => address.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+
+function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, other: string | null = null, why: StopFailure | null = null, trying = false, sentTo = '') {
+  stopState.sentTo = sentTo
   stopState.phase = phase
   stopState.printerName = target.name
   stopState.otherPrinter = other
@@ -206,8 +258,7 @@ function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, othe
 }
 
 /** Sends the stop to `target` now. Resolves once it is confirmed, or once the person has been told it failed. */
-export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
-  const target = pressed
+export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
   if (!target) {
     // A stop still under way keeps the notice: what became of it matters more.
     if (!live.size) {
@@ -225,7 +276,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     /** The printer answered some way, and did not stop. */
     let answered = false
     /** Each try: where it goes (undefined for a way by the printer's own key), and what became of what it sent. */
-    const tries: Array<{ address?: string, left?: boolean, refused?: boolean, unanswered?: boolean, unsure?: boolean, came?: boolean }> = []
+    const tries: Array<{ address?: string, left?: boolean, refused?: boolean, unanswered?: boolean, came?: boolean }> = []
     /** The connection that last took the stop, when, and whether it has answered. */
     let carrier: unknown = null
     let carriedAt = 0
@@ -234,13 +285,23 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     let socketStopped = false
     /** The socket the stop went on is Muon3D's. */
     let carrierManaged = false
+    /** An address that took the stop and is not known to be this printer's. */
+    let unproven = ''
+    /** The addresses that were asked, and nobody could say in time which printer is there. */
+    const doubted = new Set<string>()
+    /** The sockets that answered before they had said who they are: the address, and the id that would confirm it. */
+    const owed = new Map<object, { address: string, meant: string }>()
+    /** The address whose socket said it is another printer. */
+    let namedOther = ''
+    /** The address the notice names: the one whose socket said another printer, or the one not known to be this one. */
+    const sentTo = () => hostOf(other ? namedOther : unproven)
     /** The addresses where another printer answered, and who took the stop there. */
     const elsewhere = new Set<string>()
     let other: string | null = null
-    /** An answer came from an address and who gave it is being asked: nothing more is sent until that is known. */
-    let settling: Promise<unknown> | null = null
+    /** An answer came and who gave it is being asked, for at most WHO_LIMIT_MS: nothing more is sent until that is known. */
+    const questions = new Set<Promise<unknown>>()
     const holdUntil = Date.now() + HOLD_MS
-    const held = () => !!settling && Date.now() < holdUntil
+    const holding = () => questions.size > 0 && !other && Date.now() < holdUntil
 
     const end = () => {
       if (over) return
@@ -276,8 +337,14 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           if (samePrinter(marked, target)) markStopped(key)
         }
         end()
-        if (shown === press) show('stopped', press.target, other)
+        if (shown === press) show('stopped', press.target, other, null, false, sentTo())
         resolve('stopped')
+      },
+      heard: (connection, said) => {
+        const answer = owed.get(connection)
+        if (!answer) return
+        owed.delete(connection)
+        if (said) namedBySocket(said, answer.address, answer.address, answer.meant)
       }
     }
 
@@ -295,25 +362,25 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const whoIsAt = (address: string) => {
       const sharing = asked.get(address)
       if (sharing) return sharing
-      const id = target.id || target.lateId?.() || null
-      // With no id, an address is another printer's only where the page knew who was there and it now names itself
-      // differently. The stop has gone out by then; it is not sent again, and not confirmed.
-      const known = id ? null : knownThere(address)
+      const expected = target.id || target.lateId?.() || knownAt(address)
+      // With no id from anywhere, an address is another printer's only where the page knew who was there and it now
+      // names itself differently. The stop has gone out by then; it is not sent again, and not confirmed.
+      const known = expected ? null : knownThere(address)
       const unknown = { who: 'unknown' as const }
-      const answer = !routes || !(id || known)
+      const answer: ReturnType<StopRoutes['whoIsAt']> = !routes || !(expected || known)
         ? Promise.resolve(unknown)
-        : id
-          ? routes.whoIsAt(address, id)
+        : expected
+          ? routes.whoIsAt(address, expected)
           : routes.whoIsAt(address, known!).then(found => found.who === 'other' ? found : unknown)
       asked.set(address, answer)
       answer.then(found => {
         if (found.who === 'other') {
-          // With no id the address is the only way there is: marked only once a stop has gone there.
+          // With no id of Control's own it is the only way there is: marked only once a stop has gone there.
           if (target.id || tries.some(t => t.left && t.address === address)) elsewhere.add(address)
           noteAnotherThere(address)
           return reword()
         }
-        if (found.who === 'this') noteSeen(id, address)
+        if (found.who === 'this' && expected) noteSeen(expected, address)
         const forget = () => { if (asked.get(address) === answer) asked.delete(address) }
         if (found.who === 'unknown') forget()
         else setTimeout(forget, WHO_STANDS_MS)
@@ -321,66 +388,95 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       return answer
     }
 
-    /** It says it stopped, and nothing shows it is the printer meant: said so, and the other ways go on. */
-    const unsure = (address: string) => {
-      for (const attempt of tries) if (attempt.address === address) attempt.unsure = true
-      stopState.sentTo = hostOf(address)
-      if (!done && !other && shown === press && stopState.phase !== 'idle') show('failed', press.target, null, 'unproven', !over)
+    type Who = Awaited<ReturnType<StopRoutes['whoIsAt']>>
+
+    /** Another printer took the stop at `address`: said at once, and loudly, unless the one meant has confirmed another way. */
+    const someoneElse = (address: string, name: string | null) => {
+      const meant = target.savedName ?? target.name
+      other = name && stopName(name) !== meant ? stopName(name) : 'another printer'
+      elsewhere.add(address)
+      // With no id there is no other way to it: Try again goes to its address once more.
+      if (target.id) press.target = { ...target, name: meant, moved: true }
+      if (shown === press) show(done ? 'stopped' : 'failed', press.target, other, done ? null : 'elsewhere', !over, sentTo())
       otherWays()
     }
 
-    const askingOn = new Set<string>()
-    /** Asking goes on while the press lasts: the id may still be learned, and the printer may still say who it is. */
-    const askOn = async (address: string) => {
-      if (askingOn.has(address)) return
-      askingOn.add(address)
-      const again = async (): Promise<unknown> => {
-        await new Promise(resolve => setTimeout(resolve, ASK_AGAIN_MS))
-        if (over || done) return
-        const found = await whoIsAt(address)
-        if (found.who === 'this') return confirmed()
-        if (found.who === 'other') return took(address)
-        return again()
-      }
-      await again()
+    /** The socket that answered has said who it is. */
+    const namedBySocket = (said: Said, address: string | undefined, apiUrl: string, meant: string) => {
+      if (said.id === meant) return confirmed()
+      namedOther = address ?? 'The open connection'
+      someoneElse(address ?? apiUrl, said.name)
     }
 
     /**
-     * The answer of the living connection is this printer's only if that connection said exactly this id after it opened.
-     * With no id there is nothing else to go by than its own answer.
+     * Not confirmed: said, unless the open socket may still confirm it in a moment (it has yet to answer, or to say who it
+     * is). The notice at FAIL_AFTER_MS does not wait for that.
      */
-    const bySocket = (connection: object | null, address: string) => !!connection && connection === Vue.$socket?.connection &&
-      // With no id, an address where another printer has named itself is not taken at its own word. It is still sent.
-      (target.id ? isProven(connection, target.id) : !anotherNamedThere(address))
+    const sayUnproven = () => {
+      const socketMay = questions.size || (carrier && !carrierDone && carrier === Vue.$socket?.connection)
+      if (!doubted.has(unproven) || elsewhere.has(unproven) || done || other || shown !== press || stopState.phase === 'idle') return
+      if (socketMay && stopState.phase === 'sending') return
+      show('failed', press.target, null, 'unproven', !over, sentTo())
+    }
+
+    /** What an answer from an address comes to, once it is known, or not, who gave it. */
+    const judge = (address: string, found: Who) => {
+      if (found.who === 'other') return someoneElse(address, found.name)
+      if (done) return
+      if (found.who === 'this') return confirmed()
+      // Not confirmed: the other ways go on, and it is said unless something confirms it in this press.
+      doubted.add(address)
+      otherWays()
+      sayUnproven()
+    }
 
     /** A printer answered that it stopped. Over a way that goes by address, first: which printer? */
-    const took = async (address: string | undefined, socketOf: object | null = null) => {
+    const took = async (address: string | undefined): Promise<void> => {
       if (!address) return confirmed()
-      const asking = whoIsAt(address)
-      settling = asking
-      const found = await asking
-      if (settling === asking) settling = null
-      if (found.who === 'this') return confirmed()
-      if (found.who === 'unknown' && bySocket(socketOf, address)) return confirmed()
-      if (found.who === 'unknown') {
-        unsure(address)
-        return askOn(address)
-      }
-      const meant = target.savedName ?? target.name
-      other = found.name && stopName(found.name) !== meant ? stopName(found.name) : 'another printer'
-      // With no id there is no other way to it: Try again goes to its address once more.
-      if (target.id) press.target = { ...target, name: meant, moved: true }
-      // Said at once, and loudly, unless the one that was meant has confirmed another way: it may still be running.
-      if (shown === press) show(done ? 'stopped' : 'failed', press.target, other, done ? null : 'elsewhere', !over)
+      unproven = address
+      const question = whoIsAt(address)
+      // An address that could not be told once holds the other ways up no more.
+      if (!doubted.has(address)) questions.add(question)
+      reword()
+      const found = await question
+      questions.delete(question)
+      judge(address, found)
+    }
+
+    /**
+     * The socket answered before it had said who it is: its word, or the address's, whichever comes first, within one
+     * limit. Its own word still counts after that, for as long as the press is under way (`heard`).
+     */
+    const tookOnSocket = (connection: object, address: string, meant: string) => {
+      unproven = address
+      owed.set(connection, { address, meant })
+      // Before the question of who answered: the other ways do not wait for it.
       otherWays()
+      const question = new Promise<Who | null>(resolve => {
+        const unknown = { who: 'unknown' as const }
+        let left = 2
+        const silent = () => { if (!--left) resolve(unknown) }
+        setTimeout(resolve, WHO_LIMIT_MS, unknown)
+        whoIsAt(address).then(found => { if (found.who === 'unknown') silent(); else resolve(found) }, silent)
+        const asking: Promise<Said | undefined> = connection === Vue.$socket?.connection ? askWhoTheSocketIs(address) : Promise.resolve(undefined)
+        asking.then(said => {
+          if (!said) return silent()
+          press.heard(connection, said)
+          resolve(null)
+        })
+      })
+      questions.add(question)
+      reword()
+      question.then(found => {
+        questions.delete(question)
+        if (found) judge(address, found)
+      })
     }
 
     /** Whether Control's own socket is this printer's. It may have moved to another one while the question was open. */
     const connected = () => {
       const now = target.store && connectedPrinter(target.store)
       if (!now || !(samePrinter(now, target) || (target.openAddress && now.apiUrl === target.apiUrl))) return null
-      // A live connection proven for this printer is it, whatever was once seen at its address.
-      if (isProven(Vue.$socket?.connection, target.id)) return now
       return elsewhere.has(now.apiUrl) || (target.moved && now.apiUrl === target.apiUrl) ? null : now
     }
 
@@ -388,8 +484,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const sends = () => tries.filter(t => t.left && !(t.address && elsewhere.has(t.address)))
     /** "Did not take the stop" only when the printer refused it and nothing else that left is still in doubt. */
     const verdict = (): StopFailure => {
+      if (unproven && !elsewhere.has(unproven)) return 'unproven'
       const out = sends()
-      if (tries.some(t => t.unsure && !(t.address && elsewhere.has(t.address)))) return 'unproven'
       if (answered && !out.some(t => !t.refused || t.unanswered)) return 'refused'
       // Never "did not reach" once an answer has come back from where this printer may be.
       const came = tries.some(t => t.came && !(t.address && elsewhere.has(t.address)))
@@ -397,7 +493,9 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     }
     /** A send, an answer, or news of who is at an address, can change what the notice says. */
     const reword = () => {
-      if (shown === press && stopState.phase === 'failed' && stopState.why !== 'elsewhere') stopState.why = verdict()
+      if (shown !== press || stopState.phase !== 'failed' || stopState.why === 'elsewhere') return
+      stopState.why = verdict()
+      stopState.sentTo = sentTo()
     }
     const noteSent = (attempt: typeof tries[number]) => {
       attempt.left = true
@@ -410,7 +508,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       answered = true
       attempt.refused = true
       if (done || other || shown !== press || stopState.phase === 'idle') return
-      if (verdict() === 'refused') show('failed', press.target, null, 'refused', !over)
+      if (verdict() === 'refused') show('failed', press.target, null, 'refused', !over, sentTo())
       else reword()
     }
 
@@ -431,14 +529,24 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       }
       Promise.resolve(SocketActions.printerEmergencyStop()).then(answer => {
         if (carrier === connection) carrierDone = true
-        if (answer === undefined) return otherWays()
-        socketStopped = !address
-        if (address && connection && isProven(connection, target.id)) return confirmed()
+        if (answer === undefined) {
+          otherWays()
+          return sayUnproven()
+        }
+        // What the socket that answered has said it is, since it opened.
+        const said = connection ? socketSaid.get(connection) : undefined
         Object.assign(attempt, { came: true })
-        took(address, connection)
+        const meant = (target.id || target.lateId?.())?.toLowerCase() ?? knownAt(apiUrl)
+        if (said && meant && said.id !== meant) return namedBySocket(said, address, apiUrl, meant)
+        // A managed connection reaches the printer by its own key. Where nothing names a printer, its answer is the proof.
+        if (!address || said || !meant) {
+          socketStopped = !address
+          return confirmed()
+        }
+        tookOnSocket(connection ?? {}, address, meant)
       }, error => {
         // A refusal is an answer; anything else leaves this send in doubt.
-        if (requestRefused(error)) Object.assign(attempt, { refused: true, came: true })
+        if (requestRefused(error)) Object.assign(attempt, { refused: true })
         reword()
         otherWays()
       })
@@ -459,20 +567,29 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           sent: () => noteSent(attempt),
           refused: () => noteRefused(attempt),
           unanswered: () => { attempt.unanswered = true; reword() },
-          unsure: at => { attempt.unsure = true; unsure(at) }
+          unsure: at => {
+            unproven = at
+            judge(at, { who: 'unknown' })
+          }
         }).catch((): StopAnswer => 'lost')
         if (way.address) whoIsAt(way.address)
         const answer = await sending
         if (answer !== 'lost') attempt.came = true
-        if (answer === 'stopped') return took(way.address)
+        if (answer === 'stopped') {
+          await took(way.address)
+          // Not known who took it: asked, and sent, again, so that proof can still come in this press.
+          if (done || over || !way.address || elsewhere.has(way.address)) return
+        }
         // Its answer to this caller: asking the same way again does not change it.
         if (answer === 'refused') {
           // Another printer at that address refusing says nothing about this one.
           if (!way.address || (await whoIsAt(way.address)).who !== 'other') noteRefused(attempt)
           return
         }
+        // It answered, so nobody may say that nothing got there.
+        if (answer === 'error' && !attempt.left) noteSent(attempt)
         await new Promise(resolve => setTimeout(resolve, wait))
-        if (held()) await Promise.race([settling, new Promise(resolve => setTimeout(resolve, holdUntil - Date.now()))])
+        while (holding() && live.has(press)) await Promise.race([...questions, new Promise(resolve => setTimeout(resolve, holdUntil - Date.now()))])
         wait = Math.min(MAX_RETRY_MS, wait * 2)
       }
     }
@@ -488,7 +605,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const fail = (trying: boolean) => {
       // Read and put away already: giving up on it is no news.
       if (shown !== press || stopState.phase === 'idle' || (!trying && stopState.phase !== 'failed')) return
-      show('failed', press.target, other, other ? 'elsewhere' : verdict(), trying)
+      show('failed', press.target, other, other ? 'elsewhere' : verdict(), trying, sentTo())
     }
 
     live.add(press)
@@ -499,7 +616,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     // The socket came back while the press was waiting: it goes there too, once a connection.
     const look = setInterval(() => {
       const connection = Vue.$socket?.connection
-      if (held() || !connection || connection === carrier || connection.readyState !== PRINTER_SOCKET_OPEN) return
+      if (holding() || !connection || connection === carrier || connection.readyState !== PRINTER_SOCKET_OPEN) return
       const now = connected()
       if (now) overSocket(now.apiUrl)
     }, SOCKET_LOOK_MS)
