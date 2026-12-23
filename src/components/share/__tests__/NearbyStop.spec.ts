@@ -14,8 +14,11 @@ const way = vi.fn()
 const ways = vi.fn()
 
 const LAN = 'http://newt.local'
+/** The three-dot menu as one button: what it does with a press is the browser specs' (KAN-13126). */
+const StopMenu = { template: '<button type="button" data-tid="nearby-stop-button" @click="$emit(\'stop\')" />' }
 const render = (apiUrl = LAN) => mount(NearbyStop, {
   propsData: { apiUrl, printerId: 'newt' },
+  stubs: { StopMenu },
   mocks: {
     $confirm: vi.fn().mockResolvedValue(false),
     $store: { getters: {}, state: { config: { apiUrl: 'http://walnut.local', uiSettings: { general: { confirmOnEstop: true } } } } }
