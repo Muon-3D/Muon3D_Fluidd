@@ -978,6 +978,7 @@
 import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import MuonGatesMixin from '@/mixins/muon-gates'
+import RouteLiveMixin, { NOT_CONNECTED } from '@/mixins/route-live'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import ApiKeyDialog from '@/components/settings/auth/ApiKeyDialog.vue'
@@ -1048,7 +1049,7 @@ const PRESET_WORDS: Record<string, string> = { relaxed: 'Relaxed', standard: 'St
  * the printer's or the console's own call, which refuses what it must.
  */
 @Component({ components: { M3Dialog, ToggleSwitch, ApiKeyDialog, AccessRequestDialog, PhotoFace, OpennessSummary } })
-export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
+export default class PeopleAccessSettings extends Mixins(MuonGatesMixin, RouteLiveMixin) {
   client = currentPrinterAccess()
   state: AccessState | null = null
   capabilities: Record<string, Capability> = {}
@@ -1276,7 +1277,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
 
   /** How this browser reached the printer, as the rest of Control words it. */
   get routeText (): string {
-    return this.remote ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
+    return this.shownRoute(this.remote ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel(), this.remote)
   }
 
   /** A local connection wears the LAN glyph; Wi-Fi only through the printer's own hotspot (KAN-9221). */
@@ -1286,7 +1287,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
   }
 
   get routeIconDim (): boolean {
-    return this.remote && this.routeText === 'Not connected'
+    return this.routeText === NOT_CONNECTED
   }
 
   get canDoLine (): string {

@@ -606,6 +606,7 @@ import OverviewMixin from '@/mixins/overview'
 import { entryAt } from '@/store/config/entry-at'
 import ServicesMixin from '@/mixins/services'
 import BrowserMixin from '@/mixins/browser'
+import RouteLiveMixin from '@/mixins/route-live'
 import { SocketActions } from '@/api/socketActions'
 import type { Device } from '@/store/power/types'
 import type { MCU, Heater } from '@/store/printer/types'
@@ -651,7 +652,7 @@ type Points = Array<Record<string, unknown> & { date: Date }>
  * Reboot and Shut down are red pills at the top and each asks to confirm.
  */
 @Component({ components: { ToggleSwitch, TonePill, PeripheralsDialog, RolloverLogsDialog, McuInformationDialog } })
-export default class System extends Mixins(OverviewMixin, ServicesMixin, BrowserMixin) {
+export default class System extends Mixins(OverviewMixin, ServicesMixin, BrowserMixin, RouteLiveMixin) {
   devicesOpen = false
   rolloverOpen = false
   mcuOpen: MCU | null = null
@@ -958,7 +959,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const currentInstance = entryAt(instances, apiUrl)
     const savedMdns = currentInstance?.mdnsHost
     const mdnsHost = savedMdns || (hostname && !hostname.includes(':') ? (hostname.includes('.') ? hostname : `${hostname}.local`) : '')
-    const route = this.away ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
+    const route = this.shownRoute(this.away ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel(), this.away)
     // The printer's own endpoint id, from its saved instance (over a remote
     // route, the cloud printer being visited). Not cloudState.endpointId:
     // that is this browser's endpoint, not the printer's.

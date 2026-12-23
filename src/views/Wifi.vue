@@ -45,6 +45,7 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import BrowserMixin from '@/mixins/browser'
+import RouteLiveMixin from '@/mixins/route-live'
 import WifiManagerCard from '@/components/widgets/wifi/WifiManagerCard.vue'
 import HotspotManagerCard from '@/components/widgets/wifi/HotspotManagerCard.vue'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
@@ -64,14 +65,14 @@ import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
  * rules changes out.
  */
 @Component({ components: { WifiManagerCard, HotspotManagerCard, FrameIcon, RouteButtons } })
-export default class Wifi extends Mixins(BrowserMixin) {
+export default class Wifi extends Mixins(BrowserMixin, RouteLiveMixin) {
   /** Display only, from the connection state Control already has: how this browser reaches the printer. */
   get remote (): boolean {
     return !!cloudState.activePrinterId && isManagedApiUrl(this.$store.state.config.apiUrl as string | null)
   }
 
   get routeText (): string {
-    return this.remote ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
+    return this.shownRoute(this.remote ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel(), this.remote)
   }
 
   /** A local connection wears the LAN glyph; Wi-Fi only through the printer's own hotspot (KAN-9221). */
