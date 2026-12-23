@@ -3,7 +3,7 @@
  * these tests stand a fake session where the wasm's would be and check what this layer owns: which address is used,
  * that requests, upload progress and websocket messages pass through both ways, and when a session ends.
  */
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebTransportPrinterTransport } from '../webTransport'
 import type { ManagedIrohRelay, PrinterSocket } from '../types'
 import { wtUrl } from '@/services/muon-cloud/wt'
@@ -109,7 +109,7 @@ describe('carrying requests', () => {
     const response = await t.fetch('/server/files/upload', init, progress)
     expect(response.status).toBe(201)
     expect(progress.mock.calls).toEqual([[0, 4], [4, 4]])
-    expect(relay.fetch).toHaveBeenLastCalledWith('/server/files/upload', init, progress)
+    expect(relay.fetch).toHaveBeenLastCalledWith('/server/files/upload', init, expect.any(Function))
   })
 
   it('carries websocket messages both ways', async () => {
@@ -237,5 +237,49 @@ describe('close', () => {
     expect(relay.close).toHaveBeenCalledTimes(1)
     await expect(t.openWebSocket('/websocket')).rejects.toThrow('closed')
     expect(dial).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a printer that stops answering (KAN-12810)', () => {
+  const opened = async (fetch: (path: string) => Promise<Response>) => {
+    vi.useFakeTimers()
+    let gone = false
+    const relay = fakeRelay({ fetch: vi.fn(async (path: string) => (gone ? fetch(path) : new Response('{}'))) })
+    const t = await connect(async () => relay)
+    const socket = await t.openWebSocket('/websocket') as FakeSocket
+    const closed = vi.fn()
+    socket.addEventListener('close', closed)
+    gone = true
+    return { t, relay, socket, closed }
+  }
+  const never = () => new Promise<Response>(() => {})
+  afterEach(() => { vi.useRealTimers() })
+
+  it('is given up within 6 s of silence', async () => {
+    const { relay, closed } = await opened(never)
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(closed).toHaveBeenCalled()
+    expect(relay.close).toHaveBeenCalled()
+  })
+
+  it('is left alone while it talks, and while it answers a question', async () => {
+    const talking = await opened(never)
+    for (let i = 0; i < 10; i++) {
+      await vi.advanceTimersByTimeAsync(1_000)
+      talking.socket.emit('message', { data: '{}' })
+    }
+    expect(talking.closed).not.toHaveBeenCalled()
+    talking.t.close()
+    vi.useRealTimers()
+    const quiet = await opened(async () => new Response('{}', { status: 403 }))
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(quiet.closed).not.toHaveBeenCalled()
+  })
+
+  it('is not taken down under an emergency stop on its way', async () => {
+    const { t, closed } = await opened(never)
+    t.fetch('/printer/emergency_stop', { method: 'POST' }).catch(() => {})
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(closed).not.toHaveBeenCalled()
   })
 })

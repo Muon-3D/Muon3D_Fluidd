@@ -24,7 +24,8 @@ import {
   instanceForHost,
   isOwnHotspot,
   lanAddresses,
-  refreshKnownPrinters
+  refreshKnownPrinters,
+  localNetworkPermission
 } from '@/services/muon-cloud/discovery'
 import {
   hostOf,
@@ -1103,6 +1104,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (secureName || wtTargetById(id)) {
         await this.run(e.key, async () => {
           const generation = currentOpenGeneration()
+          // KAN-12812: Chrome's question is explained before the dial raises it.
+          if ((await localNetworkPermission()) === 'prompt') {
+            this.notice = LNA_PREPROMPT
+            await new Promise(resolve => setTimeout(resolve, 0))
+          }
           result = await connectInPlace({ name: secureName, temporary: e.section === 'found', label: e.name, endpointId: e.endpointId, printerId: id, headStart: true, isCurrent: () => generation === currentOpenGeneration() })
             .catch((error: unknown): InPlaceResult => refusedHere(e, error, picked))
           if (!result.ok && result.why === 'stale') wentStale = true
@@ -1112,6 +1118,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           }
           return result.ok
         }, false, 'lan', id)
+        if (this.notice === LNA_PREPROMPT) this.notice = null
         if (wentStale) return
         if (this.refusedKey === e.key) return false
         const answer = result as InPlaceResult

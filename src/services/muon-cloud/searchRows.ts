@@ -88,7 +88,7 @@ function nearbyNote (p: NearbyPrinter, what: string | null): string {
 }
 
 export function searchRows (sources: SearchSources): SearchRow[] {
-  const { found, cloud, nearby, account, email } = sources
+  const { found, cloud, nearby, account } = sources
   const isMine = (id: string) => account.some(p => p.id === id)
   const rows: SearchRow[] = []
 
@@ -99,7 +99,8 @@ export function searchRows (sources: SearchSources): SearchRow[] {
       continue
     }
     const linked = l.link.phase === 'linked'
-    const mine = linked && !!l.link.account && l.link.account === email
+    // KAN-12833: by the printer's id in the account's own list. Its owner's email is hidden from the network.
+    const mine = linked && !!l.endpointId && isMine(l.endpointId)
     const { canShow, note } = lanLinkAvailability(l.link)
     rows.push({
       key: l.host,

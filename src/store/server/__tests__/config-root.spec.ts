@@ -25,7 +25,8 @@ const info = (registered: string[], klippyState = 'ready') => ({
 const context = (klippyRetries = 0) => ({
   commit: vi.fn(),
   dispatch: vi.fn(),
-  state: { klippy_retries: klippyRetries }
+  state: { klippy_retries: klippyRetries },
+  rootState: { config: { apiUrl: '' } }
 })
 
 beforeEach(() => {
@@ -56,5 +57,15 @@ describe('listing the config root', () => {
     await call(actions.onServerInfo, context(3), info(['config', 'gcodes'], 'startup'))
 
     expect(socket.serverFilesListRoot).not.toHaveBeenCalled()
+  })
+})
+
+describe('server.config over WebTransport (KAN-12816)', () => {
+  const over = (components: string[]) => call(actions.onServerInfo, { ...context(), rootState: { config: { apiUrl: 'https://muon-wt.invalid' } } }, { ...info([]), components })
+  it('is asked only where Spoolman is installed', async () => {
+    await over(['file_manager'])
+    expect(socket.serverConfig).not.toHaveBeenCalled()
+    await over(['spoolman'])
+    expect(socket.serverConfig).toHaveBeenCalled()
   })
 })
