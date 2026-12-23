@@ -22,7 +22,7 @@ export const PRESENCE_PATH = '/server/aux/update/presence'
 
 export const AUTO_ON_TEXT = 'Automatic updates: On. New versions download in the background and install the next time the printer restarts.'
 export const AUTO_OFF_TEXT = 'Automatic updates: Off. New versions still download in the background. Install them here when you choose.'
-export const STAGED_TEXT = 'Update ready, installs on next restart'
+export const STAGED_TEXT = 'Installed in the background, applies on restart'
 export const KNOB_TEXT = 'Press the knob on the printer to confirm'
 
 /** What the printer reports beyond /update/status's long-standing fields. */
