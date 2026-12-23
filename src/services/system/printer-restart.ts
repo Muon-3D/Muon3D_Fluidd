@@ -153,8 +153,13 @@ export const RESTART_WORDS = {
   goingOffLine: 'It stays off until somebody switches it off and on at the printer.',
   notOff: 'Not switched off',
   notOffLine: 'It is still on and works as before. Try again, or switch it off at the printer.',
-  wayChanged: 'The connection to the printer changed while it cooled. Try again.',
-  otherPrinter: 'Not sent. The selected printer changed. Try again.',
+  wayChanged: (name: string) => `The connection to ${name} changed while it cooled, so nothing was sent. Try again.`,
+  unreachable: (name: string) => `Control can't reach ${name}, so nothing was sent. Try again when it answers.`,
+  notSent: (asked: string, now: string) => asked === now
+    ? `The connection to ${asked} changed, so nothing was sent. Try again.`
+    : `You switched to ${now}, so nothing was sent to ${asked}.`,
+  sentOff: 'Shut down sent',
+  sentOffLine: (name: string) => `Control can't confirm that ${name} is off. Look at the printer.`,
   notStarted: "The printer didn't restart",
   notStartedLine: 'It is still on and works as before. Try again, or switch it off and on at the printer.',
   notBack: 'Not back yet',

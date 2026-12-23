@@ -89,7 +89,7 @@ describe('the printer that was asked about', () => {
       expect(ctx.hostReboot).not.toHaveBeenCalled()
       expect(ctx.hostShutdown).not.toHaveBeenCalled()
       expect(ctx.runs).toEqual({})
-      expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: RESTART_WORDS.otherPrinter }))
+      expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: RESTART_WORDS.notSent('Walnut', 'Walnut') }))
       said.mockRestore()
     }
   })
@@ -140,6 +140,43 @@ describe('the printer that was asked about', () => {
     ctx.socketConnected = true
     await wait(1000)
     expect(ctx.runs.computer).toMatchObject({ phase: 'back', title: 'Back' })
+  })
+})
+
+describe('the wait for a hot hot end stays with its printer', () => {
+  async function cooling () {
+    const ctx = page()
+    ctx.hotendTemp = 200
+    await ctx.shutDown()
+    expect(ctx.runs.shutdown.phase).toBe('cooling')
+    return ctx
+  }
+
+  it('names both printers when another one is opened', async () => {
+    const said = vi.spyOn(EventBus.bus, '$emit')
+    const ctx = await cooling()
+    ctx.printerName = 'Maple'
+    openBoxwood(ctx)
+    expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: 'You switched to Maple, so nothing was sent to Walnut.' }))
+  })
+
+  it('ends with a sentence, and sends nothing, when the printer can\'t be reached', async () => {
+    const ctx = await cooling()
+    ctx.socketConnected = false
+    // Its temperature is gone with it, which must not read as cool.
+    ctx.hotendTemp = null
+    await wait(60_000)
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    expect(ctx.runs.shutdown.line).toBe(RESTART_WORDS.unreachable('Walnut'))
+  })
+
+  it('"Shut down now" goes to no other printer', async () => {
+    const ctx = await cooling()
+    ctx.target = 'boxwood over http'
+    await ctx.shutdownNow()
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    expect(ctx.runs.shutdown.line).toBe(RESTART_WORDS.wayChanged('Walnut'))
   })
 })
 
@@ -245,5 +282,12 @@ describe('Shut down', () => {
     await ctx.shutDown()
     expect(ctx.hostShutdown).toHaveBeenCalledTimes(1)
     expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+  })
+
+  it('that an older printer gives no answer to is said to be sent, never off', async () => {
+    const ctx = page({ checksItself: false })
+    await ctx.shutDown()
+    expect(ctx.runs.shutdown).toMatchObject({ title: 'Shut down sent', line: "Control can't confirm that Walnut is off. Look at the printer." })
+    expect(hostPower.offAt).toBeNull()
   })
 })

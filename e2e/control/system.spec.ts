@@ -349,7 +349,7 @@ test.describe('System', () => {
     await expect.poll(() => sent(printer)).toEqual(['printer.restart'])
   })
 
-  test('Shut down asks with the hotend\'s temperature, then the page says Off, not Disconnected', async ({ page, open }) => {
+  test('Shut down asks with the hotend\'s temperature, then the page says it was sent, not that it is off', async ({ page, open }) => {
     const printer = await system(page, { extruder: { temperature: 34, target: 0 } })
     await open('/system')
     await page.getByTestId('system-shutdown').click()
@@ -358,9 +358,10 @@ test.describe('System', () => {
     expect(sent(printer)).toEqual([])
     await ok(page)
     await expect.poll(() => sent(printer)).toEqual(['machine.shutdown'])
+    // This older printer gives no answer, so the page doesn't claim it is off.
+    await expect(page.getByTestId('system-run-shutdown')).toContainText('Shut down sent')
     await printer.offline()
-    await expect(page.getByTestId('system-off')).toContainText('is off')
-    await expect(page.getByTestId('system-page')).not.toContainText('Disconnected')
+    await expect(page.getByTestId('system-off')).toHaveCount(0)
   })
 
   test('Shut down with a hot hotend waits for the fan to cool it below 50 °C, then powers off', async ({ page, open }) => {

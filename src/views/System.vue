@@ -756,6 +756,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   onOpenPrinter (slug: string | null) {
     if (!slug) return
     if (!this.stillOpen(this.shownFor)) {
+      if (this.coolingFor && this.timers.shutdown) this.warn(RESTART_WORDS.notSent(this.coolingFor.name, this.printerName))
+      this.coolingFor = null
       Object.keys(this.timers).forEach(key => this.untrack(key))
       this.runs = {}
     }
@@ -770,10 +772,24 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** A yes counts only for the printer that was asked about: another one may have been opened under the question. */
   async ask (text: string, title: string, button: string, danger = true, cancel?: string): Promise<boolean> {
     const target = this.target
+    const name = this.printerName
     if (!(await this.$confirm(text, { title, buttonTrueText: button, danger, ...(cancel ? { buttonFalseText: cancel } : {}) }))) return false
     if (target === this.target) return true
-    EventBus.bus.$emit('flashMessage', { text: RESTART_WORDS.otherPrinter, type: 'warning', open: true, timeout: 15000 })
+    this.warn(RESTART_WORDS.notSent(name, this.printerName))
     return false
+  }
+
+  warn (text: string) {
+    EventBus.bus.$emit('flashMessage', { text, type: 'warning', open: true, timeout: 15000 })
+  }
+
+  /** The printer a wait for a cooling hot end was asked for. */
+  coolingFor: { target: string, name: string } | null = null
+
+  /** Why that wait can't go on: it goes only to that printer, by that way, while it answers. Null when it can. */
+  coolingEnds (bound: { target: string, name: string }): string | null {
+    if (bound.target !== this.target) return RESTART_WORDS.wayChanged(bound.name)
+    return this.socketConnected ? null : RESTART_WORDS.unreachable(bound.name)
   }
 
   // -- restart or stop ------------------------------------------------------------
@@ -961,12 +977,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const heaters = (this.$store.getters['printer/getHeaters'] as Heater[]) ?? []
     if (heaters.some(h => (h.target ?? 0) > 0)) this.sendGcode('TURN_OFF_HEATERS')
     const startedAt = Date.now()
-    const target = this.target
+    const bound = { target: this.target, name: this.printerName }
     const cooling = () => {
-      if (target !== this.target) {
-        // It would go to whatever is open now.
+      // It would go to whatever is open now, or nowhere that can be checked.
+      const why = this.coolingEnds(bound)
+      if (why) {
+        this.coolingFor = null
         this.untrack('shutdown')
-        this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.wayChanged)
+        this.sayShutdown('failed', RESTART_WORDS.notOff, why)
         return
       }
       const now = this.hotendTemp
@@ -984,16 +1002,21 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       })
     }
     this.untrack('shutdown')
+    this.coolingFor = bound
     cooling()
     if (this.runs.shutdown) this.timers.shutdown = window.setInterval(cooling, 1000)
   }
 
   async shutdownNow () {
+    const why = this.coolingFor ? this.coolingEnds(this.coolingFor) : null
+    this.coolingFor = null
     this.untrack('shutdown')
     this.$delete(this.runs, 'shutdown')
+    if (why) return this.sayShutdown('failed', RESTART_WORDS.notOff, why)
     if (this.checksItself) return this.shutdownAsked(false)
     this.hostShutdown(error => this.onHostRefused('shutdown', error))
-    markHostOff()
+    // An older printer gives no answer to this, so it is never shown as done.
+    this.sayShutdown('failed', RESTART_WORDS.sentOff, RESTART_WORDS.sentOffLine(this.printerName))
   }
 
   sayShutdown (phase: RowRun['phase'], title: string, line: string) {
