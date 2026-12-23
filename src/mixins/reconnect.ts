@@ -79,7 +79,8 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
   }
 
   async tryNow () {
-    noteOpenStarted()
+    // The same printer again: a stop still holds the address to what was there before.
+    noteOpenStarted(true)
     // KAN-9478: a saved printer held at an old http address on the https page: its nearby secure name first.
     // Stop on success, refusal or an intervening open or removal. Falling
     // through would bump the open generation and reconnect a printer the person has left.
@@ -92,7 +93,7 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
   }
 
   async reconnect () {
-    const generation = noteOpenStarted()
+    const generation = noteOpenStarted(true)
     const printerId = cloudState.activePrinterId
     if (printerId && this.viaCloud) {
       const apiUrl = this.activeInstance?.apiUrl

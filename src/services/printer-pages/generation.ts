@@ -4,10 +4,20 @@
  * Kept apart so activate-side callers can bump it without importing the page service.
  */
 let openGeneration = 0
+/** Counts only the opens that may be of another printer: Try again on the one that is open is not one. */
+let printerGeneration = 0
 
-/** An open is starting: whatever was waiting to open a printer is stale. Returns the new generation. */
-export function noteOpenStarted (): number {
+/**
+ * An open is starting: whatever was waiting to open a printer is stale. Returns the new generation.
+ * `again`: it goes back to the printer that is open, so what that one said about itself still holds.
+ */
+export function noteOpenStarted (again = false): number {
+  if (!again) printerGeneration++
   return ++openGeneration
+}
+
+export function currentPrinterGeneration (): number {
+  return printerGeneration
 }
 
 export function currentOpenGeneration (): number {

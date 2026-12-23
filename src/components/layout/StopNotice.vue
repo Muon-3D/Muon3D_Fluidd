@@ -72,6 +72,7 @@ export default class StopNotice extends Vue {
     if (this.state.phase === 'stopped') return `Stopped ${name}`
     if (this.state.phase === 'none') return 'No printer is open'
     switch (this.state.why) {
+      case 'unproven': return `NOT confirmed: sent to ${this.state.sentTo}, which did not say ${name === 'the printer' ? 'which printer it is' : `it's ${name}`}`
       case 'elsewhere': return `NOT stopped: the stop reached a different printer, not ${name}`
       case 'refused': return `NOT stopped: ${name} did not take the stop`
       case 'unconfirmed': return `NOT confirmed: ${name} has not answered the stop`
@@ -87,7 +88,9 @@ export default class StopNotice extends Vue {
     if (this.state.phase === 'stopped') {
       return `It has to restart before it can do anything else.${Other ? ` ${Other}, now at its old address, took the stop too.` : ''}`
     }
+    if (why === 'elsewhere' && this.state.sentTo) return `${this.state.sentTo} answered as ${other}, not ${name}, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
+    if (why === 'unproven') return "Stop it on the printer's screen, or unplug it."
     // It may have arrived: what to do, nearest first.
     if (why === 'unconfirmed') return 'Treat it as still running. Look at the printer, press stop again, or unplug it.'
     return "Treat it as still running. Use the printer's own screen, or switch it off."
