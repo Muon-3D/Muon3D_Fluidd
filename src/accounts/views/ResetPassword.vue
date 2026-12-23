@@ -173,6 +173,7 @@ import CodeBoxes from '../components/CodeBoxes.vue'
 import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
 import StrengthMeter from '../components/StrengthMeter.vue'
+import { leaveDoneNotice } from '../services/notices'
 import { ApiProblem } from '../services/api'
 import {
   clearResetAddress, getResetAddress, passwordError, resetPassword, setResetAddress, tokenFromHash, verifyResetCode
@@ -307,7 +308,8 @@ export default defineComponent({
     }
 
     function signIn () {
-      vm.$router.push({ path: '/signin', query: { reset: 'done' } })
+      leaveDoneNotice('Password changed. Sign in with your new password.')
+      vm.$router.push('/signin')
     }
 
     return {

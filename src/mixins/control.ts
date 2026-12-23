@@ -96,7 +96,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   get controlLock (): string {
-    if (!this.commandControlAvailable) return 'Connect to a printer you can control first.'
+    if (!this.commandControlAvailable) return this.noControlReason
     return this.controlReady ? '' : this.notReadyReason
   }
 

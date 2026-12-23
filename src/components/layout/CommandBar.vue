@@ -484,7 +484,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     this.commandRefusal = target !== this.paletteTarget()
       ? 'Not sent. The selected printer changed. Try again.'
       : !this.inPrinter || !this.commandControlAvailable
-          ? 'Not sent. Connect to a printer you can control first.'
+          ? `Not sent. ${this.noControlReason}`
           : klipperRequired && (!this.klippyConnected || !this.klippyReady)
             ? 'Not sent. Klipper is not ready.'
             : !available()
