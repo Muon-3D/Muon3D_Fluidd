@@ -292,7 +292,7 @@ describe('a silent or locked address the printer was seen at (KAN-13215)', () =>
 
   it('gets nothing once another printer has answered there', async () => {
     noteSeen('hazel', HERE)
-    noteAnotherThere('hazel', HERE)
+    noteAnotherThere(HERE)
     m.identity.mockImplementation(silent('unknown'))
     press()
     await vi.advanceTimersByTimeAsync(10_000)

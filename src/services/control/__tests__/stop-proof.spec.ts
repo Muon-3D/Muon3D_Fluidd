@@ -1,7 +1,7 @@
 import Vue from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sendStop, stopState, useStopRoutes, type StopRoutes, type StopTarget } from '../emergency-stop'
-import { isProven, markProven, noteAnotherThere } from '../connection-proof'
+import { isProven, markProven, markReconnected, noteAnotherThere, noteSeen, seenThere, useAliases } from '../connection-proof'
 import { agreedWords } from '@/components/layout/stop-words'
 
 // KAN-13215: "stopped" is said only of a printer shown to be the one meant.
@@ -117,10 +117,49 @@ describe('pressed before the id is known', () => {
 
   it('nothing goes to an address where another printer has named itself', async () => {
     vi.useFakeTimers()
-    noteAnotherThere('oak', HERE)
+    noteAnotherThere(HERE)
     const outcome = sendStop(target({ id: null }))
     await vi.advanceTimersByTimeAsync(10_000)
     expect(sent).not.toHaveBeenCalled()
     await outcome
+  })
+})
+
+describe('the answer of the connection itself', () => {
+  const press = (id: string | null, reconnected: boolean) => {
+    who = 'unknown'
+    const connection = { readyState: 1 }
+    ;(Vue as any).$socket = { connection, retryNow: vi.fn() }
+    if (reconnected) markReconnected(connection)
+    socket.stop.mockResolvedValue('ok')
+    return sendStop(target({ id, store: { state: { config: { apiUrl: HERE } }, getters: {} } }))
+  }
+
+  it.each([['the first connection', 'hazel', false], ['no id to hold it to', '', true]])('counts: %s', async (_case, id, reconnected) => {
+    await expect(press(id, reconnected)).resolves.toBe('stopped')
+  })
+
+  it('does not count on a connection opened again where nothing says who is there', async () => {
+    vi.useFakeTimers()
+    const outcome = press('hazel', true)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(stopState.why).toBe('unsure')
+    await vi.advanceTimersByTimeAsync(10_000)
+    await outcome
+  })
+})
+
+describe('one machine, by name and by number', () => {
+  const BY_NUMBER = 'http://192.168.1.20'
+  afterEach(() => useAliases(() => []))
+
+  it('is the same address, and only its last printer counts there', () => {
+    useAliases(a => a === HERE ? [BY_NUMBER] : [])
+    noteSeen('hazel', HERE)
+    expect(seenThere('hazel', BY_NUMBER)).toBe(true)
+    noteSeen('oak', HERE)
+    expect(seenThere('hazel', HERE)).toBe(false)
+    noteAnotherThere(HERE)
+    expect(seenThere('oak', BY_NUMBER)).toBe(false)
   })
 })

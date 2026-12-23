@@ -249,7 +249,7 @@ function startApp () {
             markProven(connection, open.endpointId)
             noteSeen(open.endpointId, open.apiUrl)
           }
-          if (who === 'different') noteAnotherThere(open.endpointId, open.apiUrl)
+          if (who === 'different') noteAnotherThere(open.apiUrl)
           return who
         }
       })

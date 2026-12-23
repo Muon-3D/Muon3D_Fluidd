@@ -6,6 +6,7 @@
  * Taken from https://github.com/DimanVorosh/vue-json-rpc-websocket/blob/master/src/wsClient.js
  * and refactored.
  */
+import { markReconnected } from '@/services/control/connection-proof'
 import _Vue from 'vue'
 import { Globals } from '@/globals'
 import { consola } from 'consola'
@@ -77,6 +78,8 @@ export class WebSocketClient {
   private plain = false
   private readonly stillThere: SocketPluginOptions['stillThere']
   private readonly opened: SocketPluginOptions['opened']
+  /** The address the last connection that opened was to. */
+  private openedUrl?: string
 
   constructor (options: SocketPluginOptions) {
     this.stillThere = options.stillThere
@@ -334,6 +337,8 @@ export class WebSocketClient {
     this.reconnectCount = 0
     this.lastFrameAt = Date.now()
     this.armSilenceTimers()
+    if (this.openedUrl === this.url) markReconnected(connection as object)
+    this.openedUrl = this.url
     // Who is at the other end is asked after every open; another printer there ends this connection.
     this.opened?.(this.url, connection).then(who => {
       if (who === 'different' && this.connection === connection) this.close()

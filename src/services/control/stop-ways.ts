@@ -7,7 +7,7 @@
  * No sign-in goes anywhere new. The address Control has open gets what its own HTTP client already sends there; any other
  * address gets a bare request, which the printer takes from someone nearby (LAN_GATE_CONTRACT section 11) or refuses.
  */
-import { noteAnotherThere, noteSeen, seenThere } from './connection-proof'
+import { noteAnotherThere, noteSeen, seenThere, useAliases } from './connection-proof'
 import { normalId } from '@/services/muon-cloud/ids'
 import { wtStopUrl } from '@/services/muon-cloud/wt'
 import store from '@/store'
@@ -241,7 +241,7 @@ function atOtherAddress (id: string, apiUrl: string, own = false): Send {
     // reported as not confirmed. Silence, or another printer's answer, does not.
     const cannot = own && who.verdict === 'unknown' && !!who.cannot
     if (who.verdict === 'match') noteSeen(id, apiUrl)
-    if (who.verdict === 'mismatch') noteAnotherThere(id, apiUrl)
+    if (who.verdict === 'mismatch') noteAnotherThere(apiUrl)
     // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
     // time (WHO_MS), and never counted as stopped.
     const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && seenThere(id, apiUrl)
@@ -388,6 +388,17 @@ function signInFor (apiUrl: string): Record<string, string> | undefined {
   const headers = Object.fromEntries(['Authorization', 'X-Api-Key'].flatMap(name => typeof common[name] === 'string' ? [[name, common[name] as string]] : []))
   return Object.keys(headers).length ? headers : undefined
 }
+
+/** The network name and the numbers the Wi-Fi search heard for one machine are one address (KAN-13215). */
+useAliases(address => {
+  try {
+    const url = new URL(address)
+    const found = (discoveryState.found ?? []).find(p => [p.host, ...(p.aliases ?? [])].some(h => new URL(plainUrl(h)).host === url.host))
+    return found ? [found.host, ...(found.aliases ?? [])].map(plainUrl) : []
+  } catch {
+    return []
+  }
+})
 
 export const stopRoutes: StopRoutes = {
   connected,

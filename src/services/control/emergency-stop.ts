@@ -14,7 +14,7 @@
  * There is no role, route or setting check here, and there must not be: the printer decides (KAN-12440).
  */
 import Vue from 'vue'
-import { anotherNamedThere, forgetAddresses, isProven, noteAnotherThere, noteSeen } from './connection-proof'
+import { anotherNamedThere, forgetAddresses, isProven, isReconnected, noteAnotherThere, noteSeen } from './connection-proof'
 import { SocketActions } from '@/api/socketActions'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
@@ -230,7 +230,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     /** The printer answered some way, and did not stop. */
     let answered = false
     /** Each try: where it goes (undefined for a way by the printer's own key), and what became of what it sent. */
-    const tries: Array<{ address?: string, left?: boolean, refused?: boolean, unanswered?: boolean, unsure?: boolean }> = []
+    const tries: Array<{ address?: string, left?: boolean, refused?: boolean, unanswered?: boolean, unsure?: boolean, came?: boolean }> = []
     /** The connection that last took the stop, when, and whether it has answered. */
     let carrier: unknown = null
     let carriedAt = 0
@@ -304,7 +304,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       answer.then(found => {
         if (found.who === 'other') {
           elsewhere.add(address)
-          noteAnotherThere(id, address)
+          noteAnotherThere(address)
           return reword()
         }
         if (found.who === 'this') noteSeen(id, address)
@@ -337,14 +337,23 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       }
     }
 
+    /**
+     * The answer of the living connection itself is this printer's, unless that connection was opened again and nothing
+     * shows who is on it now. With no id there is nothing else to go by.
+     */
+    const bySocket = (connection: object | null) => !!connection && connection === Vue.$socket?.connection &&
+      (!target.id || isProven(connection, target.id) || !isReconnected(connection))
+
     /** A printer answered that it stopped. Over a way that goes by address, first: which printer? */
-    const took = async (address: string | undefined) => {
+    const took = async (address: string | undefined, socketOf: object | null = null) => {
       if (!address) return confirmed()
       const asking = whoIsAt(address)
       settling = asking
       const found = await asking
       if (settling === asking) settling = null
       if (found.who === 'this') return confirmed()
+      // It did not say it is another one.
+      if (found.who === 'unknown' && bySocket(socketOf)) return confirmed()
       if (found.who === 'unknown') {
         unsure(address)
         return askOn(address)
@@ -373,7 +382,9 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       const out = sends()
       if (tries.some(t => t.unsure && !(t.address && elsewhere.has(t.address)))) return 'unsure'
       if (answered && !out.some(t => !t.refused || t.unanswered)) return 'refused'
-      return out.length ? 'unconfirmed' : 'unreachable'
+      // Never "did not reach" once an answer has come back from where this printer may be.
+      const came = tries.some(t => t.came && !(t.address && elsewhere.has(t.address)))
+      return out.length || came ? 'unconfirmed' : 'unreachable'
     }
     /** A send, an answer, or news of who is at an address, can change what the notice says. */
     const reword = () => {
@@ -404,7 +415,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         carrierManaged = isTransportApiUrl(apiUrl)
       }
       const address = isTransportApiUrl(apiUrl) ? undefined : apiUrl
-      const attempt = { address }
+      const attempt: typeof tries[number] = { address }
       if (isOpen) {
         tries.push(attempt)
         noteSent(attempt)
@@ -414,10 +425,11 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         if (answer === undefined) return otherWays()
         socketStopped = !address
         if (address && connection && isProven(connection, target.id)) return confirmed()
-        took(address)
+        Object.assign(attempt, { came: true })
+        took(address, connection)
       }, error => {
         // A refusal is an answer; anything else leaves this send in doubt.
-        if (requestRefused(error)) Object.assign(attempt, { refused: true })
+        if (requestRefused(error)) Object.assign(attempt, { refused: true, came: true })
         reword()
         otherWays()
       })
@@ -439,6 +451,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         }).catch((): StopAnswer => 'lost')
         if (way.address) whoIsAt(way.address)
         const answer = await sending
+        if (answer !== 'lost') attempt.came = true
         if (answer === 'stopped') return took(way.address)
         // Its answer to this caller: asking the same way again does not change it.
         if (answer === 'refused') {

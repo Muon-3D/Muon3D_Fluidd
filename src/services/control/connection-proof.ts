@@ -12,38 +12,52 @@ export function isProven (connection: object | null | undefined, id: string | nu
   return !!connection && !!id && proven.get(connection) === id.toLowerCase()
 }
 
-/**
- * Addresses where the printer itself has been seen since this page last changed network, with no other printer answering
- * there since. Good enough to send a stop there when it is silent or locked; never enough to call it stopped.
- */
-const seen = new Set<string>()
-const at = (id: string, address: string) => `${id.toLowerCase()}|${address.replace(/\/+$/, '').toLowerCase()}`
-
-export function noteSeen (id: string | null | undefined, address: string) {
-  if (id && address) seen.add(at(id, address))
-}
-
-/** Addresses where a printer other than the one meant has named itself, for as long as the page is open. */
-const named = new Set<string>()
 const plain = (address: string) => address.replace(/\/+$/, '').toLowerCase()
 
-export function noteAnotherThere (id: string | null | undefined, address: string) {
-  if (!address) return
-  named.add(plain(address))
-  if (id) seen.delete(at(id, address))
+/** Other spellings of the same machine's address, as far as Control knows them: its network name and the number behind it. */
+let aliasesOf: (address: string) => string[] = () => []
+export function useAliases (known: (address: string) => string[]) {
+  aliasesOf = known
+}
+const spellings = (address: string) => [...new Set([address, ...aliasesOf(address)].map(plain))]
+
+/**
+ * Who was last to show or name itself at an address since this page last changed network. Good enough to send that
+ * printer's stop there when it is silent or locked; never enough to call it stopped.
+ */
+const last = new Map<string, string>()
+/** Addresses where a printer other than the one meant has named itself, for as long as the page is open. */
+const named = new Set<string>()
+
+export function noteSeen (id: string | null | undefined, address: string) {
+  if (!id || !address) return
+  for (const spelt of spellings(address)) last.set(spelt, id.toLowerCase())
 }
 
-export const anotherNamedThere = (address: string): boolean => named.has(plain(address))
+export function noteAnotherThere (address: string) {
+  if (!address) return
+  for (const spelt of spellings(address)) {
+    named.add(spelt)
+    last.delete(spelt)
+  }
+}
 
-export const seenThere = (id: string, address: string): boolean => !!id && seen.has(at(id, address))
+export const anotherNamedThere = (address: string): boolean => spellings(address).some(spelt => named.has(spelt))
 
-export const forgetSeen = () => seen.clear()
+export const seenThere = (id: string, address: string): boolean => !!id && spellings(address).some(spelt => last.get(spelt) === id.toLowerCase())
+
+export const forgetSeen = () => last.clear()
 
 /** Everything held about addresses: a fresh page. */
 export function forgetAddresses () {
-  seen.clear()
+  last.clear()
   named.clear()
 }
+
+/** Connections opened after an earlier one to the same address had been open: its printer may have changed. */
+const again = new WeakSet<object>()
+export const markReconnected = (connection: object) => { again.add(connection) }
+export const isReconnected = (connection: object): boolean => again.has(connection)
 
 // Another network: an address there may be anyone's.
 if (typeof window !== 'undefined') {

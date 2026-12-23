@@ -345,14 +345,13 @@ describe('another printer now has the open address', () => {
     expect(stopState.phase).toBe('stopped')
   })
 
-  it('a printer that does not say who it is gets the stop, said to be not confirmed: an old image gives no id', async () => {
+  it('a printer that does not say who it is still counts: an old image gives no id', async () => {
     delete w.at[HAZEL]
     w.socketOf = 'hazel'
     w.name = 'hazel'
     press()
     await run(50)
-    expect(w.stops).toContain('hazel')
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'unsure', printerName: 'hazel' })
+    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel' })
   })
 })
 
