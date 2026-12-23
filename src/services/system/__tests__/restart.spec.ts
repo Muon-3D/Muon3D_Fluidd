@@ -1,12 +1,26 @@
 import { describe, it, expect } from 'vitest'
 import {
-  RESTART_ROWS, canStopService, clearHostOff, hostPower, hostRefusal, markHostOff, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took
+  RESTART_ROWS, canStopService, clearHostOff, hostPower, hostRefusal, markHostOff, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, took
 } from '../restart'
 
 describe('System restart rows', () => {
   it('are four, mildest first, and only Shut down is red', () => {
     expect(RESTART_ROWS.map(r => r.title)).toEqual(['Restart Klipper', 'Restart Klipper and the boards', 'Restart the computer', 'Shut down'])
     expect(RESTART_ROWS.filter(r => r.danger).map(r => r.id)).toEqual(['shutdown'])
+  })
+
+  it('can be Restart and Shut down, with the Klipper restarts under Advanced, by one switch', () => {
+    const ids = (rows: Array<{ id: string }>) => rows.map(r => r.id)
+    const flat = restartLayout(true, false)
+    expect([ids(flat.main), ids(flat.advanced)]).toEqual([['klipper', 'boards', 'computer', 'shutdown'], []])
+    const simple = restartLayout(true, true)
+    expect(simple.main.map(r => r.title)).toEqual(['Restart', 'Shut down'])
+    expect(ids(simple.advanced)).toEqual(['klipper', 'boards'])
+    // In a container there is no computer to restart, so nothing is tucked away.
+    for (const under of [true, false]) {
+      const box = restartLayout(false, under)
+      expect([ids(box.main), ids(box.advanced)]).toEqual([['klipper', 'boards'], []])
+    }
   })
 
   it('refuse the computer while printing or paused, in plain words', () => {

@@ -1,0 +1,108 @@
+/**
+ * Restarting the whole printer, or switching it off (KAN-13065). The printer
+ * decides: it does so only while nothing prints, moves, heats or updates and
+ * the hot end is cool, and says in one sentence why not. Control asks and shows
+ * that sentence; after a restart it waits for the printer to come back.
+ *
+ * A printer that can do this lists `muon_restart` among the components in
+ * `server.info`, which every page reads over every route. An older one:
+ *   - reached over plain HTTP at home: `machine.reboot`, as before;
+ *   - reached through muon-link (Bluetooth, the relay, the encrypted local
+ *     route): there is no way to ask it, and the row says where there is one.
+ *
+ * Contract (Moonraker components/muon_restart.py, MuonOS system_routes.py,
+ * muon-link docs/NETWORK_ROUTES.md):
+ *   POST /machine/reboot     (plain HTTP)  200, or { reason, message } beside `error`
+ *   POST /muon-link/restart  (muon-link)   202, or { detail: { code, message } }
+ *   POST /machine/shutdown   (every way; through muon-link the owner's devices only)
+ * No body on any. The answer comes before the restart.
+ */
+export const RESTART_COMPONENT = 'muon_restart'
+export const RESTART_PATH = '/machine/reboot'
+export const LINK_RESTART_PATH = '/muon-link/restart'
+export const SHUTDOWN_PATH = '/machine/shutdown'
+
+/** The printer looks at itself before it answers; the slowest answer takes about a minute. */
+export const ASK_TIMEOUT_MS = 70_000
+
+export const restartPath = (viaLink: boolean): string => (viaLink ? LINK_RESTART_PATH : RESTART_PATH)
+
+/** How the printer can be restarted from this page: asked, told as before, or not from here. */
+export type RestartWay = 'ask' | 'tell' | 'not-here'
+
+export function restartWay (supported: boolean, viaLink: boolean): RestartWay {
+  if (supported) return 'ask'
+  return viaLink ? 'not-here' : 'tell'
+}
+
+export const NOT_HERE = "At the printer or on its Wi-Fi. This printer's version can't be restarted from here yet."
+
+export type RestartAnswer =
+  | { kind: 'restarting' }
+  | { kind: 'refused', reason: string, message: string }
+  /** No answer: it may be restarting, or the request never arrived. Only waiting tells. */
+  | { kind: 'silent' }
+
+export const NOT_NOW = "The printer can't restart right now. Try again in a few minutes."
+
+/** For a refusal that comes without a sentence of its own. */
+const SENTENCES: Record<string, string> = {
+  password_required: 'Enter the printer\'s connection password first.',
+  viewer_read_only: 'You can only watch this printer.',
+  owner_only: "Only the printer's owner can do this.",
+  forbidden: "Only the printer's owner can do this from here."
+}
+/** Answers whose own words are about the connection, not about what was asked. */
+const OWN_WORDS_DO_NOT_HELP = new Set(['viewer_read_only', 'password_required', 'forbidden'])
+
+type Json = Record<string, unknown>
+const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v)
+const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+
+/** What the printer's answer means. Its own sentence wins, whichever of the two shapes it comes in. */
+export function restartOutcome (status: number, data: unknown): RestartAnswer {
+  if (status >= 200 && status < 300) return { kind: 'restarting' }
+  const body = isObject(data) ? data : {}
+  const detail = isObject(body.detail) ? body.detail : {}
+  const reason = text(body.reason) || text(detail.code) || text(body.error) || 'unknown'
+  const own = OWN_WORDS_DO_NOT_HELP.has(reason) ? '' : text(body.message) || text(detail.message)
+  return { kind: 'refused', reason, message: own || SENTENCES[reason] || NOT_NOW }
+}
+
+interface Http {
+  post: (url: string, data?: unknown, config?: Record<string, unknown>) => Promise<{ status: number, data: unknown }>
+}
+
+/** One request, never repeated by itself: it happens when a person asks, once. */
+async function ask (path: string, http: Http): Promise<RestartAnswer> {
+  try {
+    const r = await http.post(path, undefined, { validateStatus: () => true, timeout: ASK_TIMEOUT_MS })
+    return restartOutcome(r.status, r.data)
+  } catch {
+    return { kind: 'silent' }
+  }
+}
+
+export const askForRestart = (viaLink: boolean, http: Http): Promise<RestartAnswer> => ask(restartPath(viaLink), http)
+export const askForShutdown = (http: Http): Promise<RestartAnswer> => ask(SHUTDOWN_PATH, http)
+
+/** The hot end was cool enough for Control and not yet for the printer, which knows its heat sink: ask again after this. */
+export const COOLING_AGAIN_MS = 20_000
+
+/** The words of the progress line, from the request to the end. */
+export const RESTART_WORDS = {
+  asking: 'Asking the printer…',
+  running: 'Restarting',
+  runningLine: 'Usually 1 to 2 minutes. This page reconnects by itself.',
+  back: 'Back',
+  refused: 'Not restarted',
+  notOff: 'Not switched off',
+  notStarted: "The printer didn't restart",
+  notStartedLine: 'It is still on and works as before. Try again.',
+  notBack: 'Not back yet',
+  notBackLine: 'Switch the printer off and on. This page keeps looking for it.'
+}
+/** Still connected this long after its yes: it did not restart. The printer itself gives up after 45 s. */
+export const NOT_STARTED_AFTER_S = 90
+/** Away this long: time to say what to do. */
+export const NOT_BACK_AFTER_S = 300

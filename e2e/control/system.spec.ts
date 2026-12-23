@@ -164,6 +164,105 @@ test.describe('System', () => {
     await expect(run).toContainText('is back')
   })
 
+  test.describe('a printer that checks itself before it restarts (KAN-13065)', () => {
+    const COMPONENTS = ['klippy_connection', 'machine', 'muon_access', 'muon_restart']
+    const COOLING = 'Still cooling, try again in a few minutes.'
+
+    /** Its requests, and the answer to each. */
+    async function checked (page: import('@playwright/test').Page, answer: () => { status: number, json: unknown }) {
+      const printer = await system(page)
+      printer.state.components = COMPONENTS
+      const asked: string[] = []
+      await page.route('**/machine/reboot', route => {
+        asked.push(`${route.request().method()} ${route.request().postData() ?? ''}`.trim())
+        return route.fulfill(answer())
+      })
+      return { printer, asked }
+    }
+
+    test('says why not, in the printer\'s own sentence, and can be asked again', async ({ page, open }) => {
+      let answer: { status: number, json: unknown } = { status: 409, json: { error: { code: 409, message: COOLING }, reason: 'cooling', message: COOLING } }
+      const { printer, asked } = await checked(page, () => answer)
+      await open('/system')
+      await page.getByTestId('system-reboot').click()
+      await expect(page.getByRole('dialog', { name: /^Restart .+\?$/ })).toBeVisible()
+      expect(asked).toEqual([])
+      await ok(page)
+      const run = page.getByTestId('system-run-computer')
+      await expect(run).toHaveAttribute('data-phase', 'failed')
+      await expect(run).toContainText('Not restarted')
+      await expect(run).toContainText(COOLING)
+      expect(asked).toEqual(['POST'])
+
+      answer = { status: 200, json: { result: 'ok' } }
+      await page.getByTestId('system-reboot').click()
+      await ok(page)
+      await expect(run).toContainText('Restarting')
+      await expect(run).toContainText('Usually 1 to 2 minutes')
+      await expect(page.getByTestId('system-reboot')).toBeDisabled()
+      await printer.offline()
+      await page.waitForTimeout(1500)
+      printer.online()
+      await expect(run).toHaveAttribute('data-phase', 'back', { timeout: 60_000 })
+      await expect(run).toContainText('Back')
+      expect(asked).toEqual(['POST', 'POST'])
+      expect(sent(printer), 'never the unchecked way').toEqual([])
+    })
+
+    test('Shut down is asked for in the same way, waits while the printer still cools, and says why not', async ({ page, open }) => {
+      const printer = await system(page, { extruder: { temperature: 62, target: 0 } })
+      printer.state.components = COMPONENTS
+      const answers = [
+        { status: 409, json: { error: { code: 409, message: COOLING }, reason: 'cooling', message: COOLING } },
+        { status: 409, json: { error: { code: 409, message: 'x' }, reason: 'update_waiting', message: 'An update is ready.' } }
+      ]
+      let asked = 0
+      await page.route('**/machine/shutdown', route => route.fulfill(answers[Math.min(asked++, 1)]))
+      await open('/system')
+      await page.getByTestId('system-shutdown').click()
+      await ok(page)
+      const run = page.getByTestId('system-run-shutdown')
+      await expect(run).toHaveAttribute('data-phase', 'cooling')
+      await expect(page.getByTestId('system-shutdown-now'), 'the printer would refuse it').toHaveCount(0)
+      expect(asked).toBe(0)
+      printer.report({ extruder: { temperature: 45, target: 0 } })
+      await expect.poll(() => asked).toBe(1)
+      await page.waitForTimeout(1500)
+      await expect(run, 'its heat sink is still warm: it goes on waiting').toHaveAttribute('data-phase', 'cooling')
+      await expect(run).toHaveAttribute('data-phase', 'failed', { timeout: 30_000 })
+      await expect(run).toContainText('Not switched off')
+      await expect(run).toContainText('An update is ready.')
+      expect(asked).toBe(2)
+      expect(sent(printer), 'never the unchecked way').toEqual([])
+    })
+
+    test('after five minutes says what to do and still finds it, and says so when it never went away', async ({ page, open }) => {
+      await page.clock.install()
+      const { printer } = await checked(page, () => ({ status: 200, json: { result: 'ok' } }))
+      await open('/system')
+      const run = page.getByTestId('system-run-computer')
+      await page.getByTestId('system-reboot').click()
+      await ok(page)
+      await expect(run).toHaveAttribute('data-phase', 'running')
+      await page.clock.runFor(95_000)
+      await expect(run).toContainText("The printer didn't restart")
+      await expect(run).toContainText('It is still on')
+
+      await page.getByTestId('system-reboot').click()
+      await ok(page)
+      await expect(run).toHaveAttribute('data-phase', 'running')
+      await printer.offline()
+      await page.clock.runFor(200_000)
+      await expect(run).toHaveAttribute('data-phase', 'running')
+      await page.clock.runFor(110_000)
+      await expect(run).toContainText('Not back yet')
+      await expect(run).toContainText('Switch the printer off and on')
+      printer.online()
+      await page.clock.runFor(60_000)
+      await expect(run).toHaveAttribute('data-phase', 'back')
+    })
+  })
+
   test('while printing, Restart the computer and Shut down are refused in plain words', async ({ page, open }) => {
     const printer = await system(page, PRINTING)
     await open('/system')

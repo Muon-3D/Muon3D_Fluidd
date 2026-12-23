@@ -39,9 +39,10 @@
         </header>
         <div class="slist">
           <div
-            v-for="row in restartRows"
+            v-for="row in layout.main.concat(advancedOpen ? layout.advanced : [])"
             :key="row.id"
             class="sys__rrow"
+            :class="{ 'sys__rrow--advanced': layout.advanced.includes(row) }"
             :data-row="row.id"
           >
             <div class="srow">
@@ -97,7 +98,7 @@
               </div>
               <span class="srow__act">
                 <button
-                  v-if="runs[row.id].phase === 'cooling'"
+                  v-if="runs[row.id].phase === 'cooling' && !checksItself"
                   type="button"
                   class="cbtn cbtn--sm cbtn--danger"
                   data-tid="system-shutdown-now"
@@ -125,6 +126,17 @@
               </span>
             </div>
           </div>
+          <button
+            v-if="layout.advanced.length"
+            type="button"
+            class="srow sys__advanced"
+            :aria-expanded="String(advancedOpen)"
+            data-tid="system-restart-advanced"
+            @click="advancedOpen = !advancedOpen"
+          >
+            <span class="srow__t">Advanced</span>
+            <span class="srow__s">{{ advancedOpen ? 'Hide' : 'Restart Klipper only' }}</span>
+          </button>
           <div
             v-if="offAt"
             class="srow sys__off"
@@ -627,9 +639,15 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import {
-  RESTART_ROWS, canStopService, clock, hostPower, hostRefusal, markHostOff, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took,
-  type RestartRow, type RestartRowId, type RowRun
+  restartLayout, canStopService, clock, hostPower, hostRefusal, markHostOff, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took,
+  type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
+import {
+  COOLING_AGAIN_MS, NOT_BACK_AFTER_S, NOT_HERE, NOT_STARTED_AFTER_S, RESTART_COMPONENT, RESTART_WORDS, askForRestart,
+  askForShutdown, restartWay,
+  type RestartWay
+} from '@/services/system/printer-restart'
+import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { HOT_C } from '@/services/updates/policy'
 
 /** An icon and a line for the services people know; any other has neither. */
@@ -720,8 +738,24 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return !!cloudState.activePrinterId
   }
 
-  get restartRows (): RestartRow[] {
-    return RESTART_ROWS.filter(row => this.canControlHost || row.id === 'klipper' || row.id === 'boards')
+  advancedOpen = false
+
+  get layout (): RestartLayout {
+    return restartLayout(this.canControlHost)
+  }
+
+  /** Requests go through muon-link: Bluetooth, the relay, or the encrypted route on this network. */
+  get viaLink (): boolean {
+    return isTransportApiUrl(this.$store.state.config?.apiUrl)
+  }
+
+  /** The printer checks itself before it restarts or switches off, and says why not (KAN-13065). */
+  get checksItself (): boolean {
+    return this.$store.getters['server/componentSupport'](RESTART_COMPONENT) as boolean
+  }
+
+  get restartWay (): RestartWay {
+    return restartWay(this.checksItself, this.viaLink)
   }
 
   get updatesTo (): string {
@@ -754,6 +788,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   refusal (id: RestartRowId): string | null {
+    if (id === 'computer' && this.restartWay === 'not-here') return NOT_HERE
     if (id === 'computer' || id === 'shutdown') return hostRefusal(this.printerPrinting, this.printerPaused)
     return null
   }
@@ -800,6 +835,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         isUp: () => this.socketConnected && this.klippyReady,
         failure: () => this.klippyFailure
       })
+    } else if (id === 'computer' && this.restartWay === 'ask') {
+      await this.restartPrinter()
     } else if (id === 'computer') {
       if (!(await this.ask('This page loses touch with it for a minute or two, then reconnects by itself.', `Restart ${this.printerName}'s computer?`, 'Restart'))) return
       if (this.refusal(id)) return
@@ -818,6 +855,30 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     }
   }
 
+  /** KAN-13065: the printer decides whether it restarts now, and says why not. */
+  async restartPrinter () {
+    if (!(await this.ask('This page loses touch with it for a minute or two, then reconnects by itself.', `Restart ${this.printerName}?`, 'Restart'))) return
+    if (this.refusal('computer') || this.rowBusy('computer')) return
+    const say = (phase: RowRun['phase'], title: string, line: string) => {
+      this.$set(this.runs, 'computer', { phase, title, line, startedAt: Date.now() })
+    }
+    say('running', RESTART_WORDS.asking, '')
+    const answer = await askForRestart(this.viaLink, this.$httpClient)
+    if (answer.kind === 'refused') return say('failed', RESTART_WORDS.refused, answer.message)
+    this.track('computer', {
+      running: RESTART_WORDS.running,
+      runningLine: RESTART_WORDS.runningLine,
+      back: RESTART_WORDS.back,
+      failed: RESTART_WORDS.notBack,
+      failedLine: RESTART_WORDS.notBackLine,
+      eta: 120,
+      timeout: NOT_BACK_AFTER_S,
+      needsDown: true,
+      notStarted: { after: NOT_STARTED_AFTER_S, title: RESTART_WORDS.notStarted, line: RESTART_WORDS.notStartedLine },
+      isUp: () => this.socketConnected
+    })
+  }
+
   async shutDown () {
     const temp = this.hotendTemp
     const text = ['It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.', shutdownHeatLine(temp)].filter(Boolean).join(' ')
@@ -833,6 +894,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       const now = this.hotendTemp
       if (!needsCooling(now) || this.refusal('shutdown')) {
         if (this.refusal('shutdown')) this.$delete(this.runs, 'shutdown')
+        else if (this.checksItself) this.shutdownWhenCool()
         else this.shutdownNow()
         return
       }
@@ -848,10 +910,35 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (this.runs.shutdown) this.timers.shutdown = window.setInterval(cooling, 1000)
   }
 
-  shutdownNow () {
+  async shutdownNow () {
     this.untrack('shutdown')
     this.$delete(this.runs, 'shutdown')
-    this.hostShutdown()
+    if (this.checksItself) {
+      const answer = await askForShutdown(this.$httpClient)
+      if (answer.kind === 'refused') return this.notSwitchedOff(answer.message)
+    } else {
+      this.hostShutdown()
+    }
+    markHostOff()
+  }
+
+  notSwitchedOff (line: string) {
+    this.untrack('shutdown')
+    this.$set(this.runs, 'shutdown', { phase: 'failed', title: RESTART_WORDS.notOff, line, startedAt: Date.now() })
+  }
+
+  shutdownAskedAt = 0
+
+  /** The nozzle is cool enough for this page; the printer also knows its heat sink, and may want a little longer. */
+  async shutdownWhenCool () {
+    if (Date.now() - this.shutdownAskedAt < COOLING_AGAIN_MS) return
+    this.shutdownAskedAt = Date.now()
+    const answer = await askForShutdown(this.$httpClient)
+    if (!this.timers.shutdown) return
+    if (answer.kind === 'refused' && answer.reason === 'cooling') return
+    if (answer.kind === 'refused') return this.notSwitchedOff(answer.message)
+    this.untrack('shutdown')
+    this.$delete(this.runs, 'shutdown')
     markHostOff()
   }
 
@@ -864,12 +951,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
    * The row turns into its progress line: running, then back (when it
    * answers again) or failed, with the reason in Klipper's words.
    */
-  track (key: string, run: { running: string, back: string, failed: string, eta: number, isUp: () => boolean, failure?: () => string | null, needsDown?: boolean, timeout?: number }) {
+  track (key: string, run: { running: string, back: string, failed: string, eta: number, isUp: () => boolean, failure?: () => string | null, needsDown?: boolean, timeout?: number, runningLine?: string, failedLine?: string, notStarted?: { after: number, title: string, line: string } }) {
     this.untrack(key)
     const startedAt = Date.now()
     const timeout = (run.timeout ?? Math.max(60, run.eta * 4)) * 1000
     let sawDown = false
-    this.$set(this.runs, key, { phase: 'running', title: run.running, line: runningLine(run.eta), startedAt })
+    this.$set(this.runs, key, { phase: 'running', title: run.running, line: run.runningLine ?? runningLine(run.eta), startedAt })
     const finish = (phase: 'back' | 'failed', title: string, line: string) => {
       this.untrack(key)
       this.$set(this.runs, key, { phase, title, line, startedAt })
@@ -881,7 +968,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       const why = elapsed > 2000 && sawDown ? run.failure?.() : null
       if (why) return finish('failed', run.failed, why)
       if (up && (sawDown || (!run.needsDown && elapsed > 2500))) return finish('back', run.back, `Restarted ${clock(Date.now())} · ${took(elapsed)}`)
-      if (elapsed > timeout) finish('failed', run.failed, `No answer after ${took(elapsed).replace('took ', '')}.`)
+      if (run.notStarted && !sawDown && elapsed > run.notStarted.after * 1000) return finish('failed', run.notStarted.title, run.notStarted.line)
+      if (elapsed <= timeout) return
+      if (!run.failedLine) return finish('failed', run.failed, `No answer after ${took(elapsed).replace('took ', '')}.`)
+      // Says what to do and keeps looking: a printer switched off and on comes back too.
+      if (this.runs[key]?.phase === 'running') this.$set(this.runs, key, { phase: 'failed', title: run.failed, line: run.failedLine, startedAt })
     }
     this.timers[key] = window.setInterval(tick, 500)
   }
@@ -1263,8 +1354,28 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   // A phone: a row that holds a state and buttons wraps them under its name.
   .sys__rrow + .sys__rrow,
+  .sys__advanced,
   .sys__off {
     border-top: 1px solid var(--m3d-border);
+  }
+
+  // The row that opens the two Klipper restarts, below everything else.
+  .slist > .sys__advanced {
+    order: 1;
+    width: 100%;
+    justify-content: space-between;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .slist > .sys__rrow--advanced {
+    order: 2;
+  }
+
+  .slist > .sys__off {
+    order: 3;
   }
 
   .sys__ico--danger {

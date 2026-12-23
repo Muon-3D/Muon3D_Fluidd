@@ -25,6 +25,28 @@ export const RESTART_ROWS: RestartRow[] = [
   { id: 'shutdown', title: 'Shut down', line: "It stays off until it's switched off and on at the printer.", button: 'Shut down…', eta: 0, danger: true }
 ]
 
+/**
+ * How the rows are laid out. False: all four, mildest first, as they are now.
+ * True: "Restart" and "Shut down", with the two Klipper restarts under
+ * "Advanced". One line to change (KAN-13065).
+ */
+export const KLIPPER_UNDER_ADVANCED = false
+
+export interface RestartLayout { main: RestartRow[], advanced: RestartRow[] }
+
+/** The rows this page offers, in order. `canControlHost` is false in a container, which has no computer to restart. */
+export function restartLayout (canControlHost: boolean, underAdvanced: boolean = KLIPPER_UNDER_ADVANCED): RestartLayout {
+  const isHost = (row: RestartRow) => row.id === 'computer' || row.id === 'shutdown'
+  const rows = RESTART_ROWS.filter(row => canControlHost || !isHost(row))
+  if (!underAdvanced || !canControlHost) return { main: rows, advanced: [] }
+  return {
+    main: rows.filter(isHost).map(row => row.id === 'computer'
+      ? { ...row, title: 'Restart', line: 'The whole printer restarts. Usually 1 to 2 minutes.' }
+      : row),
+    advanced: rows.filter(row => !isHost(row))
+  }
+}
+
 /** Why the computer can't be restarted or shut down now; null when it can. */
 export function hostRefusal (printing: boolean, paused = false): string | null {
   if (printing) return 'Not while printing: it would stop the print. Wait for it to finish, or cancel it first.'
