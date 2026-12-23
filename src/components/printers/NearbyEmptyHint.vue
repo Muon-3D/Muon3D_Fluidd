@@ -17,15 +17,7 @@
       >
         Sign in
       </button>
-      to see your printers, or open a printer by the address on its screen:
-      <button
-        type="button"
-        class="nearby-hint__link"
-        data-tid="nearby-add"
-        @click="$emit('address')"
-      >
-        Add printer
-      </button>
+      to see your printers.
     </template>
   </p>
 </template>
@@ -36,7 +28,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 /**
  * One quiet line for the hosted page (KAN-9478). An https page cannot scan the LAN, so the service's nearby list is
  * the only way to find an unsaved printer. When that list was read and came back empty, say so and, signed out,
- * point at the two ways forward. Never on the printer's own http page, never before the list is read.
+ * offer sign-in. Never on the printer's own http page, never before the list is read.
  */
 @Component
 export default class NearbyEmptyHint extends Vue {

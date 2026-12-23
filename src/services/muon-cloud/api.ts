@@ -6,6 +6,7 @@
  * when the console serves Fluidd, or the URL saved in `muon.cloud.url`.
  */
 
+import { normalId } from './ids'
 import { confirmedAccountId, currentAccount, rotateConfirmed } from './account-events'
 import { clearDeletion, deletionRevision, observeDeletion } from './deletion'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
@@ -43,6 +44,13 @@ export interface CloudAccount {
    * not send it yet. Read from `GET /v1/me`'s `staff_role`. Only a convenience gate: the console enforces.
    */
   staff_role?: string | null;
+}
+
+// A factory reset and a panel unlink both end the link. Older consoles omit these notes.
+export interface PrinterReset {
+  printer_id: string;
+  reset_at: number;
+  was_reset: boolean;
 }
 
 export interface CloudPrinter extends Partial<PrinterOrgFields> {
@@ -190,6 +198,13 @@ export function sameConsole (a: string, b: string): boolean {
 /** What `GET /v1/links/nearby` answers. */
 export interface NearbyAnswer {
   printers: Array<{ printer_id: string, name: string, model: string, linked: boolean, access?: 'open' | 'locked' | 'yours', local_addrs?: string[], secure_name?: string | null, wt?: unknown }>;
+}
+
+/** The nearby list's ids, lower-cased where they come in (ids.ts). */
+function normalNearby (answer: NearbyAnswer): NearbyAnswer {
+  return Array.isArray(answer?.printers)
+    ? { ...answer, printers: answer.printers.map(p => typeof p?.printer_id === 'string' ? { ...p, printer_id: normalId(p.printer_id) } : p) }
+    : answer
 }
 
 export function cloudBaseUrl (): string {
@@ -1042,7 +1057,14 @@ export const cloudApi = {
   },
   registerEndpoint: (endpointId: string) =>
     request<{ endpoint_id: string }>('PUT', '/v1/me/endpoint', { endpoint_id: endpointId }),
-  printers: () => request<{ printers: CloudPrinter[] }>('GET', '/v1/printers'),
+  printers: async () => {
+    const answer = await request<{ printers: CloudPrinter[], resets?: PrinterReset[] }>('GET', '/v1/printers')
+    return {
+      ...answer,
+      ...(Array.isArray(answer?.printers) ? { printers: answer.printers.map(p => typeof p?.id === 'string' ? { ...p, id: normalId(p.id) } : p) } : {}),
+      ...(Array.isArray(answer?.resets) ? { resets: answer.resets.map(r => typeof r?.printer_id === 'string' ? { ...r, printer_id: normalId(r.printer_id) } : r) } : {})
+    }
+  },
   renamePrinter: (id: string, name: string) =>
     request<{ ok: boolean, name: string }>('PATCH', `/v1/printers/${id}`, { name }),
   /** The owner sets who finds the printer. `404` for anyone else, `400` for an unknown level. */
@@ -1052,16 +1074,17 @@ export const cloudApi = {
     request<{ notices: Notice[], unread: number, next: string | null }>('GET', `/v1/me/notices?limit=${limit}`),
   readNotice: (id: string) =>
     request<{ notice: Notice }>('POST', `/v1/me/notices/${encodeURIComponent(id)}/read`),
-  unlinkPrinter: (id: string) => request<{ ok: boolean }>('DELETE', `/v1/printers/${id}`),
+  unlinkPrinter: (id: string, stillMine?: () => boolean) =>
+    request<{ ok: boolean }>('DELETE', `/v1/printers/${encodeURIComponent(id)}`, undefined, sessionStamp(), true, stillMine),
   access: (id: string) => request<AccessHandoff>('POST', `/v1/printers/${id}/access`),
   /** Claims the printer showing `code` on its screen. The code is the only way to link. */
-  claim: (code: string) =>
-    request<{ printer_id: string, name: string, state: LinkState, expires_at: number }>('POST', '/v1/links/claim', { code }),
+  claim: (code: string, printerId?: string) =>
+    request<{ printer_id: string, name: string, state: LinkState, expires_at: number }>('POST', '/v1/links/claim', { code, printer_id: printerId || undefined }),
   /** Asks a printer on this browser's network to show a link code. Links nothing by itself. */
   startLink: (printerId: string) => request<{ ok: boolean }>('POST', '/v1/links/start', { printer_id: printerId }),
   /** Printers on this browser's network, as the Muon3D service sees them. No sign-in needed. */
   nearby: () =>
-    request<NearbyAnswer>('GET', '/v1/links/nearby'),
+    request<NearbyAnswer>('GET', '/v1/links/nearby').then(normalNearby),
   /**
    * The same question over IPv6 (KAN-9651), best effort: `null` when this page has no IPv6 host to ask, a short
    * timeout, and it never touches the "service unreachable" state. A simple GET: no credentials, no custom headers, so no preflight (the console answers it with a wildcard origin).
@@ -1075,7 +1098,7 @@ export const cloudApi = {
       const response = await fetch(`${base}/v1/links/nearby`, { method: 'GET', credentials: 'omit', signal: controller.signal })
       if (!response.ok) return null
       const data = await response.json()
-      return data && Array.isArray(data.printers) ? data as NearbyAnswer : null
+      return data && Array.isArray(data.printers) ? normalNearby(data as NearbyAnswer) : null
     } finally {
       clearTimeout(timer)
     }

@@ -1,5 +1,6 @@
 import Vue from 'vue'
-import { Component, Mixins } from 'vue-property-decorator'
+import { namesAnotherAccount, stillLinked, wasJustUnlinked } from '@/services/muon-cloud/just-unlinked'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import consola from 'consola'
 import type { InstanceConfig } from '@/store/config/types'
 import StateMixin from './state'
@@ -42,7 +43,6 @@ import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { scopedPath } from '@/router/printerPagePaths'
 import { bluetoothWhy as whyNoBluetooth, type BluetoothWhy } from '@/services/muon-ble/unavailable'
 import { isPrinter, lookNearby, nearbyState, permittedPrinterFor, type NearbyPrinter } from '@/services/muon-ble/nearby'
-import { scanForPrinters, scanState } from '@/services/scan'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { bleRetryState, retryBluetooth } from '@/services/muon-ble/retry'
 import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, leaveBluetoothRoute, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
@@ -120,12 +120,14 @@ export function localRouteOf (e: DirectoryEntry): LocalRoute {
  */
 export function linkTargetOf (e: DirectoryEntry): { printerId: string, host: string } | null {
   const id = idOf(e)
-  const printerId = e.row?.cloudId || (id ? nearbyOf(id)?.printerId : undefined) || e.cloud?.id || ''
+  let printerId = e.row?.cloudId || (id ? nearbyOf(id)?.printerId : undefined) || e.cloud?.id || ''
   // The address of the open local connection; an https one is kept whole so the dialog does not drop its scheme.
   const live = e.active === 'local'
     ? (e.saved ?? []).map(s => /^https:\/\//i.test(s.apiUrl) ? s.apiUrl.replace(/\/+$/, '') : hostOf(s.apiUrl)).find(Boolean) ?? ''
     : ''
   const host = e.host || live
+  // Just unlinked: the service's entry is the stale one, so a printer with an address here is asked there.
+  if (host && wasJustUnlinked(id)) printerId = ''
   if (printerId || host) return { printerId, host: host ?? '' }
   // The route Connect locally would take names where the printer is: its secure name, or the address the page can open.
   const route = localRouteOf(e)
@@ -166,6 +168,22 @@ function localHint (route: LocalRoute, e: DirectoryEntry): string {
 /** The id a printer is reached by over any route: the account's, else the one it publishes. */
 function idOf (e: DirectoryEntry): string | null {
   return e.cloud?.id ?? e.endpointId
+}
+
+export type PrinterLinkState = 'link' | 'linked' | 'linked_elsewhere'
+
+/** Local access, including an open LAN route, doesn't confer account ownership. */
+export function printerLinkState (entry: DirectoryEntry): PrinterLinkState {
+  // Just unlinked here: the probe, row or service list may still say linked until the printer hears of it. That is
+  // only stale when it names this account (a probe that says "mine"), or when nothing on the network says otherwise.
+  const unlinkedNow = !entry.cloud && wasJustUnlinked(entry.endpointId ?? entry.lan?.endpointId)
+  if (entry.cloud?.shared || entry.beside?.access === 'locked') return 'linked_elsewhere'
+  if (namesAnotherAccount(entry)) return 'linked_elsewhere'
+  if (entry.cloud || (entry.linkedTo === 'mine' && !unlinkedNow)) return 'linked'
+  // Only a probe naming another account (above) still counts: the row and service list are what the unlink just made stale.
+  if (unlinkedNow) return 'link'
+  if (entry.row?.linked || entry.beside?.linked || entry.lan?.link?.phase === 'linked') return 'linked_elsewhere'
+  return 'link'
 }
 
 /** The route the open session for this printer is on now, or null when it is not open. */
@@ -324,6 +342,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   linkDialog = false
   linkPrinterId = ''
   linkHost = ''
+  linkExpectedId = ''
   /** A printer picked for linking before sign-in. */
   pendingLink: DirectoryEntry | null = null
   /** A found tile on an https page, waiting for sign-in to open through the account. */
@@ -501,17 +520,6 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     await afterBluetoothPick(this, heard)
   }
 
-  /** The Printers page's "Scan for printers" (KAN-5409): one click runs every source; a printer picked over Bluetooth is then opened as ever. */
-  get scanBusy () {
-    return scanState.phase === 'scanning'
-  }
-
-  async onScan () {
-    this.notice = null
-    // Straight from the click: the Bluetooth chooser needs the gesture.
-    await afterBluetoothPick(this, await scanForPrinters())
-  }
-
   // -- what each printer offers ----------------------------------------------
 
   /** How Connect locally would reach this printer from this page (KAN-2529). */
@@ -542,7 +550,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       id: 'ask',
       label: 'Ask for access',
       icon: '$printerAsk',
-      hint: e.linkedTo === 'other' ? 'Linked to another account' : 'It wants access',
+      hint: namesAnotherAccount(e) ? 'Linked to another account' : 'It wants access',
       disabled: !e.host
     }
   }
@@ -552,7 +560,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const ask = this.askAction(e)
     if (ask) {
       actions.push(ask)
-    } else if (e.linkedTo !== 'mine') {
+    } else if (printerLinkState(e) === 'link') {
       const target = linkTargetOf(e)
       actions.push({ id: 'link', label: 'Link to my account', icon: '$linkPrinter', disabled: !target, hint: target ? undefined : NOT_ON_NETWORK })
     }
@@ -789,7 +797,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         return
       }
     }
-    if (!cloudState.printers.some(p => p.id === id)) rememberBluetoothOnly(id, heard.display || heard.localName || e.name)
+    if (!cloudState.printers.some(p => p.id === id.toLowerCase())) rememberBluetoothOnly(id, heard.display || heard.localName || e.name)
     retryBluetooth(id)
     const opened = await (hold === undefined
       ? this.connectCloud(e, heard.device, auto)
@@ -1361,6 +1369,12 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   // -- managing --------------------------------------------------------------
 
   link (e: DirectoryEntry) {
+    // Repeat the check after sign-in, when the account or nearby list may have changed.
+    const id = e.endpointId || e.row?.cloudId
+    if (printerLinkState(e) !== 'link' || (id && (stillLinked(id, !!nearbyOf(id)?.linked) || cloudState.printers.some(p => p.id === id)))) {
+      this.notice = 'This printer is already linked.'
+      return
+    }
     if (!this.account) {
       this.pendingLink = e
       this.accountDialog = true
@@ -1368,9 +1382,16 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     const target = linkTargetOf(e)
     const nearbyId = target?.printerId ?? ''
+    this.linkExpectedId = id || nearbyId
     this.linkPrinterId = nearbyId
     this.linkHost = nearbyId ? '' : (target?.host ?? '')
     this.linkDialog = true
+  }
+
+  /** The sign-in was closed without signing in: the Link it was for is dropped, not kept for a later one. */
+  @Watch('accountDialog')
+  onAccountDialog (open: boolean) {
+    if (!open && !this.account) this.pendingLink = null
   }
 
   onSignedIn () {

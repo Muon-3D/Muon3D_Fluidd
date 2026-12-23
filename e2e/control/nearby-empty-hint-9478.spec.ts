@@ -37,5 +37,5 @@ test('an empty nearby list shows one line and Sign in, signed out', async ({ pag
   await expect(line).toBeVisible()
   await expect(line).toContainText('No printers found on this network right now.')
   await expect(page.getByTestId('nearby-sign-in')).toBeVisible()
-  await expect(page.getByTestId('nearby-add')).toBeVisible()
+  await expect(page.getByTestId('nearby-add')).toHaveCount(0)
 })

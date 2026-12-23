@@ -98,13 +98,16 @@ test('a saved LAN printer linked to another account offers no Share on its card 
   }
 })
 
-test('J9 card Details opens this printer’s System details', async ({ page }) => {
+test('KAN-12447 card Details shows known information without leaving the grid', async ({ page }) => {
   await home(page)
   await more(page).click()
   await page.getByTestId('card-menu-details').click()
-  await expect(page).toHaveURL(new RegExp(`${PRINTER}/system$`))
-  await expect(page.getByTestId('system-summary')).toContainText('Boxwood')
-  await expect(page.getByTestId('system-facts')).toBeVisible()
+  const details = page.getByTestId('printer-details')
+  await expect(details).toContainText('Boxwood')
+  await expect(details).toContainText('Last seen')
+  await expect(page).toHaveURL(/\/$/)
+  await page.keyboard.press('Escape')
+  await expect(details).toBeHidden()
 })
 
 test('2.1 cards have no Open or Start buttons', async ({ page }) => {
@@ -188,7 +191,7 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
   const menu = page.getByTestId('card-menu')
   await expect(menu).toBeVisible()
   await expect(menu.locator('.home-card-menu__label')).toHaveText([
-    'Open', 'Pause', 'Stop print…', 'Share…', 'Rename', 'Move to bench…', 'Details', 'Networking', 'Remove from Control'
+    'Open', 'Pause', 'Stop print…', 'Share…', 'Rename', 'Move to bench…', 'Link printer', 'Details', 'Networking', 'Remove from Control'
   ])
   if (!phone(page)) {
     const elapsed = await page.evaluate(() => {
@@ -403,6 +406,29 @@ test('2.18 no connection legend with a LAN printer and a cloud printer', async (
   await expect(page.getByTestId('connection-legend')).toHaveCount(0)
 })
 
+test('KAN-12453 a cloud card shown Offline leaves Online while a local printer stays', async ({ page, account }) => {
+  account.printers.push({
+    id: 'relay-m1', name: 'Relay M1', model: 'M1', state: 'idle', online: true, last_seen: Math.floor(Date.now() / 1000)
+  })
+  await home(page)
+  const relay = cards(page).filter({ hasText: 'Relay M1' })
+  await expect(relay).toBeVisible()
+  // Keep the last successful cloud read in the directory across the network change.
+  await page.evaluate(async () => {
+    const { cloudState } = await import(/* @vite-ignore */ '/src/services/muon-cloud/state.ts' as string)
+    cloudState.status = { ...cloudState.status, 'relay-m1': { reachable: true, state: 'idle', updatedAt: Date.now() } }
+  })
+  const online = page.getByTestId('strip-online')
+  await expect(relay.getByTestId('card-state-pill')).toHaveText('Idle')
+  await expect(online).toHaveText('2 online')
+  await page.context().setOffline(true)
+  await expect(relay.getByTestId('card-state-pill')).toHaveText('Offline')
+  await expect(online).toHaveText('1 online')
+  await online.click()
+  await expect(relay).toHaveCount(0)
+  await expect(boxwood(page)).toBeVisible()
+})
+
 test('KAN-10441 cloud cards omit route text while connecting and reconnecting', async ({ page, account }) => {
   const lastSeen = Math.floor(Date.now() / 1000)
   account.printers.push(
@@ -613,7 +639,7 @@ test.describe('Start a print', () => {
     await more(page).click()
     const menu = page.getByTestId('card-menu')
     await expect(menu.locator('.home-card-menu__label')).toHaveText([
-      'Open', 'Start a print…', 'Share…', 'Rename', 'Move to bench…', 'Details', 'Networking', 'Remove from Control'
+      'Open', 'Start a print…', 'Share…', 'Rename', 'Move to bench…', 'Link printer', 'Details', 'Networking', 'Remove from Control'
     ])
     for (const label of await menu.locator('.home-card-menu__label').all()) {
       await expect(label).toHaveCSS('font-size', '13px')
@@ -643,7 +669,7 @@ test.describe('Start a print', () => {
   })
 })
 
-test('nearby locked printers offer only a permission request in Grid and List', async ({ page }) => {
+test('nearby locked printers offer a permission request and no way to connect, in Grid and List', async ({ page }) => {
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' }
   const id = 'd4'.repeat(32)
   await page.route('**/v1/links/nearby', route => route.fulfill({
@@ -663,7 +689,9 @@ test('nearby locked printers offer only a permission request in Grid and List', 
   await expect(nearby).toContainText('Nearby, not saved')
   await expect(nearby).toContainText('Open Workshop')
   const locked = nearby.locator('article').filter({ hasText: 'Locked Studio' })
-  await expect(locked.getByRole('button')).toHaveCount(1)
+  // Request access, Details (KAN-12447) and whose link it is, which is off (KAN-12457). Nothing that connects.
+  await expect(locked.getByRole('button')).toHaveText(['Request access', 'Linked to another account', 'Details'])
+  await expect(locked.getByRole('button', { name: 'Linked to another account' })).toBeDisabled()
   await locked.getByRole('button', { name: 'Request access' }).click()
   await expect(locked.getByTestId('access-status')).toContainText("We've asked the owner")
   await page.getByTestId('view-list').click()

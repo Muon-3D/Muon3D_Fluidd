@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="!isPick"
-    :class="cards ? 'printers__grid printers__grid--card' : 'rows'"
+    :class="cards ? 'printers__grid printers__grid--card' : 'rows rows--found'"
     data-tid="found-list"
   >
     <div
@@ -226,6 +226,7 @@
 </template>
 
 <script lang="ts">
+import { namesAnotherAccount } from '@/services/muon-cloud/just-unlinked'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
 import type { PrinterTile } from '@/services/printers-page/model'
@@ -335,14 +336,16 @@ export default class FoundList extends Vue {
   }
 
   secondary (tile: PrinterTile): CardAction[] {
-    const list = this.actionsFor(tile).filter(a => a.id !== 'connect')
+    // Never a second button that says what the main one says.
+    const main = this.primary(tile).label
+    const list = this.actionsFor(tile).filter(a => a.id !== 'connect' && a.label !== main)
     if (!this.isPick) return list
     return list.filter(a => a.id === 'ask' || a.id === 'connect-bluetooth')
   }
 
   about (tile: PrinterTile): string {
     if (tile.state === 'new') return 'Not set up yet. Setup takes a few minutes: Wi-Fi, a name and a test print.'
-    if (tile.entry.linkedTo === 'other') return 'Linked to another account. Use it on this network, or ask its owner to share it.'
+    if (namesAnotherAccount(tile.entry)) return 'Linked to another account. Use it on this network, or ask its owner to share it.'
     if (tile.state === 'locked') return 'It wants to know who you are before it lets this browser in.'
     return tile.entry.detail
   }

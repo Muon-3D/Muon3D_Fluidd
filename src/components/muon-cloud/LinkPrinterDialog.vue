@@ -209,6 +209,7 @@
 </template>
 
 <script lang="ts">
+import { stillLinked } from '@/services/muon-cloud/just-unlinked'
 import { Component, Prop, VModel, Vue, Watch } from 'vue-property-decorator'
 import { cloudApi } from '@/services/muon-cloud/api'
 import { codeDeadlineMs, codeExpiryLine, codeSecondsLeft, groupLinkCode, LINK_CODE_LENGTH, normalizeLinkCode } from '@/services/muon-cloud/link-code'
@@ -250,6 +251,10 @@ export default class LinkPrinterDialog extends Vue {
   /** A printer the service found on this network, to ask for a code as soon as the dialog opens. */
   @Prop({ type: String, default: '' })
   readonly initialPrinterId!: string
+
+  /** Bind a tile's claim even when only manual code entry is available. */
+  @Prop({ type: String, default: '' })
+  readonly expectedPrinterId!: string
 
   /** A printer the LAN search found, by address, to ask for a code as soon as the dialog opens. */
   @Prop({ type: String, default: '' })
@@ -328,22 +333,25 @@ export default class LinkPrinterDialog extends Vue {
     const out: Array<{ key: string, name: string, note: string, canShow: boolean, cloud?: CloudNearbyPrinter, lan?: LanPrinter }> = []
     for (const c of discoveryState.cloud) {
       const mine = cloudState.printers.some(p => p.id === c.printerId)
+      // Just unlinked here: the service's nearby list still says linked for a moment (KAN-12443).
+      const linked = stillLinked(c.printerId, c.linked)
       out.push({
         key: c.printerId,
         name: c.name,
         cloud: c,
-        canShow: !c.linked,
-        note: !c.linked
+        canShow: !linked,
+        note: !linked
           ? 'Not linked · show its code'
           : mine ? 'Already in your account' : 'Linked to another account · its owner must unlink it first'
       })
     }
     for (const l of discoveryState.found) {
       if (discoveryState.cloud.some(c => sameNamedPrinter(c.name, l.name))) continue
-      const { canShow, note } = lanLinkAvailability(l.link)
+      const { canShow, note } = lanLinkAvailability(l.link, l.endpointId, cloudState.account?.email)
       out.push({ key: l.host, name: l.name, lan: l, canShow, note: `${l.host} · ${note}` })
     }
-    return out
+    if (!this.expectedPrinterId) return out
+    return out.filter(p => (p.cloud?.printerId ?? p.lan?.endpointId)?.toLowerCase() === this.expectedPrinterId.toLowerCase())
   }
 
   get searching () {
@@ -436,7 +444,7 @@ export default class LinkPrinterDialog extends Vue {
     this.error = null
     this.busy = true
     try {
-      const claimed = await cloudApi.claim(code)
+      const claimed = await cloudApi.claim(code, this.expectedPrinterId || undefined)
       this.claimed = { printer_id: claimed.printer_id, name: claimed.name }
       this.step = 'confirm'
       this.startPolling()

@@ -4,6 +4,8 @@
  * Kept outside Vuex on purpose: Fluidd resets its whole store every time it
  * switches printer, and the account must survive the switch.
  */
+import { justUnlinked, wasJustUnlinked } from './just-unlinked'
+import { normalId } from './ids'
 import { visibleInterval } from '@/util/visible-interval'
 import Vue from 'vue'
 import {
@@ -23,6 +25,7 @@ import {
   type CloudAccount,
   type CloudConfig,
   type CloudPrinter,
+  type PrinterReset,
   type AccessHandoff
 } from './api'
 import { announceToOtherTabs, cookieMode, cookieSignedIn, markCookieSignedIn, onOtherTabs } from './session'
@@ -514,17 +517,133 @@ async function pollAll () {
   await Promise.all(cloudState.printers.map(p => pollOne(p)))
 }
 
+// Refresh, retry and unlink can overlap, including in the same millisecond.
+let listRequest = 0
+let appliedRequest = 0
+
+/** The app owns the Vuex instance list and the active printer session. */
+/** `resetAt` (seconds) limits forgetting to saves older than a factory-reset note; absent, every save of the printer goes. */
+let forgetSaved: (id: string, resetAt?: number) => void = () => {}
+export function onPrinterUnlinked (forget: (id: string, resetAt?: number) => void) {
+  forgetSaved = forget
+}
+
+function forgetPrinter (id: string, resetAt?: number) {
+  // A reset note forgets saved entries only: a session that is working now is never closed on a note.
+  if (resetAt === undefined) {
+    dropCloudConnection(id)
+    grants.delete(id)
+    Vue.delete(cloudState.status, id)
+    if (cloudState.activePrinterId?.toLowerCase() === id.toLowerCase()) setActiveCloudPrinter(null)
+  }
+  // A reset note is processed again after a sign-out: it cannot tell a Bluetooth-only entry older than itself from a newer one.
+  if (resetAt === undefined && id in bluetoothOnly.names) {
+    Vue.delete(bluetoothOnly.names, id)
+    saveBluetoothNames()
+  }
+  try {
+    if (resetAt === undefined) forgetSaved(id)
+    else forgetSaved(id, resetAt)
+    return true
+  } catch {
+    // A local storage error cannot undo a successful unlink or keep an old account row visible.
+    return false
+  }
+}
+
+export { wasJustUnlinked }
+
+/** Signing out: what this browser just unlinked, and the leaving account's reset-note history, are not carried to the next sign-in. */
+function forgetUnlinkMemory (accountId?: string) {
+  for (const id of Object.keys(justUnlinked.at)) Vue.delete(justUnlinked.at, id)
+  if (!accountId) return
+  try { localStorage.removeItem(`muon.cloud.links.${accountId}`) } catch { /* no storage */ }
+}
+
+/** Use the existing account endpoint only while the confirmed link still belongs to this session. */
+export async function unlinkOwnedPrinter (account: CloudAccount, printer: CloudPrinter) {
+  const unchanged = () => cloudState.account === account && cloudState.printers.some(p =>
+    p.id === printer.id && p.shared === false && p.linked_at === printer.linked_at)
+  if (printer.shared !== false || !unchanged()) return 'refused'
+  const { ok } = await cloudApi.unlinkPrinter(printer.id, unchanged)
+  if (!ok) return 'refused'
+  if (!unchanged()) return 'changed'
+  appliedRequest = ++listRequest
+  const remaining = cloudState.printers.filter(p => p.id !== printer.id)
+  Vue.set(justUnlinked.at, printer.id.toLowerCase(), Date.now())
+  const cleared = reconcileLinks(account.id, remaining, undefined, printer.id)
+  cloudState.printers = remaining
+  return cleared ? 'unlinked' : 'storage'
+}
+
+/**
+ * Reset notes are repeated for 30 days and can survive a relink to the
+ * same account. Consume each once in this browser so saving again works.
+ * Saves are forgotten only for a reset note (those older than it) or for this
+ * browser's own DELETE (`deleted`). A printer missing from a list is never read
+ * as an unlink: a wrong or partial answer must not wipe saves or close sessions.
+ */
+function reconcileLinks (account: string, printers: CloudPrinter[], resets?: PrinterReset[], deleted?: string) {
+  const key = `muon.cloud.links.${account}`
+  let raw: string | null = null
+  let previous: { resets?: Record<string, number> } | null = null
+  try {
+    raw = localStorage.getItem(key)
+    if (raw) previous = JSON.parse(raw)
+  } catch { /* no saved history */ }
+  const current = new Set(printers.map(p => p.id.toLowerCase()))
+  const ended = new Set<string>(deleted ? [deleted] : [])
+  // A reset note forgets only the saves older than itself; a save made after it is a new one.
+  const newNotes = new Map<string, number>()
+  // A manual DELETE has no new reset list. Preserve the notes already handled.
+  const handled: Record<string, number> = {}
+  for (const [id, at] of Object.entries(previous?.resets ?? {})) handled[normalId(id)] = Math.max(at, handled[normalId(id)] ?? 0)
+  // One printer may have several notes, in any order: each is settled to its newest before anything is forgotten.
+  const newest: Record<string, number> = {}
+  for (const note of resets ?? []) {
+    if (note?.was_reset !== true || typeof note.printer_id !== 'string' || !note.printer_id) continue
+    const at = note.reset_at
+    if (!Number.isSafeInteger(at) || at <= 0) continue
+    const id = normalId(note.printer_id)
+    newest[id] = Math.max(at, newest[id] ?? 0)
+  }
+  const seen: Record<string, number> = resets ? {} : handled
+  for (const [id, at] of Object.entries(newest)) {
+    seen[id] = Math.max(at, handled[id] ?? 0)
+    if (at > (handled[id] ?? 0)) newNotes.set(id, at)
+  }
+  let cleared = true
+  for (const id of new Set([...ended, ...newNotes.keys()])) {
+    if (!current.has(id.toLowerCase()) && !forgetPrinter(id, newNotes.get(id))) cleared = false
+  }
+  if (!cleared) return false
+  const next = JSON.stringify({ resets: seen })
+  try {
+    if (next !== raw) localStorage.setItem(key, next)
+  } catch { /* storage disabled */ }
+  return true
+}
+
+export async function loadPrinterList (current: () => boolean) {
+  const request = ++listRequest
+  const sentAt = Date.now()
+  const account = cloudState.account
+  const { printers, resets = [] } = await cloudApi.printers()
+  if (!account || cloudState.account !== account || !current() || request < appliedRequest) return
+  appliedRequest = request
+  reconcileLinks(account.id, printers, resets)
+  for (const p of printers) Vue.delete(justUnlinked.at, p.id.toLowerCase())
+  cloudState.printers = printers
+  cloudState.printersAsOf = sentAt
+}
+
 export async function refreshPrinters () {
   if (!cloudState.account || deletionState.deleteAfter !== null) return
   const owner = cloudState.account.id
   const signal = sessionAbort.signal
   const current = () => !signal.aborted && cloudState.account?.id === owner
   try {
-    const sentAt = Date.now()
-    const { printers } = await cloudApi.printers()
-    if (!current()) return
-    cloudState.printers = printers
-    cloudState.printersAsOf = sentAt
+    await loadPrinterList(current)
   } catch (error) {
     if (current() && error instanceof CloudError && error.status === 401) await sessionRefused()
   }
@@ -639,6 +758,7 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   }
   dropDeferred = false
   deferredReason = undefined
+  forgetUnlinkMemory(cloudState.account?.id)
   stopSessionStream()
   forgetSessionId()
   // Before anything of the session is cleared: whoever answers for the account hears that it left (account-events.ts).
@@ -696,6 +816,9 @@ async function adoptSession (token: string, account: CloudAccount, fresh = false
   // Signed in as someone else without a sign-out first (signIn while signed in): the groups on screen are not theirs.
   if (cloudState.account?.id !== account.id) {
     forgetSharedWith()
+    forgetUnlinkMemory(cloudState.account?.id)
+    cloudState.printers = []
+    cloudState.printersAsOf = 0
     cloudState.layout = defaultLayout()
     layoutEdits++
   }
@@ -1099,14 +1222,18 @@ function loadBluetoothOnly (): Record<string, string> {
   try {
     const parsed = JSON.parse(localStorage.getItem(BLUETOOTH_ONLY_STORAGE) ?? '{}')
     if (!parsed || typeof parsed !== 'object') return {}
-    return Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === 'string')) as Record<string, string>
+    return Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === 'string').map(([k, v]) => [normalId(k), v])) as Record<string, string>
   } catch {
     return {}
   }
 }
 
 export function rememberBluetoothOnly (id: string, name: string) {
-  Vue.set(bluetoothOnly.names, id, name)
+  Vue.set(bluetoothOnly.names, normalId(id), name)
+  saveBluetoothNames()
+}
+
+function saveBluetoothNames () {
   try {
     localStorage.setItem(BLUETOOTH_ONLY_STORAGE, JSON.stringify(bluetoothOnly.names))
   } catch { /* no storage: the page address works until the next reload */ }

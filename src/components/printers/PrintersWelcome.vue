@@ -49,15 +49,6 @@
         Add your first printer
       </button>
       <button
-        type="button"
-        class="btn"
-        data-tid="scan-printers"
-        :disabled="scanning"
-        @click="$emit('scan')"
-      >
-        {{ scanning ? 'Scanning…' : 'Find printers on this network' }}
-      </button>
-      <button
         v-if="bluetoothSearch && !bluetoothOff"
         type="button"
         class="btn"
@@ -68,7 +59,6 @@
         Connect over Bluetooth
       </button>
     </div>
-    <scan-results />
 
     <div class="welcome__search">
       <v-progress-circular
@@ -196,7 +186,6 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import BluetoothWhyText from './BluetoothWhyText.vue'
-import ScanResults from './ScanResults.vue'
 import type { BluetoothWhy } from '@/services/muon-ble/unavailable'
 
 /**
@@ -230,10 +219,10 @@ const LATTICE_LINES = buildLatticeLines()
 
 /**
  * The empty state (V3-SPEC §1.6): the art panel's lattice hanging from the
- * plate line, "Add your first printer", "Find printers on this network", and
+ * plate line, "Add your first printer", and
  * the ways to reach a printer.
  */
-@Component({ components: { BluetoothWhyText, ScanResults } })
+@Component({ components: { BluetoothWhyText } })
 export default class PrintersWelcome extends Vue {
   readonly latticeLines = LATTICE_LINES
   @Prop({ type: Boolean })
@@ -257,10 +246,6 @@ export default class PrintersWelcome extends Vue {
 
   @Prop({ type: Boolean })
   readonly blockedByPage?: boolean
-
-  /** A scan is running (KAN-5409). */
-  @Prop({ type: Boolean })
-  readonly scanning?: boolean
 
   @Prop({ type: Boolean })
   readonly connecting!: boolean

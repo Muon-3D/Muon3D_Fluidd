@@ -8,6 +8,7 @@ import {
   mdnsHostFor,
   pageBlocksLanIpv4,
   pageOpenedByName,
+  probe,
   resetPageBlockCheck
 } from '../discovery'
 
@@ -57,6 +58,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+})
+
+it('keeps the serial from a LAN reply even without an endpoint ID (KAN-12450)', async () => {
+  stubPage(async () => json({ result: { name: 'Ferret', serial_number: ' M1-123 ' } }))
+  expect(await probe('192.168.1.20')).toMatchObject({ endpointId: null, serial: 'M1-123' })
 })
 
 describe('mdnsHostFor', () => {

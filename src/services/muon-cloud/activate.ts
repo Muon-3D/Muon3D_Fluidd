@@ -11,6 +11,7 @@ import Vue from 'vue'
 import store from '@/store'
 import { appInit } from '@/init'
 import type { InstanceConfig } from '@/store/config/types'
+import { cancelNearbyRetry, slugForInstance } from '@/services/printer-pages'
 import { localSession } from './local-session'
 import { deferred } from './deferred-open'
 import { Globals } from '@/globals'
@@ -31,6 +32,7 @@ import { permittedPrinterFor } from '@/services/muon-ble/nearby'
 import { pairableRefusal, type PairableRefusal } from '@/services/muon-ble/refusal'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { onApprovalWatch, type ApprovalWatch } from './approval'
+import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { holdLanSession, plainBarred } from './wt-route'
 
 export { MANAGED_API_URL, MANAGED_SOCKET_URL }
@@ -708,6 +710,46 @@ export function forgetManagedInstance () {
     if (kept.length) localStorage.setItem(key, JSON.stringify(kept))
     else localStorage.removeItem(key)
   } catch { /* no storage, or not ours to parse */ }
+}
+
+/**
+ * Forget only instances with the exact EndpointId. A name or an address can
+ * already belong to a different printer. No request goes to the printer.
+ */
+export function forgetUnlinkedPrinter (id: string, resetAt?: number) {
+  const matches = (instance: InstanceConfig) => instance.endpointId?.toLowerCase() === id.toLowerCase()
+  const config = store.state.config
+  // A factory-reset note (seconds) ends only the saves made before it; a later save, and the session on it, stay.
+  const older = (instance: InstanceConfig) => resetAt === undefined || instance.savedAt === undefined || instance.savedAt / 1000 <= resetAt
+  const saved = config.instances.filter(i => matches(i) && older(i))
+  if (resetAt !== undefined) {
+    // A reset note may forget the saved entry, never a session that is working now (the emergency stop depends on it).
+    // Opened by a page load, only the saved entry knows who is connected: keep that for the emergency stop.
+    // Only the active entry is what is connected: another printer saved at the same address never becomes the target.
+    const connected = saved.find(i => i.apiUrl === config.apiUrl && i.active)
+    if (connected && !localSession.instance) localSession.instance = { ...connected, active: true }
+    for (const instance of saved) {
+      cancelNearbyRetry(slugForInstance(instance))
+      store.commit('config/setRemoveInstance', instance)
+    }
+    return
+  }
+  const local = localSession.instance
+  const managed = current?.printerId.toLowerCase() === id.toLowerCase()
+  const live = local ? matches(local) : saved.some(s => s.active && s.apiUrl === config.apiUrl)
+  // An open still waiting must not bring the printer back, as with Remove.
+  noteOpenStarted()
+  if (activationState.switching?.toLowerCase() === id.toLowerCase()) cancelActivation()
+  if (managed) releaseCurrent().catch(() => {})
+  if (live) {
+    Vue.$socket?.close()
+    localSession.instance = null
+  }
+  if (managed || live) store.commit('config/setInitApiConfig', { apiUrl: '', socketUrl: '', authKey: '' })
+  for (const instance of saved) {
+    cancelNearbyRetry(slugForInstance(instance))
+    store.commit('config/setRemoveInstance', instance)
+  }
 }
 
 /** Whether Fluidd is showing a cloud printer now. */
