@@ -1,6 +1,7 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
 import MacrosMixin, { type ShownMacro } from '@/mixins/macros'
+import { holdMacro } from '@/services/macros/moves'
 import { macroFields, macroCommand, type MacroField } from '@/services/macros/values'
 
 /**
@@ -37,6 +38,7 @@ export default class MacroRunMixin extends Mixins(ControlMixin, MacrosMixin) {
     }
     const command = this.preview
     if (!command) { this.formError = 'Enter each required value. Use one number or word without spaces, quotes or command separators.'; return }
+    if (holdMacro(this.$store.state.printer.printer, current.name, () => { this.submitMacro() })) return
     if (await this.sendTypedGcode(command)) this.selected = null
   }
 
@@ -47,6 +49,7 @@ export default class MacroRunMixin extends Mixins(ControlMixin, MacrosMixin) {
   run (macro: ShownMacro) {
     if (!this.controlReady || (macro.disabledWhilePrinting && this.busy)) return
     this.commandRefusal = ''; this.formError = ''
+    if (holdMacro(this.$store.state.printer.printer, macro.name, () => this.run(macro))) return
     if (!macro.params.length) { this.sendTypedGcode(macro.name); return }
     this.selected = macro
     this.formTarget = this.panelTarget

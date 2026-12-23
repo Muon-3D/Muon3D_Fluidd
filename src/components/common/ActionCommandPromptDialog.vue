@@ -22,12 +22,21 @@
         type="button"
         class="cbtn cbtn--wide"
         :class="tint(item.color)"
+        :disabled="!commandControlAvailable"
         :data-tid="`printer-prompt-item-${index}`"
         @click="handleClick(item)"
       >
         {{ item.text }}
       </button>
     </template>
+
+    <p
+      v-if="!commandControlAvailable"
+      class="m3-dlg__text"
+      data-tid="printer-prompt-locked"
+    >
+      {{ noControlReason }}
+    </p>
 
     <template
       v-if="dialog.footerButtons.length"
@@ -39,6 +48,7 @@
         type="button"
         class="cbtn"
         :class="tint(button.color, true)"
+        :disabled="!commandControlAvailable"
         :data-tid="`printer-prompt-button-${index}`"
         @click="handleClick(button)"
       >
@@ -50,7 +60,7 @@
 
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
-import StateMixin from '@/mixins/state'
+import TypedCommandsMixin from '@/mixins/typed-commands'
 import type { PromptDialog, PromptDialogButton } from '@/store/console/types'
 import { printerNameParts } from '@/util/printer-name'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
@@ -62,17 +72,22 @@ import M3Dialog from '@/components/ui/M3Dialog.vue'
  * click outside end the prompt, as Klipper's prompt_end does.
  */
 @Component({ components: { M3Dialog } })
-export default class ActionCommandPromptDialog extends Mixins(StateMixin) {
+export default class ActionCommandPromptDialog extends Mixins(TypedCommandsMixin) {
+  /** Closed on this page only, by somebody who can't answer it: the printer's question stays open. */
+  closedHere: PromptDialog | null = null
+
   get dialog (): PromptDialog {
     return this.$store.state.console.promptDialog as PromptDialog
   }
 
   get open (): boolean {
-    return this.dialog.open
+    return this.dialog.open && this.closedHere !== this.dialog
   }
 
   set open (value: boolean) {
-    if (!value) {
+    if (value) return
+    if (!this.commandControlAvailable) this.closedHere = this.dialog
+    else {
       this.sendGcode('RESPOND TYPE=command MSG="action:prompt_end"')
     }
   }
@@ -93,6 +108,7 @@ export default class ActionCommandPromptDialog extends Mixins(StateMixin) {
   }
 
   handleClick (button: PromptDialogButton) {
+    if (!this.commandControlAvailable) return
     this.sendGcode(button.command || button.text)
   }
 }
