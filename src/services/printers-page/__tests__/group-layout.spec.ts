@@ -22,10 +22,10 @@ describe('printer group rows', () => {
     expect(layout([3, 2])).toEqual([[{ id: '0', width: 1 }], [{ id: '1', width: 1 }]])
   })
 
-  it('backfills the first available row even when another row also fits', () => {
+  it('never puts a later group above an earlier one, so Tab goes the way the eye does', () => {
     expect(layout([3, 2, 1])).toEqual([
-      [{ id: '0', width: 0.75 }, { id: '2', width: 0.25 }],
-      [{ id: '1', width: 1 }]
+      [{ id: '0', width: 1 }],
+      [{ id: '1', width: 0.5 }, { id: '2', width: 0.5 }]
     ])
   })
 
@@ -39,8 +39,9 @@ describe('printer group rows', () => {
 
   it('keeps an oversized group together on its own row', () => {
     expect(layout([2, 8, 2])).toEqual([
-      [{ id: '0', width: 0.5 }, { id: '2', width: 0.5 }],
-      [{ id: '1', width: 1 }]
+      [{ id: '0', width: 1 }],
+      [{ id: '1', width: 1 }],
+      [{ id: '2', width: 1 }]
     ])
   })
 

@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="hasAny"
+    v-if="hasAny || hasUnfiltered"
     class="printer-tile-grid"
     :style="{ '--tile-gap': gap + 'px', '--tile-min': cardMin + 'px' }"
     :class="{ 'printer-tile-grid--phone': mobile }"
@@ -176,6 +176,7 @@
     <div
       v-if="showGhostStandalone"
       :class="gridClass"
+      :style="sectionStyles.ghost"
     >
       <div
         class="ghost-card"
@@ -581,7 +582,9 @@ export default class PrinterTileGrid extends Vue {
     const styles: Record<string, { order: number, flexBasis: string }> = {}
     if (this.isPick || this.variant !== 'card' || !this.gridWidth) return styles
     const columns = Math.max(1, Math.floor((this.gridWidth + this.gap) / (this.cardMin + this.gap)))
-    const sections = this.shownGroups.map(g => ({ id: `group-${g.id}`, count: this.groupTiles[g.id].length }))
+    // The signed-out ghost card takes a place too: in the last group, or on its own when there is none.
+    const sections = this.shownGroups.map((g, i) => ({ id: `group-${g.id}`, count: this.groupTiles[g.id].length + (this.showGhostInGroup && i === this.shownGroups.length - 1 ? 1 : 0) }))
+    if (this.showGhostStandalone) sections.push({ id: 'ghost', count: 1 })
     if (this.foundShown.length) sections.push({ id: 'found', count: this.foundShown.length })
     // Other brands always use a full-width list.
     if (this.otherShown.length) sections.push({ id: 'other-printers', count: columns })
@@ -637,6 +640,12 @@ export default class PrinterTileGrid extends Vue {
 
   get offlineShown (): PrinterTile[] {
     return this.page.offline.filter(t => this.matches(t))
+  }
+
+  /** Printers there are, whether or not the filter shows them: "Don't see your printer?" stays. */
+  get hasUnfiltered (): boolean {
+    const { groups, found, other, offline } = this.page
+    return !this.isPick && !!(groups.some(g => g.tiles.length) || found.length || other.length || offline.length)
   }
 
   get hasAny (): boolean {

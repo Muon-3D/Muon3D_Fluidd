@@ -28,6 +28,7 @@
       v-if="linkDialog"
       v-model="linkDialog"
       :initial-printer-id="linkPrinterId"
+      :expected-printer-id="linkExpectedId"
       :initial-host="linkHost"
     />
   </div>

@@ -213,7 +213,7 @@ import { Component, Prop, VModel, Vue, Watch } from 'vue-property-decorator'
 import { cloudApi } from '@/services/muon-cloud/api'
 import { codeDeadlineMs, codeExpiryLine, codeSecondsLeft, groupLinkCode, LINK_CODE_LENGTH, normalizeLinkCode } from '@/services/muon-cloud/link-code'
 import { deletionState } from '@/services/muon-cloud/deletion'
-import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
+import { cloudState, refreshPrinters, wasJustUnlinked } from '@/services/muon-cloud/state'
 import { activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
 import {
@@ -332,12 +332,14 @@ export default class LinkPrinterDialog extends Vue {
     const out: Array<{ key: string, name: string, note: string, canShow: boolean, cloud?: CloudNearbyPrinter, lan?: LanPrinter }> = []
     for (const c of discoveryState.cloud) {
       const mine = cloudState.printers.some(p => p.id === c.printerId)
+      // Just unlinked here: the service's nearby list still says linked for a moment (KAN-12443).
+      const linked = c.linked && !wasJustUnlinked(c.printerId)
       out.push({
         key: c.printerId,
         name: c.name,
         cloud: c,
-        canShow: !c.linked,
-        note: !c.linked
+        canShow: !linked,
+        note: !linked
           ? 'Not linked · show its code'
           : mine ? 'Already in your account' : 'Linked to another account · its owner must unlink it first'
       })

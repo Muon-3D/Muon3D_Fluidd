@@ -103,7 +103,7 @@
       <printers-header
         :summary="summary"
         :view="view"
-        :show-view="!!page.counts.printers"
+        :show-view="!!(page.counts.printers || page.found.length)"
         :bluetooth-search="bluetoothSearch"
         :bluetooth-off="bluetoothOff"
         :connecting="bluetoothBusy"
@@ -145,6 +145,14 @@
       >
         This browser won't let this page reach printers by their IP address, because the page was opened by
         name. Add a printer by its name instead, as shown on its screen, such as muon-walnut-8987.
+        <button
+          type="button"
+          class="btn btn--sm"
+          data-tid="add-by-name"
+          @click="instanceDialogOpen = true"
+        >
+          Add by name
+        </button>
       </p>
 
       <div
@@ -818,7 +826,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
       ...card,
       connectionFacts: {
         ...card.connectionFacts,
-        linkedElsewhere: tile.entry.linkedTo === 'other',
+        linkedElsewhere: tile.entry.linkedTo === 'other' && printerLinkState(tile.entry) === 'linked_elsewhere',
         canPrefer: !!(tile.entry.cloud?.id ?? tile.entry.endpointId),
         canPair: !!(tile.entry.cloud?.id ?? tile.entry.endpointId ?? tile.entry.nearby?.advert),
         attempt: (busy ? this.openingRoute : null) ?? card.connectionFacts.attempt,
@@ -939,7 +947,8 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   /** Status strip counts and finishing-soon set (V3-SPEC §1.6). */
   get statusStrip (): StatusStripModel {
-    const tiles = stripCandidateTiles(this.page)
+    // Printers only found nearby are not yours: not in All or online, they have their own "found" number (KAN-12443).
+    const tiles = stripCandidateTiles({ ...this.page, found: [] })
     return buildStatusStrip(tiles, this.online)
   }
 
