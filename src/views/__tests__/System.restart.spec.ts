@@ -4,6 +4,7 @@ import System from '@/views/System.vue'
 import { EventBus } from '@/eventBus'
 import { clearHostOff, hostPower } from '@/services/system/restart'
 import { activeSlug } from '@/services/printer-pages'
+import { updateWatch } from '@/services/updates/watch'
 import { NOT_STARTED_AFTER_S, PROOF_WITHIN_MS, RESTART_WORDS } from '@/services/system/printer-restart'
 
 // Restart and Shut down on the System page (KAN-13065): the printer that was asked about, and never "done" without an answer.
@@ -358,5 +359,74 @@ describe('a printer that is busy or warm', () => {
     ctx.$store = { state: { printer: { printer: { print_stats: { filename: 'a.gcode' } } } }, getters: {} }
     ctx.$confirm = vi.fn(async () => { ctx.$store.state.printer.printer.print_stats = { filename: 'b.gcode' }; return true })
     expect(await ctx.confirmPrintStop('Restart Klipper')).toBe(false)
+  })
+})
+
+describe('an update on a printer that does not check for one itself', () => {
+  const { computed } = (System as unknown as { options: { computed: Record<string, { get: () => unknown }> } }).options
+  const INSTALLING = { state: 'installing' }
+  const TRIAL = { state: 'idle', requires_commit: true }
+  const held = (hostWay: string) => computed.updateHeld.get.call({ hostWay, openSlug: 'walnut' })
+  const know = (status: object, more: object = {}) => Object.assign(updateWatch, { printer: 'walnut', answered: true, problem: null, status, ...more })
+  const older = () => {
+    const ctx: any = page({ checksItself: false })
+    ctx.refusal = methods.refusal.bind(ctx)
+    Object.defineProperty(ctx, 'updateHeld', { get: () => held('tell') })
+    ctx.track = vi.fn()
+    return ctx
+  }
+  afterEach(() => { Object.assign(updateWatch, { printer: '', answered: false, problem: null, status: null }) })
+
+  it.each([false, true])('refuses Restart while one installs (through muon-link: %s)', async viaLink => {
+    know(INSTALLING)
+    const ctx = older()
+    ctx.viaLink = viaLink
+    expect(ctx.refusal('computer')).toBe(RESTART_WORDS.updating)
+    await ctx.restartPrinter()
+    expect(ctx.hostReboot).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('asks first while one is on trial (through muon-link: %s)', async viaLink => {
+    know(TRIAL)
+    const ctx = older()
+    ctx.viaLink = viaLink
+    expect(ctx.refusal('computer')).toBeNull()
+    ctx.$confirm = vi.fn(async () => false)
+    await ctx.restartPrinter()
+    expect(ctx.$confirm).toHaveBeenCalledWith(RESTART_WORDS.onTrial('Walnut'), expect.objectContaining({ buttonTrueText: 'Restart', buttonFalseText: 'Not now' }))
+    expect(ctx.hostReboot).not.toHaveBeenCalled()
+    ctx.$confirm = vi.fn(async () => true)
+    await ctx.restartPrinter()
+    expect(ctx.hostReboot).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks again when it goes on trial under the plain question', async () => {
+    know({ state: 'idle' })
+    const ctx = older()
+    ctx.$confirm = vi.fn(async () => { know(TRIAL); return true })
+    await ctx.restartPrinter()
+    expect(ctx.$confirm).toHaveBeenCalledTimes(2)
+    expect(ctx.hostReboot).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['nothing has answered', { answered: false }],
+    ['the last read failed', { problem: { kind: 'no-answer' } }],
+    ['it is about another printer', { printer: 'boxwood' }]
+  ])('restarts as before when %s', async (_, more) => {
+    for (const status of [INSTALLING, TRIAL]) {
+      know(status, more)
+      const ctx = older()
+      expect(ctx.refusal('computer')).toBeNull()
+      await ctx.restartPrinter()
+      expect(ctx.$confirm).toHaveBeenCalledWith(RESTART_WORDS.confirm, expect.anything())
+      expect(ctx.hostReboot).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('leaves a printer that checks for itself to do so', () => {
+    know(INSTALLING)
+    expect(held('tell')).toBe('installing')
+    expect(held('ask')).toBeNull()
   })
 })

@@ -652,6 +652,7 @@ import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { updateWayOf } from '@/services/updates/route'
 import { HOT_C } from '@/services/updates/policy'
 import { heatersHot, printerAtWork } from '@/services/updates/after-print'
+import { updateHold } from '@/services/updates/watch'
 
 /** An icon and a line for the services people know; any other has neither. */
 function serviceLook (name: string): { icon: string, line: string } {
@@ -883,6 +884,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return this.klippyReady && heatersHot((this.$store.getters['printer/getHeaters'] as Heater[]) ?? [])
   }
 
+  /** For a printer that doesn't check this itself: what the update watch already knows. */
+  get updateHeld (): 'installing' | 'trial' | null {
+    return this.hostWay === 'tell' ? updateHold(this.openSlug ?? '') : null
+  }
+
   /** What calls off a restart or shut down altogether: the way, or a print. */
   hostBlocked (): string | null {
     if (this.hostWay === 'not-here' || this.hostRefusedHere) return atPrinterLine(updateWayOf(this.$store.state.config.apiUrl))
@@ -895,7 +901,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const blocked = this.hostBlocked()
     if (blocked) return blocked
     if (this.atWork) return RESTART_WORDS.busy
-    return id === 'computer' && this.hotNow ? RESTART_WORDS.hot : null
+    if (id !== 'computer') return null
+    if (this.updateHeld === 'installing') return RESTART_WORDS.updating
+    return this.hotNow ? RESTART_WORDS.hot : null
   }
 
   /** The way this page reaches the printer, and which printer: a refusal is kept for that pair. */
@@ -996,8 +1004,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** KAN-13065: the printer decides whether it restarts now, and says why not. An older one is told, as before. */
   async restartPrinter () {
-    if (!(await this.ask(RESTART_WORDS.confirm, `Restart ${this.printerName}?`, 'Restart'))) return
+    const trial = this.updateHeld === 'trial'
+    const title = `Restart ${this.printerName}?`
+    if (!(await (trial
+      ? this.ask(RESTART_WORDS.onTrial(this.printerName), title, 'Restart', true, 'Not now')
+      : this.ask(RESTART_WORDS.confirm, title, 'Restart')))) return
     if (this.refusal('computer') || this.rowBusy('computer')) return
+    // It went on trial under the question: that is asked first.
+    if (!trial && this.updateHeld === 'trial') return this.restartPrinter()
     const say = (phase: RowRun['phase'], title: string, line: string) => {
       this.$set(this.runs, 'computer', { phase, title, line, startedAt: Date.now() })
     }

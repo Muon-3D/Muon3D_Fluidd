@@ -154,6 +154,8 @@ export const RESTART_WORDS = {
   busyKlipper: 'The printer is busy or heating. A Klipper restart stops what it is doing and turns the heaters off.',
   otherPrint: 'Another print is on the printer now, so nothing was sent.',
   coolingBusyLine: 'Waiting for the printer to finish what it is doing.',
+  updating: 'Not while an update is installing. It can be restarted when the update has finished.',
+  onTrial: (name: string) => `This update isn't confirmed yet. If you restart now, ${name} may go back to the old version.`,
   goingOff: 'Switching off',
   goingOffLine: 'It stays off until somebody switches it off and on at the printer.',
   notOff: 'Not switched off',
