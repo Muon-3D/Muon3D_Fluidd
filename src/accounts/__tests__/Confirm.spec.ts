@@ -88,6 +88,7 @@ describe('staff confirmation', () => {
 
     afterEach(() => {
       vi.restoreAllMocks()
+      sessionStorage.clear()
       Reflect.deleteProperty(navigator, 'credentials')
     })
 
@@ -110,6 +111,28 @@ describe('staff confirmation', () => {
       expect(button.attributes('disabled')).toBeUndefined()
       expect(wrapper.find('inlinealert-stub').exists()).toBe(false)
       wrapper.destroy()
+    })
+
+    it('opens by itself once a minute in a tab: sent back at once, the person gets the button', async () => {
+      const refused = () => Promise.reject(new DOMException('no', 'NotAllowedError'))
+      const first = asked({ answer: refused })
+      const before = await first.page
+      await settle()
+      before.wrapper.destroy()
+      expect(first.get).toHaveBeenCalledTimes(1)
+      const second = asked({ answer: refused })
+      const { wrapper } = await second.page
+      await settle()
+      expect(second.get).not.toHaveBeenCalled()
+      expect(wrapper.find('authbutton-stub').attributes('disabled')).toBeUndefined()
+      wrapper.destroy()
+      const now = Date.now()
+      vi.spyOn(Date, 'now').mockReturnValue(now + 61_000)
+      const later = asked({ answer: refused })
+      const after = await later.page
+      await settle()
+      after.wrapper.destroy()
+      expect(later.get).toHaveBeenCalledTimes(1)
     })
 
     it.each([
