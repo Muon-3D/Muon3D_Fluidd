@@ -208,8 +208,11 @@ test('the frame loop stops when the pop-up closes', async ({ page, open }) => {
   await homeAll(page)
   await expect(canvas(page)).toHaveAttribute('data-running', 'true')
   printer.report({ ...status, ...machine([]) })
-  await expect(popup(page)).toBeHidden()
+  // Fitted: it asks, and the picture stands still.
+  await expect(page.getByTestId('setup-parts-ask')).toBeVisible()
   await expect(canvas(page)).toHaveAttribute('data-running', 'false')
+  await page.getByTestId('setup-parts-not-now').click()
+  await expect(popup(page)).toBeHidden()
 })
 
 for (const scheme of ['dark', 'light'] as const) {
