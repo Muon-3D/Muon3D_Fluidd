@@ -204,8 +204,13 @@ describe('a connection cut mid-upload is met by sending the file again', () => {
 
   it('does not ask for a print again when the printer is already printing', async () => {
     const owner = uploader()
-    owner.$store.state.printer = { printer: { print_stats: { state: 'printing' } } }
-    vi.mocked(httpClientActions.serverFilesUploadPost).mockReset().mockImplementationOnce(cut(owner)).mockResolvedValue({} as any)
+    owner.$store.state.printer = { printer: { print_stats: { state: 'standby' } } }
+    // The first send went through far enough to start it; the connection was cut before the answer.
+    const cutOnce = cut(owner)
+    vi.mocked(httpClientActions.serverFilesUploadPost).mockReset().mockImplementationOnce((...args: any[]) => {
+      owner.$store.state.printer = { printer: { print_stats: { state: 'printing' } } }
+      return (cutOnce as any)(...args)
+    }).mockResolvedValue({} as any)
     const done = owner.uploadFiles([new File(['G28\n'], 'a.gcode')], '', 'gcodes', true)
     await vi.runAllTimersAsync()
     await done
