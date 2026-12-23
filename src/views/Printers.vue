@@ -112,7 +112,7 @@
         @connect-bluetooth="onConnectOverBluetooth"
       />
       <printers-status-strip
-        v-if="page.counts.printers"
+        v-if="page.counts.printers || page.found.length"
         v-model="statusFilter"
         :items="statusStrip.items"
       />
@@ -480,7 +480,7 @@ import {
 import {
   answeredLabel,
   buildStatusStrip,
-  shownUnderFilter,
+  matchesStatusFilter,
   parseViewQuery,
   stripCandidateTiles,
   viewToQuery,
@@ -992,13 +992,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   /** Status strip counts and finishing-soon set (V3-SPEC §1.6). */
   get statusStrip (): StatusStripModel {
-    // Printers only found nearby are not yours: not in All or online, they have their own "found" number (KAN-12443).
-    const tiles = stripCandidateTiles({ ...this.page, found: [] })
-    return buildStatusStrip(tiles, this.online)
+    // Every printer on the page counts, the ones only found nearby too (KAN-12453).
+    return buildStatusStrip(stripCandidateTiles(this.page), this.online)
   }
 
   matches (tile: PrinterTile): boolean {
-    return shownUnderFilter(tile, this.statusFilter, this.statusStrip.finishingKeys, this.online)
+    return matchesStatusFilter(tile, this.statusFilter, this.statusStrip.finishingKeys, this.online)
   }
 
   clearFilters () {

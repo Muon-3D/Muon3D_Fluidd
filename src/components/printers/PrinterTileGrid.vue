@@ -5,132 +5,184 @@
     :style="{ '--tile-gap': gap + 'px', '--tile-min': cardMin + 'px' }"
     :class="{ 'printer-tile-grid--phone': mobile }"
   >
-    <printers-section
-      v-for="(g, gIndex) in shownGroups"
-      :key="g.id"
-      :style="sectionStyles[`group-${g.id}`]"
-      :count="groupTiles[g.id].length"
-      :note="groupNote(g)"
-      :class="{ 'printers__section--drop': !isPick && dropTarget === g.id }"
-      :data-tid="`group-${g.id}`"
-      @dragover.native="onGroupDragOver(g, $event)"
-      @dragleave.native="onGroupDragLeave"
-      @drop.native="onGroupDrop(g, $event)"
-    >
-      <template #title>
-        <input
-          v-if="!isPick && renaming === g.id"
-          ref="rename"
-          class="printers__rename"
-          :value="renameDraft"
-          aria-label="Group name"
-          @input="$emit('group-rename-input', $event)"
-          @keydown.enter="$emit('group-rename-finish', g.id)"
-          @keydown.esc="$emit('group-rename-cancel')"
-          @blur="$emit('group-rename-finish', g.id)"
-        >
-        <h2
-          v-else
-          class="printers__group-name"
-        >
-          {{ g.name }}
-        </h2>
-      </template>
-      <template #actions>
-        <v-menu
-          v-if="!isPick && g.editable"
-          left
-          offset-y
-        >
-          <template #activator="{ on, attrs }">
-            <button
-              type="button"
-              class="icon-btn"
-              aria-label="Group options"
-              v-bind="attrs"
-              v-on="on"
-            >
-              <frame-icon name="more" />
-            </button>
-          </template>
-          <v-list dense>
-            <v-list-item @click="$emit('group-rename-start', g.id)">
-              <v-list-item-title>Rename</v-list-item-title>
-            </v-list-item>
-            <v-list-item @click="$emit('group-remove', g.id)">
-              <v-list-item-title class="error--text">
-                Remove group
-              </v-list-item-title>
-            </v-list-item>
-          </v-list>
-        </v-menu>
-      </template>
-
-      <home-list
-        v-if="homeCardsOn && variant === 'row'"
-        :tiles="groupTiles[g.id]"
-        :card-props-for="cardPropsFor"
-        :actions-for="actionsFor"
-        :can-drag="canGroup"
-        @press="onTilePress"
-        @press-end="onTilePressEnd"
-        @drag-start="onTileDragStart"
-        @drag-end="onTileDragEnd"
-        @option="onOption"
-        @card-action="onCardAction"
-      />
-      <div
-        v-else
-        :class="gridClass"
+    <!-- In the order of the rows (first fit), so Tab goes the way the eye does. -->
+    <template v-for="block in blocks">
+      <printers-section
+        v-if="block.group"
+        :key="block.id"
+        :style="sectionStyles[block.id]"
+        :count="groupTiles[block.group.id].length"
+        :note="groupNote(block.group)"
+        :class="{ 'printers__section--drop': !isPick && dropTarget === block.group.id }"
+        :data-tid="`group-${block.group.id}`"
+        @dragover.native="onGroupDragOver(block.group, $event)"
+        @dragleave.native="onGroupDragLeave"
+        @drop.native="onGroupDrop(block.group, $event)"
       >
-        <template v-if="homeCardsOn">
-          <home-card
-            v-for="tile in groupTiles[g.id]"
-            :key="tile.key"
-            v-bind="cardPropsFor(tile)"
-            :draggable="canGroup && !!tile.entry.cloud"
-            @action="$emit('card-action', tile, $event)"
-            @mousedown.native="onTilePress(tile)"
-            @mouseup.native="onTilePressEnd"
-            @dragstart.native="onTileDragStart(tile)"
-            @dragend.native="onTileDragEnd"
-          />
+        <template #title>
+          <input
+            v-if="!isPick && renaming === block.group.id"
+            ref="rename"
+            class="printers__rename"
+            :value="renameDraft"
+            aria-label="Group name"
+            @input="$emit('group-rename-input', $event)"
+            @keydown.enter="$emit('group-rename-finish', block.group.id)"
+            @keydown.esc="$emit('group-rename-cancel')"
+            @blur="$emit('group-rename-finish', block.group.id)"
+          >
+          <h2
+            v-else
+            class="printers__group-name"
+          >
+            {{ block.group.name }}
+          </h2>
         </template>
-        <printer-tile-card
-          v-for="tile in homeCardsOn ? [] : groupTiles[g.id]"
-          :key="tile.key"
-          :tile="tile"
-          :variant="variant"
-          :stage-height="150"
-          :actions="isPick ? [] : actionsFor(tile.entry)"
-          :busy="openingKey === tile.key"
-          :control-busy="controlBusy"
-          :draggable="!isPick && canGroup && !!tile.entry.cloud"
-          :selectable="isPick"
-          :selected="isPick && isSelected(tile.key)"
-          :disabled="isPick && !pickOf(tile).ok"
-          :disabled-reason="isPick ? pickOf(tile).reason : null"
-          :pick-action="isPick ? pickActionFor(tile) : null"
-          :warning="isPick ? warningOf(tile) : null"
-          @open="$emit('open', tile.entry)"
-          @quick-action="$emit('quick-action', tile, $event)"
-          @toggle="$emit('toggle', tile.key)"
-          @action="$emit('action', tile.entry, $event)"
-          @press="onTilePress(tile)"
+        <template #actions>
+          <v-menu
+            v-if="!isPick && block.group.editable"
+            left
+            offset-y
+          >
+            <template #activator="{ on, attrs }">
+              <button
+                type="button"
+                class="icon-btn"
+                aria-label="Group options"
+                v-bind="attrs"
+                v-on="on"
+              >
+                <frame-icon name="more" />
+              </button>
+            </template>
+            <v-list dense>
+              <v-list-item @click="$emit('group-rename-start', block.group.id)">
+                <v-list-item-title>Rename</v-list-item-title>
+              </v-list-item>
+              <v-list-item @click="$emit('group-remove', block.group.id)">
+                <v-list-item-title class="error--text">
+                  Remove group
+                </v-list-item-title>
+              </v-list-item>
+            </v-list>
+          </v-menu>
+        </template>
+
+        <home-list
+          v-if="homeCardsOn && variant === 'row'"
+          :tiles="groupTiles[block.group.id]"
+          :card-props-for="cardPropsFor"
+          :actions-for="actionsFor"
+          :can-drag="canGroup"
+          @press="onTilePress"
           @press-end="onTilePressEnd"
-          @dragstart="onTileDragStart(tile)"
-          @dragend="onTileDragEnd"
+          @drag-start="onTileDragStart"
+          @drag-end="onTileDragEnd"
+          @option="onOption"
+          @card-action="onCardAction"
         />
         <div
-          v-if="!isPick && (g.editable || g.id === 'ungrouped') && (dragging || !g.tiles.length)"
-          class="drop-hint"
+          v-else
+          :class="gridClass"
         >
-          <frame-icon name="plus" />
-          <span>{{ dropHint(g) }}</span>
+          <template v-if="homeCardsOn">
+            <home-card
+              v-for="tile in groupTiles[block.group.id]"
+              :key="tile.key"
+              v-bind="cardPropsFor(tile)"
+              :draggable="canGroup && !!tile.entry.cloud"
+              @action="$emit('card-action', tile, $event)"
+              @mousedown.native="onTilePress(tile)"
+              @mouseup.native="onTilePressEnd"
+              @dragstart.native="onTileDragStart(tile)"
+              @dragend.native="onTileDragEnd"
+            />
+          </template>
+          <printer-tile-card
+            v-for="tile in homeCardsOn ? [] : groupTiles[block.group.id]"
+            :key="tile.key"
+            :tile="tile"
+            :variant="variant"
+            :stage-height="150"
+            :actions="isPick ? [] : actionsFor(tile.entry)"
+            :busy="openingKey === tile.key"
+            :control-busy="controlBusy"
+            :draggable="!isPick && canGroup && !!tile.entry.cloud"
+            :selectable="isPick"
+            :selected="isPick && isSelected(tile.key)"
+            :disabled="isPick && !pickOf(tile).ok"
+            :disabled-reason="isPick ? pickOf(tile).reason : null"
+            :pick-action="isPick ? pickActionFor(tile) : null"
+            :warning="isPick ? warningOf(tile) : null"
+            @open="$emit('open', tile.entry)"
+            @quick-action="$emit('quick-action', tile, $event)"
+            @toggle="$emit('toggle', tile.key)"
+            @action="$emit('action', tile.entry, $event)"
+            @press="onTilePress(tile)"
+            @press-end="onTilePressEnd"
+            @dragstart="onTileDragStart(tile)"
+            @dragend="onTileDragEnd"
+          />
+          <div
+            v-if="!isPick && (block.group.editable || block.group.id === 'ungrouped') && (dragging || !block.group.tiles.length)"
+            class="drop-hint"
+          >
+            <frame-icon name="plus" />
+            <span>{{ dropHint(block.group) }}</span>
+          </div>
+          <div
+            v-if="showGhostInGroup && block.group.id === shownGroups[shownGroups.length - 1].id"
+            class="ghost-card"
+            data-tid="printer-ghost-card"
+          >
+            <svg
+              class="ghost-card__icon"
+              viewBox="0 0 64 64"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect
+                x="8"
+                y="10"
+                width="48"
+                height="44"
+                rx="10"
+                stroke-dasharray="4 4"
+              />
+              <path d="M14 18h36M32 18v8" />
+              <circle
+                cx="32"
+                cy="38"
+                r="8"
+              />
+            </svg>
+            <p class="ghost-card__text">
+              Printers on other networks appear when you sign in
+            </p>
+            <button
+              type="button"
+              class="btn btn--sm"
+              data-tid="sign-in"
+              @click="$emit('sign-in')"
+            >
+              Sign in
+            </button>
+          </div>
         </div>
+      </printers-section>
+
+      <div
+        v-else-if="block.id === 'ghost'"
+        :key="block.id"
+        :class="gridClass"
+        :style="sectionStyles.ghost"
+      >
         <div
-          v-if="showGhostInGroup && gIndex === shownGroups.length - 1"
-          class="ghost-card"
+          class="ghost-card ghost-card--alone"
           data-tid="printer-ghost-card"
         >
           <svg
@@ -171,178 +223,133 @@
           </button>
         </div>
       </div>
-    </printers-section>
 
-    <div
-      v-if="showGhostStandalone"
-      :class="gridClass"
-      :style="sectionStyles.ghost"
-    >
-      <div
-        class="ghost-card"
-        data-tid="printer-ghost-card"
+      <!-- Found nearby, not yours yet: hidden when nothing is found. -->
+      <printers-section
+        v-else-if="block.id === 'found'"
+        :key="block.id"
+        title="Nearby, not saved"
+        :count="foundShown.length"
+        :style="sectionStyles['found']"
+        data-tid="found"
       >
-        <svg
-          class="ghost-card__icon"
-          viewBox="0 0 64 64"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.3"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
+        <template #actions>
+          <span
+            v-if="searching"
+            class="printers__looking"
+            role="status"
+          >
+            <v-progress-circular
+              indeterminate
+              size="11"
+              width="2"
+            />
+            Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }}…
+          </span>
+        </template>
+        <div
+          v-if="homeCardsOn && variant === 'card' && foundCards.length"
+          :class="gridClass"
         >
-          <rect
-            x="8"
-            y="10"
-            width="48"
-            height="44"
-            rx="10"
-            stroke-dasharray="4 4"
+          <home-card
+            v-for="tile in foundCards"
+            :key="tile.key"
+            v-bind="cardPropsFor(tile)"
+            @action="$emit('card-action', tile, $event)"
           />
-          <path d="M14 18h36M32 18v8" />
-          <circle
-            cx="32"
-            cy="38"
-            r="8"
+        </div>
+        <div
+          v-if="lockedTiles.length"
+          class="printers__grid printers__grid--card"
+        >
+          <locked-printer-card
+            v-for="tile in lockedTiles"
+            :key="tile.key"
+            :name="tile.name"
+            :printer-key="tile.key"
+            :printer-id="tile.entry.endpointId"
+            :entry="tile.entry"
+            :actions="foundActionsFor(tile)"
+            @action="onFoundAction(tile, $event)"
+            @sign-in="$emit('sign-in')"
           />
-        </svg>
-        <p class="ghost-card__text">
-          Printers on other networks appear when you sign in
+        </div>
+        <found-list
+          v-if="foundRows.length"
+          :tiles="foundRows"
+          :cards="homeCardsOn && variant === 'card'"
+          :actions-for="foundActionsFor"
+          :busy-key="openingKey"
+          :steps-for="connectSteps"
+          :mode="mode"
+          :selected="selected"
+          :intent="intent"
+          :pickability-for="pickabilityFor"
+          :warning-for="warningFor"
+          @action="onFoundAction"
+          @cancel="$emit('found-cancel', $event)"
+          @toggle="$emit('toggle', $event)"
+        />
+      </printers-section>
+
+      <printers-section
+        v-else-if="block.id === 'other-printers'"
+        :key="block.id"
+        title="Other brands"
+        :count="otherShown.length"
+        note="Not M1s, saved in this browser only. They never go through Muon3D's servers."
+        :style="sectionStyles['other-printers']"
+        data-tid="other-printers"
+      >
+        <p
+          v-if="mixedContentBlocked"
+          class="foreign-warning"
+        >
+          {{ mixedContentNote }}
         </p>
-        <button
-          type="button"
-          class="btn btn--sm"
-          data-tid="sign-in"
-          @click="$emit('sign-in')"
-        >
-          Sign in
-        </button>
-      </div>
-    </div>
+        <other-printers
+          :tiles="otherShown"
+          :mode="mode"
+          :selected="selected"
+          :intent="intent"
+          :pickability-for="pickabilityFor"
+          :warning-for="warningFor"
+          @open="$emit('open-foreign', $event)"
+          @forget="$emit('forget-foreign', $event)"
+          @toggle="$emit('toggle', $event)"
+        />
+      </printers-section>
 
-    <!-- Found nearby, not yours yet: hidden when nothing is found. -->
-    <printers-section
-      v-if="foundShown.length"
-      title="Nearby, not saved"
-      :count="foundShown.length"
-      :style="sectionStyles['found']"
-      data-tid="found"
-    >
-      <template #actions>
-        <span
-          v-if="searching"
-          class="printers__looking"
-          role="status"
+      <!-- Offline is last and dimmed, with its reason. -->
+      <printers-section
+        v-else-if="block.id === 'offline'"
+        :key="block.id"
+        title="Offline"
+        :count="offlineShown.length"
+        muted
+        :style="sectionStyles['offline']"
+        data-tid="offline"
+      >
+        <div
+          v-if="homeCardsOn && variant === 'card'"
+          :class="gridClass"
         >
-          <v-progress-circular
-            indeterminate
-            size="11"
-            width="2"
+          <home-card
+            v-for="tile in offlineShown"
+            :key="tile.key"
+            v-bind="cardPropsFor(tile)"
+            @action="$emit('card-action', tile, $event)"
           />
-          Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }}…
-        </span>
-      </template>
-      <div
-        v-if="homeCardsOn && variant === 'card' && foundCards.length"
-        :class="gridClass"
-      >
-        <home-card
-          v-for="tile in foundCards"
-          :key="tile.key"
-          v-bind="cardPropsFor(tile)"
-          @action="$emit('card-action', tile, $event)"
+        </div>
+        <offline-list
+          v-else
+          :tiles="offlineShown"
+          :actions-for="offlineActionsFor"
+          :mode="mode"
+          @action="onOfflineAction"
         />
-      </div>
-      <div
-        v-if="lockedTiles.length"
-        class="printers__grid printers__grid--card"
-      >
-        <locked-printer-card
-          v-for="tile in lockedTiles"
-          :key="tile.key"
-          :name="tile.name"
-          :printer-key="tile.key"
-          :printer-id="tile.entry.endpointId"
-          :entry="tile.entry"
-          :actions="foundActionsFor(tile)"
-          @action="onFoundAction(tile, $event)"
-          @sign-in="$emit('sign-in')"
-        />
-      </div>
-      <found-list
-        v-if="foundRows.length"
-        :tiles="foundRows"
-        :cards="homeCardsOn && variant === 'card'"
-        :actions-for="foundActionsFor"
-        :busy-key="openingKey"
-        :steps-for="connectSteps"
-        :mode="mode"
-        :selected="selected"
-        :intent="intent"
-        :pickability-for="pickabilityFor"
-        :warning-for="warningFor"
-        @action="onFoundAction"
-        @cancel="$emit('found-cancel', $event)"
-        @toggle="$emit('toggle', $event)"
-      />
-    </printers-section>
-
-    <printers-section
-      v-if="otherShown.length"
-      title="Other brands"
-      :count="otherShown.length"
-      note="Not M1s, saved in this browser only. They never go through Muon3D's servers."
-      :style="sectionStyles['other-printers']"
-      data-tid="other-printers"
-    >
-      <p
-        v-if="mixedContentBlocked"
-        class="foreign-warning"
-      >
-        {{ mixedContentNote }}
-      </p>
-      <other-printers
-        :tiles="otherShown"
-        :mode="mode"
-        :selected="selected"
-        :intent="intent"
-        :pickability-for="pickabilityFor"
-        :warning-for="warningFor"
-        @open="$emit('open-foreign', $event)"
-        @forget="$emit('forget-foreign', $event)"
-        @toggle="$emit('toggle', $event)"
-      />
-    </printers-section>
-
-    <!-- Offline is last and dimmed, with its reason. -->
-    <printers-section
-      v-if="offlineShown.length"
-      title="Offline"
-      :count="offlineShown.length"
-      muted
-      :style="sectionStyles['offline']"
-      data-tid="offline"
-    >
-      <div
-        v-if="homeCardsOn && variant === 'card'"
-        :class="gridClass"
-      >
-        <home-card
-          v-for="tile in offlineShown"
-          :key="tile.key"
-          v-bind="cardPropsFor(tile)"
-          @action="$emit('card-action', tile, $event)"
-        />
-      </div>
-      <offline-list
-        v-else
-        :tiles="offlineShown"
-        :actions-for="offlineActionsFor"
-        :mode="mode"
-        @action="onOfflineAction"
-      />
-    </printers-section>
+      </printers-section>
+    </template>
 
     <p
       v-if="mode === 'open'"
@@ -365,7 +372,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrintersPage, PrinterTile, TileGroup } from '@/services/printers-page/model'
 import { layoutGroups } from '@/services/printers-page/group-layout'
-import { shownUnderFilter, type GridFilter } from '@/services/printers-page/grid'
+import { matchesStatusFilter, type GridFilter } from '@/services/printers-page/grid'
 import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
 import PrintersSection from './PrintersSection.vue'
 import PrinterTileCard from './PrinterTileCard.vue'
@@ -526,7 +533,7 @@ export default class PrinterTileGrid extends Vue {
   }
 
   matches (tile: PrinterTile): boolean {
-    return shownUnderFilter(tile, this.filter, this.finishingKeys ?? undefined, this.browserOnline)
+    return matchesStatusFilter(tile, this.filter, this.finishingKeys ?? undefined, this.browserOnline)
   }
 
   /** Each group's printers matching the status filter, worked out once per change rather than on every render. */
@@ -579,17 +586,29 @@ export default class PrinterTileGrid extends Vue {
     this.observer.observe(grid)
   }
 
+  /** The sections of the page, in the order they are drawn. */
+  get blocks (): Array<{ id: string, group?: TileGroup }> {
+    const blocks: Array<{ id: string, group?: TileGroup }> = this.shownGroups.map(group => ({ id: `group-${group.id}`, group }))
+    if (this.foundShown.length) blocks.push({ id: 'found' })
+    if (this.otherShown.length) blocks.push({ id: 'other-printers' })
+    if (this.offlineShown.length) blocks.push({ id: 'offline' })
+    // Signed out, the hint to sign in comes after what was found (KAN-12923).
+    if (this.showGhostStandalone) blocks.push({ id: 'ghost' })
+    const styles = this.sectionStyles
+    return blocks.sort((a, b) => (styles[a.id]?.order ?? 0) - (styles[b.id]?.order ?? 0))
+  }
+
   get sectionStyles () {
     const styles: Record<string, { order: number, flexBasis: string }> = {}
     if (this.isPick || this.variant !== 'card' || !this.gridWidth) return styles
     const columns = Math.max(1, Math.floor((this.gridWidth + this.gap) / (this.cardMin + this.gap)))
     // The signed-out ghost card takes a place too: in the last group, or on its own when there is none.
     const sections = this.shownGroups.map((g, i) => ({ id: `group-${g.id}`, count: this.groupTiles[g.id].length + (this.showGhostInGroup && i === this.shownGroups.length - 1 ? 1 : 0) }))
-    if (this.showGhostStandalone) sections.push({ id: 'ghost', count: 1 })
     if (this.foundShown.length) sections.push({ id: 'found', count: this.foundShown.length })
     // Other brands always use a full-width list.
     if (this.otherShown.length) sections.push({ id: 'other-printers', count: columns })
     if (this.offlineShown.length) sections.push({ id: 'offline', count: this.homeCardsOn ? this.offlineShown.length : columns })
+    if (this.showGhostStandalone) sections.push({ id: 'ghost', count: 1 })
 
     const rows = layoutGroups(sections, columns)
     rows.forEach((row, order) => {
@@ -790,6 +809,15 @@ export default class PrinterTileGrid extends Vue {
     background: transparent;
     color: var(--m3d-text-muted);
     text-align: center;
+  }
+
+  // On a phone, with no card beside it to match, it is a small card (KAN-12923).
+  .printer-tile-grid--phone .ghost-card--alone {
+    aspect-ratio: auto;
+    min-height: 0;
+    padding: 16px;
+
+    .ghost-card__icon { display: none; }
   }
 
   .ghost-card__icon {
