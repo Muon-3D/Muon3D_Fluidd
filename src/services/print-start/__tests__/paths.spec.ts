@@ -18,19 +18,20 @@ const bridge = vi.hoisted(() => ({ host: null as any }))
 vi.mock('@/services/panel-embed/bridge', () => ({
   PanelBridge: class { constructor (_frame: unknown, host: unknown) { bridge.host = host } }
 }))
+vi.mock('@/utils/uploadChecksum', () => ({ uploadChecksum: async () => 'c'.repeat(64) }))
 vi.mock('@/services/jobs/preprint', async original => ({ ...(await original() as object), preprintFor: vi.fn(async () => ({})) }))
 
 const method = (component: unknown, name: string): ((...args: any[]) => any) =>
   (component as { options: { methods: Record<string, (...args: any[]) => any> } }).options.methods[name]
 const paused = () => vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh('standby', true) as never)
-const store = { state: { config: { apiUrl: 'http://hazel.local', uiSettings: { spoolman: {} } }, printer: { printer: {} }, socket: { connectionId: 1 } }, getters: {}, commit: vi.fn(), dispatch: vi.fn() }
+const store = { state: { config: { apiUrl: 'http://hazel.local', uiSettings: { spoolman: {} } }, printer: { printer: {} }, socket: { connectionId: 1 } }, getters: {}, commit: vi.fn(), dispatch: vi.fn(), subscribeAction: () => () => {} }
 const spies = () => ({
   print: vi.spyOn(SocketActions, 'printerPrintStart').mockResolvedValue(undefined),
   queue: vi.spyOn(SocketActions, 'serverJobQueueStart').mockResolvedValue(undefined),
   said: vi.spyOn(EventBus, '$emit')
 })
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => { vi.restoreAllMocks() })
 
 describe('every start path goes through the check', () => {
   it('print again (Jobs, files, History, the ready and preview dialogs, the job tile)', async () => {
@@ -59,7 +60,7 @@ describe('every start path goes through the check', () => {
     const read = paused()
     const { print } = spies()
     vi.spyOn(SocketActions, 'serverSpoolmanPostSpoolId').mockResolvedValue(undefined)
-    await method(SpoolSelectionDialog, 'handleSelectSpool').call({ $store: store, availableSpools: [], filename: 'a.gcode', $router: { currentRoute: { path: '/x' }, push: vi.fn() } })
+    await method(SpoolSelectionDialog, 'handleSelectSpool').call({ $store: store, $tc: (k: string) => k, $confirm: async () => true, availableSpools: [], filename: 'a.gcode', $router: { currentRoute: { path: '/x' }, push: vi.fn() } })
     expect(read).toHaveBeenCalled()
     expect(print).not.toHaveBeenCalled()
   })

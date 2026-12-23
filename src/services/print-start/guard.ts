@@ -79,12 +79,12 @@ function refusal (body: unknown): StartHeld | null {
   const status = isRecord(value) && isRecord(value.status) ? value.status : null
   const stats = status && isRecord(status.print_stats) ? status.print_stats : null
   const filename = stats && typeof stats.filename === 'string' ? stats.filename : ''
-  // A printer set up without [pause_resume] answers nothing for it: it has no such pause to lose.
-  const pause = status && isRecord(status.pause_resume) && Object.keys(status.pause_resume).length ? status.pause_resume : null
+  // A printer set up without [pause_resume] answers nothing (or null) for it: it has no such pause to lose.
+  const paused = status && isRecord(status.pause_resume) ? status.pause_resume.is_paused ?? null : null
   const state = stats?.state
-  if (state === 'paused' || pause?.is_paused === true) return { kind: 'held', why: 'paused', message: PAUSED_MESSAGE, filename }
+  if (state === 'paused' || paused === true) return { kind: 'held', why: 'paused', message: PAUSED_MESSAGE, filename }
   if (state === 'printing') return { kind: 'held', why: 'printing', message: RUNNING_MESSAGE, filename }
-  if (typeof state !== 'string' || !STARTABLE.includes(state) || (pause && pause.is_paused !== false)) {
+  if (typeof state !== 'string' || !STARTABLE.includes(state) || (paused !== null && paused !== false)) {
     return { kind: 'held', why: 'unchecked', message: CHECK_FAILED_MESSAGE, filename, cause: new Error('Unexpected printer status answer') }
   }
   return null

@@ -43,6 +43,11 @@ describe('the check before a start', () => {
     expect(start).not.toHaveBeenCalled()
   })
 
+  it('takes a null pause flag as a printer with no [pause_resume]', async () => {
+    answer('standby', null as never)
+    await expect(guardedStart({ key: 'no-pause', start: vi.fn() })).resolves.toMatchObject({ kind: 'sent' })
+  })
+
   it('starts nothing when the read fails', async () => {
     get().mockRejectedValue(new Error('Network Error'))
     const start = vi.fn()
@@ -98,7 +103,7 @@ describe('the check before a start', () => {
     get().mockReturnValue(new Promise(() => {}) as never)
     const emit = vi.fn(async () => 'ok')
     const socket = vi.spyOn(SocketActions, 'printerPrintStart')
-    void guardedStart({ key: printer(), start: vi.fn() })
+    guardedStart({ key: 'hung', start: vi.fn() })
     const before = Vue.$socket
     Vue.$socket = { emit } as never
     try {
@@ -140,7 +145,7 @@ describe('a stop, cancel or pause pressed while the printer is still being asked
     const start = vi.fn()
     try {
       const pending = guardedStart({ key: `press-${method}`, start })
-      void press()
+      press()
       expect(send).toHaveBeenCalledTimes(1)
       expect(JSON.parse(send.mock.calls[0][0]).method).toBe(method)
       late(fresh('standby'))
@@ -153,7 +158,7 @@ describe('a stop, cancel or pause pressed while the printer is still being asked
   })
 
   it.each([
-    ['a stop button', () => { void sendStop(null) }],
+    ['a stop button', () => { sendStop(null) }],
     ['a typed CANCEL_PRINT', () => noteSocketRequest('printer.gcode.script', { script: 'CANCEL_PRINT' })],
     ['a cancel over HTTP', () => noteHttpRequest('/printer/print/cancel')]
   ])('ends it too from %s', async (_name, press) => {

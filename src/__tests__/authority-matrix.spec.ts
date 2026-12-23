@@ -33,6 +33,12 @@ const socket = vi.hoisted(() => ({
   serverHistoryTotals: vi.fn()
 }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: socket }))
+// A start reads the printer first (KAN-13311): this one is idle.
+vi.mock('@/api/httpClientActions', async original => {
+  const { httpClientActions } = await original() as { httpClientActions: Record<string, unknown> }
+  const { fresh } = await import('@/services/print-start/__tests__/fresh')
+  return { httpClientActions: Object.assign(httpClientActions, { get: async () => fresh() }) }
+})
 vi.mock('@/services/updates/watch', () => ({
   updateWatch: { status: null, remembered: null },
   currentOutcome: () => null,
