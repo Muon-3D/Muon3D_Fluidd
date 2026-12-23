@@ -50,6 +50,17 @@ function finish (words: string, suffix: string): string {
   return `${head}-${suffix}`
 }
 
+/**
+ * A printer's machine name, `muon-hazel-41c2` (the `.local` name without `.local`), without its `muon-`: the address of
+ * `muon-hazel-41c2.local` is /hazel-41c2, so the name it gives itself must say the same (KAN-11653). Only that exact shape
+ * is cut: no spaces, and the serial suffix at the end. A person's own name that begins with "muon" ("Muonster",
+ * "Muon Blue", "muon-blue") is left whole.
+ */
+function withoutMachinePrefix (name: string): string {
+  const text = name.trim()
+  return /^muon-[a-z0-9]+(?:-[a-z0-9]+)*-[a-z0-9]{4}$/i.test(text) ? text.slice('muon-'.length) : name
+}
+
 /** Four letters or digits from any text, stable for the same text. */
 export function hash4 (text: string): string {
   // FNV-1a, 32 bit: tiny, and stable across browsers.
@@ -85,7 +96,7 @@ export function slugForIdentity (identity: Identity | null | undefined): string 
     ? identity.name
     : typeof identity?.derived_name === 'string' ? identity.derived_name : ''
   // A name that already ends in the suffix ("Boxwood 367A") isn't doubled.
-  const words = slugify(name).replace(new RegExp(`-?${suffix}$`), '')
+  const words = slugify(withoutMachinePrefix(name)).replace(new RegExp(`-?${suffix}$`), '')
   return finish(words, suffix)
 }
 
@@ -103,7 +114,7 @@ export function slugForMdnsHost (host: string | null | undefined): string | null
  * hyphen and exactly four characters at the end, and a 64-hex id 404s (KAN-1279).
  */
 export function slugForCloudPrinter (printer: { id: string, name: string }): string {
-  const words = slugify(printer.name).slice(0, MAX_WORDS_LENGTH).replace(/-+$/, '')
+  const words = slugify(withoutMachinePrefix(printer.name)).slice(0, MAX_WORDS_LENGTH).replace(/-+$/, '')
   if (isPrinterSlug(words)) return RESERVED_PREFIX.test(words) ? `p-${words}` : words
   const id4 = slugify(printer.id).replace(/-/g, '').slice(0, 4).padEnd(4, '0')
   return finish(words || 'printer', words ? hash4(printer.id) : id4)
@@ -151,5 +162,5 @@ export function sameNameOnly (a: string, b: string): boolean {
  * printer's (KAN-11383): its name and four characters of its id, so the two never share a page.
  */
 export function slugForNearby (printer: { id: string, name: string }): string {
-  return finish(slugify(printer.name) || 'printer', hash4(printer.id.toLowerCase()))
+  return finish(slugify(withoutMachinePrefix(printer.name)) || 'printer', hash4(printer.id.toLowerCase()))
 }
