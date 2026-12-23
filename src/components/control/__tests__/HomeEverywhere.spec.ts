@@ -19,13 +19,14 @@ const send = vi.hoisted(() => vi.fn())
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerGcodeScript: send, serverFilesListRoot: vi.fn() } }))
 vi.mock('@/services/printer-pages', async original => ({ ...(await original<object>()), activeSlug: () => 'hazel-1234', isForeignSlug: () => false, knownPrinters: () => [] }))
 
-type State = 'idle' | 'printing' | 'paused' | 'busy' | 'busy after a cancelled print'
+type State = 'idle' | 'printing' | 'paused' | 'busy' | 'busy after a cancelled print' | 'not known yet'
 const STATUS: Record<State, [string, string]> = {
   idle: ['Ready', 'standby'],
   printing: ['Printing', 'printing'],
   paused: ['Ready', 'paused'],
   busy: ['Printing', 'complete'],
-  'busy after a cancelled print': ['Printing', 'cancelled']
+  'busy after a cancelled print': ['Printing', 'cancelled'],
+  'not known yet': ['', '']
 }
 
 const said: string[] = []
@@ -64,7 +65,7 @@ function pressKey (repeat = false) {
 
 function homeInBar () {
   const bar = shallowMount(CommandBar, {
-    computed: { isMobileViewport: () => false, sectionContext: () => ({ foreign: false, camera: null }) },
+    computed: { isMobileViewport: () => false, sectionContext: () => ({ foreign: false, camera: null }), results: () => [] },
     mocks: mocks(),
     stubs: { 'v-dialog': true }
   })
@@ -110,7 +111,8 @@ describe('Shift+H', () => {
     ['paused', 'Not while a print is paused.'],
     ['printing', 'Not while printing.'],
     ['busy', 'The printer is busy. Moving comes back when it finishes.'],
-    ['busy after a cancelled print', 'The printer is busy. Moving comes back when it finishes.']
+    ['busy after a cancelled print', 'The printer is busy. Moving comes back when it finishes.'],
+    ['not known yet', 'Wait for the printer status.']
   ] as const)('%s: sends nothing and says why', (state, words) => {
     printerIs(state)
     pressKey()
@@ -162,6 +164,12 @@ describe('Home all in the command bar', () => {
     homeInBar()()!.run()
     expect(send).not.toHaveBeenCalled()
     expect(partsGate.pending?.action).toBe('home')
+  })
+
+  it('nothing is sent before the printer has said what it does', () => {
+    printerIs('not known yet')
+    homeInBar()()?.run()
+    expect(send).not.toHaveBeenCalled()
   })
 
   it('a viewer: is not offered', () => {

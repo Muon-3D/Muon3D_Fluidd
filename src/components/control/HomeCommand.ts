@@ -22,7 +22,9 @@ export default class HomeCommand extends Mixins(ControlMixin) {
   }
 
   press () {
-    const why = this.controlLock || (this.printerPaused ? 'Not while a print is paused.' : this.moveLockReason)
+    const why = this.controlLock ||
+      (this.printerState === 'loading' ? 'Wait for the printer status.' : '') ||
+      (this.printerPaused ? 'Not while a print is paused.' : this.moveLockReason)
     if (why) {
       this.refuseMove(why)
       return
