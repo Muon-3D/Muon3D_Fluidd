@@ -6,6 +6,7 @@ import { activeSlug } from '@/services/printer-pages'
 import { running } from '@/services/maintenance/running'
 import { plateCheckNeeded } from '@/services/jobs/plate'
 import { meshFigures } from '@/services/maintenance/heatmap'
+import { levelMesh } from '@/services/maintenance/mesh-level'
 import {
   checkCommand,
   checkProduced,
@@ -211,6 +212,19 @@ export default class MaintenanceMixin extends Mixins(ControlMixin, DevGuardMixin
 
   get mesh (): number[][] {
     return (this.$store.state.printer.printer.bed_mesh?.probed_matrix as number[][] | undefined) ?? []
+  }
+
+  /**
+   * The mesh as shown: each point off the plane that fits it best, so the
+   * plate's warp and not its tilt, which the printer follows (KAN-722).
+   */
+  get warp (): number[][] {
+    return levelMesh(this.mesh)?.residuals ?? this.mesh
+  }
+
+  /** How far the fitted plane rises across the plate, in mm; what the figures and colours leave out. */
+  get meshTilt (): number {
+    return levelMesh(this.mesh)?.tilt ?? 0
   }
 
   get meshSummary (): MeshSummary | null {
