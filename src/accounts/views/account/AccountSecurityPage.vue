@@ -351,7 +351,7 @@
       @close="removeTarget = null"
     >
       <p class="dlg-copy">
-        You won't be able to sign in with it any more. You stay signed in here.
+        You won't be able to sign in with it any more. Every device is signed out, this one too.
       </p>
       <template #actions>
         <AButton
@@ -407,12 +407,12 @@
     <!-- Two-step dialog -->
     <ADialog
       :open="twoStepOpen"
-      :title="twoStepOn ? 'Two-step verification' : 'Turn on two-step verification'"
-      @close="twoStepOpen = false"
+      :title="recoveryCodes.length ? 'Save your recovery codes' : twoStepOn ? 'Two-step verification' : 'Turn on two-step verification'"
+      @close="closeTwoStep"
     >
       <template v-if="recoveryCodes.length">
         <p class="dlg-copy">
-          Save these recovery codes somewhere safe. Each one works once if you lose your authenticator app.
+          Save these recovery codes somewhere safe. Each one works once if you lose your authenticator app. You can't see them again.
         </p>
         <div class="rec-codes">
           <code
@@ -435,7 +435,27 @@
       </template>
       <template v-else>
         <p class="dlg-copy">
-          Add this setup key to your authenticator app, then enter the 6-digit code it shows.
+          Scan this with your authenticator app, then enter the 6-digit code it shows. After that you sign in again on every device.
+        </p>
+        <qrcode-vue
+          v-if="totpUrl"
+          class="totp-qr"
+          :value="totpUrl"
+          :size="176"
+          level="M"
+          role="img"
+          aria-label="Setup code for your authenticator app"
+          data-tid="totp-qr"
+        />
+        <p
+          v-if="totpSecret"
+          class="dlg-copy"
+        >
+          <a
+            class="totp-open"
+            :href="totpUrl"
+          >Open in your authenticator app</a>
+          Can't scan it? Type this key in the app:
         </p>
         <code
           v-if="totpSecret"
@@ -446,14 +466,23 @@
           v-model="totpCode"
           label="6-digit code"
           inputmode="numeric"
+          autocomplete="one-time-code"
           :error="totpError"
+          @keydown.enter="confirmTwoStep"
         />
       </template>
       <template #actions>
         <template v-if="recoveryCodes.length">
           <AButton
+            data-tid="copy-codes"
+            @click="copyCodes"
+          >
+            Copy
+          </AButton>
+          <AButton
             variant="primary"
-            @click="twoStepOpen = false; recoveryCodes = []"
+            data-tid="codes-saved"
+            @click="codesSaved"
           >
             I've saved them
           </AButton>
@@ -547,6 +576,8 @@ import {
   isMissingEndpoint,
   isUnauthorized,
   redirectToSignIn,
+  signInAfter,
+  type DoneKind,
   type AccountIdentity,
   type AccountPasskey
 } from '../../services/account-api'
@@ -580,7 +611,8 @@ interface ProviderRowView {
 
 export default defineComponent({
   name: 'AccountSecurityPage',
-  components: { AButton, ACard, ADialog, AErrorCard, AIcon, AMenu, ARow, ASwitch, AuthField, ProviderMark },
+  // The QR code loads with the two-step box, not with the page.
+  components: { QrcodeVue: () => import('qrcode.vue'), AButton, ACard, ADialog, AErrorCard, AIcon, AMenu, ARow, ASwitch, AuthField, ProviderMark },
   setup () {
     const page = useAccountPage()
     const passkeys = ref<AccountPasskey[]>([])
@@ -614,6 +646,8 @@ export default defineComponent({
     const totpError = ref('')
     const totpBusy = ref(false)
     const recoveryCodes = ref<string[]>([])
+    const totpUrl = ref('')
+    let afterCodes: DoneKind | null = null
 
     const unlinkTarget = ref<ProviderRowView | null>(null)
     const unlinking = ref(false)
@@ -758,7 +792,7 @@ export default defineComponent({
         const res = await page.withReauth(reauth => accountsApi.removePasskey(target.id, reauth), 'Confirm it’s you to remove this passkey.')
         if (!res) return
         removeTarget.value = null
-        if (res.signed_out && redirectToSignIn()) return
+        if (res.signed_out) return signInAfter('passkey_removed')
         showToast({ kind: 'success', text: 'Passkey removed.' })
         await Promise.all([load(), page.refreshMe()])
       } catch (err) {
@@ -785,7 +819,8 @@ export default defineComponent({
         const res = await page.withReauth(reauth => accountsApi.changePassword(newPassword.value, reauth), 'Confirm your current password to set a new one.')
         if (!res) return
         passwordOpen.value = false
-        showToast({ kind: 'success', text: 'Password changed. Sign in again with your new password.' })
+        if (res.signed_out) return signInAfter('password')
+        showToast({ kind: 'success', text: 'Password changed.' })
         await page.refreshMe()
       } catch (err) {
         passwordError.value = err instanceof ApiProblem ? (err.detail || err.title) : "Couldn't change password."
@@ -799,6 +834,7 @@ export default defineComponent({
       totpError.value = ''
       recoveryCodes.value = []
       totpSecret.value = ''
+      totpUrl.value = ''
       twoStepOpen.value = true
       if (!twoStepOn.value) {
         totpBusy.value = true
@@ -809,6 +845,7 @@ export default defineComponent({
             return
           }
           totpSecret.value = res.secret
+          totpUrl.value = res.otpauth_url
         } catch (err) {
           totpError.value = err instanceof ApiProblem ? (err.detail || err.title) : "Couldn't start two-step setup."
         } finally {
@@ -818,18 +855,47 @@ export default defineComponent({
     }
 
     async function confirmTwoStep () {
+      if (totpBusy.value || !totpCode.value.trim()) return
       totpBusy.value = true
       totpError.value = ''
       try {
         const res = await accountsApi.totpConfirm(totpCode.value.trim())
-        recoveryCodes.value = res.recovery_codes ?? []
-        showToast({ kind: 'success', text: 'Two-step verification turned on.' })
-        await page.refreshMe()
+        await showCodes(res, 'two_step_on')
       } catch (err) {
         totpError.value = err instanceof ApiProblem ? (err.detail || err.title) : "That code didn't work."
       } finally {
         totpBusy.value = false
       }
+    }
+
+    /**
+     * The codes are in this one answer and nowhere else, and the console has just ended this session. So nothing is asked
+     * of it until the person says the codes are saved: any request would answer 401 and take the codes off the screen.
+     */
+    async function showCodes (res: { recovery_codes: string[], signed_out?: boolean }, done: DoneKind) {
+      recoveryCodes.value = res.recovery_codes ?? []
+      afterCodes = res.signed_out ? done : null
+      if (!res.signed_out) await page.refreshMe()
+    }
+
+    async function copyCodes () {
+      try {
+        await navigator.clipboard.writeText(recoveryCodes.value.join('\n'))
+        showToast({ kind: 'success', text: 'Copied.' })
+      } catch {
+        showToast({ kind: 'error', text: "Couldn't copy. Write the codes down." })
+      }
+    }
+
+    function codesSaved () {
+      twoStepOpen.value = false
+      recoveryCodes.value = []
+      if (afterCodes) signInAfter(afterCodes)
+    }
+
+    // Escape or a press beside the box must not lose the codes: only "I've saved them" does.
+    function closeTwoStep () {
+      if (!recoveryCodes.value.length) twoStepOpen.value = false
     }
 
     async function renewCodes () {
@@ -838,8 +904,7 @@ export default defineComponent({
       try {
         const res = await page.withReauth(reauth => accountsApi.newRecoveryCodes(reauth), 'Confirm it’s you to generate new recovery codes.')
         if (!res) return
-        recoveryCodes.value = res.recovery_codes ?? []
-        await page.refreshMe()
+        await showCodes(res, 'recovery_codes')
       } catch (err) {
         totpError.value = err instanceof ApiProblem ? (err.detail || err.title) : "Couldn't generate recovery codes."
       } finally {
@@ -851,8 +916,9 @@ export default defineComponent({
       totpBusy.value = true
       totpError.value = ''
       try {
-        await accountsApi.totpOff(totpCode.value.trim())
+        const res = await accountsApi.totpOff(totpCode.value.trim())
         twoStepOpen.value = false
+        if (res.signed_out) return signInAfter('two_step_off')
         showToast({ kind: 'success', text: 'Two-step verification turned off.' })
         await page.refreshMe()
       } catch (err) {
@@ -887,6 +953,7 @@ export default defineComponent({
         const res = await page.withReauth(reauth => accountsApi.unlinkIdentity(target.id, reauth), `Confirm it’s you to unlink ${target.name}.`)
         if (!res) return
         unlinkTarget.value = null
+        if (res.signed_out) return signInAfter('provider_unlinked')
         showToast({ kind: 'success', text: `${target.name} unlinked.` })
         await Promise.all([load(), page.refreshMe()])
       } catch (err) {
@@ -964,6 +1031,10 @@ export default defineComponent({
       totpError,
       totpBusy,
       recoveryCodes,
+      totpUrl,
+      copyCodes,
+      codesSaved,
+      closeTwoStep,
       unlinkTarget,
       unlinking,
       load,
@@ -1273,6 +1344,27 @@ export default defineComponent({
 .pk-added__link:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* A phone can't scan its own screen: there the link opens the app. */
+.totp-open {
+  display: none;
+  margin-bottom: 8px;
+  color: var(--m3d-accent-text);
+}
+
+@media (pointer: coarse) {
+  .totp-open {
+    display: block;
+  }
+}
+
+.totp-qr {
+  align-self: center;
+  width: fit-content;
+  padding: 12px;
+  border-radius: var(--m3d-radius-md);
+  background: white;
 }
 
 .dlg-copy {

@@ -7,9 +7,11 @@
  * endpoints return `null` on 404/405/501 so callers render their empty or
  * disabled state cleanly.
  */
-import { ApiOffline, ApiProblem, apiFetch, mayTripToSignIn } from './api'
+import { ApiOffline, ApiProblem, apiFetch, clearTokensNow, mayTripToSignIn } from './api'
+import type { DoneKind } from './notices'
 
 export { ApiOffline, ApiProblem }
+export type { DoneKind }
 
 export interface AccountDeletion {
   requested_at: number
@@ -90,6 +92,16 @@ export interface AccountPrinterInvite {
   role: string
   ends_at?: number | null
   created_at?: number
+}
+
+/** An invite to this account's confirmed address (`GET /v1/me/invites`). */
+export interface AccountMyInvite {
+  id: string
+  printer_id: string
+  printer_name: string
+  invited_by: string
+  role: string
+  ends_at?: number | null
 }
 
 export interface AccountPasskey {
@@ -261,6 +273,15 @@ export function redirectToSignIn (go: (url: string) => void = url => window.loca
 }
 
 /**
+ * The console ended this session together with the change (`signed_out` in its answer). The tokens are spent, so they go,
+ * and sign-in says what happened instead of a load error. Never held back by the loop guard: the person did this.
+ */
+export function signInAfter (done: DoneKind, go: (url: string) => void = url => window.location.assign(url)) {
+  clearTokensNow()
+  go(`/signin?done=${done}&return=${encodeURIComponent(done === 'deletion' ? '/account' : window.location.pathname)}`)
+}
+
+/**
  * Where the account token goes (an allow-list): the account, its printers, the config and this client's sign-out. Not
  * `/v1/printers/:id/access` (the console refuses a client token there), not `/v1/handoff`, not `/v1/client-events`
  * (anonymous): those go with the cookie only.
@@ -321,6 +342,9 @@ export const accountsApi = {
   invites: async (printerId: string) => (await req<{ invites: AccountPrinterInvite[] }>('GET', `/v1/printers/${encodeURIComponent(printerId)}/invites`)).invites ?? [],
   sendInvite: (printerId: string, email: string, role: string) =>
     req<{ invite: AccountPrinterInvite }>('POST', `/v1/printers/${encodeURIComponent(printerId)}/invites`, { email, role, ends_at: null }),
+  myInvites: async () => (await req<{ invites: AccountMyInvite[] }>('GET', '/v1/me/invites')).invites ?? [],
+  acceptInvite: (inviteId: string) =>
+    req<{ share: AccountPrinterShare }>('POST', `/v1/me/invites/${encodeURIComponent(inviteId)}/accept`),
   removeShare: (printerId: string, shareId: string) =>
     req<{ ok: boolean }>('DELETE', `/v1/printers/${encodeURIComponent(printerId)}/shares/${encodeURIComponent(shareId)}`),
   withdrawInvite: (printerId: string, inviteId: string) =>
@@ -358,15 +382,18 @@ export const accountsApi = {
 
   identities: async () => (await req<{ identities: AccountIdentity[] }>('GET', '/v1/me/identities')).identities ?? [],
   unlinkIdentity: (provider: string, reauth: ReauthBody = {}) =>
-    req<{ ok: boolean }>('DELETE', `/v1/me/identities/${encodeURIComponent(provider)}`, reauth),
+    req<{ ok: boolean, signed_out?: boolean }>('DELETE', `/v1/me/identities/${encodeURIComponent(provider)}`, reauth),
 
   changePassword: (newPassword: string, reauth: ReauthBody = {}) =>
-    req<{ ok: boolean }>('PUT', '/v1/me/password', { new_password: newPassword, ...reauth }),
+    req<{ ok: boolean, signed_out?: boolean }>('PUT', '/v1/me/password', { new_password: newPassword, ...reauth }),
+  /** Mails a link to the new address; the address changes when that link is opened. */
+  changeEmail: (email: string, reauth: ReauthBody = {}) => req<{ ok: boolean }>('PUT', '/v1/me/email', { email, ...reauth }),
+  cancelEmailChange: () => req<{ ok: boolean }>('DELETE', '/v1/me/email/pending'),
   totpBegin: (reauth: ReauthBody = {}) => req<{ secret: string, otpauth_url: string }>('POST', '/v1/me/totp', reauth),
-  totpConfirm: (code: string) => req<{ ok: boolean, recovery_codes: string[] }>('POST', '/v1/me/totp/confirm', { code }),
-  totpOff: (code: string) => req<{ ok: boolean }>('DELETE', '/v1/me/totp', { code }),
+  totpConfirm: (code: string) => req<{ ok: boolean, recovery_codes: string[], signed_out?: boolean }>('POST', '/v1/me/totp/confirm', { code }),
+  totpOff: (code: string) => req<{ ok: boolean, signed_out?: boolean }>('DELETE', '/v1/me/totp', { code }),
   newRecoveryCodes: (reauth: ReauthBody = {}) =>
-    req<{ ok: boolean, recovery_codes: string[] }>('POST', '/v1/me/totp/recovery-codes', reauth),
+    req<{ ok: boolean, recovery_codes: string[], signed_out?: boolean }>('POST', '/v1/me/totp/recovery-codes', reauth),
 
   sessions: async () => (await req<{ sessions: AccountSession[] }>('GET', '/v1/me/sessions')).sessions ?? [],
   endDevice: (id: string) => req<{ ok: boolean, ended?: number }>('DELETE', `/v1/me/devices/${encodeURIComponent(id)}`),
@@ -406,6 +433,6 @@ export const accountsApi = {
   },
   downloadExport: (id: string, body: ReauthBody) => req<Blob>('POST', `/v1/me/exports/${encodeURIComponent(id)}/download`, body, 'zip'),
   requestExport: async (reauth: ReauthBody = {}) => (await req<{ export: AccountExportItem }>('POST', '/v1/me/exports', reauth)).export,
-  deleteAccount: (reauth: ReauthBody = {}) => req<{ ok: boolean, delete_after?: number }>('DELETE', '/v1/me', reauth),
+  deleteAccount: (reauth: ReauthBody = {}) => req<{ ok: boolean, delete_after?: number, signed_out?: boolean }>('DELETE', '/v1/me', reauth),
   cancelDeletion: () => req<{ ok: boolean }>('POST', '/v1/me/deletion/cancel')
 }

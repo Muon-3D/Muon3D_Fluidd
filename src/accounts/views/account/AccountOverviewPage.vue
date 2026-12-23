@@ -4,6 +4,8 @@
       Overview
     </h1>
 
+    <AccountInvites />
+
     <!-- Row 1 Left: Printers card (span 8) -->
     <ACard
       class="ov-printers"
@@ -662,6 +664,7 @@ import AErrorCard from '../../ui/AErrorCard.vue'
 import AIcon from '../../ui/AIcon.vue'
 import AMenu from '../../ui/AMenu.vue'
 import { showToast } from '../../ui/toast'
+import AccountInvites from './AccountInvites.vue'
 import { useAccountPage } from './page-state'
 
 const LEVEL_TONES = [0, 28, 52, 78, 100]
@@ -686,7 +689,7 @@ function arcPath (r: number, startDeg: number, sweepDeg: number): string {
 
 export default defineComponent({
   name: 'AccountOverviewPage',
-  components: { AButton, ACard, AEmpty, AErrorCard, AIcon, AMenu },
+  components: { AccountInvites, AButton, ACard, AEmpty, AErrorCard, AIcon, AMenu },
   setup () {
     const page = useAccountPage()
     const route = useRoute()
