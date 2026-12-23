@@ -166,7 +166,7 @@ function searchedOf (e: DirectoryEntry) {
 function knownWaysOf (e: DirectoryEntry): string[] {
   // A card the search itself put there has nothing else to go on: its name and address are what was claimed.
   if (e.section === 'found' && e.lan?.searched) return []
-  return plainWays({ id: idOf(e), saved: e.saved, beside: besideOf(e), names: [e.name, e.cloud?.name], hosts: [e.lan?.mdnsHost, e.host] })
+  return plainWays({ id: idOf(e), saved: e.saved, beside: besideOf(e), names: [e.name, e.cloud?.name], hosts: [e.lan?.mdnsHost, ...(e.lan && !e.lan.searched ? lanAddresses(e.lan) : []), e.host] })
 }
 
 /**

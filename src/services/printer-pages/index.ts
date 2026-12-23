@@ -30,7 +30,7 @@ import { plainPage, plainWays } from '@/services/muon-cloud/known-addresses'
 import { isLateLine, lnaSupported, mdnsHostFromName, noWayHereLine, secureNameOnlyBrowser, stillTryingLine } from '@/services/muon-cloud/ways-in'
 import { beginOpen, endOpen, routeMode } from '@/services/muon-cloud/route-choice'
 import { hasSession } from '@/services/muon-cloud/api'
-import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor, NEARBY_WAIT_MS, nearbyKnown, refreshCloudNearby, type CloudNearbyPrinter } from '@/services/muon-cloud/discovery'
+import { discoveryState, instanceFor, lanAddresses, localNetworkPermission, mdnsHostFor, NEARBY_WAIT_MS, nearbyKnown, refreshCloudNearby, type CloudNearbyPrinter } from '@/services/muon-cloud/discovery'
 import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { printerName } from '@/services/secure-origin'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
@@ -825,7 +825,9 @@ async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean
   if (!c?.connectByAddress) return false
   const id = instance.endpointId ?? null
   const beside = discoveryState.cloud.find(p => !!id && p.printerId.toLowerCase() === id.toLowerCase())
-  const addrs = plainWays({ id, saved: [instance], beside })
+  // Where this page's own search heard the printer say it is this one: a claim, so it is only asked, and the answer's own id decides.
+  const heard = id ? discoveryState.found.find(l => !l.searched && l.endpointId?.toLowerCase() === id.toLowerCase()) : undefined
+  const addrs = plainWays({ id, saved: [instance], beside, hosts: heard ? lanAddresses(heard) : [] })
   // The list that says whether the secure way is offered is not in yet: a remembered address is asked about too.
   if (unknownWhetherOffered(id)) {
     await offerPlain(instance, printerPagesState.reason)
