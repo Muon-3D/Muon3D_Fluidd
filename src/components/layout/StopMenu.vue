@@ -19,6 +19,7 @@
           v-bind="attrs"
           v-on="on"
           @mousedown.prevent
+          @click="onOpener"
         >
           <frame-icon name="more" />
         </button>
@@ -27,6 +28,7 @@
       <v-list
         dense
         class="py-0"
+        @click.capture.native="guard"
       >
         <!-- First, red, never disabled and never asked about (KAN-13126). -->
         <v-list-item
@@ -54,6 +56,7 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
+import { openingPress, secondClick, type OpeningPress } from '@/services/control/card-stop'
 
 /**
  * The three-dot menu that holds the emergency stop on the screen that says this browser has no access (KAN-13126).
@@ -65,6 +68,19 @@ export default class StopMenu extends Vue {
   @Prop({ type: Function, default: () => '' }) readonly nameOf!: () => string
 
   open = false
+
+  opened: OpeningPress = null
+
+  onOpener (event: MouseEvent) {
+    this.opened = openingPress(event)
+  }
+
+  /** Where the menu lies over its own button, the second half of the opening double tap does nothing (KAN-13215). */
+  guard (event: MouseEvent) {
+    if (!secondClick(event, this.opened)) return
+    event.stopPropagation()
+    event.preventDefault()
+  }
 
   /** The menu closes only as the stop goes: no press beside the entry closes it with nothing sent. */
   press () {

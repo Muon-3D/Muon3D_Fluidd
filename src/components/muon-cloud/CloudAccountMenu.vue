@@ -277,6 +277,7 @@
         role="menu"
         aria-label="More"
         data-tid="signed-out-menu"
+        @click.capture="guard"
       >
         <!-- On a printer's pages, first and red (KAN-13126): one press, never asked about. -->
         <button
@@ -319,6 +320,7 @@
 </template>
 
 <script lang="ts">
+import { openingPress, secondClick, type OpeningPress } from '@/services/control/card-stop'
 import { openSharingCentre } from '@/services/share/share-intent'
 import { accountState, loadApprovals } from '@/services/account/state'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
@@ -366,8 +368,21 @@ export default class CloudAccountMenu extends Vue {
 
   /** Opened by a key, the menu puts the keyboard on the stop, its first entry: it is drawn outside the bar. */
   focusStop (event: MouseEvent) {
+    this.opened = openingPress(event)
     if (event.detail || !this.stopNameOf) return
     setTimeout(() => (this.$refs.stop as HTMLElement | undefined)?.focus(), 50)
+  }
+
+  opened: OpeningPress = null
+
+  /**
+   * In a short window the menu lies over its own button, the stop under it: the second half of the opening double tap
+   * does nothing (KAN-13215). A press after that always counts.
+   */
+  guard (event: MouseEvent) {
+    if (!secondClick(event, this.opened)) return
+    event.stopPropagation()
+    event.preventDefault()
   }
 
   dialog = false

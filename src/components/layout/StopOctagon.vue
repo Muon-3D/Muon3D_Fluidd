@@ -17,7 +17,7 @@
     />
     <path
       class="stop-octagon__glyph"
-      d="M6 10.5h12v3H6z"
+      d="M10.6 5.6h2.8v8.4h-2.8zM12 15.2a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 1 0 0-3.2z"
     />
   </svg>
 </template>
