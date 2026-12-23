@@ -61,5 +61,10 @@ describe('the route label follows the transport (I-133)', () => {
     expect(message).toMatch(/Bluetooth/)
     expect(message).not.toMatch(/Muon3D/)
     expect(new RemoteOpenTimeout('Boxwood').message).toMatch(/Muon3D/)
+    // It let the page in and has not answered: it is near and on, and may be starting (KAN-12957).
+    const starting = new RemoteOpenTimeout('Boxwood', true, true).message
+    expect(starting).toMatch(/Boxwood is connected over Bluetooth, but hasn't answered/)
+    expect(starting).toMatch(/may still be starting/)
+    expect(starting).not.toMatch(/near/)
   })
 })

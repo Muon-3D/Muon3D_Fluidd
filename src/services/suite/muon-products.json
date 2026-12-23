@@ -1,0 +1,24 @@
+{
+  "about": "The product menu at the top left of every Muon3D site: one list, the same file in every repository. Change it in Muon3D_Fluidd (src/services/suite/muon-products.json) first, then copy it. address null = not live yet.",
+  "heading": "Muon3D",
+  "products": [
+    { "id": "control", "name": "Control", "description": "Your printers", "address": "https://control.muon3d.com/",
+      "icon": "M6 3v13M6 3h12M18 3v6M3 21h18l-2-5H5zM10 9h6v4h-6z" },
+    { "id": "library", "name": "Library", "description": "Models to print", "address": "https://library.muon3d.com/",
+      "icon": "m16 6 4 14M12 6v14M8 8v12M4 4v16" },
+    { "id": "slicer", "name": "Slicer", "description": "Prepare a model for the M1", "address": "https://slicer.muon3d.com/",
+      "icon": "M21 8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7ZM3.3 7l8.7 5 8.7-5M12 22V12" },
+    { "id": "design", "name": "Design", "description": "Create and edit CAD models", "address": "https://design.muon3d.com/",
+      "icon": "M4 20h4L19 9l-4-4L4 16z" },
+    { "id": "app", "name": "Phone app", "description": "Your printers on iPhone and Android", "address": null,
+      "icon": "M8.5 2h7A2.5 2.5 0 0 1 18 4.5v15a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 19.5v-15A2.5 2.5 0 0 1 8.5 2zM11 18h2" },
+    { "id": "store", "name": "Store", "description": "Shop Muon3D", "address": "https://muon3d.com/",
+      "icon": "M4.5 5h15A2.5 2.5 0 0 1 22 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 16.5v-9A2.5 2.5 0 0 1 4.5 5zM2 10h20M6 15h4" },
+    { "id": "admin", "name": "Admin", "description": "People, reports and audit", "address": "https://admin.muon3d.com/today",
+      "icon": "M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zM9 12l2 2 4-4" },
+    { "id": "fleet", "name": "Fleet", "description": "Printers, releases and approvals", "address": "https://fleet.muon3d.com/",
+      "icon": "M3 3h7.5v7.5H3zM13.5 3H21v7.5h-7.5zM3 13.5h7.5V21H3zM13.5 13.5H21V21h-7.5z" },
+    { "id": "observability", "name": "Observability", "description": "Logs, metrics and alerts", "address": null,
+      "icon": "M22 12h-4l-3 9L9 3l-3 9H2" }
+  ]
+}

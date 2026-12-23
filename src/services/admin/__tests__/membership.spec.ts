@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { adminSiteLink, observabilityUrl, staffMenuItems, staffRole } from '../membership'
+import { observabilityUrl, staffMenuItems, staffRole } from '../membership'
 
 describe('staffRole fails closed', () => {
   it.each([['admin', 'admin'], ['moderator', 'moderator']])('%s is %s', (value, role) => {
@@ -26,16 +26,13 @@ describe('staffMenuItems', () => {
   it('nobody gets nothing', () => expect(staffMenuItems(null)).toEqual([]))
 })
 
-describe('the two link flags default off', () => {
-  it('Observability has no link and Admin stays inside Control', () => {
+describe('the Observability link flag defaults off', () => {
+  it('Observability has no link', () => {
     expect(observabilityUrl()).toBeNull()
-    expect(adminSiteLink()).toBe(false)
   })
-  it('each turns on with its own flag', () => {
+  it('turns on with its flag', () => {
     vi.stubEnv('VITE_CONTROL_OBSERVABILITY_LINK', 'true')
-    vi.stubEnv('VITE_CONTROL_ADMIN_SITE_LINK', 'true')
     expect(observabilityUrl()).toBe('https://observe.muon3d.com')
-    expect(adminSiteLink()).toBe(true)
     vi.unstubAllEnvs()
   })
 })

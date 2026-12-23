@@ -135,11 +135,11 @@ export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
   }
 
   get nozzleTile (): HeaterTile | null {
-    return this.nozzle ? heaterTile(this.nozzle.temperature, this.nozzle.target) : null
+    return this.nozzle ? heaterTile(this.nozzle.temperature, this.nozzle.target, undefined, this.$store.state.printer.printer.print_stats?.state === 'printing') : null
   }
 
   get bedTile (): HeaterTile | null {
-    return this.bed ? heaterTile(this.bed.temperature, this.bed.target) : null
+    return this.bed ? heaterTile(this.bed.temperature, this.bed.target, undefined, this.$store.state.printer.printer.print_stats?.state === 'printing') : null
   }
 
   get queue (): QueuedJob[] {
