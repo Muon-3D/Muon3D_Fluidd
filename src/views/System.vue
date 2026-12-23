@@ -627,7 +627,7 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import {
-  AT_PRINTER_LINE, RESTART_ROWS, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took,
+  AT_PRINTER_LINE, RESTART_ROWS, hostConnectionKey, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took,
   type RestartRow, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import { HOT_C } from '@/services/updates/policy'
@@ -761,7 +761,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** The way this page reaches the printer, and which printer: a refusal is kept for that pair. */
   get connectionKey (): string {
-    return `${this.$store.state.config.apiUrl}|${cloudState.activePrinterId ?? ''}`
+    return hostConnectionKey(this.$store.state.config.apiUrl, cloudState.activePrinterId)
   }
 
   /** The printer said no to a restart or shut down over this connection: say where it can be done. */

@@ -157,6 +157,8 @@ import BrowserMixin from '@/mixins/browser'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { EventBus } from '@/eventBus'
 import { SocketActions } from '@/api/socketActions'
+import { AT_PRINTER_LINE, hostConnectionKey, isRefusal, markHostRefused } from '@/services/system/restart'
+import { updateWayOf } from '@/services/updates/route'
 import { emergencyStop, openPrinter } from '@/services/control/emergency-stop'
 import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
@@ -539,8 +541,13 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     if (!ok) return false
     this.commandRefusal = target !== this.paletteTarget() ? 'Not sent. The selected printer changed. Try again.' : this.restartRefusal
     if (this.commandRefusal) return false
-    if (reboot) SocketActions.machineReboot()
-    else SocketActions.machineShutdown()
+    const refused = (error: { code?: number }) => {
+      if (!isRefusal(error) || updateWayOf(this.$store.state.config.apiUrl) === 'plain') return
+      markHostRefused(hostConnectionKey(this.$store.state.config.apiUrl, cloudState.activePrinterId))
+      EventBus.bus.$emit('flashMessage', { text: AT_PRINTER_LINE, type: 'warning', open: true, timeout: 15000 })
+    }
+    if (reboot) SocketActions.machineReboot(refused)
+    else SocketActions.machineShutdown(refused)
     return true
   }
 

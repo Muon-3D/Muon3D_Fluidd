@@ -200,48 +200,63 @@
       class="soft__panel"
       data-tid="software-policy"
     >
-      <template v-if="autoInstall !== null">
-        <div class="soft__row">
-          <div class="soft__titles">
-            <h3>Automatic updates</h3>
-            <p data-tid="software-auto-text">
-              {{ autoText }}
-            </p>
-          </div>
-          <toggle-switch
-            :value="autoInstall"
-            :disabled="saving !== ''"
-            label="Automatic updates"
-            data-tid="software-auto"
-            @input="setFlag('auto', $event)"
-          />
+      <div
+        v-if="autoInstall !== null"
+        class="soft__row"
+      >
+        <div class="soft__titles">
+          <h3>Automatic updates</h3>
+          <p data-tid="software-auto-text">
+            {{ autoText }}
+          </p>
         </div>
-        <div
-          v-if="presence !== null"
-          class="soft__row"
-        >
-          <div class="soft__titles">
-            <h3>Confirm on the printer before installing</h3>
-            <p>Someone presses the knob on the printer before a new version installs.</p>
-          </div>
-          <toggle-switch
-            :value="presence"
-            :disabled="saving !== ''"
-            label="Confirm on the printer before installing"
-            data-tid="software-presence"
-            @input="setFlag('presence', $event)"
-          />
-        </div>
-        <p
-          v-if="policyNote"
-          class="soft__note soft__note--warn"
-          data-tid="software-policy-note"
-        >
-          {{ policyNote }}
-        </p>
-      </template>
+        <toggle-switch
+          :value="autoInstall"
+          :disabled="saving !== ''"
+          label="Automatic updates"
+          data-tid="software-auto"
+          @input="setFlag('auto', $event)"
+        />
+      </div>
       <p
-        v-else
+        v-else-if="autoLine"
+        class="soft__note"
+        data-tid="software-auto-unavailable"
+      >
+        {{ autoLine }}
+      </p>
+      <div
+        v-if="presence !== null"
+        class="soft__row"
+      >
+        <div class="soft__titles">
+          <h3>Confirm on the printer before installing</h3>
+          <p>Someone presses the knob on the printer before a new version installs.</p>
+        </div>
+        <toggle-switch
+          :value="presence"
+          :disabled="saving !== ''"
+          label="Confirm on the printer before installing"
+          data-tid="software-presence"
+          @input="setFlag('presence', $event)"
+        />
+      </div>
+      <p
+        v-else-if="presenceLine"
+        class="soft__note"
+        data-tid="software-presence-unavailable"
+      >
+        {{ presenceLine }}
+      </p>
+      <p
+        v-if="policyNote"
+        class="soft__note soft__note--warn"
+        data-tid="software-policy-note"
+      >
+        {{ policyNote }}
+      </p>
+      <p
+        v-if="autoInstall === null && presence === null && !autoLine && !presenceLine"
         class="soft__note"
         data-tid="software-policy-unknown"
       >
@@ -504,8 +519,9 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   presence: boolean | null = null
   policyLoaded = false
   policyNote = ''
-  /** The line for a printer version or way that does not give its update settings. */
-  policyUnknown = ''
+  /** The line for each setting a printer version or way does not give. */
+  autoLine = ''
+  presenceLine = ''
   saving = ''
   installDialog = false
   when: When | null = null
@@ -693,19 +709,20 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   async loadPolicy () {
-    const notes: string[] = []
+    const lines: Record<string, string> = {}
     const get = async (url: string) => {
       try {
         const r = await this.updates.get(url, { validateStatus: () => true })
-        if (r.notOffered) notes.push(r.notOffered.line)
+        lines[url] = r.notOffered?.line ?? ''
         return r.status >= 200 && r.status < 300 ? r.data : null
       } catch {
         return null
       }
     }
     const [auto, presence] = await Promise.all([get(AUTO_INSTALL_PATH), get(PRESENCE_PATH)])
-    this.policyUnknown = notes[0] ?? ''
-    this.policyNote = notes.join(' ')
+    this.autoLine = lines[AUTO_INSTALL_PATH] ?? ''
+    this.presenceLine = lines[PRESENCE_PATH] ?? ''
+    this.policyNote = ''
     const status = this.status as PolicyStatus | null
     this.autoInstall = flagOf(auto, 'enabled') ?? (typeof status?.auto_install === 'boolean' ? status.auto_install : null)
     this.presence = flagOf(presence, 'required') ?? (typeof status?.install_presence_required === 'boolean' ? status.install_presence_required : null)
@@ -714,7 +731,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   get policyUnknownText (): string {
     if (!this.policyLoaded) return 'Asking the printer…'
-    return this.policyUnknown || "This printer doesn't report its update settings yet."
+    return "This printer doesn't report its update settings yet."
   }
 
   get autoText (): string {

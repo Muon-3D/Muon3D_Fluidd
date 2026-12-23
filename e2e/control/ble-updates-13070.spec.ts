@@ -83,7 +83,9 @@ test('a newer printer: Updates shows what is ready and Check now is asked of the
 test('an older printer: what it has shows, and what it lacks is said in a line each, never as up to date', async ({ page, open }, testInfo) => {
   await overBluetooth(page, open, { updates: 'old' })
   await expect(page.getByTestId('software-state')).toHaveText('Update ready')
-  await expect(page.getByTestId('software-policy-unknown')).toHaveText(/Automatic updates need a newer version on .+\./)
+  await expect(page.getByTestId('software-auto-unavailable')).toHaveText(/Automatic updates need a newer version on .+\./)
+  await expect(page.getByRole('switch', { name: 'Confirm on the printer before installing' })).toBeVisible()
+  await expect(page.getByTestId('software-presence-unavailable')).toHaveCount(0)
   await expect(page.getByTestId('software-history-note')).toHaveText(/The full update history needs a newer version on .+\./)
   await page.getByTestId('software-check').click()
   await expect(page.getByTestId('software-check-note')).toHaveText(/Check now needs a newer version on .+\./)
@@ -106,5 +108,6 @@ test('System shows what the printer gives; a restart it refuses over Bluetooth s
   await expect(page.getByTestId('system-refused-computer')).toHaveText('At the printer or on its Wi-Fi')
   await expect(page.getByTestId('system-reboot')).toBeDisabled()
   await expect(page.getByTestId('system-run-computer')).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText('muon-link policy')
   await shoot(page, 'system-bluetooth', testInfo)
 })

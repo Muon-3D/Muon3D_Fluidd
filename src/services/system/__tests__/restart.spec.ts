@@ -67,6 +67,7 @@ describe('a restart the printer refuses over this connection (KAN-13070)', () =>
     expect(isRefusal({ code: 500 })).toBe(false)
     expect(isRefusal({ code: -32601 })).toBe(false)
     expect(isRefusal(undefined)).toBe(false)
+    expect(isRefusal({ message: 'muon-link policy refused this request: not on the remote allowlist' })).toBe(true)
   })
   it('is kept for that connection only', () => {
     markHostRefused('https://a.invalid|printer-a')

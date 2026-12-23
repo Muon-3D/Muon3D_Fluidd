@@ -83,8 +83,24 @@ describe.each([['Bluetooth or Muon3D', MANAGED_API_URL, NO_ROUTE], ['WebTranspor
     await (wrapper.vm as any).loadPolicy()
     await (wrapper.vm as any).loadPrinterHistory('k')
     await flush()
-    expect(tid(wrapper, 'software-policy-unknown').text()).toBe('Automatic updates need a newer version on Hazel.')
+    expect(tid(wrapper, 'software-auto-unavailable').text()).toBe('Automatic updates need a newer version on Hazel.')
+    // Presence is on every printer today: its row stands on its own.
+    expect(tid(wrapper, 'software-presence').exists()).toBe(true)
+    expect(tid(wrapper, 'software-presence-unavailable').exists()).toBe(false)
+    expect(tid(wrapper, 'software-policy-unknown').exists()).toBe(false)
     expect(tid(wrapper, 'software-history-note').text()).toBe('The full update history needs a newer version on Hazel.')
+    wrapper.destroy()
+  })
+
+  it('with neither setting offered, each says its own line, once', async () => {
+    const { wrapper } = mount(apiUrl, [], missing)
+    await (wrapper.vm as any).loadPolicy()
+    await flush()
+    expect(tid(wrapper, 'software-auto-unavailable').text()).toBe('Automatic updates need a newer version on Hazel.')
+    expect(tid(wrapper, 'software-presence-unavailable').text()).toMatch(/^The press-the-knob setting (needs a newer version on Hazel\.|can't be changed over this connection)/)
+    expect(wrapper.findAll('[data-tid="software-auto-unavailable"]').length).toBe(1)
+    expect(wrapper.findAll('[data-tid="software-presence-unavailable"]').length).toBe(1)
+    expect(tid(wrapper, 'software-policy-unknown').exists()).toBe(false)
     wrapper.destroy()
   })
 

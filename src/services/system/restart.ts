@@ -5,6 +5,7 @@
  */
 import Vue from 'vue'
 import { HOT_C } from '@/services/updates/policy'
+import { policyRefusedText } from '@/services/managed-transport/refusal'
 
 export type RestartRowId = 'klipper' | 'boards' | 'computer' | 'shutdown'
 
@@ -112,8 +113,12 @@ export function markHostRefused (connection: string) {
   hostPower.refusedOn = connection
 }
 
+/** The key a refusal is kept under: the way (address placeholder) and the printer. */
+export const hostConnectionKey = (apiUrl: unknown, printerId: string | null | undefined): string => `${apiUrl}|${printerId ?? ''}`
+
 /** True for a refusal that is the printer saying no (not a printer that did not answer). */
-export const isRefusal = (error: { code?: number } | undefined): boolean => error?.code === 401 || error?.code === 403
+export const isRefusal = (error: { code?: number, message?: string } | undefined): boolean =>
+  error?.code === 401 || error?.code === 403 || policyRefusedText(error?.message)
 
 export function markHostOff (at = Date.now()) {
   hostPower.offAt = at
