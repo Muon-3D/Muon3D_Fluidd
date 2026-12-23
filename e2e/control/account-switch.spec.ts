@@ -20,17 +20,21 @@ async function signOut (page: Page) {
   await expect(page.getByTestId('signed-out-page')).toBeVisible()
 }
 
+// The page's own: the bar of STOPs (KAN-12733) repeats a printer's name while a dialog or panel is open. What must be
+// gone ("Alice only") is still looked for everywhere, the bar included.
+const bobOnPage = (page: Page) => page.getByRole('main').getByText('Bob only', { exact: true })
+
 async function inlineSignIn (page: Page) {
   await page.getByTestId('signed-out-sign-in').click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Email', { exact: true }).fill('bob@example.test')
   await dialog.getByLabel('Password', { exact: true }).fill('a valid password')
   await dialog.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(page.getByText('Bob only', { exact: true })).toBeVisible()
+  await expect(bobOnPage(page)).toBeVisible()
 }
 
 async function onlyBob (page: Page) {
-  await expect(page.getByText('Bob only', { exact: true })).toBeVisible()
+  await expect(bobOnPage(page)).toBeVisible()
   await expect(page.getByText('Alice only', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Account', exact: true }).click()
   await expect(page.getByRole('menu', { name: 'Account', exact: true })).toContainText('bob@example.test')

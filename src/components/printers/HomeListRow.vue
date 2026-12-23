@@ -32,7 +32,15 @@
             class="tile__detail"
             data-tid="card-detail"
             :title="routeDetail"
-          >{{ routeDetail }}</span>
+          ><v-progress-circular
+            v-if="connecting && narrow"
+            class="hrow__spin"
+            indeterminate
+            size="11"
+            width="2"
+            data-tid="tile-connecting"
+            aria-hidden="true"
+          />{{ routeDetail }}</span>
         </span>
       </a>
     </td>
@@ -46,7 +54,7 @@
       :title="tile.job?.file || undefined"
     >
       <v-progress-circular
-        v-if="connecting"
+        v-if="connecting && !narrow"
         indeterminate
         size="11"
         width="2"
@@ -144,6 +152,11 @@ export default class HomeListRow extends HomeCard {
     else this.$emit('option', id)
   }
 
+  /** No room for the job column (the styles below, under 600px): what it shows goes under the name. */
+  get narrow (): boolean {
+    return !!this.$vuetify?.breakpoint?.xsOnly
+  }
+
   get progress () {
     return this.printing ? this.tile.job?.progress ?? null : null
   }
@@ -213,6 +226,8 @@ export default class HomeListRow extends HomeCard {
     white-space: nowrap;
   }
 
+  .hrow__spin { margin-right: 5px; }
+
   .hrow__job {
     max-width: 220px;
     overflow: hidden;
@@ -272,7 +287,8 @@ export default class HomeListRow extends HomeCard {
   }
 
   // Narrower still: STOP needs room, and the printer's name must never be the thing that goes: which printer a STOP
-  // is for has to be read. The job column goes and the state is its coloured dot: the line under the name says both.
+  // is for has to be read. The job column goes and the state is its coloured dot: the line under the name says both
+  // (and takes the connecting spinner).
   @media (max-width: 599px) {
     .hrow td { padding: 6px 4px; }
     .hrow .hrow__printer { padding-left: 10px; }

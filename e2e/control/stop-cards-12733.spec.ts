@@ -144,10 +144,16 @@ test('in the list, STOP stands clear of the menu', async ({ page, account }) => 
   account.printers = account.printers.map(p => ({ ...p, online: true }))
   for (const width of WIDTHS) {
     await visit(page, width, 'list')
-    const stop = (await alder(inCards(page)).boundingBox())!
-    const menu = (await more(page).boundingBox())!
-    // Beside it, or above it on a phone.
-    expect(Math.max(menu.x - (stop.x + stop.width), menu.y - (stop.y + stop.height))).toBeGreaterThanOrEqual(width < 600 ? 2 : 8)
+    // Both measured in one step: rows still move as statuses arrive, and two reads would straddle a move. Beside it, or
+    // above it on a phone.
+    await expect(async () => {
+      const gap = await alder(inCards(page)).evaluate((stop, menu) => {
+        const a = stop.getBoundingClientRect()
+        const b = menu!.getBoundingClientRect()
+        return a.width && b.width ? Math.max(b.left - a.right, b.top - a.bottom) : -1
+      }, await more(page).elementHandle())
+      expect(gap).toBeGreaterThanOrEqual(width < 600 ? 2 : 8)
+    }).toPass()
   }
 })
 
@@ -232,9 +238,13 @@ test('at 320 the dock shows the whole of what tells two printers of one name apa
   await page.setViewportSize({ width: 320, height: 800 })
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: /(More actions|Options) for The workshop/ }).first().click()
-  await page.waitForTimeout(500)
-  await page.getByRole('menuitem', { name: /Details/ }).first().click()
+  // The print in progress gets its own section above these cards: a menu opened before that is closed by the move.
+  await expect(page.getByTestId('printing-now')).toBeVisible()
+  const details = page.getByRole('menuitem', { name: /Details/ }).first()
+  await expect(async () => {
+    if (!await details.isVisible()) await page.getByRole('button', { name: /(More actions|Options) for The workshop/ }).first().click({ timeout: 2000 })
+    await details.click({ timeout: 2000 })
+  }).toPass()
   await dock(page).waitFor()
   const marks = page.locator('.stop-dock__mark')
   await expect(marks).toHaveCount(2)
