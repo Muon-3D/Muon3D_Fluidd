@@ -15,6 +15,7 @@ import { scopedPath } from '@/router/printerPagePaths'
 import getFilePaths from '@/util/get-file-paths'
 import { shortDuration } from '@/util/short-duration'
 import { printerNameParts } from '@/util/printer-name'
+import { holdPrintStart } from '@/services/setup-anim/gate'
 
 /** A recent job, to print again from Overview. */
 export interface RecentJob {
@@ -204,6 +205,7 @@ export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
       this.$store.commit('spoolman/setDialogState', { show: true, filename })
       return
     }
+    if (holdPrintStart(this.$store, () => SocketActions.printerPrintStart(filename))) return
     SocketActions.printerPrintStart(filename)
     if (this.$route.path !== printerHomePath()) this.$router.push(printerHomePath()).catch(() => {})
   }

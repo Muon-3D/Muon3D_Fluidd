@@ -83,6 +83,9 @@ async function expectStep (page: Page, step: Step, listed: Step[]) {
   for (const s of listed) await expect(page.getByTestId(`setup-parts-item-${s}`)).toHaveText(WORDS[s].title)
 }
 
+/** Lets the page take the status it was just sent and paint once more: two frames, not a fixed wait. */
+const twoFrames = (page: Page) => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+
 for (const step of ORDER) {
   test.describe(`a missing ${step}`, () => {
     test('Home opens the pop-up with this step and its checklist, and sends nothing', async ({ page, open }) => {
@@ -93,12 +96,16 @@ for (const step of ORDER) {
       expect(printer.gcode).toEqual([])
     })
 
-    test('fitting the part closes the pop-up and Home goes ahead', async ({ page, open }) => {
+    test('fitting the part moves nothing: Home is asked again, and goes only on that press (KAN-13018)', async ({ page, open }) => {
       const { printer, status } = await start(page, [step])
       await open('/control')
       await homeAll(page)
       await expectStep(page, step, [step])
       printer.report({ ...status, ...machine([]) })
+      await expect(page.getByTestId('setup-parts-ask')).toHaveText('Home now? Keep hands clear.')
+      await twoFrames(page)
+      expect(printer.gcode).toEqual([])
+      await page.getByTestId('setup-parts-go').click()
       await expect(popup(page)).toBeHidden()
       await expect.poll(() => printer.gcode).toEqual(['G28'])
     })
@@ -118,8 +125,10 @@ test('with every part missing the toolhead shows first, the checklist lists all 
     expect(printer.gcode).toEqual([])
   }
   printer.report({ ...status, ...machine([]) })
+  await expect(page.getByTestId('setup-parts-ask')).toBeVisible()
+  await page.getByTestId('setup-parts-not-now').click()
   await expect(popup(page)).toBeHidden()
-  await expect.poll(() => printer.gcode).toEqual(['G28'])
+  expect(printer.gcode).toEqual([])
 })
 
 test('parts that are not a setup step (filament, bed power) never open the pop-up', async ({ page, open }) => {
@@ -148,12 +157,13 @@ test('a print the printer is holding for a part opens the pop-up by itself, and 
   await expectStep(page, 'lever', ['lever', 'plate'])
   printer.report(held(['plate']))
   await expectStep(page, 'plate', ['plate'])
-  printer.report({ ...status, ...machine([]) })
+  // This printer doesn't ask before it starts: the person is told so, and can cancel.
+  await expect(page.getByTestId('setup-parts-starts')).toHaveText('It starts by itself as soon as the part is fitted. Cancel first.')
+  await page.getByTestId('setup-parts-cancel-print').click()
   await expect(popup(page)).toBeHidden()
+  await expect.poll(() => printer.calls.filter(c => c.method === 'printer.print.cancel').length).toBe(1)
+  expect(printer.gcode).toEqual([])
 })
-
-/** Lets the page take the status it was just sent and paint once more: two frames, not a fixed wait. */
-const twoFrames = (page: Page) => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
 
 test('closing the pop-up sends nothing, and fitting the part afterwards does not run Home', async ({ page, open }) => {
   const { printer, status } = await start(page, ['spine'])

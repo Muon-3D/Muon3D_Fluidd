@@ -7,7 +7,18 @@
     data-tid="setup-parts"
     @close="dismiss"
   >
-    <div class="setup-parts">
+    <p
+      v-if="ready"
+      class="setup-parts__hint"
+      data-tid="setup-parts-ask"
+    >
+      {{ ask.line }}
+    </p>
+
+    <div
+      v-show="!ready"
+      class="setup-parts"
+    >
       <canvas
         ref="canvas"
         class="setup-parts__canvas"
@@ -49,7 +60,48 @@
           {{ messages[s].title }}
         </li>
       </ul>
+      <!-- An older printer starts a held print by itself once the part is on (KAN-13018). -->
+      <p
+        v-if="startsByItself"
+        class="setup-parts__hint"
+        data-tid="setup-parts-starts"
+      >
+        It starts by itself as soon as the part is fitted. Cancel first.
+      </p>
     </div>
+
+    <template
+      v-if="ready || startsByItself"
+      #actions
+    >
+      <template v-if="ready">
+        <button
+          type="button"
+          class="cbtn cbtn--ghost"
+          data-tid="setup-parts-not-now"
+          @click="dismiss"
+        >
+          Not now
+        </button>
+        <button
+          type="button"
+          class="cbtn cbtn--primary"
+          data-tid="setup-parts-go"
+          @click="goAhead"
+        >
+          {{ ask.button }}
+        </button>
+      </template>
+      <button
+        v-else
+        type="button"
+        class="cbtn cbtn--danger"
+        data-tid="setup-parts-cancel-print"
+        @click="cancelHeldPrint"
+      >
+        Cancel print
+      </button>
+    </template>
   </m3-dialog>
 </template>
 
@@ -59,6 +111,7 @@ import M3Dialog from '@/components/ui/M3Dialog.vue'
 import { drawSetup, SETUP_MESSAGES, SETUP_THEMES, type SetupStep } from '@/services/setup-anim/setup-anim'
 import { gateMissing, missingFor, stepToShow } from '@/services/setup-anim/parts'
 import { clearPending, partsGate } from '@/services/setup-anim/gate'
+import { SocketActions } from '@/api/socketActions'
 
 /** The picture's side, in CSS pixels. */
 const SIZE = 320
@@ -69,7 +122,8 @@ const SIZE = 320
  * when the printer itself is holding a print for parts (`m1_machine.gate`). It
  * shows the setup animation for the first part still missing (one step at a
  * time), the step's words, and a checklist of every part missing. It follows the
- * printer live; when nothing is missing it closes, and the action goes ahead.
+ * printer live; when nothing is missing, an action asked for here is asked
+ * about again ("Home now?") and runs only on that press (KAN-13018).
  * The drawing is the design lab's, drawn from here with Control's own colours.
  * With reduced motion it draws one still; the frame loop runs only while open.
  */
@@ -114,11 +168,45 @@ export default class SetupPartsDialog extends Vue {
     return SETUP_MESSAGES[this.step ?? this.shownStep]
   }
 
+  /** An action held here whose last part is now fitted: the person is asked. */
+  get ready (): boolean {
+    const pending = partsGate.pending
+    return !!pending && missingFor(this.status, pending.action).length === 0
+  }
+
+  get ask (): { line: string, button: string } {
+    switch (partsGate.pending?.action) {
+      case 'print': return { line: 'Start printing now? Check the plate is empty.', button: 'Start printing' }
+      case 'resume': return { line: 'Resume now? Keep hands clear.', button: 'Resume' }
+      default: return { line: 'Home now? Keep hands clear.', button: 'Home now' }
+    }
+  }
+
+  /** A print the printer itself holds, on a printer that doesn't ask before it starts. */
+  get startsByItself (): boolean {
+    if (this.ready || partsGate.pending) return false
+    const machine = (this.status as { m1_machine?: { asks_before_start?: boolean, gate?: { action?: string } | null } }).m1_machine
+    return !!machine?.gate && machine.gate.action !== 'resume' && machine.asks_before_start !== true && this.steps.length > 0
+  }
+
   get open (): boolean {
-    return this.steps.length > 0
+    return this.steps.length > 0 || this.ready
+  }
+
+  goAhead () {
+    const pending = partsGate.pending
+    if (!pending || !this.ready) return
+    clearPending()
+    pending.proceed()
+  }
+
+  cancelHeldPrint () {
+    SocketActions.printerPrintCancel()
+    this.dismiss()
   }
 
   get dialogTitle (): string {
+    if (this.ready) return 'Everything is in place'
     return this.steps.length > 1 ? 'Fit these parts first' : 'Fit this part first'
   }
 
@@ -139,12 +227,6 @@ export default class SetupPartsDialog extends Vue {
       return
     }
     this.stop()
-    // Nothing is missing any more: the action that was waiting goes ahead.
-    const pending = partsGate.pending
-    if (pending && missingFor(this.status, pending.action).length === 0) {
-      clearPending()
-      pending.proceed()
-    }
   }
 
   @Watch('dark')
