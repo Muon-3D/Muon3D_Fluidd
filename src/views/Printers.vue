@@ -1209,11 +1209,18 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   onRouteProblem (problem: unknown) {
     this.problemAtCard = false
     if (!problem) return
-    this.$nextTick(() => {
-      const shown = this.$el.querySelector?.('.hcard [data-tid="route-problem"], .hrow [data-tid="route-problem"]')
-      this.problemAtCard = !!shown
-      shown?.scrollIntoView?.({ block: 'nearest' })
-    })
+    this.$nextTick(() => { this.placeProblem()?.scrollIntoView?.({ block: 'nearest' }) })
+  }
+
+  /** A card can arrive or leave after the problem did: looked for again at each redraw. */
+  updated () {
+    if (this.routeProblem) this.placeProblem()
+  }
+
+  placeProblem (): Element | null {
+    const shown = this.$el.querySelector?.('.hcard [data-tid="route-problem"], .hrow [data-tid="route-problem"]') ?? null
+    this.problemAtCard = !!shown
+    return shown
   }
 
   openFindFrom (event: Event) {

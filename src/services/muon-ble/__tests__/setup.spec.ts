@@ -138,7 +138,7 @@ describe('connectForSetup', () => {
   it('calls a printer whose radio went away unreachable', async () => {
     const printer = fakePrinter()
     const { options } = endpointWith(async () => { printer.drop(); throw Object.assign(new Error('lost'), { kind: 'lost' }) })
-    expect(await connectForSetup(nearby(printer.device), options)).toEqual({ ok: false, reason: 'unreachable', message: 'Walnut · 8987 stopped answering over Bluetooth.' })
+    expect(await connectForSetup(nearby(printer.device), options)).toEqual({ ok: false, reason: 'unreachable', message: 'Walnut stopped answering over Bluetooth.' })
   })
 
   // KAN-12957: "Bring this computer closer" for a printer that is near sends people the wrong way.
@@ -156,7 +156,7 @@ describe('connectForSetup', () => {
     try {
       const result = connectForSetup(nearby(printer.device), options)
       await vi.advanceTimersByTimeAsync(TAKEN_RETRY_MS + 500)
-      expect(await result).toEqual({ ok: false, reason: 'dropped', message: 'The Bluetooth connection to Walnut · 8987 dropped.' })
+      expect(await result).toEqual({ ok: false, reason: 'dropped', message: 'The Bluetooth connection to Walnut dropped.' })
     } finally {
       vi.useRealTimers()
     }

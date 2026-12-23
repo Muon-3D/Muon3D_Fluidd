@@ -35,10 +35,14 @@ export function printerNameParts (raw: string): PrinterNameParts {
 /**
  * A printer's name inside a sentence: "Maple", never its network name
  * (muon-m1-maple-e5ca, muon-maple-e5ca.local) or its address form. A name
- * someone typed stays as typed.
+ * someone typed stays as typed: `voron-2401` has the shape of an address form,
+ * so four digits alone are only taken off a network name (muon-…) or a .local one.
  */
 export function spokenName (raw: string): string {
-  return printerNameParts(raw.trim().replace(/\.local\.?$/i, '')).name || raw
+  const text = raw.trim()
+  const bare = text.replace(/\.local\.?$/i, '')
+  if (bare === text && !MUON_NAME.test(bare) && /^[a-z0-9-]+-[0-9]{4}$/.test(bare)) return bare
+  return printerNameParts(bare).name || raw
 }
 
 /**

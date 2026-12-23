@@ -99,6 +99,8 @@ describe('a click on the card', () => {
   it('refused by the browser: says how to allow it and never offers the printer\'s own address (KAN-12952)', async () => {
     direct.mockResolvedValue({ ok: false, why: 'blocked' })
     const c = component()
+    // An address left over from an earlier problem goes too.
+    c.routeProblemUrl = 'http://192.168.137.177/'
     await c.openLocalEntry(entry())
     expect(c.routeProblem.line).toBe('Your browser is blocking Ferret.')
     expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).not.toContain('open-page')

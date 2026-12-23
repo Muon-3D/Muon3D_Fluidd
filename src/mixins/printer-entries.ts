@@ -954,6 +954,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (picked !== 'cloud' && e.cloud?.online) choices.push({ id: 'cloud', label: 'Over Muon3D' })
       this.routeProblem = { line: `Your browser is blocking ${spokenName(e.name)}.`, steps: [...ALLOW_LOCAL_ACCESS], choices }
       this.routeProblemEntry = e
+      this.routeProblemUrl = null
       return
     }
     // KAN-6283 (B): where this network blocks the secure name, the

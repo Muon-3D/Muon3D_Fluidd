@@ -11,7 +11,11 @@ describe('a printer is called by its friendly name', () => {
     ['muon-maple-e5ca', 'Maple'],
     ['maple-e5ca', 'Maple'],
     ['Maple · E5CA', 'Maple'],
-    ['Workshop printer', 'Workshop printer']
+    ['Workshop printer', 'Workshop printer'],
+    ['voron-2401', 'voron-2401'],
+    ['bench-0001', 'bench-0001'],
+    ['muon-m1-walnut-8987', 'Walnut'],
+    ['walnut-8987.local', 'Walnut']
   ])('%s is said as %s', (raw, said) => {
     expect(spokenName(raw)).toBe(said)
   })
