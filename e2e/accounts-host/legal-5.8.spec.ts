@@ -28,7 +28,7 @@ forEachTheme(() => {
 
   test('the Library page shows the words people agree to, and is not a draft (KAN-12616)', async ({ page }) => {
     await page.goto('/legal/library')
-    await expect(page.getByRole('heading', { level: 1, name: 'What the Library stores', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'The Library: the words you agree to', exact: true })).toBeVisible()
     await expect(page.getByText('If you turn Library storage off, we delete its stored models after 30 days.')).toBeVisible()
     await expect(page.getByText('Draft. This text is being reviewed and may change.')).toHaveCount(0)
     await expectNoA11yViolations(page)

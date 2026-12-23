@@ -5,25 +5,26 @@ import type { LegalDoc } from './types'
 /**
  * The words people agree to when they turn the Library on (KAN-12616), from the same files that Control shows them from, so
  * the two can't differ. Not a draft: both texts are in use. When the live service asks for a newer text, put it first here.
+ * No sentence says which text is asked for today: the service decides that, and it is released separately.
  */
 const library: LegalDoc = {
-  title: 'What the Library stores',
+  title: 'The Library: the words you agree to',
   eyebrow: 'Legal · Library',
   updated: '2026-10-13',
   version: '2026-10-13',
   draft: false,
-  summary: 'the full text you agree to when you turn the Library on. You find the same words in Control, under Settings, Library.',
+  summary: 'the words people agree to when they turn the Library on, one text for each date.',
   sections: [
     {
       id: 'text-of-13-october-2026',
       heading: '1. The text of 13 October 2026',
-      paragraphs: ['If you turn the Library on today, you agree to these words.'],
+      paragraphs: ['If you were asked to agree to the text of 13 October 2026, these are its words.'],
       list: [...PROMISE_2026_10_13_LINES]
     },
     {
       id: 'text-of-26-september-2026',
       heading: '2. The text of 26 September 2026',
-      paragraphs: ['The text before that. If you turned the Library on with it, you agreed to these words.'],
+      paragraphs: ['If you were asked to agree to the text of 26 September 2026, these are its words.'],
       list: [...PROMISE_LINES]
     }
   ]
