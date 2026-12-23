@@ -1108,6 +1108,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.$delete(this.runs, 'shutdown')
     if (why) return this.sayShutdown('failed', RESTART_WORDS.notOff, why)
     if (this.checksItself) return this.shutdownAsked(false)
+    // A heater may have been set again during the wait; this printer does not check for itself.
+    this.sendGcode('TURN_OFF_HEATERS')
     this.hostShutdown(error => this.onHostRefused('shutdown', error))
     // An older printer gives no answer to this, so it is never shown as done.
     this.sayShutdown('failed', RESTART_WORDS.sentOff, RESTART_WORDS.sentOffLine(this.printerName))

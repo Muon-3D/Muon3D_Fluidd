@@ -457,6 +457,18 @@ describe('the heat is read again after the yes to Shut down', () => {
     expect(ctx.hostShutdown).toHaveBeenCalledTimes(1)
   })
 
+  it('turns off a heater set during the cooling wait before an older printer is shut down', async () => {
+    const ctx = page({ checksItself: false })
+    ctx.hotendTemp = 200
+    ctx.$store = { getters: { 'printer/getHeaters': [heater(0)] } }
+    await ctx.shutDown()
+    expect(ctx.sendGcode).not.toHaveBeenCalled()
+    ctx.$store.getters['printer/getHeaters'] = [heater(210)]
+    await ctx.shutdownNow()
+    expect(ctx.sendGcode).toHaveBeenCalledWith('TURN_OFF_HEATERS')
+    expect(ctx.sendGcode.mock.invocationCallOrder[0]).toBeLessThan(ctx.hostShutdown.mock.invocationCallOrder[0])
+  })
+
   it.each([
     ['Klipper is not ready', { klippyReady: false }],
     ['there is no temperature', { hotendTemp: null }],
