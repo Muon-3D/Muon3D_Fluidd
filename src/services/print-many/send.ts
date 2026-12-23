@@ -16,6 +16,7 @@ import { isPrinterError, type PrinterError } from '@/services/slicer-bridge/vend
 import { answerText, parsePrinterAnswer, parseUploadAnswer } from '@/services/slicer-bridge/vendor/printer-client/errors/parse'
 import { printAccess } from './access'
 import { resolveRoute, RouteError, type PrintRoute, type PrintRouteKind, type ResolveRouteDeps } from './route'
+import { printBlock } from '@/services/setup-anim/print-block'
 
 /** Maximum printers uploading/starting concurrently in `sendMany`. */
 export const MAX_CONCURRENT_SENDS = 3
@@ -26,7 +27,7 @@ export const START_ANSWER_MS = 150_000
 /** How long a print_stats read may take: reads never wait forever (the selected route's client has no default here). */
 export const READ_ANSWER_MS = 20_000
 
-const PRINT_STATS_QUERY = '/printer/objects/query?print_stats=state,filename'
+const PRINT_STATS_QUERY = '/printer/objects/query?print_stats=state,filename&m1_machine=missing,gate'
 const UPLOAD_PATH = '/server/files/upload'
 const START_PATH = '/printer/print/start'
 const QUEUE_PATH = '/server/job_queue/job'
@@ -122,7 +123,7 @@ function formatBusyFile (filename: string): string {
   return trimmed || 'a print'
 }
 
-function extractPrintStats (json: unknown): { state: string, filename: string } | null {
+function extractPrintStats (json: unknown): { state: string, filename: string, status: unknown } | null {
   if (!isRecord(json)) return null
   const root = isRecord(json.result) ? json.result : json
   const status = isRecord(root.status) ? root.status : null
@@ -130,7 +131,8 @@ function extractPrintStats (json: unknown): { state: string, filename: string } 
   if (!stats || typeof stats.state !== 'string') return null
   return {
     state: stats.state,
-    filename: typeof stats.filename === 'string' ? stats.filename : ''
+    filename: typeof stats.filename === 'string' ? stats.filename : '',
+    status
   }
 }
 
@@ -374,7 +376,7 @@ async function sendOneInternal (
 
     // Step a: read print_stats fresh.
     onUpdate(target.key, { phase: 'checking' })
-    let statsBefore: { state: string, filename: string }
+    let statsBefore: { state: string, filename: string, status: unknown }
     try {
       const statsRes = await raceWithAbort(
         route.request('GET', PRINT_STATS_QUERY, undefined, undefined, READ_ANSWER_MS, signal),
@@ -397,8 +399,9 @@ async function sendOneInternal (
       return fail(makeSendError('cancelled', 'Cancelled'), { route: route.kind })
     }
 
-    if (job.intent === 'print' && isBusyState(statsBefore.state)) {
-      const reason = `It's printing ${formatBusyFile(statsBefore.filename)}: choose Queue`
+    const blocked = job.intent === 'print' ? printBlock(statsBefore.status) : null
+    if (blocked) {
+      const reason = isBusyState(statsBefore.state) ? `It's printing ${formatBusyFile(statsBefore.filename)}: choose Queue` : blocked
       return finish({
         key: target.key,
         name: target.name,
@@ -511,8 +514,9 @@ async function sendOneInternal (
       if (!statsAfter) {
         return fail(makeSendError('refused', 'Unexpected printer status answer'), { route: route.kind, path: uploadedPath })
       }
-      if (isBusyState(statsAfter.state)) {
-        const message = `Not started: it's printing ${formatBusyFile(statsAfter.filename)}`
+      const late = printBlock(statsAfter.status)
+      if (late) {
+        const message = isBusyState(statsAfter.state) ? `Not started: it's printing ${formatBusyFile(statsAfter.filename)}` : late
         return finish({
           key: target.key,
           name: target.name,

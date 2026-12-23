@@ -186,7 +186,7 @@ async function recordSelectedPrinter (page: Page, initialState = 'standby', init
   await page.route(new RegExp(`:${MOCK_PORT}/(?:printer/objects/query|server/files/upload|printer/print/start|server/job_queue/job)`), async (route) => {
     const req = route.request()
     const url = new URL(req.url())
-    if (req.method() === 'GET' && url.pathname === '/printer/objects/query' && url.search.includes('print_stats=state,filename')) {
+    if (req.method() === 'GET' && url.pathname === '/printer/objects/query' && url.search.includes('print_stats=state')) {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
