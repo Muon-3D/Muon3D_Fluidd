@@ -200,7 +200,7 @@ describe('start, queue and cancel', () => {
 
   // KAN-13018: the Slice page's start obeys the same rule as every other.
   it.each([
-    ['with a part missing', { m1_machine: { missing: { print: ['plate_absent'] }, gate: null } }, /part is missing/],
+    ['with a part missing', { m1_machine: { missing: { print: ['plate_absent'] }, gate: null } }, /Fit the build plate/],
     ['while printing', { print_stats: { state: 'printing' } }, /busy/]
   ])('sends no start %s', async (_, status, words) => {
     const http: HttpClient = { get: idle(status), post: vi.fn() }

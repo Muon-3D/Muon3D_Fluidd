@@ -27,7 +27,7 @@ export const START_ANSWER_MS = 150_000
 /** How long a print_stats read may take: reads never wait forever (the selected route's client has no default here). */
 export const READ_ANSWER_MS = 20_000
 
-const PRINT_STATS_QUERY = '/printer/objects/query?print_stats=state,filename&m1_machine=missing,gate'
+const PRINT_STATS_QUERY = '/printer/objects/query?print_stats=state,filename&m1_machine=missing,gate,activity'
 const UPLOAD_PATH = '/server/files/upload'
 const START_PATH = '/printer/print/start'
 const QUEUE_PATH = '/server/job_queue/job'

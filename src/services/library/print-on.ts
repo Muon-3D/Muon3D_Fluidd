@@ -309,7 +309,7 @@ export async function sendToPrinter (options: {
     return
   }
   // A missing part or a busy printer: nothing is sent (KAN-13018). The file is on the printer, in its Jobs.
-  if (target.active && holdPrintStart(store, () => { SocketActions.printerPrintStart(path) })) return
+  if (holdPrintStart(store, () => { SocketActions.printerPrintStart(path) })) return
   try {
     rememberLibraryFile(path, {
       gcode_sha256: stored_sha256,

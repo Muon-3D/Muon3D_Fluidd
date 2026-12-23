@@ -159,9 +159,13 @@ test('a print the printer is holding for a part opens the pop-up by itself, and 
   await expectStep(page, 'plate', ['plate'])
   // This printer doesn't ask before it starts: the person is told so, and can cancel.
   await expect(page.getByTestId('setup-parts-starts')).toHaveText('It starts by itself as soon as the part is fitted. Cancel first.')
+  await expect(page.getByTestId('m3-dlg-close')).toHaveCount(0)
   await page.getByTestId('setup-parts-cancel-print').click()
-  await expect(popup(page)).toBeHidden()
   await expect.poll(() => printer.calls.filter(c => c.method === 'printer.print.cancel').length).toBe(1)
+  // It stays until the printer no longer holds the print.
+  await expect(page.getByTestId('setup-parts-cancel-print')).toBeVisible()
+  printer.report({ ...status, ...machine([]) })
+  await expect(popup(page)).toBeHidden()
   expect(printer.gcode).toEqual([])
 })
 
@@ -228,3 +232,15 @@ for (const scheme of ['dark', 'light'] as const) {
     expect(`rgb(${corner.join(', ')})`).toBe(surface)
   })
 }
+
+// KAN-13018: only filament missing. No picture to draw, and the printer would start by itself once it is fed.
+test('a print held for filament alone says so, warns that it starts by itself, and offers Cancel', async ({ page, open }) => {
+  const { printer, status } = await start(page, [])
+  await open('/control')
+  printer.report({ ...status, m1_machine: { ...machine([]).m1_machine, activity: 'waiting', missing: { print: ['filament_absent'] }, gate: { action: 'print', missing: ['filament_absent'], since: 7 } } })
+  await expect(popup(page)).toBeVisible()
+  await expect(page.getByTestId('setup-parts-other')).toHaveText('Load filament')
+  await expect(page.getByTestId('setup-parts-starts')).toHaveText('It starts by itself as soon as the part is fitted. Cancel first.')
+  await page.getByTestId('setup-parts-cancel-print').click()
+  await expect.poll(() => printer.calls.filter(c => c.method === 'printer.print.cancel').length).toBe(1)
+})
