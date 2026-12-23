@@ -50,6 +50,12 @@
         </button>
         <cloud-account-menu v-if="!printerFrame" />
         <notices-bell :printer="printerNotices" />
+        <!-- No printer's name in the bar here, so it stands beside the stop: it must be clear what that stops. -->
+        <span
+          v-if="accountOverPrinter && stopTargetName()"
+          class="app-header__stop-name"
+          data-tid="header-stop-name"
+        >{{ stopTargetName() }}</span>
       </div>
 
       <header-stop
@@ -154,6 +160,12 @@
         <cloud-account-menu />
 
         <notices-bell :printer="printerNotices" />
+        <!-- No printer's name in the bar here, so it stands beside the stop: it must be clear what that stops. -->
+        <span
+          v-if="accountOverPrinter && stopTargetName()"
+          class="app-header__stop-name"
+          data-tid="header-stop-name"
+        >{{ stopTargetName() }}</span>
       </div>
 
       <header-stop
@@ -856,6 +868,22 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   .app-header__upload {
     display: none;
+  }
+
+  .app-header__stop-name {
+    overflow: hidden;
+    max-width: 180px;
+    color: var(--m3d-text);
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .app-header--phone .app-header__stop-name { max-width: 72px; }
+
+  @media (max-width: 359px) {
+    .app-header--phone .app-header__stop-name { max-width: 48px; }
   }
 
   .app-header__cmd,

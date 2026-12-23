@@ -59,6 +59,16 @@ test('with a dialog open it is still pressed', async ({ page, open }) => {
   await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
 })
 
+test('with a dialog open, Ctrl+Shift+E stops the named printer', async ({ page, open, isMobile }) => {
+  test.skip(isMobile, 'a phone has no keys')
+  const printer = await printerPage(page, open)
+  await page.evaluate(() => { (document.querySelector('.v-application') as any).__vue__.$confirm('Sure?', { title: 'A question', persistent: true }) })
+  await expect(page.locator('.v-dialog--active')).toBeVisible()
+  await page.keyboard.press('Control+Shift+E')
+  await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
+  await expect(page.getByTestId('stop-notice')).toContainText('Boxwood stopped.')
+})
+
 test('Tab reaches it, and Enter or Space stops once', async ({ page, open, isMobile }) => {
   test.skip(isMobile, 'a phone has no keys')
   const printer = await printerPage(page, open)

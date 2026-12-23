@@ -17,8 +17,9 @@ vi.mock('@/services/printer-pages', () => ({
   knownPrinters: () => []
 }))
 
-function bar (computed: Record<string, unknown> = {}, hosted = false) {
+function bar (computed: Record<string, unknown> = {}, hosted = false, stopName = '') {
   return shallowMount(AppBar, {
+    methods: { stopTargetName: () => stopName },
     computed: {
       phone: () => false,
       printerFrame: () => true,
@@ -79,6 +80,16 @@ describe('the top bar', () => {
     expect(stop(w)).toBe(true)
     expect(w.find('stopmenu-stub').exists()).toBe(false)
     expect(w.find('cloudaccountmenu-stub').attributes('stopnameof')).toBeUndefined()
+  })
+
+  it.each([true, false])('on an account page with a printer open behind, names that printer beside the stop (phone %s)', phone => {
+    const w = bar({ phone: () => phone, printerFrame: () => false, accountOverPrinter: () => true }, false, 'Hazel')
+    expect(stop(w)).toBe(true)
+    expect(w.get('[data-tid="header-stop-name"]').text()).toBe('Hazel')
+  })
+
+  it('has no second name on a printer page, which shows it already', () => {
+    expect(bar({}, false, 'Hazel').find('[data-tid="header-stop-name"]').exists()).toBe(false)
   })
 
   it.each([true, false])('puts the stop right after the bell (phone %s)', phone => {
