@@ -16,7 +16,8 @@
       class="stop-dock__item"
     >
       <span class="stop-dock__who">
-        <span class="stop-dock__name">{{ s.name }}</span>
+        <!-- The whole name, with the digits a card shows apart. -->
+        <span class="stop-dock__name">{{ s.entry.name || s.name }}</span>
         <span
           v-if="s.mark"
           class="stop-dock__mark"
@@ -189,14 +190,17 @@ export default class StopDock extends Vue {
     })
   }
 
-  /** At the bottom, unless a menu reaches there and there is room at the top: a menu is never moved. */
+  /**
+   * At the bottom, unless a menu reaches there and there is room at the top: a menu is never moved. Once at the top it
+   * stays until it closes or a dialog opens: the press that closes the menu must not send it back under the next one.
+   */
   place () {
     const dock = this.$refs.dock as HTMLElement | undefined
     if (!dock) return
     const height = dock.offsetHeight
     const menus = Array.from(document.querySelectorAll<HTMLElement>('.menuable__content__active')).filter(onScreen).map(m => m.getBoundingClientRect())
     const modal = !!document.querySelector(MODAL)
-    const top = !modal && menus.some(m => m.bottom > window.innerHeight - height) && menus.every(m => m.top >= height)
+    const top = !modal && (this.top || (menus.some(m => m.bottom > window.innerHeight - height) && menus.every(m => m.top >= height)))
     if (top !== this.top) this.top = top
     this.room(top ? 0 : height, top ? height : 0)
   }
@@ -250,7 +254,7 @@ export default class StopDock extends Vue {
     bottom: 0;
     left: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
     gap: 6px;
     max-height: 40vh;
     overflow-y: auto;
