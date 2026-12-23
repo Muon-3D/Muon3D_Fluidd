@@ -266,6 +266,16 @@ export default class SharingCentre extends Vue {
 
   mounted () {
     loadApprovals().catch(() => {})
+    // Removing a row takes the focused button with it: Escape still closes from wherever the focus went.
+    document.addEventListener('keydown', this.onKey)
+  }
+
+  beforeDestroy () {
+    document.removeEventListener('keydown', this.onKey)
+  }
+
+  onKey (event: KeyboardEvent) {
+    if (event.key === 'Escape') this.$emit('close')
   }
 
   toggle (id: string) {

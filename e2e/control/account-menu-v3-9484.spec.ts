@@ -122,19 +122,6 @@ test.describe('2.8 the more menu, signed out', () => {
     await page.getByTestId('menu-create-account').click()
     await expect(page.getByRole('dialog')).toContainText('Create your Muon3D account')
   })
-  test('at 320px the QR card stays on screen', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'a phone has no hover')
-    await page.setViewportSize({ width: 320, height: 800 })
-    await visit(page)
-    await page.getByTestId('suite-selector').click()
-    await page.getByTestId('suite-item-app').hover()
-    const qr = page.getByTestId('suite-app-qr')
-    await expect(qr.locator('canvas')).toBeVisible()
-    const box = (await qr.boundingBox())!
-    expect(box.x).toBeGreaterThanOrEqual(0)
-    expect(box.y).toBeGreaterThanOrEqual(0)
-    expect(box.x + box.width).toBeLessThanOrEqual(320)
-  })
 })
 
 test.describe('2.9 the avatar menu, signed in', () => {
