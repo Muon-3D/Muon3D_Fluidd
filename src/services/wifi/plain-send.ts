@@ -14,6 +14,19 @@ export const plainSendText = (printer: string): string =>
 export const PLAIN_SEND_ANYWAY = 'Send anyway'
 export const PLAIN_SEND_BLOCKED = "This browser won't send it over this connection. Use Chrome or Edge on a computer, or the printer's own screen."
 export const unconfirmedText = (printer: string): string => `Control couldn't confirm this is ${printer}.`
+/**
+ * On the page of a printer's own, open Wi-Fi (KAN-13103), asked once before a password. `sealed`: it goes encrypted to
+ * the printer's key, so nobody listening reads it, but a lookalike could be the one that served this page.
+ */
+export const ownWifiText = (printer: string, sealed: boolean): string => sealed
+  ? `Somebody nearby could pretend to be ${printer} and get this password. Send it anyway?`
+  : 'Somebody nearby could read this password. Send it anyway?'
+export const OWN_WIFI_TITLE = 'Send the Wi-Fi password?'
+/** The two safer ways beside "Send anyway", and what each one means. */
+export const OWN_WIFI_WAYS: EncryptedWay[] = [{ id: 'app', label: 'In the app' }, { id: 'printer', label: 'At the printer' }]
+export const ownWifiWayText = (way: string, printer: string): string => way === 'app'
+  ? `Leave this page and open the app: it finds ${printer}.`
+  : `Type the password on ${printer}'s screen. This page follows along.`
 export const USE_BLUETOOTH = 'Use Bluetooth instead'
 export const USE_SECURE_ADDRESS = 'Use the secure address instead'
 

@@ -113,6 +113,8 @@ export interface LanPrinter {
   link: LanLinkStatus;
   /** What the printer says of how it lets strangers in (D-166); only the exact word "open" counts. */
   entry?: 'open' | 'protected';
+  /** `new`, `in_progress`, `complete`… from its identity; absent from older software. */
+  setup?: string;
   /** How it answered the last health check, when it was asked. */
   health?: LanHealth;
 }
@@ -597,7 +599,7 @@ async function describe (host: string, identity: any, signal?: AbortSignal): Pro
   ])
   if (signal?.aborted) return null
   const entry = identity.entry === 'open' ? 'open' as const : undefined
-  return { host, apiUrl, name, endpointId, mdnsHost, ...(serial ? { serial } : {}), link, ...(entry ? { entry } : {}), health: health ?? undefined }
+  return { host, apiUrl, name, endpointId, mdnsHost, ...(serial ? { serial } : {}), link, ...(entry ? { entry } : {}), ...(typeof identity.setup === 'string' ? { setup: identity.setup } : {}), health: health ?? undefined }
 }
 
 /**

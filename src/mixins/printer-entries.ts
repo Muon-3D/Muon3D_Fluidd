@@ -1349,7 +1349,12 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         return this.connectLocal(e, false, false)
       }
       case 'set-up':
-        if (!row.nearby) return
+        // Found on this network: its own page finds it again and goes straight into the steps.
+        if (!row.nearby) {
+          const id = row.lan?.endpointId
+          if (id) this.$router.push({ path: '/setup/find', query: { p: id.slice(0, 16).toLowerCase() } }).catch(() => undefined)
+          return
+        }
         this.setupForConnect = connect
         this.setupPrinter = row.nearby
         this.setupDialog = true

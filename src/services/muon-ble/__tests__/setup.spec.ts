@@ -104,6 +104,14 @@ describe('connectForSetup', () => {
     expect(printer.calls[printer.calls.length - 1]).toBe('disconnect')
   })
 
+  it('calls a third device on a new printer busy, not set up, and says to try again', async () => {
+    const printer = fakePrinter()
+    const gateway = session(403, { error: 'refused' })
+    const { options } = endpointWith(async () => gateway.printer)
+    const unclaimed = nearby(printer.device, { advert: { unclaimed: true, busy: false, endpointPrefix: EID.slice(0, 16) } })
+    expect(await connectForSetup(unclaimed, options)).toMatchObject({ ok: false, reason: 'busy', again: true })
+  })
+
   it.each([
     ['a failed status', 500, { result: newState }],
     ['an empty body', 200, null],

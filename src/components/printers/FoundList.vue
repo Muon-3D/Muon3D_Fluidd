@@ -244,7 +244,7 @@ import PrinterStop from './PrinterStop.vue'
 
 /**
  * Printers found on this network that are not yours yet: one row each, with
- * the one thing to do with it on the row (Open, Set it up, What is this?),
+ * the one thing to do with it on the row (Open, Set up, What is this?),
  * and the rest beside it. The page hides the whole list when nothing is found.
  */
 @Component({ components: { TonePill, PrinterStill, RouteIcons, PrinterStop } })
@@ -319,7 +319,7 @@ export default class FoundList extends Vue {
   /** An action with no id when the printer offers nothing to do. */
   primary (tile: PrinterTile): CardAction {
     if (tile.entry.row?.action === 'set-up' && tile.entry.row.checkFirst) return { id: 'set-up', label: 'Connect over Bluetooth', icon: '$bluetooth' }
-    if (tile.state === 'new') return { id: 'set-up', label: this.cards ? 'Set up Wi-Fi' : 'Set it up', icon: '' }
+    if (tile.state === 'new') return { id: 'set-up', label: 'Set up', icon: '' }
     if (tile.entry.row?.action === 'nearby-info') {
       // Set up already: this browser can pair with it over Bluetooth, signed in or not.
       return tile.entry.row.nearby?.endpointId
@@ -343,6 +343,8 @@ export default class FoundList extends Vue {
   }
 
   secondary (tile: PrinterTile): CardAction[] {
+    // A printer that is not set up has one button, Set up (KAN-13103).
+    if (tile.state === 'new') return []
     // Never a second button that says what the main one says.
     const main = this.primary(tile).label
     const list = this.actionsFor(tile).filter(a => a.id !== 'connect' && a.label !== main)

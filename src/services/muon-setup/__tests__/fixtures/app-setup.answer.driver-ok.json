@@ -1,0 +1,141 @@
+{
+  "ok": true,
+  "error": null,
+  "state": {
+    "version": 1,
+    "rev": 3,
+    "state": "in_progress",
+    "cursor": "network",
+    "driver": {
+      "kind": "bluetooth",
+      "client_id": "5b1f0c7e-9f7a-4f5e-8f0a-2d6f3c1a9b10",
+      "since": 1790251230.0,
+      "renewed": 1790251260.0,
+      "device": "iphone",
+      "person": "Sam",
+      "lapsed": false
+    },
+    "ask_first": false,
+    "ask": null,
+    "turned_away": [],
+    "show": null,
+    "can_turn_away": true,
+    "needs_press": false,
+    "live": null,
+    "nearby": {
+      "code": "F6QTDH"
+    },
+    "op": null,
+    "printer": {
+      "name": "Walnut",
+      "display": "Walnut · 8987",
+      "hostname": "Muon-walnut-8987",
+      "fingerprint": "<fingerprint>"
+    },
+    "hotspot": {
+      "up": true,
+      "ssid": "Muon-walnut-8987",
+      "clients": 0,
+      "auto_off_at": null,
+      "address": "10.42.0.1"
+    },
+    "clock": {
+      "synced": false,
+      "source": null,
+      "tz": "Europe/London",
+      "tz_source": null
+    },
+    "region": {
+      "market": "picker",
+      "reason": "declared",
+      "explanation": "Free English text, for logs. Never parse or show it.",
+      "declared_country": null,
+      "configuration": "de",
+      "domain": "DE",
+      "surroundings": "offer",
+      "detected_country": "GB",
+      "basis": "plurality",
+      "enforcement": "unknown",
+      "locked": false,
+      "channels": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        36,
+        40,
+        44,
+        48
+      ]
+    },
+    "capabilities": {
+      "ethernet": true,
+      "enterprise": true,
+      "cloud_link": true,
+      "self_hosted": false,
+      "bluetooth": true,
+      "app_setup": 1
+    },
+    "card_dismissed": false,
+    "steps": {
+      "language": {
+        "status": "done",
+        "value": "en",
+        "source": "panel"
+      },
+      "network": {
+        "status": "pending",
+        "kind": null,
+        "ssid": null,
+        "addresses": [],
+        "hostname_local": null,
+        "internet": null,
+        "error": null,
+        "region_confirmed": false,
+        "region_error": null
+      },
+      "name": {
+        "status": "pending",
+        "value": "Walnut",
+        "derived": "walnut"
+      },
+      "update": {
+        "status": "pending",
+        "current": "1.4.0",
+        "available": null,
+        "error": null
+      },
+      "remote": {
+        "status": "pending",
+        "mode": null,
+        "link": null,
+        "error": null
+      },
+      "ready": {
+        "status": "pending",
+        "items": [
+          {
+            "id": "self_test",
+            "status": "pending",
+            "error": null
+          },
+          {
+            "id": "load_filament",
+            "status": "pending",
+            "error": null
+          }
+        ]
+      }
+    }
+  },
+  "driver_token": "00112233445566778899aabbccddeeff"
+}

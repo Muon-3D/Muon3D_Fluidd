@@ -1,5 +1,5 @@
 /**
- * /setup on the printer's hotspot (v3 setup storyboard): the step list or
+ * /setup/find on the printer's hotspot (v3 setup storyboard): the step list or
  * dots, one step card, and the footer with one primary. The fake muon_setup
  * in ./setup-printer.ts owns the step order; the page only draws it.
  */
@@ -12,10 +12,9 @@ const title = (page: Page) => card(page).locator('h1')
 
 async function startSetup (page: Page) {
   const printer = await setupPrinter(page)
-  await page.goto('/setup')
+  await page.goto('/setup/find')
   await ready(page)
-  await expect(title(page)).toHaveText('Set up Walnut · 8987')
-  await page.getByTestId('setup-start').click()
+  // "Set up here" was the press: the steps start by themselves.
   await expect(title(page)).toHaveText('Choose Wi-Fi')
   return printer
 }
@@ -91,9 +90,8 @@ test('a short password is refused before anything is sent', async ({ page }) => 
 
 test('no Wi-Fi in range says so, and Skip asks first', async ({ page }) => {
   const printer = await setupPrinter(page, { networks: { ok: true, scanned_at: 1, ethernet: { present: true, carrier: false, address: null }, networks: [] } })
-  await page.goto('/setup')
+  await page.goto('/setup/find')
   await ready(page)
-  await page.getByTestId('setup-start').click()
   await expect(page.getByTestId('wifi-none')).toContainText("can't see any Wi-Fi networks")
   await expect(page.getByTestId('wifi-connect')).toBeDisabled()
   await page.getByTestId('wifi-skip').click()
@@ -123,7 +121,7 @@ test('the account step shows the link code, and Back cancels it', async ({ page 
 test("while the printer's screen is in charge, the page follows it", async ({ page }) => {
   const printer = await setupPrinter(page)
   printer.state.driver = { kind: 'panel', client_id: 'panel', since: 1, renewed: 1, lapsed: false }
-  await page.goto('/setup')
+  await page.goto('/setup/find')
   await ready(page)
   await expect(title(page)).toHaveText("Carry on at Walnut's screen")
   expect(printer.posts).toEqual([])
@@ -132,7 +130,7 @@ test("while the printer's screen is in charge, the page follows it", async ({ pa
 test('a printer that is away shows the connecting card, with no footer', async ({ page }) => {
   await page.route('**/websocket*', route => route.abort())
   await page.route('**/server/muon/setup**', route => route.abort())
-  await page.goto('/setup')
+  await page.goto('/setup/find')
   await ready(page)
   await expect(page.getByTestId('setup-connecting')).toBeVisible()
   await expect(card(page).locator('footer')).toHaveCount(0)

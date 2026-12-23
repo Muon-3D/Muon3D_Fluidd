@@ -46,7 +46,7 @@ describe('one list: this network and nearby', () => {
     expect(row).toMatchObject({ meta: 'nearby', action: 'set-up' })
   })
 
-  it('offers Set it up only when the advertisement says unclaimed', () => {
+  it('offers Set up only when the advertisement says unclaimed', () => {
     const prefix = WALNUT.slice(0, 16)
     const [fresh] = rows({ nearby: [heard({ advert: { unclaimed: true, busy: false, endpointPrefix: prefix } })] })
     const [done] = rows({ nearby: [heard({ advert: { unclaimed: false, busy: false, endpointPrefix: prefix } })] })
@@ -69,6 +69,21 @@ describe('one list: this network and nearby', () => {
     expect(list).toHaveLength(1)
     expect(list[0]).toMatchObject({ host: '192.168.1.37', action: 'open', meta: '192.168.1.37 · not linked · show its code · nearby' })
     expect(list[0].nearby?.deviceId).toBe('dev-walnut')
+  })
+
+  it('lists a printer on this network that says it is not set up as new, with Set up (KAN-13103)', () => {
+    const [fresh] = rows({ found: [{ ...lan('Walnut · 8987', '192.168.1.37', WALNUT), setup: 'new' }] })
+    expect(fresh).toMatchObject({ action: 'set-up', status: 'not set up yet' })
+    const [done] = rows({ found: [{ ...lan('Walnut · 8987', '192.168.1.37', WALNUT), setup: 'complete' }] })
+    expect(done.action).toBe('open')
+  })
+
+  it('says New also when the service lists that printer too (KAN-13103)', () => {
+    const [row] = rows({
+      found: [{ ...lan('Walnut · 8987', '192.168.1.37', WALNUT), setup: 'new' }],
+      cloud: [{ printerId: WALNUT, name: 'Walnut · 8987', model: 'M1', linked: false, localAddrs: ['192.168.1.37'] }]
+    })
+    expect(row).toMatchObject({ action: 'set-up', status: 'not set up yet' })
   })
 
   it('lists a printer the service sees and this page hears once, by EndpointId, even under another name', () => {

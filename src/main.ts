@@ -166,11 +166,15 @@ const mountApp = () => {
 // runs its own client instead. The socket plugin is installed, unconnected,
 // because the shell still refers to Vue.$socket.
 // The router has already turned an old /#/setup address into /setup.
+// /setup, /new and /printers/new (KAN-13103) are bare the same way on the printer's own origin, where there may be no
+// internet. On the console they run the full init: /setup/find asks it which printers are on this network.
 // /type (KAN-9320) is bare the same way when the printer serves it (first-run set-up, before any sign-in); on the
 // console it needs the restored session for the encrypted route to the printer, so it runs the full init.
-if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?:\/|$)/.test(window.location.pathname) && !isHostedControl(window.location.hostname))) {
+if (/^\/sign-in(?:\/|$)/.test(window.location.pathname) || (/^\/(?:setup|type|new|printers\/new)(?:\/|$)/.test(window.location.pathname) && !isHostedControl(window.location.hostname))) {
   Vue.use(SocketPlugin, { url: '', store })
   mountApp()
+  // No appInit ran, so nothing darkened the accent for a light page: a first visit drew the dark page's pale one.
+  router.onReady(() => store.dispatch('config/onThemeChange', { ...store.state.config.uiSettings.theme, isDark: vuetify.framework.theme.dark }))
 } else {
   bootControl()
 }

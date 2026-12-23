@@ -38,6 +38,17 @@
       </setup-step-card>
     </div>
 
+    <div
+      v-else-if="phase === 'other'"
+      data-tid="setup-ble-other"
+    >
+      <setup-step-card
+        flat
+        title="That's another printer"
+        sub="The link you opened is for a different one. Close this, and pick the printer whose screen showed the code."
+      />
+    </div>
+
     <!-- setup-ble-compare -->
     <div
       v-else-if="phase === 'compare'"
@@ -201,7 +212,10 @@
       <setup-wifi-steps
         :client="client"
         over-bluetooth
+        :code="codeLine"
+        :auto-start="autoStart"
         @installing="installing = true"
+        @code-differs="theyDiffer"
       >
         <template #done>
           <p class="muon-ble-setup__body">
@@ -274,14 +288,17 @@ import BluetoothSheet from './BluetoothSheet.vue'
 import BluetoothCodeBoxes from './BluetoothCodeBoxes.vue'
 import BluetoothPrinterRow from './BluetoothPrinterRow.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
-import { connectForSetup, type BleSetupFailure, type BleSetupSession } from '@/services/muon-ble/setup'
+import { connectForSetup, groupedCode, type BleSetupFailure, type BleSetupSession } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { afterSetupRefusal } from '@/services/muon-ble/setupOffer'
 import { createSetupClient, type SetupClient } from '@/services/muon-setup/client'
 import { applyState, resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
-import { PENDING_TIMEOUT_MS, SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS } from '@/services/muon-setup/types'
+import { PENDING_TIMEOUT_MS, SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS, hasAppSetup } from '@/services/muon-setup/types'
 
-type Phase = 'connecting' | 'compare' | 'mismatch' | 'failed' | 'hotspot' | 'setup' | 'lost'
+/** A third device is turned away for a moment: how long before it tries again. */
+const BUSY_REDIAL_MS = 5000
+
+type Phase = 'connecting' | 'other' | 'compare' | 'mismatch' | 'failed' | 'hotspot' | 'setup' | 'lost'
 
 /**
  * Setup over Bluetooth from the hosted page (ADR 0032 D7; WS-16 batch 8's
@@ -304,6 +321,14 @@ export default class BluetoothSetupDialog extends Vue {
 
   @Prop({ type: Boolean })
   readonly connectRequested!: boolean
+
+  /** The person already pressed "Set up here": go straight into the steps. */
+  @Prop({ type: Boolean })
+  readonly autoStart!: boolean
+
+  /** The start of the EndpointId the link asked for (/new?p=); another printer is hung up on. */
+  @Prop({ type: String, default: '' })
+  readonly expect!: string
 
   /** For tests: what `connectForSetup` is. */
   @Prop({ type: Function, default: connectForSetup })
@@ -389,9 +414,16 @@ export default class BluetoothSetupDialog extends Vue {
         (this.connectRequested || afterSetupRefusal(this.printer, result.reason) === 'pair')) return this.pairInstead()
       this.failure = result.reason
       this.phase = 'failed'
+      // A place frees up by itself: connect again shortly (hanging up clears this).
+      if (result.again) this.redialTimer = setTimeout(() => { this.redialTimer = null; this.connect(true) }, BUSY_REDIAL_MS)
       return
     }
     const session = result.session
+    if (this.expect && !session.printerId.toLowerCase().startsWith(this.expect.toLowerCase())) {
+      await session.close().catch(() => {})
+      this.phase = 'other'
+      return
+    }
     this.session = session
     this.code = session.code
     resetSetupState()
@@ -408,7 +440,8 @@ export default class BluetoothSetupDialog extends Vue {
     this.client = client
     // Reads only, every 2 s: they carry the code to the printer's screen.
     client.start()
-    this.phase = 'compare'
+    // A printer with `app_setup` shows the code as a line beside the steps; an older one asks about it first.
+    this.phase = hasAppSetup(session.state) ? 'setup' : 'compare'
     session.closed.then(() => this.onDropped(attempt))
   }
 
@@ -416,6 +449,10 @@ export default class BluetoothSetupDialog extends Vue {
   async useOtherWay () {
     await this.hangUp()
     this.phase = 'hotspot'
+  }
+
+  get codeLine (): string {
+    return groupedCode(this.code)
   }
 
   theyMatch () {

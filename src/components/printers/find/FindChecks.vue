@@ -72,7 +72,7 @@
           data-tid="find-setup"
           @click="$emit('setup')"
         >
-          Start setup ›
+          Other ways to find it ›
         </button>
       </div>
       <printer-still

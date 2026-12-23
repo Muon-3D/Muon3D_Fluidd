@@ -546,12 +546,23 @@ const routes: Array<RouteConfig> = [
     }
   },
   {
-    // First-run setup, served by the printer and opened by a phone's
-    // captive-portal window. Lazy, so it paints before the rest of Fluidd
-    // loads, and printer-independent, so it renders before any socket.
+    // "Set up here" (KAN-13103): find the printer and set it up, and nothing else.
+    path: '/setup/find',
+    name: 'setup-find',
+    component: () => import('@/views/SetupFind.vue'),
+    props: route => ({ id: route.query.id, p: route.query.p, from: route.query.from }),
+    meta: {
+      printerIndependent: true
+    }
+  },
+  {
+    // The door to first-run set-up: the address people see (muon3d.com/setup forwards here), and what a
+    // phone's captive-portal window opens on the printer. Get the app, or "Set up here". Lazy, so it paints
+    // before the rest of Fluidd loads, and printer-independent, so it renders before any socket.
     path: '/setup',
     name: 'setup',
-    component: () => import('@/views/Setup.vue'),
+    component: () => import('@/views/NewPrinter.vue'),
+    props: route => ({ p: route.query.p, from: route.query.from }),
     meta: {
       printerIndependent: true
     }
@@ -571,6 +582,17 @@ const routes: Array<RouteConfig> = [
     name: 'new-printer',
     component: () => import('@/views/NewPrinter.vue'),
     props: route => ({ id: route.params.id, from: route.query.from }),
+    meta: {
+      printerIndependent: true
+    }
+  },
+  {
+    // The page behind the printer's QR code (KAN-13103): get the app, or set up here. `p` is the first 16 digits of
+    // the printer's EndpointId (public; no key). The same page serves on the printer's own Wi-Fi at 10.42.0.1/new.
+    path: '/new',
+    name: 'new-printer-app',
+    component: () => import('@/views/NewPrinter.vue'),
+    props: route => ({ p: route.query.p, from: route.query.from }),
     meta: {
       printerIndependent: true
     }

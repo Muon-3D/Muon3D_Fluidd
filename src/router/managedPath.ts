@@ -8,6 +8,9 @@
 const MANAGED_CONSOLE_PATHS = new Set<string>([
   '/admin',
   '/setup',
+  '/setup/find',
+  // The page behind the printer's QR code (KAN-13103).
+  '/new',
   '/type',
   '/sign-in',
   '/sign-out',

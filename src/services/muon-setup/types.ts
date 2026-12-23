@@ -74,7 +74,22 @@ export interface SetupError {
   at_phase?: string;
 }
 
+/** What a set-up device says it is (`app_setup`); anything else reads as "A device". */
+export type DeviceKind = 'iphone' | 'ipad' | 'android' | 'mac' | 'windows' | 'linux' | 'browser'
+
+/** A device asking to take set-up over, while the printer's screen decides. */
+export interface SetupAsk {
+  id: string;
+  device?: DeviceKind | string;
+  person?: string | null;
+  /** The printer's own clock, which a new printer may not have set: count down with `expires_in`. */
+  expires_at: number;
+  expires_in?: number;
+}
+
 export interface SetupDriver {
+  device?: DeviceKind | string;
+  person?: string | null;
   kind: DriverKind;
   client_id: string;
   since: number;
@@ -98,8 +113,10 @@ export type LinkState =
   | { phase: 'unavailable' }
   | { phase: 'unlinked' }
   | { phase: 'connecting' }
+  /** With `app_setup`, only answers to the holder's own writes carry `code` and `url`; every other read has neither. */
   | { phase: 'code', code: string, expires_at: number, url: string }
-  | { phase: 'offer', account: string, authority: string, fingerprint: string }
+  /** `account_check`, in answers to the holder: 16 hex of SHA-256 of the asking account's address. */
+  | { phase: 'offer', account: string, authority: string, fingerprint: string, account_check?: string }
   | { phase: 'linked', account: string, connected: boolean }
   | { phase: 'failed', message: string }
 
@@ -165,7 +182,15 @@ export interface SetupState {
   hotspot: { up: boolean, ssid: string, clients: number, auto_off_at: number | null, address: string };
   clock: { synced: boolean, source: string, tz: string | null, tz_source: string | null };
   region: SetupRegion;
-  capabilities: { ethernet: boolean, enterprise: boolean, cloud_link: boolean, self_hosted: boolean, bluetooth: boolean };
+  /** `app_setup: 1`: the printer knows who sets it up, by token. Missing: an older printer. Never judge by a version. */
+  capabilities: { ethernet: boolean, enterprise: boolean, cloud_link: boolean, self_hosted: boolean, bluetooth: boolean, app_setup?: number };
+  /** After "Not me" at the printer: the next device is asked about there first. */
+  ask_first?: boolean;
+  /** Nobody has pressed at the printer since it was new or reset. */
+  needs_press?: boolean;
+  ask?: SetupAsk | null;
+  /** Devices somebody at the printer said no to; one leaves the list when it is let in after all. */
+  turned_away?: Array<{ id: string, device?: DeviceKind | string | null, person?: string | null }>;
   card_dismissed: boolean;
   steps: SetupSteps;
   /**
@@ -181,7 +206,27 @@ export interface SetupResult {
   ok: boolean;
   error: SetupError | null;
   state: SetupState | null;
+  /** To a claim from `app_setup`: what says this page is the one setting up. Never shown, never logged. */
+  driver_token?: string;
 }
+
+/**
+ * What this page is doing right now, for the printer's own screen to follow (`app_setup`). A password is never in it,
+ * only its number of characters.
+ */
+export interface SetupLive {
+  step: StepId;
+  field?: 'name' | 'password';
+  /** What stands in the field now, 32 characters at most. Never with a password. */
+  text?: string;
+  /** With a password only. */
+  length?: number;
+  /** The highlighted entry of this page's list. */
+  choice?: string;
+}
+
+/** Whether the printer speaks the token and `held` contract. */
+export const hasAppSetup = (state: SetupState | null | undefined): boolean => state?.capabilities?.app_setup === 1
 
 export type Security = 'open' | 'owe' | 'wep' | 'wpa2' | 'wpa3' | 'wpa2_wpa3' | 'enterprise'
 

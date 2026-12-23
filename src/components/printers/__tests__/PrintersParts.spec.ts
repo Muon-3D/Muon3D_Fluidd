@@ -83,17 +83,22 @@ describe('the found list', () => {
     expect(w.emitted('action')![0]).toEqual([tile, 'connect'])
   })
 
-  it('offers Set it up for a printer that is new, and nothing for one with no action', () => {
+  it('gives a new printer one button, Set up, and no other action (KAN-13103)', () => {
+    const fresh = shallowMount(FoundList, { propsData: { tiles: [found({ state: 'new', label: 'New', tone: 'info' })], actionsFor: () => [{ id: 'link', label: 'Link printer', icon: '' }] } })
+    expect(fresh.text()).not.toContain('Link printer')
+  })
+
+  it('offers Set up for a printer that is new, and nothing for one with no action', () => {
     const fresh = shallowMount(FoundList, { propsData: { tiles: [found({ state: 'new', label: 'New', tone: 'info' })], actionsFor: () => [] } })
     expect(fresh.find('[data-tid="found-set-up"]').exists()).toBe(true)
     const none = shallowMount(FoundList, { propsData: { tiles: [found()], actionsFor: () => [] } })
     expect(none.find('.btn--primary').exists()).toBe(false)
   })
 
-  it('offers Connect over Bluetooth, not Set it up, for a chooser pick with no advertisement (KAN-4828)', () => {
+  it('offers Connect over Bluetooth, not Set up, for a chooser pick with no advertisement (KAN-4828)', () => {
     const pick = shallowMount(FoundList, { propsData: { tiles: [found({ state: 'nearby', entry: { row: { action: 'set-up', checkFirst: true, nearby: {} } } })], actionsFor: () => [] } })
     expect(pick.find('[data-tid="found-set-up"]').text()).toContain('Connect over Bluetooth')
-    expect(pick.text()).not.toContain('Set it up')
+    expect(pick.text()).not.toContain('Set up')
   })
 })
 

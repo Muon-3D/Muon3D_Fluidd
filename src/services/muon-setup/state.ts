@@ -35,7 +35,21 @@ export interface SetupLocal {
    * acknowledges the result (05 §5 rule 5). Null when no join is this tab's.
    */
   joinRev: number | null;
+  /** The token a claim answered with (`app_setup`); null until then. Kept for a reload of this tab only. */
+  driverToken?: string | null;
+  /** What the printer last said to this page's claim: to wait for its screen, or no. Not kept over a reload. */
+  refusal?: Refusal | null;
+  /** When the question on the printer's screen ends, or the pause before the next one; this browser's clock, in ms. */
+  refusalUntil?: number | null;
+  /** With `turned_away`: this page's entry in the state's list. */
+  turnedAwayId?: string | null;
 }
+
+/**
+ * Why this page is not the one setting up (`app_setup`): the printer's screen is asking about it, somebody there
+ * said no, nobody answered, or this page is in line behind another device's question.
+ */
+export type Refusal = 'ask_at_printer' | 'turned_away' | 'unanswered' | 'busy_ask'
 
 /** A write that got no answer: a timeout or a network error (05 §4). */
 export interface LostWrite {
@@ -110,11 +124,15 @@ export const setupState = Vue.observable({
     clientId: typeof restoredLocal.clientId === 'string' ? restoredLocal.clientId : newClientId(),
     droveSetup: restoredLocal.droveSetup === true,
     changingWifi: restoredLocal.changingWifi === true,
-    joinRev: typeof restoredLocal.joinRev === 'number' ? restoredLocal.joinRev : null
+    joinRev: typeof restoredLocal.joinRev === 'number' ? restoredLocal.joinRev : null,
+    driverToken: typeof restoredLocal.driverToken === 'string' ? restoredLocal.driverToken : null,
+    refusal: null,
+    refusalUntil: null,
+    turnedAwayId: null
   } as SetupLocal
 })
 
-const saveLocal = () => write(LOCAL_KEY, { ...setupState.local })
+const saveLocal = () => write(LOCAL_KEY, { ...setupState.local, driverToken: setupState.local.driverToken ?? undefined, refusal: undefined, refusalUntil: undefined, turnedAwayId: undefined })
 saveLocal()
 
 /** Updates this tab's flags, and keeps them for a reload. */
@@ -136,6 +154,17 @@ const writeArrived = (state: SetupState, step: StepId | null) => {
 }
 
 /**
+ * A printer with `app_setup` puts the account code only into answers to this page's own claims and writes. A read or
+ * a notification in between has the same link without it: the code already held stays.
+ */
+const keepLinkCode = (held: SetupState | null, next: SetupState): SetupState => {
+  const before = held?.steps?.remote?.link
+  const link = next.steps?.remote?.link
+  if (before?.phase !== 'code' || link?.phase !== 'code' || link.code || !before.code || before.expires_at !== link.expires_at) return next
+  return { ...next, steps: { ...next.steps, remote: { ...next.steps.remote, link: before } } }
+}
+
+/**
  * Takes a state from the printer. A notification or a write result is taken
  * only if its `rev` is not older than the one held; a `GET` result replaces
  * the held state whatever its `rev` (02 §6), which is how a printer that was
@@ -154,7 +183,7 @@ export const applyState = (next: SetupState | null | undefined, opts: { fromGet?
   if (!next || typeof next !== 'object' || typeof next.rev !== 'number') return false
   const current = setupState.state
   if (!opts.fromGet && current && next.rev < current.rev) return false
-  setupState.state = next
+  setupState.state = keepLinkCode(current, next)
   setupState.unavailable = false
   setupState.undecidedSince = null
   setupState.pendingSince = null

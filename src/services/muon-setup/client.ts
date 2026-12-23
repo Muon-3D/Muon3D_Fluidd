@@ -12,11 +12,12 @@
  * setup routes only. The state is read every 2 s instead, which also keeps
  * the Bluetooth code on the printer's screen.
  */
-import { applyState, setConnection, setupState, undecidedExpired } from './state'
+import { applyState, setConnection, setLocal, setupState, undecidedExpired, type Refusal } from './state'
+import { thisDevice } from './device'
 import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
 import { unencrypted } from '@/services/wifi/plain-send'
-import { isUndecidedState, settleIntervalFor } from './types'
-import type { NetworksResult, SetupError, SetupOptions, SetupResult, SetupState, StepId } from './types'
+import { hasAppSetup, isUndecidedState, settleIntervalFor } from './types'
+import type { NetworksResult, SetupError, SetupLive, SetupOptions, SetupResult, SetupState, StepId } from './types'
 
 export const SETUP_PATH = '/server/muon/setup'
 /** The printer's own address on its hotspot, ap0. */
@@ -34,9 +35,12 @@ export const ONESHOT_TIMEOUT_MS = 2000
 /** Moonraker refused the request itself: 400, 403 or 415 (02 §5). */
 export class SetupHttpError extends Error {
   readonly status: number
+  /** The printer's fixed code for why, where it gives one (`nobody_pressed_yet`). */
+  readonly reason: string
 
-  constructor (status: number, message: string) {
+  constructor (status: number, message: string, reason = '') {
     super(message)
+    this.reason = reason
     this.name = 'SetupHttpError'
     this.status = status
   }
@@ -63,6 +67,13 @@ export interface SetupClient {
   /** Whether what this client sends is readable on the network: ask before a Wi-Fi password goes (KAN-12698). */
   sendsPlain (): boolean;
   claimDriver (): Promise<SetupResult | null>;
+  /**
+   * The emergency stop. Never gated, whatever this page is in the set-up, and
+   * sent at once. Whether the printer took it.
+   */
+  emergencyStop (): Promise<boolean>;
+  /** Tells the printer's screen what this page is doing: at once, at most five a second, always the last one. */
+  sendLive (live: SetupLive | null): void;
   /**
    * The owner's clock and time zone (02 §5.4). Only the hotspot and Bluetooth
    * callers may post it; a refusal is not an error here.
@@ -126,6 +137,25 @@ const fetchThrough = (transport: SetupTransport, origin: string) =>
 /** Where requests go over a transport: never fetched, only stripped again. */
 const TRANSPORT_ORIGIN = 'http://printer.invalid'
 
+/** How long to wait when the printer names no time, in seconds. */
+export const ASK_PAUSE_SECONDS = 60
+
+/** What a claim's answer means for this page: a question, a No, or a pause. Times count from now, on this clock. */
+export const refusalOf = (result: SetupResult): { refusal: Refusal | null, refusalUntil: number | null, turnedAwayId: string | null } => {
+  const error = result.ok ? null : result.error
+  const inSeconds = (value: unknown) => Date.now() + (typeof value === 'number' ? value : ASK_PAUSE_SECONDS) * 1000
+  const none = { refusal: null, refusalUntil: null, turnedAwayId: null }
+  if (error?.code === 'ask_at_printer') return { ...none, refusal: 'ask_at_printer', refusalUntil: inSeconds(error.detail?.expires_in) }
+  if (error?.code === 'turned_away') return { ...none, refusal: 'turned_away', turnedAwayId: typeof error.detail?.id === 'string' ? error.detail.id : null }
+  if (error?.code === 'no_answer') return { ...none, refusal: 'unanswered', refusalUntil: inSeconds(error.detail?.retry_in) }
+  // In line behind another device's question: the claim goes again by itself.
+  if (error?.code === 'busy' && error.detail?.op === 'ask') return { ...none, refusal: 'busy_ask' }
+  return none
+}
+
+/** At most five a second. */
+export const LIVE_INTERVAL_MS = 200
+
 export const createSetupClient = (options: SetupClientOptions = {}): SetupClient => {
   const origin = options.origin ?? (options.transport ? TRANSPORT_ORIGIN : window.location.origin)
   const href = options.href ?? window.location.href
@@ -161,7 +191,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       const json = await response.json().catch(() => null)
       if (!response.ok) {
         const message = (json as { error?: { message?: string } } | null)?.error?.message ?? response.statusText
-        throw new SetupHttpError(response.status, message)
+        throw new SetupHttpError(response.status, message, (json as { reason?: string } | null)?.reason ?? '')
       }
       return json
     } finally {
@@ -312,13 +342,17 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     // The printer stopped giving a usable state while this one is held: the
     // held state may be stale, so don't write over it (KAN-1504).
     if (undecidedExpired()) throw new SetupHttpError(503, 'The printer is not answering its setup yet.')
-    const payload = opts.rev === false || 'rev' in body
+    const stamped = opts.rev === false || 'rev' in body
       ? body
       : { ...body, rev: setupState.state?.rev ?? 0 }
+    // A printer with `app_setup` knows the one setting it up by this, on every write.
+    const token = hasAppSetup(setupState.state) ? setupState.local.driverToken : null
+    const payload = token && fullPath.startsWith(`${SETUP_PATH}/`) ? { ...stamped, driver_token: token } : stamped
     // A secret goes to a plain address from an https page (KAN-12442) only as the Wi-Fi password the person was just
     // asked about (KAN-12698): that one request, with no sign-in and no redirect.
     let plain: RequestInit = {}
-    if (!options.transport && carriesSecret(payload)) {
+    // The set-up token is not such a secret: it only says which page this is, and every write carries it.
+    if (!options.transport && carriesSecret(stamped)) {
       const confirmed = !!opts.plainConfirmed && fullPath === `${SETUP_PATH}/network`
       if (plainAddress(origin) && !confirmed) throw new SetupHttpError(403, PLAIN_NO_SECRETS)
       if (confirmed && sendsPlain()) plain = { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }
@@ -343,7 +377,37 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     return result
   }
 
-  const claimDriver = () => post('driver', { kind: driverKind, client_id: setupState.local.clientId })
+  let liveNext: { value: SetupLive | null } | null = null
+  let liveTimer: ReturnType<typeof setTimeout> | null = null
+
+  const flushLive = () => {
+    liveTimer = null
+    const token = hasAppSetup(setupState.state) ? setupState.local.driverToken : null
+    if (!liveNext || !token) return
+    const live = liveNext.value
+    liveNext = null
+    liveTimer = setTimeout(flushLive, LIVE_INTERVAL_MS)
+    // A mirror for the printer's screen: it is never retried and nothing waits for it.
+    request(`${SETUP_PATH}/driver/live`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ driver_token: token, live })
+    }).catch(() => undefined)
+  }
+
+  const claimDriver = async () => {
+    const claim = { kind: driverKind, client_id: setupState.local.clientId }
+    // An older printer gets exactly what it always got.
+    if (!hasAppSetup(setupState.state)) return post('driver', claim)
+    const result = await post('driver', { ...claim, device: thisDevice(), app_setup: 1 })
+    if (!result) return result
+    setLocal({
+      ...refusalOf(result),
+      // Also from `ask_at_printer`: it is what counts once somebody at the printer lets this page in.
+      ...(result.driver_token ? { driverToken: result.driver_token } : {})
+    })
+    return result
+  }
 
   // While this page holds the driver and is on screen, it says so every 10 s.
   const renew = () => {
@@ -393,6 +457,20 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     post,
     sendsPlain,
     claimDriver,
+
+    sendLive (live) {
+      liveNext = { value: live }
+      if (liveTimer === null) flushLive()
+    },
+
+    async emergencyStop () {
+      try {
+        await request('/printer/emergency_stop', { method: 'POST' })
+        return true
+      } catch {
+        return false
+      }
+    },
 
     postClock () {
       let tz: string | undefined
