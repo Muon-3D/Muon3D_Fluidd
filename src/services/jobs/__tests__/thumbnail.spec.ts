@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cancelQueuedThumbnail, clearRemoteThumbnails, jobThumbnailPath, MAX_CACHED, MAX_READING, MAX_TRIES, remoteJobThumbnail, remoteThumbnails, retryFailedThumbnails, RETRY_AFTER_MS, thumbnailKey } from '../thumbnail'
+import { cancelQueuedThumbnail, clearRemoteThumbnails, jobThumbnailPath, MAX_CACHED, MAX_READING, MAX_TRIES, remoteJobThumbnail, remoteThumbnails, retryFailedThumbnails, RETRY_AFTER_MS, thumbnailKey, trimThumbnails } from '../thumbnail'
 
 const meta = {
   thumbnails: [
@@ -129,7 +129,21 @@ describe('a job thumbnail over the remote route', () => {
     revoke.mockRestore()
   })
 
-  it('keeps a bounded number of pictures, revoking the oldest', async () => {
+  it('reads each of 350 pictures once while they are all shown, redraw after redraw', async () => {
+    let n = 0
+    URL.createObjectURL = vi.fn(() => `blob:m${++n}`)
+    const read = vi.fn(async () => new Blob(['png']))
+    const draw = () => Array.from({ length: 350 }, (_, i) => remoteJobThumbnail('p1', `/m${i}.png`, 1, read))
+    await vi.waitFor(() => expect(draw().every(url => url !== '')).toBe(true), { timeout: 20000 })
+    expect(read).toHaveBeenCalledTimes(350)
+    for (let tick = 0; tick < 5; tick++) {
+      expect(draw().every(url => url !== '')).toBe(true)
+      await new Promise(resolve => setTimeout(resolve))
+    }
+    expect(read).toHaveBeenCalledTimes(350)
+  }, 30000)
+
+  it('keeps a bounded number of pictures once a list is left, revoking the oldest', async () => {
     let n = 0
     URL.createObjectURL = vi.fn(() => `blob:c${++n}`)
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
@@ -138,6 +152,8 @@ describe('a job thumbnail over the remote route', () => {
       remoteJobThumbnail('p1', `/c${i}.png`, 1, read)
       await vi.waitFor(() => expect(remoteJobThumbnail('p1', `/c${i}.png`, 1, read)).not.toBe(''))
     }
+    expect(revoke).not.toHaveBeenCalled()
+    trimThumbnails()
     expect(Object.keys(remoteThumbnails.urls)).toHaveLength(MAX_CACHED)
     expect(revoke).toHaveBeenCalledTimes(5)
     expect(revoke).toHaveBeenCalledWith('blob:c1')

@@ -467,6 +467,7 @@ import {
   type HistoryFilter
 } from '@/services/history/model'
 import getFilePaths from '@/util/get-file-paths'
+import { trimThumbnails } from '@/services/jobs/thumbnail'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
 import YearGlance from '@/components/widgets/history/YearGlance.vue'
 import { yearSpoolEnabled } from '@/services/flags'
@@ -508,6 +509,10 @@ export default class History extends Mixins(OverviewMixin, BrowserMixin) {
 
   /** The year grid and spool ring above the rollup: off unless the build says VITE_CONTROL_YEAR_SPOOL=true. */
   readonly yearSpool = yearSpoolEnabled()
+
+  destroyed () {
+    trimThumbnails()
+  }
 
   get items (): HistoryItem[] {
     return (this.$store.getters['history/getHistory'] as HistoryItem[]) ?? []

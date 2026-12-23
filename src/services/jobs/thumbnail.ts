@@ -49,7 +49,7 @@ export const MAX_TRIES = 3
 export const RETRY_AFTER_MS = 1500
 /** Reads running at once: a page of jobs would otherwise open one stream each. */
 export const MAX_READING = 4
-/** Pictures kept as object URLs; the oldest go (and are revoked) past this. */
+/** Pictures kept as object URLs after their list has gone; see {@link trimThumbnails}. */
 export const MAX_CACHED = 300
 
 /** The printer answered that the picture isn't there (or isn't ours to read): asking again won't change that. */
@@ -96,11 +96,19 @@ function keep (key: string, url: string | null) {
   for (const old of kept.filter(k => k !== key && baseOf(k) === base && dateOf(k) < dateOf(key))) forget(old)
   Vue.set(remoteThumbnails.urls, key, url)
   kept.push(key)
+}
+
+/**
+ * Lets the oldest pictures past MAX_CACHED go. Called when a list is left or opened, never as a read ends: a long list
+ * shows all of its pictures at once, and dropping one still on screen would only have it read again, without end.
+ */
+export function trimThumbnails () {
   while (kept.length > MAX_CACHED) forget(kept[0])
 }
 
 /** Jobs was opened again: pictures that gave up get another go. */
 export function retryFailedThumbnails () {
+  trimThumbnails()
   for (const key of Object.keys(remoteThumbnails.urls)) {
     if (remoteThumbnails.urls[key] === null) forget(key)
   }
