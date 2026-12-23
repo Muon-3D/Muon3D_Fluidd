@@ -18,6 +18,10 @@
 import { Component, Vue } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
 import { certLine } from '@/services/muon-cloud/cert-line'
+import { localSession } from '@/services/muon-cloud/local-session'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { entryAt } from '@/store/config/entry-at'
+import type { InstanceConfig } from '@/store/config/types'
 
 /**
  * One quiet line while the printer is offline to the cloud and its certificate expired, or it has never
@@ -26,9 +30,20 @@ import { certLine } from '@/services/muon-cloud/cert-line'
  */
 @Component({})
 export default class CertExpiredBanner extends Vue {
+  /**
+   * The printer on screen. Its own address is the usual way to a printer that is offline to the cloud, and no
+   * cloud printer is active then: the saved entry (or the session) says which one this is.
+   */
+  get printerId (): string | null {
+    const apiUrl: string = this.$store.state.config.apiUrl
+    if (isManagedApiUrl(apiUrl)) return cloudState.activePrinterId
+    const instances: InstanceConfig[] = this.$store.state.config.instances ?? []
+    return entryAt(instances, apiUrl)?.endpointId ?? localSession.instance?.endpointId ?? null
+  }
+
   get line (): string | null {
-    const printer = cloudState.printers.find(p => p.id === cloudState.activePrinterId)
-    return certLine(printer)
+    const id = this.printerId?.toLowerCase()
+    return certLine(id ? cloudState.printers.find(p => p.id.toLowerCase() === id) : null)
   }
 }
 </script>
