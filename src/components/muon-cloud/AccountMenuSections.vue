@@ -4,24 +4,6 @@
     data-tid="account-menu-sections"
   >
     <button
-      v-if="canShare"
-      type="button"
-      class="acct-menu__item"
-      role="menuitem"
-      data-tid="menu-share"
-      @click="$emit('share')"
-    >
-      <frame-icon
-        name="userPlus"
-        small
-      />Share printers<span
-        v-if="waiting"
-        class="acct-menu__badge"
-        :aria-label="`${waiting} waiting`"
-        data-tid="menu-share-waiting"
-      >{{ waiting }}</span>
-    </button>
-    <button
       type="button"
       class="acct-menu__item"
       role="menuitem"
@@ -43,69 +25,24 @@
       role="group"
       aria-label="Settings"
     >
-      <account-menu-theme />
-      <a
-        :href="helpUrl"
-        target="_blank"
-        rel="noopener"
-        class="acct-menu__item"
-        role="menuitem"
-        data-tid="menu-help"
-        @click="$emit('close')"
-      >
-        <frame-icon
-          name="help"
-          small
-        />Help centre<frame-icon
-          name="external"
-          small
-          class="acct-menu__out"
-        />
-      </a>
-      <button
-        type="button"
-        class="acct-menu__item"
-        role="menuitem"
-        data-tid="account-keys"
-        @click="$emit('keys')"
-      >
-        <frame-icon
-          name="keyboard"
-          small
-        />Keyboard shortcuts<span class="acct-menu__key">?</span>
-      </button>
-      <button
-        v-if="signedIn"
-        type="button"
-        class="acct-menu__item"
-        role="menuitem"
-        data-tid="account-forget-device"
-        @click="$emit('forget')"
-      >
-        <frame-icon
-          name="logout"
-          small
-        />Sign out and forget this device
-      </button>
+      <account-menu-settings
+        @keys="$emit('keys')"
+        @close="$emit('close')"
+      />
     </div>
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { Globals } from '@/globals'
-import AccountMenuTheme from './AccountMenuTheme.vue'
+import AccountMenuSettings from './AccountMenuSettings.vue'
 
-@Component({ components: { AccountMenuTheme } })
+/** Settings in the signed-out menu ("More"); signed in, the shared account menu has its own row for it. */
+@Component({ components: { AccountMenuSettings } })
 export default class AccountMenuSections extends Vue {
   @Prop({ type: Boolean }) readonly open!: boolean
-  @Prop({ type: Boolean }) readonly signedIn!: boolean
-  @Prop({ type: Boolean }) readonly canShare!: boolean
-  /** People waiting to be let in to one of your printers. */
-  @Prop({ type: Number, default: 0 }) readonly waiting!: number
 
   expanded = false
-  readonly helpUrl = Globals.DOCS_ROOT
 
   @Watch('open')
   onOpen (open: boolean) {
@@ -121,21 +58,6 @@ export default class AccountMenuSections extends Vue {
     flex-direction: column;
     padding-top: 3px;
     border-top: 1px solid var(--m3d-border);
-  }
-
-  .acct-menu__badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 22px;
-    height: 22px;
-    margin-left: auto;
-    padding: 0 7px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--m3d-warning) 14%, transparent);
-    color: var(--m3d-warning);
-    font-size: 11.5px;
-    font-weight: 600;
   }
 
   .ams__row {

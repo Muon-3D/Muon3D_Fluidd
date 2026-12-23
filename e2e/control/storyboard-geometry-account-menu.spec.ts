@@ -1,6 +1,8 @@
 /**
- * Storyboard alignment train 1 (I-1036, I-1038): the account menu against frames 2.8 (the ⋯ menu, signed out) and
- * 2.9 (the avatar menu, signed in), measured at 1440 and 390. Settings now contains the theme controls.
+ * Storyboard alignment train 1 (I-1036, I-1038): the ⋯ menu, signed out, against frame 2.8, measured at 1440 and 390.
+ * Settings now contains the theme controls. Signed in it is the account menu every Muon3D site shares
+ * (services/suite/account-menu.ts): frame 2.9's width, corners and padding, and Control's
+ * contours across the top of the card.
  *
  * The numbers are the storyboard's own, read from its frames (CSS px, relative to the menu's outer box):
  * the menu is 320 wide with 14 px corners and 6 px padding; the header card is 308 wide with a 64 px banner;
@@ -18,8 +20,6 @@ const TOL = 2
 
 // Frame 2.8 and 2.9: the menu.
 const MENU = { width: 320, radius: 14, padding: 6 }
-// Frame 2.9: the signed-in header card (card at 6,6; coordinates are menu-relative).
-const CARD_IN = { x: 6, y: 6, w: 308, h: 151.3, bannerH: 64, avatar: { x: 18, y: 52, size: 52 }, name: { x: 80, y: 82, h: 18 }, email: { x: 80, y: 102 }, manage: { x: 18, y: 127.1, h: 18.1 }, groupsTop: 161.3 }
 // Frame 2.8: the signed-out header card.
 const CARD_OUT = { x: 6, y: 6, w: 308, h: 178, bannerH: 64, text: { x: 18, y: 78, h: 54 }, button: { y: 140, h: 32, w: 136, xs: [18, 166] }, groupsTop: 188 }
 // Both frames: the Theme row and pill, the rows and Settings (offsets from the first group's top).
@@ -56,7 +56,7 @@ async function openSignedOut (page: Page) {
 async function openSignedIn (page: Page) {
   await visit(page, '/settings/appearance')
   await visible(page, 'account').click()
-  await expect(page.getByTestId('account-card').first()).toBeVisible()
+  await expect(page.getByTestId('account-menu')).toBeVisible()
 }
 
 /** The menu's outer box (the Vuetify content layer), whichever menu is open. */
@@ -172,70 +172,51 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await serveConsoleHere(page, account, new URL(baseURL!).origin)
   })
 
-  test('the header card: banner scene, picture, name, email and Manage', async ({ page }) => {
+  test('the width, corners and padding of the frame, inside the window, under the button', async ({ page }) => {
     await openSignedIn(page)
-    const menu = await checkMenuShell(page)
-    const card = page.getByTestId('account-card')
-    const c = await rel(menu, card)
-    near(c.x, CARD_IN.x, 'card left')
-    near(c.y, CARD_IN.y, 'card top')
-    near(c.w, CARD_IN.w, 'card width')
-    near(c.h, CARD_IN.h, 'card height')
-    expect(await card.evaluate(el => parseFloat(getComputedStyle(el).borderTopLeftRadius))).toBe(14)
-    await checkBanner(page, card, menu, CARD_IN.bannerH)
-    const avatar = await rel(menu, card.getByTestId('account-card-avatar'))
-    near(avatar.x, CARD_IN.avatar.x, 'picture left')
-    near(avatar.y, CARD_IN.avatar.y, 'picture top (over the banner edge)')
-    near(avatar.w, CARD_IN.avatar.size, 'picture width')
-    near(avatar.h, CARD_IN.avatar.size, 'picture height')
-    const name = await rel(menu, card.getByTestId('account-card-name'))
-    const email = await rel(menu, card.getByTestId('account-card-email'))
-    const manage = await rel(menu, card.getByTestId('account-open'))
-    near(name.x, CARD_IN.name.x, 'name left')
-    near(name.y, CARD_IN.name.y, 'name top')
-    near(name.h, CARD_IN.name.h, 'name line height')
-    near(email.x, CARD_IN.email.x, 'email left')
-    near(email.y, CARD_IN.email.y, 'email top')
-    near(manage.x, CARD_IN.manage.x, 'Manage left')
-    near(manage.y, CARD_IN.manage.y, 'Manage top')
-    near(manage.h, CARD_IN.manage.h, 'Manage height')
-    // Exact alignment: name and email share a left edge, Manage lines up with the picture, and the picture sits over the banner edge.
-    expect(email.x, 'name and email share a left edge').toBeCloseTo(name.x, 0)
-    expect(manage.x, 'Manage lines up with the picture').toBeCloseTo(avatar.x, 0)
-    expect(avatar.y, 'the picture overlaps the banner').toBeLessThan(c.y + CARD_IN.bannerH)
-    expect(name.y, 'name above email above Manage').toBeLessThan(email.y)
-    expect(email.y).toBeLessThan(manage.y)
+    const menu = page.getByTestId('account-menu')
+    const box = (await menu.boundingBox())!
+    near(box.width, MENU.width, 'menu width')
+    const style = await menu.evaluate(el => ({ radius: getComputedStyle(el).borderTopLeftRadius, padding: getComputedStyle(el).paddingLeft }))
+    expect(style).toEqual({ radius: `${MENU.radius}px`, padding: `${MENU.padding}px` })
+    const button = (await visible(page, 'account').boundingBox())!
+    near(button.width, 40, 'button width')
+    near(button.height, 40, 'button height')
+    near(box.y, button.y + button.height + 8, 'menu top')
+    expect(box.x).toBeGreaterThanOrEqual(8)
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width - 8)
+    const banner = page.locator('.muon-account').getByTestId('menu-banner')
+    await expect(banner).toBeVisible()
+    near((await banner.boundingBox())!.height, 64, 'picture height')
   })
 
-  test('Theme, the rows and the group spacing', async ({ page }) => {
+  test('at 320 px it fits, and every row is reachable', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
     await openSignedIn(page)
-    const menu = await checkMenuShell(page)
-    await checkThemeAndGroups(page, menu, CARD_IN.groupsTop)
-  })
-
-  test('the banner follows the theme, and the menu stays open while it changes', async ({ page }) => {
-    await openSignedIn(page)
-    const menu = page.locator('.muon-account__menu:visible').first()
     await page.getByTestId('account-settings').click()
-    const still = page.getByTestId('account-card').getByTestId('menu-banner-still')
-    for (const mode of ['light', 'dark', 'auto'] as const) {
-      await page.getByTestId(`menu-theme-${mode}`).click()
-      await expect(menu).toBeVisible()
-      await expect(page.getByTestId(`menu-theme-${mode}`)).toBeFocused()
-    }
+    const menu = page.getByTestId('account-menu')
+    const box = (await menu.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(320)
+    expect(box.y + box.height).toBeLessThanOrEqual(568)
+    await page.keyboard.press('End')
+    await expect(page.getByTestId('account-sign-out')).toBeFocused()
+    await expect(page.getByTestId('account-sign-out')).toBeInViewport()
+  })
+
+  test('it follows the theme, and stays open while it changes', async ({ page }) => {
+    await openSignedIn(page)
+    const menu = page.getByTestId('account-menu')
+    await page.getByTestId('account-settings').click()
+    const ground = () => menu.evaluate(el => getComputedStyle(el).backgroundColor)
     await page.getByTestId('menu-theme-light').click()
-    await expect(still).toHaveAttribute('src', /banner-show-light\.webp$/)
+    await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
+    await expect.poll(ground).toBe('rgb(255, 255, 255)')
     await page.getByTestId('menu-theme-dark').click()
-    await expect(still).toHaveAttribute('src', /banner-show-dark\.webp$/)
+    await expect.poll(ground).not.toBe('rgb(255, 255, 255)')
     await expect(menu).toBeVisible()
-  })
-
-  test('the page theme can still be chosen with the menu closed again', async ({ page }) => {
-    await openSignedIn(page)
-    await page.getByTestId('account-settings').click()
-    await page.getByTestId('menu-theme-light').click()
     await page.keyboard.press('Escape')
-    await chooseTheme(page, 'dark')
-    await expect(page.locator('.v-application')).toHaveClass(/theme--dark/)
+    await expect(menu).toBeHidden()
+    await expect(visible(page, 'account')).toBeFocused()
   })
 })

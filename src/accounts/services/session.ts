@@ -184,8 +184,8 @@ let leaving = false
  * Ends this client's own console session (`/v1/auth/sign-out`), then makes the ONE navigation
  * of an accounts-host sign-out: a hidden same-origin form POST to the console's
  * `/logout` (mirroring Control's `signOutCentral`) — the console only ends the
- * session on POST; a GET merely redirects to `/sign-out`, a page this router
- * has not got. It names client `accounts` and its registered post-logout
+ * session on POST; a GET merely redirects to `/sign-out` (views/SignOut.vue),
+ * where the person confirms it. It names client `accounts` and its registered post-logout
  * redirect, this site's `/signin` (KAN-9877).
  */
 export async function signOut (doc: Document = document): Promise<void> {

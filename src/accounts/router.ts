@@ -100,6 +100,8 @@ const routes: RouteConfig[] = [
     ]
   },
   { path: '/confirm', name: 'Confirm', component: () => import('./views/Confirm.vue') },
+  // Where the server's GET /logout leads: the end of a sign-out on a site that cannot end the Muon3D session itself.
+  { path: '/sign-out', name: 'SignOut', component: () => import('./views/SignOut.vue') },
   { path: '/staff-only', name: 'StaffOnly', component: () => import('./views/StaffOnly.vue') },
   ...(import.meta.env.DEV || import.meta.env.VITE_ACCOUNTS_E2E
     ? [{ path: '/__layout', name: 'LayoutProbe', component: () => import('./views/__dev__/LayoutProbe.vue') }]

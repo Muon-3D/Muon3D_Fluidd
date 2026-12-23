@@ -1,7 +1,7 @@
 import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CloudAccountMenu from '../CloudAccountMenu.vue'
-import PhotoFace from '@/components/account/profile/PhotoFace.vue'
+import AccountMenuHost from '../AccountMenuHost.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import { forgetOwnAvatar, ownAvatar, setOwnAvatar } from '@/services/account/avatar'
 
@@ -22,9 +22,10 @@ vi.mock('../LinkPrinterDialog.vue', () => ({ default: { template: '<div />' } })
 function mount () {
   return shallowMount(CloudAccountMenu, {
     mocks: { $store: { state: { config: { apiUrl: 'http://x' }, socket: { open: false } }, getters: { 'config/getDisplayName': 'M1', 'config/getInstances': [], 'auth/getCurrentUser': null } } },
-    stubs: { 'v-menu': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /><slot /></div>' }, 'router-link': { template: '<a><slot /></a>' }, 'frame-icon': true, PhotoFace }
+    stubs: { 'v-menu': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /><slot /></div>' }, 'router-link': { template: '<a><slot /></a>' }, 'frame-icon': true, AccountMenuHost }
   })
 }
+const face = (w: ReturnType<typeof mount>) => w.find('.muon-account > span').element.shadowRoot?.querySelector('.face')
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 const notFound = () => Object.assign(new Error('No photo.'), { status: 404 })
 
@@ -45,8 +46,8 @@ describe('the top bar account button', () => {
     const b = mount()
     await flush()
     expect(photo).toHaveBeenCalledTimes(1)
-    expect(a.find('[data-tid="account-face"] img').attributes('src')).toBe('blob:test/1')
-    expect(b.find('[data-tid="account-face"] img').exists()).toBe(true)
+    expect(face(a)!.querySelector('img')!.getAttribute('src')).toBe('blob:test/1')
+    expect(face(b)!.querySelector('img')).not.toBeNull()
     a.destroy(); b.destroy()
   })
 
@@ -54,8 +55,7 @@ describe('the top bar account button', () => {
     photo.mockRejectedValue(notFound())
     const w = mount()
     await flush()
-    expect(w.find('[data-tid="account-face"] img').exists()).toBe(false)
-    expect(w.find('[data-tid="account-face"]').text()).toBe('J')
+    expect(face(w)!.innerHTML).toBe('JS')
     w.destroy()
   })
 
@@ -65,7 +65,7 @@ describe('the top bar account button', () => {
     await flush()
     setOwnAvatar(new Blob(['y']))
     await w.vm.$nextTick()
-    expect(w.find('[data-tid="account-face"] img').exists()).toBe(true)
+    expect(face(w)!.querySelector('img')).not.toBeNull()
     w.destroy()
   })
 
@@ -78,7 +78,7 @@ describe('the top bar account button', () => {
     cloudState.account = null as unknown as typeof cloudState.account
     await w.vm.$nextTick()
     expect(ownAvatar.url).toBeNull()
-    expect(w.find('[data-tid="account-face"] img').exists()).toBe(false)
+    expect(w.find('.muon-account > span').exists()).toBe(false)
     cloudState.account = { id: 'a2', name: 'Kim', email: 'kim@example.test', created_at: 1 } as typeof cloudState.account
     await flush()
     expect(photo).toHaveBeenCalledTimes(2)

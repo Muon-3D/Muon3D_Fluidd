@@ -29,7 +29,7 @@ async function openProfile (page: Page, account: ConsoleState, models: ModelServ
   await expect(page.getByTestId('account-profile')).toBeVisible()
 }
 
-const face = (page: Page) => page.locator('[data-tid="account-face"]:visible').first()
+const face = (page: Page) => page.locator('[data-tid="account"]:visible .face').first()
 const avatarReads = (models: ModelServiceState) => models.seen.filter(s => s === 'GET /v1/community/profile/avatar')
 
 test('the top bar shows your photo, read once from the authenticated route', async ({ page, account, models }) => {
@@ -65,5 +65,5 @@ test('signing out clears the photo from the top bar', async ({ page, account, mo
   await page.locator('[data-tid="account"]:visible').first().click()
   await page.getByTestId('account-sign-out').click()
   await expect(page.getByTestId('account-profile')).toHaveCount(0)
-  await expect(page.locator('[data-tid="account-face"] img')).toHaveCount(0)
+  await expect(page.locator('[data-tid="account"] img')).toHaveCount(0)
 })
