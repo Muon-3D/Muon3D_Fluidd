@@ -238,7 +238,7 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeVisible()
     const rows = menu(page).getByRole('menuitem')
     expect(await rows.evaluateAll(items => items.map(item => item.getAttribute('data-tid')))).toEqual(
-      ['control', 'library', 'slicer', 'app', 'store'].map(id => `suite-item-${id}`)
+      ['control', 'library', 'slicer', 'design', 'store'].map(id => `suite-item-${id}`)
     )
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
     await expect(rows.first()).toBeFocused()
@@ -264,24 +264,9 @@ test.describe('cloud', () => {
       console.log(`Suite menu open: ${duration.toFixed(2)} ms`)
       expect(duration).toBeLessThan(100)
     }
-    const app = page.getByTestId('suite-item-app')
-    const qr = page.locator('.suite-menu__qr canvas')
-    if (!isMobile) {
-      await app.hover()
-      await expect(qr).toBeInViewport({ ratio: 1 })
-      await page.getByTestId('suite-item-library').hover()
-      await expect(qr).toBeHidden()
-    }
-    await app.focus()
-    await expect(qr).toBeInViewport({ ratio: 1 })
-    if (!isMobile) {
-      // A click keeps the code up and the page where it is.
-      await app.click()
-      await page.getByTestId('suite-item-library').focus()
-      await page.getByTestId('suite-item-library').hover()
-      await expect(qr).toBeInViewport({ ratio: 1 })
-    }
-    await expect(page.getByTestId('suite-item-store')).toHaveAttribute('href', 'https://muon3d.com')
+    // The phone app has no working address yet, so it isn't offered.
+    await expect(page.getByTestId('suite-item-app')).toHaveCount(0)
+    await expect(page.getByTestId('suite-item-store')).toHaveAttribute('href', 'https://muon3d.com/')
     await page.mouse.click(12, 500)
     await expect(menu(page)).toBeHidden()
   })

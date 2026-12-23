@@ -1,35 +1,31 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ANDROID_STORE_URL, appLinkFor, LIBRARY_URL, MUON_APP_URL, STORE_URL, suiteExtras, suiteProducts } from '../products'
-
-afterEach(() => { vi.unstubAllEnvs() })
+import { describe, expect, it } from 'vitest'
+import { ANDROID_STORE_URL, appLinkFor, LIBRARY_URL, suiteProducts, suiteStaffProducts } from '../products'
+import list from '../muon-products.json'
 
 describe('suite products', () => {
-  it('the shared five, in Fleet\'s order, by access', () => {
-    expect(suiteProducts(null).map(p => p.id)).toEqual(['control', 'library'])
-    expect(suiteProducts('moderator').map(p => p.id)).toEqual(['control', 'library', 'admin'])
-    expect(suiteProducts('admin').map(p => p.id)).toEqual(['control', 'library', 'admin', 'fleet', 'observability'])
+  it('everybody gets the live products in the shared order, the Store among them', () => {
+    expect(suiteProducts('').map(p => p.id)).toEqual(['control', 'library', 'slicer', 'design', 'store'])
+    expect(suiteProducts('').find(p => p.id === 'store')).toMatchObject({ name: 'Store', kind: 'external', href: 'https://muon3d.com/' })
   })
 
-  it('Observability is Coming soon until its site exists', () => {
-    expect(suiteProducts('admin').find(p => p.id === 'observability')).toMatchObject({ kind: 'soon', href: '', description: 'Coming soon' })
-    vi.stubEnv('VITE_CONTROL_OBSERVABILITY_LINK', 'true')
-    expect(suiteProducts('admin').find(p => p.id === 'observability')).toMatchObject({ kind: 'external', href: 'https://observe.muon3d.com' })
+  it('Control and Slicer are pages of Control, the others open their own sites', () => {
+    expect(suiteProducts('').filter(p => p.kind === 'route').map(p => p.href)).toEqual(['/', '/slice'])
   })
 
-  it('offers the Store, which is the website until the shop is public', () => {
-    expect(STORE_URL).toBe('https://muon3d.com')
-    expect(suiteExtras('').map(p => p.id)).toEqual(['slicer', 'app', 'store'])
-    expect(suiteExtras('').find(p => p.id === 'store')).toMatchObject({ name: 'Store', kind: 'external', href: STORE_URL })
+  it('staff products by access, and nothing that has no address yet', () => {
+    expect(suiteStaffProducts(null)).toEqual([])
+    expect(suiteStaffProducts('moderator').map(p => p.id)).toEqual(['admin'])
+    expect(suiteStaffProducts('admin').map(p => p.id)).toEqual(['admin', 'fleet'])
+    const offered = [...suiteProducts(''), ...suiteStaffProducts('admin')].map(p => p.id)
+    for (const p of list.products.filter(p => p.address === null)) expect(offered).not.toContain(p.id)
   })
 
-  it('library is external', () => {
+  it('the Library address the rest of Control links to has no last slash', () => {
     expect(LIBRARY_URL).toBe('https://library.muon3d.com')
-    expect(suiteProducts(null).find(product => product.id === 'library')).toMatchObject({ kind: 'external', href: LIBRARY_URL })
   })
 
   it('appLinkFor picks the Play listing on Android', () => {
-    expect(appLinkFor('Mozilla/5.0 (Linux; Android 14)')).toBe(ANDROID_STORE_URL)
-    expect(appLinkFor('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)')).toBe(MUON_APP_URL)
-    expect(appLinkFor('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe(MUON_APP_URL)
+    expect(appLinkFor('Mozilla/5.0 (Linux; Android 14)', 'https://muon3d.com/app')).toBe(ANDROID_STORE_URL)
+    expect(appLinkFor('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 'https://muon3d.com/app')).toBe('https://muon3d.com/app')
   })
 })

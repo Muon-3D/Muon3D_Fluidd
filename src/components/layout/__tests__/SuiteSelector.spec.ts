@@ -30,6 +30,14 @@ function selector (path = '/') {
   return { wrapper, push, trigger, row, key, qr }
 }
 
+// The phone app has no address yet, so the list hides it: the code's behaviour is tried against a list that has one.
+vi.mock('@/services/suite/muon-products.json', async importOriginal => {
+  const real = (await importOriginal<{ default: { products: Array<{ id: string, address: string | null }> } }>()).default
+  const products = real.products.map(p => p.id === 'app' ? { ...p, get address () { return state.app ? 'https://muon3d.com/app' : null } } : p)
+  return { default: { ...real, products } }
+})
+const state = vi.hoisted(() => ({ app: true }))
+
 afterEach(() => {
   cloudState.account = null
   vi.unstubAllEnvs()
@@ -45,7 +53,7 @@ describe('SuiteSelector', () => {
     await key('ArrowDown')
     const library = row('library')
     expect(document.activeElement).toBe(library.element)
-    expect(library.attributes()).toMatchObject({ href: 'https://library.muon3d.com', target: '_blank', rel: 'noopener', 'aria-label': 'Library, opens in a new tab' })
+    expect(library.attributes()).toMatchObject({ href: 'https://library.muon3d.com/', target: '_blank', rel: 'noopener', 'aria-label': 'Library, opens in a new tab' })
     await key('ArrowDown')
     expect(document.activeElement).toBe(row('slicer').element)
     expect(push).not.toHaveBeenCalled()
@@ -80,28 +88,23 @@ describe('SuiteSelector', () => {
     wrapper.destroy()
   })
 
-  it('offers Store and follows the current staff permissions as accounts change', async () => {
+  it('follows the current staff permissions as accounts change, and hides what has no address', async () => {
+    state.app = false
     const { wrapper, trigger, row, key, push } = selector()
     await trigger.trigger('click')
     const ids = () => wrapper.findAll('[role="menuitem"]').wrappers.map(w => w.element.getAttribute('data-tid')?.slice('suite-item-'.length))
-    const regular = ['control', 'library', 'slicer', 'app', 'store']
+    const regular = ['control', 'library', 'slicer', 'design', 'store']
     expect(ids()).toEqual(regular)
     signIn('admin')
     await Vue.nextTick()
-    expect(ids()).toEqual(['control', 'library', 'admin', 'fleet', 'observability', 'slicer', 'app', 'store'])
-    const soon = row('observability')
-    expect(soon.text()).toContain('Coming soon')
-    expect(soon.attributes('aria-disabled')).toBe('true')
-    expect(soon.attributes('href')).toBeUndefined()
-    await soon.trigger('click')
-    expect(push).not.toHaveBeenCalled()
-    expect(row('fleet').attributes()).toMatchObject({ href: 'https://fleet.muon3d.com', target: '_blank', rel: 'noopener' })
+    expect(ids()).toEqual([...regular, 'admin', 'fleet'])
+    expect(row('fleet').attributes()).toMatchObject({ href: 'https://fleet.muon3d.com/', target: '_blank', rel: 'noopener' })
     signIn('moderator')
     await Vue.nextTick()
-    expect(ids()).toEqual(['control', 'library', 'admin', 'slicer', 'app', 'store'])
+    expect(ids()).toEqual([...regular, 'admin'])
     await key('a')
     expect(document.activeElement).toBe(row('admin').element)
-    expect(row('admin').attributes()).toMatchObject({ href: 'https://admin.muon3d.com', target: '_blank', rel: 'noopener' })
+    expect(row('admin').attributes()).toMatchObject({ href: 'https://admin.muon3d.com/today', target: '_blank', rel: 'noopener' })
     await row('admin').trigger('click')
     expect(push).not.toHaveBeenCalled()
     await trigger.trigger('click')
@@ -111,22 +114,6 @@ describe('SuiteSelector', () => {
       expect(ids()).toEqual(regular)
     }
     wrapper.destroy()
-  })
-
-  it('retains the Observability flag without granting access', async () => {
-    vi.stubEnv('VITE_CONTROL_OBSERVABILITY_LINK', 'true')
-    signIn('admin')
-    const { wrapper, trigger, row } = selector()
-    await trigger.trigger('click')
-    expect(row('admin').attributes()).toMatchObject({ href: 'https://admin.muon3d.com', target: '_blank', rel: 'noopener' })
-    expect(row('observability').attributes('href')).toBe('https://observe.muon3d.com')
-    signIn('moderator')
-    await Vue.nextTick()
-    expect(row('observability').exists()).toBe(false)
-    cloudState.account = null
-    await Vue.nextTick()
-    expect(row('admin').exists()).toBe(false)
-    expect(row('fleet').exists()).toBe(false)
-    wrapper.destroy()
+    state.app = true
   })
 })

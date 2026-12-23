@@ -64,7 +64,6 @@
               class="suite-menu__row"
               :data-tid="`suite-item-${product.id}`"
               :aria-current="product.id === activeId ? 'page' : undefined"
-              :aria-disabled="product.kind === 'soon' ? 'true' : undefined"
               :aria-label="isLink(product) ? product.name + ', opens in a new tab' : product.name"
               :aria-describedby="`suite-description-${product.id}`"
               @click="select(product)"
@@ -120,7 +119,7 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import { isNavigationFailure } from 'vue-router'
 import { cloudState } from '@/services/muon-cloud/state'
 import { staffRole } from '@/services/admin/membership'
-import { suiteExtras, suiteProducts, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
+import { suiteProducts, suiteStaffProducts, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
 
 @Component({
   components: { SuiteQrCode: () => import('@/components/ui/AppQrCode.vue') }
@@ -133,12 +132,12 @@ export default class SuiteSelector extends Vue {
   pinnedApp = ''
 
   get products () {
-    return suiteProducts(staffRole(cloudState.account))
+    return suiteProducts(navigator.userAgent)
   }
 
-  /** The five shared products, then Control's own entries. */
+  /** Everybody's products, then the staff ones under the divider. */
   get rows () {
-    return [...this.products, ...suiteExtras(navigator.userAgent)]
+    return [...this.products, ...suiteStaffProducts(staffRole(cloudState.account))]
   }
 
   /** On a phone the app row goes to the store; elsewhere it shows the code to scan. */
@@ -218,8 +217,6 @@ export default class SuiteSelector extends Vue {
   }
 
   async select (product: SuiteProduct) {
-    // No address yet: the row is there to say so, and the menu stays open.
-    if (product.kind === 'soon') return
     if (product.id === 'app' && !this.onPhone) {
       this.pinnedApp = product.href
       return
@@ -398,11 +395,6 @@ export default class SuiteSelector extends Vue {
 .suite-menu__divider {
   margin: 6px 10px;
   border-top: 1px solid var(--m3d-border);
-}
-
-.suite-menu__row[aria-disabled='true'] {
-  cursor: default;
-  opacity: 0.6;
 }
 
 .suite-menu__row {

@@ -23,13 +23,11 @@ account creation and Settings.
 
 ## The product selector
 
-The same five rows, in the same order, as Fleet's and Admin's menu
-(KAN-12378, KAN-12718): Control, Library, Admin, Fleet, Observability.
-Admin shows to admins and moderators, Fleet and Observability to admins.
-Observability is a disabled "Coming soon" row until its site exists.
-Admin opens https://admin.muon3d.com in a new tab.
-
-Under a divider, Control's own entries: Slicer (the in-app `/slice` page),
-Phone app and Store (https://muon3d.com until the shop is public). On a
-computer Phone app shows a QR code on hover, focus and click; on a phone it
-opens the app's store page.
+One list for every Muon3D site: `src/services/suite/muon-products.json`
+(change it here first, then copy it to the other repositories). Order:
+Control, Library, Slicer, Design, Phone app, Store, then under a divider
+the staff products: Admin (admins and moderators), Fleet and Observability
+(admins). A product whose address is `null` is not shown: today that is
+Phone app and Observability. In Control, Control and Slicer open in the
+same tab and the others in a new one. Once Phone app has an address, it
+shows a QR code on a computer and opens the store on a phone.
