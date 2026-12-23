@@ -117,11 +117,51 @@
     <setup-step-card
       v-else-if="screen === 'SN'"
       :flat="overBluetooth"
-      :title="`Somebody at ${name} said no`"
-      sub="Set it up at its screen."
+      :title="letInAfterAll ? `${name} lets you in now` : `Somebody at ${name} said no`"
+      :sub="letInAfterAll ? '' : 'Set it up at its screen: turn the knob to Set up here and press it.'"
       data-tid="setup-turned-away"
     >
       <slot name="elsewhere" />
+      <template
+        v-if="letInAfterAll"
+        #footer
+      >
+        <app-btn
+          color="primary"
+          :loading="busy"
+          data-tid="setup-again"
+          @click="start"
+        >
+          Set up again
+        </app-btn>
+      </template>
+    </setup-step-card>
+
+    <!-- Nobody answered is not a No: the same question can be asked again after the pause. -->
+    <setup-step-card
+      v-else-if="screen === 'SW'"
+      :flat="overBluetooth"
+      :title="unanswered ? 'Nobody answered at the printer' : `${name} is asking about another device`"
+      :sub="unanswered ? `Stand at ${name}, ask again, and press Let it on its screen.` : 'Try again in a moment.'"
+      data-tid="setup-ask-again"
+    >
+      <p
+        v-if="writeError"
+        class="muon-setup-steps__error"
+      >
+        {{ writeError }}
+      </p>
+      <template #footer>
+        <app-btn
+          color="primary"
+          :loading="busy"
+          :disabled="pauseLeft > 0"
+          data-tid="setup-ask-again-button"
+          @click="start"
+        >
+          {{ pauseLeft > 0 ? `Ask again in ${pauseLeft} s` : 'Ask again' }}
+        </app-btn>
+      </template>
     </setup-step-card>
 
     <!-- S1 Start (05 §3) -->
@@ -873,6 +913,8 @@ const CONNECTING_HINT_AFTER_MS = 15000
 
 /** The wait for "Let it" asks this often. */
 const ASK_INTERVAL_MS = 2000
+/** The printer's answer to "nobody answered" comes on the next claim after the question ends; wait this long for it. */
+const ASK_GRACE_MS = 10000
 
 const JOIN_PHASES = ['saving', 'associating', 'authenticating', 'dhcp', 'internet_check', 'update_check']
 
@@ -975,7 +1017,7 @@ export default class SetupWifiSteps extends Vue {
 
   get startSub (): string {
     if (this.quietHolder) return `${this.holder} went quiet.`
-    if (this.state?.ask_first && setupState.local.droveSetup) return `Set-up starts again. ${this.name} asks on its screen first.`
+    if (this.state?.ask_first && setupState.local.droveSetup) return `Set-up started again at ${this.name}.`
     return "About three minutes. Keep this page open until it says you're done."
   }
 
@@ -998,16 +1040,45 @@ export default class SetupWifiSteps extends Vue {
   }
 
   private askTimer: ReturnType<typeof setInterval> | null = null
+  private tickTimer: ReturnType<typeof setInterval> | null = null
+  now = Date.now()
+
+  get unanswered (): boolean {
+    return setupState.local.refusal === 'unanswered'
+  }
+
+  /** Turned away, and since let in at the printer's screen: our entry has left its list. */
+  get letInAfterAll (): boolean {
+    const id = setupState.local.turnedAwayId
+    return !!id && !(this.state?.turned_away ?? []).some(entry => entry.id === id)
+  }
+
+  /** Whole seconds until the printer takes another question. */
+  get pauseLeft (): number {
+    return Math.max(0, Math.ceil(((setupState.local.refusalUntil ?? 0) - this.now) / 1000))
+  }
 
   /** While the printer's screen decides, or another device holds it, ask again every 2 s. */
   private pollWaiting (screen: ScreenId) {
     if (this.askTimer !== null) clearInterval(this.askTimer)
-    this.askTimer = null
-    if (screen !== 'SA' && screen !== 'SH') return
-    this.askTimer = setInterval(() => {
-      const again = screen === 'SA' ? this.client.claimDriver() : this.client.get()
-      Promise.resolve(again).catch(() => null)
-    }, ASK_INTERVAL_MS)
+    if (this.tickTimer !== null) clearInterval(this.tickTimer)
+    this.askTimer = this.tickTimer = null
+    if (screen === 'SW') {
+      this.now = Date.now()
+      this.tickTimer = setInterval(() => { this.now = Date.now() }, 1000)
+    }
+    if (screen !== 'SA' && screen !== 'SH' && screen !== 'SN') return
+    this.askTimer = setInterval(() => this.askAgain(screen), ASK_INTERVAL_MS)
+  }
+
+  private askAgain (screen: ScreenId) {
+    // Well past the question's time (a tab that slept): a claim now could put a new question up unasked.
+    if (screen === 'SA' && Date.now() >= (setupState.local.refusalUntil ?? 0) + ASK_GRACE_MS) {
+      setLocal({ refusal: 'unanswered', refusalUntil: Date.now() })
+      return
+    }
+    const again = screen === 'SA' ? this.client.claimDriver() : this.client.get()
+    Promise.resolve(again).catch(() => null)
   }
 
   get screen (): ScreenId {
@@ -1197,7 +1268,7 @@ export default class SetupWifiSteps extends Vue {
     if (screen === 'S3' && before !== 'S3') this.scan(true)
     this.pollWaiting(screen)
     // Following another device never turns into taking over by itself: that is a press of "Take over".
-    if (screen === 'SH' || screen === 'SN') this.autoStarted = true
+    if (screen === 'SH' || screen === 'SN' || screen === 'SW') this.autoStarted = true
     // Allowed at the printer: go on with what the refused claim did not get to.
     if (before === 'SA' && this.state?.driver?.client_id === setupState.local.clientId) this.start()
     this.maybeAutoStart()
@@ -1222,6 +1293,7 @@ export default class SetupWifiSteps extends Vue {
     this.cancelAutoWait?.()
     if (this.hintTimer !== null) clearTimeout(this.hintTimer)
     if (this.askTimer !== null) clearInterval(this.askTimer)
+    if (this.tickTimer !== null) clearInterval(this.tickTimer)
   }
 
   private optionsLoaded: Promise<unknown> = Promise.resolve()
@@ -1344,7 +1416,8 @@ export default class SetupWifiSteps extends Vue {
         const claim = await this.client.claimDriver()
         if (claim && !claim.ok) {
           // Held, asked at the printer, or turned away: the screen says which.
-          if (!['held', 'ask_at_printer', 'turned_away'].includes(claim.error?.code ?? '')) this.writeError = writeErrorCopy(claim.error, this.name)
+          const said = claim.error?.code === 'busy' && claim.error.detail?.op === 'ask' ? 'ask' : claim.error?.code ?? ''
+          if (!['held', 'ask_at_printer', 'turned_away', 'no_answer', 'ask'].includes(said)) this.writeError = writeErrorCopy(claim.error, this.name)
           return
         }
         setLocal({ droveSetup: true })

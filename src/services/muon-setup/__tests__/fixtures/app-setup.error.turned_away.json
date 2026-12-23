@@ -3,7 +3,9 @@
   "error": {
     "code": "turned_away",
     "message": "somebody at the printer said no",
-    "detail": {}
+    "detail": {
+      "id": "away_91c2"
+    }
   },
   "state": {
     "version": 1,
@@ -13,6 +15,13 @@
     "driver": null,
     "ask_first": true,
     "ask": null,
+    "turned_away": [
+      {
+        "id": "away_91c2",
+        "device": "iphone",
+        "person": "Sam"
+      }
+    ],
     "show": null,
     "can_turn_away": false,
     "nearby": null,

@@ -24,3 +24,9 @@ describe('the new-printer start page (KAN-9303)', () => {
     expect(isManagedConsolePath(path)).toBe(false)
   })
 })
+
+describe('the page behind the printer\'s QR code (KAN-13103)', () => {
+  it.each(['/new', '/new/'])('hides the Fluidd shell on %s', (path) => {
+    expect(isManagedConsolePath(path)).toBe(true)
+  })
+})

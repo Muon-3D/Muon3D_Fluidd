@@ -12,7 +12,7 @@
  * setup routes only. The state is read every 2 s instead, which also keeps
  * the Bluetooth code on the printer's screen.
  */
-import { applyState, setConnection, setLocal, setupState, undecidedExpired } from './state'
+import { applyState, setConnection, setLocal, setupState, undecidedExpired, type Refusal } from './state'
 import { thisDevice } from './device'
 import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
 import { unencrypted } from '@/services/wifi/plain-send'
@@ -131,6 +131,21 @@ const fetchThrough = (transport: SetupTransport, origin: string) =>
 
 /** Where requests go over a transport: never fetched, only stripped again. */
 const TRANSPORT_ORIGIN = 'http://printer.invalid'
+
+/** How long to wait when the printer names no time, in seconds. */
+export const ASK_PAUSE_SECONDS = 60
+
+/** What a claim's answer means for this page: a question, a No, or a pause. Times count from now, on this clock. */
+export const refusalOf = (result: SetupResult): { refusal: Refusal | null, refusalUntil: number | null, turnedAwayId: string | null } => {
+  const error = result.ok ? null : result.error
+  const inSeconds = (value: unknown) => Date.now() + (typeof value === 'number' ? value : ASK_PAUSE_SECONDS) * 1000
+  const none = { refusal: null, refusalUntil: null, turnedAwayId: null }
+  if (error?.code === 'ask_at_printer') return { ...none, refusal: 'ask_at_printer', refusalUntil: inSeconds(error.detail?.expires_in) }
+  if (error?.code === 'turned_away') return { ...none, refusal: 'turned_away', turnedAwayId: typeof error.detail?.id === 'string' ? error.detail.id : null }
+  if (error?.code === 'no_answer') return { ...none, refusal: 'unanswered', refusalUntil: inSeconds(error.detail?.retry_in) }
+  if (error?.code === 'busy' && error.detail?.op === 'ask') return { ...none, refusal: 'busy_ask', refusalUntil: inSeconds(error.detail.retry_in) }
+  return none
+}
 
 export const createSetupClient = (options: SetupClientOptions = {}): SetupClient => {
   const origin = options.origin ?? (options.transport ? TRANSPORT_ORIGIN : window.location.origin)
@@ -359,9 +374,9 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     if (!hasAppSetup(setupState.state)) return post('driver', claim)
     const result = await post('driver', { ...claim, device: thisDevice(), app_setup: 1 })
     if (!result) return result
-    const code = result.ok ? null : result.error?.code
     setLocal({
-      refusal: code === 'ask_at_printer' || code === 'turned_away' ? code : null,
+      ...refusalOf(result),
+      // Also from `ask_at_printer`: it is what counts once somebody at the printer lets this page in.
       ...(result.driver_token ? { driverToken: result.driver_token } : {})
     })
     return result

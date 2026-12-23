@@ -28,6 +28,7 @@ export function writeErrorCopy (error: SetupError | null, name: string): string 
   switch (error?.code) {
     case 'held': return `Another device is setting ${name} up.`
     case 'ask_at_printer': return `Press Let it on ${name}'s screen.`
+    case 'no_answer': return 'Nobody answered at the printer.'
     case 'turned_away': return `Somebody at ${name} said no. Set it up at its screen.`
     case 'stale_rev': return `This step changed on ${name}'s screen.`
     case 'busy': return `${name} is busy with another step. One moment…`

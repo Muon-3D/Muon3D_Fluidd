@@ -38,8 +38,18 @@ export interface SetupLocal {
   /** The token a claim answered with (`app_setup`); null until then. Kept for a reload of this tab only. */
   driverToken?: string | null;
   /** What the printer last said to this page's claim: to wait for its screen, or no. Not kept over a reload. */
-  refusal?: 'ask_at_printer' | 'turned_away' | null;
+  refusal?: Refusal | null;
+  /** When the question on the printer's screen ends, or the pause before the next one; this browser's clock, in ms. */
+  refusalUntil?: number | null;
+  /** With `turned_away`: this page's entry in the state's list. */
+  turnedAwayId?: string | null;
 }
+
+/**
+ * Why this page is not the one setting up (`app_setup`): the printer's screen is asking about it, somebody there
+ * said no, nobody answered, or the printer is busy asking about another device.
+ */
+export type Refusal = 'ask_at_printer' | 'turned_away' | 'unanswered' | 'busy_ask'
 
 /** A write that got no answer: a timeout or a network error (05 §4). */
 export interface LostWrite {
@@ -116,11 +126,13 @@ export const setupState = Vue.observable({
     changingWifi: restoredLocal.changingWifi === true,
     joinRev: typeof restoredLocal.joinRev === 'number' ? restoredLocal.joinRev : null,
     driverToken: typeof restoredLocal.driverToken === 'string' ? restoredLocal.driverToken : null,
-    refusal: null
+    refusal: null,
+    refusalUntil: null,
+    turnedAwayId: null
   } as SetupLocal
 })
 
-const saveLocal = () => write(LOCAL_KEY, { ...setupState.local, refusal: undefined })
+const saveLocal = () => write(LOCAL_KEY, { ...setupState.local, refusal: undefined, refusalUntil: undefined, turnedAwayId: undefined })
 saveLocal()
 
 /** Updates this tab's flags, and keeps them for a reload. */

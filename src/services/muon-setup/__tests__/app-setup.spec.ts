@@ -1,0 +1,255 @@
+/**
+ * The set-up of a printer that knows who is doing it (`capabilities.app_setup`, KAN-13103): the token, "held", the
+ * question at the printer's screen, and the emergency stop. The answers are the printer's own sample ones.
+ */
+import { shallowMount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
+import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
+import { createSetupClient, refusalOf, type SetupClient } from '../client'
+import { holderName, thisDevice } from '../device'
+import { screenFor } from '../screen'
+import { resetSetupState, setLocal, setupState } from '../state'
+import type { SetupResult, SetupState } from '../types'
+import free from './fixtures/state.01-new.json'
+import ready from './fixtures/state.07-ready-self-test.json'
+import heldState from './fixtures/app-setup.state.03-held-iphone.json'
+import askFirst from './fixtures/app-setup.state.18-ask-first.json'
+import driverOk from './fixtures/app-setup.answer.driver-ok.json'
+import askAnswer from './fixtures/app-setup.error.ask_at_printer.json'
+import noAnswer from './fixtures/app-setup.error.no_answer.json'
+import turnedAway from './fixtures/app-setup.error.turned_away.json'
+import heldAnswer from './fixtures/app-setup.error.held.json'
+import busyAsk from './fixtures/app-setup.error.busy-another-question.json'
+
+const ME = 'aaaaaaaa-0000-4000-8000-000000000001'
+const copy = <T>(value: unknown): T => JSON.parse(JSON.stringify(value))
+const result = (fixture: { result: unknown }) => copy<SetupResult>(fixture.result)
+
+const newPrinter = (extra: Partial<SetupState> = {}): SetupState => ({
+  ...copy<SetupState>(free),
+  capabilities: { ...copy<SetupState>(free).capabilities, app_setup: 1 },
+  ...extra
+})
+
+beforeEach(() => {
+  resetSetupState()
+  setupState.local.clientId = ME
+  setLocal({ droveSetup: false, changingWifi: false, joinRev: null, driverToken: null, refusal: null, refusalUntil: null, turnedAwayId: null })
+})
+afterEach(() => { vi.restoreAllMocks() })
+
+/** A client whose printer answers every POST with `answer`; what was sent is kept. */
+const clientAnswering = (answer: () => unknown, origin = 'http://10.42.0.1') => {
+  const sent: Array<{ path: string, body: Record<string, unknown> | null }> = []
+  const fetchImpl = vi.fn(async (url: RequestInfo | URL, init: RequestInit = {}) => {
+    sent.push({ path: String(url).replace(origin, ''), body: init.body ? JSON.parse(String(init.body)) : null })
+    return new Response(JSON.stringify(answer()), { status: 200 })
+  })
+  return { client: createSetupClient({ origin, fetchImpl: fetchImpl as unknown as typeof fetch, href: `${origin}/new` }), sent }
+}
+
+describe('the claim and the token', () => {
+  it('says what this device is, keeps the token, and sends it with every later write', async () => {
+    setupState.state = newPrinter()
+    const answer = { ...copy<{ result: Record<string, unknown> }>(driverOk) }
+    answer.result.driver_token = 'tok-1'
+    const { client, sent } = clientAnswering(() => answer)
+    await client.claimDriver()
+    expect(sent[0].body).toMatchObject({ app_setup: 1, client_id: ME, kind: 'phone' })
+    expect(sent[0].body).toHaveProperty('device')
+    setupState.state = newPrinter({ rev: 99 })
+    await client.post('name', { name: 'Walnut' })
+    expect(sent[1].body).toMatchObject({ name: 'Walnut', driver_token: 'tok-1' })
+  })
+
+  it('sends an older printer exactly what it always got', async () => {
+    setupState.state = copy(free)
+    setLocal({ driverToken: 'left over' })
+    const { client, sent } = clientAnswering(() => ({ result: { ok: true, error: null, state: null } }))
+    await client.claimDriver()
+    await client.post('name', { name: 'Walnut' })
+    expect(Object.keys(sent[0].body as object).sort()).toEqual(['client_id', 'kind', 'rev'])
+    expect(Object.keys(sent[1].body as object).sort()).toEqual(['name', 'rev'])
+  })
+
+  it('keeps the token that comes with "ask at the printer"', async () => {
+    setupState.state = newPrinter()
+    const { client } = clientAnswering(() => askAnswer)
+    await client.claimDriver()
+    expect(setupState.local.driverToken).toBe((askAnswer.result as { driver_token: string }).driver_token)
+    expect(setupState.local.refusal).toBe('ask_at_printer')
+  })
+
+  it('counts the time from now with the seconds the printer gives, never its clock', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1000)
+    expect(refusalOf(result(askAnswer)).refusalUntil).toBe(61000)
+    expect(refusalOf(result(noAnswer))).toMatchObject({ refusal: 'unanswered', refusalUntil: 1000 + 48000 })
+    expect(refusalOf(result(busyAsk))).toMatchObject({ refusal: 'busy_ask', refusalUntil: 1000 + 41500 })
+    expect(refusalOf(result(turnedAway))).toMatchObject({ refusal: 'turned_away', turnedAwayId: 'away_91c2' })
+    expect(refusalOf(result(driverOk)).refusal).toBeNull()
+  })
+
+  it('stops at once, whoever holds the set-up and whatever this page was told', async () => {
+    setupState.state = newPrinter()
+    setupState.undecidedSince = 0
+    setLocal({ refusal: 'turned_away' })
+    const { client, sent } = clientAnswering(() => ({ result: 'ok' }))
+    expect(await client.emergencyStop()).toBe(true)
+    expect(sent).toEqual([{ path: '/printer/emergency_stop', body: null }])
+  })
+})
+
+describe('which screen', () => {
+  const local = () => setupState.local
+
+  it('shows a second device who is setting it up, before any step', () => {
+    expect(screenFor(copy(heldState), local())).toBe('SH')
+  })
+
+  it('leaves an older printer as it was', () => {
+    const old = copy<SetupState>(heldState)
+    delete old.capabilities.app_setup
+    expect(screenFor(old, local())).not.toBe('SH')
+  })
+
+  it('waits for the printer\'s screen, says no, or offers to ask again', () => {
+    setLocal({ refusal: 'ask_at_printer' })
+    expect(screenFor(copy(askFirst), local())).toBe('SA')
+    setLocal({ refusal: 'turned_away' })
+    expect(screenFor(copy(askFirst), local())).toBe('SN')
+    setLocal({ refusal: 'unanswered' })
+    expect(screenFor(copy(askFirst), local())).toBe('SW')
+  })
+})
+
+describe('who it is', () => {
+  it('names a person, a device, or an older app', () => {
+    expect(holderName({ device: 'iphone', person: 'Sam' })).toBe("Sam's iPhone")
+    expect(holderName({ device: 'android' })).toBe('An Android phone')
+    expect(holderName({ device: 'other' })).toBe('A device')
+    expect(holderName({})).toBe('A phone')
+  })
+
+  it('knows an iPad that says it is a Mac', () => {
+    expect(thisDevice('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5)).toBe('ipad')
+    expect(thisDevice('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 0)).toBe('mac')
+    expect(thisDevice('Mozilla/5.0 (Linux; Android 15)', 5)).toBe('android')
+  })
+})
+
+describe('the steps on screen', () => {
+  const Btn = { inheritAttrs: false, render (this: any, h: any) { return h('button', { attrs: this.$attrs, on: this.$listeners }, this.$slots.default) } }
+  const fake = (claim: () => unknown = () => ({ ok: true, error: null, state: null })) => {
+    const order: string[] = []
+    return {
+      order,
+      client: {
+        start: vi.fn(),
+        stop: vi.fn(),
+        get: vi.fn(async () => null),
+        post: vi.fn(async (path: string) => { order.push(path); return { ok: true, error: null, state: null } }),
+        claimDriver: vi.fn(async () => { order.push('driver'); return claim() }),
+        postClock: vi.fn(async () => { order.push('clock'); return null }),
+        emergencyStop: vi.fn(async () => { order.push('stop'); return true }),
+        networks: vi.fn(async () => ({ ok: true, networks: [] })),
+        options: vi.fn(async () => ({ languages: [] })),
+        uploadCaCert: vi.fn()
+      } as unknown as SetupClient
+    }
+  }
+  const mount = (client: SetupClient, props: Record<string, unknown> = {}) =>
+    shallowMount(SetupWifiSteps, { propsData: { client, ...props }, stubs: { SetupStepCard, AppBtn: Btn, VBtn: Btn }, mocks: { $t: (k: string) => k } })
+  const flush = async (wrapper: ReturnType<typeof mount>) => {
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await wrapper.vm.$nextTick()
+  }
+
+  it('claims first, then the clock and language, so every write has the token', async () => {
+    setupState.state = newPrinter()
+    const { client, order } = fake()
+    const wrapper = mount(client)
+    await (wrapper.vm as any).start()
+    expect(order).toEqual(['driver', 'clock', 'language'])
+  })
+
+  it('a second device sees who, and following never takes over by itself', async () => {
+    setupState.state = copy(heldState)
+    const { client, order } = fake()
+    const wrapper = mount(client, { autoStart: true })
+    await flush(wrapper)
+    expect(wrapper.text()).toContain("Sam's iPhone is setting Walnut up")
+    // The other one goes quiet: now it is offered, not taken.
+    const quiet = copy<SetupState>(heldState)
+    quiet.driver!.lapsed = true
+    setupState.state = quiet
+    await flush(wrapper)
+    expect(wrapper.find('[data-tid="setup-start"]').text()).toBe('Take over')
+    expect(order).toEqual([])
+  })
+
+  it('writes nothing while another holds it', async () => {
+    setupState.state = newPrinter()
+    const { client, order } = fake(() => result(heldAnswer))
+    const wrapper = mount(client)
+    await (wrapper.vm as any).start()
+    expect(order).toEqual(['driver'])
+  })
+
+  it('after nobody answered, waits out the pause and asks again only when pressed', async () => {
+    vi.useFakeTimers()
+    try {
+      setupState.state = copy(askFirst)
+      setLocal({ refusal: 'unanswered', refusalUntil: Date.now() + 3000 })
+      const { client, order } = fake()
+      const wrapper = mount(client, { autoStart: true })
+      const button = () => wrapper.find('[data-tid="setup-ask-again-button"]')
+      expect(wrapper.text()).toContain('Nobody answered at the printer')
+      expect(button().attributes('disabled')).toBeTruthy()
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(button().text()).toBe('Ask again')
+      expect(button().attributes('disabled')).toBeFalsy()
+      expect(order).toEqual([])
+      wrapper.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('after a No says where to go, and offers again once let in at the printer', async () => {
+    setupState.state = copy(askFirst)
+    setLocal({ refusal: 'turned_away', turnedAwayId: 'away_91c2' })
+    const { client } = fake()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    expect(wrapper.text()).toContain('said no')
+    expect(wrapper.text()).toContain('at its screen')
+    expect(wrapper.find('[data-tid="setup-again"]').exists()).toBe(false)
+    setupState.state = { ...copy<SetupState>(askFirst), turned_away: [] }
+    await flush(wrapper)
+    expect(wrapper.find('[data-tid="setup-again"]').exists()).toBe(true)
+    wrapper.destroy()
+  })
+
+  it('has the red emergency stop during the checks, one press, no question', async () => {
+    const state = copy<SetupState>(ready)
+    state.driver!.client_id = ME
+    setupState.state = state
+    const { client, order } = fake()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    await wrapper.find('[data-tid="setup-estop"]').trigger('click')
+    expect(order).toContain('stop')
+  })
+
+  it('over Bluetooth an older printer takes no stop, so it says where to stop', async () => {
+    const state = copy<SetupState>(ready)
+    state.driver!.client_id = ME
+    setupState.state = state
+    const { client } = fake()
+    const wrapper = mount(client, { overBluetooth: true })
+    await flush(wrapper)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="setup-estop-at-printer"]').text()).toContain('screen')
+  })
+})

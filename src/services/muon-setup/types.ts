@@ -82,7 +82,9 @@ export interface SetupAsk {
   id: string;
   device?: DeviceKind | string;
   person?: string | null;
+  /** The printer's own clock, which a new printer may not have set: count down with `expires_in`. */
   expires_at: number;
+  expires_in?: number;
 }
 
 export interface SetupDriver {
@@ -183,6 +185,8 @@ export interface SetupState {
   /** After "Not me" at the printer: the next device is asked about there first. */
   ask_first?: boolean;
   ask?: SetupAsk | null;
+  /** Devices somebody at the printer said no to; one leaves the list when it is let in after all. */
+  turned_away?: Array<{ id: string, device?: DeviceKind | string | null, person?: string | null }>;
   card_dismissed: boolean;
   steps: SetupSteps;
   /**
@@ -200,10 +204,6 @@ export interface SetupResult {
   state: SetupState | null;
   /** To a claim from `app_setup`: what says this page is the one setting up. Never shown, never logged. */
   driver_token?: string;
-  /** With `held`: who holds. */
-  driver?: SetupDriver | null;
-  /** With `ask_at_printer`: when the question on the printer's screen ends. */
-  expires_at?: number;
 }
 
 /** Whether the printer speaks the token and `held` contract. */

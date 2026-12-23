@@ -17,6 +17,7 @@
     },
     "ask_first": false,
     "ask": null,
+    "turned_away": [],
     "show": null,
     "can_turn_away": true,
     "nearby": {

@@ -28,13 +28,26 @@ export interface SetupPrinter {
   networks: State;
   /** The printer's screen finishes what is left: the first calibration. */
   finishAtPanel (): void;
+  /** With `appSetup`: an iPhone holds the set-up, and later goes quiet. */
+  holdFromPhone (): void;
+  goQuiet (): void;
 }
 
 const ORDER = ['language', 'network', 'name', 'update', 'remote', 'ready']
 
-export async function setupPrinter (page: Page, opts: { networks?: State } = {}): Promise<SetupPrinter> {
+export async function setupPrinter (page: Page, opts: { networks?: State, appSetup?: boolean } = {}): Promise<SetupPrinter> {
   const state: State = fixture('state.01-new.json')
+  // A printer that knows who sets it up (`app_setup`): a claim answers with a token.
+  if (opts.appSetup) Object.assign(state.capabilities, { app_setup: 1 })
   const printer: SetupPrinter = {
+    holdFromPhone () {
+      state.driver = { kind: 'bluetooth', client_id: 'another-device', device: 'iphone', since: 1, renewed: 1, lapsed: false }
+      state.rev++
+    },
+    goQuiet () {
+      state.driver.lapsed = true
+      state.rev++
+    },
     state,
     posts: [],
     networks: opts.networks ?? fixture('networks.eu-unit.json'),
@@ -137,6 +150,7 @@ export async function setupPrinter (page: Page, opts: { networks?: State } = {})
         break
       }
     }
+    if (path === 'driver' && opts.appSetup) return route.fulfill({ json: { result: { ok: true, error: null, state, driver_token: 'tok-e2e' } } })
     return ok(route)
   })
   return printer

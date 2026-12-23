@@ -23,6 +23,13 @@
       "expires_at": 1790251352.0,
       "expires_in": 52.0
     },
+    "turned_away": [
+      {
+        "id": "away_91c2",
+        "device": "iphone",
+        "person": "Sam"
+      }
+    ],
     "show": null,
     "can_turn_away": false,
     "nearby": null,
