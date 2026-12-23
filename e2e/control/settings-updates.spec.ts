@@ -90,8 +90,8 @@ test('a staged update says it installs on the next restart', async ({ page, open
   await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
   await printerChoices(page, STAGED)
   await open('/settings#versions')
-  await expect(page.getByTestId('software-staged')).toHaveText('Update ready, installs on next restart')
-  await expect(page.getByTestId('software-state')).toHaveText('Update ready, installs on next restart')
+  await expect(page.getByTestId('software-staged')).toHaveText('Installed in the background, applies on restart')
+  await expect(page.getByTestId('software-state')).toHaveText('Installed in the background, applies on restart')
   await expect(page.getByTestId('software-restart')).toHaveText('Restart now to update')
   await expect(page.getByTestId('software-install')).toHaveCount(0)
 })
@@ -132,7 +132,7 @@ test('no restart is offered when automatic updates are off: the update installs 
   await open('/settings#versions')
   await expect(page.getByTestId('software-install')).toBeVisible()
   await expect(page.getByTestId('software-restart')).toHaveCount(0)
-  await expect(page.getByTestId('software-settings')).not.toContainText('installs on next restart')
+  await expect(page.getByTestId('software-settings')).not.toContainText('applies on restart')
 })
 
 test.describe('the update hero (ST-09b, KAN-1927)', () => {
