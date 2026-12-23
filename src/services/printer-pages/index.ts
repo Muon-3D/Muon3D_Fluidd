@@ -12,6 +12,7 @@
  * `/server/muon/identity` once it answers, so an address made before that
  * (from a saved IP, say) is corrected to the printer's real one.
  */
+import { normalId } from '@/services/muon-cloud/ids'
 import Vue from 'vue'
 import { gateRefusal, permissionRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { currentOpenGeneration, noteOpenStarted } from './generation'
@@ -302,7 +303,7 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
     Vue.set(printerPagesState.learned, addressKey(apiUrl), slug)
     // Kept with the saved printer, so the next visit knows its slug at once.
     const mdnsHost = mdnsHostFor(identity)
-    const endpointId = typeof identity?.endpoint_id === 'string' && identity.endpoint_id ? identity.endpoint_id : undefined
+    const endpointId = typeof identity?.endpoint_id === 'string' && identity.endpoint_id ? normalId(identity.endpoint_id) : undefined
     // KAN-9809: two printers can be saved at one address. It is the entry already holding this printer's id, else one with
     // no id yet; never an entry that names another printer (its id is not ours to overwrite).
     const here = savedInstances().filter(i => addressKey(i.apiUrl) === addressKey(apiUrl))

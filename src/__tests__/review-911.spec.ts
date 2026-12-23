@@ -8,7 +8,7 @@ import { cloudApi } from '@/services/muon-cloud/api'
 import { forgetUnlinkedPrinter } from '@/services/muon-cloud/activate'
 import { buildConnectionFacts } from '@/services/muon-cloud/connection-facts'
 import { discoveryState, lanLinkAvailability } from '@/services/muon-cloud/discovery'
-import { cloudState, onPrinterUnlinked, refreshPrinters, signOut, unlinkOwnedPrinter, wasJustUnlinked } from '@/services/muon-cloud/state'
+import { bluetoothOnly, cloudState, onPrinterUnlinked, rememberBluetoothOnly, refreshPrinters, signOut, unlinkOwnedPrinter, wasJustUnlinked } from '@/services/muon-cloud/state'
 import { alreadyListed, listedPrinters } from '@/components/printers/find/listed-printers'
 import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
 import FoundList from '@/components/printers/FoundList.vue'
@@ -130,6 +130,50 @@ describe('the second look at those rows', () => {
     expect(lanLinkAvailability({ phase: 'linked', account: 'other@example.test' } as never, id, account.email).canShow).toBe(false)
     const entry = { ...activePrintTile('printing', undefined, false).entry, endpointId: id, cloud: null, lan: undefined, linkedTo: 'other' as const }
     expect(namesAnotherAccount(entry as never)).toBe(false)
+  })
+})
+
+describe('the third look at those rows', () => {
+  afterEach(() => {
+    localSession.instance = null
+    store.commit('config/setInitApiConfig', { apiUrl: '', socketUrl: '', authKey: '' })
+  })
+
+  it('a note for an inactive printer at a shared address never makes it the STOP\'s target', () => {
+    const b = { ...saved, name: 'B', endpointId: 'cd'.repeat(32), active: true, savedAt: 5000 }
+    localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify([{ ...saved, name: 'A', active: false }, b]))
+    store.commit('config/setInitApiConfig', { apiUrl: b.apiUrl, socketUrl: b.socketUrl, authKey: '' })
+    store.commit('config/setInitInstances', { apiConfig: b, hostConfig: {}, apiConnected: false } as never)
+    forgetUnlinkedPrinter(id, 2)
+    expect(stored().map((i: { endpointId: string }) => i.endpointId)).toEqual([b.endpointId])
+    expect(localSession.instance).toBeNull()
+    expect(stopRoutes.connected().id).toBe(b.endpointId)
+  })
+
+  it('ids written by the other entries are lower-cased too', () => {
+    store.commit('config/setSaveInstance', saved)
+    store.commit('config/setRelocateInstance', { apiUrl: saved.apiUrl, changes: { endpointId: id.toUpperCase() } })
+    expect(stored()[0].endpointId).toBe(id)
+    store.commit('config/setUpdateInstanceName', { ...saved, endpointId: id.toUpperCase() })
+    expect(stored()[0].endpointId).toBe(id)
+    rememberBluetoothOnly('EF'.repeat(32), 'Elm')
+    expect(Object.keys(bluetoothOnly.names)).toContain('ef'.repeat(32))
+  })
+
+  it('a probe that names no email does not name another account, once the printer is unlinked', async () => {
+    vi.spyOn(cloudApi, 'unlinkPrinter').mockResolvedValue({ ok: true })
+    cloudState.printers = [printer]
+    await unlinkOwnedPrinter(account, printer)
+    const probe = (email: string) => ({ endpointId: id, cloud: undefined, linkedTo: 'other' as const, lan: { link: { phase: 'linked', account: email } } as never })
+    expect(namesAnotherAccount(probe(''))).toBe(false)
+    expect(namesAnotherAccount(probe('other@example.test'))).toBe(true)
+    expect(namesAnotherAccount({ ...probe(''), endpointId: null, lan: { endpointId: id, link: { phase: 'linked', account: '' } } as never })).toBe(false)
+  })
+
+  it('a renamed account printer found by its factory name is offered once', () => {
+    const tile = (key: string, over: object) => ({ key, entry: { key, name: key, endpointId: null, saved: [], host: '192.168.1.20', ...over } }) as never
+    const listed = listedPrinters({ groups: [], offline: [tile('Bench 1', { endpointId: 'aaa', cloud: { id: 'aaa', secure_name: 'abc.muonlan.net' } })], other: [], found: [] } as never)
+    expect(alreadyListed(listed, tile('b', { lan: { serial: 'M1-8987', mdnsHost: 'muon-walnut-8987.local' } }))).toBe(true)
   })
 })
 

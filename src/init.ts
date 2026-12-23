@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { normalInstance } from './services/muon-cloud/ids'
 import { permissionRefused } from '@/services/managed-transport/refusal'
 import { localSession } from '@/services/muon-cloud/local-session'
 import store from './store'
@@ -169,7 +170,8 @@ export const hiddenName = async (
 export const getApiConfig = async (hostConfig: HostConfig): Promise<ApiConfig | InstanceConfig> => {
   // Local storage load
   if (Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage) {
-    const saved = JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY]) as InstanceConfig[]
+    const stored = JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY]) as InstanceConfig[]
+    const saved = Array.isArray(stored) ? stored.map(normalInstance) : stored
     const instances = Array.isArray(saved) ? withoutOwnOrigin(saved, ownEndpoint(hostConfig)) : saved
     if (Array.isArray(saved) && instances.length !== saved.length) {
       localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
