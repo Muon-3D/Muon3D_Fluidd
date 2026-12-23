@@ -58,6 +58,8 @@ const MAX_REDIAL_DELAY_MS = 30_000
 export const WT_QUIET_MS = 2_500
 export const WT_ANSWER_MS = 2_500
 const WT_WATCH_MS = 500
+/** A session that lived this long was a good one: the next redial starts without a wait again. */
+export const WT_STABLE_MS = 30_000
 /** A redial waits this long at most for the service's answer: the cloud may be unreachable while the LAN is not. */
 export const WT_REFRESH_BUDGET_MS = 2_000
 const defaultBackoff = (failures: number) => Math.min(MAX_REDIAL_DELAY_MS, 1000 * 2 ** (failures - 1))
@@ -78,6 +80,7 @@ export class WebTransportPrinterTransport implements PrinterTransport {
   /** A session has been up: whatever comes next is a redial, from a target read again. */
   private hadSession = false
   private nextDialAt = 0
+  private upSince = 0
   private target: WebTransportTarget
   /** When the printer last said or took anything. */
   private heard = 0
@@ -159,6 +162,7 @@ export class WebTransportPrinterTransport implements PrinterTransport {
   private ensure (): Promise<ManagedIrohRelay> {
     if (this.ended) return Promise.reject(new Error('WebTransport printer connection is closed'))
     if (this.relay && !this.relay.closed) return Promise.resolve(this.relay)
+    if (this.relay) this.drop(this.relay)
     if (!this.dialling) {
       const dial = this.redial()
       this.dialling = dial
@@ -187,8 +191,8 @@ export class WebTransportPrinterTransport implements PrinterTransport {
       this.relay = relay
       this.hadSession = true
       this.addr = addr
-      this.failures = 0
-      this.nextDialAt = 0
+      // The waiting time stands until this session has lived: a flapping link must not redial every few seconds.
+      this.upSince = Date.now()
       return relay
     } catch (error) {
       this.failures += 1
@@ -302,7 +306,11 @@ export class WebTransportPrinterTransport implements PrinterTransport {
   }
 
   private drop (relay: ManagedIrohRelay) {
-    if (this.relay === relay) this.relay = null
+    if (this.relay === relay) {
+      this.relay = null
+      this.failures = Date.now() - this.upSince < WT_STABLE_MS ? this.failures + 1 : 0
+      this.nextDialAt = this.failures ? Date.now() + (this.o.backoffMs ?? defaultBackoff)(this.failures) : 0
+    }
     closeQuietly(relay)
     for (const socket of this.sockets) socket.close()
     this.sockets.clear()

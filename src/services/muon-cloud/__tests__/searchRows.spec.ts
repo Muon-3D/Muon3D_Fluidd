@@ -1,3 +1,4 @@
+import { rememberAddresses } from '../known-addresses'
 import { describe, expect, it } from 'vitest'
 import { searchRows, type SearchSources } from '../searchRows'
 import type { CloudPrinter } from '../api'
@@ -129,6 +130,15 @@ describe('without Bluetooth', () => {
     const meta = (account: ReturnType<typeof owned>[]) => rows({ found: [linked], account }).find(r => r.lan)?.meta
     expect(meta([owned(WALNUT, 'Walnut', true)])).toContain('in your account')
     expect(meta([])).toContain('linked to an account')
+  })
+
+  it('keeps \u201cin your account\u201d for a printer that reports no id, at an address learned for one of the account\u2019s', () => {
+    const silent = { ...lan('Walnut \u00b7 8987'), endpointId: null, link: { phase: 'linked' as const, account: '', connected: true } }
+    const meta = () => rows({ found: [silent], owners: [owned(WALNUT, 'Walnut', true)] }).find(r => r.lan)?.meta
+    expect(meta()).toContain('linked to an account')
+    rememberAddresses(WALNUT, [silent.host])
+    expect(meta()).toContain('in your account')
+    localStorage.clear()
   })
 
   it('lists the network as before', () => {

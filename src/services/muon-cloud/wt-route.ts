@@ -133,7 +133,7 @@ export async function dialLanPrinter (
   printerId: string,
   target: WtTarget,
   deps: WtDeps = realWtDeps,
-  o: { probe?: boolean, asks?: boolean, refresh?: () => Promise<WebTransportTarget | null> } = {}
+  o: { probe?: boolean, asks?: boolean, urlFor?: typeof wtUrl, refresh?: () => Promise<WebTransportTarget | null> } = {}
 ): Promise<WebTransportPrinterTransport | null> {
   try {
     // A client build without the call counts as a route that did not work: nothing is left to wait for.
@@ -142,14 +142,15 @@ export async function dialLanPrinter (
       printerId,
       target: asWebTransportTarget(target),
       dial: deps.dial,
-      urlFor: wtUrl,
+      urlFor: o.urlFor ?? wtUrl,
       probe: o.probe,
       refresh: o.refresh,
       // An open waits for the person's answer; the emergency stop never does.
       ...(o.asks ? { asking: async () => (await localNetworkPermission()) === 'prompt' } : {})
     })
   } catch {
-    failedAt.set(printerId.toLowerCase(), Date.now())
+    // A path of its own that did not answer (the stop's) says nothing about the route.
+    if (!o.urlFor) failedAt.set(printerId.toLowerCase(), Date.now())
     return null
   }
 }

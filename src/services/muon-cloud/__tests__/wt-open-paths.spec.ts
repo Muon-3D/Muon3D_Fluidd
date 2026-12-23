@@ -46,7 +46,7 @@ vi.mock('../activate', async (orig) => ({
 const { default: store } = await import('@/store')
 const { installPrinterPages, openPrinterAt, printerPagesState, slugForInstance } = await import('@/services/printer-pages')
 const { connectInPlace, noWayHere, openOnNetwork } = await import('../connect-in-place')
-const { connectByAddress } = await import('../direct-address')
+const { connectByAddress, directFailure } = await import('../direct-address')
 const { allowPlain, forgetLanMemory, plainChosen } = await import('../wt-route')
 const { WT_API_URL } = await import('../origin')
 const { discoveryState } = await import('../discovery')
@@ -195,6 +195,14 @@ describe('the unencrypted way while the secure one is offered', () => {
     expect(await plain()).toMatchObject({ ok: false, why: 'blocked' })
     expect(world.sockets).toEqual([])
   }, 20000)
+
+  it('with the question put away says that, and keeps the choice to go without (KAN-12812)', async () => {
+    nearby({ wt: { port: 7128, cert_hashes: [WRONG] } })
+    vi.stubGlobal('navigator', { ...navigator, permissions: { query: async () => ({ state: 'prompt' }) } })
+    const result = await plain()
+    expect(result).toMatchObject({ ok: false, why: 'unencrypted', unanswered: true })
+    expect(directFailure('Elm', result as never, null)?.line).toContain("wasn't answered")
+  }, 60000)
 
   it('after the secure way fails, waits for the person to choose it', async () => {
     nearby({ wt: { port: 7128, cert_hashes: [WRONG] } })

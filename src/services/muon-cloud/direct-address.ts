@@ -44,7 +44,7 @@ export function directCandidates (addrs: ReadonlyArray<unknown>): string[] {
  * looked for, and what to do next. `page` is the printer's own page, when there is an address to give. Where another
  * printer answered, noteDifferentPrinter's own words name it and stand in for the line. Null when a newer open took over.
  */
-export function directFailure (label: string, result: { why: string, tried?: string[] }, page: string | null): { line: string, detail?: string } | null {
+export function directFailure (label: string, result: { why: string, tried?: string[], unanswered?: boolean }, page: string | null): { line: string, detail?: string } | null {
   const site = typeof location === 'undefined' ? 'this page' : location.host
   const own = page ? `open its own page (${page})` : 'open its own page at the address its screen shows'
   switch (result.why) {
@@ -59,6 +59,8 @@ export function directFailure (label: string, result: { why: string, tried?: str
         detail: `Open ${label} again and choose Allow when the browser asks. Or ${own}.`
       }
     case 'unencrypted':
+      // Chrome's question was put away: that is what happened, and the choice to go without stays.
+      if (result.unanswered) return { line: `Your browser's question about devices on your network wasn't answered, so ${label} wasn't reached.`, detail: `Try again and choose Allow. You can also connect without encryption over your own network, or ${own}.` }
       return { line: `Couldn't make a secure connection to ${label}.`, detail: `You can connect without encryption over your own network, or ${own}.` }
     case 'unsupported':
       return { line: `This browser can't reach ${label} from ${site}.`, detail: `Use Chrome or Edge on a computer, or ${own}.` }
@@ -119,7 +121,7 @@ export type DirectResult =
    * `asking`: the browser asked the person about local network access and was not told yes. `tried`: the hosts asked,
    * so the person can be told where the printer was looked for.
    */
-  | { ok: false, why: 'unsupported' | 'no-address' | 'blocked' | 'asking' | 'unreachable' | 'mismatch' | 'failed' | 'stale' | 'unencrypted', tried?: string[] }
+  | { ok: false, why: 'unsupported' | 'no-address' | 'blocked' | 'asking' | 'unreachable' | 'mismatch' | 'failed' | 'stale' | 'unencrypted', tried?: string[], unanswered?: boolean }
 
 const PROBE_MS = 8000
 /** While the browser's own question is open the request waits for the person. */
@@ -182,6 +184,7 @@ export async function connectByAddress (o: {
     const first = await secureBeforePlain({ printerId: lanId, label: o.label, endpointId: o.endpointId, temporary: o.temporary, isCurrent: o.isCurrent })
     if (first === 'opened') return { ok: true, host: candidates[0] }
     if (first === 'ask') return { ok: false, why: 'unencrypted', tried: candidates }
+    if (first === 'unanswered') return { ok: false, why: 'unencrypted', unanswered: true, tried: candidates }
     if (first === 'blocked') return { ok: false, why: 'blocked', tried: candidates }
     if (first === 'stale') return { ok: false, why: 'stale' }
   }
