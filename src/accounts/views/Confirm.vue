@@ -36,18 +36,11 @@
       </AuthButton>
     </template>
     <template v-else-if="mode === 'fresh'">
-      <AuthButton
-        v-if="target"
-        @click="continueToApp"
-      >
-        Continue
-      </AuthButton>
       <AButton
-        v-else
         :href="home"
         variant="primary"
       >
-        Start again
+        Continue
       </AButton>
     </template>
     <template v-else-if="asksPasskey">
@@ -204,10 +197,13 @@ export default defineComponent({
         else if (!result.staff) await vm.$router.replace({ path: '/staff-only', query: { from: client } })
         else if (reason) mode.value = 'ended'
         else if (query.error === 'stale_passkey') mode.value = 'stale'
-        else if (!result.passkey_fresh) {
+        else if (target || !result.passkey_fresh) {
+          // A sign-in that waits was sent here because the site wants a newer passkey, and it may ask for less than the five
+          // minutes that this page calls fresh. So it always gets one: "Continue" could lead back here.
           mode.value = 'confirm'
-          if (result.has_passkey && target && lookedAt() && passkeysSupported() && firstArrival()) confirmPasskey()
-        } else if (!target && query.confirmed === '1' && isSite(home.value)) window.location.replace(home.value)
+          const sent = target && !query.ended && !query.confirmed && !result.passkey_fresh && result.has_passkey
+          if (sent && lookedAt() && passkeysSupported() && firstArrival()) confirmPasskey()
+        } else if (query.confirmed === '1' && isSite(home.value)) window.location.replace(home.value)
         else mode.value = 'fresh'
       } catch (error) {
         if (signal.aborted) return
@@ -244,16 +240,15 @@ export default defineComponent({
       }
     }
 
-    function continueToApp () {
-      if (target) window.location.assign(target)
-    }
-
     /** The browser offers the passkeys of every account, so this page can sign in somebody else too. */
-    function asSomebodyElse () {
+    async function asSomebodyElse () {
+      // A staff site that this page doesn't know by name: the ordinary sign-in.
+      if (!staffSite(client)) return vm.$router.push(signIn)
       context.value = undefined
       issue.value = ''
       mode.value = 'signin'
-      nextTick(() => (vm.$el.querySelector('h1') as HTMLElement | null)?.focus())
+      await nextTick()
+      ;(vm.$el.querySelector('h1') as HTMLElement | null)?.focus()
     }
 
     async function confirmPasskey () {
@@ -298,7 +293,6 @@ export default defineComponent({
       checking,
       confirmPasskey,
       context,
-      continueToApp,
       control: controlOrigin(),
       heading,
       home,
@@ -307,7 +301,6 @@ export default defineComponent({
       load,
       mode,
       otherWays,
-      target,
       text
     }
   }

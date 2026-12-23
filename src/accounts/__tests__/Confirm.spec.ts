@@ -32,13 +32,14 @@ async function open (
   const fetch = vi.fn()
   for (const one of [response].flat()) fetch.mockResolvedValueOnce(one)
   const replace = vi.fn().mockResolvedValue(undefined)
+  const push = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('fetch', fetch)
   const wrapper = shallowMount(component, {
-    mocks: { $route: { query }, $router: { replace } },
+    mocks: { $route: { query }, $router: { replace, push } },
     stubs: { AuthLayout: { template: '<div><slot /></div>' }, RouterLink: RouterLinkStub }
   })
   await new Promise(resolve => setTimeout(resolve, 0))
-  return { wrapper, replace, fetch }
+  return { wrapper, replace, push, fetch }
 }
 
 afterEach(() => { vi.unstubAllGlobals() })
@@ -67,11 +68,18 @@ describe('staff confirmation', () => {
     wrapper.destroy()
   })
 
-  it('offers a fresh staff session a named continuation', async () => {
+  it('a passkey that this page calls fresh can be too old for the site: a waiting sign-in always gets a new one', async () => {
     const { wrapper } = await open(Response.json(context))
+    expect(wrapper.find('h1').text()).toBe("Confirm it's you to open Admin")
+    expect(wrapper.find('authbutton-stub').text()).toBe('Use your passkey')
+    wrapper.destroy()
+  })
+
+  it('without a waiting sign-in a fresh session goes on to the site', async () => {
+    const { wrapper } = await open(Response.json(context), { client: 'admin' })
     expect(wrapper.find('h1').text()).toBe('Continue to Admin')
     expect(wrapper.text()).toContain('Test Person (person@example.test)')
-    expect(wrapper.text()).toContain('Use another account')
+    expect(wrapper.findComponent(AButton).props('href')).toBe('https://admin.muon3d.com/')
     wrapper.destroy()
   })
 
@@ -91,6 +99,16 @@ describe('staff confirmation', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.find('h1').text()).toBe('Sign in to Admin')
     expect(wrapper.text()).not.toContain('Test Person')
+    wrapper.destroy()
+  })
+
+  it('"Not you?" for a staff site that this page has no name for leads to the ordinary sign-in', async () => {
+    const client = { id: 'newsite', label: 'New site', home_uri: 'https://new.muon3d.com/' }
+    const query = { client: 'newsite', return: '/authorize?client_id=newsite&state=test' }
+    const { wrapper, push } = await open(Response.json({ ...context, client, passkey_fresh: false }), query)
+    expect(wrapper.find('h1').text()).toBe("Confirm it's you to open New site")
+    wrapper.findAll('authbutton-stub').at(1).vm.$emit('click')
+    expect(push).toHaveBeenCalledWith({ path: '/signin', query })
     wrapper.destroy()
   })
 
@@ -195,6 +213,8 @@ describe('staff confirmation', () => {
       ['in a tab nobody is looking at', { focused: false }],
       ['without a request to go back to', { query: { client: 'admin' } }],
       ['when a staff session ended', { query: { client: 'admin', ended: 'idle' } }],
+      ['when a link adds a sign-in to an ended session', { query: { client: 'admin', return: continuation, ended: 'idle' } }],
+      ['when a link adds a sign-in to a finished one', { query: { client: 'admin', return: continuation, confirmed: '1' } }],
       ['after a refused passkey', { query: { client: 'admin', return: continuation, error: 'stale_passkey' } }],
       ['for an account that is not staff', { over: { staff: false } }],
       ['for an account without a passkey', { over: { has_passkey: false } }],

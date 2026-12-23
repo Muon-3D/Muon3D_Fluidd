@@ -112,15 +112,16 @@ test('a staff session that ended: one press, and the site opens', async ({ page 
   }
 })
 
-test('a fresh passkey session continues to the original authorize URL', async ({ page }) => {
-  await install(page, { signedIn: true, fresh: true })
+test('a fresh passkey: a waiting sign-in still asks for a new one, and without one the page leads to the site', async ({ page }) => {
+  const { state } = await install(page, { signedIn: true, fresh: true })
   await page.goto(confirmUrl)
-  await expect(heading(page, 'Continue to Admin')).toBeVisible()
+  await expect(heading(page, "Confirm it's you to open Admin")).toBeVisible()
   await expect(page.getByText('Test Person (tester@example.test)')).toBeVisible()
-  const authorize = requestedAuthorize(page)
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await authorize
-  await expect(page).toHaveURL(url => url.pathname + url.search === target)
+  await expect(page.getByRole('button', { name: 'Use your passkey' })).toBeEnabled()
+  expect(state.seen).not.toContain('POST /v1/auth/passkey/options')
+  await page.goto('/confirm?client=admin')
+  await expect(heading(page, 'Continue to Admin')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', 'https://admin.muon3d.com/')
 })
 
 test('sent here to confirm: the passkey sheet opens by itself and the app gets its answer, with no press (KAN-13150)', async ({ page }) => {
