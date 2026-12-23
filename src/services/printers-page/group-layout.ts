@@ -25,13 +25,14 @@ export function layoutGroups (groups: readonly GroupSize[], columns: number): Gr
       row = { used: 0, groups: [] }
       rows.push(row)
     }
-    row.groups.push({ id, count: slots })
+    row.groups.push({ id, count: slots, last })
     row.used += slots
   }
   // Keep card columns aligned across mixed rows. Spare columns belong to
   // the last section, except for a pair of singletons which split evenly.
   return rows.map(({ groups, used }) => groups.map(({ id, count }, index) => {
-    if (groups.length === 2 && used === 2) return { id, width: 0.5 }
+    // A placeholder beside one printer is not a pair: it sits next to that card (storyboard 2.1).
+    if (groups.length === 2 && used === 2 && !groups.some(g => g.last)) return { id, width: 0.5 }
     const spare = index === groups.length - 1 ? capacity - used : 0
     return { id, width: (count + spare) / capacity }
   }))

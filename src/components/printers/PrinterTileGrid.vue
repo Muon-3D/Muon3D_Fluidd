@@ -130,6 +130,48 @@
             <frame-icon name="plus" />
             <span>{{ dropHint(block.group) }}</span>
           </div>
+          <div
+            v-if="ghostGroupId === block.id"
+            class="ghost-card"
+            data-tid="printer-ghost-card"
+          >
+            <svg
+              class="ghost-card__icon"
+              viewBox="0 0 64 64"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect
+                x="8"
+                y="10"
+                width="48"
+                height="44"
+                rx="10"
+                stroke-dasharray="4 4"
+              />
+              <path d="M14 18h36M32 18v8" />
+              <circle
+                cx="32"
+                cy="38"
+                r="8"
+              />
+            </svg>
+            <p class="ghost-card__text">
+              Printers on other networks appear when you sign in
+            </p>
+            <button
+              type="button"
+              class="btn btn--sm"
+              data-tid="sign-in"
+              @click="$emit('sign-in')"
+            >
+              Sign in
+            </button>
+          </div>
         </div>
       </printers-section>
 
@@ -558,15 +600,25 @@ export default class PrinterTileGrid extends Vue {
    */
   get sections (): Array<{ id: string, count: number, group?: TileGroup, last?: boolean }> {
     const columns = this.columns
-    const groups = this.shownGroups.map(group => ({ id: `group-${group.id}`, group, count: this.groupTiles[group.id].length }))
+    const groups = this.shownGroups.map(group => ({ id: `group-${group.id}`, group, count: this.groupTiles[group.id].length + (this.ghostGroupId === `group-${group.id}` ? 1 : 0) }))
     const sections: Array<{ id: string, count: number, group?: TileGroup, last?: boolean }> = groups.filter(g => g.count)
     if (this.foundShown.length) sections.push({ id: 'found', count: this.foundShown.length })
     // Other brands always use a full-width list.
     if (this.otherShown.length) sections.push({ id: 'other-printers', count: columns })
     if (this.offlineShown.length) sections.push({ id: 'offline', count: this.homeCardsOn ? this.offlineShown.length : columns })
     sections.push(...groups.filter(g => !g.count).map(g => ({ ...g, last: true })))
-    if (this.showGhostCard) sections.push({ id: 'ghost', count: 1, last: true })
+    if (this.showGhostCard && !this.ghostGroupId) sections.push({ id: 'ghost', count: 1, last: true })
     return sections
+  }
+
+  /**
+   * The group the hint is drawn in, as the next card after its last printer: only when nothing with printers follows
+   * the groups. Otherwise it is a section of its own at the end.
+   */
+  get ghostGroupId (): string | null {
+    if (!this.showGhostCard || this.foundShown.length || this.otherShown.length || this.offlineShown.length) return null
+    const last = this.shownGroups.filter(g => this.groupTiles[g.id].length).pop()
+    return last ? `group-${last.id}` : null
   }
 
   /** The sections in the order they are drawn. */

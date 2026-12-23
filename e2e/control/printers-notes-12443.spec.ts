@@ -41,7 +41,7 @@ test.describe('signed in', () => {
     await expect(page.getByTestId('strip-all')).toHaveText('All · 2')
     await expect(page.getByTestId('strip-online')).toHaveText('1 online')
     // The line under the title says the same number.
-    await expect(page.getByText(/^2 printers · /)).toBeVisible()
+    await expect(page.getByTestId('printers-summary')).toHaveText(/^\s*2 printers · /)
     await page.getByTestId('strip-online').click()
     await expect(page.getByTestId('found')).toContainText('Ferret')
     await expect(page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Maple' })).toHaveCount(0)

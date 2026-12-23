@@ -57,4 +57,10 @@ describe('printer group rows', () => {
     const rows = layoutGroups([{ id: 'a', count: 2 }, { id: 'b', count: 4 }, { id: 'hint', count: 1, last: true }], 4)
     expect(rows.map(row => row.map(g => g.id))).toEqual([['a'], ['b'], ['hint']])
   })
+
+  it('puts a placeholder next to a lone printer, not across the row from it', () => {
+    expect(layout([1], 5)).toEqual([[{ id: '0', width: 1 }]])
+    expect(layoutGroups([{ id: 'a', count: 1 }, { id: 'hint', count: 1, last: true }], 5))
+      .toEqual([[{ id: 'a', width: 0.2 }, { id: 'hint', width: 0.8 }]])
+  })
 })
