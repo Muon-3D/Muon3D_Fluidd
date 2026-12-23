@@ -43,7 +43,7 @@ beforeEach(() => {
   store.state.config.apiUrl = at
   Vue.$socket = socket as never
   socket.connection = { readyState: 1 }
-  socketActions.printerEmergencyStop.mockResolvedValue({ result: 'ok' })
+  socketActions.printerEmergencyStop.mockImplementation(async () => socket.connection ? { result: 'ok' } : undefined)
   byKey.mockReturnValue(new Promise(() => {}))
   atAddress.mockResolvedValue('stopped')
   whoIsAt.mockResolvedValue({ who: 'unknown' })
@@ -110,9 +110,13 @@ describe('over the living socket', () => {
     await expect(press()).resolves.toBe('stopped')
   })
 
-  it('stopped for a printer that cannot say who it is', async () => {
+  it('stopped for a printer that cannot say who it is, without waiting for an address that says nothing', async () => {
     await connect()
-    await expect(press()).resolves.toBe('stopped')
+    whoIsAt.mockReturnValue(new Promise(() => {}))
+    const outcome = press()
+    await run(0)
+    expect(stopState.phase).toBe('stopped')
+    await expect(outcome).resolves.toBe('stopped')
     expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
   })
 
@@ -136,7 +140,17 @@ describe('over the living socket', () => {
     press()
     await run(100)
     expect(byKey).toHaveBeenCalled()
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', sentTo: at.slice(7), otherPrinter: 'Oak' })
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', sentTo: at.slice(7), otherPrinter: 'oak' })
+  })
+
+  it('ends as stopped, with the other one noted, when a way by its own key confirms after the socket named another', async () => {
+    await connect('oak')
+    byKey.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve('stopped'), 3000)))
+    press()
+    await run(100)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere' })
+    await run(3000)
+    expect(stopState).toMatchObject({ phase: 'stopped', otherPrinter: 'oak', printerName: 'Hazel' })
   })
 
   it('not "stopped" once another printer answers at the address the page was opened at', async () => {

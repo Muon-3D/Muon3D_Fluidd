@@ -309,13 +309,13 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     }
 
     /** A printer answered that it stopped. Over a way that goes by address, first: which printer? */
-    const took = async (address: string | undefined, livingSocket = false): Promise<void> => {
+    const took = async (address: string | undefined): Promise<void> => {
       if (!address) return confirmed()
       const asking = whoIsAt(address)
       settling = asking
       const found = await asking
       if (settling === asking) settling = null
-      if (found.who === 'this' || (found.who === 'unknown' && livingSocket)) return confirmed()
+      if (found.who === 'this') return confirmed()
       if (found.who === 'unknown') {
         // Not confirmed: the other ways go on, and it is said unless something confirms it in this press.
         unproven = address
@@ -400,8 +400,10 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
           someoneElse(address, said.name)
           return otherWays()
         }
-        // It opened again since it was known who is there, and cannot say now: only this press's own proof counts.
-        took(address, !firstSaid.has(apiUrl))
+        // The living socket's answer waits for nothing, unless it opened again since it was known who is there and cannot
+        // say now, or the address has already named another printer: then only this press's own proof counts.
+        if (!firstSaid.has(apiUrl) && !elsewhere.has(address)) return confirmed()
+        took(address)
       }, error => {
         // A refusal is an answer; anything else leaves this send in doubt.
         if (requestRefused(error)) Object.assign(attempt, { refused: true })

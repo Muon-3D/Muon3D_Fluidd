@@ -315,14 +315,37 @@ async function signedInWho (apiUrl: string, id: string) {
   }
 }
 
+/**
+ * Both questions at once, within WHO_MS in all: the first that names a printer counts, so one that says nothing never
+ * holds the other up.
+ */
+function askWho (apiUrl: string, id: string) {
+  type Named = Awaited<ReturnType<typeof signedInWho>>
+  return new Promise<Named>(resolve => {
+    let left = 2
+    const done = (found: Named) => {
+      clearTimeout(timer)
+      resolve(found)
+    }
+    const timer = setTimeout(done, WHO_MS, null)
+    const take = (found: Named) => {
+      left -= 1
+      if (found?.verdict === 'match' || found?.verdict === 'mismatch') done(found)
+      else if (!left) done(null)
+    }
+    signedInWho(apiUrl, id).then(take, () => take(null))
+    verifyLocalIdentity(apiUrl, [id], WHO_MS).then(take as (found: unknown) => void, () => take(null))
+  })
+}
+
 export const stopRoutes: StopRoutes = {
   connected,
   pagePrinter,
 
   async whoIsAt (apiUrl, id) {
-    const found = await signedInWho(apiUrl, id) ?? await verifyLocalIdentity(apiUrl, [id], WHO_MS)
-    if (found.verdict === 'mismatch') return { who: 'other', name: found.foundName }
-    return { who: found.verdict === 'match' ? 'this' : 'unknown' }
+    const found = await askWho(apiUrl, id)
+    if (found?.verdict === 'mismatch') return { who: 'other', name: found.foundName }
+    return { who: found ? 'this' : 'unknown' }
   },
 
   ways (target) {

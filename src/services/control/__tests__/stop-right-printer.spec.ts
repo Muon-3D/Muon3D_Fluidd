@@ -5,7 +5,7 @@ import { printerTransportBinding } from '@/services/managed-session/httpTranspor
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { cloudState } from '@/services/muon-cloud/state'
 import { localSession } from '@/services/muon-cloud/local-session'
-import { CANCEL_AFTER_MS, FAIL_AFTER_MS, dismissStop, emergencyStop, openPrinter, sendStop, stopState, tryStopAgain, useStopRoutes } from '../emergency-stop'
+import { CANCEL_AFTER_MS, FAIL_AFTER_MS, askWhoTheSocketIs, dismissStop, emergencyStop, openPrinter, sendStop, stopState, tryStopAgain, useStopRoutes } from '../emergency-stop'
 import { stopRoutes } from '../stop-ways'
 
 // KAN-12607 safety review: a stop reaches the printer it was pressed for and no other, and "Stopped <name>" is only ever
@@ -61,7 +61,7 @@ vi.mock('@/services/printer-pages', () => ({
   resolveSlug: (slug: string) => w.slugs[slug] ?? null
 }))
 vi.mock('@/api/socketActions', () => ({
-  SocketActions: { printerEmergencyStop: vi.fn(async () => { const taken = w.socketOf ? await reach('socket', w.socketOf) : undefined; return taken ? { result: 'ok' } : undefined }) }
+  SocketActions: { serverMuonIdentity: vi.fn(async () => w.socketOf ? { endpoint_id: w.socketOf, name: w.socketOf } : undefined), printerEmergencyStop: vi.fn(async () => { const taken = w.socketOf ? await reach('socket', w.socketOf) : undefined; return taken ? { result: 'ok' } : undefined }) }
 }))
 vi.mock('@/api/httpClientActions', () => ({
   httpClientActions: {
@@ -81,6 +81,7 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
 }))
 vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: (id: string) => (cloudState.printers as Array<{ id: string }>).some(p => p.id === id) }))
 vi.mock('@/services/muon-cloud/identity-check', () => ({
+  compareIdentity: (identity: { endpoint_id?: string } | undefined, [id]: string[]) => ({ verdict: !identity?.endpoint_id ? 'unknown' : identity.endpoint_id === id ? 'match' : 'mismatch' }),
   verifyLocalIdentity: async (url: string, [id]: string[]) => {
     await new Promise(resolve => setTimeout(resolve, 20))
     if (w.locked !== null) return { verdict: 'refused' }
@@ -258,6 +259,7 @@ describe('the network drops during a press and comes back with another printer a
     w.socketOf = 'oak'
     w.frozen.clear()
     socket.connection = { readyState: 1 }
+    askWhoTheSocketIs(HAZEL)
     const phases = new Set<string>()
     for (let i = 0; i < 60; i++) { await run(50); phases.add(stopState.phase) }
     expect(w.stops).toContain('oak')
@@ -294,8 +296,9 @@ describe('another printer now has the open address', () => {
   beforeEach(() => {
     account('hazel')
     onLocal('hazel', HAZEL, 'oak')
-    // The page shows what the printer at the address calls itself.
+    // The page shows what the printer at the address calls itself, and its socket said so when it opened.
     w.name = 'oak'
+    askWhoTheSocketIs(HAZEL)
   })
 
   for (const by of ['socket', 'http'] as const) {
@@ -425,6 +428,21 @@ describe('a locked printer', () => {
     httpClientActions.get = get
     await expect(stopRoutes.whoIsAt(HAZEL, 'hazel')).resolves.toEqual({ who: 'this' })
     expect(get).toHaveBeenCalledWith('/server/muon/identity', expect.objectContaining({ withAuth: false }))
+    httpClientActions.get = was
+  })
+})
+
+describe('asking who is at the address', () => {
+  it('says nothing within one limit when neither question is answered', async () => {
+    onLocal('hazel', HAZEL)
+    delete w.at[HAZEL]
+    const { httpClientActions } = await import('@/api/httpClientActions') as unknown as { httpClientActions: Record<string, unknown> }
+    const was = httpClientActions.get
+    httpClientActions.get = () => never()
+    let who: unknown = null
+    stopRoutes.whoIsAt(HAZEL, 'hazel').then(found => { who = found })
+    await run(1500)
+    expect(who).toEqual({ who: 'unknown' })
     httpClientActions.get = was
   })
 })
