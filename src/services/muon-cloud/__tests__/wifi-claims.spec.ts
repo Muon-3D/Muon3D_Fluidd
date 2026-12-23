@@ -16,7 +16,7 @@ const heard = (host: string): LanPrinter => ({
   host, apiUrl: `http://${host}`, name: 'Hazel', endpointId: ID, aliases: [host], searched: true, link: { phase: 'unlinked' }
 })
 const sources = (over: Partial<DirectorySources>): DirectorySources => ({
-  account: [], status: {}, email: null, saved: [], found: [], cloudNearby: [], cloudNearbyAt: Date.now(), presenceNow: Date.now(), nearby: [], now: Date.now(), activeCloudId: null, searching: false, ...over
+  account: [], status: {}, email: null, saved: [], found: [], cloudNearby: [], cloudNearbyAt: Date.now(), presenceNow: Date.now(), nearby: [], now: Date.now(), activeCloudId: null, searching: false, local: null, ...over
 })
 
 describe('what the search heard', () => {
