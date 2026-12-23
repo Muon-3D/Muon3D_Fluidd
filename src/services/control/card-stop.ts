@@ -22,6 +22,16 @@ function addressOf (e: DirectoryEntry): string {
   return e.saved.map(s => s.apiUrl).find(url => !!url && !isManagedApiUrl(url)) ?? ''
 }
 
+/** A locked printer's address, from what only the stop may read (KAN-12749). Nothing shown reads this. */
+function lockedAddressOf (e: DirectoryEntry): string {
+  const at = e.beside?.stopAt
+  const secure = secureNameOf({ secure_name: at?.secureName })
+  if (secure && window.location.protocol === 'https:') return `https://${secure}`
+  const host = e.stopOnly ?? at?.localAddrs[0]
+  if (host) return host.includes('://') ? host : plainUrl(host)
+  return secure ? `https://${secure}` : ''
+}
+
 function idOf (e: DirectoryEntry): string | null {
   return e.endpointId ?? e.cloud?.id ?? e.beside?.printerId ?? e.lan?.endpointId ?? e.nearby?.endpointId ?? null
 }
@@ -34,7 +44,7 @@ function withAddress (target: StopTarget): StopTarget {
 
 export function cardStopTarget (e: DirectoryEntry, name: string, store: Store): StopTarget {
   const id = idOf(e)
-  const apiUrl = addressOf(e)
+  const apiUrl = addressOf(e) || lockedAddressOf(e)
   // The printer Control is connected to keeps its open socket, the quickest way there is. By id, or without one by
   // the very address that is open: never by name.
   const open = openPrinter(store)

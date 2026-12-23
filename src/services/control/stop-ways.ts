@@ -15,13 +15,13 @@ import { httpClientActions } from '@/api/httpClientActions'
 import type { InstanceConfig } from '@/store/config/types'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { accessForStop, cloudState, heldConnection } from '@/services/muon-cloud/state'
-import { lanFetch, localNetworkPermission } from '@/services/muon-cloud/discovery'
+import { discoveryState, lanFetch, localNetworkPermission } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { cloudRouteOpen } from '@/services/muon-cloud/endpoint-hooks'
 import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { postOnce } from '@/services/muon-cloud/iroh'
-import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById } from '@/services/muon-cloud/wt-route'
+import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { knownAddresses } from '@/services/muon-cloud/known-addresses'
 import { lnaSupported } from '@/services/muon-cloud/ways-in'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
@@ -123,7 +123,7 @@ const STOP_DIAL_GAPS_MS = [500, 1000, 2000]
  */
 function overNewLan (id: string): Send {
   return async (signal, report) => {
-    const target = wtTargetById(id)
+    const target = stopWtTarget(id)
     // A stop raises no browser question: the other ways go at once all the same.
     if (!target || ['prompt', 'denied'].includes(await localNetworkPermission())) return 'lost'
     // A session Control holds spends tries of its own when it redials: they come out of the ordinary path's share.
@@ -200,10 +200,15 @@ function overNewLan (id: string): Send {
   }
 }
 
+/** Where to dial it over WebTransport: as for connecting, or a locked printer's way kept for the stop (KAN-12749). */
+function stopWtTarget (id: string) {
+  return wtTargetById(id) ?? wtTargetFor(discoveryState.cloud.find(p => p.printerId.toLowerCase() === id.toLowerCase())?.stopAt)
+}
+
 /** Whether the list offers that way. Never a reason for the other ways not to be sent. */
 function offersLan (id: string): boolean {
   try {
-    return !!wtTargetById(id)
+    return !!stopWtTarget(id)
   } catch {
     return false
   }
