@@ -1,6 +1,7 @@
 /**
  * The page's scan (KAN-5409): the real sources wired into `runScan`.
  */
+import { localNetworkPermission } from '@/services/muon-cloud/discovery'
 import { cloudApi } from '@/services/muon-cloud/api'
 import { cloudState } from '@/services/muon-cloud/state'
 import { lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -47,11 +48,12 @@ export function liveScanDeps (): ScanDeps {
         if (!target) return false
         // The shared list, which the open that follows reads the hashes from.
         await refreshCloudNearby()
-        const session = await dialLanPrinter(printer.printerId, target)
+        const session = await dialLanPrinter(printer.printerId, target, undefined, { asks: true })
         session?.close()
         return !!session
       }
       : undefined,
+    permission: localNetworkPermission,
     bluetooth: canBluetooth ? () => lookNearby() : null,
     bluetoothUnavailable: bluetoothWhy()?.text ?? null,
     pageHost: location.hostname

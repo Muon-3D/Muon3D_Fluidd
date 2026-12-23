@@ -35,6 +35,8 @@ export interface ScanState {
   cloud: SourceState;
   /** Why the cloud part was skipped, in one line. */
   cloudWhy: string | null;
+  /** The local network question: what it is about to ask, or what became of it. */
+  lanWhy: string | null;
   bluetooth: SourceState;
   bluetoothWhy: string | null;
   /** The printer picked in the Bluetooth chooser. */
@@ -47,6 +49,8 @@ export interface ScanState {
 
 export const CLOUD_ACCOUNT = "your printers' secure addresses"
 export const CLOUD_NEARBY = 'the Muon3D list of printers on this network'
+export const LAN_UNANSWERED_WHY = "The browser's question about devices on your network wasn't answered, so printers here weren't checked. Scan again and choose Allow."
+export const LAN_BLOCKED_WHY = "Your browser is set to keep this page away from devices on your network. Allow \"Local network access\" in the site settings, then scan again."
 export const SCAN_TIMEOUT_MS = 6000
 export const OFFLINE_WHY = "Couldn't reach the Muon3D service from here, so your account's printers and the same-network list were not checked. Check your internet connection."
 
@@ -55,6 +59,7 @@ export function newScanState (): ScanState {
     phase: 'idle',
     cloud: 'idle',
     cloudWhy: null,
+    lanWhy: null,
     bluetooth: 'idle',
     bluetoothWhy: null,
     heard: null,

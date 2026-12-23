@@ -6,6 +6,7 @@ import { EventBus } from '@/eventBus'
 import { HttpClientPlugin } from '@/plugins/httpClient'
 import { httpClientActions } from '@/api/httpClientActions'
 import { changeRefusalLine, parsePermissions, permissionsPath, switchPath } from '@/services/permissions/api'
+import { missingDatabaseKey } from '@/services/overview/nudges'
 import { actions as socketStore } from '@/store/socket/actions'
 import { WT_API_URL } from '../origin'
 
@@ -56,6 +57,29 @@ describe('over WebTransport', () => {
     }
     await expect(Vue.$httpClient.get('/server/muon/access/get')).rejects.toBeInstanceOf(AxiosError)
     expect(toast).not.toHaveBeenCalled()
+  })
+})
+
+describe('over WebTransport, said plainly', () => {
+  beforeEach(() => { Vue.$httpClient.defaults.baseURL = WT_API_URL })
+
+  it('a key that is not there reads as absent, not as a failure', async () => {
+    emit.mockImplementationOnce((async (_method: string, options: { onError: (e: object) => void }) => {
+      options.onError({ code: 404, message: "Database key 'a.b' in namespace 'fluidd' not found" })
+      return undefined
+    }) as never)
+    const error = await httpClientActions.serverDatabaseItemGet('fluidd', { params: { key: 'a.b' } }).catch(e => e)
+    expect(missingDatabaseKey(error)).toBe(true)
+  })
+
+  it('a refused download is said in one line', async () => {
+    const toast = vi.spyOn(EventBus, '$emit')
+    Vue.$httpClient.defaults.adapter = async config => {
+      const response = { data: new Blob(), status: 403, statusText: '', headers: {}, config }
+      throw new AxiosError('refused', 'ERR_BAD_REQUEST', config, {}, response)
+    }
+    await expect(Vue.$httpClient.get('/server/files/gcodes/a.gcode', { onDownloadProgress: () => {} })).rejects.toBeInstanceOf(AxiosError)
+    expect(toast.mock.calls.map(c => c[0])).toEqual(["This printer didn't allow that download over this connection."])
   })
 })
 

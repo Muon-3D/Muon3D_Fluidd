@@ -1,3 +1,5 @@
+import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
+import { LAN_BLOCKED_WHY, LAN_UNANSWERED_WHY } from '../text'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { emptyLine, foundAnything, newScanState, OFFLINE_WHY, progressLine, runScan, type ScanDeps } from '../scan'
 import type { CloudNearbyPrinter } from '@/services/muon-cloud/discovery'
@@ -191,5 +193,31 @@ describe('runScan', () => {
   it('a renamed printer with no address from the console is not offered (no name to guess)', async () => {
     const st = await runScan(deps({ nearby: async () => [near('p9', 'Living Room', [])] }))
     expect(st.local).toEqual([])
+  })
+})
+
+describe('the browser\u2019s local network question (KAN-12812)', () => {
+  const beside = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], secureName: null, wt: { port: 7128, cert_hashes: ['h'] } }]
+  const scan = async (answers: string[], reached = false) => {
+    const st = newScanState()
+    let during: string | null = null
+    await runScan(deps({
+      nearby: async () => beside as never,
+      permission: async () => answers.shift() as string,
+      reachLan: async () => { during = st.lanWhy; return reached }
+    }), st)
+    return { during, after: st.lanWhy }
+  }
+
+  it('is explained before the dial, and a dismissed one is said', async () => {
+    const { during, after } = await scan(['prompt', 'prompt'])
+    expect(during).toBe(LNA_PREPROMPT)
+    expect(after).toBe(LAN_UNANSWERED_WHY)
+  })
+
+  it('says a refusal, and nothing once allowed', async () => {
+    expect((await scan(['prompt', 'denied'])).after).toBe(LAN_BLOCKED_WHY)
+    expect((await scan(['prompt', 'granted'], true)).after).toBeNull()
+    expect((await scan(['granted'], true)).during).toBeNull()
   })
 })
