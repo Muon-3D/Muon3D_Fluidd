@@ -26,10 +26,12 @@ async function everyKind (page: Page, account: { printers: unknown[] }) {
   await page.route(/^http:\/\/(?:192\.168\.|10\.)/, route => route.abort())
   await page.route('**/v1/links/nearby', route => route.fulfill({
     headers: CORS,
-    json: { printers: [
-      { printer_id: LOCKED, name: 'Locked Studio', model: 'M1', linked: true, access: 'locked', local_addrs: [] },
-      { printer_id: FOUND, name: 'Open Workshop', model: 'M1', linked: false, access: 'open', local_addrs: ['192.168.1.8'] }
-    ] }
+    json: {
+      printers: [
+        { printer_id: LOCKED, name: 'Locked Studio', model: 'M1', linked: true, access: 'locked', local_addrs: [] },
+        { printer_id: FOUND, name: 'Open Workshop', model: 'M1', linked: false, access: 'open', local_addrs: ['192.168.1.8'] }
+      ]
+    }
   }))
   const sent: string[] = []
   page.on('request', request => {
@@ -56,9 +58,16 @@ const opener = (page: Page, name: string) => page.getByRole('button', { name: ne
 const entry = (page: Page) => page.locator('.menuable__content__active:visible').getByRole('menuitem', { name: /^Emergency stop/ })
 const notice = (page: Page) => page.getByTestId('stop-notice')
 
+/** Opens `name`'s menu. A card may still be moving into place as a list arrives: then it is pressed again. */
+async function openMenu (page: Page, name: string) {
+  await expect(async () => {
+    if (!await entry(page).isVisible()) await opener(page, name).first().click({ timeout: 2000 })
+    await expect(entry(page)).toBeVisible({ timeout: 2000 })
+  }).toPass()
+}
+
 async function stopFromMenu (page: Page, name: string) {
-  await opener(page, name).first().click()
-  await expect(entry(page)).toBeVisible()
+  await openMenu(page, name)
   await entry(page).click()
 }
 
@@ -68,8 +77,8 @@ for (const view of ['cards', 'list']) {
     await visit(page, view)
     const stops = page.getByRole('main').getByRole('button', { name: /stop(?! print)/i })
     await expect(stops).toHaveCount(0)
-    await opener(page, 'Alder M1').first().click()
-    await page.getByRole('menuitem', { name: /Details/ }).first().click()
+    await openMenu(page, 'Alder M1')
+    await page.locator('.menuable__content__active:visible').getByRole('menuitem', { name: /Details/ }).click()
     await expect(page.locator('.v-dialog--active')).toBeVisible()
     await expect(page.getByTestId('stop-dock')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /^(STOP|Emergency stop)/ })).toHaveCount(0)
@@ -80,12 +89,21 @@ for (const view of ['cards', 'list']) {
     const { sent, socket } = await everyKind(page, account)
     await visit(page, view)
     for (const name of PRINTERS) {
-      await opener(page, name).first().click()
-      await expect(entry(page)).toBeVisible()
-      // Last, so it is apart from what a finger or Enter reaches first.
-      await expect(page.locator('.menuable__content__active [role="menuitem"]').last()).toHaveAccessibleName(/^Emergency stop/)
-      await expect(entry(page)).toHaveCSS('background-color', 'rgb(224, 36, 31)')
-      await entry(page).click()
+      // All of it in one go: a card that is redrawn as a list arrives closes its menu, which is opened again.
+      await expect(async () => {
+        await openMenu(page, name)
+        // Last, so it is apart from what a finger or Enter reaches first.
+        await expect(page.locator('.menuable__content__active [role="menuitem"]').last()).toHaveAccessibleName(/^Emergency stop/, { timeout: 2000 })
+        await expect(entry(page)).toHaveCSS('background-color', 'rgb(224, 36, 31)', { timeout: 2000 })
+        // Nothing lies over either end of it, such as the next card's own menu button.
+        await expect.poll(() => entry(page).evaluate(el => {
+          el.scrollIntoView({ block: 'center' })
+          const r = el.getBoundingClientRect()
+          return [8, r.width / 2, r.width - 8, r.width - 30].every(x => [6, r.height / 2, r.height - 6]
+            .every(y => el.contains(document.elementFromPoint(r.x + x, r.y + y))))
+        }), { message: `nothing over ${name}'s entry`, timeout: 2000 }).toBe(true)
+        await entry(page).click({ timeout: 2000 })
+      }).toPass()
       // One press: the menu closes and nothing is asked.
       await expect(entry(page), name).toHaveCount(0)
       await expect(notice(page), name).toContainText(name.split(' ')[0], { timeout: 5000 })

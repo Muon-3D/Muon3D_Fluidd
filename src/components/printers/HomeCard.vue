@@ -651,6 +651,8 @@ export default class HomeCard extends Vue {
   }
 
   .hcard:hover, .hcard:focus-within, .hcard--menu { z-index: 3; }
+  // Above the other cards' own ⋯, so nothing lies over the menu's last entry, Emergency stop (KAN-12956).
+  .hcard.hcard--menu { z-index: 8; }
   .hcard--found { box-shadow: 0 0 0 1.5px var(--m3d-accent); transition: none; }
 
   .hcard__save { position: relative; z-index: 2; }
