@@ -504,16 +504,19 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
       }
     }
 
-    await SocketActions.serverSpoolmanPostSpoolId(this.selectedSpool ?? undefined)
+    // Closed at the press, before the printer is read: nothing covers the stop meanwhile.
+    const filename = this.filename
+    const spoolId = this.selectedSpool ?? undefined
+    this.open = false
+
+    await SocketActions.serverSpoolmanPostSpoolId(spoolId)
     const printer = () => this.$store.state.config.apiUrl
-    if (this.filename && await startPrintOnSelected(this.filename, { printer })) {
+    if (filename && await startPrintOnSelected(filename, { printer })) {
       const home = printerHomePath()
       if (this.$router.currentRoute.path !== home) {
         this.$router.push({ path: home })
       }
     }
-
-    this.open = false
   }
 
   filterResults (value: string, query: string, item: Spool): boolean {

@@ -1,5 +1,6 @@
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import { printerPath } from '@/services/printer-pages'
+import { EventBus } from '@/eventBus'
 import { allState, emptyPreprintTicks, type PreprintKey } from '@/services/jobs/preprint'
 import { describeLibraryError } from '@/services/library/api'
 import { sendToPrinter, type SendMode, type StoredFileFacts } from '@/services/library/print-on'
@@ -87,6 +88,8 @@ export default class PrintOnMixin extends Mixins(PrinterRowsMixin) {
     if (!item || row.fit.kind !== 'ready' || this.sending) return
     this.sending = true
     this.error = ''
+    // A start closes the window at the press, so nothing covers the stop; what came of it shows as a notice.
+    if (mode === 'print') this.$emit('close')
     try {
       await sendToPrinter({
         router: this.$router,
@@ -99,9 +102,10 @@ export default class PrintOnMixin extends Mixins(PrinterRowsMixin) {
         model: this.modelOf(row.id),
         step: (text) => { this.step = text }
       })
-      this.$emit('close')
+      if (mode !== 'print') this.$emit('close')
     } catch (error) {
       this.error = describeLibraryError(error)
+      if (mode === 'print') EventBus.$emit(this.error, { type: 'error', timeout: 0 })
     } finally {
       this.sending = false
       this.step = ''
