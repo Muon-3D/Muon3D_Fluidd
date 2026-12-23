@@ -20,6 +20,10 @@
         <b>{{ figures.spread.toFixed(2) }} mm</b>
       </div>
       <div>
+        <small>Tilt</small>
+        <b>{{ meshTilt.toFixed(2) }} mm</b>
+      </div>
+      <div>
         <small>Profile</small>
         <b>{{ profileName || 'None' }}</b>
       </div>

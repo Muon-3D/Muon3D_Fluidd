@@ -222,6 +222,11 @@ export default class MaintenanceMixin extends Mixins(ControlMixin, DevGuardMixin
     return levelMesh(this.mesh)?.residuals ?? this.mesh
   }
 
+  /** How far the fitted plane rises across the plate, in mm; what the figures and colours leave out. */
+  get meshTilt (): number {
+    return levelMesh(this.mesh)?.tilt ?? 0
+  }
+
   get meshSummary (): MeshSummary | null {
     return meshSummary(this.mesh)
   }

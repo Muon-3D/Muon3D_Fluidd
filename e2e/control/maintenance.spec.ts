@@ -131,7 +131,9 @@ test('a plate that is only tilted reads flat: the printer follows a tilt (KAN-72
   await usePrinter(page, { ...idle(), bed_mesh: { probed_matrix: [[0, 0.2, 0.4], [0.2, 0.4, 0.6], [0.4, 0.6, 0.8]] } })
   await open('/tune')
   await expect(page.getByTestId('bed-mesh-tile').locator('[role="cell"]')).toHaveText(Array(9).fill('0.00'))
-  await expect(page.getByTestId('bed-figures')).toContainText('0.00 mm')
+  await expect(page.getByTestId('bed-figures')).toContainText('Spread0.00 mm')
+  // The tilt that was taken out is still said, so "flat" never hides a plate that is out of true.
+  await expect(page.getByTestId('bed-figures-tilt')).toContainText('0.80 mm')
 })
 
 // Klipper reports a cleared or never-loaded mesh as one empty row, not as none.

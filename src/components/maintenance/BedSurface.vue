@@ -32,7 +32,7 @@
       class="bsurf__note"
       data-tid="bed-surface-note"
     >
-      <span>Height ×{{ stretch }}, tilt taken out: the colours show how far each point sits above or below level.</span>
+      <span>Height ×{{ stretch }}, tilt taken out. Plus is nearer to the nozzle, minus is further from it.</span>
       <span
         v-if="tiltShown"
         class="bsurf__quiet"
@@ -162,6 +162,11 @@ export default class BedSurface extends Mixins(StateMixin, BrowserMixin) {
     return { min: middle - height / 2, max: middle + height / 2 }
   }
 
+  /** The colour scale's ends: never closer than 0.05 mm, so a bump of a few microns isn't painted as a peak. */
+  get colourReach (): number {
+    return Math.max(0.05, -(this.level?.min ?? 0), this.level?.max ?? 0)
+  }
+
   get options () {
     const level = this.level
     if (!level) return {}
@@ -172,7 +177,7 @@ export default class BedSurface extends Mixins(StateMixin, BrowserMixin) {
     return {
       legend: { show: false, selected },
       // Colours span this shape, in microns off level.
-      visualMap: { min: level.min, max: level.max, dimension: 2, seriesIndex: 0, formatter: um },
+      visualMap: { min: -this.colourReach, max: this.colourReach, dimension: 2, seriesIndex: 0, formatter: um },
       tooltip: {
         formatter: (params: { value?: number[] }) => {
           const v = params.value
@@ -180,8 +185,9 @@ export default class BedSurface extends Mixins(StateMixin, BrowserMixin) {
           return `${v[0].toFixed(0)}, ${v[1].toFixed(0)} mm<br>${um(v[2])} off level`
         }
       },
-      xAxis3D: { min: level.xs[0], max: level.xs[level.xs.length - 1], name: 'X mm' },
-      yAxis3D: { min: level.ys[0], max: level.ys[level.ys.length - 1], name: 'Y mm' },
+      // On a phone the axes' names and many numbers land on each other: the ends and the middle are enough.
+      xAxis3D: { min: level.xs[0], max: level.xs[level.xs.length - 1], name: this.isMobileViewport ? '' : 'X mm', splitNumber: this.isMobileViewport ? 2 : 5 },
+      yAxis3D: { min: level.ys[0], max: level.ys[level.ys.length - 1], name: this.isMobileViewport ? '' : 'Y mm', splitNumber: this.isMobileViewport ? 2 : 5 },
       // The colour scale gives heights, in microns; labels up the stretched axis would crowd it.
       zAxis3D: { ...this.zAxis, name: '', axisLabel: { show: false } },
       grid3D: {

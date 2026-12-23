@@ -12,6 +12,10 @@
         <small>Spread</small>
         <b>{{ figures.spread.toFixed(2) }} mm</b>
       </div>
+      <div data-tid="bed-figures-tilt">
+        <small>Tilt</small>
+        <b>{{ meshTilt.toFixed(2) }} mm</b>
+      </div>
       <div>
         <small>Max</small>
         <b>{{ signedMm(figures.max) }}</b>
