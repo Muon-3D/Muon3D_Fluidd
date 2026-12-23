@@ -87,6 +87,8 @@ for (const view of ['cards', 'list']) {
       const at = await middle(button)
       // One command, so a loaded machine cannot stretch the two clicks into two separate ones. Each is held 90 ms,
       // so the menu is open under the pointer by the second.
+      // The page's clock stands, so a loaded machine cannot make two slow clicks of a double click.
+      await page.clock.setFixedTime(Date.now())
       await page.mouse.dblclick(at.x, at.y, { delay: 90 })
       await page.waitForTimeout(1000)
       await expect(notice(page), name).toHaveCount(0)
