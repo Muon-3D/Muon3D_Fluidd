@@ -27,11 +27,16 @@ test('a printer just unlinked can be linked again at once, though the nearby lis
   await expect(page.locator('.v-dialog--active')).toHaveCount(0)
   await page.waitForTimeout(800)
   await page.getByRole('button', { name: /(More actions|Options) for Newt/ }).first().click()
+  const asked: string[] = []
+  page.on('request', request => { if (/\/(links\/start|server\/muon\/link)/.test(request.url())) asked.push(request.url()) })
   await page.getByRole('menuitem', { name: /Link printer/ }).click()
   const dialog = page.locator('.v-dialog--active')
   await expect(dialog).toBeVisible()
   await expect(dialog).not.toContainText('another account')
   await expect(dialog).not.toContainText('already linked')
+  // The printer is asked for its code where it is: the service's word is the stale one.
+  await expect.poll(() => asked.some(url => url.includes('192.168.1.44'))).toBe(true)
+  expect(asked.filter(url => url.includes('/v1/links/start'))).toEqual([])
 })
 
 test('at 320 px every button of a found row is on the screen', async ({ page, account }) => {
