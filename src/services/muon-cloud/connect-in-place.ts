@@ -32,7 +32,8 @@ import { beginOpen, chooseRouteMode, endOpen, openInFlight, routeMode } from './
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from './state'
 import { discoveryState, lanFetch, localNetworkPermission } from './discovery'
 import { mdnsHostFromName, openableAddr } from './local-route'
-import { desktopChromium, FAILS_AT_ONCE_MS, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from './ways-in'
+import { desktopChromium, FAILS_AT_ONCE_MS, lateLine, noWayHereLine, secureNameOnlyBrowser, stillTryingLine } from './ways-in'
+import { printerAnswered } from './answered'
 import { moveSavedTo } from './saved-address'
 import { connectByAddress, directCandidates, LNA_PREPROMPT } from './direct-address'
 import { asking, forgetSlowName, headStartFor, networkOf, noteSlowName, within, type SecureReach } from './secure-head-start'
@@ -79,7 +80,7 @@ export function openFailureLine (o: { why: string, printerId: string | null | un
   const kind = localFailure(o.printerId, o.why)
   if (kind === 'blocked') return LOCAL_ACCESS_BLOCKED
   if (kind === 'rebinding' && noWayHere(o.printerId)) return noWayHereLine(o.label)
-  if (kind === 'weak') return weakLine(o.label)
+  if (kind === 'weak') return lateLine(o.label, printerAnswered(o.printerId))
   if (kind === 'rebinding') return cantFindLine(o.label, o.secureName)
   if (kind === 'elsewhere') return NOT_ON_YOUR_NETWORK
   return null
@@ -624,7 +625,7 @@ async function tryNetworkRoutes (o: Parameters<typeof openOnNetwork>[0], generat
     if (late.why === 'stale') return { opened: false, line: null, ask: false }
     if (why !== 'blocked') why = localFailure(o.printerId, late.why)
   }
-  if (why === 'weak') return { opened: false, line: weakLine(o.label), ask: false, again: true }
+  if (why === 'weak') return { opened: false, line: lateLine(o.label, printerAnswered(o.printerId)), ask: false, again: true }
   if (why === 'rebinding' && noWayHere(o.printerId)) return { opened: false, line: noWayHereLine(o.label), ask: true }
   if (slow && why === 'rebinding') return { opened: false, line: `${REBINDING_LINE} ${REBINDING_FIX}`, ask: true }
   if (why === 'elsewhere') return { opened: false, line: NOT_ON_YOUR_NETWORK, ask: false }

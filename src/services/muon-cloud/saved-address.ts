@@ -4,7 +4,9 @@
  */
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
-import { discoveryState } from './discovery'
+import { discoveryState, pageIsSecure } from './discovery'
+import { verifyLocalIdentity } from './identity-check'
+import { secureNameOf } from '@/services/secure-origin/hosted'
 import { connectedByAddress, rememberByAddress } from './direct-address-state'
 import { savedIsBeside } from './local-route'
 import { mdnsHostFromName } from './ways-in'
@@ -57,4 +59,37 @@ export function moveSavedTo (instance: InstanceConfig, id: string | null | undef
     // This browser opened it by its old address: a reload goes to the new one the same way.
     if (changes.apiUrl && /^http:/i.test(changes.apiUrl) && connectedByAddress(want, hostOf(s.apiUrl))) rememberByAddress(want, hostOf(changes.apiUrl))
   }
+}
+
+/** The secure names being proven, and when each was last tried: a name is asked again no sooner than a minute later. */
+const proving = new Map<string, number>()
+const PROVE_AGAIN_MS = 60_000
+
+/**
+ * KAN-11383: a saved printer at a plain address follows its printer to the secure name the service lists for the same
+ * EndpointId, but only once the printer itself has said that id over that name (the certificate says who answers, and the
+ * id is read from `/server/muon/identity`). A list row, a search hit or a plain-http answer is only a claim and saves
+ * nothing. The hosted page asks only once the browser has already let it reach the local network, so no new prompt
+ * comes from this. Returns the entries moved.
+ */
+export async function followSavedToSecure (): Promise<number> {
+  if (document.visibilityState === 'hidden') return 0
+  if (pageIsSecure() && discoveryState.lanAccess !== 'granted') return 0
+  const now = Date.now()
+  let moved = 0
+  const saved = (store.state.config.instances as InstanceConfig[]).filter(i => !!i.endpointId && !i.active && !i.temporary && /^http:/i.test(i.apiUrl))
+  await Promise.all(saved.map(async s => {
+    const id = s.endpointId!.toLowerCase()
+    const row = discoveryState.cloud.find(c => c.printerId.toLowerCase() === id && c.access !== 'locked')
+    const name = secureNameOf({ secure_name: row?.secureName })
+    if (!name) return
+    const key = `${id}@${name}`
+    if (now - (proving.get(key) ?? 0) < PROVE_AGAIN_MS) return
+    proving.set(key, now)
+    const verdict = await verifyLocalIdentity(`https://${name}`, [id])
+    if (verdict.verdict !== 'match') return
+    moveSavedTo({ name: s.name, apiUrl: `https://${name}`, socketUrl: `wss://${name}/websocket`, active: false, endpointId: id }, id)
+    moved++
+  }))
+  return moved
 }

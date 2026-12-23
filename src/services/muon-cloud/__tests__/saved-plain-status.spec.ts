@@ -55,18 +55,18 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('a saved printer with a stale plain address and no secure name', () => {
-  it('is found where it is now, reads its state, and its entry follows it with the .local name', async () => {
+  it('is found where it is now and reads its state; a plain answer elsewhere is only a claim, so its entry stays (KAN-11383)', async () => {
     await lookForPrinters()
     expect(discoveryState.found).toHaveLength(1)
     expect(discoveryState.found[0]).toMatchObject({ endpointId: id, mdnsHost: 'muon-ferret-80ed.local', health: { state: 'ready' } })
-    expect(savedUpdates(instances.list as never, discoveryState.found)[0].changes).toMatchObject({ mdnsHost: 'muon-ferret-80ed.local' })
+    expect(savedUpdates(instances.list as never, discoveryState.found)).toEqual([])
     expect(discoveryState.unread).toEqual({})
   })
 
-  it('answering at an address, its entry moves there', async () => {
+  it('answering at an address, its entry does not move there by itself (KAN-11383)', async () => {
     delete network['muon-ferret-80ed.local']
     await lookForPrinters()
-    expect(savedUpdates(instances.list as never, discoveryState.found)[0].changes).toMatchObject({ apiUrl: 'http://192.168.137.177', mdnsHost: 'muon-ferret-80ed.local' })
+    expect(savedUpdates(instances.list as never, discoveryState.found)).toEqual([])
   })
 
   it('is found by its .local name alone when the service does not list it', async () => {
@@ -74,8 +74,8 @@ describe('a saved printer with a stale plain address and no secure name', () => 
     delete network['192.168.137.177']
     await lookForPrinters()
     expect(discoveryState.found[0]?.host).toBe('muon-ferret-80ed.local')
-    // Its name is kept, so it is found the same way next time; the address moves when it is opened.
-    expect(savedUpdates(instances.list as never, discoveryState.found)[0].changes).toEqual({ mdnsHost: 'muon-ferret-80ed.local' })
+    // What answers at another name is a claim: nothing is saved until the printer proves its id the secure way.
+    expect(savedUpdates(instances.list as never, discoveryState.found)).toEqual([])
   })
 
   it('another printer at the old address is never read as this one', async () => {

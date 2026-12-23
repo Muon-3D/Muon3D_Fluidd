@@ -56,7 +56,8 @@ import { allowPlain, plainAsked, plainChosen, wtTargetById } from '@/services/mu
 import { connectByAddress, directFailure, LNA_PREPROMPT, type DirectResult } from '@/services/muon-cloud/direct-address'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
 import { stopAsking } from '@/services/muon-cloud/secure-head-start'
-import { lnaSupported, noWayHereLine, stillTryingLine, waysIn, weakLine } from '@/services/muon-cloud/ways-in'
+import { lnaSupported, lateLine, noWayHereLine, stillTryingLine, waysIn } from '@/services/muon-cloud/ways-in'
+import { printerAnswered } from '@/services/muon-cloud/answered'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
 import { isOpenableAddr, localRoute, mdnsHostFromName, NOT_ON_NETWORK, type LocalRoute } from '@/services/muon-cloud/local-route'
 import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/muon-access/api'
@@ -165,7 +166,7 @@ function searchedOf (e: DirectoryEntry) {
 function knownWaysOf (e: DirectoryEntry): string[] {
   // A card the search itself put there has nothing else to go on: its name and address are what was claimed.
   if (e.section === 'found' && e.lan?.searched) return []
-  return plainWays({ id: idOf(e), saved: e.saved, beside: besideOf(e), names: [e.name, e.cloud?.name], hosts: [e.lan?.mdnsHost, e.host] })
+  return plainWays({ id: idOf(e), saved: e.saved, beside: besideOf(e), names: [e.name, e.cloud?.name], hosts: [e.lan?.mdnsHost, ...(e.lan && !e.lan.searched ? lanAddresses(e.lan) : []), e.host] })
 }
 
 /**
@@ -524,7 +525,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       activeCloudId: cloudState.activePrinterId,
       viaBluetooth: bluetoothCarrying,
       local: this.localLive,
-      searching: discoveryState.scanning || !discoveryState.finishedAt,
+      // Until the service has answered once, it is still being looked for (KAN-11383).
+      searching: discoveryState.scanning || !discoveryState.finishedAt || !discoveryState.cloudChecked,
       lanAccess: discoveryState.lanAccess
     })
   }
@@ -682,7 +684,14 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         const at = savableAt(e)
         if (!at) return
         const instance = e.lan?.searched ? instanceForHost(at, e.name, e.endpointId, e.lan.mdnsHost) : this.localInstance(e)
-        if (instance) this.$store.commit('config/setSaveInstance', instance)
+        if (!instance) return
+        // KAN-11383: it has the name of a saved printer that is not here. Saving it removes nothing; the person may replace the old one.
+        const old = e.namesakeOf?.only ? e.namesakeOf.saved : null
+        const replace = !!old && await this.$confirm(`${old.name} isn't on this network. ${e.name} has its name and a new identity. Replace the saved ${old.name} with it, or keep both?`, {
+          title: `Replace ${old.name}?`, buttonTrueText: 'Replace', buttonFalseText: 'Keep both'
+        })
+        this.$store.commit('config/setSaveInstance', instance)
+        if (replace && old) await this.$store.dispatch('config/removeInstance', old)
         return
       }
       case 'connect': return this.openFoundEntry(e)
@@ -957,7 +966,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         const last = await this.connectSlowName(e, name, idOf(e), slow)
         if (last.ok) return true
         if (localFailure(idOf(e), last.why === 'slow' ? 'late' : last.why) === 'weak') {
-          this.failRoute(e, 'local', weakLine(e.name), 'weak')
+          this.failRoute(e, 'local', lateLine(e.name, printerAnswered(idOf(e))), 'weak')
           return opened
         }
       }
@@ -983,7 +992,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // KAN-6283 (B): where this network blocks the secure name, or the browser won't let this page reach the printer, the
     // primary choice is the printer's own page on this network, opened only by this click, in a new tab.
     if (why === 'weak') {
-      line = weakLine(e.name)
+      line = lateLine(e.name, printerAnswered(idOf(e)))
       choices.push({ id: 'retry', label: 'Try again' })
     }
     const onNetwork = why === 'rebinding' || (why === 'blocked' && !!besideAddrs(idOf(e)).length)
@@ -1218,7 +1227,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (own) return own.line
         if (why === 'blocked') return LOCAL_ACCESS_BLOCKED
         if (why === 'rebinding') return REBINDING_LINE
-        if (why === 'weak') return weakLine(e.name)
+        if (why === 'weak') return lateLine(e.name, printerAnswered(id))
         return why === 'elsewhere' ? NOT_ON_YOUR_NETWORK : "Couldn't connect locally."
       }
       if (picked) {

@@ -148,9 +148,27 @@ export function weakLine (label: string): string {
   return `${label} is on this network but answers slowly. Its Wi-Fi signal may be weak: move it nearer the router, then try again.`
 }
 
-/** Said from the end of the name's head start while nothing has opened the printer yet (KAN-9748). */
+/**
+ * The line for a printer the service lists beside this browser that did not answer in time, and has not answered this
+ * device at all (KAN-11383): it may be on another Wi-Fi behind the same internet connection. Nothing is said of its signal.
+ */
+export function unreachedLine (label: string): string {
+  return `Can't reach ${label} from this network. Check that this device is on the same Wi-Fi as ${label}.`
+}
+
+/** A slow answer's line: weak Wi-Fi only for a printer that has answered here, else the plain "can't reach". */
+export function lateLine (label: string, answered: boolean): string {
+  return answered ? weakLine(label) : unreachedLine(label)
+}
+
+/** Whether a line is either of the two above, for the printer called `label`. */
+export function isLateLine (line: string | null | undefined, label: string): boolean {
+  return !!line && (line === weakLine(label) || line === unreachedLine(label))
+}
+
+/** Said from the end of the name's head start while nothing has opened the printer yet (KAN-9748). Says nothing of its Wi-Fi. */
 export function stillTryingLine (label: string): string {
-  return `Still trying to reach ${label} on this network. Its Wi-Fi may be weak; this can take up to 30 seconds.`
+  return `Still trying to reach ${label} on this network. This can take up to 30 seconds.`
 }
 
 /** Chrome or Edge on a computer: the only browsers with a Secure DNS setting worth naming. */

@@ -11,8 +11,10 @@ const openPrinterAt = vi.fn(() => Promise.resolve())
 vi.mock('@/services/printer-pages', () => ({
   openPrinterAt: (...a: unknown[]) => openPrinterAt(...(a as [])),
   printerPagesState: { missing: null },
+  namesakeKeyFor: () => '',
   resolveSlug: () => ({ kind: 'cloud', printerId: 'p1' })
 }))
+vi.mock('@/services/muon-cloud/presence-watch', () => ({ watchPresence: () => () => {} }))
 vi.mock('@/services/muon-ble/pairing', () => ({ startPairing: vi.fn() }))
 
 Vue.use(Vuetify)

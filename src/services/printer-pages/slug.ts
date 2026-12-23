@@ -121,3 +121,35 @@ export function slugForAddress (name: string, apiUrl: string): string {
   }
   return finish(host, hash4(apiUrl.replace(/\/+$/, '').toLowerCase()))
 }
+
+/** A name's words, and the serial suffix it ends in: "Maple · E5CA" is `maple` and `e5ca`; "Maple" has no suffix. */
+function nameParts (name: string): { words: string, suffix: string } {
+  const text = name.trim()
+  const m = /^(.*?[a-z].*?)[\s·._-]+([0-9a-f]{4})$/i.exec(text)
+  return m ? { words: slugify(m[1]), suffix: m[2].toLowerCase() } : { words: slugify(text), suffix: '' }
+}
+
+/** A name with its serial suffix taken off, for saying it in a sentence: "Maple · E5CA" is "Maple". */
+export function plainName (name: string): string {
+  const text = name.trim()
+  return /^(.*?[a-z].*?)[\s·._-]+[0-9a-f]{4}$/i.exec(text)?.[1].trim() || text
+}
+
+/**
+ * Whether two names are the same name: the same words, and the same serial suffix where both have one. "Maple" and
+ * "Maple · E5CA" are, "Maple · E5CA" and "Maple · 1B2C" and "Maple Leaf" and "Maple" are not. A name is no identity:
+ * it says only which printers to ask the person about.
+ */
+export function sameNameOnly (a: string, b: string): boolean {
+  const x = nameParts(a)
+  const y = nameParts(b)
+  return !!x.words && x.words === y.words && (!x.suffix || !y.suffix || x.suffix === y.suffix)
+}
+
+/**
+ * The address of a printer that is listed beside this browser under its own identity, when its name is also a saved
+ * printer's (KAN-11383): its name and four characters of its id, so the two never share a page.
+ */
+export function slugForNearby (printer: { id: string, name: string }): string {
+  return finish(slugify(printer.name) || 'printer', hash4(printer.id.toLowerCase()))
+}

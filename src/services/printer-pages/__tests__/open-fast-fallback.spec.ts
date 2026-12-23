@@ -27,7 +27,7 @@ vi.mock('@/services/muon-cloud/activate', async (orig) => ({
 const { installPrinterPages, noteOpenStarted, openPrinterAt, printerPagesState, slugForInstance } = await import('..')
 const inPlace = await import('@/services/muon-cloud/connect-in-place')
 const direct = await import('@/services/muon-cloud/direct-address')
-const { weakLine, stillTryingLine } = await import('@/services/muon-cloud/ways-in')
+const { unreachedLine, stillTryingLine } = await import('@/services/muon-cloud/ways-in')
 const { HEAD_START_MS, REMEMBERED_HEAD_START_MS, stopAsking } = await import('@/services/muon-cloud/secure-head-start')
 const { BACKGROUND_PAUSE_MS, TRY_GAP_MS } = inPlace
 const { beginOpen, endOpen } = await import('@/services/muon-cloud/route-choice')
@@ -261,8 +261,8 @@ describe('Safari, a printer on no account', () => {
     await vi.advanceTimersByTimeAsync(11_000)
     await expect(result).resolves.toBe(false)
     expect(log.filter(([what]) => what === 'name asked')).toHaveLength(2)
-    expect(printerPagesState.notOpened?.line).toBe(weakLine('Newt ead9'))
-    expect(printerPagesState.reason).toBe(weakLine('Newt ead9'))
+    expect(printerPagesState.notOpened?.line).toBe(unreachedLine('Newt ead9'))
+    expect(printerPagesState.reason).toBe(unreachedLine('Newt ead9'))
     expect(activation.local).not.toHaveBeenCalled()
   })
 
@@ -292,7 +292,7 @@ describe('a fast failure and a timeout are told apart (KAN-9748)', () => {
     await vi.advanceTimersByTimeAsync(15_000 + 1000 + 10_000)
     await expect(result).resolves.toEqual({ ok: false, why: 'late' })
     expect(inPlace.localFailure(ID, 'late')).toBe('weak')
-    expect(inPlace.openFailureLine({ why: 'late', printerId: ID, label: 'Newt ead9', secureName: NAME })).toBe(weakLine('Newt ead9'))
+    expect(inPlace.openFailureLine({ why: 'late', printerId: ID, label: 'Newt ead9', secureName: NAME })).toBe(unreachedLine('Newt ead9'))
   })
 
   it('a slow answer on the second try opens it, and nothing is said', async () => {
@@ -314,7 +314,7 @@ describe('a fast failure and a timeout are told apart (KAN-9748)', () => {
     const slow = inPlace.openOnNetwork({ name: NAME, label: 'Newt ead9', printerId: ID })
     plainGone = true
     await vi.advanceTimersByTimeAsync(40_000)
-    await expect(slow).resolves.toEqual({ opened: false, line: weakLine('Newt ead9'), ask: false, again: true })
+    await expect(slow).resolves.toEqual({ opened: false, line: unreachedLine('Newt ead9'), ask: false, again: true })
     secure = 'refused'
     const fast = inPlace.openOnNetwork({ name: NAME, label: 'Newt ead9', printerId: ID })
     await vi.advanceTimersByTimeAsync(20_000)
@@ -410,7 +410,7 @@ describe('the secure name against a fallback that is already open (KAN-9748)', (
     openedBefore()
     router.currentRoute.params = { printer: slugForInstance(saved()) }
     await open(false, 60_000)
-    expect(printerPagesState.notOpened?.line).toBe(weakLine('Newt ead9'))
+    expect(printerPagesState.notOpened?.line).toBe(unreachedLine('Newt ead9'))
     nothingBlamed()
   })
 
@@ -419,7 +419,7 @@ describe('the secure name against a fallback that is already open (KAN-9748)', (
     plainGone = true
     openedBefore()
     await open(false, 60_000)
-    expect(printerPagesState.reason).not.toBe(weakLine('Newt ead9'))
+    expect(printerPagesState.reason).not.toBe(unreachedLine('Newt ead9'))
     expect(inPlace.localFailure(ID, 'unreachable')).toBe('rebinding')
     expect(log.filter(([what]) => what === 'name asked')).toHaveLength(2)
   })
@@ -609,7 +609,7 @@ describe('the review of the switch-over (KAN-9748)', () => {
     expect(printerPagesState.reason).toBe(stillTryingLine('Newt ead9'))
     await vi.advanceTimersByTimeAsync(30_000)
     await result
-    expect(printerPagesState.notOpened?.line).toBe(weakLine('Newt ead9'))
+    expect(printerPagesState.notOpened?.line).toBe(unreachedLine('Newt ead9'))
   })
 })
 
