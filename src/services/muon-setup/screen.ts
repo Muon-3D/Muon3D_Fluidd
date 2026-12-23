@@ -4,7 +4,7 @@
  * decides; the page keeps no step order of its own.
  */
 import type { SetupLocal } from './state'
-import { isUndecidedState } from './types'
+import { hasAppSetup, isUndecidedState } from './types'
 import type { SetupState, StepId } from './types'
 
 /** The order steps always run in (01-flow.md §2). */
@@ -23,6 +23,9 @@ export type ScreenId =
   | 'S8' // Done
   | 'S9' // Following the panel
   | 'S10' // Set up already
+  | 'SH' // Another device is setting it up (`app_setup`)
+  | 'SA' // Waiting for "Let it" on the printer's screen
+  | 'SN' // Turned away at the printer
 
 /**
  * A join has finished when the printer has an address or an error. Not
@@ -57,6 +60,17 @@ export const screenFor = (state: SetupState | null, local: SetupLocal): ScreenId
       return ownJoinResult(state, local) ? 'S4r' : 'S3'
     }
     return 'S10'
+  }
+
+  // 2b. A printer that knows who sets it up (`app_setup`): a second device sees who, before any step.
+  if (hasAppSetup(state)) {
+    const holder = state.driver
+    if (holder?.client_id !== local.clientId) {
+      if (local.refusal === 'turned_away') return 'SN'
+      // The printer's own screen keeps S9.
+      if (holder && !holder.lapsed && holder.kind !== 'panel') return 'SH'
+      if (local.refusal === 'ask_at_printer') return 'SA'
+    }
   }
 
   // 3. A long operation is running.

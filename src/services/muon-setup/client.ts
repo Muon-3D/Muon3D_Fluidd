@@ -12,10 +12,11 @@
  * setup routes only. The state is read every 2 s instead, which also keeps
  * the Bluetooth code on the printer's screen.
  */
-import { applyState, setConnection, setupState, undecidedExpired } from './state'
+import { applyState, setConnection, setLocal, setupState, undecidedExpired } from './state'
+import { thisDevice } from './device'
 import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
 import { unencrypted } from '@/services/wifi/plain-send'
-import { isUndecidedState, settleIntervalFor } from './types'
+import { hasAppSetup, isUndecidedState, settleIntervalFor } from './types'
 import type { NetworksResult, SetupError, SetupOptions, SetupResult, SetupState, StepId } from './types'
 
 export const SETUP_PATH = '/server/muon/setup'
@@ -63,6 +64,11 @@ export interface SetupClient {
   /** Whether what this client sends is readable on the network: ask before a Wi-Fi password goes (KAN-12698). */
   sendsPlain (): boolean;
   claimDriver (): Promise<SetupResult | null>;
+  /**
+   * The emergency stop. Never gated, whatever this page is in the set-up, and
+   * sent at once. Whether the printer took it.
+   */
+  emergencyStop (): Promise<boolean>;
   /**
    * The owner's clock and time zone (02 §5.4). Only the hotspot and Bluetooth
    * callers may post it; a refusal is not an error here.
@@ -312,13 +318,17 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     // The printer stopped giving a usable state while this one is held: the
     // held state may be stale, so don't write over it (KAN-1504).
     if (undecidedExpired()) throw new SetupHttpError(503, 'The printer is not answering its setup yet.')
-    const payload = opts.rev === false || 'rev' in body
+    const stamped = opts.rev === false || 'rev' in body
       ? body
       : { ...body, rev: setupState.state?.rev ?? 0 }
+    // A printer with `app_setup` knows the one setting it up by this, on every write.
+    const token = hasAppSetup(setupState.state) ? setupState.local.driverToken : null
+    const payload = token && fullPath.startsWith(`${SETUP_PATH}/`) ? { ...stamped, driver_token: token } : stamped
     // A secret goes to a plain address from an https page (KAN-12442) only as the Wi-Fi password the person was just
     // asked about (KAN-12698): that one request, with no sign-in and no redirect.
     let plain: RequestInit = {}
-    if (!options.transport && carriesSecret(payload)) {
+    // The set-up token is not such a secret: it only says which page this is, and every write carries it.
+    if (!options.transport && carriesSecret(stamped)) {
       const confirmed = !!opts.plainConfirmed && fullPath === `${SETUP_PATH}/network`
       if (plainAddress(origin) && !confirmed) throw new SetupHttpError(403, PLAIN_NO_SECRETS)
       if (confirmed && sendsPlain()) plain = { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }
@@ -343,7 +353,19 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     return result
   }
 
-  const claimDriver = () => post('driver', { kind: driverKind, client_id: setupState.local.clientId })
+  const claimDriver = async () => {
+    const claim = { kind: driverKind, client_id: setupState.local.clientId }
+    // An older printer gets exactly what it always got.
+    if (!hasAppSetup(setupState.state)) return post('driver', claim)
+    const result = await post('driver', { ...claim, device: thisDevice(), app_setup: 1 })
+    if (!result) return result
+    const code = result.ok ? null : result.error?.code
+    setLocal({
+      refusal: code === 'ask_at_printer' || code === 'turned_away' ? code : null,
+      ...(result.driver_token ? { driverToken: result.driver_token } : {})
+    })
+    return result
+  }
 
   // While this page holds the driver and is on screen, it says so every 10 s.
   const renew = () => {
@@ -393,6 +415,15 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     post,
     sendsPlain,
     claimDriver,
+
+    async emergencyStop () {
+      try {
+        await request('/printer/emergency_stop', { method: 'POST' })
+        return true
+      } catch {
+        return false
+      }
+    },
 
     postClock () {
       let tz: string | undefined

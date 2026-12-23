@@ -1,5 +1,46 @@
 <template>
   <div class="muon-setup-steps">
+    <!-- A line to look at, not a question: the printer's screen shows the same (`app_setup`). -->
+    <p
+      v-if="code && newWays"
+      class="muon-setup-steps__code"
+      data-tid="setup-code"
+    >
+      Code <strong>{{ code }}</strong>, also on {{ name }}'s screen
+    </p>
+
+    <!-- The emergency stop while something moves or heats: at once, no question, whoever is setting up. -->
+    <div
+      v-if="moving"
+      class="muon-setup-steps__stop"
+    >
+      <v-btn
+        v-if="stopWorks"
+        block
+        large
+        color="error"
+        data-tid="setup-estop"
+        @click="stop"
+      >
+        Emergency stop
+      </v-btn>
+      <p
+        v-else
+        class="muon-setup-steps__muted"
+        data-tid="setup-estop-at-printer"
+      >
+        To stop it, use {{ name }}'s screen.
+      </p>
+      <p
+        v-if="stopSaid"
+        class="muon-setup-steps__error"
+        role="alert"
+        data-tid="setup-estop-said"
+      >
+        {{ stopSaid }}
+      </p>
+    </div>
+
     <!-- The printer answered, but its software has no set-up (a 404): say so, as /setup does. -->
     <setup-step-card
       v-if="unavailable"
@@ -42,13 +83,54 @@
       </p>
     </setup-step-card>
 
+    <!-- A second device sees who (`app_setup`); it can take over once that one goes quiet. -->
+    <setup-step-card
+      v-else-if="screen === 'SH'"
+      :flat="overBluetooth"
+      :title="`${holder} is setting ${name} up`"
+      sub="This page follows along. If that device goes quiet, you can take over here."
+      data-tid="setup-held"
+    >
+      <p
+        v-if="eyebrow"
+        class="muon-setup-steps__muted"
+      >
+        {{ eyebrow }}
+      </p>
+      <slot name="elsewhere" />
+    </setup-step-card>
+
+    <setup-step-card
+      v-else-if="screen === 'SA'"
+      :flat="overBluetooth"
+      :title="`Press Let it on ${name}'s screen`"
+      sub="Somebody has to allow this device at the printer."
+      data-tid="setup-ask"
+    >
+      <v-progress-circular
+        indeterminate
+        size="20"
+        width="2"
+      />
+    </setup-step-card>
+
+    <setup-step-card
+      v-else-if="screen === 'SN'"
+      :flat="overBluetooth"
+      :title="`Somebody at ${name} said no`"
+      sub="Set it up at its screen."
+      data-tid="setup-turned-away"
+    >
+      <slot name="elsewhere" />
+    </setup-step-card>
+
     <!-- S1 Start (05 §3) -->
     <setup-step-card
       v-else-if="screen === 'S1'"
       :eyebrow="eyebrow"
       :flat="overBluetooth"
       :title="`Set up ${display}`"
-      sub="About three minutes. Keep this page open until it says you're done."
+      :sub="startSub"
     >
       <p
         v-if="overBluetooth"
@@ -76,7 +158,7 @@
           data-tid="setup-start"
           @click="start"
         >
-          Start
+          {{ quietHolder ? 'Take over' : 'Start' }}
         </app-btn>
       </template>
     </setup-step-card>
@@ -769,7 +851,9 @@ import { pageLanguageFor } from '@/services/muon-setup/language'
 import { screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { frameSteps, previousStep } from '@/services/muon-setup/steps'
 import { setLocal, setupState } from '@/services/muon-setup/state'
+import { hasAppSetup } from '@/services/muon-setup/types'
 import type { LinkState, SetupNetwork, SetupResult, SetupState, StepId } from '@/services/muon-setup/types'
+import { holderName } from '@/services/muon-setup/device'
 import { joinErrorCopy, validPsk, writeErrorCopy } from '@/services/muon-setup/wifiCopy'
 import { browserForbidsPlain, unconfirmedText, type EncryptedWay } from '@/services/wifi/plain-send'
 import SetupStepCard from './SetupStepCard.vue'
@@ -786,6 +870,9 @@ const READY_TITLES: Record<string, string> = {
 
 /** The printer has been silent this long: the Connecting card adds what to check. */
 const CONNECTING_HINT_AFTER_MS = 15000
+
+/** The wait for "Let it" asks this often. */
+const ASK_INTERVAL_MS = 2000
 
 const JOIN_PHASES = ['saving', 'associating', 'authenticating', 'dhcp', 'internet_check', 'update_check']
 
@@ -804,6 +891,10 @@ export default class SetupWifiSteps extends Vue {
 
   @Prop({ type: Boolean, default: false })
   readonly overBluetooth!: boolean
+
+  /** Over Bluetooth, the six characters as the printer's screen shows them. */
+  @Prop({ type: String, default: '' })
+  readonly code!: string
 
   /**
    * The person already pressed Start on the page around this one (the new-printer
@@ -865,6 +956,58 @@ export default class SetupWifiSteps extends Vue {
 
   get state (): SetupState | null {
     return setupState.state
+  }
+
+  /** The printer knows who sets it up (`app_setup`). */
+  get newWays (): boolean {
+    return hasAppSetup(this.state)
+  }
+
+  get holder (): string {
+    return holderName(this.state?.driver)
+  }
+
+  /** Another device held it and has gone quiet: this one may take over. */
+  get quietHolder (): boolean {
+    const driver = this.state?.driver
+    return this.newWays && !!driver?.lapsed && driver.client_id !== setupState.local.clientId
+  }
+
+  get startSub (): string {
+    if (this.quietHolder) return `${this.holder} went quiet.`
+    if (this.state?.ask_first && setupState.local.droveSetup) return `Set-up starts again. ${this.name} asks on its screen first.`
+    return "About three minutes. Keep this page open until it says you're done."
+  }
+
+  /** A check or a calibration is on: something may move or heat. */
+  get moving (): boolean {
+    return this.screen === 'S7' || this.state?.op?.kind === 'ready_item'
+  }
+
+  /** An older printer takes no stop over a set-up Bluetooth link; every other way does. */
+  get stopWorks (): boolean {
+    return !this.overBluetooth || this.newWays
+  }
+
+  stopSaid: string | null = null
+
+  async stop () {
+    this.stopSaid = null
+    const sent = await this.client.emergencyStop()
+    this.stopSaid = sent ? 'Stop sent.' : `The stop didn't get through. Use ${this.name}'s screen or its power switch.`
+  }
+
+  private askTimer: ReturnType<typeof setInterval> | null = null
+
+  /** While the printer's screen decides, or another device holds it, ask again every 2 s. */
+  private pollWaiting (screen: ScreenId) {
+    if (this.askTimer !== null) clearInterval(this.askTimer)
+    this.askTimer = null
+    if (screen !== 'SA' && screen !== 'SH') return
+    this.askTimer = setInterval(() => {
+      const again = screen === 'SA' ? this.client.claimDriver() : this.client.get()
+      Promise.resolve(again).catch(() => null)
+    }, ASK_INTERVAL_MS)
   }
 
   get screen (): ScreenId {
@@ -1052,6 +1195,11 @@ export default class SetupWifiSteps extends Vue {
   @Watch('screen', { immediate: true })
   onScreen (screen: ScreenId, before?: ScreenId) {
     if (screen === 'S3' && before !== 'S3') this.scan(true)
+    this.pollWaiting(screen)
+    // Following another device never turns into taking over by itself: that is a press of "Take over".
+    if (screen === 'SH' || screen === 'SN') this.autoStarted = true
+    // Allowed at the printer: go on with what the refused claim did not get to.
+    if (before === 'SA' && this.state?.driver?.client_id === setupState.local.clientId) this.start()
     this.maybeAutoStart()
   }
 
@@ -1073,6 +1221,7 @@ export default class SetupWifiSteps extends Vue {
     this.gone = true
     this.cancelAutoWait?.()
     if (this.hintTimer !== null) clearTimeout(this.hintTimer)
+    if (this.askTimer !== null) clearInterval(this.askTimer)
   }
 
   private optionsLoaded: Promise<unknown> = Promise.resolve()
@@ -1173,6 +1322,8 @@ export default class SetupWifiSteps extends Vue {
       // No answer: the next state says what happened.
       if (!result) return true
       if (result.ok) return true
+      // Changed meanwhile: the new state is already on screen, which is all there is to say (`app_setup`).
+      if (this.newWays && result.error?.code === 'stale_rev') return false
       this.writeError = writeErrorCopy(result.error, this.name)
       return false
     } catch (error) {
@@ -1188,12 +1339,23 @@ export default class SetupWifiSteps extends Vue {
   async start () {
     this.busy = true
     try {
+      // A printer with `app_setup` is claimed first: every later write carries the claim's token.
+      if (this.newWays) {
+        const claim = await this.client.claimDriver()
+        if (claim && !claim.ok) {
+          // Held, asked at the printer, or turned away: the screen says which.
+          if (!['held', 'ask_at_printer', 'turned_away'].includes(claim.error?.code ?? '')) this.writeError = writeErrorCopy(claim.error, this.name)
+          return
+        }
+        setLocal({ droveSetup: true })
+      }
       // The clock and time zone first: only this page knows the owner's (02 §5.4).
       await this.client.postClock()
       if (this.state?.steps.language.status === 'pending') {
         const code = pageLanguageFor(this.state, this.languages, navigator.languages ?? [navigator.language], null)
         await this.client.post('language', { code }).catch(() => null)
       }
+      if (this.newWays) return
       const claimed = await this.client.claimDriver()
       if (claimed && !claimed.ok) this.writeError = writeErrorCopy(claimed.error, this.name)
       else setLocal({ droveSetup: true })
@@ -1360,6 +1522,21 @@ export default class SetupWifiSteps extends Vue {
     font-weight: var(--m3d-weight-semibold);
     color: var(--m3d-text);
     margin: 0 0 8px;
+  }
+
+  &__code {
+    margin: 0 0 8px;
+    font-size: var(--m3d-text-sm);
+    color: var(--m3d-text-muted);
+
+    strong {
+      font-family: var(--m3d-font-mono);
+      color: var(--m3d-text);
+    }
+  }
+
+  &__stop {
+    margin-bottom: 12px;
   }
 
   &__lede,

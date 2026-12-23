@@ -74,7 +74,20 @@ export interface SetupError {
   at_phase?: string;
 }
 
+/** What a set-up device says it is (`app_setup`); anything else reads as "A device". */
+export type DeviceKind = 'iphone' | 'ipad' | 'android' | 'mac' | 'windows' | 'linux' | 'browser'
+
+/** A device asking to take set-up over, while the printer's screen decides. */
+export interface SetupAsk {
+  id: string;
+  device?: DeviceKind | string;
+  person?: string | null;
+  expires_at: number;
+}
+
 export interface SetupDriver {
+  device?: DeviceKind | string;
+  person?: string | null;
   kind: DriverKind;
   client_id: string;
   since: number;
@@ -165,7 +178,11 @@ export interface SetupState {
   hotspot: { up: boolean, ssid: string, clients: number, auto_off_at: number | null, address: string };
   clock: { synced: boolean, source: string, tz: string | null, tz_source: string | null };
   region: SetupRegion;
-  capabilities: { ethernet: boolean, enterprise: boolean, cloud_link: boolean, self_hosted: boolean, bluetooth: boolean };
+  /** `app_setup: 1`: the printer knows who sets it up, by token. Missing: an older printer. Never judge by a version. */
+  capabilities: { ethernet: boolean, enterprise: boolean, cloud_link: boolean, self_hosted: boolean, bluetooth: boolean, app_setup?: number };
+  /** After "Not me" at the printer: the next device is asked about there first. */
+  ask_first?: boolean;
+  ask?: SetupAsk | null;
   card_dismissed: boolean;
   steps: SetupSteps;
   /**
@@ -181,7 +198,16 @@ export interface SetupResult {
   ok: boolean;
   error: SetupError | null;
   state: SetupState | null;
+  /** To a claim from `app_setup`: what says this page is the one setting up. Never shown, never logged. */
+  driver_token?: string;
+  /** With `held`: who holds. */
+  driver?: SetupDriver | null;
+  /** With `ask_at_printer`: when the question on the printer's screen ends. */
+  expires_at?: number;
 }
+
+/** Whether the printer speaks the token and `held` contract. */
+export const hasAppSetup = (state: SetupState | null | undefined): boolean => state?.capabilities?.app_setup === 1
 
 export type Security = 'open' | 'owe' | 'wep' | 'wpa2' | 'wpa3' | 'wpa2_wpa3' | 'enterprise'
 

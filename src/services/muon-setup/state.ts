@@ -35,6 +35,10 @@ export interface SetupLocal {
    * acknowledges the result (05 §5 rule 5). Null when no join is this tab's.
    */
   joinRev: number | null;
+  /** The token a claim answered with (`app_setup`); null until then. Kept for a reload of this tab only. */
+  driverToken?: string | null;
+  /** What the printer last said to this page's claim: to wait for its screen, or no. Not kept over a reload. */
+  refusal?: 'ask_at_printer' | 'turned_away' | null;
 }
 
 /** A write that got no answer: a timeout or a network error (05 §4). */
@@ -110,11 +114,13 @@ export const setupState = Vue.observable({
     clientId: typeof restoredLocal.clientId === 'string' ? restoredLocal.clientId : newClientId(),
     droveSetup: restoredLocal.droveSetup === true,
     changingWifi: restoredLocal.changingWifi === true,
-    joinRev: typeof restoredLocal.joinRev === 'number' ? restoredLocal.joinRev : null
+    joinRev: typeof restoredLocal.joinRev === 'number' ? restoredLocal.joinRev : null,
+    driverToken: typeof restoredLocal.driverToken === 'string' ? restoredLocal.driverToken : null,
+    refusal: null
   } as SetupLocal
 })
 
-const saveLocal = () => write(LOCAL_KEY, { ...setupState.local })
+const saveLocal = () => write(LOCAL_KEY, { ...setupState.local, refusal: undefined })
 saveLocal()
 
 /** Updates this tab's flags, and keeps them for a reload. */

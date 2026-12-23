@@ -26,6 +26,9 @@ export function joinErrorCopy (error: SetupError, name: string, ssid: string): s
 /** 08-errors.md, the rows every screen handles. */
 export function writeErrorCopy (error: SetupError | null, name: string): string {
   switch (error?.code) {
+    case 'held': return `Another device is setting ${name} up.`
+    case 'ask_at_printer': return `Press Let it on ${name}'s screen.`
+    case 'turned_away': return `Somebody at ${name} said no. Set it up at its screen.`
     case 'stale_rev': return `This step changed on ${name}'s screen.`
     case 'busy': return `${name} is busy with another step. One moment…`
     case 'invalid_network': return 'Check the network details and try again.'

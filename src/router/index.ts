@@ -576,6 +576,17 @@ const routes: Array<RouteConfig> = [
     }
   },
   {
+    // The page behind the printer's QR code (KAN-13103): get the app, or set up here. `p` is the first 16 digits of
+    // the printer's EndpointId (public; no key). The same page serves on the printer's own Wi-Fi at 10.42.0.1/new.
+    path: '/new',
+    name: 'new-printer-app',
+    component: () => import('@/views/NewPrinter.vue'),
+    props: route => ({ p: route.query.p, from: route.query.from }),
+    meta: {
+      printerIndependent: true
+    }
+  },
+  {
     // The slicer works with no printer too (export only).
     path: '/slice',
     name: 'Slice (no printer)',
