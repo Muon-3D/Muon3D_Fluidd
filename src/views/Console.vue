@@ -272,6 +272,7 @@ import type { ShownMacro } from '@/mixins/macros'
 import { chipText, consoleConfig, quickCommandsFor, accountQuickKey, type ConsoleConfig, type QuickCommand } from '@/services/console/settings'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activeSlug } from '@/services/printer-pages'
+import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 import { scopedPath } from '@/router/printerPagePaths'
 
 /** Quick commands that need more than a ready printer: `moves` ones an idle one; `homed` ones every axis homed too. */
@@ -512,6 +513,7 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
   /** Why the chips are greyed out, said once under them. */
   get quickNote (): string {
     if (!this.quick.length) return ''
+    if (!this.commandControlAvailable && this.noControlReason === CHECKING_RIGHTS) return CHECKING_RIGHTS
     if (!this.commandControlAvailable) return "You can't send commands to this printer, so the quick commands are off. Who may type is set in People and access."
     return ''
   }

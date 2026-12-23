@@ -256,7 +256,7 @@ describe('a Bluetooth link that fails is never swallowed (KAN-1396)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const endpoint = relayOnly()
-      const dialled = expect(dialPrinter(endpoint, EID)).rejects.toThrow(/Bluetooth/)
+      const dialled = expect(dialPrinter(endpoint, EID)).rejects.toThrow(/is near, but it isn't answering yet/)
       await vi.advanceTimersByTimeAsync(11_000)
       await dialled
       expect(endpoint.connect).not.toHaveBeenCalled()
@@ -265,7 +265,7 @@ describe('a Bluetooth link that fails is never swallowed (KAN-1396)', () => {
     }
     expect(bluetoothCarrying(EID)).toBe(false)
     expect(bluetoothFellBack(EID)).toBeNull()
-    expect(bluetoothDropped(EID)).toMatch(/handshake timed out/)
+    expect(bluetoothDropped(EID)).toMatch(/isn't answering yet/)
   })
 
   it('records nothing when the link comes up', async () => {
@@ -287,7 +287,7 @@ describe('a Bluetooth link that fails is never swallowed (KAN-1396)', () => {
     useBluetoothFor(EID, printer.device)
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      const dialled = expect(dialPrinter(relayOnly(), EID)).rejects.toThrow(/Bluetooth/)
+      const dialled = expect(dialPrinter(relayOnly(), EID)).rejects.toThrow(/is near, but it isn't answering yet/)
       await vi.advanceTimersByTimeAsync(11_000)
       await dialled
     } finally {
