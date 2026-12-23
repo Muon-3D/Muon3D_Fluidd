@@ -358,7 +358,9 @@ function refusedPrinter (): StopTarget | undefined {
   // Only an id the refusal itself carries: one held over from another connection may be another printer's. With one,
   // the address is asked who it is before anything goes there; with none there is nothing to compare, so it goes.
   const id = refused.printerId || refused.reportedId || null
-  return { id, apiUrl: refused.apiUrl, name, store: null, ...(id ? { moved: true } : {}) }
+  // With no id yet, it may still be learned while the press lasts (ConnectingScreen).
+  const lateId = () => localSession.refused?.apiUrl === refused.apiUrl ? localSession.refused.printerId || localSession.refused.reportedId || null : null
+  return { id, apiUrl: refused.apiUrl, name, store: null, ...(id ? { moved: true } : { lateId }) }
 }
 
 /** The page's printer while Control is not on it yet: its own way in, never the printer Control was on before. */

@@ -23,13 +23,27 @@ export function noteSeen (id: string | null | undefined, address: string) {
   if (id && address) seen.add(at(id, address))
 }
 
+/** Addresses where a printer other than the one meant has named itself, for as long as the page is open. */
+const named = new Set<string>()
+const plain = (address: string) => address.replace(/\/+$/, '').toLowerCase()
+
 export function noteAnotherThere (id: string | null | undefined, address: string) {
-  if (id && address) seen.delete(at(id, address))
+  if (!address) return
+  named.add(plain(address))
+  if (id) seen.delete(at(id, address))
 }
+
+export const anotherNamedThere = (address: string): boolean => named.has(plain(address))
 
 export const seenThere = (id: string, address: string): boolean => !!id && seen.has(at(id, address))
 
 export const forgetSeen = () => seen.clear()
+
+/** Everything held about addresses: a fresh page. */
+export function forgetAddresses () {
+  seen.clear()
+  named.clear()
+}
 
 // Another network: an address there may be anyone's.
 if (typeof window !== 'undefined') {

@@ -14,7 +14,7 @@
  * There is no role, route or setting check here, and there must not be: the printer decides (KAN-12440).
  */
 import Vue from 'vue'
-import { forgetSeen, isProven, noteAnotherThere, noteSeen } from './connection-proof'
+import { anotherNamedThere, forgetAddresses, isProven, noteAnotherThere, noteSeen } from './connection-proof'
 import { SocketActions } from '@/api/socketActions'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
@@ -80,6 +80,8 @@ export interface StopTarget {
   savedName?: string;
   /** Null for a printer Control does not have open (the no-access screen). */
   store: StoreLike | null;
+  /** Its id as it is known by now, for one pressed before the id was learned. */
+  lateId?: () => string | null;
   /** Another printer answered at `apiUrl` last time: it must say it is this one before anything is sent there again. */
   moved?: boolean;
 }
@@ -99,15 +101,13 @@ export interface StopRoutes {
 
 let routes: StopRoutes | null = null
 
-/** Addresses where another printer has answered, as `id|address`, for as long as this page is open. */
-const knownOther = new Set<string>()
-const atAddress = (id: string, address: string) => `${id.toLowerCase()}|${address}`
+/** How long after an unanswered "who is there" it is asked again, while the press lasts. */
+const ASK_AGAIN_MS = 500
 
 /** App.vue hands in the other ways (stop-ways.ts). Not imported here: this file is under every component's mixin. */
 export function useStopRoutes (other: StopRoutes | null) {
   routes = other
-  knownOther.clear()
-  forgetSeen()
+  forgetAddresses()
 }
 
 /** `unsure`: something answered that it stopped, and it could not be shown to be the printer meant. */
@@ -206,8 +206,9 @@ function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, othe
 /** Sends the stop to `target` now. Resolves once it is confirmed, or once the person has been told it failed. */
 export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
   let target = pressed
-  // Where another printer has answered before, nothing more goes without asking first who is there.
-  if (target?.id && target.apiUrl && !target.moved && knownOther.has(atAddress(target.id, target.apiUrl))) {
+  // Where another printer has named itself before, nothing more goes without asking first who is there; with no id
+  // there is nothing to ask against, so nothing goes there.
+  if (target?.apiUrl && !target.moved && anotherNamedThere(target.apiUrl)) {
     target = { ...target, moved: true }
   }
   if (!target) {
@@ -297,16 +298,16 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const whoIsAt = (address: string) => {
       const sharing = asked.get(address)
       if (sharing) return sharing
-      const answer = target.id && routes ? routes.whoIsAt(address, target.id) : Promise.resolve({ who: 'unknown' as const })
+      const id = target.id || target.lateId?.() || null
+      const answer = id && routes ? routes.whoIsAt(address, id) : Promise.resolve({ who: 'unknown' as const })
       asked.set(address, answer)
       answer.then(found => {
         if (found.who === 'other') {
           elsewhere.add(address)
-          if (target.id) knownOther.add(atAddress(target.id, address))
-          noteAnotherThere(target.id, address)
+          noteAnotherThere(id, address)
           return reword()
         }
-        if (found.who === 'this') noteSeen(target.id, address)
+        if (found.who === 'this') noteSeen(id, address)
         const forget = () => { if (asked.get(address) === answer) asked.delete(address) }
         if (found.who === 'unknown') forget()
         else setTimeout(forget, WHO_STANDS_MS)
@@ -322,6 +323,20 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       otherWays()
     }
 
+    const askingOn = new Set<string>()
+    /** Asking goes on while the press lasts: the id may still be learned, and the printer may still say who it is. */
+    const askOn = async (address: string) => {
+      if (askingOn.has(address)) return
+      askingOn.add(address)
+      while (!over && !done) {
+        await new Promise(resolve => setTimeout(resolve, ASK_AGAIN_MS))
+        if (over || done) return
+        const found = await whoIsAt(address)
+        if (found.who === 'this') return confirmed()
+        if (found.who === 'other') return took(address)
+      }
+    }
+
     /** A printer answered that it stopped. Over a way that goes by address, first: which printer? */
     const took = async (address: string | undefined) => {
       if (!address) return confirmed()
@@ -330,7 +345,10 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       const found = await asking
       if (settling === asking) settling = null
       if (found.who === 'this') return confirmed()
-      if (found.who === 'unknown') return unsure(address)
+      if (found.who === 'unknown') {
+        unsure(address)
+        return askOn(address)
+      }
       const meant = target.savedName ?? target.name
       other = found.name && stopName(found.name) !== meant ? stopName(found.name) : 'another printer'
       press.target = { ...target, name: meant, moved: true }

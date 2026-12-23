@@ -1,7 +1,7 @@
 import Vue from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sendStop, stopState, useStopRoutes, type StopRoutes, type StopTarget } from '../emergency-stop'
-import { isProven, markProven } from '../connection-proof'
+import { isProven, markProven, noteAnotherThere } from '../connection-proof'
 import { agreedWords } from '@/components/layout/stop-words'
 
 // KAN-13215: "stopped" is said only of a printer shown to be the one meant.
@@ -84,5 +84,43 @@ describe('an address where another printer has answered', () => {
     await again
     // The way that goes without asking is not used for it.
     expect(sent).not.toHaveBeenCalled()
+  })
+})
+
+describe('pressed before the id is known', () => {
+  const later = () => {
+    let id: string | null = null
+    setTimeout(() => { id = 'hazel' }, 800)
+    return target({ id: null, lateId: () => id })
+  }
+
+  it('the stop goes at once, and is confirmed once the address says it is the printer whose id came', async () => {
+    vi.useFakeTimers()
+    const outcome = sendStop(later())
+    await vi.advanceTimersByTimeAsync(1)
+    expect(sent).toHaveBeenCalledOnce()
+    expect(stopState.why).toBe('unsure')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(stopState.phase).toBe('stopped')
+    await expect(outcome).resolves.toBe('stopped')
+  })
+
+  it('says so when another printer names itself there', async () => {
+    vi.useFakeTimers()
+    who = 'other'
+    const outcome = sendStop(later())
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(stopState.why).toBe('elsewhere')
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(outcome).resolves.toBe('failed')
+  })
+
+  it('nothing goes to an address where another printer has named itself', async () => {
+    vi.useFakeTimers()
+    noteAnotherThere('oak', HERE)
+    const outcome = sendStop(target({ id: null }))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(sent).not.toHaveBeenCalled()
+    await outcome
   })
 })
