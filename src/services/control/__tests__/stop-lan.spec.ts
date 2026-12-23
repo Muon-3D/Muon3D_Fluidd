@@ -12,6 +12,7 @@ import { discoveryState } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { WT_API_URL } from '@/services/muon-cloud/origin'
 import store from '@/store'
+import { WebTransportPrinterTransport } from '@/services/managed-transport/webTransport'
 
 const stopped = () => new Response('{"result":"ok"}', { status: 200 })
 const session = () => ({ closed: false, close: vi.fn(), openWebSocket: vi.fn(), fetch: vi.fn(async () => stopped()) })
@@ -94,5 +95,81 @@ describe('the stop\u2019s own path (KAN-12853)', () => {
     const { outcome, got } = await run('knows', 'full')
     expect(outcome).toBe('stopped')
     expect(got).toContain(`${PATH}/stop /printer/emergency_stop`)
+  })
+})
+
+describe('what one press asks of the printer (KAN-12853)', () => {
+  const press = async (addresses: string[], behave: 'refuse' | 'hang') => {
+    vi.useFakeTimers()
+    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+    const dialled: string[] = []
+    const pending = new Map<string, number>()
+    let most = 0
+    vi.spyOn(iroh, 'dialWebTransport').mockImplementation((async (url: string) => {
+      dialled.push(url)
+      const addr = new URL(url).hostname
+      pending.set(addr, (pending.get(addr) ?? 0) + 1)
+      most = Math.max(most, pending.get(addr)!)
+      if (behave === 'hang') await new Promise(() => {})
+      pending.set(addr, pending.get(addr)! - 1)
+      throw new Error('wt: handshake')
+    }) as never)
+    vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
+    discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: addresses, wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
+    const outcome = sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
+    await vi.advanceTimersByTimeAsync(20)
+    const first = [...dialled]
+    await vi.advanceTimersByTimeAsync(10_000)
+    await outcome
+    vi.useRealTimers()
+    const per = addresses.map(a => dialled.filter(u => new URL(u).hostname === a).length)
+    return { first, per, total: dialled.length, most }
+  }
+
+  it.each([[1], [2], [3]])('with every dial refused and %i address(es): spaced tries, within the limits', async n => {
+    const addresses = ['192.168.1.20', '192.168.1.21', '192.168.1.22'].slice(0, n)
+    const { first, per, total } = await press(addresses, 'refuse')
+    expect(first.filter(u => u.endsWith('/stop'))).toHaveLength(n)
+    expect(first).toHaveLength(2 * n)
+    for (const count of per) expect(count).toBeLessThanOrEqual(8)
+    expect(total).toBeLessThanOrEqual(16)
+  })
+
+  it('never has more than two dials pending on an address', async () => {
+    expect((await press(['192.168.1.20'], 'hang')).most).toBe(2)
+  })
+})
+
+describe('a stop that was given up (KAN-12607)', () => {
+  it('does not land when the network comes back, and the person was told it failed', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+    const reached: string[] = []
+    let down = false
+    const queued: Array<() => void> = []
+    const relay = {
+      closed: false,
+      close: vi.fn(() => { relay.closed = true }),
+      openWebSocket: vi.fn(),
+      // As QUIC does: what could not be sent goes out when the path returns, unless its session was closed.
+      fetch: vi.fn((path: string) => new Promise<Response>(resolve => {
+        const deliver = () => { if (!relay.closed) { reached.push(path); resolve(stopped()) } }
+        if (down) queued.push(deliver)
+        else deliver()
+      }))
+    }
+    const held = await WebTransportPrinterTransport.connect({ printerId: 'p1', target: { addrs: ['192.168.1.20'], port: 7128, certHashes: [] }, dial: async () => relay as never, urlFor: a => a, probe: false })
+    holdLanSession('p1', held)
+    down = true
+    const outcome = sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
+    await vi.advanceTimersByTimeAsync(7_000)
+    expect(await outcome).toBe('failed')
+    await vi.advanceTimersByTimeAsync(3_000)
+    down = false
+    queued.forEach(deliver => deliver())
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(reached).toEqual([])
+    held.close()
+    vi.useRealTimers()
   })
 })

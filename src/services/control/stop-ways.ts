@@ -98,27 +98,79 @@ function overHeldLan (id: string): Send {
   }
 }
 
+/** The most one press dials one address over WebTransport, both paths together, and all addresses together. */
+export const STOP_DIALS_PER_ADDRESS = 8
+export const STOP_DIALS_IN_ALL = 16
+/** The waits between one path's tries of one address. The first is at once. */
+const STOP_DIAL_GAPS_MS = [500, 1000, 2000]
+
 /**
- * A WebTransport session of its own on this network: the held one may be dead, or the printer not open yet. With
- * `urlFor`, on the stop's own path (KAN-12853).
+ * WebTransport sessions of the stop's own on this network: the held one may be dead, or the printer not open yet.
+ * The stop's own path (KAN-12853) and the ordinary one are tried at once, so a printer without the first, or with no
+ * place left on it, loses no time. A printer limits how often and how many at once it is dialled, so the tries here are
+ * few and spaced, one at a time on each path of each address, and counted: the stop's path first.
  */
-function overNewLan (id: string, urlFor?: typeof wtStopUrl): Send {
+function overNewLan (id: string): Send {
   return async signal => {
     const target = wtTargetById(id)
     // A stop raises no browser question: the other ways go at once all the same.
     if (!target || ['prompt', 'denied'].includes(await localNetworkPermission())) return 'lost'
-    // Nothing is proved before the stop: the session itself checks which printer answered.
-    const session = await dialLanPrinter(id, target, realWtDeps, { probe: false, urlFor })
-    if (!session) return 'lost'
-    const hangUp = () => session.close()
-    try {
-      if (signal.aborted) return 'lost'
-      signal.addEventListener('abort', hangUp, { once: true })
-      return await readResponse(await session.fetch(STOP_PATH, { method: 'POST', signal }))
-    } finally {
-      signal.removeEventListener('abort', hangUp)
-      hangUp()
+    // A session Control holds spends tries of its own when it redials: they come out of the ordinary path's share.
+    const tries = STOP_DIAL_GAPS_MS.length + (heldLanSession(id) ? 0 : 1)
+    let left = STOP_DIALS_IN_ALL
+    let refused = false
+    let done = false
+    let finish!: (answer: StopAnswer) => void
+    const answered = new Promise<StopAnswer>(resolve => { finish = resolve })
+
+    const once = async (addr: string, urlFor?: typeof wtStopUrl): Promise<StopAnswer> => {
+      // Nothing is proved before the stop: the session itself checks which printer answered.
+      const session = await dialLanPrinter(id, { ...target, addrs: [addr] }, realWtDeps, { probe: false, urlFor })
+      if (!session) return 'lost'
+      const hangUp = () => session.close()
+      try {
+        if (signal.aborted || done) return 'lost'
+        signal.addEventListener('abort', hangUp, { once: true })
+        return await readResponse(await session.fetch(STOP_PATH, { method: 'POST', signal }))
+      } catch {
+        return 'lost'
+      } finally {
+        signal.removeEventListener('abort', hangUp)
+        hangUp()
+      }
     }
+
+    const path = async (addr: string, count: number, urlFor?: typeof wtStopUrl) => {
+      for (let n = 0; n < count && !done && !signal.aborted; n++) {
+        if (n) await new Promise(resolve => setTimeout(resolve, STOP_DIAL_GAPS_MS[n - 1]))
+        if (done || signal.aborted) return
+        // The held session is dialling the ordinary path already.
+        if (!urlFor && (heldLanSession(id) as { pending?: boolean } | null)?.pending) continue
+        if (left <= 0) return
+        left -= 1
+        const answer = await once(addr, urlFor)
+        if (answer === 'stopped') {
+          done = true
+          return finish('stopped')
+        }
+        if (answer === 'refused') {
+          refused = true
+          return
+        }
+      }
+    }
+
+    // The stop's path on every address first: where tries run short, it has had them.
+    const loops = [
+      ...target.addrs.map(addr => path(addr, tries, wtStopUrl)),
+      ...target.addrs.map(addr => path(addr, tries))
+    ]
+    // Nothing more to try: a refusal is an answer; silence stands until the press gives up, or it would all start again.
+    Promise.all(loops).then(() => {
+      if (refused || signal.aborted) finish(refused ? 'refused' : 'lost')
+      else signal.addEventListener('abort', () => finish('lost'), { once: true })
+    })
+    return answered
   }
 }
 
@@ -233,8 +285,7 @@ export const stopRoutes: StopRoutes = {
     const id = cloudState.printers.find(p => p.id.toLowerCase() === target.id!.toLowerCase())?.id ?? target.id
     ways.push({ send: overHeld(id) })
     if (heldLanSession(id)) ways.push({ send: overHeldLan(id) })
-    // Both paths at once: a printer that has no stop path, or no place left on it, loses no time (KAN-12853).
-    if (offersLan(id)) ways.push({ send: overNewLan(id, wtStopUrl) }, { send: overNewLan(id) })
+    if (offersLan(id)) ways.push({ send: overNewLan(id) })
     if (cloudRouteOpen(id)) ways.push({ send: overMuon3d(id) })
     if (backgroundBluetoothFor(id) && !wantsBluetoothFor(id)) ways.push({ send: overBackgroundBluetooth(id) })
     for (const apiUrl of otherAddresses(target, id)) ways.push({ send: atOtherAddress(id, apiUrl) })

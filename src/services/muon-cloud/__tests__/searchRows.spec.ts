@@ -132,13 +132,17 @@ describe('without Bluetooth', () => {
     expect(meta([])).toContain('linked to an account')
   })
 
-  it('keeps \u201cin your account\u201d for a printer that reports no id, at an address learned for one of the account\u2019s', () => {
+  it('claims a printer that reports no id only where the account\u2019s is listed at its address now, alone', () => {
     const silent = { ...lan('Walnut \u00b7 8987'), endpointId: null, link: { phase: 'linked' as const, account: '', connected: true } }
-    const meta = () => rows({ found: [silent], owners: [owned(WALNUT, 'Walnut', true)] }).find(r => r.lan)?.meta
-    expect(meta()).toContain('linked to an account')
+    const at = (printerId: string) => ({ printerId, name: 'x', model: 'M1', linked: true, localAddrs: [silent.host] })
+    const meta = (more: Parameters<typeof rows>[0]) => rows({ found: [silent], owners: [owned(WALNUT, 'Walnut', true)], cloud: [], ...more }).find(r => r.lan)?.meta
+    // Learned once, not listed now.
     rememberAddresses(WALNUT, [silent.host])
-    expect(meta()).toContain('in your account')
+    expect(meta({})).toContain('linked to an account')
     localStorage.clear()
+    expect(meta({ listed: [at(WALNUT)] })).toContain('in your account')
+    expect(meta({ listed: [at(WALNUT), at(BOXWOOD)] })).toContain('linked to an account')
+    expect(meta({ listed: [at(WALNUT)], answering: [silent, { ...silent, endpointId: BOXWOOD }] })).toContain('linked to an account')
   })
 
   it('lists the network as before', () => {
