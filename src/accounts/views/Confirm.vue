@@ -128,7 +128,10 @@ export default defineComponent({
         if (mismatch) mode.value = 'mismatch'
         else if (!result.staff) await vm.$router.replace({ path: '/staff-only', query: { from: client } })
         else if (query.error === 'stale_passkey') mode.value = 'stale'
-        else mode.value = result.passkey_fresh ? 'fresh' : 'passkey'
+        else {
+          mode.value = result.passkey_fresh ? 'fresh' : 'passkey'
+          if (mode.value === 'passkey' && result.has_passkey && target && lookedAt() && passkeysSupported()) void confirmPasskey()
+        }
       } catch (error) {
         if (signal.aborted) return
         if (mismatch) mode.value = 'mismatch'
@@ -140,6 +143,13 @@ export default defineComponent({
         else mode.value = 'failed'
       }
     })
+
+    // KAN-13150: the person pressed "Confirm with passkey" in the app and was sent here for it, so the browser's sheet opens
+    // at once: one press, not two. A browser that wants a press on this page refuses, and the button is there for it.
+    // Never in a tab that nobody is looking at.
+    function lookedAt () {
+      return document.visibilityState === 'visible' && document.hasFocus()
+    }
 
     function continueToApp () {
       if (target) window.location.assign(target)

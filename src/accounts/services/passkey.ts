@@ -7,7 +7,7 @@ export async function signInWithPasskey (signal?: AbortSignal): Promise<SignInSe
     ceremony_id: string
     options: { publicKey: Record<string, unknown> }
   }>('/v1/auth/passkey/options', { method: 'POST', signal })
-  const credential = await usePasskey(options.publicKey)
+  const credential = await usePasskey(options.publicKey, signal)
   return apiFetch('/v1/auth/passkey', {
     method: 'POST',
     body: { ceremony_id: ceremony, credential, device: 'accounts-web', refresh: false },
