@@ -1,3 +1,4 @@
+import VueRouter from 'vue-router'
 import Vue from 'vue'
 import { mount, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +16,8 @@ vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { post } }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerPrintCancel: vi.fn(), printerPrintStart: vi.fn() } }))
 
 // KAN-13018: a question about starting a print goes stale when the printer does.
+Vue.use(VueRouter)
+
 describe('the question after a part is fitted', () => {
   afterEach(() => clearPending())
 
@@ -73,7 +76,10 @@ describe('a print the printer is holding', () => {
   const gate = { action: 'print', missing: ['plate_absent', 'filament_absent'], since: 1 }
   const show = (machine: Record<string, unknown>, route: Record<string, unknown> = { name: 'Control', params: {} }) => {
     const state = Vue.observable({ socket: { open: true }, printer: { printer: { m1_machine: machine as any } } })
-    const wrapper = shallowMount(SetupPartsDialog, { mocks: { $store: { state, getters: {} }, $route: route } })
+    // A real router: once vue-router is installed, `$route` cannot be mocked.
+    const router = new VueRouter({ mode: 'abstract', routes: [{ path: '/', name: 'Control', component: {} }, { path: '/printers', name: 'Printers', component: {} }, { path: '/jobs', name: 'Jobs', component: {} }] })
+    router.push({ name: route.name as string }).catch(() => {})
+    const wrapper = shallowMount(SetupPartsDialog, { router, mocks: { $store: { state, getters: {} } } })
     return { vm: wrapper.vm as any, state }
   }
   const held = () => ({ missing: { print: [] }, gate: { ...gate }, activity: 'waiting' })
