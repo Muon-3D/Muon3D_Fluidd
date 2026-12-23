@@ -10,7 +10,7 @@ Vue.use(Vuetify)
 let dialog: any
 let listener: (event: KeyboardEvent) => void
 afterEach(() => {
-  window.removeEventListener('keydown', listener)
+  window.removeEventListener('keydown', listener, true)
   dialog?.$destroy()
   document.body.innerHTML = ''
 })
@@ -24,8 +24,8 @@ it('Ctrl+Shift+E reaches the app from inside an open dialog, and sends the stop'
   await new Promise(resolve => setTimeout(resolve, 50))
 
   const context = { enableKeyboardShortcuts: true, connection: { stale: false }, foreignPrinterRoute: false, emergencyStop: vi.fn() }
-  listener = event => (App as any).options.methods.handleKeyDown.call(context, event)
-  window.addEventListener('keydown', listener, false)
+  listener = event => (App as any).options.methods.onStopKey.call(context, event)
+  window.addEventListener('keydown', listener, true)
 
   const inside = document.querySelector('.v-dialog button') as HTMLElement
   expect(inside).not.toBeNull()
