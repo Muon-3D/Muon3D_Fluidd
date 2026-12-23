@@ -88,7 +88,7 @@ describe('just unlinked', () => {
 
   it('Networking does not call it this account\'s on the word of a stale probe', async () => {
     await unlink()
-    const entry = { ...activePrintTile('printing', undefined, false).entry, endpointId: id, cloud: null, linkedTo: 'mine' as const }
+    const entry = { ...activePrintTile('printing', undefined, false).entry, endpointId: id, cloud: null, linkedTo: 'mine' as const } as never
     expect(buildConnectionFacts(entry, { signedIn: true, cloudReachable: true }).linkedMine).toBe(false)
   })
 
@@ -129,10 +129,27 @@ describe('the page', () => {
     expect(strip.items.map((i: { count: number }) => i.count).every((n: number) => n === 0)).toBe(true)
   })
 
+  it('the way to an unlisted printer stays under an empty filter', () => {
+    const source = readFileSync('src/views/Printers.vue', 'utf8')
+    const none = source.slice(source.indexOf('data-tid="printers-none"'), source.indexOf('No printers match this filter'))
+    expect(none).toContain('data-tid="find-printer-link"')
+  })
+
   it('the signed-out ghost card takes its place in the row', () => {
     const view = {
-      isPick: false, variant: 'card', gridWidth: 1200, gap: 16, cardMin: 260, homeCardsOn: true, showGhostInGroup: true, showGhostStandalone: false,
-      shownGroups: [{ id: 'saved' }], groupTiles: { saved: [1] }, foundShown: [1], otherShown: [], offlineShown: [1]
+      isPick: false,
+      variant: 'card',
+      gridWidth: 1200,
+      gap: 16,
+      cardMin: 260,
+      homeCardsOn: true,
+      showGhostInGroup: true,
+      showGhostStandalone: false,
+      shownGroups: [{ id: 'saved' }],
+      groupTiles: { saved: [1] },
+      foundShown: [1],
+      otherShown: [],
+      offlineShown: [1]
     }
     const styles = getter(PrinterTileGrid, 'sectionStyles').call(view)
     expect(parseInt(styles['group-saved'].flexBasis)).toBeGreaterThan(500)

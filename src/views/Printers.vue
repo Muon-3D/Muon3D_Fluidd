@@ -261,6 +261,15 @@
         class="printers__none"
         data-tid="printers-none"
       >
+        <!-- The way to a printer that is not listed stays, whatever the filter hides. -->
+        <button
+          type="button"
+          class="btn btn--sm"
+          data-tid="find-printer-link"
+          @click="openFind()"
+        >
+          Don't see your printer?
+        </button>
         <template v-if="homeGrid">
           <b>No printers match this filter.</b>
           <a

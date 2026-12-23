@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="hasAny || hasUnfiltered"
+    v-if="hasAny"
     class="printer-tile-grid"
     :style="{ '--tile-gap': gap + 'px', '--tile-min': cardMin + 'px' }"
     :class="{ 'printer-tile-grid--phone': mobile }"
@@ -640,12 +640,6 @@ export default class PrinterTileGrid extends Vue {
 
   get offlineShown (): PrinterTile[] {
     return this.page.offline.filter(t => this.matches(t))
-  }
-
-  /** Printers there are, whether or not the filter shows them: "Don't see your printer?" stays. */
-  get hasUnfiltered (): boolean {
-    const { groups, found, other, offline } = this.page
-    return !this.isPick && !!(groups.some(g => g.tiles.length) || found.length || other.length || offline.length)
   }
 
   get hasAny (): boolean {

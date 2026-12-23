@@ -267,7 +267,7 @@ describe('Networking submenu', () => {
       await trigger.trigger('pointerleave')
       await wrapper.get(submenu).trigger('pointerenter')
       await vi.advanceTimersByTimeAsync(250)
-      expect(wrapper.get(submenu).attributes('role')).toBe('menu')
+      expect(wrapper.get(submenu).attributes('role')).toBe('group')
       await wrapper.get(submenu).trigger('pointerleave')
       await vi.advanceTimersByTimeAsync(250)
       expect(wrapper.find(submenu).exists()).toBe(false)

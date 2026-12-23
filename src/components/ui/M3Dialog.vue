@@ -138,7 +138,7 @@ export default class M3Dialog extends Vue {
     this.cancelFocusTimer()
     // Removed while still open (a v-if): the focus goes back all the same.
     const target = this.value ? this.returnFocus : null
-    if (target) setTimeout(() => target.isConnected && target.focus())
+    if (target) this.$nextTick(() => target.isConnected && target.focus())
   }
 
   cancelFocusTimer () {
