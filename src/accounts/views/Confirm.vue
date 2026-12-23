@@ -260,7 +260,7 @@ export default defineComponent({
       busy.value = true
       issue.value = ''
       try {
-        const session = await signInWithPasskey(signal)
+        const session = await signInWithPasskey({ staff: true, signal })
         if (signal.aborted) return
         keepPendingSession(session, 'passkey')
         // Without a sign-in to go on with (a session that ended, a refused callback) the way is through this page once

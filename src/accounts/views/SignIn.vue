@@ -833,7 +833,7 @@ export default defineComponent({
       }
       const started = beginAction()
       try {
-        const session = await signInWithPasskey()
+        const session = await signInWithPasskey({ staff: !!staff })
         if (version === started) await finish(session, 'passkey', go, started)
       } catch (error) {
         if (version === started && !cancelledPasskey(error)) fail(error)

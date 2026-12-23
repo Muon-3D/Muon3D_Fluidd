@@ -147,6 +147,7 @@ describe('staff confirmation', () => {
   })
 
   describe('sent here by a press in the app (KAN-13150)', () => {
+    /** A browser that knows passkeys, and a staff page that is open in it. */
     const asked = (seen: { focused?: boolean, answer?: () => Promise<never>, query?: Record<string, string>, over?: object } = {}) => {
       const get = vi.fn(seen.answer ?? (() => new Promise<never>(() => undefined)))
       vi.stubGlobal('PublicKeyCredential', function () { /* the browser knows passkeys */ })
@@ -168,12 +169,31 @@ describe('staff confirmation', () => {
 
     it('opens the passkey sheet at once, with no second press', async () => {
       const { get, page } = asked()
-      const { wrapper } = await page
+      const { wrapper, fetch } = await page
       await settle()
       expect(get).toHaveBeenCalledTimes(1)
+      expect(fetch).toHaveBeenLastCalledWith('/v1/auth/passkey/options', expect.objectContaining({ body: '{"purpose":"staff_session"}' }))
       wrapper.destroy()
       // Leaving the page closes the sheet, so the next page can open its own.
       expect((get.mock.calls as unknown as [CredentialRequestOptions][])[0][0].signal?.aborted).toBe(true)
+    })
+
+    it.each([
+      ['signed out', problem(401, 'no_session'), { client: 'fleet', return: '/authorize?client_id=fleet&state=test' }],
+      ['signed in', Response.json({ ...context, passkey_fresh: false }), { client: 'admin' }],
+      ['after a session that ended', Response.json({ ...context, passkey_fresh: false }), { client: 'observe', ended: 'idle' }]
+    ])('the request for the passkey says that it is for a staff session (%s)', async (_when, session, query) => {
+      asked()
+      const options = Response.json({ ceremony_id: 'cer_1', options: { publicKey: { challenge: 'Y2g' } } })
+      const { wrapper, fetch } = await open([session, options], query)
+      wrapper.find('authbutton-stub').vm.$emit('click')
+      await settle()
+      expect(fetch).toHaveBeenLastCalledWith('/v1/auth/passkey/options', expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+        body: '{"purpose":"staff_session"}'
+      }))
+      wrapper.destroy()
     })
 
     it('leaves the button, and no error, when the browser wants a press on this page or the person closes the sheet', async () => {
