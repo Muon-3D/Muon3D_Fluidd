@@ -29,10 +29,10 @@ async function crowdTheBar (page: Page, report: (next: Record<string, unknown>) 
 /** The bar's other controls that lie under STOP, by name. */
 function underStop (page: Page): Promise<string[]> {
   return page.evaluate(() => {
-    const stop = document.querySelector('[data-tid="header-stop"]')!.getBoundingClientRect()
+    const stop = document.querySelector('[data-tid="header-stop"], [data-stop-menu]')!.getBoundingClientRect()
     return [...document.querySelectorAll<HTMLElement>('.app-header button, .app-header a')].filter(el => {
       const r = el.getBoundingClientRect()
-      return el.dataset.tid !== 'header-stop' && r.width > 0 && r.right > stop.left && r.left < stop.right
+      return el.dataset.tid !== 'header-stop' && el.dataset.stopMenu === undefined && r.width > 0 && r.right > stop.left && r.left < stop.right
     }).map(el => el.dataset.tid || el.getAttribute('aria-label') || el.textContent!.trim())
   })
 }
@@ -41,7 +41,7 @@ function underStop (page: Page): Promise<string[]> {
 async function expectStop (page: Page, width: number) {
   // The bar is swapped at 600 px: wait for the one this width gets before looking at or pressing anything.
   await expect(page.locator('.app-header.app-header--phone')).toHaveCount(width < 600 ? 1 : 0)
-  await expect.poll(() => page.locator('[data-tid="header-stop"]').evaluate(el => {
+  await expect.poll(() => page.locator('[data-tid="header-stop"], [data-stop-menu]').evaluate(el => {
     const r = el.getBoundingClientRect()
     const hit = [4, r.width / 2, r.width - 4].every(x => el.contains(document.elementFromPoint(r.x + x, r.y + r.height / 2)))
     return r.x >= 0 && r.right <= document.documentElement.clientWidth && r.width >= 44 && hit
@@ -140,7 +140,7 @@ test.describe('the phone bar over Account, a printer open behind it', () => {
     await page.setViewportSize({ width: 390, height: 800 })
     await page.goto('/settings/community')
     await ready(page)
-    await expect(page.locator('[data-tid="header-stop"]')).toBeVisible()
+    await expect(page.locator('[data-stop-menu]')).toBeVisible()
     await walkPhoneWidths(page, 'Account')
   })
 })

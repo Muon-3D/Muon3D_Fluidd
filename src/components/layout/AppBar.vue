@@ -48,18 +48,22 @@
         >
           <frame-icon name="search" />
         </button>
-        <cloud-account-menu v-if="!printerFrame" />
+        <cloud-account-menu
+          v-if="!printerFrame"
+          :stop-name-of="stopInAccountMenu ? stopTargetName : null"
+          @stop="emergencyStop()"
+        />
         <notices-bell :printer="printerNotices" />
-        <!-- No printer's name in the bar here, so it stands beside the stop: it must be clear what that stops. -->
-        <span
-          v-if="accountOverPrinter && stopTargetName()"
-          class="app-header__stop-name"
-          data-tid="header-stop-name"
-        >{{ stopTargetName() }}</span>
       </div>
 
       <header-stop
-        v-if="showEstop"
+        v-if="stopMode === 'octagon'"
+        class="app-header__stop"
+        :name-of="stopTargetName"
+        @stop="emergencyStop()"
+      />
+      <stop-menu
+        v-else-if="stopMode === 'menu' && !stopInAccountMenu"
         class="app-header__stop"
         :name-of="stopTargetName"
         @stop="emergencyStop()"
@@ -157,19 +161,22 @@
           <span>{{ $t(`app.general.label.turn_device_${topNavPowerDeviceOn ? 'off' : 'on'}`, { device: topNavPowerToggle.name }) }}</span>
         </v-tooltip>
 
-        <cloud-account-menu />
+        <cloud-account-menu
+          :stop-name-of="stopInAccountMenu ? stopTargetName : null"
+          @stop="emergencyStop()"
+        />
 
         <notices-bell :printer="printerNotices" />
-        <!-- No printer's name in the bar here, so it stands beside the stop: it must be clear what that stops. -->
-        <span
-          v-if="accountOverPrinter && stopTargetName()"
-          class="app-header__stop-name"
-          data-tid="header-stop-name"
-        >{{ stopTargetName() }}</span>
       </div>
 
       <header-stop
-        v-if="showEstop"
+        v-if="stopMode === 'octagon'"
+        class="app-header__stop"
+        :name-of="stopTargetName"
+        @stop="emergencyStop()"
+      />
+      <stop-menu
+        v-else-if="stopMode === 'menu' && !stopInAccountMenu"
         class="app-header__stop"
         :name-of="stopTargetName"
         @stop="emergencyStop()"
@@ -198,10 +205,12 @@
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { controlHomeV3, searchLabel } from '@/services/flags'
 import { activeSlug } from '@/services/printer-pages'
-import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
+import CloudAccountMenu, { signedOut } from '@/components/muon-cloud/CloudAccountMenu.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
 import { Component, Mixins } from 'vue-property-decorator'
 import HeaderStop from './HeaderStop.vue'
+import StopMenu from './StopMenu.vue'
+import { headerStopMode, type HeaderStopMode } from '@/services/control/header-stop-mode'
 import { openPrinter } from '@/services/control/emergency-stop'
 import PendingChangesDialog from '@/components/settings/PendingChangesDialog.vue'
 import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
@@ -223,8 +232,8 @@ import type { Device } from '@/store/power/types'
 /**
  * The header answers three questions in order: where am I (Muon3D, the
  * printer), what is this printer doing (its status, beside its name), and
- * how do I stop it (the emergency stop at the far end, beside the bell).
- * On a page with no printer it names the page instead and has no stop.
+ * how do I stop it (at the far end: services/control/header-stop-mode.ts).
+ * On a page with no printer it names the page instead.
  */
 @Component({
   components: {
@@ -232,6 +241,7 @@ import type { Device } from '@/store/power/types'
     NoticesBell,
     PendingChangesDialog,
     HeaderStop,
+    StopMenu,
     AppSaveConfigAndRestartBtn,
     AppUploadAndPrintBtn,
     PrinterSwitchButton,
@@ -252,17 +262,11 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   /**
-   * Always in the bar on a printer, and never greyed for a lost connection: a press then goes every other way (KAN-12607).
-   * Account is a top-level page with no printer frame, but a printer open behind it can still be stopped.
+   * Which stop the bar has: never greyed or taken away for a lost connection, as a press then goes every other way
+   * (KAN-12607). A printer the page could not start on counts as open: a stop still goes to it (KAN-12763).
    */
-  get showEstop (): boolean {
-    return ((!this.sectionContext.foreign && this.printerFrame) || this.accountOverPrinter === true)
-  }
-
-  /** Account (always top-level) with a printer open. */
-  get accountOverPrinter (): boolean {
-    // Or one the page could not start on, which a stop still goes to (KAN-12763).
-    return !!this.$route?.name?.startsWith('Account') && (!!activeSlug() || !!deferred.printer)
+  get stopMode (): HeaderStopMode {
+    return headerStopMode(this.$route, { open: !!activeSlug() || !!deferred.printer, foreign: this.sectionContext.foreign })
   }
 
   /** The one notification icon carries this printer's warnings and notifications too. */
@@ -280,6 +284,14 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     // What it was saved as first: with the printer gone, the page's title is only the product's.
     const target = openPrinter(this.$store)
     return target?.savedName ?? target?.name ?? ''
+  }
+
+  /**
+   * Signed out, the header already has a three-dot menu (the account's rows): the stop is its first entry, so there is
+   * only ever one (KAN-13126).
+   */
+  get stopInAccountMenu (): boolean {
+    return this.stopMode === 'menu' && signedOut(this.$store)
   }
 
   /** A page with no printer names itself: Printers, Fleet, Slice. */
@@ -870,22 +882,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     display: none;
   }
 
-  .app-header__stop-name {
-    overflow: hidden;
-    max-width: 180px;
-    color: var(--m3d-text);
-    font-size: 13px;
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .app-header--phone .app-header__stop-name { max-width: 72px; }
-
-  @media (max-width: 359px) {
-    .app-header--phone .app-header__stop-name { max-width: 48px; }
-  }
-
   .app-header__cmd,
   .app-header :deep(.app-header__control-radius) {
     border-radius: 12px;
@@ -1034,6 +1030,12 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     right: 4px;
   }
 
+  // Signed out it is the account menu's own button: finger-sized, whatever the narrow bar does to that.
+  .app-header :deep(.muon-account__more.app-header__stop) {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
   // Nothing in the bar may widen the page: a phone's browser widens its layout to fit, the fixed bar widens with that,
   // and STOP stays off the screen. So the bar is never wider than the screen, and clips what does not fit.
   .app-header {
@@ -1055,9 +1057,14 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   // Where the stop carries its words (HeaderStop.vue) it needs their room too.
   @media (min-width: 1264px) {
-    .app-header:not(.app-header--phone):has(.app-header__stop) :deep(.v-toolbar__content) {
+    .app-header:not(.app-header--phone):has(.header-stop) :deep(.v-toolbar__content) {
       padding-right: 186px;
     }
+  }
+
+  // The octagon stands only beside the printer's name, so the name keeps room for its first letters (KAN-13215).
+  .app-header.app-header--phone:has(.header-stop) :deep(.printer-switch--phone) {
+    min-width: 96px;
   }
 
   // On a phone the title gives way first, so that every button beside STOP stays pressable (KAN-12783): it shrinks to

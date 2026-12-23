@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import HeaderStop from '../HeaderStop.vue'
+import StopMenu from '../StopMenu.vue'
+import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
 import AppBar from '../AppBar.vue'
 import barSource from '../AppBar.vue?raw'
 
@@ -17,9 +19,8 @@ vi.mock('@/services/printer-pages', () => ({
   knownPrinters: () => []
 }))
 
-function bar (computed: Record<string, unknown> = {}, hosted = false, stopName = '') {
+function bar (computed: Record<string, unknown> = {}, hosted = false, route?: object) {
   return shallowMount(AppBar, {
-    methods: { stopTargetName: () => stopName },
     computed: {
       phone: () => false,
       printerFrame: () => true,
@@ -43,7 +44,7 @@ function bar (computed: Record<string, unknown> = {}, hosted = false, stopName =
     },
     mocks: {
       $store: { state: { config: { uiSettings: { general: {} } } }, getters: { 'config/getHostConfig': { hosted } } },
-      $route: { name: 'Overview', path: '/hazel-1234', params: { printer: 'hazel-1234' } },
+      $route: route ?? { name: 'Overview', path: '/hazel-1234', params: { printer: 'hazel-1234' } },
       $globals: { HEADER_HEIGHT: 64, HEADER_HEIGHT_PHONE: 56 },
       $tc: (key: string) => key,
       $t: (key: string) => key,
@@ -57,10 +58,16 @@ function bar (computed: Record<string, unknown> = {}, hosted = false, stopName =
   })
 }
 
-/** The bar offers the stop: one button of its own (KAN-13215). */
-function stop (w: ReturnType<typeof bar>): boolean {
-  return w.findAllComponents(HeaderStop).length === 1
+/** How many stops the bar offers: the octagon, the three-dot menu, or the signed-out account menu's entry. */
+function stops (w: ReturnType<typeof bar>): number {
+  const account = w.findComponent(CloudAccountMenu)
+  return w.findAllComponents(HeaderStop).length + w.findAllComponents(StopMenu).length +
+    (account.exists() && account.props('stopNameOf') ? 1 : 0)
 }
+const stop = (w: ReturnType<typeof bar>) => stops(w) === 1
+
+const ACCOUNT = { name: 'Account', path: '/account', params: {}, meta: { printerIndependent: true } }
+const ALL = { name: 'Home', path: '/', params: {} }
 
 describe('the top bar', () => {
   it('uses the tinted background over the banner without a scroll condition (KAN-12451)', () => {
@@ -78,18 +85,24 @@ describe('the top bar', () => {
     const w = bar()
     expect(w.find('quickactionsmenu-stub').exists()).toBe(true)
     expect(stop(w)).toBe(true)
-    expect(w.find('stopmenu-stub').exists()).toBe(false)
-    expect(w.find('cloudaccountmenu-stub').attributes('stopnameof')).toBeUndefined()
   })
 
-  it.each([true, false])('on an account page with a printer open behind, names that printer beside the stop (phone %s)', phone => {
-    const w = bar({ phone: () => phone, printerFrame: () => false, accountOverPrinter: () => true }, false, 'Hazel')
+  it.each([true, false])('has the named menu entry, not the octagon, on an account page with a printer open behind (phone %s)', phone => {
+    const w = bar({ phone: () => phone, printerFrame: () => false }, false, ACCOUNT)
     expect(stop(w)).toBe(true)
-    expect(w.get('[data-tid="header-stop-name"]').text()).toBe('Hazel')
+    expect(w.findComponent(HeaderStop).exists()).toBe(false)
   })
 
-  it('has no second name on a printer page, which shows it already', () => {
-    expect(bar({}, false, 'Hazel').find('[data-tid="header-stop-name"]').exists()).toBe(false)
+  it('has exactly one stop at every step between a printer page, its account page and back, and none on All printers', async () => {
+    for (const phone of [true, false]) {
+      const steps: Array<[object | undefined, number, boolean]> = [[undefined, 1, true], [ACCOUNT, 1, false], [undefined, 1, true], [ALL, 0, false]]
+      for (const [route, count, octagon] of steps) {
+        const w = bar({ phone: () => phone, printerFrame: () => !route }, false, route)
+        expect(stops(w)).toBe(count)
+        expect(w.findComponent(HeaderStop).exists()).toBe(octagon)
+        w.destroy()
+      }
+    }
   })
 
   it.each([true, false])('puts the stop right after the bell (phone %s)', phone => {
@@ -122,10 +135,10 @@ describe('the top bar', () => {
     }
   })
 
-  it('has neither on a page with no printer', () => {
-    const w = bar({ printerFrame: () => false })
+  it('has neither on All printers', () => {
+    const w = bar({ printerFrame: () => false }, false, ALL)
     expect(w.find('quickactionsmenu-stub').exists()).toBe(false)
-    expect(stop(w)).toBe(false)
+    expect(stops(w)).toBe(0)
   })
 
   it('on a phone, Quick actions take the place of the search icon and the stop stays', () => {

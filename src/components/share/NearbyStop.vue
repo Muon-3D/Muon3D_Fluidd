@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="offered"
+    v-if="offered && !stopInBar"
     class="nearby-stop"
     data-tid="nearby-stop"
   >
@@ -17,9 +17,12 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { nearbyStopOffered } from '@/services/recovery/nearby-stop'
 import StopMenu from '@/components/layout/StopMenu.vue'
 import { emergencyStop, stopName } from '@/services/control/emergency-stop'
+import { headerStopMode } from '@/services/control/header-stop-mode'
+import { deferred } from '@/services/muon-cloud/deferred-open'
+import { activeSlug } from '@/services/printer-pages'
 
 /**
- * The emergency stop, in a three-dot menu (KAN-13126), beside "You don't have access to this printer" (KAN-12442). Shown only when the printer says a
+ * The emergency stop, in a three-dot menu (KAN-13126), beside "You don't have access to this printer" (KAN-12442). Only where the top bar has no stop, and when the printer says a
  * nearby stop is on offer to someone with no access; hidden while that is unknown and on any failure. What became of the
  * stop is in the notice every stop has (StopNotice), and each press is sent at once.
  */
@@ -42,6 +45,11 @@ export default class NearbyStop extends Vue {
 
   beforeDestroy () {
     this.asked++
+  }
+
+  /** The top bar already has this printer's stop: one is enough (KAN-13215). */
+  get stopInBar (): boolean {
+    return headerStopMode(this.$route, { open: !!activeSlug() || !!deferred.printer, foreign: false }) !== 'none'
   }
 
   printerName (): string {

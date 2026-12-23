@@ -28,6 +28,21 @@ test('on / there is no STOP button outside a menu', async ({ page, open }) => {
   await expect(stopButtons(page)).toHaveCount(0)
 })
 
+test('with no printer open the account menu has no stop', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the phone bar of a printer has no account button')
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  // A page with no printer of its own to open.
+  await page.route('**/config.json', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json(), endpoints: [], blacklist: ['localhost', '127.0.0.1'] } })
+  })
+  await page.goto('/')
+  await ready(page)
+  await page.getByTestId('topbar-more').click()
+  await expect(page.getByTestId('signed-out-menu')).toBeVisible()
+  await expect(page.getByTestId('estop')).toHaveCount(0)
+})
+
 test('the menu opens above a panel that was open, and above a dialog that comes after it', async ({ page, open }) => {
   const printer = await printerPage(page, open, '/wifi')
   await page.goto('/wifi?share=1')
@@ -55,7 +70,7 @@ test('with the printer unreachable from the start, the stop is there and says wh
   await expect(page.getByTestId('stop-notice')).toContainText(/is not confirmed|did NOT reach|Not connected to/, { timeout: 10_000 })
 })
 
-test('without access, the screen has the same menu, and no STOP button', async ({ page }) => {
+test('without access, the one stop is the top bar\'s', async ({ page }) => {
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   printer.state.offline = true
   let stops = 0
@@ -73,10 +88,10 @@ test('without access, the screen has the same menu, and no STOP button', async (
     localSession.refused = { apiUrl: store.state.config.apiUrl, printerId: null }
   })
   const card = page.getByTestId('nearby-stop')
-  await expect(card).toBeVisible()
-  await expect(stopButtons(page)).toHaveCount(0)
-  await card.getByTestId('estop-menu').click()
-  await page.locator('[data-tid="estop"]:visible').click()
+  // The one stop is the top bar's, beside the printer's name; the screen adds none of its own (KAN-13215).
+  await expect(card).toHaveCount(0)
+  await expect(stopButtons(page)).toHaveCount(1)
+  await pressStop(page)
   await expect.poll(() => stops).toBeGreaterThan(0)
   await expect(page.getByTestId('stop-notice')).toContainText('stopped.')
 })

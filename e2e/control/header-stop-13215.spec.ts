@@ -50,6 +50,15 @@ for (const width of [320, 390, 1440]) {
   })
 }
 
+for (const width of [316, 390]) {
+  test(`at ${width} px the printer's name is still read beside it`, async ({ page, open }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await printerPage(page, open)
+    await expectWhole(page)
+    await expect.poll(() => page.locator('.app-header .printer-switch__name').first().evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(30)
+  })
+}
+
 test('with a dialog open it is still pressed', async ({ page, open }) => {
   const printer = await printerPage(page, open)
   await page.evaluate(() => { (document.querySelector('.v-application') as any).__vue__.$confirm('Sure?', { title: 'A question', persistent: true }) })
