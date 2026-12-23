@@ -80,7 +80,7 @@ async function lockup (page: Page) {
     const product = glyphs('product')
     const rule = button.querySelector('.suite__rule')!.getBoundingClientRect()
     const arrow = button.querySelector('.suite__chevron')!.getBoundingClientRect()
-    return { mark, product, ruleHeight: rule.height, before: rule.left - mark.right, after: product.left - rule.right, arrowCentre: arrow.top + arrow.height / 2 }
+    return { mark, product, ruleHeight: rule.height, before: rule.left - mark.right, after: product.left - rule.right, arrowCentre: arrow.top + arrow.height / 2, width: button.getBoundingClientRect().width }
   })
 }
 
@@ -194,21 +194,24 @@ test.describe('cloud', () => {
   }
 
   test('2.1 the lock-up', async ({ page, isMobile }) => {
-    const { mark, product, ruleHeight, before, after } = await lockup(page)
+    const { mark, product, ruleHeight, before, after, width } = await lockup(page)
     expect(mark.size).toBe(isMobile ? '15px' : '18px')
     expect(['0px', 'normal']).toContain(mark.spacing)
     if (isMobile) {
-      // Below 400 px CONTROL (wide Krona One caps) is hidden with its rule, so the bar fits; MUON3D stands alone.
+      // Below 400 px Control is hidden with its rule, so the bar fits; MUON3D stands alone.
       await expect(page.locator('.suite__product')).toBeHidden()
       await expect(page.locator('.suite__rule')).toBeHidden()
       return
     }
-    expect(product.size).toBe('16px')
-    // KAN-9262: CONTROL is caps in the MUON3D display font (Krona One, one weight), in the accent.
-    expect(product.weight).toBe('400')
-    expect(product.transform).toBe('uppercase')
-    expect(product.family).toMatch(/^["']?Krona One["']?(?:,|$)/)
-    expect(product.family).toBe(mark.family)
+    // KAN-10111 (storyboard 2.1, v20): Control is mixed case in the sans at 19px/600,
+    // in the accent (agreed deviation from the storyboard's text colour); the whole
+    // lock-up button measures 238.8px in the 1280 frame (ticket: 236px).
+    expect(product.size).toBe('19px')
+    expect(product.weight).toBe('600')
+    expect(product.transform).toBe('none')
+    expect(product.family).not.toBe(mark.family)
+    expect(product.family).toMatch(/Inter|IBM Plex Sans|SF Pro|Helvetica|Arial/)
+    expect(Math.abs(width - 239)).toBeLessThanOrEqual(5)
     expect(Math.abs(mark.baseline - product.baseline)).toBeLessThanOrEqual(1)
     expect(Math.abs(mark.capHeight - product.capHeight)).toBeLessThanOrEqual(1)
     expect(Math.abs(ruleHeight - 0.77 * parseFloat(mark.size))).toBeLessThanOrEqual(1)
