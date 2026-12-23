@@ -26,19 +26,23 @@ async function httpStop (page: Page, answer: (route: Route) => Promise<void>) {
 
 const taken = (route: Route) => route.fulfill({ json: { result: 'ok' }, headers: CORS })
 
-/** The mock as an ordinary Muon: it says who it is, over the socket and at its address. */
-const IDENTITY = { name: 'Boxwood', display: 'Boxwood', derived_name: 'boxwood', suffix: '367a', endpoint_id: 'b0c5'.repeat(16) }
-
-/** `says: false` is an older printer, which has no way to say who it is. */
+/** The mock says who it is, over the socket and at its address. `says: false` is an older printer, which has no way to. */
 async function openStored (page: Page, open: (path: string) => Promise<void>, says = true): Promise<PrinterHandle> {
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   printer.state.answers['printer.emergency_stop'] = 'ok'
-  if (says) printer.state.answers['server.muon.identity'] = IDENTITY
-  else printer.state.failOn['server.muon.identity'] = 'Method not found'
-  await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => says
-    ? route.fulfill({ json: { ...IDENTITY, result: IDENTITY }, headers: CORS })
-    : route.fulfill({ status: 404, json: {}, headers: CORS }))
+  if (!says) {
+    printer.state.failOn['server.muon.identity'] = 'Method not found'
+    await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({ status: 404, json: {}, headers: CORS }))
+  }
   await open('/')
+  if (!says) {
+    // With no name of its own, its page is the one named after its address.
+    const slug = () => page.evaluate(async () => (await import(/* @vite-ignore */ ['', 'src', 'services', 'printer-pages', 'index.ts'].join('/'))).activeSlug() as string | null)
+    await expect.poll(slug).toMatch(/^localhost/)
+    await page.goto(`/${await slug()}`)
+    await ready(page)
+  }
+  await expect(stopButton(page)).toBeEnabled()
   await page.evaluate(async () => {
     const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
     // A value an older Control saved: the stop must not ask because of it.
@@ -74,6 +78,14 @@ test('an older printer that cannot say who it is: the stop goes, and is not call
   await expect.poll(() => stops.length, { timeout: 4000 }).toBeGreaterThan(0)
   await expect(notice(page)).toContainText('NOT confirmed: sent to', { timeout: 5000 })
   await expect(notice(page)).toContainText("Stop it on the printer's screen, or unplug it.")
+})
+
+test('an older printer that cannot say who it is, on its open socket: its own answer is the proof', async ({ page, open }) => {
+  const printer = await openStored(page, open, false)
+  await httpStop(page, taken)
+  await stopButton(page).click()
+  await expect(notice(page)).toContainText('Stopped')
+  expect(printer.called('printer.emergency_stop')).toHaveLength(1)
 })
 
 test('nothing answers: Control says the stop is not confirmed, and Try again works', async ({ page, open }) => {
@@ -156,10 +168,18 @@ test.describe('two printers: only the one it was pressed for', () => {
     return throughMuon3d
   }
 
-  /** Boxwood's page, on its own address, with Oak still the id left in storage. No question first: an account's settings load late. */
-  async function onBoxwood (page: Page, open: (path: string) => Promise<void>) {
+  const identityOf = (name: string, endpoint_id: string) => ({ name, display: name, derived_name: name.toLowerCase(), suffix: '367a', endpoint_id })
+  const WALNUT = identityOf('Walnut', 'c0de'.repeat(16))
+
+  /**
+   * Boxwood's page, on its own address, with Oak still the id left in storage. No question first: an account's settings
+   * load late. `socketSays`: who answers on the open socket; null for a printer that cannot say.
+   */
+  async function onBoxwood (page: Page, open: (path: string) => Promise<void>, socketSays: ReturnType<typeof identityOf> | null = identityOf('Boxwood', LOCAL_ID)) {
     const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     printer.state.answers['printer.emergency_stop'] = 'ok'
+    if (socketSays) printer.state.answers['server.muon.identity'] = socketSays
+    else printer.state.failOn['server.muon.identity'] = 'Method not found'
     await open('/')
     await expect(stopButton(page)).toBeEnabled()
     expect(await page.evaluate(async () => {
@@ -185,15 +205,23 @@ test.describe('two printers: only the one it was pressed for', () => {
 
   test('another printer now has the address: it is not called stopped, and the notice says what to do', async ({ page, account, open }) => {
     await lastActiveIsOak(page, account, { endpoint_id: LOCAL_ID, display: 'Boxwood' })
-    await onBoxwood(page, open)
-    await page.route(`${HERE}/server/muon/identity`, route => {
-      const identity = { name: 'Walnut', display: 'Walnut', derived_name: 'walnut', suffix: 'aaaa', endpoint_id: 'c0de'.repeat(16) }
-      return route.fulfill({ json: { ...identity, result: identity }, headers: CORS })
-    })
+    // The one that answers on the socket cannot say who it is; the address can.
+    await onBoxwood(page, open, null)
+    await page.route(`${HERE}/server/muon/identity`, route => route.fulfill({ json: { ...WALNUT, result: WALNUT }, headers: CORS }))
     await stopButton(page).click()
     await expect(notice(page)).toContainText('NOT stopped: the stop reached a different printer, not Boxwood', { timeout: 5000 })
     await expect(notice(page)).toContainText("Walnut is at Boxwood's address now")
     await expect(notice(page)).toHaveAttribute('role', 'alert')
+  })
+
+  test('another printer answers on the open socket and says so: it is not called stopped', async ({ page, account, open }) => {
+    await lastActiveIsOak(page, account, { endpoint_id: LOCAL_ID, display: 'Boxwood' })
+    await onBoxwood(page, open, WALNUT)
+    // Nothing comes back over HTTP: only the socket's own word is there.
+    await httpStop(page, () => new Promise(() => { /* never answers */ }))
+    await stopButton(page).click()
+    await expect(notice(page)).toContainText('NOT stopped: the stop reached a different printer, not Boxwood', { timeout: 5000 })
+    await expect(notice(page)).toContainText(`localhost:${MOCK_PORT} answered as Walnut, not Boxwood, and it took the stop`)
   })
 })
 

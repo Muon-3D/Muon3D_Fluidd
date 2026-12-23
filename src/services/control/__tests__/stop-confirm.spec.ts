@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import {
-  CANCEL_AFTER_MS, askWhoTheSocketIs, dismissStop, forgetSocket, openPrinter, sendStop, stopState, useStopRoutes,
+  CANCEL_AFTER_MS, FAIL_AFTER_MS, askWhoTheSocketIs, dismissStop, forgetSocket, openPrinter, sendStop, stopState, tryStopAgain, useStopRoutes,
   type StopRoutes, type StopWay
 } from '../emergency-stop'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
+import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
+import { RequestExpired } from '@/services/managed-transport/types'
 
 // When a stop counts as confirmed: the living socket's own answer, unless it says it is another printer or can no longer
 // say who it is; from an address, only once the address says in that press which printer it is.
@@ -31,6 +33,8 @@ const press = () => sendStop(openPrinter(store))
 /** The socket opens, or opens again, and says `says`, or cannot say. */
 const connect = async (says?: string, connection = { readyState: 1 }) => {
   socket.connection = connection
+  // As socket/onSocketOpen does on every open.
+  forgetSocket()
   socketActions.serverMuonIdentity.mockResolvedValue(says ? { endpoint_id: says, name: says } : undefined)
   askWhoTheSocketIs(at)
   await run(0)
@@ -213,4 +217,229 @@ describe('over the living socket', () => {
     await run(100)
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
   })
+})
+
+/** The stop over the socket is answered after `ms`, as over a real network: the other ways have gone by then. */
+const answersAfter = (ms: number) => socketActions.printerEmergencyStop.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve({ result: 'ok' }), ms)))
+/** The socket is asked now, and says `says` after `ms`. */
+const saysAfter = (ms: number, says?: string) => {
+  socketActions.serverMuonIdentity.mockReturnValue(new Promise(resolve => setTimeout(() => resolve(says ? { endpoint_id: says, name: says } : undefined), ms)))
+  askWhoTheSocketIs(at)
+}
+const phasesFor = async (ms: number) => {
+  const phases = new Set<string>()
+  for (let i = 0; i < ms / 10; i++) { await run(10); phases.add(stopState.phase) }
+  return [...phases]
+}
+
+describe('no false alarm while the socket may still confirm', () => {
+  it('the address answers first and names nobody, and the socket says who it is a moment later', async () => {
+    answersAfter(30)
+    saysAfter(800, 'hazel')
+    press()
+    expect(await phasesFor(1000)).toEqual(['sending', 'stopped'])
+    expect(byKey).toHaveBeenCalled()
+  })
+
+  it('a page with no id: the address answers before the socket does', async () => {
+    id = null
+    answersAfter(30)
+    press()
+    expect(await phasesFor(200)).toEqual(['sending', 'stopped'])
+  })
+
+  it('a socket that stays silent is waited for no longer than the notice is', async () => {
+    await connect('hazel')
+    socketActions.printerEmergencyStop.mockReturnValue(new Promise(() => {}))
+    press()
+    await run(FAIL_AFTER_MS)
+    expect(byKey).toHaveBeenCalled()
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', sentTo: at.slice(7) })
+  })
+
+  it('a socket that closes without answering is not waited for', async () => {
+    socketActions.printerEmergencyStop.mockImplementation(() => new Promise(resolve => setTimeout(() => { noSocket(); resolve(undefined) }, 300)))
+    press()
+    await run(200)
+    expect(stopState.phase).toBe('sending')
+    await run(200)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+  })
+})
+
+describe('the socket\'s own word, later in the press', () => {
+  it('says who it is after it was said to be not confirmed: stopped', async () => {
+    answersAfter(30)
+    saysAfter(4000, 'hazel')
+    press()
+    await run(1600)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+    await run(2500)
+    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'Hazel' })
+  })
+
+  it('refused before the sign-in, then asked again after it on the same connection: stopped', async () => {
+    answersAfter(30)
+    await connect()
+    press()
+    await run(100)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+    socketActions.serverMuonIdentity.mockResolvedValue({ endpoint_id: 'hazel' })
+    askWhoTheSocketIs(at)
+    await run(0)
+    expect(stopState.phase).toBe('stopped')
+  })
+
+  it('says it is another printer: told, though the wait was over', async () => {
+    answersAfter(30)
+    saysAfter(3000, 'oak')
+    press()
+    await run(3100)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'oak' })
+  })
+
+  it('what it says after it was opened again does not explain an answer from before', async () => {
+    const connection = { readyState: 1 }
+    answersAfter(30)
+    await connect(undefined, connection)
+    press()
+    await run(100)
+    answersAfter(60_000)
+    await connect('hazel', connection)
+    await run(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+  })
+
+  it('a new question ends what the socket said before, whatever becomes of it', async () => {
+    await connect('hazel')
+    socketActions.serverMuonIdentity.mockResolvedValue(undefined)
+    askWhoTheSocketIs(at)
+    await run(0)
+    press()
+    await run(100)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+  })
+})
+
+describe('nothing is sent while it is asked who answered, nor after', () => {
+  it('a way that failed waits for the socket\'s word, and is not sent again once that confirms', async () => {
+    byKey.mockResolvedValue('lost')
+    answersAfter(30)
+    saysAfter(1200, 'hazel')
+    press()
+    await run(1100)
+    expect(atAddress).toHaveBeenCalledOnce()
+    expect(byKey).toHaveBeenCalledOnce()
+    await run(CANCEL_AFTER_MS)
+    expect(stopState.phase).toBe('stopped')
+    expect(atAddress).toHaveBeenCalledOnce()
+    expect(byKey).toHaveBeenCalledOnce()
+    expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
+  })
+
+  it('goes on once nobody could say, and is not held up by the same address again', async () => {
+    byKey.mockResolvedValue('lost')
+    whoIsAt.mockImplementation(() => new Promise<Who>(resolve => setTimeout(() => resolve({ who: 'unknown' }), 1500)))
+    noSocket()
+    press()
+    await run(1400)
+    expect(byKey).toHaveBeenCalledOnce()
+    await run(CANCEL_AFTER_MS - 1400)
+    // At 0, then when the question ended, then 600, 1200 and 1200 ms after one another: as often as with no address at all.
+    expect(byKey.mock.calls.length).toBeGreaterThanOrEqual(5)
+  })
+
+  it('one proof settles every press for the printer, and none of them sends again', async () => {
+    byKey.mockResolvedValue('lost')
+    answersAfter(30)
+    saysAfter(500, 'hazel')
+    const first = press()
+    const second = press()
+    await run(600)
+    await expect(first).resolves.toBe('stopped')
+    await expect(second).resolves.toBe('stopped')
+    const sent = atAddress.mock.calls.length + byKey.mock.calls.length + socketActions.printerEmergencyStop.mock.calls.length
+    await run(CANCEL_AFTER_MS)
+    expect(atAddress.mock.calls.length + byKey.mock.calls.length + socketActions.printerEmergencyStop.mock.calls.length).toBe(sent)
+  })
+})
+
+describe('a page with no id, and another printer at its address', () => {
+  it('is sent to once, not over and over; Try again sends once more', async () => {
+    id = null
+    await connect('hazel')
+    await connect('oak')
+    whoIsAt.mockImplementation(() => new Promise<Who>(resolve => setTimeout(() => resolve({ who: 'other', name: 'oak' }), 20)))
+    answersAfter(30)
+    // The address is all there is without an id.
+    useStopRoutes({ connected: () => ({ id }), pagePrinter: () => undefined, whoIsAt, ways: () => [{ send: atAddress, address: at }] })
+    press()
+    await run(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'oak' })
+    expect(atAddress).toHaveBeenCalledOnce()
+    expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
+    tryStopAgain()
+    await run(CANCEL_AFTER_MS)
+    expect(atAddress).toHaveBeenCalledTimes(2)
+    expect(socketActions.printerEmergencyStop).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Try again on the connection is not another printer', () => {
+  it.each([['a waiting socket', true], ['a socket that has stopped trying', false]])('with no id, known once, %s tried again, and it cannot say who it is: not confirmed', async (_, retryPending) => {
+    const { default: Reconnect } = await import('@/mixins/reconnect')
+    const methods = (Reconnect as unknown as { options: { methods: Record<string, (this: unknown) => Promise<void>> } }).options.methods
+    id = null
+    await connect('hazel')
+    noSocket()
+    const retryNow = vi.fn()
+    const page = {
+      activeInstance: { name: '', apiUrl: at, socketUrl: '', active: true },
+      viaCloud: false,
+      $socket: { retryPending, retryNow, connect: vi.fn() },
+      $store: { state: { config: { apiUrl: at, hostConfig: {} } } },
+      reconnect: () => methods.reconnect.call(page).catch(() => {})
+    }
+    methods.tryNow.call(page)
+    await run(0)
+    expect(retryNow).toHaveBeenCalledTimes(retryPending ? 1 : 0)
+    await connect()
+    press()
+    await run(100)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+  })
+})
+
+describe('over a managed connection', () => {
+  beforeEach(() => {
+    store.state.config.apiUrl = MANAGED_API_URL
+    useStopRoutes({ connected: () => ({ id }), pagePrinter: () => undefined, whoIsAt, ways: () => [{ send: byKey }] })
+  })
+
+  it('its key names the printer: stopped, also where it cannot say who it is', async () => {
+    await connect()
+    await expect(press()).resolves.toBe('stopped')
+  })
+
+  it('that says it is another printer is told, and a way that confirms after it leaves nothing queued', async () => {
+    await connect('oak')
+    let signal: AbortSignal | null = null
+    const quiet = vi.fn((s: AbortSignal) => { signal = s; return new Promise<'lost'>(() => {}) })
+    byKey.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve('stopped'), 500)))
+    useStopRoutes({ connected: () => ({ id }), pagePrinter: () => undefined, whoIsAt, ways: () => [{ send: quiet }, { send: byKey }] })
+    press()
+    await run(100)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'oak', sentTo: 'The open connection' })
+    await run(500)
+    expect(stopState.phase).toBe('stopped')
+    expect(signal!.reason).toBeInstanceOf(RequestExpired)
+  })
+})
+
+it('an answer that is an error is never "did not reach the printer"', async () => {
+  noSocket()
+  useStopRoutes({ connected: () => ({ id }), pagePrinter: () => undefined, whoIsAt, ways: () => [{ send: async () => 'error' as const }] })
+  press()
+  await run(FAIL_AFTER_MS)
+  expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed' })
 })

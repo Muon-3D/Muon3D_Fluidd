@@ -72,7 +72,7 @@ export default class StopNotice extends Vue {
     if (this.state.phase === 'stopped') return `Stopped ${name}`
     if (this.state.phase === 'none') return 'No printer is open'
     switch (this.state.why) {
-      case 'unproven': return `NOT confirmed: sent to ${this.state.sentTo}, not confirmed${name === 'the printer' ? '' : ` that it's ${name}`}`
+      case 'unproven': return `NOT confirmed: sent to ${this.state.sentTo}, which did not say ${name === 'the printer' ? 'which printer it is' : `it's ${name}`}`
       case 'elsewhere': return `NOT stopped: the stop reached a different printer, not ${name}`
       case 'refused': return `NOT stopped: ${name} did not take the stop`
       case 'unconfirmed': return `NOT confirmed: ${name} has not answered the stop`
