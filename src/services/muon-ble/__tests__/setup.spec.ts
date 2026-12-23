@@ -3,6 +3,7 @@ import { abortableSleep, connectForSetup, groupedCode, plainCode } from '../setu
 import type { NearbyPrinter } from '../nearby'
 import newState from '@/services/muon-setup/__tests__/fixtures/state.01-new.json'
 import completeState from '@/services/muon-setup/__tests__/fixtures/state.08-complete-with-skips.json'
+import { TAKEN_RETRY_MS } from '../link'
 import { EID, fakeEndpoint, fakePrinter } from './fakes'
 
 function nearby (device: unknown, fields: Partial<NearbyPrinter> = {}): NearbyPrinter {
@@ -113,7 +114,7 @@ describe('connectForSetup', () => {
     const { options } = endpointWith(async () => gateway.printer)
     expect(await connectForSetup(nearby(printer.device), options)).toEqual({
       ok: false,
-      reason: 'unreachable',
+      reason: 'not-ready',
       message: 'Walnut answered, but not with its setup.'
     })
     expect(gateway.printer.close).toHaveBeenCalledOnce()
@@ -134,11 +135,32 @@ describe('connectForSetup', () => {
     }
   })
 
-  it('calls anything else unreachable, and hangs up', async () => {
+  it('calls a printer whose radio went away unreachable', async () => {
+    const printer = fakePrinter()
+    const { options } = endpointWith(async () => { printer.drop(); throw Object.assign(new Error('lost'), { kind: 'lost' }) })
+    expect(await connectForSetup(nearby(printer.device), options)).toEqual({ ok: false, reason: 'unreachable', message: 'Walnut · 8987 stopped answering over Bluetooth.' })
+  })
+
+  // KAN-12957: "Bring this computer closer" for a printer that is near sends people the wrong way.
+  it('says a printer that is near but does not answer is not ready, and hangs up', async () => {
     const printer = fakePrinter()
     const { options } = endpointWith(async () => { throw Object.assign(new Error('lost'), { kind: 'lost' }) })
-    expect(await connectForSetup(nearby(printer.device), options)).toEqual({ ok: false, reason: 'unreachable', message: 'Walnut stopped answering over Bluetooth.' })
+    expect(await connectForSetup(nearby(printer.device), options)).toEqual({ ok: false, reason: 'not-ready', message: "Walnut is near, but isn't ready yet." })
     expect(printer.calls[printer.calls.length - 1]).toBe('disconnect')
+  })
+
+  it('says the connection dropped when the printer turns this device away, with no advertisement to say why', async () => {
+    const printer = fakePrinter({ taken: true })
+    const { options } = endpointWith(async () => session(200, {}).printer)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const result = connectForSetup(nearby(printer.device), options)
+      await vi.advanceTimersByTimeAsync(TAKEN_RETRY_MS + 500)
+      expect(await result).toEqual({ ok: false, reason: 'dropped', message: 'The Bluetooth connection to Walnut · 8987 dropped.' })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(printer.calls.filter(c => c === 'connect')).toHaveLength(2)
   })
 
   it('reports endpoint startup failures before touching the radio', async () => {
@@ -189,12 +211,12 @@ describe('connectForSetup while the state is not decided (KAN-1504)', () => {
     expect(sleep).toHaveBeenCalledTimes(2)
   })
 
-  it('an unrecognised value that never settles ends in unreachable, within a bound', async () => {
+  it('an unrecognised value that never settles ends in not ready, within a bound', async () => {
     const gateway = sequence([{ result: { ...newState, state: 'migrating' } }])
     const { options } = endpointWith(async () => gateway.printer)
     const { now, sleep } = clock()
     const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep, now })
-    expect(result).toMatchObject({ ok: false, reason: 'unreachable' })
+    expect(result).toMatchObject({ ok: false, reason: 'not-ready' })
     expect(sleep.mock.calls.length).toBeLessThanOrEqual(30)
     expect(gateway.printer.close).toHaveBeenCalled()
   })
@@ -204,7 +226,7 @@ describe('connectForSetup while the state is not decided (KAN-1504)', () => {
     const { options } = endpointWith(async () => gateway.printer)
     const { now, sleep } = clock()
     const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep, now })
-    expect(result).toMatchObject({ ok: false, reason: 'unreachable' })
+    expect(result).toMatchObject({ ok: false, reason: 'not-ready' })
     const waited = sleep.mock.calls.reduce((sum, [ms]) => sum + ms, 0)
     expect(waited).toBeGreaterThanOrEqual(11 * 60 * 1000)
     expect(waited).toBeLessThanOrEqual(13 * 60 * 1000)
@@ -243,7 +265,7 @@ describe('connectForSetup while the state is not decided (KAN-1504)', () => {
     }) as never
     const { options } = endpointWith(async () => gateway.printer)
     const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep: c.sleep, now: c.now })
-    expect(result).toMatchObject({ ok: false, reason: 'unreachable' })
+    expect(result).toMatchObject({ ok: false, reason: 'not-ready' })
     // 10 s of reading per round: the 30 s cap is reached in about 2 rounds, not 15.
     expect(c.sleep.mock.calls.length).toBeLessThanOrEqual(3)
   })
@@ -255,7 +277,7 @@ describe('connectForSetup while the state is not decided (KAN-1504)', () => {
     // The first stretch began 11 min 55 s ago.
     const settle = { from: c.now() - (11 * 60 + 55) * 1000, pending: true }
     const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep: c.sleep, now: c.now, settle })
-    expect(result).toMatchObject({ ok: false, reason: 'unreachable' })
+    expect(result).toMatchObject({ ok: false, reason: 'not-ready' })
     expect(c.sleep.mock.calls.length).toBeLessThanOrEqual(4)
     expect(settle.pending).toBe(true)
   })

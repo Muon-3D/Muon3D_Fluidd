@@ -6,7 +6,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { printerIdentity } from '@/services/printer-identity'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { grantedRoleFor } from '@/services/muon-ble/granted-role'
+import { CHECKING_RIGHTS, checkingRightsFor, grantedRoleFor } from '@/services/muon-ble/granted-role'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 
 /** Shared check for whether this client may send printer control commands (used by TypedCommandsMixin and auto-recovery). */
@@ -33,6 +33,18 @@ function controlAvailable (flags: ControlFlags, apiUrl?: string): boolean {
   return !!id && remoteRouteLabel(id) === 'Via Bluetooth' && grantedRoleFor(id) === 'operator'
 }
 
+/**
+ * True while the open printer has not said yet whether this person may control it (KAN-12957): connected over
+ * Bluetooth, held by no account of theirs, and the answer is still being asked for. Not a no.
+ */
+function rightsPending (flags: ControlFlags, apiUrl?: string): boolean {
+  const id = cloudState.activePrinterId
+  return !!id && flags.socketConnected && isManagedApiUrl(apiUrl) &&
+    !cloudState.printers.some(p => p.id === id) && !grantedRoleFor(id) && checkingRightsFor(id)
+}
+
+export const NO_CONTROL = 'Connect to a printer you can control first.'
+
 /** Typed entry points share this preflight/send path; panel-generated G-code stays in StateMixin. */
 @Component
 export default class TypedCommandsMixin extends Mixins(StateMixin) {
@@ -55,6 +67,17 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
     }, this.$store.state.config?.apiUrl)
   }
 
+  /** Why nothing can be sent here, for a page with no `commandControlAvailable`: not known yet is not a no. */
+  get noControlReason (): string {
+    return rightsPending({
+      socketConnected: !!this.socketConnected,
+      apiConnected: !!this.apiConnected,
+      authenticated: !!this.authenticated
+    }, this.$store.state.config?.apiUrl)
+      ? CHECKING_RIGHTS
+      : NO_CONTROL
+  }
+
   /**
    * Klipper has shut down or stopped with an error. It stops reporting then, so the
    * print state it last sent (printing, busy) is stale and must not block recovery (KAN-2040).
@@ -69,7 +92,7 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
   }
 
   get restartRefusal (): string {
-    if (!this.commandControlAvailable) return 'Not sent. Connect to a printer you can control first.'
+    if (!this.commandControlAvailable) return `Not sent. ${this.noControlReason}`
     if (this.klippyHalted) return ''
     if (this.printerBusy) return 'Not sent. Wait until the printer has finished and is no longer paused or busy.'
     // A known Klipper error/shutdown can be recovered even before print status loads.
@@ -99,7 +122,7 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
     }
     if (!gcode.trim()) return false
     if (!this.commandControlAvailable) {
-      this.commandRefusal = 'Not sent. Connect to a printer you can control first.'
+      this.commandRefusal = `Not sent. ${this.noControlReason}`
       return false
     }
     const batch = inspectTypedGcode(gcode, this.$store.state.printer.printer.configfile)

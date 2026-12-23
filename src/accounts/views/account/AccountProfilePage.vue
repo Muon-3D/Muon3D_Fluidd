@@ -55,12 +55,32 @@
         title="Email address"
         :help="accountEmail"
       >
-        <router-link
-          to="/account/security"
-          class="prof-link"
+        <AButton
+          v-if="!pendingEmail"
+          size="sm"
+          write
+          data-tid="profile-edit-email"
+          @click="openEmail"
         >
-          Manage in Sign-in &amp; security
-        </router-link>
+          Change
+        </AButton>
+      </ARow>
+
+      <ARow
+        v-if="pendingEmail"
+        title="New email address"
+        :help="`Open the link we sent to ${pendingEmail}. Check your spam folder too. Until then nothing changes.`"
+        data-tid="profile-email-pending"
+      >
+        <AButton
+          size="sm"
+          write
+          :loading="cancellingEmail"
+          data-tid="profile-email-cancel"
+          @click="cancelEmail"
+        >
+          Cancel the change
+        </AButton>
       </ARow>
 
       <ARow
@@ -85,6 +105,42 @@
       />
     </ACard>
     <ProfileImages class="prof-span" />
+
+    <ADialog
+      :open="emailOpen"
+      title="Change your email address"
+      @close="emailOpen = false"
+    >
+      <p class="prof-copy">
+        We send a link to the new address. Your address changes when you open it, and then you sign in again on every device.
+      </p>
+      <AuthField
+        id="acct-new-email"
+        v-model="draftEmail"
+        label="New email address"
+        type="email"
+        autocomplete="email"
+        :error="emailError"
+        @keydown.enter="saveEmail"
+      />
+      <template #actions>
+        <AButton
+          data-dialog-cancel
+          @click="emailOpen = false"
+        >
+          Cancel
+        </AButton>
+        <AButton
+          variant="primary"
+          write
+          :loading="savingEmail"
+          data-tid="profile-email-send"
+          @click="saveEmail"
+        >
+          Send the link
+        </AButton>
+      </template>
+    </ADialog>
   </div>
 </template>
 
@@ -96,13 +152,14 @@ import { accountsApi, ApiProblem } from '../../services/account-api'
 import { monthYearText } from '../../services/account-models'
 import AButton from '../../ui/AButton.vue'
 import ACard from '../../ui/ACard.vue'
+import ADialog from '../../ui/ADialog.vue'
 import ARow from '../../ui/ARow.vue'
 import { showToast } from '../../ui/toast'
 import { useAccountPage } from './page-state'
 
 export default defineComponent({
   name: 'AccountProfilePage',
-  components: { AButton, ACard, ARow, AuthField, ProfileImages },
+  components: { AButton, ACard, ADialog, ARow, AuthField, ProfileImages },
   setup () {
     const page = useAccountPage()
     const editing = ref(false)
@@ -149,6 +206,59 @@ export default defineComponent({
       }
     }
 
+    const emailOpen = ref(false)
+    const draftEmail = ref('')
+    const emailError = ref('')
+    const savingEmail = ref(false)
+    const cancellingEmail = ref(false)
+    const pendingEmail = computed(() => page.me.value?.email_pending?.address || '')
+
+    function openEmail () {
+      draftEmail.value = ''
+      emailError.value = ''
+      emailOpen.value = true
+    }
+
+    async function saveEmail () {
+      if (savingEmail.value) return
+      const email = draftEmail.value.trim()
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        emailError.value = 'Enter an email address like name@example.com.'
+        return
+      }
+      if (email.toLowerCase() === accountEmail.value.toLowerCase()) {
+        emailError.value = 'That is already your address.'
+        return
+      }
+      savingEmail.value = true
+      emailError.value = ''
+      try {
+        const res = await page.withReauth(reauth => accountsApi.changeEmail(email, reauth), 'Confirm it’s you to change your email address.')
+        if (!res) return
+        emailOpen.value = false
+        await page.refreshMe()
+      } catch (err) {
+        emailError.value = err instanceof ApiProblem && err.status === 429
+          ? 'Too many mails for now. Try again later.'
+          : "We couldn't send the link. Try again in a moment."
+      } finally {
+        savingEmail.value = false
+      }
+    }
+
+    async function cancelEmail () {
+      cancellingEmail.value = true
+      try {
+        await accountsApi.cancelEmailChange()
+        showToast({ kind: 'success', text: 'Your address stays as it is.' })
+        await page.refreshMe()
+      } catch {
+        showToast({ kind: 'error', text: "That didn't work. Try again in a moment." })
+      } finally {
+        cancellingEmail.value = false
+      }
+    }
+
     async function resend () {
       resending.value = true
       try {
@@ -162,6 +272,15 @@ export default defineComponent({
     }
 
     return {
+      emailOpen,
+      draftEmail,
+      emailError,
+      savingEmail,
+      cancellingEmail,
+      pendingEmail,
+      openEmail,
+      saveEmail,
+      cancelEmail,
       editing,
       draftName,
       nameError,
@@ -209,14 +328,8 @@ export default defineComponent({
   gap: 8px;
 }
 
-.prof-link {
-  color: var(--m3d-accent-text);
-  font: 500 13px / 1 var(--m3d-font-sans);
-  text-decoration: none;
-}
-
-.prof-link:hover {
-  text-decoration: underline;
+.prof-copy {
+  margin: 0;
 }
 
 @media (max-width: 1099px) {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { spokenName } from '../printer-name'
+import { distinctName, spokenName } from '../printer-name'
+import { mismatchLine } from '@/services/muon-cloud/identity-check'
 import { noWayHereLine, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
 import { directFailure } from '@/services/muon-cloud/direct-address'
 
@@ -22,5 +23,20 @@ describe('a printer is called by its friendly name', () => {
       expect(line).toContain('Maple')
       expect(line).not.toContain('muon-m1')
     }
+  })
+})
+
+// An old and a new Maple: the lines that tell two printers apart keep the four characters.
+describe('two printers of one name', () => {
+  it('are told apart where one of them answered for the other', () => {
+    expect(mismatchLine('muon-m1-maple-e5ca', 'muon-m1-maple-0b21')).toContain('Maple · 0B21 answered instead of Maple · E5CA.')
+    expect(mismatchLine('Maple · E5CA', 'Maple · E5CA')).toContain('Another printer also called Maple answered')
+    expect(mismatchLine('muon-m1-maple-e5ca', 'muon-m1-newt-0b21')).toContain('Newt answered instead of Maple.')
+  })
+
+  it('keep their characters where one is picked or removed, typed names that end in digits too', () => {
+    expect(distinctName('muon-m1-maple-e5ca')).toBe('Maple · E5CA')
+    expect(distinctName('bambu-0001')).not.toBe(distinctName('bambu-0002'))
+    expect(distinctName('Workshop printer')).toBe('Workshop printer')
   })
 })

@@ -62,7 +62,7 @@ import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/
 import type { RouteProblem } from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import { noPermissionProblem, permissionRefused, PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { printerName } from '@/services/secure-origin'
-import { spokenName } from '@/util/printer-name'
+import { distinctName, spokenName } from '@/util/printer-name'
 
 /**
  * The longest a row stays busy with one open. The slowest open is bounded
@@ -640,7 +640,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (!device) return
         const id = idOf(e)
         if (!(id ? isPrinter(device, id) : expected && device.endpointId && isPrinter(expected, device.endpointId))) {
-          this.notice = `That device isn't ${spokenName(e.name)}. Choose ${spokenName(e.name)} in the Bluetooth list.`
+          this.notice = `That device isn't ${distinctName(e.name)}. Choose ${distinctName(e.name)} in the Bluetooth list.`
           return
         }
         return this.connectOverBluetooth(e, device, false, false)
@@ -655,8 +655,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       case 'pair-bluetooth': return this.pairNearby(e, true)
       case 'link': return this.link(e)
       case 'remove':
-        if (await this.$confirm(`Control forgets ${spokenName(e.name)} in this browser.`, {
-          title: `Remove ${spokenName(e.name)}?`, buttonTrueText: 'Remove', danger: true
+        if (await this.$confirm(`Control forgets ${distinctName(e.name)} in this browser.`, {
+          title: `Remove ${distinctName(e.name)}?`, buttonTrueText: 'Remove', danger: true
         })) return this.remove(e)
         return
       case 'access': return this.openAccess(e)
@@ -780,7 +780,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       const picked = chosen ?? await lookNearby()
       if (!picked?.endpointId) return
       if (!isPrinter(expected, picked.endpointId)) {
-        this.notice = `That device isn't ${spokenName(e.name)}. Choose ${spokenName(e.name)} in the Bluetooth list.`
+        this.notice = `That device isn't ${distinctName(e.name)}. Choose ${distinctName(e.name)} in the Bluetooth list.`
         return
       }
       return this.connectOverBluetooth({ ...e, endpointId: picked.endpointId }, picked, auto, hold)
@@ -794,7 +794,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (!heard) return
       // A device that names no printer (no EndpointId, no advertisement) is not this one either.
       if (!isPrinter(heard, id)) {
-        this.notice = `That device isn't ${spokenName(e.name)}. Choose ${spokenName(e.name)} in the Bluetooth list.`
+        this.notice = `That device isn't ${distinctName(e.name)}. Choose ${distinctName(e.name)} in the Bluetooth list.`
         return
       }
     }

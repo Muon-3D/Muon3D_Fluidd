@@ -49,7 +49,7 @@ export function lnaSupported (): boolean {
  * is hex. A name the printer reports itself (`mdnsHost`) is always preferred over this guess.
  */
 export function mdnsHostFromName (name: string | null | undefined): string | null {
-  const m = /^\s*(?:muon[\s_-]+)?([a-z]+)[\s_·.-]+([0-9a-f]{4})\s*$/i.exec(name ?? '')
+  const m = /^\s*(?:muon[\s_-]+)?(?:m\d+-)?([a-z]+)[\s_·.-]+([0-9a-f]{4})\s*$/i.exec(name ?? '')
   return m ? `muon-${m[1].toLowerCase()}-${m[2].toLowerCase()}.local` : null
 }
 

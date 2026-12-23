@@ -7,13 +7,13 @@ export interface PrinterNameParts {
   suffix: string | null;
 }
 
-// The model in a network name (muon-m1-maple-e5ca) is not part of the printer's name.
-const MUON_NAME = /^muon-(?:m1-)?([a-z0-9][a-z0-9-]*)-([0-9a-f]{4})$/i
+/** `muon-boxwood-367a`, and the Bluetooth name with the model in it, `muon-m1-maple-e5ca` (KAN-12957). */
+const MUON_NAME = /^muon-(?:m\d+-)?([a-z0-9][a-z0-9-]*)-([0-9a-f]{4})$/i
 const SLUG_NAME = /^([a-z][a-z0-9]*(?:-[a-z0-9]+)*)-([0-9a-f]{4})$/
-/** How discovery names a printer it found: "Boxwood · 367A". */
-const SPACED_NAME = /^(.*\S) · ([0-9A-F]{4})$/
+/** How discovery names a printer it found: "Boxwood · 367A", or "Boxwood · 367a" when it was heard over Bluetooth. */
+const SPACED_NAME = /^(.*\S) · ([0-9A-F]{4}|[0-9a-f]{4})$/
 
-function titleWords (words: string): string {
+export function titleWords (words: string): string {
   return words.split('-').filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
 }
 
@@ -26,7 +26,7 @@ function titleWords (words: string): string {
 export function printerNameParts (raw: string): PrinterNameParts {
   const text = raw.trim()
   const spaced = SPACED_NAME.exec(text)
-  if (spaced) return { name: spaced[1], suffix: spaced[2] }
+  if (spaced) return { name: spaced[1], suffix: spaced[2].toUpperCase() }
   const m = MUON_NAME.exec(text) ?? SLUG_NAME.exec(text)
   if (!m) return { name: text, suffix: null }
   return { name: titleWords(m[1]), suffix: m[2].toUpperCase() }
@@ -39,6 +39,15 @@ export function printerNameParts (raw: string): PrinterNameParts {
  */
 export function spokenName (raw: string): string {
   return printerNameParts(raw.trim().replace(/\.local\.?$/i, '')).name || raw
+}
+
+/**
+ * The name with the four characters that tell two printers of one name apart
+ * ("Maple · E5CA"), where a person has to pick between them or remove one.
+ */
+export function distinctName (raw: string): string {
+  const { name, suffix } = printerNameParts(raw.trim().replace(/\.local\.?$/i, ''))
+  return suffix ? `${name} · ${suffix}` : name || raw
 }
 
 /** Keep the tab, heading and printer switch in sync even without a reply. */

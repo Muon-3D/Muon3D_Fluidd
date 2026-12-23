@@ -18,7 +18,7 @@
 
 import { ConnectTiming } from './timing'
 import { bluetoothWhy } from './unavailable'
-import { spokenName } from '@/util/printer-name'
+import { spokenName, titleWords } from '@/util/printer-name'
 
 /** The service every Muon printer advertises (Iroh_BLE `SERVICE_UUID`). */
 export const MUON_BLE_SERVICE = '843ce1e6-c64c-4ac1-b06b-5afd8329b7f9'
@@ -184,14 +184,23 @@ export function decodeAdvert (data: DataView | undefined | null): BleAdvert | nu
 }
 
 /**
- * The printer's advertised name as its screen shows it: `walnut-8987` is
- * "Walnut · 8987". `null` for a name that is not an M1's.
+ * The printer's Bluetooth name as its screen shows it (KAN-12957). muon-link-ble makes it (`settings.rs`):
+ *
+ * - `muon-m1-maple-e5ca`, the whole name, and `walnut-8987` or `muon-walnut-8987` from an older one: "Maple · e5ca";
+ * - `muon-m1-mape5ca`, the same cut to the 15 bytes an advertisement holds (three letters are not a name), and
+ *   `muon-m1-e5ca`, a printer that has none yet: called by its model, "M1 · e5ca";
+ * - `muon-m1-lab-printer`, a name its owner gave: "Lab Printer".
+ *
+ * `null` for a name that is none of these.
  */
 export function displayName (localName: string | null | undefined): string | null {
-  const m = /^(?:muon-)?([a-z]+)-([0-9a-f]{4})$/i.exec(localName ?? '')
-  if (!m) return null
-  const word = m[1].toLowerCase()
-  return `${word[0].toUpperCase()}${word.slice(1)} · ${m[2].toLowerCase()}`
+  const text = (localName ?? '').trim().toLowerCase()
+  const cut = /^muon-(m\d+)-(?:[a-z0-9-]{3})?(?=[a-f]*\d)([0-9a-f]{4})$/.exec(text)
+  if (cut) return `${cut[1].toUpperCase()} · ${cut[2]}`
+  const known = /^(?:muon-)?(?:m\d+-)?([a-z]+)-([0-9a-f]{4})$/.exec(text)
+  if (known) return `${titleWords(known[1])} · ${known[2]}`
+  const given = /^muon-m\d+-([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(text)
+  return given ? titleWords(given[1]) : null
 }
 
 /** Pauses before the 2nd to 4th GATT connect + service lookup when the server drops under it. */
