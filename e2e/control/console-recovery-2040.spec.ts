@@ -46,7 +46,7 @@ const ONLY = 'Only FIRMWARE_RESTART, RESTART, STATUS and M112 work until it rest
 test('after a shutdown mid-print, typing FIRMWARE_RESTART asks once and then sends it', async ({ page, open }) => {
   const printer = await shutDownMidPrint(page, open)
   await type(page, 'FIRMWARE_RESTART')
-  await expect(page.getByText('Restart Klipper?')).toBeVisible()
+  await expect(page.getByText(/Restart Klipper on .+\?/)).toBeVisible()
   await expect(page.getByText(BUSY)).toHaveCount(0)
   await page.getByTestId('confirm-ok').click()
   await expect.poll(() => printer.gcode).toEqual(['FIRMWARE_RESTART'])

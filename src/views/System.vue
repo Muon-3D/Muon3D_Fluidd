@@ -1118,12 +1118,19 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   shutdownAskedAt = 0
+  shutdownAsking = false
 
   /** The nozzle is cool enough for this page; the printer also knows its heat sink, and may want a little longer. */
   async shutdownWhenCool () {
-    if (Date.now() - this.shutdownAskedAt < COOLING_AGAIN_MS) return
+    // The printer may take longer to answer than the time between two asks: one at a time.
+    if (this.shutdownAsking || Date.now() - this.shutdownAskedAt < COOLING_AGAIN_MS) return
     this.shutdownAskedAt = Date.now()
-    await this.shutdownAsked(true)
+    this.shutdownAsking = true
+    try {
+      await this.shutdownAsked(true)
+    } finally {
+      this.shutdownAsking = false
+    }
   }
 
   /** Asks the printer to switch itself off. `waiting`: the row says that it cools, and goes on saying so. */

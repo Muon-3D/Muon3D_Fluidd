@@ -484,3 +484,15 @@ describe('the heat is read again after the yes to Shut down', () => {
     expect(ctx.hostShutdown).not.toHaveBeenCalled()
   })
 })
+
+describe('asking a printer to switch off while it cools', () => {
+  it('sends no second request while the first is unanswered', async () => {
+    const ctx = page()
+    ctx.hotendTemp = 200
+    await ctx.shutDown()
+    ctx.$httpClient.post = vi.fn(() => new Promise(() => {}))
+    ctx.hotendTemp = 24
+    await wait(65_000)
+    expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
+  })
+})

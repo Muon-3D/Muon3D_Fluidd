@@ -48,7 +48,7 @@ test('a chip that restarts Klipper asks first; keeping it running sends nothing,
   const printer = await usePrinter(page, PRESETS.idleHomed())
   await open('/console')
   await page.getByTestId('console-quick-FIRMWARE_RESTART').click()
-  await expect(page.getByText('Restart Klipper?')).toBeVisible()
+  await expect(page.getByText(/Restart Klipper on .+\?/)).toBeVisible()
   await page.getByTestId('confirm-cancel').click()
   await page.waitForTimeout(1000)
   expect(printer.gcode).toEqual([])

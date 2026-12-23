@@ -140,3 +140,16 @@ describe('the top bar', () => {
     expect(phone.attributes('aria-current')).toBe('page')
   })
 })
+
+describe('Save and restart in the top bar', () => {
+  const { computed, methods } = (AppBar as any).options
+  const at = (idle: string) => ({ printerState: 'cancelled', $store: { state: { printer: { printer: { print_stats: { state: 'cancelled' }, idle_timeout: { state: idle } } } } } })
+
+  it('is held back while a script runs, also from the list of pending changes', () => {
+    expect(computed.saveRestartBlocked.get.call(at('Printing'))).toBe(true)
+    expect(computed.saveRestartBlocked.get.call(at('Ready'))).toBe(false)
+    const sendGcode = vi.fn()
+    methods.saveConfigAndRestart.call({ saveRestartBlocked: true, sendGcode }, true)
+    expect(sendGcode).not.toHaveBeenCalled()
+  })
+})
