@@ -8,7 +8,6 @@
  * Stop and E-STOP never animate their press.
  */
 import { test, expect, type Page, type Locator } from '../fixtures'
-import { frameTimes } from './motion'
 
 // A button every Control page view has, which does nothing until clicked
 // (the tests press and slide off, so it is never clicked).
@@ -112,16 +111,86 @@ test.describe('reduced motion', () => {
   })
 })
 
+// Measured in one interleaved window (below); the frame budget is unchanged.
 test('pressing buttons costs no frames: 60 a second where the page runs at 60', async ({ page, open }, info) => {
   await open('/control')
   const button = editLayout(page)
   await expect(button).toBeVisible()
-  // The page's own frame rate first (a headless browser on a busy machine may
-  // run below 60 everywhere), then the same page while pressing.
-  const idle = await frameTimes(page, 1500)
-  const times = frameTimes(page, 2000)
-  for (let i = 0; i < 6; i++) await pressAndRead(page, button, 120)
-  const t = await times
+  // One press before measuring anything: the first hover/press pays the
+  // one-offs (layer creation for the transform, first style and paint of the
+  // hover and active states) that no later press pays again.
+  await pressAndRead(page, button, 120)
+  const box = (await button.boundingBox())!
+
+  // Idle and pressing frames are recorded in ONE window, alternating press
+  // cycles with idle stretches, tagged in the page by the button's own mouse
+  // events. Measuring idle first and pressing after (the old way) compared
+  // two different moments: on a busy machine the pressing window also carried
+  // every driver round-trip (boundingBox, mouse, reads) that the idle window
+  // never made, and with only a few dozen frames in 2 s its p95 was simply
+  // the single worst frame in the window, hiccup included. Interleaved, a
+  // hiccup lands in whichever stretch it falls in, and both stretches are
+  // sampled under the same machine load and the same driver traffic.
+  type FrameTimes = { frames: number; p50: number; p95: number; worst: number }
+  const handle = await button.elementHandle()
+  await handle.evaluate(el => {
+    const w = window as unknown as { __pressFrames?: { gaps: [number, number][]; events: [number, string][] } }
+    const gaps: [number, number][] = []
+    const events: [number, string][] = []
+    let last = 0
+    const tick = (now: number) => {
+      if (last) gaps.push([now, now - last])
+      last = now
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+    for (const type of ['mouseenter', 'pointerdown', 'mouseleave']) {
+      el.addEventListener(type, e => events.push([e.timeStamp, type]))
+    }
+    document.addEventListener('pointerup', e => events.push([e.timeStamp, 'pointerup']))
+    w.__pressFrames = { gaps, events }
+  })
+
+  // A press cycle, then an idle stretch with the mouse parked off the button.
+  // The hold matches pressAndRead's. The idle stretch is made long enough
+  // that, once the 320 ms release counted as pressing is over, the stretch
+  // still yields a comparable number of idle frames: a p95 over far fewer
+  // idle frames than pressing frames would make the idle baseline the noisy
+  // side of the comparison.
+  for (let i = 0; i < 8; i++) {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.waitForTimeout(120)
+    await page.mouse.move(1, 1)
+    await page.mouse.up()
+    await page.waitForTimeout(700)
+  }
+
+  const { gaps, events } = await handle.evaluate(() => (window as unknown as { __pressFrames: { gaps: [number, number][]; events: [number, string][] } }).__pressFrames)
+  // A press stretch runs from the mouse reaching the button until the
+  // 320 ms release after letting go (mouseleave when slid off, else the up).
+  const stretches: [number, number][] = []
+  let start: number | null = null
+  for (const [t, type] of events) {
+    if (start === null && (type === 'mouseenter' || type === 'pointerdown')) start = t
+    else if (start !== null && (type === 'mouseleave' || type === 'pointerup')) {
+      stretches.push([start, t + 320])
+      start = null
+    }
+  }
+  const summarise = (values: number[]): FrameTimes => {
+    const sorted = [...values].sort((a, b) => a - b)
+    const at = (q: number) => +(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0).toFixed(1)
+    return { frames: sorted.length, p50: at(0.5), p95: at(0.95), worst: at(1) }
+  }
+  const pressingGaps: number[] = []
+  const idleGaps: number[] = []
+  for (const [end, gap] of gaps) {
+    const held = stretches.some(([from, to]) => from < end && to > end - gap)
+    ;(held ? pressingGaps : idleGaps).push(gap)
+  }
+  const idle = summarise(idleGaps)
+  const t = summarise(pressingGaps)
   const result = { idle, pressing: t }
   info.annotations.push({ type: 'frame-times', description: JSON.stringify(result) })
   console.log(`[frame-times] press ${info.project.name}: ${JSON.stringify(result)}`)
