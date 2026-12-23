@@ -10,6 +10,7 @@ import { idle, lna, lanAsks } from '../fakes/lna'
 import { ROUTE_PRINTER, routeCounts, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
+import { pressStop } from './stop-press'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
 
@@ -101,7 +102,7 @@ const BY_ADDRESS = 'Connected on your network, without encryption'
 
 /** The stop is pressed on the plain route, and the page says the printer took it. */
 async function stops (page: Page) {
-  await page.getByRole('button', { name: 'Emergency Stop' }).click()
+  await pressStop(page)
   await expect(page.getByTestId('stop-notice')).toContainText('Stopped')
 }
 

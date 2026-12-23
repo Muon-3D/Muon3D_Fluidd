@@ -4,28 +4,26 @@
     class="nearby-stop"
     data-tid="nearby-stop"
   >
-    <button
-      type="button"
-      class="cbtn cbtn--danger"
+    <stop-menu
+      :name-of="printerName"
       data-tid="nearby-stop-button"
-      @click="stop"
-    >
-      Emergency stop
-    </button>
+      @stop="stop"
+    />
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { nearbyStopOffered } from '@/services/recovery/nearby-stop'
+import StopMenu from '@/components/layout/StopMenu.vue'
 import { emergencyStop, stopName } from '@/services/control/emergency-stop'
 
 /**
- * The emergency stop beside "You don't have access to this printer" (KAN-12442). Shown only when the printer says a
+ * The emergency stop, in a three-dot menu (KAN-13126), beside "You don't have access to this printer" (KAN-12442). Shown only when the printer says a
  * nearby stop is on offer to someone with no access; hidden while that is unknown and on any failure. What became of the
  * stop is in the notice every stop has (StopNotice), and each press is sent at once.
  */
-@Component({})
+@Component({ components: { StopMenu } })
 export default class NearbyStop extends Vue {
   @Prop({ type: String, required: true }) readonly apiUrl!: string
 
@@ -46,9 +44,13 @@ export default class NearbyStop extends Vue {
     this.asked++
   }
 
+  printerName (): string {
+    return stopName(this.$store.getters?.['config/getDisplayName'] as string | undefined)
+  }
+
   stop () {
     // Not the printer Control has open: this one refused it, so no connection or sign-in of the page's is used.
-    const name = stopName(this.$store.getters?.['config/getDisplayName'] as string | undefined)
+    const name = this.printerName()
     return emergencyStop(this, { id: this.printerId, apiUrl: this.apiUrl, name, store: null })
   }
 }
@@ -61,6 +63,4 @@ export default class NearbyStop extends Vue {
     align-items: center;
     gap: 8px;
   }
-
-  .nearby-stop .cbtn { min-width: 44px; min-height: 44px; }
 </style>

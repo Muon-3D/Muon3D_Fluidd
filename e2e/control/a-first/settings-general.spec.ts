@@ -8,6 +8,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, PRINTER } from '../../fixtures'
 import { usePrinter, useDatabase, PRESETS } from '../printer'
+import { pressStop, stopMenu } from '../stop-press'
 
 const PERSONAL = 'uiSettings.personal.anonymous'
 /** The mock's /server/muon/identity, with a serial as a printer that reports one would. */
@@ -59,7 +60,7 @@ test('E-STOP stops at once, and no setting makes it ask (Jack, 21 December)', as
   const { printer } = await setUp(page)
   await open('/settings#general')
   await expect(general(page).getByRole('switch', { name: 'Emergency stop', exact: true })).toHaveCount(0)
-  await page.getByTestId('estop').first().click()
+  await pressStop(page)
   await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
   await expect(page.getByTestId('confirm').filter({ visible: true })).toHaveCount(0)
 })
@@ -234,6 +235,6 @@ test.describe('on a phone', () => {
     const box = await layout.boundingBox()
     expect(box!.width).toBeGreaterThan(390 - 48)
     await expect(layout.getByTestId('layout-reset-overview')).toBeVisible()
-    await expect(page.getByTestId('estop').first()).toBeVisible()
+    await expect(stopMenu(page)).toBeVisible()
   })
 })

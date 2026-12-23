@@ -6,6 +6,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { overlay, PRESETS, usePrinter } from './printer'
+import { stopEntry, stopMenu } from './stop-press'
 
 /** Whether a press at the middle of `target` lands on it. */
 async function onTop (target: Locator): Promise<boolean> {
@@ -15,11 +16,17 @@ async function onTop (target: Locator): Promise<boolean> {
   })
 }
 
+/** The menu's button and then its entry are each what a press at their middle lands on. */
+async function pressOnTop (page: Page) {
+  for (const stop of [stopMenu(page), stopEntry(page)]) {
+    await expect.poll(() => onTop(stop)).toBe(true)
+    const box = (await stop.boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  }
+}
+
 async function pressStop (page: Page, calls: Array<{ method: string }>) {
-  const stop = page.getByTestId('estop')
-  await expect.poll(() => onTop(stop)).toBe(true)
-  const box = (await stop.boundingBox())!
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await pressOnTop(page)
   const confirm = page.getByTestId('confirm-ok')
   await expect.poll(async () => calls.some(c => c.method === 'printer.emergency_stop') || await confirm.isVisible()).toBe(true)
 }
@@ -76,7 +83,7 @@ test('with "Ask before an emergency stop" on, STOP under a hand-made panel sends
   })
   await page.getByTestId('presets-more').click()
   await expect(page.getByTestId('presets-popup')).toBeVisible()
-  await page.getByTestId('estop').click()
+  await pressOnTop(page)
   await expect.poll(() => printer.calls.some(c => c.method === 'printer.emergency_stop')).toBe(true)
   await expect(page.getByTestId('confirm-ok')).toHaveCount(0)
 })
@@ -92,7 +99,7 @@ for (const [name, openers, dialog, close] of [
     test('on a page without STOP, its title and close button are above the top bar', async ({ page }, info) => {
       await page.goto('/')
       await ready(page)
-      await expect(page.getByTestId('estop')).toHaveCount(0)
+      await expect(page.getByTestId('estop-menu')).toHaveCount(0)
       for (const opener of openers) await page.getByTestId(opener).first().click()
       const shown = page.getByTestId(dialog)
       await expect(shown).toBeVisible()

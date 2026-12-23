@@ -7,6 +7,7 @@ import { test, expect, ready } from '../fixtures'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
+import { pressStop, stopMenu } from './stop-press'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -37,7 +38,7 @@ async function moved (page: Page, open: (path: string) => Promise<void>, answers
     return route.fulfill({ json: { result: 'ok' }, headers: CORS })
   })
   await open('/wifi')
-  await expect(page.getByTestId('estop')).toBeEnabled()
+  await expect(stopMenu(page)).toBeEnabled()
   // Which printer it is, as Control has learned it.
   await expect.poll(() => page.evaluate(async () => {
     const { stopRoutes } = await import(/* @vite-ignore */ ['', 'src', 'services', 'control', 'stop-ways.ts'].join('/'))
@@ -51,14 +52,14 @@ async function moved (page: Page, open: (path: string) => Promise<void>, answers
 
 test('the page\'s own address is dead: the stop reaches the printer at the one listed now', async ({ page, open }) => {
   const sent = await moved(page, open, ID)
-  await page.getByTestId('estop').click()
+  await pressStop(page)
   await expect(notice(page)).toContainText('Stopped')
   expect(sent.length).toBeGreaterThan(0)
 })
 
 test('another printer at the listed address is never sent the stop', async ({ page, open }) => {
   const sent = await moved(page, open, 'e5'.repeat(32))
-  await page.getByTestId('estop').click()
+  await pressStop(page)
   await expect(notice(page)).toContainText('NOT confirmed', { timeout: 5000 })
   await expect(notice(page)).toContainText('will not be sent later', { timeout: 10_000 })
   expect(sent).toEqual([])

@@ -2,6 +2,7 @@ import { expect, test } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { CONSOLE } from '../fakes/console'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
+import { stopMenu } from './stop-press'
 
 test.use({ signedIn: true, serviceWorkers: 'block' })
 
@@ -11,8 +12,12 @@ test('a refused route offers one viewer request and leaves emergency stop usable
   account.printers[0].role = 'viewer'
   await page.addInitScript(({ port, id, name }) => {
     localStorage.setItem('appInstances', JSON.stringify([{
-      active: true, name, endpointId: id, mdnsHost: 'muon-boxwood-367a.local',
-      apiUrl: `http://localhost:${port}`, socketUrl: `ws://localhost:${port}/websocket`
+      active: true,
+      name,
+      endpointId: id,
+      mdnsHost: 'muon-boxwood-367a.local',
+      apiUrl: `http://localhost:${port}`,
+      socketUrl: `ws://localhost:${port}/websocket`
     }]))
   }, { port: MOCK_PORT, ...ROUTE_PRINTER })
   const printer = `${CONSOLE}/v1/printers/${ROUTE_PRINTER.id}`
@@ -35,7 +40,7 @@ test('a refused route offers one viewer request and leaves emergency stop usable
   })
 
   await open('/connection')
-  const stop = page.getByTestId('estop').filter({ visible: true }).first()
+  const stop = stopMenu(page)
   await expect(stop).toBeEnabled()
   await page.route(`${printer}/access`, route => route.request().method() === 'OPTIONS'
     ? route.fulfill({ status: 204, headers })

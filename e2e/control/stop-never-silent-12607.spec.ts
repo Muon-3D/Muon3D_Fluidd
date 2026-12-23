@@ -7,6 +7,7 @@ import { test, expect, ready } from '../fixtures'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT } from '../ports'
 import { usePrinter, PRESETS, type PrinterHandle } from './printer'
+import { pressStop, stopMenu } from './stop-press'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -38,7 +39,6 @@ async function openStored (page: Page, open: (path: string) => Promise<void>): P
   return printer
 }
 
-const stopButton = (page: Page) => page.locator('[data-tid="estop"]:visible').first()
 const notice = (page: Page) => page.getByTestId('stop-notice')
 
 test('the socket is cut: one press stops the printer over HTTP, with no question', async ({ page, open }) => {
@@ -47,7 +47,7 @@ test('the socket is cut: one press stops the printer over HTTP, with no question
   await printer.offline()
   await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
 
-  await stopButton(page).click()
+  await pressStop(page)
   await expect.poll(() => stops.length, { timeout: 4000 }).toBeGreaterThan(0)
   await expect(notice(page)).toContainText('Stopped')
   expect(printer.called('printer.emergency_stop')).toHaveLength(0)
@@ -62,7 +62,7 @@ test('nothing answers: Control says the stop is not confirmed, and Try again wor
   await printer.offline()
   await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
 
-  await stopButton(page).click()
+  await pressStop(page)
   // It was sent towards the printer and nothing came back: nobody can say it did not arrive.
   await expect(notice(page)).toContainText('NOT confirmed', { timeout: 4000 })
   await expect(notice(page)).toHaveAttribute('role', 'alert')
@@ -88,8 +88,8 @@ test('the button and the key still stop the printer while Control is reconnectin
   const stops = await httpStop(page, taken)
   await printer.offline()
   await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
-  await expect(stopButton(page)).toBeEnabled()
-  await stopButton(page).click()
+  await expect(stopMenu(page)).toBeEnabled()
+  await pressStop(page)
   await expect.poll(() => stops.length).toBeGreaterThan(0)
   await expect(notice(page)).toContainText('Stopped')
   if (isMobile) return
@@ -102,7 +102,7 @@ test('a socket that took the stop and went quiet is not trusted: the stop goes o
   const printer = await openStored(page, open)
   const stops = await httpStop(page, taken)
   printer.state.dropOn['printer.emergency_stop'] = true
-  await stopButton(page).click()
+  await pressStop(page)
   await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
   await expect.poll(() => stops.length).toBeGreaterThan(0)
   await expect(notice(page)).toContainText('Stopped')
@@ -140,7 +140,7 @@ test.describe('two printers: only the one it was pressed for', () => {
     const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     printer.state.answers['printer.emergency_stop'] = 'ok'
     await open('/')
-    await expect(stopButton(page)).toBeEnabled()
+    await expect(stopMenu(page)).toBeEnabled()
     expect(await page.evaluate(async () => {
       const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
       const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
@@ -155,7 +155,7 @@ test.describe('two printers: only the one it was pressed for', () => {
     // Boxwood takes the stop and says nothing, over the socket and over HTTP, so every other way is tried.
     printer.state.dropOn['printer.emergency_stop'] = true
     const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))
-    await stopButton(page).click()
+    await pressStop(page)
     await expect.poll(() => stops.length).toBeGreaterThan(0)
     await expect(notice(page)).toContainText('NOT confirmed: Boxwood has not answered the stop', { timeout: 5000 })
     await expect(notice(page)).toContainText('will not be sent later', { timeout: 10_000 })
@@ -169,7 +169,7 @@ test.describe('two printers: only the one it was pressed for', () => {
       const identity = { name: 'Walnut', display: 'Walnut', derived_name: 'walnut', suffix: 'aaaa', endpoint_id: 'c0de'.repeat(16) }
       return route.fulfill({ json: { ...identity, result: identity }, headers: CORS })
     })
-    await stopButton(page).click()
+    await pressStop(page)
     await expect(notice(page)).toContainText('NOT stopped: the stop reached a different printer, not Boxwood', { timeout: 5000 })
     await expect(notice(page)).toContainText("Walnut is at Boxwood's address now")
     await expect(notice(page)).toHaveAttribute('role', 'alert')

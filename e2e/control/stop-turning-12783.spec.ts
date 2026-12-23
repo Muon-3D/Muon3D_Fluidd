@@ -4,6 +4,7 @@
  */
 import { expect, test } from '../fixtures'
 import { PRESETS, usePrinter } from './printer'
+import { stopEntry } from './stop-press'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -32,7 +33,7 @@ for (const crowded of [false, true]) {
         await page.setViewportSize({ width, height })
         const at = `${path} at ${width}x${height}`
         const stop = () => page.evaluate(() => {
-          const button = document.querySelector('[data-tid=estop]') as HTMLElement
+          const button = document.querySelector('[data-tid=estop-menu]') as HTMLElement
           const seen = window.visualViewport!
           const box = button.getBoundingClientRect()
           const y = box.y + box.height / 2
@@ -52,6 +53,7 @@ for (const crowded of [false, true]) {
         const before = sent()
         const { x, y } = await stop()
         await page.touchscreen.tap(x, y)
+        await stopEntry(page).tap()
         await expect.poll(sent, { message: `one press sends on ${at}`, timeout: 3000 }).toBeGreaterThan(before)
       }
     }
