@@ -205,7 +205,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     let carrier: unknown = null
     let carriedAt = 0
     let carrierDone = false
-    /** The socket that goes over Muon3D's shared connection, not to a local address, is what said it stopped. */
+    /** The socket that goes over the cloud's shared connection, not to a local address, is what said it stopped. */
     let socketStopped = false
     /** The socket the stop went on is Muon3D's. */
     let carrierManaged = false
@@ -223,7 +223,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       for (const timer of timers) clearTimeout(timer)
       // A stop still queued on a way that went quiet must not land later, after a restart: the reason takes the connection
       // it is queued on down with it, and a socket that has said nothing since it took the stop is let go of.
-      // Confirmed over Muon3D's socket, the other copy on that connection is only spare: an ordinary reason leaves the
+      // Confirmed over the cloud's socket, the other copy on that connection is only spare: an ordinary reason leaves the
       // connection Control watches the printer on up (KAN-9748).
       const expire = () => abort.abort(socketStopped ? new DOMException('The stop is confirmed.', 'AbortError') : new RequestExpired())
       const letGo = () => {

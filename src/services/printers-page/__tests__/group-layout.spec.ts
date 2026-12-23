@@ -22,10 +22,10 @@ describe('printer group rows', () => {
     expect(layout([3, 2])).toEqual([[{ id: '0', width: 1 }], [{ id: '1', width: 1 }]])
   })
 
-  it('never puts a later group above an earlier one, so Tab goes the way the eye does', () => {
+  it('puts a later group in the first row with room for it', () => {
     expect(layout([3, 2, 1])).toEqual([
-      [{ id: '0', width: 1 }],
-      [{ id: '1', width: 0.5 }, { id: '2', width: 0.5 }]
+      [{ id: '0', width: 0.75 }, { id: '2', width: 0.25 }],
+      [{ id: '1', width: 1 }]
     ])
   })
 
@@ -39,9 +39,8 @@ describe('printer group rows', () => {
 
   it('keeps an oversized group together on its own row', () => {
     expect(layout([2, 8, 2])).toEqual([
-      [{ id: '0', width: 1 }],
-      [{ id: '1', width: 1 }],
-      [{ id: '2', width: 1 }]
+      [{ id: '0', width: 0.5 }, { id: '2', width: 0.5 }],
+      [{ id: '1', width: 1 }]
     ])
   })
 
@@ -52,5 +51,16 @@ describe('printer group rows', () => {
 
   it('falls back to one column before the grid is measured', () => {
     expect(layout([1, 1], 0)).toHaveLength(2)
+  })
+
+  it('never puts a placeholder before a printer, even where an earlier row has room', () => {
+    const rows = layoutGroups([{ id: 'a', count: 2 }, { id: 'b', count: 4 }, { id: 'hint', count: 1, last: true }], 4)
+    expect(rows.map(row => row.map(g => g.id))).toEqual([['a'], ['b'], ['hint']])
+  })
+
+  it('puts a placeholder next to a lone printer, not across the row from it', () => {
+    expect(layout([1], 5)).toEqual([[{ id: '0', width: 1 }]])
+    expect(layoutGroups([{ id: 'a', count: 1 }, { id: 'hint', count: 1, last: true }], 5))
+      .toEqual([[{ id: 'a', width: 0.2 }, { id: 'hint', width: 0.8 }]])
   })
 })

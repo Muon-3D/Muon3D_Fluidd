@@ -133,7 +133,7 @@ describe('a held route survives a reload of the tab (#370 review)', () => {
     expect(reloaded.routeMode('someone-else')).toBe('auto')
   })
 
-  it('counts a kept "through Muon3D" choice as the cloud route when no mode was recorded', async () => {
+  it('counts a kept "over the cloud" choice as the cloud route when no mode was recorded', async () => {
     sessionStorage.clear()
     vi.resetModules()
     const hosted = await import('@/services/secure-origin/hosted')

@@ -82,6 +82,6 @@ test('when the relay answers anyway, it says the session is not on Bluetooth and
   await expect(banner(page)).toContainText('not over Bluetooth', { timeout: 30_000 })
   await expect(banner(page)).toContainText('Connect over Bluetooth again to retry')
   // Fallen back: the relay really carries it, and the label says so.
-  expect(await label(page)).toBe('Through Muon3D, Bluetooth not answering')
+  expect(await label(page)).toBe('Over the cloud, Bluetooth not answering')
   if (!isMobile) await expect(page.getByText('Via Bluetooth', { exact: true })).toHaveCount(0)
 })

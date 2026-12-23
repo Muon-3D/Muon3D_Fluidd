@@ -325,7 +325,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
   // A reset leaves the API "connected" and the user signed out, which every
   // view reads as "the printer answered and wants its login". Until the
-  // printer says so with a 401, Fluidd doesn't ask: over Muon3D the first
+  // printer says so with a 401, Fluidd doesn't ask: over the cloud the first
   // answer takes seconds, and the login page came up for a printer that has
   // none, then posted the password to an address muon-link always refuses
   // (14 Oct 2026). A 401 below, or later from any request, signs out again.

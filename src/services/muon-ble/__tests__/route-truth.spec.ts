@@ -76,7 +76,7 @@ describe('the real route is the link that is up, not the click (KAN-1396)', () =
       expect(bluetoothCarrying(EID)).toBe(false)
       expect(bluetoothFellBack(EID)).toBe(NOT_ON_BLUETOOTH_REASON)
       // The relay really is carrying (KAN-7832, D-080: the held choice is not the carrier): Muon3D, and the cloud icon.
-      expect(remoteRouteLabel(EID)).toBe('Through Muon3D, Bluetooth not answering')
+      expect(remoteRouteLabel(EID)).toBe('Over the cloud, Bluetooth not answering')
       expect(remoteRouteIcon(EID)).toBe('cloud')
       expect(remoteRouteKind(EID)).toBe('cloud')
       // The printer then speaks over the radio: it is on Bluetooth after all, and the note goes.
@@ -140,7 +140,7 @@ describe('Bluetooth, when chosen, is pinned (D-080)', () => {
 })
 
 describe('one label for the route, from the link that is up (KAN-1566)', () => {
-  it('says Bluetooth not connected until the Bluetooth link is up, then Through Muon3D while the printer is silent on it, then Via Bluetooth, then not connected again once hung up (KAN-1566, KAN-7832)', async () => {
+  it('says Bluetooth not connected until the Bluetooth link is up, then Over the cloud while the printer is silent on it, then Via Bluetooth, then not connected again once hung up (KAN-1566, KAN-7832)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const printer = fakePrinter()
@@ -409,7 +409,7 @@ describe('the chosen route is the only route, and a drop is said, not hidden (KA
       expect(bluetoothDropped(EID)).toBeNull()
       expect(link!.isOpen()).toBe(true)
       expect(bluetoothFellBack(EID)).toBe(NOT_ON_BLUETOOTH_REASON)
-      expect(remoteRouteLabel(EID)).toBe('Through Muon3D, Bluetooth not answering')
+      expect(remoteRouteLabel(EID)).toBe('Over the cloud, Bluetooth not answering')
     } finally {
       vi.useRealTimers()
     }

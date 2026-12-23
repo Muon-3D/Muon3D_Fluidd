@@ -99,7 +99,7 @@ const labels = (page: Page): Promise<RouteLabel[]> => page.evaluate(() => (windo
 function parseLabel (label: { at: number, text: string }) {
   const route = /via Bluetooth/i.test(label.text)
     ? 'ble'
-    : /through Muon3D/i.test(label.text)
+    : /over the cloud/i.test(label.text)
       ? 'cloud'
       : /connected locally|^On this network$|^Ready · On this network$/i.test(label.text) ? 'lan' : null
   return { ...label, status: label.text.split(' · ')[0], route }
@@ -177,13 +177,13 @@ test('Auto on Muon3D offers every explicit route, including its current transpor
   await expect(item(page, 'Connect locally')).toBeVisible()
   await expect(item(page, 'Connect locally')).toHaveAttribute('aria-disabled', 'true')
   await expect(item(page, 'Connect locally')).toContainText('Not found on this network')
-  await expect(item(page, 'Connect through Muon3D')).toBeVisible()
+  await expect(item(page, 'Connect over the cloud')).toBeVisible()
   await expect(item(page, 'Connect over Bluetooth')).toBeVisible()
-  await item(page, 'Connect through Muon3D').click()
+  await item(page, 'Connect over the cloud').click()
   await expect.poll(() => where(page)).toMatchObject({ mode: 'cloud', socketOpen: true })
   await printers(page)
   await menu(page)
-  await expect(item(page, 'Connect through Muon3D')).toHaveCount(0)
+  await expect(item(page, 'Connect over the cloud')).toHaveCount(0)
   await expect(item(page, 'Connect locally')).toBeVisible()
 })
 
@@ -253,7 +253,7 @@ test('explicit Bluetooth stays Bluetooth through ten relay and LAN flaps', async
 
 test('explicit cloud surfaces a drop and never takes LAN or Bluetooth through ten flaps', async ({ page, account }) => {
   await openAuto(page)
-  await choose(page, 'Connect through Muon3D')
+  await choose(page, 'Connect over the cloud')
   await expect.poll(() => where(page)).toMatchObject({ mode: 'cloud' })
   account.printers[0].online = false
   await cloud(page, false)
@@ -311,7 +311,7 @@ test('a held LAN that dies says "Local network isn\'t reachable" and Connect via
   await expect(page.getByTestId('route-lost-title')).toHaveCount(0)
 })
 
-test('a held LAN that dies: Use Auto hands it back and Auto connects through Muon3D', async ({ page }) => {
+test('a held LAN that dies: Use Auto hands it back and Auto connects over the cloud', async ({ page }) => {
   await loseHeldLan(page)
   await page.getByTestId('route-lost-auto').click()
   await expect.poll(() => where(page), { timeout: 60_000 }).toMatchObject({ activeCloud: ROUTE_PRINTER.id, socketOpen: true, mode: 'auto' })

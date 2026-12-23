@@ -74,7 +74,7 @@ describe('what the printer says is loaded', () => {
     expect(loadedRecord({ muon_filament: 'junk', muon_material: '"ABS"' })).toEqual({ name: 'ABS', colour: null })
   })
 
-  it('is part of a status read through Muon3D as well', () => {
+  it('is part of a status read over the cloud as well', () => {
     expect(statusFrom(WALNUT).material).toEqual({ name: 'PETG', colour: '#2F63C6' })
     expect(statusFrom({ webhooks: { state: 'shutdown' } }).state).toBe('klipper shutdown')
   })

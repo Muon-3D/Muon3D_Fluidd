@@ -82,7 +82,7 @@ test('signing out closes account 1\'s open cloud printer and account 2 never reo
   await ready(page)
   await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: 'Options for Alice only', exact: true }).click()
-  await page.locator('.v-list-item').getByText('Connect through Muon3D', { exact: true }).click()
+  await page.locator('.v-list-item').getByText('Connect over the cloud', { exact: true }).click()
   await expect.poll(async () => (await routeCounts(page)).routes.at(-1)).toBe('cloud')
   await expect(page).toHaveURL(/\/alice-only$/)
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()

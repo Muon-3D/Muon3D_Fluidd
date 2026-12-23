@@ -67,8 +67,8 @@ import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 
 type RouteButton = ReturnType<typeof routeButtonsOf>[number]
 
-const WORDS: Record<Route, string> = { lan: 'locally', cloud: 'over Muon3D', ble: 'over Bluetooth' }
-const SWITCH: Record<Route, string> = { lan: 'Switching to local…', cloud: 'Switching to Muon3D…', ble: 'Switching to Bluetooth…' }
+const WORDS: Record<Route, string> = { lan: 'locally', cloud: 'over the cloud', ble: 'over Bluetooth' }
+const SWITCH: Record<Route, string> = { lan: 'Switching to local…', cloud: 'Switching to the cloud…', ble: 'Switching to Bluetooth…' }
 
 // Kept outside the component: a route change can reload the printer's page and mount this again.
 const shared = Vue.observable({ switchingTo: null as Route | null, failed: null as string | null })

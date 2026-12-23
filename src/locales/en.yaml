@@ -702,7 +702,7 @@ app:
         title: Confirm Disconnect
         message: If you disconnect now, the web UI may lose connection. Continue?
         ble_message: Bluetooth stays connected. The printer leaves its Wi-Fi network, so any connection over Wi-Fi drops. Continue?
-        cloud_message: This page reaches the printer through Muon3D, which runs over its Wi-Fi. If you disconnect now, this connection drops until you reconnect it. Continue?
+        cloud_message: This page reaches the printer over the cloud, through the printer's Wi-Fi. If you disconnect now, this connection drops until you reconnect it. Continue?
       warning:
         title: 'Warning: Modify Network'
         message: >-
@@ -716,8 +716,8 @@ app:
           Bluetooth stays connected while the printer changes network. Any
           connection to it over Wi-Fi or the hotspot may drop for a moment.
         cloud_message: >-
-          You are reaching this printer through Muon3D, which runs over its
-          Wi-Fi. Changing the network drops this connection until the printer
+          You are reaching this printer over the cloud, through the
+          printer's Wi-Fi. Changing the network drops this connection until the printer
           is back online. Connect over Bluetooth first to stay connected.
     msg:
       busy: The printer is busy with other Wi-Fi work. Try again in a moment.

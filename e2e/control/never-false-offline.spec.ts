@@ -178,7 +178,7 @@ test.describe('account printers', () => {
       await open(page)
       if (route === 'LAN') await lanFound(page)
       await lookNearby(page)
-      await (await menu(page)).getByText(route === 'LAN' ? 'Connect locally' : 'Connect through Muon3D', { exact: true }).click()
+      await (await menu(page)).getByText(route === 'LAN' ? 'Connect locally' : 'Connect over the cloud', { exact: true }).click()
       await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()
       const approval = page.getByTestId('approval-outcome')
       if (await approval.isVisible()) {

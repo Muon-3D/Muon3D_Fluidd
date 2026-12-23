@@ -36,7 +36,7 @@ export default class LostConnectionBanner extends Vue {
   @Prop({ type: String, default: null }) readonly then!: ConnRoute | null
 
   get text (): string {
-    return `Lost connection · reconnecting over ${ROUTE_LABEL[this.route]}…`
+    return `Lost connection · reconnecting over ${this.route === 'cloud' ? 'the cloud' : ROUTE_LABEL[this.route]}…`
   }
 
   get seconds (): number {
