@@ -4,6 +4,7 @@ import HeaderStop from '../HeaderStop.vue'
 import StopMenu from '../StopMenu.vue'
 import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
 import AppBar from '../AppBar.vue'
+import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
 import barSource from '../AppBar.vue?raw'
 
 vi.mock('@/services/flags', () => ({
@@ -108,8 +109,11 @@ describe('the top bar', () => {
   })
 
   it.each([true, false])('puts the stop right after the bell (phone %s)', phone => {
-    const html = bar({ phone: () => phone }).html()
-    expect(html).toMatch(/<noticesbell-stub[^>]*><\/noticesbell-stub>\s*<\/div>\s*<headerstop-stub/)
+    const w = bar({ phone: () => phone })
+    // By the elements themselves, not by how a stand-in is written out.
+    const actions = w.find('.app-header__actions').element
+    expect(actions.lastElementChild).toBe(w.findComponent(NoticesBell).element)
+    expect(actions.nextElementSibling).toBe(w.findComponent(HeaderStop).element)
   })
 
   it.each([true, false])('shows the stop to everyone with access, whatever the role or route (phone %s)', phone => {
