@@ -1,10 +1,12 @@
 <template>
   <span class="stop-menu">
+    <!-- Above the panels, the dialogs and the notice of the last stop (10000): nothing lies over the entry. -->
     <v-menu
+      v-model="open"
       left
       offset-y
-      z-index="3010"
-      @input="open = $event"
+      z-index="10001"
+      :close-on-content-click="false"
     >
       <template #activator="{ on, attrs }">
         <button
@@ -30,7 +32,7 @@
         <v-list-item
           class="stop-menu__stop"
           data-tid="estop"
-          @click="$emit('stop')"
+          @click="press"
         >
           <v-list-item-icon class="mr-3">
             <frame-icon
@@ -64,6 +66,12 @@ export default class StopMenu extends Vue {
   @Prop({ type: Function, default: () => '' }) readonly nameOf!: () => string
 
   open = false
+
+  /** The menu closes only as the stop goes: no press beside the entry closes it with nothing sent. */
+  press () {
+    this.open = false
+    this.$emit('stop')
+  }
 
   /** Read while the menu is open, so that it names the printer a press goes to now. */
   get words (): string {

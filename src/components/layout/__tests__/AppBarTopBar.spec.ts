@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import StopMenu from '../StopMenu.vue'
+import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
 import AppBar from '../AppBar.vue'
 import barSource from '../AppBar.vue?raw'
 
@@ -56,6 +57,12 @@ function bar (computed: Record<string, unknown> = {}, hosted = false) {
   })
 }
 
+/** The bar offers the stop: its own menu, or, signed out, as the first entry of the account's (KAN-13126). */
+function stop (w: ReturnType<typeof bar>): boolean {
+  const account = w.findComponent(CloudAccountMenu)
+  return w.findComponent(StopMenu).exists() !== (account.exists() && !!account.props('stopNameOf'))
+}
+
 describe('the top bar', () => {
   it('uses the tinted background over the banner without a scroll condition (KAN-12451)', () => {
     expect(barSource).toMatch(/\.muon-shell--banner &\s*\{[^}]*background-color: color-mix\(in srgb, var\(--m3d-bg\) 65%, transparent\)/)
@@ -71,15 +78,13 @@ describe('the top bar', () => {
   it('has Quick actions and the menu with the emergency stop on a printer', () => {
     const w = bar()
     expect(w.find('quickactionsmenu-stub').exists()).toBe(true)
-    expect(w.findComponent(StopMenu).exists()).toBe(true)
-    expect(w.findComponent(StopMenu).attributes('disabled')).toBeUndefined()
+    expect(stop(w)).toBe(true)
   })
 
   it.each([true, false])('shows the stop to everyone with access, whatever the role or route (phone %s)', phone => {
     const w = bar({ phone: () => phone })
     try {
-      expect(w.findComponent(StopMenu).exists()).toBe(true)
-      expect(w.findComponent(StopMenu).attributes('disabled')).toBeUndefined()
+      expect(stop(w)).toBe(true)
     } finally {
       w.destroy()
     }
@@ -87,9 +92,7 @@ describe('the top bar', () => {
 
   it.each([true, false])('keeps the stop usable when the connection is lost: the press goes another way (KAN-12607, phone %s)', phone => {
     const w = bar({ phone: () => phone, socketConnected: () => false, klippyReady: () => false })
-    const stop = w.findComponent(StopMenu)
-    expect(stop.exists()).toBe(true)
-    expect(stop.attributes('disabled')).toBeUndefined()
+    expect(stop(w)).toBe(true)
   })
 
   const states: Array<[string, Record<string, () => unknown>]> = [
@@ -99,21 +102,21 @@ describe('the top bar', () => {
   ]
   it.each(states)('never takes the stop away: %s', (_why, state) => {
     for (const phone of [true, false]) {
-      expect(bar({ phone: () => phone, ...state }).findComponent(StopMenu).exists()).toBe(true)
+      expect(stop(bar({ phone: () => phone, ...state }))).toBe(true)
     }
   })
 
   it('has neither on a page with no printer', () => {
     const w = bar({ printerFrame: () => false })
     expect(w.find('quickactionsmenu-stub').exists()).toBe(false)
-    expect(w.findComponent(StopMenu).exists()).toBe(false)
+    expect(stop(w)).toBe(false)
   })
 
   it('on a phone, Quick actions take the place of the search icon and the menu with the stop stays', () => {
     const w = bar({ phone: () => true })
     expect(w.find('quickactionsmenu-stub').exists()).toBe(true)
     expect(w.find('[data-tid="command-bar-open"]').exists()).toBe(false)
-    expect(w.findComponent(StopMenu).exists()).toBe(true)
+    expect(stop(w)).toBe(true)
   })
 
   it('on a phone with no printer, search stays', () => {

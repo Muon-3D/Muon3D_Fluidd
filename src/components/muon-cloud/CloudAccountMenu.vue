@@ -339,7 +339,7 @@
     <v-menu
       v-if="!account && !printerUser"
       v-model="menu"
-      :z-index="stopNameOf ? 3010 : undefined"
+      :z-index="stopNameOf ? 10001 : undefined"
       bottom
       left
       offset-y
@@ -360,6 +360,7 @@
           v-bind="attrs"
           v-on="on"
           @mousedown.prevent
+          @click="focusStop($event)"
         >
           <frame-icon name="more" />
         </button>
@@ -373,10 +374,12 @@
         <!-- On a printer's pages, first and red (KAN-13126): one press, never asked about. -->
         <button
           v-if="stopNameOf"
+          ref="stop"
           type="button"
           class="acct-menu__item acct-menu__stop"
           role="menuitem"
           data-tid="estop"
+          @keydown.enter="$event.repeat && $event.preventDefault()"
           @click="menu = false; $emit('stop')"
         >
           <frame-icon
@@ -468,6 +471,12 @@ export default class CloudAccountMenu extends Vue {
   get stopWords (): string {
     const name = this.menu && this.$route?.fullPath !== undefined ? this.stopNameOf?.() : ''
     return name ? `Emergency stop, ${name}` : 'Emergency stop'
+  }
+
+  /** Opened by a key, the menu puts the keyboard on the stop, its first entry: it is drawn outside the bar. */
+  focusStop (event: MouseEvent) {
+    if (event.detail || !this.stopNameOf) return
+    setTimeout(() => (this.$refs.stop as HTMLElement | undefined)?.focus(), 50)
   }
 
   dialog = false

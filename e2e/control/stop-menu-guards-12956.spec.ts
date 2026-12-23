@@ -37,6 +37,17 @@ async function openMenu (page: Page, name: string) {
   }).toPass()
 }
 
+/** Stands still: the menu's opening animation is over, so a point measured in it is still that entry. */
+async function still (target: Locator) {
+  let last = ''
+  await expect.poll(async () => {
+    const now = JSON.stringify(await target.boundingBox())
+    const same = now === last
+    last = now
+    return same
+  }, { intervals: [150] }).toBe(true)
+}
+
 const middle = async (target: Locator) => {
   const box = (await target.boundingBox())!
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
@@ -53,6 +64,7 @@ for (const view of ['cards', 'list']) {
   test(`${view}: a press on Emergency stop that slips a few pixels still sends it`, async ({ page }) => {
     await visit(page, view)
     await openMenu(page, 'Alder M1')
+    await still(entry(page))
     const at = await middle(entry(page))
     await page.mouse.move(at.x, at.y)
     await page.mouse.down()
@@ -64,6 +76,7 @@ for (const view of ['cards', 'list']) {
   test(`${view}: the page moving while the button is down does not lose the press`, async ({ page }) => {
     await visit(page, view)
     await openMenu(page, 'Alder M1')
+    await still(entry(page))
     const at = await middle(entry(page))
     await page.mouse.move(at.x, at.y)
     await page.mouse.down()
@@ -107,6 +120,18 @@ for (const view of ['cards', 'list']) {
     await expect(notice(page)).toContainText('Alder M1')
   })
 }
+
+test('list: a press beside the entry, left or right of it, does not close the menu', async ({ page }) => {
+  await visit(page, 'list')
+  await openMenu(page, 'Gone M1')
+  const box = (await page.locator('.menuable__content__active').boundingBox())!
+  const stop = (await entry(page).boundingBox())!
+  for (const x of [box.x + 2, box.x + box.width - 2]) {
+    await page.mouse.click(x, stop.y + stop.height / 2)
+    await page.waitForTimeout(300)
+    if (!await notice(page).count()) await expect(entry(page)).toBeVisible()
+  }
+})
 
 for (const [width, height] of [[320, 568], [390, 844], [844, 390], [1024, 600], [1440, 900]]) {
   test(`cards at ${width}x${height}: no entry of the menu moves once it is open`, async ({ page }) => {

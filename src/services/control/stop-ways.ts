@@ -27,6 +27,7 @@ import { lnaSupported, plainUrl } from '@/services/muon-cloud/ways-in'
 import { secureNameOf } from '@/services/secure-origin/hosted'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { savedName } from '@/services/muon-cloud/directory'
 import { isActiveSlug, isForeignSlug, resolveSlug, unsavedFor } from '@/services/printer-pages'
 import { stopName, type StopAnswer, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
 
@@ -300,17 +301,17 @@ function connected (): { id: string | null, savedName?: string } {
   if (isWebTransportApiUrl(apiUrl)) {
     const live = localSession.instance?.apiUrl === apiUrl ? localSession.instance : null
     // With nothing else left to say which printer, the session Control still holds does.
-    return { id: live?.endpointId ?? heldLanId(), savedName: live?.name }
+    return { id: live?.endpointId ?? heldLanId(), savedName: live ? savedName(live) : undefined }
   }
   if (isManagedApiUrl(apiUrl)) return { id: printerTransportBinding.remote ? cloudState.activePrinterId : null }
   const here = (store.state.config.instances as InstanceConfig[]).filter(i => i.apiUrl === apiUrl)
   // Two printers can be saved at one address (KAN-9809): the open one is marked, and with no mark it is not guessed.
   const open = here.length > 1 ? here.find(i => i.active) : here[0]
   const live = localSession.instance
-  if (live?.apiUrl !== apiUrl) return { id: open?.endpointId ?? null, savedName: open?.name }
+  if (live?.apiUrl !== apiUrl) return { id: open?.endpointId ?? null, savedName: open && savedName(open) }
   // Opened by its address alone, it is whichever printer answered there and said who it is. Never the id of the entry saved at
   // that address: opening an address marks that entry active whichever printer it names.
-  return { id: live.endpointId ?? live.learnedId ?? null, savedName: live.name }
+  return { id: live.endpointId ?? live.learnedId ?? null, savedName: savedName(live) }
 }
 
 /**

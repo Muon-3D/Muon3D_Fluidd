@@ -1,7 +1,10 @@
 <template>
   <v-menu
+    v-model="open"
     left
     offset-y
+    z-index="10001"
+    :close-on-content-click="false"
   >
     <template #activator="{ on, attrs }">
       <button
@@ -27,7 +30,7 @@
         :key="a.id"
         :disabled="a.disabled"
         :data-action="a.id"
-        @click="$emit('action', a.id)"
+        @click="choose(a.id)"
       >
         <v-list-item-icon class="mr-3">
           <v-icon
@@ -97,6 +100,8 @@ export default class TileActions extends Vue {
 
   opened: OpeningPress = null
 
+  open = false
+
   hold = holdPointer
 
   onOpener (event: MouseEvent) {
@@ -110,7 +115,14 @@ export default class TileActions extends Vue {
     event.preventDefault()
   }
 
+  /** The menu closes only as an entry is taken: no press beside one closes it with nothing done. */
+  choose (id: string) {
+    this.open = false
+    this.$emit('action', id)
+  }
+
   stop () {
+    this.open = false
     if (this.entry) return pressCardStop(this.entry, this.name, this.$store)
   }
 }
