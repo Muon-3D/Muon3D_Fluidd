@@ -78,6 +78,14 @@ describe('one list: this network and nearby', () => {
     expect(done.action).toBe('open')
   })
 
+  it('says New also when the service lists that printer too (KAN-13103)', () => {
+    const [row] = rows({
+      found: [{ ...lan('Walnut · 8987', '192.168.1.37', WALNUT), setup: 'new' }],
+      cloud: [{ printerId: WALNUT, name: 'Walnut · 8987', model: 'M1', linked: false, localAddrs: ['192.168.1.37'] }]
+    })
+    expect(row).toMatchObject({ action: 'set-up', status: 'not set up yet' })
+  })
+
   it('lists a printer the service sees and this page hears once, by EndpointId, even under another name', () => {
     const list = rows({
       cloud: [{ printerId: WALNUT, name: 'Workshop', model: 'M1', linked: false, localAddrs: ['192.168.1.37'] }],

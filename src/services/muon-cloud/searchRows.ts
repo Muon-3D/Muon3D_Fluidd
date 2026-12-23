@@ -65,21 +65,25 @@ export interface SearchSources {
   email: string | null;
 }
 
+const isUnset = (printer: LanPrinter): boolean => printer.setup === 'new' || printer.setup === 'in_progress'
+
 function cloudRow (key: string, name: string, host: string | null, linked: boolean, mine: boolean, cloudId: string, lan?: LanPrinter): SearchRow {
   const status = !linked
     ? 'not linked to an account'
     : mine ? 'in your account' : 'linked to another account'
+  // One nobody has linked, which says it is waiting to be set up, is "New" (KAN-13103).
+  const unset = !linked && !!lan && isUnset(lan)
   return {
     key,
     name,
     host,
     meta: `${host ?? 'address unknown'} · ${status}`,
-    status,
+    status: unset ? 'not set up yet' : status,
     linked,
     canLink: !linked,
     cloudId,
     lan,
-    action: 'open'
+    action: unset ? 'set-up' : 'open'
   }
 }
 
@@ -128,7 +132,7 @@ export function searchRows (sources: SearchSources): SearchRow[] {
     const mine = linked && inAccountList(l, sources.owners ?? account, sources.listed ?? cloud, sources.answering ?? found)
     const { canShow, note } = lanLinkAvailability(l.link, l.endpointId, sources.email ?? undefined)
     // It says it is waiting to be set up: "New", with one button, as one heard over Bluetooth (KAN-13103).
-    const unset = (l.setup === 'new' || l.setup === 'in_progress') && !linked && !!l.endpointId
+    const unset = isUnset(l) && !linked && !!l.endpointId
     rows.push({
       key: l.host,
       name: l.name,
