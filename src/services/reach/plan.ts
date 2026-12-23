@@ -3,7 +3,8 @@
  *
  * This is step 1: it writes down TODAY's order for every asker, differences and all, and nothing calls it
  * yet. Each difference between today's callers is a named flag in `RULES`, with the code it was read from.
- * A flag is changed or removed in its own commit, with what a person then sees differently.
+ * A flag is changed or removed in its own commit, with what a person then sees differently. Every flag is read by
+ * `plan`; what differs otherwise is written in the asker's own function below.
  *
  * The emergency stop does not use this: it goes out on every way at once. A test keeps it that way.
  */
@@ -30,19 +31,12 @@ export const LIMITS = {
 }
 
 export interface Rules {
-  /** Which held choice the asker looks at before the secure name. */
-  secureNameHeld: 'relay-or-bluetooth' | 'any-route' | 'ignored'
+  /** A held Muon3D or Bluetooth choice keeps the secure ways from being tried. */
+  skipsNameWhenHeld: boolean
   /** The click forgets the route menu's choice. */
   resetsHeldMode: boolean
-  /**
-   * Where the plain address comes: after Muon3D and Bluetooth; before them unless something better is there;
-   * straight after the secure ways; only where it was opened that way before; not at all.
-   */
-  plain: 'after-others' | 'first-unless-better' | 'at-once' | 'if-opened-before' | 'never'
   /** Which addresses a plain try may use. */
   plainFrom: 'known' | 'listed'
-  /** Muon3D is asked even when the account's list says the printer is offline. */
-  asksOfflineMuon3D: boolean
   /** Bluetooth follows a failed Muon3D open when the device is heard or granted. */
   bluetoothAfterMuon3D: boolean
   /** A name that was only slow gets the rest of its time at the end. */
@@ -53,26 +47,26 @@ export interface Rules {
 
 export const RULES: Readonly<Record<Asker, Rules>> = {
   // mixins/printer-entries.ts openCloudEntry (847) and openManagedRoute (255).
-  'account-card': { secureNameHeld: 'relay-or-bluetooth', resetsHeldMode: true, plain: 'after-others', plainFrom: 'known', asksOfflineMuon3D: true, bluetoothAfterMuon3D: true, retriesSlowName: true, asks: true },
+  'account-card': { skipsNameWhenHeld: true, resetsHeldMode: true, plainFrom: 'known', bluetoothAfterMuon3D: true, retriesSlowName: true, asks: true },
   // printer-entries.ts openLocalEntry (1326), connectLocal (1271), connectLocalFromHostedPage (1093) unpicked.
-  'saved-card': { secureNameHeld: 'ignored', resetsHeldMode: false, plain: 'first-unless-better', plainFrom: 'known', asksOfflineMuon3D: false, bluetoothAfterMuon3D: true, retriesSlowName: true, asks: true },
+  'saved-card': { skipsNameWhenHeld: false, resetsHeldMode: false, plainFrom: 'known', bluetoothAfterMuon3D: true, retriesSlowName: true, asks: true },
   // printer-entries.ts openFoundEntry (1334), then as a saved card.
-  'found-tile': { secureNameHeld: 'ignored', resetsHeldMode: false, plain: 'first-unless-better', plainFrom: 'known', asksOfflineMuon3D: false, bluetoothAfterMuon3D: true, retriesSlowName: true, asks: true },
+  'found-tile': { skipsNameWhenHeld: false, resetsHeldMode: false, plainFrom: 'known', bluetoothAfterMuon3D: true, retriesSlowName: true, asks: true },
   // printer-entries.ts connectLocalFromHostedPage (1093), picked.
-  'connect-locally': { secureNameHeld: 'ignored', resetsHeldMode: false, plain: 'at-once', plainFrom: 'known', asksOfflineMuon3D: false, bluetoothAfterMuon3D: false, retriesSlowName: true, asks: false },
+  'connect-locally': { skipsNameWhenHeld: false, resetsHeldMode: false, plainFrom: 'known', bluetoothAfterMuon3D: false, retriesSlowName: true, asks: false },
   // printer-entries.ts connectCloud (1020) with a picked route: that one and no other.
-  'pick-muon3d': { secureNameHeld: 'ignored', resetsHeldMode: false, plain: 'never', plainFrom: 'known', asksOfflineMuon3D: true, bluetoothAfterMuon3D: false, retriesSlowName: false, asks: false },
+  'pick-muon3d': { skipsNameWhenHeld: false, resetsHeldMode: false, plainFrom: 'known', bluetoothAfterMuon3D: false, retriesSlowName: false, asks: false },
   // printer-entries.ts connectOverBluetooth (774).
-  'pick-bluetooth': { secureNameHeld: 'ignored', resetsHeldMode: false, plain: 'never', plainFrom: 'known', asksOfflineMuon3D: false, bluetoothAfterMuon3D: false, retriesSlowName: false, asks: false },
+  'pick-bluetooth': { skipsNameWhenHeld: false, resetsHeldMode: false, plainFrom: 'known', bluetoothAfterMuon3D: false, retriesSlowName: false, asks: false },
   // services/printer-pages/index.ts openSavedPlain (472), savedByName (587), openPrinterAt (777).
-  reload: { secureNameHeld: 'relay-or-bluetooth', resetsHeldMode: false, plain: 'if-opened-before', plainFrom: 'known', asksOfflineMuon3D: true, bluetoothAfterMuon3D: false, retriesSlowName: true, asks: false },
+  reload: { skipsNameWhenHeld: true, resetsHeldMode: false, plainFrom: 'known', bluetoothAfterMuon3D: false, retriesSlowName: true, asks: false },
   // components/layout/BluetoothFallbackBanner.vue autoTick (551), availability (396), lanReachable (180): this
   // network is automatic only over a secure name on the https page, so a plain address is never its way.
-  'automatic-move': { secureNameHeld: 'any-route', resetsHeldMode: false, plain: 'never', plainFrom: 'known', asksOfflineMuon3D: false, bluetoothAfterMuon3D: true, retriesSlowName: false, asks: false },
+  'automatic-move': { skipsNameWhenHeld: false, resetsHeldMode: false, plainFrom: 'known', bluetoothAfterMuon3D: false, retriesSlowName: false, asks: false },
   // services/muon-cloud/connect-in-place.ts tryNetworkRoutes (558).
-  'signed-out': { secureNameHeld: 'ignored', resetsHeldMode: false, plain: 'after-others', plainFrom: 'listed', asksOfflineMuon3D: false, bluetoothAfterMuon3D: false, retriesSlowName: true, asks: true },
+  'signed-out': { skipsNameWhenHeld: false, resetsHeldMode: false, plainFrom: 'listed', bluetoothAfterMuon3D: false, retriesSlowName: true, asks: true },
   // services/print-many/route.ts resolveRoute (508), services/slicer-bridge/printManyRoutes.ts chosenRouteFor (111).
-  print: { secureNameHeld: 'any-route', resetsHeldMode: false, plain: 'never', plainFrom: 'known', asksOfflineMuon3D: true, bluetoothAfterMuon3D: false, retriesSlowName: false, asks: false }
+  print: { skipsNameWhenHeld: false, resetsHeldMode: false, plainFrom: 'known', bluetoothAfterMuon3D: false, retriesSlowName: false, asks: false }
 }
 
 /** The route in force: the menu's choice, else "through Muon3D" where that was chosen, else automatic. */
@@ -123,7 +117,7 @@ class Draft {
   secure (o: { quick?: boolean, ignoreHeld?: boolean, afterName?: boolean } = {}): boolean {
     const { printer, browser, rules } = this
     if (!browser.hosted) return false
-    const held = !o.ignoreHeld && rules.secureNameHeld === 'relay-or-bluetooth' && (printer.held.relay || printer.held.bluetooth)
+    const held = !o.ignoreHeld && rules.skipsNameWhenHeld && (printer.held.relay || printer.held.bluetooth)
     if (held) {
       this.skip('secure-name', 'Muon3D or Bluetooth is held')
       this.skip('webtransport', 'Muon3D or Bluetooth is held')
@@ -179,6 +173,9 @@ class Draft {
     const addresses = rules.plainFrom === 'listed' ? printer.plain.listed : printer.plain.known
     if (!addresses.length) return this.skip('plain', 'no address for it on this network')
     if (browser.localNetwork === 'unsupported') return this.skip('plain', "this browser can't reach it from this page")
+    // direct-address.ts connectByAddress asks wt-open.ts secureBeforePlain (33) first, which dials WebTransport whatever
+    // is held, and before it looks at the permission.
+    if (this.nameless && !this.tries.some(t => t.way === 'webtransport')) this.add('webtransport', 'asked for before any plain address', { limitMs: null })
     if (browser.localNetwork === 'denied') return this.skip('plain', 'the browser keeps this page off the local network')
     // wt-open.ts secureBeforePlain: Muon asks first only where there was a secure way without the name to fail.
     const consent = this.nameless && !printer.plainChosen
@@ -259,20 +256,24 @@ function connectLocally (d: Draft) {
 
 function reload (d: Draft) {
   const { printer, browser } = d
-  if (printer.savedAs) {
+  const mode = heldRoute(printer)
+  const routed = printer.held.relay || printer.held.bluetooth || mode === 'cloud' || mode === 'ble'
+  // Whether the saved entry is what opens (printer-pages/index.ts). On the https page an account's printer is opened as
+  // the account's (pickTarget 186), unless it is saved here by its name and no route holds it (savedByName 587).
+  const asSaved = !!printer.savedAs && (!browser.hosted || !printer.account || (printer.savedAs === 'secure-name' && !routed))
+  if (asSaved) {
     if (!browser.hosted) {
       d.direct()
       return d.done(false)
     }
-    // printer-pages/index.ts savedByName (587) passes over a held one; openPrinterAt then opens a saved entry at its
-    // name and no other way. An account's printer goes on to the account's path below (not written here).
-    if (printer.savedAs === 'secure-name' && !printer.account && (heldRoute(printer) === 'cloud' || heldRoute(printer) === 'ble' || printer.held.bluetooth)) {
+    // Saved by its secure name, held on a route, on no account: opened at that name and no other way.
+    if (printer.savedAs === 'secure-name' && routed) {
       d.add('secure-name', 'the address it was saved at', { target: printer.secureName, limitMs: LIMITS.direct })
       return d.done(false)
     }
     // openSavedPlain (472) asks the name whatever is held.
     d.secure({ ignoreHeld: true })
-    if (heldRoute(printer) === 'lan') d.skip('muon3d', 'Connect locally is held')
+    if (mode === 'lan') d.skip('muon3d', 'Connect locally is held')
     else if (d.muon3dOnline) d.muon3d()
     else d.skip('muon3d', printer.account ? 'not connected to Muon3D' : 'not on this account')
     if (printer.openedPlainBefore) d.plain()
@@ -285,7 +286,8 @@ function reload (d: Draft) {
     return d.done(false)
   }
   d.secure()
-  if (heldRoute(printer) === 'lan' && browser.hosted) {
+  // openPrinterAt (777): with the relay chosen the whole secure block, Connect locally's part too, is passed over.
+  if (mode === 'lan' && browser.hosted && !printer.held.relay) {
     d.skip('muon3d', 'Connect locally is held')
     d.slowName()
     if (printer.openedPlainBefore) d.plain()
@@ -343,8 +345,10 @@ function signedOut (d: Draft) {
   // connect-in-place.ts 603: the address follows a name that did not answer; with no name it is never tried.
   if (d.name) d.plain()
   else d.skip('plain', 'no secure name was asked first')
-  const plain = d.tries[at]
-  if (plain && !plain.when && d.tries.some(t => t.way === 'secure-name')) plain.when = 'name-not-blocked'
+  // connect-in-place.ts 599: only after a name that ended unreachable, late, answered or slow, not one that was blocked
+  // or did not open. This holds beside whatever else the try waits for.
+  const plain = d.tries.slice(at).find(t => t.way === 'plain')
+  if (plain) plain.nameGate = true
   d.slowName()
   return d.done()
 }
@@ -352,14 +356,16 @@ function signedOut (d: Draft) {
 function print (d: Draft) {
   const { printer } = d
   const held = heldRoute(printer)
-  if (printer.open) d.add('current', 'the session that is open', { limitMs: null })
+  // printManyRoutes.ts chosenRouteFor (111): the open session serves a held route only when it is on that route.
+  if (printer.open && (held === 'auto' || !printer.movingFrom || printer.movingFrom === held)) d.add('current', 'the session that is open', { limitMs: null })
   else if (held === 'ble' || (held === 'auto' && printer.held.bluetooth)) d.bluetooth('Bluetooth is held')
   else if (held === 'cloud') d.muon3d('Muon3D is held')
   else if (held === 'lan') d.direct()
   else {
     const lanFirst = !!printer.answering || !printer.account
     if (lanFirst) d.direct()
-    if (!(printer.account && !printer.account.online && printer.bluetooth === 'heard')) d.muon3d()
+    // route.ts resolveRoute passes over Muon3D only for a printer whose one sign of life is Bluetooth.
+    if (!(printer.account && printer.onlyHeardOverBluetooth)) d.muon3d()
     if (printer.bluetooth === 'heard') d.bluetooth('heard here')
     if (!lanFirst) d.direct()
   }

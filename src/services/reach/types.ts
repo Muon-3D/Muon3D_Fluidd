@@ -66,7 +66,7 @@ export interface PlanPrinter {
   };
   /** How it was saved, when the reload opens a saved entry (also an account's printer saved by its name). */
   savedAs?: 'secure-name' | 'plain' | null;
-  /** The route the open session is on: an automatic move only goes up from it. */
+  /** The route the open session is on: an automatic move only goes up from it, and a held route must match it. */
   movingFrom?: 'lan' | 'cloud' | 'ble' | null;
 }
 
@@ -96,7 +96,9 @@ export interface Try {
   /** What it takes first. `permission`: the browser asks the person. `consent`: Muon asks. */
   needs: 'nothing' | 'permission' | 'consent';
   /** Only if an earlier try ended like this. */
-  when?: 'name-was-slow' | 'name-not-blocked' | 'not-on-webtransport';
+  when?: 'name-was-slow' | 'not-on-webtransport';
+  /** Also only where the secure name went unanswered or answered with an error: not blocked, not failed to open. */
+  nameGate?: true;
   why: string;
 }
 

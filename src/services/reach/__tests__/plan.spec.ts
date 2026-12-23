@@ -32,9 +32,11 @@ const held = (mode: HeldMode | null, o: Partial<PlanPrinter['held']> = {}) => ({
 const read = (p: Plan) => p.tries.map(t => t.way +
   (t.startAfterMs ? `+${t.startAfterMs}` : '') +
   (t.needs === 'nothing' ? '' : `(${t.needs})`) +
-  (t.when ? `?${t.when}` : '')).join(' ')
+  (t.when ? `?${t.when}` : '') +
+  (t.nameGate ? '?name-not-blocked' : '')).join(' ')
 
 const PLAIN = 'plain(consent)?not-on-webtransport'
+const GATED = `${PLAIN}?name-not-blocked`
 const LATE = 'secure-name?name-was-slow'
 const SECURE = 'secure-name webtransport+700'
 
@@ -51,7 +53,7 @@ const ROWS: Array<[string, Asker, Partial<PlanPrinter>, string, Partial<PlanBrow
   ['offline, unheard', 'account-card', { ...offline, ...noBluetooth }, `${SECURE} ${PLAIN} muon3d ${LATE}`],
   ['only Bluetooth hears it', 'account-card', { ...offline, onlyHeardOverBluetooth: true }, 'bluetooth'],
   ['open already', 'account-card', { open: true }, 'current'],
-  ['relay chosen', 'account-card', { held: held(null, { relay: true }) }, 'muon3d bluetooth plain(consent)?not-on-webtransport'],
+  ['relay chosen', 'account-card', { held: held(null, { relay: true }) }, 'muon3d bluetooth webtransport plain(consent)?not-on-webtransport'],
   ['menu choice is forgotten by the click', 'account-card', { held: held('cloud') }, `${SECURE} muon3d bluetooth ${PLAIN} ${LATE}`],
   ['no name', 'account-card', { ...nameless, ...noBluetooth }, `webtransport muon3d ${PLAIN}`],
   ['name only', 'account-card', { ...nameOnly, ...noBluetooth }, `secure-name muon3d plain ${LATE}`],
@@ -67,7 +69,7 @@ const ROWS: Array<[string, Asker, Partial<PlanPrinter>, string, Partial<PlanBrow
   ['heard, no account', 'saved-card', { ...noAccount, ...nameless }, `webtransport ${PLAIN} bluetooth`],
   ['relay chosen is not looked at', 'saved-card', { held: held(null, { relay: true }), ...noAccount, ...noBluetooth }, `${SECURE} ${PLAIN} ${LATE}`],
   ['menu route held', 'saved-card', { held: held('cloud') }, `${SECURE} ${PLAIN} ${LATE}`],
-  ["on the page's own name", 'account-card', { ...noBluetooth }, 'muon3d plain(consent)?not-on-webtransport', { pageHost: 'abc.muonlan.net' }],
+  ["on the page's own name", 'account-card', { ...noBluetooth }, 'muon3d webtransport plain(consent)?not-on-webtransport', { pageHost: 'abc.muonlan.net' }],
   ['served page', 'saved-card', {}, 'direct', SERVED],
 
   ["the account's own, offline", 'found-tile', offline, 'muon3d'],
@@ -90,11 +92,17 @@ const ROWS: Array<[string, Asker, Partial<PlanPrinter>, string, Partial<PlanBrow
   ['Connect locally held, opened plain before', 'reload', { held: held('lan'), openedPlainBefore: true }, `${SECURE} ${LATE} ${PLAIN}`],
   ['relay chosen', 'reload', { held: held(null, { relay: true }) }, 'muon3d'],
   ['Bluetooth held', 'reload', { held: held('ble', { bluetooth: true }) }, 'bluetooth'],
-  ['saved, never plain', 'reload', { savedAs: 'plain' }, `${SECURE} muon3d ${LATE}`],
-  ['saved, opened plain before', 'reload', { savedAs: 'plain', openedPlainBefore: true, plainChosen: true }, `${SECURE} muon3d plain?not-on-webtransport ${LATE}`],
+  ['saved, never plain', 'reload', { ...noAccount, savedAs: 'plain' }, `${SECURE} ${LATE}`],
+  ['saved, opened plain before', 'reload', { ...noAccount, savedAs: 'plain', openedPlainBefore: true, plainChosen: true }, `${SECURE} plain?not-on-webtransport ${LATE}`],
+  ["the account's, saved at a plain address", 'reload', { savedAs: 'plain', openedPlainBefore: true }, `${SECURE} muon3d ${LATE}`],
+  ["the account's, saved by name", 'reload', { savedAs: 'secure-name', openedPlainBefore: true, plainChosen: true }, `${SECURE} muon3d plain?not-on-webtransport ${LATE}`],
+  ["the account's, saved by name, relay chosen", 'reload', { savedAs: 'secure-name', held: held(null, { relay: true }) }, 'muon3d'],
+  ["the account's, saved by name, Bluetooth held", 'reload', { savedAs: 'secure-name', held: held('ble', { bluetooth: true }) }, 'bluetooth'],
+  ["the account's, saved by name, Muon3D in the menu", 'reload', { savedAs: 'secure-name', held: held('cloud'), openedPlainBefore: true }, `${SECURE} muon3d ${LATE}`],
+  ['relay chosen, then Connect locally', 'reload', { held: held('lan', { relay: true }) }, 'muon3d'],
   ['saved, Connect locally held', 'reload', { savedAs: 'secure-name', held: held('lan') }, `${SECURE} ${LATE}`],
   ['saved by name, Muon3D held', 'reload', { ...noAccount, savedAs: 'secure-name', held: held('cloud') }, 'secure-name'],
-  ['saved plain, relay chosen', 'reload', { savedAs: 'plain', held: held(null, { relay: true }) }, 'secure-name webtransport+700 muon3d secure-name?name-was-slow'],
+  ['saved plain, relay chosen', 'reload', { ...noAccount, savedAs: 'plain', held: held(null, { relay: true }) }, `${SECURE} ${LATE}`],
   ['served page, saved', 'reload', { savedAs: 'plain' }, 'direct', SERVED],
   ['served page, account', 'reload', {}, 'muon3d', SERVED],
 
@@ -109,15 +117,18 @@ const ROWS: Array<[string, Asker, Partial<PlanPrinter>, string, Partial<PlanBrow
   ['radio off', 'automatic-move', {}, 'secure-name webtransport muon3d', { radioOff: true }],
   ['served page', 'automatic-move', noBluetooth, 'direct muon3d', SERVED],
 
-  ['signed out', 'signed-out', { ...noAccount, ...noBluetooth }, `${SECURE} ${PLAIN} ${LATE}`],
+  ['signed out', 'signed-out', { ...noAccount, ...noBluetooth }, `${SECURE} ${GATED} ${LATE}`],
   ['signed out, heard, no listing', 'signed-out', { ...noAccount, ...nameOnly }, `secure-name bluetooth plain?name-not-blocked ${LATE}`],
-  ['signed in', 'signed-out', {}, `${SECURE} muon3d bluetooth ${PLAIN} ${LATE}`],
+  ['signed in', 'signed-out', {}, `${SECURE} muon3d bluetooth ${GATED} ${LATE}`],
   ['signed out, no name', 'signed-out', { ...noAccount, ...noBluetooth, ...nameless }, 'webtransport'],
 
   ['open', 'print', { open: true }, 'current'],
   ['answering', 'print', { answering: true }, 'direct muon3d bluetooth'],
   ['not answering', 'print', {}, 'muon3d bluetooth direct'],
-  ['offline, heard', 'print', offline, 'bluetooth direct'],
+  ['only Bluetooth hears it', 'print', { ...offline, onlyHeardOverBluetooth: true }, 'bluetooth direct'],
+  ['listed offline, heard', 'print', offline, 'muon3d bluetooth direct'],
+  ['open on this network, Muon3D held', 'print', { open: true, movingFrom: 'lan', held: held('cloud') }, 'muon3d'],
+  ['open over Muon3D, Muon3D held', 'print', { open: true, movingFrom: 'cloud', held: held('cloud') }, 'current'],
   ['saved only', 'print', { ...noAccount, ...noBluetooth }, 'direct'],
   ['Bluetooth held', 'print', { held: held('ble') }, 'bluetooth'],
   ['Muon3D held', 'print', { held: held('cloud') }, 'muon3d'],
@@ -162,7 +173,7 @@ function * situations (): Generator<[PlanPrinter, PlanBrowser]> {
     { ...HOSTED, bluetooth: false }, { ...HOSTED, webTransport: false }, { ...HOSTED, pageHost: 'abc.muonlan.net' }]
   const toggles: Array<Partial<PlanPrinter>> = [{ open: true }, { answering: true }, { held: held(null, { relay: true }) },
     { held: held('ble', { bluetooth: true }) }, { onlyHeardOverBluetooth: true }, { slowName: true }, { plainChosen: true },
-    { address: null }, { plain: { known: [], listed: [] } }]
+    { address: null }, { plain: { known: [], listed: [] } }, { savedAs: 'secure-name' }, { savedAs: 'plain' }]
   for (const account of [null, { online: true }, { online: false }, { online: true, relayJustLost: true }]) {
     for (const secureName of ['abc.muonlan.net', null]) {
       for (const bluetooth of ['heard', null] as const) {
@@ -180,6 +191,21 @@ function * situations (): Generator<[PlanPrinter, PlanBrowser]> {
   }
 }
 
+/** Where each asker may put the plain address. */
+const PLACE: Record<Asker, 'after-others' | 'first-unless-better' | 'at-once' | 'if-opened-before' | 'never'> = {
+  'account-card': 'after-others',
+  'saved-card': 'first-unless-better',
+  'found-tile': 'first-unless-better',
+  'connect-locally': 'at-once',
+  'pick-muon3d': 'never',
+  'pick-bluetooth': 'never',
+  reload: 'if-opened-before',
+  'automatic-move': 'never',
+  'signed-out': 'after-others',
+  print: 'never'
+}
+const ASKS_OFFLINE: Asker[] = ['account-card', 'pick-muon3d', 'reload', 'print']
+
 describe('over every asker and combination', () => {
   const all = [...combinations(), ...situations()].flatMap(([p, b]) => ASKERS.map(asker => ({ p, b, asker, plan: plan(p, b, asker) })))
   const broken = (bad: (c: typeof all[number]) => boolean) => all.filter(bad).slice(0, 3).map(c => `${c.asker}: ${read(c.plan)} ${JSON.stringify([c.p, c.b])}`)
@@ -194,12 +220,12 @@ describe('over every asker and combination', () => {
     expect(broken(c => ways(c.plan).includes('plain') && (!c.b.hosted || c.b.localNetwork === 'denied' || c.b.localNetwork === 'unsupported'))).toEqual([])
   })
 
-  it('places the plain address as each rule says', () => {
+  it('places the plain address as each asker does', () => {
     expect(broken(c => {
       const at = ways(c.plan).indexOf('plain')
       if (at < 0) return false
       const after = ways(c.plan).slice(at + 1)
-      switch (RULES[c.asker].plain) {
+      switch (PLACE[c.asker]) {
         case 'never': return true
         case 'if-opened-before': return !c.p.openedPlainBefore
         case 'at-once': return after.includes('muon3d') || after.includes('bluetooth')
@@ -211,8 +237,8 @@ describe('over every asker and combination', () => {
     })).toEqual([])
   })
 
-  it('asks Muon3D about a printer called offline only where the rule says so', () => {
-    expect(broken(c => ways(c.plan).includes('muon3d') && !!c.p.account && !c.p.account.online && !RULES[c.asker].asksOfflineMuon3D &&
+  it('asks Muon3D about a printer called offline only where the asker does', () => {
+    expect(broken(c => ways(c.plan).includes('muon3d') && !!c.p.account && !c.p.account.online && !ASKS_OFFLINE.includes(c.asker) &&
       // A found tile of the account's own goes straight to Muon3D, and a saved printer's Muon3D way is online only.
       !(c.asker === 'found-tile' && c.b.hosted))).toEqual([])
   })
