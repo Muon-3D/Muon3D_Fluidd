@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { staffSignIn } from '../staff'
+import { staffSignIn } from '../return'
 
 const target = '/authorize?client_id=fleet&state=test'
 

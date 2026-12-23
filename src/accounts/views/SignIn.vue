@@ -395,10 +395,9 @@ import { requestLink, type LinkRequest } from '../services/magic-link'
 import { HELP_URL } from '../services/links'
 import { takeDoneNotice, queryNotice, type Notice } from '../services/notices'
 import { signInWithPasskey } from '../services/passkey'
-import { staffSignIn, staffSite } from '../services/staff'
 import { getProviders, providerIds, type Provider } from '../services/providers'
 import { setResetAddress } from '../services/reset'
-import { clientIdOf, parseReturn, safeReturn } from '../services/return'
+import { clientIdOf, parseReturn, safeReturn, staffSignIn, staffSite } from '../services/return'
 import {
   clearPendingSession, finishSignIn, retryHandoff, signInIssue,
   type AuthIssue, type MfaBack, type SignInMethod, type SignInSession

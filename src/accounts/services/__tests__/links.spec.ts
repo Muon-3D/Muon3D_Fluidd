@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CONTROL_URL } from '../links'
-import { controlOrigin } from '../control-origin'
+import { CONTROL_URL, controlOrigin } from '../links'
 import { redirectToSignIn } from '../account-api'
 
 describe('controlOrigin (KAN-9488)', () => {
