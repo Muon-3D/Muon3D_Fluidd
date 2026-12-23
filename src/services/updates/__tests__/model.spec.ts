@@ -73,7 +73,8 @@ describe('what the Updating page says', () => {
     expect(updateHeadline('installing', 43, TO).text).toMatch(/12 October 2026 · abc1234: 43%/)
     expect(updateHeadline('installing', 100, TO).title).toBe('Finishing installation')
     expect(updateHeadline('offline', null, TO).text).toMatch(/Keep the printer on/)
-    expect(updateHeadline('late', null, TO).title).toBe('Restart delayed')
+    expect(updateHeadline('late', null, TO).title).toBe("The printer hasn't come back yet")
+    expect(updateHeadline('offline', null, TO).text).toContain('restarting to finish the update')
   })
 })
 

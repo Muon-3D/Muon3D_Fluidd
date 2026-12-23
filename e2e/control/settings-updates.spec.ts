@@ -172,7 +172,7 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
 
   test('with no update: Up to date, the version it has, and no Install', async ({ page, open }) => {
     await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
-    await printerChoices(page, { ...READY, target_version: null, update_available: false, release_notes: null })
+    await printerChoices(page, { ...READY, target_version: null, update_available: false, release_notes: null, check: { state: 'succeeded', last_success: new Date().toISOString(), error: null } })
     await open('/settings#versions')
     await expect(page.getByTestId('software-state')).toHaveText('Up to date')
     await expect(page.getByTestId('software-hero-title')).toHaveText('MuonOS 30 October 2026')
@@ -196,9 +196,11 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
 
   test('when the last one failed: the reason in plain words, and Install again', async ({ page, open }) => {
     await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
-    await printerChoices(page, { ...READY, state: 'failed', error: "The download didn't finish: the printer lost Wi-Fi." })
+    await printerChoices(page, { ...READY, state: 'failed', error: 'OTA install failed', install: { phase: 'failed', finished_at: new Date().toISOString(), error: { kind: 'network', message: 'OTA install failed' } } })
     await open('/settings#versions')
-    await expect(page.getByTestId('software-outcome')).toHaveText("The download didn't finish: the printer lost Wi-Fi.")
+    await expect(page.getByTestId('software-install-problem')).toContainText("The update didn't install. The download was cut off. Check the printer's internet connection, then try again.")
+    await expect(page.getByTestId('software-install-problem-code')).toHaveText('For support: network')
+    await expect(page.getByTestId('software-install')).toHaveText('Try again')
     await expect(page.getByTestId('software-install')).toBeEnabled()
   })
 

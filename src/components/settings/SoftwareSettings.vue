@@ -73,6 +73,33 @@
           {{ outcomeText }}
         </p>
 
+        <div
+          v-for="p in problems"
+          :key="p.tid"
+          class="soft__problem"
+          :data-tid="p.tid"
+        >
+          <p class="soft__note soft__note--warn">
+            <b>{{ p.title }}</b> {{ p.reason }}<template v-if="p.when">
+              {{ p.when }}
+            </template>
+          </p>
+          <button
+            v-if="p.again"
+            type="button"
+            class="cbtn cbtn--sm"
+            :disabled="checking"
+            :data-tid="`${p.tid}-again`"
+            @click="check"
+          >
+            {{ p.again }}
+          </button>
+          <small
+            class="soft__code"
+            :data-tid="`${p.tid}-code`"
+          >For support: {{ p.code }}</small>
+        </div>
+
         <details
           v-if="available && status.release_notes"
           class="soft__notes"
@@ -134,7 +161,7 @@
             data-tid="software-restart"
             @click="restartToUpdate"
           >
-            Restart now to update
+            {{ restartOffered ? 'Restart now' : 'Restart now to update' }}
           </button>
           <button
             v-else
@@ -145,7 +172,7 @@
             data-tid="software-install"
             @click="openInstall"
           >
-            Install…
+            {{ installProblem && installProblem.code !== 'no_slot_record' ? 'Try again' : 'Install…' }}
           </button>
           <span
             v-if="restartReady && restartWhy"
@@ -426,7 +453,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { SocketActions } from '@/api/socketActions'
-import { ACTIVE_PHASES, bannerVisible, channelLabel, channelOf, channelSourceOf, commitPending, installEstimate, isStaged, stagedUnverified, versionLabel } from '@/services/updates/model'
+import { ACTIVE_PHASES, bannerVisible, channelLabel, channelOf, channelSourceOf, commitPending, installEstimate, isStaged, stagedUnverified, versionLabel, type AuxUpdateStatus } from '@/services/updates/model'
 import { awaitLegacyStart, legacyPending } from '@/services/updates/legacy'
 import { currentOutcome, installStarted, poll, updateWatch } from '@/services/updates/watch'
 import { scopedPath } from '@/router/printerPagePaths'
@@ -438,11 +465,13 @@ import FrameIcon from '@/components/ui/FrameIcon.vue'
 import LockedRow from '@/components/settings/gates/LockedRow.vue'
 import MuonGatesMixin from '@/mixins/muon-gates'
 import { afterPrint, cancelAfterPrint, loadAfterPrint, otaComponent, queueAfterPrint, type QueuedInstall } from '@/services/updates/after-print'
-import { startInstall, type StartResult } from '@/services/updates/start'
+import { RESTART_PATH, startInstall, type StartResult } from '@/services/updates/start'
+import { agoText, checkAnswered, installProblem, standingOf, type Problem, type Standing } from '@/services/updates/standing'
+import { CHECK_FAILED } from '@/services/updates/reasons'
 import { fetchPrinterHistory, historyLine, loadHistory, historyAuditKey, printerHistory, updateHistory, type HistoryEntry } from '@/services/updates/history'
 import {
-  AUTO_INSTALL_PATH, AUTO_OFF_TEXT, AUTO_ON_TEXT, KNOB_TEXT, PRESENCE_PATH, STAGED_TEXT,
-  anyHot, flagOf, needsKnob, restartBlocked, stagedReady, type PolicyStatus
+  AUTO_INSTALL_PATH, AUTO_OFF_TEXT, AUTO_ON_TEXT, KNOB_TEXT, PRESENCE_PATH, RESTART_READY_TEXT, STAGED_TEXT,
+  anyHot, flagOf, needsKnob, restartBlocked, restartOffered, stagedReady, type PolicyStatus
 } from '@/services/updates/policy'
 import { classifyRefusal, isPanelOnlyRefusal, panelOnlyMessage, permissionMessage } from '@/services/wifi/panel-only'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -454,7 +483,21 @@ interface InstallSnapshot {
   from: string | null;
   to: string | null;
   restart?: boolean;
+  /** The printer's own restart route, for an update that is written and armed. */
+  path?: string;
 }
+
+/** A problem as the page shows it. */
+interface ShownProblem extends Problem {
+  tid: string;
+  when: string;
+  /** The button beside it; empty when Install… already says it. */
+  again: string;
+}
+
+/** How long a check may take: up to 30 s before it may start, and a minute for the answer. */
+const CHECK_WAIT_MS = 100 * 1000
+const CHECK_LOOK_MS = 2000
 
 type When = 'now' | 'after'
 
@@ -502,6 +545,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   beforeDestroy () {
+    this.gone = true
     if (this.knobTimer) clearTimeout(this.knobTimer)
   }
 
@@ -531,6 +575,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   @Watch('watchedPrinter')
   loadKept () {
+    this.unanswered = null
     this.clearKnob()
     this.installRefusal = ''
     loadAfterPrint(this.watchedPrinter)
@@ -558,7 +603,45 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   get heroSub (): string {
     if (!this.status) return "The printer's system, Klipper, its screen and Control, updated together."
     const have = versionLabel(this.status.current_version).text.split(' · ')[0]
-    return this.available ? `You have ${have} · checked ${this.checkedText}` : `Up to date · checked ${this.checkedText}`
+    return `${this.standing.upToDate && !this.looking ? 'Up to date' : `You have ${have}`} · ${this.checkedText}`
+  }
+
+  // -- what may be said about it --------------------------------------------------
+
+  /** The printer didn't finish a check asked for here in the time it may take. */
+  unanswered: { problem: Problem, before: AuxUpdateStatus | null } | null = null
+  gone = false
+
+  /** Gone as soon as the printer has finished a newer check after all. */
+  get noAnswer (): Problem | null {
+    return this.unanswered && !checkAnswered(this.unanswered.before, this.status) ? this.unanswered.problem : null
+  }
+
+  get standing (): Standing {
+    return standingOf(this.status)
+  }
+
+  /** A check is running: the last answer is not shown as the new one. */
+  get looking (): boolean {
+    return this.checking || this.standing.checking
+  }
+
+  get installProblem (): Problem | null {
+    if (this.active) return null
+    // Printers with a session say there how the install ended.
+    return currentOutcome() === 'failed' ? installProblem(this.status, this.status?.session?.error ?? this.status?.install?.error ?? {}) : this.standing.install
+  }
+
+  get problems (): ShownProblem[] {
+    if (this.active) return []
+    const shown = (p: Problem | null, tid: string, again: string): ShownProblem[] => {
+      const ago = agoText(p?.at)
+      return p ? [{ ...p, tid, again, when: ago && `Tried ${ago}.` }] : []
+    }
+    return [
+      ...shown(this.installProblem, 'software-install-problem', this.available ? '' : 'Try again'),
+      ...(this.looking ? [] : shown(this.noAnswer ?? this.standing.check, 'software-check-problem', 'Check again'))
+    ]
   }
 
   get notesTeaser (): string {
@@ -707,11 +790,19 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   /** Staged, checked, and the printer installs it on its next restart. */
   get restartReady (): boolean {
+    return this.restartOffered || this.restartStaged
+  }
+
+  get restartOffered (): boolean {
+    return this.available && restartOffered(this.status)
+  }
+
+  get restartStaged (): boolean {
     return !!this.autoInstall && this.available && stagedReady(this.status)
   }
 
   get stagedText (): string {
-    return STAGED_TEXT
+    return this.restartOffered ? RESTART_READY_TEXT : STAGED_TEXT
   }
 
   get hot (): boolean {
@@ -750,7 +841,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     if (this.installRefusal) return
     // The printer's own install route: it activates the staged slot and
     // restarts, and keeps its presence gate (a knob press) when that is on.
-    const snapshot = { target, component, from: fromVersion, to: toVersion, restart: true }
+    const snapshot = { target, component, from: fromVersion, to: toVersion, restart: true, ...(this.restartOffered ? { path: RESTART_PATH } : {}) }
     const result = await this.begin(snapshot)
     if (!result) return
     if (result.kind === 'refused') {
@@ -833,10 +924,10 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   starting = false
 
   canSend (snapshot: InstallSnapshot): boolean {
-    const { target, component, from, to, restart } = snapshot
+    const { target, component, from, to, restart, path } = snapshot
     return target === this.commandTarget && component === this.otaKey &&
       from === (this.status?.current_version ?? null) && to === (this.status?.target_version ?? null) &&
-      this.mayDo('update_install') && (restart ? this.restartReady && !this.restartWhy : this.canInstall)
+      this.mayDo('update_install') && (restart ? this.restartReady && !this.restartWhy && !!path === this.restartOffered : this.canInstall)
   }
 
   /** Check the destination and conditions again before each command, including the legacy fallback. */
@@ -849,7 +940,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     }
     this.starting = true
     try {
-      const result = await startInstall((url, body, config) => this.$httpClient.post(url, body, config), challengeId)
+      const result = await startInstall((url, body, config) => this.$httpClient.post(url, body, config), challengeId, snapshot.path)
       if (snapshot.target !== this.commandTarget) return null
       if (result.kind !== 'fallback') return result
       // A challenge proves the route exists. Never retry it as an unrelated socket command.
@@ -937,13 +1028,11 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   get checkedText (): string {
-    const at = this.status?.last_checked ? Date.parse(this.status.last_checked) : NaN
-    if (!Number.isFinite(at)) return 'not yet'
-    const minutes = Math.round((Date.now() - at) / 60000)
-    if (minutes < 1) return 'just now'
-    if (minutes < 60) return `${minutes} min ago`
-    const hours = Math.round(minutes / 60)
-    return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`
+    if (this.looking) return 'checking now'
+    // last_checked is when a check began, also one that failed; only firmware that reports nothing else is read by it.
+    const ago = agoText(this.status?.check ? this.standing.checkedAt : this.status?.last_checked)
+    if (!ago) return 'not checked yet'
+    return this.status?.check ? `checked ${ago}` : `last asked ${ago}`
   }
 
   get chip (): { text: string, tone: string } {
@@ -953,20 +1042,21 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     if (phase === 'preparing') return { text: 'Starting the update', tone: 'busy' }
     if (phase === 'rebooting') return { text: 'Restarting', tone: 'busy' }
     if (phase === 'verifying' || commitPending(this.status as never)) return { text: 'Checking the update', tone: 'busy' }
+    if (this.installProblem) return { text: this.installProblem.title.replace(/\.$/, ''), tone: 'warn' }
     // Staged on the spare slot and waiting for a person: a quiet badge, never "checking".
-    if (this.restartReady) return { text: STAGED_TEXT, tone: 'warn' }
+    if (this.restartReady) return { text: this.stagedText.replace(/\.$/, ''), tone: 'warn' }
     if (isStaged(this.status as never)) return { text: 'Update ready to install', tone: 'warn' }
     if (this.available) return { text: 'Update ready', tone: 'warn' }
-    return { text: 'Up to date', tone: 'ok' }
+    if (this.looking) return { text: 'Checking for updates…', tone: 'busy' }
+    const problem = this.noAnswer ?? this.standing.check
+    if (problem) return { text: problem.title.replace(/\.$/, ''), tone: 'warn' }
+    if (this.standing.upToDate) return { text: 'Up to date', tone: 'ok' }
+    return { text: this.standing.neverChecked ? 'Not checked yet' : 'No update shown', tone: 'muted' }
   }
 
   get outcomeText (): string {
     const o = currentOutcome()
-    const message = this.status?.session?.error?.message
-    if (o === 'rolled_back') return `The last update didn't complete, so the printer went back to the version it had.${message ? ` ${message}` : ''}`
-    if (o === 'failed') return `The last update didn't install; nothing changed.${message ? ` ${message}` : ''}`
-    if (this.status?.state === 'failed' && this.status.error) return this.status.error
-    return ''
+    return o === 'rolled_back' ? "The last update didn't complete, so the printer went back to the version it had." : ''
   }
 
   get installBlocked (): string {
@@ -1028,14 +1118,37 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   async check () {
+    if (this.checking) return
     this.checking = true
+    this.unanswered = null
+    const before = this.status
+    const printer = this.watchedPrinter
     try {
       SocketActions.machineUpdateRefresh(this.otaKey)
-      await new Promise(resolve => setTimeout(resolve, 3000))
-      await poll()
+      if (!(await this.answerAfter(before, printer)) && printer === this.watchedPrinter && !this.gone) {
+        this.unanswered = {
+          before,
+          problem: { title: CHECK_FAILED, reason: "The printer hasn't finished the check yet. Try again in a few minutes.", code: 'no_answer', at: new Date().toISOString() }
+        }
+      }
     } finally {
       this.checking = false
     }
+  }
+
+  /** Reads the printer until it has the answer to a check asked for after `before`: it answers the request itself with its old status. */
+  async answerAfter (before: AuxUpdateStatus | null, printer: string): Promise<boolean> {
+    // Firmware that doesn't report its checks gives nothing to wait for: one look, after a moment.
+    const reports = !!before?.check
+    for (let waited = 0; waited < CHECK_WAIT_MS;) {
+      const step = reports ? CHECK_LOOK_MS : 3000
+      await new Promise(resolve => setTimeout(resolve, step))
+      waited += step
+      if (this.gone || printer !== this.watchedPrinter) return false
+      await poll()
+      if (!reports || checkAnswered(before, this.status)) return true
+    }
+    return false
   }
 
   get enableNotifications (): boolean {
@@ -1235,6 +1348,23 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   .soft__note--warn {
     color: var(--m3d-warning, #e8963c);
+  }
+
+  .soft__problem {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+
+    .soft__note {
+      flex: 1 1 260px;
+    }
+  }
+
+  .soft__code {
+    flex: 1 0 100%;
+    color: var(--m3d-text-subtle);
+    font-size: 12px;
   }
 
   .soft__notes {

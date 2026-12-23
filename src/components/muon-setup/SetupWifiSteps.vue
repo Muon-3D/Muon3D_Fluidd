@@ -449,7 +449,7 @@
       v-else-if="screen === 'S5' && cursor === 'update' && state"
       :eyebrow="eyebrow"
       :flat="overBluetooth"
-      :title="update.available ? 'Update available' : `${name} is up to date`"
+      :title="update.available ? 'Update available' : 'No update to install'"
       :sub="update.available
         ? `${name} runs ${update.current}. ${update.available} is ready to install; it takes a few minutes.`
         : `${name} runs ${update.current}.`"

@@ -7,6 +7,8 @@
  * checked, and the socket call is only the fallback for a printer without that route.
  */
 export const START_PATH = '/server/aux/update/install'
+/** Restart now into an update that is already written. Only printers that report `restart_ready` have it. */
+export const RESTART_PATH = '/server/aux/update/restart'
 
 export type StartResult =
   | { kind: 'started' }
@@ -41,10 +43,10 @@ function consentOf (data: unknown): { challengeId: string | null, expiresAt: num
  * Without it every ask opens a NEW challenge (aux_api update_routes.py _presence_gate, no press is remembered),
  * so "ask again" would never get past the knob.
  */
-export async function startInstall (post: Post, challengeId?: string): Promise<StartResult> {
+export async function startInstall (post: Post, challengeId?: string, path = START_PATH): Promise<StartResult> {
   let r: { status: number, data?: unknown }
   try {
-    r = await post(START_PATH, challengeId ? { challenge_id: challengeId } : {}, { validateStatus: () => true })
+    r = await post(path, challengeId ? { challenge_id: challengeId } : {}, { validateStatus: () => true })
   } catch {
     return { kind: 'refused', message: "The printer didn't answer, so nothing was started. Try again.", status: 0 }
   }
@@ -61,6 +63,8 @@ export async function startInstall (post: Post, challengeId?: string): Promise<S
     }
     return { kind: 'started' }
   }
+  // A restart has no other way to be asked for: the socket call would be an install.
+  if (path === RESTART_PATH && (r.status === 404 || r.status === 405)) return { kind: 'refused', message: "This printer can't be restarted for the update from here. Use its own screen.", status: r.status }
   if (r.status === 404 || r.status === 405) return { kind: 'fallback' }
   if (r.status === 401 || r.status === 403) return { kind: 'refused', message: messageOf(r.data) || 'The printer did not accept this from here. Ask the owner, or start it on the printer.', status: r.status }
   return { kind: 'refused', message: messageOf(r.data) || "The printer couldn't start the update. Nothing was changed. Try again.", status: r.status }

@@ -16,6 +16,8 @@
  * one means it didn't take.
  */
 
+import type { UpdateError } from './reasons'
+
 export type SessionPhase = 'idle' | 'preparing' | 'installing' | 'rebooting' | 'verifying' | 'updated' | 'rolled_back' | 'failed'
 
 export const ACTIVE_PHASES: SessionPhase[] = ['preparing', 'installing', 'rebooting', 'verifying']
@@ -44,7 +46,15 @@ export interface AuxUpdateStatus {
   last_checked?: string | null;
   error?: string | null;
   release_notes?: string | null;
-  install?: { phase?: string, job_id?: string | null, started_at?: string | null, finished_at?: string | null, progress?: number | null } | null;
+  install?: { phase?: string, job_id?: string | null, started_at?: string | null, finished_at?: string | null, progress?: number | null, error?: UpdateError | null } | null;
+  /** The last look for an update. Absent on firmware that doesn't report it. */
+  check?: { state?: string, last_started?: string | null, last_success?: string | null, last_failure?: string | null, error?: UpdateError | null } | null;
+  last_error?: UpdateError | null;
+  /** An update is written and only needs a restart, which a person may ask for now (POST /update/restart). */
+  restart_ready?: boolean;
+  /** The printer is about to restart into the update: going quiet now is that restart. */
+  restart_pending?: boolean;
+  system_info?: { slots?: Record<string, { size?: number | null } | null> | null } | null;
   /** The image written to the spare slot ahead of an install; "staged" waits for a person. */
   stage?: { state?: string, last_attempt_at?: string | null, version?: string | null, progress?: number | null, finished_at?: string | null, slot_fingerprint?: Record<string, unknown> | null } | null;
   /** The commit after a restart into the new slot. An error here with state "committed" is an old one (see commitPending). */
@@ -76,6 +86,8 @@ export interface Remembered {
 
 /** When the printer doesn't say how long a restart may take: 20 minutes (one slow boot took 15). */
 export const DEFAULT_BUDGET_MS = 20 * 60 * 1000
+/** After a printer that said it was about to restart goes quiet: this long it is "restarting", then it "hasn't come back yet". */
+export const RESTART_BUDGET_MS = 10 * 60 * 1000
 
 /** "20261006141553-d0044d8" → the build's date and its commit; anything else as it is. */
 export function versionLabel (version: string | null | undefined): { text: string, date: Date | null, commit: string } {
@@ -92,6 +104,8 @@ export function sessionOf (status: AuxUpdateStatus | null): UpdateSession | null
   if (!status) return null
   if (status.session && status.session.phase) return status.session
   const state = status.state ?? ''
+  // Not "rebooting" yet: the printer may still find that it is in use and stay up, which is no rollback.
+  if (status.restart_pending && state !== 'failed' && state !== 'rebooting') return { phase: 'installing', from_version: status.current_version, to_version: status.target_version, job_id: status.install?.job_id, offline_budget_seconds: RESTART_BUDGET_MS / 1000 }
   if (state === 'installing') return { phase: 'installing', from_version: status.current_version, to_version: status.target_version, job_id: status.install?.job_id }
   if (state === 'rebooting') return { phase: 'rebooting', from_version: status.current_version, to_version: status.target_version, job_id: status.install?.job_id }
   // Verifying only when the commit says so. A top-level state of commit_pending can last for
@@ -337,11 +351,11 @@ export function updateHeadline (phase: SessionPhase | 'offline' | 'late', progre
         : { title: 'Installing update', text: `Installing ${version}${progress !== null ? `: ${Math.round(progress)}%` : ''}. The printer remains available during installation and restarts when it finishes.` }
     case 'rebooting':
     case 'offline':
-      return { title: 'Restarting', text: 'The printer is restarting. This page will reconnect automatically. Keep the printer on.' }
+      return { title: 'Restarting', text: 'The printer is restarting to finish the update. This page will reconnect automatically. Keep the printer on.' }
     case 'late':
       return {
-        title: 'Restart delayed',
-        text: 'If the printer\'s screen is dark or has not changed for a while, turn it off and on again. The previous version will start. You can then retry the update.'
+        title: "The printer hasn't come back yet",
+        text: 'Check its screen.'
       }
     case 'verifying':
       return { title: 'Verifying update', text: `${version} is running. The printer is verifying the update. Do not restart until verification finishes.` }
@@ -350,9 +364,9 @@ export function updateHeadline (phase: SessionPhase | 'offline' | 'late', progre
     case 'rolled_back':
       return { title: 'Previous version restored', text: 'The previous version has been restored. You can retry the update.' }
     case 'failed':
-      return { title: 'Update failed', text: 'The update was not installed. You can retry.' }
+      return { title: "The update didn't install", text: '' }
     default:
-      return { title: 'Up to date', text: '' }
+      return { title: 'No update under way', text: '' }
   }
 }
 

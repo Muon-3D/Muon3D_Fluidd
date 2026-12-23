@@ -47,11 +47,17 @@
         {{ headline.text }}
       </p>
       <p
-        v-if="errorText"
+        v-if="problem"
         class="upd__error"
+        data-tid="updating-problem"
       >
-        {{ errorText }}
+        {{ problem.reason }}
       </p>
+      <small
+        v-if="problem"
+        class="stile__note"
+        data-tid="updating-problem-code"
+      >For support: {{ problem.code }}</small>
 
       <ol
         v-if="stage !== 'idle'"
@@ -123,7 +129,7 @@
           data-tid="updating-done"
           @click="done"
         >
-          Back to {{ printerName }}
+          {{ stage === 'failed' && !cannotRetry ? 'Try again' : `Back to ${printerName}` }}
         </button>
         <button
           v-if="canLeave"
@@ -158,6 +164,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import TonePill from '@/components/printers/TonePill.vue'
 import { updateHeadline, updateSteps, verifyStale, versionLabel, type SessionPhase, type UpdateStep } from '@/services/updates/model'
 import { currentOutcome, forgetInstall, updateWatch } from '@/services/updates/watch'
+import { installProblem, type Problem } from '@/services/updates/standing'
 
 type Stage = SessionPhase | 'offline' | 'late'
 
@@ -228,9 +235,16 @@ export default class UpdatingScreen extends Vue {
     return updateSteps(this.stage)
   }
 
-  get errorText (): string {
-    if (this.tone !== 'bad') return ''
-    return updateWatch.status?.session?.error?.message ?? ''
+  /** Why it didn't install, in words; the printer's own message carries codes. After a rollback the headline has said it. */
+  get problem (): Problem | null {
+    if (this.stage !== 'failed') return null
+    const status = updateWatch.status
+    return installProblem(status, status?.session?.error ?? status?.install?.error ?? {})
+  }
+
+  /** Trying again from here would end the same way. */
+  get cannotRetry (): boolean {
+    return this.problem?.code === 'no_slot_record'
   }
 
   get fromText (): string {

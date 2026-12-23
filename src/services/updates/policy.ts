@@ -23,6 +23,7 @@ export const PRESENCE_PATH = '/server/aux/update/presence'
 export const AUTO_ON_TEXT = 'Automatic updates: On. New versions download in the background and install the next time the printer restarts.'
 export const AUTO_OFF_TEXT = 'Automatic updates: Off. New versions still download in the background. Install them here when you choose.'
 export const STAGED_TEXT = 'Installed in the background, applies on restart'
+export const RESTART_READY_TEXT = 'Ready. Restart to finish.'
 export const KNOB_TEXT = 'Press the knob on the printer to confirm'
 
 /** What the printer reports beyond /update/status's long-standing fields. */
@@ -44,6 +45,11 @@ export function stagedReady (status: AuxUpdateStatus | null): boolean {
   if (stagedUnverified(status)) return false
   const staged = status?.stage?.version
   return !staged || staged === status?.target_version
+}
+
+/** Written and waiting only for its restart, as the printer itself says: it takes the restart on its own route. */
+export function restartOffered (status: AuxUpdateStatus | null): boolean {
+  return status?.restart_ready === true && status.state === 'idle' && !commitPending(status)
 }
 
 export interface RestartGuardInput {

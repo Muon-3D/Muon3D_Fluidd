@@ -161,6 +161,8 @@ import ToolheadSettings from '@/components/settings/ToolheadSettings.vue'
 import SoftwareSettings from '@/components/settings/SoftwareSettings.vue'
 import SecuritySettings from '@/components/settings/SecuritySettings.vue'
 import { updateWatch } from '@/services/updates/watch'
+import { standingOf } from '@/services/updates/standing'
+import { CHECK_FAILED } from '@/services/updates/reasons'
 import GcodePreviewSettings from '@/components/settings/GcodePreviewSettings.vue'
 import AuthSettings from '@/components/settings/auth/AuthSettings.vue'
 import ConsoleSettings from '@/components/settings/console/ConsoleSettings.vue'
@@ -325,8 +327,16 @@ export default class Settings extends Mixins(StateMixin, BrowserMixin) {
       case 'updates': {
         // The printer's own software, as its Aux API says; else what Moonraker's updater lists.
         const own = updateWatch.status
-        if (own) return own.update_available && own.target_version !== own.current_version ? 'update ready' : 'up to date'
-        if (!Object.keys(this.$store.state.version.version_info ?? {}).length) return ''
+        if (own) {
+          const standing = standingOf(own)
+          if (standing.install) return "update didn't install"
+          if (own.update_available && own.target_version !== own.current_version) return 'update ready'
+          if (standing.check) return standing.check.title === CHECK_FAILED ? "couldn't check" : 'no update to install'
+          return standing.upToDate ? 'up to date' : ''
+        }
+        const listed = (this.$store.state.version.version_info ?? {}) as Record<string, { configured_type?: string }>
+        // The printer has its own software, and has not said how that stands: Moonraker's list can't say it either.
+        if (!Object.keys(listed).length || (!this.updateCount && Object.values(listed).some(c => c?.configured_type === 'ota'))) return ''
         if (!this.updateCount) return 'up to date'
         return this.updateCount === 1 ? '1 update' : `${this.updateCount} updates`
       }

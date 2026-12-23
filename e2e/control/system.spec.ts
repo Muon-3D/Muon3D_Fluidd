@@ -446,7 +446,7 @@ test.describe('Updating', () => {
     await expect(page.getByTestId('overview-page').or(page.getByTestId('page-title')).first()).toBeVisible()
     await expect(page.getByTestId('update-banner')).toHaveCount(0)
     await expect(page.getByText('Verifying update')).toHaveCount(0)
-    await expect(page.getByRole('status').filter({ hasText: /Restarting|Restart delayed/ })).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: /Restarting|hasn't come back yet/ })).toHaveCount(0)
   })
 })
 
@@ -744,7 +744,7 @@ test.describe('Updating: following an install, and a refused route', () => {
     await page.waitForTimeout(15_000)
     // Not hammered: the load, at most one more, then nothing every few seconds.
     expect(asked).toBeLessThanOrEqual(3)
-    await expect(page.getByRole('status').filter({ hasText: /Restarting|Restart delayed/ })).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: /Restarting|hasn't come back yet/ })).toHaveCount(0)
     await expect(page.getByTestId('update-banner')).toHaveCount(0)
   })
 })
@@ -758,7 +758,7 @@ test.describe('An update staged on the spare slot (real Boxwood status)', () => 
     await expect(page.getByTestId('overview-page')).toBeVisible()
     await expect(page.getByTestId('update-banner')).toHaveCount(0)
     await expect(page.getByText('Verifying update')).toHaveCount(0)
-    await expect(page.getByRole('status').filter({ hasText: /Restarting|Restart delayed|Verifying/ })).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: /Restarting|hasn't come back yet|Verifying/ })).toHaveCount(0)
   })
 
   test('the bar DOES show for a real install under way, so its absence elsewhere means something', async ({ page, open }) => {
@@ -782,7 +782,7 @@ test.describe('An update staged on the spare slot (real Boxwood status)', () => 
     // The page's own content, which is there at both sizes (the phone header has no page-title).
     await expect(page.getByTestId('overview-page')).toBeVisible()
     await expect(page.getByTestId('update-banner')).toHaveCount(0)
-    await expect(page.getByRole('status').filter({ hasText: /Restart delayed|Restarting/ })).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: /hasn't come back yet|Restarting/ })).toHaveCount(0)
   })
 })
 
