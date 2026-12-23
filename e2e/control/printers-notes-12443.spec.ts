@@ -159,3 +159,13 @@ test.describe('signed in, a group with no printer', () => {
     await expect.poll(() => page.locator('[data-tid^="group-"]').evaluateAll(all => all.map(el => el.getAttribute('data-tid')))).toEqual(['group-f', 'group-e'])
   })
 })
+
+test('cards beside each other start level with the sign-in card, whatever the headings say', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has one column')
+  await nearby(page, FOUND, 'Ferret')
+  await page.goto('/')
+  await ready(page)
+  await expect(page.getByTestId('found')).toContainText('Ferret')
+  const tops = () => page.evaluate(() => [...document.querySelectorAll('article[data-tid^="printer-tile-"], [data-tid="printer-ghost-card"]')].map(el => Math.round(el.getBoundingClientRect().top)))
+  await expect.poll(async () => { const t = await tops(); return t.length === 3 ? Math.max(...t) - Math.min(...t) : -1 }).toBeLessThanOrEqual(2)
+})

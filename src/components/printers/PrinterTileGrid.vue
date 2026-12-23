@@ -243,7 +243,7 @@
       >
         <template #actions>
           <span
-            v-if="searching"
+            v-if="searching && (mobile || variant !== 'card' || foundShown.length > 1)"
             class="printers__looking"
             role="status"
           >
@@ -693,9 +693,12 @@ export default class PrinterTileGrid extends Vue {
 
   /** "1 printing · 2 ready", and for your own groups how to rearrange them. */
   groupNote (g: TileGroup): string {
+    // One card says its own state, and a note would wrap under the name: the card would sit lower than the ones
+    // beside it.
+    if (this.variant === 'card' && !this.mobile && this.groupTiles[g.id]?.length === 1) return ''
     let note = g.tiles.length ? g.summary : ''
     // One card is too narrow for the hint: it wrapped, and the card sat lower than its neighbours.
-    if (!this.isPick && g.editable && !this.mobile && this.groupTiles[g.id].length !== 1) note = [note, 'drag printers in or out'].filter(Boolean).join(' · ')
+    if (!this.isPick && g.editable && !this.mobile) note = [note, 'drag printers in or out'].filter(Boolean).join(' · ')
     return note
   }
 
@@ -866,6 +869,15 @@ export default class PrinterTileGrid extends Vue {
 
   .printers__section--drop {
     box-shadow: 0 0 0 2px var(--m3d-accent), 0 0 0 10px var(--m3d-accent-soft);
+  }
+
+  // A heading is one line above cards, so the cards of one row start level (a long name is cut short).
+  .printer-tile-grid:not(.printer-tile-grid--phone) .printers__group-name {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .printers__group-name {

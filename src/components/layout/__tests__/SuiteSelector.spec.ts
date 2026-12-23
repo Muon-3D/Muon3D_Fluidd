@@ -40,7 +40,6 @@ const state = vi.hoisted(() => ({ app: true }))
 
 afterEach(() => {
   cloudState.account = null
-  vi.unstubAllEnvs()
 })
 
 describe('SuiteSelector', () => {

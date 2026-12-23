@@ -85,7 +85,7 @@ async function nearbyRoutes (page: Page, sighting: string | null) {
       await expect(card.getByTestId('connection-row-lan')).toBeVisible()
       await expect(card.getByTestId('connection-row-ble')).toBeVisible()
       await expect(card.getByTestId('connection-badge-cloud')).toHaveText('Unavailable')
-      await expect(card.getByRole('button', { name: 'Connect Muon3D Cloud' })).toHaveCount(0)
+      await expect(card.getByRole('button', { name: 'Connect Cloud' })).toHaveCount(0)
       await page.keyboard.press('Escape')
       await page.keyboard.press('Escape')
       continue

@@ -12,7 +12,7 @@ describe('connection rows by storyboard frame', () => {
   it('2.16a Auto, connected locally', () => {
     expect(summary('2.16a')).toEqual(['lan:Active:-', 'cloud:Standby:Connect', 'ble:Available:Connect'])
     const m = connectionModel(FRAME_STATES['2.16a'].facts)
-    expect(m.auto).toMatchObject({ label: 'Auto (recommended)', selected: true, line: 'Uses your network first, then Muon3D Cloud, then Bluetooth.' })
+    expect(m.auto).toMatchObject({ label: 'Auto (recommended)', selected: true, line: 'Uses your network first, then the cloud, then Bluetooth.' })
     expect(m.lost).toBeNull()
   })
 
