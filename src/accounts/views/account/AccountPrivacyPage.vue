@@ -199,6 +199,7 @@ export default defineComponent({
     const requestingExport = ref(false)
     const loadingExports = ref(true)
     let loadGeneration = 0
+    let toggles = 0
     const deleteOpen = ref(false)
     const deleteConfirmed = ref(false)
     const deletingBusy = ref(false)
@@ -237,6 +238,7 @@ export default defineComponent({
 
     async function load () {
       const generation = ++loadGeneration
+      const before = toggles
       loadingExports.value = true
       const [p, ex] = await Promise.all([
         accountsApi.preferences().catch(err => {
@@ -248,12 +250,14 @@ export default defineComponent({
       ])
       if (generation !== loadGeneration) return
       loadingExports.value = false
-      prefs.value = p
+      // A switch pressed meanwhile is newer than this answer.
+      if (before === toggles) prefs.value = p
       exportsList.value = ex ?? []
     }
 
     async function togglePref (key: 'auto_reports' | 'email_news', value: boolean) {
       if (!prefs.value) return
+      toggles++
       const prev = prefs.value[key]
       prefs.value = { ...prefs.value, [key]: value }
       savingKey.value = key

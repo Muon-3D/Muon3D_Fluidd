@@ -453,11 +453,14 @@ export const accountsApi = {
     return keepReportsChoice('preferences' in raw ? raw.preferences : raw, saves)
   },
   setPreferences: async (patch: Partial<AccountPreferences>) => {
-    choiceSaves++
+    // Another switch's answer may be older than the reports choice: only its own save counts.
+    const reports = 'auto_reports' in patch
+    if (reports) choiceSaves++
     const raw = await req<AccountPreferences | { preferences: AccountPreferences }>('PUT', '/v1/me/preferences', patch)
     // Again: a read that began while this was on its way may carry the old choice too.
-    choiceSaves++
-    return keepReportsChoice('preferences' in raw ? raw.preferences : raw)
+    if (reports) choiceSaves++
+    const prefs = 'preferences' in raw ? raw.preferences : raw
+    return reports ? keepReportsChoice(prefs) : prefs
   },
 
   exports: async () => {
