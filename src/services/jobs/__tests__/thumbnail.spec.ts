@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import Vue from 'vue'
 import { cancelQueuedThumbnail, clearRemoteThumbnails, jobThumbnailPath, MAX_CACHED, MAX_HELD, MAX_READING, MAX_TRIES, remoteJobThumbnail, remoteThumbnails, retryFailedThumbnails, RETRY_AFTER_MS, thumbnailKey, trimThumbnails } from '../thumbnail'
 
 const meta = {
@@ -143,27 +144,59 @@ describe('a job thumbnail over the remote route', () => {
     expect(read).toHaveBeenCalledTimes(350)
   }, 30000)
 
-  it('never holds more than the fixed limit, lets the longest unasked go, and does not read it round again', async () => {
+  // A real component, so a redraw asks again for what it shows, and only for that.
+  it('never blanks a picture on screen in a list of 1,200, and reads one let go only once when it comes back', async () => {
     let n = 0
-    URL.createObjectURL = vi.fn(() => `blob:h${++n}`)
-    let most = 0
-    const read = vi.fn(async () => {
-      most = Math.max(most, Object.keys(remoteThumbnails.urls).length)
+    URL.createObjectURL = vi.fn(() => `blob:v${++n}`)
+    const reads = new Map<string, number>()
+    const read = vi.fn(async (path: string) => {
+      reads.set(path, (reads.get(path) ?? 0) + 1)
       return new Blob(['png'])
     })
-    const total = MAX_HELD + 50
-    const draw = () => Array.from({ length: total }, (_, i) => remoteJobThumbnail('p1', `/h${i}.png`, 1, read))
-    draw()
-    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(total), { timeout: 20000 })
-    for (let tick = 0; tick < 5; tick++) {
-      draw()
-      await new Promise(resolve => setTimeout(resolve))
+    const list = (folder: string) => Array.from({ length: 1200 }, (_, i) => `/${folder}/${i}.png`)
+    const vm = new Vue({
+      data: { shown: list('a') },
+      computed: {
+        urls (): string[] {
+          return (this as any).shown.map((path: string) => remoteJobThumbnail('p1', path, 1, read))
+        }
+      }
+    }) as any
+    vm.$watch('urls', () => {})
+    const whole = () => vi.waitFor(() => expect(vm.urls.every((url: string) => url !== '')).toBe(true), { timeout: 20000 })
+    const steady = async () => {
+      const before = read.mock.calls.length
+      for (let tick = 0; tick < 5; tick++) {
+        await new Promise(resolve => setTimeout(resolve))
+        expect(vm.urls.every((url: string) => url !== '')).toBe(true)
+      }
+      expect(read).toHaveBeenCalledTimes(before)
     }
-    expect(read).toHaveBeenCalledTimes(total)
-    expect(most).toBeLessThanOrEqual(MAX_HELD)
-    expect(Object.keys(remoteThumbnails.urls)).toHaveLength(MAX_HELD)
-    expect(remoteThumbnails.urls[thumbnailKey('p1', '/h0.png', 1)]).toBeUndefined()
-  }, 60000)
+
+    await whole()
+    expect(read).toHaveBeenCalledTimes(1200)
+    await steady()
+
+    for (const folder of ['b', 'a']) {
+      vm.shown = list(folder)
+      trimThumbnails()
+      await whole()
+      await steady()
+      // Only what is on screen is over the limit: nothing of the other folder is left.
+      expect(Object.keys(remoteThumbnails.urls)).toHaveLength(1200)
+    }
+    expect(Math.max(...reads.values())).toBe(2)
+    expect(read).toHaveBeenCalledTimes(3600)
+
+    // Scrolled to a part of the folder: the rest is off screen, and is cut back.
+    vm.shown = list('a').slice(0, 20)
+    trimThumbnails()
+    await new Promise(resolve => setTimeout(resolve))
+    expect(Object.keys(remoteThumbnails.urls)).toHaveLength(MAX_CACHED)
+    expect(MAX_CACHED).toBeLessThan(MAX_HELD)
+    expect(vm.urls.every((url: string) => url !== '')).toBe(true)
+    vm.$destroy()
+  }, 90000)
 
   it('keeps a bounded number of pictures once a list is left, revoking the oldest', async () => {
     let n = 0
@@ -176,6 +209,7 @@ describe('a job thumbnail over the remote route', () => {
     }
     expect(revoke).not.toHaveBeenCalled()
     trimThumbnails()
+    await Vue.nextTick()
     expect(Object.keys(remoteThumbnails.urls)).toHaveLength(MAX_CACHED)
     expect(revoke).toHaveBeenCalledTimes(5)
     expect(revoke).toHaveBeenCalledWith('blob:c1')

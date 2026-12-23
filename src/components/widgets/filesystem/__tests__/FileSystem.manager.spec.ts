@@ -90,7 +90,8 @@ describe('file manager: pictures from folder to folder (KAN-721)', () => {
     })
     for (let folder = 0; folder < 4; folder++) {
       at.path = `gcodes/f${folder}`
-      await Vue.nextTick()
+      // The folder redraws, then the cache is cut back.
+      await new Promise(resolve => setTimeout(resolve))
       expect(held()).toBeLessThanOrEqual(MAX_CACHED)
       const before = read.mock.calls.length
       for (let i = 0; i < 350; i++) remoteJobThumbnail('p1', `/f${folder}/${i}.png`, 1, read)

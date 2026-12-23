@@ -622,7 +622,7 @@ import { scopedPath } from '@/router/printerPagePaths'
 import FileNameDialog from '@/components/widgets/filesystem/FileNameDialog.vue'
 import JobMenu, { type JobMenuAction } from '@/components/jobs/JobMenu.vue'
 import JobPicture from '@/components/jobs/JobPicture.vue'
-import { retryFailedThumbnails } from '@/services/jobs/thumbnail'
+import { retryFailedThumbnails, trimThumbnails } from '@/services/jobs/thumbnail'
 import TonePill from '@/components/printers/TonePill.vue'
 import UsbBrowser from '@/components/usb/UsbBrowser.vue'
 import { usb, watchUsb } from '@/services/usb/state'
@@ -1284,6 +1284,12 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
     this.dialogTarget = null
     this.stopSelecting()
     this.openFolder('')
+  }
+
+  // Another folder's pictures may be cut back.
+  @Watch('dir')
+  onDirChange () {
+    trimThumbnails()
   }
 
   @Watch('folderTick')

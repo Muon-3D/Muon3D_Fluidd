@@ -41,7 +41,9 @@ export const remoteThumbnails = Vue.observable({
   /** By printer, path and file date: an object URL, or null once reads kept failing. */
   urls: {} as Record<string, string | null>,
   /** How many reads of each have failed so far; a read asks again until MAX_TRIES. */
-  failures: {} as Record<string, number>
+  failures: {} as Record<string, number>,
+  /** Goes up when a list is left, opened or changes folder: every picture shown then asks again, and says so. */
+  listing: 0
 })
 
 /** A read that fails is tried again, so one dropped request doesn't leave a job without its picture for good. */
@@ -51,7 +53,7 @@ export const RETRY_AFTER_MS = 1500
 export const MAX_READING = 4
 /** Pictures kept as object URLs after their list has gone; see {@link trimThumbnails}. */
 export const MAX_CACHED = 300
-/** Never more than this, however they are asked for: the ones asked for longest ago, so off screen, go first. */
+/** The limit while a list is open: past it, pictures of other lists and folders go, the longest unshown first. */
 export const MAX_HELD = 1000
 
 /** The printer answered that the picture isn't there (or isn't ours to read): asking again won't change that. */
@@ -70,8 +72,8 @@ const reading = new Set<string>()
 const waiting: Array<{ key: string, start: () => void }> = []
 /** Keys holding an answer (a URL or null), the one asked for longest ago first. */
 const kept = new Set<string>()
-/** Let go at MAX_HELD: not read again until the next trim, so a list longer than that can't read round and round. */
-const dropped = new Set<string>()
+/** The `listing` in which each was last asked for: the current one is on screen, and is never let go. */
+const askedIn = new Map<string, number>()
 let running = 0
 
 function pump () {
@@ -98,20 +100,26 @@ function keep (key: string, url: string | null) {
   for (const old of [...kept].filter(k => k !== key && baseOf(k) === base && dateOf(k) < dateOf(key))) forget(old)
   Vue.set(remoteThumbnails.urls, key, url)
   kept.add(key)
-  while (kept.size > MAX_HELD) {
-    const [oldest] = kept
-    forget(oldest)
-    dropped.add(oldest)
+  letGo(MAX_HELD)
+}
+
+/** Lets pictures not asked for in this listing go, the longest unshown first, until `limit` are kept. */
+function letGo (limit: number) {
+  for (const key of [...kept]) {
+    if (kept.size <= limit) return
+    if (askedIn.get(key) === remoteThumbnails.listing) continue
+    forget(key)
+    askedIn.delete(key)
   }
 }
 
 /**
- * Lets the oldest pictures past MAX_CACHED go. Called when a list is left or opened or its folder changes, never as a read ends: a long list
- * shows all of its pictures at once, and dropping one still on screen would only have it read again, without end.
+ * Cuts the cache back to MAX_CACHED. Called when a list is left or opened or changes folder. It waits for the page to
+ * redraw, so that whatever is still shown has asked again and is kept: a picture on screen is never let go.
  */
 export function trimThumbnails () {
-  dropped.clear()
-  for (const key of [...kept].slice(0, Math.max(0, kept.size - MAX_CACHED))) forget(key)
+  remoteThumbnails.listing++
+  Vue.nextTick(() => letGo(MAX_CACHED))
 }
 
 /** Jobs was opened again: pictures that gave up get another go. */
@@ -138,7 +146,7 @@ export function clearRemoteThumbnails () {
   remoteThumbnails.failures = {}
   waiting.length = 0
   reading.clear()
-  dropped.clear()
+  askedIn.clear()
 }
 
 /**
@@ -153,6 +161,8 @@ export function remoteJobThumbnail (
   read: (path: string) => Promise<Blob>
 ): string {
   const key = thumbnailKey(printer, path, date)
+  // Read reactively, so a new listing wakes the caller to ask again.
+  askedIn.set(key, remoteThumbnails.listing)
   // Ask reactively, so a retry that fails again wakes the caller to ask again.
   const failures = remoteThumbnails.failures[key] ?? 0
   if (key in remoteThumbnails.urls) {
@@ -160,7 +170,6 @@ export function remoteJobThumbnail (
     if (kept.delete(key)) kept.add(key)
     return remoteThumbnails.urls[key] ?? ''
   }
-  if (dropped.has(key)) return ''
   if (!reading.has(key)) {
     reading.add(key)
     waiting.push({
