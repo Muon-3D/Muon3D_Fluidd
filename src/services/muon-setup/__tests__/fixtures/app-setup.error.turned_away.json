@@ -24,6 +24,8 @@
     ],
     "show": null,
     "can_turn_away": false,
+    "needs_press": false,
+    "live": null,
     "nearby": null,
     "op": null,
     "printer": {

@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "rev": 9,
+  "state": "in_progress",
+  "cursor": "remote",
+  "driver": {
+    "kind": "app",
+    "client_id": null,
+    "since": 1790251230.0,
+    "renewed": 1790251260.0,
+    "device": "iphone",
+    "person": "Sam",
+    "lapsed": false
+  },
+  "ask_first": true,
+  "ask": null,
+  "turned_away": [],
+  "show": null,
+  "can_turn_away": true,
+  "needs_press": false,
+  "live": null,
+  "nearby": null,
+  "op": null,
+  "printer": {
+    "name": "Walnut",
+    "display": "Walnut · 8987",
+    "hostname": "Muon-walnut-8987",
+    "fingerprint": "<fingerprint>"
+  },
+  "hotspot": {
+    "up": true,
+    "ssid": "Muon-walnut-8987",
+    "clients": 0,
+    "auto_off_at": null,
+    "address": "10.42.0.1"
+  },
+  "clock": {
+    "synced": true,
+    "source": "ntp",
+    "tz": "Europe/London",
+    "tz_source": null
+  },
+  "region": {
+    "market": "picker",
+    "reason": "declared",
+    "explanation": "Free English text, for logs. Never parse or show it.",
+    "declared_country": null,
+    "configuration": "de",
+    "domain": "DE",
+    "surroundings": "offer",
+    "detected_country": "GB",
+    "basis": "plurality",
+    "enforcement": "unknown",
+    "locked": false,
+    "channels": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      36,
+      40,
+      44,
+      48
+    ]
+  },
+  "capabilities": {
+    "ethernet": true,
+    "enterprise": true,
+    "cloud_link": true,
+    "self_hosted": false,
+    "bluetooth": true,
+    "app_setup": 1
+  },
+  "card_dismissed": false,
+  "steps": {
+    "language": {
+      "status": "done",
+      "value": "en",
+      "source": "panel"
+    },
+    "network": {
+      "status": "done",
+      "kind": "wifi",
+      "ssid": "HomeWiFi",
+      "addresses": [
+        "192.168.1.37"
+      ],
+      "hostname_local": "Muon-walnut-8987.local",
+      "internet": true,
+      "error": null,
+      "region_confirmed": true,
+      "region_error": null
+    },
+    "name": {
+      "status": "done",
+      "value": "Walnut",
+      "derived": "walnut"
+    },
+    "update": {
+      "status": "hidden",
+      "current": "1.4.0",
+      "available": null,
+      "error": null
+    },
+    "remote": {
+      "status": "pending",
+      "mode": "cloud",
+      "link": {
+        "phase": "code",
+        "expires_at": 1790251620
+      },
+      "error": null
+    },
+    "ready": {
+      "status": "pending",
+      "items": [
+        {
+          "id": "self_test",
+          "status": "pending",
+          "error": null
+        },
+        {
+          "id": "load_filament",
+          "status": "pending",
+          "error": null
+        }
+      ]
+    }
+  }
+}

@@ -145,7 +145,8 @@ export const refusalOf = (result: SetupResult): { refusal: Refusal | null, refus
   if (error?.code === 'ask_at_printer') return { ...none, refusal: 'ask_at_printer', refusalUntil: inSeconds(error.detail?.expires_in) }
   if (error?.code === 'turned_away') return { ...none, refusal: 'turned_away', turnedAwayId: typeof error.detail?.id === 'string' ? error.detail.id : null }
   if (error?.code === 'no_answer') return { ...none, refusal: 'unanswered', refusalUntil: inSeconds(error.detail?.retry_in) }
-  if (error?.code === 'busy' && error.detail?.op === 'ask') return { ...none, refusal: 'busy_ask', refusalUntil: inSeconds(error.detail.retry_in) }
+  // In line behind another device's question: the claim goes again by itself.
+  if (error?.code === 'busy' && error.detail?.op === 'ask') return { ...none, refusal: 'busy_ask' }
   return none
 }
 

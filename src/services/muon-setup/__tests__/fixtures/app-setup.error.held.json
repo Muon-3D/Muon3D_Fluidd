@@ -6,7 +6,7 @@
     "detail": {
       "driver": {
         "kind": "bluetooth",
-        "client_id": "5b1f0c7e-9f7a-4f5e-8f0a-2d6f3c1a9b10",
+        "client_id": null,
         "since": 1790251230.0,
         "renewed": 1790251260.0,
         "device": "iphone",
@@ -22,7 +22,7 @@
     "cursor": "network",
     "driver": {
       "kind": "bluetooth",
-      "client_id": "5b1f0c7e-9f7a-4f5e-8f0a-2d6f3c1a9b10",
+      "client_id": null,
       "since": 1790251230.0,
       "renewed": 1790251260.0,
       "device": "iphone",
@@ -34,6 +34,8 @@
     "turned_away": [],
     "show": null,
     "can_turn_away": true,
+    "needs_press": false,
+    "live": null,
     "nearby": {
       "code": "F6QTDH"
     },

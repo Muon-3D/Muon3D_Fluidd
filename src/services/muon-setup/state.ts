@@ -47,7 +47,7 @@ export interface SetupLocal {
 
 /**
  * Why this page is not the one setting up (`app_setup`): the printer's screen is asking about it, somebody there
- * said no, nobody answered, or the printer is busy asking about another device.
+ * said no, nobody answered, or this page is in line behind another device's question.
  */
 export type Refusal = 'ask_at_printer' | 'turned_away' | 'unanswered' | 'busy_ask'
 
@@ -154,6 +154,17 @@ const writeArrived = (state: SetupState, step: StepId | null) => {
 }
 
 /**
+ * A printer with `app_setup` puts the account code only into answers to this page's own claims and writes. A read or
+ * a notification in between has the same link without it: the code already held stays.
+ */
+const keepLinkCode = (held: SetupState | null, next: SetupState): SetupState => {
+  const before = held?.steps?.remote?.link
+  const link = next.steps?.remote?.link
+  if (before?.phase !== 'code' || link?.phase !== 'code' || link.code || !before.code || before.expires_at !== link.expires_at) return next
+  return { ...next, steps: { ...next.steps, remote: { ...next.steps.remote, link: before } } }
+}
+
+/**
  * Takes a state from the printer. A notification or a write result is taken
  * only if its `rev` is not older than the one held; a `GET` result replaces
  * the held state whatever its `rev` (02 §6), which is how a printer that was
@@ -172,7 +183,7 @@ export const applyState = (next: SetupState | null | undefined, opts: { fromGet?
   if (!next || typeof next !== 'object' || typeof next.rev !== 'number') return false
   const current = setupState.state
   if (!opts.fromGet && current && next.rev < current.rev) return false
-  setupState.state = next
+  setupState.state = keepLinkCode(current, next)
   setupState.unavailable = false
   setupState.undecidedSince = null
   setupState.pendingSince = null

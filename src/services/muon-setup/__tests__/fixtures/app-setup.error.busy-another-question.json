@@ -5,7 +5,8 @@
     "message": "the printer is asking about another device",
     "detail": {
       "op": "ask",
-      "retry_in": 41.5
+      "place": 1,
+      "retry_in": 5.0
     }
   },
   "state": {
@@ -19,6 +20,7 @@
       "id": "ask_5f3a",
       "device": "android",
       "person": null,
+      "code": "K3V9ZP",
       "expires_at": 1790251352.0,
       "expires_in": 52.0
     },
@@ -31,6 +33,8 @@
     ],
     "show": null,
     "can_turn_away": false,
+    "needs_press": false,
+    "live": null,
     "nearby": null,
     "op": null,
     "printer": {
@@ -143,5 +147,6 @@
         ]
       }
     }
-  }
+  },
+  "driver_token": "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
 }

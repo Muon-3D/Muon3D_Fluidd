@@ -137,12 +137,26 @@
       </template>
     </setup-step-card>
 
+    <setup-step-card
+      v-else-if="screen === 'SQ'"
+      :flat="overBluetooth"
+      :title="`${name} is asking about another device`"
+      sub="This device is in line. Keep this page open: it asks by itself."
+      data-tid="setup-in-line"
+    >
+      <v-progress-circular
+        indeterminate
+        size="20"
+        width="2"
+      />
+    </setup-step-card>
+
     <!-- Nobody answered is not a No: the same question can be asked again after the pause. -->
     <setup-step-card
       v-else-if="screen === 'SW'"
       :flat="overBluetooth"
-      :title="unanswered ? 'Nobody answered at the printer' : `${name} is asking about another device`"
-      :sub="unanswered ? `Stand at ${name}, ask again, and press Let it on its screen.` : 'Try again in a moment.'"
+      title="Nobody answered at the printer"
+      :sub="`Stand at ${name}, ask again, and press Let it on its screen.`"
       data-tid="setup-ask-again"
     >
       <p
@@ -863,7 +877,7 @@
       :eyebrow="eyebrow"
       :flat="overBluetooth"
       :title="`${name} is set up`"
-      sub="It's ready for its first print."
+      :sub="state && state.needs_press ? `Press the knob on ${name} once.` : 'It\'s ready for its first print.'"
     >
       <slot name="done" />
     </setup-step-card>
@@ -913,6 +927,8 @@ const CONNECTING_HINT_AFTER_MS = 15000
 
 /** The wait for "Let it" asks this often. */
 const ASK_INTERVAL_MS = 2000
+/** In line behind another device's question. */
+const LINE_INTERVAL_MS = 5000
 /** The printer's answer to "nobody answered" comes on the next claim after the question ends; wait this long for it. */
 const ASK_GRACE_MS = 10000
 
@@ -1079,10 +1095,6 @@ export default class SetupWifiSteps extends Vue {
   private tickTimer: ReturnType<typeof setInterval> | null = null
   now = Date.now()
 
-  get unanswered (): boolean {
-    return setupState.local.refusal === 'unanswered'
-  }
-
   /** Turned away, and since let in at the printer's screen: our entry has left its list. */
   get letInAfterAll (): boolean {
     const id = setupState.local.turnedAwayId
@@ -1103,8 +1115,10 @@ export default class SetupWifiSteps extends Vue {
       this.now = Date.now()
       this.tickTimer = setInterval(() => { this.now = Date.now() }, 1000)
     }
-    if (screen !== 'SA' && screen !== 'SH' && screen !== 'SN') return
-    this.askTimer = setInterval(() => this.askAgain(screen), ASK_INTERVAL_MS)
+    // The account code comes only in answers to this page's own claim, so that step claims too.
+    const account = screen === 'S6' && this.newWays
+    if (!account && screen !== 'SA' && screen !== 'SQ' && screen !== 'SH' && screen !== 'SN') return
+    this.askTimer = setInterval(() => this.askAgain(screen), screen === 'SQ' ? LINE_INTERVAL_MS : ASK_INTERVAL_MS)
   }
 
   private askAgain (screen: ScreenId) {
@@ -1113,7 +1127,7 @@ export default class SetupWifiSteps extends Vue {
       setLocal({ refusal: 'unanswered', refusalUntil: Date.now() })
       return
     }
-    const again = screen === 'SA' ? this.client.claimDriver() : this.client.get()
+    const again = screen === 'SH' || screen === 'SN' ? this.client.get() : this.client.claimDriver()
     Promise.resolve(again).catch(() => null)
   }
 
@@ -1306,7 +1320,7 @@ export default class SetupWifiSteps extends Vue {
     // Following another device never turns into taking over by itself: that is a press of "Take over".
     if (screen === 'SH' || screen === 'SN' || screen === 'SW') this.autoStarted = true
     // Allowed at the printer: go on with what the refused claim did not get to.
-    if (before === 'SA' && this.state?.driver?.client_id === setupState.local.clientId) this.start()
+    if ((before === 'SA' || before === 'SQ') && this.state?.driver?.client_id === setupState.local.clientId) this.start()
     this.maybeAutoStart()
   }
 
@@ -1430,6 +1444,9 @@ export default class SetupWifiSteps extends Vue {
       // No answer: the next state says what happened.
       if (!result) return true
       if (result.ok) return true
+      // Held by nobody: this page's token no longer counts, so claim again; the person presses once more.
+      const holder = result.state?.driver
+      if (this.newWays && result.error?.code === 'held' && (!holder || holder.lapsed)) await this.client.claimDriver()
       // Changed meanwhile: the new state is already on screen, which is all there is to say (`app_setup`).
       if (this.newWays && result.error?.code === 'stale_rev') return false
       this.writeError = writeErrorCopy(result.error, this.name)

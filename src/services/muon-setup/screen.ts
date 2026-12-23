@@ -26,7 +26,8 @@ export type ScreenId =
   | 'SH' // Another device is setting it up (`app_setup`)
   | 'SA' // Waiting for "Let it" on the printer's screen
   | 'SN' // Turned away at the printer
-  | 'SW' // Nobody answered there, or it is asking about another: ask again after the pause
+  | 'SW' // Nobody answered there: ask again after the pause
+  | 'SQ' // In line: the printer is asking about another device
 
 /**
  * A join has finished when the printer has an address or an error. Not
@@ -71,7 +72,8 @@ export const screenFor = (state: SetupState | null, local: SetupLocal): ScreenId
       // The printer's own screen keeps S9.
       if (holder && !holder.lapsed && holder.kind !== 'panel') return 'SH'
       if (local.refusal === 'ask_at_printer') return 'SA'
-      if (local.refusal === 'unanswered' || local.refusal === 'busy_ask') return 'SW'
+      if (local.refusal === 'unanswered') return 'SW'
+      if (local.refusal === 'busy_ask') return 'SQ'
     }
   }
 

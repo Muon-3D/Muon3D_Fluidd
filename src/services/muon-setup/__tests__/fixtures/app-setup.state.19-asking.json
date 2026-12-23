@@ -9,6 +9,7 @@
     "id": "ask_5f3a",
     "device": "android",
     "person": null,
+    "code": "K3V9ZP",
     "expires_at": 1790251352.0,
     "expires_in": 52.0
   },
@@ -21,6 +22,8 @@
   ],
   "show": null,
   "can_turn_away": false,
+  "needs_press": false,
+  "live": null,
   "nearby": null,
   "op": null,
   "printer": {

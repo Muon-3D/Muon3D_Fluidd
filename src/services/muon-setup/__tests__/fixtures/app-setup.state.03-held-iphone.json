@@ -17,6 +17,8 @@
   "turned_away": [],
   "show": null,
   "can_turn_away": true,
+  "needs_press": false,
+  "live": null,
   "nearby": {
     "code": "F6QTDH"
   },

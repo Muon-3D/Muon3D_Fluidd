@@ -113,6 +113,7 @@ export type LinkState =
   | { phase: 'unavailable' }
   | { phase: 'unlinked' }
   | { phase: 'connecting' }
+  /** With `app_setup`, only answers to the holder's own writes carry `code` and `url`; every other read has neither. */
   | { phase: 'code', code: string, expires_at: number, url: string }
   | { phase: 'offer', account: string, authority: string, fingerprint: string }
   | { phase: 'linked', account: string, connected: boolean }
@@ -184,6 +185,8 @@ export interface SetupState {
   capabilities: { ethernet: boolean, enterprise: boolean, cloud_link: boolean, self_hosted: boolean, bluetooth: boolean, app_setup?: number };
   /** After "Not me" at the printer: the next device is asked about there first. */
   ask_first?: boolean;
+  /** Nobody has pressed at the printer since it was new or reset. */
+  needs_press?: boolean;
   ask?: SetupAsk | null;
   /** Devices somebody at the printer said no to; one leaves the list when it is let in after all. */
   turned_away?: Array<{ id: string, device?: DeviceKind | string | null, person?: string | null }>;

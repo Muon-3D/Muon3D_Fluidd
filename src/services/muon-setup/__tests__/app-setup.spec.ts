@@ -9,7 +9,7 @@ import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import { createSetupClient, refusalOf, type SetupClient } from '../client'
 import { holderName, thisDevice } from '../device'
 import { screenFor } from '../screen'
-import { resetSetupState, setLocal, setupState } from '../state'
+import { applyState, resetSetupState, setLocal, setupState } from '../state'
 import type { SetupResult, SetupState } from '../types'
 import free from './fixtures/state.01-new.json'
 import ready from './fixtures/state.07-ready-self-test.json'
@@ -21,6 +21,10 @@ import noAnswer from './fixtures/app-setup.error.no_answer.json'
 import turnedAway from './fixtures/app-setup.error.turned_away.json'
 import heldAnswer from './fixtures/app-setup.error.held.json'
 import busyAsk from './fixtures/app-setup.error.busy-another-question.json'
+
+import codeAnswer from './fixtures/app-setup.answer.remote-ok-with-code.json'
+import codeForOthers from './fixtures/app-setup.state.36-account-code-for-everybody-else.json'
+import needsPress from './fixtures/app-setup.state.35-complete-needs-press.json'
 
 const ME = 'aaaaaaaa-0000-4000-8000-000000000001'
 const copy = <T>(value: unknown): T => JSON.parse(JSON.stringify(value))
@@ -84,7 +88,7 @@ describe('the claim and the token', () => {
     vi.spyOn(Date, 'now').mockReturnValue(1000)
     expect(refusalOf(result(askAnswer)).refusalUntil).toBe(61000)
     expect(refusalOf(result(noAnswer))).toMatchObject({ refusal: 'unanswered', refusalUntil: 1000 + 48000 })
-    expect(refusalOf(result(busyAsk))).toMatchObject({ refusal: 'busy_ask', refusalUntil: 1000 + 41500 })
+    expect(refusalOf(result(busyAsk))).toMatchObject({ refusal: 'busy_ask', refusalUntil: null })
     expect(refusalOf(result(turnedAway))).toMatchObject({ refusal: 'turned_away', turnedAwayId: 'away_91c2' })
     expect(refusalOf(result(driverOk)).refusal).toBeNull()
   })
@@ -263,6 +267,49 @@ describe('the steps on screen', () => {
     const said = vi.mocked(client.sendLive).mock.calls
     expect(said[said.length - 1][0]).toEqual({ step: 'network', choice: 'HomeWiFi', field: 'password', length: 12 })
     expect(JSON.stringify(said)).not.toContain('secret')
+  })
+
+  it('keeps the account code over a read that leaves it out, and claims for it', async () => {
+    vi.useFakeTimers()
+    try {
+      const state = copy<SetupState>(codeAnswer.state)
+      state.driver!.client_id = ME
+      setupState.state = null
+      applyState(state)
+      applyState(copy<SetupState>(codeForOthers), { fromGet: true })
+      expect((setupState.state as unknown as SetupState).steps.remote.link).toMatchObject({ code: '482913' })
+      setupState.state!.driver!.client_id = ME
+      const { client, order } = fake()
+      const wrapper = mount(client)
+      await vi.advanceTimersByTimeAsync(4100)
+      expect(order).toEqual(['driver', 'driver'])
+      wrapper.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('waits in line behind another question and asks again by itself', async () => {
+    vi.useFakeTimers()
+    try {
+      setupState.state = copy(askFirst)
+      setLocal({ refusal: 'busy_ask' })
+      const { client, order } = fake()
+      const wrapper = mount(client)
+      expect(wrapper.text()).toContain('asking about another device')
+      await vi.advanceTimersByTimeAsync(10_100)
+      expect(order).toEqual(['driver', 'driver'])
+      wrapper.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says to press the knob once when nobody has at a printer that is set up', async () => {
+    setupState.state = copy(needsPress)
+    const wrapper = mount(fake().client)
+    await flush(wrapper)
+    expect(wrapper.text()).toContain('Press the knob on Walnut once')
   })
 
   it('has the red emergency stop during the checks, one press, no question', async () => {
