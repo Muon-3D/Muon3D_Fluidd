@@ -505,10 +505,6 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     if (!this.socketConnected || !this.klippyConnected) return
     if (due === 'ask') this.askAfterPrint(queued).catch(() => undefined)
     if (due !== 'install') return
-    this.sendAfterPrint(queued)
-  }
-
-  sendAfterPrint (queued: QueuedInstall) {
     cancelAfterPrint()
     this.afterPrintRunner.run(queued).catch(() => undefined)
   }
@@ -538,7 +534,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       if (!this.socketConnected || !this.klippyConnected) return
       if (afterPrintDue(queued, this.printerState, updateWatch.status, Date.now(), { hot: this.nozzleHot }) === 'drop') return
       if (this.nozzleHot || ['printing', 'paused'].includes(this.printerState.toLowerCase())) return
-      this.sendAfterPrint(queued)
+      cancelAfterPrint()
+      this.afterPrintRunner.run(queued).catch(() => undefined)
     } finally {
       this.asking = false
     }
