@@ -25,6 +25,7 @@ import type { SetupState } from '@/services/muon-setup/types'
 import { openBleLink, takesBleLinks, type BleCapableEndpoint, type BleLinkHandle } from './link'
 import { ConnectTiming } from './timing'
 import type { NearbyPrinter } from './nearby'
+import { spokenName } from '@/util/printer-name'
 
 /** A live setup session over Bluetooth. */
 export interface BleSetupSession {
@@ -131,7 +132,7 @@ export function abortableSleep (ms: number, signal?: AbortSignal): Promise<void>
 
 export async function connectForSetup (printer: NearbyPrinter, options: ConnectForSetupOptions = {}): Promise<BleSetupResult> {
   const log = options.log ?? (() => {})
-  const name = printer.display || printer.localName || 'The printer'
+  const name = spokenName(printer.display || printer.localName || 'The printer')
   let endpoint: unknown
   try {
     let timer: ReturnType<typeof setTimeout> | undefined

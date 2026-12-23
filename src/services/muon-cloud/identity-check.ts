@@ -14,6 +14,7 @@
  */
 import { lanFetch } from './discovery'
 import { provesItself } from './ways-in'
+import { spokenName } from '@/util/printer-name'
 
 /** The one line the person reads when the printer behind an address is not the one they picked. */
 export const DIFFERENT_PRINTER_LINE = 'This address now reaches a different printer.'
@@ -113,6 +114,8 @@ export async function whoIsAt (socketUrl: string, id: string | null | undefined,
 export function mismatchLine (label: string, foundName: string | null): string {
   // Two printers can carry one name (a second M1 given the same name): the id told them apart, the person cannot.
   const sameName = !!foundName && sameLabel(foundName, label)
+  label = spokenName(label)
+  foundName = foundName && spokenName(foundName)
   const who = sameName
     ? ` Another printer also called ${label} answered instead of the one you picked.`
     : foundName ? ` ${foundName} answered instead of ${label}.` : ''

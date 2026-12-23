@@ -9,6 +9,7 @@
  * Its own module, with nothing from discovery.ts, which uses it.
  */
 import { isOwnHotspot, isPrivateAddress } from './private-address'
+import { spokenName } from '@/util/printer-name'
 
 /**
  * Whether the https page may ask a printer at its plain `http://` address. On since KAN-12442, for a printer that has
@@ -128,7 +129,7 @@ export function firstMatch (hosts: string[], ask: (host: string, signal: AbortSi
  * Firefox), for a printer Muon3D cannot carry, when that name does not answer (KAN-9748).
  */
 export function noWayHereLine (label: string): string {
-  return `${label}'s secure address isn't answering in this browser. Link the printer to your Muon3D account, or open this page in Chrome on a computer.`
+  return `${spokenName(label)}'s secure address isn't answering in this browser. Link the printer to your Muon3D account, or open this page in Chrome on a computer.`
 }
 
 /** Safari or Firefox (and every browser on an iPhone or iPad): no way to a printer on this network but its secure name. */
@@ -145,12 +146,12 @@ export const FAILS_AT_ONCE_MS = 1000
 
 /** The line for a printer on this network whose answer did not come in time. Never the router's doing. */
 export function weakLine (label: string): string {
-  return `${label} is on this network but answers slowly. Its Wi-Fi signal may be weak: move it nearer the router, then try again.`
+  return `${spokenName(label)} is on this network but answers slowly. Its Wi-Fi signal may be weak: move it nearer the router, then try again.`
 }
 
 /** Said from the end of the name's head start while nothing has opened the printer yet (KAN-9748). */
 export function stillTryingLine (label: string): string {
-  return `Still trying to reach ${label} on this network. Its Wi-Fi may be weak; this can take up to 30 seconds.`
+  return `Still trying to reach ${spokenName(label)} on this network. Its Wi-Fi may be weak; this can take up to 30 seconds.`
 }
 
 /** Chrome or Edge on a computer: the only browsers with a Secure DNS setting worth naming. */

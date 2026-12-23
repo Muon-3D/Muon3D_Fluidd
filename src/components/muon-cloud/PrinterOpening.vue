@@ -8,7 +8,7 @@
         Couldn't read this browser's saved printers
       </h2>
       <p class="printer-opening__text">
-        {{ slug }} may be one of them. Your browser's storage did not answer.
+        {{ name }} may be one of them. Your browser's storage did not answer.
       </p>
       <v-btn
         color="primary"
@@ -28,13 +28,13 @@
         class="mb-4"
       />
       <h2 class="printer-opening__title">
-        Looking for {{ slug }} on this network
+        Looking for {{ name }} on this network
       </h2>
     </template>
 
     <template v-else-if="choices">
       <h2 class="printer-opening__title">
-        More than one printer here is called {{ slug }}
+        More than one printer here is called {{ name }}
       </h2>
       <p class="printer-opening__text">
         Choose the one you want.
@@ -66,7 +66,7 @@
         $printer3d
       </v-icon>
       <h2 class="printer-opening__title">
-        No printer called {{ slug }} here
+        No printer called {{ name }} here
       </h2>
       <p class="printer-opening__text">
         This browser doesn't know that printer. It may be on another network,
@@ -185,6 +185,7 @@ import { consolePresence, type CloudPresence } from '@/services/muon-cloud/prese
 import { startPairing } from '@/services/muon-ble/pairing'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
 import { openChosen, openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
+import { spokenName } from '@/util/printer-name'
 
 /**
  * Shown on a printer's page while Fluidd is on another printer: opening the
@@ -206,6 +207,10 @@ export default class PrinterOpening extends Vue {
   }
 
   get name (): string {
+    return spokenName(this.rawName)
+  }
+
+  get rawName (): string {
     const target = resolveSlug(this.slug)
     if (target?.kind === 'local') return target.instance.name || this.slug
     if (target?.kind === 'cloud') return reachablePrinters().find(p => p.id === target.printerId)?.name ?? this.slug

@@ -46,6 +46,7 @@ import { plainWays } from './known-addresses'
 import { isOwnHotspot } from './private-address'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 import { firstMatch, lnaSupported, plainUrl, type FirstMatch } from './ways-in'
+import { spokenName } from '@/util/printer-name'
 
 export { isOwnHotspot }
 
@@ -1215,6 +1216,7 @@ export async function showLanCode (apiUrl: string): Promise<LanLinkStatus> {
  * when there is nothing for them to type.
  */
 export function lanCodeOutcome (name: string, status: LanLinkStatus): { note?: string, error?: string } {
+  name = spokenName(name)
   switch (status.phase) {
     case 'offer':
       return {

@@ -18,6 +18,7 @@
 
 import { ConnectTiming } from './timing'
 import { bluetoothWhy } from './unavailable'
+import { spokenName } from '@/util/printer-name'
 
 /** The service every Muon printer advertises (Iroh_BLE `SERVICE_UUID`). */
 export const MUON_BLE_SERVICE = '843ce1e6-c64c-4ac1-b06b-5afd8329b7f9'
@@ -205,7 +206,7 @@ export function isGattDrop (error: unknown): boolean {
 /** What the person is told when the connection keeps dropping: never the browser's DOMException text. */
 export function gattDroppedMessage (advertised: string | null | undefined): string {
   const name = displayName(advertised)?.split(/\s/)[0] ?? 'The printer'
-  return `${name}'s Bluetooth connection dropped. Move closer and try again; ` +
+  return `${spokenName(name)}'s Bluetooth connection dropped. Move closer and try again; ` +
     "if it keeps happening, turn this computer's Bluetooth off and on."
 }
 
