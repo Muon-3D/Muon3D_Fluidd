@@ -10,8 +10,21 @@ export const PRINTER_SOCKET_OPEN = 1
 
 export type UploadProgress = (sent: number, total: number) => void
 
+/**
+ * The reason to abort a request with when it must not arrive after all (an emergency stop nobody answered, KAN-12607).
+ * An aborted request may still be on its way over a connection that has gone quiet, and is delivered if the path comes
+ * back: aborted with this, a request that already went out takes that connection down with it.
+ */
+export class RequestExpired extends Error {
+  constructor () {
+    super('No answer in time')
+    this.name = 'RequestExpired'
+  }
+}
+
 export interface PrinterTransport {
-  fetch(path: string, init?: RequestInit, progress?: UploadProgress): Promise<Response>;
+  /** `sending` is called as the request leaves, after any dial: a transport that never calls it sent nothing. */
+  fetch(path: string, init?: RequestInit, progress?: UploadProgress, sending?: () => void): Promise<Response>;
   openWebSocket(path: string): Promise<PrinterSocket>;
   close(): void;
 }
@@ -77,7 +90,7 @@ export interface AuthorizedManagedRelaySession {
 }
 
 export interface ManagedIrohRelay {
-  fetch(path: string, init?: RequestInit, progress?: UploadProgress): Promise<Response>;
+  fetch(path: string, init?: RequestInit, progress?: UploadProgress, sending?: () => void): Promise<Response>;
   openWebSocket(path: string): Promise<PrinterSocket>;
   close(): void;
   /** True once the relay closed itself; the transport then dials a new one. */

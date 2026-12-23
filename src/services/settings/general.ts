@@ -95,7 +95,6 @@ export function serialFromIdentity (identity: unknown): string | null {
 /** The Look and Ask before settings: each person's own on this printer. */
 export const PERSONAL_THEME_KEYS = ['color', 'isDark', 'mode'] as const
 export const PERSONAL_GENERAL_KEYS = [
-  'confirmOnEstop',
   'confirmOnSaveConfigAndRestart',
   'confirmOnPowerDeviceChange',
   'showUploadAndPrint'
@@ -147,7 +146,6 @@ const LABELS: Record<string, string> = {
   'uiSettings.general.locale': 'Language',
   'uiSettings.general.dateFormat': 'Dates',
   'uiSettings.general.timeFormat': 'Times',
-  'uiSettings.general.confirmOnEstop': 'Ask before an emergency stop',
   'uiSettings.general.confirmOnSaveConfigAndRestart': 'Ask before saving the configuration',
   'uiSettings.general.confirmOnPowerDeviceChange': 'Ask before turning off a power switch',
   'uiSettings.general.showUploadAndPrint': 'Printing straight after upload',
@@ -233,6 +231,8 @@ export function restoreChanges (current: Json | null | undefined, copy: Json): R
   }
 
   const changed = [...new Set([...before.keys(), ...after.keys()])]
+    // A copy from an older Control may hold the emergency stop question, which is gone: it changes nothing.
+    .filter(path => !path.endsWith('.general.confirmOnEstop'))
     .filter(path => after.has(path) && JSON.stringify(before.get(path)) !== JSON.stringify(after.get(path)))
 
   const rows: RestoreChange[] = []

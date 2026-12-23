@@ -25,7 +25,6 @@ function mount (over: { general?: Record<string, unknown>, theme?: Record<string
   const confirm = vi.fn(async () => over.confirm ?? true)
   const general = {
     instanceName: 'Boxwood',
-    confirmOnEstop: false,
     confirmOnSaveConfigAndRestart: true,
     confirmOnPowerDeviceChange: true,
     showUploadAndPrint: true,
@@ -119,19 +118,10 @@ describe('GeneralSettings', () => {
     expect(segValue(wrapper, 'setting-eta')).toBe('slicer')
   })
 
-  it('asks before E-STOP is made to ask, and saves nothing when that is turned down', async () => {
-    const { wrapper, dispatch, confirm } = mount({ confirm: false })
-    ;(wrapper.vm as any).setConfirmOnEstop(true)
-    await vi.waitFor(() => expect(confirm).toHaveBeenCalled())
-    expect((confirm.mock.calls[0] as unknown[])[1]).toMatchObject({ title: 'E-STOP will need two presses' })
-    expect(dispatch).not.toHaveBeenCalledWith('config/savePersonal', expect.objectContaining({ path: 'general.confirmOnEstop' }))
-  })
-
-  it('turns E-STOP asking off at once', async () => {
-    const { wrapper, dispatch, confirm } = mount({ general: { confirmOnEstop: true } })
-    await (wrapper.vm as any).setConfirmOnEstop(false)
-    expect(confirm).not.toHaveBeenCalled()
-    expect(dispatch).toHaveBeenCalledWith('config/savePersonal', { path: 'general.confirmOnEstop', value: false })
+  it('offers no setting that makes the emergency stop ask', () => {
+    const { wrapper } = mount({ general: { confirmOnEstop: true } })
+    expect(wrapper.find('[label="Emergency stop"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('one press stops')
   })
 
   it('shows the power-switch question only when the printer has power switches', () => {

@@ -121,6 +121,18 @@ describe('Try again (tryNow)', () => {
       expect(activateCloudPrinter).not.toHaveBeenCalled()
     })
 
+    it('hands appInit the open it belongs to, and does not connect the socket for an open that was replaced (KAN-12618)', async () => {
+      const connect = vi.fn()
+      init.appInit.mockImplementationOnce(async (_a: unknown, _h: unknown, options: { isCurrent: () => boolean }) => {
+        expect(options.isCurrent()).toBe(true)
+        noteOpenStarted()
+        expect(options.isCurrent()).toBe(false)
+        return { apiConfig: { socketUrl: 'ws://x' }, apiConnected: true, apiAuthenticated: true, localRefusal: false }
+      })
+      await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $socket: { connect }, $store: { state: { config: { hostConfig: {} } } } })
+      expect(connect).not.toHaveBeenCalled()
+    })
+
     it('an account that does not hold it online: nothing says "no access"', async () => {
       local(true)
       await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $store: { state: { config: { hostConfig: {} } } } })

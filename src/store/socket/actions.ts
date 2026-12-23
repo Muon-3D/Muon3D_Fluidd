@@ -112,6 +112,8 @@ export const actions: ActionTree<SocketState, RootState> = {
       consola.debug('Not available to this user:', method, payload.message)
       return
     }
+    // A key nothing has written yet is an answer, not a fault (over HTTP it is a quiet 404).
+    if ((method === 'server.database.get_item' || method === 'server.database.delete_item') && payload.code === 404) return
     // The Lighting screen shows a refused LED_MODE change in place, so it is not a toast as well.
     if (method === 'printer.gcode.script' && String(payload.__request__?.params?.script ?? '').startsWith('LED_MODE')) return
     if (method === 'printer.gcode.script' && (String(payload.__request__?.params?.script ?? '').includes('VARIABLE=muon_material_colour') || String(payload.__request__?.params?.script ?? '').startsWith('MUON_SET_FILAMENT'))) {

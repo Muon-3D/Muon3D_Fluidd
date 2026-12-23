@@ -8,7 +8,10 @@
       class="conn-screen__card"
     >
       <printer-access-request :printer-id="refusal.printerId || reportedId" />
-      <nearby-stop :api-url="refusal.apiUrl" />
+      <nearby-stop
+        :api-url="refusal.apiUrl"
+        :printer-id="refusal.printerId || reportedId"
+      />
       <router-link
         to="/"
         class="cbtn"

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bannerStillUrl, mountBannerScene, registerScenesOnce } from '../banner-scene'
+import { applyBannerTraces, bannerStillUrl, mountBannerScene, registerScenesOnce } from '../banner-scene'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -47,5 +47,12 @@ describe('registerScenesOnce', () => {
   it('does nothing when muon-scene is already registered', async () => {
     vi.stubGlobal('customElements', { get: () => class {} })
     await expect(registerScenesOnce()).resolves.toBeUndefined()
+  })
+})
+
+describe('applyBannerTraces', () => {
+  it('leaves the banner as it was when the contours module is missing or unusable', () => {
+    expect(() => applyBannerTraces(null)).not.toThrow()
+    expect(() => applyBannerTraces({} as never)).not.toThrow()
   })
 })

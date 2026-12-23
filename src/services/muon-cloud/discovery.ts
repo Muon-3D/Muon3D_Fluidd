@@ -31,11 +31,16 @@
  * that connect to it from this browser's public address
  * (`refreshCloudNearby`), linked or not.
  */
+import { normalId } from './ids'
+import { wasJustUnlinked } from './just-unlinked'
 import Vue from 'vue'
+import { serialFromIdentity } from '@/services/settings/general'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { cloudApi } from './api'
 import { onAccountCleared } from './account-events'
+import { parseWt } from './wt'
+import type { WtNearby } from './wt'
 import { heldByAccount } from './endpoint-hooks'
 import { plainWays } from './known-addresses'
 import { isOwnHotspot } from './private-address'
@@ -71,9 +76,13 @@ export interface CloudNearbyPrinter {
   localAddrs: string[];
   /** Its own HTTPS name, `<label>.<zone>`, when it holds a certificate (KAN-5459). Absent from an older console. */
   secureName?: string | null;
+  /** Its WebTransport listener on this network (KAN-9628): port and pinned certificate hashes. Absent or null: none. */
+  wt?: WtNearby | null;
 }
 
 export interface LanPrinter {
+  /** Identity for matching a LAN reply when older firmware omits the endpoint ID. */
+  serial?: string;
   /** Duration of this search up to the first answer, never a later health refresh. */
   answerMs?: number;
   /** The address the printer answered on last. */
@@ -252,7 +261,8 @@ function toCloudNearby (p: NearbyRow): CloudNearbyPrinter {
     model: p.model,
     linked: !!p.linked,
     localAddrs: p.access === 'locked' ? [] : p.local_addrs ?? [],
-    secureName: p.access === 'locked' ? null : p.secure_name ?? null
+    secureName: p.access === 'locked' ? null : p.secure_name ?? null,
+    wt: p.access === 'locked' ? null : parseWt(p.wt)
   }
 }
 
@@ -578,15 +588,16 @@ async function describe (host: string, identity: any, signal?: AbortSignal): Pro
   const apiUrl = apiUrlFor(host)
   if (!identity || typeof identity !== 'object') return null
   const name = String(identity.display || identity.name || host)
-  const endpointId = typeof identity.endpoint_id === 'string' && identity.endpoint_id ? identity.endpoint_id : null
+  const endpointId = typeof identity.endpoint_id === 'string' && identity.endpoint_id ? normalId(identity.endpoint_id) : null
   const mdnsHost = mdnsHostFor(identity)
+  const serial = serialFromIdentity(identity)
   const [link, health] = await Promise.all([
     lanLinkStatus(apiUrl, signal),
     printerHealth(apiUrl, PROBE_TIMEOUT_MS, signal)
   ])
   if (signal?.aborted) return null
   const entry = identity.entry === 'open' ? 'open' as const : undefined
-  return { host, apiUrl, name, endpointId, mdnsHost, link, ...(entry ? { entry } : {}), health: health ?? undefined }
+  return { host, apiUrl, name, endpointId, mdnsHost, ...(serial ? { serial } : {}), link, ...(entry ? { entry } : {}), health: health ?? undefined }
 }
 
 /**
@@ -1242,8 +1253,10 @@ export function instanceFor (printer: LanPrinter): InstanceConfig {
  * Whether a printer found on the LAN can show a link code now, and what to
  * tell the person when it cannot.
  */
-export function lanLinkAvailability (link: LanLinkStatus): { canShow: boolean, note: string } {
-  switch (link.phase) {
+export function lanLinkAvailability (link: LanLinkStatus, id?: string | null, email?: string): { canShow: boolean, note: string } {
+  // Just unlinked here: the probe has not heard yet. One naming another account still counts.
+  const stale = link.phase === 'linked' && wasJustUnlinked(id) && (!link.account || link.account === email)
+  switch (stale ? 'unlinked' : link.phase) {
     case 'unlinked':
       return { canShow: true, note: 'not linked · show its code' }
     case 'code':

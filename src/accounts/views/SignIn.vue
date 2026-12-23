@@ -211,6 +211,7 @@
             If there's a MUON3D account for this email, we've sent a link and a code.
             They work for 1 hour.
           </p>
+          <SpamHint />
           <AuthButton @click="enterCode">
             Enter the code instead
           </AuthButton>
@@ -350,6 +351,7 @@ import { computed, defineComponent, getCurrentInstance, inject, nextTick, onBefo
 import type { Dictionary } from 'vue-router/types/router'
 import { cancelledPasskey } from '@/services/account/webauthn'
 import AccountChip from '../components/AccountChip.vue'
+import SpamHint from '../components/SpamHint.vue'
 import type { ArtStep } from '../components/ArtPanel.vue'
 import AuthButton from '../components/AuthButton.vue'
 import AuthField from '../components/AuthField.vue'
@@ -420,6 +422,7 @@ const unavailableProviders = providerIds.map(id => ({ id, enabled: false }))
 export default defineComponent({
   name: 'SignIn',
   components: {
+    SpamHint,
     AccountChip,
     AuthButton,
     AuthField,
@@ -458,7 +461,7 @@ export default defineComponent({
     const canFinishProviderSignIn = vm.$router.getRoutes().some(route => route.name === 'SignInFinish')
     const client = ref<Awaited<ReturnType<typeof getClient>>>(null)
     const clientName = computed(() => client.value?.name ?? 'your MUON3D account')
-    const clientChecked = ref(!returnTo)
+    const clientChecked = ref(!returnTo || !clientId)
     const clientChecking = ref(false)
     const clientLookupFailed = ref(false)
     const providers = computed(() =>

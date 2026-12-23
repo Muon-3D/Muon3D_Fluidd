@@ -187,6 +187,14 @@ export class WebSocketClient {
     connection.close()
   }
 
+  /**
+   * Replaces the connection when nothing at all has come in on it since `since`: what was sent on it must not be
+   * delivered if the path comes back later (an emergency stop that was given up on, KAN-12607).
+   */
+  replaceIfSilentSince (since: number) {
+    if (this.connection && this.lastFrameAt <= since) this.giveUp(this.connection)
+  }
+
   close () {
     this.attempt++
     this.purgeRequests()
@@ -263,6 +271,11 @@ export class WebSocketClient {
    * Bind a socket returned by an authorized printer transport. Event handlers
    * are installed before an already-open socket enters the normal open path.
    */
+  /** Whether the socket is one of a printer transport's, which gets it back by itself. */
+  get overTransport (): boolean {
+    return !!this.transportReconnect
+  }
+
   adoptTransportSocket (
     connection: PrinterSocket,
     reconnect?: () => Promise<PrinterSocket>
@@ -392,6 +405,7 @@ export class WebSocketClient {
       }
       consola.debug(`${this.logPrefix} Response error:`, d.error)
       if (this.store) this.store.dispatch('socket/onSocketError', d.error)
+      request?.onError?.(d.error as { code?: number, message?: string })
       request?.resolve?.(undefined)
       return
     }
@@ -520,12 +534,13 @@ export class WebSocketClient {
   }
 
   /**
-   * Sends data TO the socket
+   * Sends data TO the socket. An answer of `undefined` is never a success: it was not sent, the printer answered with an
+   * error, or the connection ended first.
    * @param method
    * @param params
    */
   emit (method: string, options?: NotifyOptions) {
-    if (this.store.state.socket.disconnecting || this.store.state.socket.connecting) {
+    if (!options?.urgent && (this.store.state.socket.disconnecting || this.store.state.socket.connecting)) {
       consola.debug(`${this.logPrefix} Socket emit denied, in disconnecting state:`, method, options)
 
       return
@@ -561,6 +576,7 @@ export class WebSocketClient {
       }
       if (options && options.dispatch) request.dispatch = options.dispatch
       if (options?.handMove) request.handMove = true
+      if (options?.onError) request.onError = options.onError
       if (options?.captureContext && this.store) {
         request.requestContext = {
           apiUrl: this.store.state.config.apiUrl,
@@ -621,6 +637,10 @@ export interface NotifyOptions {
   captureContext?: boolean;
   /** Sent by a control's own move or home: a refusal is shown beside the controls, not as a toast (KAN-2606). */
   handMove?: boolean;
+  /** An emergency stop: goes out whenever the connection itself is open, whatever Control thinks it is doing (KAN-12607). */
+  urgent?: boolean;
+  /** Told the printer's error answer, before the request settles with `undefined`. */
+  onError?: (error: { code?: number, message?: string }) => void;
 }
 
 interface Request {
@@ -632,6 +652,7 @@ interface Request {
   wait?: string;
   handMove?: boolean;
   resolve?: (result: unknown) => void;
+  onError?: NotifyOptions['onError'];
   requestContext?: { apiUrl: string; connectionId: string | null, printerId: string | null, connectionAttempt: number };
 }
 

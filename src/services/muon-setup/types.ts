@@ -7,6 +7,53 @@
 
 export type SetupPhase = 'new' | 'in_progress' | 'complete'
 
+/**
+ * What `state` can carry on the wire: the three phases, plus `pending` while
+ * the printer decides about a migration (Moonraker#98), and `unknown` when
+ * Aux is down or setup is not configured. Neither is a phase to act on: the
+ * page waits and asks again (KAN-1504). A future value is treated the same.
+ */
+export type SetupStateValue = SetupPhase | 'pending' | 'unknown'
+
+/** Whether a state value is one the page can act on. Anything else means: ask again. */
+export const isSettledPhase = (value: unknown): value is SetupPhase =>
+  value === 'new' || value === 'in_progress' || value === 'complete'
+
+/** A document whose `state` is a string the page cannot act on yet. */
+export const isUndecidedState = (doc: unknown): boolean => {
+  const value = doc && typeof doc === 'object' ? (doc as { state?: unknown }).state : undefined
+  return typeof value === 'string' && !isSettledPhase(value)
+}
+
+/** A document whose `state` is `pending`: a migration decision is being made. */
+export const isPendingState = (doc: unknown): boolean =>
+  !!doc && typeof doc === 'object' && (doc as { state?: unknown }).state === 'pending'
+
+/** How often to ask again while the state is undecided. */
+export const SETTLE_INTERVAL_MS = 2000
+/** After this long undecided, ask less often. */
+export const SETTLE_SLOW_AFTER_MS = 60000
+export const SETTLE_SLOW_INTERVAL_MS = 5000
+/** How long `unknown` or an unrecognised value may last before the error path. */
+export const SETTLE_TIMEOUT_MS = 30000
+/**
+ * How long `pending` may last. Moonraker retries its migration every 3 s and
+ * decides without Aux only after 600 s, so 12 minutes covers it.
+ */
+export const PENDING_TIMEOUT_MS = 12 * 60 * 1000
+
+/** The poll interval for a state that has been undecided for `elapsedMs`. */
+export const settleIntervalFor = (elapsedMs: number): number =>
+  elapsedMs >= SETTLE_SLOW_AFTER_MS ? SETTLE_SLOW_INTERVAL_MS : SETTLE_INTERVAL_MS
+
+/**
+ * When to stop asking: `pending` gets PENDING_TIMEOUT_MS from the first
+ * `pending`; anything else SETTLE_TIMEOUT_MS from the first undecided answer.
+ * A `pending` that arrives during an `unknown` window switches to the longer one.
+ */
+export const settleDeadline = (undecidedSince: number, pendingSince: number | null): number =>
+  pendingSince !== null ? pendingSince + PENDING_TIMEOUT_MS : undecidedSince + SETTLE_TIMEOUT_MS
+
 export type StepId = 'language' | 'network' | 'name' | 'update' | 'remote' | 'ready'
 
 export type Cursor = StepId | 'finish'
@@ -110,7 +157,7 @@ export interface SetupRegion {
 export interface SetupState {
   version: number;
   rev: number;
-  state: SetupPhase;
+  state: SetupStateValue;
   cursor: Cursor;
   driver: SetupDriver | null;
   op: SetupOp | null;

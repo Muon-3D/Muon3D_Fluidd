@@ -1,3 +1,5 @@
+import type { PrinterLinkState } from '@/mixins/printer-entries'
+
 export interface HomeCardMenuContext {
   kind: 'own' | 'shared' | 'bt-only' | 'found'
   state: 'printing' | 'paused' | 'idle' | 'offline'
@@ -10,6 +12,8 @@ export interface HomeCardMenuContext {
    * Leave unset for a LAN-only or Bluetooth-only entry, which this gate does not touch (KAN-9761, KAN-9771).
    */
   controlBlocked?: boolean
+  linkState?: PrinterLinkState
+  canUnlink?: boolean
   canLeave?: boolean
   canSave?: boolean
   canShare?: boolean
@@ -20,7 +24,7 @@ export interface HomeCardMenuContext {
 
 export type HomeCardMenuActionId =
   | 'open' | 'pause' | 'resume' | 'stop' | 'start' | 'share' | 'rename' | 'move'
-  | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
+  | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'unlink' | 'leave' | 'save'
   | 'link' | 'ask' | 'retry-bluetooth'
 
 export interface HomeCardMenuAction {
@@ -83,6 +87,9 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
     rows.push({ id: 'move', icon: 'move', label: 'move' })
   }
 
+  if (ctx.linkState) {
+    rows.push({ id: 'link', icon: 'link', label: ctx.linkState, disabled: ctx.linkState !== 'link' })
+  }
   rows.push({ id: 'details', icon: 'info', label: 'details' })
   if (ctx.kind !== 'found' && ctx.bleLinkOpen) {
     rows.push({ id: 'ble-disconnect', icon: 'bt', label: 'disconnect_bluetooth' })
@@ -95,7 +102,11 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
   }
 
   if (ctx.kind === 'own' || ctx.kind === 'bt-only') {
-    rows.push({ id: 'separator' }, { id: 'remove', icon: 'trash', label: 'remove', danger: true })
+    rows.push({ id: 'separator' })
+    if (ctx.kind === 'own' && ctx.signedIn && ctx.canUnlink) {
+      rows.push({ id: 'unlink', icon: 'leave', label: 'unlink', danger: true })
+    }
+    rows.push({ id: 'remove', icon: 'trash', label: 'remove', danger: true })
   } else if (ctx.kind === 'shared' && ctx.canLeave) {
     rows.push({ id: 'separator' }, {
       id: 'leave',

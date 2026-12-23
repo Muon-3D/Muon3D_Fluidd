@@ -44,7 +44,8 @@ for (const secure of [false, true]) {
     await page.goto(origin)
     await ready(page)
     expect(await page.evaluate(() => window.isSecureContext)).toBe(secure)
-    await page.getByTestId('add-printer').click()
+    await page.getByTestId('find-printer-link').click()
+    await page.getByTestId('find-setup').click()
     await page.getByTestId('add-printer-sheet').getByTestId('enter-address').click()
     const dialog = page.getByTestId('add-printer-dialog')
     for (const brand of ['OctoPrint', 'Klipper (Moonraker)']) {

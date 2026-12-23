@@ -107,9 +107,6 @@ async function expectToolbar (page: Page) {
   const mid = (b: { y: number, height: number }) => b.y + b.height / 2
   expect(Math.abs(mid(seg) - mid(title))).toBeLessThanOrEqual(1)
   expect(Math.abs(mid(bt) - mid(title))).toBeLessThanOrEqual(1)
-  // Search, Scan and Add printer sit right of them (Scan joins the left group on a phone, where the row wraps).
-  const add = await box(page.getByTestId('add-printer'))
-  expect(add.x + add.width).toBeGreaterThan(bt.x + bt.width)
   await expect(page.getByTestId('view-bench')).toHaveCount(0)
 }
 
@@ -213,9 +210,18 @@ test.describe('Printers home against the storyboard', () => {
       await accountPrinters(page)
       await open(page)
       await expectToolbar(page)
-      const cards = await page.locator('article[data-tid^="printer-tile-"]').all()
-      expect(cards.length).toBeGreaterThan(2)
-      for (const card of cards) await expectCard(page, card)
+      // The initial tile placeholders can precede the four home cards.
+      const cards = page.locator('article[data-tid^="printer-tile-"]')
+      await expect(cards).toHaveCount(4)
+      const groups = await Promise.all(['group-ungrouped', 'group-saved', 'offline'].map(id => box(page.getByTestId(id))))
+      if (phone(page)) {
+        expect(groups[1].y).toBeGreaterThan(groups[0].y)
+        expect(groups[2].y).toBeGreaterThan(groups[1].y)
+      } else {
+        near(groups[1].y, groups[0].y)
+        near(groups[2].y, groups[0].y)
+      }
+      for (const card of await cards.all()) await expectCard(page, card)
     })
 
     test('2.10 list rows are 60 px with the thumbnail 10 px in', async ({ page }) => {

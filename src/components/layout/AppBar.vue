@@ -56,9 +56,9 @@
         v-if="showEstop"
         type="button"
         class="app-header__estop app-header__estop--small"
-        :disabled="!estopReady"
         :aria-label="$tc('app.general.tooltip.estop')"
         data-tid="estop"
+        @mousedown.prevent
         @click="emergencyStop()"
       >
         <frame-icon
@@ -172,11 +172,11 @@
             <button
               type="button"
               class="app-header__estop"
-              :disabled="!estopReady"
               :aria-label="$tc('app.general.tooltip.estop')"
               data-tid="estop"
               v-bind="attrs"
               v-on="on"
+              @mousedown.prevent
               @click="emergencyStop()"
             >
               <frame-icon
@@ -216,6 +216,7 @@
 </template>
 
 <script lang="ts">
+import { deferred } from '@/services/muon-cloud/deferred-open'
 import { controlHomeV3, searchLabel } from '@/services/flags'
 import { activeSlug } from '@/services/printer-pages'
 import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
@@ -269,7 +270,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   /**
-   * Always in the bar on a printer: it is greyed, never gone, while the printer cannot be reached.
+   * Always in the bar on a printer, and never greyed for a lost connection: a press then goes every other way (KAN-12607).
    * Account is a top-level page with no printer frame, but a printer open behind it can still be stopped.
    */
   get showEstop (): boolean {
@@ -278,11 +279,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   /** Account (always top-level) with a printer open. */
   get accountOverPrinter (): boolean {
-    return !!this.$route?.name?.startsWith('Account') && !!activeSlug()
-  }
-
-  get estopReady (): boolean {
-    return this.authenticated && this.socketConnected && this.klippyReady
+    // Or one the page could not start on, which a stop still goes to (KAN-12763).
+    return !!this.$route?.name?.startsWith('Account') && (!!activeSlug() || !!deferred.printer)
   }
 
   /** The one notification icon carries this printer's warnings and notifications too. */
@@ -577,12 +575,61 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  // A sheet's scrim must not cover STOP: while one is open on a phone, the
-  // top bar stands above the scrim. The sheet rises from the bottom, so the
-  // two never overlap.
+  // A sheet's scrim must not cover the top bar's buttons: the sheet rises from the bottom, so the two never overlap.
   .v-application:has(.v-bottom-sheet.v-dialog--active) .v-app-bar.app-header,
   body:has(.v-bottom-sheet.v-dialog--active) .v-app-bar.app-header {
     z-index: 202 !important;
+  }
+
+  // Nothing may cover STOP or take its first press (KAN-12698). Only while STOP is in the bar does the bar stand above
+  // every dialog and hand-made panel; a page without it keeps its dialogs, titles and close buttons, on top.
+  body:has(.v-dialog--active, .sshare, .sacct, .lpp) .v-app-bar.app-header:has(.app-header__estop) {
+    z-index: 3001 !important;
+  }
+
+  // Under one, only STOP is live in the bar; a press elsewhere still goes to the scrim, as before.
+  body:has(.v-dialog--active:not(.v-bottom-sheet), .sshare, .sacct, .lpp) .v-app-bar.app-header:has(.app-header__estop) {
+    pointer-events: none;
+
+    .app-header__estop {
+      pointer-events: auto;
+    }
+  }
+
+  body:has(.app-header .app-header__estop) {
+    .v-dialog__content:not(:has(> .v-bottom-sheet)) {
+      top: 64px;
+      height: calc(100% - 64px);
+    }
+
+    .v-dialog--fullscreen {
+      top: 64px !important;
+      height: calc(100% - 64px) !important;
+    }
+
+    .sshare,
+    .sacct,
+    .lpp {
+      top: 64px;
+    }
+  }
+
+  body:has(.app-header--phone .app-header__estop) {
+    .v-dialog__content:not(:has(> .v-bottom-sheet)) {
+      top: 56px;
+      height: calc(100% - 56px);
+    }
+
+    .v-dialog--fullscreen {
+      top: 56px !important;
+      height: calc(100% - 56px) !important;
+    }
+
+    .sshare,
+    .sacct,
+    .lpp {
+      top: 56px;
+    }
   }
 </style>
 
@@ -591,15 +638,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     border-bottom: 1px solid var(--m3d-border) !important;
     background-color: var(--m3d-bg) !important;
 
-    // Over the banner at the top of the page the bar is clear, with no line (storyboard 2.8/2.9); once the page
-    // scrolls, cards pass under it, so the tint and the line come back.
     .muon-shell--banner & {
-      border-bottom-color: transparent !important;
-      background-color: transparent !important;
-    }
-
-    .muon-shell--banner.muon-shell--scrolled & {
-      border-bottom-color: var(--m3d-border) !important;
       background-color: color-mix(in srgb, var(--m3d-bg) 65%, transparent) !important;
     }
 
@@ -1031,6 +1070,101 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     height: 36px;
     padding: 0 12px;
     font-size: 12px;
+  }
+
+  // STOP stays at the right edge of the screen whatever else is in the bar, and however wide it is (KAN-12783). Where the
+  // row fits, this changes nothing; where it does not, STOP holds its place and the rest runs under it.
+  .app-header .app-header__estop {
+    position: absolute;
+    right: 20px;
+    z-index: 2;
+  }
+
+  .app-header.app-header--phone .app-header__estop {
+    right: 4px;
+  }
+
+  // Nothing in the bar may widen the page: a phone's browser widens its layout to fit, the fixed bar widens with that,
+  // and STOP stays off the screen. So the bar is never wider than the screen, and clips what does not fit.
+  .app-header {
+    max-width: 100vw;
+  }
+
+  .app-header :deep(.v-toolbar__content) {
+    overflow-x: clip;
+  }
+
+  .app-header:has(.app-header__estop) :deep(.v-toolbar__content) {
+    padding-right: 154px;
+  }
+
+  .app-header.app-header--phone:has(.app-header__estop) :deep(.v-toolbar__content) {
+    // Over the narrow-phone rules above, which set both sides at once: STOP's place is never given away.
+    padding-right: 92px !important;
+  }
+
+  // On a phone the title gives way first, so that every button beside STOP stays pressable (KAN-12783): it shrinks to
+  // an ellipsis, down to the switch's arrow. The buttons keep their size; the printer's switch already gives way too.
+  .app-header.app-header--phone:has(.app-header__estop) {
+    :deep(.suite-switcher) {
+      flex: 0 1 auto;
+      min-width: 32px;
+    }
+
+    :deep(.suite) {
+      max-width: 100%;
+      min-width: 32px;
+    }
+
+    :deep(.suite__lockup),
+    :deep(.suite__mark),
+    :deep(.suite__product) {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    :deep(.suite__chevron) {
+      flex: none;
+    }
+
+    .app-header__actions,
+    .app-header__actions :deep(> *) {
+      flex: none;
+    }
+
+    .app-header__brand--grow {
+      overflow: hidden;
+    }
+  }
+
+  // Below 960 px the computer's bar has no room for the name beside every button: the switch keeps its arrow (KAN-12783).
+  @media (max-width: 959px) {
+    .app-header:not(.app-header--phone) {
+      :deep(.suite__lockup) {
+        display: none;
+      }
+
+      :deep(.suite__chevron) {
+        margin-left: 0;
+        opacity: .8; // without the name it is the only sign of the switch, also where nothing hovers
+      }
+    }
+  }
+
+  // Below 700 px its buttons sit closer too.
+  @media (max-width: 699px) {
+    .app-header:not(.app-header--phone) {
+      :deep(.v-toolbar__content) {
+        gap: 4px;
+        padding-left: 8px;
+      }
+
+      .app-header__actions {
+        gap: 2px;
+      }
+    }
   }
 
   // Narrower windows keep every control at full size: the printer switch

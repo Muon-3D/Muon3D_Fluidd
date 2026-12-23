@@ -20,7 +20,7 @@ import { EventBus } from '@/eventBus'
 import { pinnedBluetoothError } from '@/services/muon-ble/refusal'
 import { CloudError, INSECURE_ORIGIN_MESSAGE, cloudBaseUrl, cloudSessionAllowed, cloudTokensPersist } from './api'
 import { cloudRouteOpen, endpointBusy, NO_CLOUD_ROUTE, notifyEndpointRebound, notifyEndpointReplacing } from './endpoint-hooks'
-import bundledWasmUrl from './vendor/muon-link-web/8d40fca/muon_link_web_bg.wasm?url'
+import bundledWasmUrl from './vendor/muon-link-web/2c5e3b1/muon_link_web_bg.wasm?url'
 
 const KEY_STORAGE = 'muon.cloud.key'
 // Remove after one release. Normal loads never depend on the console's files.
@@ -81,6 +81,8 @@ interface WasmEndpoint {
 
 interface WasmModule {
   default: (input?: unknown) => Promise<unknown>;
+  /** KAN-9628: `connectWebTransport` is in muon-link-web builds from the WebTransport route on; absent from older ones. */
+  PrinterSession?: { connectWebTransport?: (url: string, certHashesB64: string[], printerId: string) => Promise<WasmPrinter> };
   MuonEndpoint: { create (relayUrl: string, secret: Uint8Array | null | undefined): Promise<WasmEndpoint> };
 }
 
@@ -88,11 +90,11 @@ let modulePromise: Promise<WasmModule> | null = null
 let endpointPromise: Promise<WasmEndpoint> | null = null
 let endpointRelay = ''
 
-function loadWasm (): Promise<WasmModule> {
+export function loadWasm (): Promise<WasmModule> {
   if (!modulePromise) {
     modulePromise = (async () => {
       try {
-        const mod = await import('./vendor/muon-link-web/8d40fca/muon_link_web.js') as WasmModule
+        const mod = await import('./vendor/muon-link-web/2c5e3b1/muon_link_web.js') as WasmModule
         await mod.default({ module_or_path: bundledWasmUrl })
         return mod
       } catch (error) {
@@ -364,22 +366,31 @@ export class IrohPrinter implements ManagedIrohRelay {
 
   get closed () { return this.ended }
 
-  constructor (printer: WasmPrinter) {
+  /** False for a session on this network over WebTransport: no radio carries it, so no Bluetooth state applies (KAN-9628). */
+  private readonly radio: boolean
+
+  constructor (printer: WasmPrinter, options: { radio?: boolean } = {}) {
     this.printer = printer
+    this.radio = options.radio !== false
+  }
+
+  private carryingBluetooth (): boolean {
+    return this.radio && bluetoothCarrying(this.printer.printerId())
   }
 
   private assertRoute () {
+    if (!this.radio) return
     const dropped = bluetoothDropped(this.printer.printerId())
     if (dropped) throw new Error(`Bluetooth dropped: ${dropped} Reconnect, or choose how to connect.`)
   }
 
-  async fetch (path: string, init?: RequestInit, progress?: UploadProgress): Promise<Response> {
+  async fetch (path: string, init?: RequestInit, progress?: UploadProgress, sending?: () => void): Promise<Response> {
     this.assertRoute()
     const signal = init?.signal
     if (signal?.aborted) throw abortError(signal)
     const method = (init?.method ?? 'GET').toUpperCase()
     const upload = method === 'POST' && path.split('?')[0] === '/server/files/upload'
-    if (upload && bluetoothCarrying(this.printer.printerId())) assertBluetoothUploadSize(init?.body)
+    if (upload && this.carryingBluetooth()) assertBluetoothUploadSize(init?.body)
     const headers: string[] = []
     const source = new Headers(init?.headers ?? {})
     source.forEach((value, name) => {
@@ -411,12 +422,13 @@ export class IrohPrinter implements ManagedIrohRelay {
     }
     // Aborted while the body was read: nothing is sent.
     if (signal?.aborted) throw abortError(signal)
-    const overBluetooth = upload && bluetoothCarrying(this.printer.printerId())
+    const overBluetooth = upload && this.carryingBluetooth()
     if (overBluetooth) assertBluetoothUploadSize(init?.body, body.length)
     if (overBluetooth) {
       const size = bluetoothUploadFileSize(init?.body, body.length)
       if (isLongBluetoothUpload(size)) EventBus.$emit(bluetoothLargeFileMessage(size), { type: 'warning', timeout: 12000 })
     }
+    sending?.()
     const send = (report?: UploadProgress) => this.printer.fetchWithProgress
       ? this.printer.fetchWithProgress(method, path, headers, body, report)
       : this.printer.fetch(method, path, headers, body)
@@ -487,6 +499,54 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
     if (route === 'bluetooth') ConnectTiming.authenticated(link, printerId)
   }
   return printer
+}
+
+/**
+ * Whether this page can open a printer over WebTransport (KAN-9628): the browser has it and the vendored muon-link-web
+ * has `PrinterSession.connectWebTransport`. A build without that function (the one vendored before the route) says no,
+ * and the route is skipped.
+ */
+export async function webTransportAvailable (): Promise<boolean> {
+  if (typeof window === 'undefined' || !('WebTransport' in window)) return false
+  try {
+    return typeof (await loadWasm()).PrinterSession?.connectWebTransport === 'function'
+  } catch {
+    return false
+  }
+}
+
+/** One WebTransport session to a printer, in the adapter the relay path uses. Rejects "wt: ..." when it cannot be set up. */
+export async function dialWebTransport (url: string, certHashes: string[], printerId: string): Promise<ManagedIrohRelay> {
+  const session = (await loadWasm()).PrinterSession
+  if (typeof session?.connectWebTransport !== 'function') throw new Error('wt: unsupported')
+  return new IrohPrinter(await session.connectWebTransport(url, certHashes, printerId), { radio: false })
+}
+
+/**
+ * One POST over one named route, on a connection of its own that is hung up afterwards: an emergency stop goes beside
+ * whatever route the page holds, and changes nothing about it (KAN-12607). The tab's endpoint is used as it is, never
+ * replaced, and nobody is asked to approve this browser. Hanging up on abort drops what was not delivered.
+ */
+export async function postOnce (relayUrl: string, printerId: string, route: 'bluetooth' | 'cloud', path: string, signal: AbortSignal, sending?: () => void): Promise<Response> {
+  const endpoint = await (endpointPromise ?? browserEndpoint(relayUrl))
+  if (signal.aborted) throw abortError(signal)
+  dialed.add(printerId.toLowerCase())
+  const printer = await endpoint.connect(printerId, route)
+  const hangUp = () => {
+    try {
+      printer.close()
+    } catch { /* already closed */ }
+  }
+  signal.addEventListener('abort', hangUp, { once: true })
+  try {
+    if (signal.aborted) throw abortError(signal)
+    sending?.()
+    const answer = await untilAborted(printer.fetch('POST', path, [], new Uint8Array()), signal)
+    return new Response(answer.status === 204 ? null : answer.body, { status: answer.status })
+  } finally {
+    signal.removeEventListener('abort', hangUp)
+    hangUp()
+  }
 }
 
 /** Fluidd's `ManagedIrohEndpoint`: dials the printer the handoff names. */

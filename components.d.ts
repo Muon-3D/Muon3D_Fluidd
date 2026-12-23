@@ -78,6 +78,8 @@ declare module 'vue' {
     RouterView: typeof import('vue-router')['RouterView']
     ScrewsTiltAdjustDialog: typeof import('./src/components/common/ScrewsTiltAdjustDialog.vue')['default']
     SecureAddressBanner: typeof import('./src/components/layout/SecureAddressBanner.vue')['default']
+    StopDock: typeof import('./src/components/layout/StopDock.vue')['default']
+    StopNotice: typeof import('./src/components/layout/StopNotice.vue')['default']
     SuiteSelector: typeof import('./src/components/layout/SuiteSelector.vue')['default']
     SystemControl: typeof import('./src/components/common/SystemControl.vue')['default']
     UpdatingDialog: typeof import('./src/components/common/UpdatingDialog.vue')['default']

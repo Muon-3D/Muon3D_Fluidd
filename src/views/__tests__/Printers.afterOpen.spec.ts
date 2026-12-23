@@ -8,8 +8,8 @@ vi.mock('@/services/printer-pages', async importOriginal => ({
 
 type Methods = {
   afterOpen: (this: unknown) => void
-  openCardEntry: (this: unknown, entry: { key: string }, page?: 'jobs' | 'details') => Promise<unknown>
-  pushCardPage: (this: unknown, page: 'jobs' | 'details') => void
+  openCardEntry: (this: unknown, entry: { key: string }, page?: 'jobs') => Promise<unknown>
+  pushJobsPage: (this: unknown) => void
 }
 const methods = (Printers as unknown as { options: { methods: Methods } }).options.methods
 
@@ -24,7 +24,7 @@ function view (openEntry: () => Promise<unknown>, extra: Record<string, unknown>
     $router: { push },
     ...extra
   }
-  ctx.pushCardPage = (page: 'jobs' | 'details') => methods.pushCardPage.call(ctx, page)
+  ctx.pushJobsPage = () => methods.pushJobsPage.call(ctx)
   return { push, ctx }
 }
 
@@ -78,14 +78,5 @@ describe('Printers afterOpen and openCardEntry', () => {
     await methods.openCardEntry.call(c, { key: 'local:boxwood' }, 'jobs')
     expect(push).toHaveBeenCalledTimes(1)
     expect(push).toHaveBeenCalledWith('/boxwood-367a/jobs')
-  })
-
-  it('the System details page follows only the latest card open', async () => {
-    const ok = view(async () => true)
-    await methods.openCardEntry.call(ok.ctx, { key: 'a' }, 'details')
-    expect(ok.push).toHaveBeenCalledWith('/boxwood-367a/system')
-    const overtaken = view(async () => { overtaken.ctx.cardJobsAsk = (overtaken.ctx.cardJobsAsk as number) + 1; return true })
-    await methods.openCardEntry.call(overtaken.ctx, { key: 'a' }, 'details')
-    expect(overtaken.push).not.toHaveBeenCalled()
   })
 })

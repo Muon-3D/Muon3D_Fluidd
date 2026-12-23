@@ -118,6 +118,15 @@
           >
             {{ error }}
           </p>
+          <button
+            v-if="error && slowPrinter"
+            type="button"
+            class="lib-btn sgo__wide"
+            data-tid="signed-out-try-again"
+            @click="openNearby(slowPrinter)"
+          >
+            Try again
+          </button>
         </section>
 
         <section
@@ -177,8 +186,10 @@ import PrinterThumb from '@/components/ui/PrinterThumb.vue'
 import { cloudApi } from '@/services/muon-cloud/api'
 import { cloudState } from '@/services/muon-cloud/state'
 import { centralLoginEnabled, consoleServesPage, startCentralSignIn } from '@/services/muon-cloud/centralLogin'
-import { nearbyHost, pageIsSecure, printerHealth } from '@/services/muon-cloud/discovery'
+import { nearbyHost, pageIsSecure, printerHealth, refreshCloudNearby } from '@/services/muon-cloud/discovery'
 import { mayTrySecureName, secureNameOf } from '@/services/secure-origin/hosted'
+import { wtTargetById } from '@/services/muon-cloud/wt-route'
+import { parseWt } from '@/services/muon-cloud/wt'
 import { printerStatusWord } from '@/util/printer-status-word'
 import { describe } from '@/services/account/state'
 import PrinterRouteProblem, { type RouteProblem } from '@/components/muon-cloud/PrinterRouteProblem.vue'
@@ -208,6 +219,8 @@ export default class SignedOut extends Vue {
   refusal: RouteProblem | null = null
   askLocal = false
   error = ''
+  /** The printer that answered too slowly to open: offered again (KAN-9748). */
+  slowPrinter: { id: string, name: string, secureName: string | null } | null = null
   resetSent = false
   accountDialog = false
 
@@ -254,13 +267,17 @@ export default class SignedOut extends Vue {
   async findNearby () {
     try {
       const { printers } = await cloudApi.nearby()
+      // The shared list too, where a printer here offers WebTransport: an open reads its hashes there (KAN-9628).
+      // Not waited for: it asks over IPv6 too, and nothing on this list needs that to be shown.
+      const offered = new Set('WebTransport' in window ? printers.filter(p => parseWt(p.wt)).map(p => p.printer_id) : [])
+      if (offered.size) refreshCloudNearby().catch(() => {})
       this.nearby = printers
         .map(p => ({ id: p.printer_id, name: p.name, host: nearbyHost(p.local_addrs ?? []) ?? '', status: 'Checking…', secureName: secureNameOf(p) }))
       // A printer the service lists is shown whether or not it gave an address or a secure name (KAN-5988): one with
       // neither is on this network, reachable by Bluetooth or its own page, and says so.
       // No http from the https site (I-134): the name stands without a status.
       if (pageIsSecure()) {
-        for (const printer of this.nearby) printer.status = printer.secureName ? '' : 'On this network, no secure address yet'
+        for (const printer of this.nearby) printer.status = printer.secureName || offered.has(printer.id) ? '' : 'On this network, no secure address yet'
         return
       }
       await Promise.all(this.nearby.map(async printer => {
@@ -282,14 +299,18 @@ export default class SignedOut extends Vue {
    */
   async openNearby (printer: { id: string, name: string, secureName: string | null }) {
     this.error = ''
+    this.slowPrinter = null
     this.refusal = null
     this.askLocal = false
-    if (!printer.secureName || !mayTrySecureName()) {
+    // KAN-9628: with no secure name, the WebTransport way still opens it securely.
+    if ((!printer.secureName && !wtTargetById(printer.id)) || !mayTrySecureName()) {
       this.askLocal = true
       return
     }
     // In place (KAN-5459): this tab stays on the console. muon3d.local only when asked and chosen.
-    const r = await openOnNetwork({ name: printer.secureName, label: printer.name, printerId: printer.id })
+    const r = await openOnNetwork({ name: printer.secureName, label: printer.name, printerId: printer.id, onWaiting: line => { this.slowPrinter = printer; this.error = line } })
+    this.error = ''
+    this.slowPrinter = r.again ? printer : null
     if (r.opened) this.$router.push(printerHomePath()).catch(() => {})
     if (r.line) this.error = r.line
     this.refusal = r.refusal ?? null

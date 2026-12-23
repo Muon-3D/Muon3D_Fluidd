@@ -27,12 +27,16 @@ import { InlineSvgPlugin } from 'vue-inline-svg'
 
 // Init.
 import { appInit } from './init'
-import { initCloud } from './services/muon-cloud/state'
+import { deferred } from './services/muon-cloud/deferred-open'
+import { initCloud, onPrinterUnlinked } from './services/muon-cloud/state'
 import { startCloudSession } from './services/muon-cloud/api'
 import { checkCentralSession, setPageBusyCheck, shouldRedirectToAccounts, startCentralSignIn } from './services/muon-cloud/centralLogin'
-import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance } from './services/muon-cloud/activate'
+import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance, forgetUnlinkedPrinter } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
 import { localSession } from './services/muon-cloud/local-session'
+import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallback'
+import { connectedEndpointId } from './services/people-access/identity'
+import { currentOpenGeneration } from './services/printer-pages/generation'
 import { connectByAddress, directFailure, stillTheSamePrinter } from './services/muon-cloud/direct-address'
 import {
   activeSlug,
@@ -40,7 +44,7 @@ import {
   isActiveSlug,
   isPrintersOwnPage,
   learnActiveIdentity,
-  openPrinterAt,
+  openPrinterAt, slugForInstance,
   ownPageHome,
   preferSavedPrinterFor,
   printerPagesState
@@ -189,6 +193,7 @@ function bootControl () {
 }
 
 function startApp () {
+  onPrinterUnlinked(forgetUnlinkedPrinter)
   // The cookie check and appInit run independently: even a stalled console
   // must not hold up mounting the app. initCloud adopts its result later.
   const sessionCheck = checkCentralSession()
@@ -199,6 +204,10 @@ function startApp () {
   appInit()
     .then(async (config: InitConfig) => {
       consola.debug('Loaded App Configuration', config)
+      // KAN-12618: read now, before anything awaits: a later open changes what is active.
+      const loadGeneration = currentOpenGeneration()
+      // The id of the printer the address was held to, not the saved record the store happens to mark active.
+      const loadedId = (config.apiConfig as { endpointId?: string | null }).endpointId ?? null
       try {
         if (import.meta.env.DEV && new URLSearchParams(location.search).get('foreignDemo') === '1') {
           const { loadForeign } = await import('./services/foreign-printers/live')
@@ -262,7 +271,19 @@ function startApp () {
         // the dashboard back to it.
         if (router.currentRoute.name === 'setup' || router.currentRoute.name === 'type') return
 
-        const wanted = router.currentRoute.params.printer
+        // KAN-12618: the printer's own address refused the page's first request, which carried no Muon3D session: that is
+        // no "no access". The account's printers are known now, so it is tried at once when the account holds it online.
+        // A printer held on "Connect locally" is never moved onto Muon3D by a reload (KAN-12442).
+        if (config.localRefusal) {
+          const id = loadedId ?? await connectedEndpointId()
+          const { routeMode } = await import('./services/muon-cloud/route-choice')
+          if (!(id && routeMode(id) === 'lan')) await tryAccountAfterLocalRefusal({ printerId: id, apiUrl: config.apiConfig.apiUrl, isCurrent: () => currentOpenGeneration() === loadGeneration })
+        }
+
+        // KAN-12763: the last printer, left to its page because its secure name did not answer, is opened from any address.
+        // Not once the person has opened something else while the account was restoring: that open stands.
+        const last = deferred.printer && currentOpenGeneration() === loadGeneration ? deferred.printer : null
+        const wanted = router.currentRoute.params.printer ?? (last ? slugForInstance(last) : undefined)
         if (wanted) {
           // The account's printers are known now: one of them may be it.
           if (!isActiveSlug(wanted)) openPrinterAt(wanted).catch((e) => consola.debug('Could not open the printer', e))

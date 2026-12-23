@@ -27,6 +27,29 @@
         :printer-id="printerId"
         @sign-in="$emit('sign-in')"
       />
+      <div
+        v-if="actions.length || entry"
+        class="lcard__actions"
+      >
+        <!-- Locked or not: the printer decides who may stop it (KAN-12440). -->
+        <printer-stop
+          v-if="entry"
+          :entry="entry"
+          :name="name"
+          :printer-key="printerKey"
+        />
+        <button
+          v-for="a in actions"
+          :key="a.id"
+          type="button"
+          class="btn btn--sm"
+          :disabled="a.disabled"
+          :data-tid="`locked-${a.id}`"
+          @click="$emit('action', a.id)"
+        >
+          {{ a.label }}
+        </button>
+      </div>
     </div>
   </article>
 </template>
@@ -36,12 +59,17 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import PrinterStill from '@/components/printers/PrinterStill.vue'
 import PrinterAccessRequest from './PrinterAccessRequest.vue'
+import PrinterStop from '@/components/printers/PrinterStop.vue'
+import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 
-@Component({ components: { FrameIcon, PrinterStill, PrinterAccessRequest } })
+@Component({ components: { FrameIcon, PrinterStill, PrinterAccessRequest, PrinterStop } })
 export default class LockedPrinterCard extends Vue {
   @Prop({ type: String, required: true }) readonly name!: string
   @Prop({ type: String, default: '' }) readonly printerKey!: string
   @Prop({ default: null }) readonly printerId!: string | null
+  /** Details and the link state, as every other nearby card has them (KAN-12447, KAN-12457). */
+  @Prop({ type: Array, default: () => [] }) readonly actions!: CardAction[]
+  @Prop({ type: Object, default: null }) readonly entry!: DirectoryEntry | null
 }
 </script>
 
@@ -91,4 +119,5 @@ export default class LockedPrinterCard extends Vue {
   }
 
   .lcard__meta ::v-deep .access-request__button { width: 100%; }
+  .lcard__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 </style>

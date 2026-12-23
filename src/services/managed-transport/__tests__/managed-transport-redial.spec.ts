@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ManagedIrohPrinterTransport } from '../index'
 import { MAX_FLAP_DELAY_MS, REGRANT_AFTER_MS, REGRANT_WAIT_MS, STABLE_AFTER_MS } from '../managedIrohTransport'
+import { RequestExpired } from '../types'
 import type { AuthorizedManagedRelaySession, ManagedIrohRelay } from '../index'
 
 function session (id: string): AuthorizedManagedRelaySession {
@@ -456,5 +457,212 @@ describe('ManagedIrohPrinterTransport re-dialling', () => {
       await settle(transport.fetch('/server/info'))
       expect(dials[dials.length - 1] - droppedAt).toBeLessThanOrEqual(1000)
     })
+  })
+})
+
+describe('a request that must not arrive late (KAN-12607)', () => {
+  const setup = () => {
+    const log: string[] = []
+    const shared = relay('shared', log)
+    const fetch = vi.fn((_path: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+    }))
+    shared.fetch = fetch
+    let up: () => void = () => {}
+    const openRelay = vi.fn(() => new Promise<ManagedIrohRelay>(resolve => { up = () => resolve(shared) }))
+    const transport = new ManagedIrohPrinterTransport({ authorizedSession: session('grant'), createEndpoint: async () => ({ openRelay, close () {} }) })
+    return { transport, log, fetch, up: () => up() }
+  }
+  const stop = (transport: ManagedIrohPrinterTransport, signal: AbortSignal) => transport.fetch('/printer/emergency_stop', { method: 'POST', signal })
+
+  it('takes the connection it was sent on down with it, so it is not delivered when the path returns', async () => {
+    const { transport, log, fetch, up } = setup()
+    const abort = new AbortController()
+    const sent = stop(transport, abort.signal)
+    await vi.advanceTimersByTimeAsync(0)
+    up()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledOnce()
+    abort.abort(new RequestExpired())
+    await expect(sent).rejects.toBeInstanceOf(RequestExpired)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(log).toContain('shared:close')
+  })
+
+  it('is never sent when the connection comes up too late, and that connection is kept', async () => {
+    const { transport, log, fetch, up } = setup()
+    const abort = new AbortController()
+    const sent = stop(transport, abort.signal)
+    const refused = expect(sent).rejects.toBeInstanceOf(RequestExpired)
+    await vi.advanceTimersByTimeAsync(0)
+    abort.abort(new RequestExpired())
+    up()
+    await refused
+    expect(fetch).not.toHaveBeenCalled()
+    expect(log).not.toContain('shared:close')
+  })
+
+  it('any other cancelled request still leaves the shared connection alone', async () => {
+    const { transport, log, up } = setup()
+    const abort = new AbortController()
+    const sent = stop(transport, abort.signal)
+    const cancelled = expect(sent).rejects.toBeDefined()
+    await vi.advanceTimersByTimeAsync(0)
+    up()
+    await vi.advanceTimersByTimeAsync(0)
+    abort.abort()
+    await cancelled
+    expect(log).not.toContain('shared:close')
+  })
+})
+
+describe('the end of an old relay, heard late', () => {
+  it('does not mark the new one unavailable', async () => {
+    const log: string[] = []
+    let fail!: (error: unknown) => void
+    const first = relay('first', log)
+    first.fetch = () => new Promise<Response>((resolve, reject) => { fail = reject })
+    const openRelay = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(relay('second', log))
+    const transport = new ManagedIrohPrinterTransport({ authorizedSession: session('grant'), createEndpoint: async () => ({ openRelay, close () {} }) })
+    const late = transport.fetch('/late').catch(error => error)
+    await vi.advanceTimersByTimeAsync(0)
+    first.fetch = async () => { throw new Error('connection lost') }
+    await expect(transport.fetch('/a')).rejects.toThrow('connection lost')
+    const next = transport.fetch('/b')
+    await vi.advanceTimersByTimeAsync(MAX_FLAP_DELAY_MS)
+    await next
+    fail(new Error('connection lost'))
+    await late
+    expect(transport.status.connection).toBe('connected')
+    expect(log).not.toContain('second:close')
+  })
+})
+
+describe('saying that a request is leaving', () => {
+  it('only once it has a relay to leave on', async () => {
+    const log: string[] = []
+    const openRelay = vi.fn().mockRejectedValueOnce(new Error('unreachable')).mockResolvedValueOnce(relay('shared', log))
+    const transport = new ManagedIrohPrinterTransport({ authorizedSession: session('grant'), createEndpoint: async () => ({ openRelay, close () {} }) })
+    const sending = vi.fn(() => log.push('sending'))
+    await expect(transport.fetch('/stop', undefined, undefined, sending)).rejects.toThrow('unreachable')
+    expect(sending).not.toHaveBeenCalled()
+    const next = transport.fetch('/stop', undefined, undefined, sending)
+    await vi.advanceTimersByTimeAsync(MAX_FLAP_DELAY_MS)
+    await next
+    // It is the relay's to say: this one was handed `sending` and, sending nothing, did not call it.
+    expect(sending).not.toHaveBeenCalled()
+    expect(log).toEqual(['shared:fetch'])
+  })
+})
+
+describe('what an old relay still says and holds', () => {
+  const socket = () => {
+    const listeners: Array<(event: unknown) => void> = []
+    return { readyState: 1, send () {}, close: vi.fn(), addEventListener: (_: string, l: (event: unknown) => void) => { listeners.push(l) }, end: () => listeners.forEach(l => l({})) }
+  }
+  const later = <T>() => {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>(_resolve => { resolve = _resolve })
+    return { promise, resolve }
+  }
+  const make = (openRelay: () => Promise<ManagedIrohRelay>, more = {}) =>
+    new ManagedIrohPrinterTransport({ authorizedSession: session('grant'), createEndpoint: async () => ({ openRelay, close () {} }), ...more })
+
+  it('a socket it hands over after it was dropped is closed, not kept, and the new relay stays', async () => {
+    const log: string[] = []
+    const opening = later<ReturnType<typeof socket>>()
+    const first = relay('first', log)
+    first.openWebSocket = () => opening.promise
+    const openRelay = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(relay('second', log))
+    const transport = make(openRelay)
+    const late = transport.openWebSocket('/websocket').then(() => 'handed out', () => 'refused')
+    await vi.advanceTimersByTimeAsync(0)
+    first.lose()
+    await expect(transport.fetch('/a')).rejects.toThrow('connection lost')
+    const stale = socket()
+    opening.resolve(stale)
+    await expect(late).resolves.toBe('refused')
+    expect(stale.close).toHaveBeenCalled()
+    expect(transport.status.connection).toBe('unavailable')
+    expect(log).not.toContain('second:close')
+  })
+
+  it('its socket closing late, and its late answer, do not say "connected"', async () => {
+    const log: string[] = []
+    const answer = later<Response>()
+    const old = socket()
+    const first = relay('first', log)
+    first.openWebSocket = async () => old
+    const transport = make(vi.fn().mockResolvedValueOnce(first))
+    await transport.openWebSocket('/websocket')
+    first.fetch = () => answer.promise
+    const late = transport.fetch('/late')
+    await vi.advanceTimersByTimeAsync(0)
+    first.fetch = async () => { throw new Error('connection lost') }
+    await expect(transport.fetch('/a')).rejects.toThrow()
+    old.end()
+    expect(transport.status.connection).toBe('unavailable')
+    answer.resolve(new Response(null, { status: 204 }))
+    expect((await late).status).toBe(204)
+    expect(transport.status.connection).toBe('unavailable')
+  })
+
+  it('its late refusal does not spoil the grant the new relay was dialled with', async () => {
+    const log: string[] = []
+    const answer = later<Response>()
+    const first = relay('first', log)
+    first.fetch = () => answer.promise
+    const openRelay = vi.fn().mockResolvedValueOnce(first).mockResolvedValue(relay('next', log))
+    const regrant = vi.fn(async () => session('again'))
+    const transport = make(openRelay, { regrant })
+    const late = transport.fetch('/late')
+    await vi.advanceTimersByTimeAsync(0)
+    first.fetch = async () => { throw new Error('connection lost') }
+    await expect(transport.fetch('/a')).rejects.toThrow()
+    const next = transport.fetch('/b')
+    await vi.advanceTimersByTimeAsync(MAX_FLAP_DELAY_MS)
+    await next
+    expect(regrant).toHaveBeenCalledTimes(1)
+    answer.resolve(new Response(null, { status: 401 }))
+    await late
+    expect((transport as unknown as { grantSuspect: boolean }).grantSuspect).toBe(false)
+  })
+
+  it('retired after a refusal, it closes at once when a stop on it expires', async () => {
+    const log: string[] = []
+    const first = relay('first', log)
+    const controller = new AbortController()
+    first.fetch = (path, init) => path === '/refused'
+      ? Promise.resolve(new Response(null, { status: 401 }))
+      : new Promise<Response>((resolve, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)))
+    const transport = make(async () => first)
+    const stop = transport.fetch('/stop', { signal: controller.signal }).catch(error => error)
+    await vi.advanceTimersByTimeAsync(STABLE_AFTER_MS)
+    await transport.fetch('/refused')
+    expect(log).not.toContain('first:close')
+    controller.abort(new RequestExpired())
+    await stop
+    await vi.advanceTimersByTimeAsync(0)
+    expect(log).toContain('first:close')
+  })
+})
+
+describe('a first open while the relay is being retired', () => {
+  it('still gets its socket: a 401 retires the relay, it does not drop it', async () => {
+    const log: string[] = []
+    const socket = { readyState: 1, send () {}, close: vi.fn(), addEventListener () {} }
+    let arrive!: () => void
+    const first = relay('first', log)
+    first.openWebSocket = () => new Promise(resolve => { arrive = () => resolve(socket) })
+    first.fetch = async () => new Response(null, { status: 401 })
+    const transport = new ManagedIrohPrinterTransport({ authorizedSession: session('grant'), createEndpoint: async () => ({ openRelay: async () => first, close () {} }) })
+    // The grant must be old enough for a refusal to retire the relay.
+    await vi.advanceTimersByTimeAsync(STABLE_AFTER_MS)
+    const opening = transport.openWebSocket('/websocket')
+    await vi.advanceTimersByTimeAsync(0)
+    await transport.fetch('/server/info')
+    arrive()
+    await expect(opening).resolves.toBe(socket)
+    expect(socket.close).not.toHaveBeenCalled()
   })
 })

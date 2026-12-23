@@ -23,6 +23,9 @@ async function within (panel: Locator, el: Locator): Promise<Box> {
   return { x: b.x - p.x, y: b.y - p.y, w: b.width, h: b.height }
 }
 
+/** The bottom of the page the STOPs keep while a panel is open (KAN-12733): the panel ends above it. */
+const underStops = (page: Page) => page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue('--muon-stopdock')) || 0)
+
 function near (actual: number, expected: number, what: string) {
   expect(Math.abs(actual - expected), `${what}: ${actual.toFixed(1)} vs storyboard ${expected}`).toBeLessThanOrEqual(TOL)
 }
@@ -86,7 +89,7 @@ test.describe('Share printers, signed in: the share sheet (2.7, 2.20)', () => {
     near(sheet.width, Math.min(470, view.width), 'sheet width')
     near(sheet.x + sheet.width, view.width, 'sheet right edge')
     near(sheet.y, 0, 'sheet top')
-    near(sheet.height, view.height, 'sheet height')
+    near(sheet.height, view.height - await underStops(page), 'sheet height')
     if (isMobile) await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   })
 
@@ -241,7 +244,7 @@ test.describe('Share printers, signed out: the account-needed sheet (2.2)', () =
     const sheet = (await panel.boundingBox())!
     near(sheet.width, Math.min(420, view.width), 'sheet width')
     near(sheet.x + sheet.width, view.width, 'sheet right edge')
-    near(sheet.height, view.height, 'sheet height')
+    near(sheet.height, view.height - await underStops(page), 'sheet height')
     const at = (tid: string) => within(panel, page.getByTestId(tid))
 
     boxNear(await at('account-needed-band'), { x: 0, y: 0, h: 150 }, 'scene band')

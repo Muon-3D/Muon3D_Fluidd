@@ -6,7 +6,6 @@
     :class="{
       'no-pointer-events': dragState,
       'muon-shell--banner': showBanner,
-      'muon-shell--scrolled': pageScrolled,
       'muon-shell--tabbed': showTabBar,
       'muon-shell--rail': showRail
     }"
@@ -24,6 +23,9 @@
       :timeout="flashMessageState.timeout"
       :action="flashMessageState.action"
     />
+
+    <stop-notice />
+    <stop-dock />
 
     <app-tab-bar v-if="showTabBar" />
 
@@ -167,7 +169,7 @@ import {
   samePageFor,
   stepPrinter
 } from '@/services/printer-pages'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isManagedApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import PrinterOpening from './components/muon-cloud/PrinterOpening.vue'
 import ConnectionBanner from './components/layout/ConnectionBanner.vue'
 import RecoveryBanner from './components/layout/RecoveryBanner.vue'
@@ -193,7 +195,7 @@ import { cloudControlBlocked } from '@/components/printers/home-card-menu'
 import { accountAppearance } from '@/services/settings/account-appearance'
 import { accountQuickKey } from '@/services/console/settings'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
-import { activationState, activateCloudPrinter } from '@/services/muon-cloud/activate'
+import { activationState, activateCloudPrinter, webTransportReopen } from '@/services/muon-cloud/activate'
 import { onNetworkBack } from '@/services/connection/network'
 import { openInFlight } from '@/services/muon-cloud/route-choice'
 import { consolePresence } from '@/services/muon-cloud/presence'
@@ -210,6 +212,12 @@ import { ENTRY_MARK, type StartupFacts } from '@/services/startup/first-paint/pr
 import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
+import StopNotice from '@/components/layout/StopNotice.vue'
+import StopDock from '@/components/layout/StopDock.vue'
+import { useStopRoutes } from '@/services/control/emergency-stop'
+import { stopRoutes } from '@/services/control/stop-ways'
+
+useStopRoutes(stopRoutes)
 
 @Component<App>({
   metaInfo () {
@@ -229,6 +237,8 @@ import ControlBanner from '@/components/layout/ControlBanner.vue'
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
     ConnectionBanner,
     ControlBanner,
+    StopNotice,
+    StopDock,
     RecoveryBanner,
     UploadProgress,
     ConnectingScreen,
@@ -534,6 +544,12 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     const printerId = cloudState.activePrinterId
     if (printerId && this.cloudPrinter) {
       activateCloudPrinter(printerId).catch(() => {})
+      return
+    }
+    // KAN-9628: the WebTransport session gets its own socket back. A remembered address is never dialled for it: the
+    // last one may be this printer's plain ws://.
+    if (isWebTransportApiUrl(this.$store.state.config?.apiUrl)) {
+      if (!this.$socket?.overTransport) webTransportReopen()?.().catch(() => {})
       return
     }
     this.$socket?.connect()
@@ -851,16 +867,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     this.reconnectPrinter()
   }
 
-  /** The page has scrolled off its top: the bar over the banner takes its tint and line back (KAN-9889). */
-  pageScrolled = false
-
-  onPageScroll () {
-    this.pageScrolled = (window.scrollY || document.documentElement.scrollTop || 0) > 0
-  }
-
   mounted () {
-    window.addEventListener('scroll', this.onPageScroll, { passive: true })
-    this.onPageScroll()
     this.stopNetworkWatch = onNetworkBack(() => this.onNetworkReturned())
     this.mountedAt = performance.now()
     // The loader's 6 s hold on 'connecting' needs a tick even when nothing changes.
@@ -907,7 +914,6 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   beforeDestroy () {
-    window.removeEventListener('scroll', this.onPageScroll)
     this.stopNetworkWatch?.()
     this.afterPrintRunner.stop()
     window.removeEventListener('dragover', this.handleDragOver)
@@ -998,7 +1004,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   handleKeyDown (event: KeyboardEvent) {
-    if (!this.enableKeyboardShortcuts || this.connection.stale) {
+    if (!this.enableKeyboardShortcuts) {
       return
     }
 
@@ -1008,8 +1014,14 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       if (this.foreignPrinterRoute) return
       event.preventDefault()
 
-      this.emergencyStop()
+      // Held down, the key repeats: one press is one stop. A new press is a new one.
+      if (!event.repeat) this.emergencyStop()
 
+      return
+    }
+
+    // The page is from before the connection dropped: every other key waits for it. The stop does not (KAN-12607).
+    if (this.connection.stale) {
       return
     }
 
