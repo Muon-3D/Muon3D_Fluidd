@@ -19,7 +19,7 @@ import type VueRouter from 'vue-router'
 import type { Store } from 'vuex'
 import { EventBus } from '@/eventBus'
 import { httpClientActions } from '@/api/httpClientActions'
-import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
+import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE, START_PENDING_MESSAGE } from '@/services/print-start/guard'
 import { interruptMark } from '@/services/print-start/interrupt'
 import { SocketActions } from '@/api/socketActions'
 import { isActiveSlug, printerPath } from '@/services/printer-pages'
@@ -325,8 +325,11 @@ export async function sendToPrinter (options: {
       still: () => (store.state.config.apiUrl ?? '') === printer && (store.state.socket?.connectionId ?? null) === connection,
       start: () => httpClientActions.post('/printer/print/start', { filename: path }, { timeout: START_ANSWER_MS })
     })
-    // Already being started: that start says how it went.
-    if (outcome.kind === 'pending') return
+    // Already being started: nothing more is sent, and that start says how it went.
+    if (outcome.kind === 'pending') {
+      EventBus.$emit(START_PENDING_MESSAGE, { type: 'warning', timeout: 5000 })
+      return
+    }
     if (outcome.kind === 'held') throw new Error(outcome.message)
     await outcome.done
   } catch (error) {

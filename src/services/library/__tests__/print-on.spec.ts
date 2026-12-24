@@ -10,6 +10,8 @@ import { downloadSharedGcode, fetchGcode, gcodeFileName, sendToPrinter, watchFor
 import { resetLibrary, setLibraryClient } from '../store'
 import { fakeService } from './fakeService'
 import { fresh } from '@/services/print-start/__tests__/fresh'
+import { START_PENDING_MESSAGE } from '@/services/print-start/guard'
+import { EventBus } from '@/eventBus'
 
 const mocks = vi.hoisted(() => ({
   upload: vi.fn(),
@@ -119,6 +121,21 @@ describe('Print on…', () => {
       'start Hinge bracket.gcode'
     ])
     expect(mocks.queue).not.toHaveBeenCalled()
+  })
+
+  it('says a second press is already on its way, and starts nothing more', async () => {
+    let answer: () => void = () => {}
+    mocks.start.mockImplementation(() => new Promise<void>(resolve => { answer = resolve }))
+    const say = vi.spyOn(EventBus, '$emit')
+    const first = await send('print')
+    await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledTimes(1))
+    const second = await send('print', first.store)
+    await second.sent
+    expect(say).toHaveBeenCalledWith(START_PENDING_MESSAGE, expect.anything())
+    expect(mocks.start).toHaveBeenCalledTimes(1)
+    answer()
+    await first.sent
+    say.mockRestore()
   })
 
   it('counts the print as printed on that printer once the printer answers its start, and once', async () => {

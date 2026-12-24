@@ -1,7 +1,7 @@
 /** Starts on the printer Control is on, over its own connection, through the one check (guard.ts). */
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
-import { guardedStart, PAUSED_MESSAGE, QUEUE_RUNNING_MESSAGE, RUNNING_MESSAGE } from './guard'
+import { guardedStart, PAUSED_MESSAGE, QUEUE_RUNNING_MESSAGE, RUNNING_MESSAGE, START_PENDING_MESSAGE } from './guard'
 import { typedIsResume, typedIsOnlyStop, typedLooksLikeStop } from './typed'
 import { openPrinter, sendStop } from '@/services/control/emergency-stop'
 import { noteEmergencyStop } from '@/services/recovery/estop'
@@ -12,8 +12,6 @@ export interface SelectedStartOptions {
   /** The caller's own gates, asked again after the check. */
   still?: () => boolean;
 }
-
-export const START_PENDING_MESSAGE = 'A start is already on its way.'
 
 /** A second press while the first is still being asked: nothing more is sent, and it says why. */
 const sayStartPending = () => { EventBus.$emit(START_PENDING_MESSAGE, { type: 'warning', timeout: 5000 }) }

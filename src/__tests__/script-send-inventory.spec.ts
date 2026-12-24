@@ -27,9 +27,9 @@ const EXCEPTIONS: Record<string, { reason: string, lines: string[] }> = {
     ]
   },
   'components/m1/M1Screen.vue': {
-    reason: 'the framed screen: an M112 becomes the real stop and its allowlist refuses every start word (checked below and in M1Screen-rpc)',
+    reason: 'the framed screen: an M112 or a look-alike becomes the real stop and its allowlist refuses every start word (checked below and in M1Screen-rpc)',
     lines: [
-      'const stops = method === \'printer.emergency_stop\' || (method === \'printer.gcode.script\' && typedHasStop(String(params?.script ?? \'\')))',
+      'const script = method === \'printer.gcode.script\' ? String(params?.script ?? \'\') : \'\'',
       'const send = () => this.$socket.emit(method, { params, onError: error => { if (error.code === 409) sentence = error.message ?? \'\' } })',
       'case \'printer.gcode.script\':'
     ]
@@ -145,7 +145,7 @@ describe('who sends G-code scripts', () => {
     expect(flagged('this.$socket.emit(\'server.info\', {})\nSocketActions.printerQueryEndstops()')).toEqual([])
   })
 
-  it.each(['M 112', 'M112.5', 'M24', 'N1.5 M24', 'M23 a.gcode', 'SDCARD_PRINT_FILE FILENAME=a.gcode', 'SET_LED LED=a\nM24'])('the framed screen may not send %j', script => {
+  it.each(['M24', 'N1.5 M24', 'M23 a.gcode', 'SDCARD_PRINT_FILE FILENAME=a.gcode', 'SET_LED LED=a\nM24'])('the framed screen may not send %j', script => {
     expect(gcodeRefusal(script)).not.toBe('')
   })
 })

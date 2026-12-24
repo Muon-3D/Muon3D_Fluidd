@@ -26,6 +26,8 @@ export const PAUSED_MESSAGE = 'A print is paused. Resume or cancel it first.'
 export const RUNNING_MESSAGE = 'A print is running. Nothing was started.'
 export const INTERRUPTED_MESSAGE = 'Stopped, paused or cancelled. Nothing was started.'
 export const QUEUE_RUNNING_MESSAGE = "A print is running. You can resume the queue when it's finished."
+/** A second press while the first is still being asked or answered. */
+export const START_PENDING_MESSAGE = 'A start is already on its way.'
 
 const STARTABLE = ['standby', 'complete', 'cancelled', 'error']
 

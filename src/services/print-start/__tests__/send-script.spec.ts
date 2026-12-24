@@ -6,7 +6,7 @@ import ControlMove from '@/components/control/ControlMove.vue'
 import { EventBus } from '@/eventBus'
 import StateMixin from '@/mixins/state'
 import TypedCommandsMixin from '@/mixins/typed-commands'
-import { START_PENDING_MESSAGE } from '../selected'
+import { START_PENDING_MESSAGE } from '../guard'
 import { sendScript } from '../send-script'
 import { fresh } from './fresh'
 

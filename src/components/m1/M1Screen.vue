@@ -106,7 +106,8 @@ import { printerTransportBinding } from '@/services/managed-session/httpTranspor
 import { NOTIFY_ACTIONS, PANEL_NAVIGATE_PATH, PANEL_STATE_PATH, gcodeRefusal, refusalNote } from '@/services/panel-embed/allow'
 import { KnobWheel } from '@/services/m1-3d/knob'
 import { openPrinter, sendStop, stopState } from '@/services/control/emergency-stop'
-import { typedHasStop } from '@/services/print-start/typed'
+import { typedHasStop, typedLooksLikeStop } from '@/services/print-start/typed'
+import { ONLY_STOP_MESSAGE } from '@/services/print-start/selected'
 
 /** The zoom in from the model's screen, and back out to it, ms. */
 const FLY_MS = 380
@@ -306,11 +307,15 @@ export default class M1Screen extends Mixins(ControlMixin) {
     this.handshakeConnectionId = (this.$store.state.socket.connectionId as number | null) ?? null
     bridges.set(this, new PanelBridge(frame, {
       rpc: async (method, params) => {
-        // A script with an M112 in it is the emergency stop: pressed as the button is, never refused, and not passed on.
-        const stops = method === 'printer.emergency_stop' || (method === 'printer.gcode.script' && typedHasStop(String(params?.script ?? '')))
+        // A script with an M112 in it, or a line that looks like one, is the emergency stop: pressed as the button is, never
+        // refused, and the script is not passed on.
+        const script = method === 'printer.gcode.script' ? String(params?.script ?? '') : ''
+        const lookAlike = typedLooksLikeStop(script)
+        const stops = method === 'printer.emergency_stop' || typedHasStop(script) || lookAlike
         const why = stops ? '' : this.rpcRefusal(method, params)
         if (why) { this.say(why); throw new Error(why) }
         if (stops) {
+          if (lookAlike) this.say(ONLY_STOP_MESSAGE)
           if (await sendStop(openPrinter(this.$store)) !== 'stopped') throw new Error(stopState.why === 'unreachable' ? 'The stop did not reach the printer.' : 'The stop is not confirmed.')
           return { result: 'ok' }
         }
