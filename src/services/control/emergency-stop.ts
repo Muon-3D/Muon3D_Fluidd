@@ -261,7 +261,7 @@ const DEFAULT_NAMES = [NO_NAME, 'printer', 'm1', 'muon m1', 'muon3d', 'muon3d m1
 interface SavedEntry { apiUrl: string, name?: string, mdnsHost?: string | null, endpointId?: string | null }
 
 /** An address as a name is compared with it. */
-const asWritten = (text: string) => text.trim().toLowerCase().replace(/\/+$/, '')
+const asWritten = (text: unknown) => (typeof text === 'string' ? text : '').trim().toLowerCase().replace(/\/+$/, '')
 
 /** Every usual way of writing where an entry is: Control may show one as its name. */
 function addressForms (entry: SavedEntry): string[] {
@@ -389,6 +389,10 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
      * only a different printer that is saved here. One that has not said takes the stop at once, as always.
      */
     const namesAnother = (connection: object, apiUrl: string) => {
+      // A damaged saved entry must never cost the stop: in doubt it is not another printer, and the socket gets it.
+      try { return namesAnotherNow(connection, apiUrl) } catch { return false }
+    }
+    const namesAnotherNow = (connection: object, apiUrl: string) => {
       const said = socketSaid.get(connection)
       if (!said) return false
       const meant = (target.id || target.lateId?.())?.toLowerCase()
