@@ -24,7 +24,7 @@ import { placementToNozzle } from './drag-map'
 import { HEAD_MARGIN, easePan, panNeeded } from './head-follow'
 import { KNOB_PRESS_MM, KNOB_PRESS_MS, knobGoal, knobPressDepth } from './knob'
 import { buildKnobWheelGeometry, knobArcDegrees, knobDrawAngle, measureKnobArc } from './knob-wheel'
-import { HOLD_MS, isSlow, markSlow, modelOverride, overBudget, softwareGraphics, stopUnderWay, untilClear, wantsSimple, yieldToPage } from './slow-graphics'
+import { FrameBudget, HOLD_MS, isSlow, markSlow, modelOverride, otherWork, softwareGraphics, stopUnderWay, untilClear, wantsSimple, yieldToPage, type LongTask } from './slow-graphics'
 import { stopState } from '@/services/control/emergency-stop'
 
 /** Frees a model's GPU resources: geometries, materials, their textures, and a rigged mesh's bone texture. */
@@ -1141,9 +1141,25 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
 
   /** Whether the last frame asked for this one, so the time between them is the frame's own. */
   let chained = false
-  /** A model's first frame carries its uploads, so the budget starts with the second. */
-  let warm = false
-  let frameTimes: number[] = []
+  const budget = new FrameBudget()
+  /** When the frame before began and ended, for the time between them. */
+  let drawnFrom = 0
+  let drawnTo = 0
+  /** The page's long tasks since the frame before; null where the browser cannot say. */
+  let longTasks: LongTask[] | null = null
+  let taskWatch: PerformanceObserver | null = null
+  const keepTasks = (entries: LongTask[]) => { longTasks = (longTasks ?? []).concat(entries).slice(-20) }
+  try {
+    if (PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+      taskWatch = new PerformanceObserver(list => keepTasks(list.getEntries()))
+      taskWatch.observe({ type: 'longtask' })
+      longTasks = []
+    }
+  } catch {}
+  const onShown = () => {
+    if (!document.hidden) budget.shown(performance.now())
+  }
+  document.addEventListener('visibilitychange', onShown)
   /** The accurate model has proved too slow: the simple one takes its place once nothing is pointed at or looked into. */
   let swapWanted = false
   let swapping = false
@@ -1230,14 +1246,16 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     const panning = followHead()
     const knobMoving = stepKnob(now)
     const first = !lastDraw
+    const rendering = performance.now()
     renderer.render(scene, camera)
+    const renderMs = performance.now() - rendering
     if (first) performance.mark('m1:first-frame')
-    const gap = chained && lastDraw > 0 ? now - lastDraw : 0
-    if (warm && override !== 'accurate' && !jump) {
-      frameTimes = [...frameTimes.slice(-1), Math.max(gap, performance.now() - now)]
-      if (overBudget(frameTimes)) tooSlow()
-    }
-    warm = true
+    if (taskWatch) keepTasks(taskWatch.takeRecords())
+    const gap = chained && drawnFrom ? now - drawnFrom : 0
+    const busy = !longTasks || otherWork(longTasks, drawnFrom, drawnTo)
+    if (longTasks) longTasks = []
+    if (override !== 'accurate' && !jump && budget.frame({ at: now, renderMs, gap, busy, hidden: document.hidden })) tooSlow()
+    drawnFrom = now
     lastDraw = now
     if (autoCheap && rig.kind === 'accurate' && !cheapGlass) {
       watch.push(now)
@@ -1250,6 +1268,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       !!flight
     chained = moving || pulsing || turning || panning || knobMoving
     if (chained) invalidate()
+    drawnTo = performance.now()
     void swapToSimple()
   }
 
@@ -1278,6 +1297,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     },
     wake: invalidate,
     setPrint (path, colour) {
+      budget.skip()
       colourShown = colour
       partMaterial.color.setHex(colour)
       rig.setColour(colour)
@@ -1355,6 +1375,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     setFocus (part, mode, leanIn) {
       const same = focus?.part === part && focus?.mode === mode && focus?.lean === leanIn
       if (same) return
+      budget.skip()
       const moved = focus?.part !== part
       focus = part ? { part, mode, lean: leanIn, centred: moved ? !!partCentre(part, focusPoint) : !!focus?.centred } : null
       if (part) light.light(meshesOf(part), mode)
@@ -1387,6 +1408,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
         view.phi = view.goalPhi
       }
       viewMode = mode
+      budget.skip()
       showPanelView()
       showPlate(mode === 'free')
       aimLean()
@@ -1468,6 +1490,8 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       loop.stop()
       clearTimeout(holdTimer)
       clearTimeout(resizeTimer)
+      taskWatch?.disconnect()
+      document.removeEventListener('visibilitychange', onShown)
       light.dispose()
       gate.dispose()
       resize.disconnect()
@@ -1500,6 +1524,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     height = h
     renderer.setPixelRatio(bare ? 1 : liveRenderOptions(w).pixelRatio)
     renderer.setSize(w, h, false)
+    budget.skip()
     restyle()
     // Drawn at once, in this very frame: setSize empties the canvas, so waiting for the next animation frame lets the
     // browser show one blank (white) frame of the stage between (KAN-5983).
@@ -1579,8 +1604,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       partMaterial.transparent = tapMaterial.transparent = true
       partMaterial.needsUpdate = tapMaterial.needsUpdate = true
     }
-    warm = false
-    frameTimes = []
+    budget.reset()
     knobArc = 0
     partsOf = new Map()
     proxies = new Map()

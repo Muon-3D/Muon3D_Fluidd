@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { HOLD_MS, isSoftwareRenderer, overBudget, probeSoftware, stopUnderWay, untilClear, wantsSimple } from '../slow-graphics'
+import { FrameBudget, HOLD_MS, SETTLE_MS, SKIP_FRAMES, isSoftwareRenderer, otherWork, overBudget, probeSoftware, stopUnderWay, untilClear, wantsSimple, type Frame } from '../slow-graphics'
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.useRealTimers()
   vi.resetModules()
   sessionStorage.clear()
@@ -51,6 +52,44 @@ describe('software renderers', () => {
     expect(probeSoftware(canvas(() => context('Apple M2')))).toBe(false)
   })
 
+  const counted = (name: string, fail = false) => {
+    const lose = vi.fn()
+    const gl = {
+      RENDERER: 1,
+      getExtension: (id: string) => id === 'WEBGL_lose_context' ? { loseContext: lose } : null,
+      getParameter: () => {
+        if (fail) throw new Error('broken')
+        return name
+      }
+    }
+    return { gl, lose }
+  }
+
+  it.each([false, true])('gives its context back (an error on the way: %s)', fail => {
+    const { gl, lose } = counted('Apple M2', fail)
+    expect(probeSoftware(canvas(() => gl))).toBe(false)
+    expect(lose).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives back the second context too, when the first is refused', () => {
+    const { gl, lose } = counted('llvmpipe')
+    expect(probeSoftware(canvas((_type, attributes) => attributes ? null : gl))).toBe(true)
+    expect(lose).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks once a page', async () => {
+    const { gl, lose } = counted('llvmpipe')
+    const get = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => gl as never)
+    const page = await import('../slow-graphics')
+    vi.resetModules()
+    const fresh = await import('../slow-graphics')
+    expect(fresh).not.toBe(page)
+    expect(fresh.softwareGraphics()).toBe(true)
+    expect(fresh.softwareGraphics()).toBe(true)
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(lose).toHaveBeenCalledTimes(1)
+  })
+
   it('gives software graphics the simple model, unless one is asked for by hand', () => {
     expect(wantsSimple(null, true, false)).toBe(true)
     expect(wantsSimple(null, false, true)).toBe(true)
@@ -63,20 +102,66 @@ describe('software renderers', () => {
 describe('the frame budget', () => {
   it.each([
     [[16, 33, 16]],
-    [[101, 16, 101, 16]],
-    [[100, 100, 100]],
-    [[500]]
+    [[900]],
+    [[101, 101]],
+    [[101, 16, 16, 101, 16, 16, 101]],
+    [[100, 100, 100, 100]]
   ])('keeps the model for %j', frames => {
     expect(overBudget(frames)).toBe(false)
   })
 
   it.each([
-    [[101, 101]],
-    [[16, 250, 140, 16]],
-    [[501]],
-    [[16, 900]]
+    [[101, 101, 101]],
+    [[16, 250, 16, 140, 120, 16]],
+    [[900, 16, 900]]
   ])('gives up for %j', frames => {
     expect(overBudget(frames)).toBe(true)
+  })
+
+  /** Draws `count` frames alike, past the skipped ones; whether any put the view over budget. */
+  const draw = (budget: FrameBudget, frame: Partial<Frame>, count = 10) => {
+    let over = false
+    for (let i = 0; i < SKIP_FRAMES + count; i++) {
+      over = budget.frame({ at: 10_000 + i, renderMs: 8, gap: 33, busy: false, hidden: false, ...frame }) || over
+    }
+    return over
+  }
+
+  it('keeps the detailed model when other work spreads fast frames apart', () => {
+    expect(draw(new FrameBudget(), { gap: 900, busy: true })).toBe(false)
+  })
+
+  it('gives up on slow renders, however busy the page', () => {
+    expect(draw(new FrameBudget(), { renderMs: 180, busy: true })).toBe(true)
+  })
+
+  it('gives up on frames far apart in a quiet page: the graphics chip is behind', () => {
+    expect(draw(new FrameBudget(), { gap: 180 })).toBe(true)
+  })
+
+  it('gives no verdict on a hidden page, or just after it comes back', () => {
+    const budget = new FrameBudget()
+    expect(draw(budget, { renderMs: 900, hidden: true })).toBe(false)
+    budget.shown(10_000)
+    expect(draw(budget, { renderMs: 900 })).toBe(false)
+    expect(draw(budget, { renderMs: 900, at: 10_000 + SETTLE_MS })).toBe(true)
+  })
+
+  it('does not count the first frames after a build or a view change', () => {
+    const budget = new FrameBudget()
+    const slow = { at: 0, renderMs: 900, gap: 0, busy: false, hidden: false }
+    for (let i = 0; i < SKIP_FRAMES; i++) expect(budget.frame(slow)).toBe(false)
+    expect(budget.frame(slow)).toBe(false)
+    budget.skip()
+    for (let i = 0; i < SKIP_FRAMES; i++) expect(budget.frame(slow)).toBe(false)
+    expect(budget.frame(slow)).toBe(true)
+  })
+
+  it('tells other work from its own drawing', () => {
+    expect(otherWork([], 0, 100)).toBe(false)
+    expect(otherWork([{ startTime: 0, duration: 120 }], 0, 118)).toBe(false)
+    expect(otherWork([{ startTime: 200, duration: 80 }], 0, 118)).toBe(true)
+    expect(otherWork([{ startTime: 0, duration: 400 }], 0, 118)).toBe(true)
   })
 
   it('stays slow for the session, a reload included', async () => {

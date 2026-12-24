@@ -16,25 +16,36 @@ export function isSoftwareRenderer (name: string): boolean {
 
 /**
  * Whether WebGL here is drawn in software: the browser says the context would
- * be much slower than usual, or the renderer's name says so. Asked on a canvas
- * of its own, which is let go of at once.
+ * be much slower than usual, or the renderer's name says so. Asked on canvases
+ * of its own, whose contexts are given back on every way out: a browser keeps
+ * only so many, and drops the oldest.
  */
 export function probeSoftware (create: () => HTMLCanvasElement = () => document.createElement('canvas')): boolean {
+  const opened: WebGL2RenderingContext[] = []
+  const open = (attributes?: WebGLContextAttributes) => {
+    const gl = create().getContext('webgl2', attributes) as WebGL2RenderingContext | null
+    if (gl) opened.push(gl)
+    return gl
+  }
   try {
-    const gl = create().getContext('webgl2', { failIfMajorPerformanceCaveat: true }) as WebGL2RenderingContext | null
+    const gl = open({ failIfMajorPerformanceCaveat: true })
     // Refused only as slow, or no WebGL at all (then there is no model to choose).
-    if (!gl) return !!create().getContext('webgl2')
+    if (!gl) return !!open()
     const info = gl.getExtension('WEBGL_debug_renderer_info')
-    const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '')
-    gl.getExtension('WEBGL_lose_context')?.loseContext()
-    return isSoftwareRenderer(name)
+    return isSoftwareRenderer(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? ''))
   } catch {
     return false
+  } finally {
+    for (const gl of opened) {
+      try {
+        gl.getExtension('WEBGL_lose_context')?.loseContext()
+      } catch {}
+    }
   }
 }
 
 let software: boolean | null = null
-/** probeSoftware, asked once. */
+/** probeSoftware, asked once a page. */
 export function softwareGraphics (): boolean {
   if (software === null) software = probeSoftware()
   return software
@@ -51,14 +62,84 @@ export function modelOverride (): 'simple' | 'accurate' | null {
   }
 }
 
-/** A frame this slow (ms), twice running, is over budget. */
-export const SLOW_PAIR_MS = 100
-/** So is a single frame this slow. */
+/** A frame of the view's own this slow (ms) counts against it, once it happens SLOW_COUNT times in WINDOW frames. */
+export const SLOW_MS = 100
+export const SLOW_COUNT = 3
+/** A frame this slow needs to happen only twice in the window. */
 export const STALL_MS = 500
+export const WINDOW = 5
+/** Frames not counted after a model is built or the view changes: they carry shader builds and uploads. */
+export const SKIP_FRAMES = 3
+/** Nothing is counted for this long (ms) after the page comes back into view. */
+export const SETTLE_MS = 2000
 
-/** Whether these frame times (ms, in the order drawn) are over budget. */
+/** Whether these frame times (ms, in the order drawn) are over budget. One slow frame alone never is. */
 export function overBudget (frames: readonly number[]): boolean {
-  return frames.some((ms, i) => ms > STALL_MS || (ms > SLOW_PAIR_MS && frames[i - 1] > SLOW_PAIR_MS))
+  return frames.some((_ms, i) => {
+    const window = frames.slice(Math.max(0, i - WINDOW + 1), i + 1)
+    return window.filter(ms => ms > SLOW_MS).length >= SLOW_COUNT || window.filter(ms => ms > STALL_MS).length >= 2
+  })
+}
+
+export interface LongTask {
+  startTime: number;
+  duration: number;
+}
+
+/** Whether any of these long tasks holds 50 ms or more that is not the view's own drawing (from `start` to `end`). */
+export function otherWork (tasks: readonly LongTask[], start: number, end: number): boolean {
+  return tasks.some(t => t.duration - Math.max(0, Math.min(end, t.startTime + t.duration) - Math.max(start, t.startTime)) >= 50)
+}
+
+export interface Frame {
+  /** When its drawing began (performance.now()). */
+  at: number;
+  /** How long the view's own render call took, ms. */
+  renderMs: number;
+  /** Since the frame before, where that one asked for this one; else 0. */
+  gap: number;
+  /** Whether something else kept the page busy in between, or the browser cannot say. */
+  busy: boolean;
+  hidden: boolean;
+}
+
+/**
+ * Judges the 3D view by its own frames only. The render call's time is the
+ * view's own; it returns before the graphics chip is done, so the time to the
+ * next frame counts too, but only when nothing else was keeping the page busy.
+ */
+export class FrameBudget {
+  private frames: number[] = []
+  private skipping = SKIP_FRAMES
+  private quietUntil = 0
+
+  /** A new model: start over. */
+  reset () {
+    this.frames = []
+    this.skip()
+  }
+
+  /** The view changed: the next frames are not counted. */
+  skip () {
+    this.skipping = SKIP_FRAMES
+  }
+
+  /** The page came back into view. */
+  shown (now: number) {
+    this.frames = []
+    this.quietUntil = now + SETTLE_MS
+  }
+
+  /** Counts a frame; true once the view is over budget. */
+  frame ({ at, renderMs, gap, busy, hidden }: Frame): boolean {
+    if (hidden || at < this.quietUntil) return false
+    if (this.skipping > 0) {
+      this.skipping--
+      return false
+    }
+    this.frames = [...this.frames, Math.max(renderMs, busy ? 0 : gap)].slice(-WINDOW)
+    return overBudget(this.frames)
+  }
 }
 
 const SLOW_KEY = 'muon3d.model3d.slow'
