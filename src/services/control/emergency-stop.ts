@@ -196,7 +196,11 @@ export function askWhoTheSocketIs (apiUrl = ''): Promise<Said | undefined> {
     if (apiUrl && !isTransportApiUrl(apiUrl)) noteSeen(id, apiUrl)
     if (apiUrl && !knownAt(apiUrl)) firstSaid.set(apiUrl, { id, generation: currentPrinterGeneration() })
     for (const press of [...live]) press.heard(connection, said)
-    unnamed.get(connection)?.()
+    try {
+      unnamed.get(connection)?.()
+    } catch (error) {
+      console.error('Emergency stop: the notice could not be put right', error)
+    }
     unnamed.delete(connection)
     return said
   }).catch((): undefined => undefined)
@@ -220,7 +224,11 @@ export const stopMarks = Vue.observable({
 /** How long a card says "Stopped". */
 export const CARD_STOPPED_MS = 6000
 
-export function markStopped (key: string) {
+/** Which printer each card's "Stopped" is said of. */
+const stoppedCards = new Map<string, StopTarget>()
+
+export function markStopped (key: string, target?: StopTarget) {
+  if (target) stoppedCards.set(key, target)
   Vue.delete(stopMarks.failed, key)
   Vue.set(stopMarks.stopped, key, true)
   setTimeout(() => Vue.delete(stopMarks.stopped, key), CARD_STOPPED_MS)
@@ -459,7 +467,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         socketStopped = socketStopped || overMuon3dSocket
         done = true
         for (const [key, marked] of Object.entries(stopMarks.failed)) {
-          if (samePrinter(marked, target)) markStopped(key)
+          if (samePrinter(marked, target)) markStopped(key, marked)
         }
         end()
         if (shown === press) show('stopped', press.target, other, null, false, sentTo())
@@ -668,7 +676,14 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     /** A name that came after "Stopped" was said, and is another saved printer's: the notice is put right at once. */
     const namedLate = (connection: object, apiUrl: string) => {
-      if (!shown || !samePrinter(shown.target, target) || stopState.phase !== 'stopped' || !namesAnother(connection, apiUrl)) return
+      if (!namesAnother(connection, apiUrl)) return
+      // A card that still says "Stopped" of it is put right too.
+      for (const [key, marked] of stoppedCards) {
+        if (!stopMarks.stopped[key] || !samePrinter(marked, target)) continue
+        Vue.delete(stopMarks.stopped, key)
+        Vue.set(stopMarks.failed, key, marked)
+      }
+      if (!shown || !samePrinter(shown.target, target) || stopState.phase !== 'stopped') return
       leaveSocket(connection, apiUrl)
       stopState.socketOther = true
       unproven = apiUrl
@@ -742,8 +757,9 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         // such a socket. It is left, and the other ways go on.
         if (connection && namesAnother(connection, apiUrl)) {
           leaveSocket(connection, apiUrl)
-          // With no id it is another saved printer that it named (`namesAnother`), whatever was seen earlier.
-          if (said) return namedBySocket(said, address, apiUrl, own ?? '')
+          // With no id it is another saved printer that it named (`namesAnother`): the notice says a different printer is
+          // there (`leaveSocket`), whatever was seen earlier, and the address is judged by its own answer.
+          if (said && own && said.id !== own) return namedBySocket(said, address, apiUrl, own)
           unproven = address ?? apiUrl
           return judge(unproven, { who: 'unknown' })
         }

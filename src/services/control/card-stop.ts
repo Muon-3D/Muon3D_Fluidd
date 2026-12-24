@@ -130,5 +130,5 @@ export async function pressCardStop (e: DirectoryEntry, name: string, store: Sto
   const outcome = await sendStop(target)
   if (presses[key] !== press) return
   if (outcome === 'failed') Vue.set(stopMarks.failed, key, target)
-  else markStopped(key)
+  else markStopped(key, target)
 }

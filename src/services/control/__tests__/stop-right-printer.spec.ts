@@ -5,7 +5,7 @@ import { printerTransportBinding } from '@/services/managed-session/httpTranspor
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { cloudState } from '@/services/muon-cloud/state'
 import { localSession } from '@/services/muon-cloud/local-session'
-import { CANCEL_AFTER_MS, FAIL_AFTER_MS, askWhoTheSocketIs, dismissStop, emergencyStop, openPrinter, sendStop, stopState, tryStopAgain, useStopRoutes } from '../emergency-stop'
+import { CANCEL_AFTER_MS, FAIL_AFTER_MS, askWhoTheSocketIs, dismissStop, emergencyStop, markStopped, openPrinter, sendStop, stopMarks, stopState, tryStopAgain, useStopRoutes } from '../emergency-stop'
 import { stopRoutes } from '../stop-ways'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { SocketActions } from '@/api/socketActions'
@@ -441,6 +441,41 @@ describe('with no id, only what this press hears counts', () => {
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', otherPrinter: null, socketOther: false })
   })
 
+  it('and every repeat goes out on its time to the end, over each connection and to the address; Try again sends afresh', async () => {
+    const at = await seenEarlier()
+    w.mute = false
+    w.socketOf = 'birch'
+    w.at[at] = 'birch'
+    askWhoTheSocketIs(at)
+    await run(0)
+    const overConnection = () => overSocket().mock.calls.length
+    const toAddress = () => w.stops.filter(p => p === 'birch').length - overConnection()
+
+    press()
+    expect(overConnection()).toBe(1)
+    let now = 0
+    const until = async (ms: number) => { await run(ms - now); now = ms }
+    // The way's own schedule: 300 ms after an answer, doubling, at most 1200. A question of 20 ms comes before each wait.
+    const due = [0, 300, 900, 2100, 3300, 4500, 5700]
+    for (const [i, time] of due.entries()) {
+      await until(time + 150)
+      expect(toAddress()).toBe(i + 1)
+      // A connection made again in the press gets the stop too.
+      if (time === 900) socket.connection = { readyState: 1 }
+      if (time === 2100) expect(overConnection()).toBe(2)
+    }
+    await until(CANCEL_AFTER_MS + 3000)
+    expect(toAddress()).toBe(due.length)
+    expect(overConnection()).toBe(2)
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', otherPrinter: null, trying: false })
+
+    tryStopAgain()
+    expect(overConnection()).toBe(3)
+    await run(0)
+    expect(toAddress()).toBe(due.length + 1)
+  })
+
   it('an address naming an unsaved printer, not the one seen before: sent again and again, only not confirmed', async () => {
     const at = await seenEarlier()
     socket.connection = null
@@ -452,6 +487,31 @@ describe('with no id, only what this press hears counts', () => {
     expect(phases).not.toContain('stopped')
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', otherPrinter: null, socketOther: false })
   })
+
+  for (const when of ['while a question is still open on it', 'on a connection made during the press'] as const) {
+    it(`an unsaved printer named ${when}: not confirmed, and nothing is held back`, async () => {
+      const at = await seenEarlier()
+      w.at[at] = 'birch'
+      if (when === 'while a question is still open on it') {
+        identity().mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve({ endpoint_id: 'birch', name: 'birch' }), 500)))
+        askWhoTheSocketIs(at)
+        press()
+      } else {
+        socket.connection = null
+        w.socketOf = null
+        press()
+        w.mute = false
+        w.socketOf = 'birch'
+        socket.connection = { readyState: 1 }
+      }
+      const phases = await phasesFor(CANCEL_AFTER_MS)
+      expect(overSocket()).toHaveBeenCalled()
+      expect(w.stops.filter(p => p === 'birch').length).toBeGreaterThan(2)
+      expect(phases).not.toContain('stopped')
+      expect(socket.close).not.toHaveBeenCalled()
+      expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', otherPrinter: null, socketOther: false })
+    })
+  }
 
   it('the connection open at the press proves by its answer, though it cannot say who it is', async () => {
     await seenEarlier()
@@ -482,14 +542,19 @@ describe('with no id, only what this press hears counts', () => {
 
   it('a name of another saved printer that comes after "Stopped" puts the notice right at once', async () => {
     const at = await seenEarlier()
-    press()
+    const target = openPrinter(store as never)!
+    sendStop(target)
     await run(100)
     expect(stopState.phase).toBe('stopped')
+    markStopped('card', target)
     w.mute = false
     w.socketOf = 'oak'
     askWhoTheSocketIs(at)
     await run(0)
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', socketOther: true })
+    expect(stopMarks.stopped.card).toBeUndefined()
+    expect(stopMarks.failed.card).toBeDefined()
+    delete stopMarks.failed.card
   })
 })
 
@@ -616,7 +681,7 @@ describe('a socket that names a printer after the stop left and before its answe
     expect(socket.close).toHaveBeenCalled()
     expect(dialsWhenLeft).not.toBeNull()
     expect(dials).toBeGreaterThan(dialsWhenLeft!)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere' })
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
   })
 
   it('no id, the same name: stopped, as usual', async () => {
