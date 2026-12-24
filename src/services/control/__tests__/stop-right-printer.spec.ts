@@ -961,7 +961,19 @@ describe('another printer now has the open address', () => {
     expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel', otherPrinter: 'oak' })
   })
 
-  it('Try again is a new press: the socket and the address at once, and the same is said when it is still Oak', async () => {
+  it('Try again goes to Hazel only: the address must prove itself first now', async () => {
+    w.frozen = new Set(['held', 'muon3d'])
+    press()
+    await run(FAIL_AFTER_MS)
+    w.stops.length = 0
+    w.frozen.clear()
+    tryStopAgain()
+    await run(1000)
+    expect([...new Set(w.stops)]).toEqual(['hazel'])
+    expect(stopState.phase).toBe('stopped')
+  })
+
+  it('Try again with Oak still there: Hazel\'s own key at once, and nothing to Oak, over the address or a socket that is new', async () => {
     w.frozen = new Set(['held', 'muon3d'])
     press()
     await run(FAIL_AFTER_MS)
@@ -970,27 +982,42 @@ describe('another printer now has the open address', () => {
     socket.connection = { readyState: 1 }
     tryStopAgain()
     await run(0)
-    expect(w.stops.filter(p => p === 'oak')).toHaveLength(2)
-    await run(FAIL_AFTER_MS)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'oak', printerName: 'hazel' })
-    expect(w.stops.filter(p => p === 'oak')).toHaveLength(2)
+    expect(w.stops).toEqual(['hazel'])
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops).not.toContain('oak')
+    expect(stopState).toMatchObject({ phase: 'failed', printerName: 'hazel' })
   })
 
-  it('Try again with Hazel back at the address: sent there at once, and "Stopped" on its own word', async () => {
+  it('Try again with Hazel back at the address: sent there as soon as it says so, and "Stopped" on its own word', async () => {
     w.frozen = new Set(['held', 'muon3d'])
     press()
     await run(FAIL_AFTER_MS)
     w.stops.length = 0
     w.at[HAZEL] = 'hazel'
     w.socketOf = 'hazel'
-    // The socket does not answer, so the address's own send is not overtaken by it.
-    w.frozen.add('socket')
     socket.connection = { readyState: 1 }
     tryStopAgain()
     await run(0)
-    // The open socket, the open address and Hazel's own key: nothing to anyone else.
-    expect(w.stops).toEqual(['hazel', 'hazel', 'hazel'])
+    // Hazel's own key goes at once; the address is still being asked.
+    expect(w.stops).toEqual(['hazel'])
+    await run(30)
+    expect(w.stops).toEqual(['hazel', 'hazel'])
     await run(1000)
+    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel' })
+  })
+
+  it('Try again while nobody answers at the address: nothing goes there until Hazel says it is there', async () => {
+    w.frozen = new Set(['held', 'muon3d'])
+    press()
+    await run(FAIL_AFTER_MS)
+    w.stops.length = 0
+    delete w.at[HAZEL]
+    tryStopAgain()
+    await run(1000)
+    expect(w.stops).toEqual(['hazel'])
+    w.at[HAZEL] = 'hazel'
+    await run(1500)
+    expect(w.stops.length).toBeGreaterThan(1)
     expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel' })
   })
 
