@@ -583,6 +583,14 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       return elsewhere.has(now.apiUrl) || (target.moved && now.apiUrl === target.apiUrl) ? null : now
     }
 
+    /** connected(), where damaged saved data must not stop a send: in doubt not this printer's socket, and the other ways go. */
+    const connectedNow = () => {
+      try { return connected() } catch (error) {
+        console.error('Emergency stop: the open connection could not be checked', error)
+        return null
+      }
+    }
+
     /** What has left and may have reached this printer: what went to an address another printer holds did not. */
     const sends = () => tries.filter(t => t.left && !(t.address && elsewhere.has(t.address)))
     /** The socket to this printer may yet open again, or has not been tried since it did. */
@@ -740,8 +748,9 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       if (othersOut || over) return
       othersOut = true
       // A reconnect waiting out its backoff goes now.
-      if (!left && connected()) Vue.$socket?.retryNow?.()
-      const ways = routes?.ways(target) ?? []
+      if (!left && connectedNow()) Vue.$socket?.retryNow?.()
+      let ways: StopWay[] = []
+      try { ways = routes?.ways(target) ?? [] } catch (error) { console.error('Emergency stop: the ways could not be read', error) }
       pending = ways.length
       for (const way of ways) go(way)
       sayLast()
@@ -755,8 +764,13 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     live.add(press)
     shown = press
-    stopState.socketOther = false
-    stopState.offline = !connected() || Vue.$socket?.connection?.readyState !== PRINTER_SOCKET_OPEN
+    // Nothing here may stop the sends below.
+    try {
+      stopState.socketOther = false
+      stopState.offline = !connectedNow() || Vue.$socket?.connection?.readyState !== PRINTER_SOCKET_OPEN
+    } catch (error) {
+      console.error('Emergency stop: the notice could not be updated', error)
+    }
     show('sending', target, null, null, true)
 
     /** The connection that was open as the stop was pressed. */
@@ -766,7 +780,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const look = setInterval(() => {
       const connection = Vue.$socket?.connection
       if (holding() || !connection || connection === carrier || connection.readyState !== PRINTER_SOCKET_OPEN) return
-      const now = connected()
+      const now = connectedNow()
       if (now) overSocket(now.apiUrl)
     }, SOCKET_LOOK_MS)
     const timers = [
@@ -776,7 +790,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       setTimeout(() => { end(); fail(false) }, CANCEL_AFTER_MS)
     ]
 
-    const now = connected()
+    const now = connectedNow()
     if (now) {
       overSocket(now.apiUrl)
     } else {

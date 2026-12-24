@@ -460,22 +460,33 @@ export const stopRoutes: StopRoutes = {
 
   ways (target) {
     const ways: StopWay[] = []
-    if (target.apiUrl && !target.moved && !isTransportApiUrl(target.apiUrl)) ways.push({ send: atItsAddress(target), address: target.apiUrl })
+    // A way that cannot be built (damaged saved or remembered data) must never cost the others: each is built on its own.
+    const add = (build: () => StopWay | null) => {
+      try {
+        const way = build()
+        if (way) ways.push(way)
+      } catch (error) {
+        console.error('Emergency stop: a way could not be built', error)
+      }
+    }
+    add(() => target.apiUrl && !target.moved && !isTransportApiUrl(target.apiUrl) ? { send: atItsAddress(target), address: target.apiUrl } : null)
     if (!target.id) return ways
     // As the account and the Bluetooth link spell it.
-    const id = cloudState.printers.find(p => p.id.toLowerCase() === target.id!.toLowerCase())?.id ?? target.id
-    ways.push({ send: overHeld(id) })
-    if (heldLanSession(id)) ways.push({ send: overHeldLan(id) })
-    if (offersLan(id)) ways.push({ send: overNewLan(id) })
-    if (cloudRouteOpen(id)) ways.push({ send: overMuon3d(id) })
-    if (backgroundBluetoothFor(id) && !wantsBluetoothFor(id)) ways.push({ send: overBackgroundBluetooth(id) })
-    const others = otherAddresses(target, id)
+    let id = target.id
+    try { id = cloudState.printers.find(p => p.id.toLowerCase() === target.id!.toLowerCase())?.id ?? target.id } catch { /* as the press has it */ }
+    add(() => ({ send: overHeld(id) }))
+    add(() => heldLanSession(id) ? { send: overHeldLan(id) } : null)
+    add(() => offersLan(id) ? { send: overNewLan(id) } : null)
+    add(() => cloudRouteOpen(id) ? { send: overMuon3d(id) } : null)
+    add(() => backgroundBluetoothFor(id) && !wantsBluetoothFor(id) ? { send: overBackgroundBluetooth(id) } : null)
+    let others: string[] = []
+    try { others = otherAddresses(target, id) } catch (error) { console.error('Emergency stop: other addresses could not be read', error) }
     for (const apiUrl of others) {
       const own = apiUrl === target.apiUrl
       // Its answer at its own address counts only once it is known who gave it.
-      ways.push({ send: atOtherAddress(id, apiUrl, own), ...(own ? { address: apiUrl } : {}) })
+      add(() => ({ send: atOtherAddress(id, apiUrl, own), ...(own ? { address: apiUrl } : {}) }))
     }
-    ways.push({ send: atNewlyListed(id, [...others, target.apiUrl]) })
+    add(() => ({ send: atNewlyListed(id, [...others, target.apiUrl]) }))
     return ways
   }
 }
