@@ -58,8 +58,8 @@
         class="app-header__estop app-header__estop--small"
         :aria-label="$tc('app.general.tooltip.estop')"
         data-tid="estop"
+        v-stop-press="emergencyStop"
         @mousedown.prevent
-        @click="emergencyStop()"
       >
         <frame-icon
           name="estop"
@@ -176,8 +176,8 @@
               data-tid="estop"
               v-bind="attrs"
               v-on="on"
+              v-stop-press="emergencyStop"
               @mousedown.prevent
-              @click="emergencyStop()"
             >
               <frame-icon
                 name="estop"
@@ -232,6 +232,7 @@ import ServicesMixin from '@/mixins/services'
 import FilesMixin, { uploadErrorText } from '@/mixins/files'
 import consola from 'consola'
 import BrowserMixin from '@/mixins/browser'
+import stopPress from '@/directives/stop-press'
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import { isModelFile } from '@/services/jobs/model'
@@ -246,6 +247,7 @@ import type { Device } from '@/store/power/types'
  * printer it names the page instead and has no E-STOP.
  */
 @Component({
+  directives: { stopPress },
   components: {
     CloudAccountMenu,
     NoticesBell,

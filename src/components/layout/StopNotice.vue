@@ -25,8 +25,8 @@
       v-if="failed"
       type="button"
       class="cbtn cbtn--danger"
+      v-stop-press="again"
       data-tid="stop-try-again"
-      @click="again"
     >
       Try again
     </button>
@@ -49,6 +49,7 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { dismissStop, stopState, tryStopAgain } from '@/services/control/emergency-stop'
+import stopPress from '@/directives/stop-press'
 
 /** "Stopped" and "No printer is open" go by themselves; a failure stays until it is read. */
 const SHOWS_MS = 6000
@@ -57,7 +58,7 @@ const SHOWS_MS = 6000
  * What became of an emergency stop, over everything else on every page (KAN-12607): on its way, stopped on the printer's
  * own word, or, loudly, not stopped and what to do now. One at a time, for the last press.
  */
-@Component({})
+@Component({ directives: { stopPress } })
 export default class StopNotice extends Vue {
   state = stopState
   timer: number | null = null

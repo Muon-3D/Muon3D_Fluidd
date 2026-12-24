@@ -10,7 +10,8 @@
       :aria-label="label"
       title="Emergency stop"
       :data-tid="`printer-stop-${printerKey}`"
-      @click.stop.prevent="stop"
+      v-stop-press="stop"
+      @click.stop.prevent
       @mousedown.stop
       @pointerdown="hold"
       @dragstart.stop.prevent
@@ -45,13 +46,14 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { cardStopKey, cardStops, pressCardStop, twinMark } from '@/services/control/card-stop'
 import { stopMarks } from '@/services/control/emergency-stop'
+import stopPress from '@/directives/stop-press'
 
 /**
  * The emergency stop on a printer's card or row (KAN-12733), as on the phone app. One press sends it: no question,
  * never disabled. StopNotice says within 2 s whether that printer confirmed it, and if it could not be reached,
  * to use its own screen or switch it off.
  */
-@Component({})
+@Component({ directives: { stopPress } })
 export default class PrinterStop extends Vue {
   @Prop({ type: Object, required: true }) readonly entry!: DirectoryEntry
   @Prop({ type: String, required: true }) readonly name!: string
