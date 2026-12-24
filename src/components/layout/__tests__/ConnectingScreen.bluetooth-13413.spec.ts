@@ -37,7 +37,7 @@ it('KAN-13413: Bluetooth is the first button on "Can\'t reach", and a press open
   expect(ids(w)).toEqual(['bluetooth-way-connect', 'connection-try-again'])
   expect(w.find('[data-tid="connection-try-again"]').classes()).not.toContain('cbtn--primary')
   await w.find('[data-tid="bluetooth-way-connect"]').trigger('click')
-  expect(way.connect).toHaveBeenCalledWith({ id: 'a1'.repeat(32), name: 'Maple' })
+  expect(way.connect).toHaveBeenCalledWith({ id: 'a1'.repeat(32), name: 'Maple' }, expect.any(Function))
 })
 
 it('KAN-13413: not in the first seconds, nor for a printer nobody can tell from another; then "Try again" stays the main button', () => {
