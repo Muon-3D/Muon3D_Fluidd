@@ -109,6 +109,7 @@
     >{{ description }}</span>
     <button
       ref="more"
+      v-stop-on-landing.opener
       type="button"
       class="hcard__more printer-more"
       aria-haspopup="menu"
@@ -164,6 +165,7 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
@@ -458,6 +460,7 @@ export const homeCardActions = {
 let nextDescriptionId = 0
 
 @Component({
+  directives: { stopOnLanding },
   components: {
     StopMark,
     HomeCardMenu,
