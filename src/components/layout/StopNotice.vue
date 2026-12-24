@@ -52,6 +52,8 @@ import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { dismissStop, stopState, tryStopAgain } from '@/services/control/emergency-stop'
 import { agreedWords } from './stop-words'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { allowsCredentialsTo } from '@/services/printer-credentials'
 
 /** "Stopped" and "No printer is open" go by themselves; a failure stays until it is read. */
 const SHOWS_MS = 6000
@@ -83,6 +85,17 @@ export default class StopNotice extends Vue {
     }
   }
 
+  /**
+   * Whether this page offers a sign-in for the printer the stop was for, and has none: it is the printer the page is
+   * on, it answered and asked for its own login, and this page may send a password there.
+   */
+  get signInOffered (): boolean {
+    const store = this.$store
+    const url = this.state.apiUrl
+    if (!store || !url || url !== store.state.config.apiUrl || isManagedApiUrl(url)) return false
+    return store.state.socket.apiConnected && !store.getters['auth/getAuthenticated'] && allowsCredentialsTo(url)
+  }
+
   get detail (): string {
     if (this.state.phase === 'sending') return ''
     if (this.state.phase === 'none') return 'Nothing was stopped. Open the printer first, or use its own screen.'
@@ -94,6 +107,10 @@ export default class StopNotice extends Vue {
     if (why === 'elsewhere' && this.state.sentTo) return `${this.state.sentTo} answered as ${other}, not ${name}, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'unproven') return "Stop it on the printer's screen, or unplug it."
+    if (why === 'refused') {
+      const first = "Stop it on the printer's screen, or unplug it."
+      return this.signInOffered ? `${first} If you have a sign-in for this printer, sign in and press stop again.` : first
+    }
     // It may have arrived: what to do, nearest first.
     if (why === 'unconfirmed') return 'Treat it as still running. Look at the printer, press stop again, or unplug it.'
     return "Treat it as still running. Use the printer's own screen, or switch it off."
