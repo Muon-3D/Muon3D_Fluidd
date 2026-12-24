@@ -377,6 +377,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const sentTo = () => hostOf(other ? namedOther : unproven)
     /** The addresses where another printer answered, and who took the stop there. */
     const elsewhere = new Set<string>()
+    /** Of those, the ones known only by a saved printer's name, with no id of Control's own: never proof that the stop missed. */
+    const guessed = new Set<string>()
     let other: string | null = null
     /** An answer came and who gave it is being asked, for at most WHO_LIMIT_MS: nothing more is sent until that is known. */
     const questions = new Set<Promise<unknown>>()
@@ -527,7 +529,10 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       answer.then(found => {
         if (found.who === 'other') {
           // With no id of Control's own it is the only way there is: marked only once a stop has gone there.
-          if (target.id || tries.some(t => t.left && t.address === address)) elsewhere.add(address)
+          if (target.id || tries.some(t => t.left && t.address === address)) {
+            elsewhere.add(address)
+            if (!target.id) guessed.add(address)
+          }
           noteAnotherThere(address)
           return reword()
         }
@@ -650,12 +655,14 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const allEnded = () => over || (othersOut && !pending && !socketMayReturn())
     /** "Did not take the stop" only when the printer refused it and nothing else that left is still in doubt. */
     const verdict = (): StopFailure => {
-      if (unproven && !elsewhere.has(unproven)) return 'unproven'
+      // With no id a name only refuses "Stopped": what went to such an address is not confirmed, never "did not reach".
+      if (unproven && (!elsewhere.has(unproven) || guessed.has(unproven))) return 'unproven'
       const out = sends()
       if (answered && !out.some(t => !t.refused || t.unanswered)) return allEnded() ? 'refused' : 'unconfirmed'
       // Never "did not reach" once an answer has come back from where this printer may be.
       const came = tries.some(t => t.came && !(t.address && elsewhere.has(t.address)))
-      if (out.length || came || !allEnded()) return 'unconfirmed'
+      const leftToGuessed = tries.some(t => t.left && !!t.address && guessed.has(t.address))
+      if (out.length || came || leftToGuessed || !allEnded()) return 'unconfirmed'
       return shut ? 'unreached' : 'unreachable'
     }
     /** A send, an answer, or news of who is at an address, can change what the notice says. */
