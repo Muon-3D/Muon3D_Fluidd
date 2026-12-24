@@ -60,9 +60,9 @@ describe('3. consent to the unencrypted way', () => {
   it('is a choice the person made, not a fallback the browser remembered', async () => {
     discoveryState.cloud = [row('p1')]
     localStorage.setItem('muonByAddress', JSON.stringify({ p1: '192.168.1.20' }))
-    expect(await lan.plainBarred('p1', { available: async () => true, dial: vi.fn() as never })).toBe(true)
+    expect(await lan.plainBarred('p1')).toBe(true)
     lan.allowPlain('p1')
-    expect(await lan.plainBarred('p1', { available: async () => true, dial: vi.fn() as never })).toBe(false)
+    expect(await lan.plainBarred('p1')).toBe(false)
   })
 })
 

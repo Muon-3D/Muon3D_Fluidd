@@ -6,11 +6,11 @@ import type { Page } from '@playwright/test'
 import NodeSocket from 'ws'
 import { test, expect } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
-import { idle, lna, lanAsks } from '../fakes/lna'
+import { answersStop, expectOnlyWho, expectStopSent, idle, lna, lanAsks } from '../fakes/lna'
 import { ROUTE_PRINTER, routeCounts, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
-import { pressStop } from './stop-press'
+import { headerStop, pressStop } from './stop-press'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
 
@@ -77,14 +77,15 @@ async function behind (page: Page, origin: string, socket: RegExp) {
 
 const relayReachesMock = (page: Page) => behind(page, BEHIND_RELAY, /^wss:\/\/mock\.e2e\.test\/websocket/)
 
-/** A printer this browser saved by its secure name alone; `plainBefore`: it was also opened by its address once. */
-async function savedByName (page: Page, plainBefore: boolean) {
-  await page.addInitScript(([id, ip, name, label, before]) => {
+/** A printer this browser saved by its secure name alone; `chosen`: "Connect anyway" was pressed for it in this tab. */
+async function savedByName (page: Page, chosen: boolean) {
+  await page.addInitScript(([id, name, label, before]) => {
     if (location.hostname !== 'control.e2e.test' || sessionStorage.getItem('seeded')) return
     sessionStorage.setItem('seeded', '1')
     localStorage.setItem('appInstances', JSON.stringify([{ name: label, apiUrl: `https://${name}`, socketUrl: `wss://${name}/websocket`, active: true, endpointId: id }]))
-    if (before) localStorage.setItem('muonByAddress', JSON.stringify({ [id as string]: ip }))
-  }, [ROUTE_PRINTER.id, IP, SECURE, ROUTE_PRINTER.name, plainBefore] as const)
+    // "Connect anyway", pressed in this tab a moment ago (KAN-13413).
+    if (before) sessionStorage.setItem('muon.plainChoice', JSON.stringify({ [(id as string).toLowerCase()]: { at: Date.now(), hosts: null } }))
+  }, [ROUTE_PRINTER.id, SECURE, ROUTE_PRINTER.name, chosen] as const)
 }
 
 /** An unlinked printer at its address, saying it is the one saved. */
@@ -116,7 +117,7 @@ async function saysNotEncrypted (page: Page) {
 }
 
 test.describe('saved by its secure name, on a network that hides the name', () => {
-  test('opened by its address before: the page opens it that way, and says it is not encrypted', async ({ page, account, browserName }) => {
+  test('chosen in this tab a moment ago: the page opens it that way, and says it is not encrypted', async ({ page, account, browserName }) => {
     test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
     await useAllRoutes(page, account)
     account.printers = []
@@ -136,7 +137,7 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     await stops(page)
   })
 
-  test('never opened without encryption: one line and a button; nothing plain until it is pressed', async ({ page, account, browserName }) => {
+  test('no choice made: the reason and two buttons, the stop at hand; nothing plain is opened until "Connect anyway" (KAN-13413)', async ({ page, account, browserName }) => {
     test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
     await useAllRoutes(page, account)
     account.printers = []
@@ -144,14 +145,40 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     await hosted(page)
     await savedByName(page, false)
     await page.goto(`${HOSTED}/${SLUG}`)
-    await expect(page.getByText("secure address isn't answering on this network")).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('printer-opening-insecure')).toHaveText(new RegExp(`${ROUTE_PRINTER.name} can be opened, but the connection won't be secure, because .+`), { timeout: 30_000 })
+    await expect(page.getByTestId('printer-opening-fix')).not.toBeEmpty()
+    await expect(page.getByTestId('printer-opening-kept')).toContainText('up to 1 hour')
     await expect(page.getByTestId('printer-opening-link')).toBeVisible()
     await expect(page.getByText(/switched on/)).toHaveCount(0)
-    expect(await lanAsks(page)).toEqual([])
-    await page.getByRole('button', { name: 'Connect without encryption' }).click()
+    await expect(headerStop(page)).toBeVisible()
+    // It was asked who it is, and nothing was opened.
+    await expectOnlyWho(page)
+    await page.getByTestId('printer-opening-retry').click()
+    await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
+    await expectOnlyWho(page)
+    await page.getByRole('button', { name: 'Connect anyway' }).click()
     await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
     await saysNotEncrypted(page)
     await stops(page)
+  })
+
+  test('the emergency stop on that page goes to the printer without "Connect anyway" (KAN-13413)', async ({ page, account, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
+    await useAllRoutes(page, account)
+    account.printers = []
+    await atItsAddress(page)
+    const arrived = await answersStop(page)
+    await hosted(page)
+    await savedByName(page, false)
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
+    await pressStop(page)
+    // Sent to its plain address and taken there, not only through Muon3D; then the words for confirmed.
+    await expectStopSent(page, arrived, IP)
+    // Not open yet, so it is named by its page's address, without the four characters.
+    await expect(page.getByTestId('stop-notice')).toContainText(/Boxwood( 367a)? stopped\./)
+    await expectOnlyWho(page, { stop: true })
+    await expect(page.getByTestId('printer-opening-anyway')).toBeVisible()
   })
 
   test('loaded at "/": the last printer is still opened', async ({ page, account, browserName }) => {
@@ -195,7 +222,7 @@ test.describe('saved by its secure name, on a network that hides the name', () =
   }))
 
   for (const how of ['errors', 'never answers'] as const) {
-    test(`an account printer whose Muon3D route ${how}, opened by its address before: it ends at the address`, async ({ page, account, browserName }) => {
+    test(`an account printer whose Muon3D route ${how}, chosen in this tab a moment ago: it ends at the address`, async ({ page, account, browserName }) => {
       test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
       await useAllRoutes(page, account)
       ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
@@ -211,7 +238,7 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     })
   }
 
-  test('an account printer whose Muon3D route errors, never opened without encryption: the line and the button', async ({ page, account, browserName }) => {
+  test('an account printer whose Muon3D route errors, no choice made: the reason and the button', async ({ page, account, browserName }) => {
     test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
     await useAllRoutes(page, account)
     ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
@@ -220,9 +247,9 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     await hosted(page)
     await savedByName(page, false)
     await page.goto(`${HOSTED}/${SLUG}`)
-    await expect(page.getByRole('button', { name: 'Connect without encryption' })).toBeVisible({ timeout: 30_000 })
-    expect(await lanAsks(page)).toEqual([])
-    await page.getByRole('button', { name: 'Connect without encryption' }).click()
+    await expect(page.getByRole('button', { name: 'Connect anyway' })).toBeVisible({ timeout: 30_000 })
+    await expectOnlyWho(page)
+    await page.getByRole('button', { name: 'Connect anyway' }).click()
     await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
     await saysNotEncrypted(page)
     await stops(page)
@@ -257,9 +284,9 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     // Past the 700 ms the start waits, the printer's own page is up and says so.
     await expect(page.getByText(/Still trying to reach/)).toBeVisible({ timeout: 20_000 })
     await page.getByTestId('printer-opening-retry').click()
-    await expect(page.getByRole('button', { name: 'Connect without encryption' })).toBeVisible({ timeout: 70_000 })
-    expect(await lanAsks(page)).toEqual([])
-    await page.getByRole('button', { name: 'Connect without encryption' }).click()
+    await expect(page.getByRole('button', { name: 'Connect anyway' })).toBeVisible({ timeout: 70_000 })
+    await expectOnlyWho(page)
+    await page.getByRole('button', { name: 'Connect anyway' }).click()
     await expect(temperature(page)).toBeVisible({ timeout: 60_000 })
   })
 
@@ -278,12 +305,12 @@ test.describe('saved by its secure name, on a network that hides the name', () =
       json: identity,
       headers: { 'access-control-allow-origin': '*' }
     }))
-    // Once opened by its address: a start on the name ends that choice.
+    // Chosen without encryption a moment ago: a start on the name ends that choice.
     await savedByName(page, true)
     await page.goto(`${HOSTED}/${SLUG}`)
     await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText(BY_ADDRESS)).toHaveCount(0)
-    await expect.poll(() => page.evaluate(() => localStorage.muonByAddress)).toBe('{}')
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('muon.plainChoice') ?? '{}')).toBe('{}')
     expect(await page.evaluate(() => JSON.parse(localStorage.appInstances)[0].apiUrl)).toBe(`https://${SECURE}`)
   })
 })

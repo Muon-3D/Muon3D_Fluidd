@@ -39,7 +39,7 @@ import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { cloudApi } from './api'
 import { onAccountCleared } from './account-events'
-import { parseWt } from './wt'
+import { isPrivateIpv4, parseWt } from './wt'
 import type { WtNearby } from './wt'
 import { heldByAccount } from './endpoint-hooks'
 import { plainWays } from './known-addresses'
@@ -177,6 +177,8 @@ export const discoveryState = Vue.observable({
   /** When `cloud` was last read from the service, ms; 0 when nothing was read or it was emptied. It lapses (local-presence.ts). */
   cloudAt: 0,
   cloudChecked: false,
+  /** The service could not be asked the last time: an empty `cloud` then says nothing about this network. */
+  cloudFailed: false,
   finishedAt: 0,
   /**
    * Set when this browser will not let this page reach printers by IP
@@ -316,11 +318,13 @@ export async function refreshCloudNearby () {
     rows4 = printers
     discoveryState.cloud = printers.map(toCloudNearby)
     discoveryState.cloudAt = Date.now()
+    discoveryState.cloudFailed = false
     for (const p of discoveryState.cloud) foundThroughService(p, account).catch(() => {})
   } catch {
     if (current()) {
       discoveryState.cloud = []
       discoveryState.cloudAt = 0
+      discoveryState.cloudFailed = true
     }
   } finally {
     if (account === nearbyAccount) discoveryState.cloudChecked = true
@@ -710,10 +714,6 @@ export async function pageReach (apiUrl: string, timeout = PROBE_TIMEOUT_MS): Pr
   } finally {
     window.clearTimeout(timer)
   }
-}
-
-function isPrivateIpv4 (host: string | null): boolean {
-  return !!host && isIpv4(host) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
 }
 
 /**
@@ -1290,4 +1290,5 @@ export function invalidateCloudNearby () {
   nearbyEpoch++
   discoveryState.cloud = []
   discoveryState.cloudAt = 0
+  discoveryState.cloudFailed = false
 }

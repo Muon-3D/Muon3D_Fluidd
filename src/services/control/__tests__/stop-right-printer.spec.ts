@@ -82,6 +82,7 @@ vi.mock('@/router', () => ({ default: { get currentRoute () { return w.route } }
 vi.mock('@/services/printer-pages', () => ({
   isActiveSlug: (slug: string) => slug === w.active,
   isForeignSlug: () => false,
+  plainHostsOnPage: (): string[] => [],
   resolveSlug: (slug: string) => w.slugs[slug] ?? null
 }))
 vi.mock('@/api/socketActions', () => ({

@@ -13,7 +13,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
-import { allowDirectHttp, lna, lanAsks, type LnaMode } from '../fakes/lna'
+import { allowDirectHttp, expectOnlyWho, lna, lanAsks, type LnaMode } from '../fakes/lna'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
@@ -139,16 +139,19 @@ async function expectFallbackButtons (page: Page) {
 }
 
 test.describe('Connect locally by address when the secure name is blocked', () => {
-  test('Chrome with Local Network Access: the browser question is explained first, then it connects in place, by address', async ({ page, context, account }) => {
+  test('Chrome with Local Network Access: its page says why, explains the browser question, and connects by address after "Connect anyway" (KAN-13413)', async ({ page, context, account }) => {
     const seen = consoleOf(page)
     let release!: () => void
     await start(page, account, 'supported', ['10.42.0.1', IP], { id: ROUTE_PRINTER.id, gate: new Promise<void>(resolve => { release = resolve }) })
     await connectLocally(page)
     // The browser's question is open: the person is told what it is for before the request that causes it.
-    await expect(page.getByTestId('route-notice')).toContainText(PREPROMPT)
+    await expect(page.getByTestId('printer-opening-plain-asking')).toContainText(PREPROMPT, { timeout: 30_000 })
+    await expect(page.getByTestId('printer-opening-anyway')).toHaveCount(0)
     release()
     await page.evaluate(() => (window as any).__lanGrant())
-    await expect(page.getByTestId('route-notice')).toHaveCount(0)
+    await expect(page.getByTestId('printer-opening-insecure')).toContainText('can be opened, but the connection won\'t be secure')
+    await expectOnlyWho(page)
+    await page.getByTestId('printer-opening-anyway').click()
     await expectConnected(page, seen)
     await expect(page).toHaveURL(new RegExp(`^${HOSTED}/boxwood-367a`))
     await goToAllPrinters(page)
@@ -156,7 +159,7 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     await expectBadge(page, seen)
     // In place on this page, declared local, over the printer's address and never its hotspot; no tab opened.
     const asks = await lanAsks(page)
-    expect(asks).toContainEqual({ url: `http://${IP}/server/muon/identity`, space: 'local' })
+    expect(asks).toContainEqual({ method: 'GET', url: `http://${IP}/server/muon/identity`, space: 'local' })
     expect(asks.map(a => a.url).filter(u => u.includes('10.42.0.1'))).toEqual([])
     expect(asks.some(a => a.url.startsWith(`ws://${IP}/websocket`))).toBe(true)
     expect(context.pages()).toHaveLength(1)
@@ -170,10 +173,13 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     expect((await lanAsks(page)).filter(a => a.url.includes(IP))).toEqual([])
   })
 
-  test('already allowed, Auto, the name blocked and Muon3D out of reach: a click on the printer connects by address, last', async ({ page, account }) => {
+  test('already allowed, Auto, the name blocked and Muon3D out of reach: a click on the printer leads to its page, and "Connect anyway" connects by address, last', async ({ page, account }) => {
     const seen = consoleOf(page)
     await start(page, account, 'granted', [IP], { id: ROUTE_PRINTER.id }, false)
     await page.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).first().click()
+    await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
+    await expectOnlyWho(page)
+    await page.getByTestId('printer-opening-anyway').click()
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`))).toBe(true)
     await expectConnected(page, seen)
     await goToAllPrinters(page)
@@ -181,16 +187,13 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     await expectBadge(page, seen)
   })
 
-  test('another printer answers at that address: it is never shown as this one, and the fallback buttons show', async ({ page, account }) => {
+  test('another printer answers at that address: it is never shown as this one, and its page says so without offering it', async ({ page, account }) => {
     await start(page, account, 'granted', [IP], { id: 'cd34'.repeat(16) })
     await connectLocally(page)
-    // KAN-9809: the printer that answered names itself as another one (same name here, a different id): that is the
-    // line, and it never says it was this one. The secure name's own problem stays in the detail beneath it.
-    await expect(page.getByTestId('route-problem-line')).toContainText('This address now reaches a different printer.')
-    await expect(page.getByTestId('route-problem-line')).toContainText(`Another printer also called ${ROUTE_PRINTER.name} answered`)
-    await expect(page.getByTestId('route-problem-detail')).toContainText("allow muonlan.net in the router's DNS rebind exceptions")
-    await expectFallbackButtons(page)
-    expect((await lanAsks(page)).some(a => a.url.startsWith('ws://'))).toBe(false)
+    await expect(page.getByTestId('printer-opening-insecure')).toContainText('There is no secure connection to', { timeout: 30_000 })
+    await expect(page.getByTestId('printer-opening-plain-said')).toContainText('another printer', { ignoreCase: true })
+    await expect(page.getByTestId('printer-opening-anyway')).toHaveCount(0)
+    await expectOnlyWho(page)
     await goToAllPrinters(page)
     await page.getByTestId('view-list').click()
     await expect(page.locator('.tile').filter({ hasText: /Boxwood/i })).not.toContainText('without encryption')

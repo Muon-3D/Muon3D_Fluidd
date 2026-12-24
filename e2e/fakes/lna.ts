@@ -15,13 +15,19 @@
  *
  * `bluetooth` gives the page a `navigator.bluetooth` where the engine has none (it only needs to exist).
  */
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import NodeSocket from 'ws'
 import { MOCK_PORT } from '../ports'
 
 export type LnaMode = 'supported' | 'granted' | 'denied' | 'unsupported'
 
-export interface LanAsk { url: string, space: string | null }
+/** `method`: 'WS' for a socket. */
+export interface LanAsk { method: string, url: string, space: string | null }
+
+/** A plain address on a network: a private number or a `.local` name. */
+const PLAIN_ADDRESS = /^(?:http|ws):\/\/(?:\d{1,3}(?:\.\d{1,3}){3}|\[[^\]]+\]|[a-z0-9-]+\.local)(?::\d+)?(?:\/|$)/i
+/** What left for a plain address without passing `window.__lan`: an image, a frame, a link. */
+const besides = new WeakMap<Page, LanAsk[]>()
 
 /**
  * The mock printer is mid-print. A printer that is printing shows its job, not its route, so the socket says it is
@@ -43,6 +49,11 @@ export function idle (text: string): string {
 
 /** `identity`: who the printer says it is over the socket, where the test routes `/server/muon/identity` to another answer. */
 export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20', identity?: Record<string, string>) {
+  const seen: LanAsk[] = []
+  besides.set(page, seen)
+  page.on('request', request => {
+    if (PLAIN_ADDRESS.test(request.url()) && !/^http:\/\/127\./.test(request.url())) seen.push({ method: request.method(), url: request.url(), space: null })
+  })
   // The mock printer is on loopback, which a public https page may not reach without the browser's own permission
   // (Chrome 142+). What the page asks of it is answered from here instead, so it never depends on that check. An
   // identity registered after this answers first. (`database: true` on usePrinter would be answered by this first: not used here.)
@@ -67,7 +78,7 @@ export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20'
     // The page's socket to the printer's address: answered here, by the mock printer's own socket. (A page script that
     // rewrote it would reach the browser's real socket, which is the loopback check again.)
     await page.routeWebSocket(new RegExp(`^wss?://${printerIp.replace(/\./g, '\\.')}(?::80)?/websocket`), ws => {
-      page.evaluate(url => (window as any).__lan.push({ url, space: null }), ws.url()).catch(() => {})
+      page.evaluate(url => (window as any).__lan.push({ method: 'WS', url, space: null }), ws.url()).catch(() => {})
       const target = new URL(ws.url())
       const server = new NodeSocket(`ws://localhost:${MOCK_PORT}${target.pathname}${target.search}`)
       const waiting: Array<string | Buffer> = []
@@ -86,7 +97,7 @@ export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20'
   }
   await page.addInitScript(({ mode, ip, port }) => {
     const w = window as any
-    w.__lan = [] as Array<{ url: string, space: string | null }>
+    w.__lan = [] as Array<{ method: string, url: string, space: string | null }>
     const chrome = (major: number) => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
     Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => chrome(mode === 'unsupported' ? 130 : 150) })
     if (mode === 'unsupported') {
@@ -105,8 +116,8 @@ export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20'
       (d as { name: string }).name === 'local-network-access' ? Promise.resolve({ state } as PermissionStatus) : query(d)
 
     const lanHost = /^(?:https?|wss?):\/\/(?:\d{1,3}(?:\.\d{1,3}){3}|\[[^\]]+\])(?::\d+)?(?:\/|$)/
-    const ask = (url: string, space: string | null) => {
-      if (lanHost.test(url)) w.__lan.push({ url, space })
+    const ask = (method: string, url: string, space: string | null) => {
+      if (lanHost.test(url)) w.__lan.push({ method: method.toUpperCase(), url, space })
     }
     const toMock = (url: string) => {
       const m = new RegExp(`^(https?|wss?)://${ip.replace(/\./g, '\\.')}(?::80)?(/.*)?$`).exec(url)
@@ -116,7 +127,7 @@ export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20'
     const nativeFetch = window.fetch.bind(window)
     window.fetch = ((input: RequestInfo | URL, init?: RequestInit & { targetAddressSpace?: string }) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-      ask(url, init?.targetAddressSpace ?? null)
+      ask(init?.method ?? (input instanceof Request ? input.method : 'GET'), url, init?.targetAddressSpace ?? null)
       if (init && 'targetAddressSpace' in init) {
         init = { ...init }
         delete init.targetAddressSpace
@@ -126,7 +137,7 @@ export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20'
 
     const open = XMLHttpRequest.prototype.open
     XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: any[]) {
-      ask(String(url), null)
+      ask(method, String(url), null)
       return (open as any).call(this, method, toMock(String(url)), ...rest)
     } as typeof open
   }, { mode, ip: printerIp, port: MOCK_PORT })
@@ -135,6 +146,51 @@ export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20'
 /** What the page asked of LAN-looking addresses so far. */
 export function lanAsks (page: Page): Promise<LanAsk[]> {
   return page.evaluate(() => (window as any).__lan as LanAsk[])
+}
+
+/**
+ * The printer at the plain address answers an emergency stop over HTTP: `status` 200 is Moonraker's own ok, anything else
+ * an error. The shared mock has no such path. Call it after `lna`. Returns what ARRIVED there, one entry a request, which
+ * says nothing of what the page made of the answer. A copy through Muon3D's stand-in has a query and is not counted.
+ */
+export async function answersStop (page: Page, status = 200): Promise<Array<{ method: string, path: string }>> {
+  const arrived: Array<{ method: string, path: string }> = []
+  await page.route(`http://localhost:${MOCK_PORT}/printer/emergency_stop`, async route => {
+    const request = route.request()
+    arrived.push({ method: request.method(), path: new URL(request.url()).pathname })
+    await route.fulfill({
+      status,
+      json: status === 200 ? { result: 'ok' } : { error: { code: status, message: 'not now' } },
+      headers: { 'access-control-allow-origin': '*' }
+    })
+  })
+  return arrived
+}
+
+/**
+ * Red unless the stop was sent to the printer at `ip`, and to no other plain address, and arrived there. Its answer, and
+ * what the page says of it, are another matter: the test looks at those for itself.
+ */
+export async function expectStopSent (page: Page, arrived: Array<{ method: string, path: string }>, ip: string): Promise<void> {
+  await expect.poll(() => arrived.length).toBeGreaterThan(0)
+  expect(arrived.filter(a => a.method !== 'POST' || a.path !== '/printer/emergency_stop')).toEqual([])
+  const posts = (await lanAsks(page)).filter(a => a.method === 'POST').map(a => a.url)
+  expect([...new Set(posts)]).toEqual([`http://${ip}/printer/emergency_stop`])
+}
+
+/**
+ * Red unless all that went to a plain address so far is the question who is there and, with `stop`, a pressed emergency
+ * stop (KAN-13413): what the printer's page may send before "Connect anyway". `status`: the test came by a list, which
+ * reads the state of the printers saved at a plain address; then no socket and nothing that changes anything.
+ */
+export async function expectOnlyWho (page: Page, o: { stop?: boolean, status?: boolean } = {}): Promise<void> {
+  const allowed = (a: LanAsk) => {
+    const path = new URL(a.url).pathname
+    if (a.method === 'GET') return !!o.status || path === '/server/muon/identity'
+    return !!o.stop && a.method === 'POST' && path === '/printer/emergency_stop'
+  }
+  const asks = [...await lanAsks(page), ...(besides.get(page) ?? [])]
+  expect(asks.filter(a => !allowed(a))).toEqual([])
 }
 
 /**

@@ -62,6 +62,9 @@ export interface StartOptions<T> {
 
 const inFlight = new Map<string, symbol>()
 
+/** Starts being checked or on their way, to any printer: an automatic move to another connection waits for them. */
+export const startsInFlight = (): number => inFlight.size
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 

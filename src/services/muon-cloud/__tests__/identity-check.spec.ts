@@ -23,6 +23,7 @@ const check = await import('../identity-check')
 const { activateLocalPrinter, activationState } = await import('../activate')
 const { discoveryState } = await import('../discovery')
 const { knownAddresses, rememberAddresses } = await import('../known-addresses')
+const { allowPlain } = await import('../plain-choice')
 
 const NEWT = '1b2c3d4e'.repeat(8)
 const SMEW = '9f8e7d6c'.repeat(8)
@@ -137,6 +138,9 @@ describe('activateLocalPrinter on a printer that is not the one asked for', () =
     activationState.error = null
     activationState.mismatch = null
     discoveryState.cloud = []
+    // "Connect anyway" was pressed for it (KAN-13413): this is about who answers there.
+    allowPlain(NEWT)
+    allowPlain('host 192.168.137.5')
   })
   afterEach(() => { vi.unstubAllGlobals() })
 

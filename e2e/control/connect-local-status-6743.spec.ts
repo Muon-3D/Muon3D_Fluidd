@@ -2,8 +2,9 @@
  * KAN-6743 (Jack, 25 Nov): connecting locally showed no spinner like Bluetooth does, and the All printers tile
  * stayed on a grey "Connecting" although the printer was connected.
  *
- * - The tile shows its spinner from the click until the printer is connected or the try failed, over the secure
- *   name and over the address (a delayed answer holds the connect open, so the spinner is something to wait on).
+ * - The tile shows its spinner from the click until the printer is connected or the try failed over the secure name;
+ *   over the address its page says that it is opening (a delayed answer holds the connect open, so there is something
+ *   to wait on).
  * - A browser that already holds other saved printers never adds the printer opened in place to its saved list;
  *   the tile then took the account's status read (none) and stayed on Connecting. Both specs run with such a list.
  *
@@ -12,7 +13,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
-import { lna, lanAsks, allowDirectHttp } from '../fakes/lna'
+import { allowDirectHttp, expectOnlyWho, lna, lanAsks } from '../fakes/lna'
 import { CONSOLE } from '../fakes/console'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
@@ -75,15 +76,23 @@ async function connectLocally (page: Page) {
   await item(page, 'Connect locally').click()
 }
 
+/** Its page asks before anything without encryption (KAN-13413). `status`: the list reads the state of the other, saved printer. */
+async function chooseAnyway (page: Page, status = false) {
+  await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
+  await expectOnlyWho(page, { status })
+  await page.getByTestId('printer-opening-anyway').click()
+}
+
 const tileOf = (page: Page) => page.locator('article[data-tid^="printer-tile-"]').filter({ hasText: ROUTE_PRINTER.name }).first()
 
-async function expectSpinnerThenReady (page: Page, release: () => void) {
+async function expectOpeningThenReady (page: Page, release: () => void) {
   const tile = tileOf(page)
   armed.on = true
   await tile.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).click()
-  await expect(tile.getByTestId('tile-connecting')).toBeVisible()
+  await chooseAnyway(page, true)
+  await expect(page.getByTestId('printer-opening')).toContainText(`Opening ${ROUTE_PRINTER.name}…`)
   release()
-  await expect(tile.getByTestId('tile-connecting')).toHaveCount(0)
+  await expect(page.getByTestId('printer-opening')).toHaveCount(0, { timeout: 30_000 })
   await expect(page).toHaveURL(new RegExp(`^${HOSTED}/boxwood-367a`))
   await goToAllPrinters(page)
   await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
@@ -95,7 +104,7 @@ async function expectSpinnerThenReady (page: Page, release: () => void) {
 test.beforeEach(() => { armed.on = false })
 
 test.describe('A local connect shows it is connecting, and the tile says Ready after', () => {
-  test('by address: spinner while the printer is slow to answer, then Ready', async ({ page, account }) => {
+  test('by address: its page says it is opening while the printer is slow to answer, then the tile says Ready', async ({ page, account }) => {
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
     await useAllRoutes(page, account)
@@ -118,10 +127,10 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     await page.goto(`${HOSTED}/`)
     await ready(page)
     await allowDirectHttp(page)
-    await expectSpinnerThenReady(page, release)
+    await expectOpeningThenReady(page, release)
   })
 
-  test('by secure name: spinner while the probe is slow, and gone when it fails', async ({ page, account }) => {
+  test('by secure name: spinner while the probe is slow; when it fails, the page of the printer says why', async ({ page, account }) => {
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
     await useAllRoutes(page, account)
@@ -143,10 +152,11 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     await expect(tile.getByTestId('tile-connecting')).toBeVisible()
     release()
     await expect(tile.getByTestId('tile-connecting')).toHaveCount(0)
-    await expect(page.getByTestId('route-problem-line')).toBeVisible()
+    await expect(page.getByTestId('printer-opening-retry')).toBeVisible({ timeout: 30_000 })
+    await expectOnlyWho(page, { status: true })
   })
 
-  test('the service lists no nearby row, but a known 192.168.137.x address (a Windows hotspot): the secure name fails, then it connects by address', async ({ page, account }) => {
+  test('the service lists no nearby row, but a known 192.168.137.x address (a Windows hotspot): the secure name fails, its page asks, then it connects by address', async ({ page, account }) => {
     const KNOWN = '192.168.137.178'
     await useAllRoutes(page, account)
     ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
@@ -171,6 +181,7 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     await ready(page)
     await allowDirectHttp(page)
     await connectLocally(page)
+    await chooseAnyway(page)
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${KNOWN}/websocket`))).toBe(true)
     await expect(page.getByTestId('route-problem-line')).toHaveCount(0)
   })
