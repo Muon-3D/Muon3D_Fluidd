@@ -587,8 +587,7 @@ export default class M1Parts extends Mixins(ControlMixin) {
       if (this.viewer?.knobAt(e.clientX, e.clientY) || this.viewer?.pick(e.clientX, e.clientY) === 'screen') {
         // A view-only screen answers the press itself; the drawn knob does not move as if it had worked.
         if (!(this.$refs.screen as M1Screen | undefined)?.press?.()) this.viewer.pressKnob()
-      }
-      else (this.$refs.screen as { close?: () => void } | undefined)?.close?.()
+      } else (this.$refs.screen as { close?: () => void } | undefined)?.close?.()
       return
     }
     // A click or a tap: the knob, if it is under it, is pressed in for a moment; then select what is under it, or clear on empty stage.

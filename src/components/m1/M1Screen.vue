@@ -74,7 +74,7 @@
         title="The printer's screen"
         data-tid="m1-screen-frame"
         referrerpolicy="no-referrer"
-        :tabindex="interactive ? null : -1"
+        :tabindex="interactive ? undefined : -1"
         :inert="interactive ? null : true"
         @load="onFrameLoad"
         @focus="keepFocusOut"
