@@ -318,7 +318,9 @@ async function afterBluetoothPick (vm: any, heard: NearbyPrinter | null) {
   // The out-of-box path: a printer nobody has set up goes to its set-up (or its link), as from Look nearby.
   const nearbyEntry = vm.directory.found.find((f: DirectoryEntry) => f.nearby?.deviceId === heard.deviceId)
   const known = vm.directory.local.find((l: DirectoryEntry) => l.nearby?.deviceId === heard.deviceId) ??
-    (['open', 'nearby-info'].includes(nearbyEntry?.row?.action) ? nearbyEntry : undefined)
+    // Any but one nobody has set up. One this browser had tried once ('open-bluetooth') was missing here: the person chose
+    // Maple in the browser's list a second time, and nothing happened at all (KAN-13413, 24 Dec 2026).
+    (nearbyEntry?.row && nearbyEntry.row.action !== 'set-up' ? nearbyEntry : undefined)
   if (known) {
     await vm.pairNearbyPrinter(heard, known.key, true)
     return
@@ -1418,6 +1420,22 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (row.nearby?.endpointId) return this.pairNearby(e)
         this.notice = `${row.name} is nearby. This browser hears it over Bluetooth, but it isn't on this ` +
           "network or your account. Join the network it's on, or link it to your account at the printer."
+        return
+      case 'open-bluetooth':
+        return this.pairNearby(e)
+      case 'open-cloud': {
+        const id = row.cloudId
+        if (!id) return this.pairNearby(e)
+        return this.run(e.key, async () => {
+          await activateCloudPrinter(id)
+          return true
+        }, false, 'cloud', id)
+      }
+      default: {
+        // A press on a row always does something: a new kind of row does not compile until it is handled here.
+        const unhandled: never = row.action
+        consola.warn('No way to open this row', unhandled)
+      }
     }
   }
 
