@@ -23,7 +23,7 @@ const activate = vi.hoisted(() => ({ activateCloudPrinter: vi.fn(), activationSt
 vi.mock('../activate', () => activate)
 const work = vi.hoisted(() => ({ switchBusy: vi.fn(() => false) }))
 vi.mock('../switch-busy', () => work)
-const stop = vi.hoisted(() => ({ stopState: { phase: 'idle', trying: false } }))
+const stop = vi.hoisted(() => ({ stopRunning: vi.fn(() => false) }))
 vi.mock('@/services/control/emergency-stop', () => stop)
 vi.mock('@/store', () => ({ default: { state: { config: { apiUrl: '' }, socket: { open: false } } } }))
 
@@ -41,7 +41,7 @@ beforeEach(() => {
   Object.assign(activate.activationState, { error: null, pairing: null })
   nearby.nearbyState.error = null
   work.switchBusy.mockReset().mockReturnValue(false)
-  Object.assign(stop.stopState, { phase: 'idle', trying: false })
+  stop.stopRunning.mockReset().mockReturnValue(false)
   cloud.cloudState.activePrinterId = null
   chooseRouteMode(ID, 'auto')
 })
@@ -157,46 +157,44 @@ describe('KAN-13413: one press on Connect over Bluetooth', () => {
       beforeEach(() => { vi.useFakeTimers() })
       afterEach(() => { vi.useRealTimers() })
 
-      const stopping = (phase: string, trying: boolean) => Object.assign(stop.stopState, { phase, trying })
+      const stopping = (now: boolean) => { stop.stopRunning.mockReturnValue(now) }
 
       it('the page was left: the link stays until the stop has ended', async () => {
         let here = true
-        answered(() => { here = false; stopping('sending', false) })
+        answered(() => { here = false; stopping(true) })
         expect(await connectByBluetooth(WELLIE, () => here)).toBe('stale')
-        await vi.advanceTimersByTimeAsync(2_000)
-        stopping('failed', true)
-        await vi.advanceTimersByTimeAsync(3_000)
+        await vi.advanceTimersByTimeAsync(5_000)
         expect(link.stopUsingBluetoothFor).not.toHaveBeenCalled()
-        stopping('failed', false)
+        stopping(false)
         await vi.advanceTimersByTimeAsync(500)
         expect(link.stopUsingBluetoothFor).toHaveBeenCalledTimes(1)
       })
 
       it('it did not open: that is said at once, and the link stays until the stop has ended', async () => {
-        activate.activateCloudPrinter.mockImplementation(async () => { stopping('sending', false); throw new Error('Not opened') })
+        activate.activateCloudPrinter.mockImplementation(async () => { stopping(true); throw new Error('Not opened') })
         expect(await connectByBluetooth(WELLIE)).toBe('failed')
         expect(bluetoothWay.said).toBe('Not opened')
         await vi.advanceTimersByTimeAsync(3_000)
         expect(link.stopUsingBluetoothFor).not.toHaveBeenCalled()
-        stopping('stopped', false)
+        stopping(false)
         await vi.advanceTimersByTimeAsync(500)
         expect(link.stopUsingBluetoothFor).toHaveBeenCalledTimes(1)
       })
 
       it('pressed again meanwhile, and opened: the earlier press lets go of nothing', async () => {
-        activate.activateCloudPrinter.mockImplementationOnce(async () => { stopping('sending', false); throw new Error('Not opened') })
+        activate.activateCloudPrinter.mockImplementationOnce(async () => { stopping(true); throw new Error('Not opened') })
         expect(await connectByBluetooth(WELLIE)).toBe('failed')
         expect(await connectByBluetooth(WELLIE)).toBe('opened')
-        stopping('stopped', false)
+        stopping(false)
         await vi.advanceTimersByTimeAsync(1_000)
         expect(link.stopUsingBluetoothFor).not.toHaveBeenCalled()
       })
 
       it('the same printer is the open one by then: its link stays', async () => {
-        activate.activateCloudPrinter.mockImplementationOnce(async () => { stopping('sending', false); throw new Error('Not opened') })
+        activate.activateCloudPrinter.mockImplementationOnce(async () => { stopping(true); throw new Error('Not opened') })
         expect(await connectByBluetooth(WELLIE)).toBe('failed')
         cloud.cloudState.activePrinterId = ID
-        stopping('stopped', false)
+        stopping(false)
         await vi.advanceTimersByTimeAsync(1_000)
         expect(link.stopUsingBluetoothFor).not.toHaveBeenCalled()
       })

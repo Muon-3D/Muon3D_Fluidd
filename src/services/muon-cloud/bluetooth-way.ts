@@ -14,7 +14,7 @@ import { localSession } from './local-session'
 import { isManagedApiUrl } from './origin'
 import { switchBusy } from './switch-busy'
 import { mdnsHostFromName } from './ways-in'
-import { stopState } from '@/services/control/emergency-stop'
+import { stopRunning } from '@/services/control/emergency-stop'
 import { currentOpenGeneration, noteOpenStarted } from '@/services/printer-pages/generation'
 import { isPrinter, lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
@@ -66,19 +66,18 @@ const WORK_LOOK_MS = 250
 /** The press that last took Bluetooth for a printer: an earlier one lets go of nothing that a later one uses. */
 const heldBy = new Map<string, number>()
 
-const stopRuns = (): boolean => stopState.phase === 'sending' || stopState.trying
-
 /**
  * Lets go of the radio for a printer that was not opened. An emergency stop to that printer may be going out over this
  * very link, and have no other way: then only once it has ended, which a press does within seconds (CANCEL_AFTER_MS).
  */
 async function letGo (id: string, mine: number): Promise<void> {
-  if (stopRuns()) {
-    while (stopRuns()) await new Promise(resolve => setTimeout(resolve, WORK_LOOK_MS))
+  if (stopRunning()) {
+    while (stopRunning()) await new Promise(resolve => setTimeout(resolve, WORK_LOOK_MS))
     // In use again: by a later press, or for the printer that is open by now or being opened.
     const inUse = [cloudState.activePrinterId, activationState.switching].some(other => other?.toLowerCase() === id.toLowerCase())
     if (inUse || heldBy.get(id) !== mine) return
   }
+  heldBy.delete(id)
   stopUsingBluetoothFor(id)
 }
 

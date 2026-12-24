@@ -275,6 +275,15 @@ const live = new Set<Press>()
 /** The press the notice is about: the last one. */
 let shown: Press | null = null
 
+/**
+ * Whether any press may still be sending, whichever printer the notice is about: after a second printer's stop, `stopState`
+ * says nothing of the first one's. Asked before a connection is taken down (switch-busy.ts, bluetooth-way.ts); a stop never
+ * asks it. A press ends by itself within CANCEL_AFTER_MS, or ASKS_FOR_MS where it asks first.
+ */
+export function stopRunning (): boolean {
+  return live.size > 0
+}
+
 /** The printer Control's own connection is to, whatever page is showing. */
 function connectedPrinter (store: StoreLike): StopTarget | null {
   const apiUrl = store.state.config?.apiUrl ?? ''
