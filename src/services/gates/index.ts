@@ -2,6 +2,7 @@ import consola from 'consola'
 import Vue from 'vue'
 import { currentPrinterAccess } from '@/services/muon-access/api'
 import { parsePermissions, permissionsPath } from '@/services/permissions/api'
+import { mayRestartUpdate } from '@/services/permissions/presets'
 import { refreshDevMode } from '@/services/dev-mode/state'
 import store from '@/store'
 import { selectedSettingsKey } from '@/services/settings/printer'
@@ -111,6 +112,7 @@ export async function refreshGatePermissions (managed: boolean): Promise<void> {
     if (stale(epoch, key)) return
     keep('perms', key, list ? Object.fromEntries(list.knobs.map(k => [k.id, k.value])) : null)
     keep('shared', key, shared)
+    keep('restart', key, mayRestartUpdate(list, managed, shared))
   } catch (err) {
     consola.debug('Permission settings are not known on this printer:', err)
   } finally {

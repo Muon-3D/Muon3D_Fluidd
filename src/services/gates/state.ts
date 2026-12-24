@@ -22,10 +22,12 @@ export interface GateState {
   perms: Record<string, string> | null;
   /** Whether this client is one of the people the owner shared the printer with, once asked. */
   shared: boolean | null;
+  /** Whether the printer would let this client restart it into a written update, once asked. */
+  restart: boolean | null;
   checking: { manage: boolean, dev: boolean, perms: boolean };
 }
 
-type Field = 'manage' | 'dev' | 'perms' | 'shared'
+type Field = 'manage' | 'dev' | 'perms' | 'shared' | 'restart'
 type Answer<F extends Field> = GateState[F]
 
 export const gateState: GateState = Vue.observable({
@@ -35,6 +37,7 @@ export const gateState: GateState = Vue.observable({
   dev: null,
   perms: null,
   shared: null,
+  restart: null,
   checking: { manage: false, dev: false, perms: false }
 })
 
@@ -49,6 +52,7 @@ export function resetGates (): void {
   gateState.dev = null
   gateState.perms = null
   gateState.shared = null
+  gateState.restart = null
   gateState.checking.manage = false
   gateState.checking.dev = false
   gateState.checking.perms = false
@@ -67,6 +71,7 @@ export function keep<F extends Field> (field: F, key: string, value: Answer<F>):
     gateState.dev = null
     gateState.perms = null
     gateState.shared = null
+    gateState.restart = null
   }
   gateState[field] = value
 }

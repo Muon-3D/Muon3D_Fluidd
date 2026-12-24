@@ -6,6 +6,8 @@ import SoftwareSettings from '../SoftwareSettings.vue'
 import Settings from '@/views/Settings.vue'
 import * as watch from '@/services/updates/watch'
 import type { AuxUpdateStatus } from '@/services/updates/model'
+import { RESTART_ELSEWHERE } from '@/services/updates/start'
+import { mayRestartUpdate } from '@/services/permissions/presets'
 import { NOTHING_NEW, NOT_INSTALLED, WITH_SLOT_RECORDS, turnedDown } from '@/services/updates/__tests__/fixtures/not-installed'
 
 const { updateWatch } = watch
@@ -16,7 +18,7 @@ const store = (info: Record<string, unknown> = {}) => ({
   state: { version: { busy: false, version_info: info }, config: { uiSettings: { general: {} } } }
 })
 
-function page (status: AuxUpdateStatus | null, post = vi.fn()) {
+function page (status: AuxUpdateStatus | null, post = vi.fn(), mayRestart = true) {
   updateWatch.status = status
   const localVue = createLocalVue()
   localVue.use(VueRouter)
@@ -34,7 +36,8 @@ function page (status: AuxUpdateStatus | null, post = vi.fn()) {
       noControlReason: () => '',
       klippyConnected: () => true,
       printerState: () => 'standby',
-      otaKey: () => 'MuonOS'
+      otaKey: () => 'MuonOS',
+      mayRestartUpdate: () => mayRestart
     },
     methods: { mayDo: () => true }
   })
@@ -134,6 +137,32 @@ describe('Settings, Updates says no more than the printer does', () => {
     await (w.vm as any).restartToUpdate()
     expect(post).toHaveBeenCalledWith('/server/aux/update/restart', {}, expect.anything())
     w.destroy()
+  })
+})
+
+describe('who may restart into a written update', () => {
+  const ready = { ...WITH_SLOT_RECORDS, state: 'idle', error: null, last_error: null, install: { phase: 'idle' }, restart_ready: true } as AuxUpdateStatus
+
+  it('shows no button, and asks for nothing, for somebody the printer would refuse', async () => {
+    const post = vi.fn()
+    const w = page(ready, post, false)
+    expect(w.find('[data-tid="software-restart"]').exists()).toBe(false)
+    expect(w.find('[data-tid="software-install"]').exists()).toBe(false)
+    expect(text(w, 'software-restart-elsewhere')).toBe(RESTART_ELSEWHERE)
+    await (w.vm as any).restartToUpdate()
+    expect(post).not.toHaveBeenCalled()
+    w.destroy()
+  })
+
+  it('is the owner and shared people, never a guest, an unsigned client or a guess', () => {
+    const no = (changeRefusal: string) => ({ canChange: false as const, changeRefusal })
+    expect(mayRestartUpdate({}, true, null)).toBe(true)
+    expect(mayRestartUpdate(no('owner_only'), true, true)).toBe(true)
+    expect(mayRestartUpdate(no('owner_only'), true, false)).toBe(false)
+    expect(mayRestartUpdate(no('owner_only'), true, null)).toBe(false)
+    expect(mayRestartUpdate(no('owner_only'), false, true)).toBe(false)
+    expect(mayRestartUpdate(no('paired_only'), true, true)).toBe(false)
+    expect(mayRestartUpdate(null, true, true)).toBeNull()
   })
 })
 

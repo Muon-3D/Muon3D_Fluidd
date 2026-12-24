@@ -149,7 +149,16 @@
         </div>
 
         <div
-          v-if="mayDo('update_install') && !active && !knob && (restartReady || (available && !queued))"
+          v-if="restartOffered && !mayRestartUpdate && !active && !knob"
+          class="soft__actions"
+        >
+          <span
+            class="soft__why"
+            data-tid="software-restart-elsewhere"
+          >{{ restartElsewhere }}</span>
+        </div>
+        <div
+          v-else-if="mayDo('update_install') && !active && !knob && (restartReady || (available && !queued))"
           class="soft__actions"
         >
           <button
@@ -465,7 +474,7 @@ import FrameIcon from '@/components/ui/FrameIcon.vue'
 import LockedRow from '@/components/settings/gates/LockedRow.vue'
 import MuonGatesMixin from '@/mixins/muon-gates'
 import { afterPrint, cancelAfterPrint, loadAfterPrint, otaComponent, queueAfterPrint, type QueuedInstall } from '@/services/updates/after-print'
-import { RESTART_PATH, startInstall, type StartResult } from '@/services/updates/start'
+import { RESTART_ELSEWHERE, RESTART_PATH, startInstall, type StartResult } from '@/services/updates/start'
 import { agoText, checkAnswered, installProblem, standingOf, type Problem, type Standing } from '@/services/updates/standing'
 import { CHECK_FAILED } from '@/services/updates/reasons'
 import { fetchPrinterHistory, historyLine, loadHistory, historyAuditKey, printerHistory, updateHistory, type HistoryEntry } from '@/services/updates/history'
@@ -793,6 +802,8 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     return this.restartOffered || this.restartStaged
   }
 
+  readonly restartElsewhere = RESTART_ELSEWHERE
+
   get restartOffered (): boolean {
     return this.available && restartOffered(this.status)
   }
@@ -824,7 +835,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   async restartToUpdate () {
     this.installRefusal = this.restartWhy
-    if (!this.restartReady || this.restartWhy) return
+    if (!this.restartReady || this.restartWhy || (this.restartOffered && !this.mayRestartUpdate)) return
     const target = this.commandTarget
     const component = this.otaKey
     const fromVersion = this.status?.current_version ?? null
@@ -845,7 +856,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     const result = await this.begin(snapshot)
     if (!result) return
     if (result.kind === 'refused') {
-      this.installRefusal = `Not started. ${result.message}`
+      this.installRefusal = result.message === RESTART_ELSEWHERE ? result.message : `Not started. ${result.message}`
       return
     }
     if (result.kind === 'knob') {
@@ -927,7 +938,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     const { target, component, from, to, restart, path } = snapshot
     return target === this.commandTarget && component === this.otaKey &&
       from === (this.status?.current_version ?? null) && to === (this.status?.target_version ?? null) &&
-      this.mayDo('update_install') && (restart ? this.restartReady && !this.restartWhy && !!path === this.restartOffered : this.canInstall)
+      this.mayDo('update_install') && (restart ? this.restartReady && !this.restartWhy && !!path === this.restartOffered && (!path || this.mayRestartUpdate) : this.canInstall)
   }
 
   /** Check the destination and conditions again before each command, including the legacy fallback. */

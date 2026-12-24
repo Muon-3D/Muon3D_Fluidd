@@ -9,6 +9,8 @@
 export const START_PATH = '/server/aux/update/install'
 /** Restart now into an update that is already written. Only printers that report `restart_ready` have it. */
 export const RESTART_PATH = '/server/aux/update/restart'
+/** For somebody the printer doesn't let restart it: a guest, or a session nobody signed in to, as over the home network. */
+export const RESTART_ELSEWHERE = 'The printer restarts by itself when nobody has used it for 10 minutes. To restart now, use its screen.'
 
 export type StartResult =
   | { kind: 'started' }
@@ -63,8 +65,10 @@ export async function startInstall (post: Post, challengeId?: string, path = STA
     }
     return { kind: 'started' }
   }
+  // Before the knob press a 401 or 403 can only be about who asks; after it, it can also be the press that was refused.
+  if (path === RESTART_PATH && (r.status === 401 || r.status === 403) && (!challengeId || JSON.stringify(r.data ?? '').includes('permission_restricted'))) return { kind: 'refused', message: RESTART_ELSEWHERE, status: r.status }
   // A restart has no other way to be asked for: the socket call would be an install.
-  if (path === RESTART_PATH && (r.status === 404 || r.status === 405)) return { kind: 'refused', message: "This printer can't be restarted for the update from here. Use its own screen.", status: r.status }
+  if (path === RESTART_PATH && (r.status === 404 || r.status === 405)) return { kind: 'refused', message: RESTART_ELSEWHERE, status: r.status }
   if (r.status === 404 || r.status === 405) return { kind: 'fallback' }
   if (r.status === 401 || r.status === 403) return { kind: 'refused', message: messageOf(r.data) || 'The printer did not accept this from here. Ask the owner, or start it on the printer.', status: r.status }
   return { kind: 'refused', message: messageOf(r.data) || "The printer couldn't start the update. Nothing was changed. Try again.", status: r.status }

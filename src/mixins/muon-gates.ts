@@ -57,6 +57,11 @@ export default class MuonGatesMixin extends Mixins(StateMixin) {
     return mayUse(perms?.[knob], valueFor('shared', this.gatePrinter))
   }
 
+  /** The one control that is hidden until the printer has said this client may use it. */
+  get mayRestartUpdate (): boolean {
+    return valueFor('restart', this.gatePrinter) === true && this.mayDo('update_install')
+  }
+
   /** Changes on a switch, a reset and when server.info lands: asks again. */
   get gateToken (): string {
     return `${gateState.epoch}|${this.gatePrinter}|${this.isMuonPrinter}`

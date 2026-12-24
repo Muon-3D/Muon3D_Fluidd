@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { UNSEEN_GRACE_MS, lost, offlineScreen, outcome, remember, type AuxUpdateStatus } from '../model'
 import { restartOffered } from '../policy'
-import { RESTART_PATH, startInstall } from '../start'
+import { RESTART_ELSEWHERE, RESTART_PATH, startInstall } from '../start'
 import { REASONS, reasonCode } from '../reasons'
 import { agoText, checkAnswered, standingOf } from '../standing'
 import { NOTHING_NEW, NOT_INSTALLED, WITH_SLOT_RECORDS, turnedDown } from './fixtures/not-installed'
@@ -184,6 +184,15 @@ describe('a restart that finishes an update', () => {
   it('is offered only when the printer says so', () => {
     expect(restartOffered({ ...PENDING, restart_ready: true })).toBe(false)
     expect(restartOffered(NOTHING_NEW)).toBe(false)
+  })
+
+  it('says how to restart it, not the raw refusal, to somebody who may not', async () => {
+    const post = vi.fn().mockResolvedValue({ status: 403, data: { error: { code: 403, message: '{"detail":{"code":"permission_restricted"}}' } } })
+    expect(await startInstall(post, undefined, RESTART_PATH)).toEqual({ kind: 'refused', message: RESTART_ELSEWHERE, status: 403 })
+    expect(await startInstall(post, 'c1', RESTART_PATH)).toMatchObject({ message: RESTART_ELSEWHERE })
+    // A press that was refused at the printer keeps its own words.
+    post.mockResolvedValue({ status: 403, data: { detail: 'Refused at the printer.' } })
+    expect(await startInstall(post, 'c1', RESTART_PATH)).toMatchObject({ message: 'Refused at the printer.' })
   })
 
   it('is asked for on its own route, and never falls back to an install', async () => {

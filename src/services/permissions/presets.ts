@@ -12,7 +12,7 @@
  * `owner_at_printer`. Settings the printer calls fixed or read-only, and
  * ones whose value Control doesn't know, are never touched or counted.
  */
-import type { PermissionKnob } from './api'
+import type { PermissionKnob, PermissionList } from './api'
 
 export type PresetId = 'open' | 'protected' | 'locked-down'
 export type PresetState = PresetId | 'custom'
@@ -123,6 +123,19 @@ export function currentPreset (knobs: PermissionKnob[] | null): PresetState | nu
 /** Words for a preset state. */
 export function presetLabel (state: PresetState): string {
   return state === 'custom' ? 'Custom' : PRESETS.find(p => p.id === state)?.label ?? state
+}
+
+/**
+ * Whether the printer would let this client restart it into a written update:
+ * the owner and the people it is shared with, never a guest or a client that
+ * nobody signed in, whatever `update_install` says. The printer's own answer
+ * about who may change its permissions tells them apart; on a claimed printer
+ * that is only the owner, so there a shared person is known by their session.
+ */
+export function mayRestartUpdate (list: Pick<PermissionList, 'canChange' | 'changeRefusal'> | null, managed: boolean, shared: boolean | null): boolean | null {
+  if (!list) return null
+  if (list.canChange !== false) return true
+  return managed && shared === true && list.changeRefusal === 'owner_only'
 }
 
 /**
