@@ -33,6 +33,8 @@ on:
       - 'src/views/History.vue'
       - 'src/store/history/**'
       - 'src/main.ts'
+      - 'src/start.ts'
+      - 'src/services/startup/**'
       - 'index.html'
       - 'accounts.html'
       - 'vite.config.accounts.ts'
