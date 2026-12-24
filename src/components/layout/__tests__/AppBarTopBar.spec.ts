@@ -100,10 +100,31 @@ describe('the top bar', () => {
     const button = w.get('[data-tid="estop"]')
     await button.trigger('mousedown')
     window.dispatchEvent(new Event('blur'))
+    // The release, then its click.
+    window.dispatchEvent(new MouseEvent('mouseup'))
     open = 'Maple'
     await button.trigger('click', { detail: 1 })
     expect(send.mock.calls.map(c => c[1]!.name)).toEqual(['Oak', 'Oak'])
     w.destroy()
+    vi.restoreAllMocks()
+  })
+
+  it('left down on Oak\'s page, the Back button released with the left held: never a stop for Maple', async () => {
+    vi.useFakeTimers()
+    const send = vi.spyOn(stopping, 'emergencyStop').mockResolvedValue('stopped')
+    let open = 'Oak'
+    vi.spyOn(stopping, 'openPrinter').mockImplementation(() => ({ name: open }) as ReturnType<typeof stopping.openPrinter>)
+    const w = bar()
+    const button = w.get('[data-tid="estop"]')
+    await button.trigger('mousedown')
+    button.element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 3 }))
+    open = 'Maple'
+    vi.runAllTimers()
+    await button.trigger('mouseup')
+    await button.trigger('click', { detail: 1 })
+    expect(send.mock.calls.map(c => c[1]!.name)).toEqual(['Oak', 'Oak'])
+    w.destroy()
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 

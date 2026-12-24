@@ -29,7 +29,7 @@ describe('emergency stop on the printers page (KAN-12733)', () => {
     }, { mocks: { $store: { state: { config: { apiUrl: '' } }, getters: {} } } })
     const button = wrapper.get('button')
     await button.trigger('mousedown')
-    await button.trigger('click')
+    await button.trigger('click', { detail: 1 })
     expect(send).toHaveBeenCalledTimes(1)
     expect(send.mock.calls[0][0]).toMatchObject({ name: 'Hazel' })
     expect((button.element as HTMLButtonElement).disabled).toBe(false)
@@ -44,6 +44,8 @@ describe('emergency stop on the printers page (KAN-12733)', () => {
     await button.trigger('pointerdown')
     await button.trigger('mousedown')
     window.dispatchEvent(new Event('blur'))
+    // The release, then its click.
+    window.dispatchEvent(new MouseEvent('mouseup'))
     await wrapper.setProps({ entry: { ...tile.entry }, name: 'Maple' })
     await button.trigger('click', { detail: 1 })
     expect(send.mock.calls.map(c => c[0]!.name)).toEqual(['Oak', 'Oak'])

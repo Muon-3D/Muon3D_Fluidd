@@ -8,7 +8,10 @@ const send = vi.fn()
 const show = () => mount({
   directives: { stopPress },
   data: () => ({ moved: false, printer: 'Oak' }),
-  methods: { send, aim () { const to = this.printer as string; return () => send(to) } },
+  methods: { send, aim () {
+    const to = (this as unknown as { printer: string }).printer
+    return () => send(to)
+  } },
   template: `
     <div>
       <button v-if="!moved" key="a" v-stop-press="aim">STOP</button>
@@ -116,8 +119,18 @@ describe('a stop button', () => {
     mouse(button(w), 'mousedown')
     between()
     goTo('Maple')
+    mouse(document.body, 'mouseup')
     mouse(button(w), 'click')
     expect(send.mock.calls).toEqual([['Oak'], ['Oak']])
+  })
+
+  it.each(['blur', 'mouseout'])('after a %s, a click with no press and no release before it takes the current printer', type => {
+    mouse(button(w), 'mousedown')
+    if (type === 'blur') window.dispatchEvent(new Event(type))
+    else mouse(window, type)
+    goTo('Maple')
+    mouse(button(w), 'click')
+    expect(send.mock.calls).toEqual([['Oak'], ['Maple']])
   })
 
   it('the keyboard, and a click with no press before it, take the current printer', () => {
@@ -135,6 +148,35 @@ describe('a stop button', () => {
     goTo('Maple')
     press(button(w))
     expect(send.mock.calls).toEqual([['Oak']])
+  })
+
+  it('a send that throws at the press leaves its click to send', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    send.mockImplementationOnce(() => { throw new Error('nothing left') })
+    press(button(w))
+    expect(send.mock.calls).toEqual([['Oak'], ['Oak']])
+  })
+
+  it.each(['dragend', 'pointercancel'])('%s holds no click back', type => {
+    mouse(button(w), 'mousedown')
+    button(w).dispatchEvent(new Event(type, { bubbles: true }))
+    mouse(button(w), 'click')
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['throws', () => { throw new Error('not yet') }],
+    ['returns nothing', () => undefined]
+  ])('an aim that %s at the press and works at the click: sent once', (_how, first) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const aim = vi.fn<[], unknown>().mockImplementationOnce(first).mockImplementation(() => () => send('Oak'))
+    const el = document.body.appendChild(document.createElement('button'))
+    stopPress.bind!(el, { value: aim } as never, {} as never, {} as never)
+    press(el)
+    expect(send.mock.calls).toEqual([['Oak']])
+    stopPress.unbind!(el, {} as never, {} as never, {} as never)
+    el.remove()
+    vi.restoreAllMocks()
   })
 
   it('two quick clicks are two presses', () => {

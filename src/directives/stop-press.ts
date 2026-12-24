@@ -24,6 +24,8 @@ const held = new WeakMap<Element, Held>()
 function attach (el: HTMLElement, aim: Aim): Held {
   /** From a press until just after the next release: its click is the one already sent. */
   let pressed = false
+  /** The window was left while pressed, and no release has been seen since: a click now is not known to be that press's. */
+  let loose = false
   /** The send of the printer the pointer went down on, until that press is over. */
   let aimed: Shot | undefined
   /** Taken as the pointer went down, for the mouse events that follow it (a tap's come only as the finger lifts). */
@@ -32,38 +34,52 @@ function attach (el: HTMLElement, aim: Aim): Held {
   const take = (event: Event): Shot | undefined => {
     try {
       return state.aim?.(event)
-    } catch {
+    } catch (error) {
+      console.error(error)
       return undefined
     }
   }
   const stopListening = () => {
     window.removeEventListener('mouseup', release, true)
-    window.removeEventListener('blur', forget)
+    window.removeEventListener('blur', away)
     window.removeEventListener('mouseout', left)
   }
   const forget = () => {
     stopListening()
     clearTimeout(timer)
     pressed = false
+    loose = false
+    aimed = undefined
+  }
+  // The release is still listened for: the press's own click follows it.
+  const away = () => {
+    pressed = false
+    loose = true
   }
   // The click comes right after the release, in the same turn: the mark goes just after it. Only the main button's
   // release ends the press, and with it the printer it was aimed at.
   const release = (event: MouseEvent) => {
     const over = event.button === 0
-    if (over) stopListening()
+    if (over) {
+      stopListening()
+      loose = false
+    }
     clearTimeout(timer)
     timer = setTimeout(() => {
       pressed = false
       if (over) aimed = undefined
     })
   }
-  const left = (event: MouseEvent) => { if (!event.relatedTarget) forget() }
+  const left = (event: MouseEvent) => { if (!event.relatedTarget) away() }
   /** A new pointer going down starts over, and fixes the printer. */
   const point = (event: PointerEvent) => {
     aimed = undefined
     early = event.button === 0 ? take(event) : undefined
   }
-  const cancel = () => { early = undefined }
+  const cancel = () => {
+    early = undefined
+    forget()
+  }
 
   const down = (event: MouseEvent) => {
     if (event.button !== 0 || !state.aim) return
@@ -73,20 +89,30 @@ function attach (el: HTMLElement, aim: Aim): Held {
     try {
       clearTimeout(timer)
       window.addEventListener('mouseup', release, true)
-      window.addEventListener('blur', forget)
+      window.addEventListener('blur', away)
       window.addEventListener('mouseout', left)
       pressed = true
+      loose = false
     } catch {
       pressed = false
     }
-    ;(aimed ?? take(event))?.()
+    // Nothing sent: unmarked, so that the click tries again.
+    try {
+      const shot = aimed ?? take(event)
+      if (shot) shot()
+      else pressed = false
+    } catch (error) {
+      pressed = false
+      console.error(error)
+    }
   }
   const click = (event: MouseEvent) => {
     if (!state.aim) return
     const pointer = event.detail !== 0
-    const shot = pointer ? aimed : undefined
-    if (pointer) aimed = undefined
-    if (pressed && pointer) return forget()
+    const shot = pointer && !loose ? aimed : undefined
+    const own = pressed && pointer
+    if (pointer) forget()
+    if (own) return
     ;(shot ?? take(event))?.()
   }
 
@@ -94,6 +120,7 @@ function attach (el: HTMLElement, aim: Aim): Held {
   el.addEventListener('pointercancel', cancel)
   el.addEventListener('mousedown', down)
   el.addEventListener('click', click)
+  el.addEventListener('dragend', forget)
   const state: Held = {
     aim,
     unbind: () => {
@@ -102,6 +129,7 @@ function attach (el: HTMLElement, aim: Aim): Held {
       el.removeEventListener('pointercancel', cancel)
       el.removeEventListener('mousedown', down)
       el.removeEventListener('click', click)
+      el.removeEventListener('dragend', forget)
     }
   }
   return state
