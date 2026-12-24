@@ -9,6 +9,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
+import { answerStartCheck } from '../start-check'
 
 /** Every JSON-RPC the page sends to the printer, in order. */
 function recordRpc (page: Page) {
@@ -78,6 +79,7 @@ test('the order: the Name column puts the files A to Z under the one that is pri
 })
 
 test('desktop: the picked file has its tile, and Print asks before it starts the print', async ({ page, open, isMobile }) => {
+  await answerStartCheck(page)
   test.skip(isMobile, 'The tile is the desktop layout; the phone has the Print bar')
   const printer = await usePrinter(page, PRESETS.idleHomed())
   const rpc = recordRpc(page)
@@ -99,6 +101,7 @@ test('desktop: the picked file has its tile, and Print asks before it starts the
 })
 
 test('phone: a tap picks a file and opens the Print bar; a second tap closes it', async ({ page, open, isMobile }) => {
+  await answerStartCheck(page)
   test.skip(!isMobile, 'The Print bar is the phone layout')
   await usePrinter(page, PRESETS.idleHomed())
   const rpc = recordRpc(page)
