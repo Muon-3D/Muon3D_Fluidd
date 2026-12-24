@@ -16,11 +16,17 @@ type Finger = { id: number, x: number, y: number }
 async function fingers (page: Page) {
   const cdp = await page.context().newCDPSession(page)
   let down: number[] = []
-  return async (...now: Finger[]) => {
+  const touch = async (...now: Finger[]) => {
     const type = !now.length ? 'touchEnd' : now.some(f => !down.includes(f.id)) ? 'touchStart' : 'touchMove'
     down = now.map(f => f.id)
     await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: now })
   }
+  /** The system takes the touches back. Only the session that put a finger down can cancel it. */
+  const cancel = async () => {
+    down = []
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+  }
+  return Object.assign(touch, { cancel })
 }
 
 async function at (id: number, target: Locator): Promise<Finger> {
@@ -109,10 +115,9 @@ test.describe('the stop in the top bar', () => {
 
   test('a touch the system cancelled holds nothing back', async ({ page }) => {
     const { stops, touch, stop } = await bar(page)
-    const cdp = await page.context().newCDPSession(page)
     await touch(stop)
     await sent(page, stops, 1, 'as the finger lands')
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+    await touch.cancel()
     const again = await fingers(page)
     await again(resting(page))
     await again(resting(page), stop)
@@ -209,7 +214,11 @@ test.describe('a card\'s menu that lies over another printer\'s card', () => {
         return !!under && !under.contains(own)
       }, spot)
       if (overAnother) finger = spot
-      else await page.keyboard.press('Escape')
+      else {
+        await page.keyboard.press('Escape')
+        // Gone before the next card's button is pressed.
+        await expect(page.locator('.home-card-menu')).toHaveCount(0)
+      }
     }
     expect(finger, 'a menu whose stop lies over another printer\'s card').not.toBeNull()
 

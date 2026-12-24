@@ -97,7 +97,9 @@ test('nothing answers: Control says the stop is not confirmed, and Try again wor
 
   await pressStop(page)
   // It was sent towards the printer and nothing came back: nobody can say it did not arrive.
-  await expect(notice(page)).toContainText('is not confirmed', { timeout: 4000 })
+  // While the press lasts (KAN-13527), then the final words as it is given up.
+  await expect(notice(page)).toContainText('Boxwood: not confirmed yet. Still trying.', { timeout: 4000 })
+  await expect(notice(page)).toContainText("Boxwood's stop is not confirmed.", { timeout: 10_000 })
   await expect(notice(page)).toHaveAttribute('role', 'alert')
   await expect(notice(page)).toContainText("Stop it on the printer's screen, or unplug it.")
   await expect(notice(page)).toContainText('unplug')
