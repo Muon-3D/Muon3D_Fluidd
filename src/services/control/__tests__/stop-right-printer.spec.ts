@@ -443,6 +443,35 @@ describe('another printer now has the open address', () => {
   })
 })
 
+describe('a printer at a plain address that refuses to say who it is, and was never seen there', () => {
+  const card = () => sendStop({ id: 'hazel', apiUrl: OAK, name: 'hazel', store: null, moved: true })
+  beforeEach(() => {
+    w.at[OAK] = 'hazel'
+    w.locked = 401
+  })
+
+  it('with no other way: said refused at once, nothing sent, and it stays so', async () => {
+    card()
+    await run(100)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused' })
+    await run(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused' })
+    expect(w.stops).toEqual([])
+  })
+
+  it('with another way still open: as before, and nothing sent to the address', async () => {
+    account('hazel')
+    w.frozen = new Set(['muon3d'])
+    card()
+    await run(100)
+    expect(stopState.phase).toBe('sending')
+    await run(FAIL_AFTER_MS)
+    expect(stopState.why).not.toBe('refused')
+    // Muon3D's own way alone.
+    expect(w.stops).toEqual(['hazel'])
+  })
+})
+
 describe('nothing is sent once the printer has confirmed', () => {
   it.each(['held', 'muon3d'])('a way still connecting (%s) sends nothing once another has confirmed', async slow => {
     account('hazel')
