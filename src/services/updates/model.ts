@@ -46,14 +46,13 @@ export interface AuxUpdateStatus {
   last_checked?: string | null;
   error?: string | null;
   release_notes?: string | null;
-  install?: { phase?: string, job_id?: string | null, started_at?: string | null, finished_at?: string | null, progress?: number | null, error?: UpdateError | null } | null;
+  /** `restart_pending`: the printer is about to restart into the update, so going quiet now is that restart. */
+  install?: { phase?: string, job_id?: string | null, started_at?: string | null, finished_at?: string | null, progress?: number | null, restart_pending?: boolean | null, error?: UpdateError | null } | null;
   /** The last look for an update. Absent on firmware that doesn't report it. */
   check?: { state?: string, last_started?: string | null, last_success?: string | null, last_failure?: string | null, error?: UpdateError | null } | null;
   last_error?: UpdateError | null;
   /** An update is written and only needs a restart, which a person may ask for now (POST /update/restart). */
   restart_ready?: boolean;
-  /** The printer is about to restart into the update: going quiet now is that restart. */
-  restart_pending?: boolean;
   system_info?: { slots?: Record<string, { size?: number | null } | null> | null } | null;
   /** The image written to the spare slot ahead of an install; "staged" waits for a person. */
   stage?: { state?: string, last_attempt_at?: string | null, version?: string | null, progress?: number | null, finished_at?: string | null, slot_fingerprint?: Record<string, unknown> | null } | null;
@@ -105,7 +104,7 @@ export function sessionOf (status: AuxUpdateStatus | null): UpdateSession | null
   if (status.session && status.session.phase) return status.session
   const state = status.state ?? ''
   // Not "rebooting" yet: the printer may still find that it is in use and stay up, which is no rollback.
-  if (status.restart_pending && state !== 'failed' && state !== 'rebooting') return { phase: 'installing', from_version: status.current_version, to_version: status.target_version, job_id: status.install?.job_id, offline_budget_seconds: RESTART_BUDGET_MS / 1000 }
+  if (status.install?.restart_pending && state !== 'failed' && state !== 'rebooting') return { phase: 'installing', from_version: status.current_version, to_version: status.target_version, job_id: status.install?.job_id, offline_budget_seconds: RESTART_BUDGET_MS / 1000 }
   if (state === 'installing') return { phase: 'installing', from_version: status.current_version, to_version: status.target_version, job_id: status.install?.job_id }
   if (state === 'rebooting') return { phase: 'rebooting', from_version: status.current_version, to_version: status.target_version, job_id: status.install?.job_id }
   // Verifying only when the commit says so. A top-level state of commit_pending can last for

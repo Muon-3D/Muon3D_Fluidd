@@ -165,7 +165,7 @@ it('a check asked for is answered by a newer one that has ended, not by the old 
 
 describe('a restart that finishes an update', () => {
   const T0 = 1_000_000
-  const PENDING: AuxUpdateStatus = { ...NOTHING_NEW, state: 'installing', target_version: '20260104120000-bbbbbbb', update_available: true, restart_pending: true, install: { phase: 'installing', job_id: 'j1' } }
+  const PENDING: AuxUpdateStatus = { ...NOTHING_NEW, state: 'installing', target_version: '20260104120000-bbbbbbb', update_available: true, install: { phase: 'installing', job_id: 'j1', restart_pending: true } }
 
   it('going quiet is the restart for ten minutes, then "hasn\'t come back yet"', () => {
     const quiet = lost(remember(null, PENDING, T0), T0)
@@ -175,7 +175,7 @@ describe('a restart that finishes an update', () => {
 
   it('a printer that stays up because it is in use has not rolled back', () => {
     const r = remember(null, PENDING, T0)
-    const stayed = { ...PENDING, state: 'idle', restart_pending: false, restart_ready: true, install: { phase: 'idle', job_id: 'j1' } }
+    const stayed = { ...PENDING, state: 'idle', restart_ready: true, install: { phase: 'idle', job_id: 'j1', restart_pending: null } }
     expect(outcome(r, stayed)).toBeNull()
     expect(remember(r, stayed, T0 + UNSEEN_GRACE_MS + 1)).toBeNull()
     expect(restartOffered(stayed)).toBe(true)
