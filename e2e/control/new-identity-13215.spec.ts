@@ -18,11 +18,11 @@ const NEW_ID = 'mockendpointboxwood367a'
 const OLD_ID = 'e5'.repeat(32)
 
 /** Boxwood saved under its old identity, at the address where the mock answers with the new one. */
-async function saved (page: Page, others: Array<Record<string, unknown>> = []) {
+async function saved (page: Page, others: Array<Record<string, unknown>> = [], identity = () => NEW_ID) {
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   printer.state.answers['printer.emergency_stop'] = 'ok'
   const posts: string[] = []
-  await page.route(`${HERE}/server/muon/identity`, route => route.fulfill({ json: { result: { endpoint_id: NEW_ID, name: 'Wellie', display: 'Wellie' } }, headers: CORS }))
+  await page.route(`${HERE}/server/muon/identity`, route => route.fulfill({ json: { result: { endpoint_id: identity(), name: 'Wellie', display: 'Wellie' } }, headers: CORS }))
   await page.route(`${HERE}/printer/emergency_stop`, route => {
     if (route.request().method() === 'POST') posts.push(route.request().url())
     return route.fulfill({ json: { result: 'ok' }, headers: CORS })
@@ -34,7 +34,7 @@ async function saved (page: Page, others: Array<Record<string, unknown>> = []) {
   }, [HERE, OLD_ID, others] as const)
   await page.goto('/wifi')
   await ready(page)
-  return { stops: () => posts.length + printer.called('printer.emergency_stop').length }
+  return { printer, stops: () => posts.length + printer.called('printer.emergency_stop').length }
 }
 
 const connected = (page: Page) => page.evaluate(() => (document.querySelector('.v-application') as any).__vue__.$store.state.socket.open)
@@ -60,7 +60,24 @@ test('another printer known here has the address: the connection ends, and the p
   await saved(page, [{ name: 'Wellie', apiUrl: 'http://192.168.1.77', socketUrl: 'ws://192.168.1.77/websocket', active: false, endpointId: NEW_ID }])
   const bar = page.getByTestId('connection-reconnecting')
   await expect(bar).toContainText('Wellie answered instead of Boxwood')
-  await expect(bar).toContainText('All printers')
+  await expect(bar).toContainText('Wellie is under All printers.')
   expect(await connected(page)).toBe(false)
   await expect(headerStop(page)).toBeVisible()
+})
+
+test('installed afresh while its page is open: the page connects again by itself and works on', async ({ page }) => {
+  let id = OLD_ID
+  const { printer, stops } = await saved(page, [], () => id)
+  await expect.poll(() => connected(page)).toBe(true)
+  const opens = printer.socketOpens
+  id = NEW_ID
+  await printer.dropSocket()
+  await expect.poll(() => printer.socketOpens, { timeout: 20_000 }).toBeGreaterThan(opens)
+  // Who is there has been asked by then, and does not end it.
+  await page.waitForTimeout(3000)
+  expect(await connected(page)).toBe(true)
+  await expect(page.getByTestId('connection-reconnecting')).toHaveCount(0)
+  await pressStop(page)
+  await expect.poll(stops, { timeout: 1500 }).toBeGreaterThan(0)
+  await expect(page.getByTestId('stop-notice')).toContainText('has a new identity')
 })

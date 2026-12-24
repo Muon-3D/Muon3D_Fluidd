@@ -39,6 +39,7 @@ import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { bluetoothOpening } from '@/services/muon-ble/link'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activationState } from '@/services/muon-cloud/activate'
+import { knownPrinter } from '@/services/control/stop-ways'
 
 /**
  * Over a page whose printer has gone quiet or dropped (the concept sheet's
@@ -67,12 +68,15 @@ export default class ConnectionBanner extends Mixins(ReconnectMixin) {
   }
 
   /**
-   * Why nothing is tried: another printer answered at this one's address. On the page's own words for it, and the way on
-   * for a printer that was installed afresh and so has a new identity.
+   * Why nothing is tried: another printer answered at this one's address. The way on is that one's own page, or, where
+   * nobody here knows it, perhaps this one's: a printer installed afresh has a new identity, and its page opens anew.
    */
   get addressTaken (): string {
-    if (this.trying || this.retryInMs !== null || !activationState.mismatch || !activationState.error) return ''
-    return `${activationState.error} If ${this.printerName} was installed afresh, open it from All printers.`
+    const { mismatch, error } = activationState
+    if (this.trying || this.retryInMs !== null || !mismatch || !error) return ''
+    return knownPrinter(mismatch.foundId)
+      ? `${error} ${mismatch.foundName || 'That one'} is under All printers.`
+      : `${error} If ${this.printerName} was installed afresh, reload this page.`
   }
 
   get title (): string {
