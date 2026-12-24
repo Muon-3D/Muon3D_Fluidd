@@ -90,7 +90,7 @@ test('Sign in still works when clicked', async ({ page, open }) => {
   await expect.poll(() => page.evaluate(() => localStorage.getItem('muon.cloud.token'))).toBe('issued-access')
 })
 
-test('KAN-10459: a fresh home visit shows the loader through Accounts and mounts printers only on return', async ({ page }) => {
+test('KAN-13770: a fresh home visit shows the printers after one load, while accounts has not answered', async ({ page }) => {
   await page.route('**/config.json', async route => {
     const response = await route.fetch()
     const config = await response.json()
@@ -99,28 +99,21 @@ test('KAN-10459: a fresh home visit shows the loader through Accounts and mounts
     await route.fulfill({ response, json: config })
   })
   const fake = await noSession(page)
-  const navs = watchNavigations(page)
-  // Record the outgoing document even when the issuer answers before the first paint.
-  await page.addInitScript(() => {
-    if (location.search) return
-    addEventListener('pagehide', () => {
-      // appInit consumes the config before Vue mounts.
-      sessionStorage.setItem('outgoing', JSON.stringify({
-        configUntouched: !!window.__muonHostConfig,
-        loader: !!document.querySelector('#muon-loader'),
-        welcome: !!document.querySelector('[data-tid="printers-welcome"]')
-      }))
-    })
+  let answer!: () => void
+  const held = new Promise<void>(resolve => { answer = resolve })
+  await page.route(`${ISS}/authorize**`, async route => {
+    await held
+    await route.fallback()
   })
-  await Promise.all([
-    page.waitForURL(url => url.searchParams.get('error') === 'login_required', { waitUntil: 'commit' }),
-    page.goto('/', { waitUntil: 'commit' })
-  ])
-  const outgoing = await page.evaluate(() => JSON.parse(sessionStorage.getItem('outgoing')!))
-  await expect(page.getByTestId('printers-welcome')).toBeVisible()
+  const navs = watchNavigations(page)
+  await page.goto('/')
   await expect(page.getByTestId('suite-selector').or(page.getByTestId('header-brand'))).toBeVisible()
+  await expect(page.locator('#muon-loader')).toHaveCount(0)
+  expect(fake.asked).toHaveLength(0)
+
+  answer()
+  await expect(page.getByTestId('printers-welcome')).toBeVisible()
   await expect(page).toHaveURL(`${ORIGIN}/`)
   expect(fake.asked.map(q => q.get('prompt'))).toEqual(['none'])
-  expect(navs).toEqual(['/', '/accounts/authorize', '/'])
-  expect(outgoing).toEqual({ configUntouched: true, loader: true, welcome: false })
+  expect(navs).toEqual(['/'])
 })

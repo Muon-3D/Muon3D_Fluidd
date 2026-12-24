@@ -29,14 +29,16 @@ import { InlineSvgPlugin } from 'vue-inline-svg'
 import { appInit } from './init'
 import { deferred } from './services/muon-cloud/deferred-open'
 import { initCloud, onPrinterUnlinked } from './services/muon-cloud/state'
-import { startCloudSession } from './services/muon-cloud/api'
-import { checkCentralSession, setPageBusyCheck, shouldRedirectToAccounts, startCentralSignIn } from './services/muon-cloud/centralLogin'
+import { setPageBusyCheck } from './services/muon-cloud/centralLogin'
+import { accountsSignInEnabled } from './services/muon-cloud/accounts'
+import { startSession } from './services/startup/session-start'
 import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance, forgetUnlinkedPrinter } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
 import { localSession } from './services/muon-cloud/local-session'
 import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallback'
 import { connectedEndpointId } from './services/people-access/identity'
 import { currentOpenGeneration } from './services/printer-pages/generation'
+import { isPrinterSlug } from './services/printer-pages/slug'
 import { connectByAddress, directFailure } from './services/muon-cloud/direct-address'
 import { askAfterOpen, askBeforeReconnect } from './services/control/after-open'
 import {
@@ -179,25 +181,30 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
 /**
  * KAN-9666: on a hosted console origin the console may keep the session in an HttpOnly cookie. That is asked first (a
  * short, bounded question, nothing anywhere else), so a browser that already holds the cookie session starts signed
- * in instead of taking a trip to accounts.
+ * in. The first script asked it long before this one was here (start.ts, KAN-13770).
  */
 function bootControl () {
-  startCloudSession().catch(() => {}).then(() => {
-    if (shouldRedirectToAccounts()) {
-      // KAN-10459: this document is leaving. Keep the loader up and let the callback
-      // start Control once. If preparing the redirect fails, stay usable signed out.
-      startCentralSignIn({ silent: true }, url => window.location.replace(url)).catch(() => startApp())
-    } else {
-      startApp()
-    }
-  })
+  const session = startSession()
+  session.known.then(() => startApp(session.checked))
 }
 
-function startApp () {
-  onPrinterUnlinked(forgetUnlinkedPrinter)
-  // The cookie check and appInit run independently: even a stalled console
+/** How long an address that names a printer waits to hear whether the person is signed in at accounts. */
+const PRINTER_ADDRESS_WAIT_MS = 2000
+
+/**
+ * Whether the person is signed in at accounts is asked beside the app (KAN-13770), which used to come up only after a
+ * trip there and back. The list of printers does not wait for it. An address that names a printer still does, for a
+ * moment: the ways to that printer depend on whose it is, and they are chosen once.
+ */
+async function beforeOpeningPrinter (sessionCheck: Promise<void>): Promise<void> {
+  if (!accountsSignInEnabled() || !isPrinterSlug(window.location.pathname.split('/')[1] ?? '')) return
+  await Promise.race([sessionCheck, new Promise<void>(resolve => setTimeout(resolve, PRINTER_ADDRESS_WAIT_MS))])
+}
+
+function startApp (sessionCheck: Promise<void>) {
+  // The check at accounts and appInit run independently: even a stalled service
   // must not hold up mounting the app. initCloud adopts its result later.
-  const sessionCheck = checkCentralSession()
+  onPrinterUnlinked(forgetUnlinkedPrinter)
   // KAN-9701: the saved browser-only printers are read in step with appInit, so a database that does not answer
   // (the first read gives up after 0.3 s, then keeps trying in the background) adds almost nothing to the mount.
   const savedPrinters = import('./services/foreign-printers/load').then(load => load.startFirstRead()).catch(() => ({ status: 'slow' as const }))
@@ -228,6 +235,8 @@ function startApp () {
       } catch (e) {
         consola.debug('Could not load browser-only printers', e)
       }
+
+      await beforeOpeningPrinter(sessionCheck)
 
       // Init the socket plugin
       Vue.use(SocketPlugin, {

@@ -1,0 +1,211 @@
+/**
+ * @vitest-environment-options { "url": "https://control.muon3d.com/" }
+ *
+ * KAN-13770: whether the person is signed in at accounts is asked in a hidden frame beside the page, never with a trip
+ * of the page itself. jsdom loads no frames, so each test plays the browser: it says where the frame has come to.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { challengeFor } from '@/services/oauth/pkce'
+import { checkCentralSession, holdSilentSignIn, RESIGNIN_GAP_MS, startCentralSignIn } from '../centralLogin'
+import { storedRefreshToken, storedToken, storeRefreshToken, storeToken } from '../api'
+
+const CONTROL = 'https://control.muon3d.com'
+const ACCOUNTS = 'https://accounts.muon3d.com'
+const ADDRESS = '/library?view=grid#card'
+
+const frames = () => [...document.querySelectorAll('iframe')]
+
+/** The frame this check made, once it is there. */
+async function asked (): Promise<{ frame: HTMLIFrameElement, ask: URL }> {
+  await vi.waitFor(() => expect(frames()).toHaveLength(1))
+  const frame = frames()[0]
+  return { frame, ask: new URL(frame.src) }
+}
+
+/** The frame has come to `address`; null: to a page of another origin, which may not be read. */
+function arrive (frame: HTMLIFrameElement, address: string | null) {
+  Object.defineProperty(frame, 'contentWindow', {
+    configurable: true,
+    get: () => ({ get location () { if (address === null) throw new DOMException('Blocked', 'SecurityError'); return { href: address } } })
+  })
+  frame.dispatchEvent(new Event('load'))
+}
+
+const back = (ask: URL, query: Record<string, string>, more = '') =>
+  `${CONTROL}/?${new URLSearchParams({ state: ask.searchParams.get('state')!, iss: ACCOUNTS, ...query })}${more}`
+
+const tokenAnswer = () => new Response(JSON.stringify({ access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in: 900 }), { status: 200, headers: { 'content-type': 'application/json' } })
+
+let fetches: Array<{ url: string, body: URLSearchParams }>
+
+beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
+  vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'true')
+  window.history.replaceState(null, '', ADDRESS)
+  fetches = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    fetches.push({ url, body: new URLSearchParams(String(init?.body)) })
+    return tokenAnswer()
+  }))
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  frames().forEach(frame => frame.remove())
+  window.history.replaceState(null, '', '/')
+  localStorage.clear()
+  sessionStorage.clear()
+})
+
+describe('asking accounts beside the page', () => {
+  it('asks /authorize with prompt=none in a hidden frame that may run no script, and the page keeps its address', async () => {
+    const check = checkCentralSession()
+    const { frame, ask } = await asked()
+    expect(`${ask.origin}${ask.pathname}`).toBe(`${ACCOUNTS}/authorize`)
+    expect(Object.fromEntries(ask.searchParams)).toMatchObject({ prompt: 'none', client_id: 'fluidd', code_challenge_method: 'S256', redirect_uri: `${CONTROL}/` })
+    expect(frame.getAttribute('sandbox')).toBe('allow-same-origin')
+    expect(frame.referrerPolicy).toBe('no-referrer')
+    expect(frame.style.display).toBe('none')
+    // Nothing of the question is kept where another page or a later load could find it.
+    expect(sessionStorage.getItem('muon.cloud.authorize')).toBeNull()
+    expect(JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage })).not.toContain(ask.searchParams.get('state'))
+
+    arrive(frame, back(ask, { error: 'login_required' }))
+    await check
+    expect(frames()).toHaveLength(0)
+    expect(fetches).toHaveLength(0)
+    expect(storedToken()).toBeNull()
+    expect(`${location.pathname}${location.search}${location.hash}`).toBe(ADDRESS)
+  })
+
+  it('signs in with the code that comes back, redeemed with the verifier of that very question', async () => {
+    const check = checkCentralSession()
+    const { frame, ask } = await asked()
+    arrive(frame, back(ask, { code: 'code-1' }))
+    await check
+    expect(fetches.map(f => f.url)).toEqual([`${ACCOUNTS}/token`])
+    expect(fetches[0].body.get('code')).toBe('code-1')
+    expect(await challengeFor(fetches[0].body.get('code_verifier')!)).toBe(ask.searchParams.get('code_challenge'))
+    expect([storedToken(), storedRefreshToken()]).toEqual(['a', 'r'])
+    // Once that session has ended the tab may ask again, but not at once: that could go round and round.
+    expect(sessionStorage.getItem('muon.cloud.silent')).toBeNull()
+    storeToken(null)
+    storeRefreshToken(null)
+    await checkCentralSession()
+    expect(frames()).toHaveLength(0)
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + RESIGNIN_GAP_MS)
+    const again = checkCentralSession()
+    const second = await asked()
+    arrive(second.frame, back(second.ask, { error: 'login_required' }))
+    await again
+    expect(`${location.pathname}${location.search}${location.hash}`).toBe(ADDRESS)
+  })
+
+  it('takes the address as soon as it is there, without waiting for the page behind it', async () => {
+    const check = checkCentralSession()
+    const { frame, ask } = await asked()
+    Object.defineProperty(frame, 'contentWindow', { configurable: true, get: () => ({ location: { href: back(ask, { code: 'code-1' }) } }) })
+    await check
+    expect(storedToken()).toBe('a')
+    expect(frames()).toHaveLength(0)
+  })
+
+  it('asks once per tab, and not with a session, after signing out here, or from the pages that sign in themselves', async () => {
+    sessionStorage.setItem('muon.cloud.silent', '1')
+    await checkCentralSession()
+    sessionStorage.clear()
+    storeToken('t')
+    await checkCentralSession()
+    storeToken(null)
+    holdSilentSignIn()
+    await checkCentralSession()
+    sessionStorage.clear()
+    window.history.replaceState(null, '', '/signed-out')
+    await checkCentralSession()
+    expect(frames()).toHaveLength(0)
+
+    window.history.replaceState(null, '', '/')
+    const check = checkCentralSession()
+    const { frame, ask } = await asked()
+    arrive(frame, back(ask, { error: 'login_required' }))
+    await check
+    await checkCentralSession()
+    expect(frames()).toHaveLength(0)
+  })
+})
+
+describe('answers that are no answer', () => {
+  const cases: Array<[string, (ask: URL) => string | null]> = [
+    ['another state', ask => back(ask, { code: 'c', state: 'not-ours' })],
+    ['the state twice', ask => back(ask, { code: 'c' }, `&state=${ask.searchParams.get('state')}`)],
+    ['no issuer', ask => `${CONTROL}/?code=c&state=${ask.searchParams.get('state')}`],
+    ['another issuer', ask => back(ask, { code: 'c', iss: 'https://elsewhere.example' })],
+    ['two codes', ask => back(ask, { code: 'c' }, '&code=d')],
+    ['a code with an error', ask => back(ask, { code: 'c', error: 'server_error' })],
+    ['another page of ours', ask => back(ask, { code: 'c' }).replace(`${CONTROL}/?`, `${CONTROL}/other?`)],
+    ['another origin', ask => back(ask, { code: 'c' }).replace(CONTROL, 'https://elsewhere.example')],
+    ['a fragment', ask => back(ask, { code: 'c' }, '#x')],
+    ['a page that may not be read', () => null]
+  ]
+  it.each(cases)('%s redeems nothing and leaves the tab signed out', async (_name, address) => {
+    const check = checkCentralSession()
+    const { frame, ask } = await asked()
+    arrive(frame, address(ask))
+    await check
+    expect(fetches).toHaveLength(0)
+    expect(storedToken()).toBeNull()
+    expect(frames()).toHaveLength(0)
+    expect(`${location.pathname}${location.search}${location.hash}`).toBe(ADDRESS)
+  })
+
+  it('gives up after five seconds, takes the frame away and stays signed out', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const check = checkCentralSession()
+    await vi.waitFor(() => expect(frames()).toHaveLength(1))
+    await vi.advanceTimersByTimeAsync(5000)
+    await check
+    expect(frames()).toHaveLength(0)
+    expect(storedToken()).toBeNull()
+  })
+})
+
+describe('what happens meanwhile stands', () => {
+  it('drops the answer when the person presses Sign in, whose own trip keeps its state', async () => {
+    const check = checkCentralSession()
+    const { frame, ask } = await asked()
+    await startCentralSignIn({ silent: false }, vi.fn())
+    const pending = sessionStorage.getItem('muon.cloud.authorize')
+    arrive(frame, back(ask, { code: 'c' }))
+    await check
+    expect(fetches).toHaveLength(0)
+    expect(pending).not.toBeNull()
+    expect(sessionStorage.getItem('muon.cloud.authorize')).toBe(pending)
+  })
+
+  it('drops the answer when another tab has signed in', async () => {
+    const check = checkCentralSession()
+    const { frame, ask } = await asked()
+    storeToken('other-tab')
+    arrive(frame, back(ask, { code: 'c' }))
+    await check
+    expect(fetches).toHaveLength(0)
+    expect(storedToken()).toBe('other-tab')
+  })
+
+  it('drops the tokens when the person signs out during the exchange', async () => {
+    let answer!: (r: Response) => void
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { answer = resolve })))
+    const check = checkCentralSession()
+    const { frame, ask } = await asked()
+    arrive(frame, back(ask, { code: 'c' }))
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+    holdSilentSignIn()
+    answer(tokenAnswer())
+    await check
+    expect(storedToken()).toBeNull()
+    expect(storedRefreshToken()).toBeNull()
+  })
+})
