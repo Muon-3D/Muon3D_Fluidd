@@ -5,13 +5,14 @@
     open-delay="150"
   >
     <template #activator="{ on, attrs }">
-      <router-link
-        :to="to"
+      <!-- A link out of Control opens beside it, and isn't told which page it was pressed on. -->
+      <component
+        :is="href ? 'a' : 'router-link'"
+        v-bind="{ ...attrs, ...(href ? { href, target: '_blank', rel: 'noopener noreferrer' } : { to }) }"
         class="app-rail-link"
         :class="{ 'app-rail-link--on': active, 'app-rail-link--compact': compact }"
         :aria-current="active ? 'page' : undefined"
         :aria-label="compact ? label : undefined"
-        v-bind="attrs"
         v-on="on"
       >
         <frame-icon :name="icon" />
@@ -23,7 +24,7 @@
           v-if="keys && !compact"
           class="app-rail-link__keys"
         >{{ keys }}</span>
-      </router-link>
+      </component>
     </template>
     <span>{{ label }}<template v-if="keys"> · {{ keys }}</template></span>
   </v-tooltip>
@@ -34,8 +35,12 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 
 @Component({})
 export default class AppRailLink extends Vue {
-  @Prop({ type: String, required: true })
+  @Prop({ type: String, default: '' })
   readonly to!: string
+
+  /** Another site's address, in place of `to`. */
+  @Prop({ type: String })
+  readonly href?: string
 
   @Prop({ type: String, required: true })
   readonly icon!: string

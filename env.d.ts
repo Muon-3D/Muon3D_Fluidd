@@ -28,6 +28,8 @@ interface ImportMetaEnv {
   /** Feature flag, off unless "true": History's year grid and spool ring (services/flags). */
   readonly VITE_CONTROL_YEAR_SPOOL?: string
   readonly VITE_CONTROL_FIRST_PAINT?: string
+  /** Feature flag, off unless "true": the Design tab, once design.muon3d.com serves the new Design (services/suite/design-link). */
+  readonly VITE_CONTROL_DESIGN_TAB?: string
   readonly VITE_CONTROL_ACCOUNTS_SIGNIN?: string
   readonly VITE_CONTROL_ACCOUNTS_E2E_ORIGIN?: string
   readonly VITE_CONTROL_HELP?: string

@@ -103,11 +103,46 @@ describe("a printer's sections", () => {
     expect(isCameraOwner(false, cameraAccessOf(store(true, ['muon_protection'], { level: 'protected' })))).toBe(true)
   })
 
-  it('shows Camera to the owner with no camera, and to anyone else only when there is one (KAN-9232)', () => {
-    expect(ids({ ...simple, owner: true })).toContain('camera')
-    expect(ids({ ...simple, owner: false })).not.toContain('camera')
+  it('shows Camera to everyone where there is a camera, and to nobody where there is none (KAN-13414)', () => {
     expect(ids(simple)).not.toContain('camera')
-    expect(ids({ ...everything, owner: false })).toContain('camera')
+    expect(ids(everything)).toContain('camera')
+  })
+
+  describe('the Camera tab, with no flicker (KAN-13414)', () => {
+    const front = { uid: 'front', name: 'Front', enabled: true }
+    function tabs (listed: boolean, cameras: unknown[]) {
+      const state = Vue.observable({ webcams: { listed }, config: { uiSettings: { general: { enableDiagnostics: false } } } })
+      const getters = Vue.observable({ 'webcams/getEnabledWebcams': cameras, 'webcams/getVisibleWebcams': cameras, 'server/componentSupport': () => false, 'mesh/getSupportsBedMesh': false })
+      const wrapper = mount(Vue.extend({ mixins: [FrameMixin], render: h => h('div') }), { mocks: { $route: { params: { printer: 'local' } }, $store: { getters, state } } })
+      return { state, getters, shown: () => ((wrapper.vm as any).sections as Array<{ id: string }>).some(s => s.id === 'camera'), to: () => (wrapper.vm as any).sectionContext.camera }
+    }
+
+    it('is not there before the printer has said, nor once it says it has none', async () => {
+      localStorage.clear()
+      const t = tabs(false, [])
+      expect(t.shown()).toBe(false)
+      t.state.webcams.listed = true
+      await Vue.nextTick()
+      expect(t.shown()).toBe(false)
+    })
+
+    it('stays while the list is read again, and goes when the camera is taken away', async () => {
+      localStorage.clear()
+      const t = tabs(true, [front])
+      expect([t.shown(), t.to()]).toEqual([true, 'front'])
+      // The connection dropped: the store is emptied.
+      t.state.webcams.listed = false
+      t.getters['webcams/getEnabledWebcams'] = t.getters['webcams/getVisibleWebcams'] = []
+      await Vue.nextTick()
+      expect(t.shown()).toBe(true)
+      // A reload.
+      const again = tabs(false, [])
+      expect([again.shown(), again.to()]).toEqual([true, 'front'])
+      again.state.webcams.listed = true
+      await Vue.nextTick()
+      expect(again.shown()).toBe(false)
+      expect(tabs(false, []).shown()).toBe(false)
+    })
   })
 
   it("go to the first camera's own page", () => {
