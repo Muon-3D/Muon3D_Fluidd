@@ -7,6 +7,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { CANCEL_AFTER_MS, FAIL_AFTER_MS, askWhoTheSocketIs, dismissStop, emergencyStop, markStopped, openPrinter, sendStop, stopMarks, stopState, tryStopAgain, useStopRoutes } from '../emergency-stop'
 import { stopRoutes } from '../stop-ways'
+import { pressCardStop } from '../card-stop'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { SocketActions } from '@/api/socketActions'
 
@@ -555,6 +556,47 @@ describe('with no id, only what this press hears counts', () => {
     expect(stopMarks.stopped.card).toBeUndefined()
     expect(stopMarks.failed.card).toBeDefined()
     delete stopMarks.failed.card
+  })
+})
+
+describe('a card or its menu, by the names rule of the header', () => {
+  const MAPLE = 'http://maple.local'
+  const NEWT = 'http://newt.local'
+  const entry = (name: string, apiUrl: string, id?: string) => ({ name, apiUrl, active: false, ...(id ? { endpointId: id } : {}) })
+
+  /** The card (its button, or its menu: both press this) of an entry with no id, while Newt answers at its address. */
+  const pressed = async (here: string, there: string, damage: unknown[] = []) => {
+    onLocal('hazel', HAZEL)
+    const own = entry(here, MAPLE)
+    w.config.instances.push(own, entry(there, NEWT, 'newt'), ...damage as never[])
+    w.at[MAPLE] = 'newt'
+    pressCardStop({ key: 'maple', saved: [own], active: null, lan: { host: 'maple.local' } } as never, here, store as never)
+    // The first send goes at once, before the address has answered.
+    await run(0)
+    expect(w.stops).toEqual(['newt'])
+    await run(CANCEL_AFTER_MS)
+  }
+
+  it('another saved printer with another real name: nothing more goes there, and a different printer is said', async () => {
+    await pressed('Maple', 'Newt')
+    expect(w.stops).toEqual(['newt'])
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'newt' })
+    expect(SocketActions.printerEmergencyStop).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the same name', 'Maple', 'Maple'],
+    ['no real name on either', 'Muon3D', 'Muon M1'],
+    ['a real name on one only', 'Muon3D', 'Newt']
+  ])('%s: it keeps sending, not confirmed', async (_, here, there) => {
+    await pressed(here, there)
+    expect(w.stops.length).toBeGreaterThan(1)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', otherPrinter: null })
+  })
+
+  it('a damaged item in the saved list costs no stop', async () => {
+    await pressed('Maple', 'Maple', [null, 7])
+    expect(w.stops.length).toBeGreaterThan(1)
   })
 })
 

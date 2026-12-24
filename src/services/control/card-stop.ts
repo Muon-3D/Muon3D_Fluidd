@@ -111,7 +111,26 @@ export function cardStopTarget (e: DirectoryEntry, name: string, store: Store): 
   if (open?.apiUrl && (id && open.id ? open.id.toLowerCase() === id.toLowerCase() : !id && e.active === 'local' && open.apiUrl === apiUrl)) return withAddress(open)
   // `moved`: a printer at a plain address must say it is this one before the stop goes there (KAN-9809). A secure
   // name, or the address that served this page, is its own proof.
-  return withAddress({ id, apiUrl, name: stopName(name), store: null, ...(id && apiUrl && !provesItself(apiUrl) ? { moved: true } : {}) })
+  return withAddress({ id, apiUrl, name: stopName(name), store: null, ...namesFor(e, id, apiUrl, store), ...(id && apiUrl && !provesItself(apiUrl) ? { moved: true } : {}) })
+}
+
+/**
+ * For a card of a printer with no id: the saved printers as the header's stop reads them, for the names rule, where one
+ * of them could be another printer at this address. Where none is saved at the address itself, the card's own entry
+ * stands for it there. A list that cannot be read is left out: the stop then keeps sending.
+ */
+function namesFor (e: DirectoryEntry, id: string | null, apiUrl: string, store: Store): Pick<StopTarget, 'saved'> {
+  type Saved = { apiUrl?: string, endpointId?: string | null } | null
+  const read = (): Saved[] => {
+    const list = (store.state.config as { instances?: Saved[] } | undefined)?.instances ?? []
+    const own = e.saved?.[0]
+    return own && !list.some(i => i?.apiUrl === apiUrl) ? [{ ...own, apiUrl }, ...list] : list
+  }
+  try {
+    return !id && read().some(i => !!i?.endpointId) ? { saved: read } : {}
+  } catch {
+    return {}
+  }
 }
 
 const presses: Record<string, number> = {}

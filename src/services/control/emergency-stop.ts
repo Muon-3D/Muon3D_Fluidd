@@ -99,6 +99,8 @@ export interface StopTarget {
   openAddress?: boolean;
   /** A card's printer at a plain address: it must say it is this one before anything is sent there (KAN-9809). */
   moved?: boolean;
+  /** The saved printers, where there is no `store` to read them from (a card's press). */
+  saved?: () => unknown;
 }
 
 export interface StopRoutes {
@@ -111,7 +113,7 @@ export interface StopRoutes {
   pagePrinter: () => StopTarget | null | undefined;
   ways: (target: StopTarget) => StopWay[];
   /** Asks who is at `apiUrl`. Bounded, and never rejects. `other` only when that printer itself says it is not `id`. */
-  whoIsAt: (apiUrl: string, id: string) => Promise<{ who: 'this' | 'unknown' } | { who: 'other', name: string | null }>;
+  whoIsAt: (apiUrl: string, id: string) => Promise<{ who: 'this' | 'unknown' } | { who: 'other', name: string | null, id?: string }>;
 }
 
 let routes: StopRoutes | null = null
@@ -273,6 +275,9 @@ const DEFAULT_NAMES = [NO_NAME, 'printer', 'm1', 'muon m1', 'muon3d', 'muon3d m1
 
 interface SavedEntry { apiUrl: string, name?: string, mdnsHost?: string | null, endpointId?: string | null }
 
+/** No printer's id: what an address is held to when only who else it might be matters. */
+const NO_PRINTER = '-'
+
 /** An address as a name is compared with it. */
 const asWritten = (text: unknown) => (typeof text === 'string' ? text : '').trim().toLowerCase().replace(/\/+$/, '')
 
@@ -420,26 +425,32 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       const meant = (target.id || target.lateId?.())?.toLowerCase()
       return meant ? said.id !== meant : anotherSaved(said.id, apiUrl)
     }
-    /** Where this press has no id: `id` is that of a different printer saved here, not the one at `apiUrl`. */
-    const anotherSaved = (id: string, apiUrl: string) => {
-      const saved = (target.store?.state.config as { instances?: SavedEntry[] } | undefined)?.instances ?? []
-      const here = saved.find(i => i.apiUrl === apiUrl)
-      // Only two real names that differ tell two printers apart: anything less may be one printer at two addresses, and
-      // in doubt it sends.
-      const mine = realName(here)
-      return !!mine && saved.some(i => typeof i.apiUrl === 'string' && i.apiUrl !== apiUrl && i.endpointId?.toLowerCase() === id && !!realName(i) && realName(i) !== mine)
-    }
-    /** Where this press has no id: whether `name`, as an address gave it, is that of a different printer saved here. */
-    const namedSaved = (name: string | null, apiUrl: string) => {
+    /** The saved printers, for the names rule: those of the page's store, or what the press was given (a card's). */
+    const savedPrinters = (): SavedEntry[] => {
       try {
-        const saved = (target.store?.state.config as { instances?: SavedEntry[] } | undefined)?.instances ?? []
+        const list: unknown = target.saved?.() ?? (target.store?.state.config as { instances?: unknown } | undefined)?.instances
+        return Array.isArray(list) ? list.filter(i => !!i && typeof i === 'object') as SavedEntry[] : []
+      } catch {
+        return []
+      }
+    }
+    /**
+     * The names rule, the only one: whether `id` is that of a different printer saved here than the one at `apiUrl`, where
+     * this press has no id. Only two real names that differ tell two printers apart: anything less may be one printer at
+     * two addresses, and in doubt it sends. A list that cannot be read names no other.
+     */
+    const anotherSaved = (id: string, apiUrl: string) => {
+      try {
+        const saved = savedPrinters()
         const mine = realName(saved.find(i => i.apiUrl === apiUrl))
-        const theirs = realName({ name: name ?? '', apiUrl } as SavedEntry)
-        return !!mine && !!theirs && theirs !== mine && saved.some(i => typeof i.apiUrl === 'string' && i.apiUrl !== apiUrl && realName(i) === theirs)
+        return !!mine && saved.some(i => typeof i.apiUrl === 'string' && i.apiUrl !== apiUrl && typeof i.endpointId === 'string' &&
+          i.endpointId.toLowerCase() === id && !!realName(i) && realName(i) !== mine)
       } catch {
         return false
       }
     }
+    /** Whether some saved printer could answer at `apiUrl` and be a different one: then the address is asked. */
+    const othersSaved = (apiUrl: string) => savedPrinters().some(i => typeof i.endpointId === 'string' && anotherSaved(i.endpointId.toLowerCase(), apiUrl))
     /** What the socket first said at `apiUrl`, unless that is a different printer saved here: never held as this one. */
     const firstThere = (apiUrl: string) => {
       const id = knownAt(apiUrl)
@@ -503,14 +514,14 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       if (sharing) return sharing
       const expected = target.id || target.lateId?.()
       // With no id for this press, what was seen earlier may only refuse the word, never give it, and never holds the stop
-      // back: an address is another printer's only where the name it gives is that of a different printer saved here.
-      const known = expected ? null : firstThere(address) ?? knownThere(address)
+      // back: an address is another printer's only where it names a different printer saved here, by the names rule.
+      const known = expected ? null : firstThere(address) ?? knownThere(address) ?? (othersSaved(address) ? NO_PRINTER : null)
       const unknown = { who: 'unknown' as const }
       const answer: ReturnType<StopRoutes['whoIsAt']> = !routes || !(expected || known)
         ? Promise.resolve(unknown)
         : expected
           ? routes.whoIsAt(address, expected)
-          : routes.whoIsAt(address, known!).then(found => found.who === 'other' && namedSaved(found.name, address) ? found : unknown)
+          : routes.whoIsAt(address, known!).then(found => found.who === 'other' && !!found.id && anotherSaved(found.id, address) ? found : unknown)
       asked.set(address, answer)
       answer.then(found => {
         if (found.who === 'other') {
