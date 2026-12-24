@@ -17,13 +17,13 @@
  * somebody says yes. As soon as the old key answers anywhere they are two printers, whatever was said.
  */
 import Vue from 'vue'
-import type { DirectoryEntry } from './directory'
+import type { DirectoryEntry, NewKeyQuestion } from './directory-entry'
 import { networkNames } from './same-printer'
 
 /** What the person said of an old key and a new one of the same network name. */
 export interface NewKeyAnswer { from: string, to: string, same: boolean }
 
-export interface NewKeyQuestion { from: string, to: string }
+export type { NewKeyQuestion } from './directory-entry'
 
 const KEY = 'muon.newKeys'
 

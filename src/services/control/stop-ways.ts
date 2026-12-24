@@ -77,15 +77,29 @@ async function shutByBrowser (): Promise<boolean> {
   return permission === 'denied' || (permission === 'unknown' && !lnaSupported())
 }
 
+/**
+ * Whether the page's own HTTP client is on `apiUrl`, with its sign-in. Where that cannot be read (no client yet) it is not: the
+ * stop goes to the address all the same, without it.
+ */
+function openClientAt (apiUrl: string): boolean {
+  try {
+    return httpClientActions.defaults.baseURL === apiUrl && !printerTransportBinding.remote
+  } catch {
+    return false
+  }
+}
+
+const clientSignedIn = (): boolean => !!httpClientActions.defaults.headers?.common?.Authorization
+
 function atItsAddress (target: StopTarget): Send {
   return async (signal, report) => {
     // Sent, unless the browser is known to shut this request in. Not waited for: the send goes now.
     if (location.protocol !== 'https:' || !/^http:/i.test(target.apiUrl)) report?.sent()
     else shutByBrowser().then(shut => { if (!shut) report?.sent() })
-    if (target.store && httpClientActions.defaults.baseURL === target.apiUrl && !printerTransportBinding.remote) {
+    if (target.store && openClientAt(target.apiUrl)) {
       let answer = await overOpenClient(signal, true)
       // The sign-in may only have run out: once more, with a fresh one.
-      if (answer === 'refused' && httpClientActions.defaults.headers.common.Authorization) answer = await overOpenClient(signal, false)
+      if (answer === 'refused' && clientSignedIn()) answer = await overOpenClient(signal, false)
       if (answer !== 'refused') return answer
     }
     return bare(target.apiUrl, signal)
@@ -518,12 +532,12 @@ function pagePrinter (): StopTarget | null | undefined {
  * is not that printer's address, or it did not say.
  */
 async function signedInWho (apiUrl: string, ids: string[]) {
-  if (httpClientActions.defaults.baseURL !== apiUrl || printerTransportBinding.remote) return null
+  if (!openClientAt(apiUrl)) return null
   const ask = (urgent: boolean) => httpClientActions.get('/server/muon/identity', { urgent, withAuth: false, validateStatus: () => true, timeout: WHO_MS })
   try {
     let response = await ask(true)
     // The sign-in may only have run out, as for the stop itself.
-    if ([401, 403].includes(response.status) && httpClientActions.defaults.headers.common.Authorization) response = await ask(false)
+    if ([401, 403].includes(response.status) && clientSignedIn()) response = await ask(false)
     if (response.status !== 200) return null
     const body = response.data as { result?: unknown } | undefined
     const found = compareIdentity(body?.result ?? body, ids)

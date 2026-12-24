@@ -706,6 +706,22 @@ describe('a card or its menu, by the names rule of the header', () => {
     expect(w.stops.length).toBeGreaterThan(1)
   })
 
+  it('the page has no HTTP client yet: its address gets the stop all the same', async () => {
+    onLocal('hazel', HAZEL)
+    const { httpClientActions } = await import('@/api/httpClientActions') as unknown as { httpClientActions: Record<string, unknown> }
+    const was = Object.getOwnPropertyDescriptor(httpClientActions, 'defaults')!
+    Object.defineProperty(httpClientActions, 'defaults', { configurable: true, get: () => { throw new TypeError('No client') } })
+    try {
+      const [way] = stopRoutes.ways({ id: null, apiUrl: HAZEL, name: 'Workshop', store: {} as never })
+      const sent = way.send(new AbortController().signal)
+      await run(1000)
+      await expect(sent).resolves.toBe('stopped')
+      expect(w.stops).toEqual(['hazel'])
+    } finally {
+      Object.defineProperty(httpClientActions, 'defaults', was)
+    }
+  })
+
   it('an id that is no text costs it none of its ways', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     const waysOf = (id: unknown) => stopRoutes.ways({ id: id as string, apiUrl: HAZEL, name: 'Hazel', store: null }).length
