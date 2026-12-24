@@ -179,7 +179,11 @@ test.describe('two printers: only the one it was pressed for', () => {
     const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     printer.state.answers['printer.emergency_stop'] = 'ok'
     if (socketSays) printer.state.answers['server.muon.identity'] = socketSays
-    else printer.state.failOn['server.muon.identity'] = 'Method not found'
+    else {
+      // The mock's own identity answer comes before `failOn`, so it is taken away for this to be a printer that cannot say.
+      delete printer.state.answers['server.muon.identity']
+      printer.state.failOn['server.muon.identity'] = 'Method not found'
+    }
     await open('/')
     await expect(headerStop(page)).toBeEnabled()
     expect(await page.evaluate(async () => {
@@ -198,7 +202,7 @@ test.describe('two printers: only the one it was pressed for', () => {
     const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))
     await pressStop(page)
     await expect.poll(() => stops.length).toBeGreaterThan(0)
-    await expect(notice(page)).toContainText("Boxwood's stop is not confirmed", { timeout: 5000 })
+    await expect(notice(page)).toContainText('Boxwood: not confirmed yet. Still trying.', { timeout: 5000 })
     await expect(notice(page)).toContainText('will not be sent later', { timeout: 10_000 })
     expect(oakStops).toEqual([])
   })
