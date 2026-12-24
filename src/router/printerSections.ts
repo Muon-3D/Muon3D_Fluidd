@@ -25,7 +25,7 @@ export function cameraAccessKnown (a: CameraAccess): boolean {
   return a.loaded && (!a.hasProtection || a.status != null)
 }
 
-/** Whether this browser may change the cameras, as the rail and the camera page ask it: not locked out, and access known. */
+/** Whether this browser may change the cameras, as the camera page asks it: not locked out, and access known. */
 export function isCameraOwner (locked: boolean, access: CameraAccess): boolean {
   return !locked && cameraAccessKnown(access)
 }
@@ -48,8 +48,6 @@ export interface SectionContext {
   diagnostics: boolean;
   foreign: boolean;
   bedMesh?: boolean;
-  /** This browser may change the printer's cameras: protection isn't locking it out (the camera settings' own gate). */
-  owner?: boolean;
 }
 
 export interface SectionPage {
@@ -116,8 +114,8 @@ export const SECTIONS: Section[] = [
     label: 'Camera',
     icon: 'camera',
     key: 'v',
-    // The owner always sees Camera, landing on 'Add a camera' when there is none (cos Q22); others only when there is one.
-    shows: c => c.camera !== null || c.owner === true,
+    // Only where there is a camera (KAN-13414). One is added from Settings, or at the page's own address.
+    shows: c => c.camera !== null,
     pages: [{ path: '/camera', label: 'Camera' }]
   },
   {

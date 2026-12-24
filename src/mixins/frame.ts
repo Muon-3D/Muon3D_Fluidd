@@ -1,12 +1,11 @@
-import { Component, Mixins } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import StateMixin from './state'
 import type { WebcamConfig } from '@/store/webcams/types'
+import { keepCamera, lastCamera } from '@/services/camera/tab'
 import { slicerPresence } from '@/services/slicer-bridge/slicerUrl'
 import { activeSlug, isForeignSlug } from '@/services/printer-pages'
 import { pageOfRoute, scopedPath } from '@/router/printerPagePaths'
 import {
-  cameraAccessOf,
-  isCameraOwner,
   sectionOf,
   sectionPath,
   visiblePages,
@@ -19,20 +18,31 @@ import {
 /** What the rail, the header and the phone's tabs share: where you are and where you can go. */
 @Component
 export default class FrameMixin extends Mixins(StateMixin) {
+  /** The camera the tab leads to: the one last looked at, else the first that is on. Null for none; undefined while the printer has not said. */
+  get listedCamera (): string | null | undefined {
+    if (isForeignSlug(this.$route?.params?.printer) || !this.$store.state.webcams?.listed) return undefined
+    const [shown] = this.$store.getters['webcams/getVisibleWebcams'] as WebcamConfig[]
+    const [first] = this.$store.getters['webcams/getEnabledWebcams'] as WebcamConfig[]
+    const camera = shown ?? first
+    return camera ? encodeURI(camera.uid) : null
+  }
+
+  @Watch('listedCamera', { immediate: true })
+  onListedCamera (camera: string | null | undefined) {
+    if (camera !== undefined) keepCamera(activeSlug(), camera)
+  }
+
   get sectionContext (): SectionContext {
     if (isForeignSlug(this.$route.params.printer)) {
       return { slicer: false, camera: null, history: false, timelapse: false, diagnostics: false, foreign: true }
     }
-    const cameras = this.$store.getters['webcams/getVisibleWebcams'] as WebcamConfig[]
     return {
       slicer: slicerPresence.state === 'present',
-      camera: cameras.length ? encodeURI(cameras[0].uid) : null,
+      camera: this.listedCamera === undefined ? lastCamera(activeSlug()) : this.listedCamera,
       history: this.$store.getters['server/componentSupport']('history') as boolean,
       timelapse: this.$store.getters['server/componentSupport']('timelapse') as boolean,
       diagnostics: this.$store.state.config.uiSettings.general.enableDiagnostics as boolean,
       bedMesh: !!this.$store.getters['mesh/getSupportsBedMesh'],
-      // Fails closed: where protection exists and its status hasn't arrived, nobody is the owner yet.
-      owner: isCameraOwner(this.$store.getters['protection/isLocked'] as boolean, cameraAccessOf(this.$store)),
       foreign: isForeignSlug(this.$route.params.printer)
     }
   }
