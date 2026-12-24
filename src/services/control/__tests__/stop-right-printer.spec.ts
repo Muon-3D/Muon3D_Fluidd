@@ -424,6 +424,35 @@ describe('with no id, only what this press hears counts', () => {
     expect(phases).not.toContain('stopped')
   })
 
+  it('a connection naming an unsaved printer, not the one seen before: still sent everywhere, only not confirmed', async () => {
+    const at = await seenEarlier()
+    w.mute = false
+    w.socketOf = 'birch'
+    w.at[at] = 'birch'
+    askWhoTheSocketIs(at)
+    await run(0)
+    press()
+    expect(overSocket()).toHaveBeenCalledOnce()
+    const phases = await phasesFor(CANCEL_AFTER_MS)
+    // Once over the connection, and again and again to the address.
+    expect(w.stops.filter(p => p === 'birch').length).toBeGreaterThan(2)
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(phases).not.toContain('stopped')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', otherPrinter: null, socketOther: false })
+  })
+
+  it('an address naming an unsaved printer, not the one seen before: sent again and again, only not confirmed', async () => {
+    const at = await seenEarlier()
+    socket.connection = null
+    w.socketOf = null
+    w.at[at] = 'birch'
+    press()
+    const phases = await phasesFor(CANCEL_AFTER_MS)
+    expect(w.stops.filter(p => p === 'birch').length).toBeGreaterThan(1)
+    expect(phases).not.toContain('stopped')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', otherPrinter: null, socketOther: false })
+  })
+
   it('the connection open at the press proves by its answer, though it cannot say who it is', async () => {
     await seenEarlier()
     press()
@@ -587,7 +616,7 @@ describe('a socket that names a printer after the stop left and before its answe
     expect(socket.close).toHaveBeenCalled()
     expect(dialsWhenLeft).not.toBeNull()
     expect(dials).toBeGreaterThan(dialsWhenLeft!)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere' })
   })
 
   it('no id, the same name: stopped, as usual', async () => {

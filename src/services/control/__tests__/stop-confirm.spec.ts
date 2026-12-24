@@ -212,7 +212,8 @@ describe('over the living socket', () => {
     await connect('oak')
     press()
     await run(100)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere' })
+    // Only what was seen earlier differs, and no such printer is saved: not confirmed, and no more is made of it.
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', otherPrinter: null })
   })
 
   it.each([['a new connection', false], ['the same connection opened again', true]])('%s that cannot say who it is, after it was known, is not confirmed', async (_, same) => {
@@ -371,7 +372,7 @@ describe('nothing is sent while it is asked who answered, nor after', () => {
 })
 
 describe('a page with no id, and another printer at its address', () => {
-  it('is sent to once, not over and over; Try again sends once more', async () => {
+  it('that is not saved here: the stop keeps going there, not confirmed; Try again sends again', async () => {
     id = null
     await connect('hazel')
     await connect('oak')
@@ -381,12 +382,13 @@ describe('a page with no id, and another printer at its address', () => {
     useStopRoutes({ connected: () => ({ id }), pagePrinter: () => undefined, whoIsAt, ways: () => [{ send: atAddress, address: at }] })
     press()
     await run(CANCEL_AFTER_MS)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'oak' })
-    expect(atAddress).toHaveBeenCalledOnce()
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', otherPrinter: null })
+    const sends = atAddress.mock.calls.length
+    expect(sends).toBeGreaterThan(1)
     expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
     tryStopAgain()
     await run(CANCEL_AFTER_MS)
-    expect(atAddress).toHaveBeenCalledTimes(2)
+    expect(atAddress.mock.calls.length).toBeGreaterThan(sends)
     expect(socketActions.printerEmergencyStop).toHaveBeenCalledTimes(2)
   })
 })
