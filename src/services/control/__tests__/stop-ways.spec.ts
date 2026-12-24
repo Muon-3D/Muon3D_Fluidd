@@ -119,7 +119,7 @@ describe('the address Control has open', () => {
 })
 
 describe('a plain address seen from an https page', () => {
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => { vi.unstubAllGlobals() })
 
   it('still gets the stop, with no sign-in on it or on the question before it', async () => {
     vi.stubGlobal('location', new URL('https://control.example/'))
