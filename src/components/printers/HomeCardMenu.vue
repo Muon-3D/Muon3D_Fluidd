@@ -313,7 +313,7 @@ export default class HomeCardMenu extends Vue {
     // The second click of a double click leaves the menu as it is.
     if (this.value && secondClick(event, this.opened)) return
     this.opened = openingPress(event)
-    if (!this.value && this.opener) dropSecondPress(this.opened, this.opener.getBoundingClientRect())
+    if (!this.value && this.opener) dropSecondPress(this.opened, this.opener.getBoundingClientRect(), () => this.value)
     this.$emit('input', !this.value)
   }
 

@@ -150,7 +150,7 @@ export default class TileActions extends Vue {
     // The second click of a double click leaves the menu as it is.
     if (this.open && secondClick(event, this.opened)) return
     this.measure(event)
-    if (!this.open && this.entry) dropSecondPress(this.opened, (event.currentTarget as HTMLElement).getBoundingClientRect())
+    if (!this.open && this.entry) dropSecondPress(this.opened, (event.currentTarget as HTMLElement).getBoundingClientRect(), () => this.open)
     toggle?.(event)
   }
 

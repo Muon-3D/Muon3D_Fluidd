@@ -9,16 +9,18 @@ describe('the second press where a menu\'s dots were', () => {
   const pressed = vi.fn()
   const dots = { left: 100, right: 144, top: 200, bottom: 244 }
   let link: HTMLElement
+  let isOpen = true
 
   const click = (at: Element, clientX = 122, clientY = 222, detail = 1) => {
     const event = new MouseEvent('click', { bubbles: true, cancelable: true, detail, clientX, clientY })
     at.dispatchEvent(event)
     return event
   }
-  const open = (detail = 1) => dropSecondPress(openingPress({ detail, clientX: 122, clientY: 222 } as MouseEvent), dots)
+  const open = (detail = 1) => dropSecondPress(openingPress({ detail, clientX: 122, clientY: 222 } as MouseEvent), dots, () => isOpen)
 
   beforeEach(() => {
     vi.useFakeTimers()
+    isOpen = true
     document.body.innerHTML = '<a id="link">card</a><div role="menu"><button id="row">Pause</button></div><button id="stop"><span id="words">Emergency stop</span></button>'
     link = document.getElementById('link')!
     document.body.addEventListener('click', pressed)
@@ -54,6 +56,13 @@ describe('the second press where a menu\'s dots were', () => {
     click(document.getElementById('words')!)
     expect(pressed).toHaveBeenCalledTimes(1)
     stopPress.unbind!(stop, {} as never, {} as never, {} as never)
+  })
+
+  it('is over as soon as the menu has closed', () => {
+    open()
+    isOpen = false
+    click(link)
+    expect(pressed).toHaveBeenCalledTimes(1)
   })
 
   it('is over after half a second, and never begins for a key', () => {
