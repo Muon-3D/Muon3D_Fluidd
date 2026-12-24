@@ -10,6 +10,8 @@ import { connectInPlace } from '@/services/muon-cloud/connect-in-place'
 import { connectByAddress } from '@/services/muon-cloud/direct-address'
 import { activationState } from '@/services/muon-cloud/activate'
 import { discoveryState } from '@/services/muon-cloud/discovery'
+import { forgetPlainMemory } from '@/services/muon-cloud/plain-choice'
+import { printerPagesState, resolveSlug } from '@/services/printer-pages'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 
 type Fn = (this: unknown, ...a: unknown[]) => unknown
@@ -56,7 +58,11 @@ function component () {
   return c as Record<string, any>
 }
 
+const chromeUa = 'Mozilla/5.0 (X11) Chrome/150.0.0.0 Safari/537.36'
 beforeEach(() => {
+  Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => chromeUa })
+  forgetPlainMemory()
+  printerPagesState.typed = null
   localStorage.clear()
   sessionStorage.clear()
   activationState.error = null
@@ -207,5 +213,95 @@ describe('a printer of the account, linked or shared', () => {
     const c = component()
     await c.openCloudEntry(entry(cloud(false)))
     expect(c.routeProblem).toMatchObject({ access: { printerId: FERRET } })
+  })
+})
+
+describe('no secure way in, and no "Connect anyway" pressed (KAN-13413)', () => {
+  const asked = () => {
+    direct.mockResolvedValue({ ok: false, why: 'unencrypted', tried: ['192.168.137.177'] })
+    const c = component()
+    c.$router = { push: vi.fn(async () => {}) }
+    c.$route = { params: {} }
+    c.$emit = vi.fn()
+    return c
+  }
+
+  it('goes to the printer’s own page, where the reason, the choice and its emergency stop are; no question here', async () => {
+    const c = asked()
+    await c.openLocalEntry(entry())
+    expect(c.$router.push).toHaveBeenCalledWith('/ferret-80ed')
+    expect(c.routeProblem).toBeNull()
+    expect(c.askMuonLocal).toBe(false)
+    expect(c.afterOpen).not.toHaveBeenCalled()
+  })
+
+  it('an automatic move takes nobody anywhere', async () => {
+    const c = asked()
+    await c.connectByAddressFor(entry(), FERRET, true)
+    expect(c.$router.push).not.toHaveBeenCalled()
+  })
+
+  it('where a page cannot be gone to (the print picker), the same sentence and "Connect anyway" there', async () => {
+    const c = asked()
+    c.leavesForPage = () => false
+    await c.openLocalEntry(entry())
+    expect(c.$router.push).not.toHaveBeenCalled()
+    expect(c.routeProblem.line).toMatch(/^There is no secure connection to Ferret · 80ED right now, because /)
+    expect(c.routeProblem.choices).toContainEqual({ id: 'plain', label: 'Connect anyway' })
+    // What it means and how long it counts, as on the printer's page.
+    expect(c.routeProblem.detail).toContain('Other people on this network could see or change what is sent.')
+    expect(c.routeProblem.detail).toContain('this tab remembers it for Ferret · 80ED at this address for up to 1 hour')
+  })
+
+  const picker = () => {
+    const c = asked()
+    c.leavesForPage = () => false
+    return c
+  }
+  const anyway = { id: 'plain', label: 'Connect anyway' }
+
+  it.each([
+    ['hidden by the network', { ok: false, why: 'unreachable' }],
+    ['too slow', { ok: false, why: 'slow', probe: Promise.resolve('late') }]
+  ])('in the print picker, a secure name %s: the question, not another reason with its button', async (_what, answer) => {
+    discoveryState.cloud = [{ ...beside, secureName: LABEL }] as never
+    inPlace.mockResolvedValueOnce(answer as never).mockResolvedValue({ ok: false, why: 'late' })
+    const c = picker()
+    await c.openLocalEntry(entry())
+    expect(c.routeProblem.line).toMatch(/^There is no secure connection to Ferret · 80ED right now, because /)
+    expect(c.routeProblem.detail).toContain('In a new tab, or on another network, we ask again.')
+    expect(c.routeProblem.choices).toContainEqual(anyway)
+  })
+
+  it('in the print picker, an account printer that Muon3D cannot carry: the question too', async () => {
+    discoveryState.cloud = [{ ...beside, secureName: LABEL }] as never
+    const c = picker()
+    c.connectCloud = vi.fn(async () => false)
+    await c.openCloudEntry(entry({ section: 'cloud', key: 'cloud:ferret', linkedTo: 'mine', cloud: { id: FERRET, name: 'Ferret · 80ED', online: true, secure_name: LABEL } } as never))
+    expect(c.routeProblem.detail).toContain('up to 1 hour')
+    expect(c.routeProblem.choices).toContainEqual(anyway)
+    expect(c.askMuonLocal).toBe(false)
+  })
+
+  it('no "Connect anyway" under what stopped another route, also after the question', async () => {
+    const c = picker()
+    await c.openLocalEntry(entry())
+    expect(c.routeProblem.choices).toContainEqual(anyway)
+    c.failRoute(entry(), 'cloud', "Couldn't connect over the cloud.")
+    expect(c.routeProblem.line).toBe("Couldn't connect over the cloud.")
+    expect(c.routeProblem.choices).not.toContainEqual(anyway)
+    direct.mockResolvedValue({ ok: false, why: 'blocked' })
+    await c.openLocalEntry(entry())
+    expect(c.routeProblem.choices).not.toContainEqual(anyway)
+  })
+
+  it('an address typed in goes to its page too, and is not opened from here', async () => {
+    const c = asked()
+    c.run = vi.fn()
+    await c.openInstance({ name: '', apiUrl: 'http://192.168.2.77', socketUrl: 'ws://192.168.2.77/websocket', active: false })
+    expect(c.run).not.toHaveBeenCalled()
+    expect(c.$router.push).toHaveBeenCalledOnce()
+    const slug = c.$router.push.mock.calls[0][0].slice(1)
+    expect(resolveSlug(slug)).toMatchObject({ kind: 'local', instance: { apiUrl: 'http://192.168.2.77' } })
   })
 })

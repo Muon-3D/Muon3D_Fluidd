@@ -523,6 +523,11 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     return this.stage === 'sending' || this.rows.some(r => r.retrying || r.phase !== 'done')
   }
 
+  /** The picker stays open: a printer with no secure way in is asked about here (KAN-13413). */
+  leavesForPage (): boolean {
+    return false
+  }
+
   /** Keep the picker open when connecting over Bluetooth / asking for access, unless opening an unconfirmed printer. */
   afterOpen () {
     if (this.navigateAfterOpen) {

@@ -30,7 +30,7 @@ import { secureNameOf } from '@/services/secure-origin/hosted'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { savedName } from '@/services/muon-cloud/directory'
-import { isActiveSlug, isForeignSlug, resolveSlug, unsavedFor } from '@/services/printer-pages'
+import { isActiveSlug, isForeignSlug, plainHostsOnPage, resolveSlug, unsavedFor } from '@/services/printer-pages'
 import { NO_NAME, stopName, type StopAnswer, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
 
 const STOP_PATH = '/printer/emergency_stop'
@@ -280,6 +280,19 @@ function listedAddresses (id: string): string[] {
   }
 }
 
+/**
+ * Where the page that asks "Connect anyway" would connect to it (KAN-13413): the stop waits for no answer to that. They are
+ * the nearby list's addresses, kept while the list cannot be read, and its own network name. Each still has to say it is
+ * this printer. Never a reason for the other ways not to be sent.
+ */
+function pageAddresses (id: string): string[] {
+  try {
+    return plainHostsOnPage(id).map(plainUrl)
+  } catch {
+    return []
+  }
+}
+
 /** The answer of whichever stops it, at once; else the last to come in. */
 function firstStopped (sends: Array<Promise<StopAnswer>>): Promise<StopAnswer> {
   return new Promise(resolve => {
@@ -309,7 +322,7 @@ function otherAddresses (target: StopTarget, id: string): string[] {
     .filter(i => savedText(i.endpointId)?.toLowerCase() === id.toLowerCase() && !!savedText(i.apiUrl))
     .map(i => i.apiUrl)
   const known = knownAddresses(id).map(host => `http://${host.includes(':') ? `[${host}]` : host}`)
-  const all = [...new Set([...saved, ...known, ...listedAddresses(id)])].filter(url => url && url !== target.apiUrl)
+  const all = [...new Set([...saved, ...known, ...listedAddresses(id), ...pageAddresses(id)])].filter(url => url && url !== target.apiUrl)
   // Its own address, held back above: only once it proves itself.
   if (target.moved && target.apiUrl) all.push(target.apiUrl)
   return all.filter(url => !isTransportApiUrl(url))

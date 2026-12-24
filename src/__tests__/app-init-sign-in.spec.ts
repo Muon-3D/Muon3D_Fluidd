@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
+import { allowPlain, plainChosen } from '@/services/muon-cloud/plain-choice'
 
 // init.ts imports the store and the router, which are slow to load and not
 // under test here. The store records what appInit tells it.
@@ -155,10 +156,12 @@ describe('appInit after a secure name did not answer', () => {
 
   it('a start on the name ends the choice of the plain address, also where the printer asks for a password', async () => {
     localStorage.setItem('muonByAddress', JSON.stringify({ ead9ead9: '192.168.1.20' }))
+    allowPlain('ead9ead9')
     http.serverDatabaseItemGet.mockRejectedValueOnce(refusedWith(401))
     const config = await appInit(entry, HOST as never)
     expect(config.apiAuthenticated).toBe(false)
     expect(localStorage.getItem('muonByAddress')).toBe('{}')
+    expect(plainChosen('ead9ead9')).toBe(false)
     localStorage.clear()
   })
 })

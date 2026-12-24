@@ -47,11 +47,12 @@
       </div>
 
       <p
-        v-if="commandRefusal"
+        v-if="commandRefusal || waitingFor"
         role="alert"
         class="command-bar__empty"
+        data-tid="command-bar-refusal"
       >
-        {{ commandRefusal }}
+        {{ commandRefusal || noControlReason }}
       </p>
       <div
         :id="listId"
@@ -250,7 +251,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   get inPrinter (): boolean {
-    return !this.sectionContext.foreign && !!activeSlug() && this.socketConnected && this.authenticated
+    return !this.waitingFor && !this.sectionContext.foreign && !!activeSlug() && this.socketConnected && this.authenticated
   }
 
   /** Commands belong to the selected printer and to the account that selected it. */
@@ -354,18 +355,19 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
 
   get gcodeCommands (): Command[] {
     const gcode = this.gcode ?? ''
-    if (!this.inPrinter || !this.commandControlAvailable) return []
+    // While the page's printer is not open yet the line is still there: a typed stop goes to it, anything else says why not.
+    if (!this.waitingFor && (!this.inPrinter || !this.commandControlAvailable)) return []
     if (!gcode) return []
     return [{
       id: 'send-gcode',
       group: 'Do',
       label: `Send ${gcode}`,
-      hint: this.printerName ?? undefined,
+      hint: this.waitingFor ?? this.printerName ?? undefined,
       icon: 'console',
       verb: 'Send',
       run: () => {
         // A start is checked first, for up to 3 s: the palette closes at the press, so nothing covers the stop.
-        if (typedStartsPrint(gcode)) this.open = false
+        if (!this.waitingFor && typedStartsPrint(gcode)) this.open = false
         return this.sendTypedGcode(gcode)
       }
     }]

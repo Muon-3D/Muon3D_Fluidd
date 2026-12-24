@@ -2,7 +2,7 @@
  * The WebTransport way into a printer on this network from the hosted page (KAN-9628).
  *
  * Order on the hosted page: the printer's secure name, then WebTransport (here), then Muon3D for a printer on the
- * account, then Bluetooth, then its address over plain http (with the person's OK). This step needs no DNS and no
+ * account, then Bluetooth, then its address over plain http (only with the person's OK). This step needs no DNS and no
  * account, only the private address and certificate hashes the Muon3D service reports for a printer beside this
  * browser. Hashes come from nowhere else: not from the printer, not from a scan.
  *
@@ -14,6 +14,10 @@ import type { PrinterTransport } from '@/services/managed-transport/types'
 import { discoveryState, isOwnHotspot, localNetworkPermission, type CloudNearbyPrinter } from './discovery'
 import { dialWebTransport, webTransportAvailable } from './iroh'
 import { isPrivateIpv4, wtUrl, type WtNearby } from './wt'
+import { forgetPlainMemory, plainChosen } from './plain-choice'
+import { forgetTries, noteLanTry } from './secure-tries'
+
+export { allowPlain, forgetPlain, plainChosen } from './plain-choice'
 
 export interface WtTarget {
   /** Private IPv4 addresses to try, the printer's own hotspot never. */
@@ -77,52 +81,20 @@ export const lanJustFailed = (printerId: string): boolean => Date.now() - (faile
 /** The secure way is offered for it and has not just failed: nothing may yet say there is no way (any browser with WebTransport). */
 export const lanUntried = (printerId: string | null | undefined): boolean => !!printerId && !!wtTargetById(printerId) && !lanJustFailed(printerId)
 
-/** Printers this person was asked about the unencrypted way, in this tab. */
-const asked = new Set<string>()
-/** Those they chose it for: only a press on a button that said so (KAN-12763), never an address the browser remembered. */
-const CHOSEN_KEY = 'muon.plainChosen'
-function chosen (): string[] {
-  try {
-    const all = JSON.parse(localStorage.getItem(CHOSEN_KEY) ?? '[]')
-    return Array.isArray(all) ? all : []
-  } catch { return [] }
-}
-export const plainAsked = (printerId: string | null | undefined): boolean => !!printerId && asked.has(printerId.toLowerCase())
-export const notePlainAsked = (printerId: string) => { asked.add(printerId.toLowerCase()) }
-const chosenNow = new Set<string>()
-export function allowPlain (printerId: string) {
-  const id = printerId.toLowerCase()
-  chosenNow.add(id)
-  try {
-    localStorage.setItem(CHOSEN_KEY, JSON.stringify([...new Set([...chosen(), id])]))
-  } catch { /* no storage: this tab remembers */ }
-}
-/** After a secure open the choice is over, as the remembered address is (`rememberByAddress(id, null)`). */
-export function forgetPlain (printerId: string | null | undefined) {
-  const id = printerId?.toLowerCase()
-  if (!id) return
-  chosenNow.delete(id)
-  asked.delete(id)
-  try {
-    localStorage.setItem(CHOSEN_KEY, JSON.stringify(chosen().filter(c => c !== id)))
-  } catch { /* nothing kept, nothing to forget */ }
-}
-export const plainChosen = (printerId: string): boolean => chosenNow.has(printerId.toLowerCase()) || chosen().includes(printerId.toLowerCase())
-
 /** For tests: forgets what this tab learned. */
 export function forgetLanMemory () {
   failedAt.clear()
-  asked.clear()
-  chosenNow.clear()
+  forgetPlainMemory()
+  forgetTries()
 }
 
 /**
- * Whether a plain `ws://` socket to this printer must not be opened from this page yet (KAN-12770): the first one costs
- * the tab its lock, whether or not it connects. So while the secure way is offered, it takes the person's choice.
+ * Whether a plain `ws://` socket to this printer must not be opened from this https page (KAN-12770, KAN-13413): the first
+ * one costs the tab its lock, whether or not it connects. It takes the person's own choice, for every printer, whatever
+ * secure ways it has. `key` is `plainKey`'s.
  */
-export async function plainBarred (printerId: string | null | undefined, deps: WtDeps = realWtDeps): Promise<boolean> {
-  if (!printerId || !wtTargetById(printerId) || plainChosen(printerId)) return false
-  return deps.available()
+export async function plainBarred (key: string, host?: string | null): Promise<boolean> {
+  return !plainChosen(key, host)
 }
 
 /**
@@ -135,10 +107,16 @@ export async function dialLanPrinter (
   deps: WtDeps = realWtDeps,
   o: { probe?: boolean, asks?: boolean, urlFor?: typeof wtUrl, refresh?: () => Promise<WebTransportTarget | null> } = {}
 ): Promise<WebTransportPrinterTransport | null> {
+  let missing = false
   try {
     // A client build without the call counts as a route that did not work: nothing is left to wait for.
-    if (!(await deps.available())) throw new Error('wt: unsupported')
-    return await WebTransportPrinterTransport.connect({
+    if (!(await deps.available())) {
+      missing = true
+      throw new Error('wt: unsupported')
+    }
+    // The stop's own session is not one of the page's tries.
+    if (o.probe !== false) noteLanTry(printerId, 'asking')
+    const session = await WebTransportPrinterTransport.connect({
       printerId,
       target: asWebTransportTarget(target),
       dial: deps.dial,
@@ -148,9 +126,12 @@ export async function dialLanPrinter (
       // An open waits for the person's answer; the emergency stop never does.
       ...(o.asks ? { asking: async () => (await localNetworkPermission()) === 'prompt' } : {})
     })
+    if (o.probe !== false) noteLanTry(printerId, 'up')
+    return session
   } catch {
     // A path of its own that did not answer (the stop's) says nothing about the route.
     if (!o.urlFor) failedAt.set(printerId.toLowerCase(), Date.now())
+    if (o.probe !== false) noteLanTry(printerId, missing ? 'missing' : 'failed')
     return null
   }
 }

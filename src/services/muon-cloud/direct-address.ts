@@ -21,6 +21,8 @@
 import type { InstanceConfig } from '@/store/config/types'
 import { activateLocalPrinter, noteDifferentPrinter } from './activate'
 import { secureBeforePlain } from './wt-open'
+import { carryPlain, plainKey } from './plain-choice'
+import { insecureDetail, insecureLine, plainMeans } from './why-not-secure'
 import { compareIdentity, wantedIds, whoIsAt } from './identity-check'
 import { directAddressState, rememberByAddress } from './direct-address-state'
 import { lanFetch, localNetworkPermission, mdnsHostFor } from './discovery'
@@ -44,7 +46,7 @@ export function directCandidates (addrs: ReadonlyArray<unknown>): string[] {
  * looked for, and what to do next. `page` is the printer's own page, when there is an address to give. Where another
  * printer answered, noteDifferentPrinter's own words name it and stand in for the line. Null when a newer open took over.
  */
-export function directFailure (label: string, result: { why: string, tried?: string[], unanswered?: boolean }, page: string | null): { line: string, detail?: string } | null {
+export function directFailure (label: string, result: { why: string, tried?: string[], unanswered?: boolean, id?: string | null }, page: string | null): { line: string, detail?: string } | null {
   const site = typeof location === 'undefined' ? 'this page' : location.host
   const own = page ? `open its own page (${page})` : 'open its own page at the address its screen shows'
   switch (result.why) {
@@ -60,8 +62,8 @@ export function directFailure (label: string, result: { why: string, tried?: str
       }
     case 'unencrypted':
       // Chrome's question was put away: that is what happened, and the choice to go without stays.
-      if (result.unanswered) return { line: `Your browser's question about devices on your network wasn't answered, so ${label} wasn't reached.`, detail: `Try again and choose Allow. You can also connect without encryption over your own network, or ${own}.` }
-      return { line: `Couldn't make a secure connection to ${label}.`, detail: `You can connect without encryption over your own network, or ${own}.` }
+      if (result.unanswered) return { line: `Your browser's question about devices on your network wasn't answered, so ${label} wasn't reached.`, detail: `Try again and choose Allow. You can also connect without encryption over your own network, or ${own}. ${plainMeans(label)}` }
+      return { line: insecureLine(result.id, label, false), detail: insecureDetail(result.id, label) }
     case 'unsupported':
       return { line: `This browser can't reach ${label} from ${site}.`, detail: `Use Chrome or Edge on a computer, or ${own}.` }
     case 'mismatch':
@@ -119,9 +121,10 @@ export type DirectResult =
   | { ok: true, host: string }
   /**
    * `asking`: the browser asked the person about local network access and was not told yes. `tried`: the hosts asked,
-   * so the person can be told where the printer was looked for.
+   * so the person can be told where the printer was looked for. `named`: its secure name answered while this waited, and
+   * is the caller's to open.
    */
-  | { ok: false, why: 'unsupported' | 'no-address' | 'blocked' | 'asking' | 'unreachable' | 'mismatch' | 'failed' | 'stale' | 'unencrypted', tried?: string[], unanswered?: boolean }
+  | { ok: false, why: 'unsupported' | 'no-address' | 'blocked' | 'asking' | 'unreachable' | 'mismatch' | 'failed' | 'stale' | 'unencrypted' | 'named', tried?: string[], unanswered?: boolean, id?: string | null }
 
 const PROBE_MS = 8000
 /** While the browser's own question is open the request waits for the person. */
@@ -158,6 +161,33 @@ export function directInstance (addr: string, label: string, endpointId?: string
   }
 }
 
+const wantedPrinter = (o: { label: string, printerId?: string | null, endpointId?: string | null, names?: ReadonlyArray<string | null | undefined> }): ExpectedPrinter =>
+  ({ ids: [o.printerId, o.endpointId], names: [o.label, ...(o.names ?? [])] })
+
+const askAll = (hosts: string[], want: ExpectedPrinter, asking: boolean) =>
+  firstMatch(hosts, (host, stop) => identityAt(host, asking ? ASKING_MS : PROBE_MS, stop), identity => identityMatches(identity, want))
+
+/**
+ * Whether the printer answers at one of `addrs` (KAN-13413), so its page can say that it can be connected to, and so the
+ * browser's local network question is raised while the page says why: until it is answered an emergency stop cannot go
+ * that way either. One read of who is there, with nothing secret in it; it opens nothing and keeps the tab's lock.
+ */
+export async function answersPlain (o: {
+  addrs: ReadonlyArray<unknown>, label: string, printerId?: string | null, endpointId?: string | null, names?: ReadonlyArray<string | null | undefined>, onAsking?: () => void
+}): Promise<DirectResult> {
+  if (!lnaSupported()) return { ok: false, why: 'unsupported' }
+  const candidates = directCandidates(o.addrs)
+  if (!candidates.length) return { ok: false, why: 'no-address' }
+  const permission = await localNetworkPermission()
+  if (permission === 'denied') return { ok: false, why: 'blocked', tried: candidates }
+  if (permission === 'prompt') o.onAsking?.()
+  const { found, others } = await askAll(candidates, wantedPrinter(o), permission !== 'granted')
+  if (found) return { ok: true, host: found.host }
+  const now = await localNetworkPermission()
+  if (now === 'denied') return { ok: false, why: 'blocked', tried: candidates }
+  return { ok: false, why: others.length ? 'mismatch' : now === 'prompt' ? 'asking' : 'unreachable', tried: candidates }
+}
+
 /**
  * Connects Control to the printer at whichever of `addrs` it answers at, in place. Call it from the person's click: the
  * browser's local-network question belongs to that gesture. `onAsking` runs once, before the first request, when the
@@ -174,20 +204,23 @@ export async function connectByAddress (o: {
   onAsking?: () => void;
   /** Another open or a removal since makes this one stale: it then opens nothing. */
   isCurrent?: () => boolean;
+  /** What the person's "Connect anyway" was kept under, where that is not the printer's id (plain-choice.ts). */
+  key?: string;
 }): Promise<DirectResult> {
   if (!lnaSupported()) return { ok: false, why: 'unsupported' }
-  const candidates = directCandidates(o.addrs)
+  let candidates = directCandidates(o.addrs)
   if (!candidates.length) return { ok: false, why: 'no-address' }
-  // KAN-12770: a `ws://` socket costs the tab its lock. The secure way without the name, where offered, comes first.
+  // KAN-12770: a `ws://` socket costs the tab its lock. The secure way without the name, where offered, comes first, and
+  // without the person's own choice nothing plain is opened, whichever printer it is (KAN-13413).
   const lanId = o.printerId ?? o.endpointId
-  if (lanId) {
-    const first = await secureBeforePlain({ printerId: lanId, label: o.label, endpointId: o.endpointId, temporary: o.temporary, isCurrent: o.isCurrent })
-    if (first === 'opened') return { ok: true, host: candidates[0] }
-    if (first === 'ask') return { ok: false, why: 'unencrypted', tried: candidates }
-    if (first === 'unanswered') return { ok: false, why: 'unencrypted', unanswered: true, tried: candidates }
-    if (first === 'blocked') return { ok: false, why: 'blocked', tried: candidates }
-    if (first === 'stale') return { ok: false, why: 'stale' }
-  }
+  const key = lanId ? plainKey(lanId, null) : o.key ?? plainKey(null, candidates[0])
+  const first = await secureBeforePlain({ key, hosts: candidates, printerId: lanId, label: o.label, endpointId: o.endpointId, temporary: o.temporary, isCurrent: o.isCurrent })
+  if (first === 'opened') return { ok: true, host: candidates[0] }
+  if (first === 'ask') return { ok: false, why: 'unencrypted', tried: candidates, id: lanId }
+  if (first === 'unanswered') return { ok: false, why: 'unencrypted', unanswered: true, tried: candidates, id: lanId }
+  if (first === 'blocked') return { ok: false, why: 'blocked', tried: candidates }
+  if (first === 'stale' || first === 'named') return { ok: false, why: first }
+  candidates = first.go
   const permission = await localNetworkPermission()
   if (permission === 'denied') return { ok: false, why: 'blocked' }
   const asking = permission !== 'granted'
@@ -195,8 +228,8 @@ export async function connectByAddress (o: {
     o.onAsking?.()
     await new Promise(resolve => setTimeout(resolve, 0))
   }
-  const want: ExpectedPrinter = { ids: [o.printerId, o.endpointId], names: [o.label, ...(o.names ?? [])] }
-  const { found, others } = await firstMatch(candidates, (host, stop) => identityAt(host, asking ? ASKING_MS : PROBE_MS, stop), identity => identityMatches(identity, want))
+  const want = wantedPrinter(o)
+  const { found, others } = await askAll(candidates, want, asking)
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
   if (!found) {
     // KAN-9809: a printer that names itself as another one at this address is said so, and the address is let go.
@@ -214,6 +247,7 @@ export async function connectByAddress (o: {
   // Another printer holds an address this one was known by.
   for (const other of others) forgetAddress(id, other.host)
   const instance = directInstance(found.host, o.label, o.endpointId ?? id, mdnsHostFor(found.identity))
+  if (id) carryPlain(key, plainKey(id, null))
   if (o.temporary) instance.temporary = true
   // Before it opens: opening marks the saved entry at this address as the open one, and would add a second beside a stale one.
   else moveSavedTo(instance, id)

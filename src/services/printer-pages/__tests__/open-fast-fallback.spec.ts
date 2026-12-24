@@ -28,9 +28,11 @@ const { installPrinterPages, noteOpenStarted, openPrinterAt, printerPagesState, 
 const inPlace = await import('@/services/muon-cloud/connect-in-place')
 const direct = await import('@/services/muon-cloud/direct-address')
 const { weakLine, stillTryingLine } = await import('@/services/muon-cloud/ways-in')
-const { HEAD_START_MS, REMEMBERED_HEAD_START_MS, stopAsking } = await import('@/services/muon-cloud/secure-head-start')
+const { HEAD_START_MS, stopAsking } = await import('@/services/muon-cloud/secure-head-start')
 const { BACKGROUND_PAUSE_MS, TRY_GAP_MS } = inPlace
 const { beginOpen, endOpen } = await import('@/services/muon-cloud/route-choice')
+const { allowPlain, forgetPlainMemory, takePress } = await import('@/services/muon-cloud/plain-choice')
+const { PAGE_AFTER_MS } = await import('@/services/muon-cloud/secure-tries')
 
 const ID = 'ead9ead9'.repeat(8)
 const NAME = 'zjojhyrfupejxhzzjsuw.muonlan.net'
@@ -78,6 +80,7 @@ const openers = {
     permissionLine: inPlace.permissionLine,
     openFailureLine: inPlace.openFailureLine,
     connectByAddress: direct.connectByAddress,
+    answersPlain: direct.answersPlain,
     directFailure: direct.directFailure
   }
 }
@@ -85,7 +88,8 @@ const openers = {
 const saved = (): InstanceConfig =>
   ({ name: 'Newt ead9', apiUrl: PLAIN, socketUrl: `ws://${IP}/websocket`, active: true, endpointId: ID })
 
-const openedBefore = () => localStorage.setItem('muonByAddress', JSON.stringify({ [ID]: IP }))
+/** The person pressed "Connect anyway" for it a short while ago, in this tab (KAN-13413). */
+const openedBefore = () => { allowPlain(ID); takePress(ID) }
 
 const onAccount = (online = true) => {
   cloudState.ready = true
@@ -142,6 +146,7 @@ afterEach(async () => {
   localSession.instance = null
   cloudState.activePrinterId = null
   stopAsking()
+  forgetPlainMemory()
   vi.useRealTimers()
   vi.unstubAllGlobals()
   discoveryState.cloud = []
@@ -158,23 +163,24 @@ describe('a secure name that never resolves, beside a plain address that answers
     expect(at('opened plain')).toBeLessThan(TRY_GAP_MS + 100)
   })
 
-  it('a name that hangs: the address is opened after the head start, not after the 8 s probe', async () => {
+  it('a name that hangs: the address is opened after the name had its five seconds, not after the 8 s probe', async () => {
     openedBefore()
     await expect(open()).resolves.toBe(true)
     expect(at('name asked')).toBe(0)
-    expect(at('plain asked')).toBeGreaterThanOrEqual(HEAD_START_MS)
-    expect(at('opened plain')).toBeLessThan(HEAD_START_MS + 100)
+    expect(at('plain asked')).toBeGreaterThanOrEqual(PAGE_AFTER_MS)
+    expect(at('opened plain')).toBeLessThan(PAGE_AFTER_MS + 100)
     // The name is still being asked, and nothing else opens when its probe runs out.
     expect(activation.local).toHaveBeenCalledTimes(1)
   })
 
-  it('the next load does not pay the head start again', async () => {
+  it('the next load gives the name its five seconds again: a reload is not a reason to go plain sooner (KAN-13413)', async () => {
     openedBefore()
     await open()
     store.state.config.apiUrl = ''
     store.state.config.instances = [saved()]
     await expect(open()).resolves.toBe(true)
-    expect(at('opened plain')).toBeLessThan(REMEMBERED_HEAD_START_MS + 100)
+    expect(at('opened plain')).toBeGreaterThanOrEqual(PAGE_AFTER_MS)
+    expect(at('opened plain')).toBeLessThan(PAGE_AFTER_MS + 100)
     expect(at('name asked')).toBe(0)
   })
 
@@ -216,9 +222,10 @@ describe('a secure name that never resolves, beside a plain address that answers
     expect(at('opened secure')).toBeGreaterThanOrEqual(3000)
   })
 
-  it('a printer never opened by its address, not clicked: no plain request at all (unchanged)', async () => {
+  it('a printer with no choice made: nothing plain is opened; its page asks who is there, once it shows (KAN-13413)', async () => {
     await open(false, 30_000)
-    expect(at('plain asked')).toBeUndefined()
+    expect(at('plain asked')).toBeGreaterThanOrEqual(PAGE_AFTER_MS)
+    expect(printerPagesState.notOpened?.plain?.reach).toBe('yes')
     expect(at('opened plain')).toBeUndefined()
   })
 })
@@ -310,15 +317,16 @@ describe('a fast failure and a timeout are told apart (KAN-9748)', () => {
     expect(tries).toBe(1)
   })
 
-  it('a click on a scan result: the slow line and Try again, or the router line', async () => {
+  it('a click on a scan result goes to the page of the printer, where the reason is', async () => {
     const slow = inPlace.openOnNetwork({ name: NAME, label: 'Newt ead9', printerId: ID })
     plainGone = true
     await vi.advanceTimersByTimeAsync(40_000)
-    await expect(slow).resolves.toEqual({ opened: false, line: weakLine('Newt ead9'), ask: false, again: true })
+    // Only the way without encryption is left: its page says why and asks (KAN-13413).
+    await expect(slow).resolves.toEqual({ opened: false, line: null, ask: false, page: true })
     secure = 'refused'
     const fast = inPlace.openOnNetwork({ name: NAME, label: 'Newt ead9', printerId: ID })
     await vi.advanceTimersByTimeAsync(20_000)
-    await expect(fast).resolves.toMatchObject({ opened: false, line: `${inPlace.REBINDING_LINE} ${inPlace.REBINDING_FIX}` })
+    await expect(fast).resolves.toMatchObject({ opened: false, page: true })
   })
 })
 
@@ -345,7 +353,7 @@ describe('the emergency stop', () => {
     ['the relay', () => { onAccount(); cloudState.activePrinterId = ID }]
   ])('goes out in the same tick on %s, while the secure name is still being asked', async (_route, arrange) => {
     arrange()
-    await open(false, HEAD_START_MS + 100)
+    await open(false, PAGE_AFTER_MS + 100)
     if (at('opened relay') !== undefined) store.state.config.apiUrl = 'https://managed.invalid'
     const send = vi.spyOn(SocketActions, 'printerEmergencyStop').mockResolvedValue({} as never)
     Vue.$socket = { connection: { readyState: 1 }, retryNow: vi.fn(), replaceIfSilentSince: vi.fn() } as never
@@ -365,7 +373,7 @@ describe('the secure name against a fallback that is already open (KAN-9748)', (
   /** The name's first answer takes `ms`; the ones after it are quick. */
   const slowThenQuick = async (ms: number) => {
     secure = ms
-    await open(false, 900)
+    await open(false, PAGE_AFTER_MS + 200)
     secure = 300
     await vi.advanceTimersByTimeAsync(ms + 4 * BACKGROUND_PAUSE_MS)
   }
@@ -373,7 +381,7 @@ describe('the secure name against a fallback that is already open (KAN-9748)', (
   it.each([8000, 12_000])('answers after %d ms and then quickly: the plain address opens first, then Control moves over', async ms => {
     openedBefore()
     await slowThenQuick(ms)
-    expect(at('opened plain')).toBeLessThan(HEAD_START_MS + 100)
+    expect(at('opened plain')).toBeLessThan(PAGE_AFTER_MS + 100)
     expect(at('opened secure')).toBeGreaterThanOrEqual(ms)
     expect(activation.local).toHaveBeenCalledTimes(2)
     nothingBlamed()
@@ -418,7 +426,8 @@ describe('the secure name against a fallback that is already open (KAN-9748)', (
     secure = 'refused'
     plainGone = true
     openedBefore()
-    await open(false, 60_000)
+    // Before the page's own next look at the service's list, which nothing answers here.
+    await open(false, 9000)
     expect(printerPagesState.reason).not.toBe(weakLine('Newt ead9'))
     expect(inPlace.localFailure(ID, 'unreachable')).toBe('rebinding')
     expect(log.filter(([what]) => what === 'name asked')).toHaveLength(2)
@@ -549,10 +558,11 @@ describe('the review of the switch-over (KAN-9748)', () => {
   })
 
   it('10: a failed switch goes back to the plain address only for the same printer', async () => {
-    secure = 900
+    secure = 6000
     openedBefore()
-    await open(false, 900)
+    await open(false, PAGE_AFTER_MS + 200)
     expect(at('opened plain')).toBeDefined()
+    secure = 300
     // Another printer takes the address as the move fails.
     activation.local.mockImplementation(async () => {
       network.mockImplementation(async (input: string, init: RequestInit = {}) =>
@@ -639,13 +649,12 @@ describe('the second review (KAN-9748)', () => {
     expect(answer).toMatchObject({ ok: false, why: 'slow' })
   })
 
-  it('with the device offline, a scan click still tries the address', async () => {
+  it('with the device offline, a scan click still leads to the address, by its page', async () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
     secure = 'refused'
     const result = inPlace.openOnNetwork({ name: NAME, label: 'Newt ead9', printerId: ID })
     await vi.advanceTimersByTimeAsync(5000)
-    await expect(result).resolves.toMatchObject({ opened: true })
-    expect(at('plain asked')).toBeDefined()
+    await expect(result).resolves.toMatchObject({ opened: false, page: true })
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   })
 })
