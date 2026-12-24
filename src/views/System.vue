@@ -1031,7 +1031,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   /** KAN-13065: the printer decides whether it restarts now, and says why not. An older one is told, as before. */
-  async restartPrinter () {
+  async restartPrinter (): Promise<void> {
     const trial = this.updateHeld === 'trial'
     const title = `Restart ${this.printerName}?`
     if (!(await (trial
@@ -1039,7 +1039,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       : this.ask(RESTART_WORDS.confirm, title, 'Restart')))) return
     if (this.refusal('computer') || this.rowBusy('computer')) return
     // It went on trial under the question: that is asked first.
-    if (!trial && this.updateHeld === 'trial') return this.restartPrinter()
+    if (!trial && (this.updateHeld as string | null) === 'trial') return this.restartPrinter()
     const say = (phase: RowRun['phase'], title: string, line: string) => {
       this.$set(this.runs, 'computer', { phase, title, line, startedAt: Date.now() })
     }
