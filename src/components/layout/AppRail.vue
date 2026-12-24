@@ -351,8 +351,9 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
     color: var(--m3d-accent);
   }
 
+  // Never the green of a connection while there is none (KAN-13413).
   .app-rail__route-icon--dim {
-    opacity: 0.5;
+    color: var(--m3d-text-subtle);
   }
 
   .app-rail__route-detail {

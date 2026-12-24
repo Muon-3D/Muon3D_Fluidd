@@ -472,7 +472,8 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     // Chrome keeps that permission across a reload: a device chosen once is listed again by getDevices.
     const keptKey = 'e2eChosen:' + device.id
     let chosen = !!granted
-    try { if (sessionStorage.getItem(keptKey)) chosen = true } catch {}
+    // `e2eForgets`: as Chrome is without its new permissions, which gives no device back to a page that has just loaded.
+    try { if (sessionStorage.getItem(keptKey) && !sessionStorage.getItem('e2eForgets')) chosen = true } catch {}
     const bt: any = new EventTarget()
     bt.requestDevice = async (options: unknown) => { asked.push(options); try { sessionStorage.setItem('e2eChooserAsks', String(asked.length)) } catch {}; chosen = true; try { sessionStorage.setItem(keptKey, '1') } catch {} return device }
     bt.getDevices = async () => chosen ? [device] : []

@@ -182,6 +182,7 @@
         <bluetooth-way
           v-if="wanted"
           :want="wanted"
+          note="Bluetooth is secure and needs no network."
           @done="onBluetooth"
         />
         <v-btn
