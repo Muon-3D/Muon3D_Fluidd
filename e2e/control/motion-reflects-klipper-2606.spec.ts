@@ -99,6 +99,8 @@ test.describe('(a) the Overview toolhead view stays put', () => {
   test.skip(process.platform !== 'win32' || !!process.env.E2E_NO_GPU, 'the 3D stage needs the GPU')
 
   test('a jog in flight and a held second one keep the camera on the toolhead and its options', async ({ page, open }) => {
+    // The top view needs the accurate model, also where this browser draws in software.
+    await page.addInitScript(() => localStorage.setItem('m1model', 'accurate'))
     const printer = await usePrinter(page, PRESETS.idleHomed({ position: [100, 100, 10] }))
     await open('/')
     await expect(page.getByTestId('m1-live')).toHaveAttribute('data-live', 'on', { timeout: 60_000 })

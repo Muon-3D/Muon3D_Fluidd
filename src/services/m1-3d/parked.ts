@@ -1,6 +1,7 @@
 import type { M1Viewer } from './viewer'
 import { modelSettings } from './device-settings'
 import { modelDetail, modelGlass } from './render-options'
+import { slowClears } from './slow-graphics'
 
 /**
  * The live M1 between views. Building the model and its shaders takes a
@@ -18,20 +19,25 @@ export interface Held {
   key: string;
 }
 
-/** What a viewer is built with: the detail (the model, the pixels, the shadow) and the glass. */
+/** What a viewer is built with: the detail (the model, the pixels, the shadow), the glass, and whether High was asked for again. */
 export function viewerKey (): string {
-  return `${modelDetail(modelSettings.detail)}/${modelGlass(modelSettings.glass)}`
+  return `${modelDetail(modelSettings.detail)}/${modelGlass(modelSettings.glass)}/${slowClears()}`
 }
 
 /** Whether this browser can draw WebGL at all, asked once. */
 let webgl: boolean | null = null
 export function canDrawWebgl (): boolean {
   if (webgl === null) {
+    let gl: WebGLRenderingContext | WebGL2RenderingContext | null = null
     try {
       const c = document.createElement('canvas')
-      webgl = !!(c.getContext('webgl2') || c.getContext('webgl'))
+      gl = c.getContext('webgl2') || c.getContext('webgl')
+      webgl = !!gl
     } catch {
       webgl = false
+    } finally {
+      // Given back at once: the browser keeps only a few contexts, and the 3D view's own must never be the one dropped.
+      try { gl?.getExtension('WEBGL_lose_context')?.loseContext() } catch { /* nothing more to give back */ }
     }
   }
   return webgl

@@ -51,6 +51,14 @@
           </v-btn>
         </v-btn-toggle>
       </app-setting>
+      <div
+        v-if="detailNote"
+        class="px-4 pb-3 text-body-2 text--secondary"
+        role="status"
+        data-tid="model-detail-note"
+      >
+        {{ detailNote }}
+      </div>
 
       <v-divider />
 
@@ -439,6 +447,7 @@ import { MODEL_DETAILS, MODEL_GLASSES, modelAnimates } from '@/services/m1-3d/re
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import { modelSettings, setModelSetting, type ModelDeviceSettings } from '@/services/m1-3d/device-settings'
+import { clearSlow, detailNote, isSlow, softwareGraphics } from '@/services/m1-3d/slow-graphics'
 
 @Component({
   components: {}
@@ -463,14 +472,23 @@ export default class GcodePreviewSettings extends Vue {
 
   readonly model = modelSettings
   reducedMotion = false
+  /** Whether this computer draws the model without a graphics chip. */
+  software = false
 
   mounted () {
+    this.software = softwareGraphics()
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   }
 
   /** Saved on this device, for this person: not on the printer. */
   set<K extends keyof ModelDeviceSettings> (key: K, value: ModelDeviceSettings[K]) {
+    // Chosen by the person, High gives the detailed model another try (also when High was already selected).
+    if (key === 'detail' && value === 'high') clearSlow()
     setModelSetting(key, value)
+  }
+
+  get detailNote (): string {
+    return detailNote(this.model.detail, this.software, isSlow())
   }
 
   get animationsHint (): string {
