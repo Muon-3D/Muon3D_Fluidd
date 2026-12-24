@@ -42,6 +42,8 @@ export interface BridgeEvents {
   onRefused?: (what: string) => void;
   /** Whether this printer has a live panel state: false once it said it has none (an older image). */
   onSupport?: (supported: boolean) => void;
+  /** Each hello taken: whether this screen said it may be given input. */
+  onHello?: (pressNeedsTarget: boolean) => void;
 }
 
 /** How often the state is asked for while the websocket is down, ms (no polling while it works). */
@@ -88,7 +90,7 @@ export class PanelBridge {
    * frame (it reloaded) closes the old port and hands over a new one.
    */
   private hello (e: MessageEvent) {
-    const data = e.data as { type?: unknown, version?: unknown } | null
+    const data = e.data as { type?: unknown, version?: unknown, pressNeedsTarget?: unknown } | null
     if (!data || data.type !== HELLO_TYPE || typeof data.version !== 'number' || !SUPPORTED_VERSIONS.includes(data.version)) return
     const target = this.frame.contentWindow
     if (!target || e.source !== target || e.origin !== 'null') return
@@ -98,6 +100,7 @@ export class PanelBridge {
     this.greetedOnce = true
     this.watched = undefined
     this.version = data.version
+    this.events.onHello?.(data.pressNeedsTarget === true)
     const channel = new MessageChannel()
     this.port = channel.port1
     this.port.onmessage = m => { this.handle(m.data).catch(() => undefined) }

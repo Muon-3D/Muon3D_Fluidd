@@ -1,0 +1,104 @@
+import { shallowMount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import M1Screen from '../M1Screen.vue'
+import { stopHighlight, STOP_HIGHLIGHT_MS } from '@/services/control/stop-highlight'
+
+const bridge = vi.hoisted(() => ({ events: null as any, turn: vi.fn() }))
+vi.mock('@/services/panel-embed/bridge', () => ({
+  PanelBridge: class {
+    greeted = true
+    turn = bridge.turn
+    constructor (_frame: unknown, _host: unknown, events: unknown) { bridge.events = events }
+    setPolling () {}
+    dispose () {}
+  }
+}))
+vi.mock('@/services/panel-embed/bundle', async original => ({
+  ...(await original() as object), loadPanelBundle: vi.fn(async () => ({ state: 'yes', html: '<!doctype html>' }))
+}))
+
+const SAID = 'This screen is view only. To stop the printer, press the red stop at the top.'
+const LINE = 'View only until this printer is updated.'
+
+async function show () {
+  const wrapper = shallowMount(M1Screen, {
+    mocks: {
+      $store: {
+        state: { config: { apiUrl: 'http://hazel.local', hostConfig: { hosted: false } }, socket: { open: true, connectionId: 1 }, printer: { printer: {} } },
+        getters: {},
+        subscribeAction: () => () => {},
+        dispatch: vi.fn(),
+        commit: vi.fn()
+      }
+    }
+  })
+  await vi.advanceTimersByTimeAsync(0)
+  await wrapper.vm.$nextTick()
+  return wrapper
+}
+
+const tid = (wrapper: Awaited<ReturnType<typeof show>>, id: string) => wrapper.find(`[data-tid="${id}"]`)
+
+describe('the framed printer screen and input', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => {
+    vi.advanceTimersByTime(STOP_HIGHLIGHT_MS)
+    vi.useRealTimers()
+    bridge.turn.mockClear()
+  })
+
+  it('is view only before the hello, and says so below the picture', async () => {
+    const w = await show()
+    expect(w.attributes('data-view-only')).toBe('on')
+    expect(tid(w, 'm1-screen-view-only').text()).toBe(LINE)
+    expect(tid(w, 'm1-screen-shield').exists()).toBe(true)
+    expect(tid(w, 'm1-screen-frame').attributes('tabindex')).toBe('-1')
+    expect(tid(w, 'm1-screen-frame').attributes('inert')).toBeDefined()
+    expect(tid(w, 'm1-screen-view-said').exists()).toBe(false)
+    w.destroy()
+  })
+
+  it('passes no wheel to a view-only screen or its drawn knob', async () => {
+    const w = await show()
+    bridge.events.onHello(false)
+    await w.trigger('wheel', { deltaY: 100 })
+    ;(w.vm as any).turn(1)
+    expect(bridge.turn).not.toHaveBeenCalled()
+    expect(w.emitted('turn')).toBeUndefined()
+    w.destroy()
+  })
+
+  it('answers a press at once and points at the header stop', async () => {
+    const w = await show()
+    expect(stopHighlight.on).toBe(false)
+    await tid(w, 'm1-screen-shield').trigger('pointerdown')
+    expect(tid(w, 'm1-screen-view-said').text()).toBe(SAID)
+    expect(stopHighlight.on).toBe(true)
+    vi.advanceTimersByTime(STOP_HIGHLIGHT_MS)
+    expect(stopHighlight.on).toBe(false)
+    w.destroy()
+  })
+
+  it('is interactive once the hello says presses need a target', async () => {
+    const w = await show()
+    bridge.events.onHello(true)
+    await w.vm.$nextTick()
+    expect(w.attributes('data-view-only')).toBe('off')
+    for (const id of ['m1-screen-shield', 'm1-screen-view-only']) expect(tid(w, id).exists()).toBe(false)
+    expect(tid(w, 'm1-screen-frame').attributes('tabindex')).toBeUndefined()
+    expect(tid(w, 'm1-screen-frame').attributes('inert')).toBeUndefined()
+    expect((w.vm as any).press()).toBe(false)
+    ;(w.vm as any).turn(1)
+    expect(bridge.turn).toHaveBeenCalledWith(1)
+    w.destroy()
+  })
+
+  it('is view only again for a new frame, until its own hello', async () => {
+    const w = await show()
+    bridge.events.onHello(true)
+    ;(w.vm as any).rehandshake()
+    await w.vm.$nextTick()
+    expect(w.attributes('data-view-only')).toBe('on')
+    w.destroy()
+  })
+})
