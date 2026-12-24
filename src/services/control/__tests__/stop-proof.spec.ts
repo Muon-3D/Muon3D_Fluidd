@@ -1,6 +1,6 @@
 import Vue from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { askWhoTheSocketIs, sendStop, stopState, tryStopAgain, useStopRoutes, type StopRoutes, type StopTarget } from '../emergency-stop'
+import { sendStop, stopState, tryStopAgain, useStopRoutes, type StopRoutes, type StopTarget } from '../emergency-stop'
 import { knownThere, noteAnotherThere, noteSeen, seenThere, useAliases } from '../connection-proof'
 
 // KAN-13215: "stopped" is said only of a printer shown to be the one meant.
@@ -48,7 +48,6 @@ describe('what counts as stopped', () => {
     await vi.advanceTimersByTimeAsync(10_000)
     await expect(outcome).resolves.toBe('failed')
   })
-
 })
 
 describe('an address where another printer has answered', () => {
@@ -105,7 +104,6 @@ describe('pressed before the id is known', () => {
     await vi.advanceTimersByTimeAsync(10_000)
     await outcome
   })
-
 })
 
 describe('a printer without an id', () => {

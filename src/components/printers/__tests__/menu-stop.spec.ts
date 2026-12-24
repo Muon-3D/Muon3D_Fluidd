@@ -10,6 +10,10 @@ import PrintingNowCard from '../PrintingNowCard.vue'
 import StopMark from '../StopMark.vue'
 import TileActions from '../TileActions.vue'
 import i18n from '@/plugins/i18n'
+import Vuetify from 'vuetify'
+import Vue from 'vue'
+
+Vue.use(Vuetify)
 
 const tile = activePrintTile('printing', 'viewer')
 const stubs = { 'printer-still': true, 'printer-stage': true, 'route-icons': true, 'tone-pill': true, 'frame-icon': true, 'printer-access-request': true, 'tile-actions': true }
@@ -92,7 +96,7 @@ describe('the menu with the stop never opens over the point that opened it (KAN-
 
   it.each(corners)('a %i px window, the dots at %i, %i', async (win, x, y) => {
     vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(win)
-    const wrapper = mount(TileActions, { i18n, propsData: { name: 'Hazel', actions: [], entry: tile.entry }, stubs })
+    const wrapper = mount(TileActions, { vuetify: new Vuetify(), i18n, propsData: { name: 'Hazel', actions: [], entry: tile.entry }, stubs })
     const dots = wrapper.find('button')
     dots.element.getBoundingClientRect = () => ({ left: x, right: x + 44, top: y, bottom: y + 44, width: 44, height: 44 }) as DOMRect
     // A real event: `detail`, which tells a press from a key, can only be given when it is made.
