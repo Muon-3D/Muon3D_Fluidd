@@ -226,28 +226,32 @@
         @drop="onDrop"
       />
 
-      <!-- Under the printers: a hint never comes before one (Jack, 23 December). Nor does a line that goes away by
-           itself: the printers would move under a finger, and a press would meet the one below (KAN-13648). -->
-      <p
-        v-if="searching && !page.found.length"
-        role="status"
-        class="printers__looking"
-        data-tid="printers-looking"
-      >
-        <v-progress-circular
-          indeterminate
-          size="11"
-          width="2"
-        />
-        Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }} for printers…
-      </p>
+      <!-- Under the printers: a hint never comes before one (Jack, 23 December). The search's own line comes and goes by
+           itself, so it keeps its room, too: a page that gets shorter while it is scrolled to its end would move the
+           printers under a finger, and a press would meet the one below (KAN-13648). -->
       <div
-        v-if="lanAnswers.length"
-        class="printers__looking"
-        role="status"
-        data-tid="mdns-answers"
+        class="printers__search"
+        data-tid="printers-search"
       >
-        {{ lanAnswers.join(' · ') }}
+        <span
+          v-if="searching && !page.found.length"
+          role="status"
+          class="printers__looking"
+          data-tid="printers-looking"
+        >
+          <v-progress-circular
+            indeterminate
+            size="11"
+            width="2"
+          />
+          Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }} for printers…
+        </span>
+        <span
+          v-else-if="lanAnswers.length"
+          class="printers__looking"
+          role="status"
+          data-tid="mdns-answers"
+        >{{ lanAnswers.join(' · ') }}</span>
       </div>
 
       <nearby-empty-hint
@@ -1443,6 +1447,19 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   p.printers__looking {
     margin: 0;
+  }
+
+  // Always there, one line high, whatever the search has to say. What has no room is a swipe away.
+  .printers__search {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 20px;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar { display: none; }
   }
 
   .printers__looking {

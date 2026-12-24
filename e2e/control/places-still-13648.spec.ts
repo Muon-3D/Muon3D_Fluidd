@@ -52,8 +52,12 @@ for (const view of ['cards', 'list']) {
   })
 }
 
-test('the search\'s own lines, and one filter more or less, move no printer', async ({ page }) => {
+for (const end of [false, true]) test(`the search's own lines, and one filter more or less, move no printer${end ? ', with the page scrolled to its end' : ''}`, async ({ page }) => {
   await threeNearby(page, 'list')
+  // Lower than the page is, on a desktop too.
+  if (end) await page.setViewportSize({ width: page.viewportSize()!.width, height: 420 })
+  /** Where each printer's three dots are on the screen: this is where a finger is. */
+  const onScreen = () => page.evaluate(all => Object.fromEntries([...document.querySelectorAll(all)].map(el => [el.getAttribute('aria-label')!, Math.round(el.getBoundingClientRect().y)])), DOTS)
   const strip = page.getByTestId('printers-strip')
   /** The account's printers, in these states: each new state is one filter more. */
   const account = (states: string[]) => page.evaluate(async ({ states, all }) => {
@@ -79,8 +83,12 @@ test('the search\'s own lines, and one filter more or less, move no printer', as
   await expect(page.getByTestId('mdns-answers')).toContainText('answered in')
   await expect(page.getByTestId('found').locator('.printers__looking')).toBeVisible()
   expect(await places(page), 'the lines of a search').toEqual(quiet.places)
+  if (end) await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const during = await onScreen()
   await search(false)
   await expect(page.getByTestId('mdns-answers')).toHaveCount(0)
+  await page.waitForTimeout(300)
+  expect(await onScreen(), 'the search has ended').toEqual(during)
 
   await account(['printing', 'error', 'idle'])
   await expect.poll(() => strip.getByRole('button').count()).toBeGreaterThan(quiet.filters)
