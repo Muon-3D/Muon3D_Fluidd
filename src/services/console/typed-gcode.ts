@@ -20,7 +20,9 @@ export function isRecoveryCommand (command: string): boolean {
 /** Klipper gcode.py command detection, including numbered lines. Not macro expansion. */
 export function commandOf (line: string): string {
   const parts = line.split(';', 1)[0].toUpperCase().split(/([A-Z_]+|[A-Z*])/)
-  return (parts.slice(0, 2).join('') === 'N' ? parts.slice(3, 5) : parts.slice(0, 3)).join('').trim()
+  const [before, word, after] = parts.slice(0, 2).join('') === 'N' ? ['', ...parts.slice(3, 5)] : parts
+  // Trimmed as Klipper does it, so a spaced "M 24" is M24.
+  return [before, word, after].map(part => (part ?? '').trim()).join('')
 }
 
 /** POSIX-style quotes/comments for sensor arguments. Escapes are refused conservatively. */

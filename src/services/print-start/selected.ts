@@ -2,7 +2,9 @@
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import { guardedStart, PAUSED_MESSAGE, QUEUE_RUNNING_MESSAGE, RUNNING_MESSAGE } from './guard'
-import { typedIsResume } from './typed'
+import { typedIsResume, typedIsOnlyStop } from './typed'
+import { openPrinter, sendStop } from '@/services/control/emergency-stop'
+import { noteEmergencyStop } from '@/services/recovery/estop'
 
 export interface SelectedStartOptions {
   /** The printer selected now (its address): read again after the check, so a switch sends nothing. */
@@ -75,4 +77,20 @@ export async function sendTypedStart (script: string, send: () => unknown, optio
   }
   EventBus.$emit(outcome.message, { type: 'error', timeout: 5000 })
   return false
+}
+
+/**
+ * A typed submission with an emergency stop in it: at once, whole and in its
+ * order, never held, refused or split. A stop alone is pressed as the button
+ * is. Where nothing typed can be sent, the stop still goes.
+ */
+export function sendTypedStop (script: string, how: { canSend: boolean, send: () => unknown, store: Parameters<typeof openPrinter>[0], entry: () => void }) {
+  if (!typedIsOnlyStop(script) && how.canSend) {
+    // Auto-recovery must not restart what a person stopped (KAN-9069).
+    noteEmergencyStop()
+    how.send()
+    return
+  }
+  sendStop(openPrinter(how.store))
+  how.entry()
 }

@@ -13,7 +13,7 @@ export const notePrintInterrupted = () => { presses++ }
 export const interruptMark = () => presses
 
 const METHODS = ['printer.emergency_stop', 'printer.print.cancel', 'printer.print.pause', 'server.job_queue.pause']
-const SCRIPT = /^\s*(M112|M25|M524|PAUSE|CANCEL_PRINT)\b/mi
+const SCRIPT = /^\s*(N\d+\s*)?(M\s*112|M\s*25|M\s*524|PAUSE|CANCEL_PRINT)\b/mi
 
 /** A request on the printer's socket, counted when it stops, cancels or pauses. */
 export function noteSocketRequest (method: string, params?: unknown) {

@@ -6,8 +6,8 @@ import { EventBus } from '@/eventBus'
 import {
   CHECK_FAILED_MESSAGE, guardedStart, INTERRUPTED_MESSAGE, PAUSED_MESSAGE, RUNNING_MESSAGE, START_CHECK_MS, START_CHECK_QUERY, START_HOLD_MS
 } from '../guard'
-import { sendTypedStart, startPrintOnSelected, startQueueOnSelected } from '../selected'
-import { typedStartsPrint } from '../typed'
+import { sendTypedStart, sendTypedStop, startPrintOnSelected, startQueueOnSelected } from '../selected'
+import { typedHasStop, typedIsOnlyStop, typedStartsPrint } from '../typed'
 import { interruptMark, noteHttpRequest, noteSocketRequest } from '../interrupt'
 import { sendStop } from '@/services/control/emergency-stop'
 import { WebSocketClient } from '@/plugins/socketClient'
@@ -190,7 +190,10 @@ describe('typed G-code that starts a print', () => {
     ['sdcard_print_file filename=a.gcode', true],
     ['M24', true],
     ['M23 a.gcode\nM24', true],
-    ['M23 a.gcode', false],
+    ['M23 a.gcode', true],
+    ['m  23 a.gcode', true],
+    ['M 24', true],
+    ['N5 M 24*3', true],
     ['M112', false],
     ['G28', false],
     ['; M24', false]
@@ -222,6 +225,57 @@ describe('typed G-code that starts a print', () => {
     answer('paused')
     await expect(sendTypedStart('M23 b.gcode\nM24', send, options(true))).resolves.toBe(false)
     expect(send).not.toHaveBeenCalled()
+  })
+})
+
+describe('M23 on its own', () => {
+  it.each([
+    ['paused', PAUSED_MESSAGE],
+    ['printing', RUNNING_MESSAGE],
+    ['something-new', CHECK_FAILED_MESSAGE]
+  ])('is not sent while the printer is %s', async (state, message) => {
+    answer(state)
+    const send = vi.fn()
+    const said = vi.spyOn(EventBus, '$emit')
+    await expect(sendTypedStart('M23 a.gcode', send, { printer, paused: () => state === 'paused' })).resolves.toBe(false)
+    expect(send).not.toHaveBeenCalled()
+    expect(said).toHaveBeenCalledWith(message, expect.anything())
+  })
+
+  it('is not sent when the printer cannot be read', async () => {
+    get().mockRejectedValue(new Error('Network Error'))
+    const send = vi.fn()
+    await expect(sendTypedStart('M23 a.gcode', send, { printer, paused: () => false })).resolves.toBe(false)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it.each(['standby', 'complete', 'cancelled', 'error'])('goes on a %s printer', async state => {
+    answer(state)
+    const send = vi.fn()
+    await expect(sendTypedStart('M23 a.gcode', send, { printer, paused: () => false })).resolves.toBe(true)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('typed G-code with an emergency stop in it', () => {
+  it.each([
+    'M112\nM24',
+    'SDCARD_PRINT_FILE FILENAME=a.gcode\nM112',
+    'G28\nm112\nM23 a.gcode',
+    'M112 ; stop\nM24',
+    'M 112\nM24'
+  ])('%j goes at once, whole, with no read of the printer', script => {
+    const read = answer('paused')
+    const send = vi.fn()
+    expect(typedHasStop(script)).toBe(true)
+    sendTypedStop(script, { canSend: true, send, store: {} as never, entry: vi.fn() })
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('does not take a comment for a stop', () => {
+    expect(typedHasStop('; M112\nM24')).toBe(false)
+    expect(typedIsOnlyStop('M112 ; stop')).toBe(true)
   })
 })
 
