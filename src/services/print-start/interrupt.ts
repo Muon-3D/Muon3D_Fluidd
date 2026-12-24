@@ -17,8 +17,8 @@ export const interruptMark = () => presses
 const METHODS = ['printer.emergency_stop', 'printer.print.cancel', 'printer.print.pause', 'server.job_queue.pause']
 const SCRIPT = /^\s*(N\s*\d+\s*)?(M\s*25|M\s*524|PAUSE|CANCEL_PRINT)\b/mi
 
-/** White space to either language: a person sees none of it. */
-const SPACES = new RegExp(`[\\s${PY_SPACE}]+`, 'g')
+/** White space to either language, and the characters with no width: a person sees none of it. */
+const UNSEEN = new RegExp(`[\\s${PY_SPACE}\\u200b\\u200c\\u200d\\u2060\\ufeff]+`, 'g')
 
 /**
  * A line a person would take for the emergency stop, however it is spaced,
@@ -26,7 +26,7 @@ const SPACES = new RegExp(`[\\s${PY_SPACE}]+`, 'g')
  * it is a stop.
  */
 export function isStopLine (line: string): boolean {
-  const word = line.split(';', 1)[0].toUpperCase().replace(SPACES, '').replace(/^[^A-Z]+/, '').replace(/^N[^A-Z]*/, '')
+  const word = line.split(';', 1)[0].toUpperCase().replace(UNSEEN, '').replace(/^[^A-Z]+/, '').replace(/^N[^A-Z]*/, '')
   return /^M0*112(?!\d)/.test(word)
 }
 

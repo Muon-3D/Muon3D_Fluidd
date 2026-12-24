@@ -33,7 +33,17 @@ const TABLE: Array<[line: string, command: string, decision: 'stop' | 'look' | '
   ['\ufeffSDCARD_PRINT_FILE FILENAME=x', '\ufeffSDCARD_PRINT_FILE', 'none'],
   ['\xa0SDCARD_RESET_FILE', 'SDCARD_RESET_FILE', 'none'],
   ['\x1cM 112', 'M 112', 'look'],
-  ['M\x1c112', 'M\x1c112', 'look']
+  ['M\x1c112', 'M\x1c112', 'look'],
+  // With a character of no width: not M112 to the printer, M112 to a person.
+  ['\u200cM112', '\u200cM112', 'look'],
+  ['\u200dM112', '\u200dM112', 'look'],
+  ['\u2060M112', '\u2060M112', 'look'],
+  ['M\u200b112', 'M\u200b112', 'look'],
+  ['M\ufeff112', 'M\ufeff112', 'look'],
+  ['M1\u200c12', 'M1\u200c12', 'look'],
+  ['M11\u200d2', 'M11\u200d2', 'look'],
+  ['M\u2060112', 'M\u2060112', 'look'],
+  ['M112\u200b', 'M112\u200b', 'look']
 ]
 
 describe('a line trimmed as Klipper trims it', () => {

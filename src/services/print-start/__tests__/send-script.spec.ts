@@ -2,8 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { httpClientActions } from '@/api/httpClientActions'
 import { SocketActions } from '@/api/socketActions'
 import ActionCommandPromptDialog from '@/components/common/ActionCommandPromptDialog.vue'
+import ControlMove from '@/components/control/ControlMove.vue'
+import { EventBus } from '@/eventBus'
 import StateMixin from '@/mixins/state'
 import TypedCommandsMixin from '@/mixins/typed-commands'
+import { START_PENDING_MESSAGE } from '../selected'
 import { sendScript } from '../send-script'
 import { fresh } from './fresh'
 
@@ -29,12 +32,17 @@ function screen (more: Record<string, unknown> = {}) {
 }
 
 /** A prompt's button: its words come from the printer. */
-const press = (command: string) => (ActionCommandPromptDialog as any).options.methods.handleClick.call(screen(), { text: 'Go', command })
+const press = (command: string, state = 'ready') => {
+  const vm = screen()
+  vm.$store.getters['printer/getPrinterState'] = state
+  return (ActionCommandPromptDialog as any).options.methods.handleClick.call(vm, { text: 'Go', command })
+}
 
 /** A macro button and a quick command both end in sendTypedGcode (macro-run, ControlQuickCommands). */
-function typed (command: string) {
-  const vm = screen({ commandControlAvailable: true, klippyConnected: true, klippyReady: true, klippyHalted: false, printerPaused: false, commandTarget: 'hazel', commandRefusal: '' })
+function typed (command: string, state = 'ready') {
+  const vm = screen({ commandControlAvailable: true, klippyConnected: true, klippyReady: true, klippyHalted: false, printerPaused: state === 'Paused', commandTarget: 'hazel', commandRefusal: '' })
   vm.$store.state.printer = { printer: { configfile: { settings: {} } } }
+  vm.$store.getters['printer/getPrinterState'] = state
   return (TypedCommandsMixin as any).options.methods.sendTypedGcode.call(vm, command) as Promise<boolean>
 }
 
@@ -76,6 +84,14 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
     expect(script).not.toHaveBeenCalled()
   })
 
+  it('sends M24 on a paused print at once: that is a resume', () => {
+    const read = vi.spyOn(httpClientActions, 'get')
+    send('M24', 'Paused')
+    expect(script).toHaveBeenCalledTimes(1)
+    expect(script.mock.calls[0][0]).toBe('M24')
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it('sends a start whole to an idle printer', async () => {
     idle()
     send('SDCARD_PRINT_FILE FILENAME=a.gcode\nM117 go')
@@ -86,6 +102,34 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
 })
 
 describe('sendScript', () => {
+  it('presses the stop first when the script\'s first line errors and the M112 is never reached', async () => {
+    script.mockResolvedValueOnce(undefined)
+    await sendScript({ store: store() }, 'NOT_A_COMMAND\nM112').answer
+    expect(stop).toHaveBeenCalledTimes(1)
+    stopFirst()
+  })
+
+  it('says a second start press is already on its way, and sends one start', async () => {
+    let reply: (value: unknown) => void = () => {}
+    vi.spyOn(httpClientActions, 'get').mockReturnValue(new Promise(resolve => { reply = resolve }) as never)
+    const say = vi.spyOn(EventBus, '$emit')
+    const first = sendScript({ store: store() }, 'M24').sent
+    const second = sendScript({ store: store() }, 'M24').sent
+    await expect(second).resolves.toBe(false)
+    expect(say).toHaveBeenCalledWith(START_PENDING_MESSAGE, expect.anything())
+    reply(fresh())
+    await expect(first).resolves.toBe(true)
+    expect(script).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the jog stream in the same tick', () => {
+    const read = vi.spyOn(httpClientActions, 'get')
+    const vm: any = { $store: store(), jogPrinter: 'hazel', panelTarget: 'hazel', addConsoleEntry: vi.fn() }
+    for (const line of ['MUON_JOG X=1 F=3000', 'MUON_JOG STOP=1']) (ControlMove as any).options.methods.sendJog.call(vm, line)
+    expect(script.mock.calls).toEqual([['MUON_JOG X=1 F=3000'], ['MUON_JOG STOP=1']])
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it('passes on what it was given, and echoes what left', () => {
     const echo = vi.fn()
     sendScript({ store: store(), echo }, 'G28', 'home', true)

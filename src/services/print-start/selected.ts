@@ -13,6 +13,11 @@ export interface SelectedStartOptions {
   still?: () => boolean;
 }
 
+export const START_PENDING_MESSAGE = 'A start is already on its way.'
+
+/** A second press while the first is still being asked: nothing more is sent, and it says why. */
+const sayStartPending = () => { EventBus.$emit(START_PENDING_MESSAGE, { type: 'warning', timeout: 5000 }) }
+
 /** Makes the start call if the printer allows it, else says why. True when the call was made. */
 async function startSelected (send: () => unknown, options: SelectedStartOptions, running?: string): Promise<boolean> {
   const key = options.printer()
@@ -23,6 +28,7 @@ async function startSelected (send: () => unknown, options: SelectedStartOptions
     start: send
   })
   if (outcome.kind === 'held') EventBus.$emit(outcome.message, { type: 'error', timeout: 5000 })
+  if (outcome.kind === 'pending') sayStartPending()
   if (outcome.kind !== 'sent') return false
   // The printer's answer is not waited for: a refusal is shown by the connection itself.
   outcome.done.catch(() => {})
@@ -69,6 +75,7 @@ export async function sendTypedStart (script: string, send: () => unknown, optio
     outcome.done.catch(() => {})
     return true
   }
+  if (outcome.kind === 'pending') sayStartPending()
   if (outcome.kind !== 'held') return false
   // The printer says paused where the screen did not yet: the same resume.
   if (resume && outcome.why === 'paused' && same()) {

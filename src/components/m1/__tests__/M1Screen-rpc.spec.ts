@@ -1,5 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import M1Screen from '../M1Screen.vue'
+import { sendStop } from '@/services/control/emergency-stop'
+
+const bridge = vi.hoisted(() => ({ host: null as any }))
+vi.mock('@/services/panel-embed/bridge', () => ({
+  PanelBridge: class { constructor (_frame: unknown, host: unknown) { bridge.host = host } }
+}))
+vi.mock('@/services/control/emergency-stop', async original => ({
+  ...(await original() as object), openPrinter: vi.fn(() => null), sendStop: vi.fn(async () => 'stopped')
+}))
 
 /** The gate a print call from the framed screen passes before Control sends it. */
 type Ctx = {
@@ -114,5 +123,40 @@ describe('tuning verbs from the printer screen', () => {
     for (const v of [{ verb: 'speed', percent: 100 }, { verb: 'flow', percent: 100 }, { verb: 'zadjust', by: 0.05 }, { verb: 'motors_off' }]) {
       expect(run(v, { controlReady: false })).toEqual({ why: 'locked', calls: [] })
     }
+  })
+})
+
+describe('a G-code script with an M112 from the printer screen', () => {
+  /** The bridge's host, on a Control that is locked and busy. */
+  function screen () {
+    const emit = vi.fn()
+    const say = vi.fn()
+    ;(M1Screen as unknown as { options: { methods: { connect: () => void } } }).options.methods.connect.call({
+      $refs: { frame: {} }, $store: { state: { socket: { connectionId: 1 } } }, $socket: { emit }, rpcRefusal: () => 'Not while the printer is busy.', say
+    })
+    return { emit, say }
+  }
+
+  it.each(['M112', 'm112', 'N10 M112', 'SET_LED LED=a\nM112'])('presses the real stop for %j, locked or busy, and passes no script on', async script => {
+    vi.mocked(sendStop).mockClear()
+    const { emit, say } = screen()
+    await expect(bridge.host.rpc('printer.gcode.script', { script })).resolves.toEqual({ result: 'ok' })
+    expect(sendStop).toHaveBeenCalledTimes(1)
+    expect(emit).not.toHaveBeenCalled()
+    expect(say).not.toHaveBeenCalled()
+  })
+
+  it('answers as the stop button does when the stop is not confirmed', async () => {
+    vi.mocked(sendStop).mockResolvedValueOnce('failed')
+    screen()
+    await expect(bridge.host.rpc('printer.gcode.script', { script: 'M112' })).rejects.toThrow('The stop is not confirmed.')
+  })
+
+  it('still refuses a start word', async () => {
+    vi.mocked(sendStop).mockClear()
+    const { emit } = screen()
+    await expect(bridge.host.rpc('printer.gcode.script', { script: 'M24' })).rejects.toThrow()
+    expect(sendStop).not.toHaveBeenCalled()
+    expect(emit).not.toHaveBeenCalled()
   })
 })

@@ -106,6 +106,7 @@ import { printerTransportBinding } from '@/services/managed-session/httpTranspor
 import { NOTIFY_ACTIONS, PANEL_NAVIGATE_PATH, PANEL_STATE_PATH, gcodeRefusal, refusalNote } from '@/services/panel-embed/allow'
 import { KnobWheel } from '@/services/m1-3d/knob'
 import { openPrinter, sendStop, stopState } from '@/services/control/emergency-stop'
+import { typedHasStop } from '@/services/print-start/typed'
 
 /** The zoom in from the model's screen, and back out to it, ms. */
 const FLY_MS = 380
@@ -305,9 +306,11 @@ export default class M1Screen extends Mixins(ControlMixin) {
     this.handshakeConnectionId = (this.$store.state.socket.connectionId as number | null) ?? null
     bridges.set(this, new PanelBridge(frame, {
       rpc: async (method, params) => {
-        const why = this.rpcRefusal(method, params)
+        // A script with an M112 in it is the emergency stop: pressed as the button is, never refused, and not passed on.
+        const stops = method === 'printer.emergency_stop' || (method === 'printer.gcode.script' && typedHasStop(String(params?.script ?? '')))
+        const why = stops ? '' : this.rpcRefusal(method, params)
         if (why) { this.say(why); throw new Error(why) }
-        if (method === 'printer.emergency_stop') {
+        if (stops) {
           if (await sendStop(openPrinter(this.$store)) !== 'stopped') throw new Error(stopState.why === 'unreachable' ? 'The stop did not reach the printer.' : 'The stop is not confirmed.')
           return { result: 'ok' }
         }

@@ -5,25 +5,102 @@ import { gcodeRefusal } from '@/services/panel-embed/allow'
 
 /**
  * A G-code script leaves through `sendScript` (services/print-start/send-script),
- * which holds the stop and start rules (KAN-13311). This goes red when another
- * line of code names the script call or its socket method: send it through
- * `sendScript` (or StateMixin's sendGcode, which does), not around it.
+ * which holds the stop and start rules (KAN-13311). This goes red when a line of
+ * code names the script call or its socket method, emits on the socket with a
+ * method that is not written out, or reaches SocketActions by a computed name:
+ * send it through `sendScript` (or StateMixin's sendGcode, which does). The
+ * excepted lines are kept word for word, so changing one is looked at again.
  */
-const EXCEPTIONS: Record<string, [lines: number, reason: string]> = {
-  'api/socketActions.ts': [2, 'the socket call itself'],
-  'services/print-start/send-script.ts': [2, 'the one sender'],
-  'components/ui/MachineFaultBar.vue': [1, 'sends the fixed Z_POWER_RESET and nothing else'],
-  'services/control/lights-store.ts': [1, 'LED_MODE lines built by Control from numbers and its own effect names'],
-  'components/m1/M1Screen.vue': [1, 'the framed screen: its allowlist refuses every stop and start word (checked below)'],
-  'services/control/lights.ts': [1, 'describes the request as text, sends nothing'],
-  'services/panel-embed/allow.ts': [1, 'the list of methods the screen may ask for, sends nothing'],
-  'services/print-start/interrupt.ts': [1, 'reads the method name of a request, sends nothing'],
-  'store/socket/actions.ts': [3, 'reads the answers, sends nothing']
+const EXCEPTIONS: Record<string, { reason: string, lines: string[] }> = {
+  'api/httpClientActions.ts': {
+    reason: 'HTTP-shaped calls over the socket: its callers name the method, none a script',
+    lines: [
+      'const result = await Vue.$socket?.emit(method, { params, onError: error => { refused = error } })'
+    ]
+  },
+  'api/socketActions.ts': {
+    reason: 'the socket calls themselves',
+    lines: [
+      'return Vue.$socket.emit(method, options)',
+      'async printerGcodeScript (gcode: string, wait?: string, handMove = false) {',
+      '\'printer.gcode.script\', {'
+    ]
+  },
+  'components/m1/M1Screen.vue': {
+    reason: 'the framed screen: an M112 becomes the real stop and its allowlist refuses every start word (checked below and in M1Screen-rpc)',
+    lines: [
+      'const stops = method === \'printer.emergency_stop\' || (method === \'printer.gcode.script\' && typedHasStop(String(params?.script ?? \'\')))',
+      'const send = () => this.$socket.emit(method, { params, onError: error => { if (error.code === 409) sentence = error.message ?? \'\' } })',
+      'case \'printer.gcode.script\':'
+    ]
+  },
+  'components/ui/MachineFaultBar.vue': {
+    reason: 'sends the fixed Z_POWER_RESET and nothing else',
+    lines: [
+      'const answer = await this.$socket.emit(\'printer.gcode.script\', {'
+    ]
+  },
+  'services/control/lights-store.ts': {
+    reason: 'LED_MODE lines built by Control from numbers and its own effect names',
+    lines: [
+      'const answer = await SocketActions.printerGcodeScript(script)'
+    ]
+  },
+  'services/control/lights.ts': {
+    reason: 'describes the request as text, sends nothing',
+    lines: [
+      'return `POST ${base}/printer/gcode/script'
+    ]
+  },
+  'services/panel-embed/allow.ts': {
+    reason: 'the list of methods the screen may ask for, sends nothing',
+    lines: [
+      '\'printer.gcode.script\','
+    ]
+  },
+  'services/print-start/interrupt.ts': {
+    reason: 'reads the method name of a request, sends nothing',
+    lines: [
+      'const script = method === \'printer.gcode.script\' ? (params as { script?: unknown } | undefined)?.script : undefined'
+    ]
+  },
+  'services/print-start/send-script.ts': {
+    reason: 'the one sender',
+    lines: [
+      'export function sendScript (how: ScriptHow, ...args: Parameters<typeof SocketActions.printerGcodeScript>): ScriptSent {',
+      'answer = SocketActions.printerGcodeScript(...args)'
+    ]
+  },
+  'store/socket/actions.ts': {
+    reason: 'reads the answers, sends nothing',
+    lines: [
+      'if (method === \'printer.gcode.script\' && String(payload.__request__?.params?.script ?? \'\').startsWith(\'LED_MODE\')) return',
+      'if (method === \'printer.gcode.script\' && (String(payload.__request__?.params?.script ?? \'\').includes(\'VARIABLE=muon_material_colour\') || String(payload.__request__?.params?.script ?? \'\').startsWith(\'MUON_SET_FILAMENT\'))) {',
+      'if (method === \'printer.gcode.script\' && payload.code >= 400 && payload.code < 500 && payload.__request__?.handMove === true) {'
+    ]
+  }
 }
 
-const SRC = resolve(__dirname, '..')
-const NAMES = /printerGcodeScript|['"`]printer\.gcode\.script['"`]|gcode\/script/
+const PATTERNS = [
+  /printerGcodeScript|['"`]printer\.gcode\.script['"`]|gcode\/script/g,
+  /\$socket\??\.emit\b(?!\??\.?\(\s*['"])/g,
+  /\$socket\??\.?\[/g,
+  /SocketActions\s*(\?\.)?\[/g,
+  /=\s*SocketActions\b(?!\s*\.)/g
+]
 const COMMENT = /^\s*(\/\/|\/\*|\*)/
+const SRC = resolve(__dirname, '..')
+
+/** The lines of code, trimmed, that the rules above look at. */
+function flagged (source: string): string[] {
+  const lines = source.split('\n')
+  const code = lines.map(line => COMMENT.test(line) ? '' : line).join('\n')
+  const hits = new Set<number>()
+  for (const pattern of PATTERNS) {
+    for (const match of code.matchAll(pattern)) hits.add(code.slice(0, match.index).split('\n').length - 1)
+  }
+  return [...hits].sort((a, b) => a - b).map(i => lines[i].trim())
+}
 
 function files (dir: string): string[] {
   return readdirSync(dir).flatMap(name => {
@@ -34,16 +111,41 @@ function files (dir: string): string[] {
 }
 
 describe('who sends G-code scripts', () => {
-  it('is the one sender and the named exceptions, no one else', () => {
-    const found: Record<string, number> = {}
+  it('is the one sender and the excepted lines, no one else', () => {
+    const found: Record<string, string[]> = {}
     for (const path of files(SRC)) {
-      const lines = readFileSync(path, 'utf8').split('\n').filter(line => !COMMENT.test(line) && NAMES.test(line)).length
-      if (lines) found[path.slice(SRC.length + 1).replace(/\\/g, '/')] = lines
+      const lines = flagged(readFileSync(path, 'utf8'))
+      if (lines.length) found[path.slice(SRC.length + 1).replace(/\\/g, '/')] = lines
     }
-    expect(found).toEqual(Object.fromEntries(Object.entries(EXCEPTIONS).map(([path, [lines]]) => [path, lines])))
+    expect(found).toEqual(Object.fromEntries(Object.entries(EXCEPTIONS).map(([path, { lines }]) => [path, lines])))
   })
 
-  it.each(['M112', 'M 112', 'M112.5', 'M24', 'N1.5 M24', 'M23 a.gcode', 'SDCARD_PRINT_FILE FILENAME=a.gcode', 'SET_LED LED=a\nM112'])('the framed screen may not send %j', script => {
+  it.each([
+    'SocketActions.printerGcodeScript(line)',
+    'this.$socket.emit(\'printer.gcode.script\', { params })',
+    'this.$socket.emit(method, { params })',
+    'Vue.$socket?.emit(\n  name, { params })',
+    'const emit = this.$socket.emit',
+    'this.$socket[\'emit\'](\'x\')',
+    'this.$socket.emit(`printer.${verb}`)',
+    'SocketActions[\'printer\' + \'GcodeScript\'](line)',
+    'SocketActions?.[name](line)',
+    'const actions = SocketActions'
+  ])('sees %j planted in a file', planted => {
+    expect(flagged(`const a = 1\n${planted}\nconst b = 2`)).toHaveLength(1)
+  })
+
+  it('sees an excepted line that was changed', () => {
+    const [line] = EXCEPTIONS['components/ui/MachineFaultBar.vue'].lines
+    expect(flagged(line)).toEqual([line])
+    expect(flagged(line.replace('\'printer.gcode.script\'', 'method'))).not.toEqual([line])
+  })
+
+  it('takes a written-out socket method for what it is', () => {
+    expect(flagged('this.$socket.emit(\'server.info\', {})\nSocketActions.printerQueryEndstops()')).toEqual([])
+  })
+
+  it.each(['M 112', 'M112.5', 'M24', 'N1.5 M24', 'M23 a.gcode', 'SDCARD_PRINT_FILE FILENAME=a.gcode', 'SET_LED LED=a\nM24'])('the framed screen may not send %j', script => {
     expect(gcodeRefusal(script)).not.toBe('')
   })
 })
