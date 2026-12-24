@@ -81,6 +81,8 @@ test('with only the name alike the page asks, and Yes makes it one row', async (
 
 // KAN-13412: set up again since it was saved. The old key answers nowhere, and the printer nearby has its name and serial.
 const OLD_MAPLE = 'c3c3c3c3'.repeat(8)
+// Without the printer that serves the page, which is saved here as well.
+const mapleKeys = async (page: Page) => (await savedKeys(page)).filter(key => key === MAPLE || key === OLD_MAPLE)
 for (const [answer, rows] of [['yes', 1], ['no', 2]] as const) {
   test(`a printer with a new key is one card that asks: ${answer} makes it ${rows}, after a reload too`, async ({ page }) => {
     test.slow()
@@ -99,7 +101,7 @@ for (const [answer, rows] of [['yes', 1], ['no', 2]] as const) {
     await expect(page.getByTestId('new-key-question')).toBeVisible({ timeout: 60_000 })
     await expect(page.getByTestId('new-key-question')).toContainText('Maple · E5CA yourself?')
     await expect(tiles(page, 'Maple')).toHaveCount(1)
-    expect(await savedKeys(page)).toEqual([OLD_MAPLE])
+    expect(await mapleKeys(page)).toEqual([OLD_MAPLE])
     // A press just as the question comes up is no answer.
     await page.waitForTimeout(700)
     await page.getByTestId(`new-key-${answer}`).click()
@@ -108,7 +110,7 @@ for (const [answer, rows] of [['yes', 1], ['no', 2]] as const) {
     await page.reload()
     await ready(page)
     await expect(tiles(page, 'Maple')).toHaveCount(rows)
-    expect(await savedKeys(page)).toEqual(answer === 'yes' ? [MAPLE] : [OLD_MAPLE])
+    expect(await mapleKeys(page)).toEqual(answer === 'yes' ? [MAPLE] : [OLD_MAPLE])
     await expect(page.getByTestId('new-key-question')).toHaveCount(0)
   })
 }
