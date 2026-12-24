@@ -85,6 +85,16 @@ describe('KAN-12607 what became of the stop', () => {
     expect(w.find('[data-tid="stop-try-again"]').exists()).toBe(false)
   })
 
+  it.each([
+    ['Hazel', 'Hazel: not confirmed yet. Still trying.'],
+    ['the printer', 'Not confirmed yet. Still trying.']
+  ])('from 2 s, while the press lasts, a stop not confirmed yet says so once: %s', (printerName, words) => {
+    const text = show({ phase: 'failed', why: 'unconfirmed', printerName, trying: true }).get(NOTICE).text()
+    expect(text.split(words)).toHaveLength(2)
+    expect(text).toContain("Stop it on the printer's screen, or unplug it.")
+    expect(text).toContain('Try again')
+  })
+
   it('never says a stop will not be sent while it still may be', () => {
     const text = show({ phase: 'failed', why: 'unreachable', trying: true }).get(NOTICE).text()
     expect(text).toContain('Still trying')

@@ -49,7 +49,7 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { dismissStop, stopState, tryStopAgain } from '@/services/control/emergency-stop'
-import { agreedWords } from './stop-words'
+import { agreedWords, notConfirmedYet } from './stop-words'
 
 /** "Stopped" and "No printer is open" go by themselves; a failure stays until it is read. */
 const SHOWS_MS = 6000
@@ -105,7 +105,9 @@ export default class StopNotice extends Vue {
   /** Whether the failed press can still get there: never left to wonder about. */
   get after (): string {
     if (!this.failed) return ''
-    return this.state.trying ? 'Still trying for a few seconds.' : 'Control has given up on this stop. It will not be sent later.'
+    if (!this.state.trying) return 'Control has given up on this stop. It will not be sent later.'
+    // Already said in the headline where that is all there is to say.
+    return this.state.why === 'unconfirmed' ? '' : notConfirmedYet(this.state.printerName)
   }
 
   @Watch('state.phase', { immediate: true })
