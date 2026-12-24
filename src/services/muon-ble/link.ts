@@ -107,6 +107,8 @@ export interface BleLinkHandle {
   lastTrafficAt (): number;
   /** When the printer last sent a segment (ms since the epoch; 0 for never): writes alone do not show a live path. */
   lastHeardAt? (): number;
+  /** How many bytes the radio has taken from this page since the link came up. */
+  bytesOut? (): number;
 }
 
 export interface OpenLinkOptions {
@@ -264,6 +266,7 @@ async function openLinkOnce (
   const drained = new Promise<void>(resolve => { resolveDrained = resolve })
 
   let lastTraffic = 0
+  let out = 0
   let lastHeard = 0
   const onNotification = (event: Event) => {
     if (!radioUp) return
@@ -315,7 +318,8 @@ async function openLinkOnce (
     closed,
     isOpen: () => radioUp,
     lastTrafficAt: () => lastTraffic,
-    lastHeardAt: () => lastHeard
+    lastHeardAt: () => lastHeard,
+    bytesOut: () => out
   }
 
   // Each try looks everything up again on its own connection; a drop during it fails only that try (onGone is not armed yet).
@@ -398,6 +402,7 @@ async function openLinkOnce (
         try {
           await write(rx, segment, withResponse)
           lastTraffic = Date.now()
+          out += segment.length
           failures = 0
         } catch (error) {
           // Never re-send: a failed write may still have arrived. QUIC recovers.
@@ -666,6 +671,12 @@ export function bluetoothDroppedAt (printerId: string): number {
 /** Every printer whose chosen Bluetooth route has dropped: the sheet outlives the open printer. */
 export function droppedBluetoothPrinters (): string[] {
   return Object.keys(routeState.dropped)
+}
+
+/** The bytes the radio has taken for `printerId` on the link that is up, or null with none. */
+export function bluetoothBytesOut (printerId: string): number | null {
+  const link = routes.get(printerId.toLowerCase())?.link
+  return link?.isOpen() ? link.bytesOut?.() ?? null : null
 }
 
 /** The device the person chose for `printerId`, or null. */

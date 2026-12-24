@@ -15,10 +15,10 @@ import type {
   PrinterSocket
 } from '@/services/managed-transport'
 import { NO_RELAY } from './relay'
-import { bluetoothHungUp, printerNotReady, backgroundBluetoothFor, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, reconnectBluetooth, releaseBluetoothLink, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
+import { bluetoothHungUp, printerNotReady, backgroundBluetoothFor, bluetoothBytesOut, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, reconnectBluetooth, releaseBluetoothLink, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
 import { takeSecondTry } from '@/services/muon-ble/second-try'
 import { bluetoothMessage, bluetoothStep, bluetoothTimed, bluetoothWeight, errorWords } from '@/services/muon-ble/trace'
-import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFileSize, isLongBluetoothUpload, watchBluetoothUpload } from '@/services/muon-ble/upload'
+import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFileSize, followRadio, isLongBluetoothUpload, watchBluetoothUpload } from '@/services/muon-ble/upload'
 import { EventBus } from '@/eventBus'
 import { pairableRefusal, pinnedBluetoothError } from '@/services/muon-ble/refusal'
 import { requestRefused } from '@/services/managed-transport/refusal'
@@ -446,8 +446,17 @@ export class IrohPrinter implements ManagedIrohRelay {
     const send = (report?: UploadProgress) => this.printer.fetchWithProgress
       ? this.printer.fetchWithProgress(method, path, headers, body, report)
       : this.printer.fetch(method, path, headers, body)
+    // Over Bluetooth the radio says how far it is, not the connection that has taken the whole file at once.
+    const overRadio = async (report: UploadProgress) => {
+      const end = followRadio(body.length, () => bluetoothBytesOut(this.printer.printerId()), report)
+      try {
+        return await send(end ? undefined : report)
+      } finally {
+        end?.()
+      }
+    }
     const work = overBluetooth
-      ? watchBluetoothUpload(send, progress, () => { this.ended = true; this.printer.close() }, signal)
+      ? watchBluetoothUpload(overRadio, progress, () => { this.ended = true; this.printer.close() }, signal)
       : send(progress)
     const answer = await untilAborted(work, signal)
     if (this.carryingBluetooth()) bluetoothWeight('answered', `${method} ${path}`, answer.body.length)
