@@ -140,8 +140,7 @@ export default class TileActions extends Vue {
     this.pressed = rowMeaning(event.target)
   }
 
-  /** The open menu's box, read each time: a getter would be cached, and the menu draws its content only once it opens. */
-  menuContent (): HTMLElement | undefined {
+  get content (): HTMLElement | undefined {
     return (this.$refs.menu as Vue | undefined)?.$refs?.content as HTMLElement | undefined
   }
 
@@ -165,23 +164,17 @@ export default class TileActions extends Vue {
     this.pinnedAt = 0
     this.releasePage()
     if (!open || !this.entry) return
-    const drawn = this.menuContent()
-    if (drawn) unpinMenu(drawn)
+    if (this.content) unpinMenu(this.content)
     window.addEventListener('resize', this.onResize)
     // Vuetify places it over a few frames: held in the first one in which it is laid out.
-    const pinSoon = (frames: number) => requestAnimationFrame(() => {
-      const content = this.menuContent()
-      if (!this.open) return
-      if (!content) {
-        if (frames) pinSoon(frames - 1)
-        return
-      }
+    const hold = (frames: number) => requestAnimationFrame(() => {
+      if (!this.open || !this.content) return
       this.releasePage()
       this.release = holdPage()
-      if (pinMenu(content)) this.pinnedAt = window.innerWidth
-      else if (frames) pinSoon(frames - 1)
+      if (pinMenu(this.content)) this.pinnedAt = window.innerWidth
+      else if (frames) hold(frames - 1)
     })
-    pinSoon(30)
+    hold(30)
   }
 
   onResize () {
