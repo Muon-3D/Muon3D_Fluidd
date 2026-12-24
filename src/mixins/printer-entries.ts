@@ -999,6 +999,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // A printer on another network has no muon3d.local to open from here.
       if (why !== 'elsewhere') choices.push({ id: 'muon-local', label: 'muon3d.local' })
     }
+    // As on the printer's page: the secure way that needs no network first, the one without encryption last (KAN-13413).
+    const rank = (id: string) => id === 'bluetooth' ? 0 : id === 'plain' ? 2 : 1
+    choices.sort((a, b) => rank(a.id) - rank(b.id))
     const detail = stuck ? undefined : why === 'rebinding' ? REBINDING_FIX : own?.detail
     this.routeProblem = { line, ...(detail ? { detail } : {}), choices }
     this.routeProblemEntry = e

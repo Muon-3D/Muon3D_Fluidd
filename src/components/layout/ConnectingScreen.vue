@@ -86,10 +86,17 @@
         </template>
       </ul>
 
+      <!-- The network has nothing to offer: the way that needs none comes first (KAN-13413). -->
+      <bluetooth-way
+        v-if="showHelp && wanted"
+        :want="wanted"
+        note="Secure, and needs no network."
+      />
+
       <div class="conn-screen__actions">
         <button
           type="button"
-          class="cbtn cbtn--primary"
+          :class="['cbtn', { 'cbtn--primary': !bluetoothFirst }]"
           data-tid="connection-try-again"
           @click="tryNow"
         >
@@ -118,6 +125,10 @@ import ReconnectMixin from '@/mixins/reconnect'
 import { retryIn } from '@/services/connection/view'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { activeSlug, printerPagesState } from '@/services/printer-pages'
+import { cloudState } from '@/services/muon-cloud/state'
+import { bluetoothWhy } from '@/services/muon-ble/unavailable'
+import type { WantedPrinter } from '@/services/muon-cloud/bluetooth-way'
+import BluetoothWay from '@/components/muon-cloud/BluetoothWay.vue'
 
 /** After this long connecting, the screen says what to check. */
 const HELP_AFTER_MS = 8000
@@ -128,7 +139,7 @@ const HELP_AFTER_MS = 8000
  * After the first connection a drop keeps the page instead
  * (ConnectionBanner).
  */
-@Component({ components: { PrinterAccessRequest, NearbyStop } })
+@Component({ components: { BluetoothWay, PrinterAccessRequest, NearbyStop } })
 export default class ConnectingScreen extends Mixins(ReconnectMixin) {
   @Prop({ type: String, required: true })
   readonly state!: 'connecting' | 'unreachable'
@@ -152,6 +163,16 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
     if (id && this.$httpClient?.defaults.baseURL === refusal.apiUrl && !printerTransportBinding.remote) noteSeen(id, refusal.apiUrl)
     // The bar's stop is for the same printer: it is told who that is (KAN-13215).
     this.$set(refusal, 'reportedId', id)
+  }
+
+  /** The printer this screen can't reach, for the browser's Bluetooth list. */
+  get wanted (): WantedPrinter | null {
+    const id = cloudState.activePrinterId ?? this.activeInstance?.endpointId
+    return id ? { id, name: this.printerName } : null
+  }
+
+  get bluetoothFirst (): boolean {
+    return this.showHelp && !!this.wanted && !bluetoothWhy()
   }
 
   get showHelp (): boolean {
