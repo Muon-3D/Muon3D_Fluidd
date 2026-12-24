@@ -372,6 +372,22 @@ describe('pressing again', () => {
     await expect(again).resolves.toBe('stopped')
     expect(way).toHaveBeenCalled()
   })
+
+  it('with such an id the notice is kept up to its last words, whichever they are', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    open = null
+    drop()
+    sendStop({ id: 5 as unknown as string, apiUrl: HAZEL, name: 'Hazel', store: store() })
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS - FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable', trying: false })
+    way.mockResolvedValue('stopped')
+    await expect(tryStopAgain()).resolves.toBe('stopped')
+    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'Hazel' })
+    expect(logged).not.toHaveBeenCalled()
+    logged.mockRestore()
+  })
 })
 
 describe('the three sentences of a failed stop', () => {

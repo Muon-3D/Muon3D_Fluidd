@@ -6,10 +6,13 @@ const restarted = new Map<string, number>()
 /** The printers whose Klipper was last seen not to run, and since when at the latest that was so. */
 const down = new Map<string, number>()
 
+/** From damaged saved data an id may be a number: that must not cost a stop. */
+const text = (id: unknown) => String(id).toLowerCase()
+
 /** Klipper on this printer has come back, at `at` at the earliest. */
 export function noteRestarted (id: string | null | undefined, at = Date.now()) {
   if (!id) return
-  restarted.set(id.toLowerCase(), Math.max(at, restarted.get(id.toLowerCase()) ?? 0))
+  restarted.set(text(id), Math.max(at, restarted.get(text(id)) ?? 0))
 }
 
 /**
@@ -25,7 +28,7 @@ const DOWN = ['klipper shutdown', 'klipper error']
  */
 export function noteReading (id: string | null | undefined, state: string | null | undefined, asked: number) {
   if (!id || !state) return
-  const key = id.toLowerCase()
+  const key = text(id)
   if (state.startsWith('klipper ')) {
     if (DOWN.includes(state)) down.set(key, asked)
     return
@@ -35,7 +38,7 @@ export function noteReading (id: string | null | undefined, state: string | null
   if (since !== undefined) noteRestarted(key, since)
 }
 
-export const restartedSince = (id: string, time: number) => (restarted.get(id.toLowerCase()) ?? 0) > time
+export const restartedSince = (id: string, time: number) => (restarted.get(text(id)) ?? 0) > time
 
 export function forgetRestarts () {
   restarted.clear()

@@ -1,5 +1,7 @@
 /** Which printer was last shown or named at each address (KAN-13215), for where a stop may still go. */
 
+import { idText } from '@/services/muon-cloud/ids'
+
 /** An address by the machine it names, however it is written: a full address, or a bare host. */
 const plain = (address: string) => {
   try {
@@ -30,7 +32,7 @@ export function noteSeen (id: string | null | undefined, address: string) {
   if (!id || !address) return
   const turn = ++turns
   for (const spelt of spellings(address)) {
-    last.set(spelt, { id: id.toLowerCase(), turn })
+    last.set(spelt, { id: idText(id), turn })
   }
 }
 
@@ -49,7 +51,7 @@ export function knownThere (address: string): string | null {
   return noted.sort((a, b) => b.turn - a.turn)[0]?.id ?? null
 }
 
-export const seenThere = (id: string, address: string): boolean => !!id && knownThere(address) === id.toLowerCase()
+export const seenThere = (id: string, address: string): boolean => !!id && knownThere(address) === idText(id)
 
 /** Counts the networks this page has been on: what was learned on one says nothing on the next. */
 let network = 0

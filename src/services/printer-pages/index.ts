@@ -147,7 +147,7 @@ function ownsAddress (instance: InstanceConfig): boolean {
 const openAmong = (here: InstanceConfig[]): InstanceConfig | undefined => here.find(i => i.active) ?? here[0]
 
 function savedInstances (): InstanceConfig[] {
-  return (store.state.config.instances as InstanceConfig[]).filter(i => !isTransportApiUrl(i.apiUrl))
+  return (store.state.config.instances as InstanceConfig[]).filter(i => !!i && !isTransportApiUrl(i.apiUrl))
 }
 
 /** Every printer this browser knows: saved ones, then account ones. */

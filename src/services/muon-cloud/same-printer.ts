@@ -23,6 +23,7 @@
  */
 import type { InstanceConfig } from '@/store/config/types'
 import { compareNames, isNetworkName, printerWords, type NameVerdict } from './printer-names'
+import { idText, idTexts } from './ids'
 import { provesItself } from './ways-in'
 
 /** A printer whose key is known, from every list that names it. */
@@ -98,14 +99,14 @@ export function differentPrinters (a: InstanceConfig, b: InstanceConfig): boolea
   return apart(compareNames(savedNames(a), savedNames(b)))
 }
 
-const deniedOf = (s: InstanceConfig): string[] => (s.notSame ?? []).map(id => id.toLowerCase())
+const deniedOf = (s: InstanceConfig): string[] => idTexts(s.notSame)
 
 /** Whether `names` carry another serial than the entry was saved with: two printers. */
 const otherSerial = (s: InstanceConfig, names: ReadonlyArray<string | null | undefined>) => compareNames(savedNames(s), names) === 'other'
 
 /** Whether the entry `s`, without a key, may still be the printer `id` that goes by `names`: neither the person nor a serial says no. */
 export function mayBe (s: InstanceConfig, id: string, names: ReadonlyArray<string | null | undefined>): boolean {
-  return !deniedOf(s).includes(id.toLowerCase()) && !otherSerial(s, names)
+  return !deniedOf(s).includes(idText(id)) && !otherSerial(s, names)
 }
 
 /**
@@ -113,7 +114,7 @@ export function mayBe (s: InstanceConfig, id: string, names: ReadonlyArray<strin
  * goes that way as well as to its address, never instead, and it never says the entry's own printer has stopped.
  */
 export function stopIdOf (s: InstanceConfig | null | undefined): string | null {
-  const id = !s?.endpointId && s?.stopId?.toLowerCase()
+  const id = !s?.endpointId && typeof s?.stopId === 'string' && s.stopId.toLowerCase()
   return id && !deniedOf(s!).includes(id) ? id : null
 }
 
@@ -124,7 +125,7 @@ export function stopIdOf (s: InstanceConfig | null | undefined): string | null {
 export function entryIn (list: InstanceConfig[], s: InstanceConfig): number {
   const at = list.indexOf(s)
   if (at >= 0) return at
-  const key = (i: InstanceConfig) => (i.endpointId ?? '').toLowerCase()
+  const key = (i: InstanceConfig) => idText(i.endpointId)
   const here = list.filter(i => i.apiUrl === s.apiUrl && key(i) === key(s))
   const marked = here.filter(i => !!s.stopMark && i.stopMark === s.stopMark)
   const named = here.filter(i => i.name === s.name && i.ownName === s.ownName)
@@ -152,8 +153,8 @@ const fitsToo = (by: NameVerdict, other: NameVerdict) => (by === 'alike' ? MATCH
 export function isTheOneSaved (s: InstanceConfig, id: string, names: ReadonlyArray<string | null | undefined>, known: Array<{ id: string, names: string[] }>): boolean {
   const denied = deniedOf(s)
   const by = compareNames(savedNames(s), names)
-  return !denied.includes(id.toLowerCase()) && MATCHES.includes(by) &&
-    !known.some(k => k.id.toLowerCase() !== id.toLowerCase() && !denied.includes(k.id.toLowerCase()) && fitsToo(by, compareNames(savedNames(s), k.names)))
+  return !denied.includes(idText(id)) && MATCHES.includes(by) &&
+    !known.some(k => idText(k.id) !== idText(id) && !denied.includes(idText(k.id)) && fitsToo(by, compareNames(savedNames(s), k.names)))
 }
 
 /** When an entry was saved before an open wrote its own time to it, so that a page still knows it for its own (printer-pages). */

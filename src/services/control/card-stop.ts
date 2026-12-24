@@ -7,6 +7,7 @@
  */
 import Vue from 'vue'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
+import { idText } from '@/services/muon-cloud/ids'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { plainUrl, provesItself } from '@/services/muon-cloud/ways-in'
 import { secureNameOf } from '@/services/secure-origin/hosted'
@@ -128,7 +129,7 @@ export function cardStopTarget (e: DirectoryEntry, name: string, store: Store): 
   // the very address that is open: never by name.
   const open = openPrinter(store)
   // Only one with an address: a printer kept for the stop after its open broke off has none, and the card may.
-  if (open?.apiUrl && (whose && open.id ? open.id.toLowerCase() === whose.toLowerCase() : !whose && e.active === 'local' && open.apiUrl === apiUrl)) return withAddress(ownOnly(open, e, own))
+  if (open?.apiUrl && (whose && open.id ? idText(open.id) === idText(whose) : !whose && e.active === 'local' && open.apiUrl === apiUrl)) return withAddress(ownOnly(open, e, own))
   // `moved`: a printer at a plain address must say it is this one before the stop goes there (KAN-9809). A secure
   // name, or the address that served this page, is its own proof.
   return withAddress({ id, apiUrl, name: stopName(name), store: null, ...namesFor(e, id, apiUrl, store), ...(id && apiUrl && !provesItself(apiUrl) ? { moved: true } : {}), ...own, ...(!id && e.notSame?.length ? { notSame: e.notSame } : {}) })
@@ -156,7 +157,7 @@ function namesFor (e: DirectoryEntry, id: string | null, apiUrl: string, store: 
 const presses: Record<string, number> = {}
 
 export function cardStopKey (e: DirectoryEntry): string {
-  return (idOf(e) ?? e.key).toLowerCase()
+  return idText(idOf(e) ?? e.key)
 }
 
 /** A press in a card's menu. The notice follows only the last press, so each card keeps its own outcome (`stopMarks`). */

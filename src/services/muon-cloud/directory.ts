@@ -17,6 +17,7 @@
 import type { InstanceConfig } from '@/store/config/types'
 import { Globals } from '@/globals'
 import { compareNames } from './printer-names'
+import { idText, idTexts } from './ids'
 import { foldOlder, keyOf, type NewKeyAnswer, type NewKeyQuestion } from './new-key'
 import { apart, byNetworkName, mayBe, ownNameOf, savedNames, stopIdOf, whichPrinter, type KeyedPrinter, type SamePrinterQuestion } from './same-printer'
 import { isPrinter, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -238,7 +239,7 @@ function lanForSaved (found: LanPrinter[], s: InstanceConfig): LanPrinter | unde
   // KAN-9809: an older entry (no EndpointId) whose name says it is not the printer now at its address: DHCP, or another
   // laptop's hotspot, handed the address to someone else. An address is not an identity.
   if (byHost && !s.endpointId) {
-    if (byHost.endpointId && s.notSame?.includes(byHost.endpointId.toLowerCase())) return undefined
+    if (byHost.endpointId && idTexts(s.notSame).includes(idText(byHost.endpointId))) return undefined
     if (apart(compareNames(savedNames(s), [byHost.name, byHost.mdnsHost]))) return undefined
   }
   return byHost
@@ -361,9 +362,9 @@ export function printerDirectory (input: DirectorySources): Directory {
   // KAN-9809: two printers saved at one address (two laptop hotspots) share an apiUrl: the live one is told apart by id.
   const liveId = src.local?.endpointId?.toLowerCase() ?? null
   const isLive = (s: InstanceConfig, id?: string | null) => {
-    const mine = (s.endpointId ?? id)?.toLowerCase()
+    const mine = idText(s.endpointId ?? id)
     // The person said this entry is not the printer that is open: its card's stop is not that printer's (KAN-13412).
-    if (!s.endpointId && liveId && s.notSame?.some(n => n.toLowerCase() === liveId)) return false
+    if (!s.endpointId && liveId && idTexts(s.notSame).includes(liveId)) return false
     return !!activeLocal && s.apiUrl === activeLocal && !(liveId && mine && mine !== liveId)
   }
 
@@ -445,7 +446,7 @@ export function printerDirectory (input: DirectorySources): Directory {
   /** Where else the stop of a row without a key goes, and which printers the person said it is not. */
   const stopFacts = ([s]: InstanceConfig[], row: Pick<DirectoryEntry, 'stopId' | 'notSame'> = {}) => {
     const stopId = row.stopId ?? stops.get(s)
-    const notSame = [...new Set([...(row.notSame ?? []), ...(s.notSame ?? [])].map(id => id.toLowerCase()))]
+    const notSame = [...new Set([...idTexts(row.notSame), ...idTexts(s.notSame)])]
     return { ...(stopId ? { stopId } : {}), ...(stopId ? stopFlags(s) : {}), ...(notSame.length ? { notSame } : {}) }
   }
 
@@ -453,7 +454,7 @@ export function printerDirectory (input: DirectorySources): Directory {
   for (const s of src.saved) {
     if (claimedSaved.has(s)) continue
     // An older entry (an address, or a .local name, with no key) is the printer same-printer.ts says it is, or its own.
-    const endpointId = s.endpointId ?? idFor(s)
+    const endpointId = typeof s.endpointId === 'string' ? s.endpointId : idFor(s)
     const byKey = endpointId ? src.found.find(l => l.endpointId?.toLowerCase() === endpointId.toLowerCase()) : undefined
     const atHost = lanForSaved(src.found, s)
     const lan = byKey ?? (atHost && (!atHost.endpointId || atHost.endpointId.toLowerCase() === endpointId?.toLowerCase()) ? atHost : undefined)
@@ -625,7 +626,7 @@ function ownFirst (saved: InstanceConfig[]): InstanceConfig[] {
 function keyedPrinters (src: DirectorySources, now: number): KeyedPrinter[] {
   const all = new Map<string, KeyedPrinter>()
   const of = (key: string, shown: string): KeyedPrinter => {
-    const id = key.toLowerCase()
+    const id = idText(key)
     const known = all.get(id)
     if (known) return known
     const added: KeyedPrinter = { id, shown, names: [], heard: [], hostsNow: [], hostsSaved: [], secureNames: [], proven: false, present: false }
@@ -730,7 +731,7 @@ function keysOfSaved (src: DirectorySources, isLive: (s: InstanceConfig) => bool
     // The one Control is connected to learns its key from the printer itself (learnActiveIdentity).
     if (sure && !isLive(s) && !s.temporary && !s.discovered) joined.push({ saved: s, id })
   }
-  return { idFor: (s: InstanceConfig): string | null => s.endpointId?.toLowerCase() ?? ids.get(s) ?? null, joined, questions, stops, stopIds, unsure, guessed, named }
+  return { idFor: (s: InstanceConfig): string | null => typeof s.endpointId === 'string' ? s.endpointId.toLowerCase() : ids.get(s) ?? null, joined, questions, stops, stopIds, unsure, guessed, named }
 }
 
 /** The line under a cloud printer's name. */

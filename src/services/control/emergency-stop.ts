@@ -22,6 +22,7 @@ import { notePrintInterrupted } from '@/services/print-start/interrupt'
 import { SocketActions } from '@/api/socketActions'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
+import { idText } from '@/services/muon-cloud/ids'
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { Globals } from '@/globals'
 import { shownPrinterName } from '@/util/printer-name'
@@ -473,9 +474,6 @@ export function stopName (name: string | null | undefined, slug?: string): strin
 /** The printers the person said a target without an id is not. */
 const deniedBy = (t: StopTarget): string[] => t.id || !Array.isArray(t.notSame) ? [] : t.notSame.filter(id => typeof id === 'string').map(id => id.toLowerCase())
 
-/** An id as it is compared. From damaged saved data it may be a number: that must not cost a stop. */
-const idText = (id: unknown): string => id === null || id === undefined ? '' : String(id).toLowerCase()
-
 /** The same printer by its id, whatever route it is on now; by its own address when an id is not known. */
 function samePrinter (a: StopTarget, b: StopTarget): boolean {
   if (a.id && b.id) return idText(a.id) === idText(b.id)
@@ -489,14 +487,14 @@ const sameId = (a: string | null | undefined, b: string | null | undefined) => !
 
 const stoppedBy = (k: KeptKey) => k.sends.some(t => t.stopped)
 /** Its printer has stopped since it was taken along, by this key or by any other way of any press. */
-const hasStopped = (k: KeptKey) => stoppedBy(k) || (stoppedAt.get(k.id.toLowerCase()) ?? 0) > k.turn
+const hasStopped = (k: KeptKey) => stoppedBy(k) || (stoppedAt.get(idText(k.id)) ?? 0) > k.turn
 /** Nothing more goes by it. A restart ends only a guess here: the entry's own key goes on in a press that is under way. */
 const finished = (k: KeptKey) => hasStopped(k) || (k.guess && restartedSince(k.id, k.at))
 /** It stopped, or it refused every way there was. One refusal settles nothing while another way is open. */
 const settled = (k: KeptKey) => hasStopped(k) || (k.sends.some(t => t.refused) && k.sends.every(t => t.closed || t.absent))
 /** Another printer was known at the address before anything went by this key: nothing does. */
 const heldBack = (k: KeptKey) => k.otherThere && !k.sends.length && !k.named
-const readNo = (t: StopTarget, k: KeptKey, mark: string | null): boolean => deniedBy(t).includes(k.id.toLowerCase()) || !!(mark && routes?.saidNot?.(mark, k.id))
+const readNo = (t: StopTarget, k: KeptKey, mark: string | null): boolean => deniedBy(t).includes(idText(k.id)) || !!(mark && routes?.saidNot?.(mark, k.id))
 const saidNo = (t: StopTarget, k: KeptKey, mark: string | null): boolean => {
   // Damaged saved data must not hold a stop back: in doubt nobody said no.
   try { return readNo(t, k, mark) } catch { return false }
@@ -740,7 +738,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       const said = socketSaid.get(connection)
       if (!said) return false
       if (denied.includes(said.id)) return true
-      const meant = (target.id || target.lateId?.())?.toLowerCase()
+      const meant = idText(target.id || target.lateId?.())
       // An id nobody here knows may be the printer meant, installed afresh: the stop goes over its socket too, which is at
       // the address it goes to anyway. What it answers never proves the printer meant (`namedBySocket`).
       return meant ? said.id !== meant && knownOther(said.id) : anotherSaved(said.id, apiUrl)
@@ -1131,7 +1129,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         const forget = () => { if (asked.get(address) === answer) asked.delete(address) }
         if (found.who === 'unknown') forget()
         else setTimeout(forget, WHO_STANDS_MS)
-      })
+      }).catch(error => { console.error('Emergency stop: who is at the address could not be noted', error) })
       return answer
     }
 

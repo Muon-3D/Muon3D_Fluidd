@@ -154,13 +154,13 @@ vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({
   }
 }))
 vi.mock('@/services/muon-cloud/identity-check', () => ({
-  compareIdentity: (identity: { endpoint_id?: string } | undefined, [id]: string[]) => ({ verdict: !identity?.endpoint_id ? 'unknown' : identity.endpoint_id === id ? 'match' : 'mismatch' }),
-  verifyLocalIdentity: async (url: string, [id]: string[]) => {
+  compareIdentity: (identity: { endpoint_id?: string } | undefined, ids: string[]) => ({ verdict: !identity?.endpoint_id ? 'unknown' : ids.includes(identity.endpoint_id) ? 'match' : 'mismatch' }),
+  verifyLocalIdentity: async (url: string, ids: string[]) => {
     await new Promise(resolve => setTimeout(resolve, 20))
     if (w.silent) await never()
     if (w.locked !== null) return { verdict: 'refused' }
     const found = w.at[originOf(url)]
-    return !found ? { verdict: 'unknown' } : found === id ? { verdict: 'match' } : { verdict: 'mismatch', foundId: found, foundName: found }
+    return !found ? { verdict: 'unknown' } : ids.includes(found) ? { verdict: 'match' } : { verdict: 'mismatch', foundId: found, foundName: found }
   }
 }))
 vi.mock('@/services/muon-cloud/iroh', () => ({
@@ -704,6 +704,15 @@ describe('a card or its menu, by the names rule of the header', () => {
   it('a damaged item in the saved list costs no stop', async () => {
     await pressed('Maple', 'Maple', [null, 7])
     expect(w.stops.length).toBeGreaterThan(1)
+  })
+
+  it('an id that is no text costs it none of its ways', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const waysOf = (id: unknown) => stopRoutes.ways({ id: id as string, apiUrl: HAZEL, name: 'Hazel', store: null }).length
+    expect(waysOf(5)).toBe(waysOf('5'))
+    expect(waysOf(5)).toBeGreaterThan(1)
+    expect(logged).not.toHaveBeenCalled()
+    logged.mockRestore()
   })
 })
 

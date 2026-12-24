@@ -19,11 +19,15 @@ function show (over: object = {}, props: object = {}) {
     { propsData: { entry: { ...entry, ...over }, more: props }, provide: { printerEntries } })
   return { w, outer, ...printerEntries }
 }
+/** `detail`: how many clicks, as the browser counts them. 0 is a key. */
+async function click (w: ReturnType<typeof show>['w'], tid: string, detail: number) {
+  w.get(`[data-tid="${tid}"]`).element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }))
+  await w.vm.$nextTick()
+}
 /** With the mouse or a finger. */
 async function press (w: ReturnType<typeof show>['w'], tid: string) {
-  const b = w.get(`[data-tid="${tid}"]`)
-  await b.trigger('pointerdown')
-  await b.trigger('click', { detail: 1 })
+  await w.get(`[data-tid="${tid}"]`).trigger('pointerdown')
+  await click(w, tid, 1)
 }
 
 it('stands below the buttons of every card, so that none of them moves under a finger (KAN-13412)', () => {
@@ -88,11 +92,11 @@ describe('the question on the card of a printer with a new key (KAN-13412)', () 
     await press(w, 'new-key-yes')
     vi.advanceTimersByTime(2000)
     // Began elsewhere.
-    await w.get('[data-tid="new-key-yes"]').trigger('click', { detail: 1 })
+    await click(w, 'new-key-yes', 1)
     await w.get('[data-tid="new-key-no"]').trigger('pointerdown')
-    await w.get('[data-tid="new-key-yes"]').trigger('click', { detail: 1 })
+    await click(w, 'new-key-yes', 1)
     expect(answerNewKey).not.toHaveBeenCalled()
-    await w.get('[data-tid="new-key-yes"]').trigger('click', { detail: 0 })
+    await click(w, 'new-key-yes', 0)
     expect(answerNewKey).toHaveBeenCalledOnce()
   })
 

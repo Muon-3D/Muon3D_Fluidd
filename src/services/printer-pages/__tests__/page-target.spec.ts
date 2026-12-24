@@ -33,13 +33,14 @@ function waitOn (entry: InstanceConfig): string {
 }
 
 beforeEach(() => {
+  // First, for what a test before left there.
+  store.state.config.apiUrl = 'http://192.168.1.9'
+  instances(saved('Ash', 'http://192.168.1.9', { active: true }))
   installPrinterPages(router as unknown as VueRouter, openers as never)
   route.params = {}
   arrive({ params: {} })
   discoveryState.cloud = []
   discoveryState.found = []
-  store.state.config.apiUrl = 'http://192.168.1.9'
-  instances(saved('Ash', 'http://192.168.1.9', { active: true }))
 })
 
 describe('the stop of a page that waits for its printer', () => {

@@ -9,7 +9,7 @@
  */
 import { knownThere, noteAnotherThere, noteSeen, seenThere, useAliases } from './connection-proof'
 import { signInFor } from './sign-in'
-import { normalId } from '@/services/muon-cloud/ids'
+import { idText, idTexts, normalId } from '@/services/muon-cloud/ids'
 import { wtStopUrl } from '@/services/muon-cloud/wt'
 import store from '@/store'
 import router from '@/router'
@@ -220,7 +220,7 @@ function overNewLan (id: string): Send {
 
 /** Where to dial it over WebTransport: as for connecting, or a locked printer's way kept for the stop (KAN-12749). */
 function stopWtTarget (id: string) {
-  const listed = discoveryState.cloud.find(p => p.printerId.toLowerCase() === id.toLowerCase())
+  const listed = discoveryState.cloud.find(p => idText(p.printerId) === idText(id))
   // With no certificate pinned for it nothing is dialled: there would be nothing to know the printer by.
   return [wtTargetById(id), wtTargetFor(listed?.stopAt)].find(target => !!target?.wt.cert_hashes?.length) ?? null
 }
@@ -296,7 +296,7 @@ function isForgotten (entry: InstanceConfig, id: string, name: string | null | u
  */
 function atLostAddress (target: StopTarget, entry: InstanceConfig): Send {
   const { apiUrl } = target
-  const isIt = (id: string, name: string | null | undefined) => (id === target.alsoBy?.toLowerCase() && !target.alsoGuess) || isForgotten(entry, id, name)
+  const isIt = (id: string, name: string | null | undefined) => (id === idText(target.alsoBy) && !target.alsoGuess) || isForgotten(entry, id, name)
   return async (signal, report) => {
     if (location.protocol === 'https:' && !/^https:/i.test(apiUrl) && await localNetworkPermission() !== 'granted') return 'lost'
     const signIn = signInFor(apiUrl)
@@ -321,7 +321,7 @@ function atLostAddress (target: StopTarget, entry: InstanceConfig): Send {
  */
 function listedAddresses (id: string): string[] {
   try {
-    const listed = discoveryState.cloud.find(p => p.printerId.toLowerCase() === id.toLowerCase())
+    const listed = discoveryState.cloud.find(p => idText(p.printerId) === idText(id))
     return [listed, listed?.stopAt].flatMap(at => {
       if (!at) return []
       const secure = secureNameOf({ secure_name: at.secureName })
@@ -372,7 +372,7 @@ function atNewlyListed (id: string, tried: string[]): Send {
 
 function otherAddresses (target: StopTarget, id: string): string[] {
   const saved = ((store.getters['config/getInstances'] ?? []) as InstanceConfig[])
-    .filter(i => (savedText(i.endpointId) ?? savedText(i.stopId))?.toLowerCase() === id.toLowerCase() && !!savedText(i.apiUrl))
+    .filter(i => idText(savedText(i.endpointId) ?? savedText(i.stopId)) === idText(id) && !!savedText(i.apiUrl))
     .map(i => i.apiUrl)
   const known = knownAddresses(id).map(host => `http://${host.includes(':') ? `[${host}]` : host}`)
   const all = [...new Set([...saved, ...known, ...listedAddresses(id), ...pageAddresses(id)])].filter(url => url && url !== target.apiUrl)
@@ -386,7 +386,7 @@ function otherAddresses (target: StopTarget, id: string): string[] {
  * printer, may be that printer installed afresh, which gives it a new id.
  */
 export function knownPrinter (id: string): boolean {
-  const same = (other: unknown) => typeof other === 'string' && other.toLowerCase() === id.toLowerCase()
+  const same = (other: unknown) => typeof other === 'string' && other.toLowerCase() === idText(id)
   const saved: unknown = store.state.config.instances
   return (Array.isArray(saved) && saved.some(i => same(i?.endpointId))) || cloudState.printers.some(p => same(p?.id))
 }
@@ -569,7 +569,7 @@ useAliases(address => {
 
 /** The entry without a key a stop was pressed for, by its mark or itself. Undefined once it is gone or has a key. */
 function savedEntry (entry: object | string): InstanceConfig | undefined {
-  const list = (store.state.config.instances as InstanceConfig[]).filter(i => !i.endpointId)
+  const list = (store.state.config.instances as InstanceConfig[]).filter(i => !!i && !i.endpointId)
   return typeof entry === 'string' ? list.find(i => i.stopMark === entry) : list[entryIn(list, entry as InstanceConfig)]
 }
 
@@ -579,7 +579,7 @@ export const stopRoutes: StopRoutes = {
   pagePrinter,
 
   async whoIsAt (apiUrl, id) {
-    const found = await askWho(apiUrl, typeof id === 'string' ? [id] : id)
+    const found = await askWho(apiUrl, Array.isArray(id) ? id : [String(id)])
     if (found?.verdict === 'mismatch') return { who: 'other', name: found.foundName, id: found.foundId }
     return { who: found ? 'this' : 'unknown' }
   },
@@ -587,13 +587,13 @@ export const stopRoutes: StopRoutes = {
   anotherAt (apiUrl, id) {
     // An address that cannot be read says nothing: the stop goes.
     const host = apiUrl.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase()
-    const want = id.toLowerCase()
+    const want = idText(id)
     // As old as the nearby list may be: a printer found before the network changed says nothing about this one.
     const found = discoveryState.found.find(l => l.endpointId && lanAddresses(l).includes(host) && Date.now() - (l.health?.checkedAt ?? 0) < CLOUD_NEARBY_TTL_MS)
-    if (found) return found.endpointId!.toLowerCase() !== want
+    if (found) return idText(found.endpointId) !== want
     const listed = freshNearby({ cloudNearby: discoveryState.cloud, cloudNearbyAt: discoveryState.cloudAt })
       .filter(c => c.localAddrs.some(a => typeof a === 'string' && a.toLowerCase() === host))
-    return listed.length > 0 && !listed.some(c => c.printerId.toLowerCase() === want)
+    return listed.length > 0 && !listed.some(c => idText(c.printerId) === want)
   },
 
   markOf (entry, make) {
@@ -603,8 +603,8 @@ export const stopRoutes: StopRoutes = {
   },
 
   saidNot (mark, id) {
-    const saved = (store.state.config.instances as InstanceConfig[]).find(i => i.stopMark === mark)
-    return !!saved?.notSame?.some(n => n.toLowerCase() === id.toLowerCase())
+    const saved = (store.state.config.instances as InstanceConfig[]).find(i => i?.stopMark === mark)
+    return idTexts(saved?.notSame).includes(idText(id))
   },
 
   sayNot (mark, id) {
@@ -613,8 +613,8 @@ export const stopRoutes: StopRoutes = {
   },
 
   nameOf (id) {
-    const is = (other: string | null | undefined) => other?.toLowerCase() === id.toLowerCase()
-    const saved = (store.state.config.instances as InstanceConfig[]).find(i => is(i.endpointId))
+    const is = (other: unknown) => !!other && idText(other) === idText(id)
+    const saved = (store.state.config.instances as InstanceConfig[]).find(i => is(i?.endpointId))
     const names = [
       saved?.ownName,
       cloudState.printers.find(p => is(p.id))?.name,
@@ -630,7 +630,7 @@ export const stopRoutes: StopRoutes = {
   },
 
   forgetAlso ({ apiUrl, alsoBy, entry: pressed }) {
-    const keeps = (i: InstanceConfig | undefined) => !!i && i.apiUrl === apiUrl && stopIdOf(i) === alsoBy?.toLowerCase()
+    const keeps = (i: InstanceConfig | undefined) => !!i && i.apiUrl === apiUrl && stopIdOf(i) === idText(alsoBy)
     const entry = pressed ? savedEntry(pressed) : (store.state.config.instances as InstanceConfig[]).find(keeps)
     if (entry && keeps(entry)) store.dispatch('config/relocateInstance', stopBy(entry, null))
   },
@@ -650,11 +650,12 @@ export const stopRoutes: StopRoutes = {
     add(() => target.apiUrl && target.lost && !target.id && !isTransportApiUrl(target.apiUrl)
       ? { send: atLostAddress(target, target.lost as InstanceConfig), address: target.apiUrl }
       : null)
-    const key = target.id || target.alsoBy
+    // As text from here on: every way looks its printer up by it.
+    const key = String(target.id || target.alsoBy || '')
     if (!key) return ways
     // As the account and the Bluetooth link spell it.
     let id = key
-    try { id = cloudState.printers.find(p => p.id.toLowerCase() === key.toLowerCase())?.id ?? key } catch { /* as the press has it */ }
+    try { id = cloudState.printers.find(p => idText(p.id) === idText(key))?.id ?? key } catch { /* as the press has it */ }
     const first = ways.length
     add(() => ({ send: overHeld(id) }))
     add(() => heldLanSession(id) ? { send: overHeldLan(id) } : null)

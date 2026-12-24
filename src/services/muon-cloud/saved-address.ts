@@ -8,6 +8,7 @@ import { discoveryState } from './discovery'
 import { connectedByAddress, rememberByAddress } from './direct-address-state'
 import { savedIsBeside } from './local-route'
 import { byNetworkName, isTheOneSaved, mayBe, savedNames, stopBy } from './same-printer'
+import { idText } from './ids'
 import { cloudState } from './state'
 import { mdnsHostFromName } from './ways-in'
 import { printerName } from '@/services/secure-origin'
@@ -59,7 +60,7 @@ export function moveSavedTo (instance: InstanceConfig, id: string | null | undef
   const names = [beside?.name, instance.mdnsHost]
   const there = (i: InstanceConfig) => /^http:/i.test(i.apiUrl) && ((!!beside && savedIsBeside(i, beside)) || named(i))
   const saved = [...store.state.config.instances as InstanceConfig[]]
-  const mine = saved.filter(i => i.endpointId ? i.endpointId.toLowerCase() === want : there(i) && mayTakeKey(i, want, names))
+  const mine = saved.filter(i => i.endpointId ? idText(i.endpointId) === want : there(i) && mayTakeKey(i, want, names))
   // Not settled which printer that entry is: the person is asked, and its emergency stop goes to this one as well (KAN-13412).
   for (const s of saved) {
     const own = byNetworkName(s, [instance.mdnsHost])

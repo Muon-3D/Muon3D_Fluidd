@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import { normalInstance } from '@/services/muon-cloud/ids'
+import { idText, normalInstance, savedList } from '@/services/muon-cloud/ids'
 import { printerWords } from '@/services/muon-cloud/printer-names'
 import { differentPrinters, entryIn, isTheOneSaved, noteAdded, noteOpened, ownNameOf, sameAs, savedNames } from '@/services/muon-cloud/same-printer'
 import type { MutationTree } from 'vuex'
@@ -23,7 +23,7 @@ function settled (instance: InstanceConfig, changes: Partial<InstanceConfig>): I
   const kept = { ...instance }
   const keyed = !!changes.endpointId && !instance.endpointId
   if (keyed || changes.name !== undefined) delete kept.ownName
-  if (keyed || changes.notSame?.some(id => id.toLowerCase() === kept.stopId?.toLowerCase())) {
+  if (keyed || (!!kept.stopId && changes.notSame?.some(id => idText(id) === idText(kept.stopId)))) {
     delete kept.stopId
     delete kept.stopGuess
     delete kept.stopOwn
@@ -137,7 +137,7 @@ export const mutations: MutationTree<ConfigState> = {
 
   setSaveInstance (state, given: InstanceConfig) {
     const instance = normalInstance(given)
-    const instances: InstanceConfig[] = (JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]') as InstanceConfig[]).map(normalInstance)
+    const instances: InstanceConfig[] = savedList(JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]'))
     const id = instance.endpointId
     const match = (saved: InstanceConfig) => id && saved.endpointId
       ? saved.endpointId === id
@@ -166,7 +166,7 @@ export const mutations: MutationTree<ConfigState> = {
     // Only an open the printer answered counts as newer than a factory-reset note.
     const openedAt = payload.apiConnected ? Date.now() : undefined
     if (Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage) {
-      instances = (JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY]) as InstanceConfig[]).map(normalInstance)
+      instances = savedList(JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY]))
     }
 
     if ('temporary' in apiConfig && apiConfig.temporary) {
