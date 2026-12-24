@@ -140,10 +140,14 @@ describe('an open printer on no account', () => {
     expect(world.dialled).toEqual([])
   }, 20000)
 
-  it('a client build without the call is as before, and the plain way is not held back', async () => {
+  it('a client build without the call opens nothing, and the plain way waits for the person as for every printer (KAN-13413)', async () => {
     world.wasm = false
     expect((await open()).ok).toBe(false)
-    expect((await connectByAddress({ addrs: ['192.168.1.20'], label: 'Elm 0a1b', printerId: 'p1' })).ok).toBe(true)
+    const plain = () => connectByAddress({ addrs: ['192.168.1.20'], label: 'Elm 0a1b', printerId: 'p1' })
+    expect(await plain()).toMatchObject({ ok: false, why: 'unencrypted' })
+    expect(world.sockets).toEqual([])
+    allowPlain('p1')
+    expect((await plain()).ok).toBe(true)
   }, 20000)
 })
 
@@ -286,7 +290,7 @@ describe('consent and a slow or late answer', () => {
     discoveryState.cloudChecked = false
     await openPrinterAt(slugForInstance(saved))
     expect(byAddress).not.toHaveBeenCalled()
-    expect(printerPagesState.notOpened?.action).toBe('Connect without encryption')
+    expect(printerPagesState.notOpened?.action).toBe('Connect anyway')
     store.state.config.instances = []
   }, 20000)
 

@@ -3,9 +3,11 @@ import { WT_REFRESH_BUDGET_MS, withinMs, type WebTransportPrinterTransport } fro
 import { clearRelayChoice } from '@/services/secure-origin/hosted'
 import { leaveBluetoothRoute } from '@/services/muon-ble/link'
 import { activateWebTransportPrinter } from './activate'
-import { localNetworkPermission } from './discovery'
+import { discoveryState, localNetworkPermission } from './discovery'
 import { directAddressState, rememberByAddress } from './direct-address-state'
-import { asWebTransportTarget, dialLanPrinter, forgetPlain, lanJustFailed, notePlainAsked, plainChosen, realWtDeps, wtTargetById, type WtDeps, type WtTarget } from './wt-route'
+import { forgetPlain, plainChosen, plainHosts, takePress } from './plain-choice'
+import { nameAnswersFirst } from './secure-tries'
+import { asWebTransportTarget, dialLanPrinter, lanJustFailed, realWtDeps, wtTargetById, type WtDeps, type WtTarget } from './wt-route'
 
 /** The printer's current target from the nearby list, read afresh; null when the entry no longer has one. */
 async function freshTarget (printerId: string, deps: WtDeps): Promise<WtTarget | null> {
@@ -26,28 +28,38 @@ export function dialForOpen (printerId: string, target: WtTarget, deps: WtDeps =
 }
 
 /**
- * Asked before anything plain to a printer (KAN-12770): where the secure way is offered it is tried to its end first.
- * 'go': the plain way may be used. 'opened': the secure way opened it. 'ask': it failed and the person has not chosen
- * the unencrypted way.
+ * Asked before anything plain to a printer (KAN-12770, KAN-13413), for every printer. The secure way without the name is
+ * tried to its end first, and the plain one is used only after the person's own choice.
+ * `go`: the hosts the choice holds for. 'opened': the secure way opened it. 'named': its secure name answered meanwhile,
+ * for the caller to open. 'ask': the person has not chosen the unencrypted way.
  */
 export async function secureBeforePlain (
-  o: { printerId: string, label: string, endpointId?: string | null, temporary?: boolean, isCurrent?: () => boolean }
-): Promise<'go' | 'opened' | 'ask' | 'unanswered' | 'blocked' | 'stale'> {
-  const target = wtTargetById(o.printerId)
-  if (!target || !(await realWtDeps.available())) return 'go'
-  if (!lanJustFailed(o.printerId)) {
-    const session = await dialForOpen(o.printerId, target)
-    if (o.isCurrent && !o.isCurrent()) {
+  o: { key: string, hosts: ReadonlyArray<string>, printerId?: string | null, label: string, endpointId?: string | null, temporary?: boolean, isCurrent?: () => boolean }
+): Promise<{ go: string[] } | 'opened' | 'named' | 'ask' | 'unanswered' | 'blocked' | 'stale'> {
+  const stale = () => !!o.isCurrent && !o.isCurrent()
+  // Just pressed: the secure ways have had their time, and the person has said what they want.
+  const pressed = takePress(o.key)
+  const id = o.printerId
+  const target = wtTargetById(id)
+  if (!pressed && id && target && !lanJustFailed(id) && await realWtDeps.available()) {
+    const session = await dialForOpen(id, target)
+    if (stale()) {
       session?.close()
       return 'stale'
     }
-    if (session && await openOverWebTransport(o, target, realWtDeps, session, o.temporary)) return 'opened'
+    if (session && await openOverWebTransport({ ...o, printerId: id }, target, realWtDeps, session, o.temporary)) return 'opened'
   }
-  if (plainChosen(o.printerId)) return 'go'
+  if (plainChosen(o.key)) {
+    // Chosen earlier: a name that is only slow comes before it.
+    if (!pressed && id && await nameAnswersFirst(id)) return stale() ? 'stale' : 'named'
+    if (stale()) return 'stale'
+    const listed = discoveryState.cloudAt ? !!id && discoveryState.cloud.some(p => p.printerId.toLowerCase() === id.toLowerCase()) : null
+    const go = plainHosts(o.key, o.hosts, listed)
+    if (go.length) return { go }
+  }
   // KAN-12812: with the browser's permission refused the plain way is shut too: it is not offered.
   const permission = await localNetworkPermission()
   if (permission === 'denied') return 'blocked'
-  notePlainAsked(o.printerId)
   return permission === 'prompt' ? 'unanswered' : 'ask'
 }
 

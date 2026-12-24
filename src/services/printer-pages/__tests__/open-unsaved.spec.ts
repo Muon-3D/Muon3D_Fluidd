@@ -83,7 +83,7 @@ describe('signed in', () => {
     await new Promise(resolve => setTimeout(resolve, 20))
     account()
     await expect(openPrinterAt(SLUG)).resolves.toBe(true)
-    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(MINE)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(MINE, expect.any(Function))
     discoveryState.cloudChecked = true
     await looking
   })
