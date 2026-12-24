@@ -1,88 +1,177 @@
 /**
- * KAN-13413: a radio connection that goes down in its first moments and comes back, as Windows does with some adapters
- * (measured 24 Dec 2026: down 240 ms after it came up, up again 210 ms later). What was asked on the lost one is never
- * answered, and there is no error to see.
+ * KAN-13413: a new radio connection that is lost 240 ms after it came up, as measured on Windows with a Realtek adapter on
+ * 24 Dec 2026 (steps-bigpc.txt), and what the browser and Windows then do with it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { choosePrinter, MUON_BLE_SERVICE } from '../webBluetooth'
-import { GATT_QUIET_MS } from '../gatt'
+import { choosePrinter } from '../webBluetooth'
+import { GATT_GIVE_UP_MS, LEFTOVER_QUIET_MS, LET_GO_MS } from '../gatt'
+import { bluetoothProgress, bluetoothProgressText } from '../progress'
 import { openBleLink } from '../link'
 import { EID, fakeBluetooth, fakeEndpoint, fakePrinter } from './fakes'
 
-beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }) })
+const agent = vi.spyOn(navigator, 'userAgent', 'get')
+beforeEach(() => {
+  agent.mockReturnValue('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/159.0.0.0')
+  vi.useFakeTimers()
+})
 afterEach(() => { vi.useRealTimers() })
 
+const after = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
+
 /**
- * The first `times` connections drop 240 ms after they came up; the machine brings the link back by itself 210 ms later,
- * which the page is not told. `says`: the page is told of the drop. The service question on such a connection hangs.
+ * A printer beside such a computer. `lost`: how many of the new connections are lost 240 ms after they came up. The rules
+ * are the measured ones: a lost link is back by itself 210 ms later; a connect() is answered at once while a link is up,
+ * and nothing on that connection is ever answered; a link the page hung up lives on for 3050 ms.
  */
-function flaky (times: number, says: boolean) {
+function windows (lost: number, services = 1200) {
   const printer = fakePrinter({ name: 'muon-m1-maple-e5ca' })
-  const server = printer.device.gatt
-  const { connect, getPrimaryService } = server
-  let left = times
-  let bad = false
-  const lookups: number[] = []
-  server.connect = async () => {
-    const connected = await connect()
-    bad = left-- > 0
-    if (bad && says) setTimeout(() => { if (bad) server.disconnect() }, 240)
-    return connected
+  const device = printer.device
+  const known = device.gatt.getPrimaryService
+  let link: 'down' | 'new' | 'leftover' = 'down'
+  let connected = false
+  let waiting = false
+  let dies: ReturnType<typeof setTimeout> | undefined
+  const connects: Array<'new' | 'leftover'> = []
+  const drop = () => {
+    link = 'down'
+    clearTimeout(dies)
+    if (!connected) return
+    connected = false
+    device.dispatchEvent(new Event('gattserverdisconnected'))
   }
-  server.getPrimaryService = async (uuid: string) => {
-    if (uuid === MUON_BLE_SERVICE) lookups.push(printer.calls.filter(c => c === 'connect').length)
-    if (bad) return new Promise(() => {})
-    return getPrimaryService(uuid)
+  device.gatt = {
+    get connected () { return connected },
+    connect: async () => {
+      if (link === 'new' && connected) return device.gatt
+      if (link !== 'down') {
+        link = 'leftover'
+        connects.push('leftover')
+        connected = true
+        return device.gatt
+      }
+      waiting = true
+      await after(60)
+      waiting = false
+      link = 'new'
+      connects.push('new')
+      connected = true
+      if (lost-- > 0) {
+        setTimeout(() => {
+          drop()
+          setTimeout(() => { if (link === 'down' && !waiting) link = 'leftover' }, 210)
+        }, 240)
+      }
+      return device.gatt
+    },
+    disconnect: () => {
+      connected = false
+      if (link !== 'down') {
+        link = 'leftover'
+        dies = setTimeout(drop, 3050)
+      }
+    },
+    getPrimaryService: async (uuid: string) => {
+      if (link === 'leftover') return new Promise(() => {})
+      await after(services)
+      return known(uuid)
+    }
   }
-  return { ...printer, lookups }
+  return { device, connects, calls: printer.calls }
 }
 
-describe('a connection that goes down in its first moments', () => {
+/** How long it took, and what came of it. */
+async function timed<T> (work: Promise<T>, within: number): Promise<{ ms: number, value: T }> {
+  const started = Date.now()
+  const done = work.then(value => ({ ms: Date.now() - started, value }))
+  done.catch(() => {})
+  await vi.advanceTimersByTimeAsync(within)
+  return done
+}
+
+describe('KAN-13413: a new connection that is lost at once', () => {
   it.each([
-    ['the browser says so', true, 1500],
-    ['the browser says nothing: silence', false, GATT_QUIET_MS[0] + 1500]
-  ] as const)('%s: connected again on the same press, and everything is looked up afresh', async (_what, says, within) => {
-    const printer = flaky(1, says)
+    [1, 1800],
+    [2, 2200],
+    [5, 3300],
+    [12, 5600]
+  ])('%i in a row: made again before Windows has the old link back, on the same press, in %i ms at most', async (lost, most) => {
+    const printer = windows(lost)
     const { bt } = fakeBluetooth({ chosen: printer.device })
-    const picking = choosePrinter()
-    await vi.advanceTimersByTimeAsync(within)
-    expect((await picking).info.endpointId).toBe(EID)
+    const { ms, value } = await timed(choosePrinter(), 20_000)
+    expect(value.info.endpointId).toBe(EID)
+    expect(ms).toBeLessThan(most)
+    expect(printer.connects).toEqual(Array(lost + 1).fill('new'))
     // One press, one list.
     expect(bt.requestDevice).toHaveBeenCalledTimes(1)
-    expect(printer.lookups).toEqual([1, 2])
   })
 
-  it.each([
-    ['the browser says so', true, 3000],
-    ['the browser says nothing: silence', false, GATT_QUIET_MS[0] + 3000]
-  ] as const)('while the link is set up, %s: made again, and the printer opens', async (_what, says, within) => {
-    const printer = flaky(1, says)
-    const { endpoint } = fakeEndpoint()
-    const opening = openBleLink(endpoint, printer.device)
-    await vi.advanceTimersByTimeAsync(within)
-    const link = await opening
+  it('while the link itself is set up: the same', async () => {
+    const printer = windows(2)
+    const { value: link } = await timed(openBleLink(fakeEndpoint().endpoint, printer.device), 20_000)
     expect(link.isOpen()).toBe(true)
-    expect(printer.lookups).toEqual([1, 2])
-    // Nothing the lost connection left behind hears the new one twice.
+    // Nothing a lost connection left behind listens twice.
     expect(printer.calls.filter(c => c === 'notify')).toHaveLength(1)
   })
 
-  it('every time: four tries, then it says so by the printer\'s name', async () => {
-    const printer = flaky(99, true)
+  it('every one of them: it gives up within half a minute, by the printer\'s name', async () => {
+    const printer = windows(999)
     fakeBluetooth({ chosen: printer.device })
-    const failed = expect(choosePrinter()).rejects.toThrow("Maple's Bluetooth connection dropped.")
-    await vi.advanceTimersByTimeAsync(20_000)
-    await failed
-    // The four tries, and the pause and four more of a first pick after the browser's Pair step.
-    expect(printer.calls.filter(c => c === 'connect').length).toBeGreaterThanOrEqual(4)
+    await expect(timed(choosePrinter(), GATT_GIVE_UP_MS)).rejects.toThrow("Maple's Bluetooth connection dropped.")
+  })
+})
+
+describe('a link the computer has kept', () => {
+  it('answers a connect at once and nothing after that: it is left after a second, and Windows given its 3 seconds', async () => {
+    const printer = windows(0)
+    fakeBluetooth({ chosen: printer.device })
+    // The page has just hung up: what a reopening meets.
+    await timed(choosePrinter(), 2_000)
+    printer.device.gatt.disconnect()
+    const { ms } = await timed(openBleLink(fakeEndpoint().endpoint, printer.device), 20_000)
+    expect(printer.connects).toEqual(['new', 'leftover', 'new'])
+    expect(ms).toBeLessThan(4_000 + LEFTOVER_QUIET_MS + LET_GO_MS.windows)
+  })
+})
+
+describe('a slow computer', () => {
+  it('has 3.9 s to look up what is on a new connection', async () => {
+    const printer = windows(0, 3_900)
+    fakeBluetooth({ chosen: printer.device })
+    await timed(choosePrinter(), 5_000)
+    expect(printer.connects).toEqual(['new'])
   })
 
-  it('silent every time: it gives up in half a minute, not after a minute and a half', async () => {
-    const printer = flaky(99, false)
+  it('and more on the next one, up to 7.9 s', async () => {
+    const printer = windows(0, 7_900)
     fakeBluetooth({ chosen: printer.device })
-    const failed = expect(choosePrinter()).rejects.toThrow("Maple's Bluetooth connection dropped.")
-    await vi.advanceTimersByTimeAsync(30_000)
-    await failed
+    const { value } = await timed(choosePrinter(), 45_000)
+    expect(value.info.endpointId).toBe(EID)
+  })
+})
+
+describe('a printer that is not in reach', () => {
+  it('a connection that never comes up is tried four times, not ten', async () => {
+    const printer = windows(0)
+    printer.device.gatt.connect = vi.fn(async () => { throw new DOMException('Connection attempt failed.', 'NetworkError') })
+    fakeBluetooth({ chosen: printer.device })
+    await expect(timed(choosePrinter(), 10_000)).rejects.toThrow('Bluetooth connection dropped')
+    expect(printer.device.gatt.connect).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('what the page says meanwhile', () => {
+  it('that it goes on, with the number of the try, and nothing once it is over', async () => {
+    const printer = windows(2)
+    fakeBluetooth({ chosen: printer.device })
+    const picking = choosePrinter()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(bluetoothProgressText()).toBe('Connecting to Maple over Bluetooth…')
+    await vi.advanceTimersByTimeAsync(700)
+    expect(bluetoothProgressText()).toBe('Still connecting to Maple over Bluetooth (try 3)…')
+    await vi.advanceTimersByTimeAsync(5_000)
+    await picking
+    expect(bluetoothProgress.attempt).toBe(0)
+    expect(bluetoothProgressText()).toBeNull()
   })
 })
 
@@ -92,9 +181,7 @@ describe('the connection a pick was read over', () => {
     fakeBluetooth({ chosen: printer.device })
     await choosePrinter()
     expect(printer.calls).not.toContain('disconnect')
-    const { endpoint } = fakeEndpoint()
-    const link = await openBleLink(endpoint, printer.device)
-    await vi.advanceTimersByTimeAsync(10_000)
+    const { value: link } = await timed(openBleLink(fakeEndpoint().endpoint, printer.device), 10_000)
     expect(link.isOpen()).toBe(true)
     expect(printer.calls).not.toContain('disconnect')
   })

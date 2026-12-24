@@ -57,7 +57,7 @@
       role="status"
       data-tid="bluetooth-progress"
     >
-      {{ nearby.choosing ? 'Looking for your Bluetooth printer…' : 'Connecting over Bluetooth…' }}
+      {{ bluetoothLine }}
     </p>
     <div
       v-if="homeGrid && waitingForDirectory"
@@ -475,6 +475,7 @@ import { jobPicture } from '@/services/printers-page/pictures'
 import { printerLinkState } from '@/mixins/printer-entries'
 import { savedUpdates, type CardAction, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
+import { bluetoothProgressText } from '@/services/muon-ble/progress'
 import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
 import {
@@ -1197,6 +1198,11 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   onRouteNotice (notice: string | null) {
     if (notice !== LNA_PREPROMPT) return
     this.$nextTick(() => (this.$refs.routeNotice as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' }))
+  }
+
+  /** How far a press on Connect over Bluetooth is: the browser's list, or the radio connection and which try of it (KAN-13413). */
+  get bluetoothLine (): string {
+    return bluetoothProgressText() ?? (this.nearby.choosing ? 'Looking for your Bluetooth printer…' : 'Connecting over Bluetooth…')
   }
 
   /** What stopped a printer from opening. It stands at the foot of the page, and the press was anywhere on it. */
