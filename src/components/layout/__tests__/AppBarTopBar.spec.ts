@@ -185,6 +185,8 @@ describe('the top bar', () => {
     expect(home.attributes('aria-current')).toBe('page')
     const phone = bar({ phone: () => true, printerFrame: () => false, onHome: () => true }).find('[data-tid="header-brand"]')
     expect(phone.attributes('aria-label')).toBe('MUON3D Control, all printers')
+    // Two words, not "MUON3DControl": the link's name has to hold the words people see.
+    for (const link of [home, phone]) expect(link.text().replace(/\s+/g, ' ')).toBe('MUON3D Control')
     expect(phone.attributes('aria-current')).toBe('page')
   })
 })

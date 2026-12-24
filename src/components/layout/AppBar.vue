@@ -29,6 +29,8 @@
           class="muon-wordmark"
           data-tid="header-wordmark"
         >MUON3D</span>
+        <!-- Not drawn: it keeps the two words apart, as in SuiteSelector.vue. -->
+        {{ ' ' }}
         <span
           class="app-header__brand-rule"
           aria-hidden="true"
@@ -88,6 +90,7 @@
           class="muon-wordmark"
           data-tid="header-wordmark"
         >MUON3D</span>
+        {{ ' ' }}
         <span
           class="app-header__brand-rule"
           aria-hidden="true"

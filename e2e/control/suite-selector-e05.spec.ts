@@ -146,7 +146,7 @@ test.describe('cloud', () => {
   })
 
   test('2.1 the selector is plain text at rest', async ({ page, isMobile }) => {
-    await expect(selector(page)).toHaveText(/MUON3D\s*Control/)
+    await expect(selector(page)).toHaveText(/MUON3D\s+Control/)
     await expect(selector(page)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(chevron(page)).toHaveCSS('opacity', isMobile ? '0.6' : '0')
   })

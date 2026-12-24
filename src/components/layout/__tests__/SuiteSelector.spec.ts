@@ -76,8 +76,11 @@ describe('SuiteSelector', () => {
 
   it.each([['/', 'Control'], ['/slice', 'Slicer']])('at %s the bar names the product the menu ticks: %s', async (path, name) => {
     const { wrapper, trigger, row } = selector(path)
-    expect(trigger.text()).toMatch(new RegExp(`^MUON3D\\s*${name}$`))
+    // Two words, not "MUON3DControl": the button's name has to hold the words people see.
+    const seen = trigger.text().replace(/\s+/g, ' ')
+    expect(seen).toBe(`MUON3D ${name}`)
     expect(trigger.attributes('aria-label')).toBe(`Muon3D ${name}: switch product`)
+    expect(trigger.attributes('aria-label')!.toLowerCase()).toContain(seen.toLowerCase())
     await trigger.trigger('click')
     expect(row(name.toLowerCase()).attributes('aria-current')).toBe('page')
     wrapper.destroy()

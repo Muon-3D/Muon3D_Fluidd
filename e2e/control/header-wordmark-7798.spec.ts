@@ -125,7 +125,7 @@ for (const origin of ['printer-served', 'hosted'] as const) {
       if (hosted) {
         test('MUON3D and Control use the suite lock-up', async ({ page, isMobile }) => {
           const { product } = await look(page, true)
-          await expect(page.getByTestId('suite-selector')).toHaveText(/MUON3D\s*Control/)
+          await expect(page.getByTestId('suite-selector')).toHaveText(/MUON3D\s+Control/)
           await expect(page.getByTestId('header-brand')).toHaveCount(0)
           // On a phone (390 px, signed out) only one fits: CONTROL stands alone (KAN-13411).
           await expect(page.locator('.suite__product')).toBeVisible()

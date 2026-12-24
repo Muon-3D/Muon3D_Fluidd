@@ -15,6 +15,8 @@
     >
       <span class="suite__lockup">
         <span class="suite__mark">MUON3D</span>
+        <!-- Not drawn. Without it the visible words run together, "MUON3DControl", and are not in the button's name. -->
+        {{ ' ' }}
         <span
           class="suite__rule"
           aria-hidden="true"
