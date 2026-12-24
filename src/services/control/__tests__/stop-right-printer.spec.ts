@@ -24,6 +24,8 @@ const w = vi.hoisted(() => ({
   dial: {} as Record<string, number>,
   /** Whose connection the socket is. */
   socketOf: null as string | null,
+  /** The socket takes a stop and cannot say who it is. */
+  mute: false,
   held: new Set<string>(),
   signals: [] as AbortSignal[],
   /** A printer that says who it is to nobody without a sign-in: what the signed-in question gets. */
@@ -68,7 +70,7 @@ vi.mock('@/services/printer-pages', () => ({
   resolveSlug: (slug: string) => w.slugs[slug] ?? null
 }))
 vi.mock('@/api/socketActions', () => ({
-  SocketActions: { serverMuonIdentity: vi.fn(async () => w.socketOf ? { endpoint_id: w.socketOf, name: w.socketOf } : undefined), printerEmergencyStop: vi.fn(async () => { const taken = w.socketOf ? await reach('socket', w.socketOf) : undefined; return taken ? { result: 'ok' } : undefined }) }
+  SocketActions: { serverMuonIdentity: vi.fn(async () => w.socketOf && !w.mute ? { endpoint_id: w.socketOf, name: w.socketOf } : undefined), printerEmergencyStop: vi.fn(async () => { const taken = w.socketOf ? await reach('socket', w.socketOf) : undefined; return taken ? { result: 'ok' } : undefined }) }
 }))
 vi.mock('@/api/httpClientActions', () => ({
   httpClientActions: {
@@ -142,7 +144,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   Vue.$socket = socket as never
   socket.connection = { readyState: 1 }
-  Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null, listing: null })
+  Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null, listing: null, mute: false })
   w.refusing.clear()
   Object.assign(w.config, { apiUrl: '', instances: [] })
   w.frozen.clear()
@@ -358,6 +360,59 @@ describe('an open socket that has itself named another printer', () => {
     press()
     expect(overSocket()).toHaveBeenCalledOnce()
     expect(socket.close).not.toHaveBeenCalled()
+  })
+})
+
+describe('the connection that counts is the one open at the press', () => {
+  // A fresh address each: what a socket first said at an address is remembered.
+  let n = 0
+  const overSocket = () => vi.mocked(SocketActions.printerEmergencyStop)
+
+  /** Pressed with the socket cut, which is then made again and cannot say who it is. */
+  const cutAndReopened = async (id: string | null) => {
+    const at = `http://fresh-${n++}.local`
+    onLocal(id, at, 'hazel')
+    w.mute = true
+    socket.connection = null
+    overSocket().mockResolvedValueOnce(undefined)
+    press()
+    await run(100)
+    socket.connection = { readyState: 1 }
+    await run(500)
+    // Still sent over it, at once.
+    expect(overSocket()).toHaveBeenCalledTimes(2)
+    return at
+  }
+
+  it('no id, open at the press: its answer is the proof', async () => {
+    onLocal(null, `http://fresh-${n++}.local`, 'hazel')
+    w.mute = true
+    press()
+    await run(100)
+    expect(stopState.phase).toBe('stopped')
+  })
+
+  it('no id, made again during the press and silent: never "Stopped"', async () => {
+    await cutAndReopened(null)
+    const phases = new Set<string>()
+    for (let i = 0; i < CANCEL_AFTER_MS / 100; i++) { await run(100); phases.add(stopState.phase) }
+    expect(phases).not.toContain('stopped')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+  })
+
+  it('and stopped once it says who it is within the press', async () => {
+    const at = await cutAndReopened(null)
+    expect(stopState.phase).not.toBe('stopped')
+    w.mute = false
+    askWhoTheSocketIs(at)
+    await run(0)
+    expect(stopState.phase).toBe('stopped')
+  })
+
+  it('with an id: as before, by what the address says', async () => {
+    await cutAndReopened('hazel')
+    await run(2000)
+    expect(stopState.phase).toBe('stopped')
   })
 })
 

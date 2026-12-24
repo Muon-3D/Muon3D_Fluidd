@@ -430,8 +430,10 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         if (!answer) return
         owed.delete(connection)
         if (!said) return
-        if (namesAnother(connection, answer.address)) leaveSocket(connection, answer.address)
-        namedBySocket(said, answer.address, answer.address, answer.meant)
+        const another = namesAnother(connection, answer.address)
+        if (another) leaveSocket(connection, answer.address)
+        // Where no id was meant, whoever it now says it is stops being in doubt, unless it is another saved printer.
+        namedBySocket(said, answer.address, answer.address, answer.meant || (another ? '' : said.id))
       }
     }
 
@@ -640,12 +642,13 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         Object.assign(attempt, { came: true })
         const meant = (target.id || target.lateId?.())?.toLowerCase() ?? knownAt(apiUrl)
         if (said && meant && said.id !== meant) return namedBySocket(said, address, apiUrl, meant)
-        // A managed connection reaches the printer by its own key. Where nothing names a printer, its answer is the proof.
-        if (!address || said || !meant) {
+        // A managed connection reaches the printer by its own key. Where nothing names a printer, the answer of the
+        // connection that was open at the press is the proof; one made since may be another printer's.
+        if (!address || said || (!meant && !!connection && connection === openAtPress)) {
           socketStopped = !address
           return confirmed()
         }
-        tookOnSocket(connection ?? {}, address, meant)
+        tookOnSocket(connection ?? {}, address, meant ?? '')
       }, error => {
         // A refusal is an answer; anything else leaves this send in doubt.
         if (requestRefused(error)) Object.assign(attempt, { refused: true })
@@ -727,6 +730,9 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     stopState.socketOther = false
     stopState.offline = !connected() || Vue.$socket?.connection?.readyState !== PRINTER_SOCKET_OPEN
     show('sending', target, null, null, true)
+
+    /** The connection that was open as the stop was pressed. */
+    const openAtPress = Vue.$socket?.connection?.readyState === PRINTER_SOCKET_OPEN ? Vue.$socket.connection : null
 
     // The socket came back while the press was waiting: it goes there too, once a connection.
     const look = setInterval(() => {
