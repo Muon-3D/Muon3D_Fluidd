@@ -69,7 +69,7 @@ beforeEach(() => {
 
 describe('a manual reconnect that finds another printer at the address', () => {
   it.each([['mismatch', false], ['refused', true]] as const)('is noted for the stop only when that printer names itself (%s)', async (verdict, stillSeen) => {
-    identity.verifyLocalIdentity.mockResolvedValue({ verdict })
+    identity.verifyLocalIdentity.mockResolvedValueOnce({ verdict })
     noteSeen(NEWT, saved.apiUrl)
     await methods.reconnect.call({ activeInstance: saved, $store: store, viaCloud: false, printerName: 'Newt' })
     expect(seenThere(NEWT, saved.apiUrl)).toBe(stillSeen)
