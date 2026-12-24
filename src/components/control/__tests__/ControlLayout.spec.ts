@@ -5,7 +5,7 @@ import AppPageTitle from '@/components/layout/AppPageTitle.vue'
 import { panelStore, panelStubs, waits } from './panel-fixture'
 
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerGcodeScript: vi.fn(), printerQueryEndstops: vi.fn() } }))
-vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'mock' }))
+vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'mock', isForeignSlug: () => false }))
 
 const printerActions = ['motors-off', 'restart-klipper', 'restart-firmware', 'save-config']
 

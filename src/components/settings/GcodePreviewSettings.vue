@@ -192,8 +192,8 @@
       <v-divider />
 
       <app-setting
-        title="Which cameras exist and their order"
-        sub-title="Cameras"
+        title="Add or change a camera"
+        sub-title="Which cameras this printer has, and their order. The Camera tab shows once there is one."
       >
         <v-btn
           small
