@@ -315,6 +315,16 @@ function otherAddresses (target: StopTarget, id: string): string[] {
   return all.filter(url => !isTransportApiUrl(url))
 }
 
+/**
+ * Whether `id` is a printer this browser has saved or this account holds. One that is neither, at the address of a saved
+ * printer, may be that printer installed afresh, which gives it a new id.
+ */
+export function knownPrinter (id: string): boolean {
+  const same = (other: unknown) => typeof other === 'string' && other.toLowerCase() === id.toLowerCase()
+  const saved: unknown = store.state.config.instances
+  return (Array.isArray(saved) && saved.some(i => same(i?.endpointId))) || cloudState.printers.some(p => same(p?.id))
+}
+
 /** A saved value as text. A damaged entry is read before the first send, so nothing here may throw. */
 const savedText = (value: unknown) => typeof value === 'string' ? value : null
 function nameOf (entry: InstanceConfig): string | undefined {
@@ -453,6 +463,7 @@ useAliases(address => {
 
 export const stopRoutes: StopRoutes = {
   connected: () => ({ ...connected(), slug: router.currentRoute?.params?.printer }),
+  knows: knownPrinter,
   pagePrinter,
 
   async whoIsAt (apiUrl, id) {

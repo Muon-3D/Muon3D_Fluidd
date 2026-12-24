@@ -308,8 +308,8 @@ describe('an open socket that has itself named another printer', () => {
   }
   const overSocket = () => vi.mocked(SocketActions.printerEmergencyStop)
 
-  it('with a known id, any other id: nothing over it, it is closed, the address and the key still go', async () => {
-    account('hazel')
+  it('with a known id, another printer known here: nothing over it, it is closed, the address and the key still go', async () => {
+    account('hazel', 'oak')
     await said('hazel', 'oak')
     expect(overSocket()).not.toHaveBeenCalled()
     expect(socket.close).toHaveBeenCalled()
@@ -627,6 +627,7 @@ describe('a connection a press has left', () => {
   const overSocket = () => vi.mocked(SocketActions.printerEmergencyStop)
   /** The socket had named Oak; nothing else answers at Hazel's address. */
   const pressedOnOak = async () => {
+    account('oak')
     onLocal('hazel', HAZEL, 'oak')
     delete w.at[HAZEL]
     askWhoTheSocketIs(HAZEL)
@@ -865,6 +866,7 @@ describe('a way that cannot be built, with no open socket', () => {
 describe('the network drops during a press and comes back with another printer at the address', () => {
   /** The first question about who is there gets no answer, or the right one, before the drop. */
   it.each(['no answer', 'the right printer'])('its answer is not taken for the first one\'s (who was there at first: %s)', async first => {
+    account('oak')
     onLocal('hazel', HAZEL)
     if (first === 'no answer') delete w.at[HAZEL]
     w.frozen = new Set(['socket', 'http'])
@@ -909,9 +911,45 @@ describe('no printer open', () => {
   })
 })
 
-describe('another printer now has the open address', () => {
+describe('a printer with an id nobody here knows is at the open address: perhaps the one meant, installed afresh', () => {
   beforeEach(() => {
     account('hazel')
+    onLocal('hazel', HAZEL, 'new-one')
+    askWhoTheSocketIs(HAZEL)
+  })
+
+  it('the stop goes out at once, over its open connection too, which stays open, and is never called "Stopped"', async () => {
+    w.frozen = new Set(['held', 'muon3d'])
+    press()
+    await run(0)
+    // The socket and the address, in the same step as the press.
+    expect(w.stops.filter(p => p === 'new-one')).toHaveLength(2)
+    const phases = new Set<string>()
+    for (let i = 0; i < CANCEL_AFTER_MS / 50; i++) { await run(50); phases.add(stopState.phase) }
+    expect([...phases]).toEqual(['failed'])
+    expect(stopState).toMatchObject({ why: 'elsewhere', newIdentity: true, printerName: 'hazel' })
+    expect(socket.close).not.toHaveBeenCalled()
+  })
+
+  it('the printer meant confirming over its own key is still "Stopped", with nothing said of a new identity', async () => {
+    press()
+    await run(1000)
+    expect(stopState).toMatchObject({ phase: 'stopped', newIdentity: false, printerName: 'hazel' })
+  })
+
+  it('one that is saved here, or in the account, is another printer: nothing is said of a new identity', async () => {
+    account('hazel', 'new-one')
+    w.frozen = new Set(['held', 'muon3d'])
+    press()
+    await run(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: false })
+    expect(socket.close).toHaveBeenCalled()
+  })
+})
+
+describe('another printer now has the open address', () => {
+  beforeEach(() => {
+    account('hazel', 'oak')
     onLocal('hazel', HAZEL, 'oak')
     // The page shows what the printer at the address calls itself, and its socket said so when it opened.
     w.name = 'oak'

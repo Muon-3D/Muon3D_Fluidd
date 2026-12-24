@@ -112,6 +112,11 @@ export interface StopRoutes {
    */
   pagePrinter: () => StopTarget | null | undefined;
   ways: (target: StopTarget) => StopWay[];
+  /**
+   * Whether this id is a printer this browser knows. One it doesn't, at a known printer's address, may be that printer
+   * installed afresh. Left out: every other id counts as another printer.
+   */
+  knows?: (id: string) => boolean;
   /** Asks who is at `apiUrl`. Bounded, and never rejects. `other` only when that printer itself says it is not `id`. */
   whoIsAt: (apiUrl: string, id: string) => Promise<{ who: 'this' | 'unknown' } | { who: 'other', name: string | null, id?: string }>;
 }
@@ -145,6 +150,8 @@ export const stopState = Vue.observable({
   proven: false,
   /** Another printer, now at this one's address, took the stop: its name, or 'another printer'. */
   otherPrinter: null as string | null,
+  /** The printer that took it there has an id nobody here knows: perhaps the one meant, installed afresh. Never "Stopped". */
+  newIdentity: false,
   /** The address that took the stop, when it is not known to be this printer's, or answered as another one. */
   sentTo: '',
   /** The open socket had named another printer, so it got no stop and was closed. */
@@ -325,6 +332,7 @@ function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, othe
     stopState.printerName = target.name
     stopState.apiUrl = target.apiUrl
     stopState.otherPrinter = other
+    stopState.newIdentity = false
     stopState.why = why
     stopState.trying = trying
     stopState.proven = !!target.id && seenThere(target.id, target.apiUrl)
@@ -383,6 +391,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     /** Of those, the ones known only by a saved printer's name, with no id of Control's own: never proof that the stop missed. */
     const guessed = new Set<string>()
     let other: string | null = null
+    /** Its id is one nobody here knows. */
+    let stranger = false
     /** An answer came and who gave it is being asked, for at most WHO_LIMIT_MS: nothing more is sent until that is known. */
     const questions = new Set<Promise<unknown>>()
     const holdUntil = Date.now() + HOLD_MS
@@ -429,7 +439,12 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       const said = socketSaid.get(connection)
       if (!said) return false
       const meant = (target.id || target.lateId?.())?.toLowerCase()
-      return meant ? said.id !== meant : anotherSaved(said.id, apiUrl)
+      // An id nobody here knows may be the printer meant, installed afresh: the stop goes over its socket too, which is at
+      // the address it goes to anyway. What it answers never proves the printer meant (`namedBySocket`).
+      return meant ? said.id !== meant && knownOther(said.id) : anotherSaved(said.id, apiUrl)
+    }
+    const knownOther = (id: string) => {
+      try { return routes?.knows?.(id) ?? true } catch { return true }
     }
     /** The saved printers, for the names rule: those of the page's store, or what the press was given (a card's). */
     const savedPrinters = (): SavedEntry[] => {
@@ -550,14 +565,18 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     type Who = Awaited<ReturnType<StopRoutes['whoIsAt']>>
 
     /** Another printer took the stop at `address`: said at once, and loudly, unless the one meant has confirmed another way. */
-    const someoneElse = (address: string, name: string | null) => {
+    const someoneElse = (address: string, name: string | null, id?: string) => {
+      stranger = !!target.id && !!id && !knownOther(id)
       const meant = target.savedName ?? target.name
       other = name && stopName(name) !== meant ? stopName(name) : 'another printer'
       elsewhere.add(address)
       // Try again is a new press, but what the address itself said still counts: the printer's own ways go at once, and the
       // address must first say it is this printer. With no id there is no other way: it goes to the address once more.
       if (target.id) press.target = { ...target, name: meant, moved: true }
-      if (shown === press) show(done ? 'stopped' : 'failed', press.target, other, done ? null : 'elsewhere', !over, sentTo())
+      if (shown === press) {
+        show(done ? 'stopped' : 'failed', press.target, other, done ? null : 'elsewhere', !over, sentTo())
+        stopState.newIdentity = stranger && !done
+      }
       otherWays()
     }
 
@@ -565,7 +584,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const namedBySocket = (said: Said, address: string | undefined, apiUrl: string, meant: string) => {
       if (said.id === meant) return confirmed()
       namedOther = address ?? 'The open connection'
-      someoneElse(address ?? apiUrl, said.name)
+      someoneElse(address ?? apiUrl, said.name, said.id)
     }
 
     /**
@@ -581,7 +600,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     /** What an answer from an address comes to, once it is known, or not, who gave it. */
     const judge = (address: string, found: Who) => {
-      if (found.who === 'other') return someoneElse(address, found.name)
+      if (found.who === 'other') return someoneElse(address, found.name, found.id)
       if (done) return
       if (found.who === 'this') return confirmed()
       // Not confirmed: the other ways go on, and it is said unless something confirms it in this press.
@@ -889,6 +908,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       // Read and put away already: giving up on it is no news.
       if (shown !== press || stopState.phase === 'idle' || (!trying && stopState.phase !== 'failed')) return
       show('failed', press.target, other, other ? 'elsewhere' : verdict(), trying, sentTo())
+      stopState.newIdentity = !!other && stranger
     }
 
     live.add(press)
@@ -951,6 +971,7 @@ export function stopNotSent () {
   stopState.trying = false
   // What was found out about another press's printer is not said of this one.
   stopState.socketOther = false
+  stopState.newIdentity = false
   stopState.why = 'unsent'
   stopState.phase = 'failed'
 }

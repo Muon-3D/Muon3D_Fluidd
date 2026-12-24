@@ -38,6 +38,7 @@ import { retryIn } from '@/services/connection/view'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { bluetoothOpening } from '@/services/muon-ble/link'
 import { cloudState } from '@/services/muon-cloud/state'
+import { activationState } from '@/services/muon-cloud/activate'
 
 /**
  * Over a page whose printer has gone quiet or dropped (the concept sheet's
@@ -65,6 +66,15 @@ export default class ConnectionBanner extends Mixins(ReconnectMixin) {
     return this.kind !== 'quiet' && deviceOffline()
   }
 
+  /**
+   * Why nothing is tried: another printer answered at this one's address. On the page's own words for it, and the way on
+   * for a printer that was installed afresh and so has a new identity.
+   */
+  get addressTaken (): string {
+    if (this.trying || this.retryInMs !== null || !activationState.mismatch || !activationState.error) return ''
+    return `${activationState.error} If ${this.printerName} was installed afresh, open it from All printers.`
+  }
+
   get title (): string {
     if (this.deviceOffline) return offlineLine()
     if (this.kind === 'quiet') return `No word from ${this.printerName} for a few seconds`
@@ -77,6 +87,7 @@ export default class ConnectionBanner extends Mixins(ReconnectMixin) {
     if (this.kind === 'quiet') return 'Probably a slow network. Nothing is lost.'
     if (this.switchingToBluetooth) return `Bringing up the Bluetooth link to ${this.printerName}. The page keeps its last view.`
     if (this.kind === 'offline') return `${this.printerName} has been offline for at least two minutes. The page keeps its last view.`
+    if (this.addressTaken) return this.addressTaken
     const wait = this.retryInMs
     const when = this.trying ? 'Trying again now.' : wait !== null ? `Trying again in ${retryIn(wait)}.` : 'Not trying.'
     return `${when} The page keeps its last view.`

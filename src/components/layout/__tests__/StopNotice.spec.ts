@@ -8,7 +8,7 @@ vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/control/emergency-stop', async original => ({ ...await original<object>(), tryStopAgain: again }))
 
 const show = (state: Partial<typeof stopState>) => {
-  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false, apiUrl: '' }, state)
+  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false, newIdentity: false, apiUrl: '' }, state)
   return shallowMount(StopNotice)
 }
 const NOTICE = '[data-tid="stop-notice"]'
@@ -78,6 +78,13 @@ describe('KAN-12607 what became of the stop', () => {
   it('says Control is not connected, when it was not and nothing left', () => {
     const text = show({ phase: 'failed', why: 'unreachable', offline: true }).get(NOTICE).text()
     expect(text).toContain("Not connected to Hazel. Stop it on the printer's screen, or unplug it.")
+  })
+
+  it('a printer with a new identity at the address took it: said as it is, never "Stopped"', () => {
+    const text = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Wellie', newIdentity: true, trying: true }).get(NOTICE).text()
+    expect(text).toContain("NOT confirmed: the printer at Hazel's address has a new identity")
+    expect(text).toContain('If Hazel was installed afresh, this is that printer: look at it to be sure.')
+    expect(text).not.toMatch(/stopped\./i)
   })
 
   it('names the printer that took the stop when it was a different one, and what to do about the one that was meant', () => {
