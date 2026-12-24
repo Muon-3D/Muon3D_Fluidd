@@ -137,9 +137,10 @@ import FrameMixin from '@/mixins/frame'
 import BrowserMixin from '@/mixins/browser'
 import { ALL_PRINTERS_KEY, type Section } from '@/router/printerSections'
 import { cloudState } from '@/services/muon-cloud/state'
-import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
+import { remoteRouteIcon } from '@/services/muon-ble/link'
 import { networkRouteIcon, networkRouteLabel } from '@/services/hotspot/model'
-import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
+import { NOT_CONNECTED, routeLabel } from '@/services/connection/route-label'
+import { isActiveSlug } from '@/services/printer-pages'
 import { railWifiLine, wifiCurrentState, type RailWifiLine } from '@/services/wifi/current'
 import { startWifiCurrentPoll } from '@/services/wifi/current-poller'
 import { probeSlicer } from '@/services/slicer-bridge/slicerUrl'
@@ -211,11 +212,14 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
   }
 
   get routeTitle (): string {
-    return this.remote ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
+    // A printer of another make has its own connection, and its own words (its page says how it is reached).
+    if (this.sectionContext.foreign) return networkRouteLabel()
+    const slug = this.$route.params.printer
+    return routeLabel(this.$store.state, this.remote, !!slug && !isActiveSlug(slug))
   }
 
   get routeIconDim (): boolean {
-    return this.remote && this.routeTitle === 'Not connected'
+    return this.routeTitle === NOT_CONNECTED
   }
 
   /** What the quick menu's head and a compact rail's title say under the route. The printer's address lives in Networking information (KAN-9221). */
@@ -347,8 +351,9 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
     color: var(--m3d-accent);
   }
 
+  // Never the green of a connection while there is none (KAN-13413).
   .app-rail__route-icon--dim {
-    opacity: 0.5;
+    color: var(--m3d-text-subtle);
   }
 
   .app-rail__route-detail {

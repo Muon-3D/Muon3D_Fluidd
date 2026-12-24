@@ -19,7 +19,7 @@ import {
 } from '@/services/managed-transport'
 import axios from 'axios'
 import { cloudState } from '@/services/muon-cloud/state'
-import { bluetoothCarrying } from '@/services/muon-ble/link'
+import { overTheRadio } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'
 import { carriesSecret, plainAddress } from '@/services/printer-credentials'
 import { noteSocketRequest } from '@/services/print-start/interrupt'
@@ -130,7 +130,7 @@ export class WebSocketClient {
     const connection = this.connection
     // Over Bluetooth the radio is slow, not gone: the clocks are longer (KAN-7616).
     const printerId = cloudState.activePrinterId
-    const overBluetooth = !!printerId && bluetoothCarrying(printerId)
+    const overBluetooth = !!printerId && overTheRadio(printerId)
     const pingAfter = overBluetooth ? Globals.SOCKET_PING_INTERVAL_BLUETOOTH : Globals.SOCKET_PING_INTERVAL
     const deadAfter = overBluetooth ? Globals.SOCKET_DEAD_AFTER_BLUETOOTH : Globals.SOCKET_DEAD_AFTER
     this.pingTimeout = setTimeout(() => {

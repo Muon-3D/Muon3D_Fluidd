@@ -229,6 +229,7 @@ function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): T
     const state = e.foreign.status?.state ?? 'connecting'
     return state === 'idle' ? 'ready' : state === 'offline' ? 'offline' : state
   }
+  if (e.elsewhere) return 'unreachable'
   if (e.section === 'found' && e.row?.action === 'set-up') return e.row.checkFirst ? 'nearby' : 'new'
   // Online at the service, but this browser could not reach it: the way in
   // failed, not the printer, so it is not one that needs you.
@@ -380,6 +381,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     detail = src.routeHold ? src.routeHold.line(e.key, line, carrying, src.now ?? Date.now()) : line
   } else if (state === 'here') {
     detail = e.unasked === 'denied' ? 'Your browser blocks local network access' : e.unasked ? 'Open it to connect' : 'Reading its status'
+  } else if (e.elsewhere) {
+    detail = 'Same internet connection, another network'
   } else if (stalled) {
     detail = 'No answer yet. Try again in a moment.'
   } else if (state === 'unreachable') {
@@ -508,7 +511,7 @@ export function printersPage (src: PageSources): PrintersPage {
       ready: count(t => t.state === 'ready'),
       needsYou: count(t => needsYou(t.state)),
       offline: count(t => t.state === 'offline'),
-      found: found.length
+      found: found.filter(t => !t.entry.elsewhere).length
     },
     welcome: !allKnown.length && !found.length && !src.signedIn
   }

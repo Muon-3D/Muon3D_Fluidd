@@ -38,7 +38,7 @@ import { wantsBluetoothFor } from '@/services/muon-ble/link'
 import { lanUntried, wtTargetById } from '@/services/muon-cloud/wt-route'
 import { allowPlain, forgetPlain, hostName, plainChosen, plainKey, resumePlain } from '@/services/muon-cloud/plain-choice'
 import { insecureLine } from '@/services/muon-cloud/why-not-secure'
-import { PAGE_AFTER_MS } from '@/services/muon-cloud/secure-tries'
+import { noteHere, PAGE_AFTER_MS, triesOf } from '@/services/muon-cloud/secure-tries'
 import { switchBusy } from '@/services/muon-cloud/switch-busy'
 import { setActiveSlugSource, setForeignSlugSource, setPageWaitsSource } from '@/router/printerSlugSource'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
@@ -711,6 +711,11 @@ function sayBlocked (instance: InstanceConfig, slug: string, reason: string | nu
   printerPagesState.notOpened = { slug, line, page: reason ? null : page, ask: false }
 }
 
+/** Silence says something of where the printer is; a question put away, or another printer's answer, does not. */
+function noteAnswer (id: string | null, read: { ok: true } | { ok: false, why: string }) {
+  if (id && (read.ok || read.why === 'unreachable')) noteHere(id, read.ok ? 'yes' : 'no')
+}
+
 /**
  * Whether the printer answers at its address, so that the page says "can be opened" only where that is so. It raises the
  * browser's local network question too: until that is answered, no stop can go that way either.
@@ -720,6 +725,7 @@ async function readPlain (held: NotOpened, instance: InstanceConfig, isCurrent: 
   const plain = held.plain!
   if (!ask) return
   const id = plain.id
+  if (id && triesOf(id).here !== 'no') noteHere(id, 'asking')
   const read = await ask({
     addrs: plain.hosts,
     label: plain.label,
@@ -728,6 +734,7 @@ async function readPlain (held: NotOpened, instance: InstanceConfig, isCurrent: 
     names: [besideOf(id)?.name, instance.mdnsHost?.replace(/\.local$/i, '')],
     onAsking: () => { plain.reach = 'asking' }
   }).catch(() => ({ ok: false as const, why: 'unreachable' }))
+  noteAnswer(id, read)
   if (printerPagesState.notOpened !== held || !isCurrent()) return
   if (read.ok) {
     plain.said = null

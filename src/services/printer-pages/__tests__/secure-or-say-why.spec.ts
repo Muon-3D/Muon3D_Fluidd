@@ -824,7 +824,7 @@ describe('a nearby printer that is not open in this browser: its stop needs no a
     const header = bar()
     const held = printerPagesState.notOpened
     expect(asked.find('[data-tid="printer-opening-anyway"]').exists()).toBe(true)
-    expect(asked.find('[data-tid="printer-opening-stop-goes"]').text()).toBe("The emergency stop doesn't wait for this choice.")
+    expect(asked.find('[data-tid="printer-opening-stop-goes"]').text()).toBe('The emergency stop works either way.')
     expect(net.stops).toEqual([])
     mouseDown(header.findComponent(HeaderStop).element)
     await arrived()

@@ -16,7 +16,10 @@
  * where the browser supports that.
  */
 
+import { wholeName } from './names-here'
 import { ConnectTiming } from './timing'
+import { GattGaveUp, noteHungUp, overGatt } from './gatt'
+import { bluetoothStep } from './trace'
 import { bluetoothWhy } from './unavailable'
 import { titleWords } from '@/util/printer-name'
 
@@ -203,94 +206,68 @@ export function displayName (localName: string | null | undefined): string | nul
   return given ? titleWords(given[1]) : null
 }
 
-/** Pauses before the 2nd to 4th GATT connect + service lookup when the server drops under it. */
-export const GATT_DROP_RETRY_MS = [300, 800, 1500]
-
-/** True for the browser's own wording of a GATT server that went down (NetworkError, "GATT Server is disconnected"). */
-export function isGattDrop (error: unknown): boolean {
-  const e = error as { name?: string, message?: string } | null
-  return e?.name === 'NetworkError' || /disconnected|\(re\)connect|retrieve services/i.test(e?.message ?? '')
+/**
+ * The printer's short name as a sentence uses it. Where the radio gave only its model ("M1"), which is no name, the one this
+ * browser knows it by, or null.
+ */
+export function shortName (advertised: string | null | undefined): string | null {
+  const name = displayName(advertised)?.split(' · ')[0] ?? null
+  return name && !/^M\d+$/.test(name) ? name : wholeName(advertised)
 }
 
 /** What the person is told when the connection keeps dropping: never the browser's DOMException text. */
 export function gattDroppedMessage (advertised: string | null | undefined): string {
-  const name = displayName(advertised)?.split(/\s/)[0] ?? 'The printer'
+  const name = shortName(advertised) ?? 'The printer'
   return `${name}'s Bluetooth connection dropped. Move closer and try again; ` +
     "if it keeps happening, turn this computer's Bluetooth off and on."
 }
 
-/** Reads a device's `INFO` over a GATT connection this function opens and closes; a dropped server is retried. */
-export async function readInfo (device: BleDevice, pausesMs: number[] = GATT_DROP_RETRY_MS, timing?: ConnectTiming): Promise<BleInfo> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await readInfoOnce(device, timing)
-    } catch (error) {
-      if (!isGattDrop(error)) throw error
-      if (attempt >= pausesMs.length) throw new Error(gattDroppedMessage(device.name))
-      await new Promise(resolve => setTimeout(resolve, pausesMs[attempt]))
-    }
-  }
-}
-
-class InfoTimeout extends Error {}
-
-async function readInfoOnce (device: BleDevice, timing?: ConnectTiming): Promise<BleInfo> {
-  const gatt = device.gatt
-  if (!gatt) throw new Error('The printer offered no GATT connection.')
-  let connected = false
-  let expired = false
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const read = async () => {
-    timing?.begin()
-    const server = await gatt.connect()
-    if (expired) throw new InfoTimeout()
-    connected = true
-    timing?.end('gatt')
-    const service = await server.getPrimaryService(MUON_BLE_SERVICE)
-    if (expired) throw new InfoTimeout()
-    const characteristic = await service.getCharacteristic(MUON_BLE_INFO)
-    if (expired) throw new InfoTimeout()
-    const value = await characteristic.readValue()
-    const info = decodeInfo(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
-    if (!info) throw new Error('The printer answered with an INFO value this page does not understand.')
-    return info
-  }
-  // Bound the post-chooser GATT operation, never the person's time choosing.
-  try {
-    return await Promise.race([
-      read(),
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          expired = true
-          reject(new InfoTimeout('Bluetooth timed out while reading printer information.'))
-        }, 20_000)
-      })
-    ])
-  } finally {
-    clearTimeout(timer)
-    // Finish the attempt before any retry delay, including a dropped connection.
-    timing?.end(connected ? 'discovery' : 'gatt')
-    if (connected || expired) gatt.disconnect()
-  }
-}
-
-/** How long the browser gets to finish pairing before INFO is read a second time. */
-const INFO_RETRY_MS = 1000
+/** No connection held: tried as often as is any use. Its words name the printer. */
+export class NotReached extends Error {}
 
 /**
- * `readInfo`, once more after a pause when the first read fails at the GATT
- * connection. Right after the browser's Pair step the device can refuse its
- * first connection; the person then had to click Connect over Bluetooth a
- * second time (KAN-1396). An INFO value this page cannot read is not retried.
+ * Reads a device's `INFO` over a GATT connection this function opens, and closes unless `keep`; one that goes down, or
+ * quiet, is made again (gatt.ts).
  */
-async function readInfoAfterPairing (device: BleDevice, timing?: ConnectTiming): Promise<BleInfo> {
-  try {
-    return await readInfo(device, undefined, timing)
-  } catch (error) {
-    if (error instanceof InfoTimeout || /INFO value/.test((error as Error)?.message ?? '')) throw error
-    await new Promise(resolve => setTimeout(resolve, INFO_RETRY_MS))
-    return readInfo(device, undefined, timing)
-  }
+export async function readInfo (device: BleDevice, timing?: ConnectTiming, keep = false): Promise<BleInfo> {
+  const info = await overGatt({
+    device,
+    timing,
+    name: shortName(device.name),
+    use: async (server, step) => {
+      const service = await step('its service', server.getPrimaryService(MUON_BLE_SERVICE))
+      const characteristic = await step('who it is, looked up', service.getCharacteristic(MUON_BLE_INFO))
+      const value = await step('who it is, read', characteristic.readValue())
+      const info = decodeInfo(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
+      if (!info) throw new Error('The printer answered with an INFO value this page does not understand.')
+      return info
+    }
+  }).catch(error => { throw error instanceof GattGaveUp ? new NotReached(gattDroppedMessage(device.name)) : error })
+  if (!keep) hangUp(device)
+  return info
+}
+
+/** How long the connection a pick was read over stays up for the opening that follows: a new one is a new chance to fail. */
+const KEEP_MS = 4_000
+const kept = new WeakMap<BleDevice, ReturnType<typeof setTimeout>>()
+
+function hangUp (device: BleDevice) {
+  noteHungUp(device)
+  device.gatt?.disconnect()
+}
+
+function keepConnection (device: BleDevice) {
+  takeConnection(device)
+  kept.set(device, setTimeout(() => {
+    kept.delete(device)
+    hangUp(device)
+  }, KEEP_MS))
+}
+
+/** The opening takes over the connection the pick was read over, if it is still up. */
+export function takeConnection (device: BleDevice): void {
+  clearTimeout(kept.get(device))
+  kept.delete(device)
 }
 
 /** Which printer a chooser is for (KAN-2470). Neither field: every Muon printer. */
@@ -348,9 +325,12 @@ export async function choosePrinter (target?: ChooserTarget | null): Promise<Cho
   const bt = webBluetooth()
   if (!bt) throw new Error('This browser has no Web Bluetooth.')
   const timing = ConnectTiming.chooser()
+  bluetoothStep("the browser's list of printers", 'opened', true)
   const device = await bt.requestDevice(chooserOptions(target))
+  bluetoothStep('chosen', device.name ?? 'a device with no name')
   timing?.end('chooser')
-  const info = await readInfoAfterPairing(device, timing)
+  const info = await readInfo(device, timing, true)
+  keepConnection(device)
   timing?.picked(device)
   return { device, name: device.name ?? '', info }
 }

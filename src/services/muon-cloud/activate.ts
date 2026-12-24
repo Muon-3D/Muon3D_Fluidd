@@ -28,7 +28,11 @@ import { forgetAddress, rememberAddresses } from './known-addresses'
 import { connectedByAddress, rememberByAddress } from './direct-address-state'
 import { followGrantedRole, forgetGrantedRole, grantedRoleFor, type FollowedRights } from '@/services/muon-ble/granted-role'
 import { carriedByBluetooth } from '@/services/muon-ble/carried'
-import { bluetoothLinkUp, closeBackgroundBluetooth, leaveBluetoothRoute, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { bluetoothLinkUp, closeBackgroundBluetooth, leaveBluetoothRoute, reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { askFirstState } from '@/services/muon-ble/first-state'
+import { openingFailed, openUntilShown, settled, whileHeard } from '@/services/muon-ble/opening'
+import { askOwnName } from '@/services/muon-ble/own-name'
+import { bluetoothStep, bluetoothTimed, errorWords } from '@/services/muon-ble/trace'
 import { permittedPrinterFor } from '@/services/muon-ble/nearby'
 import { pairableRefusal, type PairableRefusal } from '@/services/muon-ble/refusal'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
@@ -58,6 +62,8 @@ export const activationState = Vue.observable({
   approval: null as ApprovalWatch | null,
   /** The printer that wait is for, so Try again dials the same one. */
   approvalFor: null as string | null,
+  /** The printer that opens only once the person has chosen it in the browser's Bluetooth list again (KAN-13413). */
+  choose: null as string | null,
   /**
    * The printer that answered at an address was not the one asked for (KAN-9809): who was wanted, who answered, where.
    * Set only by that check; the next open clears it.
@@ -230,14 +236,20 @@ async function releaseCurrent (nextPrinterId?: string) {
  */
 export const REMOTE_OPEN_TIMEOUT_MS = 30_000
 
+/**
+ * The same over Bluetooth, where the radio connection may have to be made more than once (muon-ble/gatt.ts). Below the
+ * minute after which the row that opened it gives up.
+ */
+export const BLUETOOTH_OPEN_TIMEOUT_MS = 50_000
+
 /** Opening a printer through Muon3D took longer than `REMOTE_OPEN_TIMEOUT_MS`. */
 export class RemoteOpenTimeout extends Error {
   constructor (name: string, viaBluetooth = false, letIn = false) {
     super(letIn
-      ? `${name} is connected over Bluetooth, but hasn't answered within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
+      ? `${name} is connected over Bluetooth, but hasn't answered within ${BLUETOOTH_OPEN_TIMEOUT_MS / 1000} seconds. ` +
         'It may still be starting: wait a minute, then try again.'
       : viaBluetooth
-        ? `${name} didn't open over Bluetooth within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
+        ? `${name} didn't open over Bluetooth within ${BLUETOOTH_OPEN_TIMEOUT_MS / 1000} seconds. ` +
           'Keep this computer near the printer and check that it\'s on, then try again.'
         : `${name} didn't open over the cloud within ${REMOTE_OPEN_TIMEOUT_MS / 1000} seconds. ` +
           'The printer or its connection may be slow or offline: check that it\'s on and online, then try again.')
@@ -272,7 +284,11 @@ async function holdRememberedBluetooth (printerId: string) {
     return
   }
   if (!device) {
-    throw new Error(`Couldn't connect to ${printerName(printerId)} over Bluetooth. Bring this computer near it and open it from Printers with Look nearby.`)
+    // A person saw this after a reload on 24 Dec 2026: it told them to use "Look nearby", which was nowhere, and "Try
+    // again" could not open the browser's list, so it never helped (KAN-13413). It opens it now, and the words name it.
+    activationState.choose = printerId
+    const short = printerName(printerId).split(/\s*·\s*/)[0]
+    throw settled(new Error(`A page that has just loaded can't go back to ${short} over Bluetooth by itself. Press "Try again" and choose ${short} in the browser's list.`))
   }
   chooseRouteMode(printerId, 'auto')
   useBluetoothFor(printerId, device.device)
@@ -314,6 +330,7 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
   activationState.error = null
   activationState.fallbackUrl = null
   activationState.pairing = null
+  activationState.choose = null
   activationState.checking = null
   endRights(printerId)
   activationState.approval?.cancel()
@@ -330,6 +347,10 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
   const open = async () => {
     try {
       await holdRememberedBluetooth(printerId)
+      const overBluetooth = wantsBluetoothFor(printerId)
+      /** A step of an open over Bluetooth, for whoever reads the trace. */
+      const step = <T>(what: string, work: Promise<T>): Promise<T> => overBluetooth ? bluetoothTimed(what, work) : work
+      const heardOnly = <T>(work: Promise<T>): Promise<T> => overBluetooth ? whileHeard(printerId, work) : work
       // The printer Fluidd is on stays usable while the grant comes.
       const borrowed = transport = await borrowCloudPrinter(printerId)
       if (superseded()) throw new SwitchSuperseded()
@@ -339,9 +360,12 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       if (wantsBluetoothFor(printerId)) {
         // A printer that has just started keeps this waiting until it knows whether it is open (KAN-12957).
         activationState.checking = printerId
-        await borrowed.fetch('/server/info')
+        await step('its first answer', heardOnly(borrowed.fetch('/server/info')))
         if (superseded()) throw new SwitchSuperseded()
         activationState.checking = null
+        askFirstState(printerId, path => borrowed.fetch(path))
+        // Before the page has an address: that carries the name.
+        await askOwnName(printerId, path => borrowed.fetch(path)).catch(() => {})
         // KAN-4309: an Open printer admitted this browser as an Operator guest. The page doesn't wait for the printer to
         // say so: its controls say they are checking, and open by themselves.
         mineRights = followRights(printerId, borrowed)
@@ -366,10 +390,10 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
           socketUrl: MANAGED_SOCKET_URL,
           active: true
         }
-        await appInit(instance, store.state.config.hostConfig, { isCurrent: () => !superseded() })
+        await step('the page loads the printer', heardOnly(appInit(instance, store.state.config.hostConfig, { isCurrent: () => !superseded() })))
         if (superseded()) throw new SwitchSuperseded()
 
-        const socket = await borrowed.openWebSocket('/websocket')
+        const socket = await step('its live connection', heardOnly(borrowed.openWebSocket('/websocket')))
         if (superseded()) {
           socket.close()
           throw new SwitchSuperseded()
@@ -390,7 +414,17 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       throw error
     }
   }
-  const opening = open()
+  const opening = openUntilShown({
+    open,
+    // Only Bluetooth starts over by itself: any other way in has its own waits, and other ways beside it.
+    over: () => superseded() || !wantsBluetoothFor(printerId),
+    startOver: async () => {
+      // The link may look open and carry nothing: a new one, from the radio on.
+      dropCloudConnection(printerId)
+      await releaseBluetoothLink(printerId)
+      reconnectBluetooth(printerId)
+    }
+  })
   // Given up on below, it may still fail later, with nobody listening.
   opening.catch(() => {})
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -398,7 +432,11 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
     await Promise.race([
       opening,
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new RemoteOpenTimeout(printerName(printerId), wantsBluetoothFor(printerId), activationState.checking === printerId && bluetoothLinkUp(printerId))), REMOTE_OPEN_TIMEOUT_MS)
+        const giveUp = () => reject(new RemoteOpenTimeout(printerName(printerId), wantsBluetoothFor(printerId), activationState.checking === printerId && bluetoothLinkUp(printerId)))
+        timer = setTimeout(() => {
+          if (!wantsBluetoothFor(printerId)) return giveUp()
+          timer = setTimeout(giveUp, BLUETOOTH_OPEN_TIMEOUT_MS - REMOTE_OPEN_TIMEOUT_MS)
+        }, REMOTE_OPEN_TIMEOUT_MS)
       })
     ])
   } catch (error) {
@@ -407,7 +445,9 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       // The relay did not work for this printer: auto mode stays off it for a while (a refusal says nothing about a route).
       if (!wantsBluetoothFor(printerId) && !requestRefused(error)) noteRelayLost(printerId)
       const refusal = wantsBluetoothFor(printerId) ? pairableRefusal(error) : null
-      activationState.error = refusal ? notPairedMessage(refusal) : errorText(error)
+      const plain = wantsBluetoothFor(printerId) ? openingFailed(error, printerName(printerId).split(/\s*·\s*/)[0]) : null
+      activationState.error = refusal ? notPairedMessage(refusal) : plain ?? errorText(error)
+      if (wantsBluetoothFor(printerId)) bluetoothStep('not opened', errorWords(error))
       activationState.pairing = refusal && panelCodePairing() ? printerId : null
       // Timed out before this printer was bound: the one Fluidd is on stays. So does another printer's live session when
       // this one is refused at once: closing it would leave an emergency stop with no target (KAN-9628). Over
@@ -504,6 +544,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
   // A cloud switch this one replaces no longer says it is opening.
   activationState.switching = null
   activationState.error = null
+  activationState.choose = null
   activationState.fallbackUrl = null
   activationState.mismatch = null
   const name = instance.name || instance.apiUrl

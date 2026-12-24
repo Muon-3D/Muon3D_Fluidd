@@ -5,7 +5,10 @@ import {
   shapeQuery,
   subscribeLean,
   fetchHeavyFields,
-  HEAVY_FIELDS_QUERY
+  COMMANDS_QUERY,
+  HEAVY_FIELDS_QUERY,
+  bluetoothSettings,
+  stillLoading
 } from '../lean-subscribe'
 
 // The object list Newt's Klipper gave on 10 Dec, trimmed to one of each kind.
@@ -37,7 +40,9 @@ describe('the Bluetooth subscription (KAN-9668)', () => {
   it('subscribes to configfile without its ~290 KB config and settings', () => {
     expect(leanSubscription(OBJECTS, FIELDS).configfile).toEqual(['save_config_pending', 'save_config_pending_items', 'warnings'])
     expect(HEAVY_FIELDS_QUERY).toContain('configfile=config,settings')
-    expect(HEAVY_FIELDS_QUERY).toContain('gcode=commands')
+    // The commands by themselves and first: a page without them has no print modes (KAN-13768).
+    expect(HEAVY_FIELDS_QUERY).not.toContain('gcode')
+    expect(COMMANDS_QUERY).toContain('gcode=commands')
   })
 
   it('leaves out the fields that change on every update, and keeps the rest', () => {
@@ -81,6 +86,14 @@ describe('the Bluetooth subscription (KAN-9668)', () => {
     const subscribe = vi.fn()
     await subscribeLean(OBJECTS, { query: vi.fn(async () => { throw new Error('403') }), subscribe })
     expect(subscribe).toHaveBeenCalledWith(leanSubscription(OBJECTS, {}))
+  })
+
+  it('KAN-13768: what has not come yet is still loading, not missing', () => {
+    expect(stillLoading({ socket: { acceptingNotifications: false } })).toBe(true)
+    expect(stillLoading({ socket: { acceptingNotifications: true } })).toBe(false)
+    bluetoothSettings.pending = true
+    expect(stillLoading({ socket: { acceptingNotifications: true } })).toBe(true)
+    bluetoothSettings.pending = false
   })
 
   it('tries the heavy fields again before giving up', async () => {
