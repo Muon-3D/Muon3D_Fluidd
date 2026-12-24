@@ -1,13 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { dialPrinter } from '../iroh'
-import { allowSecondTry } from '@/services/muon-ble/second-try'
 import { bluetoothDropped, leaveBluetoothRoute, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
 import { EID, fakeEndpoint, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 
-afterEach(() => {
-  stopUsingBluetoothFor(EID)
-  allowSecondTry(null)
-})
+afterEach(() => stopUsingBluetoothFor(EID))
 
 function endpoint (connect: (id: string) => Promise<unknown>, ble = fakeEndpoint()) {
   return {
@@ -93,48 +89,6 @@ describe('dialPrinter', () => {
     }
   })
 
-  describe('one quiet second try inside a press (KAN-13413)', () => {
-    const lost = () => new Error('connection lost')
-    /** Dials with a first secure connection that fails as `error` says. How often it was asked, and what came of it. */
-    async function firstFails (error: () => unknown, press = true) {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-      try {
-        const printer = fakePrinter()
-        let asked = 0
-        const ep = endpoint(async () => {
-          if (!asked++) throw error()
-          return { printerId: () => EID, close: () => {} }
-        })
-        useBluetoothFor(EID, printer.device)
-        allowSecondTry(press ? EID : null)
-        const result = dialPrinter(ep, EID).then(() => 'opened', e => (e as Error).message)
-        await vi.advanceTimersByTimeAsync(6_000)
-        return { result: await result, asked, printer }
-      } finally {
-        vi.useRealTimers()
-      }
-    }
-
-    it('a connection lost at the first go opens on the second, with a link of its own and nothing said of the first', async () => {
-      const { result, asked, printer } = await firstFails(lost)
-      expect(result).toBe('opened')
-      expect(asked).toBe(2)
-      expect(printer.calls.filter(c => c === 'notify')).toHaveLength(2)
-      expect(bluetoothDropped(EID)).toBeNull()
-    })
-
-    it('not for a poll or a reconnection by itself: those have their own waits', async () => {
-      expect(await firstFails(lost, false)).toMatchObject({ result: 'connection lost', asked: 1 })
-    })
-
-    it.each([
-      ['the printer refused this browser', () => Object.assign(new Error('refused'), { kind: 'refused', code: 0x040a })],
-      ['the person turned away from it', () => new Error('Cancelled')]
-    ])('not where that is the answer: %s', async (_what, error) => {
-      expect((await firstFails(error)).asked).toBe(1)
-    })
-  })
-
   it('gives the relay error when no Bluetooth was asked for', async () => {
     const ep = endpoint(async () => { throw new Error('no route to the printer') })
     await expect(dialPrinter(ep, EID)).rejects.toThrow('no route to the printer')
@@ -149,8 +103,6 @@ describe('dialPrinter', () => {
     printer.drop()
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(close).toHaveBeenCalledOnce()
-    // Not even while an open could try once more: what dropped waits for the person.
-    allowSecondTry(EID)
     await expect(dialPrinter(ep, EID)).rejects.toThrow(/Bluetooth dropped/)
     expect(ep.connect).toHaveBeenCalledOnce()
   })

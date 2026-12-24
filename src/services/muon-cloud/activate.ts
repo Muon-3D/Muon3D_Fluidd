@@ -28,10 +28,10 @@ import { forgetAddress, rememberAddresses } from './known-addresses'
 import { connectedByAddress, rememberByAddress } from './direct-address-state'
 import { followGrantedRole, forgetGrantedRole, grantedRoleFor, type FollowedRights } from '@/services/muon-ble/granted-role'
 import { carriedByBluetooth } from '@/services/muon-ble/carried'
-import { bluetoothLinkUp, closeBackgroundBluetooth, leaveBluetoothRoute, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { bluetoothLinkUp, closeBackgroundBluetooth, leaveBluetoothRoute, reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { askFirstState } from '@/services/muon-ble/first-state'
+import { openingFailed, openUntilShown, settled, whileHeard } from '@/services/muon-ble/opening'
 import { askOwnName } from '@/services/muon-ble/own-name'
-import { allowSecondTry } from '@/services/muon-ble/second-try'
 import { bluetoothStep, bluetoothTimed, errorWords } from '@/services/muon-ble/trace'
 import { permittedPrinterFor } from '@/services/muon-ble/nearby'
 import { pairableRefusal, type PairableRefusal } from '@/services/muon-ble/refusal'
@@ -263,7 +263,6 @@ export function cancelActivation () {
   ++generation
   activationState.switching = null
   activationState.checking = null
-  allowSecondTry(null)
   // Nothing goes on asking a printer the person has turned away from.
   if (cancelled) endRights(cancelled)
 }
@@ -289,7 +288,7 @@ async function holdRememberedBluetooth (printerId: string) {
     // again" could not open the browser's list, so it never helped (KAN-13413). It opens it now, and the words name it.
     activationState.choose = printerId
     const short = printerName(printerId).split(/\s*·\s*/)[0]
-    throw new Error(`A page that has just loaded can't go back to ${short} over Bluetooth by itself. Press "Try again" and choose ${short} in the browser's list.`)
+    throw settled(new Error(`A page that has just loaded can't go back to ${short} over Bluetooth by itself. Press "Try again" and choose ${short} in the browser's list.`))
   }
   chooseRouteMode(printerId, 'auto')
   useBluetoothFor(printerId, device.device)
@@ -349,9 +348,9 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
     try {
       await holdRememberedBluetooth(printerId)
       const overBluetooth = wantsBluetoothFor(printerId)
-      if (!superseded()) allowSecondTry(overBluetooth ? printerId : null)
       /** A step of an open over Bluetooth, for whoever reads the trace. */
       const step = <T>(what: string, work: Promise<T>): Promise<T> => overBluetooth ? bluetoothTimed(what, work) : work
+      const heardOnly = <T>(work: Promise<T>): Promise<T> => overBluetooth ? whileHeard(printerId, work) : work
       // The printer Fluidd is on stays usable while the grant comes.
       const borrowed = transport = await borrowCloudPrinter(printerId)
       if (superseded()) throw new SwitchSuperseded()
@@ -361,7 +360,7 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       if (wantsBluetoothFor(printerId)) {
         // A printer that has just started keeps this waiting until it knows whether it is open (KAN-12957).
         activationState.checking = printerId
-        await step('its first answer', borrowed.fetch('/server/info'))
+        await step('its first answer', heardOnly(borrowed.fetch('/server/info')))
         if (superseded()) throw new SwitchSuperseded()
         activationState.checking = null
         askFirstState(printerId, path => borrowed.fetch(path))
@@ -391,10 +390,10 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
           socketUrl: MANAGED_SOCKET_URL,
           active: true
         }
-        await step('the page loads the printer', appInit(instance, store.state.config.hostConfig, { isCurrent: () => !superseded() }))
+        await step('the page loads the printer', heardOnly(appInit(instance, store.state.config.hostConfig, { isCurrent: () => !superseded() })))
         if (superseded()) throw new SwitchSuperseded()
 
-        const socket = await step('its live connection', borrowed.openWebSocket('/websocket'))
+        const socket = await step('its live connection', heardOnly(borrowed.openWebSocket('/websocket')))
         if (superseded()) {
           socket.close()
           throw new SwitchSuperseded()
@@ -415,7 +414,17 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       throw error
     }
   }
-  const opening = open()
+  const opening = openUntilShown({
+    open,
+    // Only Bluetooth starts over by itself: any other way in has its own waits, and other ways beside it.
+    over: () => superseded() || !wantsBluetoothFor(printerId),
+    startOver: async () => {
+      // The link may look open and carry nothing: a new one, from the radio on.
+      dropCloudConnection(printerId)
+      await releaseBluetoothLink(printerId)
+      reconnectBluetooth(printerId)
+    }
+  })
   // Given up on below, it may still fail later, with nobody listening.
   opening.catch(() => {})
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -436,7 +445,8 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       // The relay did not work for this printer: auto mode stays off it for a while (a refusal says nothing about a route).
       if (!wantsBluetoothFor(printerId) && !requestRefused(error)) noteRelayLost(printerId)
       const refusal = wantsBluetoothFor(printerId) ? pairableRefusal(error) : null
-      activationState.error = refusal ? notPairedMessage(refusal) : errorText(error)
+      const plain = wantsBluetoothFor(printerId) ? openingFailed(error, printerName(printerId).split(/\s*·\s*/)[0]) : null
+      activationState.error = refusal ? notPairedMessage(refusal) : plain ?? errorText(error)
       if (wantsBluetoothFor(printerId)) bluetoothStep('not opened', errorWords(error))
       activationState.pairing = refusal && panelCodePairing() ? printerId : null
       // Timed out before this printer was bound: the one Fluidd is on stays. So does another printer's live session when
@@ -464,7 +474,6 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
     if (!superseded()) {
       activationState.switching = null
       activationState.checking = null
-      allowSecondTry(null)
     }
   }
 }
@@ -509,7 +518,6 @@ export const LOCAL_OPEN_TIMEOUT_MS = 45_000
 export async function activateLocalPrinter (instance: InstanceConfig, printerId?: string | null, mayTakeOver?: () => boolean): Promise<boolean> {
   const mine = ++generation
   noteUserOpen(printerId, `address:${instance.apiUrl}`)
-  allowSecondTry(null)
   const openingId = printerId ?? instance.endpointId
   deferred.opening = openingId ? { id: openingId, name: instance.name ?? '' } : null
   let timer: ReturnType<typeof setTimeout> | undefined

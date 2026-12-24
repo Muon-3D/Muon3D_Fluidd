@@ -52,6 +52,30 @@ test('KAN-13413: one that never holds says so where the person looks, and "Try a
   expect(await asks(page) - before).toBe(1)
 })
 
+// 24 Dec 2026: "Bluetooth dropped" and a button to press, for a link that is there again a second later.
+test('KAN-13413: a link lost on the printer\'s page is made again by itself, and nothing that was asked is asked twice', async ({ page }) => {
+  await list(page)
+  await fake(page, { lose: 0 })
+  await page.getByTestId('connect-bluetooth').click()
+  await expect(page).toHaveURL(/\/maple-e5ca(\/|$)/, { timeout: 30_000 })
+  const scripts = () => page.evaluate(() => ((window as any).__e2ePair.scripts ?? []).filter((s: string) => s.includes('M117 once')).length as number)
+  await expect(async () => {
+    await page.evaluate(async () => {
+      const m = await import(/* @vite-ignore */ ['', 'src', 'api', 'socketActions.ts'].join('/'))
+      await m.SocketActions.printerGcodeScript('M117 once')
+    })
+    expect(await scripts()).toBeGreaterThan(0)
+  }).toPass({ timeout: 20_000 })
+  const before = { asks: await asks(page), scripts: await scripts() }
+  await page.evaluate(() => { const s = (window as any).__e2ePair; s.lose = 2; s.cutLink() })
+  await expect(page.getByTestId('bluetooth-remaking')).toHaveText('Reconnecting to Maple…', { timeout: 10_000 })
+  await expect(page.getByTestId('bluetooth-remaking')).toHaveCount(0, { timeout: 40_000 })
+  await expect(page.getByTestId('bluetooth-dropped-reason')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => (window as any).__e2ePair.linkUp())).toBe(true)
+  expect(await asks(page)).toBe(before.asks)
+  expect(await scripts()).toBe(before.scripts)
+})
+
 test('KAN-13413: another device holds the printer: said by its name, in sight, with a "Try again" that opens the list', async ({ page }) => {
   await list(page)
   await fake(page, { taken: true })

@@ -19,9 +19,12 @@ import type { BleDevice, GattServer } from './webBluetooth'
 
 /** How long a new connection's answers may take, by try: it is 1.2 s where all is well, and a slow computer gets longer. */
 export const GATT_QUIET_MS = [4_000, 5_000, 6_000, 8_000]
-/** A connection answered this fast after one was lost is no new one, and has this long to show that it is any good. */
-const AT_ONCE_MS = 25
-export const LEFTOVER_QUIET_MS = 1_000
+/**
+ * A connection answered at once (0 ms, measured) after one was lost is no new one, and has this long to show that it is any
+ * good. A new one takes 50 ms and more to come up, and its answers up to 1.3 s: that one is never held to this.
+ */
+const AT_ONCE_MS = 10
+export const LEFTOVER_QUIET_MS = 2_000
 /** How long the computer may keep a link after the page has hung it up. */
 export const LET_GO_MS = { windows: 3_400, other: 1_000 }
 /**
@@ -39,6 +42,10 @@ export const GATT_TRIES = 16
 const NOT_UP_TRIES = 4
 /** No further try is begun later than this. */
 export const GATT_GIVE_UP_MS = 30_000
+
+/** When this page last hung up on each device: Windows keeps the link for a while after that. */
+const hungUpAt = new WeakMap<object, number>()
+export const noteHungUp = (device: object): void => { hungUpAt.set(device, Date.now()) }
 
 const at = (list: ReadonlyArray<number>, n: number) => list[Math.min(n, list.length - 1)]
 const letGoMs = () => /Windows/.test(typeof navigator === 'undefined' ? '' : navigator.userAgent) ? LET_GO_MS.windows : LET_GO_MS.other
@@ -98,6 +105,9 @@ interface Try { n: number, /** A connection was lost or hung up before this one.
 export async function overGatt<T> (o: GattSetup<T>): Promise<T> {
   const gatt = o.device.gatt
   if (!gatt) throw new Error('The printer offered no GATT connection.')
+  // A link this page has just hung up is not to be met again: on Windows it answers at once and ends within seconds.
+  const kept = letGoMs() === LET_GO_MS.windows ? LET_GO_MS.windows - (Date.now() - (hungUpAt.get(o.device) ?? 0)) : 0
+  if (kept > 0) await new Promise(resolve => setTimeout(resolve, kept))
   const started = Date.now()
   /** Silent ones: only they make the next one's time longer. */
   let quiet = 0
@@ -125,7 +135,7 @@ export async function overGatt<T> (o: GattSetup<T>): Promise<T> {
       }
     }
   } finally {
-    Object.assign(bluetoothProgress, { name: null, attempt: 0 })
+    bluetoothProgress.attempt = 0
   }
 }
 

@@ -19,6 +19,7 @@ vi.mock('../state', () => cloud)
 vi.mock('../discovery', () => ({ pageReach: vi.fn(async () => 'reached'), isOwnHotspot: vi.fn(() => false) }))
 vi.mock('@/services/managed-session/httpTransportBinding', () => ({ bindHttpClientToPrinterTransport: vi.fn(() => () => {}) }))
 const ble = vi.hoisted(() => ({
+  reconnectBluetooth: vi.fn(),
   wantsBluetoothFor: vi.fn<[string], boolean>(() => false),
   bluetoothLinkUp: vi.fn<[string], boolean>(() => false),
   releaseBluetoothLink: vi.fn<[string], Promise<void>>(async () => {}),

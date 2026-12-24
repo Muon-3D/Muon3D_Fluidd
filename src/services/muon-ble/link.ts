@@ -18,7 +18,8 @@
 import Vue, { shallowRef } from 'vue'
 import { onEndpointReplacing, relaySessionUp, relaySessionUpSince } from '@/services/muon-cloud/endpoint-hooks'
 import { ConnectTiming } from './timing'
-import { GattGaveUp, overGatt } from './gatt'
+import { GattGaveUp, noteHungUp, overGatt } from './gatt'
+import { noteLinkUp } from './opening'
 import { bluetoothStep, bluetoothTimed } from './trace'
 import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold, saidTaken } from './nearby'
 import {
@@ -109,6 +110,8 @@ export interface BleLinkHandle {
   lastHeardAt? (): number;
   /** How many bytes the radio has taken from this page since the link came up. */
   bytesOut? (): number;
+  /** Once closed: the printer said goodbye before the radio went. */
+  saidGoodbye? (): boolean;
 }
 
 export interface OpenLinkOptions {
@@ -294,6 +297,7 @@ async function openLinkOnce (
   const dropGatt = () => {
     if (!radioUp) return
     hungUp = true
+    noteHungUp(device)
     try {
       gatt.disconnect()
     } catch { /* already gone */ }
@@ -319,7 +323,8 @@ async function openLinkOnce (
     isOpen: () => radioUp,
     lastTrafficAt: () => lastTraffic,
     lastHeardAt: () => lastHeard,
-    bytesOut: () => out
+    bytesOut: () => out,
+    saidGoodbye: () => farewell && !hungUp
   }
 
   // Each try looks everything up again on its own connection; a drop during it fails only that try (onGone is not armed yet).
@@ -574,6 +579,17 @@ export function bluetoothLinkUp (printerId: string): boolean {
   return routeState.up[printerId.toLowerCase()] === true
 }
 
+/**
+ * Whether what the page asks of `printerId` goes over the radio, as soon as that is decided: Bluetooth was chosen, its link is
+ * up, and nothing says that another way answered. `bluetoothCarrying` is the proof, and comes up to a second later: on Jack's
+ * laptop the page had asked for everything by then, 382 kB of settings among it, and the printer's state waited 7 s behind
+ * them (KAN-13765, 24 Dec 2026). What is asked must be small from the first question on.
+ */
+export function overTheRadio (printerId: string): boolean {
+  return bluetoothCarrying(printerId) ||
+    (wantsBluetoothFor(printerId) && bluetoothLinkUp(printerId) && !bluetoothFellBack(printerId) && !bluetoothDropped(printerId))
+}
+
 /** Route label for a printer reached through a managed session (KAN-1566, KAN-7832, SPEC 21.12). */
 export type RemoteRouteLabel =
   | 'Via Bluetooth'
@@ -636,6 +652,12 @@ export function noteBluetoothFellBack (printerId: string, reason: string) {
 export function bluetoothDropped (printerId: string): string | null {
   return routeState.dropped[printerId.toLowerCase()] ?? null
 }
+
+/** The printers that ended their link themselves, and said so: they restart, or have given the place to another device. */
+const saidGoodbye = new Set<string>()
+
+/** Whether the printer itself hung up: it is not called back at once, as that place may be somebody else's by now. */
+export const printerHungUp = (printerId: string): boolean => saidGoodbye.has(printerId.toLowerCase())
 
 /** Only a deliberate retry clears the held route's drop. */
 export function reconnectBluetooth (printerId: string) {
@@ -825,6 +847,9 @@ export async function bluetoothRouteFor (endpoint: unknown, printerId: string, o
   // Held from here until the link drops (KAN-5974): a connected printer stops advertising, and the Printers page
   // must still say it can be reconnected, with no chooser.
   holdBluetooth(route.device, { endpointId: id })
+  saidGoodbye.delete(id)
+  const gone = noteLinkUp(id, () => link.lastHeardAt?.() ?? 0)
+  link.closed.then(gone)
   Vue.set(routeState.up, id, true)
   Vue.delete(routeState.fellBack, id)
   Vue.delete(routeState.dropped, id)
@@ -862,6 +887,7 @@ export async function bluetoothRouteFor (endpoint: unknown, printerId: string, o
       if (replacedLinks.has(link)) {
         route.link = null
       } else if (!routeState.dropped[id]) {
+        if (link.saidGoodbye?.()) saidGoodbye.add(id)
         noteBluetoothDropped(id, 'The Bluetooth link dropped.')
       }
     }

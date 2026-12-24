@@ -103,6 +103,7 @@ class Socket {
         return
       }
     }
+    if (/"printer\.gcode\.script"/.test(data)) (S().scripts ??= []).push(data)
     // A non-owner on an Open printer: muon-link's policy answers these itself, as a JSON-RPC error.
     if (S().ownerOnly) {
       let request = null
@@ -480,6 +481,8 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     // not take a new link, so the page's own reconnect (BluetoothFallbackBanner) cannot win the race with the check.
     state.dropLink = () => { state.refuseLink = true; device.gatt.disconnect() }
     state.linkUp = () => connected
+    // The radio loses the link once, and the printer takes the next one.
+    state.cutLink = () => device.gatt.disconnect()
     state.sayLevel = (level: number) => {
       state.level = level
       const message = JSON.stringify({ jsonrpc: '2.0', method: 'notify_muon_protection_changed', params: [{ level, name: level ? 'protected' : 'open' }] })

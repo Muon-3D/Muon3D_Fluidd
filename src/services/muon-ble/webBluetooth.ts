@@ -17,7 +17,7 @@
  */
 
 import { ConnectTiming } from './timing'
-import { GattGaveUp, overGatt } from './gatt'
+import { GattGaveUp, noteHungUp, overGatt } from './gatt'
 import { bluetoothStep } from './trace'
 import { bluetoothWhy } from './unavailable'
 import { titleWords } from '@/util/printer-name'
@@ -239,7 +239,7 @@ export async function readInfo (device: BleDevice, timing?: ConnectTiming, keep 
       return info
     }
   }).catch(error => { throw error instanceof GattGaveUp ? new NotReached(gattDroppedMessage(device.name)) : error })
-  if (!keep) device.gatt?.disconnect()
+  if (!keep) hangUp(device)
   return info
 }
 
@@ -247,11 +247,16 @@ export async function readInfo (device: BleDevice, timing?: ConnectTiming, keep 
 const KEEP_MS = 4_000
 const kept = new WeakMap<BleDevice, ReturnType<typeof setTimeout>>()
 
+function hangUp (device: BleDevice) {
+  noteHungUp(device)
+  device.gatt?.disconnect()
+}
+
 function keepConnection (device: BleDevice) {
   takeConnection(device)
   kept.set(device, setTimeout(() => {
     kept.delete(device)
-    device.gatt?.disconnect()
+    hangUp(device)
   }, KEEP_MS))
 }
 
