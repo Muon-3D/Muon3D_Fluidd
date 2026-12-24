@@ -305,7 +305,7 @@ function otherAddresses (target: StopTarget, id: string): string[] {
     .map(i => i.apiUrl)
   const known = knownAddresses(id).map(host => `http://${host.includes(':') ? `[${host}]` : host}`)
   const all = [...new Set([...saved, ...known, ...listedAddresses(id)])].filter(url => url && url !== target.apiUrl)
-  // Its own address, where another printer answered last time: now only once it proves itself.
+  // Its own address, held back above: only once it proves itself.
   if (target.moved && target.apiUrl) all.push(target.apiUrl)
   return all.filter(url => !isTransportApiUrl(url))
 }

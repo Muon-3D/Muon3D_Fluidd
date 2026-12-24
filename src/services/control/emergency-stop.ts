@@ -91,7 +91,7 @@ export interface StopTarget {
   lateId?: () => string | null;
   /** `apiUrl` is the address the page is on, so its open socket is this printer's whatever id is held for it. */
   openAddress?: boolean;
-  /** Another printer answered at `apiUrl` last time: it must say it is this one before anything is sent there again. */
+  /** A card's printer at a plain address: it must say it is this one before anything is sent there (KAN-9809). */
   moved?: boolean;
 }
 
@@ -395,8 +395,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       const meant = target.savedName ?? target.name
       other = name && stopName(name) !== meant ? stopName(name) : 'another printer'
       elsewhere.add(address)
-      // With no id there is no other way to it: Try again goes to its address once more.
-      if (target.id) press.target = { ...target, name: meant, moved: true }
+      // Try again is a new press: what was heard in this one takes no way away from the next.
+      if (target.id) press.target = { ...target, name: meant }
       if (shown === press) show(done ? 'stopped' : 'failed', press.target, other, done ? null : 'elsewhere', !over, sentTo())
       otherWays()
     }

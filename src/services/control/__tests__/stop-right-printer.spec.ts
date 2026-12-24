@@ -342,16 +342,32 @@ describe('another printer now has the open address', () => {
     expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel', otherPrinter: 'oak' })
   })
 
-  it('Try again goes to Hazel only: the address must prove itself first now', async () => {
+  it('Try again is a new press: the socket and the address at once, and the same is said when it is still Oak', async () => {
     w.frozen = new Set(['held', 'muon3d'])
     press()
     await run(FAIL_AFTER_MS)
     w.stops.length = 0
-    w.frozen.clear()
     tryStopAgain()
+    await run(0)
+    expect(w.stops.filter(p => p === 'oak')).toHaveLength(2)
+    await run(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'oak', printerName: 'hazel' })
+    expect(w.stops.filter(p => p === 'oak')).toHaveLength(2)
+  })
+
+  it('Try again with Hazel back at the address: sent there at once, and "Stopped" on its own word', async () => {
+    w.frozen = new Set(['held', 'muon3d'])
+    press()
+    await run(FAIL_AFTER_MS)
+    w.stops.length = 0
+    w.at[HAZEL] = 'hazel'
+    w.socketOf = 'hazel'
+    askWhoTheSocketIs(HAZEL)
+    tryStopAgain()
+    await run(0)
+    expect(w.stops.filter(p => p === 'hazel').length).toBeGreaterThanOrEqual(2)
     await run(1000)
-    expect([...new Set(w.stops)]).toEqual(['hazel'])
-    expect(stopState.phase).toBe('stopped')
+    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel' })
   })
 
   it('a printer that does not say who it is still counts: an old image gives no id', async () => {
