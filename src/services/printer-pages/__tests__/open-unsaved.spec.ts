@@ -15,7 +15,7 @@ vi.mock('@/services/muon-cloud/api', async orig => ({ ...(await orig<object>()),
 // The list's answer is still on its way for as long as a test says so.
 vi.mock('@/services/muon-cloud/discovery', async orig => ({ ...(await orig<object>()), refreshCloudNearby: vi.fn(() => new Promise<void>(() => {})) }))
 
-const { installPrinterPages, noteOpenStarted, openChosen, openPrinterAt, printerPagesState, unsavedFor } = await import('..')
+const { installPrinterPages, noteOpenStarted, openChosen, openPrinterAt, pageForPrinter, printerPagesState, resolveSlug, unsavedFor } = await import('..')
 
 const MINE = 'aaaa'.repeat(16)
 const OTHER = 'bbbb'.repeat(16)
@@ -96,6 +96,56 @@ describe('signed in', () => {
     expect(printerPagesState.choices?.rows).toHaveLength(1)
     expect(openers.secure.connectInPlace).not.toHaveBeenCalled()
     expect(unsavedFor(SLUG)).toBeNull()
+  })
+})
+
+describe('two printers with one page address, each picked by its key (KAN-13799)', () => {
+  const SAVED = 'cccc'.repeat(16)
+  const at = 'maple-5e5e'
+  const press = (id: string) => pageForPrinter({ id, name: 'Maple 5e5e', instance: null })
+
+  beforeEach(() => {
+    router.currentRoute.params = { printer: at }
+    discoveryState.cloud = [row(OTHER, 'Maple 5e5e')]
+    openers.activateLocalPrinter.mockReset().mockResolvedValue(true)
+    store.state.config.instances = [{ name: 'Maple 5e5e', apiUrl: 'https://maple.muonlan.net', socketUrl: 'wss://maple.muonlan.net/websocket', active: false, endpointId: SAVED, mdnsHost: 'muon-maple-5e5e.local' }]
+  })
+  afterEach(() => { router.currentRoute.params = { printer: SLUG } })
+
+  it('the page and its stop are for the one that was pressed, each time', async () => {
+    // Both go by this address.
+    expect(resolveSlug(at)).toMatchObject({ kind: 'local', instance: { endpointId: SAVED } })
+
+    expect(press(OTHER)).toBe(at)
+    await openPrinterAt(at)
+    expect(asked()).toEqual([OTHER])
+    expect(openers.activateLocalPrinter).not.toHaveBeenCalled()
+    expect(resolveSlug(at)).toBeNull()
+    expect(unsavedFor(at)?.id).toBe(OTHER)
+
+    expect(press(SAVED)).toBe(at)
+    expect(resolveSlug(at)).toMatchObject({ kind: 'local', instance: { endpointId: SAVED } })
+
+    expect(press(OTHER)).toBe(at)
+    expect(resolveSlug(at)).toBeNull()
+    expect(unsavedFor(at)?.id).toBe(OTHER)
+  })
+
+  it('what was pressed stays open when the account brings a printer of its own with the same address', async () => {
+    store.state.config.instances = []
+    expect(press(OTHER)).toBe(at)
+    await openPrinterAt(at)
+    openers.secure.connectInPlace.mockClear()
+    session.on = true
+    account()
+    cloudState.printers = [{ ...cloudState.printers[0], name: 'Maple 5e5e' }]
+    await openPrinterAt(at)
+    expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
+    expect(asked()).not.toContain(MINE)
+    expect(unsavedFor(at)?.id).toBe(OTHER)
+    // Pressing the account's own opens that one.
+    expect(press(MINE)).toBe(at)
+    expect(resolveSlug(at)).toMatchObject({ kind: 'cloud', printerId: MINE })
   })
 })
 

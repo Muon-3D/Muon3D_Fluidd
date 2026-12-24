@@ -195,7 +195,7 @@ export function knownPrinters (): PrinterTarget[] {
  * page may reach it (served by a printer, or plain http); an https page
  * (the console) opens it through Muon3D.
  */
-export function resolveSlug (slug: string, printers: PrinterTarget[] = knownPrinters()): PrinterTarget | null {
+export function resolveSlug (slug: string, printers: PrinterTarget[] = pickedAmong(slug, knownPrinters())): PrinterTarget | null {
   let matches = printers.filter(p => p.slug === slug)
   if (!matches.length) {
     const bySuffix = printers.filter(p => slugSuffix(p.slug) === slugSuffix(slug))
@@ -1277,6 +1277,18 @@ export function unsavedFor (slug: string): { id: string, name: string, secureNam
 /** Which of several the person picked for an address, kept for this tab. */
 const chosen = new Map<string, string>()
 
+const keyOf = (p: PrinterTarget): string | null =>
+  (p.kind === 'cloud' ? p.printerId : p.kind === 'local' ? p.instance.endpointId : null)?.toLowerCase() ?? null
+
+/**
+ * The known printers an address may stand for. Where one was picked by its key, only that one: another that goes by the same
+ * address, saved here or the account's own and arriving with its list later, takes neither the page nor its stop (KAN-13799).
+ */
+function pickedAmong (slug: string, printers: PrinterTarget[]): PrinterTarget[] {
+  const pick = chosen.get(slug)?.toLowerCase()
+  return pick ? printers.filter(p => keyOf(p) === pick) : printers
+}
+
 let stopListed: () => void = () => {}
 
 /**
@@ -1413,7 +1425,13 @@ export function pageForPrinter (o: { id: string | null, name: string, instance: 
   const known = knownPrinters().find(t => t.kind === 'cloud'
     ? t.printerId.toLowerCase() === id
     : t.kind === 'local' && (id ? t.instance.endpointId?.toLowerCase() === id : !!o.instance && t.instance.apiUrl === o.instance.apiUrl))
-  if (known) return known.slug
+  if (known) {
+    // Pressed by its own key: another one picked for the same address earlier gives way.
+    const key = keyOf(known)
+    if (key && chosen.has(known.slug)) chosen.set(known.slug, key)
+    else chosen.delete(known.slug)
+    return known.slug
+  }
   const slug = slugForMdnsHost(mdnsHostFromName(o.name)) ?? slugify(o.name)
   const listed = nearbyNamed(slug).find(p => p.printerId.toLowerCase() === id)
   if (listed) {
