@@ -21,6 +21,13 @@ const stubs = { 'printer-still': true, 'route-icons': true, 'tone-pill': true, '
 const mouse = (el: EventTarget, type: string, init: MouseEventInit = {}) =>
   el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, detail: 1, ...init }))
 
+/** Each menu is opened at a spot of its own: a quick second press at one spot is a rule of its own (second-press.ts). */
+let spot = 0
+const elsewhere = () => {
+  spot += 50
+  return { clientX: spot, clientY: 300 }
+}
+
 const frames = () => new Promise(resolve => setTimeout(resolve, 60))
 
 interface Menu {
@@ -39,7 +46,7 @@ function card (): Menu {
     open: async () => {
       // The card hands its button to the menu once it is drawn.
       await nextTick()
-      mouse(w.get('.hcard__more').element, 'click')
+      mouse(w.get('.hcard__more').element, 'click', elsewhere())
       await frames()
       return w.get('[data-action="estop"]').element as HTMLElement
     },
@@ -52,7 +59,7 @@ function row (): Menu {
   const w = mount(TileActions, { vuetify: new Vuetify(), i18n, propsData: { name: 'Oak', actions: [], entry: tile.entry }, stubs, mocks: { $store }, attachTo: document.body })
   return {
     open: async () => {
-      mouse(w.get('button').element, 'click', { clientX: 300, clientY: 300 })
+      mouse(w.get('button').element, 'click', elsewhere())
       await frames()
       return document.querySelector<HTMLElement>('[data-action="estop"]')!
     },
@@ -70,7 +77,7 @@ function bar (): Menu {
   const w = mount(StopMenu, { vuetify: new Vuetify(), propsData: { nameOf: () => open, aim }, stubs, mocks: { $route: { fullPath: '/' } }, attachTo: document.body })
   return {
     open: async () => {
-      mouse(w.get('[data-tid="estop-menu"]').element, 'click')
+      mouse(w.get('[data-tid="estop-menu"]').element, 'click', elsewhere())
       await frames()
       return document.querySelector<HTMLElement>('.stop-menu__stop')!
     },

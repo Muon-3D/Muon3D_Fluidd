@@ -119,6 +119,7 @@ import stopPress from '@/directives/stop-press'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { changedRow, holdPointer, openingPress, rowMeaning, secondClick, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
 import { holdPage, pinMenu } from '@/services/control/pin-menu'
+import { dropSecondPress } from '@/services/control/second-press'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import ConnectionSubmenu from '@/components/connection/ConnectionSubmenu.vue'
 import type { ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
@@ -312,6 +313,7 @@ export default class HomeCardMenu extends Vue {
     // The second click of a double click leaves the menu as it is.
     if (this.value && secondClick(event, this.opened)) return
     this.opened = openingPress(event)
+    if (!this.value && this.opener) dropSecondPress(this.opened, this.opener.getBoundingClientRect())
     this.$emit('input', !this.value)
   }
 

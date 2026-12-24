@@ -99,6 +99,7 @@ import FrameIcon from '@/components/ui/FrameIcon.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { changedRow, holdPointer, openingPress, pressCardStop, rowMeaning, secondClick, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
 import { holdPage, pinMenu, unpinMenu } from '@/services/control/pin-menu'
+import { dropSecondPress } from '@/services/control/second-press'
 
 const MENU_PX = 260
 
@@ -156,6 +157,7 @@ export default class TileActions extends Vue {
     // The second click of a double click leaves the menu as it is.
     if (this.open && secondClick(event, this.opened)) return
     this.measure(event)
+    if (!this.open && this.entry) dropSecondPress(this.opened, (event.currentTarget as HTMLElement).getBoundingClientRect())
     toggle?.(event)
   }
 

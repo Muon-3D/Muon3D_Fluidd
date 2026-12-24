@@ -25,9 +25,9 @@
     <button
       v-if="failed && state.why !== 'unsent'"
       v-stop-on-landing
+      v-stop-press="aim"
       type="button"
       class="cbtn cbtn--danger"
-      v-stop-press="aim"
       data-tid="stop-try-again"
     >
       Try again
@@ -50,12 +50,12 @@
 
 <script lang="ts">
 import { stopOnLanding } from '@/directives/stop-on-landing'
+import stopPress from '@/directives/stop-press'
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { dismissStop, stopShown, stopState, tryStopAgain } from '@/services/control/emergency-stop'
 import { agreedWords, notConfirmedYet, otherAtAddress } from './stop-words'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { allowsCredentialsTo } from '@/services/printer-credentials'
-import stopPress from '@/directives/stop-press'
 
 /** "Stopped" and "No printer is open" go by themselves; a failure stays until it is read. */
 const SHOWS_MS = 6000

@@ -6,8 +6,8 @@
   >
     <stop-menu
       :name-of="printerName"
-      data-tid="nearby-stop-button"
       :aim="aim"
+      data-tid="nearby-stop-button"
     />
   </div>
 </template>

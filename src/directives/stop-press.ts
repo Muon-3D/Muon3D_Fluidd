@@ -26,6 +26,12 @@ interface Held {
 
 const held = new WeakMap<Element, Held>()
 
+/** Whether a press here is a stop's: on an element that sends one, or inside it. */
+export function isStop (target: Element | null): boolean {
+  for (let el = target; el; el = el.parentElement) if (held.get(el)?.aim) return true
+  return false
+}
+
 /** A target taken at pointer-down longer ago than this is asked for again. */
 const EARLY_MS = 1000
 /** A press is over after this long at the latest. */
