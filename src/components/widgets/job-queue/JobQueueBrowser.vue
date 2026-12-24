@@ -9,6 +9,8 @@
         ghostClass: 'ghost',
       }"
       target="tbody"
+      @start="setDrag(true)"
+      @end="setDrag(false)"
     >
       <v-data-table
         v-model="selected"
@@ -60,6 +62,7 @@
 import { Component, Mixins, Prop, VModel } from 'vue-property-decorator'
 import type { QueuedJob } from '@/store/jobQueue/types'
 import { reorderSelectedQueue, queueOptions } from '@/services/print-start/queue-add'
+import { setQueueDrag } from '@/services/job-queue/keep-fresh'
 import type { AppTableHeader } from '@/types'
 import StateMixin from '@/mixins/state'
 import type { DataTableItemProps } from 'vuetify'
@@ -95,6 +98,14 @@ export default class JobQueueBrowser extends Mixins(StateMixin) {
       queueOptions(this),
       !!this.$store.getters['server/getIsMinApiVersion']('1.1.0')
     )
+  }
+
+  setDrag (active: boolean) {
+    setQueueDrag(active)
+  }
+
+  beforeDestroy () {
+    setQueueDrag(false)
   }
 
   get jobsWithKey (): QueueJobWithKey[] {

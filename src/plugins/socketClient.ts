@@ -607,6 +607,7 @@ export class WebSocketClient {
       }
       if (options && options.dispatch) request.dispatch = options.dispatch
       if (options?.handMove) request.handMove = true
+      if (options?.quiet) request.quiet = true
       if (options?.onError) request.onError = options.onError
       if (options?.captureContext && this.store) {
         request.requestContext = {
@@ -672,6 +673,8 @@ export interface NotifyOptions {
   handMove?: boolean;
   /** An emergency stop: goes out whenever the connection itself is open, whatever Control thinks it is doing (KAN-12607). */
   urgent?: boolean;
+  /** A background read: an error answer is not told to the person. */
+  quiet?: boolean;
   /** Told the printer's error answer, before the request settles with `undefined`. */
   onError?: (error: { code?: number, message?: string }) => void;
 }
@@ -684,6 +687,7 @@ interface Request {
   params?: any;
   wait?: string;
   handMove?: boolean;
+  quiet?: boolean;
   resolve?: (result: unknown) => void;
   onError?: NotifyOptions['onError'];
   requestContext?: { apiUrl: string; connectionId: string | null, printerId: string | null, connectionAttempt: number };
