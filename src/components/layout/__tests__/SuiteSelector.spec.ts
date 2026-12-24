@@ -64,7 +64,7 @@ describe('SuiteSelector', () => {
     await key('ArrowDown')
     const library = row('library')
     expect(document.activeElement).toBe(library.element)
-    expect(library.attributes()).toMatchObject({ href: 'https://library.muon3d.com/', 'aria-label': 'Library' })
+    expect(library.attributes()).toMatchObject({ href: 'https://library.muon3d.com/', 'aria-label': 'Library Models to print' })
     expect(library.attributes('target')).toBeUndefined()
     await key('ArrowDown')
     expect(document.activeElement).toBe(row('slicer').element)
@@ -86,8 +86,31 @@ describe('SuiteSelector', () => {
     wrapper.destroy()
   })
 
+  it('names each row by all the words it shows, in their order, and only then by the new tab', async () => {
+    signIn('admin')
+    const { wrapper, trigger } = selector()
+    await trigger.trigger('click')
+    const rows = () => wrapper.findAll('[role="menuitem"]').wrappers
+    const seen = (row: ReturnType<typeof rows>[number]) => row.text().replace(/\s+/g, ' ')
+    expect(rows().map(seen)).toContain('Library Models to print')
+    expect(rows().map(row => row.attributes('aria-label'))).toEqual(rows().map(seen))
+    // Said once: the explanation is in the name, so it is no description as well.
+    expect(wrapper.find('[role="menu"] [aria-describedby]').exists()).toBe(false)
+
+    radio.link!.up = true
+    await Vue.nextTick()
+    const away = rows().filter(row => row.attributes('target') === '_blank')
+    expect(away).not.toHaveLength(0)
+    for (const row of away) {
+      expect(row.attributes('aria-label')).toBe(`${seen(row)}, opens in a new tab`)
+      // The arrow is a drawing, not a character among the words.
+      expect(row.find('[data-icon="external"]').exists()).toBe(true)
+    }
+    wrapper.destroy()
+  })
+
   it('opens a new tab, and says why, while leaving would lose an upload, a Bluetooth connection or an unconfirmed stop', async () => {
-    const newTab = { target: '_blank', rel: 'noopener', 'aria-label': 'Library, opens in a new tab' }
+    const newTab = { target: '_blank', rel: 'noopener', 'aria-label': 'Library Models to print, opens in a new tab' }
     const busy = selector('/', [{ complete: false, cancelled: false }])
     await busy.trigger.trigger('click')
     expect(busy.row('library').attributes()).toMatchObject(newTab)
@@ -154,14 +177,14 @@ describe('SuiteSelector', () => {
     signIn('admin')
     await Vue.nextTick()
     expect(ids()).toEqual([...regular, 'admin', 'fleet'])
-    expect(row('fleet').attributes()).toMatchObject({ href: 'https://fleet.muon3d.com/', 'aria-label': 'Fleet' })
+    expect(row('fleet').attributes()).toMatchObject({ href: 'https://fleet.muon3d.com/', 'aria-label': 'Fleet Printers, releases and approvals' })
     expect(row('fleet').attributes('target')).toBeUndefined()
     signIn('moderator')
     await Vue.nextTick()
     expect(ids()).toEqual([...regular, 'admin'])
     await key('a')
     expect(document.activeElement).toBe(row('admin').element)
-    expect(row('admin').attributes()).toMatchObject({ href: 'https://admin.muon3d.com/today', 'aria-label': 'Admin' })
+    expect(row('admin').attributes()).toMatchObject({ href: 'https://admin.muon3d.com/today', 'aria-label': 'Admin People, reports and audit' })
     await row('admin').trigger('click')
     expect(push).not.toHaveBeenCalled()
     await trigger.trigger('click')

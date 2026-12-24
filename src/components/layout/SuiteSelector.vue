@@ -74,8 +74,7 @@
               class="suite-menu__row"
               :data-tid="`suite-item-${product.id}`"
               :aria-current="product.id === activeId ? 'page' : undefined"
-              :aria-label="opensNewTab(product) ? product.name + ', opens in a new tab' : product.name"
-              :aria-describedby="`suite-description-${product.id}`"
+              :aria-label="rowName(product)"
               @click="select(product)"
               @mouseenter="product.id === 'app' && (hoveredApp = product.href)"
               @mouseleave="hoveredApp = ''"
@@ -87,10 +86,9 @@
               </span>
               <span class="suite-menu__copy">
                 <span class="suite-menu__name">{{ product.name }}</span>
-                <span
-                  :id="`suite-description-${product.id}`"
-                  class="suite-menu__description"
-                >{{ product.description }}</span>
+                <!-- Not drawn, as in the button above: without it the row's words run together. -->
+                {{ ' ' }}
+                <span class="suite-menu__description">{{ product.description }}</span>
               </span>
               <frame-icon
                 v-if="product.id === activeId"
@@ -98,11 +96,12 @@
                 small
                 class="suite-menu__check"
               />
-              <span
+              <frame-icon
                 v-if="opensNewTab(product)"
+                name="external"
+                small
                 class="suite-menu__external"
-                aria-hidden="true"
-              >↗</span>
+              />
             </component>
           </template>
         </div>
@@ -176,6 +175,11 @@ export default class SuiteSelector extends Vue {
   /** The products open in this tab (KAN-13411); the phone app's store page, and any of them while this page is needed, in a new one. */
   opensNewTab (product: SuiteProduct): boolean {
     return this.isLink(product) && (product.id === 'app' || this.keepReason !== '')
+  }
+
+  /** A row's spoken name: all the words it shows, in their order, then what only the arrow shows (KAN-13411). */
+  rowName (product: SuiteProduct): string {
+    return `${product.name} ${product.description}${this.opensNewTab(product) ? ', opens in a new tab' : ''}`
   }
 
   /** The name in the bar: the product the menu ticks. */
@@ -499,10 +503,7 @@ export default class SuiteSelector extends Vue {
 }
 
 .suite-menu__check { color: var(--m3d-accent); }
-.suite-menu__external {
-  font-size: 13px;
-  color: var(--m3d-text-muted);
-}
+.suite-menu__external { color: var(--m3d-text-muted); }
 
 .suite-menu__qr {
   display: grid;

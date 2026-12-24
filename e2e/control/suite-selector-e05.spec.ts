@@ -245,7 +245,7 @@ test.describe('cloud', () => {
     )
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
     await expect(rows.first()).toBeFocused()
-    await expect(page.getByTestId('suite-item-library')).toHaveAccessibleName('Library')
+    await expect(page.getByTestId('suite-item-library')).toHaveAccessibleName('Library Models to print')
     const { width, scroll, client } = await menu(page).evaluate(el => ({
       width: el.offsetWidth, scroll: el.scrollWidth, client: el.clientWidth
     }))
