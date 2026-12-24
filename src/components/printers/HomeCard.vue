@@ -506,7 +506,7 @@ export default class HomeCard extends Vue {
    */
   aimStop () {
     const { entry, name } = this.tile
-    return () => pressCardStop(entry, name, this.$store)
+    return Object.assign(() => pressCardStop(entry, name, this.$store), { printer: name })
   }
 
   get menuListeners () {
@@ -824,23 +824,16 @@ export default class HomeCard extends Vue {
     background: var(--m3d-surface);
     color: var(--m3d-text);
     font-size: 17px;
-    opacity: 0;
-    transition: opacity var(--m3d-motion-fast) var(--m3d-ease-standard);
   }
 
-  .hcard:hover .hcard__more, .hcard:focus-within .hcard__more, .hcard--menu .hcard__more { opacity: 1; }
-  .hcard:hover .hcard__timer, .hcard:focus-within .hcard__timer, .hcard--menu .hcard__timer { right: 44px; }
+  // Always there: they are the way to the stop.
+  .hcard .hcard__timer { right: 44px; }
   .hcard--menu .hcard__more { box-shadow: 0 0 0 1.5px var(--m3d-accent); }
-
-  @media (hover: none) {
-    .hcard__more { opacity: 1; }
-    .hcard__timer { right: 44px; }
-  }
 
   // The way to the stop: finger-sized on a touch screen (KAN-12956).
   @media (max-width: 599px), (pointer: coarse) {
     .hcard .hcard__more { width: 44px; height: 44px; }
-    .hcard:hover .hcard__timer, .hcard:focus-within .hcard__timer, .hcard--menu .hcard__timer, .hcard__timer { right: 52px; }
+    .hcard .hcard__timer { right: 52px; }
   }
 
   @media (prefers-reduced-motion: reduce) {

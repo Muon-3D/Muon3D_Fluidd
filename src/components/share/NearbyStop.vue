@@ -61,7 +61,7 @@ export default class NearbyStop extends Vue {
     // Not the printer Control has open: this one refused it, so no connection or sign-in of the page's is used.
     const name = this.printerName()
     const target = { id: this.printerId, apiUrl: this.apiUrl, name, store: null }
-    return () => emergencyStop(this, target)
+    return Object.assign(() => emergencyStop(this, target), { printer: name })
   }
 }
 </script>

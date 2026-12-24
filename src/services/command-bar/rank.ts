@@ -28,6 +28,8 @@ export interface Command {
   href?: string;
   /** Shown with nothing typed yet. */
   suggested?: boolean;
+  /** The printer it is about, for the notice when a stop can't be sent. */
+  printer?: string;
   /** False keeps the palette open after a refusal or cancelled confirmation. */
   run: () => void | boolean | Promise<void | boolean>;
 }

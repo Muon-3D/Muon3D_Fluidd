@@ -334,7 +334,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
 
   /** The command of the row as the button goes down, for the stop. */
   aimAt (command: Command) {
-    return () => this.runCommand(command)
+    return Object.assign(() => this.runCommand(command), { printer: command.printer })
   }
 
   runAt (i: number) {
@@ -485,7 +485,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     // Not `inPrinter`, which needs a live connection: a stop is offered for any printer that is open (KAN-12607).
     const printer = this.sectionContext.foreign ? null : openPrinter(this.$store)
     if (printer) {
-      list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', run: () => { emergencyStop(this, printer) } })
+      list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', printer: printer.name, run: () => { emergencyStop(this, printer) } })
     }
     if (this.inPrinter && this.commandControlAvailable) {
       if (!this.restartRefusal) {

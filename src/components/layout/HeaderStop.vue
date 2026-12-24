@@ -26,7 +26,7 @@
 
 <script lang="ts">
 import { stopOnLanding } from '@/directives/stop-on-landing'
-import stopPress from '@/directives/stop-press'
+import stopPress, { type Shot } from '@/directives/stop-press'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import StopOctagon from './StopOctagon.vue'
 
@@ -40,7 +40,7 @@ export default class HeaderStop extends Vue {
   @Prop({ type: Function, default: () => '' }) readonly nameOf!: () => string
 
   /** The send for the printer of this moment, taken as the button goes down (stop-press.ts). */
-  @Prop({ type: Function, required: true }) readonly aim!: () => () => unknown
+  @Prop({ type: Function, required: true }) readonly aim!: () => Shot
 
   /** Pointed at for a moment, when a press elsewhere could not stop anything (KAN-13515). */
   @Prop({ type: Boolean, default: false }) readonly point!: boolean

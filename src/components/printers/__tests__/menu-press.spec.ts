@@ -72,7 +72,7 @@ function bar (): Menu {
   let open = 'Oak'
   const aim = () => {
     const name = open
-    return () => stop.sendStop({ id: null, apiUrl: '', name, store: null })
+    return Object.assign(() => stop.sendStop({ id: null, apiUrl: '', name, store: null }), { printer: name })
   }
   const w = mount(StopMenu, { vuetify: new Vuetify(), propsData: { nameOf: () => open, aim }, stubs, mocks: { $route: { fullPath: '/' } }, attachTo: document.body })
   return {
@@ -153,7 +153,7 @@ describe.each([['a card\'s menu', card], ['a list row\'s menu', row], ['the top 
     mouse(entry, 'mousedown')
     await nextTick()
     await nextTick()
-    expect([stop.stopState.phase, stop.stopState.why]).toEqual(['failed', 'unsent'])
+    expect([stop.stopState.phase, stop.stopState.why, stop.stopState.printerName]).toEqual(['failed', 'unsent', 'Oak'])
     stop.dismissStop()
   })
 })

@@ -166,6 +166,7 @@
       >
         <printing-now-card
           v-if="printingNow.length === 1 && !isMobileViewport"
+          :key="printingNow[0].key"
           :tile="printingNow[0]"
           variant="wide"
           :thumbnail="thumbnailFor(printingNow[0])"

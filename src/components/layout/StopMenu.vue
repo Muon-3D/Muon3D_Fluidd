@@ -21,7 +21,7 @@
           data-tid="estop-menu"
           data-stop-menu
           v-bind="attrs"
-          v-on="on"
+          v-on="openerListeners(on)"
           @mousedown.prevent
         >
           <frame-icon name="more" />
@@ -60,10 +60,11 @@
 
 <script lang="ts">
 import { stopOnLanding } from '@/directives/stop-on-landing'
-import stopPress, { enterPress } from '@/directives/stop-press'
+import stopPress, { enterPress, type Shot } from '@/directives/stop-press'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
-import { BESIDE_DOTS_PX } from '@/services/control/card-stop'
+import { BESIDE_DOTS_PX, openingPress } from '@/services/control/card-stop'
+import { dropSecondPress } from '@/services/control/second-press'
 
 /**
  * The three-dot menu that holds the emergency stop on the screen that says this browser has no access (KAN-13126).
@@ -75,7 +76,7 @@ export default class StopMenu extends Vue {
   @Prop({ type: Function, default: () => '' }) readonly nameOf!: () => string
 
   /** The send for the printer of this moment, taken as the entry is pressed (stop-press.ts). */
-  @Prop({ type: Function, required: true }) readonly aim!: () => () => unknown
+  @Prop({ type: Function, required: true }) readonly aim!: () => Shot
 
   /** Pointed at for a moment, when a press elsewhere could not stop anything (KAN-13515): the way to the stop here. */
   @Prop({ type: Boolean, default: false }) readonly point!: boolean
@@ -88,11 +89,21 @@ export default class StopMenu extends Vue {
   /** The menu closes only as the stop goes: no press beside the entry closes it with nothing sent. */
   aimStop () {
     const send = this.aim()
-    return () => {
+    return Object.assign(() => {
       const sent = send()
       this.open = false
       return sent
-    }
+    }, { printer: send.printer })
+  }
+
+  openerListeners (on: Record<string, (event: MouseEvent) => void>): Record<string, (event: MouseEvent) => void> {
+    return { ...on, click: event => this.opener(event, on.click) }
+  }
+
+  /** The second click of a double click leaves the menu open, as on a card. */
+  opener (event: MouseEvent, toggle?: (event: MouseEvent) => void) {
+    if (!this.open) dropSecondPress(openingPress(event), (event.currentTarget as HTMLElement).getBoundingClientRect(), () => this.open)
+    toggle?.(event)
   }
 
   enterPress = enterPress

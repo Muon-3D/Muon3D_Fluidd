@@ -18,7 +18,7 @@ async function everyMenu (page: Page, account: { printers: unknown[] }, view: st
   account.printers = ['Alder', 'Elm', 'Hazel', 'Linden', 'Oak', 'Rowan'].map((name, i) =>
     ({ id: `${i + 1}`.repeat(8), name: `${name} M1`, online: i % 2 === 0, model: 'M1', state: 'idle', role: i % 3 === 2 ? 'viewer' : 'owner' }))
   await page.route('**/v1/printers/*/access', route => route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*' }, json: {} }))
-  await threeNearby(page, view)
+  return (await threeNearby(page, view)).printer
 }
 
 /** Every three dots a person can press now: wholly in the window, with nothing over them. */
@@ -68,7 +68,81 @@ const wrong = (page: Page, index: number) => entry(page).evaluate((el, { dots, i
   return said
 }, { dots: DOTS, index })
 
+/** The window's sizes with a browser's bars taken off a phone's, turned, and computers', one of them low. */
+const WITH_NOTICES = [[390, 664], [375, 553], [844, 340], [390, 844], [320, 568], [1280, 420], [1440, 900]] as const
+
+/** Every message there is at once: another printer's stop that failed, a long warning, and the page's own printer gone. */
+async function notices (page: Page, printer: { offline: () => Promise<void> }) {
+  await printer.offline()
+  await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ ['', 'src', ...path.split('/')].join('/'))
+    const { sendStop } = await load('services/control/emergency-stop.ts')
+    sendStop({ id: 'f0'.repeat(32), apiUrl: 'http://192.0.2.9', name: 'Willow M1', store: null, moved: true })
+    const { EventBus } = await load('eventBus.ts')
+    EventBus.$emit('The file could not be read. Try again, or choose another one from this computer.', { type: 'warning', timeout: 0 })
+  })
+  await expect(page.getByTestId('stop-notice')).toContainText('Willow M1', { timeout: 10_000 })
+  await expect(page.getByTestId('stop-notice')).toHaveClass(/stop-notice--failed/, { timeout: 10_000 })
+  await expect(page.locator('.m3-toast').first()).toBeVisible()
+}
+
 for (const view of ['cards', 'list']) {
+  test(`${view}, with every message up: each printer's dots can be reached, and its stop has nothing over it`, async ({ page, account, hasTouch }) => {
+    test.setTimeout(420_000)
+    const printer = await everyMenu(page, account, view)
+    await notices(page, printer)
+    const off: string[] = []
+    for (const [width, height] of WITH_NOTICES) {
+      await page.setViewportSize({ width, height })
+      await page.waitForTimeout(500)
+      const all = await page.locator(DOTS).count()
+      const reached = new Set<number>()
+      for (let at = 0; reached.size < all && at <= 60; at++) {
+        const scroll = () => page.evaluate(at => {
+          const top = Math.min(at * window.innerHeight / 5, document.documentElement.scrollHeight - window.innerHeight)
+          window.scrollTo({ top, behavior: 'instant' as ScrollBehavior })
+          return top + 1 >= document.documentElement.scrollHeight - window.innerHeight
+        }, at)
+        const end = await scroll()
+        for (const dots of await pressable(page)) {
+          if (reached.has(dots.index)) continue
+          reached.add(dots.index)
+          await scroll()
+          await watch(page)
+          if (hasTouch) await page.touchscreen.tap(dots.x, dots.y)
+          else await page.mouse.click(dots.x, dots.y)
+          await expect(entry(page), `${dots.name} at ${width}x${height}`).toBeVisible()
+          await page.waitForTimeout(520)
+          for (const what of await wrong(page, dots.index)) off.push(`${width}x${height}, ${dots.name}: ${what}`)
+          await page.keyboard.press('Escape')
+          await expect(entry(page)).toHaveCount(0)
+        }
+        if (end) break
+      }
+      if (reached.size < all) off.push(`${width}x${height}: ${all - reached.size} of ${all} printers' dots can't be reached`)
+      await expect(page.getByTestId('stop-notice'), 'the notice is still up').toBeVisible()
+    }
+    expect(off).toEqual([])
+  })
+
+  test(`${view} at 390x664, one printer's failed stop still said: the next printer's stop reaches it`, async ({ page, account, hasTouch }) => {
+    const { printer, sent } = await threeNearby(page, view)
+    await notices(page, printer)
+    await page.setViewportSize({ width: 390, height: 664 })
+    await page.waitForTimeout(500)
+    const name = new RegExp(`^(More actions for|Options for) ${NEARBY[1].name}$`)
+    const dots = page.getByRole('button', { name }).first()
+    // As low as a person has it who has just read the notice.
+    await dots.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - window.innerHeight * 0.55))
+    await dots.click()
+    await expect(entry(page)).toBeVisible()
+    const box = (await entry(page).boundingBox())!
+    if (hasTouch) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    else await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await expect.poll(() => [...new Set(sent)]).toEqual([NEARBY[1].at])
+    await expect(page.getByTestId('stop-notice')).toContainText(`${NEARBY[1].name} stopped.`)
+  })
+
   test(`${view}: as every printer's menu opens, at every size and wherever the page is`, async ({ page, account, hasTouch }) => {
     test.setTimeout(420_000)
     await everyMenu(page, account, view)

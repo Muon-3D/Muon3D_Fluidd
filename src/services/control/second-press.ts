@@ -10,6 +10,14 @@
 import { isStop } from '@/directives/stop-press'
 import { DOUBLE_CLICK_MS, secondClick, type OpeningPress } from './card-stop'
 
+/**
+ * The menu a stop was pressed in closes as the stop goes. A second press in a hurry then lands on what lay under it: it
+ * opens nothing, for as long as after a menu's opening. A stop there, or a menu opened meanwhile, takes its press.
+ */
+export function dropPressAt (place: Place) {
+  dropSecondPress({ at: Date.now(), x: NaN, y: NaN }, place, () => true)
+}
+
 type Place = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>
 
 const inPlace = (event: MouseEvent, { left, right, top, bottom }: Place) =>

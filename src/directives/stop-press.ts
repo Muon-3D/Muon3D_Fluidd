@@ -16,8 +16,9 @@ import { isLanding } from './stop-on-landing'
  * `v-stop-press="aim"`, where `aim(event)` returns the send for the printer of this moment; with no function it does nothing,
  * so the element's own click handling stands.
  */
-type Shot = () => unknown
-type Aim = ((event: Event) => Shot) | null | undefined
+/** `printer`: the name of the one it goes to, for the notice when it can't be sent. */
+export type Shot = (() => unknown) & { printer?: string }
+type Aim = ((event: Event) => Shot | null | undefined) | null | undefined
 
 interface Held {
   aim: Aim
@@ -44,10 +45,10 @@ const TOUCH_MS = 1000
 const another = (event: Event) => ['touch', 'pen'].includes((event as PointerEvent).pointerType)
 
 /** Nothing could be sent: said at once, in the stop notice. Saying it must not break anything else. */
-function unsent (error: unknown) {
+function unsent (error: unknown, printer?: string) {
   console.error(error)
   try {
-    stopNotSent()
+    stopNotSent(printer)
   } catch (failed) {
     console.error(failed)
   }
@@ -74,7 +75,7 @@ function attach (el: HTMLElement, aim: Aim): Held {
   let timer: ReturnType<typeof setTimeout> | undefined
   const take = (event: Event): Shot | undefined => {
     try {
-      return state.aim?.(event)
+      return state.aim?.(event) ?? undefined
     } catch (error) {
       console.error(error)
       return undefined
@@ -82,14 +83,15 @@ function attach (el: HTMLElement, aim: Aim): Held {
   }
   /** Sends by `shot`, else by a target taken now. */
   const fire = (shot: Shot | undefined, event: Event) => {
+    let send = shot
     const failed = (error: unknown) => {
       pressed = false
       if (said) console.error(error)
-      else unsent(error)
+      else unsent(error, send?.printer)
       said = true
     }
     try {
-      const send = shot ?? take(event)
+      send ??= take(event)
       if (!send) return failed(new Error('No stop to send'))
       const sent = send() as PromiseLike<unknown> | undefined
       if (typeof sent?.then === 'function') sent.then(undefined, failed)

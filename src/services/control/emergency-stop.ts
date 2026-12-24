@@ -959,8 +959,8 @@ export function stopShown (): StopTarget | undefined {
   return shown?.target
 }
 
-/** A press that could not be sent at all. It takes the notice from whatever it showed; a later send takes it back. */
-export function stopNotSent () {
+/** A press that could not be sent at all, of `printer` where that is known. It takes the notice from whatever it showed; a later send takes it back. */
+export function stopNotSent (printer = '') {
   // A press on the stop ends a start still being checked, even when the stop itself could not go: first, and on its own.
   try {
     notePrintInterrupted()
@@ -968,6 +968,7 @@ export function stopNotSent () {
     console.error('Emergency stop: a start being checked could not be ended', error)
   }
   shown = null
+  stopState.printerName = printer || NO_NAME
   stopState.trying = false
   // What was found out about another press's printer is not said of this one.
   stopState.socketOther = false

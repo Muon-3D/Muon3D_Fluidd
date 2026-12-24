@@ -270,7 +270,7 @@
           v-bind="attrs"
           v-on="on"
           @mousedown.prevent
-          @click="focusStop($event)"
+          @click="opener($event)"
         >
           <frame-icon name="more" />
         </button>
@@ -325,8 +325,9 @@
 
 <script lang="ts">
 import { stopOnLanding } from '@/directives/stop-on-landing'
-import stopPress from '@/directives/stop-press'
-import { BESIDE_DOTS_PX } from '@/services/control/card-stop'
+import stopPress, { type Shot } from '@/directives/stop-press'
+import { BESIDE_DOTS_PX, openingPress } from '@/services/control/card-stop'
+import { dropSecondPress } from '@/services/control/second-press'
 import { openSharingCentre } from '@/services/share/share-intent'
 import { accountState, loadApprovals } from '@/services/account/state'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
@@ -368,16 +369,16 @@ export default class CloudAccountMenu extends Vue {
   @Prop({ type: Function, default: null }) readonly stopNameOf!: (() => string) | null
 
   /** Beside `stopNameOf`: the send for the printer of this moment, taken as the entry is pressed (stop-press.ts). */
-  @Prop({ type: Function, default: null }) readonly aimStop!: (() => () => unknown) | null
+  @Prop({ type: Function, default: null }) readonly aimStop!: (() => Shot) | null
 
   /** The menu closes only as the stop goes. */
   aim () {
     const send = this.aimStop!()
-    return () => {
+    return Object.assign(() => {
       const sent = send()
       this.menu = false
       return sent
-    }
+    }, { printer: send.printer })
   }
 
   get stopWords (): string {
@@ -385,10 +386,20 @@ export default class CloudAccountMenu extends Vue {
     return name ? `Emergency stop, ${name}` : 'Emergency stop'
   }
 
-  /** Opened by a key, the menu puts the keyboard on the stop, its first entry: it is drawn outside the bar. */
-  focusStop (event: MouseEvent) {
-    if (event.detail || !this.stopNameOf) return
-    setTimeout(() => (this.$refs.stop as HTMLElement | undefined)?.focus(), 50)
+  /**
+   * As the menu with the stop opens. By a press: the second click of a double click leaves it open, as on a card. By a
+   * key: the keyboard goes into it, as it is drawn outside the bar, to the first entry below the stop, so that a second
+   * Enter sends nothing unmeant.
+   */
+  opener (event: MouseEvent) {
+    if (!this.stopNameOf || this.menu) return
+    dropSecondPress(openingPress(event), (event.currentTarget as HTMLElement).getBoundingClientRect(), () => this.menu)
+    if (event.detail) return
+    setTimeout(() => {
+      const stop = this.$refs.stop as HTMLElement | undefined
+      const entries = Array.from(stop?.parentElement?.querySelectorAll<HTMLElement>('button, a[href]') ?? [])
+      ;(entries.find(el => el !== stop && el.getClientRects().length) ?? stop)?.focus()
+    }, 50)
   }
 
   readonly BESIDE = BESIDE_DOTS_PX

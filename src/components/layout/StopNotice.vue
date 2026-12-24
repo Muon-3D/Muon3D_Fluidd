@@ -79,7 +79,7 @@ export default class StopNotice extends Vue {
     if (this.state.phase === 'stopped') return `Stopped ${name}`
     if (this.state.phase === 'none') return 'No printer is open'
     switch (this.state.why) {
-      case 'unsent': return "Couldn't send the stop."
+      case 'unsent': return name && name !== 'the printer' ? `Couldn't send the stop to ${name}.` : "Couldn't send the stop."
       case 'unproven': return `NOT confirmed: sent to ${this.state.sentTo}, which did not say ${name === 'the printer' ? 'which printer it is' : `it's ${name}`}`
       case 'elsewhere': return this.state.newIdentity
         ? `NOT confirmed: the printer at ${name}'s address has a new identity`
@@ -153,7 +153,7 @@ export default class StopNotice extends Vue {
   /** The printer of the press shown as the button goes down. */
   aim () {
     const target = stopShown()
-    return () => tryStopAgain(target)
+    return Object.assign(() => tryStopAgain(target), { printer: target?.name })
   }
 
   close () {

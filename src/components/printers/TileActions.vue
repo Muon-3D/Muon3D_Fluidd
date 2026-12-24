@@ -99,7 +99,7 @@ import FrameIcon from '@/components/ui/FrameIcon.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { changedRow, holdPointer, openingPress, pressCardStop, rowMeaning, secondClick, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
 import { holdPage } from '@/services/control/pin-menu'
-import { dropSecondPress } from '@/services/control/second-press'
+import { dropPressAt, dropSecondPress } from '@/services/control/second-press'
 
 const MENU_PX = 260
 
@@ -224,14 +224,17 @@ export default class TileActions extends Vue {
   }
 
   /** The printer the entry names as it is pressed, whatever the list does before that press is over (stop-press.ts). */
-  aim () {
+  aim (event: Event) {
     const { entry, name } = this
     if (!entry) return null
-    return () => {
+    const row = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    return Object.assign(() => {
       const sent = pressCardStop(entry, name, this.$store)
+      // The menu closes, and a hurried second press opens nothing that lay under it.
+      dropPressAt(row)
       this.open = false
       return sent
-    }
+    }, { printer: name })
   }
 
   enterPress = enterPress
@@ -246,6 +249,9 @@ export default class TileActions extends Vue {
     max-height: calc(100vh - 24px);
     max-height: calc(100dvh - 24px);
   }
+
+  // Closing, it takes no press any more: another printer's menu may be opening in the same place.
+  .v-menu__content.menu-with-stop.fade-transition-leave-active { pointer-events: none; }
 
   .v-application .v-list-item.menu-estop {
     position: sticky;
