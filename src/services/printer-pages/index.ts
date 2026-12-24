@@ -97,7 +97,7 @@ export const printerPagesState = Vue.observable({
   notOpened: null as { slug: string, line: string, page: string | null, ask: boolean, trying?: boolean, link?: string | null, action?: string } | null
 })
 
-const addressKey = (apiUrl: string) => apiUrl.replace(/\/+$/, '').toLowerCase()
+const addressKey = (apiUrl: string) => (typeof apiUrl === 'string' ? apiUrl : '').replace(/\/+$/, '').toLowerCase()
 
 /** The slug of a saved printer: learned, else from its .local name, its account entry, or its address. */
 export function slugForInstance (instance: InstanceConfig): string {

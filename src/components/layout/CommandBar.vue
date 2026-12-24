@@ -78,7 +78,8 @@
             :aria-selected="i === selected ? 'true' : 'false'"
             :data-tid="`command-${command.id}`"
             @mousemove="selected = i"
-            v-stop-press="command.id === 'estop' ? () => aimAt(i) : null"
+            v-stop-on-landing="command.id === 'estop'"
+            v-stop-press="command.id === 'estop' ? () => aimAt(command) : null"
             @click="command.id !== 'estop' && runAt(i)"
           >
             <span class="command-bar__icon">
@@ -152,6 +153,7 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import FrameMixin from '@/mixins/frame'
 import BrowserMixin from '@/mixins/browser'
@@ -189,7 +191,7 @@ const MAX_JOBS = 300
  * printer's own actions, in one box. A line starting with >
  * is sent as G-code.
  */
-@Component({ directives: { stopPress } })
+@Component({ directives: { stopOnLanding, stopPress } })
 export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCommandsMixin) {
   open = false
   query = ''
@@ -331,16 +333,15 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   /** The command of the row as the button goes down, for the stop. */
-  aimAt (i: number) {
-    const command = this.results[i]
-    return () => this.runCommand(command)
+  aimAt (command: Command) {
+    return Object.assign(() => this.runCommand(command), { printer: command.printer })
   }
 
   runAt (i: number) {
     return this.runCommand(this.results[i])
   }
 
-  async runCommand (command: CommandBar['results'][number] | undefined) {
+  async runCommand (command: Command | undefined) {
     if (!command) return
     if (await command.run() !== false) this.open = false
   }
@@ -484,7 +485,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     // Not `inPrinter`, which needs a live connection: a stop is offered for any printer that is open (KAN-12607).
     const printer = this.sectionContext.foreign ? null : openPrinter(this.$store)
     if (printer) {
-      list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', run: () => { emergencyStop(this, printer) } })
+      list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', printer: printer.name, run: () => { emergencyStop(this, printer) } })
     }
     if (this.inPrinter && this.commandControlAvailable) {
       if (!this.restartRefusal) {

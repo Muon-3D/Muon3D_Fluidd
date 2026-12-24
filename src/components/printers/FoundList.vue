@@ -59,12 +59,6 @@
       >
         {{ tile.label }}
       </tone-pill>
-      <printer-stop
-        :printing="tile.state === 'printing' || tile.state === 'paused'"
-        :entry="tile.entry"
-        :name="tile.name"
-        :printer-key="tile.key"
-      />
       <button
         v-for="a in secondary(tile)"
         :key="a.id"
@@ -103,6 +97,16 @@
         </v-icon>
         {{ primary(tile).label }}
       </button>
+      <stop-mark
+        :entry="tile.entry"
+        :printer-key="tile.key"
+      />
+      <tile-actions
+        button-class="icon-btn"
+        :entry="tile.entry"
+        :name="tile.name"
+        :actions="[]"
+      />
     </div>
   </div>
   <div
@@ -240,14 +244,15 @@ import { pickable, type PickIntent, type Pickability } from '@/services/printers
 import RouteIcons from './RouteIcons.vue'
 import PrinterStill from './PrinterStill.vue'
 import TonePill from './TonePill.vue'
-import PrinterStop from './PrinterStop.vue'
+import TileActions from './TileActions.vue'
+import StopMark from './StopMark.vue'
 
 /**
  * Printers found on this network that are not yours yet: one row each, with
  * the one thing to do with it on the row (Open, Set it up, What is this?),
  * and the rest beside it. The page hides the whole list when nothing is found.
  */
-@Component({ components: { TonePill, PrinterStill, RouteIcons, PrinterStop } })
+@Component({ components: { TonePill, PrinterStill, RouteIcons, TileActions, StopMark } })
 export default class FoundList extends Vue {
   @Prop({ type: Array, required: true })
   readonly tiles!: PrinterTile[]
@@ -380,6 +385,10 @@ export default class FoundList extends Vue {
     .row__title { font-weight: 600; }
     .row__sub { color: var(--m3d-text-muted); }
   }
+
+  // The three dots stand at the end of the row, as in every other list, also where the buttons wrap: a menu beside them
+  // then lies over no other printer's.
+  .rows ::v-deep .printer-more { margin-left: auto; }
 
   .row__pick {
     display: flex;

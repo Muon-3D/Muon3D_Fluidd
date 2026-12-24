@@ -65,13 +65,13 @@ describe('HomeCardMenu', () => {
       expect(menu.attributes('aria-label')).toBe('Studio M1 actions')
       expect(document.activeElement).toBe(wrapper.get(item('open')).element)
       await menu.trigger('keydown', { key: 'ArrowUp' })
-      expect(document.activeElement).toBe(wrapper.get(item('remove')).element)
+      expect(document.activeElement).toBe(wrapper.get(item('estop')).element)
       await menu.trigger('keydown', { key: 'ArrowDown' })
       expect(document.activeElement).toBe(wrapper.get(item('open')).element)
       await menu.trigger('keydown', { key: 'End' })
       expect(document.activeElement).toBe(wrapper.get(item('remove')).element)
       await menu.trigger('keydown', { key: 'Home' })
-      expect(document.activeElement).toBe(wrapper.get(item('open')).element)
+      expect(document.activeElement).toBe(wrapper.get(item('estop')).element)
       await menu.trigger('keydown', { key: 'Escape' })
       expect(wrapper.emitted('input')).toEqual([[false]])
       expect(document.activeElement).toBe(opener)
@@ -194,7 +194,7 @@ describe('HomeCardMenu', () => {
       hasConnection: true
     })
     try {
-      if (left) vi.spyOn(wrapper.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(1100, 0, 236, 32))
+      if (left) vi.spyOn(wrapper.get('.home-card-menu').element, 'getBoundingClientRect').mockReturnValue(new DOMRect(1100, 0, 236, 32))
       await wrapper.vm.$nextTick()
       const connection = wrapper.get(item('connection'))
       const connectionButton = connection.element as HTMLButtonElement
@@ -226,6 +226,30 @@ describe('HomeCardMenu', () => {
     } finally {
       wrapper.destroy()
       vi.unstubAllGlobals()
+    }
+  })
+
+  it('is drawn at the app\'s root, above every notice, comes back to its card as it closes, and opens again', async () => {
+    const app = document.body.appendChild(document.createElement('div'))
+    app.setAttribute('data-app', 'true')
+    const wrapper = mountMenu()
+    const menu = () => document.querySelector<HTMLElement>('.home-card-menu')
+    // jsdom lays nothing out: the pin holds only what has a size.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 236, 300))
+    try {
+      for (let i = 0; i < 2; i++) {
+        await wrapper.setProps({ value: false })
+        expect(menu()).toBeNull()
+        await wrapper.setProps({ value: true })
+        await wrapper.vm.$nextTick()
+        expect(menu()?.parentElement).toBe(app)
+        expect(menu()?.contains(document.activeElement)).toBe(true)
+      }
+      wrapper.destroy()
+      expect(menu()).toBeNull()
+    } finally {
+      vi.restoreAllMocks()
+      app.remove()
     }
   })
 

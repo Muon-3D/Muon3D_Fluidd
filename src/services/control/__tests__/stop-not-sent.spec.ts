@@ -75,6 +75,27 @@ describe('a press on the stop that could not be sent', () => {
     expect(errors).toHaveBeenCalled()
   })
 
+  it.each([
+    ['throws', () => { throw new Error('no') }],
+    ['is refused at once', () => Promise.reject(new Error('no'))]
+  ])('the notice names the printer whose send %s', async (_, send) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    press(bound(() => Object.assign(send, { printer: 'Hazel' })))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect([stopState.why, stopState.printerName]).toEqual(['unsent', 'Hazel'])
+    // One that names nobody does not keep the name of the last.
+    press(bound(() => undefined))
+    expect([stopState.why, stopState.printerName]).toEqual(['unsent', 'the printer'])
+  })
+
+  it('nothing found out about an earlier press\'s printer is said of it', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    stopState.socketOther = true
+    press(bound(() => undefined))
+    expect([stopState.why, stopState.socketOther]).toEqual(['unsent', false])
+  })
+
   it('a new press of Start after it works as usual', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     press(bound(() => undefined))

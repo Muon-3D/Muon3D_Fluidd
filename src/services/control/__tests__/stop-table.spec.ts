@@ -1,0 +1,133 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Vue from 'vue'
+import store from '@/store'
+import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
+import { cloudState } from '@/services/muon-cloud/state'
+import { localSession } from '@/services/muon-cloud/local-session'
+import { deferred } from '@/services/muon-cloud/deferred-open'
+import { CANCEL_AFTER_MS, askWhoTheSocketIs, sendStop, emergencyStop, useStopRoutes, type StopTarget } from '../emergency-stop'
+import { noteAnotherThere } from '../connection-proof'
+import { stopRoutes } from '../stop-ways'
+
+// KAN-13215: over every way there is, a press sends at least what develop sent, case by case. "Stopped" is the only word
+// that may be held back.
+
+/** An answer takes a moment, as over a network: every way has gone before the first one can cancel the others. */
+const later = <T>(value: T) => new Promise<T>(resolve => setTimeout(() => resolve(value), 100))
+
+const w = vi.hoisted(() => ({
+  /** Every stop that left, by the way it left. */
+  sends: [] as string[],
+  identity: 'match' as 'match' | 'unknown' | 'refused' | 'mismatch',
+  baseURL: '',
+  route: { params: {} as { printer?: string } },
+  slugs: {} as Record<string, unknown>,
+  config: { apiUrl: '', instances: [] as Array<Record<string, unknown>>, uiSettings: { general: {} } }
+}))
+
+vi.mock('@/store', () => ({
+  default: {
+    state: { config: w.config, socket: { stalled: false } },
+    getters: {
+      get 'config/getInstances' () { return w.config.instances },
+      get 'config/getDisplayName' () { return 'Hazel' }
+    }
+  }
+}))
+vi.mock('@/router', () => ({ default: { get currentRoute () { return w.route } } }))
+vi.mock('@/services/printer-pages', () => ({
+  isActiveSlug: () => false,
+  isForeignSlug: () => false,
+  resolveSlug: (slug: string) => w.slugs[slug] ?? null,
+  unsavedFor: () => null
+}))
+vi.mock('@/api/socketActions', () => ({ SocketActions: { serverMuonIdentity: async () => ({ endpoint_id: 'hazel' }), printerEmergencyStop: async () => { w.sends.push('socket'); return later({ result: 'ok' }) } } }))
+vi.mock('@/api/httpClientActions', () => ({
+  httpClientActions: {
+    get defaults () { return { baseURL: w.baseURL, headers: { common: {} } } },
+    post: async () => { w.sends.push(`signed:${w.baseURL}`); return later({ status: 200, data: { result: 'ok' } }) }
+  }
+}))
+vi.mock('@/services/muon-cloud/state', () => ({
+  cloudState: { activePrinterId: null, printers: [], config: { relay_url: 'https://relay.test' } },
+  heldConnection: async () => ({ fetch: async () => { w.sends.push('held'); return later(new Response(JSON.stringify({ result: 'ok' }))) } }),
+  accessForStop: async () => ({ relay_url: 'https://relay.test' })
+}))
+vi.mock('@/services/muon-cloud/discovery', () => ({
+  discoveryState: { cloud: [], found: [] },
+  refreshCloudNearby: async () => {},
+  lanFetch: async (url: string) => { w.sends.push(`bare:${new URL(url).origin}`); return later(new Response(JSON.stringify({ result: 'ok' }))) },
+  localNetworkPermission: async () => 'granted'
+}))
+vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: () => true }))
+vi.mock('@/services/muon-cloud/identity-check', () => ({
+  verifyLocalIdentity: async () => w.identity === 'mismatch' ? { verdict: 'mismatch', foundId: 'oak', foundName: 'Oak' } : { verdict: w.identity }
+}))
+vi.mock('@/services/muon-cloud/iroh', () => ({ postOnce: async () => { w.sends.push('muon3d'); return later(new Response(JSON.stringify({ result: 'ok' }))) } }))
+vi.mock('@/services/muon-cloud/known-addresses', () => ({ knownAddresses: () => [] }))
+vi.mock('@/services/muon-ble/link', () => ({ backgroundBluetoothFor: () => false, wantsBluetoothFor: () => false }))
+
+const HERE = 'http://hazel.local'
+const BY_NUMBER = 'http://192.168.1.20'
+const connection = { readyState: 1 }
+const fakeStore = store as unknown as NonNullable<StopTarget['store']>
+const before = Vue.$socket
+
+/** Control open on the printer at HERE, saved with `id`. */
+function open (id: string | null) {
+  Object.assign(w.config, { apiUrl: HERE, instances: [{ name: 'Hazel', apiUrl: HERE, active: true, ...(id ? { endpointId: id } : {}) }] })
+  w.baseURL = HERE
+}
+const press = () => emergencyStop({ $store: fakeStore })
+const target = (over: Partial<StopTarget>): StopTarget => ({ id: 'hazel', apiUrl: HERE, name: 'Hazel', store: null, ...over })
+
+/** develop's ways to the open printer. */
+const OPEN = ['socket', `signed:${HERE}`, 'held', 'muon3d']
+
+const cases: Array<[string, () => unknown, string[]]> = [
+  ['open, the socket proven', () => { open('hazel'); askWhoTheSocketIs(HERE); return press() }, OPEN],
+  ['open, a password printer not proven', () => { open('hazel'); w.identity = 'refused'; return press() }, OPEN],
+  ['open and proven, another once named there', () => { open('hazel'); askWhoTheSocketIs(HERE); noteAnotherThere(HERE); return press() }, OPEN],
+  ['open, not proven, another once named there', () => { open('hazel'); w.identity = 'refused'; noteAnotherThere(HERE); return press() }, OPEN],
+  ['open with no id, another once named there', () => { open(null); noteAnotherThere(HERE); return press() }, ['socket', `signed:${HERE}`]],
+  ['a printer page not connected, with a saved address', () => {
+    w.route = { params: { printer: 'hazel-1' } }
+    w.slugs['hazel-1'] = { kind: 'local', instance: { apiUrl: BY_NUMBER, endpointId: 'hazel' } }
+    w.config.instances = [{ apiUrl: BY_NUMBER, endpointId: 'hazel' }]
+    return press()
+  }, ['held', 'muon3d', `bare:${BY_NUMBER}`]],
+  ['a card at a plain address', () => sendStop(target({ moved: true })), ['held', 'muon3d', `bare:${HERE}`]],
+  ['the no-access screen, no id', () => { open(null); localSession.refused = { apiUrl: HERE, printerId: null }; return press() }, ['socket', `signed:${HERE}`]],
+  ['the no-access screen, the refusal naming it', () => { open('hazel'); w.identity = 'refused'; localSession.refused = { apiUrl: HERE, printerId: 'hazel' }; return press() }, OPEN],
+  ['the no-access screen, the refusal naming another id than the saved one', () => { open('older'); w.identity = 'refused'; localSession.refused = { apiUrl: HERE, printerId: 'hazel' }; return press() }, ['socket', `signed:${HERE}`, 'muon3d']],
+  ['the stop beside the refusal (NearbyStop)', () => sendStop(target({})), [`bare:${HERE}`, 'held', 'muon3d']],
+  ['nothing open yet, by its id alone', () => sendStop(target({ apiUrl: '' })), ['held', 'muon3d']]
+]
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  Vue.$socket = { connection, retryNow: vi.fn(), replaceIfSilentSince: vi.fn() } as never
+  Object.assign(w, { sends: [], identity: 'match', baseURL: '', route: { params: {} }, slugs: {} })
+  Object.assign(w.config, { apiUrl: '', instances: [] })
+  cloudState.printers = []
+  printerTransportBinding.remote = false
+  localSession.instance = null
+  localSession.refused = null
+  deferred.printer = null
+  deferred.opening = null
+  useStopRoutes(stopRoutes)
+})
+afterEach(() => {
+  useStopRoutes(null)
+  Vue.$socket = before
+  localSession.refused = null
+  vi.useRealTimers()
+})
+
+describe('a press sends never less than develop did', () => {
+  it.each(cases)('%s', async (_case, start, develop) => {
+    start()
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(w.sends).toEqual(expect.arrayContaining(develop))
+  })
+})

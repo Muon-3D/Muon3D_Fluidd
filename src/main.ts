@@ -37,7 +37,8 @@ import { localSession } from './services/muon-cloud/local-session'
 import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallback'
 import { connectedEndpointId } from './services/people-access/identity'
 import { currentOpenGeneration } from './services/printer-pages/generation'
-import { connectByAddress, directFailure, stillTheSamePrinter } from './services/muon-cloud/direct-address'
+import { connectByAddress, directFailure } from './services/muon-cloud/direct-address'
+import { askAfterOpen, askBeforeReconnect } from './services/control/after-open'
 import {
   activeSlug,
   installPrinterPages,
@@ -234,10 +235,8 @@ function startApp () {
         reconnectEnabled: true,
         reconnectInterval: Globals.SOCKET_RETRY_DELAY,
         store,
-        stillThere: socketUrl => {
-          const open = localSession.instance ?? store.getters['config/getCurrentInstance']
-          return stillTheSamePrinter(socketUrl, open?.endpointId, open?.name || 'the printer')
-        }
+        stillThere: socketUrl => askBeforeReconnect(socketUrl, localSession.instance ?? store.getters['config/getCurrentInstance']),
+        opened: (socketUrl, connection) => askAfterOpen(socketUrl, connection, localSession.instance ?? store.getters['config/getCurrentInstance'])
       })
 
       if (config.apiConfig.socketUrl && config.apiConnected && config.apiAuthenticated) {

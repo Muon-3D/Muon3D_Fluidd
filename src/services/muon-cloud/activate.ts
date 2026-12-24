@@ -13,6 +13,7 @@ import { appInit } from '@/init'
 import type { InstanceConfig } from '@/store/config/types'
 import { cancelNearbyRetry, slugForInstance } from '@/services/printer-pages'
 import { localSession } from './local-session'
+import { noteAnotherThere, noteSeen } from '@/services/control/connection-proof'
 import { deferred } from './deferred-open'
 import { Globals } from '@/globals'
 import { bindHttpClientToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
@@ -283,6 +284,7 @@ export async function activateCloudPrinter (printerId: string) {
   const mine = ++generation
   const superseded = () => mine !== generation
   noteUserOpen(printerId)
+  deferred.opening = { id: printerId, name: printerName(printerId) }
   forgetLocalUnlessHeld()
   activationState.switching = printerId
   activationState.error = null
@@ -447,6 +449,8 @@ export const LOCAL_OPEN_TIMEOUT_MS = 45_000
 export async function activateLocalPrinter (instance: InstanceConfig, printerId?: string | null): Promise<boolean> {
   const mine = ++generation
   noteUserOpen(printerId, `address:${instance.apiUrl}`)
+  const openingId = printerId ?? instance.endpointId
+  deferred.opening = openingId ? { id: openingId, name: instance.name ?? '' } : null
   let timer: ReturnType<typeof setTimeout> | undefined
   const timedOut = new Promise<false>(resolve => {
     timer = setTimeout(() => {
@@ -620,6 +624,7 @@ async function openLanPrinter (
 ): Promise<boolean> {
   const superseded = () => mine !== generation
   noteUserOpen(o.printerId, `wt:${o.printerId}`)
+  deferred.opening = { id: o.printerId, name: o.label }
   activationState.switching = null
   activationState.error = null
   activationState.fallbackUrl = null
@@ -640,6 +645,8 @@ async function openLanPrinter (
       transport.close()
       return false
     }
+    // Shown by its own key to be at this address (KAN-13215).
+    noteSeen(o.printerId, dialled.addr ?? '')
     const connected = await oneAtATime(mine, async () => {
       // Asked again at the last moment: something may have started while the session was set up.
       if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
@@ -745,6 +752,8 @@ export function webTransportReopen (): (() => Promise<boolean>) | null {
  */
 export function noteDifferentPrinter (label: string, wanted: string, address: string, foundId: string, foundName: string | null) {
   const host = address.toLowerCase().replace(/^\[|\]$/g, '')
+  // For the emergency stop: nothing at this address is called stopped without its own word.
+  noteAnotherThere(host)
   activationState.error = mismatchLine(label, foundName)
   activationState.mismatch = { wanted, foundId, foundName, host }
   try {
@@ -800,6 +809,7 @@ export function forgetUnlinkedPrinter (id: string, resetAt?: number) {
   const local = localSession.instance
   const managed = current?.printerId.toLowerCase() === id.toLowerCase()
   const live = local ? matches(local) : saved.some(s => s.active && s.apiUrl === config.apiUrl)
+  if (deferred.opening?.id.toLowerCase() === id.toLowerCase()) deferred.opening = null
   // An open still waiting must not bring the printer back, as with Remove.
   noteOpenStarted()
   if (activationState.switching?.toLowerCase() === id.toLowerCase()) cancelActivation()

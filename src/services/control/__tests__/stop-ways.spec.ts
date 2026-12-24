@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stopRoutes } from '../stop-ways'
+import { forgetAddresses, noteAnotherThere, noteSeen, useAliases } from '../connection-proof'
 import type { StopTarget } from '../emergency-stop'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -34,7 +35,7 @@ vi.mock('@/services/muon-cloud/state', () => ({
   heldConnection: m.held,
   accessForStop: m.access
 }))
-vi.mock('@/services/muon-cloud/discovery', () => ({ lanFetch: m.lanFetch, localNetworkPermission: m.permission }))
+vi.mock('@/services/muon-cloud/discovery', () => ({ discoveryState: { cloud: [] }, refreshCloudNearby: async () => {}, lanFetch: m.lanFetch, localNetworkPermission: m.permission }))
 vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: m.open }))
 vi.mock('@/services/muon-cloud/identity-check', () => ({ verifyLocalIdentity: m.identity }))
 vi.mock('@/services/muon-cloud/iroh', () => ({ postOnce: m.postOnce }))
@@ -117,6 +118,19 @@ describe('the address Control has open', () => {
   })
 })
 
+describe('a plain address seen from an https page', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('still gets the stop, with no sign-in on it or on the question before it', async () => {
+    vi.stubGlobal('location', new URL('https://control.example/'))
+    m.defaults.headers.common.Authorization = 'Bearer key'
+    await all(target({ moved: true, store: null }))
+    expect(m.identity.mock.calls[0][3]).toBeUndefined()
+    expect(m.lanFetch.mock.calls.map(c => c[0])).toEqual([`http://hazel.local${STOP}`])
+    expect(m.lanFetch.mock.calls[0][1].headers).toBeUndefined()
+  })
+})
+
 describe('Muon3D and Bluetooth', () => {
   const managed = () => target({ apiUrl: 'https://muon-cloud.invalid', id: 'HAZEL' })
 
@@ -127,10 +141,11 @@ describe('Muon3D and Bluetooth', () => {
     m.open.mockReturnValue(true)
     m.access.mockResolvedValue({ relay_url: 'https://relay.test' })
     m.postOnce.mockImplementation(async () => ok())
-    await expect(all(managed())).resolves.toEqual(['stopped', 'stopped'])
+    // The last way reads the nearby list again, and here it names no address (KAN-12781).
+    await expect(all(managed())).resolves.toEqual(['stopped', 'stopped', 'lost'])
     expect(m.held).toHaveBeenCalledWith('hazel')
     expect(fetch).toHaveBeenCalledWith(STOP, expect.objectContaining({ method: 'POST' }), undefined, undefined)
-    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'cloud', STOP, expect.anything(), undefined)
+    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'cloud', STOP, expect.anything(), undefined, undefined)
     // The placeholder address is never dialled.
     expect(m.post).not.toHaveBeenCalled()
     expect(m.lanFetch).not.toHaveBeenCalled()
@@ -141,7 +156,7 @@ describe('Muon3D and Bluetooth', () => {
     m.postOnce.mockImplementation(async () => ok())
     await all(target())
     expect(m.postOnce).toHaveBeenCalledOnce()
-    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'bluetooth', STOP, expect.anything(), undefined)
+    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'bluetooth', STOP, expect.anything(), undefined, undefined)
   })
 
   it('sends nothing when the connection only comes up after the press was given up on', async () => {
@@ -150,7 +165,7 @@ describe('Muon3D and Bluetooth', () => {
     m.held.mockReturnValue(new Promise(resolve => setTimeout(() => resolve({ fetch }), 5)))
     const sending = all(managed(), abort.signal)
     abort.abort()
-    await expect(sending).resolves.toEqual(['lost'])
+    await expect(sending).resolves.toEqual(['lost', 'lost'])
     expect(fetch).not.toHaveBeenCalled()
   })
 })
@@ -243,5 +258,77 @@ describe('another address, saying that the stop is leaving (KAN-12607)', () => {
     const report = { sent: vi.fn(), refused: vi.fn() }
     await Promise.all(stopRoutes.ways(target({ apiUrl: 'https://muon-cloud.invalid' })).map(way => way.send(signal(), report).catch(() => {})))
     expect(report.sent).toHaveBeenCalledTimes(times as number)
+  })
+})
+
+describe('after an open that broke off, with a printer the page could not start on (KAN-12956)', () => {
+  afterEach(() => { deferred.printer = null; deferred.opening = null })
+
+  it('the stop is for the one asked for last', () => {
+    store.state.config.apiUrl = ''
+    deferred.printer = { endpointId: 'pine', name: 'Pine' } as never
+    ;(store.state.config as any).instances = [{ apiUrl: 'http://pine.local', endpointId: 'pine' }]
+    expect(stopRoutes.pagePrinter()).toMatchObject({ id: 'pine' })
+    deferred.opening = { id: 'alder', name: 'Alder' }
+    expect(stopRoutes.pagePrinter()).toMatchObject({ id: 'alder', name: 'Alder' })
+    ;(store.state.config as any).instances = []
+  })
+})
+
+describe('a silent or locked address the printer was seen at (KAN-13215)', () => {
+  const HERE = 'http://hazel.local'
+  const moved = () => target({ moved: true })
+  const press = () => {
+    const report = { sent: vi.fn(), refused: vi.fn(), unsure: vi.fn() }
+    const answers: unknown[] = []
+    for (const way of stopRoutes.ways(moved())) way.send(signal(), report).then(a => answers.push(a), () => {})
+    return { report, answers }
+  }
+  const stops = () => m.lanFetch.mock.calls.map(c => c[0])
+  /** Answers only when the question's own time is up. */
+  const silent = (verdict: string) => (_url: string, _ids: unknown, timeout: number) => new Promise(resolve => setTimeout(() => resolve({ verdict }), timeout))
+
+  beforeEach(() => { forgetAddresses(); vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it.each(['unknown', 'refused'])('gets the stop within 1.5 s, never counted as stopped (%s)', async verdict => {
+    noteSeen('hazel', HERE)
+    m.identity.mockImplementation(silent(verdict))
+    const { report, answers } = press()
+    await vi.advanceTimersByTimeAsync(1499)
+    expect(stops()).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(stops()).toEqual([`${HERE}${STOP}`])
+    expect(report.unsure).toHaveBeenCalledWith(HERE)
+    expect(answers).not.toContain('stopped')
+  })
+
+  it('gets nothing once another printer has answered there', async () => {
+    noteSeen('hazel', HERE)
+    noteAnotherThere(HERE)
+    m.identity.mockImplementation(silent('unknown'))
+    press()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stops()).toEqual([])
+  })
+
+  it('gets nothing once another printer answered at its number, learnt to be the same machine only later', async () => {
+    noteAnotherThere('http://192.168.1.20')
+    noteSeen('hazel', HERE)
+    noteAnotherThere('http://192.168.1.20')
+    useAliases(address => address === HERE ? ['http://192.168.1.20'] : [])
+    m.identity.mockImplementation(silent('refused'))
+    press()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stops()).toEqual([])
+    useAliases(() => [])
+  })
+
+  it('never seen there, is only asked', async () => {
+    m.identity.mockImplementation(silent('unknown'))
+    press()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(m.identity).toHaveBeenCalled()
+    expect(stops()).toEqual([])
   })
 })

@@ -10,6 +10,7 @@ import { idle, lna, lanAsks } from '../fakes/lna'
 import { ROUTE_PRINTER, routeCounts, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
+import { pressStop } from './stop-press'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
 
@@ -102,8 +103,9 @@ const BY_ADDRESS = 'Connected on your network, without encryption'
 
 /** The stop is pressed on the plain route, and the page says the printer took it. */
 async function stops (page: Page) {
-  await page.getByRole('button', { name: 'Emergency Stop' }).click()
-  await expect(page.getByTestId('stop-notice')).toContainText('Stopped')
+  await pressStop(page)
+  // Its saved name, which the header shows too: only a name discovery or the network made is shortened.
+  await expect(page.getByTestId('stop-notice')).toContainText(`${ROUTE_PRINTER.name} stopped.`)
 }
 
 /** A wide screen names the route: never as a secure one. A phone's header has no room for it. */
@@ -265,10 +267,17 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     test.skip(browserName !== 'chromium', 'The stand-in for the secure name')
     await useAllRoutes(page, account)
     account.printers = []
-    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await hosted(page)
     // Registered after the page's own dropped name, so it answers: the mock printer behind the secure name.
     await behind(page, `https://${SECURE}`, new RegExp(`^wss://${SECURE}/websocket`))
+    // It is the saved printer: the bare mock names another id, and Control ends a connection to another printer.
+    const identity = { name: ROUTE_PRINTER.name, display: ROUTE_PRINTER.name, endpoint_id: ROUTE_PRINTER.id, derived_name: 'boxwood', suffix: '367a' }
+    printer.state.answers['server.muon.identity'] = identity
+    await page.route(`https://${SECURE}/server/muon/identity`, route => route.fulfill({
+      json: identity,
+      headers: { 'access-control-allow-origin': '*' }
+    }))
     // Once opened by its address: a start on the name ends that choice.
     await savedByName(page, true)
     await page.goto(`${HOSTED}/${SLUG}`)

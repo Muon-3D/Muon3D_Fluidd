@@ -11,7 +11,7 @@
   >
     <cloud-suite-selector v-if="v3" />
 
-    <!-- A phone: the printer you're on, its alerts, and STOP. -->
+    <!-- A phone: the printer you're on, its alerts, and the emergency stop. -->
     <template v-if="phone">
       <printer-switch-button
         v-if="printerFrame"
@@ -48,29 +48,31 @@
         >
           <frame-icon name="search" />
         </button>
+        <cloud-account-menu
+          v-if="!printerFrame"
+          :stop-name-of="stopInAccountMenu ? stopTargetName : null"
+          :aim-stop="aimStop"
+        />
         <notices-bell :printer="printerNotices" />
-        <cloud-account-menu v-if="!printerFrame" />
       </div>
 
-      <button
-        v-if="showEstop"
-        type="button"
-        class="app-header__estop app-header__estop--small"
-        :class="{ 'app-header__estop--point': pointAtStop }"
-        :aria-label="$tc('app.general.tooltip.estop')"
-        data-tid="estop"
-        v-stop-press="aimStop"
-        @mousedown.prevent
-      >
-        <frame-icon
-          name="estop"
-          small
-        />
-        STOP
-      </button>
+      <header-stop
+        v-if="stopMode === 'octagon'"
+        class="app-header__stop"
+        :name-of="stopTargetName"
+        :point="pointAtStop"
+        :aim="aimStop"
+      />
+      <stop-menu
+        v-else-if="stopMode === 'menu' && !stopInAccountMenu"
+        class="app-header__stop"
+        :name-of="stopTargetName"
+        :point="pointAtStop"
+        :aim="aimStop"
+      />
     </template>
 
-    <!-- A computer: where you are, what the printer is doing, how to stop it. -->
+    <!-- A computer: where you are, what the printer is doing, the emergency stop. -->
     <template v-else>
       <router-link
         v-if="!v3"
@@ -161,42 +163,28 @@
           <span>{{ $t(`app.general.label.turn_device_${topNavPowerDeviceOn ? 'off' : 'on'}`, { device: topNavPowerToggle.name }) }}</span>
         </v-tooltip>
 
-        <notices-bell :printer="printerNotices" />
+        <cloud-account-menu
+          :stop-name-of="stopInAccountMenu ? stopTargetName : null"
+          :aim-stop="aimStop"
+        />
 
-        <cloud-account-menu />
+        <notices-bell :printer="printerNotices" />
       </div>
 
-      <template v-if="showEstop">
-        <span class="app-header__rule" />
-        <v-tooltip bottom>
-          <template #activator="{ on, attrs }">
-            <button
-              type="button"
-              class="app-header__estop"
-              :class="{ 'app-header__estop--point': pointAtStop }"
-              :aria-label="$tc('app.general.tooltip.estop')"
-              data-tid="estop"
-              v-bind="attrs"
-              v-on="on"
-              v-stop-press="aimStop"
-              @mousedown.prevent
-            >
-              <frame-icon
-                name="estop"
-                small
-              />
-              E-STOP
-            </button>
-          </template>
-          <span>
-            {{ $t('app.general.tooltip.estop') }}
-            <template v-if="enableKeyboardShortcuts">
-              <br>
-              <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>e</kbd>
-            </template>
-          </span>
-        </v-tooltip>
-      </template>
+      <header-stop
+        v-if="stopMode === 'octagon'"
+        class="app-header__stop"
+        :name-of="stopTargetName"
+        :point="pointAtStop"
+        :aim="aimStop"
+      />
+      <stop-menu
+        v-else-if="stopMode === 'menu' && !stopInAccountMenu"
+        class="app-header__stop"
+        :name-of="stopTargetName"
+        :point="pointAtStop"
+        :aim="aimStop"
+      />
     </template>
 
     <input
@@ -221,9 +209,13 @@
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { controlHomeV3, searchLabel } from '@/services/flags'
 import { activeSlug } from '@/services/printer-pages'
-import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
+import CloudAccountMenu, { signedOut } from '@/components/muon-cloud/CloudAccountMenu.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
 import { Component, Mixins } from 'vue-property-decorator'
+import HeaderStop from './HeaderStop.vue'
+import StopMenu from './StopMenu.vue'
+import { headerStopMode, type HeaderStopMode } from '@/services/control/header-stop-mode'
+import { emergencyStop, NO_NAME, openPrinter } from '@/services/control/emergency-stop'
 import PendingChangesDialog from '@/components/settings/PendingChangesDialog.vue'
 import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
 import AppUploadAndPrintBtn from './AppUploadAndPrintBtn.vue'
@@ -234,8 +226,6 @@ import ServicesMixin from '@/mixins/services'
 import FilesMixin, { uploadErrorText } from '@/mixins/files'
 import consola from 'consola'
 import BrowserMixin from '@/mixins/browser'
-import stopPress from '@/directives/stop-press'
-import { emergencyStop, openPrinter } from '@/services/control/emergency-stop'
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import { isModelFile } from '@/services/jobs/model'
@@ -247,15 +237,16 @@ import type { Device } from '@/store/power/types'
 /**
  * The header answers three questions in order: where am I (Muon3D, the
  * printer), what is this printer doing (its status, beside its name), and
- * how do I stop it (E-STOP, alone at the far end). On a page with no
- * printer it names the page instead and has no E-STOP.
+ * how do I stop it (at the far end: services/control/header-stop-mode.ts).
+ * On a page with no printer it names the page instead.
  */
 @Component({
-  directives: { stopPress },
   components: {
     CloudAccountMenu,
     NoticesBell,
     PendingChangesDialog,
+    HeaderStop,
+    StopMenu,
     AppSaveConfigAndRestartBtn,
     AppUploadAndPrintBtn,
     PrinterSwitchButton,
@@ -276,22 +267,16 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   /**
-   * Always in the bar on a printer, and never greyed for a lost connection: a press then goes every other way (KAN-12607).
-   * Account is a top-level page with no printer frame, but a printer open behind it can still be stopped.
+   * Which stop the bar has: never greyed or taken away for a lost connection, as a press then goes every other way
+   * (KAN-12607). A printer the page could not start on counts as open: a stop still goes to it (KAN-12763).
    */
   /** A press that could not stop anything pointed here (KAN-13515). */
   get pointAtStop (): boolean {
     return stopHighlight.on
   }
 
-  get showEstop (): boolean {
-    return ((!this.sectionContext.foreign && this.printerFrame) || this.accountOverPrinter === true)
-  }
-
-  /** Account (always top-level) with a printer open. */
-  get accountOverPrinter (): boolean {
-    // Or one the page could not start on, which a stop still goes to (KAN-12763).
-    return !!this.$route?.name?.startsWith('Account') && (!!activeSlug() || !!deferred.printer)
+  get stopMode (): HeaderStopMode {
+    return headerStopMode(this.$route, { open: !!activeSlug() || !!deferred.printer, foreign: this.sectionContext.foreign })
   }
 
   /** The one notification icon carries this printer's warnings and notifications too. */
@@ -302,6 +287,23 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   /** Quick actions are on every printer's bar; each says why it cannot run when it cannot. */
   get showQuickActions (): boolean {
     return !this.sectionContext.foreign && this.printerFrame
+  }
+
+  /** The name the stop would go to. '' when nothing says. */
+  stopTargetName (): string {
+    // What it was saved as first: with the printer gone, the page's title is only the product's.
+    const target = openPrinter(this.$store)
+    const name = target?.savedName ?? target?.name ?? ''
+    return name === NO_NAME ? '' : name
+  }
+
+  /**
+   * Signed out, the header already has a three-dot menu (the account's rows): the stop is its first entry, so there is
+   * only ever one (KAN-13126).
+   */
+  get stopInAccountMenu (): boolean {
+    // Not on a phone's printer page, which has no account button to hold it.
+    return this.stopMode === 'menu' && !(this.phone && this.printerFrame) && signedOut(this.$store)
   }
 
   /** A page with no printer names itself: Printers, Fleet, Slice. */
@@ -335,7 +337,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   /** The printer open as the button goes down, whatever page is shown by the time the click comes. */
   aimStop () {
     const target = openPrinter(this.$store)
-    return () => emergencyStop(this, target)
+    return Object.assign(() => emergencyStop(this, target), { printer: target?.name })
   }
 
   created () {
@@ -599,13 +601,13 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   // "This one, here" (KAN-13515): a still outline, which pulses only where motion is welcome.
-  .app-header .app-header__estop.app-header__estop--point {
+  .app-header .app-header__estop--point {
     outline: 3px solid #ffd60a;
     outline-offset: 1px;
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .app-header .app-header__estop.app-header__estop--point {
+    .app-header .app-header__estop--point {
       animation: app-header-estop-point 0.5s ease-in-out 4 alternate;
     }
   }
@@ -616,20 +618,20 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   // Nothing may cover STOP or take its first press (KAN-12698). Only while STOP is in the bar does the bar stand above
   // every dialog and hand-made panel; a page without it keeps its dialogs, titles and close buttons, on top.
-  body:has(.v-dialog--active, .sshare, .sacct, .lpp) .v-app-bar.app-header:has(.app-header__estop) {
+  body:has(.v-dialog--active, .sshare, .sacct, .lpp) .v-app-bar.app-header:has(.app-header__stop) {
     z-index: 3001 !important;
   }
 
   // Under one, only STOP is live in the bar; a press elsewhere still goes to the scrim, as before.
-  body:has(.v-dialog--active:not(.v-bottom-sheet), .sshare, .sacct, .lpp) .v-app-bar.app-header:has(.app-header__estop) {
+  body:has(.v-dialog--active:not(.v-bottom-sheet), .sshare, .sacct, .lpp) .v-app-bar.app-header:has(.app-header__stop) {
     pointer-events: none;
 
-    .app-header__estop {
+    .app-header__stop {
       pointer-events: auto;
     }
   }
 
-  body:has(.app-header .app-header__estop) {
+  body:has(.app-header .app-header__stop) {
     .v-dialog__content:not(:has(> .v-bottom-sheet)) {
       top: 64px;
       height: calc(100% - 64px);
@@ -647,7 +649,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  body:has(.app-header--phone .app-header__estop) {
+  body:has(.app-header--phone .app-header__stop) {
     .v-dialog__content:not(:has(> .v-bottom-sheet)) {
       top: 56px;
       height: calc(100% - 56px);
@@ -747,7 +749,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   @media (max-width: 384px) {
-    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .app-header__estop--small) {
+    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .app-header__stop) {
       :deep(.v-toolbar__content) {
         gap: 0;
         padding-inline: 4px;
@@ -764,7 +766,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
 
     // Account can keep a printer open behind it. Leave space for STOP.
-    .app-header--suite.app-header--phone:not(.app-header--printer):has(.app-header__estop--small) {
+    .app-header--suite.app-header--phone:not(.app-header--printer):has(.app-header__stop) {
       :deep(.suite__rule),
       :deep(.suite__chevron) {
         margin-inline: 2px;
@@ -779,18 +781,13 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       .app-header__actions :deep(.muon-account__avatar) {
         width: 32px;
       }
-
-      .app-header__estop--small {
-        gap: 4px;
-        padding-inline: 4px;
-      }
     }
   }
 
   // Signed out, with no STOP beside it: Sign in + the ⋯ menu must stay on screen at a
   // phone's usual 390-430 px even where the display font renders wider (KAN-7901 2.8).
   @media (max-width: 440px) {
-    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in):not(:has(.app-header__estop--small)) {
+    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in):not(:has(.app-header__stop)) {
       :deep(.v-toolbar__content) {
         gap: 0;
         padding-inline: 4px;
@@ -812,7 +809,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   @media (320px < width < 360px) {
-    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .muon-account__avatar, .app-header__estop--small) {
+    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .muon-account__avatar, .app-header__stop) {
       // MUON3D shrinks between the full-size and compact breakpoints; CONTROL is hidden here (below), as its Krona One caps are too wide.
       --suite-narrow-mark-size: calc(12vw - 28.2px);
 
@@ -851,11 +848,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       :deep(.suite__rule),
       :deep(.suite__product) {
         display: none;
-      }
-
-      .app-header__estop--small {
-        gap: 4px;
-        padding-inline: 6px;
       }
     }
   }
@@ -1059,62 +1051,23 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  .app-header__rule {
-    flex: none;
-    width: 1px;
-    height: 28px;
-    background: var(--m3d-border-strong);
-  }
-
-  /* E-STOP stands alone: solid red, one line, always in the same place. */
-  .app-header__estop {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 8px;
-    height: 40px;
-    padding: 0 18px 0 14px;
-    border-radius: 999px;
-    background: var(--m3d-estop, #e0241f);
-    color: #fff;
-    font-size: 14px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    white-space: nowrap;
-    transition: background-color var(--m3d-duration-fast) var(--m3d-ease);
-
-    &:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--m3d-estop, #e0241f) 86%, #000);
-    }
-
-    // Klipper not ready: still the E-STOP, in its place, but a tint.
-    &:disabled {
-      background: color-mix(in srgb, var(--m3d-estop, #e0241f) 16%, transparent);
-      color: var(--m3d-danger);
-      cursor: default;
-    }
-
-    .frame-icon {
-      stroke-width: 2.2;
-    }
-  }
-
-  .app-header__estop--small {
-    height: 36px;
-    padding: 0 12px;
-    font-size: 12px;
-  }
-
-  // STOP stays at the right edge of the screen whatever else is in the bar, and however wide it is (KAN-12783). Where the
-  // row fits, this changes nothing; where it does not, STOP holds its place and the rest runs under it.
-  .app-header .app-header__estop {
+  // The emergency stop stays at the right edge of the screen whatever else is in the bar, and
+  // however wide it is (KAN-12783, KAN-13126).
+  .app-header :deep(.app-header__stop) {
     position: absolute;
-    right: 20px;
+    right: 16px;
     z-index: 2;
+    transition-property: background-color;
   }
 
-  .app-header.app-header--phone .app-header__estop {
+  .app-header.app-header--phone :deep(.app-header__stop) {
     right: 4px;
+  }
+
+  // Signed out it is the account menu's own button: finger-sized, whatever the narrow bar does to that.
+  .app-header :deep(.muon-account__more.app-header__stop) {
+    width: 44px !important;
+    height: 44px !important;
   }
 
   // Nothing in the bar may widen the page: a phone's browser widens its layout to fit, the fixed bar widens with that,
@@ -1127,18 +1080,30 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     overflow-x: clip;
   }
 
-  .app-header:has(.app-header__estop) :deep(.v-toolbar__content) {
-    padding-right: 154px;
+  .app-header:has(.app-header__stop) :deep(.v-toolbar__content) {
+    padding-right: 72px;
   }
 
-  .app-header.app-header--phone:has(.app-header__estop) :deep(.v-toolbar__content) {
+  .app-header.app-header--phone:has(.app-header__stop) :deep(.v-toolbar__content) {
     // Over the narrow-phone rules above, which set both sides at once: STOP's place is never given away.
-    padding-right: 92px !important;
+    padding-right: 54px !important;
+  }
+
+  // Where the stop carries its words (HeaderStop.vue) it needs their room too.
+  @media (min-width: 1264px) {
+    .app-header:not(.app-header--phone):has(.header-stop) :deep(.v-toolbar__content) {
+      padding-right: 186px;
+    }
+  }
+
+  // The octagon stands only beside the printer's name, so the name keeps room for its first letters (KAN-13215).
+  .app-header.app-header--phone:has(.header-stop) :deep(.printer-switch--phone) {
+    min-width: 96px;
   }
 
   // On a phone the title gives way first, so that every button beside STOP stays pressable (KAN-12783): it shrinks to
   // an ellipsis, down to the switch's arrow. The buttons keep their size; the printer's switch already gives way too.
-  .app-header.app-header--phone:has(.app-header__estop) {
+  .app-header.app-header--phone:has(.app-header__stop) {
     :deep(.suite-switcher) {
       flex: 0 1 auto;
       min-width: 32px;

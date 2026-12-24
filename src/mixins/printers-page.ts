@@ -16,6 +16,7 @@ import {
   type TileJob,
   type TileTemps
 } from '@/services/printers-page/model'
+import { Places, watchPresses } from '@/services/printers-page/places'
 import type { TimeEstimates } from '@/store/printer/types'
 import { liveForeign } from '@/services/foreign-printers/live'
 import { blocksForeignHttp } from '@/util/browser-family'
@@ -24,6 +25,15 @@ import { pageBlocksPrinter } from '@/util/page-blocks-printer'
 /** Outside reactive data: it is written while the page model is computed. */
 const routeHold = new RouteLabelHold()
 const connectingWatch = new ConnectingWatch()
+/** Each page of printers with the order it shows. Outside reactive data too. */
+const places = new WeakMap<object, Places>()
+type End = () => void
+const pressesOf = new WeakMap<object, End>()
+function placesOf (page: object): Places {
+  const known = places.get(page) ?? new Places()
+  places.set(page, known)
+  return known
+}
 
 /**
  * Shared composition of the Printers page model (`printersPage(...)`), live
@@ -90,9 +100,11 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
    */
   created () {
     connectingWatch.reset()
+    pressesOf.set(this, watchPresses())
   }
 
   beforeDestroy () {
+    pressesOf.get(this)?.()
     if (this.connectingTimer !== null) window.clearTimeout(this.connectingTimer)
     connectingWatch.reset()
   }
@@ -122,7 +134,7 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
     const due = connectingWatch.nextDue(Date.now())
     if (this.connectingTimer !== null) window.clearTimeout(this.connectingTimer)
     this.connectingTimer = due === null ? null : window.setTimeout(() => { this.connectingTick++ }, due + 50)
-    return page
+    return placesOf(this).of(page, ((this as { statusFilter?: string }).statusFilter ?? 'all') !== 'all')
   }
 
   get mixedContentBlocked (): boolean {

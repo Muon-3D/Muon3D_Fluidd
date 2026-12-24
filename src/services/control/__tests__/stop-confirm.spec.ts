@@ -6,7 +6,6 @@ import {
 } from '../emergency-stop'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
-import { RequestExpired } from '@/services/managed-transport/types'
 
 // When a stop counts as confirmed: the living socket's own answer, unless it says it is another printer or can no longer
 // say who it is; from an address, only once the address says in that press which printer it is.
@@ -23,7 +22,7 @@ const store = {
   state: { config: { apiUrl: '' }, socket: { stalled: false } },
   getters: { 'config/getDisplayName': 'muon-hazel-1234' }
 }
-const socket = { connection: null as { readyState: number } | null, retryNow: vi.fn(), replaceIfSilentSince: vi.fn() }
+const socket = { connection: null as { readyState: number } | null, retryNow: vi.fn(), replaceIfSilentSince: vi.fn(), close: vi.fn() }
 const before = Vue.$socket
 const byKey = vi.fn<[AbortSignal], Promise<'stopped' | 'lost'>>()
 const atAddress = vi.fn<[AbortSignal], Promise<'stopped' | 'lost'>>()
@@ -165,13 +164,16 @@ describe('over the living socket', () => {
     await expect(press()).resolves.toBe('stopped')
   })
 
-  it('with no id of its own, a cut socket is stopped at the address that says what the socket said', async () => {
+  it('with no id of its own, a cut socket is never "Stopped" by what an earlier one said at the address', async () => {
     id = null
     await connect('hazel')
     noSocket()
     whoIsAt.mockResolvedValue({ who: 'this' })
-    await expect(press()).resolves.toBe('stopped')
+    press()
+    await run(100)
+    expect(atAddress).toHaveBeenCalled()
     expect(whoIsAt).toHaveBeenCalledWith(at, 'hazel')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
   })
 
   it('stopped on a page with no id of its own, as the page a printer serves itself', async () => {
@@ -182,12 +184,16 @@ describe('over the living socket', () => {
     await expect(press()).resolves.toBe('stopped')
   })
 
-  it('a socket that said it is another printer is told, and the other ways go on', async () => {
+  it('a socket that said it is another printer gets nothing and is closed, and the other ways go on', async () => {
     await connect('oak')
     press()
     await run(100)
+    expect(socketActions.printerEmergencyStop).not.toHaveBeenCalled()
+    expect(socket.close).toHaveBeenCalled()
     expect(byKey).toHaveBeenCalled()
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', sentTo: at.slice(7), otherPrinter: 'oak' })
+    expect(atAddress).toHaveBeenCalled()
+    expect(stopState.socketOther).toBe(true)
+    expect(stopState.phase).not.toBe('stopped')
   })
 
   it('ends as stopped, with the other one noted, when a way by its own key confirms after the socket named another', async () => {
@@ -195,9 +201,9 @@ describe('over the living socket', () => {
     byKey.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve('stopped'), 3000)))
     press()
     await run(100)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere' })
+    expect(stopState.phase).not.toBe('stopped')
     await run(3000)
-    expect(stopState).toMatchObject({ phase: 'stopped', otherPrinter: 'oak', printerName: 'Hazel' })
+    expect(stopState).toMatchObject({ phase: 'stopped', socketOther: true, printerName: 'Hazel' })
   })
 
   it('not "stopped" once another printer answers at the address the page was opened at', async () => {
@@ -206,7 +212,8 @@ describe('over the living socket', () => {
     await connect('oak')
     press()
     await run(100)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere' })
+    // Only what was seen earlier differs, and no such printer is saved: not confirmed, and no more is made of it.
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', otherPrinter: null })
   })
 
   it.each([['a new connection', false], ['the same connection opened again', true]])('%s that cannot say who it is, after it was known, is not confirmed', async (_, same) => {
@@ -365,7 +372,7 @@ describe('nothing is sent while it is asked who answered, nor after', () => {
 })
 
 describe('a page with no id, and another printer at its address', () => {
-  it('is sent to once, not over and over; Try again sends once more', async () => {
+  it('that is not saved here: the stop keeps going there, not confirmed; Try again sends again', async () => {
     id = null
     await connect('hazel')
     await connect('oak')
@@ -375,18 +382,19 @@ describe('a page with no id, and another printer at its address', () => {
     useStopRoutes({ connected: () => ({ id }), pagePrinter: () => undefined, whoIsAt, ways: () => [{ send: atAddress, address: at }] })
     press()
     await run(CANCEL_AFTER_MS)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'oak' })
-    expect(atAddress).toHaveBeenCalledOnce()
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', otherPrinter: null })
+    const sends = atAddress.mock.calls.length
+    expect(sends).toBeGreaterThan(1)
     expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
     tryStopAgain()
     await run(CANCEL_AFTER_MS)
-    expect(atAddress).toHaveBeenCalledTimes(2)
+    expect(atAddress.mock.calls.length).toBeGreaterThan(sends)
     expect(socketActions.printerEmergencyStop).toHaveBeenCalledTimes(2)
   })
 })
 
 describe('Try again on the connection is not another printer', () => {
-  it.each([['a waiting socket', true], ['a socket that has stopped trying', false]])('with no id, known once, %s tried again, and it cannot say who it is: not confirmed', async (_, retryPending) => {
+  it.each([['a waiting socket', true], ['a socket that has stopped trying', false]])('with no id, known once, %s tried again, open at the press and unable to say who it is: stopped', async (_, retryPending) => {
     const { default: Reconnect } = await import('@/mixins/reconnect')
     const methods = (Reconnect as unknown as { options: { methods: Record<string, (this: unknown) => Promise<void>> } }).options.methods
     id = null
@@ -406,7 +414,8 @@ describe('Try again on the connection is not another printer', () => {
     await connect()
     press()
     await run(100)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+    // Open at the press, so its answer is the proof, though it cannot say who it is.
+    expect(stopState.phase).toBe('stopped')
   })
 })
 
@@ -421,18 +430,15 @@ describe('over a managed connection', () => {
     await expect(press()).resolves.toBe('stopped')
   })
 
-  it('that says it is another printer is told, and a way that confirms after it leaves nothing queued', async () => {
+  it('that says it is another printer gets nothing over it, and a way by its own key still confirms', async () => {
     await connect('oak')
-    let signal: AbortSignal | null = null
-    const quiet = vi.fn((s: AbortSignal) => { signal = s; return new Promise<'lost'>(() => {}) })
     byKey.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve('stopped'), 500)))
-    useStopRoutes({ connected: () => ({ id }), pagePrinter: () => undefined, whoIsAt, ways: () => [{ send: quiet }, { send: byKey }] })
     press()
     await run(100)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'oak', sentTo: 'The open connection' })
+    expect(socketActions.printerEmergencyStop).not.toHaveBeenCalled()
+    expect(socket.close).toHaveBeenCalled()
     await run(500)
     expect(stopState.phase).toBe('stopped')
-    expect(signal!.reason).toBeInstanceOf(RequestExpired)
   })
 })
 

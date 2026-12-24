@@ -20,47 +20,19 @@
       <tone-pill tone="err">
         Offline
       </tone-pill>
-      <printer-stop
-        :printing="tile.state === 'printing' || tile.state === 'paused'"
-        :entry="tile.entry"
-        :name="tile.name"
-        :printer-key="tile.key"
-      />
-      <v-menu
-        v-if="actionsFor(tile).length"
-        left
-        offset-y
-      >
-        <template #activator="{ on, attrs }">
-          <button
-            type="button"
-            class="icon-btn"
-            :aria-label="`Options for ${tile.name}`"
-            v-bind="attrs"
-            v-on="on"
-          >
-            <frame-icon name="more" />
-          </button>
-        </template>
-        <v-list dense>
-          <v-list-item
-            v-for="a in actionsFor(tile)"
-            :key="a.id"
-            :disabled="a.disabled"
-            :data-action="a.id"
-            @click="$emit('action', tile, a.id)"
-          >
-            <v-list-item-content>
-              <v-list-item-title :class="{ 'error--text': a.danger }">
-                {{ a.label }}
-              </v-list-item-title>
-              <v-list-item-subtitle v-if="a.hint">
-                {{ a.hint }}
-              </v-list-item-subtitle>
-            </v-list-item-content>
-          </v-list-item>
-        </v-list>
-      </v-menu>
+      <div class="row__end">
+        <tile-actions
+          button-class="icon-btn"
+          :entry="tile.entry"
+          :name="tile.name"
+          :actions="actionsFor(tile)"
+          @action="$emit('action', tile, $event)"
+        />
+        <stop-mark
+          :entry="tile.entry"
+          :printer-key="tile.key"
+        />
+      </div>
     </div>
   </div>
   <div
@@ -106,10 +78,11 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
 import type { PrinterTile } from '@/services/printers-page/model'
 import TonePill from './TonePill.vue'
-import PrinterStop from './PrinterStop.vue'
+import TileActions from './TileActions.vue'
+import StopMark from './StopMark.vue'
 
 /** Printers that are not answering: last, dimmed, with the reason and what can still be done. */
-@Component({ components: { TonePill, PrinterStop } })
+@Component({ components: { TonePill, TileActions, StopMark } })
 export default class OfflineList extends Vue {
   @Prop({ type: Array, required: true })
   readonly tiles!: PrinterTile[]
@@ -139,9 +112,19 @@ export default class OfflineList extends Vue {
 </script>
 
 <style lang="scss" scoped>
-  @media (max-width: 599px) {
+  .row__end {
+    display: flex;
+    flex: none;
+    flex-direction: row-reverse;
+    gap: 8px;
+    align-items: center;
+  }
+
+  // Narrow: the name must be read, so what became of a stop goes under ⋯ (KAN-12956).
+  @media (max-width: 1099px) {
     .rows--dim .row > .tone-pill,
     .rows--dim .row__icon { display: none; }
+    .row__end { flex-direction: column; gap: 2px; }
   }
 
   .rows--dim .row__icon,

@@ -25,7 +25,6 @@
     />
 
     <stop-notice />
-    <stop-dock />
 
     <app-tab-bar v-if="showTabBar" />
 
@@ -216,7 +215,6 @@ import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
 import StopNotice from '@/components/layout/StopNotice.vue'
-import StopDock from '@/components/layout/StopDock.vue'
 import { useStopRoutes } from '@/services/control/emergency-stop'
 import { stopRoutes } from '@/services/control/stop-ways'
 
@@ -241,7 +239,6 @@ useStopRoutes(stopRoutes)
     ConnectionBanner,
     ControlBanner,
     StopNotice,
-    StopDock,
     RecoveryBanner,
     UploadProgress,
     ConnectingScreen,
@@ -903,6 +900,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     window.addEventListener('dragenter', this.handleDragOver)
     window.addEventListener('dragleave', this.handleDragLeave)
     window.addEventListener('drop', this.handleDrop)
+    // Capture: the stop's key is heard before anything on the page can take it (KAN-13219).
+    window.addEventListener('keydown', this.onStopKey, true)
     window.addEventListener('keydown', this.handleKeyDown, false)
     document.addEventListener('visibilitychange', this.onVisibilitySave)
     this.darkQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
@@ -947,6 +946,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     window.removeEventListener('dragenter', this.handleDragOver)
     window.removeEventListener('dragleave', this.handleDragLeave)
     window.removeEventListener('drop', this.handleDrop)
+    window.removeEventListener('keydown', this.onStopKey, true)
     window.removeEventListener('keydown', this.handleKeyDown)
     document.removeEventListener('visibilitychange', this.onVisibilitySave)
     this.darkQuery?.removeEventListener?.('change', this.onSystemDark)
@@ -1030,22 +1030,25 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     }
   }
 
+  /**
+   * Ctrl+Shift+E, whatever the page is doing with keys, and also with keyboard shortcuts switched off: that switch is
+   * for convenience, and the stop is never behind it (KAN-13219).
+   */
+  onStopKey (event: KeyboardEvent) {
+    if (keyboardEventToKeyboardShortcut(event) !== 'Ctrl+Shift+E' || this.foreignPrinterRoute) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+
+    // Held down, the key repeats: one press is one stop. A new press is a new one.
+    if (!event.repeat) this.emergencyStop()
+  }
+
   handleKeyDown (event: KeyboardEvent) {
     if (!this.enableKeyboardShortcuts) {
       return
     }
 
     const shortcut = keyboardEventToKeyboardShortcut(event)
-
-    if (shortcut === 'Ctrl+Shift+E') {
-      if (this.foreignPrinterRoute) return
-      event.preventDefault()
-
-      // Held down, the key repeats: one press is one stop. A new press is a new one.
-      if (!event.repeat) this.emergencyStop()
-
-      return
-    }
 
     // The page is from before the connection dropped: every other key waits for it. The stop does not (KAN-12607).
     if (this.connection.stale) {

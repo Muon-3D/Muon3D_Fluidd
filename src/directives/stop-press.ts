@@ -1,5 +1,6 @@
 import type { DirectiveOptions } from 'vue'
 import { stopNotSent } from '@/services/control/emergency-stop'
+import { isLanding } from './stop-on-landing'
 
 /**
  * A stop button acts on press (KAN-13583): the main mouse button sends as it goes down, which is also how a tap arrives
@@ -9,11 +10,15 @@ import { stopNotSent } from '@/services/control/emergency-stop'
  * The printer is fixed as the button goes down (`aim`): every send that comes of that press goes to it, whatever the
  * list or the page does meanwhile. A keyboard click, or a click with no press before it, takes the current one.
  *
+ * A finger that lands on a stop is `v-stop-on-landing`'s, which every stop has beside this: its click is a press of its
+ * own, for the printer the stop is for as the finger lands.
+ *
  * `v-stop-press="aim"`, where `aim(event)` returns the send for the printer of this moment; with no function it does nothing,
  * so the element's own click handling stands.
  */
-type Shot = () => unknown
-type Aim = ((event: Event) => Shot) | null | undefined
+/** `printer`: the name of the one it goes to, for the notice when it can't be sent. */
+export type Shot = (() => unknown) & { printer?: string }
+type Aim = ((event: Event) => Shot | null | undefined) | null | undefined
 
 interface Held {
   aim: Aim
@@ -21,6 +26,12 @@ interface Held {
 }
 
 const held = new WeakMap<Element, Held>()
+
+/** Whether a press here is a stop's: on an element that sends one, or inside it. */
+export function isStop (target: Element | null): boolean {
+  for (let el = target; el; el = el.parentElement) if (held.get(el)?.aim) return true
+  return false
+}
 
 /** A target taken at pointer-down longer ago than this is asked for again. */
 const EARLY_MS = 1000
@@ -34,10 +45,10 @@ const TOUCH_MS = 1000
 const another = (event: Event) => ['touch', 'pen'].includes((event as PointerEvent).pointerType)
 
 /** Nothing could be sent: said at once, in the stop notice. Saying it must not break anything else. */
-function unsent (error: unknown) {
+function unsent (error: unknown, printer?: string) {
   console.error(error)
   try {
-    stopNotSent()
+    stopNotSent(printer)
   } catch (failed) {
     console.error(failed)
   }
@@ -64,7 +75,7 @@ function attach (el: HTMLElement, aim: Aim): Held {
   let timer: ReturnType<typeof setTimeout> | undefined
   const take = (event: Event): Shot | undefined => {
     try {
-      return state.aim?.(event)
+      return state.aim?.(event) ?? undefined
     } catch (error) {
       console.error(error)
       return undefined
@@ -72,14 +83,15 @@ function attach (el: HTMLElement, aim: Aim): Held {
   }
   /** Sends by `shot`, else by a target taken now. */
   const fire = (shot: Shot | undefined, event: Event) => {
+    let send = shot
     const failed = (error: unknown) => {
       pressed = false
       if (said) console.error(error)
-      else unsent(error)
+      else unsent(error, send?.printer)
       said = true
     }
     try {
-      const send = shot ?? take(event)
+      send ??= take(event)
       if (!send) return failed(new Error('No stop to send'))
       const sent = send() as PromiseLike<unknown> | undefined
       if (typeof sent?.then === 'function') sent.then(undefined, failed)
@@ -181,6 +193,16 @@ function attach (el: HTMLElement, aim: Aim): Held {
   }
   const click = (event: MouseEvent) => {
     if (!state.aim) return
+    // Never the click of a press the mouse holds meanwhile, which stays as it is.
+    if (isLanding(event)) {
+      const told = said
+      second = false
+      early = undefined
+      said = false
+      fire(undefined, event)
+      said = told
+      return
+    }
     const pointer = event.detail !== 0
     if (pointer && second) {
       second = false
@@ -216,6 +238,14 @@ function attach (el: HTMLElement, aim: Aim): Held {
     }
   }
   return state
+}
+
+/**
+ * For a stop that is a Vuetify list entry: it hands Enter on as its own `click` event with no click on the element. Made
+ * one here, so that a key's press goes the way every press goes. A real click is heard by the directive itself.
+ */
+export function enterPress (event: Event) {
+  if (event.type !== 'click') ((event.currentTarget ?? event.target) as HTMLElement).click()
 }
 
 const stopPress: DirectiveOptions = {
