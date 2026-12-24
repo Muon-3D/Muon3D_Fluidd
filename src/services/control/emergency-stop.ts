@@ -945,6 +945,25 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       sayLast()
     }
 
+    let idKnown = !!target.id
+    /**
+     * The id was learned while the press lasts: the ways it opens go out then, beside the address, which has the stop
+     * already. Each goes by that printer's own key, or asks first.
+     */
+    const onceLearned = () => {
+      if (idKnown || !othersOut || over) return
+      try {
+        const id = target.lateId?.()
+        if (!id) return
+        idKnown = true
+        const more = (routes?.ways({ ...target, id }) ?? []).filter(way => way.address !== target.apiUrl)
+        pending += more.length
+        for (const way of more) go(way)
+      } catch (error) {
+        console.error('Emergency stop: the ways of an id learned late could not be read', error)
+      }
+    }
+
     const fail = (trying: boolean) => {
       // Read and put away already: giving up on it is no news.
       if (shown !== press || stopState.phase === 'idle' || (!trying && stopState.phase !== 'failed')) return
@@ -968,6 +987,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
 
     // The socket came back while the press was waiting: it goes there too, once a connection.
     const look = setInterval(() => {
+      onceLearned()
       const connection = Vue.$socket?.connection
       if (holding() || !connection || connection === carrier || leftBehind.has(connection) || connection.readyState !== PRINTER_SOCKET_OPEN) return
       const now = connectedNow()

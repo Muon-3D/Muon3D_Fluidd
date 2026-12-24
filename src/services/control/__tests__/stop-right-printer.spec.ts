@@ -1284,6 +1284,42 @@ describe('another printer that is known here named itself last at the open addre
   })
 })
 
+describe('an id learned while the press lasts (KAN-13549)', () => {
+  let late: string | null
+  const pressed = () => sendStop({ id: null, apiUrl: HAZEL, name: 'Hazel', store: null, lateId: () => late })
+  beforeEach(() => {
+    account('hazel')
+    late = null
+    // Whatever takes the address's stop never answers.
+    w.at[HAZEL] = 'the door'
+    w.frozen = new Set(['http'])
+  })
+
+  it('opens that printer\'s own ways at once, beside the address, which gets no second stop', async () => {
+    pressed()
+    await run(1000)
+    expect(w.stops).toEqual(['the door'])
+    late = 'hazel'
+    await run(150)
+    expect(w.stops).toEqual(['the door', 'hazel'])
+    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'Hazel' })
+  })
+
+  it('opens them once, and not after the press has ended', async () => {
+    w.frozen.add('muon3d')
+    late = 'hazel'
+    pressed()
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops).toEqual(['the door', 'hazel'])
+    late = null
+    pressed()
+    await run(CANCEL_AFTER_MS + 50)
+    late = 'hazel'
+    await run(1000)
+    expect(w.stops).toEqual(['the door', 'hazel', 'the door'])
+  })
+})
+
 describe('a printer at a plain address that refuses to say who it is, and was never seen there', () => {
   const card = () => sendStop({ id: 'hazel', apiUrl: OAK, name: 'hazel', store: null, moved: true })
   beforeEach(() => {
