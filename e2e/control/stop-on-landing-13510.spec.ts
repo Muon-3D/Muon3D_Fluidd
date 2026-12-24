@@ -80,6 +80,21 @@ test.describe('the stop in the top bar', () => {
     await sent(page, stops, 1, 'after both lift')
   })
 
+  test('two fingers zooming, both on the stop: one press; the next landing is a new one', async ({ page }) => {
+    const { stops, touch, stop } = await bar(page)
+    const left = { ...stop, x: stop.x - 8 }
+    const right = { ...stop, id: 3, x: stop.x + 8 }
+    await touch(left)
+    await touch(left, right)
+    await sent(page, stops, 1, 'as both land on the stop')
+    await touch({ ...left, x: left.x - 60 }, { ...right, x: right.x + 10, y: right.y + 60 })
+    await touch()
+    await sent(page, stops, 1, 'after both lift')
+    await touch({ ...stop, id: 4 })
+    await sent(page, stops, 2, 'a new finger, once all had lifted')
+    await touch()
+  })
+
   test('two fingers zooming that land on the stop', async ({ page }) => {
     const { stops, touch, stop } = await bar(page)
     const other = resting(page)
