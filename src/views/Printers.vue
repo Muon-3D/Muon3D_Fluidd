@@ -485,6 +485,7 @@ import {
   buildStatusStrip,
   matchesStatusFilter,
   parseViewQuery,
+  everyTile,
   stripCandidateTiles,
   viewToQuery,
   type GridFilter,
@@ -589,7 +590,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   /** The tile the details dialog shows, read live from the page so it never outlives the printer or goes stale. */
   get detailsTile (): PrinterTile | null {
     const key = this.detailsKey
-    return key ? stripCandidateTiles(this.page).find(t => t.key === key) ?? null : null
+    return key ? everyTile(this.page).find(t => t.key === key) ?? null : null
   }
 
   set detailsTile (tile: PrinterTile | null) {
@@ -932,7 +933,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   async onTileAction (entry: DirectoryEntry, id: string) {
     if (id === 'details') {
-      this.detailsTile = stripCandidateTiles(this.page).find(t => t.entry.key === entry.key) ?? null
+      this.detailsTile = everyTile(this.page).find(t => t.entry.key === entry.key) ?? null
       return
     }
     if (id !== 'unlink') return this.onAction(entry, id)
