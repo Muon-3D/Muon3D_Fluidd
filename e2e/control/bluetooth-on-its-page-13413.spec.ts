@@ -24,7 +24,7 @@ const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 const asks = (page: Page) => page.evaluate(() => ((window as any).__bluetoothAsks ?? []).length as number)
 
 /** Maple, on this network with no secure way in, on its own page. `picked`: what the person chooses in the browser's list. */
-async function onItsPage (page: Page, picked = MAPLE, bluetooth = true) {
+async function onItsPage (page: Page, picked = MAPLE, { bluetooth = true, here = true } = {}) {
   await useAppearance(page, process.env.THEME === 'light' ? 'light' : 'dark')
   await lna(page, 'granted', IP)
   await useNearbyPrinters(page, picked, { advertise: false })
@@ -54,7 +54,9 @@ async function onItsPage (page: Page, picked = MAPLE, bluetooth = true) {
     ws.onClose(() => server.close())
   })
   await page.route(/^https:\/\/[a-z2-7]{20}\.muonlan\.net\/.*/, route => route.abort('namenotresolved'))
-  await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
+  // Behind another router: the service lists it, and nothing answers at its address.
+  if (!here) await page.route(`http://localhost:${MOCK_PORT}/**`, route => route.abort('timedout'))
+  else await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
     json: { result: { name: 'Maple', display: 'Maple · E5CA', endpoint_id: MAPLE.id, derived_name: 'maple', suffix: 'e5ca' } }, headers: cors
   }))
   await page.route(`${CONSOLE}/v1/links/nearby`, route => route.fulfill({
@@ -122,12 +124,21 @@ test('KAN-13413: all of it fits a small phone, and the emergency stop and what t
 })
 
 test('KAN-13413: a browser without Bluetooth offers the next best way first, and one line says what to use', async ({ page }) => {
-  await onItsPage(page, MAPLE, false)
+  await onItsPage(page, MAPLE, { bluetooth: false })
   await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByTestId('bluetooth-way-connect')).toHaveCount(0)
   await expect(page.getByTestId('bluetooth-way-why')).toContainText('Use Chrome')
   await expect(page.getByTestId('printer-opening').locator('.cbtn--primary')).toHaveText('Link to your account')
   await picture(page, 'without-bluetooth')
+})
+
+test('KAN-13413: a printer that can\'t be reached here is said to be that, with Bluetooth and no "Connect anyway"', async ({ page }) => {
+  await onItsPage(page, MAPLE, { here: false })
+  await expect(page.getByTestId('printer-opening-insecure')).toHaveText("Maple can't be reached on this network", { timeout: 40_000 })
+  await expect(page.getByTestId('bluetooth-way-connect')).toBeVisible()
+  await expect(page.getByTestId('printer-opening-anyway')).toHaveCount(0)
+  await expect(page.getByTestId('printer-opening-risk')).toHaveCount(0)
+  await picture(page, 'not-reachable')
 })
 
 test('KAN-13413: another printer chosen in the list is named and not opened', async ({ page }) => {
