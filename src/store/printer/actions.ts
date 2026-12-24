@@ -16,6 +16,7 @@ import { httpClientActions } from '@/api/httpClientActions'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { subscribeLean, fetchHeavyFields, bluetoothSettings } from '@/services/muon-ble/lean-subscribe'
+import { takeFirstState } from '@/services/muon-ble/first-state'
 
 /**
  * Over Bluetooth: the printer whose held-back heavy fields are still to fetch once its subscribe
@@ -118,6 +119,19 @@ export const actions: ActionTree<PrinterState, RootState> = {
    */
 
   /**
+   * Over Bluetooth, the few values asked for ahead of the full state (first-state.ts), shown until that is there. They are
+   * no live updates: nothing is accepted because of them, and the head's position stays unknown.
+   */
+  async onFirstState ({ rootState, commit }) {
+    const printerId = cloudState.activePrinterId
+    const first = printerId ? await takeFirstState(printerId) : null
+    // The full state came first, or the page has moved on.
+    if (!first || rootState.socket.acceptingNotifications || cloudState.activePrinterId !== printerId) return
+    handleCurrentFileChange(first, rootState, commit)
+    for (const key in first) commit('setSocketNotify', { key, payload: first[key] })
+  },
+
+  /**
    * Stores the printers object list.
    */
   async onPrinterObjectsList ({ commit }, payload) {
@@ -177,6 +191,8 @@ export const actions: ActionTree<PrinterState, RootState> = {
     // The head position Control holds is now this connection's (safe-move.ts).
     headStatus.fresh = true
     clearPendingLoadedColour()
+    // What waited behind the state on a slow connection.
+    dispatch('server/onStateShown', undefined, { root: true })
 
     SocketActions.serverGcodeStore()
     const lean = heavyFieldsFor

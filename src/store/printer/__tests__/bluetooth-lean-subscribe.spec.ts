@@ -14,6 +14,8 @@ const { mutations } = await import('../mutations')
 const { defaultState } = await import('../state')
 const { SocketActions } = await import('@/api/socketActions')
 const { bluetoothSettings } = await import('@/services/muon-ble/lean-subscribe')
+const { askFirstState, FIRST_STATE_QUERY } = await import('@/services/muon-ble/first-state')
+const { headStatus } = await import('@/services/control/safe-move')
 
 Vue.use(Vuex)
 
@@ -88,6 +90,41 @@ describe('the printer store over Bluetooth (KAN-9668)', () => {
     // No temperature history over Bluetooth: the charts start empty and fill live.
     expect(initTempStore).toHaveBeenCalledWith(expect.anything(), {})
     expect(get).not.toHaveBeenCalledWith(expect.stringContaining('/server/temperature_store'), expect.anything())
+  })
+
+  describe('the first state, ahead of the full one (KAN-13765)', () => {
+    const STATE = { print_stats: { state: 'printing', filename: 'part.gcode' }, idle_timeout: { state: 'Printing' }, extruder: { temperature: 215, target: 215 } }
+    const ask = (id: string, state: object | null = STATE) => askFirstState(id, async () => new Response(JSON.stringify({ result: { status: state } }), { status: state ? 200 : 503 }))
+
+    it('is on the page at once, and nothing counts as live or as known of the head because of it', async () => {
+      vi.spyOn(SocketActions, 'serverFilesMetadata').mockResolvedValue(undefined)
+      headStatus.fresh = false
+      const { store } = fixture()
+      ask('printer-a')
+      await store.dispatch('printer/onFirstState')
+      expect(store.state.printer.printer.print_stats).toMatchObject(STATE.print_stats)
+      expect(store.state.printer.printer.extruder).toMatchObject({ temperature: 215, target: 215 })
+      expect(store.state.socket.acceptingNotifications).toBe(false)
+      expect(headStatus.fresh).toBe(false)
+      expect(FIRST_STATE_QUERY).not.toMatch(/toolhead|gcode_move|[^_]position/)
+    })
+
+    it.each([
+      ['of another printer', 'printer-b', false],
+      ['that comes after the full state', 'printer-a', true]
+    ])('one %s is not shown', async (_what, id, live) => {
+      const { store } = fixture()
+      if (live) store.commit('socket/setAcceptNotifications', true)
+      ask(id)
+      await store.dispatch('printer/onFirstState')
+      expect(store.state.printer.printer.print_stats.filename).not.toBe('part.gcode')
+    })
+
+    it('no answer is no harm', async () => {
+      const { store } = fixture()
+      ask('printer-a', null)
+      await expect(store.dispatch('printer/onFirstState')).resolves.toBeUndefined()
+    })
   })
 
   it('holds the no-go guard closed until the printer settings land over HTTP', async () => {

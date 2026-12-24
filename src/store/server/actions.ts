@@ -10,15 +10,37 @@ import type { AppPushNotification } from '../notifications/types'
 import { EventBus } from '@/eventBus'
 import i18n from '@/plugins/i18n'
 import { gte, valid } from 'semver'
+import { cloudState } from '@/services/muon-cloud/state'
+import { bluetoothCarrying } from '@/services/muon-ble/link'
 
 let retryTimeout: number
+
+/** Over Bluetooth, what goes out once the printer's state is on the page: everything the page can be read without. */
+let afterState: { run: () => void, timer: number } | null = null
+/** A state that never comes holds the rest up no longer than this. */
+const STATE_WAIT_MS = 15_000
+/** What this person may do here is asked at once: the page's controls wait for it. */
+const FIRST_COMPONENTS = ['authorization', 'muon_protection']
+
+function dropWaiting () {
+  if (afterState) clearTimeout(afterState.timer)
+  afterState = null
+}
 
 export const actions: ActionTree<ServerState, RootState> = {
   /**
    * Reset our store
    */
   async reset ({ commit }) {
+    dropWaiting()
     commit('setReset')
+  },
+
+  /** The printer's state is on the page: the rest may use the connection now. */
+  async onStateShown () {
+    const waiting = afterState
+    dropWaiting()
+    waiting?.run()
   },
 
   async resetKlippy ({ commit }) {
@@ -100,6 +122,30 @@ export const actions: ActionTree<ServerState, RootState> = {
   async onServerInfo ({ commit, dispatch, state, rootState }, payload: ServerInfo) {
     // This payload should return a list of enabled components
     // and root directories that are available.
+    const printerId = cloudState.activePrinterId
+    if (payload.klippy_state === 'ready' && printerId && bluetoothCarrying(printerId)) {
+      // Bluetooth carries a few kilobytes a second: the state first (KAN-13765).
+      if (state.info?.klippy_state === 'startup') toolheadGrace(true)
+      const first = state.klippy_retries === 0
+      commit('setServerInfo', payload)
+      commit('setKlippyRetries', 0)
+      dispatch('printer/onFirstState', undefined, { root: true })
+      const only = (which: (name: string) => boolean) => ({ ...payload, components: (payload.components ?? []).filter(which) })
+      dispatch('initComponents', only(name => FIRST_COMPONENTS.includes(name)))
+      SocketActions.printerObjectsList()
+      dropWaiting()
+      const run = () => {
+        SocketActions.printerInfo()
+        SocketActions.serverConfig()
+        SocketActions.machineProcStats()
+        SocketActions.machineSystemInfo()
+        if (first && payload.registered_directories?.includes('config')) SocketActions.serverFilesListRoot('config')
+        dispatch('checkMoonrakerMinVersion')
+        dispatch('initComponents', only(name => !FIRST_COMPONENTS.includes(name)))
+      }
+      afterState = { run, timer: window.setTimeout(() => { dispatch('onStateShown') }, STATE_WAIT_MS) }
+      return
+    }
     SocketActions.printerInfo()
     // KAN-12816: over WebTransport the config is refused to a guest, and only Spoolman's address is needed from it.
     if (!isWebTransportApiUrl(rootState.config?.apiUrl) || payload.components?.includes('spoolman')) SocketActions.serverConfig()
