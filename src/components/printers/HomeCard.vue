@@ -68,15 +68,16 @@
           @connect="connectIcon"
         />
       </div>
+      <!-- These three set the card's height: they wait with its place (places.ts). -->
       <div
-        v-if="tile.sharedBy"
+        v-if="place.sharedBy"
         class="hcard__shared"
       >
         <span
           aria-hidden="true"
           class="hcard__sharer-avatar"
         >
-          {{ tile.sharedBy.charAt(0).toUpperCase() }}
+          {{ place.sharedBy.charAt(0).toUpperCase() }}
           <span
             v-if="sharerPhoto"
             class="hcard__sharer-photo"
@@ -85,11 +86,11 @@
         </span>
         <span
           data-tid="shared-by"
-          :title="`from ${tile.sharedBy}`"
-        >from {{ tile.sharedBy }}</span>
+          :title="`from ${place.sharedBy}`"
+        >from {{ place.sharedBy }}</span>
       </div>
       <button
-        v-if="menuContext.canSave"
+        v-if="place === tile ? menuContext.canSave : place.entry.row?.action === 'open' && !!place.entry.host"
         type="button"
         class="btn btn--sm hcard__save"
         data-tid="found-save"
@@ -98,7 +99,7 @@
         Save
       </button>
       <shared-with-row
-        :printer-id="tile.entry.cloud?.id"
+        :printer-id="place.entry.cloud?.id"
         :owner="ownsCloudPrinter"
       />
     </div>
@@ -176,6 +177,7 @@ import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
 import { pressCardStop } from '@/services/control/card-stop'
+import { placed } from '@/services/printers-page/places'
 import { cloudControlBlocked, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
 import { hasLiveLocalEvidence } from '@/services/muon-cloud/local-presence'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
@@ -507,6 +509,11 @@ export default class HomeCard extends Vue {
   aimStop () {
     const { entry, name } = this.tile
     return Object.assign(() => pressCardStop(entry, name, this.$store), { printer: name })
+  }
+
+  /** The printer as it was when its place was held, or as it is. */
+  get place (): PrinterTile {
+    return placed(this.tile)
   }
 
   get menuListeners () {

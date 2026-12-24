@@ -30,10 +30,16 @@ let waiting = false
 
 const held = () => menus > 0 || pressed || resting !== undefined
 
+/** What waits for nobody to be pressing, and no menu to be open. */
+const afterwards: Array<() => void> = []
+/** Resolves then: for what draws the printers anew, which would take an open menu with it. */
+export const whenStill = () => new Promise<void>(resolve => { if (held()) afterwards.push(resolve); else resolve() })
+
 function rest () {
   clearTimeout(resting)
   resting = setTimeout(() => {
     resting = undefined
+    if (!held()) for (const go of afterwards.splice(0)) go()
     if (pressed || !waiting) return
     // With a menu still open the order stays as it is: only what was found meanwhile is added.
     waiting = menus > 0
@@ -116,21 +122,30 @@ function samePrinter (a: PrinterTile, b: PrinterTile): boolean {
 }
 
 /**
- * Whether `b` would be drawn where `a` is, in the same kind of card: else it waits with what it says, too. Its state is
- * read on: a menu opened before the printer has said that it is printing gets its Pause and Stop print. Only a page that
- * shows printers by their state (`byState`) would take it out of the list.
+ * Whether `b` would be drawn where `a` is, in the same kind of card. Only a page that shows printers by their state
+ * (`byState`) would take one with another state out of the list.
  */
 const sameKind = (a: PrinterTile, b: PrinterTile, byState: boolean) => (!byState || a.state === b.state) &&
   (a.entry.beside?.access === 'locked') === (b.entry.beside?.access === 'locked') && a.entry.row?.action === b.entry.row?.action
 
-/** The page as `shown`, each printer in its place there, with what `now` says of it. */
-export function keepPlaces (shown: PrintersPage, now: PrintersPage, byState = false): PrintersPage {
+/** The printer as its place and its kind of card go by: what it was as its place was held, else as it is. */
+export const placed = (tile: PrinterTile): PrinterTile => tile.as ?? tile
+
+/**
+ * The page as `shown`, each printer in its place there, with what `now` says of it: a menu opened before the account's
+ * list has come loses its "Link printer" and gets its Unlink, and one opened before the print is known gets Pause and Stop
+ * print, all where it is (KAN-13648). `pressed`: under a finger that is down a card never turns into another kind, or its
+ * button would go with the press on it.
+ */
+export function keepPlaces (shown: PrintersPage, now: PrintersPage, byState = false, pressed = false): PrintersPage {
   const everywhere = [...now.printingNow, ...now.groups.flatMap(g => g.tiles), ...now.found, ...now.offline, ...now.other]
   const keep = (tiles: PrinterTile[], first: PrinterTile[]) => tiles.map(tile => {
     const is = (t: PrinterTile) => samePrinter(tile, t)
     // Two entries can be one printer: each goes on as itself.
     const by = first.find(t => t.entry.key === tile.entry.key && is(t)) ?? first.find(is) ?? everywhere.find(is)
-    return by && sameKind(tile, by, byState) ? { ...by, key: tile.key } : tile
+    if (!by || (pressed && !sameKind(tile, by, byState))) return tile
+    const was = placed(tile)
+    return { ...by, key: tile.key, ...(sameKind(was, by, byState) ? {} : { as: was }) }
   })
   return {
     ...shown,
@@ -161,9 +176,11 @@ export class Places {
     const turn = waited.turn
     if (turn >= 0 && held() && this.shown) {
       waiting = true
-      // Never under a finger that is down, or was a moment ago.
-      if (!pressed && resting === undefined) this.shown = addFound(this.shown, now)
-      return keepPlaces(this.shown, now, byState)
+      // Never under a finger that is down, or was a moment ago. What has been said since the hold began stays said.
+      const down = pressed || resting !== undefined
+      if (down) return keepPlaces(this.shown, now, byState, true)
+      this.shown = keepPlaces(addFound(this.shown, now), now, byState)
+      return this.shown
     }
     this.shown = now
     return now

@@ -493,6 +493,7 @@ import {
   type PrintersViewMode,
   type StatusStripModel
 } from '@/services/printers-page/grid'
+import { placed, whenStill } from '@/services/printers-page/places'
 import { shortDuration } from '@/util/short-duration'
 import { eventTargetIsContentEditable } from '@/util/event-helpers'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
@@ -772,7 +773,11 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   @Watch('v3', { immediate: true })
   async loadHomeCards (enabled: boolean) {
-    if (enabled && !this.homeCards) this.homeCards = (await import('@/components/printers/HomeCard.vue')).homeCardActions
+    if (!enabled || this.homeCards) return
+    const { homeCardActions } = await import('@/components/printers/HomeCard.vue')
+    // The full cards replace the simple ones the page began with: not under a press or an open menu (KAN-13648).
+    await whenStill()
+    this.homeCards = homeCardActions
   }
 
   get directoryReady () {
@@ -1004,7 +1009,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   matches (tile: PrinterTile): boolean {
-    return matchesStatusFilter(tile, this.statusFilter, this.statusStrip.finishingKeys, this.online)
+    return matchesStatusFilter(placed(tile), this.statusFilter, this.statusStrip.finishingKeys, this.online)
   }
 
   clearFilters () {
@@ -1075,7 +1080,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   get foundCards (): PrinterTile[] {
-    return this.foundShown.filter(tile => tile.entry.row?.action === 'open')
+    return this.foundShown.filter(tile => placed(tile).entry.row?.action === 'open')
   }
 
   get otherShown (): PrinterTile[] {

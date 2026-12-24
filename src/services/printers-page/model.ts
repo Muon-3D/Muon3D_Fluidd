@@ -63,6 +63,8 @@ export interface PrinterTile {
   stalled?: boolean;
   /** Who shared it with you, on a printer shared with you (never an address). */
   sharedBy?: string | null;
+  /** Held in its place (places.ts), where it would be another kind of card by now: this decides where and how it is drawn. */
+  as?: PrinterTile;
 }
 
 export interface TileGroup {

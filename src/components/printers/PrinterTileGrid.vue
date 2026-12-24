@@ -383,6 +383,7 @@ import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory
 import type { PrintersPage, PrinterTile, TileGroup } from '@/services/printers-page/model'
 import { layoutGroups } from '@/services/printers-page/group-layout'
 import { matchesStatusFilter, type GridFilter } from '@/services/printers-page/grid'
+import { placed } from '@/services/printers-page/places'
 import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
 import PrintersSection from './PrintersSection.vue'
 import PrinterTileCard from './PrinterTileCard.vue'
@@ -546,7 +547,7 @@ export default class PrinterTileGrid extends Vue {
   }
 
   matches (tile: PrinterTile): boolean {
-    return matchesStatusFilter(tile, this.filter, this.finishingKeys ?? undefined, this.browserOnline)
+    return matchesStatusFilter(placed(tile), this.filter, this.finishingKeys ?? undefined, this.browserOnline)
   }
 
   /** Each group's printers matching the status filter, worked out once per change rather than on every render. */
@@ -632,7 +633,7 @@ export default class PrinterTileGrid extends Vue {
     const late = (this.page.late ?? []).filter(t => this.matches(t))
     const blocks = [...this.sections].sort((a, b) => (styles[a.id]?.order ?? 0) - (styles[b.id]?.order ?? 0))
     // Not one of the sections that share the rows between them: it would move those.
-    if (late.length) blocks.push({ id: 'late', count: late.length, found: this.foundParts(late, late.filter(t => t.entry.row?.action === 'open')) })
+    if (late.length) blocks.push({ id: 'late', count: late.length, found: this.foundParts(late, late.filter(t => placed(t).entry.row?.action === 'open')) })
     return blocks
   }
 
@@ -677,10 +678,12 @@ export default class PrinterTileGrid extends Vue {
 
   /** Found printers by how each is drawn. */
   foundParts (tiles: PrinterTile[], cards: PrinterTile[]): FoundParts {
-    const locked = this.isPick ? [] : tiles.filter(tile => tile.entry.beside?.access === 'locked')
+    const locked = this.isPick ? [] : tiles.filter(tile => placed(tile).entry.beside?.access === 'locked')
     // Bluetooth setup and pairing still use the found list's actions and progress.
     const drawn = new Set([...locked, ...(this.homeCardsOn && this.variant === 'card' ? cards : [])].map(tile => tile.key))
-    return { cards, locked, rows: tiles.filter(tile => !drawn.has(tile.key)) }
+    // The menu of a locked card or a row holds only its stop. Their buttons stand on them and set their height: they wait
+    // with the place. A full card keeps its height, and its menu says what is known by now.
+    return { cards, locked: locked.map(placed), rows: tiles.filter(tile => !drawn.has(tile.key)).map(placed) }
   }
 
   get otherShown (): PrinterTile[] {

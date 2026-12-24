@@ -52,6 +52,48 @@ for (const view of ['cards', 'list']) {
   })
 }
 
+test('a menu opened on the simple cards the page begins with stays open, its stop where it was, until it is closed', async ({ page }) => {
+  let arrive = () => {}
+  const arrived = new Promise<void>(resolve => { arrive = resolve })
+  await page.route(/\/components\/printers\/HomeCard\.vue(\?|$)/, async route => { await arrived; await route.continue() })
+  await threeNearby(page, 'cards')
+  const dots = page.locator(`${DOTS}[aria-label="Options for Boxwood"]`).first()
+  await intoView(dots)
+  await dots.click()
+  await expect(entry(page)).toBeVisible()
+  await page.waitForTimeout(300)
+  const stop = await entry(page).boundingBox()
+  arrive()
+  await page.waitForTimeout(2500)
+  expect(await entry(page).boundingBox()).toEqual(stop)
+  await page.keyboard.press('Escape')
+  await expect(page.locator(`${DOTS}[aria-label="More actions for Boxwood"]`).first()).toBeVisible()
+})
+
+test('a menu opened before the account\'s list has come: it stays where it is, and its entries follow what is known by now', async ({ page }) => {
+  const { sent } = await threeNearby(page, 'cards')
+  const before = await places(page)
+  const dots = page.locator(`${DOTS}[aria-label$=" Birch M1"]`).first()
+  await intoView(dots)
+  await dots.click()
+  const menu = page.locator('.menuable__content__active:visible')
+  const link = menu.getByRole('menuitem', { name: 'Link printer', exact: true })
+  await expect(link).toBeEnabled()
+  const stop = await entry(page).boundingBox()
+
+  await page.evaluate(async ({ id, name }) => {
+    const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
+    cloudState.printers = [{ id, name, online: true, model: 'M1', state: 'idle', role: 'owner', shared: false, last_seen_at: null }]
+  }, NEARBY[1])
+  await expect(menu.getByRole('menuitem', { name: /^Unlink/ })).toBeVisible()
+  await expect(link).toHaveCount(0)
+  // Nothing has moved, the stop least of all.
+  expect(await entry(page).boundingBox()).toEqual(stop)
+  expect(await places(page)).toEqual(before)
+  await entry(page).click()
+  await expect.poll(() => [...new Set(sent)]).toEqual([NEARBY[1].at])
+})
+
 for (const end of [false, true]) test(`the search's own lines, and one filter more or less, move no printer${end ? ', with the page scrolled to its end' : ''}`, async ({ page }) => {
   await threeNearby(page, 'list')
   // Lower than the page is, on a desktop too.
