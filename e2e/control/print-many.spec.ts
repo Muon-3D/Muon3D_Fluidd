@@ -17,6 +17,7 @@ import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { MOCK_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
+import { pressStopOnTop, stopBox, stopOnTop } from './stop-press'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -758,21 +759,6 @@ test('h. printers page itself still works (smoke for shared printers-page mixin)
   await expect(page).toHaveURL(/\/boxwood-367a/)
 })
 
-/** Whether a press at the middle of the header's STOP lands on it, with the header neither dimmed nor shut off. */
-async function stopOnTop (page: Page): Promise<boolean> {
-  return page.getByTestId('estop').evaluate(el => {
-    const r = el.getBoundingClientRect()
-    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) &&
-      !el.closest('[inert], [aria-hidden="true"]')
-  })
-}
-
-async function pressStop (page: Page) {
-  await expect.poll(() => stopOnTop(page)).toBe(true)
-  const box = (await page.getByTestId('estop').boundingBox())!
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-}
-
 test('KAN-13311: STOP is in reach over the send dialog, takes one press, and the open printer is not started', async ({ page, open, isMobile }) => {
   if (isMobile) await page.setViewportSize({ width: 375, height: 812 })
   await serveFakeSlicer(page)
@@ -800,11 +786,11 @@ test('KAN-13311: STOP is in reach over the send dialog, takes one press, and the
   const row = (name: string) => dialog.getByTestId('print-many-results').locator('[data-tid^="result-row-"]').filter({ hasText: name })
   await expect(row('Walnut').getByTestId('result-row-status')).toHaveText('Printing ✓', { timeout: 15_000 })
   // The dialog starts below the header.
-  const stop = (await page.getByTestId('estop').boundingBox())!
+  const stop = await stopBox(page)
   const shown = (await page.locator('.v-dialog.print-many-dialog').boundingBox())!
   expect(shown.y).toBeGreaterThanOrEqual(stop.y + stop.height)
 
-  await pressStop(page)
+  await pressStopOnTop(page)
   await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
   await expect(dialog).toBeVisible()
   release()
@@ -852,7 +838,7 @@ test.describe('with the 3D printer drawn', () => {
     }
     await frame.evaluate(el => (el as HTMLIFrameElement).focus())
     await expect.poll(inFrame).toBe(false)
-    await pressStop(page)
+    await pressStopOnTop(page)
     await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
   })
 })
