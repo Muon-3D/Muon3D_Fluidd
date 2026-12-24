@@ -296,6 +296,15 @@ describe('after Klipper shuts down or errors (KAN-2040)', () => {
     w.destroy()
   })
 
+  it.each(['M 112\nM24', 'M112.5\nSDCARD_PRINT_FILE FILENAME=a.gcode'])('sends only the emergency stop for %j, which the printer would not read as one', async command => {
+    const w = showHalted('Shutdown')
+    await w.setData({ command })
+    await (w.vm as Console).send()
+    expect(SocketActions.printerEmergencyStop).toHaveBeenCalledTimes(1)
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    w.destroy()
+  })
+
   it.each(['G28', 'M105', 'FIRMWARE_RESTART\nG28', 'FIRMWARE_RESTART 1', '; G28'])('refuses %j and says which commands work', async command => {
     const w = showHalted('Shutdown')
     await w.setData({ command })

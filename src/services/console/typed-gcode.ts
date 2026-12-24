@@ -17,12 +17,14 @@ export function isRecoveryCommand (command: string): boolean {
   return (RECOVERY_COMMANDS as readonly string[]).includes(command.trim().toUpperCase())
 }
 
-/** Klipper gcode.py command detection, including numbered lines. Not macro expansion. */
+/**
+ * A line's command exactly as Klipper reads it (gcode.py, _process_commands),
+ * numbered lines included; not macro expansion. Nothing is tidied: to Klipper
+ * "M 24" is not M24.
+ */
 export function commandOf (line: string): string {
   const parts = line.split(';', 1)[0].toUpperCase().split(/([A-Z_]+|[A-Z*])/)
-  const numbered = parts[1] === 'N'
-  // As Klipper does it: what stands before the first word is not part of it, and a spaced "M 24" is M24.
-  return ((parts[numbered ? 3 : 1] ?? '') + (parts[numbered ? 4 : 2] ?? '').trim()).trim()
+  return (parts.slice(0, 2).join('') === 'N' ? parts.slice(3, 5) : parts.slice(0, 3)).join('').trim()
 }
 
 /** POSIX-style quotes/comments for sensor arguments. Escapes are refused conservatively. */

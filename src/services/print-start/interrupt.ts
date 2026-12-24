@@ -16,11 +16,12 @@ const METHODS = ['printer.emergency_stop', 'printer.print.cancel', 'printer.prin
 const SCRIPT = /^\s*(N\s*\d+\s*)?(M\s*25|M\s*524|PAUSE|CANCEL_PRINT)\b/mi
 
 /**
- * A line that is, or could be read as, the emergency stop: however it is
- * spaced, cased or numbered. In doubt it is a stop.
+ * A line a person would take for the emergency stop, however it is spaced,
+ * cased or numbered. Wider than what the printer reads (typed.ts): in doubt
+ * it is a stop.
  */
 export function isStopLine (line: string): boolean {
-  const word = line.split(';', 1)[0].toUpperCase().replace(/\s+/g, '').replace(/^[^A-Z]+/, '').replace(/^N\d+/, '')
+  const word = line.split(';', 1)[0].toUpperCase().replace(/\s+/g, '').replace(/^[^A-Z]+/, '').replace(/^N[^A-Z]*/, '')
   return /^M0*112(?!\d)/.test(word)
 }
 
