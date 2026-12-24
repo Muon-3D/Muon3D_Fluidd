@@ -204,6 +204,7 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import DevGuardMixin from '@/mixins/dev-guard'
 import { SocketActions } from '@/api/socketActions'
+import { sendScript } from '@/services/print-start/send-script'
 import { startPrintOnSelected } from '@/services/print-start/selected'
 import type { MacroWithSpoolId, Spool } from '@/store/spoolman/types'
 import BrowserMixin from '@/mixins/browser'
@@ -424,7 +425,7 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
         commands.push(`SAVE_VARIABLE VARIABLE=${this.targetMacro.toUpperCase()}__SPOOL_ID VALUE=${this.selectedSpool ?? 'None'}`)
       }
 
-      await SocketActions.printerGcodeScript(commands.join('\n'))
+      await sendScript({ store: this.$store }, commands.join('\n')).answer
 
       const macro: MacroWithSpoolId | undefined = this.$store.getters['macros/getMacroByName'](this.targetMacro.toLowerCase())
       if (macro?.variables.active) {
