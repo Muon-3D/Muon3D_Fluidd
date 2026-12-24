@@ -8,7 +8,7 @@ vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/control/emergency-stop', async original => ({ ...await original<object>(), tryStopAgain: again }))
 
 const show = (state: Partial<typeof stopState>) => {
-  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false, there: '', newIdentity: false, newName: '', apiUrl: '' }, state)
+  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false, there: '', newIdentity: false, newName: '', newKnown: false, nothingSent: false, apiUrl: '' }, state)
   return shallowMount(StopNotice)
 }
 const NOTICE = '[data-tid="stop-notice"]'
@@ -90,6 +90,20 @@ describe('KAN-12607 what became of the stop', () => {
     for (const newName of ['Wellie', 'Hazel']) {
       expect(show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Wellie', newIdentity: true, newName }).get(NOTICE).text()).toContain(`It calls itself ${newName} and took the stop.`)
     }
+  })
+
+  it('a printer known here that the page shows at the address took it: named, not called a new identity', () => {
+    const text = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Walnut', newIdentity: true, newKnown: true, newName: 'Walnut' }).get(NOTICE).text()
+    expect(text).toContain("NOT confirmed: Walnut answers at Hazel's address and took the stop")
+    expect(text).toContain('If Hazel was installed afresh, this is that printer')
+    expect(text).not.toMatch(/new identity|calls itself|stopped\./i)
+  })
+
+  it('says that nothing has been sent yet, as long as nothing has left', () => {
+    const words = (state: object) => show({ phase: 'failed', why: 'unconfirmed', trying: true, ...state }).get(NOTICE).text()
+    expect(words({ nothingSent: true })).toContain('Hazel: nothing sent yet. Still trying.')
+    expect(words({ nothingSent: true, printerName: 'the printer' })).toContain('Nothing sent yet. Still trying.')
+    expect(words({})).toContain('Hazel: not confirmed yet. Still trying.')
   })
 
   it('another printer was the last to answer at the address, and nothing was sent: said once, with what to do', () => {

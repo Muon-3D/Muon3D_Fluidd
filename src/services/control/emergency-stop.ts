@@ -162,6 +162,10 @@ export const stopState = Vue.observable({
   newIdentity: false,
   /** The name that printer gave, '' where it gave none of its own. */
   newName: '',
+  /** That id is known here: the page shows another printer of this browser or account at the address. */
+  newKnown: false,
+  /** Nothing of the press has left this device so far. */
+  nothingSent: false,
   /** The address that took the stop, when it is not known to be this printer's, or answered as another one. */
   sentTo: '',
   /** The open socket had named another printer, so it got no stop and was closed. */
@@ -346,6 +350,8 @@ function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, othe
     stopState.otherPrinter = other
     stopState.newIdentity = false
     stopState.newName = ''
+    stopState.newKnown = false
+    stopState.nothingSent = false
     stopState.why = why
     stopState.trying = trying
     stopState.proven = !!target.id && seenThere(target.id, target.apiUrl)
@@ -438,8 +444,9 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     let other: string | null = null
     /** Its id is one nobody here knows. */
     let stranger = false
-    /** What that one calls itself. */
+    /** What that one calls itself, and whether it is a printer known here after all: the one the page shows. */
     let strangerName = ''
+    let strangerKnown = false
     /** Nothing but that address is left to try: the words say so at once. */
     let alone = false
     /** An answer came and who gave it is being asked, for at most WHO_LIMIT_MS: nothing more is sent until that is known. */
@@ -626,12 +633,14 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const sayStranger = () => {
       stopState.newIdentity = !!other && stranger && !done
       stopState.newName = stopState.newIdentity ? strangerName : ''
+      stopState.newKnown = stopState.newIdentity && strangerKnown
     }
 
     /** Another printer took the stop at `address`: said at once, and loudly, unless the one meant has confirmed another way. */
     const someoneElse = (address: string, name: string | null, id?: string) => {
       stranger = isAfresh(id)
       strangerName = stranger && name && stopName(name) !== NO_NAME ? stopName(name) : ''
+      strangerKnown = stranger && !!id && knownOther(id)
       const meant = target.savedName ?? target.name
       other = name && stopName(name) !== meant ? stopName(name) : 'another printer'
       elsewhere.add(address)
@@ -760,11 +769,13 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       if (!allEnded()) return 'unconfirmed'
       return shut ? 'unreached' : 'unreachable'
     }
+    const nothingLeft = () => !tries.some(t => t.left || t.came)
     /** A send, an answer, or news of who is at an address, can change what the notice says. */
     const reword = () => {
       if (shown !== press || stopState.phase !== 'failed' || stopState.why === 'elsewhere') return
       stopState.why = verdict()
       stopState.sentTo = sentTo()
+      stopState.nothingSent = nothingLeft()
     }
     const noteSent = (attempt: typeof tries[number]) => {
       attempt.left = true
@@ -998,6 +1009,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       // Read and put away already: giving up on it is no news.
       if (shown !== press || stopState.phase === 'idle' || (!trying && stopState.phase !== 'failed')) return
       show('failed', press.target, other, other ? 'elsewhere' : verdict(), trying, sentTo())
+      stopState.nothingSent = nothingLeft()
       sayStranger()
     }
 

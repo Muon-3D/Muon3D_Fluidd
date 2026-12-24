@@ -81,9 +81,11 @@ export default class StopNotice extends Vue {
     switch (this.state.why) {
       case 'unsent': return name && name !== 'the printer' ? `Couldn't send the stop to ${name}.` : "Couldn't send the stop."
       case 'unproven': return `NOT confirmed: sent to ${this.state.sentTo}, which did not say ${name === 'the printer' ? 'which printer it is' : `it's ${name}`}`
-      case 'elsewhere': return this.state.newIdentity
-        ? `NOT confirmed: the printer at ${name}'s address has a new identity`
-        : `NOT stopped: the stop reached a different printer, not ${name}`
+      case 'elsewhere': return this.state.newKnown
+        ? `NOT confirmed: ${this.state.newName || 'another printer'} answers at ${name}'s address and took the stop`
+        : this.state.newIdentity
+          ? `NOT confirmed: the printer at ${name}'s address has a new identity`
+          : `NOT stopped: the stop reached a different printer, not ${name}`
       case 'unconfirmed': return `NOT confirmed: ${name} has not answered the stop`
       default: return `The stop did NOT reach ${name}`
     }
@@ -109,7 +111,8 @@ export default class StopNotice extends Vue {
     if (this.state.phase === 'stopped') {
       return `It has to restart before it can do anything else.${Other ? ` ${Other}, now at its old address, took the stop too.` : ''}`
     }
-    if (why === 'elsewhere' && this.state.newIdentity) return `It ${this.state.newName ? `calls itself ${this.state.newName} and ` : ''}took the stop. If ${name} was installed afresh, this is that printer: look at it to be sure. If not, treat ${name} as still running: use its own screen, or switch it off.`
+    const took = this.state.newKnown ? '' : `It ${this.state.newName ? `calls itself ${this.state.newName} and ` : ''}took the stop. `
+    if (why === 'elsewhere' && this.state.newIdentity) return `${took}If ${name} was installed afresh, this is that printer: look at it to be sure. If not, treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'elsewhere' && this.state.sentTo) return `${this.state.sentTo} answered as ${other}, not ${name}, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'unproven' || why === 'unsent') return "Stop it on the printer's screen, or unplug it."
@@ -133,7 +136,7 @@ export default class StopNotice extends Vue {
     if (!this.state.trying) return 'Control has given up on this stop. It will not be sent later.'
     if (this.state.why === 'taken') return `Control is still asking there for ${this.state.printerName}.`
     // Already said in the headline where that is all there is to say.
-    return this.state.why === 'unconfirmed' ? '' : notConfirmedYet(this.state.printerName)
+    return this.state.why === 'unconfirmed' ? '' : notConfirmedYet(this.state.printerName, this.state.nothingSent)
   }
 
   @Watch('state.phase', { immediate: true })

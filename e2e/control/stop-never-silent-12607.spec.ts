@@ -238,8 +238,7 @@ test.describe('two printers: only the one it was pressed for', () => {
     await pressStop(page)
     await expect.poll(() => stops.length).toBeGreaterThan(0)
     expect(overSocket(printer)).toBe(1)
-    await expect(notice(page)).toContainText("NOT confirmed: the printer at Boxwood's address has a new identity", { timeout: 5000 })
-    await expect(notice(page)).toContainText('It calls itself Walnut and took the stop.')
+    await expect(notice(page)).toContainText("NOT confirmed: Walnut answers at Boxwood's address and took the stop", { timeout: 5000 })
     await expect(notice(page)).not.toContainText(/stopped\./i)
   })
 

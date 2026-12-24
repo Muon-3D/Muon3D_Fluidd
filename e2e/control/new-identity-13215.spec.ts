@@ -111,8 +111,7 @@ test('installed afresh, and linked while its page is open: the stop still goes a
   // Over the open connection and at the address.
   await expect.poll(stops, { timeout: 1500 }).toBe(2)
   const notice = page.getByTestId('stop-notice')
-  await expect(notice).toContainText("NOT confirmed: the printer at Boxwood's address has a new identity")
-  await expect(notice).toContainText('It calls itself Wellie and took the stop.')
+  await expect(notice).toContainText("NOT confirmed: Wellie answers at Boxwood's address and took the stop")
   await page.waitForTimeout(3000)
   await expect(notice).not.toContainText(/stopped\./i)
   expect(await connected(page)).toBe(true)

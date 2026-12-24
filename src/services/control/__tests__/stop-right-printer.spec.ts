@@ -128,9 +128,10 @@ vi.mock('@/services/muon-cloud/identity-check', () => ({
   }
 }))
 vi.mock('@/services/muon-cloud/iroh', () => ({
-  postOnce: async (_relay: string, id: string, _route: string, _path: string, signal: AbortSignal, _sending?: () => void, needless?: () => boolean) => {
+  postOnce: async (_relay: string, id: string, _route: string, _path: string, signal: AbortSignal, sending?: () => void, needless?: () => boolean) => {
     if (w.dial.muon3d) await new Promise(resolve => setTimeout(resolve, w.dial.muon3d))
     if (needless?.()) throw new Error('already confirmed')
+    sending?.()
     await reach('muon3d', id, signal)
     return w.refusing.has('muon3d') ? new Response('{}', { status: 403 }) : ok()
   }
@@ -954,7 +955,7 @@ describe('a printer with an id nobody here knows is at the open address: perhaps
     const phases = new Set<string>()
     for (let i = 0; i < CANCEL_AFTER_MS / 50; i++) { await run(50); phases.add(stopState.phase) }
     expect([...phases]).toEqual(['failed'])
-    expect(stopState).toMatchObject({ why: 'elsewhere', newIdentity: true, newName: 'new-one', printerName: 'hazel' })
+    expect(stopState).toMatchObject({ why: 'elsewhere', newIdentity: true, newKnown: false, newName: 'new-one', printerName: 'hazel' })
     expect(socket.close).not.toHaveBeenCalled()
   })
 
@@ -997,7 +998,7 @@ describe('a printer with an id nobody here knows is at the open address: perhaps
       // The socket and the address, in the same step as the press.
       expect(w.stops.filter(p => p === 'new-one')).toHaveLength(2)
       await run(CANCEL_AFTER_MS + 100)
-      expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: true, newName: 'new-one', printerName: 'hazel' })
+      expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: true, newKnown: true, newName: 'new-one', printerName: 'hazel' })
     }
     expect(socket.close).not.toHaveBeenCalled()
   })
@@ -1267,6 +1268,17 @@ describe('another printer that is known here named itself last at the open addre
     await run(1000)
     expect(w.stops).toEqual(['hazel'])
     expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel' })
+  })
+
+  it('while its own way is still connecting: nothing has been sent yet, until it is', async () => {
+    w.dial.muon3d = 4000
+    w.frozen = new Set(['muon3d'])
+    press()
+    await run(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', nothingSent: true })
+    await run(2100)
+    expect(w.stops).toEqual(['hazel'])
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', nothingSent: false })
   })
 
   it('and the address the moment it says it is Hazel again', async () => {
