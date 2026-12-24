@@ -5,6 +5,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { PRESETS, usePrinter } from './printer'
+import { cardsStill, intoView } from './cards-still'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -19,6 +20,7 @@ const notice = (page: Page) => page.getByTestId('stop-notice')
 async function listed (page: Page) {
   await expect(dots(page)).toBeVisible()
   await expect(page.getByText(/Looking for it on this network/)).toHaveCount(0)
+  await cardsStill(page)
 }
 
 for (const view of ['cards', 'list']) {
@@ -33,7 +35,7 @@ for (const view of ['cards', 'list']) {
           await ready(page)
           await listed(page)
           const button = dots(page)
-          await button.scrollIntoViewIfNeeded()
+          await intoView(button)
           const box = (await button.boundingBox())!
           if (edge === 'bottom') await page.setViewportSize({ width: page.viewportSize()!.width, height: Math.ceil(box.y + box.height + 6) })
           await page.waitForTimeout(300)
@@ -68,7 +70,7 @@ for (const view of ['cards', 'list']) {
     await page.goto(`/?view=${view}`)
     await ready(page)
     await listed(page)
-    await dots(page).scrollIntoViewIfNeeded()
+    await intoView(dots(page))
     await page.waitForTimeout(500)
     // Where the stop is at every frame it is drawn, for the half second after the menu opens.
     await page.evaluate(() => {
@@ -103,7 +105,7 @@ for (const width of [320, 390, 1440]) {
           await page.goto(`/?view=${view}`)
           await ready(page)
           await listed(page)
-          await dots(page).scrollIntoViewIfNeeded()
+          await intoView(dots(page))
           await page.waitForTimeout(500)
           const box = (await dots(page).boundingBox())!
           const x = box.x + box.width / 2
@@ -160,7 +162,7 @@ for (const [view, opens] of [['cards', 'downwards'], ['list', 'downwards'], ['li
     await page.goto(`/?view=${view}`)
     await ready(page)
     await listed(page)
-    await dots(page).scrollIntoViewIfNeeded()
+    await intoView(dots(page))
     if (opens === 'upwards') {
       const box = (await dots(page).boundingBox())!
       await page.setViewportSize({ width: page.viewportSize()!.width, height: Math.ceil(box.y + box.height + 6) })

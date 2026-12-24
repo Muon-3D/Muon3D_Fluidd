@@ -7,6 +7,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { NEARBY, threeNearby } from './three-nearby'
+import { intoView } from './cards-still'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
 
@@ -41,7 +42,7 @@ for (const view of ['cards', 'list']) {
       const before = await where(page)
       const cdp = await page.context().newCDPSession(page)
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 })
-      await dots(page).scrollIntoViewIfNeeded()
+      await intoView(dots(page))
       const box = (await dots(page).boundingBox())!
       const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
       const down = () => how === 'finger'

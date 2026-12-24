@@ -6,6 +6,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { NEARBY, threeNearby } from './three-nearby'
+import { intoView } from './cards-still'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
 
@@ -197,7 +198,7 @@ for (const view of ['cards', 'list']) {
       await page.waitForTimeout(500)
       const name = new RegExp(`^(More actions for|Options for) ${NEARBY[0].name}$`)
       const dots = page.getByRole('button', { name }).first()
-      await dots.scrollIntoViewIfNeeded()
+      await intoView(dots)
       const index = await dots.evaluate((el, all) => [...document.querySelectorAll(all)].indexOf(el), DOTS)
       await watch(page)
       await dots.click()

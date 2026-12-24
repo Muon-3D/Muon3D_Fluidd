@@ -305,7 +305,8 @@ export default class HomeCardMenu extends Vue {
         this.release = holdPage()
         // At the app's root, as a list's menu: no notice, message or bar lies over the stop in it. 72: the top bar, and a
         // little air.
-        if (pinMenu(menu, window.innerWidth < 600 ? 104 : 12, document.querySelector('[data-app]'), 72)) this.pinnedAt = window.innerWidth
+        const avoid = Array.from(document.querySelectorAll('.printer-more')).filter(dots => dots !== this.opener).map(dots => dots.getBoundingClientRect())
+        if (pinMenu(menu, { below: window.innerWidth < 600 ? 104 : 12, least: 72, root: document.querySelector('[data-app]'), avoid })) this.pinnedAt = window.innerWidth
         this.focusAt(this.focusLast ? -1 : this.firstIndex(), false, { preventScroll: true })
         this.focusLast = false
       })

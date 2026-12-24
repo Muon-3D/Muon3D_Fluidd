@@ -172,6 +172,11 @@ test.describe('two printers: only the one it was pressed for', () => {
 
   const identityOf = (name: string, endpoint_id: string) => ({ name, display: name, derived_name: name.toLowerCase(), suffix: '367a', endpoint_id })
   const WALNUT = identityOf('Walnut', 'c0de'.repeat(16))
+  /** Walnut is a printer this browser has: known to be another one (one it does not have: new-identity-13215.spec.ts). */
+  const walnutIsSaved = (page: Page) => page.addInitScript(id => {
+    const saved = JSON.parse(localStorage.getItem('appInstances') ?? '[]')
+    localStorage.setItem('appInstances', JSON.stringify([...saved, { active: false, name: 'Walnut', endpointId: id, apiUrl: 'http://192.0.2.9', socketUrl: 'ws://192.0.2.9/websocket' }]))
+  }, WALNUT.endpoint_id)
 
   /**
    * Boxwood's page, on its own address, with Oak still the id left in storage. No question first: an account's settings
@@ -211,6 +216,7 @@ test.describe('two printers: only the one it was pressed for', () => {
 
   test('another printer now has the address: it is not called stopped, and the notice says what to do', async ({ page, account, open }) => {
     await lastActiveIsOak(page, account, { endpoint_id: LOCAL_ID, display: 'Boxwood' })
+    await walnutIsSaved(page)
     // The one that answers on the socket cannot say who it is; the address can.
     await onBoxwood(page, open, null)
     await page.route(`${HERE}/server/muon/identity`, route => route.fulfill({ json: { ...WALNUT, result: WALNUT }, headers: CORS }))
@@ -225,6 +231,7 @@ test.describe('two printers: only the one it was pressed for', () => {
 
   test('the open socket has named another printer: nothing goes over it, and the address still gets the stop', async ({ page, account, open }) => {
     await lastActiveIsOak(page, account, { endpoint_id: LOCAL_ID, display: 'Boxwood' })
+    await walnutIsSaved(page)
     const printer = await onBoxwood(page, open, WALNUT)
     // Nothing comes back from the address: the press is not confirmed, whatever the socket is.
     const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))

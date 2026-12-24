@@ -5,6 +5,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { NEARBY, threeNearby } from './three-nearby'
+import { intoView } from './cards-still'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -19,19 +20,18 @@ const notice = (page: Page) => page.getByTestId('stop-notice')
 const order = (page: Page) => page.getByRole('button', { name: /^(More actions for|Options for) (Ash|Birch|Cedar) M1$/ })
   .evaluateAll(all => all.map(el => el.getAttribute('aria-label')!.replace(/^(More actions for|Options for) /, '')))
 
-/** The list as Control found it, turned round: another printer is where each one was. */
+/** The list as Control finds it now, turned round: another printer belongs where each one was. */
 async function turnRound (page: Page) {
-  const before = await order(page)
   await page.evaluate(async () => {
     const { discoveryState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'discovery.ts'].join('/'))
     discoveryState.found = [...discoveryState.found].reverse()
     discoveryState.cloud = [...discoveryState.cloud].reverse()
   })
-  await expect.poll(() => order(page)).toEqual(before.reverse())
+  await page.waitForTimeout(400)
 }
 
 async function openMenu (page: Page) {
-  await opener(page, ASH.name).first().scrollIntoViewIfNeeded()
+  await intoView(opener(page, ASH.name).first())
   await opener(page, ASH.name).first().click()
   await expect(entry(page)).toBeVisible()
   // Past what a second press of a double click is taken for.
@@ -45,11 +45,13 @@ for (const view of ['cards', 'list']) {
     const at = page.url()
     const box = (await entry(page).boundingBox())!
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    const listed = await order(page)
     await page.mouse.down()
     await expect(notice(page)).toContainText('Ash M1')
     await expect.poll(() => sent.length, { message: 'sent before the release' }).toBeGreaterThan(0)
     await turnRound(page)
-    await page.waitForTimeout(400)
+    // Nothing moves under a press (KAN-13615).
+    expect(await order(page)).toEqual(listed)
     const before = sent.length
     await page.mouse.up()
     await page.waitForTimeout(800)
@@ -57,12 +59,15 @@ for (const view of ['cards', 'list']) {
     expect([...new Set(sent)]).toEqual([ASH.at])
     await expect(notice(page)).toContainText('Ash M1 stopped.')
     expect(page.url(), 'and opens nothing').toBe(at)
+    await expect.poll(() => order(page), { message: 'then the list is as it was found' }).toEqual([...listed].reverse())
   })
 
   test(`${view}: the list changes while the menu is open: its entry stays that printer's`, async ({ page }) => {
     const { sent } = await threeNearby(page, view)
     await openMenu(page)
+    const listed = await order(page)
     await turnRound(page)
+    expect(await order(page), 'nothing moves under an open menu').toEqual(listed)
     await expect(entry(page)).toHaveAccessibleName(/Ash M1/)
     await entry(page).click()
     await expect(notice(page)).toContainText('Ash M1 stopped.')

@@ -8,6 +8,7 @@ import { test, expect, ready } from '../fixtures'
 import { PRESETS, usePrinter } from './printer'
 import { headerStop } from './stop-press'
 import { NEARBY, threeNearby } from './three-nearby'
+import { cardsStill, intoView } from './cards-still'
 
 test.use({ serviceWorkers: 'block', hasTouch: true })
 
@@ -53,6 +54,7 @@ async function printerAt (page: Page, path: string) {
 async function listed (page: Page, first: Locator) {
   await expect(first).toBeVisible()
   await expect(page.getByText(/Looking for it on this network/)).toHaveCount(0)
+  await cardsStill(page)
 }
 
 /** As many as `count`, and no more after the browser has had time to make a click. */
@@ -173,14 +175,14 @@ for (const view of ['cards', 'list']) {
   test(`${view}: the menu opened with a second finger, and its entry, one press`, async ({ page }) => {
     const stops = await printerAt(page, `/?view=${view}`)
     await listed(page, dots(page))
-    await dots(page).scrollIntoViewIfNeeded()
+    await intoView(dots(page))
     await throughMenu(page, stops, dots(page), entry(page))
   })
 
   test(`${view}: one finger alone opens the menu as it lifts, and its entry sends as a finger lands`, async ({ page }) => {
     const stops = await printerAt(page, `/?view=${view}`)
     await listed(page, dots(page))
-    await dots(page).scrollIntoViewIfNeeded()
+    await intoView(dots(page))
     const touch = await fingers(page)
     await touch(await at(1, dots(page)))
     await page.waitForTimeout(150)
@@ -214,7 +216,7 @@ test.describe('a card\'s menu that lies over another printer\'s card', () => {
       await page.setViewportSize({ width, height })
       await page.waitForTimeout(300)
       for (let i = 0; i < await dots.count(); i++) {
-        await dots.nth(i).scrollIntoViewIfNeeded()
+        await intoView(dots.nth(i))
         await dots.nth(i).click()
         await expect(entry(page)).toBeVisible()
         await page.waitForTimeout(400)
@@ -284,7 +286,7 @@ test.describe('a card\'s menu that lies over another printer\'s card', () => {
   test('one finger on a card\'s stop (the middle one): one press, for that printer only', async ({ page }) => {
     const cards = await nearbyCards(page)
     const birch = page.getByRole('button', { name: 'More actions for Birch M1' })
-    await birch.scrollIntoViewIfNeeded()
+    await intoView(birch)
     await birch.click()
     await expect(entry(page)).toBeVisible()
     await page.waitForTimeout(400)
