@@ -358,7 +358,7 @@ function deferredPrinter (): StopTarget | undefined {
 function refusedPrinter (): StopTarget | undefined {
   const refused = localSession.refused
   if (!refused || refused.apiUrl !== store.state.config.apiUrl) return undefined
-  const name = stopName(store.getters['config/getDisplayName'] as string | undefined)
+  const name = stopName(store.getters['config/getDisplayName'] as string | undefined, router.currentRoute?.params?.printer)
   // Only an id the refusal itself carries: one held over from another connection may be another printer's.
   const id = refused.printerId || refused.reportedId || null
   // With no id yet, it may still be learned while the press lasts (ConnectingScreen).
@@ -439,7 +439,7 @@ useAliases(address => {
 })
 
 export const stopRoutes: StopRoutes = {
-  connected,
+  connected: () => ({ ...connected(), slug: router.currentRoute?.params?.printer }),
   pagePrinter,
 
   async whoIsAt (apiUrl, id) {

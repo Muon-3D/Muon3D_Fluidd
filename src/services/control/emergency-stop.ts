@@ -21,6 +21,7 @@ import { SocketActions } from '@/api/socketActions'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
+import { Globals } from '@/globals'
 import { shownPrinterName } from '@/util/printer-name'
 import { currentPrinterGeneration } from '@/services/printer-pages/generation'
 
@@ -99,7 +100,7 @@ export interface StopTarget {
 
 export interface StopRoutes {
   /** The printer Control's connection is to: its id, null when Control does not know it or has none, and its saved name. */
-  connected: () => { id: string | null, savedName?: string };
+  connected: () => { id: string | null, savedName?: string, slug?: string };
   /**
    * The printer of the page that is showing, when that is not the one Control is connected to (it is still opening).
    * Null when nothing says which printer that is; undefined when the page is the connected printer's, or no printer's.
@@ -225,11 +226,12 @@ let shown: Press | null = null
 /** The printer Control's own connection is to, whatever page is showing. */
 function connectedPrinter (store: StoreLike): StopTarget | null {
   const apiUrl = store.state.config?.apiUrl ?? ''
-  const { id, savedName } = routes?.connected() ?? { id: null, savedName: undefined }
+  const { id, savedName, slug } = routes?.connected() ?? { id: null, savedName: undefined, slug: undefined }
   // Muon3D's placeholder address names no printer: with no id there is none.
   if (!apiUrl || (isTransportApiUrl(apiUrl) && !id)) return null
-  const name = stopName(store.getters?.['config/getDisplayName'] as string | undefined)
-  return { id, apiUrl, name, ...(savedName ? { savedName: stopName(savedName) } : {}), store }
+  const name = stopName(store.getters?.['config/getDisplayName'] as string | undefined, slug)
+  const saved = savedName ? stopName(savedName) : NO_NAME
+  return { id, apiUrl, name, ...(saved !== NO_NAME ? { savedName: saved } : {}), store }
 }
 
 /** The printer a stop pressed now is for: the one whose page it is, else the one Control is connected to. Null for none. */
@@ -238,8 +240,13 @@ export function openPrinter (store: StoreLike): StopTarget | null {
   return page === undefined ? connectedPrinter(store) : page
 }
 
-export function stopName (name: string | null | undefined): string {
-  return shownPrinterName(name ?? '') || 'the printer'
+/** Said where no printer's name is known. */
+export const NO_NAME = 'the printer'
+
+/** The name as the header says it, from `slug` too. The product's own name is no printer's. */
+export function stopName (name: string | null | undefined, slug?: string): string {
+  const shown = shownPrinterName(name ?? '', slug)
+  return shown && shown !== Globals.PRODUCT_NAME ? shown : NO_NAME
 }
 
 /** The same printer by its id, whatever route it is on now; by its own address when an id is not known. */

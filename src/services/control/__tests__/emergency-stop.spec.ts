@@ -4,7 +4,7 @@ import { RequestExpired } from '@/services/managed-transport/types'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import {
   CANCEL_AFTER_MS, FAIL_AFTER_MS, SOCKET_GRACE_MS,
-  dismissStop, emergencyStop, openPrinter, sendStop, stopState, tryStopAgain, useStopRoutes,
+  dismissStop, emergencyStop, openPrinter, stopName, sendStop, stopState, tryStopAgain, useStopRoutes,
   type StopAnswer, type StopTarget, type StopWay
 } from '../emergency-stop'
 
@@ -64,6 +64,14 @@ function drop () {
   socket.connection = null
   socketActions.printerEmergencyStop.mockResolvedValue(undefined)
 }
+
+describe('the name a stop is said of', () => {
+  it('is never the product\'s own: the address\'s name, or none', () => {
+    expect(stopName('Muon3D')).toBe('the printer')
+    expect(stopName('Muon3D', 'boxwood-367a')).toBe('Boxwood')
+    expect(stopName('Boxwood 367a', 'boxwood-367a')).toBe('Boxwood 367a')
+  })
+})
 
 describe('the three outcomes', () => {
   it('stopped: goes on the open socket in the same tick, and only the printer\'s answer says so', async () => {

@@ -211,7 +211,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import HeaderStop from './HeaderStop.vue'
 import StopMenu from './StopMenu.vue'
 import { headerStopMode, type HeaderStopMode } from '@/services/control/header-stop-mode'
-import { openPrinter } from '@/services/control/emergency-stop'
+import { NO_NAME, openPrinter } from '@/services/control/emergency-stop'
 import PendingChangesDialog from '@/components/settings/PendingChangesDialog.vue'
 import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
 import AppUploadAndPrintBtn from './AppUploadAndPrintBtn.vue'
@@ -283,7 +283,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   stopTargetName (): string {
     // What it was saved as first: with the printer gone, the page's title is only the product's.
     const target = openPrinter(this.$store)
-    return target?.savedName ?? target?.name ?? ''
+    const name = target?.savedName ?? target?.name ?? ''
+    return name === NO_NAME ? '' : name
   }
 
   /**

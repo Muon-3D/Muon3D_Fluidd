@@ -24,7 +24,7 @@ export function agreedWords ({ phase, printerName: name, why, trying, offline, o
   const Name = name && name[0].toUpperCase() + name.slice(1)
   if (phase === 'stopped') {
     const too = otherPrinter ? ` ${otherPrinter[0].toUpperCase() + otherPrinter.slice(1)}, now at its old address, took the stop too.` : ''
-    return { title: `${Name} stopped.`, detail: `It has to restart before it can do anything else.${too}` }
+    return { title: name === 'the printer' ? 'Stopped.' : `${Name} stopped.`, detail: `It has to restart before it can do anything else.${too}` }
   }
   if (phase !== 'failed') return null
   if (why === 'unconfirmed' && trying) return { title: notConfirmedYet(name), detail: OR_ELSE }

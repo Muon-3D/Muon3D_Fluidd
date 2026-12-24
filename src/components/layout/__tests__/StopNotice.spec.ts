@@ -95,6 +95,12 @@ describe('KAN-12607 what became of the stop', () => {
     expect(text).toContain('Try again')
   })
 
+  it('with no name known, says only that it stopped', () => {
+    const text = show({ phase: 'stopped', printerName: 'the printer' }).get(NOTICE).text()
+    expect(text).toContain('Stopped.')
+    expect(text).not.toContain('printer stopped')
+  })
+
   it('never says a stop will not be sent while it still may be', () => {
     const text = show({ phase: 'failed', why: 'unreachable', trying: true }).get(NOTICE).text()
     expect(text).toContain('Still trying')
