@@ -34,6 +34,11 @@ interface FakeAccount {
 }
 
 const admin = { id: 'admin', label: 'Admin', home_uri: 'https://admin.muon3d.com/' }
+const staffClients = [
+  admin,
+  { id: 'fleet', label: 'Fleet', home_uri: 'https://fleet.muon3d.com/' },
+  { id: 'observe', label: 'Observability', home_uri: 'https://observe.muon3d.com/' }
+]
 
 export class AccountsFake {
   static readonly legacyRoutes = [
@@ -378,11 +383,13 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
   const data = (body ?? {}) as Record<string, unknown>
   switch (call) {
     case 'GET /v1/auth/confirm-context': {
-      if (data.client !== admin.id) return errorResponse(false, 400, 'unknown_client', 'Unknown staff client')
+      // As the console: the session first, then the client.
       const account = state.browserSession && state.signedIn
       if (!account) return errorResponse(false, 401, 'no_session', 'Sign in first')
+      const client = staffClients.find(one => one.id === data.client)
+      if (!client) return errorResponse(false, 400, 'unknown_client', 'Unknown staff client')
       return json(200, {
-        client: admin,
+        client,
         account: { display_name: account.name, email: account.email, initial: account.name.charAt(0) },
         signed_in: { method: state.signedInWith, at: state.signedInAt },
         last_passkey_at: state.lastPasskeyAt,

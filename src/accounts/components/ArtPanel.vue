@@ -18,8 +18,8 @@
     >
     <muon-scene
       class="art-scene"
-      family="signin"
-      :step="step"
+      :family="family"
+      :step="family === 'gate' ? 'show' : step"
       aria-hidden="true"
       role="presentation"
     />
@@ -29,6 +29,8 @@
 <script lang="ts">
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
 
+/** The scene families of this panel: `gate` is the workshop of the staff pages. */
+export type ArtFamily = 'signin' | 'gate'
 export type ArtStep = 'choose' | 'create' | 'password' | 'code' | 'passkey' | 'done' | 'error' | 'wait'
 
 const scenesPath = '/vendor/muon3d-scenes/'
@@ -45,6 +47,10 @@ async function loadSceneRegistration () {
 export default defineComponent({
   name: 'ArtPanel',
   props: {
+    family: {
+      type: String as PropType<ArtFamily>,
+      default: 'signin'
+    },
     step: {
       type: String as PropType<ArtStep>,
       default: 'choose'
@@ -57,9 +63,10 @@ export default defineComponent({
     const stills = ref<HTMLImageElement[]>([])
     const decodedUrl = ref<string>()
     const failedUrl = ref<string>()
-    const stillUrl = computed(() =>
-      new URL(`${scenesPath}stills/iso-converge/signin-${props.step}-${theme.value}.webp`, import.meta.url).href
-    )
+    const stillUrl = computed(() => {
+      const still = props.family === 'gate' ? 'miniature/gate-show' : `iso-converge/signin-${props.step}`
+      return new URL(`${scenesPath}stills/${still}-${theme.value}.webp`, import.meta.url).href
+    })
     const stillUrls = computed(() => {
       const url = stillUrl.value
       if (url === failedUrl.value) return []
