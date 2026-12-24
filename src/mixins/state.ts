@@ -2,6 +2,7 @@ import Vue from 'vue'
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import { emergencyStop } from '@/services/control/emergency-stop'
+import { sendScript } from '@/services/print-start/send-script'
 import { Component } from 'vue-property-decorator'
 
 @Component
@@ -112,9 +113,9 @@ export default class StateMixin extends Vue {
    * Send a gcode script.
    */
   sendGcode (gcode: string, wait?: string, handMove = false) {
-    if (handMove) SocketActions.printerGcodeScript(gcode, wait, true)
-    else SocketActions.printerGcodeScript(gcode, wait)
-    this.addConsoleEntry(gcode)
+    const how = { store: this.$store, echo: (line: string) => this.addConsoleEntry(line) }
+    if (handMove) sendScript(how, gcode, wait, true)
+    else sendScript(how, gcode, wait)
   }
 
   moveScript (movementGcode: string, rate: number, absolute = false): string {

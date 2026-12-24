@@ -19,6 +19,8 @@ import type VueRouter from 'vue-router'
 import type { Store } from 'vuex'
 import { EventBus } from '@/eventBus'
 import { httpClientActions } from '@/api/httpClientActions'
+import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE, START_PENDING_MESSAGE } from '@/services/print-start/guard'
+import { interruptMark } from '@/services/print-start/interrupt'
 import { SocketActions } from '@/api/socketActions'
 import { isActiveSlug, printerPath } from '@/services/printer-pages'
 import { cloudPrinterConnection } from '@/services/muon-cloud/state'
@@ -249,6 +251,8 @@ export async function sendToPrinter (options: {
   step?: (text: string) => void;
 }): Promise<void> {
   const { router, store, item, setup, target, mode } = options
+  // A stop, cancel or pause from here on means this send starts nothing.
+  const pressed = interruptMark()
   const step = options.step ?? (() => {})
   step('Downloading the G-code…')
   const sharedFacts = options.shared?.expected[setup.file_id]
@@ -258,12 +262,15 @@ export async function sendToPrinter (options: {
     : await fetchGcode(item, setup, await ownFileFacts(item, setup))
   step(`Opening ${target.name}…`)
   await openPrinter(router, store, target)
+  // The printer and connection this is for: a start only goes to these.
+  const printer: string = store.state.config.apiUrl ?? ''
+  const connection = store.state.socket?.connectionId ?? null
 
   // Now that Fluidd is on it, what it has loaded is known for sure.
   const fit = setupFit(setup, activePrinterFacts(store, options.model ?? null))
   if (fit.kind !== 'ready') throw new Error(fitText(fit).label)
   const busy = printingNow(store)
-  if (mode === 'print' && busy) throw new Error(`${target.name} started printing ${busy}. Add this to its queue instead.`)
+  if (mode === 'print' && busy) throw new Error(store.state.printer?.printer?.print_stats?.state === 'paused' ? PAUSED_MESSAGE : RUNNING_MESSAGE)
 
   const name = gcodeFileName(item)
   EventBus.$emit(`Sending ${item.name} to ${target.name}…`, { timeout: 0 })
@@ -312,7 +319,19 @@ export async function sendToPrinter (options: {
       gcode_sha256: stored_sha256,
       ...(options.shared ? { publication_id: item.id } : typeof item.version === 'number' ? { item_id: item.id, version: item.version } : {})
     })
-    await httpClientActions.post('/printer/print/start', { filename: path }, { timeout: START_ANSWER_MS })
+    const outcome = await guardedStart({
+      key: printer,
+      since: pressed,
+      still: () => (store.state.config.apiUrl ?? '') === printer && (store.state.socket?.connectionId ?? null) === connection,
+      start: () => httpClientActions.post('/printer/print/start', { filename: path }, { timeout: START_ANSWER_MS })
+    })
+    // Already being started: nothing more is sent, and that start says how it went.
+    if (outcome.kind === 'pending') {
+      EventBus.$emit(START_PENDING_MESSAGE, { type: 'warning', timeout: 5000 })
+      return
+    }
+    if (outcome.kind === 'held') throw new Error(outcome.message)
+    await outcome.done
   } catch (error) {
     EventBus.$emit(`${target.name} didn't start ${item.name}. It's in its Jobs.`, { type: 'error', timeout: 0 })
     throw error

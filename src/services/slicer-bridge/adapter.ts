@@ -26,6 +26,7 @@ import type { BridgePrinter, ReadMethod, UploadStep } from './vendor/printer-cli
 import { printerError, type PrinterError } from './vendor/printer-client/errors/kinds'
 import { cancelledError, parsePrinterAnswer, parseUploadAnswer, printerChangedError } from './vendor/printer-client/errors/parse'
 import { readRoute } from './reads'
+import { guardedStart, START_CHECK_QUERY } from '@/services/print-start/guard'
 
 /** The part of an axios instance the adapter uses (Fluidd's $httpClient). */
 export interface HttpClient {
@@ -176,7 +177,20 @@ export function createFluiddAdapter (options: AdapterOptions): HostAdapter {
     },
 
     async start (key, path, signal) {
-      await write(key, '/printer/print/start', { filename: path }, signal)
+      current(key)
+      const outcome = await guardedStart({
+        key,
+        read: () => get(key, START_CHECK_QUERY, signal),
+        start: () => write(key, '/printer/print/start', { filename: path }, signal)
+      })
+      if (outcome.kind === 'sent') {
+        await outcome.done
+        return
+      }
+      if (signal.aborted) throw cancelledError()
+      current(key)
+      const message = outcome.kind === 'held' ? outcome.message : 'A start is already on its way.'
+      throw printerError('printer', message, { detail: message })
     },
 
     async queue (key, paths, signal) {

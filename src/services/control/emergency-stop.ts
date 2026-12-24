@@ -17,6 +17,7 @@
  */
 import Vue from 'vue'
 import { forgetAddresses, knownThere, noteAnotherThere, noteSeen } from './connection-proof'
+import { notePrintInterrupted } from '@/services/print-start/interrupt'
 import { SocketActions } from '@/api/socketActions'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
@@ -281,6 +282,8 @@ function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, othe
 
 /** Sends the stop to `target` now. Resolves once it is confirmed, or once the person has been told it failed. */
 export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
+  // Every press of a stop ends a start still being checked, by whichever way the stop itself goes.
+  notePrintInterrupted()
   if (!target) {
     // A stop still under way keeps the notice: what became of it matters more.
     if (!live.size) {

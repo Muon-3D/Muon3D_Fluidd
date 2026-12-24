@@ -15,6 +15,7 @@
           v-stop-on-landing.opener
           type="button"
           class="stop-menu__button"
+          :class="{ 'app-header__estop--point': point }"
           aria-label="More actions"
           title="More actions"
           data-tid="estop-menu"
@@ -69,6 +70,9 @@ import { BESIDE_DOTS_PX } from '@/services/control/card-stop'
 export default class StopMenu extends Vue {
   /** The printer's name, asked as the menu opens: it may have been learned since. */
   @Prop({ type: Function, default: () => '' }) readonly nameOf!: () => string
+
+  /** Pointed at for a moment, when a press elsewhere could not stop anything (KAN-13515): the way to the stop here. */
+  @Prop({ type: Boolean, default: false }) readonly point!: boolean
 
   open = false
 

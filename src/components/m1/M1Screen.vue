@@ -1,10 +1,11 @@
 <template>
   <div
     class="m1-screen"
-    :class="[`m1-screen--${phase}`, { 'm1-screen--camera': !!ring }]"
+    :class="[`m1-screen--${phase}`, { 'm1-screen--camera': !!ring, 'm1-screen--view-only': !interactive }]"
     data-tid="m1-screen"
     :data-phase="phase"
     :data-camera="ring ? 'on' : 'off'"
+    :data-view-only="interactive ? 'off' : 'on'"
     :style="{ ...flight, ...ringStyle }"
     @click.self="close"
     @wheel="onWheel"
@@ -73,8 +74,39 @@
         title="The printer's screen"
         data-tid="m1-screen-frame"
         referrerpolicy="no-referrer"
+        :tabindex="interactive ? null : -1"
+        :inert="interactive ? null : true"
+        @load="onFrameLoad"
+        @focus="keepFocusOut"
+        @focusin="keepFocusOut"
       />
+      <!-- View only: every press on the picture lands here, never in the frame, and is answered. -->
+      <div
+        v-if="!interactive"
+        ref="shield"
+        class="m1-screen__shield"
+        tabindex="-1"
+        data-tid="m1-screen-shield"
+        @pointerdown.stop.prevent="press"
+        @click.stop.prevent
+        @contextmenu.stop.prevent
+      />
+      <p
+        v-if="!interactive && saidViewOnly"
+        class="m1-screen__viewsaid"
+        data-tid="m1-screen-view-said"
+        role="alert"
+      >
+        This screen is view only. To stop the printer, press the red stop at the top.
+      </p>
     </div>
+    <p
+      v-if="sayViewOnly"
+      class="m1-screen__viewonly"
+      data-tid="m1-screen-view-only"
+    >
+      View only until this printer is updated.
+    </p>
     <button
       v-if="refusedLast"
       type="button"
@@ -98,19 +130,29 @@ import type { Verb } from '@/services/panel-embed/protocol'
 import { PanelBridge } from '@/services/panel-embed/bridge'
 import Vue from 'vue'
 import { httpClientActions } from '@/api/httpClientActions'
+import { guardedStart, PAUSED_MESSAGE, QUEUE_RUNNING_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
 import { cloudState } from '@/services/muon-cloud/state'
 import { loadPanelBundle, PANEL_URL, type PanelBundle } from '@/services/panel-embed/bundle'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { NOTIFY_ACTIONS, PANEL_NAVIGATE_PATH, PANEL_STATE_PATH, gcodeRefusal, refusalNote } from '@/services/panel-embed/allow'
 import { KnobWheel } from '@/services/m1-3d/knob'
+import { highlightStop } from '@/services/control/stop-highlight'
 import { openPrinter, sendStop, stopState } from '@/services/control/emergency-stop'
+import { typedHasStop, typedLooksLikeStop } from '@/services/print-start/typed'
+import { ONLY_STOP_MESSAGE } from '@/services/print-start/selected'
 
 /** The zoom in from the model's screen, and back out to it, ms. */
 const FLY_MS = 380
 /** The bezel's drawn size, and the room the top strip takes, px. */
 const BEZEL_PX = 340
 const STRIP_PX = 64
+/** The room the "View only" line takes below the picture, px. */
+const VIEW_ONLY_PX = 40
+/** With no hello for this long, the line under the picture says it is view only. Input is blocked all along. */
+const NO_HELLO_LINE_MS = 5000
+/** How long the answer to a press on a view-only picture stays, ms. */
+const SAID_VIEW_ONLY_MS = 8000
 /** How long a new frame gets to say hello before it is made again, ms. */
 const HELLO_WAIT_MS = 8000
 
@@ -192,6 +234,17 @@ export default class M1Screen extends Mixins(ControlMixin) {
   stopActions: (() => void) | null = null
   refusedLast = false
   refusedText = ''
+  /**
+   * The screen in the frame said it may be given input (its hello's pressNeedsTarget). Until it does, and if it does not,
+   * the picture is view only: an older screen acts on any press, on whatever is selected (KAN-13515).
+   */
+  interactive = false
+  /** Said below the picture: the screen said nothing about presses, or nothing at all for a while. Not while it loads. */
+  sayViewOnly = false
+  lineTimer = 0
+  /** A press on the view-only picture is being answered. */
+  saidViewOnly = false
+  saidTimer = 0
   /** The printer publishes its panel state (live screen): null until known, false on an older image (the screen stays independent). */
   liveSupported: boolean | null = null
 
@@ -206,11 +259,12 @@ export default class M1Screen extends Mixins(ControlMixin) {
     // Small stages (a phone) draw the bezel smaller, in the room under the strip with Done.
     const strip = el.querySelector('.m1-screen__strip') as HTMLElement | null
     const top = strip ? strip.offsetTop + strip.offsetHeight + 8 : STRIP_PX
-    const fit = Math.min(1, (el.clientHeight - top - 12) / BEZEL_PX, (el.clientWidth - 24) / BEZEL_PX)
+    const below = this.interactive ? 0 : VIEW_ONLY_PX
+    const fit = Math.min(1, (el.clientHeight - top - 12 - below) / BEZEL_PX, (el.clientWidth - 24) / BEZEL_PX)
     const style: Record<string, string> = {
       '--fly-ms': ms,
       '--fit': `${Math.max(0.4, fit).toFixed(3)}`,
-      '--drop': `${Math.max(0, Math.round((top - 12) / 2))}px`
+      '--drop': `${Math.max(0, Math.round((top - 12 - below) / 2))}px`
     }
     if (!this.from) return style
     const dx = Math.round(this.from.x - el.clientWidth / 2)
@@ -233,12 +287,56 @@ export default class M1Screen extends Mixins(ControlMixin) {
   }
 
   turn (steps: number) {
+    // View only: no knob turns, neither the drawn one nor the screen's.
+    if (!this.interactive) return
     this.$emit('turn', steps)
     bridges.get(this)?.turn(steps)
   }
 
+  /** Blocked, and nothing said yet: a new frame. */
+  awaitHello () {
+    this.interactive = false
+    this.sayViewOnly = false
+    clearTimeout(this.lineTimer)
+  }
+
+  /** The frame has its page: from now the screen has NO_HELLO_LINE_MS to say hello, however long the page took. */
+  onFrameLoad () {
+    clearTimeout(this.lineTimer)
+    this.lineTimer = window.setTimeout(() => { this.sayViewOnly = !this.interactive }, NO_HELLO_LINE_MS)
+  }
+
+  /**
+   * A view-only frame never keeps the focus, or keys would reach it: a browser without `inert` lets Tab, a click or the
+   * page's own script in. Control takes it back to the layer over the picture, which does nothing with a key.
+   */
+  keepFocusOut () {
+    const frame = this.$refs.frame as HTMLIFrameElement | undefined
+    if (this.interactive || !frame || document.activeElement !== frame) return
+    frame.blur()
+    window.focus()
+    ;(this.$refs.shield as HTMLElement | undefined)?.focus({ preventScroll: true })
+  }
+
+  /** Focus going into the frame leaves this window: looked at then, and again once the focused element has settled. */
+  onWindowBlur () {
+    this.keepFocusOut()
+    window.setTimeout(() => this.keepFocusOut(), 0)
+  }
+
+  /** A press on the picture, wherever it came from. True when the screen is view only and the press was answered here. */
+  press (): boolean {
+    if (this.interactive) return false
+    this.saidViewOnly = true
+    highlightStop()
+    clearTimeout(this.saidTimer)
+    this.saidTimer = window.setTimeout(() => { this.saidViewOnly = false }, SAID_VIEW_ONLY_MS)
+    return true
+  }
+
   private resize?: ResizeObserver
 
+  @Watch('interactive')
   @Watch('viewer')
   align () {
     this.ring = this.viewer?.screenCircle() ?? null
@@ -247,6 +345,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
 
   async mounted () {
     document.addEventListener('keydown', this.onKey)
+    window.addEventListener('blur', this.onWindowBlur)
     this.align()
     if (typeof ResizeObserver !== 'undefined') {
       this.resize = new ResizeObserver(() => this.align())
@@ -302,16 +401,37 @@ export default class M1Screen extends Mixins(ControlMixin) {
     const frame = this.$refs.frame as HTMLIFrameElement | undefined
     if (!frame) return
     this.handshakeConnectionId = (this.$store.state.socket.connectionId as number | null) ?? null
+    // A new frame is view only until its own hello says otherwise.
+    this.awaitHello()
     bridges.set(this, new PanelBridge(frame, {
       rpc: async (method, params) => {
-        const why = this.rpcRefusal(method, params)
+        // A script with an M112 in it, or a line that looks like one, is the emergency stop: pressed as the button is, never
+        // refused, and the script is not passed on.
+        const script = method === 'printer.gcode.script' ? String(params?.script ?? '') : ''
+        const lookAlike = typedLooksLikeStop(script)
+        const stops = method === 'printer.emergency_stop' || typedHasStop(script) || lookAlike
+        const why = stops ? '' : this.rpcRefusal(method, params)
         if (why) { this.say(why); throw new Error(why) }
-        if (method === 'printer.emergency_stop') {
+        if (stops) {
+          if (lookAlike) this.say(ONLY_STOP_MESSAGE)
           if (await sendStop(openPrinter(this.$store)) !== 'stopped') throw new Error(stopState.why === 'unreachable' || stopState.why === 'unreached' ? 'The stop did not reach the printer.' : 'The stop is not confirmed.')
           return { result: 'ok' }
         }
-        const result = await this.$socket.emit(method, { params })
-        if (result === undefined) throw new Error('The printer refused that.')
+        let sentence = ''
+        const send = () => this.$socket.emit(method, { params, onError: error => { if (error.code === 409) sentence = error.message ?? '' } })
+        let result: unknown
+        // A start is checked against the printer itself first (KAN-13311); everything else goes straight out.
+        if (method === 'printer.print.start' || method === 'server.job_queue.start') {
+          const printer = () => this.$store.state.config.apiUrl ?? ''
+          const key = printer()
+          const outcome = await guardedStart({ key, running: method === 'server.job_queue.start' ? QUEUE_RUNNING_MESSAGE : undefined, still: () => printer() === key && !this.rpcRefusal(method, params), start: send })
+          if (outcome.kind === 'pending') throw new Error('A start is already on its way.')
+          if (outcome.kind === 'held') { this.say(outcome.message); throw new Error(outcome.message) }
+          result = await outcome.done
+        } else {
+          result = await send()
+        }
+        if (result === undefined) throw new Error(sentence || 'The printer refused that.')
         return result
       },
       auxGet: async path => (await httpClientActions.get(`/server/aux${path}`)).data,
@@ -333,7 +453,12 @@ export default class M1Screen extends Mixins(ControlMixin) {
       }
     }, {
       onRefused: what => this.say(refusalNote(what)),
-      onSupport: supported => { this.liveSupported = supported }
+      onSupport: supported => { this.liveSupported = supported },
+      onHello: pressNeedsTarget => {
+        clearTimeout(this.lineTimer)
+        this.interactive = pressNeedsTarget
+        this.sayViewOnly = !pressNeedsTarget
+      }
     }))
     // An embed that never says hello (it booted before the bridge listened, or the link stalled it) is sent for again, twice at most.
     clearTimeout(this.helloTimer)
@@ -363,6 +488,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
     this.stopActions = null
     bridges.get(this)?.dispose()
     bridges.delete(this)
+    this.awaitHello()
     this.frameKey++
     this.$nextTick(() => this.connect())
   }
@@ -385,7 +511,10 @@ export default class M1Screen extends Mixins(ControlMixin) {
     this.resize?.disconnect()
     clearTimeout(this.helloTimer)
     clearTimeout(this.flyTimer)
+    clearTimeout(this.saidTimer)
+    clearTimeout(this.lineTimer)
     document.removeEventListener('keydown', this.onKey)
+    window.removeEventListener('blur', this.onWindowBlur)
     this.stopActions?.()
     bridges.get(this)?.dispose()
     bridges.delete(this)
@@ -493,6 +622,8 @@ export default class M1Screen extends Mixins(ControlMixin) {
         return this.controlReady ? '' : this.controlLock
       case 'printer.print.start':
         if (!this.controlReady) return this.controlLock
+        if (this.printerPaused) return PAUSED_MESSAGE
+        if (this.printerPrinting) return RUNNING_MESSAGE
         return this.busy ? 'Not while the printer is busy.' : ''
       case 'printer.print.pause':
         if (!this.controlReady) return this.controlLock
@@ -716,6 +847,64 @@ export default class M1Screen extends Mixins(ControlMixin) {
       transition-delay: 0s;
       transition-duration: 0.12s;
     }
+  }
+
+  /* View only (KAN-13515): the frame takes no input, and a layer over the picture answers every press. */
+  .m1-screen--view-only .m1-screen__frame {
+    pointer-events: none;
+  }
+
+  .m1-screen__shield {
+    outline: none;
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    cursor: not-allowed;
+    touch-action: none;
+  }
+
+  .m1-screen__viewsaid {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 280px;
+    margin: 0;
+    padding: 16px;
+    transform: translate(-50%, -50%);
+    border-radius: 16px;
+    background: rgb(20 20 22 / 94%);
+    color: #fff;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .m1-screen__viewonly {
+    position: absolute;
+    bottom: 12px;
+    max-width: calc(100% - 24px);
+    margin: 0;
+    padding: 6px 12px;
+    border-radius: 12px;
+    background: rgb(36 36 40 / 86%);
+    color: #f5f5f7;
+    font-size: 13px;
+    text-align: center;
+  }
+
+  /* The camera has flown in: the line sits under the model's screen, kept on the stage. */
+  .m1-screen--camera .m1-screen__viewonly {
+    top: min(calc(var(--ring-y) + var(--ring-d) / 2 + 10px), calc(100% - 44px));
+    bottom: auto;
+    left: 50%;
+    width: max-content;
+    transform: translateX(-50%);
+  }
+
+  .m1-screen--view-only .m1-screen__note {
+    bottom: 56px;
   }
 
   .m1-screen__note {

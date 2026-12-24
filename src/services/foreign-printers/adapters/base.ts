@@ -37,7 +37,11 @@ export async function fetchJson (
   if (apiKey) headers.set('X-Api-Key', apiKey)
   try {
     const response = await deps.fetch(url, { ...init, headers, signal: controller.signal, cache: 'no-store' })
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    if (!response.ok) {
+      // A 409 comes with the printer's own sentence: shown as it is.
+      const said = response.status === 409 ? (await response.json().catch(() => null))?.error?.message : null
+      throw new Error(typeof said === 'string' && said ? said : `HTTP ${response.status}`)
+    }
     if (response.status === 204) return null
     return await response.json()
   } finally {

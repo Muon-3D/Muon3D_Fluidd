@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import Jobs from '../Jobs.vue'
 import { SocketActions } from '@/api/socketActions'
+import { httpClientActions } from '@/api/httpClientActions'
+import { fresh } from '@/services/print-start/__tests__/fresh'
 import { jobsPage } from '@/services/jobs/page-state'
 
 const NOW = Math.floor(Date.now() / 1000)
@@ -138,6 +140,7 @@ describe('Jobs, one list', () => {
   })
 
   it('asks the printer to print through the confirm, not at once', async () => {
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh() as never)
     const start = vi.spyOn(SocketActions, 'printerPrintStart').mockImplementation(vi.fn() as any)
     const w = mountJobs()
     ;(w.vm as any).selectedKey = 'cable_clip_x6_PLA_0.2mm.gcode'

@@ -15,6 +15,7 @@
     <!-- "estop" is the stop's name wherever it is offered, this button and the menus' entry alike. -->
     <span
       class="header-stop__stop"
+      :class="{ 'app-header__estop--point': point }"
       data-tid="estop"
     >
       <stop-octagon />
@@ -36,6 +37,9 @@ import StopOctagon from './StopOctagon.vue'
 export default class HeaderStop extends Vue {
   /** The printer a press goes to now. */
   @Prop({ type: Function, default: () => '' }) readonly nameOf!: () => string
+
+  /** Pointed at for a moment, when a press elsewhere could not stop anything (KAN-13515). */
+  @Prop({ type: Boolean, default: false }) readonly point!: boolean
 
   seen = 0
 
