@@ -228,7 +228,8 @@ test.describe('a card\'s menu that lies over another printer\'s card', () => {
           return { mine: name(mine), under: under && under !== mine ? name(under) : null }
         }, spot)
         seen.push(`${width}x${height} ${found.mine}: ${found.under ?? '-'}`)
-        if (found.mine && found.under) return { ...found, spot, seen }
+        // A card of the account's own printers, not the page's own printer (its card may be in the grid too).
+        if (found.mine && IDS[found.mine] && found.under) return { ...found, spot, seen }
         await page.keyboard.press('Escape')
         // Gone before the next card's button is pressed.
         await expect(page.locator('.home-card-menu')).toHaveCount(0)
@@ -282,10 +283,11 @@ test.describe('a card\'s menu that lies over another printer\'s card', () => {
     // Exactly one stop, for the printer whose menu it was; none for the card under it, nor for this page's own printer.
     await expect(page.getByTestId('stop-notice')).toHaveCount(1)
     await expect(page.getByTestId('stop-notice')).toContainText(mine.split(' ')[0])
-    // Exactly one ask for a grant, the stop's own, for that printer.
-    await expect.poll(() => asked, { message: `asked for ${mine} only` }).toEqual([IDS[mine]])
+    // The stop's own asks for a grant, for that printer only. Refused, its way is tried again within the press, so it
+    // may ask more than once; it never asks for another printer.
+    await expect.poll(() => asked.length, { message: `asked for ${mine}` }).toBeGreaterThan(0)
     await page.waitForTimeout(600)
-    expect(asked, `once, and never for ${under ?? 'another printer'}`).toEqual([IDS[mine]])
+    expect(new Set(asked), `only ${mine}, never ${under ?? 'another printer'}`).toEqual(new Set([IDS[mine]]))
     expect(stops()).toBeLessThanOrEqual(1)
     expect(page.url()).toBe(url)
     await expect(page.locator('.v-dialog--active, .menuable__content__active:visible')).toHaveCount(0)
