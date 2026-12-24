@@ -370,7 +370,7 @@ describe('another printer now has the open address', () => {
     expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel' })
   })
 
-  it('a printer that does not say who it is still counts: an old image gives no id', async () => {
+  it('the socket saying it is Hazel counts, though the address gives no id', async () => {
     delete w.at[HAZEL]
     w.socketOf = 'hazel'
     w.name = 'hazel'

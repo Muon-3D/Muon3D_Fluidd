@@ -118,6 +118,19 @@ describe('the address Control has open', () => {
   })
 })
 
+describe('a plain address seen from an https page', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('still gets the stop, with no sign-in on it or on the question before it', async () => {
+    vi.stubGlobal('location', new URL('https://control.example/'))
+    m.defaults.headers.common.Authorization = 'Bearer key'
+    await all(target({ moved: true, store: null }))
+    expect(m.identity.mock.calls[0][3]).toBeUndefined()
+    expect(m.lanFetch.mock.calls.map(c => c[0])).toEqual([`http://hazel.local${STOP}`])
+    expect(m.lanFetch.mock.calls[0][1].headers).toBeUndefined()
+  })
+})
+
 describe('Muon3D and Bluetooth', () => {
   const managed = () => target({ apiUrl: 'https://muon-cloud.invalid', id: 'HAZEL' })
 
