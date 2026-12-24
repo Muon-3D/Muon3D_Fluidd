@@ -600,6 +600,29 @@ describe('a card or its menu, by the names rule of the header', () => {
   })
 })
 
+describe('the first stop goes over the socket and to the address, always', () => {
+  it('though the socket answers before any timer: the address gets exactly one', async () => {
+    onLocal('hazel', HAZEL)
+    press()
+    // In the press itself, before anything is answered.
+    expect(w.stops).toEqual(['hazel', 'hazel'])
+    await run(CANCEL_AFTER_MS + 1000)
+    expect(stopState.phase).toBe('stopped')
+    expect(SocketActions.printerEmergencyStop).toHaveBeenCalledOnce()
+    expect(w.stops).toEqual(['hazel', 'hazel'])
+  })
+
+  it('a way that throws costs no other its stop', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => { /* expected */ })
+    onLocal('hazel', HAZEL)
+    const other = vi.fn(async () => 'lost' as const)
+    useStopRoutes({ ...stopRoutes, ways: () => [{ send: () => { throw new Error('broken') } }, { send: other }] })
+    press()
+    expect(other).toHaveBeenCalledOnce()
+    vi.mocked(console.error).mockRestore()
+  })
+})
+
 describe('a connection a press has left', () => {
   const overSocket = () => vi.mocked(SocketActions.printerEmergencyStop)
   /** The socket had named Oak; nothing else answers at Hazel's address. */
@@ -743,7 +766,8 @@ describe('nothing about the notice can cost the stop', () => {
     onLocal('hazel', HAZEL)
     const done = press()
     expect(SocketActions.printerEmergencyStop).toHaveBeenCalledTimes(1)
-    expect(w.stops).toEqual(['hazel'])
+    // Over the socket and to the address, both in the press.
+    expect(w.stops).toEqual(['hazel', 'hazel'])
     await run(100)
     await expect(done).resolves.toBe('stopped')
   }
@@ -1095,7 +1119,7 @@ describe('nothing is sent once the printer has confirmed', () => {
     press()
     await run(1000)
     expect(stopState.phase).toBe('stopped')
-    expect(w.stops).toEqual(['hazel'])
+    expect(w.stops).toEqual(['hazel', 'hazel'])
     expect(socket.replaceIfSilentSince).not.toHaveBeenCalled()
   })
 })

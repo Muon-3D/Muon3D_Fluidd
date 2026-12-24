@@ -806,12 +806,13 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         sayLast()
       }
       while (!abort.signal.aborted && (first || !(way.address && elsewhere.has(way.address)))) {
-        // Over, though not yet expired (the socket is having its moment): nothing more is sent.
-        if (over) return
+        // Over, though not yet expired (the socket is having its moment): nothing more is sent. A way's first send is not
+        // taken away by that.
+        if (over && !first) return
         first = false
         const attempt: typeof tries[number] = { address: way.address }
         tries.push(attempt)
-        const sending = way.send(abort.signal, {
+        const report: StopReport = {
           sent: () => noteSent(attempt),
           needless: () => done,
           shut: () => { shut = true },
@@ -821,8 +822,16 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
             unproven = at
             judge(at, { who: 'unknown' })
           }
-        }).catch((): StopAnswer => 'lost')
-        if (way.address) whoIsAt(way.address)
+        }
+        // Each way by itself: whatever one throws, it costs no other its stop.
+        let sending: Promise<StopAnswer>
+        try {
+          sending = way.send(abort.signal, report).catch((): StopAnswer => 'lost')
+          if (way.address) whoIsAt(way.address)
+        } catch (error) {
+          console.error('Emergency stop: a way could not send', error)
+          sending = Promise.resolve('lost')
+        }
         const answer = await sending
         if (answer !== 'lost') attempt.came = true
         if (answer === 'stopped') {
@@ -896,12 +905,13 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       setTimeout(() => { end(); fail(false) }, CANCEL_AFTER_MS)
     ]
 
+    // The first stop goes over the socket and to the address, in this one step: an answer that comes at once must not end
+    // the press before the other ways have sent. (The timer above then finds them out already.)
     const now = connectedNow()
     if (now) {
-      overSocket(now.apiUrl)
-    } else {
-      otherWays()
+      try { overSocket(now.apiUrl) } catch (error) { console.error('Emergency stop: the open connection could not send', error) }
     }
+    otherWays()
   })
 }
 

@@ -84,9 +84,9 @@ describe('the three outcomes', () => {
     answer({ result: 'ok' })
     await expect(outcome).resolves.toBe('stopped')
     expect(stopState.phase).toBe('stopped')
-    // The normal path costs nothing more.
+    // The other ways went in the press itself; nothing is sent again.
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
-    expect(ways).not.toHaveBeenCalled()
+    expect(ways).toHaveBeenCalledOnce()
     expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
   })
 
@@ -343,7 +343,8 @@ describe('pressing again', () => {
     await expect(second).resolves.toBe('stopped')
     await expect(first).resolves.toBe('stopped')
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
-    expect(ways).not.toHaveBeenCalled()
+    // Each press started its ways at once.
+    expect(ways).toHaveBeenCalledTimes(2)
     expect(stopState.phase).toBe('stopped')
   })
 
