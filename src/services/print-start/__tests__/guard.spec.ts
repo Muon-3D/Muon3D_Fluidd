@@ -134,7 +134,6 @@ describe('the check before a start', () => {
 })
 
 describe('a stop, cancel or pause pressed while the printer is still being asked', () => {
-
   it.each([
     ['the stop', 'printer.emergency_stop', () => SocketActions.printerEmergencyStop()],
     ['cancel', 'printer.print.cancel', () => SocketActions.printerPrintCancel()],
