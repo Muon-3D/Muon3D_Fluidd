@@ -559,6 +559,7 @@ import { printerTransportBinding } from '@/services/managed-session/httpTranspor
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import TonePill from '@/components/printers/TonePill.vue'
 import { interfaceIp, signalWord } from '@/services/system/model'
+import { SocketActions } from '@/api/socketActions'
 
 // The quick menu and the settings card can open on the same route together.
 // Share only concurrent reads, never a cached result or a write.
@@ -722,6 +723,17 @@ export default class WifiManagerCard extends Vue {
     if (this.currentName) return 'named'
     if (this.current === 'unnamed' || (this.wifiIp && this.wifiIp !== this.leftAddress)) return 'unnamed'
     return this.current === 'none' ? 'none' : null
+  }
+
+  /** The lists say "none" while the printer's last report still had a Wi-Fi address: one of the two is old. */
+  get addressInDoubt (): boolean {
+    return !this.currentName && this.current === 'none' && !!this.wifiIp && this.wifiIp !== this.leftAddress
+  }
+
+  /** The address is read once per connection, so read it again before going on believing it (KAN-13036). */
+  @Watch('addressInDoubt')
+  onAddressInDoubt (doubt: boolean) {
+    if (doubt) SocketActions.machineSystemInfo().catch(() => {})
   }
 
   get onWifi (): boolean {

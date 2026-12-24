@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { clearNearby, dropBluetoothHold, holdBluetooth, isPrinter, lookNearby, nearbyState, permittedPrinterFor, rememberedName, startNearby, stopNearby } from '../nearby'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearNearby, dropBluetoothHold, holdBluetooth, isPrinter, lookNearby, nearbyState, permittedPrinterFor, rememberedName, saidTaken, startNearby, stopNearby } from '../nearby'
 import { heardRecently } from '../heard'
 import { chooserOptions } from '../webBluetooth'
 import { advert, EID, fakeBluetooth, fakePrinter, OTHER_EID, removeBluetooth } from './fakes'
@@ -93,6 +93,27 @@ describe('printers chosen before', () => {
     await flush()
     printer.advertise(advert(0x01))
     expect(nearbyState.printers).toHaveLength(0)
+  })
+})
+
+describe('saidTaken (KAN-13036)', () => {
+  it('believes an advertisement only while it was heard in the last 30 s', async () => {
+    localStorage.setItem('muon.ble.printers', JSON.stringify({ 'dev-walnut': { endpointId: EID, localName: 'walnut-8987' } }))
+    const printer = fakePrinter({ watch: true })
+    fakeBluetooth({ remembered: [printer.device] })
+    await startNearby()
+    vi.useFakeTimers()
+    try {
+      printer.advertise(advert(0x02))
+      expect(saidTaken(printer.device)).toBe(true)
+      vi.advanceTimersByTime(31_000)
+      expect(saidTaken(printer.device)).toBe(false)
+      // A later connection to it is not a new advertisement.
+      holdBluetooth(printer.device)
+      expect(saidTaken(printer.device)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
