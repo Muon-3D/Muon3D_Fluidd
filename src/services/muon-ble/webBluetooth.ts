@@ -16,6 +16,7 @@
  * where the browser supports that.
  */
 
+import { wholeName } from './names-here'
 import { ConnectTiming } from './timing'
 import { GattGaveUp, noteHungUp, overGatt } from './gatt'
 import { bluetoothStep } from './trace'
@@ -205,10 +206,13 @@ export function displayName (localName: string | null | undefined): string | nul
   return given ? titleWords(given[1]) : null
 }
 
-/** The printer's short name as a sentence uses it, or null where the radio gave only its model ("M1"): that is no name. */
+/**
+ * The printer's short name as a sentence uses it. Where the radio gave only its model ("M1"), which is no name, the one this
+ * browser knows it by, or null.
+ */
 export function shortName (advertised: string | null | undefined): string | null {
   const name = displayName(advertised)?.split(' · ')[0] ?? null
-  return name && !/^M\d+$/.test(name) ? name : null
+  return name && !/^M\d+$/.test(name) ? name : wholeName(advertised)
 }
 
 /** What the person is told when the connection keeps dropping: never the browser's DOMException text. */

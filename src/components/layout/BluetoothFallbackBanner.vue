@@ -315,7 +315,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   get remakingSheet (): { name: string, line: string } | null {
     return this.remaking && {
       name: this.remaking.name,
-      line: bluetoothProgressText() ?? 'The Bluetooth connection was lost. The page keeps its last view.'
+      line: bluetoothProgressText(this.remaking.name) ?? 'The Bluetooth connection was lost. The page keeps its last view.'
     }
   }
 

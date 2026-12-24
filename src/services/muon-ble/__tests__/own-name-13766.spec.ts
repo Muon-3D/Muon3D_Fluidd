@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bluetoothOnly, cloudState, rememberBluetoothOnly, reachablePrinters } from '@/services/muon-cloud/state'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
 import { askOwnName, NAME_WAIT_MS } from '../own-name'
+import { shortName } from '../webBluetooth'
 
 const ID = 'c1'.repeat(32)
 const page = () => slugForCloudPrinter(reachablePrinters().find(p => p.id === ID)!)
@@ -16,6 +17,17 @@ beforeEach(() => {
   cloudState.printers = []
 })
 afterEach(() => { vi.useRealTimers() })
+
+describe('KAN-13766: a name the radio had no room for', () => {
+  it('is the one printer known here whose letters fit; two that fit, or none, and it stays unsaid', () => {
+    expect(shortName('muon-m1-mape5ca')).toBeNull()
+    cloudState.printers = [{ id: 'a', name: 'Maple · E5CA', online: true }, { id: 'b', name: 'Birch · E5CA', online: true }] as never
+    expect(shortName('muon-m1-mape5ca')).toBe('Maple')
+    expect(shortName('muon-m1-mape5cb')).toBeNull()
+    cloudState.printers = [{ id: 'a', name: 'Maple · E5CA', online: true }, { id: 'b', name: 'Mapleton · E5CA', online: true }] as never
+    expect(shortName('muon-m1-mape5ca')).toBeNull()
+  })
+})
 
 describe('KAN-13766: the printer\'s own name from the first moment', () => {
   it('the radio gave only its model: the printer is asked, and its page has its name from the start', async () => {

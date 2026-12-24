@@ -19,6 +19,7 @@ import { reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBlu
 import { retryBluetooth } from '@/services/muon-ble/retry'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { shortName } from '@/services/muon-ble/webBluetooth'
+import { modelOnlyName } from '@/util/printer-name'
 
 /** The printer a page is for. With no id known (saved by its address alone) its whole name says which one it is. */
 export interface WantedPrinter { id: string | null, name: string }
@@ -89,7 +90,7 @@ export async function connectByBluetooth (want: WantedPrinter): Promise<Bluetoot
   beginOpen()
   try {
     chooseRouteMode(id, 'ble')
-    if (!cloudState.printers.some(p => p.id === id)) rememberBluetoothOnly(id, shortName(picked.localName) ? picked.display : want.name)
+    if (!cloudState.printers.some(p => p.id === id)) rememberBluetoothOnly(id, modelOnlyName(picked.display) ? want.name : picked.display)
     retryBluetooth(id)
     useBluetoothFor(id, picked.device)
     await releaseBluetoothLink(id)

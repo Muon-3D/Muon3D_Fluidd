@@ -7,7 +7,15 @@
  */
 import { bluetoothOnly, cloudState, rememberBluetoothOnly } from '@/services/muon-cloud/state'
 import { normalId } from '@/services/muon-cloud/ids'
+import { discoveryState } from '@/services/muon-cloud/discovery'
 import { modelOnlyName, titleWords } from '@/util/printer-name'
+import { namesHere } from './names-here'
+
+namesHere.list = () => [
+  ...cloudState.printers.map(p => p.name),
+  ...discoveryState.cloud.map(p => p.name),
+  ...Object.values(bluetoothOnly.names)
+].filter((n): n is string => !!n)
 
 /** The page waits this long for a name before it opens with what it has. */
 export const NAME_WAIT_MS = 1_500
