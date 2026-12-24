@@ -931,6 +931,18 @@ describe('a printer with an id nobody here knows is at the open address: perhaps
     expect(socket.close).not.toHaveBeenCalled()
   })
 
+  it('Try again goes out at once too, and says the same: it may well be the one meant', async () => {
+    w.frozen = new Set(['held', 'muon3d'])
+    press()
+    await run(FAIL_AFTER_MS)
+    w.stops.length = 0
+    tryStopAgain()
+    await run(0)
+    expect(w.stops.filter(p => p === 'new-one').length).toBeGreaterThan(0)
+    await run(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: true, printerName: 'hazel' })
+  })
+
   it('the printer meant confirming over its own key is still "Stopped", with nothing said of a new identity', async () => {
     press()
     await run(1000)

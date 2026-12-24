@@ -34,19 +34,26 @@ export function dropSecondPress (opened: OpeningPress, dots: Place, isOpen: () =
   // A key opened it: there is no second press.
   if (!opened) return
   const until = opened.at + DOUBLE_CLICK_MS
+  const end = () => {
+    clearTimeout(timer)
+    window.removeEventListener('click', heard, true)
+  }
   const heard = (event: MouseEvent) => {
+    // Its menu has closed: opened again, that opening has a rule of its own.
+    if (!isOpen()) return end()
     const target = event.target as Element | null
     const late = Date.now() >= until
-    if (!event.detail || !isOpen() || (late && !close) || !(inPlace(event, dots) || near(event, opened))) return
+    if (!event.detail || (late && !close) || !(inPlace(event, dots) || near(event, opened))) return
     if (isStop(target) || target?.closest?.('[role="menu"]')) return
     event.stopImmediatePropagation()
     event.preventDefault()
     if (!late) return
+    end()
     close?.()
     // That one may be the first of a double press, too.
     dropPressAt(dots)
   }
   // Captured on the window: before the page's links, and before what closes a menu at a click beside it.
   window.addEventListener('click', heard, true)
-  setTimeout(() => window.removeEventListener('click', heard, true), close ? LATER_MS : DOUBLE_CLICK_MS)
+  const timer = setTimeout(end, close ? LATER_MS : DOUBLE_CLICK_MS)
 }

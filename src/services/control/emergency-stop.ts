@@ -571,8 +571,9 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       other = name && stopName(name) !== meant ? stopName(name) : 'another printer'
       elsewhere.add(address)
       // Try again is a new press, but what the address itself said still counts: the printer's own ways go at once, and the
-      // address must first say it is this printer. With no id there is no other way: it goes to the address once more.
-      if (target.id) press.target = { ...target, name: meant, moved: true }
+      // address must first say it is this printer. With no id there is no other way: it goes to the address once more. So
+      // it does where the id there is one nobody knows: that may be this printer, installed afresh.
+      if (target.id) press.target = { ...target, name: meant, ...(stranger ? {} : { moved: true }) }
       if (shown === press) {
         show(done ? 'stopped' : 'failed', press.target, other, done ? null : 'elsewhere', !over, sentTo())
         stopState.newIdentity = stranger && !done

@@ -83,6 +83,23 @@ describe('the second press where a menu\'s dots were', () => {
     expect(pressed).toHaveBeenCalledTimes(1)
   })
 
+  it('a menu closed and opened again has only its own half second: the first opening\'s rule went with it', () => {
+    const close = vi.fn()
+    const opens = () => dropSecondPress(openingPress({ detail: 1, clientX: 122, clientY: 222 } as MouseEvent), dots, () => isOpen, close)
+    opens()
+    // Closed by Escape; the press on the dots that opens it again, 1 s after the first.
+    isOpen = false
+    vi.advanceTimersByTime(1000)
+    click(link)
+    expect(pressed).toHaveBeenCalledTimes(1)
+    isOpen = true
+    opens()
+    // The second half of a double press on that one is dropped, and does not close it.
+    vi.advanceTimersByTime(120)
+    expect(click(link).defaultPrevented).toBe(true)
+    expect(close).not.toHaveBeenCalled()
+  })
+
   it('is over after half a second, and never begins for a key', () => {
     open(0)
     click(link)
