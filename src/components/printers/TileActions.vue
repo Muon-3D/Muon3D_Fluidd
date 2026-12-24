@@ -14,6 +14,7 @@
   >
     <template #activator="{ on, attrs }">
       <button
+        v-stop-on-landing.opener="!!entry"
         type="button"
         :class="[buttonClass, 'printer-more']"
         :aria-label="label || `Options for ${name}`"
@@ -59,6 +60,7 @@
         <v-divider v-if="actions.length" />
         <!-- Never disabled and never asked about: one press sends it (KAN-12956). -->
         <v-list-item
+          v-stop-on-landing
           class="menu-estop"
           data-action="estop"
           data-tid="menu-estop"
@@ -86,6 +88,7 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -93,7 +96,7 @@ import { holdPointer, openingPress, pressCardStop, swallowedClick, type OpeningP
 
 const MENU_PX = 260
 
-@Component({ components: { FrameIcon } })
+@Component({ components: { FrameIcon }, directives: { stopOnLanding } })
 export default class TileActions extends Vue {
   @Prop({ type: String, required: true }) readonly name!: string
   @Prop({ type: Array, required: true }) readonly actions!: CardAction[]

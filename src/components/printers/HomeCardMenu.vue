@@ -55,6 +55,7 @@
             >
               <button
                 type="button"
+                v-stop-on-landing="row.id === 'estop'"
                 role="menuitem"
                 tabindex="-1"
                 class="v-list-item home-card-menu__item"
@@ -110,6 +111,7 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { holdPointer, openingPress, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
@@ -120,7 +122,7 @@ import { homeCardMenuRows, type HomeCardMenuAction, type HomeCardMenuContext } f
 
 let nextMenuId = 0
 
-@Component({ components: { FrameIcon, ConnectionSubmenu } })
+@Component({ components: { FrameIcon, ConnectionSubmenu }, directives: { stopOnLanding } })
 export default class HomeCardMenu extends Vue {
   @Prop({ type: Boolean }) readonly value!: boolean
   @Prop({ type: String, required: true }) readonly name!: string
