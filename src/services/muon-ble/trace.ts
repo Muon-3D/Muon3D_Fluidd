@@ -38,8 +38,10 @@ export function bluetoothStep (step: string, detail = '', fresh = false): void {
   const line = `${String(Math.round(now - start)).padStart(6)} ms  ${step}${detail ? `: ${detail}` : ''}`
   lines.push(line)
   if (lines.length > KEPT) lines.shift()
+  // Control's log keeps such lines from the console of a released page (consola, which leaves the browser's own as `__info`).
   // eslint-disable-next-line no-console
-  console.info(`[bluetooth] ${line}`)
+  const say = (console as unknown as { __info?: typeof console.info }).__info ?? console.info
+  say.call(console, `[bluetooth] ${line}`)
 }
 
 /** `work`, with its start, its end and how long it took. */
@@ -69,6 +71,9 @@ export function bluetoothMessage (what: string, text: string): void {
   const method = /"method"\s*:\s*"([\w.]+)"/.exec(text.slice(0, 400) + text.slice(-200))?.[1]
   bluetoothStep(`live connection, ${what}`, `${method ?? `answer ${/"id"\s*:\s*(\d+)/.exec(text.slice(0, 60) + text.slice(-60))?.[1] ?? ''}`}, ${text.length} bytes`)
 }
+
+// Read as the page loads: the address loses its question mark when the page moves on.
+if (typeof window !== 'undefined') enabled()
 
 /** For tests: as a new page. */
 export function resetBluetoothTrace (): void {
