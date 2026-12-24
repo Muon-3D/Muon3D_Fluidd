@@ -303,13 +303,19 @@ function atNewlyListed (id: string, tried: string[]): Send {
 
 function otherAddresses (target: StopTarget, id: string): string[] {
   const saved = ((store.getters['config/getInstances'] ?? []) as InstanceConfig[])
-    .filter(i => i.endpointId?.toLowerCase() === id.toLowerCase())
+    .filter(i => savedText(i.endpointId)?.toLowerCase() === id.toLowerCase() && !!savedText(i.apiUrl))
     .map(i => i.apiUrl)
   const known = knownAddresses(id).map(host => `http://${host.includes(':') ? `[${host}]` : host}`)
   const all = [...new Set([...saved, ...known, ...listedAddresses(id)])].filter(url => url && url !== target.apiUrl)
   // Its own address, held back above: only once it proves itself.
   if (target.moved && target.apiUrl) all.push(target.apiUrl)
   return all.filter(url => !isTransportApiUrl(url))
+}
+
+/** A saved value as text. A damaged entry is read before the first send, so nothing here may throw. */
+const savedText = (value: unknown) => typeof value === 'string' ? value : null
+function nameOf (entry: InstanceConfig): string | undefined {
+  try { return savedName(entry) } catch { return undefined }
 }
 
 /**
@@ -323,17 +329,17 @@ function connected (): { id: string | null, savedName?: string } {
   if (isWebTransportApiUrl(apiUrl)) {
     const live = localSession.instance?.apiUrl === apiUrl ? localSession.instance : null
     // With nothing else left to say which printer, the session Control still holds does.
-    return { id: live?.endpointId ?? heldLanId(), savedName: live ? savedName(live) : undefined }
+    return { id: live?.endpointId ?? heldLanId(), savedName: live ? nameOf(live) : undefined }
   }
   if (isManagedApiUrl(apiUrl)) return { id: printerTransportBinding.remote ? cloudState.activePrinterId : null }
-  const here = (store.state.config.instances as InstanceConfig[]).filter(i => i.apiUrl === apiUrl)
+  const here = (store.state.config.instances as InstanceConfig[]).filter(i => i?.apiUrl === apiUrl)
   // Two printers can be saved at one address (KAN-9809): the open one is marked, and with no mark it is not guessed.
   const open = here.length > 1 ? here.find(i => i.active) : here[0]
   const live = localSession.instance
-  if (live?.apiUrl !== apiUrl) return { id: open?.endpointId ?? null, savedName: open && savedName(open) }
+  if (live?.apiUrl !== apiUrl) return { id: savedText(open?.endpointId), savedName: open && nameOf(open) }
   // Opened by its address alone, it is whichever printer answered there and said who it is. Never the id of the entry saved at
   // that address: opening an address marks that entry active whichever printer it names.
-  return { id: live.endpointId ?? live.learnedId ?? null, savedName: savedName(live) }
+  return { id: savedText(live.endpointId) ?? live.learnedId ?? null, savedName: nameOf(live) }
 }
 
 /**
@@ -346,7 +352,7 @@ function deferredPrinter (): StopTarget | undefined {
   if (apiUrl && (!isTransportApiUrl(apiUrl) || connected().id)) return undefined
   const saved = deferred.printer
   const kept = !!saved?.endpointId && (store.state.config.instances as InstanceConfig[])
-    .some(i => !!i.endpointId && normalId(i.endpointId) === normalId(saved.endpointId!))
+    .some(i => !!savedText(i?.endpointId) && normalId(i.endpointId!) === savedText(saved.endpointId)?.toLowerCase())
   // The one asked for last comes before the one the page could not start on.
   const last = deferred.opening ?? (kept ? { id: saved!.endpointId!, name: saved!.name } : null)
   if (!last) return undefined
@@ -362,7 +368,7 @@ function refusedPrinter (): StopTarget | undefined {
   if (!refused || refused.apiUrl !== store.state.config.apiUrl) return undefined
   // The header's name, else the one it is saved under, as its card shows it.
   const shownName = stopName(store.getters['config/getDisplayName'] as string | undefined, router.currentRoute?.params?.printer)
-  const name = shownName !== NO_NAME ? shownName : stopName((store.state.config.instances as InstanceConfig[] | undefined)?.find(i => i.apiUrl === refused.apiUrl)?.name)
+  const name = shownName !== NO_NAME ? shownName : stopName((store.state.config.instances as InstanceConfig[] | undefined)?.find(i => i?.apiUrl === refused.apiUrl)?.name)
   // Only an id the refusal itself carries: one held over from another connection may be another printer's.
   const id = refused.printerId || refused.reportedId || null
   // With no id yet, it may still be learned while the press lasts (ConnectingScreen).
@@ -383,7 +389,7 @@ function pagePrinter (): StopTarget | null | undefined {
     return p ? { id: p.id, apiUrl: p.secureName ? `https://${p.secureName}` : '', name: stopName(p.name), store: store as unknown as StopTarget['store'] } : null
   }
   if (printer.kind !== 'cloud' && printer.kind !== 'local') return null
-  const id = printer.kind === 'cloud' ? printer.printerId : printer.instance.endpointId ?? null
+  const id = printer.kind === 'cloud' ? printer.printerId : savedText(printer.instance.endpointId)
   // With an id, a saved address is one to check first (otherAddresses). Without one, the address is all there is.
   return { id, apiUrl: id || printer.kind === 'cloud' ? '' : printer.instance.apiUrl, name: stopName(slug), store: store as unknown as StopTarget['store'] }
 }

@@ -282,7 +282,8 @@ function realName (entry: SavedEntry | undefined): string {
 
 /** The name as the header says it, from `slug` too. The product's own name is no printer's. */
 export function stopName (name: string | null | undefined, slug?: string): string {
-  const shown = shownPrinterName(name ?? '', slug)
+  // Saved data may be damaged, and a name is read before the first send: nothing here may throw.
+  const shown = shownPrinterName(typeof name === 'string' ? name : '', slug)
   return shown && shown !== Globals.PRODUCT_NAME ? shown : NO_NAME
 }
 

@@ -111,13 +111,15 @@ export function slugForCloudPrinter (printer: { id: string, name: string }): str
 
 /** A slug for any other printer: its name and a hash of its address. */
 export function slugForAddress (name: string, apiUrl: string): string {
-  let host = name
+  // A saved entry may be damaged, and this is read before a stop's first send.
+  const url = typeof apiUrl === 'string' ? apiUrl : ''
+  let host = typeof name === 'string' ? name : ''
   if (!slugify(host) || /^fluidd$/i.test(host)) {
     try {
-      host = new URL(apiUrl).hostname
+      host = new URL(url).hostname
     } catch {
-      host = apiUrl
+      host = url
     }
   }
-  return finish(host, hash4(apiUrl.replace(/\/+$/, '').toLowerCase()))
+  return finish(host, hash4(url.replace(/\/+$/, '').toLowerCase()))
 }

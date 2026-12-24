@@ -18,7 +18,8 @@ export const getters: GetterTree<ConfigState, RootState> = {
    * printer's hostname, then the product name.
    */
   getDisplayName: (state, getters, rootState): string => {
-    const name = (state.uiSettings.general.instanceName ?? '').trim()
+    const raw: unknown = state.uiSettings.general.instanceName
+    const name = (typeof raw === 'string' ? raw : '').trim()
     if (name && name !== Globals.APP_NAME) return name
 
     const hostname = rootState.printer.printer.info?.hostname as string | undefined
@@ -42,7 +43,7 @@ export const getters: GetterTree<ConfigState, RootState> = {
     ].sort((a, b) =>
       a.active
         ? -1
-        : (b.active ? 1 : a.name.localeCompare(b.name))
+        : (b.active ? 1 : String(a.name ?? '').localeCompare(String(b.name ?? '')))
     )
     return instances
   },

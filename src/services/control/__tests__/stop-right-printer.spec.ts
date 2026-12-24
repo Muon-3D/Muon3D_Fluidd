@@ -329,9 +329,21 @@ describe('an open socket that has itself named another printer', () => {
     askWhoTheSocketIs(HAZEL)
     await run(0)
     const outcome = press()
-    await run(100)
+    // At once: in the press itself.
     expect(overSocket()).toHaveBeenCalledOnce()
+    await run(100)
     expect(socket.close).not.toHaveBeenCalled()
+    await expect(outcome).resolves.toBe('stopped')
+  })
+
+  it('with no id, a damaged entry at the address itself costs no stop over the socket', async () => {
+    onLocal(null, HAZEL, 'oak')
+    w.config.instances = [{ ...saved(null, HAZEL, true), name: 42, mdnsHost: 7 }, saved('oak', OAK)]
+    askWhoTheSocketIs(HAZEL)
+    await run(0)
+    const outcome = press()
+    expect(overSocket()).toHaveBeenCalledOnce()
+    await run(100)
     await expect(outcome).resolves.toBe('stopped')
   })
 
