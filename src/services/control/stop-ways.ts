@@ -31,7 +31,7 @@ import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/serv
 import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { savedName } from '@/services/muon-cloud/directory'
 import { isActiveSlug, isForeignSlug, resolveSlug, unsavedFor } from '@/services/printer-pages'
-import { stopName, type StopAnswer, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
+import { NO_NAME, stopName, type StopAnswer, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
 
 const STOP_PATH = '/printer/emergency_stop'
 /** How long a printer at an address may take to say who it is: less than the 2 s in which a press must be answered. */
@@ -358,7 +358,9 @@ function deferredPrinter (): StopTarget | undefined {
 function refusedPrinter (): StopTarget | undefined {
   const refused = localSession.refused
   if (!refused || refused.apiUrl !== store.state.config.apiUrl) return undefined
-  const name = stopName(store.getters['config/getDisplayName'] as string | undefined, router.currentRoute?.params?.printer)
+  // The header's name, else the one it is saved under, as its card shows it.
+  const shownName = stopName(store.getters['config/getDisplayName'] as string | undefined, router.currentRoute?.params?.printer)
+  const name = shownName !== NO_NAME ? shownName : stopName((store.state.config.instances as InstanceConfig[] | undefined)?.find(i => i.apiUrl === refused.apiUrl)?.name)
   // Only an id the refusal itself carries: one held over from another connection may be another printer's.
   const id = refused.printerId || refused.reportedId || null
   // With no id yet, it may still be learned while the press lasts (ConnectingScreen).
