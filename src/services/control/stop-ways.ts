@@ -235,6 +235,9 @@ function overBackgroundBluetooth (id: string): Send {
 /**
  * An address it is known by that Control does not have open. Only a printer that says it is this one is stopped there, never
  * one that says nothing. Not tried where the browser would block it or ask the person first.
+ * On purpose, with a known id: no stop goes to such an address before it has said who is there, and none once another way
+ * has confirmed exactly this printer, because an address that has not said may be another printer's. "The first stop
+ * always goes out" is about the open connection and an entry without an id, not about this way.
  */
 function atOtherAddress (id: string, apiUrl: string, own = false): Send {
   return async (signal, report) => {
