@@ -17,12 +17,14 @@ vi.mock('@/services/muon-ble/link', () => link)
 vi.mock('@/services/muon-ble/retry', () => ({ retryBluetooth: vi.fn() }))
 const pairing = vi.hoisted(() => ({ startPairing: vi.fn(async () => {}) }))
 vi.mock('@/services/muon-ble/pairing', () => pairing)
-const cloud = vi.hoisted(() => ({ cloudState: { printers: [] as Array<{ id: string }> }, dropCloudConnection: vi.fn(), rememberBluetoothOnly: vi.fn() }))
+const cloud = vi.hoisted(() => ({ cloudState: { printers: [] as Array<{ id: string }>, activePrinterId: null as string | null }, dropCloudConnection: vi.fn(), rememberBluetoothOnly: vi.fn() }))
 vi.mock('../state', () => cloud)
-const activate = vi.hoisted(() => ({ activateCloudPrinter: vi.fn(), activationState: { error: null as string | null, pairing: null as string | null } }))
+const activate = vi.hoisted(() => ({ activateCloudPrinter: vi.fn(), activationState: { error: null as string | null, pairing: null as string | null, switching: null as string | null } }))
 vi.mock('../activate', () => activate)
 const work = vi.hoisted(() => ({ switchBusy: vi.fn(() => false) }))
 vi.mock('../switch-busy', () => work)
+const stop = vi.hoisted(() => ({ stopState: { phase: 'idle', trying: false } }))
+vi.mock('@/services/control/emergency-stop', () => stop)
 vi.mock('@/store', () => ({ default: { state: { config: { apiUrl: '' }, socket: { open: false } } } }))
 
 const { bluetoothWay, connectByBluetooth, mayBeKnown } = await import('../bluetooth-way')
@@ -39,6 +41,8 @@ beforeEach(() => {
   Object.assign(activate.activationState, { error: null, pairing: null })
   nearby.nearbyState.error = null
   work.switchBusy.mockReset().mockReturnValue(false)
+  Object.assign(stop.stopState, { phase: 'idle', trying: false })
+  cloud.cloudState.activePrinterId = null
   chooseRouteMode(ID, 'auto')
 })
 afterEach(() => { vi.clearAllMocks() })
@@ -147,6 +151,55 @@ describe('KAN-13413: one press on Connect over Bluetooth', () => {
       } finally {
         vi.useRealTimers()
       }
+    })
+
+    describe('an emergency stop is on its way, perhaps over this very link', () => {
+      beforeEach(() => { vi.useFakeTimers() })
+      afterEach(() => { vi.useRealTimers() })
+
+      const stopping = (phase: string, trying: boolean) => Object.assign(stop.stopState, { phase, trying })
+
+      it('the page was left: the link stays until the stop has ended', async () => {
+        let here = true
+        answered(() => { here = false; stopping('sending', false) })
+        expect(await connectByBluetooth(WELLIE, () => here)).toBe('stale')
+        await vi.advanceTimersByTimeAsync(2_000)
+        stopping('failed', true)
+        await vi.advanceTimersByTimeAsync(3_000)
+        expect(link.stopUsingBluetoothFor).not.toHaveBeenCalled()
+        stopping('failed', false)
+        await vi.advanceTimersByTimeAsync(500)
+        expect(link.stopUsingBluetoothFor).toHaveBeenCalledTimes(1)
+      })
+
+      it('it did not open: that is said at once, and the link stays until the stop has ended', async () => {
+        activate.activateCloudPrinter.mockImplementation(async () => { stopping('sending', false); throw new Error('Not opened') })
+        expect(await connectByBluetooth(WELLIE)).toBe('failed')
+        expect(bluetoothWay.said).toBe('Not opened')
+        await vi.advanceTimersByTimeAsync(3_000)
+        expect(link.stopUsingBluetoothFor).not.toHaveBeenCalled()
+        stopping('stopped', false)
+        await vi.advanceTimersByTimeAsync(500)
+        expect(link.stopUsingBluetoothFor).toHaveBeenCalledTimes(1)
+      })
+
+      it('pressed again meanwhile, and opened: the earlier press lets go of nothing', async () => {
+        activate.activateCloudPrinter.mockImplementationOnce(async () => { stopping('sending', false); throw new Error('Not opened') })
+        expect(await connectByBluetooth(WELLIE)).toBe('failed')
+        expect(await connectByBluetooth(WELLIE)).toBe('opened')
+        stopping('stopped', false)
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(link.stopUsingBluetoothFor).not.toHaveBeenCalled()
+      })
+
+      it('the same printer is the open one by then: its link stays', async () => {
+        activate.activateCloudPrinter.mockImplementationOnce(async () => { stopping('sending', false); throw new Error('Not opened') })
+        expect(await connectByBluetooth(WELLIE)).toBe('failed')
+        cloud.cloudState.activePrinterId = ID
+        stopping('stopped', false)
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(link.stopUsingBluetoothFor).not.toHaveBeenCalled()
+      })
     })
 
     it('what is on its way does not end: it says so, and the open printer stays', async () => {
