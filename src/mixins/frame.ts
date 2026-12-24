@@ -5,6 +5,8 @@ import { keepCamera, lastCamera } from '@/services/camera/tab'
 import { slicerPresence } from '@/services/slicer-bridge/slicerUrl'
 import { activeSlug, isForeignSlug } from '@/services/printer-pages'
 import { pageOfRoute, scopedPath } from '@/router/printerPagePaths'
+import { designLink, designTabEnabled } from '@/services/suite/design-link'
+import { shownPrinterName } from '@/util/printer-name'
 import {
   sectionOf,
   sectionPath,
@@ -55,6 +57,17 @@ export default class FrameMixin extends Mixins(StateMixin) {
   get printerFrame (): boolean {
     if (!this.$route.params.printer) return false
     return this.$route.meta?.frame === 'printer' || this.$route.meta?.printerIndependent !== true
+  }
+
+  /** Muon3D Design for this printer (KAN-13416), or null: switched off, or a printer of another make. */
+  get designTo (): string | null {
+    if (!designTabEnabled() || isForeignSlug(this.$route.params.printer)) return null
+    const getters = this.$store.getters
+    return designLink({
+      name: shownPrinterName(getters['config/getDisplayName'] ?? ''),
+      bed: getters['printer/getBedSize'],
+      nozzle: getters['printer/getActiveExtruder']?.config?.nozzle_diameter
+    })
   }
 
   /** The page without its printer: /boxwood-367a/history is /history. */
