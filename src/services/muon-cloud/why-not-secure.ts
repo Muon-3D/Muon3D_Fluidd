@@ -17,6 +17,11 @@ export type WhyNotSecure =
   | 'no-service'
   /** The service was asked, and does not see the printer on this network. */
   | 'not-here'
+  /**
+   * The service sees it behind the same internet connection, and it answers from this computer neither by its name nor at
+   * any of its addresses: behind another router or a hotspot, or on a network that keeps devices apart.
+   */
+  | 'elsewhere'
   | 'no-certificate'
   /** The service lists no way without the name for it, and its name does not answer here. */
   | 'old-software'
@@ -39,7 +44,11 @@ export function whyNotSecure (id: string | null | undefined): WhyNotSecure {
     // Emptied and not read again yet: the network has just changed.
     return discoveryState.cloudAt ? 'not-here' : 'pending'
   }
-  const { name, lan } = triesOf(want)
+  const { name, lan, here } = triesOf(want)
+  // KAN-13413: a printer on a hotspot in the same office was "on this network" and "its Wi-Fi may be weak", for 26 s. The
+  // service knows only that both leave through one internet connection. Known as soon as its addresses have been silent for
+  // their whole time: its name, which can take three times as long, is not waited for.
+  if (here === 'no' && lan !== 'up' && name !== 'reached' && name !== 'answered') return 'elsewhere'
   if (name === 'asking' || lan === 'asking') return 'pending'
   if (row.wt) {
     if (typeof window === 'undefined' || !('WebTransport' in window)) return 'old-browser'
@@ -85,6 +94,11 @@ export function whyWords (id: string | null | undefined, name: string): WhyWords
       because: `Muon3D doesn't see ${name} on the same network as this device, so it can't confirm that this is really ${name}`,
       fix: `Join the printer's network, with any VPN turned off, then try again${orLink}.`
     }
+    // "Probably": a network can also keep its own devices apart, and a browser is told no reason.
+    case 'elsewhere': return {
+      because: 'it is probably on another network than this device, such as a hotspot or a guest Wi-Fi',
+      fix: `Connect this device to the same network as ${name}, or use Bluetooth near the printer${orLink}.`
+    }
     // Why it holds none is not known here: it may never have had one, or it could not be renewed.
     case 'no-certificate': return {
       because: 'it has no certificate for a secure connection',
@@ -119,8 +133,14 @@ export function whyWords (id: string | null | undefined, name: string): WhyWords
   }
 }
 
+/** What is known of a printer the service lists here and this device can't reach (KAN-13413). */
+export const elsewhereLine = (name: string): string =>
+  `${name} can't be reached from here. It uses the same internet connection as this device, but it's probably on another network, such as a hotspot or a guest Wi-Fi.`
+
 /** The sentence. "Can be opened" only once the printer has answered at its address. */
 export function insecureLine (id: string | null | undefined, name: string, reached = true): string {
+  // Not first of all a question of security: it can't be reached at all.
+  if (whyNotSecure(id) === 'elsewhere') return elsewhereLine(name)
   const { because } = whyWords(id, name)
   return reached
     ? `${name} can be opened, but the connection won't be secure, because ${because}.`

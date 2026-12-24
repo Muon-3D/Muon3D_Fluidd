@@ -100,6 +100,8 @@ export interface DirectoryEntry {
    * state of that permission. A printer nobody asked is not one that did not answer.
    */
   unasked?: PermissionState | 'unknown';
+  /** The service sees it behind the same internet connection, and it can't be reached from this browser (KAN-13413). */
+  elsewhere?: boolean;
   /** Discovery only: the row the welcome page would show, with its action. */
   row?: SearchRow;
   foreign?: { record: ForeignPrinterRecord, status: ForeignStatus | null };
@@ -146,6 +148,8 @@ export interface DirectorySources {
   foreign?: Array<{ record: ForeignPrinterRecord, status: ForeignStatus | null }>;
   /** The https page's local network access (`discoveryState.lanAccess`). Null or omitted: not looked at, or not needed. */
   lanAccess?: PermissionState | 'unknown' | null;
+  /** Whether this page has asked for the printer everywhere it is listed here, in vain (why-not-secure.ts). */
+  elsewhere?: (printerId: string) => boolean;
 }
 
 export interface Directory {
@@ -560,6 +564,12 @@ export function printerDirectory (input: DirectorySources): Directory {
       e.health = 'available'
       e.detail = e.lan || besideBrowser(id) ? 'On this network' : 'Available over the cloud'
     }
+  }
+  // KAN-13413: a printer on a hotspot in the same office stood here as "found on this network" and "Ready". Once this page
+  // has asked for it everywhere the service knows it to be, and nothing answered, it isn't called that any more.
+  for (const e of [...cloud, ...local, ...found]) {
+    const id = e.cloud?.id ?? e.endpointId
+    if (id && !e.active && !e.lan && !e.cloud?.online && e.route !== 'bluetooth' && src.elsewhere?.(id)) e.elsewhere = true
   }
 
   const foreign = foreignEntries(src.foreign ?? [])

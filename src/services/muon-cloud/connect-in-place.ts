@@ -20,6 +20,7 @@ import { isManagedApiUrl, isWebTransportApiUrl } from './origin'
 import { lanUntried, wtTargetById, type WtTarget } from './wt-route'
 import { forgetPlain, hostName, plainKey, resumePlain } from './plain-choice'
 import { noteNameTry } from './secure-tries'
+import { whyNotSecure } from './why-not-secure'
 import { switchBusy } from './switch-busy'
 import { dialForOpen, openOverWebTransport } from './wt-open'
 import { localSession } from './local-session'
@@ -120,7 +121,7 @@ export function localFailure (printerId: string | null | undefined, why: string,
   const want = printerId?.toLowerCase()
   const beside = want ? discoveryState.cloud.find(c => c.printerId.toLowerCase() === want) : undefined
   // Only a failure that came at once can be the name: after a timeout the router is never blamed (KAN-9748).
-  if (beside) return !probed ? 'other' : why === 'late' ? 'weak' : 'rebinding'
+  if (beside) return !probed ? 'other' : whyNotSecure(printerId) === 'elsewhere' ? 'elsewhere' : why === 'late' ? 'weak' : 'rebinding'
   return discoveryState.cloudChecked ? 'elsewhere' : 'other'
 }
 

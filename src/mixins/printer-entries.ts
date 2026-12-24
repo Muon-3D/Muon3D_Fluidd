@@ -54,7 +54,7 @@ import { besideAddrs, connectInPlace, localFailure, noWayHere, ownPageUrl, probe
 import { chooseRelay, clearRelayChoice, mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { wtTargetById } from '@/services/muon-cloud/wt-route'
 import { allowPlain, plainKey } from '@/services/muon-cloud/plain-choice'
-import { insecureDetail, insecureLine } from '@/services/muon-cloud/why-not-secure'
+import { insecureDetail, insecureLine, whyNotSecure } from '@/services/muon-cloud/why-not-secure'
 import { connectByAddress, directFailure, LNA_PREPROMPT, type DirectResult } from '@/services/muon-cloud/direct-address'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
 import { stopAsking } from '@/services/muon-cloud/secure-head-start'
@@ -406,6 +406,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   }
 
   get activationError () {
+    // The way on is on the printer's own page, not on a list of them (KAN-13413).
+    if (activationState.choose) return null
     // Said once: with its buttons, where it has some.
     return this.routeProblem?.access || this.routeProblem?.line === activationState.error ? null : activationState.error
   }
@@ -494,6 +496,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       now: nearbyState.now,
       activeCloudId: cloudState.activePrinterId,
       viaBluetooth: bluetoothCarrying,
+      elsewhere: id => whyNotSecure(id) === 'elsewhere',
       local: this.localLive,
       searching: discoveryState.scanning || !discoveryState.finishedAt,
       lanAccess: discoveryState.lanAccess
