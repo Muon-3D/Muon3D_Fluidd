@@ -390,6 +390,80 @@ describe('an open socket that has itself named another printer', () => {
   })
 })
 
+describe('with no id, only what this press hears counts', () => {
+  let n = 0
+  const overSocket = () => vi.mocked(SocketActions.printerEmergencyStop)
+  const identity = () => vi.mocked(SocketActions.serverMuonIdentity)
+
+  /** On an entry with no id, whose address an earlier connection said was Hazel. Oak is saved elsewhere. */
+  const seenEarlier = async () => {
+    const at = `http://remembered-${n++}.local`
+    onLocal(null, at, 'hazel')
+    w.config.instances.push(saved('oak', OAK))
+    askWhoTheSocketIs(at)
+    await run(0)
+    // Another connection to it since, which cannot say who it is.
+    socket.connection = { readyState: 1 }
+    w.mute = true
+    return at
+  }
+  const phasesFor = async (ms: number) => {
+    const phases = new Set<string>()
+    for (let i = 0; i < ms / 50; i++) { await run(50); phases.add(stopState.phase) }
+    return phases
+  }
+
+  it('an address never gives "Stopped", though it is the printer seen there before', async () => {
+    const at = await seenEarlier()
+    socket.connection = null
+    w.socketOf = null
+    w.at[at] = 'hazel'
+    press()
+    const phases = await phasesFor(CANCEL_AFTER_MS)
+    expect(w.stops).toContain('hazel')
+    expect(phases).not.toContain('stopped')
+  })
+
+  it('the connection open at the press proves by its answer, though it cannot say who it is', async () => {
+    await seenEarlier()
+    press()
+    await run(100)
+    expect(stopState.phase).toBe('stopped')
+  })
+
+  it('a question still open on it is waited for: another saved printer is never "Stopped"', async () => {
+    const at = await seenEarlier()
+    identity().mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve({ endpoint_id: 'oak', name: 'oak' }), 500)))
+    askWhoTheSocketIs(at)
+    press()
+    expect(overSocket()).toHaveBeenCalledOnce()
+    const phases = await phasesFor(CANCEL_AFTER_MS)
+    expect(phases).not.toContain('stopped')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', socketOther: true })
+  })
+
+  it('a refused identity question counts as silence', async () => {
+    const at = await seenEarlier()
+    identity().mockImplementationOnce(() => new Promise((resolve, reject) => setTimeout(() => reject(Object.assign(new Error('refused'), { code: 401 })), 500)))
+    askWhoTheSocketIs(at)
+    press()
+    await run(1000)
+    expect(stopState.phase).toBe('stopped')
+  })
+
+  it('a name of another saved printer that comes after "Stopped" puts the notice right at once', async () => {
+    const at = await seenEarlier()
+    press()
+    await run(100)
+    expect(stopState.phase).toBe('stopped')
+    w.mute = false
+    w.socketOf = 'oak'
+    askWhoTheSocketIs(at)
+    await run(0)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', socketOther: true })
+  })
+})
+
 describe('a connection a press has left', () => {
   const overSocket = () => vi.mocked(SocketActions.printerEmergencyStop)
   /** The socket had named Oak; nothing else answers at Hazel's address. */

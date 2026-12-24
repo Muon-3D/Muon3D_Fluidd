@@ -164,13 +164,16 @@ describe('over the living socket', () => {
     await expect(press()).resolves.toBe('stopped')
   })
 
-  it('with no id of its own, a cut socket is stopped at the address that says what the socket said', async () => {
+  it('with no id of its own, a cut socket is never "Stopped" by what an earlier one said at the address', async () => {
     id = null
     await connect('hazel')
     noSocket()
     whoIsAt.mockResolvedValue({ who: 'this' })
-    await expect(press()).resolves.toBe('stopped')
+    press()
+    await run(100)
+    expect(atAddress).toHaveBeenCalled()
     expect(whoIsAt).toHaveBeenCalledWith(at, 'hazel')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
   })
 
   it('stopped on a page with no id of its own, as the page a printer serves itself', async () => {
@@ -389,7 +392,7 @@ describe('a page with no id, and another printer at its address', () => {
 })
 
 describe('Try again on the connection is not another printer', () => {
-  it.each([['a waiting socket', true], ['a socket that has stopped trying', false]])('with no id, known once, %s tried again, and it cannot say who it is: not confirmed', async (_, retryPending) => {
+  it.each([['a waiting socket', true], ['a socket that has stopped trying', false]])('with no id, known once, %s tried again, open at the press and unable to say who it is: stopped', async (_, retryPending) => {
     const { default: Reconnect } = await import('@/mixins/reconnect')
     const methods = (Reconnect as unknown as { options: { methods: Record<string, (this: unknown) => Promise<void>> } }).options.methods
     id = null
@@ -409,7 +412,8 @@ describe('Try again on the connection is not another printer', () => {
     await connect()
     press()
     await run(100)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+    // Open at the press, so its answer is the proof, though it cannot say who it is.
+    expect(stopState.phase).toBe('stopped')
   })
 })
 
