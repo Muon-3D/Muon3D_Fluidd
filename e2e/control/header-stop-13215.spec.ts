@@ -89,9 +89,15 @@ test('Tab reaches it, and Enter or Space stops once', async ({ page, open, isMob
   await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(2)
 })
 
-test('All printers has none in the bar', async ({ page, open }) => {
-  await printerPage(page, open, '/')
+// All printers itself: the `open` fixture would give a printer's own page, which has its stop in the bar.
+test('All printers has none in the bar', async ({ page }) => {
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await page.goto('/')
+  await ready(page)
   await expect(page.locator('.app-header')).toBeVisible()
+  // All printers, with its list: not a printer's own page.
+  await expect(page.getByTestId('page-title')).toBeVisible()
+  await expect(page.locator('[data-tid^="printer-tile-"]').first()).toBeVisible()
   await expect(page.locator('[data-tid="header-stop"]')).toHaveCount(0)
 })
 

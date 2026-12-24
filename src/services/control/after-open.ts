@@ -4,8 +4,9 @@
  * socket's own word does (emergency-stop.ts).
  */
 import Vue from 'vue'
-import { noteSeen } from './connection-proof'
+import { noteAnotherThere, noteSeen } from './connection-proof'
 import { signInFor } from './sign-in'
+import { knownPrinter } from './stop-ways'
 import { noteDifferentPrinter } from '@/services/muon-cloud/activate'
 import { stillTheSamePrinter } from '@/services/muon-cloud/direct-address'
 import { verifyLocalIdentity, type IdentityVerdict } from '@/services/muon-cloud/identity-check'
@@ -21,9 +22,12 @@ const ASK_MS = 4000
 export const SIGN_IN_LOOK_MS = 500
 export const SIGN_IN_WAIT_MS = 30_000
 
-async function ask (open: OpenPrinter, id: string): Promise<IdentityVerdict> {
+/** Whether an id is that of a printer this browser or the account has. */
+type Knows = (id: string) => boolean
+
+async function ask (open: OpenPrinter, id: string, knows: Knows = () => true): Promise<IdentityVerdict> {
   const found = await verifyLocalIdentity(open.apiUrl, [id], ASK_MS, signInFor(open.apiUrl))
-  if (found.verdict === 'mismatch') {
+  if (found.verdict === 'mismatch' && knows(found.foundId)) {
     noteDifferentPrinter(open.name || 'the printer', id.toLowerCase(), new URL(open.apiUrl).hostname, found.foundId, found.foundName)
   }
   return found
@@ -31,9 +35,10 @@ async function ask (open: OpenPrinter, id: string): Promise<IdentityVerdict> {
 
 /**
  * After each open. `same` notes that printer at the address. `different`, which ends the connection, only when
- * another printer names itself: no answer and a refusal say nothing about who is there.
+ * another printer that is known here names itself: no answer and a refusal say nothing about who is there. An id nobody
+ * here knows may be the same printer installed afresh: its page stays, and only what a stop says of it takes note.
  */
-export async function askAfterOpen (socketUrl: string, connection: object, open: OpenPrinter | null | undefined): Promise<Who> {
+export async function askAfterOpen (socketUrl: string, connection: object, open: OpenPrinter | null | undefined, knows: Knows = knownPrinter): Promise<Who> {
   const id = open?.endpointId || open?.learnedId
   // With no id there is nothing to compare, and a managed route's address is no printer's.
   if (!open || !id || !/^wss?:/i.test(socketUrl) || isTransportApiUrl(open.apiUrl)) return 'silent'
@@ -42,12 +47,16 @@ export async function askAfterOpen (socketUrl: string, connection: object, open:
     const signIn = JSON.stringify(signInFor(open.apiUrl) ?? null)
     if (signIn !== asked) {
       asked = signIn
-      const found = await ask(open, id)
+      const found = await ask(open, id, knows)
       if (found.verdict === 'match') {
         noteSeen(id, open.apiUrl)
         return 'same'
       }
-      if (found.verdict === 'mismatch') return 'different'
+      if (found.verdict === 'mismatch') {
+        if (knows(found.foundId)) return 'different'
+        noteAnotherThere(open.apiUrl)
+        break
+      }
       if (found.verdict === 'unknown' && found.cannot) break
     }
     await new Promise(resolve => setTimeout(resolve, SIGN_IN_LOOK_MS))

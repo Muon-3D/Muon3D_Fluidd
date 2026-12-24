@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import { test, expect, ready, PRINTER } from '../fixtures'
 import { routeCounts, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { usePrinter, PRESETS } from './printer'
+import { answerStartCheck } from '../start-check'
 
 let printer: Awaited<ReturnType<typeof usePrinter>>
 
@@ -54,6 +55,7 @@ test('52 MiB over the cloud shows intermediate byte progress and publishes the f
 })
 
 test('upload then Print starts the exact uploaded file', async ({ page }) => {
+  await answerStartCheck(page)
   await page.getByTestId('jobs-upload-input').setInputFiles({ name: 'print-upload.gcode', mimeType: 'text/x-gcode', buffer: Buffer.from('G28\n') })
   await page.getByTestId('job-ready-print').click()
   await page.getByTestId('preprint-all').click()

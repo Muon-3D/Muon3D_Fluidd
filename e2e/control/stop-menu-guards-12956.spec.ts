@@ -6,6 +6,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { test, expect, ready } from '../fixtures'
+import { intoView } from './cards-still'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
 
@@ -30,11 +31,10 @@ const entry = (page: Page) => page.locator('.menuable__content__active:visible')
 const notice = (page: Page) => page.getByTestId('stop-notice')
 
 /** Opens the menu. No wait after: a press is taken at once. */
+/** One press opens it, and it stays open. */
 async function openMenu (page: Page, name: string) {
-  await expect(async () => {
-    if (!await entry(page).isVisible()) await dots(page, name).click({ timeout: 2000 })
-    await expect(entry(page)).toBeVisible({ timeout: 2000 })
-  }).toPass()
+  await dots(page, name).click()
+  await expect(entry(page)).toBeVisible()
 }
 
 /** Stands still: the menu's opening animation is over, so a point measured in it is still that entry. */
@@ -91,7 +91,7 @@ for (const view of ['cards', 'list']) {
       await page.setViewportSize({ width: page.viewportSize()!.width, height: 900 })
       await visit(page, view)
       const button = dots(page, name)
-      await expect(async () => { await button.scrollIntoViewIfNeeded({ timeout: 2000 }) }).toPass()
+      await intoView(button)
       // The window ends just under the button: there is no room below for the menu.
       const box = (await button.boundingBox())!
       await page.setViewportSize({ width: page.viewportSize()!.width, height: Math.ceil(box.y + box.height + 6) })
@@ -162,7 +162,7 @@ for (const width of [316, 320, 390]) {
       await page.setViewportSize({ width, height: 700 })
       await visit(page, view)
       const button = dots(page, 'Alder M1')
-      await expect(async () => { await button.scrollIntoViewIfNeeded({ timeout: 2000 }) }).toPass()
+      await intoView(button)
       const box = (await button.boundingBox())!
       // No room below: the case in which the menu came up under the finger.
       await page.setViewportSize({ width, height: Math.ceil(box.y + box.height + 6) })
@@ -208,7 +208,7 @@ test('narrow lists keep every name and every three dots on screen, also after a 
     for (const name of ['Alder M1', 'Birch M1', 'Gone M1', 'Boxwood']) {
       const lists = page.getByTestId('home-list').or(page.getByTestId('offline-list'))
       const label = lists.getByText(name, { exact: true })
-      await label.scrollIntoViewIfNeeded()
+      await intoView(label)
       await expect(label, `${name} at ${width}`).toBeInViewport({ ratio: 1 })
       expect(await label.evaluate(el => el.getBoundingClientRect().width), `${name} at ${width}`).toBeGreaterThan(55)
       await expect(dots(page, name), `${name} at ${width}`).toBeInViewport({ ratio: 1 })

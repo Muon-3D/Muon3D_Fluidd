@@ -247,6 +247,7 @@
       v-if="!account && !printerUser"
       v-model="menu"
       :z-index="stopNameOf ? 10001 : undefined"
+      :transition="stopNameOf ? 'fade-transition' : 'v-menu-transition'"
       bottom
       left
       offset-y
@@ -259,6 +260,7 @@
     >
       <template #activator="{ on, attrs }">
         <button
+          v-stop-on-landing.opener="!!stopNameOf"
           type="button"
           class="muon-account__more"
           :class="{ 'app-header__stop': !!stopNameOf }"
@@ -268,7 +270,7 @@
           v-bind="attrs"
           v-on="on"
           @mousedown.prevent
-          @click="focusStop($event)"
+          @click="opener($event)"
         >
           <frame-icon name="more" />
         </button>
@@ -283,12 +285,14 @@
         <button
           v-if="stopNameOf"
           ref="stop"
+          v-stop-on-landing
+          v-stop-press="aim"
           type="button"
           class="acct-menu__item acct-menu__stop"
           role="menuitem"
           data-tid="estop"
           @keydown.enter="$event.repeat && $event.preventDefault()"
-          @click="menu = false; $emit('stop')"
+          @mousedown.prevent
         >
           <frame-icon
             name="estop"
@@ -320,7 +324,10 @@
 </template>
 
 <script lang="ts">
-import { BESIDE_DOTS_PX } from '@/services/control/card-stop'
+import { stopOnLanding } from '@/directives/stop-on-landing'
+import stopPress, { type Shot } from '@/directives/stop-press'
+import { BESIDE_DOTS_PX, openingPress } from '@/services/control/card-stop'
+import { dropSecondPress } from '@/services/control/second-press'
 import { openSharingCentre } from '@/services/share/share-intent'
 import { accountState, loadApprovals } from '@/services/account/state'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
@@ -356,20 +363,43 @@ export function signedOut (store: { getters: Record<string, any> }): boolean {
 }
 
 /** Cloud account actions and the separate Moonraker login on a printer's own page. */
-@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace } })
+@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace }, directives: { stopOnLanding, stopPress } })
 export default class CloudAccountMenu extends Vue {
   /** Set on a printer's pages: the signed-out menu starts with that printer's emergency stop. */
   @Prop({ type: Function, default: null }) readonly stopNameOf!: (() => string) | null
+
+  /** Beside `stopNameOf`: the send for the printer of this moment, taken as the entry is pressed (stop-press.ts). */
+  @Prop({ type: Function, default: null }) readonly aimStop!: (() => Shot) | null
+
+  /** The menu closes only as the stop goes. */
+  aim () {
+    const send = this.aimStop!()
+    return Object.assign(() => {
+      const sent = send()
+      this.menu = false
+      return sent
+    }, { printer: send.printer })
+  }
 
   get stopWords (): string {
     const name = this.menu && this.$route?.fullPath !== undefined ? this.stopNameOf?.() : ''
     return name ? `Emergency stop, ${name}` : 'Emergency stop'
   }
 
-  /** Opened by a key, the menu puts the keyboard on the stop, its first entry: it is drawn outside the bar. */
-  focusStop (event: MouseEvent) {
-    if (event.detail || !this.stopNameOf) return
-    setTimeout(() => (this.$refs.stop as HTMLElement | undefined)?.focus(), 50)
+  /**
+   * As the menu with the stop opens. By a press: the second click of a double click leaves it open, as on a card. By a
+   * key: the keyboard goes into it, as it is drawn outside the bar, to the first entry below the stop, so that a second
+   * Enter sends nothing unmeant.
+   */
+  opener (event: MouseEvent) {
+    if (!this.stopNameOf || this.menu) return
+    dropSecondPress(openingPress(event), (event.currentTarget as HTMLElement).getBoundingClientRect(), () => this.menu)
+    if (event.detail) return
+    setTimeout(() => {
+      const stop = this.$refs.stop as HTMLElement | undefined
+      const entries = Array.from(stop?.parentElement?.querySelectorAll<HTMLElement>('button, a[href]') ?? [])
+      ;(entries.find(el => el !== stop && el.getClientRects().length) ?? stop)?.focus()
+    }, 50)
   }
 
   readonly BESIDE = BESIDE_DOTS_PX

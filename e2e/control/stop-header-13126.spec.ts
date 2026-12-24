@@ -55,10 +55,12 @@ test('with no printer open the account menu has no stop', async ({ page, isMobil
 test('the menu opens above a panel that was open, and above a dialog that comes after it', async ({ page, open }) => {
   const printer = await printerPage(page, open, '/wifi')
   await page.goto('/wifi?share=1')
+  await ready(page)
   await expect(page.locator('.sshare, .sacct').first()).toBeVisible()
   await pressStop(page)
   await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
   await page.goto('/wifi')
+  await ready(page)
   await page.evaluate(() => { (document.querySelector('.v-application') as any).__vue__.$confirm('Sure?', { title: 'A question', persistent: true }) })
   await expect(page.locator('.v-dialog--active')).toBeVisible()
   await headerStop(page).click()
@@ -108,6 +110,8 @@ test('without access, the one stop is the top bar\'s', async ({ page }) => {
 test('without access and with no id yet, the stop still goes, said to be not confirmed', async ({ page }) => {
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   printer.state.offline = true
+  // It cannot say who it is, at the address either: with an identity there, the screen learns its id and it is proven.
+  await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({ status: 404, json: {}, headers: CORS }))
   let stops = 0
   await page.route(`http://localhost:${MOCK_PORT}/muon/session`, route => route.fulfill({ json: { nearby_estop: true }, headers: CORS }))
   await page.route(`http://localhost:${MOCK_PORT}/printer/emergency_stop`, route => {
@@ -128,6 +132,6 @@ test('without access and with no id yet, the stop still goes, said to be not con
   await expect(stopButtons(page)).toHaveCount(1)
   await pressStop(page)
   await expect.poll(() => stops).toBeGreaterThan(0)
-  await expect(page.getByTestId('stop-notice')).toContainText('Sent to localhost:')
+  await expect(page.getByTestId('stop-notice')).toContainText('NOT confirmed: sent to localhost:')
   await expect(page.getByTestId('stop-notice')).toContainText(/not confirmed/i)
 })

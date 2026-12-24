@@ -61,7 +61,13 @@ const printActions: Record<HomeCardMenuContext['state'], HomeCardMenuAction> = {
 }
 
 export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
-  const rows: HomeCardMenuRow[] = [{ id: 'open', icon: 'open', label: 'open', hint: '↵' }]
+  // First and apart, for every printer whoever asks, in every state: the printer decides (KAN-12956). First, so that
+  // nothing that changes below it moves it while the menu is open (KAN-13215).
+  const rows: HomeCardMenuRow[] = [
+    { id: 'estop', icon: 'estop', label: 'emergency_stop', danger: true },
+    { id: 'separator' },
+    { id: 'open', icon: 'open', label: 'open', hint: '↵' }
+  ]
 
   if (ctx.kind === 'found') {
     if (ctx.canSave) rows.push({ id: 'save', icon: 'download', label: 'save' })
@@ -116,7 +122,5 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
       note: 'owner_only'
     })
   }
-  // Last and apart, for every printer whoever asks, in every state: the printer decides (KAN-12956).
-  rows.push({ id: 'separator' }, { id: 'estop', icon: 'estop', label: 'emergency_stop', danger: true })
   return rows
 }

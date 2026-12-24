@@ -60,7 +60,7 @@ test('the page\'s own address is dead: the stop reaches the printer at the one l
 test('another printer at the listed address is never sent the stop', async ({ page, open }) => {
   const sent = await moved(page, open, 'e5'.repeat(32))
   await pressStop(page)
-  await expect(notice(page)).toContainText('is not confirmed', { timeout: 5000 })
+  await expect(notice(page)).toContainText("Boxwood's stop is not confirmed.", { timeout: 10_000 })
   await expect(notice(page)).toContainText('will not be sent later', { timeout: 10_000 })
   expect(sent).toEqual([])
 })
@@ -108,7 +108,7 @@ test.describe('the last printer\'s open breaks off halfway', () => {
       const app = (document.querySelector('.v-application') as any).__vue__
       emergencyStop(app)
     })
-    await expect(notice(page)).toContainText(`${ROUTE_PRINTER.name.split(' ')[0]} stopped.`)
+    await expect(notice(page)).toContainText(`${ROUTE_PRINTER.name} stopped.`)
     expect(await page.evaluate(() => (window as any).__stops)).toBeGreaterThan(0)
   })
 })

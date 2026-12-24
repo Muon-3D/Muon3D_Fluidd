@@ -8,7 +8,7 @@ vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/control/emergency-stop', async original => ({ ...await original<object>(), tryStopAgain: again }))
 
 const show = (state: Partial<typeof stopState>) => {
-  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '' }, state)
+  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false, newIdentity: false, apiUrl: '' }, state)
   return shallowMount(StopNotice)
 }
 const NOTICE = '[data-tid="stop-notice"]'
@@ -47,7 +47,7 @@ describe('KAN-12607 what became of the stop', () => {
     const notice = w.get(NOTICE)
     expect(notice.attributes('role')).toBe('alert')
     expect(notice.text()).toContain(title)
-    if (why === 'refused') expect(notice.text()).toContain("Use the printer's own screen, or switch it off.")
+    if (why === 'refused') expect(notice.text()).toContain("Stop it on the printer's screen, or unplug it.")
     expect(notice.text()).toContain('It will not be sent later.')
     await w.get('[data-tid="stop-try-again"]').trigger('click')
     expect(again).toHaveBeenCalledOnce()
@@ -58,9 +58,33 @@ describe('KAN-12607 what became of the stop', () => {
     expect(w.find(NOTICE).exists()).toBe(false)
   })
 
+  const HERE = 'http://hazel.local'
+  const SIGN_IN = 'If you have a sign-in for this printer, sign in and press stop again.'
+  it.each([
+    ['the page asks for its login and has none', HERE, false, true],
+    ['the address has not proved it is this printer', 'https://hazel.local', false, false],
+    ['already signed in', HERE, true, false],
+    ['a printer the page is not on', 'http://oak.local', false, false],
+    ['a printer reached only by its key', '', false, false]
+  ] as const)('refused, %s: a sign-in is named only where one is offered', (_, apiUrl, signedIn, named) => {
+    Object.assign(stopState, { printerName: 'Hazel', why: 'refused', phase: 'failed', apiUrl, proven: !apiUrl.startsWith('https'), trying: false, otherPrinter: null, sentTo: '' })
+    const $store = { state: { config: { apiUrl: apiUrl.startsWith('https') ? apiUrl : HERE }, socket: { apiConnected: true } }, getters: { 'auth/getAuthenticated': signedIn } }
+    const text = shallowMount(StopNotice, { mocks: { $store } }).get(NOTICE).text()
+    expect(text).toContain('NOT stopped: Hazel did not take the stop')
+    expect(text).toContain("Stop it on the printer's screen, or unplug it.")
+    expect(text.includes(SIGN_IN)).toBe(named)
+  })
+
   it('says Control is not connected, when it was not and nothing left', () => {
     const text = show({ phase: 'failed', why: 'unreachable', offline: true }).get(NOTICE).text()
     expect(text).toContain("Not connected to Hazel. Stop it on the printer's screen, or unplug it.")
+  })
+
+  it('a printer with a new identity at the address took it: said as it is, never "Stopped"', () => {
+    const text = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Wellie', newIdentity: true, trying: true }).get(NOTICE).text()
+    expect(text).toContain("NOT confirmed: the printer at Hazel's address has a new identity")
+    expect(text).toContain('If Hazel was installed afresh, this is that printer: look at it to be sure.')
+    expect(text).not.toMatch(/stopped\./i)
   })
 
   it('names the printer that took the stop when it was a different one, and what to do about the one that was meant', () => {
@@ -83,6 +107,26 @@ describe('KAN-12607 what became of the stop', () => {
     const w = show({ phase: 'none' })
     expect(w.get(NOTICE).text()).toContain('No printer is open')
     expect(w.find('[data-tid="stop-try-again"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['Hazel', 'Hazel: not confirmed yet. Still trying.'],
+    ['the printer', 'Not confirmed yet. Still trying.']
+  ])('from 2 s, while the press lasts, a stop not confirmed yet says so once: %s', (printerName, words) => {
+    const text = show({ phase: 'failed', why: 'unconfirmed', printerName, trying: true }).get(NOTICE).text()
+    expect(text.split(words)).toHaveLength(2)
+    expect(text).toContain("Stop it on the printer's screen, or unplug it.")
+    expect(text).toContain('Try again')
+  })
+
+  it('with no name known, says the printer, never the product\'s name', () => {
+    const text = show({ phase: 'stopped', printerName: 'the printer' }).get(NOTICE).text()
+    expect(text).toContain('The printer stopped.')
+  })
+
+  it('says a different printer is at the address when the socket had named one', () => {
+    const text = show({ phase: 'failed', why: 'unconfirmed', trying: true, socketOther: true }).get(NOTICE).text()
+    expect(text).toContain("A different printer is at Hazel's address.")
   })
 
   it('never says a stop will not be sent while it still may be', () => {

@@ -118,6 +118,19 @@ describe('the address Control has open', () => {
   })
 })
 
+describe('a plain address seen from an https page', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('still gets the stop, with no sign-in on it or on the question before it', async () => {
+    vi.stubGlobal('location', new URL('https://control.example/'))
+    m.defaults.headers.common.Authorization = 'Bearer key'
+    await all(target({ moved: true, store: null }))
+    expect(m.identity.mock.calls[0][3]).toBeUndefined()
+    expect(m.lanFetch.mock.calls.map(c => c[0])).toEqual([`http://hazel.local${STOP}`])
+    expect(m.lanFetch.mock.calls[0][1].headers).toBeUndefined()
+  })
+})
+
 describe('Muon3D and Bluetooth', () => {
   const managed = () => target({ apiUrl: 'https://muon-cloud.invalid', id: 'HAZEL' })
 
@@ -132,7 +145,7 @@ describe('Muon3D and Bluetooth', () => {
     await expect(all(managed())).resolves.toEqual(['stopped', 'stopped', 'lost'])
     expect(m.held).toHaveBeenCalledWith('hazel')
     expect(fetch).toHaveBeenCalledWith(STOP, expect.objectContaining({ method: 'POST' }), undefined, undefined)
-    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'cloud', STOP, expect.anything(), undefined)
+    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'cloud', STOP, expect.anything(), undefined, undefined)
     // The placeholder address is never dialled.
     expect(m.post).not.toHaveBeenCalled()
     expect(m.lanFetch).not.toHaveBeenCalled()
@@ -143,7 +156,7 @@ describe('Muon3D and Bluetooth', () => {
     m.postOnce.mockImplementation(async () => ok())
     await all(target())
     expect(m.postOnce).toHaveBeenCalledOnce()
-    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'bluetooth', STOP, expect.anything(), undefined)
+    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'bluetooth', STOP, expect.anything(), undefined, undefined)
   })
 
   it('sends nothing when the connection only comes up after the press was given up on', async () => {

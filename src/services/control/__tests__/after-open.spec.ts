@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrinterSocket } from '@/services/managed-transport'
 import { WebSocketClient } from '@/plugins/socketClient'
 import { askAfterOpen, askBeforeReconnect, type OpenPrinter } from '../after-open'
-import { forgetAddresses, seenThere } from '../connection-proof'
+import { forgetAddresses, noteSeen, seenThere } from '../connection-proof'
 import { askWhoTheSocketIs, sendStop, useStopRoutes } from '../emergency-stop'
 
 // KAN-13215: who is at the other end of the socket, asked once it is open and with the page's sign-in.
@@ -18,6 +18,8 @@ const m = vi.hoisted(() => ({
 }))
 vi.mock('@/services/muon-cloud/identity-check', () => ({ verifyLocalIdentity: m.identity }))
 vi.mock('@/services/muon-cloud/activate', () => ({ noteDifferentPrinter: m.different }))
+// Where nothing else is said, the other printer is one this browser has.
+vi.mock('../stop-ways', () => ({ knownPrinter: () => true }))
 vi.mock('@/services/muon-cloud/direct-address', () => ({ stillTheSamePrinter: m.still }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: m.stop, serverMuonIdentity: m.said } }))
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { defaults: m.defaults, accessOneshotTokenGet: async () => ({ data: { result: 'token' } }) } }))
@@ -47,8 +49,8 @@ class FakeSocket implements PrinterSocket {
 let socket: FakeSocket
 let client: WebSocketClient
 
-async function connect (open: OpenPrinter = printer) {
-  client = new WebSocketClient({ url: WS, opened: (url: string, connection: object) => askAfterOpen(url, connection, open) } as never)
+async function connect (open: OpenPrinter = printer, knows?: (id: string) => boolean) {
+  client = new WebSocketClient({ url: WS, opened: (url: string, connection: object) => askAfterOpen(url, connection, open, knows) } as never)
   ;(Vue as any).$socket = client
   await client.connect(WS)
 }
@@ -124,6 +126,18 @@ describe('the question after opening', () => {
     await vi.advanceTimersByTimeAsync(10)
     expect(socket.closed).toBe(true)
     expect(m.different).toHaveBeenCalledWith('Hazel', 'hazel', 'hazel.local', 'oak', 'Oak')
+  })
+
+  it.each([['saved here or in the account', true], ['unknown here: perhaps the same one, installed afresh', false]])('another id at the address, %s', async (_, known) => {
+    noteSeen('hazel', HERE)
+    m.identity.mockResolvedValue({ verdict: 'mismatch', foundId: 'new-one', foundName: 'New' })
+    await connect(printer, id => known && id === 'new-one')
+    socket.open()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(socket.closed).toBe(known)
+    expect(m.different).toHaveBeenCalledTimes(known ? 1 : 0)
+    // Either way a stop there is not called "Stopped" on what was seen before.
+    if (!known) expect(seenThere('hazel', HERE)).toBe(false)
   })
 
   it('is asked for a printer opened by a typed address, by the id it said', async () => {

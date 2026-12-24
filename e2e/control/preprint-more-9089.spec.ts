@@ -12,6 +12,7 @@ import { MOCK_PORT } from '../ports'
 import { ownItem } from '../fakes/models'
 import { overlay, PRESETS, usePrinter } from './printer'
 import { slugForAddress } from '../../src/services/printer-pages/slug'
+import { answerStartCheck } from '../start-check'
 
 const API = `http://localhost:${MOCK_PORT}`
 /** The mock's own EndpointId (/server/muon/identity), which learnActiveIdentity() writes onto the saved instance. */
@@ -52,6 +53,7 @@ async function boxwoodOnPla (page: Page, account: any, models: any) {
   }), { ticks: false })
   models.items.push(ownItem('a', { name: 'Hex planter', material: 'PLA' }))
   account.printers.push({ id: BOXWOOD_ID, name: BOXWOOD_NAME, model: 'M1', state: 'ready', version: '1.0.0', linked_at: 0, last_seen: 0, online: true, online_since: 0 } as never)
+  await answerStartCheck(page)
   // What the page sends over HTTP: the file, then the start. Recorded, never the websocket's printer.print.start.
   const starts: unknown[] = []
   await page.route(`${API}/server/files/upload`, route => route.request().method() === 'OPTIONS'

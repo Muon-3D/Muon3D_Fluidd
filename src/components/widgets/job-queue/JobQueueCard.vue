@@ -63,6 +63,7 @@
 import { Component, Vue, Prop } from 'vue-property-decorator'
 import JobQueue from '@/components/widgets/job-queue/JobQueue.vue'
 import { SocketActions } from '@/api/socketActions'
+import { startQueueOnSelected } from '@/services/print-start/selected'
 
 @Component({
   components: {
@@ -85,7 +86,7 @@ export default class JobQueueCard extends Vue {
   }
 
   handleResume () {
-    SocketActions.serverJobQueueStart()
+    return startQueueOnSelected({ printer: () => this.$store.state.config.apiUrl })
   }
 }
 </script>

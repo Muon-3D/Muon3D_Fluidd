@@ -321,7 +321,8 @@ export const SocketActions = {
   },
 
   async printerPrintStart (path: string) {
-    baseEmit(
+    // Returned so the start check holds a second press until the printer answers.
+    return baseEmit(
       'printer.print.start', {
         dispatch: 'void',
         params: {
@@ -590,7 +591,8 @@ export const SocketActions = {
   },
 
   async serverJobQueueStart () {
-    baseEmit(
+    // Returned so the start check holds a second press until the printer answers.
+    return baseEmit(
       'server.job_queue.start', {
         dispatch: 'jobQueue/onJobQueueStatus',
         wait: Waits.onJobQueue

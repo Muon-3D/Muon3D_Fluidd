@@ -14,6 +14,7 @@ import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
+import { answerStartCheck } from '../start-check'
 
 const MUON = ['database', 'file_manager', 'klippy_apis', 'machine', 'data_store', 'webcam', 'update_manager', 'history', 'authorization', 'muon_access', 'muon_protection']
 
@@ -186,6 +187,7 @@ for (const path of ['/', '/control']) {
 }
 
 test('the print sheet shows the notice inline and Print does not clear the plate by itself', async ({ page, open, isMobile }) => {
+  await answerStartCheck(page)
   test.skip(isMobile, 'The tile is the desktop layout; the phone has the Print bar')
   const { printer, posts } = await printerWith(page, false)
   const sent: string[] = []

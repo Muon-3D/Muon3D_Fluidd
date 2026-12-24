@@ -5,15 +5,17 @@
     :aria-label="words"
     :title="words"
     data-tid="header-stop"
+    v-stop-on-landing
+    v-stop-press="aim"
     @mousedown.prevent
     @pointerenter="look"
     @focus="look"
     @keydown.enter="$event.repeat && $event.preventDefault()"
-    @click="$emit('stop')"
   >
     <!-- "estop" is the stop's name wherever it is offered, this button and the menus' entry alike. -->
     <span
       class="header-stop__stop"
+      :class="{ 'app-header__estop--point': point }"
       data-tid="estop"
     >
       <stop-octagon />
@@ -23,6 +25,8 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
+import stopPress, { type Shot } from '@/directives/stop-press'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import StopOctagon from './StopOctagon.vue'
 
@@ -30,10 +34,16 @@ import StopOctagon from './StopOctagon.vue'
  * The emergency stop in the top bar of a printer's page, beside the bell (KAN-13215): one press, never asked about, and
  * never disabled or hidden, whatever the connection or the sign-in says.
  */
-@Component({ components: { StopOctagon } })
+@Component({ components: { StopOctagon }, directives: { stopOnLanding, stopPress } })
 export default class HeaderStop extends Vue {
   /** The printer a press goes to now. */
   @Prop({ type: Function, default: () => '' }) readonly nameOf!: () => string
+
+  /** The send for the printer of this moment, taken as the button goes down (stop-press.ts). */
+  @Prop({ type: Function, required: true }) readonly aim!: () => Shot
+
+  /** Pointed at for a moment, when a press elsewhere could not stop anything (KAN-13515). */
+  @Prop({ type: Boolean, default: false }) readonly point!: boolean
 
   seen = 0
 

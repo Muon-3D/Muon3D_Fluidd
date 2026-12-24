@@ -187,6 +187,7 @@ import { settingsPrinter } from '@/services/settings/printer'
 import { installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent } from '@/services/updates/after-print'
 import { afterPrintWait, createAfterPrintRunner } from '@/services/updates/after-print-run'
+import { onlyWhileOpen, openConnectionKey } from '@/services/updates/watched-printer'
 import { SocketActions } from '@/api/socketActions'
 import { bannerVisible, offlineScreen, type AuxUpdateStatus } from '@/services/updates/model'
 import { printerNameParts, shownPrinterName } from '@/util/printer-name'
@@ -455,17 +456,35 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   watchPrinterUpdates () {
-    watchUpdates(activeSlug() ?? String(this.$store.state.config.apiUrl ?? ''), url => this.$httpClient.get(url, { validateStatus: () => true }), !!this.cloudPrinter)
+    this.watchedConnection = this.openConnection
+    watchUpdates(activeSlug() ?? String(this.$store.state.config.apiUrl ?? ''), url => this.watchedHttp.get(url, { validateStatus: () => true }), !!this.cloudPrinter)
   }
+
+  /** The connection the update watch was started on. The watch moves only on a printer's own page, the connection anywhere (KAN-13153). */
+  watchedConnection = ''
+
+  get openConnection (): string {
+    return openConnectionKey(this.$store.state.config.apiUrl)
+  }
+
+  /** Whether the printer whose updates are watched is the one connected now. */
+  watchedIsOpen (): boolean {
+    return !!this.watchedConnection && this.watchedConnection === this.openConnection
+  }
+
+  /** Fluidd's own HTTP client, for the watched printer only: with another printer connected, nothing is sent. */
+  watchedHttp = onlyWhileOpen(() => this.$httpClient, () => this.watchedIsOpen())
 
   /** "Install after this print": what it waits on. */
   get afterPrintKey (): string {
-    return [updateWatch.printer, this.printerState, updateWatch.status?.target_version ?? '', afterPrint.printer, afterPrint.queued?.at ?? ''].join('|')
+    return [updateWatch.printer, this.printerState, updateWatch.status?.target_version ?? '', afterPrint.printer, afterPrint.queued?.at ?? '', this.openConnection].join('|')
   }
 
   @Watch('afterPrintKey')
   onAfterPrint () {
     if (!updateWatch.printer || !updateWatch.answered) return
+    // Another printer is connected: its print, its version and its address say nothing of the one this waits for. The queue is kept.
+    if (!this.watchedIsOpen()) return
     const queued = loadAfterPrint(updateWatch.printer)
     if (!queued) return
     const due = afterPrintDue(queued, this.printerState, updateWatch.status, Date.now())
@@ -477,13 +496,13 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   /** Sends the queued install through the printer's own route, waits for the knob, records it only once it really started (KAN-9342). */
   afterPrintRunner = createAfterPrintRunner({
-    post: (url, body, config) => this.$httpClient.post(url, body, config),
+    post: (url, body, config) => this.watchedHttp.post(url, body, config),
     status: async () => {
-      const r = await this.$httpClient.get('/server/aux/update/status', { validateStatus: () => true })
+      const r = await this.watchedHttp.get('/server/aux/update/status', { validateStatus: () => true })
       if (r.status !== 200 || !r.data || typeof r.data !== 'object') return null
       return ('result' in r.data ? (r.data as { result: AuxUpdateStatus }).result : r.data) as AuxUpdateStatus
     },
-    fallback: () => SocketActions.machineUpdateClient(otaComponent(this.$store.state.version.version_info)),
+    fallback: () => { if (this.watchedIsOpen()) SocketActions.machineUpdateClient(otaComponent(this.$store.state.version.version_info)) },
     started: (from, to) => installStarted(from, to),
     notify: (text, type) => EventBus.bus.$emit('flashMessage', { text, type, open: true, timeout: type === 'warning' ? 60000 : 15000 })
   })

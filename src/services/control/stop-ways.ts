@@ -31,7 +31,7 @@ import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/serv
 import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { savedName } from '@/services/muon-cloud/directory'
 import { isActiveSlug, isForeignSlug, resolveSlug, unsavedFor } from '@/services/printer-pages'
-import { stopName, type StopAnswer, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
+import { NO_NAME, stopName, type StopAnswer, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
 
 const STOP_PATH = '/printer/emergency_stop'
 /** How long a printer at an address may take to say who it is: less than the 2 s in which a press must be answered. */
@@ -91,7 +91,7 @@ function atItsAddress (target: StopTarget): Send {
 function overHeld (id: string): Send {
   return async (signal, report) => {
     const transport = await heldConnection(id)
-    if (!transport || signal.aborted) return 'lost'
+    if (!transport || signal.aborted || report?.needless?.()) return 'lost'
     return readResponse(await transport.fetch(STOP_PATH, { method: 'POST', signal }, undefined, report?.sent))
   }
 }
@@ -100,7 +100,7 @@ function overHeld (id: string): Send {
 function overMuon3d (id: string): Send {
   return async (signal, report) => {
     const grant = await accessForStop(id, signal)
-    return readResponse(await postOnce(grant.relay_url, id, 'cloud', STOP_PATH, signal, report?.sent))
+    return readResponse(await postOnce(grant.relay_url, id, 'cloud', STOP_PATH, signal, report?.sent, report?.needless))
   }
 }
 
@@ -150,7 +150,7 @@ function overNewLan (id: string): Send {
       noteSeen(id, plainUrl(addr))
       const hangUp = () => session.close()
       try {
-        if (signal.aborted || done) return 'lost'
+        if (signal.aborted || done || report?.needless?.()) return 'lost'
         signal.addEventListener('abort', hangUp, { once: true })
         report?.sent()
         out += 1
@@ -228,13 +228,16 @@ function offersLan (id: string): boolean {
 function overBackgroundBluetooth (id: string): Send {
   return async (signal, report) => {
     if (!backgroundBluetoothFor(id) || !cloudState.config) return 'lost'
-    return readResponse(await postOnce(cloudState.config.relay_url, id, 'bluetooth', STOP_PATH, signal, report?.sent))
+    return readResponse(await postOnce(cloudState.config.relay_url, id, 'bluetooth', STOP_PATH, signal, report?.sent, report?.needless))
   }
 }
 
 /**
  * An address it is known by that Control does not have open. Only a printer that says it is this one is stopped there, never
  * one that says nothing. Not tried where the browser would block it or ask the person first.
+ * On purpose, with a known id: no stop goes to such an address before it has said who is there, and none once another way
+ * has confirmed exactly this printer, because an address that has not said may be another printer's. "The first stop
+ * always goes out" is about the open connection and an entry without an id, not about this way.
  */
 function atOtherAddress (id: string, apiUrl: string, own = false): Send {
   return async (signal, report) => {
@@ -249,7 +252,9 @@ function atOtherAddress (id: string, apiUrl: string, own = false): Send {
     // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
     // time (WHO_MS), and never counted as stopped.
     const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && seenThere(id, apiUrl)
-    if ((who.verdict !== 'match' && !cannot && !blind) || signal.aborted) return 'lost'
+    // Refused at its door by an address that has not proved itself: nothing is sent, and it is not the printer's refusal.
+    if (own && who.verdict === 'refused' && !blind && !signal.aborted) report?.shut?.()
+    if ((who.verdict !== 'match' && !cannot && !blind) || signal.aborted || report?.needless?.()) return 'lost'
     report?.sent()
     const answer = await bare(apiUrl, signal, signIn)
     if (!blind || answer !== 'stopped') return answer
@@ -301,13 +306,29 @@ function atNewlyListed (id: string, tried: string[]): Send {
 
 function otherAddresses (target: StopTarget, id: string): string[] {
   const saved = ((store.getters['config/getInstances'] ?? []) as InstanceConfig[])
-    .filter(i => i.endpointId?.toLowerCase() === id.toLowerCase())
+    .filter(i => savedText(i.endpointId)?.toLowerCase() === id.toLowerCase() && !!savedText(i.apiUrl))
     .map(i => i.apiUrl)
   const known = knownAddresses(id).map(host => `http://${host.includes(':') ? `[${host}]` : host}`)
   const all = [...new Set([...saved, ...known, ...listedAddresses(id)])].filter(url => url && url !== target.apiUrl)
-  // Its own address, where another printer answered last time: now only once it proves itself.
+  // Its own address, held back above: only once it proves itself.
   if (target.moved && target.apiUrl) all.push(target.apiUrl)
   return all.filter(url => !isTransportApiUrl(url))
+}
+
+/**
+ * Whether `id` is a printer this browser has saved or this account holds. One that is neither, at the address of a saved
+ * printer, may be that printer installed afresh, which gives it a new id.
+ */
+export function knownPrinter (id: string): boolean {
+  const same = (other: unknown) => typeof other === 'string' && other.toLowerCase() === id.toLowerCase()
+  const saved: unknown = store.state.config.instances
+  return (Array.isArray(saved) && saved.some(i => same(i?.endpointId))) || cloudState.printers.some(p => same(p?.id))
+}
+
+/** A saved value as text. A damaged entry is read before the first send, so nothing here may throw. */
+const savedText = (value: unknown) => typeof value === 'string' ? value : null
+function nameOf (entry: InstanceConfig): string | undefined {
+  try { return savedName(entry) } catch { return undefined }
 }
 
 /**
@@ -321,17 +342,17 @@ function connected (): { id: string | null, savedName?: string } {
   if (isWebTransportApiUrl(apiUrl)) {
     const live = localSession.instance?.apiUrl === apiUrl ? localSession.instance : null
     // With nothing else left to say which printer, the session Control still holds does.
-    return { id: live?.endpointId ?? heldLanId(), savedName: live ? savedName(live) : undefined }
+    return { id: savedText(live?.endpointId) ?? heldLanId(), savedName: live ? nameOf(live) : undefined }
   }
   if (isManagedApiUrl(apiUrl)) return { id: printerTransportBinding.remote ? cloudState.activePrinterId : null }
-  const here = (store.state.config.instances as InstanceConfig[]).filter(i => i.apiUrl === apiUrl)
+  const here = (store.state.config.instances as InstanceConfig[]).filter(i => i?.apiUrl === apiUrl)
   // Two printers can be saved at one address (KAN-9809): the open one is marked, and with no mark it is not guessed.
   const open = here.length > 1 ? here.find(i => i.active) : here[0]
   const live = localSession.instance
-  if (live?.apiUrl !== apiUrl) return { id: open?.endpointId ?? null, savedName: open && savedName(open) }
+  if (live?.apiUrl !== apiUrl) return { id: savedText(open?.endpointId), savedName: open && nameOf(open) }
   // Opened by its address alone, it is whichever printer answered there and said who it is. Never the id of the entry saved at
   // that address: opening an address marks that entry active whichever printer it names.
-  return { id: live.endpointId ?? live.learnedId ?? null, savedName: savedName(live) }
+  return { id: savedText(live.endpointId) ?? live.learnedId ?? null, savedName: nameOf(live) }
 }
 
 /**
@@ -344,7 +365,7 @@ function deferredPrinter (): StopTarget | undefined {
   if (apiUrl && (!isTransportApiUrl(apiUrl) || connected().id)) return undefined
   const saved = deferred.printer
   const kept = !!saved?.endpointId && (store.state.config.instances as InstanceConfig[])
-    .some(i => !!i.endpointId && normalId(i.endpointId) === normalId(saved.endpointId!))
+    .some(i => !!savedText(i?.endpointId) && normalId(i.endpointId!) === savedText(saved.endpointId)?.toLowerCase())
   // The one asked for last comes before the one the page could not start on.
   const last = deferred.opening ?? (kept ? { id: saved!.endpointId!, name: saved!.name } : null)
   if (!last) return undefined
@@ -358,7 +379,9 @@ function deferredPrinter (): StopTarget | undefined {
 function refusedPrinter (): StopTarget | undefined {
   const refused = localSession.refused
   if (!refused || refused.apiUrl !== store.state.config.apiUrl) return undefined
-  const name = stopName(store.getters['config/getDisplayName'] as string | undefined)
+  // The header's name, else the one it is saved under, as its card shows it.
+  const shownName = stopName(store.getters['config/getDisplayName'] as string | undefined, router.currentRoute?.params?.printer)
+  const name = shownName !== NO_NAME ? shownName : stopName((store.state.config.instances as InstanceConfig[] | undefined)?.find(i => i?.apiUrl === refused.apiUrl)?.name)
   // Only an id the refusal itself carries: one held over from another connection may be another printer's.
   const id = refused.printerId || refused.reportedId || null
   // With no id yet, it may still be learned while the press lasts (ConnectingScreen).
@@ -379,7 +402,7 @@ function pagePrinter (): StopTarget | null | undefined {
     return p ? { id: p.id, apiUrl: p.secureName ? `https://${p.secureName}` : '', name: stopName(p.name), store: store as unknown as StopTarget['store'] } : null
   }
   if (printer.kind !== 'cloud' && printer.kind !== 'local') return null
-  const id = printer.kind === 'cloud' ? printer.printerId : printer.instance.endpointId ?? null
+  const id = printer.kind === 'cloud' ? printer.printerId : savedText(printer.instance.endpointId)
   // With an id, a saved address is one to check first (otherAddresses). Without one, the address is all there is.
   return { id, apiUrl: id || printer.kind === 'cloud' ? '' : printer.instance.apiUrl, name: stopName(slug), store: store as unknown as StopTarget['store'] }
 }
@@ -439,33 +462,45 @@ useAliases(address => {
 })
 
 export const stopRoutes: StopRoutes = {
-  connected,
+  connected: () => ({ ...connected(), slug: router.currentRoute?.params?.printer }),
+  knows: knownPrinter,
   pagePrinter,
 
   async whoIsAt (apiUrl, id) {
     const found = await askWho(apiUrl, id)
-    if (found?.verdict === 'mismatch') return { who: 'other', name: found.foundName }
+    if (found?.verdict === 'mismatch') return { who: 'other', name: found.foundName, id: found.foundId }
     return { who: found ? 'this' : 'unknown' }
   },
 
   ways (target) {
     const ways: StopWay[] = []
-    if (target.apiUrl && !target.moved && !isTransportApiUrl(target.apiUrl)) ways.push({ send: atItsAddress(target), address: target.apiUrl })
+    // A way that cannot be built (damaged saved or remembered data) must never cost the others: each is built on its own.
+    const add = (build: () => StopWay | null) => {
+      try {
+        const way = build()
+        if (way) ways.push(way)
+      } catch (error) {
+        console.error('Emergency stop: a way could not be built', error)
+      }
+    }
+    add(() => target.apiUrl && !target.moved && !isTransportApiUrl(target.apiUrl) ? { send: atItsAddress(target), address: target.apiUrl } : null)
     if (!target.id) return ways
     // As the account and the Bluetooth link spell it.
-    const id = cloudState.printers.find(p => p.id.toLowerCase() === target.id!.toLowerCase())?.id ?? target.id
-    ways.push({ send: overHeld(id) })
-    if (heldLanSession(id)) ways.push({ send: overHeldLan(id) })
-    if (offersLan(id)) ways.push({ send: overNewLan(id) })
-    if (cloudRouteOpen(id)) ways.push({ send: overMuon3d(id) })
-    if (backgroundBluetoothFor(id) && !wantsBluetoothFor(id)) ways.push({ send: overBackgroundBluetooth(id) })
-    const others = otherAddresses(target, id)
+    let id = target.id
+    try { id = cloudState.printers.find(p => p.id.toLowerCase() === target.id!.toLowerCase())?.id ?? target.id } catch { /* as the press has it */ }
+    add(() => ({ send: overHeld(id) }))
+    add(() => heldLanSession(id) ? { send: overHeldLan(id) } : null)
+    add(() => offersLan(id) ? { send: overNewLan(id) } : null)
+    add(() => cloudRouteOpen(id) ? { send: overMuon3d(id) } : null)
+    add(() => backgroundBluetoothFor(id) && !wantsBluetoothFor(id) ? { send: overBackgroundBluetooth(id) } : null)
+    let others: string[] = []
+    try { others = otherAddresses(target, id) } catch (error) { console.error('Emergency stop: other addresses could not be read', error) }
     for (const apiUrl of others) {
       const own = apiUrl === target.apiUrl
       // Its answer at its own address counts only once it is known who gave it.
-      ways.push({ send: atOtherAddress(id, apiUrl, own), ...(own ? { address: apiUrl } : {}) })
+      add(() => ({ send: atOtherAddress(id, apiUrl, own), ...(own ? { address: apiUrl } : {}) }))
     }
-    ways.push({ send: atNewlyListed(id, [...others, target.apiUrl]) })
+    add(() => ({ send: atNewlyListed(id, [...others, target.apiUrl]) }))
     return ways
   }
 }

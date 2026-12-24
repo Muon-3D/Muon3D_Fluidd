@@ -78,7 +78,9 @@
             :aria-selected="i === selected ? 'true' : 'false'"
             :data-tid="`command-${command.id}`"
             @mousemove="selected = i"
-            @click="runAt(i)"
+            v-stop-on-landing="command.id === 'estop'"
+            v-stop-press="command.id === 'estop' ? () => aimAt(command) : null"
+            @click="command.id !== 'estop' && runAt(i)"
           >
             <span class="command-bar__icon">
               <frame-icon
@@ -151,6 +153,7 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import FrameMixin from '@/mixins/frame'
 import BrowserMixin from '@/mixins/browser'
@@ -158,6 +161,7 @@ import TypedCommandsMixin from '@/mixins/typed-commands'
 import { EventBus } from '@/eventBus'
 import { SocketActions } from '@/api/socketActions'
 import { emergencyStop, openPrinter } from '@/services/control/emergency-stop'
+import stopPress from '@/directives/stop-press'
 import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
 import { macroGroupOf } from '@/services/macros/arrange'
@@ -173,6 +177,8 @@ import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { savedName } from '@/services/muon-cloud/directory'
 import { jobName } from '@/services/printers-page/model'
 import { preprintFor } from '@/services/jobs/preprint'
+import { sayPrintHeld, startPrintOnSelected } from '@/services/print-start/selected'
+import { typedStartsPrint } from '@/services/print-start/typed'
 import { plateNoticeFor } from '@/services/plate/ask'
 import { printerNameParts } from '@/util/printer-name'
 import { presetCommands, presetSummary } from '@/util/temperature-preset'
@@ -185,7 +191,7 @@ const MAX_JOBS = 300
  * printer's own actions, in one box. A line starting with >
  * is sent as G-code.
  */
-@Component({})
+@Component({ directives: { stopOnLanding, stopPress } })
 export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCommandsMixin) {
   open = false
   query = ''
@@ -326,8 +332,16 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     })
   }
 
-  async runAt (i: number) {
-    const command = this.results[i]
+  /** The command of the row as the button goes down, for the stop. */
+  aimAt (command: Command) {
+    return Object.assign(() => this.runCommand(command), { printer: command.printer })
+  }
+
+  runAt (i: number) {
+    return this.runCommand(this.results[i])
+  }
+
+  async runCommand (command: Command | undefined) {
     if (!command) return
     if (await command.run() !== false) this.open = false
   }
@@ -349,7 +363,11 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       hint: this.printerName ?? undefined,
       icon: 'console',
       verb: 'Send',
-      run: () => this.sendTypedGcode(gcode)
+      run: () => {
+        // A start is checked first, for up to 3 s: the palette closes at the press, so nothing covers the stop.
+        if (typedStartsPrint(gcode)) this.open = false
+        return this.sendTypedGcode(gcode)
+      }
     }]
   }
 
@@ -467,7 +485,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     // Not `inPrinter`, which needs a live connection: a stop is offered for any printer that is open (KAN-12607).
     const printer = this.sectionContext.foreign ? null : openPrinter(this.$store)
     if (printer) {
-      list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', run: () => { emergencyStop(this, printer) } })
+      list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', printer: printer.name, run: () => { emergencyStop(this, printer) } })
     }
     if (this.inPrinter && this.commandControlAvailable) {
       if (!this.restartRefusal) {
@@ -577,6 +595,11 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       plateNotice: plateNoticeFor(this.$store.state)
     })
     if (!ok) return
+    if (this.printerPrinting || this.printerPaused) {
+      this.open = false
+      sayPrintHeld(this)
+      return false
+    }
     const idle = () => !this.printerBusy
     if (!this.runPaletteCommand(target, () => {}, idle)) return false
     const spoolman = this.$store.getters['spoolman/getAvailable'] && this.$store.state.config.uiSettings.spoolman.autoSpoolSelectionDialog
@@ -584,10 +607,14 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       this.$store.commit('spoolman/setDialogState', { show: true, filename: path })
       return
     }
-    return this.runPaletteCommand(target, () => {
-      SocketActions.printerPrintStart(path)
-      this.go(printerHomePath())
-    }, idle)
+    // Closed before the printer is read: nothing covers the stop meanwhile.
+    this.open = false
+    const sent = await startPrintOnSelected(path, {
+      printer: () => this.$store.state.config.apiUrl,
+      still: () => this.runPaletteCommand(target, () => {}, idle)
+    })
+    if (sent) this.go(printerHomePath())
+    return sent
   }
 
   get macroCommands (): Command[] {

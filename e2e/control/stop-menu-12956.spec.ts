@@ -1,5 +1,5 @@
 /**
- * KAN-12956: the printers page has no STOP button and no bar of stops. "Emergency stop" is the last entry of every
+ * KAN-12956: the printers page has no STOP button and no bar of stops. "Emergency stop" is the first entry of every
  * printer's menu: one press sends it to that printer, with no question, and Control says what became of it.
  */
 import type { Page } from '@playwright/test'
@@ -7,6 +7,7 @@ import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { MOCK_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
+import { cardsStill } from './cards-still'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
 
@@ -51,6 +52,7 @@ async function visit (page: Page, view: string) {
   await page.goto(`/?view=${view}`)
   await ready(page)
   for (const name of PRINTERS) await expect(opener(page, name).first()).toBeAttached()
+  await cardsStill(page)
 }
 
 const opener = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^(More actions for|Options for|Printing options for) ${name}$`) })
@@ -59,11 +61,10 @@ const entry = (page: Page) => page.locator('.menuable__content__active:visible')
 const notice = (page: Page) => page.getByTestId('stop-notice')
 
 /** Opens `name`'s menu. A card may still be moving into place as a list arrives: then it is pressed again. */
+/** One press opens it, and it stays open. */
 async function openMenu (page: Page, name: string) {
-  await expect(async () => {
-    if (!await entry(page).isVisible()) await opener(page, name).first().click({ timeout: 2000 })
-    await expect(entry(page)).toBeVisible({ timeout: 2000 })
-  }).toPass()
+  await opener(page, name).first().click()
+  await expect(entry(page)).toBeVisible()
 }
 
 async function stopFromMenu (page: Page, name: string) {
@@ -84,7 +85,7 @@ for (const view of ['cards', 'list']) {
     await expect(page.getByRole('button', { name: /^(STOP|Emergency stop)/ })).toHaveCount(0)
   })
 
-  test(`${view}: every printer's menu ends in Emergency stop, and one press is that printer's`, async ({ page, account }) => {
+  test(`${view}: every printer's menu starts with Emergency stop, and one press is that printer's`, async ({ page, account }) => {
     test.setTimeout(150_000)
     const { sent, socket } = await everyKind(page, account)
     await visit(page, view)
@@ -92,8 +93,8 @@ for (const view of ['cards', 'list']) {
       // All of it in one go: a card that is redrawn as a list arrives closes its menu, which is opened again.
       await expect(async () => {
         await openMenu(page, name)
-        // Last, so it is apart from what a finger or Enter reaches first.
-        await expect(page.locator('.menuable__content__active [role="menuitem"]').last()).toHaveAccessibleName(/^Emergency stop/, { timeout: 2000 })
+        // First, so that nothing that changes below it moves it (KAN-13215).
+        await expect(page.locator('.menuable__content__active [role="menuitem"]').first()).toHaveAccessibleName(/^Emergency stop/, { timeout: 2000 })
         await expect(entry(page)).toHaveCSS('background-color', 'rgb(224, 36, 31)', { timeout: 2000 })
         // Nothing lies over either end of it, such as the next card's own menu button.
         await expect.poll(() => entry(page).evaluate(el => {

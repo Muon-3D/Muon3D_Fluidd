@@ -28,7 +28,7 @@ async function hosted (page: Page) {
     const url = new URL(route.request().url())
     // The relay stand-in (fakes/routes) answers for the client's own module.
     if (/muon_link_web\.js$/.test(url.pathname)) return route.fallback()
-    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
+    const response = await route.fetch({ url: `http://127.0.0.1:${VITE_PORT}${url.pathname}${url.search}` })
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
     config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
@@ -57,14 +57,14 @@ async function behind (page: Page, origin: string, socket: RegExp) {
   await page.route(`${origin}/**`, async route => {
     const url = new URL(route.request().url())
     try {
-      const response = await route.fetch({ url: `http://localhost:${MOCK_PORT}${url.pathname}${url.search}` })
+      const response = await route.fetch({ url: `http://127.0.0.1:${MOCK_PORT}${url.pathname}${url.search}` })
       await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } })
     } catch {
       await route.abort().catch(() => {})
     }
   })
   await page.routeWebSocket(socket, ws => {
-    const server = new NodeSocket(`ws://localhost:${MOCK_PORT}/websocket`)
+    const server = new NodeSocket(`ws://127.0.0.1:${MOCK_PORT}/websocket`)
     const waiting: Array<string | Buffer> = []
     server.on('open', () => { for (const m of waiting.splice(0)) server.send(m) })
     server.on('message', (data, binary) => ws.send(binary ? (data as Buffer) : idle(data.toString())))
@@ -104,7 +104,8 @@ const BY_ADDRESS = 'Connected on your network, without encryption'
 /** The stop is pressed on the plain route, and the page says the printer took it. */
 async function stops (page: Page) {
   await pressStop(page)
-  await expect(page.getByTestId('stop-notice')).toContainText('Boxwood stopped.')
+  // Its saved name, which the header shows too: only a name discovery or the network made is shortened.
+  await expect(page.getByTestId('stop-notice')).toContainText(`${ROUTE_PRINTER.name} stopped.`)
 }
 
 /** A wide screen names the route: never as a secure one. A phone's header has no room for it. */
@@ -266,10 +267,17 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     test.skip(browserName !== 'chromium', 'The stand-in for the secure name')
     await useAllRoutes(page, account)
     account.printers = []
-    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await hosted(page)
     // Registered after the page's own dropped name, so it answers: the mock printer behind the secure name.
     await behind(page, `https://${SECURE}`, new RegExp(`^wss://${SECURE}/websocket`))
+    // It is the saved printer: the bare mock names another id, and Control ends a connection to another printer.
+    const identity = { name: ROUTE_PRINTER.name, display: ROUTE_PRINTER.name, endpoint_id: ROUTE_PRINTER.id, derived_name: 'boxwood', suffix: '367a' }
+    printer.state.answers['server.muon.identity'] = identity
+    await page.route(`https://${SECURE}/server/muon/identity`, route => route.fulfill({
+      json: identity,
+      headers: { 'access-control-allow-origin': '*' }
+    }))
     // Once opened by its address: a start on the name ends that choice.
     await savedByName(page, true)
     await page.goto(`${HOSTED}/${SLUG}`)

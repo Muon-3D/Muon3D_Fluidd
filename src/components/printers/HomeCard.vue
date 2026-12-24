@@ -109,6 +109,7 @@
     >{{ description }}</span>
     <button
       ref="more"
+      v-stop-on-landing.opener
       type="button"
       class="hcard__more printer-more"
       aria-haspopup="menu"
@@ -128,6 +129,7 @@
       :opener="opener"
       :name="tile.name"
       :context="menuContext"
+      :aim-stop="aimStop"
       :facts="connectionFacts ?? facts"
       @connection-action="onConnectionAction"
       @prefer="onPreferRoute"
@@ -164,6 +166,7 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
@@ -199,7 +202,7 @@ import { placeLine } from './card-place-line'
 const ACTIONS: HomeCardMenuActionId[] = [
   'open', 'pause', 'resume', 'stop', 'start', 'share', 'rename', 'move',
   'details', 'ble-disconnect', 'remove', 'unlink', 'leave', 'save', 'link', 'ask',
-  'retry-bluetooth', 'estop'
+  'retry-bluetooth'
 ]
 function homeCardPath (entry: DirectoryEntry) {
   const slug = entry.active ? activeSlug() : null
@@ -458,6 +461,7 @@ export const homeCardActions = {
 let nextDescriptionId = 0
 
 @Component({
+  directives: { stopOnLanding },
   components: {
     StopMark,
     HomeCardMenu,
@@ -496,16 +500,21 @@ export default class HomeCard extends Vue {
     this.opener = this.$refs.more as HTMLButtonElement
   }
 
+  /**
+   * The printer this card shows as Emergency stop is pressed. Sent from here, at once: no parent, question or busy card
+   * stands between the press and the printer.
+   */
+  aimStop () {
+    const { entry, name } = this.tile
+    return Object.assign(() => pressCardStop(entry, name, this.$store), { printer: name })
+  }
+
   get menuListeners () {
-    // Sent from here, at once: no parent, question or busy card stands between the press and the printer.
-    const estop = () => pressCardStop(this.tile.entry, this.tile.name, this.$store)
-    return Object.fromEntries(ACTIONS.map(action => [action, action === 'estop'
-      ? estop
-      : () => {
-          if (action === 'rename') this.renameOpen = true
-          else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
-          else this.$emit('action', { id: action } satisfies HomeCardAction)
-        }]))
+    return Object.fromEntries(ACTIONS.map(action => [action, () => {
+      if (action === 'rename') this.renameOpen = true
+      else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
+      else this.$emit('action', { id: action } satisfies HomeCardAction)
+    }]))
   }
 
   connectIcon (route: ConnRoute) {
@@ -721,15 +730,17 @@ export default class HomeCard extends Vue {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 3px;
+    // 24px targets whose centres are as far apart as the storyboard's 22px circles, 3px apart (WCAG 2.5.8).
+    gap: 1px;
     width: fit-content;
     height: 22px;
     margin-left: auto;
   }
 
   .hcard__routes :deep(.route-ic) {
-    min-width: 22px;
-    min-height: 22px;
+    min-width: 24px;
+    min-height: 24px;
+    margin: -1px 0;
   }
 
   // 14 px inside the card, 14 px under the picture box's own 10 px, 16 px under the last row.
@@ -813,23 +824,16 @@ export default class HomeCard extends Vue {
     background: var(--m3d-surface);
     color: var(--m3d-text);
     font-size: 17px;
-    opacity: 0;
-    transition: opacity var(--m3d-motion-fast) var(--m3d-ease-standard);
   }
 
-  .hcard:hover .hcard__more, .hcard:focus-within .hcard__more, .hcard--menu .hcard__more { opacity: 1; }
-  .hcard:hover .hcard__timer, .hcard:focus-within .hcard__timer, .hcard--menu .hcard__timer { right: 44px; }
+  // Always there: they are the way to the stop.
+  .hcard .hcard__timer { right: 44px; }
   .hcard--menu .hcard__more { box-shadow: 0 0 0 1.5px var(--m3d-accent); }
-
-  @media (hover: none) {
-    .hcard__more { opacity: 1; }
-    .hcard__timer { right: 44px; }
-  }
 
   // The way to the stop: finger-sized on a touch screen (KAN-12956).
   @media (max-width: 599px), (pointer: coarse) {
     .hcard .hcard__more { width: 44px; height: 44px; }
-    .hcard:hover .hcard__timer, .hcard:focus-within .hcard__timer, .hcard--menu .hcard__timer, .hcard__timer { right: 52px; }
+    .hcard .hcard__timer { right: 52px; }
   }
 
   @media (prefers-reduced-motion: reduce) {

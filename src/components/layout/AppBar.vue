@@ -57,7 +57,7 @@
         <cloud-account-menu
           v-if="!printerFrame"
           :stop-name-of="stopInAccountMenu ? stopTargetName : null"
-          @stop="emergencyStop()"
+          :aim-stop="aimStop"
         />
         <notices-bell :printer="printerNotices" />
       </div>
@@ -66,13 +66,15 @@
         v-if="stopMode === 'octagon'"
         class="app-header__stop"
         :name-of="stopTargetName"
-        @stop="emergencyStop()"
+        :point="pointAtStop"
+        :aim="aimStop"
       />
       <stop-menu
         v-else-if="stopMode === 'menu' && !stopInAccountMenu"
         class="app-header__stop"
         :name-of="stopTargetName"
-        @stop="emergencyStop()"
+        :point="pointAtStop"
+        :aim="aimStop"
       />
     </template>
 
@@ -174,7 +176,7 @@
 
         <cloud-account-menu
           :stop-name-of="stopInAccountMenu ? stopTargetName : null"
-          @stop="emergencyStop()"
+          :aim-stop="aimStop"
         />
 
         <notices-bell :printer="printerNotices" />
@@ -184,13 +186,15 @@
         v-if="stopMode === 'octagon'"
         class="app-header__stop"
         :name-of="stopTargetName"
-        @stop="emergencyStop()"
+        :point="pointAtStop"
+        :aim="aimStop"
       />
       <stop-menu
         v-else-if="stopMode === 'menu' && !stopInAccountMenu"
         class="app-header__stop"
         :name-of="stopTargetName"
-        @stop="emergencyStop()"
+        :point="pointAtStop"
+        :aim="aimStop"
       />
     </template>
 
@@ -222,7 +226,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import HeaderStop from './HeaderStop.vue'
 import StopMenu from './StopMenu.vue'
 import { headerStopMode, type HeaderStopMode } from '@/services/control/header-stop-mode'
-import { openPrinter } from '@/services/control/emergency-stop'
+import { emergencyStop, NO_NAME, openPrinter } from '@/services/control/emergency-stop'
 import PendingChangesDialog from '@/components/settings/PendingChangesDialog.vue'
 import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
 import AppUploadAndPrintBtn from './AppUploadAndPrintBtn.vue'
@@ -237,6 +241,7 @@ import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import { isModelFile } from '@/services/jobs/model'
 import { MODEL_ACCEPT } from '@/services/slicer-bridge/handover'
+import { stopHighlight } from '@/services/control/stop-highlight'
 import type { OutputPin } from '@/store/printer/types'
 import type { Device } from '@/store/power/types'
 
@@ -276,6 +281,11 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
    * Which stop the bar has: never greyed or taken away for a lost connection, as a press then goes every other way
    * (KAN-12607). A printer the page could not start on counts as open: a stop still goes to it (KAN-12763).
    */
+  /** A press that could not stop anything pointed here (KAN-13515). */
+  get pointAtStop (): boolean {
+    return stopHighlight.on
+  }
+
   get stopMode (): HeaderStopMode {
     return headerStopMode(this.$route, { open: !!activeSlug() || !!deferred.printer, foreign: this.sectionContext.foreign })
   }
@@ -294,7 +304,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   stopTargetName (): string {
     // What it was saved as first: with the printer gone, the page's title is only the product's.
     const target = openPrinter(this.$store)
-    return target?.savedName ?? target?.name ?? ''
+    const name = target?.savedName ?? target?.name ?? ''
+    return name === NO_NAME ? '' : name
   }
 
   /**
@@ -332,6 +343,12 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   /** ⌘ K on a Mac, Ctrl K elsewhere. */
   get commandKeys (): string {
     return /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘ K' : 'Ctrl K'
+  }
+
+  /** The printer open as the button goes down, whatever page is shown by the time the click comes. */
+  aimStop () {
+    const target = openPrinter(this.$store)
+    return Object.assign(() => emergencyStop(this, target), { printer: target?.name })
   }
 
   created () {
@@ -592,6 +609,22 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   .v-application:has(.v-bottom-sheet.v-dialog--active) .v-app-bar.app-header,
   body:has(.v-bottom-sheet.v-dialog--active) .v-app-bar.app-header {
     z-index: 202 !important;
+  }
+
+  // "This one, here" (KAN-13515): a still outline, which pulses only where motion is welcome.
+  .app-header .app-header__estop--point {
+    outline: 3px solid #ffd60a;
+    outline-offset: 1px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .app-header .app-header__estop--point {
+      animation: app-header-estop-point 0.5s ease-in-out 4 alternate;
+    }
+  }
+
+  @keyframes app-header-estop-point {
+    to { outline-offset: 5px; }
   }
 
   // Nothing may cover STOP or take its first press (KAN-12698). Only while STOP is in the bar does the bar stand above

@@ -15,7 +15,7 @@ const ways = vi.fn()
 
 const LAN = 'http://newt.local'
 /** The three-dot menu as one button: what it does with a press is the browser specs' (KAN-13126). */
-const StopMenu = { template: '<button type="button" data-tid="nearby-stop-button" @click="$emit(\'stop\')" />' }
+const StopMenu = { props: ['aim'], template: '<button type="button" data-tid="nearby-stop-button" @click="aim()()" />' }
 const render = (apiUrl = LAN) => mount(NearbyStop, {
   propsData: { apiUrl, printerId: 'newt' },
   stubs: { StopMenu },

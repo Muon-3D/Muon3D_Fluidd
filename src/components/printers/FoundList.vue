@@ -386,6 +386,10 @@ export default class FoundList extends Vue {
     .row__sub { color: var(--m3d-text-muted); }
   }
 
+  // The three dots stand at the end of the row, as in every other list, also where the buttons wrap: a menu beside them
+  // then lies over no other printer's.
+  .rows ::v-deep .printer-more { margin-left: auto; }
+
   .row__pick {
     display: flex;
     flex: 1 1 0;

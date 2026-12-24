@@ -6,8 +6,8 @@
   >
     <stop-menu
       :name-of="printerName"
+      :aim="aim"
       data-tid="nearby-stop-button"
-      @stop="stop"
     />
   </div>
 </template>
@@ -56,10 +56,12 @@ export default class NearbyStop extends Vue {
     return stopName(this.$store.getters?.['config/getDisplayName'] as string | undefined)
   }
 
-  stop () {
+  /** The printer of this screen as the button goes down. */
+  aim () {
     // Not the printer Control has open: this one refused it, so no connection or sign-in of the page's is used.
     const name = this.printerName()
-    return emergencyStop(this, { id: this.printerId, apiUrl: this.apiUrl, name, store: null })
+    const target = { id: this.printerId, apiUrl: this.apiUrl, name, store: null }
+    return Object.assign(() => emergencyStop(this, target), { printer: name })
   }
 }
 </script>

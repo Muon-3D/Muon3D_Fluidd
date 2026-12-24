@@ -6,21 +6,41 @@ interface Said {
   phase: string
   printerName: string
   why: string | null
+  /** The press is still under way. */
+  trying: boolean
   /** No open connection to the printer when it was pressed. */
   offline: boolean
   otherPrinter: string | null
+  /** This page can sign in to the printer the stop was for, at an address that has proved to be it. */
+  signIn?: boolean
 }
 
 const OR_ELSE = 'Stop it on the printer\'s screen, or unplug it.'
 
-export function agreedWords ({ phase, printerName: name, why, offline, otherPrinter }: Said): { title: string, detail: string } | null {
+/** From 2 s, while the press lasts: one wording in Control and both apps. */
+export function notConfirmedYet (name: string): string {
+  return name && name !== 'the printer' ? `${name}: not confirmed yet. Still trying.` : 'Not confirmed yet. Still trying.'
+}
+
+/** The open connection had named another printer. */
+export function otherAtAddress (name: string): string {
+  return `A different printer is at ${name}'s address.`
+}
+
+export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, signIn }: Said): { title: string, detail: string } | null {
   const Name = name && name[0].toUpperCase() + name.slice(1)
   if (phase === 'stopped') {
     const too = otherPrinter ? ` ${otherPrinter[0].toUpperCase() + otherPrinter.slice(1)}, now at its old address, took the stop too.` : ''
     return { title: `${Name} stopped.`, detail: `It has to restart before it can do anything else.${too}` }
   }
   if (phase !== 'failed') return null
+  if (why === 'unconfirmed' && trying) return { title: notConfirmedYet(name), detail: OR_ELSE }
   if (why === 'unconfirmed') return { title: `${Name}'s stop is not confirmed. ${OR_ELSE}`, detail: '' }
+  if (why === 'refused') {
+    const then = signIn ? ' If you have a sign-in for this printer, sign in and press stop again.' : ''
+    return { title: `NOT stopped: ${name} did not take the stop`, detail: `${OR_ELSE}${then}` }
+  }
+  if (why === 'unreached') return { title: `The stop did NOT reach ${name}. ${OR_ELSE}`, detail: '' }
   if (why !== 'unreachable') return null
   return { title: offline ? `Not connected to ${name}. ${OR_ELSE}` : `The stop did NOT reach ${name}. ${OR_ELSE}`, detail: '' }
 }

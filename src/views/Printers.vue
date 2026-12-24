@@ -166,6 +166,7 @@
       >
         <printing-now-card
           v-if="printingNow.length === 1 && !isMobileViewport"
+          :key="printingNow[0].key"
           :tile="printingNow[0]"
           variant="wide"
           :thumbnail="thumbnailFor(printingNow[0])"
@@ -1334,6 +1335,10 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 <style lang="scss" src="@/components/printers/printers-ui.scss"></style>
 
 <style lang="scss" scoped>
+  // A double tap, on a card's three dots say, does not zoom the page: that would push the bar and a menu's stop aside.
+  // Scrolling and zooming with two fingers stay.
+  .printers { touch-action: manipulation; }
+
   .printers {
     display: flex;
     flex-direction: column;

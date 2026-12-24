@@ -107,15 +107,15 @@ describe('pressed before the id is known', () => {
 })
 
 describe('a printer without an id', () => {
-  it('at an address where another was before and names itself now: one stop, not confirmed', async () => {
+  it('at an address where another was before and names itself now, unsaved: still sent, not confirmed', async () => {
     vi.useFakeTimers()
     who = 'other'
     noteSeen('hazel', HERE)
     const outcome = sendStop(target({ id: null }))
     await vi.advanceTimersByTimeAsync(10_000)
     await expect(outcome).resolves.toBe('failed')
-    expect(sent).toHaveBeenCalledOnce()
-    expect(stopState.why).toBe('elsewhere')
+    expect(sent.mock.calls.length).toBeGreaterThan(1)
+    expect(stopState.why).toBe('unproven')
   })
 
   it('Try again still goes to its address, the only way there is', async () => {

@@ -4,7 +4,7 @@ import { RequestExpired } from '@/services/managed-transport/types'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import {
   CANCEL_AFTER_MS, FAIL_AFTER_MS, SOCKET_GRACE_MS,
-  dismissStop, emergencyStop, openPrinter, sendStop, stopState, tryStopAgain, useStopRoutes,
+  dismissStop, emergencyStop, openPrinter, stopName, sendStop, stopState, tryStopAgain, useStopRoutes,
   type StopAnswer, type StopTarget, type StopWay
 } from '../emergency-stop'
 
@@ -65,6 +65,14 @@ function drop () {
   socketActions.printerEmergencyStop.mockResolvedValue(undefined)
 }
 
+describe('the name a stop is said of', () => {
+  it('is never the product\'s own: the address\'s name, or none', () => {
+    expect(stopName('Muon3D')).toBe('the printer')
+    expect(stopName('Muon3D', 'boxwood-367a')).toBe('Boxwood')
+    expect(stopName('Boxwood 367a', 'boxwood-367a')).toBe('Boxwood 367a')
+  })
+})
+
 describe('the three outcomes', () => {
   it('stopped: goes on the open socket in the same tick, and only the printer\'s answer says so', async () => {
     let answer: (value: unknown) => void = () => {}
@@ -76,19 +84,20 @@ describe('the three outcomes', () => {
     answer({ result: 'ok' })
     await expect(outcome).resolves.toBe('stopped')
     expect(stopState.phase).toBe('stopped')
-    // The normal path costs nothing more.
+    // The other ways went in the press itself; nothing is sent again.
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
-    expect(ways).not.toHaveBeenCalled()
+    expect(ways).toHaveBeenCalledOnce()
     expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
   })
 
-  it('failed: nothing is reachable, so it says within 2 seconds that the stop did not get there', async () => {
+  it('failed: nothing is reachable: not confirmed yet within 2 seconds, then that it did not get there', async () => {
     drop()
     const outcome = sendStop(openPrinter(store()))
     await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS - 1)
     expect(stopState.phase).toBe('sending')
     await vi.advanceTimersByTimeAsync(1)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable', trying: true })
+    // The ways are still trying: no last word yet.
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
     await expect(outcome).resolves.toBe('failed')
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS - FAIL_AFTER_MS)
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable', trying: false })
@@ -107,8 +116,11 @@ describe('the three outcomes', () => {
     way.mockResolvedValue('refused')
     sendStop(openPrinter(store()))
     await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused' })
+    // The socket to it may still come back and take the stop: nothing final is said of the refusal yet.
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
     expect(way).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused', trying: false })
   })
 })
 
@@ -331,7 +343,8 @@ describe('pressing again', () => {
     await expect(second).resolves.toBe('stopped')
     await expect(first).resolves.toBe('stopped')
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
-    expect(ways).not.toHaveBeenCalled()
+    // Each press started its ways at once.
+    expect(ways).toHaveBeenCalledTimes(2)
     expect(stopState.phase).toBe('stopped')
   })
 
@@ -366,17 +379,19 @@ describe('the three sentences of a failed stop', () => {
     only(async (_signal, report) => { setTimeout(report!.sent, FAIL_AFTER_MS + 500); return new Promise(() => {}) })
     sendStop(target)
     await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
-    expect(stopState.why).toBe('unreachable')
+    expect(stopState.why).toBe('unconfirmed')
     await vi.advanceTimersByTimeAsync(500)
     expect(stopState.why).toBe('unconfirmed')
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
   })
 
-  it('did not take the stop: as soon as the refusal is in, while a way is still trying', async () => {
+  it('did not take the stop: said only once the way still trying has ended too', async () => {
     only(async (_signal, report) => { report!.sent(); report!.refused(); return new Promise(() => {}) })
     sendStop(target)
     await vi.advanceTimersByTimeAsync(50)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused', trying: true })
+    expect(stopState.phase).toBe('sending')
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
     expect(stopState).toMatchObject({ why: 'refused', trying: false })
   })

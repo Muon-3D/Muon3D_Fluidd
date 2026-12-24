@@ -12,6 +12,7 @@ import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { activeSlug, noteOpenStarted, printerPagesState, retryOverSecureName } from '@/services/printer-pages'
 import { discoverPrinters } from '@/services/muon-cloud/discovery'
 import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
+import { noteAnotherThere } from '@/services/control/connection-proof'
 import { connectInPlace } from '@/services/muon-cloud/connect-in-place'
 import { wtTargetById } from '@/services/muon-cloud/wt-route'
 import { printerName as zonedName } from '@/services/secure-origin'
@@ -129,6 +130,8 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
     if (this.activeInstance?.endpointId) {
       const { verdict } = await verifyLocalIdentity(this.activeInstance.apiUrl, [this.activeInstance.endpointId])
       if (generation !== currentOpenGeneration()) return
+      // For the emergency stop: another printer named itself there.
+      if (verdict === 'mismatch') noteAnotherThere(this.activeInstance.apiUrl)
       if (verdict === 'mismatch' || verdict === 'refused') {
         printerPagesState.reason = `Another device has ${this.printerName}'s old address now. Looking for ${this.printerName} on this network again.`
         discoverPrinters(true).catch(() => {})

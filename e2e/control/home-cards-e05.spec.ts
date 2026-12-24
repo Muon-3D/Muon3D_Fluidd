@@ -192,18 +192,15 @@ test('KAN-10026 a viewer watching a print has no Pause or Stop and Shift+P sends
   expect(httpPauses).toEqual([])
 })
 
-test('2.1 hover shows the ⋯ button', async ({ page }) => {
+test('2.1 the ⋯ button always shows, and opens the menu', async ({ page }) => {
   await home(page)
-  await expect(more(page)).toHaveCSS('opacity', phone(page) ? '1' : '0')
-  if (!phone(page)) {
-    await boxwood(page).hover()
-    await expect(more(page)).toHaveCSS('opacity', '1')
-  }
+  // Also without a pointer over the card: it is the way to the printer's stop.
+  await expect(more(page)).toHaveCSS('opacity', '1')
   await more(page).click()
   const menu = page.getByTestId('card-menu')
   await expect(menu).toBeVisible()
   await expect(menu.locator('.home-card-menu__label')).toHaveText([
-    'Open', 'Pause', 'Stop print…', 'Share…', 'Rename', 'Move to bench…', 'Link printer', 'Details', 'Networking', 'Remove from Control', 'Emergency stop, Boxwood'
+    'Emergency stop, Boxwood', 'Open', 'Pause', 'Stop print…', 'Share…', 'Rename', 'Move to bench…', 'Link printer', 'Details', 'Networking', 'Remove from Control'
   ])
   if (!phone(page)) {
     const elapsed = await page.evaluate(() => {
@@ -604,14 +601,14 @@ test.describe('themes', () => {
       await expect(page.locator(`.v-application.theme--${theme}`)).toBeVisible()
       await more(page).click()
 
-      const menu = boxwood(page).getByRole('menu', { name: 'Boxwood actions' })
+      const menu = page.getByRole('menu', { name: 'Boxwood actions' })
       await expect(menu).toBeVisible()
       await expect(menu).toHaveCSS('opacity', '1')
       await expect(menu).toHaveCSS('background-color', /^rgb\(/)
       await expect(menu).toHaveCSS('backdrop-filter', 'none')
 
       await menu.getByRole('menuitem', { name: 'Networking' }).click()
-      const connection = boxwood(page).getByTestId('card-connection-menu')
+      const connection = page.getByTestId('card-connection-menu')
       await expect(connection).toBeVisible()
       await expect(connection).toHaveCSS('background-color', /^rgb\(/)
       await expect(connection).toHaveCSS('backdrop-filter', 'none')
@@ -633,6 +630,8 @@ test.describe('themes', () => {
       // Axe reads colours as drawn: wait for the menu's fade-in to finish, or the note is measured part-way through it.
       await expect(page.locator('.home-card-menu')).toHaveCSS('opacity', '1')
       await expectNoA11yViolations(page, { include: 'article.hcard' })
+      // Drawn at the app's root, not in its card.
+      await expectNoA11yViolations(page, { include: '.home-card-menu' })
     }
     expect(bg.light).not.toBe(bg.dark)
   })
@@ -656,7 +655,7 @@ test.describe('Start a print', () => {
     await more(page).click()
     const menu = page.getByTestId('card-menu')
     await expect(menu.locator('.home-card-menu__label')).toHaveText([
-      'Open', 'Start a print…', 'Share…', 'Rename', 'Move to bench…', 'Link printer', 'Details', 'Networking', 'Remove from Control', 'Emergency stop, Boxwood'
+      'Emergency stop, Boxwood', 'Open', 'Start a print…', 'Share…', 'Rename', 'Move to bench…', 'Link printer', 'Details', 'Networking', 'Remove from Control'
     ])
     for (const label of await menu.locator('.home-card-menu__label').all()) {
       await expect(label).toHaveCSS('font-size', '13px')
