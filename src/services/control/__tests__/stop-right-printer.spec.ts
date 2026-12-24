@@ -74,7 +74,11 @@ vi.mock('@/api/httpClientActions', () => ({
 }))
 vi.mock('@/services/muon-cloud/state', () => ({
   cloudState: { activePrinterId: null, printers: [], config: { relay_url: 'https://relay.test' } },
-  heldConnection: (id: string) => w.held.has(id) ? new Promise(resolve => setTimeout(resolve, w.dial.held ?? 0)).then(() => ({ fetch: async (_p: string, i: RequestInit) => { await reach('held', id, i.signal!); return ok() } })) : null,
+  heldConnection: (id: string) => {
+    if (!w.held.has(id)) return null
+    const open = { fetch: async (_p: string, i: RequestInit) => { await reach('held', id, i.signal!); return ok() } }
+    return w.dial.held ? new Promise(resolve => setTimeout(() => resolve(open), w.dial.held)) : Promise.resolve(open)
+  },
   accessForStop: async () => ({ relay_url: 'https://relay.test' })
 }))
 vi.mock('@/services/muon-cloud/discovery', () => ({
@@ -370,10 +374,11 @@ describe('another printer now has the open address', () => {
     w.stops.length = 0
     w.at[HAZEL] = 'hazel'
     w.socketOf = 'hazel'
-    askWhoTheSocketIs(HAZEL)
+    // The socket does not answer, so the address's own send is not overtaken by it.
+    w.frozen.add('socket')
     tryStopAgain()
     await run(0)
-    expect(w.stops.filter(p => p === 'hazel').length).toBeGreaterThanOrEqual(2)
+    expect(w.stops.filter(p => p === 'hazel')).toHaveLength(2)
     await run(1000)
     expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel' })
   })

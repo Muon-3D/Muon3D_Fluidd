@@ -14,7 +14,11 @@ import { discoveryState } from '@/services/muon-cloud/discovery'
 import { currentOpenGeneration, currentPrinterGeneration } from '@/services/printer-pages/generation'
 
 const identity = vi.hoisted(() => ({ verifyLocalIdentity: vi.fn() }))
-vi.mock('@/services/muon-cloud/identity-check', async orig => ({ ...(await orig<object>()), ...identity }))
+vi.mock('@/services/muon-cloud/identity-check', async orig => {
+  const real = await orig<typeof import('@/services/muon-cloud/identity-check')>()
+  identity.verifyLocalIdentity.mockImplementation(real.verifyLocalIdentity)
+  return { ...real, ...identity }
+})
 vi.mock('@/services/muon-cloud/discovery', async orig => ({ ...(await orig<object>()), discoverPrinters: vi.fn(async () => {}) }))
 vi.mock('@/services/muon-cloud/activate', async orig => ({ ...(await orig<object>()), activateCloudPrinter: vi.fn() }))
 
