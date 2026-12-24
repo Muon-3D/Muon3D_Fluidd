@@ -30,7 +30,6 @@ import { appInit } from './init'
 import { deferred } from './services/muon-cloud/deferred-open'
 import { initCloud, onPrinterUnlinked, reconcileStoredSession } from './services/muon-cloud/state'
 import { setPageBusyCheck } from './services/muon-cloud/centralLogin'
-import { accountsSignInEnabled } from './services/muon-cloud/accounts'
 import { askAgainWhenSeen, startSession } from './services/startup/session-start'
 import { activateCloudPrinter, activateLocalPrinter, cancelActivation, forgetManagedInstance, forgetUnlinkedPrinter } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
@@ -38,7 +37,6 @@ import { localSession } from './services/muon-cloud/local-session'
 import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallback'
 import { connectedEndpointId } from './services/people-access/identity'
 import { currentOpenGeneration } from './services/printer-pages/generation'
-import { isPrinterSlug } from './services/printer-pages/slug'
 import { answersPlain, connectByAddress, directFailure } from './services/muon-cloud/direct-address'
 import { askAfterOpen, askBeforeReconnect } from './services/control/after-open'
 import {
@@ -182,22 +180,11 @@ function bootControl () {
   session.known.then(() => startApp(session.checked))
 }
 
-/** How long an address that names a printer waits to hear whether the person is signed in at accounts. */
-const PRINTER_ADDRESS_WAIT_MS = 2000
-
-/**
- * Whether the person is signed in at accounts is asked beside the app (KAN-13770), which used to come up only after a
- * trip there and back. The list of printers does not wait for it. An address that names a printer still does, for a
- * moment: the ways to that printer depend on whose it is, and they are chosen once.
- */
-async function beforeOpeningPrinter (sessionCheck: Promise<void>): Promise<void> {
-  if (!accountsSignInEnabled() || !isPrinterSlug(window.location.pathname.split('/')[1] ?? '')) return
-  await Promise.race([sessionCheck, new Promise<void>(resolve => setTimeout(resolve, PRINTER_ADDRESS_WAIT_MS))])
-}
-
 function startApp (sessionCheck: Promise<void>) {
   // The check at accounts and appInit run independently: even a stalled service
-  // must not hold up mounting the app. initCloud adopts its result later.
+  // must not hold up mounting the app, its emergency stop included. initCloud
+  // adopts its result later; until then a printer page opens nothing by its name
+  // alone (sessionUnknown, KAN-13799).
   onPrinterUnlinked(forgetUnlinkedPrinter)
   // KAN-9701: the saved browser-only printers are read in step with appInit, so a database that does not answer
   // (the first read gives up after 0.3 s, then keeps trying in the background) adds almost nothing to the mount.
@@ -230,8 +217,6 @@ function startApp (sessionCheck: Promise<void>) {
       } catch (e) {
         consola.debug('Could not load browser-only printers', e)
       }
-
-      await beforeOpeningPrinter(sessionCheck)
 
       // Init the socket plugin
       Vue.use(SocketPlugin, {

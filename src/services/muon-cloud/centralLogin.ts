@@ -183,7 +183,31 @@ export async function checkCentralSession (): Promise<void> {
   if (accountsSignInEnabled()) return checkAccountsSession()
   if (!shouldTrySilentSignIn() || session()?.getItem(PENDING_KEY)) return
   session()?.setItem(SILENT_KEY, '1')
-  await silentSignIn(null)
+  asked = 'asking'
+  try {
+    await silentSignIn(null)
+  } finally {
+    asked = 'settled'
+  }
+}
+
+/**
+ * KAN-13799: whether somebody is signed in is not always yes or no. The app runs while accounts is still being asked in
+ * the background, and accounts may not answer at all: then it is not known, which is not the same as signed out.
+ */
+let asked: 'settled' | 'asking' | 'unanswered' = 'settled'
+
+/**
+ * Not known yet, or not to be found out: one of this person's own printers may be the one an address names, so nothing
+ * is opened by its name alone. Whoever wants to wait waits for `accountKnown` (state.ts), which has a time limit.
+ */
+export function sessionUnknown (): boolean {
+  return asked !== 'settled' && !hasSession()
+}
+
+/** Accounts was asked in the background and gave no answer. */
+export function accountsUnanswered (): boolean {
+  return asked === 'unanswered'
 }
 
 /** What a tab may ask accounts for in the background before it gives up and stays signed out. */
@@ -212,9 +236,9 @@ const FRAME_TIMEOUT_MS = 5000
  * and a `frame-src` must name accounts and 'self'. Otherwise this check finds nobody and only the button signs in.
  */
 async function checkAccountsSession (): Promise<void> {
-  unanswered = false
   if (!shouldAskAccounts()) return
   session()?.setItem(SILENT_KEY, '1')
+  asked = 'asking'
   let answered = false
   const revision = ++signInRevision
   const controller = new AbortController()
@@ -228,31 +252,23 @@ async function checkAccountsSession (): Promise<void> {
     const url = authorizeUrl(authServerUrl(), { redirectUri: callback, challenge: await challengeFor(verifier), state, silent: true })
     const answer = await answerInFrame(url, callback, controller.signal)
     if (!answer || !current()) return
-    // A code only settles it once it has been exchanged; everything else that came back does so now.
-    answered = !answer.searchParams.has('code')
+    // Settled is only "nobody is signed in there", to this very question, or a session: any other error says nothing about
+    // the person, and a code nothing until it has been exchanged.
+    answered = answer.searchParams.get('error') === 'login_required' && answer.searchParams.get('state') === state
     if (await redeemSilent(answer, { state, verifier, callback, base: cloudBaseUrl(), issuerOk: accountsIssuerOk, current, signal: controller.signal })) {
       // As after a return from accounts: the tab may ask again once this session has ended, but not within a minute.
       noteReturned()
       clearSilentAttempt()
     }
-    answered = true
   } catch {
     // offline, timeout or refused at the exchange: signed out for now, and the app is usable
   } finally {
     window.clearTimeout(timeout)
     // The mark is this check's own only while nobody has signed in or out here since.
-    if (!answered && revision === signInRevision) {
-      session()?.removeItem(SILENT_KEY)
-      unanswered = true
-    }
+    const mine = revision === signInRevision
+    if (!answered && mine) session()?.removeItem(SILENT_KEY)
+    asked = !answered && mine ? 'unanswered' : 'settled'
   }
-}
-
-/** Whether accounts was asked in the background and gave no answer. */
-let unanswered = false
-
-export function accountsUnanswered (): boolean {
-  return unanswered
 }
 
 /**

@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { challengeFor } from '@/services/oauth/pkce'
 import { askAgainWhenSeen } from '@/services/startup/session-start'
-import { accountsUnanswered, checkCentralSession, holdSilentSignIn, RESIGNIN_GAP_MS, startCentralSignIn } from '../centralLogin'
+import { accountsUnanswered, checkCentralSession, holdSilentSignIn, RESIGNIN_GAP_MS, sessionUnknown, startCentralSignIn } from '../centralLogin'
 import { storedRefreshToken, storedToken, storeRefreshToken, storeToken } from '../api'
 
 const CONTROL = 'https://control.muon3d.com'
@@ -194,13 +194,38 @@ describe('answers that are no answer', () => {
   it('without an answer the next load asks again; with one it is settled for this tab', async () => {
     await unansweredCheck()
     expect(accountsUnanswered()).toBe(true)
+    // Not found out is not signed out (KAN-13799).
+    expect(sessionUnknown()).toBe(true)
     const check = checkCentralSession()
+    expect(sessionUnknown()).toBe(true)
     const { frame, ask } = await asked()
     arrive(frame, back(ask, { error: 'login_required' }))
     await check
     expect(accountsUnanswered()).toBe(false)
+    expect(sessionUnknown()).toBe(false)
     await checkCentralSession()
     expect(frames()).toHaveLength(0)
+  })
+
+  it.each(['temporarily_unavailable', 'server_error', 'interaction_required'])('%s says nothing about the person: not settled', async error => {
+    const check = checkCentralSession()
+    const { frame, ask } = await asked()
+    arrive(frame, back(ask, { error }))
+    await check
+    expect(sessionUnknown()).toBe(true)
+    expect(sessionStorage.getItem('muon.cloud.silent')).toBeNull()
+  })
+
+  it('a session found settles it at once', async () => {
+    const check = checkCentralSession()
+    const { frame, ask } = await asked()
+    expect(sessionUnknown()).toBe(true)
+    arrive(frame, back(ask, { code: 'code-1' }))
+    await check
+    expect(sessionUnknown()).toBe(false)
+    storeToken(null)
+    storeRefreshToken(null)
+    expect(sessionUnknown()).toBe(false)
   })
 
   it('a code that could not be exchanged is no answer either', async () => {

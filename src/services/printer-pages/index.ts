@@ -30,6 +30,7 @@ import { plainPage, plainWays } from '@/services/muon-cloud/known-addresses'
 import { lnaSupported, mdnsHostFromName, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
 import { beginOpen, endOpen, RELAY_HOLD_MS, relayLostAt, routeMode } from '@/services/muon-cloud/route-choice'
 import { hasSession } from '@/services/muon-cloud/api'
+import { sessionUnknown } from '@/services/muon-cloud/centralLogin'
 import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor, NEARBY_WAIT_MS, nearbyKnown, refreshCloudNearby, type CloudNearbyPrinter } from '@/services/muon-cloud/discovery'
 import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { printerName } from '@/services/secure-origin'
@@ -533,7 +534,7 @@ async function openByWays (instance: InstanceConfig, isCurrent: () => boolean, p
   // The account is read while the service's list is: an unlinked printer has only the plain way, and must not wait twice.
   // Signed out there is no account to wait for. A printer never seen here at a secure name waits a moment for the list to
   // name one; a service that is slow or blocked then no longer holds up the only way in.
-  const account = hasSession() ? accountKnown() : Promise.resolve()
+  const account = hasSession() || sessionUnknown() ? accountKnown() : Promise.resolve()
   const known = !!besideSecureName(id)
   if (!known) await nearbyKnown(plain ? NEARBY_WAIT_PLAIN_MS : NEARBY_WAIT_MS)
   if (!isCurrent()) return 'stale'
@@ -1255,9 +1256,9 @@ export function nearbyNamed (slug: string): CloudNearbyPrinter[] {
   return discoveryState.cloud.filter(p => slugForMdnsHost(mdnsHostFromName(p.name)) === slug || slugify(p.name) === slug)
 }
 
-/** Signed in, and the account's printers not known yet: one of them may be the printer an address names. */
+/** Signed in, or perhaps, and the account's printers not known yet: one of them may be the printer an address names. */
 // A request for it that failed leaves no account or no list: that is unknown too.
-const accountUnknown = (): boolean => hasSession() && (!cloudState.ready || !cloudState.account || !cloudState.printersAsOf)
+const accountUnknown = (): boolean => sessionUnknown() || (hasSession() && (!cloudState.ready || !cloudState.account || !cloudState.printersAsOf))
 
 /**
  * The one listed printer an address that nobody knows stands for, for a stop: the one the person chose, listed or not;
