@@ -271,7 +271,8 @@ forEachTheme(theme => {
       await expect(link).toHaveAttribute('target', '_blank')
       await expect(link).toHaveAttribute('rel', 'noopener')
     }
-    expect(readFileSync('src/accounts/services/links.ts', 'utf8')).not.toMatch(/\bimport\b/)
+    // The links load no other module. A build setting (`import.meta.env`) loads nothing.
+    expect(readFileSync('src/accounts/services/links.ts', 'utf8')).not.toMatch(/\bimport\b(?!\.meta\.env\b)/)
   })
 
   test('5.3 H1 is Krona One 26 px over 32 px at weight 400', async ({ page }) => {

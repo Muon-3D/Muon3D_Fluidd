@@ -1,6 +1,7 @@
 <template>
   <AuthLayout
     v-slot="{ fadeOutAndGo }"
+    :art="staff ? 'gate' : 'signin'"
     :step="scene"
   >
     <div
@@ -77,9 +78,18 @@
           class="auth-h1"
           tabindex="-1"
         >
-          Sign in
+          {{ staff ? 'Sign in to ' + staff : 'Sign in' }}
         </h1>
-        <p class="auth-sub">
+        <p
+          v-if="staff"
+          class="auth-sub"
+        >
+          Then you confirm with your passkey.
+        </p>
+        <p
+          v-else
+          class="auth-sub"
+        >
           to continue to <b>{{ clientName }}</b>
         </p>
         <InlineAlert
@@ -89,7 +99,7 @@
           {{ notice.text }}
         </InlineAlert>
         <AuthButton
-          v-if="hasWebAuthn"
+          v-if="hasWebAuthn && !staff"
           :disabled="busy || needsHandoff"
           :loading="busy"
           @click="passkey(fadeOutAndGo)"
@@ -144,7 +154,21 @@
             Continue
           </AuthButton>
         </form>
-        <p class="auth-text auth-small">
+        <p
+          v-if="staff"
+          class="auth-text auth-small"
+        >
+          <router-link
+            class="auth-link"
+            :to="{ path: '/confirm', query: forwardQuery }"
+          >
+            Back to your passkey
+          </router-link>
+        </p>
+        <p
+          v-else
+          class="auth-text auth-small"
+        >
           New to MUON3D? <router-link
             v-if="clientChecked"
             class="auth-link"
@@ -348,7 +372,7 @@
 <script lang="ts">
 import { mdiKeyOutline } from '@mdi/js'
 import { computed, defineComponent, getCurrentInstance, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, type InjectionKey } from 'vue'
-import type { Dictionary } from 'vue-router/types/router'
+import type { Dictionary, NavigationGuardNext, Route } from 'vue-router/types/router'
 import { cancelledPasskey } from '@/services/account/webauthn'
 import AccountChip from '../components/AccountChip.vue'
 import SpamHint from '../components/SpamHint.vue'
@@ -373,7 +397,7 @@ import { takeDoneNotice, queryNotice, type Notice } from '../services/notices'
 import { signInWithPasskey } from '../services/passkey'
 import { getProviders, providerIds, type Provider } from '../services/providers'
 import { setResetAddress } from '../services/reset'
-import { clientIdOf, parseReturn, safeReturn } from '../services/return'
+import { clientIdOf, parseReturn, safeReturn, staffSignIn, staffSite } from '../services/return'
 import {
   clearPendingSession, finishSignIn, retryHandoff, signInIssue,
   type AuthIssue, type MfaBack, type SignInMethod, type SignInSession
@@ -437,6 +461,13 @@ export default defineComponent({
     LinkSentScreen,
     TwoStepScreen
   },
+  // KAN-13151: staff on their way to Admin, Fleet or Observability get the staff page. Here and not in the router, whose
+  // code every page loads first.
+  beforeRouteEnter (to: Route, _from: Route, next: NavigationGuardNext) {
+    const query = staffSignIn(to.query)
+    if (query) next({ path: '/confirm', query, replace: true })
+    else next()
+  },
   setup () {
     // A new sign-in is a new person until the console says otherwise: the last one's account tokens go (KAN-9877).
     clearTokensNow()
@@ -445,6 +476,8 @@ export default defineComponent({
     const hooks = inject(signInHooks, {})
     const returnTo = parseReturn(query)
     const clientId = clientIdOf(query)
+    // "Other ways to sign in" of the staff page (KAN-13151): its drawing and heading, and no new accounts.
+    const staff = staffSite(clientId)
     const initialScreen = query.reset === '1' ? 'forgot' : 'choose'
     const resetAddressEntry = ref(initialScreen === 'forgot')
     const forgotFromPassword = ref(false)
@@ -699,7 +732,8 @@ export default defineComponent({
       return {
         go,
         active: () => version === started,
-        next: nextPath.value
+        // Staff without a sign-in that waits (their session ended) go back to the staff page, which opens the site.
+        next: staff && !validReturn.value ? '/confirm?' + new URLSearchParams({ client: clientId!, confirmed: '1' }) : nextPath.value
       }
     }
 
@@ -799,7 +833,7 @@ export default defineComponent({
       }
       const started = beginAction()
       try {
-        const session = await signInWithPasskey()
+        const session = await signInWithPasskey({ staff: !!staff })
         if (version === started) await finish(session, 'passkey', go, started)
       } catch (error) {
         if (version === started && !cancelledPasskey(error)) fail(error)
@@ -941,6 +975,7 @@ export default defineComponent({
       serverCopy,
       setScreen,
       signIn,
+      staff,
       busy,
       validReturn,
       help: HELP_URL

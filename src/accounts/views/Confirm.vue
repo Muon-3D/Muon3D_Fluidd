@@ -1,11 +1,23 @@
 <template>
-  <AuthLayout>
+  <AuthLayout art="gate">
+    <p
+      v-if="app"
+      class="confirm-place"
+    >
+      MUON3D staff · {{ app }}
+    </p>
     <h1
       class="auth-h1"
       tabindex="-1"
     >
       {{ heading }}
     </h1>
+    <p
+      v-if="context && mode !== 'mismatch'"
+      class="auth-text confirm-who"
+    >
+      {{ context.account.display_name }} ({{ context.account.email }})
+    </p>
     <template v-if="mode === 'mismatch'">
       <AButton
         :href="home"
@@ -14,26 +26,28 @@
         Try again
       </AButton>
     </template>
-    <template v-else-if="context && (mode === 'fresh' || mode === 'passkey' || mode === 'stale')">
+    <template v-else-if="mode === 'limited' || mode === 'failed'">
+      <AuthButton
+        :disabled="checking"
+        :loading="checking"
+        @click="load"
+      >
+        Try again
+      </AuthButton>
+    </template>
+    <template v-else-if="mode === 'fresh'">
+      <AButton
+        :href="home"
+        variant="primary"
+      >
+        Continue
+      </AButton>
+    </template>
+    <template v-else-if="asksPasskey">
       <p class="auth-text">
-        {{ context.account.display_name }} ({{ context.account.email }})
+        {{ text }}
       </p>
-      <template v-if="mode === 'fresh'">
-        <AuthButton
-          v-if="target"
-          @click="continueToApp"
-        >
-          Continue
-        </AuthButton>
-        <AButton
-          v-else
-          :href="home"
-          variant="primary"
-        >
-          Start again
-        </AButton>
-      </template>
-      <template v-else-if="!context.has_passkey">
+      <template v-if="context && !context.has_passkey">
         <p class="auth-text">
           Add a passkey to your account first.
         </p>
@@ -56,30 +70,54 @@
           :disabled="busy"
           @click="confirmPasskey"
         >
-          Confirm with your passkey
+          <template #icon>
+            <svg viewBox="0 0 24 24"><path :d="keyIcon" /></svg>
+          </template>
+          {{ mode === 'ended' ? 'Confirm with passkey' : 'Use your passkey' }}
         </AuthButton>
       </template>
-      <router-link
-        class="auth-link"
-        :to="signIn"
+      <a
+        v-if="mode !== 'ended'"
+        class="auth-link confirm-back"
+        :href="control"
+      >Cancel, back to Control</a>
+    </template>
+    <p
+      v-if="asksPasskey || mode === 'fresh'"
+      class="auth-text auth-small confirm-other"
+    >
+      <AuthButton
+        v-if="context"
+        variant="link"
+        :disabled="busy"
+        @click="asSomebodyElse"
       >
         Not you? Use another account
+      </AuthButton>
+      <router-link
+        v-else
+        class="auth-link"
+        :to="otherWays"
+      >
+        Other ways to sign in
       </router-link>
-    </template>
+    </p>
   </AuthLayout>
 </template>
 
 <script lang="ts">
-import { computed, defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import { mdiKeyOutline } from '@mdi/js'
+import { computed, defineComponent, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { cancelledPasskey, passkeysSupported } from '@/services/account/webauthn'
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import InlineAlert from '../components/InlineAlert.vue'
 import { ApiProblem } from '../services/api'
-import { ADMIN_HOME, getConfirmContext, type ConfirmContext } from '../services/confirm'
+import { ADMIN_HOME, endedReason, getConfirmContext, type ConfirmContext } from '../services/confirm'
+import { controlOrigin } from '../services/links'
 import { signInWithPasskey } from '../services/passkey'
-import { confirmReturn } from '../services/return'
-import { keepPendingSession, retryHandoff } from '../services/session'
+import { confirmReturn, staffSite } from '../services/return'
+import { keepPendingSession, retryHandoff, signInIssue } from '../services/session'
 import AButton from '../ui/AButton.vue'
 
 const OPENED_KEY = 'muon3d.confirm.opened'
@@ -92,10 +130,15 @@ const headings = {
   limited: waitCopy,
   failed: "We couldn't check your sign-in",
   mismatch: "Sign-in didn't finish",
-  passkey: 'Confirm with your passkey',
-  stale: 'Your passkey sign-in is too old'
+  ended: 'Your staff session ended'
 }
+type Mode = keyof typeof headings | 'signin' | 'confirm' | 'stale' | 'fresh'
 
+/** Where the page itself goes, never a script or a file: the address comes from the server's list of sites. */
+const isSite = (url: string) => /^https:\/\/[^/]/.test(url)
+
+// The one sign-in page of the staff sites (KAN-13151; storyboard 7.2, 7.3 and 8.8): Admin, Fleet and Observability send
+// people here with `client` and, while a sign-in is waiting, its `return`. `ended` says that a staff session is over.
 export default defineComponent({
   name: 'StaffConfirm',
   components: { AButton, AuthButton, AuthLayout, InlineAlert },
@@ -105,13 +148,32 @@ export default defineComponent({
     const client = typeof query.client === 'string' ? query.client : ''
     const target = confirmReturn(query)
     const mismatch = query.error === 'login_state_mismatch'
+    const reason = target ? null : endedReason(query.ended)
     const signIn = { path: '/signin', query: { client, ...(target ? { return: target } : {}) } }
+    const otherWays = { path: '/signin', query: { ...signIn.query, other: '1' } }
     const context = ref<ConfirmContext>()
-    const mode = ref<keyof typeof headings | 'fresh'>('loading')
-    const heading = computed(() => mode.value === 'fresh'
-      ? `Continue to ${context.value?.client.label}`
-      : headings[mode.value])
+    const app = computed(() => context.value?.client.label ?? staffSite(client))
+    const mode = ref<Mode>('loading')
+    const heading = computed(() => {
+      switch (mode.value) {
+        case 'signin': return `Sign in to ${app.value}`
+        case 'confirm':
+        case 'stale': return `Confirm it's you to open ${app.value}`
+        case 'fresh': return `Continue to ${app.value}`
+        default: return headings[mode.value]
+      }
+    })
+    const text = computed(() => {
+      switch (mode.value) {
+        case 'signin': return `${app.value} is for Muon3D staff. Sign in with your passkey.`
+        case 'stale': return 'Your last passkey sign-in was too long ago. Use your passkey again.'
+        case 'ended': return `${reason} Confirm with your passkey to open ${app.value} again.`
+        default: return `${app.value} opens with your passkey.`
+      }
+    })
+    const asksPasskey = computed(() => ['signin', 'confirm', 'stale', 'ended'].includes(mode.value))
     const home = computed(() => context.value?.client.home_uri || ADMIN_HOME)
+    const checking = ref(false)
     const busy = ref(false)
     const issue = ref('')
     const controller = new AbortController()
@@ -119,37 +181,48 @@ export default defineComponent({
 
     watchEffect(() => { document.title = heading.value + ' · MUON3D' })
     onBeforeUnmount(() => controller.abort())
-    onMounted(async () => {
+    onMounted(load)
+
+    async function load () {
       if (!client) {
         mode.value = mismatch ? 'mismatch' : 'incomplete'
         return
       }
+      checking.value = true
       try {
         const result = await getConfirmContext(client, signal)
         if (signal.aborted) return
         context.value = result
         if (mismatch) mode.value = 'mismatch'
         else if (!result.staff) await vm.$router.replace({ path: '/staff-only', query: { from: client } })
+        else if (reason) mode.value = 'ended'
         else if (query.error === 'stale_passkey') mode.value = 'stale'
-        else {
-          mode.value = result.passkey_fresh ? 'fresh' : 'passkey'
-          if (mode.value === 'passkey' && result.has_passkey && target && lookedAt() && passkeysSupported() && firstArrival()) confirmPasskey()
-        }
+        else if (target || !result.passkey_fresh) {
+          // A sign-in that waits was sent here because the site wants a newer passkey, and it may ask for less than the five
+          // minutes that this page calls fresh. So it always gets one: "Continue" could lead back here.
+          mode.value = 'confirm'
+          const sent = target && !query.ended && !query.confirmed && !result.passkey_fresh && result.has_passkey
+          if (sent && lookedAt() && passkeysSupported() && firstArrival()) confirmPasskey()
+        } else if (query.confirmed === '1' && isSite(home.value)) window.location.replace(home.value)
+        else mode.value = 'fresh'
       } catch (error) {
         if (signal.aborted) return
         if (mismatch) mode.value = 'mismatch'
         else if (error instanceof ApiProblem && error.status === 401 && error.code === 'no_session') {
-          await vm.$router.replace(signIn)
+          if (staffSite(client)) mode.value = reason ? 'ended' : 'signin'
+          else await vm.$router.replace(signIn)
         } else if (error instanceof ApiProblem && error.status === 400 && error.code === 'unknown_client') {
           mode.value = 'incomplete'
         } else if (error instanceof ApiProblem && error.status === 429) mode.value = 'limited'
         else mode.value = 'failed'
+      } finally {
+        checking.value = false
       }
-    })
+    }
 
     // KAN-13150: people come here from an app where they pressed "Confirm with passkey", so the browser's sheet opens at once:
     // one press, not two. A browser that wants a press on this page refuses, and the button is there for it.
-    // Never in a tab that nobody is looking at.
+    // Never in a tab that nobody is looking at, and never for somebody who is signed out: a link could bring anybody here.
     function lookedAt () {
       return document.visibilityState === 'visible' && document.hasFocus()
     }
@@ -167,8 +240,15 @@ export default defineComponent({
       }
     }
 
-    function continueToApp () {
-      if (target) window.location.assign(target)
+    /** The browser offers the passkeys of every account, so this page can sign in somebody else too. */
+    async function asSomebodyElse () {
+      // A staff site that this page doesn't know by name: the ordinary sign-in.
+      if (!staffSite(client)) return vm.$router.push(signIn)
+      context.value = undefined
+      issue.value = ''
+      mode.value = 'signin'
+      await nextTick()
+      ;(vm.$el.querySelector('h1') as HTMLElement | null)?.focus()
     }
 
     async function confirmPasskey () {
@@ -180,27 +260,70 @@ export default defineComponent({
       busy.value = true
       issue.value = ''
       try {
-        const session = await signInWithPasskey(signal)
+        const session = await signInWithPasskey({ staff: true, signal })
         if (signal.aborted) return
         keepPendingSession(session, 'passkey')
-        // An error callback can arrive without an OAuth request to resume. After
-        // handoff a fresh visit offers to start again from the app's home.
+        // Without a sign-in to go on with (a session that ended, a refused callback) the way is through this page once
+        // more: signed in now, it opens the site itself, which starts its own sign-in and knows the person's place.
         await retryHandoff({
-          next: target ?? '/confirm?' + new URLSearchParams({ client }),
+          next: target ?? '/confirm?' + new URLSearchParams({ client, confirmed: '1' }),
           active: () => !signal.aborted,
           go: url => window.location.assign(url)
         })
       } catch (error) {
         if (signal.aborted || cancelledPasskey(error)) return
-        issue.value = error instanceof ApiProblem && error.status === 429
+        const { kind } = signInIssue(error)
+        issue.value = kind === 'limited'
           ? waitCopy
-          : "We couldn't confirm your passkey. Try again."
+          : kind === 'suspended'
+            ? 'This account is suspended.'
+            : kind === 'offline'
+              ? "You're offline. Check your connection and try again."
+              : "We couldn't confirm your passkey. Try again."
       } finally {
         busy.value = false
       }
     }
 
-    return { busy, confirmPasskey, context, continueToApp, heading, home, issue, mode, signIn, target }
+    return {
+      app,
+      asSomebodyElse,
+      asksPasskey,
+      busy,
+      checking,
+      confirmPasskey,
+      context,
+      control: controlOrigin(),
+      heading,
+      home,
+      issue,
+      keyIcon: mdiKeyOutline,
+      load,
+      mode,
+      otherWays,
+      text
+    }
   }
 })
 </script>
+
+<style lang="scss" scoped>
+.confirm-place {
+  margin: 0 0 -8px;
+  color: var(--m3d-accent-text);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.confirm-who {
+  margin-top: -8px;
+}
+
+.confirm-back {
+  align-self: center;
+}
+
+.confirm-other {
+  margin-top: 8px;
+}
+</style>
