@@ -112,6 +112,8 @@ export const actions: ActionTree<SocketState, RootState> = {
     const method: string | undefined = payload.__request__?.method
     // A printer that cannot say who it is: an emergency stop then says it is not confirmed. No news before one.
     if (method === 'server.muon.identity') return
+    // A refresh made in the background (KAN-13309): nobody asked, so nobody is told.
+    if (payload.__request__?.quiet) return
     // muon-link's Owner-only policy refusing a read this person may not make (an Open printer's guest is no owner):
     // the feature is "not available to you", not an error. Nothing to toast, and nothing to ask the printer again.
     if (method && GUEST_UNAVAILABLE_METHODS.includes(method) && policyRefusedText(payload.message)) {

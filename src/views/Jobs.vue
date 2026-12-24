@@ -609,6 +609,7 @@ import JobsMixin, { type JobFile } from '@/mixins/jobs'
 import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
 import { addToSelectedQueue, reorderSelectedQueue, queueOptions } from '@/services/print-start/queue-add'
+import { keepQueueFresh } from '@/services/job-queue/keep-fresh'
 import { startQueueOnSelected } from '@/services/print-start/selected'
 import { EventBus } from '@/eventBus'
 import type { QueuedJob } from '@/store/jobQueue/types'
@@ -693,6 +694,7 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
   }
 
   mounted () {
+    this.stopQueueRefresh = keepQueueFresh(this.$store)
     // A printer without the USB routes answers 404 and the page never shows USB.
     this.stopUsbWatch = watchUsb()
     this.usbOpen = this.$route?.query?.view === 'usb'
@@ -737,6 +739,7 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
   }
 
   beforeDestroy () {
+    this.stopQueueRefresh?.()
     this.stopUsbWatch?.()
     this.unsubscribe?.()
     if (jobsPage.pickUpload === this.pickUpload) jobsPage.pickUpload = null
