@@ -5,6 +5,7 @@
     :aria-label="words"
     :title="words"
     data-tid="header-stop"
+    v-stop-on-landing
     @mousedown.prevent
     @pointerenter="look"
     @focus="look"
@@ -23,6 +24,7 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import StopOctagon from './StopOctagon.vue'
 
@@ -30,7 +32,7 @@ import StopOctagon from './StopOctagon.vue'
  * The emergency stop in the top bar of a printer's page, beside the bell (KAN-13215): one press, never asked about, and
  * never disabled or hidden, whatever the connection or the sign-in says.
  */
-@Component({ components: { StopOctagon } })
+@Component({ components: { StopOctagon }, directives: { stopOnLanding } })
 export default class HeaderStop extends Vue {
   /** The printer a press goes to now. */
   @Prop({ type: Function, default: () => '' }) readonly nameOf!: () => string

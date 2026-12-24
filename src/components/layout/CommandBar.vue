@@ -78,6 +78,7 @@
             :aria-selected="i === selected ? 'true' : 'false'"
             :data-tid="`command-${command.id}`"
             @mousemove="selected = i"
+            v-stop-on-landing="command.id === 'estop'"
             @click="runAt(i)"
           >
             <span class="command-bar__icon">
@@ -151,6 +152,7 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import FrameMixin from '@/mixins/frame'
 import BrowserMixin from '@/mixins/browser'
@@ -185,7 +187,7 @@ const MAX_JOBS = 300
  * printer's own actions, in one box. A line starting with >
  * is sent as G-code.
  */
-@Component({})
+@Component({ directives: { stopOnLanding } })
 export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCommandsMixin) {
   open = false
   query = ''

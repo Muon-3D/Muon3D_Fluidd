@@ -23,6 +23,7 @@
     </div>
     <button
       v-if="failed"
+      v-stop-on-landing
       type="button"
       class="cbtn cbtn--danger"
       data-tid="stop-try-again"
@@ -47,6 +48,7 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { dismissStop, stopState, tryStopAgain } from '@/services/control/emergency-stop'
 import { agreedWords } from './stop-words'
@@ -58,7 +60,7 @@ const SHOWS_MS = 6000
  * What became of an emergency stop, over everything else on every page (KAN-12607): on its way, stopped on the printer's
  * own word, or, loudly, not stopped and what to do now. One at a time, for the last press.
  */
-@Component({})
+@Component({ directives: { stopOnLanding } })
 export default class StopNotice extends Vue {
   state = stopState
   timer: number | null = null
