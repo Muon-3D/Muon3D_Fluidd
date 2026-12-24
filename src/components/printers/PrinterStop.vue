@@ -10,7 +10,7 @@
       :aria-label="label"
       title="Emergency stop"
       :data-tid="`printer-stop-${printerKey}`"
-      v-stop-press="stop"
+      v-stop-press="aim"
       @click.stop.prevent
       @mousedown.stop
       @pointerdown="hold"
@@ -105,11 +105,12 @@ export default class PrinterStop extends Vue {
     if (event.repeat) event.preventDefault()
   }
 
-  stop (event?: MouseEvent) {
+  /** The press is for the printer under the pointer as it went down. */
+  aim (event?: MouseEvent) {
     // A click from the keyboard has no pointer before it (detail 0).
     const { entry, name } = (event?.detail && this.held) || this
     this.held = null
-    return pressCardStop(entry, name, this.$store)
+    return () => pressCardStop(entry, name, this.$store)
   }
 }
 </script>

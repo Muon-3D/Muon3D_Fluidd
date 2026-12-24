@@ -25,7 +25,7 @@
       v-if="failed"
       type="button"
       class="cbtn cbtn--danger"
-      v-stop-press="again"
+      v-stop-press="aim"
       data-tid="stop-try-again"
     >
       Try again
@@ -48,7 +48,7 @@
 
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
-import { dismissStop, stopState, tryStopAgain } from '@/services/control/emergency-stop'
+import { dismissStop, stopShown, stopState, tryStopAgain } from '@/services/control/emergency-stop'
 import stopPress from '@/directives/stop-press'
 
 /** "Stopped" and "No printer is open" go by themselves; a failure stays until it is read. */
@@ -118,8 +118,10 @@ export default class StopNotice extends Vue {
     this.timer = null
   }
 
-  again () {
-    tryStopAgain()
+  /** The printer of the press shown as the button goes down. */
+  aim () {
+    const target = stopShown()
+    return () => tryStopAgain(target)
   }
 
   close () {

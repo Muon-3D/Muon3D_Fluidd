@@ -78,7 +78,7 @@
             :aria-selected="i === selected ? 'true' : 'false'"
             :data-tid="`command-${command.id}`"
             @mousemove="selected = i"
-            v-stop-press="command.id === 'estop' ? () => runAt(i) : null"
+            v-stop-press="command.id === 'estop' ? () => aimAt(i) : null"
             @click="command.id !== 'estop' && runAt(i)"
           >
             <span class="command-bar__icon">
@@ -328,8 +328,17 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     })
   }
 
-  async runAt (i: number) {
+  /** The command of the row as the button goes down, for the stop. */
+  aimAt (i: number) {
     const command = this.results[i]
+    return () => this.runCommand(command)
+  }
+
+  runAt (i: number) {
+    return this.runCommand(this.results[i])
+  }
+
+  async runCommand (command: CommandBar['results'][number] | undefined) {
     if (!command) return
     if (await command.run() !== false) this.open = false
   }

@@ -7,7 +7,7 @@
     <button
       type="button"
       class="cbtn cbtn--danger"
-      v-stop-press="stop"
+      v-stop-press="aim"
       data-tid="nearby-stop-button"
     >
       Emergency stop
@@ -47,10 +47,11 @@ export default class NearbyStop extends Vue {
     this.asked++
   }
 
-  stop () {
+  aim () {
     // Not the printer Control has open: this one refused it, so no connection or sign-in of the page's is used.
     const name = stopName(this.$store.getters?.['config/getDisplayName'] as string | undefined)
-    return emergencyStop(this, { id: this.printerId, apiUrl: this.apiUrl, name, store: null })
+    const target = { id: this.printerId, apiUrl: this.apiUrl, name, store: null }
+    return () => emergencyStop(this, target)
   }
 }
 </script>

@@ -7,13 +7,13 @@ import stopPress from '../stop-press'
 const send = vi.fn()
 const show = () => mount({
   directives: { stopPress },
-  data: () => ({ moved: false }),
-  methods: { send },
+  data: () => ({ moved: false, printer: 'Oak' }),
+  methods: { send, aim () { const to = this.printer as string; return () => send(to) } },
   template: `
     <div>
-      <button v-if="!moved" key="a" v-stop-press="send">STOP</button>
+      <button v-if="!moved" key="a" v-stop-press="aim">STOP</button>
       <p v-else>gone</p>
-      <button key="b" v-if="moved" v-stop-press="send">STOP</button>
+      <button key="b" v-if="moved" v-stop-press="aim">STOP</button>
     </div>`
 }, { attachTo: document.body })
 
@@ -103,6 +103,38 @@ describe('a stop button', () => {
     send.mockClear()
     mouse(button(w), 'click')
     expect(send).toHaveBeenCalledOnce()
+  })
+
+  const goTo = (printer: string) => { (w.vm as unknown as { printer: string }).printer = printer }
+
+  // Every order in which the click of an Oak press is sent again, with the page or list now on Maple.
+  it.each([
+    ['the window lost focus', () => { window.dispatchEvent(new Event('blur')) }],
+    ['the pointer left the window', () => { mouse(window, 'mouseout') }],
+    ['the right button was released first', () => { mouse(document.body, 'mouseup', { button: 2 }); vi.runAllTimers() }]
+  ])('the late click goes to the printer pressed on: %s', (_why, between) => {
+    mouse(button(w), 'mousedown')
+    between()
+    goTo('Maple')
+    mouse(button(w), 'click')
+    expect(send.mock.calls).toEqual([['Oak'], ['Oak']])
+  })
+
+  it('the keyboard, and a click with no press before it, take the current printer', () => {
+    dragOff(button(w))
+    vi.runAllTimers()
+    goTo('Maple')
+    send.mockClear()
+    mouse(button(w), 'click', { detail: 0 })
+    mouse(button(w), 'click')
+    expect(send.mock.calls).toEqual([['Maple'], ['Maple']])
+  })
+
+  it('the printer is fixed as the pointer goes down, before the mouse events of a tap', () => {
+    button(w).dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    goTo('Maple')
+    press(button(w))
+    expect(send.mock.calls).toEqual([['Oak']])
   })
 
   it('two quick clicks are two presses', () => {

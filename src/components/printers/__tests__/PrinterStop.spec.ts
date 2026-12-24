@@ -37,6 +37,19 @@ describe('emergency stop on the printers page (KAN-12733)', () => {
     wrapper.destroy()
   })
 
+  it('down on Oak, the list re-sorts, the late click is Oak again, never Maple', async () => {
+    const send = vi.spyOn(stop, 'sendStop').mockResolvedValue('stopped')
+    const wrapper = mount(PrinterStop, { propsData: { entry: tile.entry, name: 'Oak' }, mocks: { $store: { state: { config: { apiUrl: '' } }, getters: {} } } })
+    const button = wrapper.get('button')
+    await button.trigger('pointerdown')
+    await button.trigger('mousedown')
+    window.dispatchEvent(new Event('blur'))
+    await wrapper.setProps({ entry: { ...tile.entry }, name: 'Maple' })
+    await button.trigger('click', { detail: 1 })
+    expect(send.mock.calls.map(c => c[0]!.name)).toEqual(['Oak', 'Oak'])
+    wrapper.destroy()
+  })
+
   const offline = { ...tile, state: 'offline' as const }
   it.each([
     ['a card, offline, for a viewer', HomeCard, { ...homeCardActions.homeCardModel(offline, true, false, false, false), href: '/hazel' }],

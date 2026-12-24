@@ -5,21 +5,37 @@ import type { DirectiveOptions } from 'vue'
  * where there are no pointer events. The click that follows that press is not sent again. A click from the keyboard or a
  * screen reader, or one with no press before it, sends as ever. In doubt it sends: two stops are harmless, none is not.
  *
- * `v-stop-press="send"`; with no function it does nothing, so the element's own click handling stands.
+ * The printer is fixed as the button goes down (`aim`): every send that comes of that press goes to it, whatever the
+ * list or the page does meanwhile. A keyboard click, or a click with no press before it, takes the current one.
+ *
+ * `v-stop-press="aim"`, where `aim(event)` returns the send for the printer of this moment; with no function it does nothing,
+ * so the element's own click handling stands.
  */
-type Send = ((event: Event) => unknown) | null | undefined
+type Shot = () => unknown
+type Aim = ((event: Event) => Shot) | null | undefined
 
 interface Held {
-  send: Send
+  aim: Aim
   unbind: () => void
 }
 
 const held = new WeakMap<Element, Held>()
 
-function attach (el: HTMLElement, send: Send): Held {
+function attach (el: HTMLElement, aim: Aim): Held {
   /** From a press until just after the next release: its click is the one already sent. */
   let pressed = false
+  /** The send of the printer the pointer went down on, until that press is over. */
+  let aimed: Shot | undefined
+  /** Taken as the pointer went down, for the mouse events that follow it (a tap's come only as the finger lifts). */
+  let early: Shot | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
+  const take = (event: Event): Shot | undefined => {
+    try {
+      return state.aim?.(event)
+    } catch {
+      return undefined
+    }
+  }
   const stopListening = () => {
     window.removeEventListener('mouseup', release, true)
     window.removeEventListener('blur', forget)
@@ -30,16 +46,29 @@ function attach (el: HTMLElement, send: Send): Held {
     clearTimeout(timer)
     pressed = false
   }
-  // The click comes right after the release, in the same turn: the mark goes just after it.
-  const release = () => {
-    stopListening()
+  // The click comes right after the release, in the same turn: the mark goes just after it. Only the main button's
+  // release ends the press, and with it the printer it was aimed at.
+  const release = (event: MouseEvent) => {
+    const over = event.button === 0
+    if (over) stopListening()
     clearTimeout(timer)
-    timer = setTimeout(() => { pressed = false })
+    timer = setTimeout(() => {
+      pressed = false
+      if (over) aimed = undefined
+    })
   }
   const left = (event: MouseEvent) => { if (!event.relatedTarget) forget() }
+  /** A new pointer going down starts over, and fixes the printer. */
+  const point = (event: PointerEvent) => {
+    aimed = undefined
+    early = event.button === 0 ? take(event) : undefined
+  }
+  const cancel = () => { early = undefined }
 
   const down = (event: MouseEvent) => {
-    if (event.button !== 0 || !state.send) return
+    if (event.button !== 0 || !state.aim) return
+    aimed = early ?? take(event)
+    early = undefined
     // Nothing here may keep the stop from being sent; unmarked, the click only sends it once more.
     try {
       clearTimeout(timer)
@@ -50,20 +79,27 @@ function attach (el: HTMLElement, send: Send): Held {
     } catch {
       pressed = false
     }
-    state.send(event)
+    ;(aimed ?? take(event))?.()
   }
   const click = (event: MouseEvent) => {
-    if (!state.send) return
-    if (pressed && event.detail !== 0) return forget()
-    state.send(event)
+    if (!state.aim) return
+    const pointer = event.detail !== 0
+    const shot = pointer ? aimed : undefined
+    if (pointer) aimed = undefined
+    if (pressed && pointer) return forget()
+    ;(shot ?? take(event))?.()
   }
 
+  el.addEventListener('pointerdown', point)
+  el.addEventListener('pointercancel', cancel)
   el.addEventListener('mousedown', down)
   el.addEventListener('click', click)
   const state: Held = {
-    send,
+    aim,
     unbind: () => {
       forget()
+      el.removeEventListener('pointerdown', point)
+      el.removeEventListener('pointercancel', cancel)
       el.removeEventListener('mousedown', down)
       el.removeEventListener('click', click)
     }
@@ -77,7 +113,7 @@ const stopPress: DirectiveOptions = {
   },
   update (el, binding) {
     const state = held.get(el)
-    if (state) state.send = binding.value
+    if (state) state.aim = binding.value
   },
   unbind (el) {
     held.get(el)?.unbind()

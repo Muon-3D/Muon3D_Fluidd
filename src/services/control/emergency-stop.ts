@@ -598,8 +598,13 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 }
 
 /** The notice's Try again: a new press for the same printer. It does not wait for the last one, and does not ask again. */
-export function tryStopAgain (): Promise<StopOutcome> | null {
-  return shown ? sendStop(shown.target) : null
+export function tryStopAgain (target = stopShown()): Promise<StopOutcome> | null {
+  return target ? sendStop(target) : null
+}
+
+/** The printer of the press the notice shows. */
+export function stopShown (): StopTarget | undefined {
+  return shown?.target
 }
 
 /** Puts the notice away. It does not touch what is still under way, which speaks up again if the printer confirms it. */

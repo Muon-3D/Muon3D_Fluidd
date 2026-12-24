@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import AppBar from '../AppBar.vue'
 import barSource from '../AppBar.vue?raw'
+import * as stopping from '@/services/control/emergency-stop'
 
 vi.mock('@/services/flags', () => ({
   controlHomeV3: (config?: { hosted?: boolean }) => config?.hosted === true,
@@ -89,6 +90,21 @@ describe('the top bar', () => {
     const stop = w.find('[data-tid="estop"]')
     expect(stop.exists()).toBe(true)
     expect(stop.attributes('disabled')).toBeUndefined()
+  })
+
+  it('down on Oak\'s page, the route changes to Maple\'s, the late click stops Oak', async () => {
+    const send = vi.spyOn(stopping, 'emergencyStop').mockResolvedValue('stopped')
+    let open = 'Oak'
+    vi.spyOn(stopping, 'openPrinter').mockImplementation(() => ({ name: open }) as ReturnType<typeof stopping.openPrinter>)
+    const w = bar()
+    const button = w.get('[data-tid="estop"]')
+    await button.trigger('mousedown')
+    window.dispatchEvent(new Event('blur'))
+    open = 'Maple'
+    await button.trigger('click', { detail: 1 })
+    expect(send.mock.calls.map(c => c[1]!.name)).toEqual(['Oak', 'Oak'])
+    w.destroy()
+    vi.restoreAllMocks()
   })
 
   const states: Array<[string, Record<string, () => unknown>]> = [
