@@ -112,6 +112,8 @@ import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import NearbyStop from '@/components/share/NearbyStop.vue'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { connectedEndpointId } from '@/services/people-access/identity'
+import { noteSeen } from '@/services/control/connection-proof'
+import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import ReconnectMixin from '@/mixins/reconnect'
 import { retryIn } from '@/services/connection/view'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
@@ -146,6 +148,8 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
     const id = await connectedEndpointId()
     if (this.refusal !== refusal) return
     this.reportedId = id
+    // It named itself there, where the page's own client asked that address.
+    if (id && this.$httpClient?.defaults.baseURL === refusal.apiUrl && !printerTransportBinding.remote) noteSeen(id, refusal.apiUrl)
     // The bar's stop is for the same printer: it is told who that is (KAN-13215).
     this.$set(refusal, 'reportedId', id)
   }

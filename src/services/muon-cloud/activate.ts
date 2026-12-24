@@ -514,6 +514,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       noteDifferentPrinter(instance.name || 'the printer', expected[0], hostOf(instance.apiUrl), verdict.foundId, verdict.foundName)
       return false
     }
+    if (verdict.verdict === 'match' && expected.length === 1) noteSeen(expected[0], instance.apiUrl)
     // Something there will not say who it is: another device with the address, or this printer behind its sign-in. Nothing
     // tells them apart at a plain address, so it is not taken for this printer's "no access" or sign-in (KAN-12442), and
     // the printer is looked for again.
