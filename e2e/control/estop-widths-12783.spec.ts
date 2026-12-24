@@ -48,10 +48,70 @@ async function expectStop (page: Page, width: number) {
   }), { message: `STOP at ${width} px` }).toBe(true)
 }
 
-async function pressStop (page: Page, calls: Array<{ method: string }>) {
-  const before = calls.filter(c => c.method === 'printer.emergency_stop').length
-  await headerStop(page).click()
-  await expect.poll(() => calls.filter(c => c.method === 'printer.emergency_stop').length).toBeGreaterThan(before)
+/** Every stop that leaves the page: over the socket, and by HTTP. */
+function countStops (page: Page, calls: Array<{ method: string }>): () => number {
+  let posts = 0
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/printer/emergency_stop')) posts++
+  })
+  return () => posts + calls.filter(c => c.method === 'printer.emergency_stop').length
+}
+
+/** The middle of STOP as it is at this moment. */
+async function stopMiddle (page: Page): Promise<[number, number]> {
+  const box = (await headerStop(page).boundingBox())!
+  return [box.x + box.width / 2, box.y + box.height / 2]
+}
+
+/** The stops that left over HTTP, counted beside the socket's. */
+const httpStops = new WeakMap<Page, { count: number }>()
+function countHttpStops (page: Page) {
+  if (httpStops.has(page)) return httpStops.get(page)!
+  const seen = { count: 0 }
+  httpStops.set(page, seen)
+  page.on('request', request => {
+    if (request.method() === 'POST' && /\/printer\/emergency_stop(?:\?|$)/.test(request.url())) seen.count++
+  })
+  return seen
+}
+
+type Box = { x: number, y: number, width: number, height: number }
+
+/**
+ * Where STOP is once the bar has settled for this width: the same box in every frame for a quarter of a second. The bar
+ * lays itself out again a moment after a width change, and a box read before that is a place STOP has already left.
+ */
+function settledBox (page: Page): Promise<Box | null> {
+  return headerStop(page).evaluate(el => new Promise<Box | null>(resolve => {
+    const key = (r: DOMRect) => `${r.x},${r.y},${r.width},${r.height}`
+    let last = ''
+    let since = performance.now()
+    const started = since
+    const frame = () => {
+      const r = el.getBoundingClientRect()
+      const now = performance.now()
+      if (key(r) !== last) {
+        last = key(r)
+        since = now
+      }
+      if (r.width > 0 && now - since >= 250) return resolve({ x: r.x, y: r.y, width: r.width, height: r.height })
+      if (now - started > 5000) return resolve(null)
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  }))
+}
+
+async function pressStop (page: Page, calls: Array<{ method: string }>, width: number) {
+  const http = countHttpStops(page)
+  const sent = () => calls.filter(c => c.method === 'printer.emergency_stop').length + http.count
+  const before = sent()
+  // The bar this width gets, then the place STOP has settled in, read just before the press.
+  await expect(page.locator('.app-header.app-header--phone')).toHaveCount(width < 600 ? 1 : 0)
+  const box = await settledBox(page)
+  expect(box, `STOP settled at ${width} px`).not.toBeNull()
+  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2)
+  await expect.poll(sent, { message: `a stop sent at ${width} px` }).toBeGreaterThan(before)
 }
 
 test('STOP is in view and pressable at every width', async ({ page, open }) => {
@@ -63,8 +123,45 @@ test('STOP is in view and pressable at every width', async ({ page, open }) => {
     await page.setViewportSize({ width, height: 375 })
     await expectStop(page, width)
     await expect.poll(() => underStop(page), { message: `under STOP at ${width} px` }).toEqual([])
-    await pressStop(page, printer.calls)
+    await pressStop(page, printer.calls, width)
   }
+})
+
+test('STOP acts on press, also while the bar shifts under the pointer', async ({ page, open, isMobile }) => {
+  const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  const stops = countStops(page, printer.calls)
+  await open('/wifi')
+  if (!isMobile) {
+    await crowdTheBar(page, printer.report)
+    await page.setViewportSize({ width: 800, height: 375 })
+    await expectStop(page, 800)
+    const before = stops()
+    await page.mouse.move(...await stopMiddle(page))
+    await page.mouse.down()
+    // Sent before the release, and the bar is another one by then.
+    await expect.poll(stops).toBeGreaterThan(before)
+    await page.setViewportSize({ width: 390, height: 375 })
+    await page.mouse.up()
+    await expectStop(page, 390)
+    return
+  }
+  // The phone: the emulated phone cannot change to the computer's bar while running (its width is not taken up), so
+  // the bar shifts under the pointer as the save and power buttons come into it, at one width.
+  await page.setViewportSize({ width: 390, height: 375 })
+  await expectStop(page, 390)
+  const before = stops()
+  await page.mouse.move(...await stopMiddle(page))
+  await page.mouse.down()
+  // Sent before the release.
+  await expect.poll(stops).toBeGreaterThan(before)
+  await crowdTheBar(page, printer.report)
+  await page.waitForTimeout(500)
+  const pressed = stops()
+  await page.mouse.up()
+  await page.waitForTimeout(600)
+  // The release and its click send nothing more: one press, one stop.
+  expect(stops(), 'nothing more after the release').toBe(pressed)
+  await expectStop(page, 390)
 })
 
 test('STOP is in view and pressable at every width with the print check open', async ({ page, open }) => {
@@ -84,7 +181,7 @@ test('STOP is in view and pressable at every width with the print check open', a
     }
     await expect(page.locator('.v-dialog--active.m3-confirm-preprint-frame')).toBeVisible()
     await expectStop(page, width)
-    await pressStop(page, printer.calls)
+    await pressStop(page, printer.calls, width)
   }
 })
 

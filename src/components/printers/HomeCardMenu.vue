@@ -58,6 +58,7 @@
               <button
                 type="button"
                 v-stop-on-landing="row.id === 'estop'"
+                v-stop-press="row.id === 'estop' ? aim : null"
                 role="menuitem"
                 :tabindex="index === 0 ? 0 : -1"
                 class="v-list-item home-card-menu__item"
@@ -74,9 +75,9 @@
                 @pointerenter="row.id === 'connection' && hoverConnection($event)"
                 @pointerleave="row.id === 'connection' && leaveConnection()"
                 @dragstart.stop.prevent
-                @mousedown.stop
+                @mousedown.stop="row.id === 'estop' && $event.preventDefault()"
                 @pointerdown="row.id === 'estop' && hold($event)"
-                @click="activate(row)"
+                @click="row.id !== 'estop' && activate(row)"
               >
                 <frame-icon :name="row.icon" />
                 <span class="home-card-menu__label">{{ label(row) }}</span>
@@ -114,6 +115,7 @@
 
 <script lang="ts">
 import { stopOnLanding } from '@/directives/stop-on-landing'
+import stopPress from '@/directives/stop-press'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { changedRow, holdPointer, openingPress, rowMeaning, secondClick, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
 import { holdPage, pinMenu } from '@/services/control/pin-menu'
@@ -125,13 +127,16 @@ import { homeCardMenuRows, type HomeCardMenuAction, type HomeCardMenuContext } f
 
 let nextMenuId = 0
 
-@Component({ components: { FrameIcon, ConnectionSubmenu }, directives: { stopOnLanding } })
+@Component({ components: { FrameIcon, ConnectionSubmenu }, directives: { stopOnLanding, stopPress } })
 export default class HomeCardMenu extends Vue {
   @Prop({ type: Boolean }) readonly value!: boolean
   @Prop({ type: String, required: true }) readonly name!: string
   @Prop({ type: Object, required: true }) readonly context!: HomeCardMenuContext
 
   @Prop({ type: Object }) readonly facts?: ConnectionFacts
+
+  /** The send for the card's printer of this moment, taken as Emergency stop is pressed (stop-press.ts). */
+  @Prop({ type: Function, required: true }) readonly aimStop!: () => () => unknown
 
   /** The card supplies a native button. This menu manages its click and keyboard events. */
   @Prop() readonly opener?: HTMLButtonElement
@@ -414,8 +419,23 @@ export default class HomeCardMenu extends Vue {
     if (over > 0) window.scrollBy({ top: over, behavior: 'instant' as ScrollBehavior })
   }
 
+  /** The menu closes as the stop goes. */
+  aim () {
+    const send = this.aimStop()
+    return () => {
+      const sent = send()
+      this.close()
+      return sent
+    }
+  }
+
   activate (row?: HomeCardMenuAction) {
     if (!row || row.disabled) return
+    if (row.id === 'estop') {
+      // A key: the entry's own press, as every other one of it.
+      this.menuButtons().find(button => button.dataset.action === 'estop')?.click()
+      return
+    }
     if (row.id === 'connection') {
       // A click pins a hover preview open; a click on a pinned one closes it.
       this.showConnection(!this.connectionPinned)

@@ -286,12 +286,13 @@
           v-if="stopNameOf"
           ref="stop"
           v-stop-on-landing
+          v-stop-press="aim"
           type="button"
           class="acct-menu__item acct-menu__stop"
           role="menuitem"
           data-tid="estop"
           @keydown.enter="$event.repeat && $event.preventDefault()"
-          @click="menu = false; $emit('stop')"
+          @mousedown.prevent
         >
           <frame-icon
             name="estop"
@@ -324,6 +325,7 @@
 
 <script lang="ts">
 import { stopOnLanding } from '@/directives/stop-on-landing'
+import stopPress from '@/directives/stop-press'
 import { BESIDE_DOTS_PX } from '@/services/control/card-stop'
 import { openSharingCentre } from '@/services/share/share-intent'
 import { accountState, loadApprovals } from '@/services/account/state'
@@ -360,10 +362,23 @@ export function signedOut (store: { getters: Record<string, any> }): boolean {
 }
 
 /** Cloud account actions and the separate Moonraker login on a printer's own page. */
-@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace }, directives: { stopOnLanding } })
+@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace }, directives: { stopOnLanding, stopPress } })
 export default class CloudAccountMenu extends Vue {
   /** Set on a printer's pages: the signed-out menu starts with that printer's emergency stop. */
   @Prop({ type: Function, default: null }) readonly stopNameOf!: (() => string) | null
+
+  /** Beside `stopNameOf`: the send for the printer of this moment, taken as the entry is pressed (stop-press.ts). */
+  @Prop({ type: Function, default: null }) readonly aimStop!: (() => () => unknown) | null
+
+  /** The menu closes only as the stop goes. */
+  aim () {
+    const send = this.aimStop!()
+    return () => {
+      const sent = send()
+      this.menu = false
+      return sent
+    }
+  }
 
   get stopWords (): string {
     const name = this.menu && this.$route?.fullPath !== undefined ? this.stopNameOf?.() : ''

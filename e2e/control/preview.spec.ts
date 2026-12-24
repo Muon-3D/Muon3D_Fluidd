@@ -9,6 +9,7 @@
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS, type PrinterHandle } from './printer'
 import type { Page } from '@playwright/test'
+import { answerStartCheck } from '../start-check'
 
 const GCODE = [
   ';FLAVOR:Klipper',
@@ -98,6 +99,7 @@ test('the Show tile turns travel moves on, and shows only the current layer', as
 })
 
 test('Print this asks first, then starts the file on the printer', async ({ page, open }) => {
+  await answerStartCheck(page)
   const printer = await previewPrinter(page)
   await open('/preview')
   await openFile(page, 'fan_duct_v3.gcode')

@@ -112,8 +112,8 @@ function offered (top: Bar, under: ReturnType<typeof screen> | null): Array<() =
   const account = top.findComponent(CloudAccountMenu)
   return [
     ...(top.find('[data-tid="header-stop"]').exists() ? [() => top.find('[data-tid="header-stop"]').trigger('click')] : []),
-    ...top.findAllComponents(StopMenu).wrappers.map(w => () => w.vm.$emit('stop')),
-    ...(account.exists() && account.props('stopNameOf') ? [() => account.vm.$emit('stop')] : []),
+    ...top.findAllComponents(StopMenu).wrappers.map(w => () => w.props('aim')()()),
+    ...(account.exists() && account.props('stopNameOf') ? [() => account.props('aimStop')!()()] : []),
     ...(under?.find('[data-tid="nearby-stop"]').exists() ? [() => {}] : [])
   ]
 }

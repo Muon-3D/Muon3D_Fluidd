@@ -79,7 +79,8 @@
             :data-tid="`command-${command.id}`"
             @mousemove="selected = i"
             v-stop-on-landing="command.id === 'estop'"
-            @click="runAt(i)"
+            v-stop-press="command.id === 'estop' ? () => aimAt(command) : null"
+            @click="command.id !== 'estop' && runAt(i)"
           >
             <span class="command-bar__icon">
               <frame-icon
@@ -160,6 +161,7 @@ import TypedCommandsMixin from '@/mixins/typed-commands'
 import { EventBus } from '@/eventBus'
 import { SocketActions } from '@/api/socketActions'
 import { emergencyStop, openPrinter } from '@/services/control/emergency-stop'
+import stopPress from '@/directives/stop-press'
 import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
 import { macroGroupOf } from '@/services/macros/arrange'
@@ -189,7 +191,7 @@ const MAX_JOBS = 300
  * printer's own actions, in one box. A line starting with >
  * is sent as G-code.
  */
-@Component({ directives: { stopOnLanding } })
+@Component({ directives: { stopOnLanding, stopPress } })
 export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCommandsMixin) {
   open = false
   query = ''
@@ -330,8 +332,16 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     })
   }
 
-  async runAt (i: number) {
-    const command = this.results[i]
+  /** The command of the row as the button goes down, for the stop. */
+  aimAt (command: Command) {
+    return () => this.runCommand(command)
+  }
+
+  runAt (i: number) {
+    return this.runCommand(this.results[i])
+  }
+
+  async runCommand (command: Command | undefined) {
     if (!command) return
     if (await command.run() !== false) this.open = false
   }

@@ -6,6 +6,14 @@ import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
 import AppBar from '../AppBar.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
 import barSource from '../AppBar.vue?raw'
+import * as stopping from '@/services/control/emergency-stop'
+import { nextTick } from 'vue'
+
+/** A real mouse event as the browser sends it (detail 1 = a pointer click), then Vue's next tick. trigger() can't set detail. */
+async function mouse (el: { element: Element }, type: 'mousedown' | 'mouseup' | 'click') {
+  el.element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, detail: 1 }))
+  await nextTick()
+}
 
 vi.mock('@/services/flags', () => ({
   controlHomeV3: (config?: { hosted?: boolean }) => config?.hosted === true,
@@ -54,6 +62,7 @@ function bar (computed: Record<string, unknown> = {}, hosted = false, route?: ob
       $vuetify: { breakpoint: { mdAndUp: true } }
     },
     stubs: {
+      HeaderStop,
       CloudSuiteSelector: { template: '<button data-tid="suite-selector" />' },
       'v-app-bar': { template: '<header><slot /></header>' },
       'v-tooltip': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /></div>' }
@@ -128,6 +137,45 @@ describe('the top bar', () => {
   it.each([true, false])('keeps the stop usable when the connection is lost: the press goes another way (KAN-12607, phone %s)', phone => {
     const w = bar({ phone: () => phone, socketConnected: () => false, klippyReady: () => false })
     expect(stop(w)).toBe(true)
+  })
+
+  it('down on Oak\'s page, the route changes to Maple\'s, the late click sends nothing to Maple', async () => {
+    const send = vi.spyOn(stopping, 'emergencyStop').mockResolvedValue('stopped')
+    let open = 'Oak'
+    vi.spyOn(stopping, 'openPrinter').mockImplementation(() => ({ name: open }) as ReturnType<typeof stopping.openPrinter>)
+    const w = bar()
+    const button = w.get('[data-tid="estop"]')
+    await mouse(button, 'mousedown')
+    window.dispatchEvent(new Event('blur'))
+    // The release, then its click.
+    window.dispatchEvent(new MouseEvent('mouseup'))
+    open = 'Maple'
+    await mouse(button, 'click')
+    expect(send.mock.calls.map(c => c[1]!.name)).toEqual(['Oak'])
+    w.destroy()
+    vi.restoreAllMocks()
+  })
+
+  it('left down on Oak\'s page, the Back button released with the left held: never a stop for Maple', async () => {
+    vi.useFakeTimers()
+    const send = vi.spyOn(stopping, 'emergencyStop').mockResolvedValue('stopped')
+    let open = 'Oak'
+    vi.spyOn(stopping, 'openPrinter').mockImplementation(() => ({ name: open }) as ReturnType<typeof stopping.openPrinter>)
+    const w = bar()
+    // On the page, so that a release on the button is heard by the window, as a real one is.
+    document.body.appendChild(w.element)
+    const button = w.get('[data-tid="estop"]')
+    await mouse(button, 'mousedown')
+    button.element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 3 }))
+    open = 'Maple'
+    // The Back button's release settles; the press's own 10 s are far off.
+    vi.advanceTimersByTime(50)
+    await mouse(button, 'mouseup')
+    await mouse(button, 'click')
+    expect(send.mock.calls.map(c => c[1]!.name)).toEqual(['Oak', 'Oak'])
+    w.destroy()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
   })
 
   const states: Array<[string, Record<string, () => unknown>]> = [

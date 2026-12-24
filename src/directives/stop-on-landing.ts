@@ -14,6 +14,12 @@ import type { DirectiveBinding } from 'vue/types/options'
  * opens it as it lifts (a list can still be scrolled), and only with another finger already down as it lands.
  * `="false"` leaves the element as it is.
  */
+/** The clicks made here of a finger landing. */
+const landings = new WeakSet<Event>()
+
+/** Whether this click is a finger landing: a press of its own, which has already gone as the finger touched. */
+export const isLanding = (event: Event) => landings.has(event)
+
 type Landing = { on: boolean, start: (e: TouchEvent) => void, forget: () => void }
 type Target = HTMLElement & { landing?: Landing }
 
@@ -45,7 +51,9 @@ export const stopOnLanding: DirectiveOptions = {
         for (const finger of Array.from(event.changedTouches)) pressed.set(finger.identifier, true)
         if (held) return
         const { clientX, clientY } = event.changedTouches[0]
-        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX, clientY }))
+        const press = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX, clientY })
+        landings.add(press)
+        el.dispatchEvent(press)
       },
       forget: () => pressed.forEach((_, finger) => pressed.set(finger, false))
     }

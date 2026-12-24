@@ -124,8 +124,11 @@ export function useStopRoutes (other: StopRoutes | null) {
   forgetAddresses()
 }
 
-/** `refused` is only a printer's own proven refusal. `unreached`: nothing was sent, and no way is left to try. */
-export type StopFailure = 'unreachable' | 'unreached' | 'unconfirmed' | 'refused' | 'elsewhere' | 'unproven'
+/**
+ * `refused` is only a printer's own proven refusal. `unreached`: nothing was sent, and no way is left to try. `unsent`: the
+ * press itself could not send (stopNotSent).
+ */
+export type StopFailure = 'unreachable' | 'unreached' | 'unconfirmed' | 'refused' | 'elsewhere' | 'unproven' | 'unsent'
 
 /** What StopNotice shows. */
 export const stopState = Vue.observable({
@@ -926,8 +929,29 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 }
 
 /** The notice's Try again: a new press for the same printer. It does not wait for the last one, and does not ask again. */
-export function tryStopAgain (): Promise<StopOutcome> | null {
-  return shown ? sendStop(shown.target) : null
+export function tryStopAgain (target = stopShown()): Promise<StopOutcome> | null {
+  return target ? sendStop(target) : null
+}
+
+/** The printer of the press the notice shows. */
+export function stopShown (): StopTarget | undefined {
+  return shown?.target
+}
+
+/** A press that could not be sent at all. It takes the notice from whatever it showed; a later send takes it back. */
+export function stopNotSent () {
+  // A press on the stop ends a start still being checked, even when the stop itself could not go: first, and on its own.
+  try {
+    notePrintInterrupted()
+  } catch (error) {
+    console.error('Emergency stop: a start being checked could not be ended', error)
+  }
+  shown = null
+  stopState.trying = false
+  // What was found out about another press's printer is not said of this one.
+  stopState.socketOther = false
+  stopState.why = 'unsent'
+  stopState.phase = 'failed'
 }
 
 /** Puts the notice away. It does not touch what is still under way, which speaks up again if the printer confirms it. */

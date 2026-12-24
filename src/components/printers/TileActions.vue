@@ -36,13 +36,14 @@
         <!-- First, never disabled and never asked about: one press sends it (KAN-12956, KAN-13215). -->
         <v-list-item
           v-stop-on-landing
+          v-stop-press="aim"
           class="menu-estop"
           data-action="estop"
           data-tid="menu-estop"
           draggable="true"
-          @click="stop"
+          @click="enterPress"
           @dragstart.native.stop.prevent
-          @mousedown.native.stop
+          @mousedown.native.stop.prevent
           @pointerdown.native="hold"
         >
           <v-list-item-icon class="mr-3">
@@ -92,6 +93,7 @@
 
 <script lang="ts">
 import { stopOnLanding } from '@/directives/stop-on-landing'
+import stopPress, { enterPress } from '@/directives/stop-press'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -100,7 +102,7 @@ import { holdPage, pinMenu, unpinMenu } from '@/services/control/pin-menu'
 
 const MENU_PX = 260
 
-@Component({ components: { FrameIcon }, directives: { stopOnLanding } })
+@Component({ components: { FrameIcon }, directives: { stopOnLanding, stopPress } })
 export default class TileActions extends Vue {
   @Prop({ type: String, required: true }) readonly name!: string
   @Prop({ type: Array, required: true }) readonly actions!: CardAction[]
@@ -221,10 +223,18 @@ export default class TileActions extends Vue {
     this.$emit('action', id)
   }
 
-  stop () {
-    this.open = false
-    if (this.entry) return pressCardStop(this.entry, this.name, this.$store)
+  /** The printer the entry names as it is pressed, whatever the list does before that press is over (stop-press.ts). */
+  aim () {
+    const { entry, name } = this
+    if (!entry) return null
+    return () => {
+      const sent = pressCardStop(entry, name, this.$store)
+      this.open = false
+      return sent
+    }
   }
+
+  enterPress = enterPress
 }
 </script>
 

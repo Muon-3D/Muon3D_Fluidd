@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import HeaderStop from '../HeaderStop.vue'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 
-const button = (nameOf: () => string) => mount(HeaderStop, { propsData: { nameOf }, mocks: { $route: { fullPath: '/hazel' } } })
+const button = (nameOf: () => string, send: (name: string) => unknown = () => {}) => mount(HeaderStop, {
+  propsData: { nameOf, aim: () => { const name = nameOf(); return () => send(name) } },
+  mocks: { $route: { fullPath: '/hazel' } }
+})
 
 describe('KAN-13215 the stop in the top bar', () => {
   it('is one button that names the printer, with the octagon and its white bar', () => {
@@ -16,21 +19,23 @@ describe('KAN-13215 the stop in the top bar', () => {
   })
 
   it('stops at one press, with nothing asked', async () => {
-    const w = button(() => '')
+    const send = vi.fn()
+    const w = button(() => '', send)
     expect(w.attributes('aria-label')).toBe('Emergency stop')
     await w.trigger('click')
-    expect(w.emitted('stop')).toHaveLength(1)
+    expect(send).toHaveBeenCalledTimes(1)
   })
 
   it('names the printer of the moment: after a switch, the next press is for the one then named', async () => {
     let name = 'Hazel'
-    const w = button(() => name)
+    const send = vi.fn()
+    const w = button(() => name, send)
     await w.trigger('click')
     name = 'Alder'
     await w.trigger('pointerenter')
     expect(w.attributes('aria-label')).toBe('Emergency stop Alder')
     await w.trigger('click')
-    expect(w.emitted('stop')).toHaveLength(2)
+    expect(send.mock.calls).toEqual([['Hazel'], ['Alder']])
   })
 
   it('a held Enter does not send again', () => {

@@ -805,6 +805,9 @@ test.describe('with the 3D printer drawn', () => {
 
   test('KAN-13311: STOP is in reach over the printer screen opened on the 3D printer', async ({ page, open, isMobile }) => {
     if (isMobile) await page.setViewportSize({ width: 375, height: 812 })
+    // The simple model for now: CI has no graphics card, and the detailed one can keep the page busy for many seconds as
+    // the screen opens. KAN-13573 makes the page fall back by itself; this line goes again with it.
+    await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
     const printer = await usePrinter(page, PRESETS.idleHomed())
     printer.state.answers['printer.emergency_stop'] = 'ok'
     await page.route('**/printer/emergency_stop', route => route.fulfill({ status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{"result":"ok"}' }))

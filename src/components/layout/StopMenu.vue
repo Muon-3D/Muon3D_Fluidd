@@ -35,9 +35,11 @@
         <!-- First, red, never disabled and never asked about (KAN-13126). -->
         <v-list-item
           v-stop-on-landing
+          v-stop-press="aimStop"
           class="stop-menu__stop"
           data-tid="estop"
-          @click="press"
+          @click="enterPress"
+          @mousedown.native.prevent
         >
           <v-list-item-icon class="mr-3">
             <frame-icon
@@ -58,6 +60,7 @@
 
 <script lang="ts">
 import { stopOnLanding } from '@/directives/stop-on-landing'
+import stopPress, { enterPress } from '@/directives/stop-press'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import { BESIDE_DOTS_PX } from '@/services/control/card-stop'
@@ -66,10 +69,13 @@ import { BESIDE_DOTS_PX } from '@/services/control/card-stop'
  * The three-dot menu that holds the emergency stop on the screen that says this browser has no access (KAN-13126).
  * A printer's own pages have HeaderStop instead. Nothing here waits for anything to load.
  */
-@Component({ components: { FrameIcon }, directives: { stopOnLanding } })
+@Component({ components: { FrameIcon }, directives: { stopOnLanding, stopPress } })
 export default class StopMenu extends Vue {
   /** The printer's name, asked as the menu opens: it may have been learned since. */
   @Prop({ type: Function, default: () => '' }) readonly nameOf!: () => string
+
+  /** The send for the printer of this moment, taken as the entry is pressed (stop-press.ts). */
+  @Prop({ type: Function, required: true }) readonly aim!: () => () => unknown
 
   /** Pointed at for a moment, when a press elsewhere could not stop anything (KAN-13515): the way to the stop here. */
   @Prop({ type: Boolean, default: false }) readonly point!: boolean
@@ -80,10 +86,16 @@ export default class StopMenu extends Vue {
   readonly BESIDE = BESIDE_DOTS_PX
 
   /** The menu closes only as the stop goes: no press beside the entry closes it with nothing sent. */
-  press () {
-    this.open = false
-    this.$emit('stop')
+  aimStop () {
+    const send = this.aim()
+    return () => {
+      const sent = send()
+      this.open = false
+      return sent
+    }
   }
+
+  enterPress = enterPress
 
   /** Read while the menu is open, so that it names the printer a press goes to now. */
   get words (): string {

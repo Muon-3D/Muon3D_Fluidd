@@ -129,6 +129,7 @@
       :opener="opener"
       :name="tile.name"
       :context="menuContext"
+      :aim-stop="aimStop"
       :facts="connectionFacts ?? facts"
       @connection-action="onConnectionAction"
       @prefer="onPreferRoute"
@@ -201,7 +202,7 @@ import { placeLine } from './card-place-line'
 const ACTIONS: HomeCardMenuActionId[] = [
   'open', 'pause', 'resume', 'stop', 'start', 'share', 'rename', 'move',
   'details', 'ble-disconnect', 'remove', 'unlink', 'leave', 'save', 'link', 'ask',
-  'retry-bluetooth', 'estop'
+  'retry-bluetooth'
 ]
 function homeCardPath (entry: DirectoryEntry) {
   const slug = entry.active ? activeSlug() : null
@@ -499,16 +500,21 @@ export default class HomeCard extends Vue {
     this.opener = this.$refs.more as HTMLButtonElement
   }
 
+  /**
+   * The printer this card shows as Emergency stop is pressed. Sent from here, at once: no parent, question or busy card
+   * stands between the press and the printer.
+   */
+  aimStop () {
+    const { entry, name } = this.tile
+    return () => pressCardStop(entry, name, this.$store)
+  }
+
   get menuListeners () {
-    // Sent from here, at once: no parent, question or busy card stands between the press and the printer.
-    const estop = () => pressCardStop(this.tile.entry, this.tile.name, this.$store)
-    return Object.fromEntries(ACTIONS.map(action => [action, action === 'estop'
-      ? estop
-      : () => {
-          if (action === 'rename') this.renameOpen = true
-          else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
-          else this.$emit('action', { id: action } satisfies HomeCardAction)
-        }]))
+    return Object.fromEntries(ACTIONS.map(action => [action, () => {
+      if (action === 'rename') this.renameOpen = true
+      else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
+      else this.$emit('action', { id: action } satisfies HomeCardAction)
+    }]))
   }
 
   connectIcon (route: ConnRoute) {

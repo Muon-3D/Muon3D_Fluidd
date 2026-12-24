@@ -51,7 +51,7 @@
         <cloud-account-menu
           v-if="!printerFrame"
           :stop-name-of="stopInAccountMenu ? stopTargetName : null"
-          @stop="emergencyStop()"
+          :aim-stop="aimStop"
         />
         <notices-bell :printer="printerNotices" />
       </div>
@@ -61,14 +61,14 @@
         class="app-header__stop"
         :name-of="stopTargetName"
         :point="pointAtStop"
-        @stop="emergencyStop()"
+        :aim="aimStop"
       />
       <stop-menu
         v-else-if="stopMode === 'menu' && !stopInAccountMenu"
         class="app-header__stop"
         :name-of="stopTargetName"
         :point="pointAtStop"
-        @stop="emergencyStop()"
+        :aim="aimStop"
       />
     </template>
 
@@ -165,7 +165,7 @@
 
         <cloud-account-menu
           :stop-name-of="stopInAccountMenu ? stopTargetName : null"
-          @stop="emergencyStop()"
+          :aim-stop="aimStop"
         />
 
         <notices-bell :printer="printerNotices" />
@@ -176,14 +176,14 @@
         class="app-header__stop"
         :name-of="stopTargetName"
         :point="pointAtStop"
-        @stop="emergencyStop()"
+        :aim="aimStop"
       />
       <stop-menu
         v-else-if="stopMode === 'menu' && !stopInAccountMenu"
         class="app-header__stop"
         :name-of="stopTargetName"
         :point="pointAtStop"
-        @stop="emergencyStop()"
+        :aim="aimStop"
       />
     </template>
 
@@ -215,7 +215,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import HeaderStop from './HeaderStop.vue'
 import StopMenu from './StopMenu.vue'
 import { headerStopMode, type HeaderStopMode } from '@/services/control/header-stop-mode'
-import { NO_NAME, openPrinter } from '@/services/control/emergency-stop'
+import { emergencyStop, NO_NAME, openPrinter } from '@/services/control/emergency-stop'
 import PendingChangesDialog from '@/components/settings/PendingChangesDialog.vue'
 import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
 import AppUploadAndPrintBtn from './AppUploadAndPrintBtn.vue'
@@ -332,6 +332,12 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   /** ⌘ K on a Mac, Ctrl K elsewhere. */
   get commandKeys (): string {
     return /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘ K' : 'Ctrl K'
+  }
+
+  /** The printer open as the button goes down, whatever page is shown by the time the click comes. */
+  aimStop () {
+    const target = openPrinter(this.$store)
+    return () => emergencyStop(this, target)
   }
 
   created () {
