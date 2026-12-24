@@ -12,12 +12,29 @@
  * Playwright and recorded (filename, checksum, no print=true, start/queue).
  */
 import { createHash } from 'node:crypto'
-import type { Page, Route } from '@playwright/test'
+import type { FrameLocator, Page, Route } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { MOCK_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
 import { pressStopOnTop, stopBox, stopOnTop } from './stop-press'
+
+/**
+ * The slicer page's result, once it has written one: the bridge writes it a moment after the dialog closes, so it is
+ * waited for, for at most 10 s, and a red names the text that was there.
+ */
+async function sliceResult (frame: FrameLocator) {
+  let text = ''
+  await expect.poll(async () => {
+    text = (await frame.locator('#result').textContent())?.trim() ?? ''
+    return text !== ''
+  }, { timeout: 10_000, message: 'the slicer page has a result' }).toBe(true)
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new Error(`The slicer page's result is not JSON: ${text}`)
+  }
+}
 
 test.use({ serviceWorkers: 'block' })
 
@@ -437,9 +454,8 @@ test('b. pick two ready printers, tick plate clear, Print on 2 printers -> both 
   await dialog.getByTestId('print-many-done').click()
   await expect(dialog).toBeHidden()
 
-  const rawResult = await frame.locator('#result').textContent()
-  const parsed = JSON.parse(rawResult || '{}')
-  expect(parsed.ok).toBe(true)
+  const parsed = await sliceResult(frame)
+  expect(parsed.ok, JSON.stringify(parsed)).toBe(true)
   expect(parsed.result.results).toEqual([
     expect.objectContaining({ name: 'Boxwood', outcome: 'started' }),
     expect.objectContaining({ name: 'Walnut', outcome: 'started' })
@@ -489,8 +505,8 @@ test('c. Queue intent: printing printer becomes pickable, no plate tick asked, q
   expect(oak.starts).toEqual([])
 
   await dialog.getByTestId('print-many-done').click()
-  const parsed = JSON.parse((await frame.locator('#result').textContent()) || '{}')
-  expect(parsed.ok).toBe(true)
+  const parsed = await sliceResult(frame)
+  expect(parsed.ok, JSON.stringify(parsed)).toBe(true)
   expect(parsed.result.results).toEqual([expect.objectContaining({ name: 'Oak', outcome: 'queued' })])
 })
 
@@ -542,8 +558,8 @@ test('d. upload refusal (HTTP 507) shows Retry disabled while sending, enabled w
   expect(walnut.starts).toEqual(['benchy.gcode'])
 
   await dialog.getByTestId('print-many-done').click()
-  const parsed = JSON.parse((await frame.locator('#result').textContent()) || '{}')
-  expect(parsed.ok).toBe(true)
+  const parsed = await sliceResult(frame)
+  expect(parsed.ok, JSON.stringify(parsed)).toBe(true)
   expect(parsed.result.results).toEqual([
     expect.objectContaining({ name: 'Boxwood', outcome: 'started' }),
     expect.objectContaining({ name: 'Walnut', outcome: 'started' })
@@ -805,9 +821,6 @@ test.describe('with the 3D printer drawn', () => {
 
   test('KAN-13311: STOP is in reach over the printer screen opened on the 3D printer', async ({ page, open, isMobile }) => {
     if (isMobile) await page.setViewportSize({ width: 375, height: 812 })
-    // The simple model for now: CI has no graphics card, and the detailed one can keep the page busy for many seconds as
-    // the screen opens. KAN-13573 makes the page fall back by itself; this line goes again with it.
-    await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
     const printer = await usePrinter(page, PRESETS.idleHomed())
     printer.state.answers['printer.emergency_stop'] = 'ok'
     await page.route('**/printer/emergency_stop', route => route.fulfill({ status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{"result":"ok"}' }))
