@@ -14,7 +14,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { allowDirectHttp, expectOnlyWho, lna, lanAsks, type LnaMode } from '../fakes/lna'
-import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
+import { muon3dOutOfReach, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
 
@@ -74,6 +74,7 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], m
   await lna(page, mode, IP)
   if (who) await identity(page, who.id, who.gate)
   await hostedPage(page)
+  if (!online) await muon3dOutOfReach(page)
   await page.goto(`${HOSTED}/`)
   await ready(page)
   await allowDirectHttp(page)
@@ -220,7 +221,9 @@ test.describe('Connect locally by address when the secure name is blocked', () =
   test('the person refused the browser question: the permission line, the printer page and Bluetooth; nothing is dialled', async ({ page, account }) => {
     await start(page, account, 'denied', [IP])
     await connectLocally(page)
-    await expect(page.getByTestId('route-problem-line')).toContainText("Allow 'local network access'")
+    await expect(page.getByTestId('route-problem-line')).toHaveText(`Your browser is set to keep control.e2e.test away from devices on your network, so it can't reach ${ROUTE_PRINTER.name}.`)
+    await expect(page.getByTestId('route-problem-detail')).toContainText('Allow "Local network access" for control.e2e.test')
+    await expect(page.getByTestId('route-choice-plain')).toHaveCount(0)
     await expectFallbackButtons(page)
     expect((await lanAsks(page)).filter(a => a.url.includes(IP))).toEqual([])
   })

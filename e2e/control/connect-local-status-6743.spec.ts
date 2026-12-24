@@ -15,7 +15,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { allowDirectHttp, expectOnlyWho, lna, lanAsks } from '../fakes/lna'
 import { CONSOLE } from '../fakes/console'
-import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
+import { muon3dOutOfReach, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
 
@@ -90,7 +90,8 @@ async function expectOpeningThenReady (page: Page, release: () => void) {
   armed.on = true
   await tile.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).click()
   await chooseAnyway(page, true)
-  await expect(page.getByTestId('printer-opening')).toContainText(`Opening ${ROUTE_PRINTER.name}…`)
+  // Muon3D lost it a moment ago, so the page may say that it reconnects.
+  await expect(page.getByTestId('printer-opening')).toContainText(/(Opening .+|Reconnecting)…/)
   release()
   await expect(page.getByTestId('printer-opening')).toHaveCount(0, { timeout: 30_000 })
   await expect(page).toHaveURL(new RegExp(`^${HOSTED}/boxwood-367a`))
@@ -124,6 +125,7 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     })
     await otherSaved(page)
     await hostedPage(page)
+    await muon3dOutOfReach(page)
     await page.goto(`${HOSTED}/`)
     await ready(page)
     await allowDirectHttp(page)
