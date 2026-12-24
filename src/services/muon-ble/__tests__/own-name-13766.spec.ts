@@ -21,8 +21,10 @@ describe('KAN-13766: the printer\'s own name from the first moment', () => {
   it('the radio gave only its model: the printer is asked, and its page has its name from the start', async () => {
     rememberBluetoothOnly(ID, 'M1 · c120')
     expect(page()).toBe('m1-c120')
-    await askOwnName(ID, says({ result: { name: 'Wellie', suffix: 'c120' } }))
+    // It gives the name it was born with in small letters.
+    await askOwnName(ID, says({ result: { name: 'wellie', suffix: 'c120' } }))
     expect(page()).toBe('wellie-c120')
+    expect(bluetoothOnly.names[ID]).toBe('Wellie · c120')
   })
 
   it('a slow answer holds the page up for a second and a half at most, and is taken when it comes', async () => {

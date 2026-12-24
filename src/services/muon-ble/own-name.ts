@@ -7,7 +7,7 @@
  */
 import { bluetoothOnly, cloudState, rememberBluetoothOnly } from '@/services/muon-cloud/state'
 import { normalId } from '@/services/muon-cloud/ids'
-import { modelOnlyName } from '@/util/printer-name'
+import { modelOnlyName, titleWords } from '@/util/printer-name'
 
 /** The page waits this long for a name before it opens with what it has. */
 export const NAME_WAIT_MS = 1_500
@@ -16,8 +16,12 @@ const held = (id: string): boolean => cloudState.printers.some(p => normalId(p.i
 
 /** Takes the name a printer gives itself (`/server/muon/identity`), with its four last letters, which tell two of a name apart. */
 export function nameItself (id: string, identity: unknown): void {
-  const { name, suffix } = (identity ?? {}) as { name?: unknown, suffix?: unknown }
-  const own = typeof name === 'string' ? name.trim() : ''
+  const { name, suffix, endpoint_id: says } = (identity ?? {}) as { name?: unknown, suffix?: unknown, endpoint_id?: unknown }
+  // Another printer's word is not this one's name.
+  if (typeof says === 'string' && says && normalId(says) !== normalId(id)) return
+  // One it was born with comes in small letters ("wellie"); one its owner typed stays as typed.
+  const given = typeof name === 'string' ? name.trim() : ''
+  const own = /^[a-z0-9-]+$/.test(given) ? titleWords(given) : given
   const end = typeof suffix === 'string' && /^[0-9a-f]{4}$/i.test(suffix.trim()) ? suffix.trim().toLowerCase() : ''
   const known = bluetoothOnly.names[normalId(id)]
   if (!own || modelOnlyName(own) || known === undefined || held(id)) return
