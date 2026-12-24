@@ -1,6 +1,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import OverviewMixin from './overview'
 import { SocketActions } from '@/api/socketActions'
+import { addToSelectedQueue, queueOptions } from '@/services/print-start/queue-add'
 import type { AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
 import { cloudState } from '@/services/muon-cloud/state'
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
@@ -252,7 +253,7 @@ export default class JobsMixin extends Mixins(OverviewMixin) {
 
   async addToQueue (job: JobFile) {
     if (!this.controlReady || !this.canQueue) return
-    await SocketActions.serverJobQueuePostJob([job.path])
+    await addToSelectedQueue([job.path], queueOptions(this, () => this.controlReady))
   }
 
   async removeJob (job: JobFile): Promise<boolean> {

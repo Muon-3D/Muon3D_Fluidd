@@ -59,7 +59,7 @@
 <script lang="ts">
 import { Component, Mixins, Prop, VModel } from 'vue-property-decorator'
 import type { QueuedJob } from '@/store/jobQueue/types'
-import { SocketActions } from '@/api/socketActions'
+import { reorderSelectedQueue, queueOptions } from '@/services/print-start/queue-add'
 import type { AppTableHeader } from '@/types'
 import StateMixin from '@/mixins/state'
 import type { DataTableItemProps } from 'vuetify'
@@ -89,15 +89,12 @@ export default class JobQueueBrowser extends Mixins(StateMixin) {
   }
 
   set jobs (value: QueuedJob[]) {
-    const filenames = value
-      .map(job => job.filename)
-
-    if (this.$store.getters['server/getIsMinApiVersion']('1.1.0')) {
-      SocketActions.serverJobQueuePostJob(filenames, true)
-    } else {
-      SocketActions.serverJobQueueDeleteJobs(['all'])
-      SocketActions.serverJobQueuePostJob(filenames)
-    }
+    reorderSelectedQueue(
+      this.$store.state.jobQueue.queued_jobs as QueuedJob[],
+      value,
+      queueOptions(this),
+      !!this.$store.getters['server/getIsMinApiVersion']('1.1.0')
+    )
   }
 
   get jobsWithKey (): QueueJobWithKey[] {

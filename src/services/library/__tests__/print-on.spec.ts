@@ -358,7 +358,7 @@ describe('Print on…, a public print (Library v2 Discover)', () => {
     const { sha256, setup, item, router, printed } = await shared()
     const size = (await gzip(new TextEncoder().encode(GCODE))).byteLength
     const store = fakeStore()
-    await sendToPrinter({ router: router as never, store: store as never, item, setup, target: HAZEL, mode: 'queue', shared: { expected: { f1: { sha256, size_bytes: size, encoding: 'gzip' } } } })
+    await sendToPrinter({ router: router as never, store: store as never, item, setup, target: HAZEL, mode: 'queue', confirm: async () => true, shared: { expected: { f1: { sha256, size_bytes: size, encoding: 'gzip' } } } })
     expect(mocks.queue).toHaveBeenCalledWith(['Spiral vase.gcode'])
     // The printer reaches it in its queue: what a print of yours would count.
     store.printing('Spiral vase.gcode')

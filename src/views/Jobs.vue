@@ -608,6 +608,7 @@ import consola from 'consola'
 import JobsMixin, { type JobFile } from '@/mixins/jobs'
 import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
+import { addToSelectedQueue, reorderSelectedQueue, queueOptions } from '@/services/print-start/queue-add'
 import { startQueueOnSelected } from '@/services/print-start/selected'
 import { EventBus } from '@/eventBus'
 import type { QueuedJob } from '@/store/jobQueue/types'
@@ -1051,8 +1052,7 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
     if (!this.controlReady || !this.canQueue) return
     const paths = this.queueable.map(r => r.key)
     if (!paths.length) return
-    await SocketActions.serverJobQueuePostJob(paths)
-    this.stopSelecting()
+    if (await addToSelectedQueue(paths, queueOptions(this, () => this.controlReady))) this.stopSelecting()
   }
 
   downloadSelected () {
@@ -1380,7 +1380,8 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
     const to = from + by
     if (from < 0 || to < 0 || to >= jobs.length) return
     jobs.splice(to, 0, jobs.splice(from, 1)[0])
-    await SocketActions.serverJobQueuePostJob(jobs.map(item => item.filename), true)
+    const canJump = !!this.$store.getters['server/getIsMinApiVersion']('1.1.0')
+    await reorderSelectedQueue(this.queue, jobs, queueOptions(this, () => this.controlReady), canJump)
   }
 }
 </script>

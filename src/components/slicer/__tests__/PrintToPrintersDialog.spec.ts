@@ -108,6 +108,7 @@ function makeRoute (handlers: {
   return {
     kind: handlers.kind ?? 'lan',
     async request (method, path) {
+      if (method === 'GET' && path === '/server/job_queue/status') return { status: 404, json: {} }
       if (method === 'GET' && path.startsWith('/printer/objects/query')) {
         return { status: 200, json: { result: { status: { print_stats: { state: 'standby', filename: '' } } } } }
       }
@@ -237,7 +238,7 @@ describe('PrintToPrintersDialog', () => {
 
     vm.toggleKey(t1.key)
     vm.toggleKey(t2.key)
-    vm.plateClear = true
+    vm.plates = [...vm.selectedKeys]
     await wrapper.vm.$nextTick()
 
     const sendPromise = vm.startSend()
@@ -286,7 +287,7 @@ describe('PrintToPrintersDialog', () => {
     const vm = wrapper.vm as any
 
     vm.toggleKey(t1.key)
-    vm.plateClear = true
+    vm.plates = [...vm.selectedKeys]
     const firstSend = vm.startSend()
     await vi.waitFor(() => expect(releaseStaleStart).not.toBeNull())
 
@@ -349,7 +350,7 @@ describe('PrintToPrintersDialog', () => {
     const vm = wrapper.vm as any
 
     vm.toggleKey(initialTile.key)
-    vm.plateClear = true
+    vm.plates = [...vm.selectedKeys]
     await vm.startSend()
     expect(vm.rows[0].result?.outcome).toBe('failed')
     expect(seenEntries).toHaveLength(1)
@@ -420,7 +421,7 @@ describe('PrintToPrintersDialog', () => {
 
     vm.toggleKey(b1.key)
     vm.toggleKey(b2.key)
-    vm.plateClear = true
+    vm.plates = [...vm.selectedKeys]
     await vm.startSend()
     expect(vm.stage).toBe('results')
 
@@ -433,7 +434,7 @@ describe('PrintToPrintersDialog', () => {
     wrapper.destroy()
   })
 
-  it('resets plateClear when adding printers and supports keyboard arrows on the intent radiogroup', async () => {
+  it('keeps a plate tick for each printer and supports keyboard arrows on the intent radiogroup', async () => {
     const t1 = makeTile('1', 'Boxwood')
     const t2 = makeTile('2', 'Walnut')
     const sendDeps: SendDeps = { resolveRoute: () => makeRoute() }
@@ -442,19 +443,19 @@ describe('PrintToPrintersDialog', () => {
     const vm = wrapper.vm as any
 
     vm.toggleKey(t1.key)
-    vm.plateClear = true
-    expect(vm.plateClear).toBe(true)
-
-    // Adding another printer via toggleKey resets plateClear.
     vm.toggleKey(t2.key)
-    expect(vm.plateClear).toBe(false)
+    await wrapper.vm.$nextTick()
+    // One tick for each, none for all, and sending does not wait for them.
+    expect(wrapper.findAll('[data-tid="print-many-plates"] input')).toHaveLength(2)
+    expect(vm.canSend).toBe(true)
+    await wrapper.find(`[data-tid="print-many-plate-${t1.key}"] input`).setChecked()
+    expect(vm.plates).toEqual([t1.key])
 
-    // Removing a printer does not block ticking, and Select all ready when adding resets plateClear.
-    vm.toggleKey(t2.key)
-    vm.plateClear = true
-    vm.toggleSelectAllReady()
-    expect(vm.selectedKeys).toEqual([t1.key, t2.key])
-    expect(vm.plateClear).toBe(false)
+    // Picked again, a printer is not ticked any more.
+    vm.toggleKey(t1.key)
+    vm.toggleKey(t1.key)
+    expect(vm.plates).toEqual([])
+
 
     // Radiogroup ArrowRight / ArrowLeft switches intent.
     const printRadio = wrapper.find('[data-tid="intent-print"]')

@@ -164,14 +164,28 @@
             </button>
           </div>
 
-          <!-- Plate check: Print intent only -->
-          <plate-check
-            v-if="intent === 'print'"
-            v-model="plateClear"
-            :label="$t('app.slicer.many.plate_clear').toString()"
-            data-test="print-many-plate"
-            data-tid="print-many-plate"
-          />
+          <!-- Plate check: one tick for each printer, and none for all of them (KAN-13309). -->
+          <div
+            v-if="intent !== 'upload' && selectedTiles.length"
+            class="pm__plates"
+            data-tid="print-many-plates"
+          >
+            <b>{{ $t('app.plate_check.title') }}</b>
+            <span class="pm__plates-why">{{ $t('app.plate_check.why') }}</span>
+            <label
+              v-for="tile in selectedTiles"
+              :key="tile.key"
+              class="pm__plate"
+              :data-tid="`print-many-plate-${tile.key}`"
+            >
+              <input
+                type="checkbox"
+                :checked="plates.includes(tile.key)"
+                @change="setPlate(tile.key, $event.target.checked)"
+              >
+              {{ $t('app.slicer.many.plate_clear_on', { name: tile.name }) }}
+            </label>
+          </div>
         </template>
       </template>
 
@@ -379,7 +393,6 @@ import {
   type ManyResult
 } from '@/services/slicer-bridge/vendor/printer-client/bridge/protocol'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
-import PlateCheck from '@/components/ui/PlateCheck.vue'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
@@ -403,7 +416,6 @@ interface SendRow {
 @Component({
   components: {
     M3Dialog,
-    PlateCheck,
     PrinterTileGrid,
     CloudAccountDialog,
     LinkPrinterDialog,
@@ -424,7 +436,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   stage: 'pick' | 'sending' | 'results' = 'pick'
   intent: ManyIntent = 'print'
   selectedKeys: string[] = []
-  plateClear = false
+  /** The printers whose plate the person ticked as clear. */
+  plates: string[] = []
   rows: SendRow[] = []
   hiddenWhileFinishing = false
   answered = false
@@ -504,9 +517,19 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     return this.readyPickableTiles.every(t => set.has(t.key))
   }
 
+  get selectedTiles (): PrinterTile[] {
+    return this.selectedKeys
+      .map(key => this.allPickCandidates.find(t => t.key === key))
+      .filter((tile): tile is PrinterTile => !!tile)
+  }
+
+  setPlate (key: string, clear: boolean) {
+    const others = this.plates.filter(k => k !== key)
+    this.plates = clear ? [...others, key] : others
+  }
+
   get canSend (): boolean {
     if (!this.request || !this.selectedKeys.length) return false
-    if (this.intent === 'print' && !this.plateClear) return false
     return true
   }
 
@@ -561,7 +584,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   setIntent (next: ManyIntent) {
     if (this.intent === next) return
     this.intent = next
-    this.plateClear = false
+    this.plates = []
     this.pruneSelection()
   }
 
@@ -592,7 +615,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       this.selectedKeys = this.selectedKeys.filter(k => k !== key)
     } else if (this.selectedKeys.length < LIMITS.manyPrinters) {
       this.selectedKeys = [...this.selectedKeys, key]
-      this.plateClear = false
+      this.setPlate(key, false)
     }
   }
 
@@ -602,15 +625,13 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       this.selectedKeys = this.selectedKeys.filter(k => !readySet.has(k))
       return
     }
-    const prevCount = this.selectedKeys.length
     const next = new Set(this.selectedKeys)
     for (const t of this.readyPickableTiles) {
       if (next.size >= LIMITS.manyPrinters) break
       next.add(t.key)
     }
-    if (next.size > prevCount) {
-      this.plateClear = false
-    }
+    // A printer picked now has no tick yet, also one that was ticked before.
+    this.plates = this.plates.filter(k => this.selectedKeys.includes(k))
     this.selectedKeys = [...next]
   }
 
@@ -636,7 +657,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       this.stage = 'pick'
       this.intent = request.intent
       this.selectedKeys = []
-      this.plateClear = false
+      this.plates = []
       this.rows = []
       this.hiddenWhileFinishing = false
       this.answered = false
@@ -770,7 +791,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     const targets: SendTarget[] = picked.map(tile => ({
       key: tile.key,
       name: tile.name,
-      entry: tile.entry
+      entry: tile.entry,
+      plateClear: this.plates.includes(tile.key)
     }))
     const job = this.currentJob()
     const abort = new AbortController()
@@ -825,7 +847,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       this.bleRetryTail = prevBleTail.then(() => currentBle, () => currentBle)
     }
 
-    const target: SendTarget = { key: row.key, name: row.name, entry: freshEntry }
+    const target: SendTarget = { key: row.key, name: row.name, entry: freshEntry, plateClear: this.plates.includes(row.key) }
     try {
       if (needsBleSerial) {
         await this.waitForBleTurn(prevBleTail, controller.signal)
@@ -1084,6 +1106,35 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     justify-content: center;
     gap: 10px;
     margin-top: 8px;
+  }
+
+  .pm__plates {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--m3d-surface-2);
+    font-size: 14px;
+  }
+
+  .pm__plates-why {
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+  }
+
+  .pm__plate {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    cursor: pointer;
+
+    input {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--m3d-accent);
+    }
   }
 
   .pm__signin {
