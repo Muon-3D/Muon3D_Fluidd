@@ -153,8 +153,9 @@ type Said = { id: string, name: string }
 const socketSaid = new WeakMap<object, Said>()
 /** The question still open on a socket. */
 const socketAsking = new WeakMap<object, Promise<Said | undefined>>()
+type Again = () => void
 /** A socket whose answer was taken as "Stopped" before it had named itself: looked at again when it does. */
-const unnamed = new WeakMap<object, () => void>()
+const unnamed = new WeakMap<object, Again>()
 /** Who the first socket to each address said it is, until the person opens a printer anew. */
 const firstSaid = new Map<string, { id: string, generation: number }>()
 
