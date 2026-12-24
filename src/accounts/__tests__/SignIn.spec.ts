@@ -1,5 +1,5 @@
-import { mount } from '@vue/test-utils'
-import { afterEach, expect, it, vi } from 'vitest'
+import { mount, RouterLinkStub, type Wrapper } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
 import SignIn, { signInHooks, type KnownAccount } from '../views/SignIn.vue'
@@ -230,4 +230,76 @@ it('drops the account tokens on setup, synchronously, even when the OAuth chunk 
   } finally {
     wrapper.destroy()
   }
+})
+
+it('"Other ways to sign in" for staff: the site by name, the way back to the passkey, no new accounts (KAN-13151)', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('PublicKeyCredential', function () { /* the browser knows passkeys */ })
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => path.startsWith('/v1/auth/clients/')
+    ? new Response(JSON.stringify({ status: 404, code: 'not_found' }), { status: 404, headers: { 'Content-Type': 'application/problem+json' } })
+    : new Response(JSON.stringify({ accounts: [], providers: [] }))))
+  const query = { client: 'fleet', return: '/authorize?client_id=fleet&state=test', other: '1' }
+  const wrapper = mount(SignIn as unknown as ComponentOptions<Vue>, {
+    mocks: { $route: { query }, $router: { getRoutes: () => [] } },
+    stubs: { ArtPanel: true, RouterLink: RouterLinkStub }
+  })
+  try {
+    await vi.waitFor(() => expect(wrapper.find('#accounts-signin-email').exists()).toBe(true))
+    expect(wrapper.find('h1').text()).toBe('Sign in to Fleet')
+    expect(wrapper.text()).toContain('Then you confirm with your passkey.')
+    expect(wrapper.text()).not.toMatch(/Create an account|Sign in with a passkey/)
+    await vi.waitFor(() => expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({
+      path: '/confirm', query: { client: 'fleet', return: query.return }
+    }))
+  } finally {
+    wrapper.destroy()
+  }
+})
+
+describe('the request for the passkey (KAN-13151)', () => {
+  /** Opens the page, presses its "Sign in with a passkey", and returns what the console was asked. */
+  async function press (query: Record<string, string>, reach: (wrapper: Wrapper<Vue>) => Promise<void> = async () => {}) {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    vi.stubGlobal('PublicKeyCredential', function () { /* the browser knows passkeys */ })
+    const fetch = vi.fn(async (...[path]: [string, RequestInit?]) => path === '/v1/auth/magic-link'
+      ? new Response(JSON.stringify({ status: 429, code: 'rate_limited' }), { status: 429, headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '60' } })
+      : new Response(JSON.stringify({ accounts: [], providers: [] }), { status: path === '/v1/auth/passkey/options' ? 503 : 200 }))
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(SignIn as unknown as ComponentOptions<Vue>, {
+      mocks: { $route: { query }, $router: { getRoutes: () => [] } },
+      stubs: ['ArtPanel', 'router-link']
+    })
+    const button = (name: string) => wrapper.findAll('button').wrappers.find(one => one.text().trim() === name)!
+    try {
+      await vi.waitFor(() => expect(wrapper.find('#accounts-signin-email').exists()).toBe(true))
+      await reach(wrapper)
+      await vi.waitFor(() => expect(button('Sign in with a passkey')).toBeDefined())
+      await button('Sign in with a passkey').trigger('click')
+      await vi.waitFor(() => expect(fetch.mock.calls.some(([path]) => path === '/v1/auth/passkey/options')).toBe(true))
+      return fetch.mock.calls.find(([path]) => path === '/v1/auth/passkey/options')![1]!
+    } finally {
+      wrapper.destroy()
+    }
+  }
+
+  // With a staff site the first screen leaves the passkey to the staff page; this one still offers it.
+  async function tooManyLinks (wrapper: Wrapper<Vue>) {
+    await wrapper.find('#accounts-signin-email').setValue('tester@example.test')
+    await wrapper.find('form').trigger('submit')
+    await wrapper.findAll('button').wrappers.find(one => one.text().trim() === 'Email me a sign-in link instead')!.trigger('click')
+  }
+
+  it.each(['admin', 'fleet', 'observe'])('says that it is for a staff session for somebody on the way to %s', async client => {
+    const { body } = await press({ client, other: '1' }, tooManyLinks)
+    expect(body).toBe('{"purpose":"staff_session"}')
+  })
+
+  it.each([
+    [{}],
+    [{ client: 'slicer', return: '/authorize?client_id=slicer&state=test' }],
+    [{ return: '/account/security' }]
+  ])('says nothing in an ordinary sign-in: %o', async query => {
+    expect((await press(query)).body).toBeUndefined()
+    expect((await press(query, tooManyLinks)).body).toBeUndefined()
+  })
 })

@@ -1,5 +1,5 @@
 <template>
-  <AuthLayout>
+  <AuthLayout art="gate">
     <h1
       class="auth-h1"
       tabindex="-1"

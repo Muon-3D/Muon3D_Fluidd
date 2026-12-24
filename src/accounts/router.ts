@@ -99,8 +99,8 @@ const routes: RouteConfig[] = [
       { path: 'notifications', component: () => import('./views/account/AccountNotificationsPage.vue') }
     ]
   },
-  { path: '/confirm', name: 'Confirm', component: () => import('./views/Confirm.vue') },
-  { path: '/staff-only', name: 'StaffOnly', component: () => import('./views/StaffOnly.vue') },
+  { path: '/confirm', component: () => import('./views/Confirm.vue') },
+  { path: '/staff-only', component: () => import('./views/StaffOnly.vue') },
   ...(import.meta.env.DEV || import.meta.env.VITE_ACCOUNTS_E2E
     ? [{ path: '/__layout', name: 'LayoutProbe', component: () => import('./views/__dev__/LayoutProbe.vue') }]
     : []),
