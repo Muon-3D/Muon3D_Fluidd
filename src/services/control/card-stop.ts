@@ -109,7 +109,8 @@ type KeptFor = Pick<StopTarget, 'alsoBy' | 'alsoGuess' | 'alsoOwn' | 'entry'>
 /** The printer Control has open, for this card: with what is kept for this card's own entry, not for another one saved at that address. */
 function ownOnly (open: StopTarget, e: DirectoryEntry, own: KeptFor): StopTarget {
   if (!open.entry || e.saved.some(s => s === open.entry)) return open
-  const { learned, entry, alsoBy, alsoGuess, alsoOwn, ...target } = open
+  const target = { ...open }
+  for (const kept of ['learned', 'entry', 'alsoBy', 'alsoGuess', 'alsoOwn'] as const) delete target[kept]
   return target.id ? target : { ...target, ...own }
 }
 

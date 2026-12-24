@@ -219,11 +219,14 @@ export const mutations: MutationTree<ConfigState> = {
     // `entry`: that very entry, where more than one without a key may be saved there (KAN-13412).
     const { sameAs, entry, ...given } = payload
     const changes = normalInstance(given)
-    const index = entry ? entryIn(state.instances, entry) : state.instances.findIndex(instance => instance.apiUrl === changes.apiUrl &&
-      (sameAs === undefined || (instance.endpointId ?? '').toLowerCase() === String(sameAs).toLowerCase()))
+    const index = entry
+      ? entryIn(state.instances, entry)
+      : state.instances.findIndex(instance => instance.apiUrl === changes.apiUrl &&
+        (sameAs === undefined || (instance.endpointId ?? '').toLowerCase() === String(sameAs).toLowerCase()))
     if (index > -1) {
       const instance = state.instances[index]
-      const { ownName, ...rest } = changes
+      const rest = { ...changes }
+      delete rest.ownName
       Vue.set(state.instances, index, { ...settled(instance, rest), ...rest })
     }
     localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(state.instances))
@@ -238,8 +241,10 @@ export const mutations: MutationTree<ConfigState> = {
     // address is changed: two printers saved at one address are two entries. Without it, the first at the address, as before.
     // `entry`: that very entry, where more than one without a key may be saved there (KAN-13412).
     const want = payload.sameAs === undefined ? undefined : payload.sameAs.toLowerCase()
-    const index = payload.entry ? entryIn(state.instances, payload.entry) : state.instances.findIndex(instance => instance.apiUrl === payload.apiUrl &&
-      (want === undefined || (instance.endpointId ?? '').toLowerCase() === want))
+    const index = payload.entry
+      ? entryIn(state.instances, payload.entry)
+      : state.instances.findIndex(instance => instance.apiUrl === payload.apiUrl &&
+        (want === undefined || (instance.endpointId ?? '').toLowerCase() === want))
     if (index < 0) return
     const mover = state.instances[index]
     const moved = normalInstance(payload.changes as InstanceConfig).apiUrl
@@ -283,11 +288,12 @@ export const mutations: MutationTree<ConfigState> = {
     if (at < 0 || !now.endpointId) return
     const of = (id: string | undefined) => state.instances.filter(i => !!id && i.endpointId?.toLowerCase() === id.toLowerCase())
     const [old, own] = [of(from.endpointId), of(now.endpointId)]
-    const { name, stopId, stopGuess, stopOwn, stopMark, notSame, ...where } = now
-    const ownName = ownNameOf(old) ?? sameAs(from, now.endpointId, name).changes.ownName ?? ownNameOf(own)
+    const where = { ...now }
+    for (const kept of ['stopId', 'stopGuess', 'stopOwn', 'stopMark', 'notSame'] as const) delete where[kept]
+    const ownName = ownNameOf(old) ?? sameAs(from, now.endpointId, now.name).changes.ownName ?? ownNameOf(own)
     const next: InstanceConfig = {
       ...where,
-      name: printerWords(from.name) ? from.name : name,
+      name: printerWords(from.name) ? from.name : now.name,
       ...(ownName ? { ownName } : {}),
       active: own.some(i => i.active),
       savedAt: Date.now()
@@ -335,8 +341,10 @@ export const mutations: MutationTree<ConfigState> = {
     const id = typeof payload.endpointId === 'string' ? payload.endpointId.toLowerCase() : ''
     // Of two without a key at one address, the one that was asked for (KAN-13412).
     const exact = entryIn(instances, payload)
-    const i = exact >= 0 ? exact : instances.findIndex((instance: InstanceConfig) => instance.apiUrl === payload.apiUrl &&
-      (instance.endpointId ?? '').toLowerCase() === id)
+    const i = exact >= 0
+      ? exact
+      : instances.findIndex((instance: InstanceConfig) => instance.apiUrl === payload.apiUrl &&
+        (instance.endpointId ?? '').toLowerCase() === id)
     if (i >= 0) {
       instances.splice(i, 1)
       Vue.set(state, 'instances', instances)

@@ -14,6 +14,7 @@ vi.mock('../state', () => ({ cloudState: { printers: [] }, cloudPrinterConnectio
 vi.mock('../wt-route', () => ({ dialLanPrinter: net.dial, realWtDeps: {}, wtTargetById: () => ({ addrs: ['192.168.1.5'] }) }))
 vi.mock('../saved-address', () => ({ savedSecureName: (saved: Array<{ apiUrl: string }>) => saved[0]?.apiUrl.startsWith('https:') ? new URL(saved[0].apiUrl).hostname : null }))
 
+type Way = [string, () => void]
 const older = (o: object = {}) => ({ key: 'old', endpointId: OLD, name: 'Maple · E5CA', saved: [{ name: 'Maple', apiUrl: `https://${NAME}` }], ...o }) as unknown as DirectoryEntry
 const says = (id: string, status = 200) => new Response(JSON.stringify({ result: { endpoint_id: id } }), { status })
 
@@ -33,7 +34,7 @@ describe('whether the old key still answers', () => {
     await expect(oldKeyAnswers(older({ cloud: { id: OLD } }))).resolves.toBe(false)
   })
 
-  it.each<[string, () => void]>([
+  it.each<Way>([
     ['at its secure name', () => net.lan.mockResolvedValue(says(OLD))],
     ['locked at its secure name', () => net.lan.mockResolvedValue(says('', 401))],
     ['over WebTransport', () => net.dial.mockResolvedValue({ close: vi.fn() })],

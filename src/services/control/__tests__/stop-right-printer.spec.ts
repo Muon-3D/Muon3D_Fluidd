@@ -67,6 +67,11 @@ const w = vi.hoisted(() => ({
   lists: { found: [] as unknown[], cloud: [] as unknown[], cloudAt: 0 }
 }))
 
+/** One case of a table: its name, and what is done. */
+type Deed = [string, () => void]
+type TimedDeed = [string, number, () => void]
+type Press = [string, () => unknown]
+
 const never = () => new Promise<never>(() => { /* no answer */ })
 const ok = () => new Response(JSON.stringify({ result: 'ok' }))
 function reach (way: string, printer: string | undefined, signal?: AbortSignal) {
@@ -2122,7 +2127,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
         expect(stopState).toMatchObject({ phase: 'failed', alsoSent: 'oak' })
       })
 
-      it.each<[string, () => void]>([
+      it.each<Deed>([
         ['Hazel has named herself there since', () => noteSeen('hazel', SHARED)],
         ['somebody else has, without a key', () => noteAnotherThere(SHARED)],
         ['the network has changed since', () => { window.dispatchEvent(new Event('online')) }],
@@ -2174,7 +2179,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
         expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', alsoSent: 'oak' })
       })
 
-      it.each<[string, () => void]>([
+      it.each<Deed>([
         ['the person said the entry is not Oak', () => { w.config.instances[0].notSame = ['oak'] }],
         ['somebody else without a key has named themselves there', () => noteAnotherThere(SHARED)],
         ['the network has changed', () => { window.dispatchEvent(new Event('online')) }]
@@ -2432,7 +2437,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
           expect(sent()).toBe(0)
         })
 
-        it.each<[string, () => void]>([
+        it.each<Deed>([
           ['has come back since', () => noteRestarted('oak')],
           ['was seen down since on its card, and is ready again', () => {
             noteReading('oak', 'klipper shutdown', Date.now())
@@ -2455,7 +2460,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
           expect(sent()).toBe(1)
         })
 
-        it.each<[string, number, () => void]>([
+        it.each<TimedDeed>([
           ['ready, and nothing else: it goes to Oak again', 1, () => noteKlipperReady()],
           ['a shutdown, and then ready: nothing to Oak', 0, () => { noteKlipperShutdown(); noteKlipperReady() }],
           ['a shutdown, and only another connection says ready: it goes to Oak again', 1, () => {
@@ -2494,7 +2499,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
         await run(1)
       }
 
-      it.each<[string, () => unknown]>([['the header', press], ['its own page, not open yet', ownPage], ['Try again', tryStopAgain]])('not confirmed, and %s leaves Oak alone', async (_, pressed) => {
+      it.each<Press>([['the header', press], ['its own page, not open yet', ownPage], ['Try again', tryStopAgain]])('not confirmed, and %s leaves Oak alone', async (_, pressed) => {
         back()
         guessing()
         w.losing = MANY
@@ -2663,7 +2668,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
         await expect(outcome).resolves.toBe('stopped')
       })
 
-      it.each<[string, () => void]>([
+      it.each<Deed>([
         ['the address says nothing', () => { w.silent = true }],
         ['nobody is at the address, and only the key took it', () => { w.at = {} }],
         ['the address names Hazel', () => { w.at[SHARED] = 'hazel' }]

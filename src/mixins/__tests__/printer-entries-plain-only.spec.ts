@@ -114,7 +114,7 @@ describe('the answer about a new key (KAN-13412)', () => {
 
   it('Yes gives the older entry the new key at the address the printer has, and nothing before the old key was asked', async () => {
     const { commit, say } = asked([card()])
-    let silent = (_: boolean) => {}
+    let silent: (answers: boolean) => void = () => {}
     vi.mocked(oldKeyAnswers).mockReturnValueOnce(new Promise(resolve => { silent = resolve }))
     const said = say(true)
     await Promise.resolve()

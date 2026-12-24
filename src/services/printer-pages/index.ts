@@ -1498,8 +1498,10 @@ for (const [slug, { to }] of Object.entries(pagePicks())) chosen.set(slug, to)
 function takePage (slug: string, id: string) {
   chosen.set(slug, id)
   const other = knownPrinters().find(p => p.slug === slug && !!targetId(p) && targetId(p) !== keyText(id))
-  const { [slug]: _, ...rest } = pagePicks()
-  keepPicks(other ? { ...rest, [slug]: { to: id, from: targetId(other) } } : rest)
+  const picks = pagePicks()
+  delete picks[slug]
+  if (other) picks[slug] = { to: id, from: targetId(other) }
+  keepPicks(picks)
 }
 
 /** The question about the printer with this key is answered, or it answers itself: a reload goes by the address alone again. */
