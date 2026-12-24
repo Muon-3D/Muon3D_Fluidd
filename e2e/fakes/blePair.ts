@@ -488,8 +488,8 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
       const message = JSON.stringify({ jsonrpc: '2.0', method: 'notify_muon_protection_changed', params: [{ level, name: level ? 'protected' : 'open' }] })
       for (const socket of state.live ?? []) socket.push(message)
     }
-    // The printer walks off: the link drops and it stops advertising.
-    state.goAway = () => { state.advertising = false; device.gatt.disconnect() }
+    // The printer walks off: the link drops, it stops advertising, and there is nothing to connect to.
+    state.goAway = () => { state.advertising = false; state.refuseLink = true; device.gatt.disconnect() }
     // The radio goes away: the link drops and nothing connects until it is back.
     state.radio = (on: boolean) => {
       state.radioOff = !on
