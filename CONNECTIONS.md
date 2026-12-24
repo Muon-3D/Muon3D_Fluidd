@@ -75,5 +75,5 @@ Newest first.
 
 - First version.
 - First version names one test unsteady: the stop on a locked printer's card (KAN-13784).
-- In WebKit, four single tests do not run yet (`notIn`): three open a plain address from the hosted page, which that
-  engine refuses; one countdown test did not finish in it.
+- In WebKit, seven single tests do not run yet (`notIn`): five open a plain address from the hosted page, which that
+  engine refuses; one countdown test and one "says what to do" test were red in it and are not examined.

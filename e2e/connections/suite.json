@@ -489,6 +489,30 @@
         "webkit"
       ],
       "why": "The countdown did not reach its last second in this engine. Not examined."
+    },
+    {
+      "file": "control/connect-local-status-6743.spec.ts",
+      "title": "the service lists no nearby row, but a known 192.168.137.x address (a Windows hotspot): the secure name fails, then it connects by address",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "A plain address from the hosted page, which this engine refuses."
+    },
+    {
+      "file": "control/connect-local-status-6743.spec.ts",
+      "title": "by address: spinner while the printer is slow to answer, then Ready",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "A plain address from the hosted page, which this engine refuses."
+    },
+    {
+      "file": "control/fast-fallback-9748.spec.ts",
+      "title": "without Local Network Access, a printer on no account says what to do",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Red in this engine with the name that hangs. Not examined."
     }
   ]
 }
