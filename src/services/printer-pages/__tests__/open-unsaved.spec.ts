@@ -101,6 +101,90 @@ describe('signed in', () => {
   })
 })
 
+describe('two printers with one page address, each picked by its key (KAN-13799)', () => {
+  const SAVED = 'cccc'.repeat(16)
+  const at = 'maple-5e5e'
+  const press = (id: string) => pageForPrinter({ id, name: 'Maple 5e5e', instance: null })
+
+  beforeEach(() => {
+    router.currentRoute.params = { printer: at }
+    discoveryState.cloud = [row(OTHER, 'Maple 5e5e')]
+    openers.activateLocalPrinter.mockReset().mockResolvedValue(true)
+    store.state.config.instances = [{ name: 'Maple 5e5e', apiUrl: 'https://maple.muonlan.net', socketUrl: 'wss://maple.muonlan.net/websocket', active: false, endpointId: SAVED, mdnsHost: 'muon-maple-5e5e.local' }]
+  })
+  afterEach(() => { router.currentRoute.params = { printer: SLUG } })
+
+  it('the page and its stop are for the one that was pressed, each time', async () => {
+    // Both go by this address.
+    expect(resolveSlug(at)).toMatchObject({ kind: 'local', instance: { endpointId: SAVED } })
+
+    expect(press(OTHER)).toBe(at)
+    await openPrinterAt(at)
+    expect(asked()).toEqual([OTHER])
+    expect(openers.activateLocalPrinter).not.toHaveBeenCalled()
+    expect(resolveSlug(at)).toBeNull()
+    expect(unsavedFor(at)?.id).toBe(OTHER)
+
+    expect(press(SAVED)).toBe(at)
+    expect(resolveSlug(at)).toMatchObject({ kind: 'local', instance: { endpointId: SAVED } })
+
+    expect(press(OTHER)).toBe(at)
+    expect(resolveSlug(at)).toBeNull()
+    expect(unsavedFor(at)?.id).toBe(OTHER)
+  })
+
+  it('what was pressed stays open when the account brings a printer of its own with the same address', async () => {
+    store.state.config.instances = []
+    expect(press(OTHER)).toBe(at)
+    await openPrinterAt(at)
+    openers.secure.connectInPlace.mockClear()
+    session.on = true
+    account()
+    cloudState.printers = [{ ...cloudState.printers[0], name: 'Maple 5e5e' }]
+    await openPrinterAt(at)
+    expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
+    expect(asked()).not.toContain(MINE)
+    expect(unsavedFor(at)?.id).toBe(OTHER)
+    // Pressing the account's own opens that one.
+    expect(press(MINE)).toBe(at)
+    expect(resolveSlug(at)).toMatchObject({ kind: 'cloud', printerId: MINE })
+  })
+
+  it('saved here and in the account, two printers: the first press already opens the one that was pressed', () => {
+    session.on = true
+    account()
+    cloudState.printers = [{ ...cloudState.printers[0], name: 'Maple 5e5e' }]
+    expect(press(SAVED)).toBe(at)
+    expect(resolveSlug(at)).toMatchObject({ kind: 'local', instance: { endpointId: SAVED } })
+    expect(press(MINE)).toBe(at)
+    expect(resolveSlug(at)).toMatchObject({ kind: 'cloud', printerId: MINE })
+  })
+
+  it('a pick is for the page it was made for: reached another way later, the address is the saved one again', () => {
+    const landed = router.afterEach.mock.calls[router.afterEach.mock.calls.length - 1][0] as (to: unknown, from?: unknown) => void
+    const page = (printer?: string) => ({ params: { printer } })
+    press(OTHER)
+    landed(page(at), page())
+    expect(unsavedFor(at)?.id).toBe(OTHER)
+    // Another page of the same printer.
+    landed(page(at), page(at))
+    expect(resolveSlug(at)).toBeNull()
+    // Away, and back by the switcher or a print's list of printers.
+    landed(page(), page(at))
+    landed(page(at), page())
+    expect(resolveSlug(at)).toMatchObject({ kind: 'local', instance: { endpointId: SAVED } })
+  })
+
+  it('one opened by an address that was typed in is not an earlier pick', () => {
+    press(OTHER)
+    const typed = { name: 'Maple 5e5e', apiUrl: 'http://192.168.1.77', socketUrl: 'ws://192.168.1.77/websocket', active: false, mdnsHost: 'muon-maple-5e5e.local' }
+    store.state.config.instances = []
+    expect(pageForPrinter({ id: null, name: 'Maple 5e5e', instance: typed })).toBe(at)
+    expect(resolveSlug(at)).toMatchObject({ kind: 'local', instance: { apiUrl: 'http://192.168.1.77' } })
+    printerPagesState.typed = null
+  })
+})
+
 describe('an account request that failed', () => {
   it('is an unknown account: a choice, not a namesake opened', async () => {
     session.on = true
