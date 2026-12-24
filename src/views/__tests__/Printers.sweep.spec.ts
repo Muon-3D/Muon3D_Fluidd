@@ -38,10 +38,12 @@ describe('the Printers page on its first load', () => {
     const localVue = createLocalVue()
     localVue.use(VueRouter)
     const foundShown = [undefined, 0, 400].map((answerMs, i) => ({ entry: { lan: { host: 'printer' + i, answerMs } } }))
+    // Who answered is on the page, too.
+    const page = { printingNow: [], groups: [], found: foundShown, offline: [], other: [], counts: { printers: 0, found: 3 } }
     const wrapper = shallowMount(Printers, {
       localVue,
       router: new VueRouter({ mode: 'abstract', routes: [] }),
-      computed: { isMobileViewport: () => false, showWelcome: () => false, searching: () => true, foundShown: () => foundShown },
+      computed: { isMobileViewport: () => false, showWelcome: () => false, searching: () => true, page: () => page, foundShown: () => foundShown },
       mocks: { $store: store, $vuetify: { breakpoint: { mobile: false } } }
     })
     expect(wrapper.get('[data-tid="mdns-answers"]').text()).toBe('printer1 answered in under 0.1 s · printer2 answered in 0.4 s')
