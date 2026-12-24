@@ -20,21 +20,26 @@ export function pinMenu (menu: HTMLElement, below = 12): boolean {
   return true
 }
 
+/** How many open menus hold the page, and what it had before the first of them. */
+let holders = 0
+let before = { minHeight: '', anchor: '' }
+
 /**
  * Keeps the page as long, and where it is, while a menu with the stop is open: a menu taken out of the page, or a row
- * that leaves it, would otherwise move the page under the menu. Returns the release.
+ * that leaves it, would otherwise move the page under the menu. Returns the release. One menu may open before the last
+ * one has closed: the page is let go with the last.
  */
 export function holdPage (): () => void {
-  const root = document.documentElement
-  const was = { minHeight: root.style.minHeight, anchor: root.style.overflowAnchor }
-  root.style.minHeight = `${root.scrollHeight}px`
-  root.style.overflowAnchor = 'none'
+  const { style, scrollHeight } = document.documentElement
+  if (!holders++) before = { minHeight: style.minHeight, anchor: style.overflowAnchor }
+  style.minHeight = `${scrollHeight}px`
+  style.overflowAnchor = 'none'
+  let held = true
   return () => {
-    root.style.minHeight = was.minHeight
-    root.style.overflowAnchor = was.anchor
+    if (!held) return
+    held = false
+    if (--holders) return
+    style.minHeight = before.minHeight
+    style.overflowAnchor = before.anchor
   }
-}
-
-export function unpinMenu (menu: HTMLElement) {
-  menu.removeAttribute('data-pinned')
 }

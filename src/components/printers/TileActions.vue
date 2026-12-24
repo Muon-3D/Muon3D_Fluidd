@@ -1,6 +1,5 @@
 <template>
   <v-menu
-    ref="menu"
     v-model="open"
     :left="!toRight"
     :right="toRight"
@@ -10,6 +9,7 @@
     :min-width="width || undefined"
     :max-width="width || 'auto'"
     z-index="10001"
+    :content-class="entry ? 'menu-with-stop' : ''"
     :transition="entry ? 'fade-transition' : 'v-menu-transition'"
     :close-on-content-click="false"
   >
@@ -98,7 +98,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { changedRow, holdPointer, openingPress, pressCardStop, rowMeaning, secondClick, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
-import { holdPage, pinMenu, unpinMenu } from '@/services/control/pin-menu'
+import { holdPage } from '@/services/control/pin-menu'
 import { dropSecondPress } from '@/services/control/second-press'
 
 const MENU_PX = 260
@@ -133,18 +133,11 @@ export default class TileActions extends Vue {
 
   hold = holdPointer
 
-  /** The window's width when the menu was held in place; 0 while it is not. */
-  pinnedAt = 0
-
   /** The row the finger went down on, as it read then. */
   pressed = ''
 
   press (event: PointerEvent) {
     this.pressed = rowMeaning(event.target)
-  }
-
-  get content (): HTMLElement | undefined {
-    return (this.$refs.menu as Vue | undefined)?.$refs?.content as HTMLElement | undefined
   }
 
   /** The menu's own listeners on the opener, with its click through onOpener. */
@@ -161,28 +154,27 @@ export default class TileActions extends Vue {
     toggle?.(event)
   }
 
-  /** A menu with the stop is held where it was first drawn (pin-menu.ts), and closes when the window changes width. */
+  /**
+   * While a menu with the stop is open the page keeps its length and place: a list that is read again, or a row that
+   * goes, would otherwise move the page, and the menu with it, under a finger on its way to the stop. Held before the
+   * menu is laid out, so that nothing of the page changes by it. Another width is another place for everything: the menu
+   * closes then, as a card's does.
+   */
   @Watch('open')
   onOpen (open: boolean) {
-    window.removeEventListener('resize', this.onResize)
-    this.pinnedAt = 0
     this.releasePage()
+    window.removeEventListener('resize', this.onResize)
     if (!open || !this.entry) return
-    if (this.content) unpinMenu(this.content)
+    this.release = holdPage()
+    this.openedIn = window.innerWidth
     window.addEventListener('resize', this.onResize)
-    // Vuetify places it over a few frames: held in the first one in which it is laid out.
-    const hold = (frames: number) => requestAnimationFrame(() => {
-      if (!this.open || !this.content) return
-      this.releasePage()
-      this.release = holdPage()
-      if (pinMenu(this.content)) this.pinnedAt = window.innerWidth
-      else if (frames) hold(frames - 1)
-    })
-    hold(30)
   }
 
+  /** The window's width as the menu opened. */
+  openedIn = 0
+
   onResize () {
-    if (this.pinnedAt && window.innerWidth !== this.pinnedAt) this.open = false
+    if (window.innerWidth !== this.openedIn) this.open = false
   }
 
   /** Lets the page be as long as its content again. */
@@ -202,12 +194,18 @@ export default class TileActions extends Vue {
     this.opened = openingPress(event)
     const dots = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect()
     if (!this.entry || !dots) return
-    // What is left beside the button on each side, past an 8 px gap and a 12 px margin.
-    const onLeft = dots.left - 20
-    const onRight = (document.documentElement.clientWidth || window.innerWidth) - dots.right - 20
+    // Clear of every three dots in this column, whose lists are not all as wide: a second press meant for another
+    // printer's must never find this one's stop there.
+    const column = Array.from(document.querySelectorAll('.printer-more'), el => el.getBoundingClientRect())
+      .filter(r => r.width && Math.abs(r.left - dots.left) < dots.width)
+    const left = Math.min(dots.left, ...column.map(r => r.left))
+    const right = Math.max(dots.right, ...column.map(r => r.right))
+    // What is left beside the column on each side, past an 8 px gap and a 12 px margin.
+    const onLeft = left - 20
+    const onRight = (document.documentElement.clientWidth || window.innerWidth) - right - 20
     this.toRight = onLeft < MENU_PX && onRight > onLeft
     this.width = Math.max(0, Math.min(MENU_PX, this.toRight ? onRight : onLeft))
-    this.aside = dots.width + 8
+    this.aside = 8 + (this.toRight ? right - dots.left : dots.right - left)
   }
 
   /** Before any entry hears it: the second click of a double click does nothing, and the menu stays open. */
@@ -242,13 +240,11 @@ export default class TileActions extends Vue {
 
 <style lang="scss">
   // The way to the stop: never squeezed, and finger-sized on a touch screen (KAN-12956).
-  // Held where it opened (pin-menu.ts): a longer list scrolls under its first entry.
-  .v-menu__content[data-pinned] {
-    position: fixed !important;
-    top: var(--pin-top) !important;
-    left: var(--pin-left) !important;
-    max-height: var(--pin-room) !important;
-    overflow-y: auto;
+  // Never taller than the window: Vuetify then puts all of it on the screen, wherever the page is scrolled, and a longer
+  // list scrolls inside it, under its first entry.
+  .v-menu__content.menu-with-stop {
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
   }
 
   .v-application .v-list-item.menu-estop {
