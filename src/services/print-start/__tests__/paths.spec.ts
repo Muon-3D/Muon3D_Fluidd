@@ -81,7 +81,7 @@ describe('every start path goes through the check', () => {
     const read = paused()
     const emit = vi.fn(async () => 'ok')
     const say = vi.fn()
-    method(M1Screen, 'connect').call({ $refs: { frame: {} }, $store: store, $socket: { emit }, rpcRefusal: () => '', say })
+    method(M1Screen, 'connect').call({ $refs: { frame: {} }, $store: store, $socket: { emit }, rpcRefusal: () => '', say, awaitHello: () => {} })
     await expect(bridge.host.rpc('printer.print.start', { filename: 'a.gcode' })).rejects.toThrow(PAUSED_MESSAGE)
     await expect(bridge.host.rpc('server.job_queue.start')).rejects.toThrow(PAUSED_MESSAGE)
     expect(emit).not.toHaveBeenCalled()

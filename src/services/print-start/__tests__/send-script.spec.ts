@@ -6,7 +6,7 @@ import ControlMove from '@/components/control/ControlMove.vue'
 import { EventBus } from '@/eventBus'
 import StateMixin from '@/mixins/state'
 import TypedCommandsMixin from '@/mixins/typed-commands'
-import { START_PENDING_MESSAGE } from '../guard'
+import { CHECK_FAILED_MESSAGE, START_CHECK_MS, START_PENDING_MESSAGE } from '../guard'
 import { sendScript } from '../send-script'
 import { fresh } from './fresh'
 
@@ -51,6 +51,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve))
 afterEach(() => {
   vi.clearAllMocks()
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 describe.each([['a prompt button', press], ['a macro button or quick command', typed]])('%s', (_name, send) => {
@@ -84,12 +85,33 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
     expect(script).not.toHaveBeenCalled()
   })
 
-  it('sends M24 on a paused print at once: that is a resume', () => {
-    const read = vi.spyOn(httpClientActions, 'get')
+  // The screen shows paused in all three: the printer's own answer decides.
+  it('asks first, then sends M24 whole to a printer that says paused', async () => {
+    const read = paused()
     send('M24', 'Paused')
-    expect(script).toHaveBeenCalledTimes(1)
-    expect(script.mock.calls[0][0]).toBe('M24')
-    expect(read).not.toHaveBeenCalled()
+    expect(script).not.toHaveBeenCalled()
+    await settle()
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(script.mock.calls.map(call => call[0])).toEqual(['M24'])
+  })
+
+  it.each(['cancelled', 'standby'])('takes M24 for a start when the printer says %s, whatever the screen shows', async state => {
+    const read = vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh(state) as never)
+    send('M24', 'Paused')
+    await settle()
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(script.mock.calls.map(call => call[0])).toEqual(['M24'])
+  })
+
+  it('sends nothing for M24 when the printer does not answer in 3 s', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(httpClientActions, 'get').mockReturnValue(new Promise(() => {}) as never)
+    const say = vi.spyOn(EventBus, '$emit')
+    send('M24', 'Paused')
+    await vi.advanceTimersByTimeAsync(START_CHECK_MS + 100)
+    expect(script).not.toHaveBeenCalled()
+    expect(say).toHaveBeenCalledWith(CHECK_FAILED_MESSAGE, expect.anything())
+    vi.useRealTimers()
   })
 
   it('takes M24 with no file named for a resume when only the printer says paused yet: whole, and nothing said', async () => {

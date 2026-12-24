@@ -836,6 +836,25 @@ test.describe('with the 3D printer drawn', () => {
       await page.getByTestId('m1-part-screen').press('Enter')
     }
     await expect(page.getByTestId('m1-screen')).toHaveAttribute('data-phase', 'open')
+    // KAN-13515: this screen's page says nothing about presses, so it is view only, and STOP stays on top.
+    await expect(page.getByTestId('m1-screen')).toHaveAttribute('data-view-only', 'on')
+    await expect(page.getByTestId('m1-screen-view-only')).toHaveText('View only until this printer is updated.', { timeout: 15_000 })
+    const shield = page.getByTestId('m1-screen-shield')
+    if (isMobile) await shield.tap()
+    else await shield.click()
+    await expect(page.getByTestId('m1-screen-view-said')).toHaveText('This screen is view only. To stop the printer, press the red stop at the top.')
+    await expect(page.getByTestId('estop')).toHaveClass(/app-header__estop--point/)
+    expect(await stopOnTop(page)).toBe(true)
+    // Without `inert` too (a browser that has none): Tab never rests in the frame, and a forced focus is taken back.
+    const frame = page.getByTestId('m1-screen-frame')
+    await frame.evaluate(el => el.removeAttribute('inert'))
+    const inFrame = () => frame.evaluate(el => document.activeElement === el)
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab')
+      await expect.poll(inFrame).toBe(false)
+    }
+    await frame.evaluate(el => (el as HTMLIFrameElement).focus())
+    await expect.poll(inFrame).toBe(false)
     await pressStop(page)
     await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
   })

@@ -584,8 +584,10 @@ export default class M1Parts extends Mixins(ControlMixin) {
     // The printer's screen open: a click on the model's screen or knob presses the knob (the knob sits under the live screen,
     // so the press is the picture's); a click anywhere else leaves the screen.
     if (this.screenOpen) {
-      if (this.viewer?.knobAt(e.clientX, e.clientY) || this.viewer?.pick(e.clientX, e.clientY) === 'screen') this.viewer.pressKnob()
-      else (this.$refs.screen as { close?: () => void } | undefined)?.close?.()
+      if (this.viewer?.knobAt(e.clientX, e.clientY) || this.viewer?.pick(e.clientX, e.clientY) === 'screen') {
+        // A view-only screen answers the press itself; the drawn knob does not move as if it had worked.
+        if (!(this.$refs.screen as M1Screen | undefined)?.press?.()) this.viewer.pressKnob()
+      } else (this.$refs.screen as { close?: () => void } | undefined)?.close?.()
       return
     }
     // A click or a tap: the knob, if it is under it, is pressed in for a moment; then select what is under it, or clear on empty stage.

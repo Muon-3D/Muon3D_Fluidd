@@ -51,21 +51,14 @@ export function sayPrintHeld (screen: { printerPrinting: boolean, printerPaused:
   if (message) EventBus.$emit(message, { type: 'error', timeout: 5000 })
 }
 
-export interface TypedStartOptions extends SelectedStartOptions {
-  /** What the screen shows: an M24 on a paused print is a resume, and goes as resume does. */
-  paused: () => boolean;
-}
-
 /**
  * A typed submission that starts a print: sent whole or not at all. True when
- * it was sent.
+ * it was sent. M24 with no file named is a resume on a paused print: always
+ * decided by the printer's own answer, never by what the screen shows, which
+ * may be behind (the print cancelled elsewhere makes it a start).
  */
-export async function sendTypedStart (script: string, send: () => unknown, options: TypedStartOptions): Promise<boolean> {
+export async function sendTypedStart (script: string, send: () => unknown, options: SelectedStartOptions): Promise<boolean> {
   const resume = typedIsResume(script)
-  if (resume && options.paused()) {
-    send()
-    return true
-  }
   const key = options.printer()
   const same = () => options.printer() === key && (options.still?.() ?? true)
   const outcome = await guardedStart({ key, still: same, start: send })
@@ -75,7 +68,7 @@ export async function sendTypedStart (script: string, send: () => unknown, optio
   }
   if (outcome.kind === 'pending') sayStartPending()
   if (outcome.kind !== 'held') return false
-  // The printer says paused where the screen did not yet: the same resume.
+  // Paused, the printer says: the resume goes, whole.
   if (resume && outcome.why === 'paused' && same()) {
     send()
     return true
