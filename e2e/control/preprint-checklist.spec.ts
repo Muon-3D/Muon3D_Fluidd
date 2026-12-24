@@ -11,6 +11,7 @@ import { test, expect } from '../fixtures'
 import { expectNoA11yViolations } from '../a11y'
 import { useAppearance, type Theme } from '../theme'
 import { overlay, PRESETS, usePrinter, type PrinterHandle } from './printer'
+import { answerStartCheck } from '../start-check'
 
 const FILE = 'Spring clip v2.gcode'
 const TITLE = 'Spring clip v2'
@@ -146,6 +147,7 @@ test('2.12b two of three ticked keeps Start off', async ({ page, open, isMobile 
 })
 
 test('2.12c all three ticked turns Start on', async ({ page, open, isMobile }) => {
+  await answerStartCheck(page)
   const printer = await setupPrinter(page)
   await open('/jobs')
   await openChecklistFromJobs(page, isMobile)
