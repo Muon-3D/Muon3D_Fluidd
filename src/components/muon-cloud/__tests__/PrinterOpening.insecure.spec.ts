@@ -13,7 +13,7 @@ import PrinterOpening from '../PrinterOpening.vue'
 import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
-import { forgetTries, noteLanTry, noteNameTry } from '@/services/muon-cloud/secure-tries'
+import { forgetTries, noteHere, noteLanTry, noteNameTry } from '@/services/muon-cloud/secure-tries'
 import { noteCloudUnreachable, resetCloudOutage } from '@/services/muon-cloud/outage'
 import { networkState } from '@/services/connection/network'
 import type { SecureReach } from '@/services/muon-cloud/secure-head-start'
@@ -66,7 +66,11 @@ beforeEach(() => {
   Object.assign(discoveryState, { cloud: [row()], cloudChecked: true, cloudAt: Date.now(), cloudFailed: false })
   Object.assign(window, { WebTransport: class {} })
 })
-afterEach(() => { delete (window as any).WebTransport })
+afterEach(() => {
+  delete (window as any).WebTransport
+  delete (navigator as any).bluetooth
+})
+const withBluetooth = () => Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: vi.fn() } })
 
 type Case = [what: string, arrange: () => unknown, because: string]
 
@@ -193,10 +197,36 @@ describe('what it may claim, and what it may offer', () => {
     if (goes) expect(line.text()).toBe("The emergency stop doesn't wait for this choice.")
   })
 
-  it('"Try again" comes first', () => {
+  // Jack, 24 Dec 2026: a home whose router hides the secure name had only the unencrypted way, and nobody said that
+  // Bluetooth is a secure one.
+  it('KAN-13413: Bluetooth comes first, "Try again" second, and the way without encryption last of all', () => {
+    withBluetooth()
     offer()
-    const ids = show().findAll('.printer-opening__actions [data-tid]').wrappers.map(b => b.attributes('data-tid'))
-    expect(ids.slice(0, 2)).toEqual(['printer-opening-retry', 'printer-opening-anyway'])
+    const ids = show().findAll('.printer-opening__actions button').wrappers.map(b => b.attributes('data-tid') ?? b.text())
+    expect(ids).toEqual(['bluetooth-way-connect', 'printer-opening-retry', 'printer-opening-link', 'printer-opening-anyway'])
+  })
+
+  it('KAN-13413: a browser without Bluetooth says in one sentence what to use, with no button for it', () => {
+    offer()
+    const w = show()
+    expect(tid(w, 'bluetooth-way-connect').exists()).toBe(false)
+    expect(said(w, 'bluetooth-way-why')).toContain("This browser can't use Bluetooth. Use Chrome, Edge")
+  })
+
+  it('KAN-13413: a printer behind another router: what is known, and no "can be opened", no weak Wi-Fi', async () => {
+    withBluetooth()
+    noteHere(ID, 'no')
+    noteNameTry(ID, new Promise(() => {}))
+    offer({ reach: 'no', said: { line: "Couldn't find Maple on this network. Tried 192.168.2.7." } })
+    const w = show()
+    expect(said(w, 'printer-opening-insecure')).toBe("Maple can't be reached from here. It uses the same internet connection as this device, but it's probably on another network, such as a hotspot or a guest Wi-Fi.")
+    expect(tid(w, 'printer-opening-plain-said').exists()).toBe(false)
+    expect(tid(w, 'bluetooth-way-connect').exists()).toBe(true)
+    expect(tid(w, 'printer-opening-anyway').exists()).toBe(false)
+    // It answers after all: that word goes.
+    noteHere(ID, 'yes')
+    await w.vm.$nextTick()
+    expect(said(w, 'printer-opening-insecure')).not.toContain('another network')
   })
 
   it('only "Connect anyway" is consent', async () => {

@@ -61,6 +61,8 @@ export const activationState = Vue.observable({
   approval: null as ApprovalWatch | null,
   /** The printer that wait is for, so Try again dials the same one. */
   approvalFor: null as string | null,
+  /** The printer that opens only once the person has chosen it in the browser's Bluetooth list again (KAN-13413). */
+  choose: null as string | null,
   /**
    * The printer that answered at an address was not the one asked for (KAN-9809): who was wanted, who answered, where.
    * Set only by that check; the next open clears it.
@@ -282,7 +284,11 @@ async function holdRememberedBluetooth (printerId: string) {
     return
   }
   if (!device) {
-    throw new Error(`Couldn't connect to ${printerName(printerId)} over Bluetooth. Bring this computer near it and open it from Printers with Look nearby.`)
+    // A person saw this after a reload on 24 Dec 2026: it told them to use "Look nearby", which was nowhere, and "Try
+    // again" could not open the browser's list, so it never helped (KAN-13413). It opens it now, and the words name it.
+    activationState.choose = printerId
+    const short = printerName(printerId).split(/\s*·\s*/)[0]
+    throw new Error(`A page that has just loaded can't go back to ${short} over Bluetooth by itself. Press "Try again" and choose ${short} in the browser's list.`)
   }
   chooseRouteMode(printerId, 'auto')
   useBluetoothFor(printerId, device.device)
@@ -324,6 +330,7 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
   activationState.error = null
   activationState.fallbackUrl = null
   activationState.pairing = null
+  activationState.choose = null
   activationState.checking = null
   endRights(printerId)
   activationState.approval?.cancel()
@@ -526,6 +533,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
   // A cloud switch this one replaces no longer says it is opening.
   activationState.switching = null
   activationState.error = null
+  activationState.choose = null
   activationState.fallbackUrl = null
   activationState.mismatch = null
   const name = instance.name || instance.apiUrl
