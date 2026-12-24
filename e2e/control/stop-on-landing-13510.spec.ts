@@ -95,6 +95,31 @@ test.describe('the stop in the top bar', () => {
     await touch()
   })
 
+  test('a finger that slid off and is still down: the next one to land sends', async ({ page }) => {
+    const { stops, touch, stop } = await bar(page)
+    const gone = { ...stop, x: stop.x - 150, y: stop.y + 250 }
+    await touch(stop)
+    await touch(gone)
+    await sent(page, stops, 1, 'after it slid off')
+    await touch(gone, { ...stop, id: 3 })
+    await sent(page, stops, 2, 'as the second finger lands')
+    await touch()
+    await sent(page, stops, 2, 'after both lift')
+  })
+
+  test('a touch the system cancelled holds nothing back', async ({ page }) => {
+    const { stops, touch, stop } = await bar(page)
+    const cdp = await page.context().newCDPSession(page)
+    await touch(stop)
+    await sent(page, stops, 1, 'as the finger lands')
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+    const again = await fingers(page)
+    await again(resting(page))
+    await again(resting(page), stop)
+    await sent(page, stops, 2, 'a new landing after the cancelled one')
+    await again()
+  })
+
   test('two fingers zooming that land on the stop', async ({ page }) => {
     const { stops, touch, stop } = await bar(page)
     const other = resting(page)
