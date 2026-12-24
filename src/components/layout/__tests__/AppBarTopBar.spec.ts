@@ -3,6 +3,13 @@ import { shallowMount } from '@vue/test-utils'
 import AppBar from '../AppBar.vue'
 import barSource from '../AppBar.vue?raw'
 import * as stopping from '@/services/control/emergency-stop'
+import { nextTick } from 'vue'
+
+/** A real mouse event as the browser sends it (detail 1 = a pointer click), then Vue's next tick. trigger() can't set detail. */
+async function mouse (el: { element: Element }, type: 'mousedown' | 'mouseup' | 'click') {
+  el.element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, detail: 1 }))
+  await nextTick()
+}
 
 vi.mock('@/services/flags', () => ({
   controlHomeV3: (config?: { hosted?: boolean }) => config?.hosted === true,
@@ -98,12 +105,12 @@ describe('the top bar', () => {
     vi.spyOn(stopping, 'openPrinter').mockImplementation(() => ({ name: open }) as ReturnType<typeof stopping.openPrinter>)
     const w = bar()
     const button = w.get('[data-tid="estop"]')
-    await button.trigger('mousedown')
+    await mouse(button, 'mousedown')
     window.dispatchEvent(new Event('blur'))
     // The release, then its click.
     window.dispatchEvent(new MouseEvent('mouseup'))
     open = 'Maple'
-    await button.trigger('click', { detail: 1 })
+    await mouse(button, 'click')
     expect(send.mock.calls.map(c => c[1]!.name)).toEqual(['Oak'])
     w.destroy()
     vi.restoreAllMocks()
@@ -116,12 +123,12 @@ describe('the top bar', () => {
     vi.spyOn(stopping, 'openPrinter').mockImplementation(() => ({ name: open }) as ReturnType<typeof stopping.openPrinter>)
     const w = bar()
     const button = w.get('[data-tid="estop"]')
-    await button.trigger('mousedown')
+    await mouse(button, 'mousedown')
     button.element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 3 }))
     open = 'Maple'
     vi.runAllTimers()
-    await button.trigger('mouseup')
-    await button.trigger('click', { detail: 1 })
+    await mouse(button, 'mouseup')
+    await mouse(button, 'click')
     expect(send.mock.calls.map(c => c[1]!.name)).toEqual(['Oak', 'Oak'])
     w.destroy()
     vi.useRealTimers()
