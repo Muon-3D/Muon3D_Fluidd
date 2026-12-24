@@ -259,6 +259,7 @@
     >
       <template #activator="{ on, attrs }">
         <button
+          v-stop-on-landing.opener="!!stopNameOf"
           type="button"
           class="muon-account__more"
           :class="{ 'app-header__stop': !!stopNameOf }"
@@ -283,6 +284,7 @@
         <button
           v-if="stopNameOf"
           ref="stop"
+          v-stop-on-landing
           type="button"
           class="acct-menu__item acct-menu__stop"
           role="menuitem"
@@ -320,6 +322,7 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
 import { BESIDE_DOTS_PX } from '@/services/control/card-stop'
 import { openSharingCentre } from '@/services/share/share-intent'
 import { accountState, loadApprovals } from '@/services/account/state'
@@ -356,7 +359,7 @@ export function signedOut (store: { getters: Record<string, any> }): boolean {
 }
 
 /** Cloud account actions and the separate Moonraker login on a printer's own page. */
-@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace } })
+@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace }, directives: { stopOnLanding } })
 export default class CloudAccountMenu extends Vue {
   /** Set on a printer's pages: the signed-out menu starts with that printer's emergency stop. */
   @Prop({ type: Function, default: null }) readonly stopNameOf!: (() => string) | null

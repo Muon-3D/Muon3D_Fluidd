@@ -11,6 +11,7 @@
     >
       <template #activator="{ on, attrs }">
         <button
+          v-stop-on-landing.opener
           type="button"
           class="stop-menu__button"
           aria-label="More actions"
@@ -31,6 +32,7 @@
       >
         <!-- First, red, never disabled and never asked about (KAN-13126). -->
         <v-list-item
+          v-stop-on-landing
           class="stop-menu__stop"
           data-tid="estop"
           @click="press"
@@ -53,6 +55,7 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import { BESIDE_DOTS_PX } from '@/services/control/card-stop'
@@ -61,7 +64,7 @@ import { BESIDE_DOTS_PX } from '@/services/control/card-stop'
  * The three-dot menu that holds the emergency stop on the screen that says this browser has no access (KAN-13126).
  * A printer's own pages have HeaderStop instead. Nothing here waits for anything to load.
  */
-@Component({ components: { FrameIcon } })
+@Component({ components: { FrameIcon }, directives: { stopOnLanding } })
 export default class StopMenu extends Vue {
   /** The printer's name, asked as the menu opens: it may have been learned since. */
   @Prop({ type: Function, default: () => '' }) readonly nameOf!: () => string
