@@ -1,0 +1,148 @@
+/**
+ * KAN-13215: Emergency stop is wholly on the screen, with nothing over it, as any printer's menu opens: whatever the
+ * window's size, the printer's place in the list and how far the page is scrolled. It stands still from the first frame
+ * it is drawn, also while the list changes, and no menu lies over another printer's three dots.
+ */
+import type { Page } from '@playwright/test'
+import { test, expect } from '../fixtures'
+import { NEARBY, threeNearby } from './three-nearby'
+
+test.use({ serviceWorkers: 'block', signedIn: true })
+
+const SIZES = [[568, 320], [320, 568], [390, 844], [768, 1024], [1440, 900]] as const
+const DOTS = '.printer-more'
+const entry = (page: Page) => page.locator('.menuable__content__active:visible').getByRole('menuitem', { name: /^Emergency stop/ })
+
+/** The page's own printer, three nearby and six of the account's, some offline and some only shared: menus of every length. */
+async function everyMenu (page: Page, account: { printers: unknown[] }, view: string) {
+  account.printers = ['Alder', 'Elm', 'Hazel', 'Linden', 'Oak', 'Rowan'].map((name, i) =>
+    ({ id: `${i + 1}`.repeat(8), name: `${name} M1`, online: i % 2 === 0, model: 'M1', state: 'idle', role: i % 3 === 2 ? 'viewer' : 'owner' }))
+  await page.route('**/v1/printers/*/access', route => route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*' }, json: {} }))
+  await threeNearby(page, view)
+}
+
+/** Every three dots a person can press now: wholly in the window, with nothing over them. */
+const pressable = (page: Page) => page.evaluate(dots => [...document.querySelectorAll(dots)].flatMap((el, index) => {
+  const r = el.getBoundingClientRect()
+  const x = r.x + r.width / 2
+  const y = r.y + r.height / 2
+  if (!r.width || r.top < 0 || r.bottom > window.innerHeight || !el.contains(document.elementFromPoint(x, y))) return []
+  return [{ index, x, y, name: el.getAttribute('aria-label') ?? '' }]
+}), DOTS)
+
+/** From now on, where the stop is in every frame it is drawn. */
+const watch = (page: Page) => page.evaluate(() => {
+  const w = window as any
+  const seen: string[] = w.__seen = []
+  const mine = w.__watch = (w.__watch ?? 0) + 1
+  const look = () => {
+    if (w.__watch !== mine) return
+    const stop = [...document.querySelectorAll('.menuable__content__active [data-action="estop"]')].map(el => el.getBoundingClientRect()).find(r => r.width > 0)
+    if (stop) seen.push([stop.x, stop.y, stop.width, stop.height].map(Math.round).join())
+    requestAnimationFrame(look)
+  }
+  look()
+})
+
+/** What is wrong with the open menu of the dots at `index`, in words. Empty when all is as it must be. */
+const wrong = (page: Page, index: number) => entry(page).evaluate((el, { dots, index }) => {
+  const said: string[] = []
+  const r = el.getBoundingClientRect()
+  if (r.top < 0 || r.left < 0 || r.bottom > window.innerHeight || r.right > document.documentElement.clientWidth) {
+    said.push(`off the screen at ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`)
+  }
+  for (const [x, y] of [[r.width / 2, r.height / 2], [4, 4], [r.width - 4, 4], [4, r.height - 4], [r.width - 4, r.height - 4]]) {
+    const top = document.elementFromPoint(r.x + x, r.y + y)
+    if (!el.contains(top)) said.push(`under ${top?.tagName}.${top?.getAttribute('class')?.split(' ')[0]} at ${Math.round(x)},${Math.round(y)}`)
+  }
+  // The menu over any three dots: a second press there would find another printer's stop, or one never meant.
+  const m = el.closest('.v-menu__content')!.getBoundingClientRect()
+  document.querySelectorAll(dots).forEach((other, i) => {
+    const o = other.getBoundingClientRect()
+    if (o.width && Math.min(o.right, m.right) - Math.max(o.left, m.left) >= 1 && Math.min(o.bottom, m.bottom) - Math.max(o.top, m.top) >= 1) {
+      said.push(`over ${i === index ? 'its own' : other.getAttribute('aria-label')} dots: ${[m.left, m.top, m.right, m.bottom].map(Math.round)} on ${[o.left, o.top, o.right, o.bottom].map(Math.round)}`)
+    }
+  })
+  const seen = [...new Set((window as any).__seen as string[])]
+  if (seen.length !== 1) said.push(`moved: ${seen.slice(0, 5).join(' | ')}`)
+  return said
+}, { dots: DOTS, index })
+
+for (const view of ['cards', 'list']) {
+  test(`${view}: as every printer's menu opens, at every size and wherever the page is`, async ({ page, account, hasTouch }) => {
+    test.setTimeout(420_000)
+    await everyMenu(page, account, view)
+    const off: string[] = []
+    const looked: Record<string, number> = {}
+    for (const [width, height] of SIZES) {
+      await page.setViewportSize({ width, height })
+      await page.waitForTimeout(500)
+      for (const [where, part] of [['top', 0], ['middle', 0.5], ['end', 1]] as const) {
+        const scroll = () => page.evaluate(part => window.scrollTo({ top: (document.documentElement.scrollHeight - window.innerHeight) * part, behavior: 'instant' as ScrollBehavior }), part)
+        await scroll()
+        for (const dots of await pressable(page)) {
+          // Opening a card's menu may scroll the page: each one is pressed from the same place.
+          await scroll()
+          await watch(page)
+          if (hasTouch) await page.touchscreen.tap(dots.x, dots.y)
+          else await page.mouse.click(dots.x, dots.y)
+          await expect(entry(page), `${dots.name} at ${width}x${height}, ${where}`).toBeVisible()
+          await page.waitForTimeout(520)
+          for (const what of await wrong(page, dots.index)) off.push(`${width}x${height} ${where}, ${dots.name}: ${what}`)
+          looked[`${width}x${height}`] = (looked[`${width}x${height}`] ?? 0) + 1
+          await page.keyboard.press('Escape')
+          await expect(entry(page)).toHaveCount(0)
+        }
+      }
+    }
+    expect(off, `of ${JSON.stringify(looked)}`).toEqual([])
+    expect(Object.keys(looked), 'menus were opened at every size').toHaveLength(SIZES.length)
+  })
+
+  test(`${view}: one menu after the other leaves the page as it was, and another width closes the menu`, async ({ page, account }) => {
+    await everyMenu(page, account, view)
+    await page.setViewportSize({ width: 700, height: 900 })
+    await page.waitForTimeout(500)
+    const [first, second] = (await pressable(page)).slice(0, 2)
+    await page.mouse.click(first.x, first.y)
+    await expect(entry(page)).toBeVisible()
+    await page.waitForTimeout(300)
+    await page.mouse.click(second.x, second.y)
+    await expect(entry(page)).toHaveCount(1)
+    await expect(entry(page)).toHaveAccessibleName(new RegExp(second.name.replace(/^(More actions|Options) for /, '')))
+    await page.waitForTimeout(300)
+    expect(await page.evaluate(() => document.documentElement.style.overflowAnchor), 'held for the one that is open').toBe('none')
+    await page.setViewportSize({ width: 900, height: 700 })
+    await expect(entry(page)).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => [document.documentElement.style.minHeight, document.documentElement.style.overflowAnchor])).toEqual(['', ''])
+  })
+
+  for (const [width, height] of SIZES) {
+    test(`${view} at ${width}x${height}: it stays there while the rows move and the list is read again`, async ({ page, account }) => {
+      await everyMenu(page, account, view)
+      await page.setViewportSize({ width, height })
+      await page.waitForTimeout(500)
+      const name = new RegExp(`^(More actions for|Options for) ${NEARBY[0].name}$`)
+      const dots = page.getByRole('button', { name }).first()
+      await dots.scrollIntoViewIfNeeded()
+      const index = await dots.evaluate((el, all) => [...document.querySelectorAll(all)].indexOf(el), DOTS)
+      await watch(page)
+      await dots.click()
+      await expect(entry(page)).toBeVisible()
+      await page.waitForTimeout(300)
+      await page.evaluate(async () => {
+        const load = (name: string) => import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', name].join('/'))
+        const { discoveryState, refreshCloudNearby } = await load('discovery.ts')
+        discoveryState.found = [...discoveryState.found].reverse()
+        discoveryState.cloud = [...discoveryState.cloud].reverse()
+        await new Promise(resolve => setTimeout(resolve, 200))
+        const { cloudState } = await load('state.ts')
+        cloudState.printers = cloudState.printers.slice(1)
+        await refreshCloudNearby()
+      })
+      await page.waitForTimeout(500)
+      await expect(entry(page)).toHaveAccessibleName(new RegExp(NEARBY[0].name))
+      expect((await wrong(page, index)).filter(what => !what.startsWith('over '))).toEqual([])
+    })
+  }
+}
