@@ -2,6 +2,14 @@ import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import AppBar from '../AppBar.vue'
 import barSource from '../AppBar.vue?raw'
+import * as stopping from '@/services/control/emergency-stop'
+import { nextTick } from 'vue'
+
+/** A real mouse event as the browser sends it (detail 1 = a pointer click), then Vue's next tick. trigger() can't set detail. */
+async function mouse (el: { element: Element }, type: 'mousedown' | 'mouseup' | 'click') {
+  el.element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, detail: 1 }))
+  await nextTick()
+}
 
 vi.mock('@/services/flags', () => ({
   controlHomeV3: (config?: { hosted?: boolean }) => config?.hosted === true,
@@ -16,8 +24,10 @@ vi.mock('@/services/printer-pages', () => ({
   knownPrinters: () => []
 }))
 
-function bar (computed: Record<string, unknown> = {}, hosted = false) {
+/** `attached`: in the document, so that window hears its mouse events, as the stop's press listens for its release there. */
+function bar (computed: Record<string, unknown> = {}, hosted = false, attached = false) {
   return shallowMount(AppBar, {
+    attachTo: attached ? document.body.appendChild(document.createElement('div')) : undefined,
     computed: {
       phone: () => false,
       printerFrame: () => true,
@@ -89,6 +99,43 @@ describe('the top bar', () => {
     const stop = w.find('[data-tid="estop"]')
     expect(stop.exists()).toBe(true)
     expect(stop.attributes('disabled')).toBeUndefined()
+  })
+
+  it('down on Oak\'s page, the route changes to Maple\'s, the late click sends nothing to Maple', async () => {
+    const send = vi.spyOn(stopping, 'emergencyStop').mockResolvedValue('stopped')
+    let open = 'Oak'
+    vi.spyOn(stopping, 'openPrinter').mockImplementation(() => ({ name: open }) as ReturnType<typeof stopping.openPrinter>)
+    const w = bar()
+    const button = w.get('[data-tid="estop"]')
+    await mouse(button, 'mousedown')
+    window.dispatchEvent(new Event('blur'))
+    // The release, then its click.
+    window.dispatchEvent(new MouseEvent('mouseup'))
+    open = 'Maple'
+    await mouse(button, 'click')
+    expect(send.mock.calls.map(c => c[1]!.name)).toEqual(['Oak'])
+    w.destroy()
+    vi.restoreAllMocks()
+  })
+
+  it('left down on Oak\'s page, the Back button released with the left held: never a stop for Maple', async () => {
+    vi.useFakeTimers()
+    const send = vi.spyOn(stopping, 'emergencyStop').mockResolvedValue('stopped')
+    let open = 'Oak'
+    vi.spyOn(stopping, 'openPrinter').mockImplementation(() => ({ name: open }) as ReturnType<typeof stopping.openPrinter>)
+    const w = bar({}, false, true)
+    const button = w.get('[data-tid="estop"]')
+    await mouse(button, 'mousedown')
+    button.element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 3 }))
+    open = 'Maple'
+    // The Back button's release settles; the press's own 10 s are far off.
+    vi.advanceTimersByTime(50)
+    await mouse(button, 'mouseup')
+    await mouse(button, 'click')
+    expect(send.mock.calls.map(c => c[1]!.name)).toEqual(['Oak', 'Oak'])
+    w.destroy()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
   })
 
   const states: Array<[string, Record<string, () => unknown>]> = [

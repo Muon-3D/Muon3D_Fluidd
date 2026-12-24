@@ -59,8 +59,8 @@
         :class="{ 'app-header__estop--point': pointAtStop }"
         :aria-label="$tc('app.general.tooltip.estop')"
         data-tid="estop"
+        v-stop-press="aimStop"
         @mousedown.prevent
-        @click="emergencyStop()"
       >
         <frame-icon
           name="estop"
@@ -178,8 +178,8 @@
               data-tid="estop"
               v-bind="attrs"
               v-on="on"
+              v-stop-press="aimStop"
               @mousedown.prevent
-              @click="emergencyStop()"
             >
               <frame-icon
                 name="estop"
@@ -234,6 +234,8 @@ import ServicesMixin from '@/mixins/services'
 import FilesMixin, { uploadErrorText } from '@/mixins/files'
 import consola from 'consola'
 import BrowserMixin from '@/mixins/browser'
+import stopPress from '@/directives/stop-press'
+import { emergencyStop, openPrinter } from '@/services/control/emergency-stop'
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import { isModelFile } from '@/services/jobs/model'
@@ -249,6 +251,7 @@ import type { Device } from '@/store/power/types'
  * printer it names the page instead and has no E-STOP.
  */
 @Component({
+  directives: { stopPress },
   components: {
     CloudAccountMenu,
     NoticesBell,
@@ -327,6 +330,12 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   /** ⌘ K on a Mac, Ctrl K elsewhere. */
   get commandKeys (): string {
     return /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘ K' : 'Ctrl K'
+  }
+
+  /** The printer open as the button goes down, whatever page is shown by the time the click comes. */
+  aimStop () {
+    const target = openPrinter(this.$store)
+    return () => emergencyStop(this, target)
   }
 
   created () {

@@ -7,8 +7,8 @@
     <button
       type="button"
       class="cbtn cbtn--danger"
+      v-stop-press="aim"
       data-tid="nearby-stop-button"
-      @click="stop"
     >
       Emergency stop
     </button>
@@ -19,13 +19,14 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { nearbyStopOffered } from '@/services/recovery/nearby-stop'
 import { emergencyStop, stopName } from '@/services/control/emergency-stop'
+import stopPress from '@/directives/stop-press'
 
 /**
  * The emergency stop beside "You don't have access to this printer" (KAN-12442). Shown only when the printer says a
  * nearby stop is on offer to someone with no access; hidden while that is unknown and on any failure. What became of the
  * stop is in the notice every stop has (StopNotice), and each press is sent at once.
  */
-@Component({})
+@Component({ directives: { stopPress } })
 export default class NearbyStop extends Vue {
   @Prop({ type: String, required: true }) readonly apiUrl!: string
 
@@ -46,10 +47,11 @@ export default class NearbyStop extends Vue {
     this.asked++
   }
 
-  stop () {
+  aim () {
     // Not the printer Control has open: this one refused it, so no connection or sign-in of the page's is used.
     const name = stopName(this.$store.getters?.['config/getDisplayName'] as string | undefined)
-    return emergencyStop(this, { id: this.printerId, apiUrl: this.apiUrl, name, store: null })
+    const target = { id: this.printerId, apiUrl: this.apiUrl, name, store: null }
+    return () => emergencyStop(this, target)
   }
 }
 </script>

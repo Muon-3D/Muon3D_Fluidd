@@ -11,6 +11,13 @@ import PrintingNowCard from '../PrintingNowCard.vue'
 import PrinterStop from '../PrinterStop.vue'
 import PrinterDetailsDialog from '../PrinterDetailsDialog.vue'
 import i18n from '@/plugins/i18n'
+import { nextTick } from 'vue'
+
+/** A real mouse event as the browser sends it (detail 1 = a pointer click), then Vue's next tick. trigger() can't set detail. */
+async function mouse (el: { element: Element }, type: 'mousedown' | 'mouseup' | 'click') {
+  el.element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, detail: 1 }))
+  await nextTick()
+}
 
 const tile = activePrintTile('printing', 'viewer')
 const stubs = { 'printer-still': true, 'printer-stage': true, 'route-icons': true, 'tone-pill': true, 'shared-with-row': true, 'timer-pill': true, 'frame-icon': true, 'printer-access-request': true }
@@ -28,12 +35,27 @@ describe('emergency stop on the printers page (KAN-12733)', () => {
       template: '<div @click="under" @mousedown="under"><printer-stop :entry="entry" name="Hazel" /></div>'
     }, { mocks: { $store: { state: { config: { apiUrl: '' } }, getters: {} } } })
     const button = wrapper.get('button')
-    await button.trigger('mousedown')
-    await button.trigger('click')
+    await mouse(button, 'mousedown')
+    await mouse(button, 'click')
     expect(send).toHaveBeenCalledTimes(1)
     expect(send.mock.calls[0][0]).toMatchObject({ name: 'Hazel' })
     expect((button.element as HTMLButtonElement).disabled).toBe(false)
     expect(under).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('down on Oak, the list re-sorts, the late click sends nothing more, never to Maple', async () => {
+    const send = vi.spyOn(stop, 'sendStop').mockResolvedValue('stopped')
+    const wrapper = mount(PrinterStop, { propsData: { entry: tile.entry, name: 'Oak' }, mocks: { $store: { state: { config: { apiUrl: '' } }, getters: {} } } })
+    const button = wrapper.get('button')
+    await button.trigger('pointerdown')
+    await mouse(button, 'mousedown')
+    window.dispatchEvent(new Event('blur'))
+    // The release, then its click.
+    window.dispatchEvent(new MouseEvent('mouseup'))
+    await wrapper.setProps({ entry: { ...tile.entry }, name: 'Maple' })
+    await mouse(button, 'click')
+    expect(send.mock.calls.map(c => c[0]!.name)).toEqual(['Oak'])
     wrapper.destroy()
   })
 

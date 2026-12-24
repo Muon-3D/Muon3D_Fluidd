@@ -47,6 +47,21 @@ async function expectStop (page: Page, width: number) {
   }), { message: `STOP at ${width} px` }).toBe(true)
 }
 
+/** Every stop that leaves the page: over the socket, and by HTTP. */
+function countStops (page: Page, calls: Array<{ method: string }>): () => number {
+  let posts = 0
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/printer/emergency_stop')) posts++
+  })
+  return () => posts + calls.filter(c => c.method === 'printer.emergency_stop').length
+}
+
+/** The middle of STOP as it is at this moment. */
+async function stopMiddle (page: Page): Promise<[number, number]> {
+  const box = (await page.getByTestId('estop').boundingBox())!
+  return [box.x + box.width / 2, box.y + box.height / 2]
+}
+
 /** The stops that left over HTTP, counted beside the socket's. */
 const httpStops = new WeakMap<Page, { count: number }>()
 function countHttpStops (page: Page) {
@@ -109,6 +124,43 @@ test('STOP is in view and pressable at every width', async ({ page, open }) => {
     await expect.poll(() => underStop(page), { message: `under STOP at ${width} px` }).toEqual([])
     await pressStop(page, printer.calls, width)
   }
+})
+
+test('STOP acts on press, also while the bar shifts under the pointer', async ({ page, open, isMobile }) => {
+  const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  const stops = countStops(page, printer.calls)
+  await open('/wifi')
+  if (!isMobile) {
+    await crowdTheBar(page, printer.report)
+    await page.setViewportSize({ width: 800, height: 375 })
+    await expectStop(page, 800)
+    const before = stops()
+    await page.mouse.move(...await stopMiddle(page))
+    await page.mouse.down()
+    // Sent before the release, and the bar is another one by then.
+    await expect.poll(stops).toBeGreaterThan(before)
+    await page.setViewportSize({ width: 390, height: 375 })
+    await page.mouse.up()
+    await expectStop(page, 390)
+    return
+  }
+  // The phone: the emulated phone cannot change to the computer's bar while running (its width is not taken up), so
+  // the bar shifts under the pointer as the save and power buttons come into it, at one width.
+  await page.setViewportSize({ width: 390, height: 375 })
+  await expectStop(page, 390)
+  const before = stops()
+  await page.mouse.move(...await stopMiddle(page))
+  await page.mouse.down()
+  // Sent before the release.
+  await expect.poll(stops).toBeGreaterThan(before)
+  await crowdTheBar(page, printer.report)
+  await page.waitForTimeout(500)
+  const pressed = stops()
+  await page.mouse.up()
+  await page.waitForTimeout(600)
+  // The release and its click send nothing more: one press, one stop.
+  expect(stops(), 'nothing more after the release').toBe(pressed)
+  await expectStop(page, 390)
 })
 
 test('STOP is in view and pressable at every width with the print check open', async ({ page, open }) => {

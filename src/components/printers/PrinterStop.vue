@@ -10,7 +10,8 @@
       :aria-label="label"
       title="Emergency stop"
       :data-tid="`printer-stop-${printerKey}`"
-      @click.stop.prevent="stop"
+      v-stop-press="aim"
+      @click.stop.prevent
       @mousedown.stop
       @pointerdown="hold"
       @dragstart.stop.prevent
@@ -45,13 +46,14 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { cardStopKey, cardStops, pressCardStop, twinMark } from '@/services/control/card-stop'
 import { stopMarks } from '@/services/control/emergency-stop'
+import stopPress from '@/directives/stop-press'
 
 /**
  * The emergency stop on a printer's card or row (KAN-12733), as on the phone app. One press sends it: no question,
  * never disabled. StopNotice says within 2 s whether that printer confirmed it, and if it could not be reached,
  * to use its own screen or switch it off.
  */
-@Component({})
+@Component({ directives: { stopPress } })
 export default class PrinterStop extends Vue {
   @Prop({ type: Object, required: true }) readonly entry!: DirectoryEntry
   @Prop({ type: String, required: true }) readonly name!: string
@@ -60,11 +62,8 @@ export default class PrinterStop extends Vue {
   /** The stop dock's own buttons are not listed again. */
   @Prop({ type: Boolean, default: false }) readonly docked!: boolean
 
-  /** The printer the pointer went down on: the press is for that one, whatever the list does meanwhile. */
   /** It is printing or paused: the dock lists these first. */
   @Prop({ type: Boolean, default: false }) readonly printing!: boolean
-
-  held: { entry: DirectoryEntry, name: string } | null = null
 
   created () {
     if (this.docked) return
@@ -92,7 +91,6 @@ export default class PrinterStop extends Vue {
 
   /** Captured, so the release counts even when the card has moved from under the pointer. */
   hold (event: PointerEvent) {
-    this.held = { entry: this.entry, name: this.name }
     try {
       (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
     } catch { /* a pointer already gone: the click still works */ }
@@ -103,11 +101,10 @@ export default class PrinterStop extends Vue {
     if (event.repeat) event.preventDefault()
   }
 
-  stop (event?: MouseEvent) {
-    // A click from the keyboard has no pointer before it (detail 0).
-    const { entry, name } = (event?.detail && this.held) || this
-    this.held = null
-    return pressCardStop(entry, name, this.$store)
+  /** The press is for the printer this button shows as the pointer goes down (stop-press.ts keeps it). */
+  aim () {
+    const { entry, name } = this
+    return () => pressCardStop(entry, name, this.$store)
   }
 }
 </script>
