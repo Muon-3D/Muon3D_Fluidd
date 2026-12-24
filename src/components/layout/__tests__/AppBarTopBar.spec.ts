@@ -27,7 +27,9 @@ vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, act
 vi.mock('@/services/printer-pages', () => ({
   activeSlug: () => 'hazel-1234',
   isForeignSlug: () => false,
-  knownPrinters: () => []
+  knownPrinters: () => [],
+  resolveSlug: () => null,
+  printerPagesState: { notOpened: null }
 }))
 
 /** `attached`: in the document, so that window hears its mouse events, as the stop's press listens for its release there. */

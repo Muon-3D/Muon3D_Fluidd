@@ -45,7 +45,7 @@ vi.mock('@/services/updates/watch', () => ({
   installStarted: vi.fn(),
   poll: vi.fn()
 }))
-vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'hazel', isForeignSlug: () => false, knownPrinters: () => [] }))
+vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'hazel', isForeignSlug: () => false, knownPrinters: () => [], resolveSlug: () => null, printerPagesState: { notOpened: null } }))
 vi.mock('@/services/muon-cloud/directory', () => ({ savedName: () => 'Hazel', savedUpdates: () => [] }))
 // The dev-mode gates ask the printer over the network and import the router, which would stop this file's $route mocks.
 vi.mock('@/services/gates', () => ({ gateState: { epoch: 0 }, valueFor: () => null, refreshCanManageAccess: vi.fn(), refreshGateDevMode: vi.fn() }))
