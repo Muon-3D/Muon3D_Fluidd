@@ -231,6 +231,41 @@ describe('a stop button', () => {
     unbound(el)
   })
 
+  it('a failed press dragged off does not keep a later failing click quiet', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const el = bound(() => { throw new Error('no printer') })
+    mouse(el, 'mousedown')
+    mouse(document.body, 'mouseup')
+    vi.advanceTimersByTime(1)
+    stopState.phase = 'idle'
+    mouse(el, 'click', { detail: 0 })
+    expect([stopState.phase, stopState.why]).toEqual(['failed', 'unsent'])
+    unbound(el)
+  })
+
+  it.each([
+    ['soon after the touch', false],
+    ['marked as a touch\'s', true]
+  ])('the mouse events made of a touch elsewhere leave a held mouse press alone: %s', (_how, marked) => {
+    const made = (target: EventTarget, type: string, extra: Record<string, unknown>, init: MouseEventInit = {}) => {
+      const event = new MouseEvent(type, { bubbles: true, button: 0, ...init })
+      for (const [key, value] of Object.entries(extra)) Object.defineProperty(event, key, { value })
+      target.dispatchEvent(event)
+    }
+    mouse(button(w), 'mousedown')
+    goTo('Maple')
+    made(document.body, 'pointerdown', { pointerType: 'touch' })
+    if (marked) vi.advanceTimersByTime(1001)
+    const touch = marked ? { sourceCapabilities: { firesTouchEvents: true } } : {}
+    made(document.body, 'mousemove', touch)
+    made(document.body, 'mousedown', touch)
+    made(document.body, 'mouseup', touch)
+    vi.advanceTimersByTime(marked ? 1 : 1001)
+    mouse(button(w), 'mouseup')
+    mouse(button(w), 'click')
+    expect(send.mock.calls).toEqual([['Oak']])
+  })
+
   it('a target taken at pointer-down more than 1 s earlier is taken again', () => {
     button(w).dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
     vi.advanceTimersByTime(1001)
