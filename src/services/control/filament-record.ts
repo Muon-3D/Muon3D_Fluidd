@@ -73,6 +73,19 @@ export function readFilamentRecord (variables: unknown): FilamentRecord | null {
 }
 
 /**
+ * Whose word the loaded filament is. `person`: someone set it on the printer
+ * or in Control, or scanned the spool. `slicer`: it was picked in the
+ * slicer's material drawer (SOURCE=file), which says what the next file is
+ * for and nothing about what is in the printer. `unknown`: the printer keeps
+ * no record of whose it is (the legacy variables, or no source).
+ */
+export function filamentSaidBy (variables: unknown): 'person' | 'slicer' | 'unknown' {
+  const source = readFilamentRecord(variables)?.source
+  if (source === 'user' || source === 'spool') return 'person'
+  return source === 'file' ? 'slicer' : 'unknown'
+}
+
+/**
  * The G-code that sets the loaded filament on a printer that keeps the record: MUON_SET_FILAMENT, the printer's one
  * writer (it validates again). Null when an argument fails the same patterns as the panel's G-code allowlist
  * (src/services/panel-embed/allow.ts, PR #693; Klipper's own client_allow), so nothing invalid is ever sent.

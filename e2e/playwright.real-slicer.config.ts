@@ -3,6 +3,8 @@ import base from './playwright.config'
 import { VITE_PORT } from './ports'
 
 const controlDist = process.env.REAL_CONTROL_DIST
+/** A Linux machine without a GPU draws the plate in software; a Mac or PC has one, and software drawing can starve the page. */
+const SOFTWARE_GL = process.platform === 'linux' ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []
 
 export default defineConfig({
   ...base,
@@ -23,5 +25,5 @@ export default defineConfig({
   workers: 1,
   globalSetup: undefined,
   timeout: 180_000,
-  projects: [{ name: 'desktop', use: { viewport: { width: 1440, height: 900 }, launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } } }]
+  projects: [{ name: 'desktop', use: { viewport: { width: 1440, height: 900 }, launchOptions: { args: SOFTWARE_GL } } }]
 })

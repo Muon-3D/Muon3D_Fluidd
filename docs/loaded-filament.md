@@ -52,3 +52,18 @@ may change at any time. These writes neither heat nor move the printer and
 do not alter filament auto-load, `insert_gcode`, or developer-mode policy.
 No MuonOS default or macro change is required: `SAVE_VARIABLE` creates the
 colour key on first selection.
+
+## Choosing a filament for one file (KAN-12617)
+
+A model dropped on a printer's page, or picked with Upload, is offered with a
+filament to slice it for. It starts on what is loaded. Choosing another there
+is about that file only: Control sends it to the slicer with the model
+(`services/slicer-bridge/prepared.ts`, muon3d-slicer `docs/deep-link.md`) and
+writes nothing to the printer.
+
+Picking a material in the slicer's own drawer still sets the record, with
+`SOURCE=file` (KAN-516, KAN-9485). That is what the next file is for, not proof
+of what is in the printer, so the check before a print from Slice never says
+"Matches" on it: it says "Check by eye" until someone sets the filament on the
+printer or in Control (`filamentSaidBy`). A printer without the record can't say
+whose word it is, and is treated the same.

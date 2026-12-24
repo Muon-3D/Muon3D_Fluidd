@@ -31,6 +31,13 @@ the real HTTP mock received G-code and started exactly the uploaded filename.
 The mock is muon3d-slicer's Moonraker/M1 mock, not an iframe stand-in.
 Screenshots of the plate are kept in the project's Playwright output.
 
+Two more cases, desktop and phone, cover Auto slice (KAN-12617): PETG is chosen,
+the real slicer prepares and slices for it, and nothing is uploaded or started
+until Print is pressed there and Control's checks are ticked. With PLA loaded the
+check says "Doesn't match"; with PETG that was only picked in the slicer it says
+"Check by eye". They need a slicer that lists
+`models.prepare` (muon3d-slicer#93 or newer).
+
 The CI-capable bridge-boundary coverage remains
 `e2e/control/open-in-slicer.spec.ts` (desktop and phone) and
 `src/services/slicer-bridge/__tests__/handover.spec.ts`.
