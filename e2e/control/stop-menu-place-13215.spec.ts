@@ -50,3 +50,30 @@ for (const view of ['cards', 'list']) {
     await expect(notice(page)).toBeVisible()
   })
 }
+
+for (const view of ['cards', 'list']) {
+  test(`${view}: the entry stands still from the first frame it is seen`, async ({ page }) => {
+    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await page.goto(`/?view=${view}`)
+    await ready(page)
+    await dots(page).scrollIntoViewIfNeeded()
+    await page.waitForTimeout(500)
+    // Where the stop is at every frame it is drawn, for the half second after the menu opens.
+    await page.evaluate(() => {
+      const seen: string[] = (window as any).__places = []
+      const look = () => {
+        const stop = Array.from(document.querySelectorAll('.menuable__content__active [data-action="estop"]'))
+          .map(el => el.getBoundingClientRect()).find(r => r.width > 0)
+        if (stop) seen.push([stop.x, stop.y, stop.width, stop.height].map(Math.round).join())
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    await dots(page).click()
+    await expect(entry(page)).toBeVisible()
+    await page.waitForTimeout(500)
+    const places: string[] = await page.evaluate(() => (window as any).__places)
+    expect(places.length).toBeGreaterThan(5)
+    expect([...new Set(places)]).toHaveLength(1)
+  })
+}

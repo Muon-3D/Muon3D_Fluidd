@@ -9,6 +9,7 @@
     :min-width="width || undefined"
     :max-width="width || 'auto'"
     z-index="10001"
+    :transition="entry ? 'fade-transition' : 'v-menu-transition'"
     :close-on-content-click="false"
   >
     <template #activator="{ on, attrs }">

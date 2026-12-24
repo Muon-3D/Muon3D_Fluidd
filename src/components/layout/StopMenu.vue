@@ -7,6 +7,7 @@
       offset-y
       :nudge-left="BESIDE"
       z-index="10001"
+      transition="fade-transition"
       :close-on-content-click="false"
     >
       <template #activator="{ on, attrs }">

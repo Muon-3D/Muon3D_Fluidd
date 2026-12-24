@@ -247,6 +247,7 @@
       v-if="!account && !printerUser"
       v-model="menu"
       :z-index="stopNameOf ? 10001 : undefined"
+      :transition="stopNameOf ? 'fade-transition' : 'v-menu-transition'"
       bottom
       left
       offset-y

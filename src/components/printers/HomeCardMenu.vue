@@ -491,6 +491,8 @@ export default class HomeCardMenu extends Vue {
   max-width: calc(100% - 24px);
   overflow: visible;
   transform-origin: top right;
+  // Fades in where it stands: a menu that grows would slide its entries, Emergency stop among them, while seen.
+  transform: none !important;
 
   // Left of the three dots, which stand 12px in from the card's edge and are 44px wide.
   &.home-card-menu--aside {
