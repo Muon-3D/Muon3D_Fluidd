@@ -30,7 +30,8 @@ for (const width of [390, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 })
       await open('/')
       await expect(page.getByTestId('macros-all')).toBeVisible()
-      expect(await rows(page)).toBe(2)
+      // The tile fits its commands to its width once it has been laid out: read again until it has settled.
+      await expect.poll(() => rows(page), { message: `Quick commands rows at ${width}` }).toBe(2)
       // The last tile in order is All commands, and it is the only one that is.
       const ids = await chips(page).evaluateAll(els => els.map(e => (e as HTMLElement).dataset.tid))
       expect(ids[ids.length - 1]).toBe('macros-all')
