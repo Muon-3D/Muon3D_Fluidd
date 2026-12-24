@@ -204,6 +204,8 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import DevGuardMixin from '@/mixins/dev-guard'
 import { SocketActions } from '@/api/socketActions'
+import { sendScript } from '@/services/print-start/send-script'
+import { startPrintOnSelected } from '@/services/print-start/selected'
 import type { MacroWithSpoolId, Spool } from '@/store/spoolman/types'
 import BrowserMixin from '@/mixins/browser'
 import QRReader from '@/components/widgets/spoolman/QRReader.vue'
@@ -423,7 +425,7 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
         commands.push(`SAVE_VARIABLE VARIABLE=${this.targetMacro.toUpperCase()}__SPOOL_ID VALUE=${this.selectedSpool ?? 'None'}`)
       }
 
-      await SocketActions.printerGcodeScript(commands.join('\n'))
+      await sendScript({ store: this.$store }, commands.join('\n')).answer
 
       const macro: MacroWithSpoolId | undefined = this.$store.getters['macros/getMacroByName'](this.targetMacro.toLowerCase())
       if (macro?.variables.active) {
@@ -503,17 +505,19 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
       }
     }
 
-    await SocketActions.serverSpoolmanPostSpoolId(this.selectedSpool ?? undefined)
-    if (this.filename) {
-      await SocketActions.printerPrintStart(this.filename)
+    // Closed at the press, before the printer is read: nothing covers the stop meanwhile.
+    const filename = this.filename
+    const spoolId = this.selectedSpool ?? undefined
+    this.open = false
 
+    await SocketActions.serverSpoolmanPostSpoolId(spoolId)
+    const printer = () => this.$store.state.config.apiUrl
+    if (filename && await startPrintOnSelected(filename, { printer })) {
       const home = printerHomePath()
       if (this.$router.currentRoute.path !== home) {
         this.$router.push({ path: home })
       }
     }
-
-    this.open = false
   }
 
   filterResults (value: string, query: string, item: Spool): boolean {

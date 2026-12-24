@@ -8,6 +8,7 @@
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS, type PrinterHandle } from './printer'
 import { MOCK_PORT } from '../ports'
+import { answerStartCheck } from '../start-check'
 
 const DAY = 86400
 
@@ -167,6 +168,7 @@ test('a printer with no prints shows the empty state and a way to Jobs, never a 
 })
 
 test('Print again, from the row menu, asks first and then starts that file', async ({ page, open }) => {
+  await answerStartCheck(page)
   const printer = await withHistory(page)
   await openHistory(page, open)
 
@@ -227,6 +229,7 @@ test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
   test('the prints are rows with the result as a pill, and a tap opens the print\'s details and actions', async ({ page, open }) => {
+    await answerStartCheck(page)
     const printer = await withHistory(page)
     await openHistory(page, open)
 

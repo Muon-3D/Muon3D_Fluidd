@@ -22,6 +22,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'
 import { carriesSecret, plainAddress } from '@/services/printer-credentials'
+import { noteSocketRequest } from '@/services/print-start/interrupt'
 
 /** The longest wait between two tries to reconnect. */
 const MAX_RECONNECT_DELAY_MS = 30_000
@@ -540,6 +541,9 @@ export class WebSocketClient {
    * @param params
    */
   emit (method: string, options?: NotifyOptions) {
+    // Before any gate below: a pressed stop, cancel or pause ends a start still being checked, sent or not.
+    noteSocketRequest(method, options?.params)
+
     if (!options?.urgent && (this.store.state.socket.disconnecting || this.store.state.socket.connecting)) {
       consola.debug(`${this.logPrefix} Socket emit denied, in disconnecting state:`, method, options)
 

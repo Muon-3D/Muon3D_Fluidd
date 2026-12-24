@@ -98,6 +98,7 @@ import type { Verb } from '@/services/panel-embed/protocol'
 import { PanelBridge } from '@/services/panel-embed/bridge'
 import Vue from 'vue'
 import { httpClientActions } from '@/api/httpClientActions'
+import { guardedStart, PAUSED_MESSAGE, QUEUE_RUNNING_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
 import { cloudState } from '@/services/muon-cloud/state'
 import { loadPanelBundle, PANEL_URL, type PanelBundle } from '@/services/panel-embed/bundle'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
@@ -105,6 +106,8 @@ import { printerTransportBinding } from '@/services/managed-session/httpTranspor
 import { NOTIFY_ACTIONS, PANEL_NAVIGATE_PATH, PANEL_STATE_PATH, gcodeRefusal, refusalNote } from '@/services/panel-embed/allow'
 import { KnobWheel } from '@/services/m1-3d/knob'
 import { openPrinter, sendStop, stopState } from '@/services/control/emergency-stop'
+import { typedHasStop, typedLooksLikeStop } from '@/services/print-start/typed'
+import { ONLY_STOP_MESSAGE } from '@/services/print-start/selected'
 
 /** The zoom in from the model's screen, and back out to it, ms. */
 const FLY_MS = 380
@@ -304,14 +307,33 @@ export default class M1Screen extends Mixins(ControlMixin) {
     this.handshakeConnectionId = (this.$store.state.socket.connectionId as number | null) ?? null
     bridges.set(this, new PanelBridge(frame, {
       rpc: async (method, params) => {
-        const why = this.rpcRefusal(method, params)
+        // A script with an M112 in it, or a line that looks like one, is the emergency stop: pressed as the button is, never
+        // refused, and the script is not passed on.
+        const script = method === 'printer.gcode.script' ? String(params?.script ?? '') : ''
+        const lookAlike = typedLooksLikeStop(script)
+        const stops = method === 'printer.emergency_stop' || typedHasStop(script) || lookAlike
+        const why = stops ? '' : this.rpcRefusal(method, params)
         if (why) { this.say(why); throw new Error(why) }
-        if (method === 'printer.emergency_stop') {
+        if (stops) {
+          if (lookAlike) this.say(ONLY_STOP_MESSAGE)
           if (await sendStop(openPrinter(this.$store)) !== 'stopped') throw new Error(stopState.why === 'unreachable' ? 'The stop did not reach the printer.' : 'The stop is not confirmed.')
           return { result: 'ok' }
         }
-        const result = await this.$socket.emit(method, { params })
-        if (result === undefined) throw new Error('The printer refused that.')
+        let sentence = ''
+        const send = () => this.$socket.emit(method, { params, onError: error => { if (error.code === 409) sentence = error.message ?? '' } })
+        let result: unknown
+        // A start is checked against the printer itself first (KAN-13311); everything else goes straight out.
+        if (method === 'printer.print.start' || method === 'server.job_queue.start') {
+          const printer = () => this.$store.state.config.apiUrl ?? ''
+          const key = printer()
+          const outcome = await guardedStart({ key, running: method === 'server.job_queue.start' ? QUEUE_RUNNING_MESSAGE : undefined, still: () => printer() === key && !this.rpcRefusal(method, params), start: send })
+          if (outcome.kind === 'pending') throw new Error('A start is already on its way.')
+          if (outcome.kind === 'held') { this.say(outcome.message); throw new Error(outcome.message) }
+          result = await outcome.done
+        } else {
+          result = await send()
+        }
+        if (result === undefined) throw new Error(sentence || 'The printer refused that.')
         return result
       },
       auxGet: async path => (await httpClientActions.get(`/server/aux${path}`)).data,
@@ -493,6 +515,8 @@ export default class M1Screen extends Mixins(ControlMixin) {
         return this.controlReady ? '' : this.controlLock
       case 'printer.print.start':
         if (!this.controlReady) return this.controlLock
+        if (this.printerPaused) return PAUSED_MESSAGE
+        if (this.printerPrinting) return RUNNING_MESSAGE
         return this.busy ? 'Not while the printer is busy.' : ''
       case 'printer.print.pause':
         if (!this.controlReady) return this.controlLock

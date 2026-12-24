@@ -156,6 +156,7 @@
 <script lang="ts">
 import { Component, Prop, Mixins, Watch } from 'vue-property-decorator'
 import { SocketActions } from '@/api/socketActions'
+import { PAUSED_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
 import type { AppDirectory, AppFile, AppFileWithMeta, FilesUpload, FileFilterType, FileBrowserEntry, RootProperties } from '@/store/files/types'
 import StateMixin from '@/mixins/state'
 import FilesMixin from '@/mixins/files'
@@ -861,7 +862,9 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
 
     if (!this.controlReady || this.busy) {
       EventBus.$emit(
-        this.busy && this.controlReady ? 'The printer is busy. Wait for it to finish first.' : `Can't print yet: ${this.notReadyReason}.`,
+        this.busy && this.controlReady
+          ? (this.printerPaused ? PAUSED_MESSAGE : this.printerPrinting ? RUNNING_MESSAGE : 'The printer is busy. Wait for it to finish first.')
+          : `Can't print yet: ${this.notReadyReason}.`,
         { type: 'warning', timeout: 5000 }
       )
       return

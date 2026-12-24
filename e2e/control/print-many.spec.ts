@@ -757,3 +757,86 @@ test('h. printers page itself still works (smoke for shared printers-page mixin)
   await boxwood.click()
   await expect(page).toHaveURL(/\/boxwood-367a/)
 })
+
+/** Whether a press at the middle of the header's STOP lands on it, with the header neither dimmed nor shut off. */
+async function stopOnTop (page: Page): Promise<boolean> {
+  return page.getByTestId('estop').evaluate(el => {
+    const r = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) &&
+      !el.closest('[inert], [aria-hidden="true"]')
+  })
+}
+
+async function pressStop (page: Page) {
+  await expect.poll(() => stopOnTop(page)).toBe(true)
+  const box = (await page.getByTestId('estop').boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+}
+
+test('KAN-13311: STOP is in reach over the send dialog, takes one press, and the open printer is not started', async ({ page, open, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 375, height: 812 })
+  await serveFakeSlicer(page)
+  const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  printer.state.answers['printer.emergency_stop'] = 'ok'
+  await page.route('**/printer/emergency_stop', route => route.fulfill({ status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{"result":"ok"}' }))
+  const boxwood = await recordSelectedPrinter(page)
+  let release: () => void = () => {}
+  boxwood.holdUpload = new Promise<void>(resolve => { release = resolve })
+  const walnut = await serveLanPrinter(page, { apiUrl: WALNUT_URL, name: 'Walnut', endpointId: WALNUT_ID })
+  await seedSavedPrinters(page, [{ name: 'Walnut', apiUrl: WALNUT_URL, endpointId: WALNUT_ID }])
+
+  const frame = await openFakeSlicer(page, open)
+  await frame.locator('#send-print').click()
+  const dialog = page.getByTestId('print-many-dialog')
+  const tile = (name: string) => dialog.locator('[data-tid^="printer-tile-"]').filter({ hasText: name })
+  await expect(tile('Walnut')).toContainText('Ready', { timeout: 15_000 })
+  // Open and choosing: nothing is over STOP.
+  await expect.poll(() => stopOnTop(page)).toBe(true)
+  await tile('Boxwood').getByTestId('tile-checkbox').click()
+  await tile('Walnut').getByTestId('tile-checkbox').click()
+  await dialog.getByTestId('print-many-plate').click()
+  await dialog.getByTestId('print-many-send').click()
+
+  const row = (name: string) => dialog.getByTestId('print-many-results').locator('[data-tid^="result-row-"]').filter({ hasText: name })
+  await expect(row('Walnut').getByTestId('result-row-status')).toHaveText('Printing ✓', { timeout: 15_000 })
+  // The dialog starts below the header.
+  const stop = (await page.getByTestId('estop').boundingBox())!
+  const shown = (await page.locator('.v-dialog.print-many-dialog').boundingBox())!
+  expect(shown.y).toBeGreaterThanOrEqual(stop.y + stop.height)
+
+  await pressStop(page)
+  await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
+  await expect(dialog).toBeVisible()
+  release()
+  await expect(row('Boxwood')).toContainText('Uploaded, not started', { timeout: 15_000 })
+  expect(boxwood.starts).toEqual([])
+  expect(walnut.starts).toEqual(['benchy.gcode'])
+  expect(printer.called('printer.emergency_stop')).toHaveLength(1)
+})
+
+test.describe('with the 3D printer drawn', () => {
+  test.use({ webgl: true })
+
+  test('KAN-13311: STOP is in reach over the printer screen opened on the 3D printer', async ({ page, open, isMobile }) => {
+    if (isMobile) await page.setViewportSize({ width: 375, height: 812 })
+    // The simple model for now: CI has no graphics card, and the detailed one can keep the page busy for many seconds as
+    // the screen opens. KAN-13573 makes the page fall back by itself; this line goes again with it.
+    await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
+    const printer = await usePrinter(page, PRESETS.idleHomed())
+    printer.state.answers['printer.emergency_stop'] = 'ok'
+    await page.route('**/printer/emergency_stop', route => route.fulfill({ status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{"result":"ok"}' }))
+    await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><body style="background:#111">screen</body>' }))
+    await open('/')
+    const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+    test.skip(!webgl, 'no WebGL/GPU')
+    await expect(page.getByTestId('m1-live')).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
+    if (isMobile) await page.getByTestId('m1-part-screen').tap()
+    else {
+      await page.getByTestId('m1-part-screen').focus()
+      await page.getByTestId('m1-part-screen').press('Enter')
+    }
+    await expect(page.getByTestId('m1-screen')).toHaveAttribute('data-phase', 'open')
+    await pressStop(page)
+    await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
+  })
+})

@@ -27,7 +27,7 @@ async function hosted (page: Page) {
     const url = new URL(route.request().url())
     // The relay stand-in (fakes/routes) answers for the client's own module.
     if (/muon_link_web\.js$/.test(url.pathname)) return route.fallback()
-    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
+    const response = await route.fetch({ url: `http://127.0.0.1:${VITE_PORT}${url.pathname}${url.search}` })
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
     config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
@@ -56,14 +56,14 @@ async function behind (page: Page, origin: string, socket: RegExp) {
   await page.route(`${origin}/**`, async route => {
     const url = new URL(route.request().url())
     try {
-      const response = await route.fetch({ url: `http://localhost:${MOCK_PORT}${url.pathname}${url.search}` })
+      const response = await route.fetch({ url: `http://127.0.0.1:${MOCK_PORT}${url.pathname}${url.search}` })
       await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } })
     } catch {
       await route.abort().catch(() => {})
     }
   })
   await page.routeWebSocket(socket, ws => {
-    const server = new NodeSocket(`ws://localhost:${MOCK_PORT}/websocket`)
+    const server = new NodeSocket(`ws://127.0.0.1:${MOCK_PORT}/websocket`)
     const waiting: Array<string | Buffer> = []
     server.on('open', () => { for (const m of waiting.splice(0)) server.send(m) })
     server.on('message', (data, binary) => ws.send(binary ? (data as Buffer) : idle(data.toString())))

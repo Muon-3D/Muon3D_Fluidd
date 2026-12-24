@@ -149,6 +149,7 @@ import { httpClientActions } from '@/api/httpClientActions'
 import { rememberLibraryFile } from '@/services/library/runs'
 import { printerPath } from '@/services/printer-pages'
 import { preprintFor } from '@/services/jobs/preprint'
+import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
 import { plateNoticeFor } from '@/services/plate/ask'
 import '@/scss/muon3d-library.scss'
 
@@ -263,7 +264,7 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
       this.bytes = downloaded.bytes; this.storedSha256 = downloaded.stored_sha256
       const fit = setupFit(this.setup, activePrinterFacts(this.$store, this.modelOf(this.selected.id)))
       if (fit.kind !== 'ready') throw new Error(fitText(fit).label)
-      if (printingNow(this.$store)) throw new Error(`${this.selected.name} is busy.`)
+      if (printingNow(this.$store)) throw new Error(this.$store.state.printer.printer.print_stats?.state === 'paused' ? PAUSED_MESSAGE : RUNNING_MESSAGE)
       const target = this.selected
       if (!target.active) return
       this.step = 'Uploading to the printer…'; this.uploadedPath = await uploadGcode(this.$store, this.fileName, this.bytes)
@@ -283,9 +284,21 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
       this.rememberRun()
       // Counted while it is out: Control does not change routes under a print start (KAN-9748).
       this.$store.commit('wait/setAddWait', 'printStart')
-      await httpClientActions.post('/printer/print/start', { filename: this.uploadedPath }, { timeout: START_ANSWER_MS })
-        .finally(() => this.$store.commit('wait/setRemoveWait', 'printStart'))
-      this.$router.push('/' + this.selected.slug).catch(() => {})
+      const target = this.selected
+      const filename = this.uploadedPath
+      try {
+        const outcome = await guardedStart({
+          key: this.$store.state.config.apiUrl ?? '',
+          still: () => this.canStart,
+          start: () => httpClientActions.post('/printer/print/start', { filename }, { timeout: START_ANSWER_MS })
+        })
+        if (outcome.kind === 'held') this.actionError = outcome.message
+        if (outcome.kind !== 'sent') return
+        await outcome.done
+      } finally {
+        this.$store.commit('wait/setRemoveWait', 'printStart')
+      }
+      this.$router.push('/' + target.slug).catch(() => {})
     } catch (error) { this.actionError = error instanceof Error ? error.message : String(error) } finally { this.busy = false }
   }
 }

@@ -13,6 +13,8 @@ import {
   type SendStep,
   type SendTarget
 } from '../send'
+import { INTERRUPTED_MESSAGE } from '@/services/print-start/guard'
+import { noteSocketRequest } from '@/services/print-start/interrupt'
 
 const CHECKSUM = 'a'.repeat(64)
 const GCODE_BYTES = new TextEncoder().encode('G28\nG1 X10 Y10 F3000\n')
@@ -169,7 +171,7 @@ describe('sendMany & sendOne', () => {
     expect(p1.calls.map(c => `${c.method} ${c.path}`)).toEqual([
       'GET /printer/objects/query?print_stats=state,filename',
       'POST /server/files/upload',
-      'GET /printer/objects/query?print_stats=state,filename',
+      'GET /printer/objects/query?print_stats=state,filename&pause_resume=is_paused',
       'POST /printer/print/start'
     ])
     expect(p1.calls[3].body).toEqual({
@@ -290,7 +292,7 @@ describe('sendMany & sendOne', () => {
     expect(printResults[0]).toMatchObject({
       key: busy.key,
       outcome: 'skipped',
-      reason: "It's printing bracket.gcode: choose Queue"
+      reason: 'A print is running. Nothing was started.'
     })
     expect(printRoute.calls.some(c => c.path === '/server/files/upload')).toBe(false)
 
@@ -418,9 +420,43 @@ describe('sendMany & sendOne', () => {
       key: target.key,
       outcome: 'uploaded',
       path: 'benchy.gcode',
-      message: "Not started: it's printing other_job.gcode"
+      message: 'Uploaded, not started: A print is running. Nothing was started.'
     })
     expect(fake.calls.some(c => c.path === '/printer/print/start')).toBe(false)
+  })
+
+  it.each([
+    ['the printer says paused', () => ({ status: 200, json: { result: { status: { print_stats: { state: 'standby', filename: '' }, pause_resume: { is_paused: true } } } } }), 'Uploaded, not started: A print is paused. Resume or cancel it first.'],
+    ['the read fails', () => { throw new TypeError('Failed to fetch') }, "Uploaded, not started: Couldn't check the printer. Nothing was started."]
+  ])('uploads and starts nothing when, right before the start, %s', async (_what, second, message) => {
+    const fake = makeFakeRoute({
+      onStats: index => index ? second() : { status: 200, json: { result: { status: { print_stats: { state: 'standby', filename: '' } } } } }
+    })
+    const result = await sendOne(makeJob(), makeTarget('1', 'Held'), { resolveRoute: () => fake.route }, () => {})
+    expect(result).toMatchObject({ outcome: 'uploaded', path: 'benchy.gcode', message })
+    expect(fake.calls.some(c => c.path === '/printer/print/start')).toBe(false)
+  })
+
+  it('a stop pressed while the files are still going up starts nothing on the open printer, and the other starts', async () => {
+    const open = makeTarget('1', 'Open')
+    const other = makeTarget('2', 'Other')
+    let release: () => void = () => {}
+    const held = new Promise<void>(resolve => { release = resolve })
+    const answer = { status: 201, json: { item: { path: 'benchy.gcode', root: 'gcodes', size: GCODE_BYTES.byteLength }, print_started: false, print_queued: false } }
+    const upload = async () => { await held; return answer }
+    const p1 = makeFakeRoute({ onUpload: upload })
+    const p2 = makeFakeRoute({ onUpload: upload })
+    const routes = new Map([[open.entry.key, p1.route], [other.entry.key, p2.route]])
+
+    const sending = sendMany(makeJob(), [open, other], { resolveRoute: routeFromMap(routes), isOpenPrinter: entry => entry.key === open.entry.key }, () => {})
+    await vi.waitFor(() => expect(p1.calls.some(c => c.path === '/server/files/upload')).toBe(true))
+    noteSocketRequest('printer.emergency_stop')
+    release()
+
+    const [first, second] = await sending
+    expect(first).toMatchObject({ outcome: 'uploaded', message: `Uploaded, not started: ${INTERRUPTED_MESSAGE}` })
+    expect(p1.calls.some(c => c.path === '/printer/print/start')).toBe(false)
+    expect(second).toMatchObject({ outcome: 'started' })
   })
 
   it('maps HTTP 403 and 401 to forbidden with the access-revoked message', async () => {
