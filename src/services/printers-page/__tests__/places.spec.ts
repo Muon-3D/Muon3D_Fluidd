@@ -101,6 +101,14 @@ describe('the order of the page', () => {
 })
 
 describe('what a held place says', () => {
+  it('the printer\'s new state, and where it is by now, unless the page shows only one state', () => {
+    const was = tile('Oak', {}, { host: '10.0.0.5' })
+    const is = tile('Oak', { key: 'cloud:oak', state: 'printing' }, { host: '10.0.0.9' })
+    const keep = (byState?: boolean) => keepPlaces(page([was]), page([], [is]), byState).found[0]
+    expect(keep()).toMatchObject({ key: 'found:Oak', state: 'printing', entry: { host: '10.0.0.9' } })
+    expect(keep(true)).toBe(was)
+  })
+
   const held = (was: PrinterTile, is: PrinterTile) => keepPlaces(page([was]), page([], [is])).found[0]
 
   it('never another printer\'s: not at the same address, nor under the same name', () => {
@@ -118,7 +126,6 @@ describe('what a held place says', () => {
 
   it('one that would be another kind of card waits with all it says', () => {
     const was = tile('Oak')
-    expect(held(was, tile('Oak', { state: 'offline' }))).toBe(was)
     expect(held(was, tile('Oak', {}, { beside: { access: 'locked' } }))).toBe(was)
   })
 })

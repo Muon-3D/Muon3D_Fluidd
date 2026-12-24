@@ -113,18 +113,22 @@ function samePrinter (a: PrinterTile, b: PrinterTile): boolean {
   return a.name === b.name && (a.entry.key === b.entry.key || (!!at(a.entry) && at(a.entry) === at(b.entry)))
 }
 
-/** Whether `b` would be drawn where `a` is, in the same kind of card: else it waits with what it says, too. */
-const sameKind = (a: PrinterTile, b: PrinterTile) => a.state === b.state &&
+/**
+ * Whether `b` would be drawn where `a` is, in the same kind of card: else it waits with what it says, too. Its state is
+ * read on: a menu opened before the printer has said that it is printing gets its Pause and Stop print. Only a page that
+ * shows printers by their state (`byState`) would take it out of the list.
+ */
+const sameKind = (a: PrinterTile, b: PrinterTile, byState: boolean) => (!byState || a.state === b.state) &&
   (a.entry.beside?.access === 'locked') === (b.entry.beside?.access === 'locked') && a.entry.row?.action === b.entry.row?.action
 
 /** The page as `shown`, each printer in its place there, with what `now` says of it. */
-export function keepPlaces (shown: PrintersPage, now: PrintersPage): PrintersPage {
+export function keepPlaces (shown: PrintersPage, now: PrintersPage, byState = false): PrintersPage {
   const everywhere = [...now.printingNow, ...now.groups.flatMap(g => g.tiles), ...now.found, ...now.offline, ...now.other]
   const keep = (tiles: PrinterTile[], first: PrinterTile[]) => tiles.map(tile => {
     const is = (t: PrinterTile) => samePrinter(tile, t)
     // Two entries can be one printer: each goes on as itself.
     const by = first.find(t => t.entry.key === tile.entry.key && is(t)) ?? first.find(is) ?? everywhere.find(is)
-    return by && sameKind(tile, by) ? { ...by, key: tile.key } : tile
+    return by && sameKind(tile, by, byState) ? { ...by, key: tile.key } : tile
   })
   return {
     ...shown,
@@ -140,12 +144,12 @@ export function keepPlaces (shown: PrintersPage, now: PrintersPage): PrintersPag
 export class Places {
   private shown: PrintersPage | null = null
 
-  of (now: PrintersPage): PrintersPage {
+  of (now: PrintersPage, byState = false): PrintersPage {
     // Read, so that the end of a hold asks again.
     const turn = waited.turn
     if (turn >= 0 && held() && this.shown) {
       waiting = true
-      return keepPlaces(this.shown, now)
+      return keepPlaces(this.shown, now, byState)
     }
     this.shown = now
     return now

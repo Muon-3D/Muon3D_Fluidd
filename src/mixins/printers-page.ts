@@ -134,7 +134,7 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
     const due = connectingWatch.nextDue(Date.now())
     if (this.connectingTimer !== null) window.clearTimeout(this.connectingTimer)
     this.connectingTimer = due === null ? null : window.setTimeout(() => { this.connectingTick++ }, due + 50)
-    return placesOf(this).of(page)
+    return placesOf(this).of(page, ((this as { statusFilter?: string }).statusFilter ?? 'all') !== 'all')
   }
 
   get mixedContentBlocked (): boolean {
