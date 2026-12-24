@@ -49,6 +49,7 @@ const EXCEPTIONS: Record<string, { reason: string, lines: string[] }> = {
   'services/control/lights.ts': {
     reason: 'describes the request as text, sends nothing',
     lines: [
+      // eslint-disable-next-line no-template-curly-in-string -- a line of source as it is written, not a template
       'return `POST ${base}/printer/gcode/script'
     ]
   },
@@ -127,6 +128,7 @@ describe('who sends G-code scripts', () => {
     'Vue.$socket?.emit(\n  name, { params })',
     'const emit = this.$socket.emit',
     'this.$socket[\'emit\'](\'x\')',
+    // eslint-disable-next-line no-template-curly-in-string -- a line of source as it is written, not a template
     'this.$socket.emit(`printer.${verb}`)',
     'SocketActions[\'printer\' + \'GcodeScript\'](line)',
     'SocketActions?.[name](line)',

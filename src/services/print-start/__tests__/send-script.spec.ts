@@ -76,7 +76,7 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
     expect(script).not.toHaveBeenCalled()
   })
 
-  it.each(['SDCARD_PRINT_FILE FILENAME=a.gcode', 'M23 20mm_cube.gcode', 'G28\nM24'])('asks the printer before %j and sends nothing to a paused one', async command => {
+  it.each(['SDCARD_PRINT_FILE FILENAME=a.gcode', 'M23 20mm_cube.gcode', 'G28\nM23 a.gcode\nM24'])('asks the printer before %j and sends nothing to a paused one', async command => {
     const read = paused()
     send(command)
     await settle()
@@ -90,6 +90,24 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
     expect(script).toHaveBeenCalledTimes(1)
     expect(script.mock.calls[0][0]).toBe('M24')
     expect(read).not.toHaveBeenCalled()
+  })
+
+  it('takes M24 with no file named for a resume when only the printer says paused yet: whole, and nothing said', async () => {
+    const read = paused()
+    const say = vi.spyOn(EventBus, '$emit')
+    send('G28\nM24')
+    await settle()
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(script).toHaveBeenCalledTimes(1)
+    expect(script.mock.calls[0][0]).toBe('G28\nM24')
+    expect(say).not.toHaveBeenCalled()
+  })
+
+  it('refuses that M24 on a printer that says it is printing', async () => {
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh('printing') as never)
+    send('G28\nM24')
+    await settle()
+    expect(script).not.toHaveBeenCalled()
   })
 
   it('sends a start whole to an idle printer', async () => {
