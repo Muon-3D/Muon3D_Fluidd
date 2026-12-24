@@ -2,7 +2,8 @@
 import { commandOf } from '@/services/console/typed-gcode'
 import { isStopLine } from './interrupt'
 
-const lines = (script: string) => script.split(/[\r\n]+/).map(line => line.trim())
+/** The lines as the printer splits them. */
+const lines = (script: string) => script.split('\n').map(line => line.trim())
 
 /** The commands of the real lines: a comment or a blank line is none. */
 const commands = (script: string) => lines(script).map(commandOf).filter(Boolean)
@@ -12,15 +13,23 @@ export function typedStartsPrint (script: string): boolean {
   return commands(script).some(c => c === 'SDCARD_PRINT_FILE' || c === 'M23' || c === 'M24')
 }
 
-/** Any real line is the emergency stop: the submission goes at once, whole, with no check before it. */
+/** The printer reads a line as the emergency stop: the stop goes, then the submission, whole, with no check before it. */
 export function typedHasStop (script: string): boolean {
-  return lines(script).some(isStopLine)
+  return commands(script).includes('M112')
+}
+
+/**
+ * A line a person means as a stop and the printer would not read as one
+ * ("M 112"): the real stop is sent by itself, and the text is not sent.
+ */
+export function typedLooksLikeStop (script: string): boolean {
+  return !typedHasStop(script) && lines(script).some(isStopLine)
 }
 
 /** Nothing but the emergency stop: pressed as the stop button is. */
 export function typedIsOnlyStop (script: string): boolean {
-  const real = lines(script).filter(line => commandOf(line) || isStopLine(line))
-  return real.length === 1 && isStopLine(real[0])
+  const all = commands(script)
+  return all.length === 1 && all[0] === 'M112'
 }
 
 /** M24 with no file named: on a paused print this is a resume, not a start. */

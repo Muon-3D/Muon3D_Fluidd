@@ -829,6 +829,8 @@ test.describe('with the 3D printer drawn', () => {
     await page.route('**/printer/emergency_stop', route => route.fulfill({ status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{"result":"ok"}' }))
     await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><body style="background:#111">screen</body>' }))
     await open('/')
+    const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+    test.skip(!webgl, 'no WebGL/GPU')
     await expect(page.getByTestId('m1-live')).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
     if (isMobile) await page.getByTestId('m1-part-screen').tap()
     else {

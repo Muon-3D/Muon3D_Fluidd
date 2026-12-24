@@ -7,7 +7,8 @@ import {
   CHECK_FAILED_MESSAGE, guardedStart, INTERRUPTED_MESSAGE, PAUSED_MESSAGE, RUNNING_MESSAGE, START_CHECK_MS, START_CHECK_QUERY, START_HOLD_MS
 } from '../guard'
 import { sendTypedStart, sendTypedStop, startPrintOnSelected, startQueueOnSelected } from '../selected'
-import { typedHasStop, typedIsOnlyStop, typedStartsPrint } from '../typed'
+import { typedHasStop, typedIsOnlyStop, typedLooksLikeStop, typedStartsPrint } from '../typed'
+import { commandOf } from '@/services/console/typed-gcode'
 import { interruptMark, noteHttpRequest, noteSocketRequest } from '../interrupt'
 import { sendStop } from '@/services/control/emergency-stop'
 import { WebSocketClient } from '@/plugins/socketClient'
@@ -21,6 +22,17 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
+
+/** The real socket client over a connection that records what is sent. */
+function socket () {
+  const send = vi.fn()
+  const client = new WebSocketClient({
+    url: 'ws://hazel.local/websocket',
+    store: { state: { socket: { disconnecting: false, connecting: false } }, dispatch: vi.fn(), commit: vi.fn() } as never
+  })
+  client.connection = { readyState: 1, send, close: vi.fn() } as never
+  return { client, send }
+}
 
 describe('the check before a start', () => {
   it.each(['standby', 'complete', 'cancelled', 'error'])('starts a %s printer, read fresh right before', async state => {
@@ -122,17 +134,6 @@ describe('the check before a start', () => {
 })
 
 describe('a stop, cancel or pause pressed while the printer is still being asked', () => {
-  /** The real socket client over a connection that records what is sent. */
-  function socket () {
-    const send = vi.fn()
-    const client = new WebSocketClient({
-      url: 'ws://hazel.local/websocket',
-      store: { state: { socket: { disconnecting: false, connecting: false } }, dispatch: vi.fn(), commit: vi.fn() } as never
-    })
-    client.connection = { readyState: 1, send, close: vi.fn() } as never
-    return { client, send }
-  }
-
   it.each([
     ['the stop', 'printer.emergency_stop', () => SocketActions.printerEmergencyStop()],
     ['cancel', 'printer.print.cancel', () => SocketActions.printerPrintCancel()],
@@ -191,9 +192,10 @@ describe('typed G-code that starts a print', () => {
     ['M24', true],
     ['M23 a.gcode\nM24', true],
     ['M23 a.gcode', true],
-    ['m  23 a.gcode', true],
-    ['M 24', true],
-    ['N5 M 24*3', true],
+    ['m  23 a.gcode', false],
+    ['M 24', false],
+    ['N5 M 24*3', false],
+    ['N1.5 M24', true],
     ['M112', false],
     ['G28', false],
     ['; M24', false]
@@ -258,37 +260,78 @@ describe('M23 on its own', () => {
 })
 
 describe('typed G-code with an emergency stop in it', () => {
+  const store = { state: {} } as never
+
+  it.each([
+    ['M112', 'M112'], ['N-3 M112', 'M112'], ['N10#M112', 'M112'], ['M112X', 'M112'], ['M 112', 'M 112'], ['M112.5', 'M112.5'], ['M112 # x', 'M112 #'],
+    ['#M23', '#M23'], ['M 24', 'M 24'], ['N1.5 M24', 'M24'], ['M23 20mm_cube.gcode', 'M23'], ['M117 M112', 'M117'], ['SDCARD_PRINT_FILE FILENAME=a.gcode', 'SDCARD_PRINT_FILE']
+  ])('reads %j as the printer does: %j', (line, command) => {
+    expect(commandOf(line)).toBe(command)
+  })
+
+  it('sends the real stop before the script, never behind one already running', () => {
+    const { client, send } = socket()
+    const before = Vue.$socket
+    Vue.$socket = client as never
+    try {
+      SocketActions.printerGcodeScript('M190 S60')
+      const open = { state: { config: { apiUrl: 'http://hazel.local' } }, getters: {} } as never
+      sendTypedStop('M112\nM24', { canSend: true, send: () => SocketActions.printerGcodeScript('M112\nM24'), store: open, entry: vi.fn() })
+    } finally {
+      Vue.$socket = before
+    }
+    const sent = send.mock.calls.map(call => JSON.parse(call[0]).method).filter(m => m === 'printer.gcode.script' || m === 'printer.emergency_stop')
+    expect(sent).toEqual(['printer.gcode.script', 'printer.emergency_stop', 'printer.gcode.script'])
+  })
   it.each([
     'M112\nM24',
     'SDCARD_PRINT_FILE FILENAME=a.gcode\nM112',
     'G28\nm112\nM23 a.gcode',
-    'M112 ; stop\nM24',
-    'M 112\nM24'
+    'M112 ; stop\nM24'
   ])('%j goes at once, whole, with no read of the printer', script => {
     const read = answer('paused')
     const send = vi.fn()
     expect(typedHasStop(script)).toBe(true)
-    sendTypedStop(script, { canSend: true, send, store: {} as never, entry: vi.fn() })
+    sendTypedStop(script, { canSend: true, send, store, entry: vi.fn() })
     expect(send).toHaveBeenCalledTimes(1)
     expect(read).not.toHaveBeenCalled()
   })
 
-  it.each([
-    'M112', 'm112', 'M 112', 'm  112', 'N10 M112', 'n10 m 112', 'N10M112', 'N 10 M112*97', '  M112  ', 'M112 ; stop',
-    'M0112', 'M1 12', 'M112.5', 'M112X', '(M112)', '5 M112'
-  ])('reads %j as the stop: alone it is pressed, with a start it goes whole', line => {
+  // The table on KAN-13311: how the pinned Klipper reads each spelling (gcode.py, _process_commands).
+  it.each(['M112', 'm112', 'N10 M112', 'N M112', 'N1.5 M112', 'N-3 M112', 'N10#M112', 'M112 ; x', '  M112  ', 'M112X'])('%j is M112 to the printer: the script goes whole, at once', line => {
     expect(typedIsOnlyStop(line)).toBe(true)
-    expect(typedHasStop(`${line}\nM24`)).toBe(true)
-    expect(typedHasStop(`SDCARD_PRINT_FILE FILENAME=a.gcode\n${line}`)).toBe(true)
-    expect(typedIsOnlyStop(`${line}\nM24`)).toBe(false)
+    for (const script of [`${line}\nM24`, `SDCARD_PRINT_FILE FILENAME=a.gcode\n${line}`]) {
+      const send = vi.fn()
+      expect(typedHasStop(script)).toBe(true)
+      expect(typedLooksLikeStop(script)).toBe(false)
+      expect(sendTypedStop(script, { canSend: true, send, store, entry: vi.fn() })).toBe(true)
+      expect(send).toHaveBeenCalledTimes(1)
+    }
   })
 
-  it.each(['M1120', 'M11', 'M12', 'G28', 'M24', '; M112', '  ;M112'])('does not read %j as the stop', line => {
+  it.each(['M 112', 'N10 M 112', 'M112 # x', 'M112.5', 'M0112', 'M1 12', '(M112)', 'N1.5 M 112', '#M112', 'M 112\nM23 x\nM24'])('%j only looks like a stop: the stop goes by itself, the script does not', line => {
+    for (const script of [line, `${line}\nM24`, `SDCARD_PRINT_FILE FILENAME=a.gcode\n${line}`]) {
+      const send = vi.fn()
+      const entry = vi.fn()
+      expect(typedHasStop(script)).toBe(false)
+      expect(typedLooksLikeStop(script)).toBe(true)
+      expect(sendTypedStop(script, { canSend: true, send, store, entry })).toBe(false)
+      expect(send).not.toHaveBeenCalled()
+      expect(entry).toHaveBeenCalledWith('Only the emergency stop was sent.')
+    }
+  })
+
+  it.each(['M1120', 'M11', 'M12', 'G28', 'M24', '; M112', '  ;M112', 'M117 M112'])('%j is no stop', line => {
     expect(typedHasStop(line)).toBe(false)
+    expect(typedLooksLikeStop(line)).toBe(false)
   })
 
-  it.each(['M24', 'm24', 'M 24', 'm  24', 'N10 M24', 'n10 m 24'])('reads %j as a start', line => {
+  it.each(['M24', 'm24', 'N10 M24', 'N M24', 'N1.5 M24', 'N-3 M24', 'N10#M24', 'M24 ; x', 'M23 x', 'm23 20mm_cube.gcode', 'N5 M23 1.gcode'])('%j is a start to the printer', line => {
     expect(typedStartsPrint(line)).toBe(true)
+  })
+
+  it.each(['M 24', 'N10 M 24', 'M24.5', '#M23', 'M 23 x', 'M24 # x'])('%j is an unknown command to the printer: not a start', line => {
+    expect(typedStartsPrint(line)).toBe(false)
   })
 
   it('does not take a comment for a stop', () => {
