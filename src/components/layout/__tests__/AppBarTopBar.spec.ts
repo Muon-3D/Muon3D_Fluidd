@@ -92,7 +92,7 @@ describe('the top bar', () => {
     expect(stop.attributes('disabled')).toBeUndefined()
   })
 
-  it('down on Oak\'s page, the route changes to Maple\'s, the late click stops Oak', async () => {
+  it('down on Oak\'s page, the route changes to Maple\'s, the late click sends nothing to Maple', async () => {
     const send = vi.spyOn(stopping, 'emergencyStop').mockResolvedValue('stopped')
     let open = 'Oak'
     vi.spyOn(stopping, 'openPrinter').mockImplementation(() => ({ name: open }) as ReturnType<typeof stopping.openPrinter>)
@@ -104,7 +104,7 @@ describe('the top bar', () => {
     window.dispatchEvent(new MouseEvent('mouseup'))
     open = 'Maple'
     await button.trigger('click', { detail: 1 })
-    expect(send.mock.calls.map(c => c[1]!.name)).toEqual(['Oak', 'Oak'])
+    expect(send.mock.calls.map(c => c[1]!.name)).toEqual(['Oak'])
     w.destroy()
     vi.restoreAllMocks()
   })

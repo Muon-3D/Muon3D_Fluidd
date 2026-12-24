@@ -22,7 +22,7 @@
       <span v-if="after">{{ after }}</span>
     </div>
     <button
-      v-if="failed"
+      v-if="failed && state.why !== 'unsent'"
       type="button"
       class="cbtn cbtn--danger"
       v-stop-press="aim"
@@ -73,6 +73,7 @@ export default class StopNotice extends Vue {
     if (this.state.phase === 'stopped') return `Stopped ${name}`
     if (this.state.phase === 'none') return 'No printer is open'
     switch (this.state.why) {
+      case 'unsent': return "Couldn't send the stop."
       case 'unproven': return `NOT confirmed: sent to ${this.state.sentTo}, which did not say ${name === 'the printer' ? 'which printer it is' : `it's ${name}`}`
       case 'elsewhere': return `NOT stopped: the stop reached a different printer, not ${name}`
       case 'refused': return `NOT stopped: ${name} did not take the stop`
@@ -91,7 +92,7 @@ export default class StopNotice extends Vue {
     }
     if (why === 'elsewhere' && this.state.sentTo) return `${this.state.sentTo} answered as ${other}, not ${name}, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
-    if (why === 'unproven') return "Stop it on the printer's screen, or unplug it."
+    if (why === 'unproven' || why === 'unsent') return "Stop it on the printer's screen, or unplug it."
     // It may have arrived: what to do, nearest first.
     if (why === 'unconfirmed') return 'Treat it as still running. Look at the printer, press stop again, or unplug it.'
     return "Treat it as still running. Use the printer's own screen, or switch it off."
@@ -99,7 +100,7 @@ export default class StopNotice extends Vue {
 
   /** Whether the failed press can still get there: never left to wonder about. */
   get after (): string {
-    if (!this.failed) return ''
+    if (!this.failed || this.state.why === 'unsent') return ''
     return this.state.trying ? 'Still trying for a few seconds.' : 'Control has given up on this stop. It will not be sent later.'
   }
 

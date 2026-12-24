@@ -106,7 +106,7 @@ export function useStopRoutes (other: StopRoutes | null) {
   routes = other
 }
 
-export type StopFailure = 'unreachable' | 'unconfirmed' | 'refused' | 'elsewhere' | 'unproven'
+export type StopFailure = 'unreachable' | 'unconfirmed' | 'refused' | 'elsewhere' | 'unproven' | 'unsent'
 
 /** What StopNotice shows. */
 export const stopState = Vue.observable({
@@ -605,6 +605,14 @@ export function tryStopAgain (target = stopShown()): Promise<StopOutcome> | null
 /** The printer of the press the notice shows. */
 export function stopShown (): StopTarget | undefined {
   return shown?.target
+}
+
+/** A press that could not be sent at all. It takes the notice from whatever it showed; a later send takes it back. */
+export function stopNotSent () {
+  shown = null
+  stopState.trying = false
+  stopState.why = 'unsent'
+  stopState.phase = 'failed'
 }
 
 /** Puts the notice away. It does not touch what is still under way, which speaks up again if the printer confirms it. */

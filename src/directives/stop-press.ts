@@ -1,4 +1,5 @@
 import type { DirectiveOptions } from 'vue'
+import { stopNotSent } from '@/services/control/emergency-stop'
 
 /**
  * A stop button acts on press (KAN-13583): the main mouse button sends as it goes down, which is also how a tap arrives
@@ -21,15 +22,39 @@ interface Held {
 
 const held = new WeakMap<Element, Held>()
 
+/** A target taken at pointer-down longer ago than this is asked for again. */
+const EARLY_MS = 1000
+/** A press is over after this long at the latest. */
+const PRESS_MS = 10_000
+
+/** A finger or a pen: not the pointer of a mouse press that may be held. */
+const another = (event: Event) => ['touch', 'pen'].includes((event as PointerEvent).pointerType)
+
+/** Nothing could be sent: said at once, in the stop notice. Saying it must not break anything else. */
+function unsent (error: unknown) {
+  console.error(error)
+  try {
+    stopNotSent()
+  } catch (failed) {
+    console.error(failed)
+  }
+}
+
 function attach (el: HTMLElement, aim: Aim): Held {
   /** From a press until just after the next release: its click is the one already sent. */
   let pressed = false
   /** The window was left while pressed, and no release has been seen since: a click now is not known to be that press's. */
   let loose = false
+  /** A finger or a pen went down here while the mouse was held: the next click is its own press. */
+  let second = false
+  /** The notice has said for this press that nothing was sent. */
+  let said = false
+  let limit: ReturnType<typeof setTimeout> | undefined
   /** The send of the printer the pointer went down on, until that press is over. */
   let aimed: Shot | undefined
   /** Taken as the pointer went down, for the mouse events that follow it (a tap's come only as the finger lifts). */
   let early: Shot | undefined
+  let earlyAt = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   const take = (event: Event): Shot | undefined => {
     try {
@@ -39,10 +64,35 @@ function attach (el: HTMLElement, aim: Aim): Held {
       return undefined
     }
   }
+  /** Sends by `shot`, else by a target taken now. False where nothing could be sent. */
+  const fire = (shot: Shot | undefined, event: Event): boolean => {
+    const failed = (error: unknown) => {
+      pressed = false
+      if (said) console.error(error)
+      else unsent(error)
+      said = true
+    }
+    try {
+      const send = shot ?? take(event)
+      if (!send) {
+        failed(new Error('No stop to send'))
+        return false
+      }
+      const sent = send() as PromiseLike<unknown> | undefined
+      if (typeof sent?.then === 'function') sent.then(undefined, failed)
+      return true
+    } catch (error) {
+      failed(error)
+      return false
+    }
+  }
   const stopListening = () => {
     window.removeEventListener('mouseup', release, true)
     window.removeEventListener('blur', away)
     window.removeEventListener('mouseout', left)
+    window.removeEventListener('mousemove', moved, true)
+    window.removeEventListener('pointerdown', again, true)
+    clearTimeout(limit)
   }
   const forget = () => {
     stopListening()
@@ -51,11 +101,12 @@ function attach (el: HTMLElement, aim: Aim): Held {
     loose = false
     aimed = undefined
   }
-  // The release is still listened for: the press's own click follows it.
-  const away = () => {
-    pressed = false
-    loose = true
-  }
+  // Left, but perhaps still held: the release is still listened for, and until it is seen a click is not this press's.
+  const away = () => { loose = true }
+  /** A move with no button held: it was released where this page did not see it. */
+  const moved = (event: MouseEvent) => { if (event.buttons === 0) forget() }
+  /** The mouse going down again, anywhere. A finger or a pen elsewhere leaves a held mouse press alone. */
+  const again = (event: Event) => { if (!another(event)) forget() }
   // The click comes right after the release, in the same turn: the mark goes just after it. Only the main button's
   // release ends the press, and with it the printer it was aimed at.
   const release = (event: MouseEvent) => {
@@ -71,49 +122,55 @@ function attach (el: HTMLElement, aim: Aim): Held {
     })
   }
   const left = (event: MouseEvent) => { if (!event.relatedTarget) away() }
-  /** A new pointer going down starts over, and fixes the printer. */
+  /** A pointer going down on the button fixes the printer for the mouse events that follow. */
   const point = (event: PointerEvent) => {
-    aimed = undefined
+    second = pressed && another(event)
     early = event.button === 0 ? take(event) : undefined
+    earlyAt = Date.now()
   }
-  const cancel = () => {
+  const cancel = (event: Event) => {
     early = undefined
-    forget()
+    second = false
+    if (!another(event)) forget()
   }
 
   const down = (event: MouseEvent) => {
     if (event.button !== 0 || !state.aim) return
-    aimed = early ?? take(event)
+    aimed = (Date.now() - earlyAt <= EARLY_MS ? early : undefined) ?? take(event)
     early = undefined
+    said = false
     // Nothing here may keep the stop from being sent; unmarked, the click only sends it once more.
     try {
       clearTimeout(timer)
+      clearTimeout(limit)
+      limit = setTimeout(forget, PRESS_MS)
       window.addEventListener('mouseup', release, true)
+      window.addEventListener('mousemove', moved, true)
+      window.addEventListener('pointerdown', again, true)
       window.addEventListener('blur', away)
       window.addEventListener('mouseout', left)
       pressed = true
       loose = false
+      second = false
     } catch {
       pressed = false
     }
     // Nothing sent: unmarked, so that the click tries again.
-    try {
-      const shot = aimed ?? take(event)
-      if (shot) shot()
-      else pressed = false
-    } catch (error) {
-      pressed = false
-      console.error(error)
-    }
+    fire(aimed, event)
   }
   const click = (event: MouseEvent) => {
     if (!state.aim) return
     const pointer = event.detail !== 0
+    if (pointer && second) {
+      second = false
+      fire(undefined, event)
+      return
+    }
     const shot = pointer && !loose ? aimed : undefined
-    const own = pressed && pointer
+    const own = pressed && pointer && !loose
     if (pointer) forget()
-    if (own) return
-    ;(shot ?? take(event))?.()
+    if (!own) fire(shot, event)
+    said = false
   }
 
   el.addEventListener('pointerdown', point)

@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import stopPress from '../stop-press'
+import { stopState } from '@/services/control/emergency-stop'
 
 // KAN-13583: a stop button acts on press.
 
@@ -110,18 +111,55 @@ describe('a stop button', () => {
 
   const goTo = (printer: string) => { (w.vm as unknown as { printer: string }).printer = printer }
 
-  // Every order in which the click of an Oak press is sent again, with the page or list now on Maple.
   it.each([
     ['the window lost focus', () => { window.dispatchEvent(new Event('blur')) }],
-    ['the pointer left the window', () => { mouse(window, 'mouseout') }],
-    ['the right button was released first', () => { mouse(document.body, 'mouseup', { button: 2 }); vi.runAllTimers() }]
-  ])('the late click goes to the printer pressed on: %s', (_why, between) => {
+    ['the pointer left the window and came back', () => { mouse(window, 'mouseout'); mouse(window, 'mousemove', { buttons: 1 }) }]
+  ])('held, %s, released on the stop: the first printer, once', (_why, between) => {
     mouse(button(w), 'mousedown')
     between()
     goTo('Maple')
-    mouse(document.body, 'mouseup')
+    mouse(button(w), 'mouseup')
+    mouse(button(w), 'click')
+    expect(send.mock.calls).toEqual([['Oak']])
+  })
+
+  it.each([2, 3])('button %s released with the left held: the late click goes to the printer pressed on', which => {
+    mouse(button(w), 'mousedown')
+    mouse(document.body, 'mouseup', { button: which })
+    vi.advanceTimersByTime(1)
+    goTo('Maple')
+    mouse(button(w), 'mouseup')
     mouse(button(w), 'click')
     expect(send.mock.calls).toEqual([['Oak'], ['Oak']])
+  })
+
+  it.each([
+    ['released outside the window', () => { mouse(window, 'mouseout'); mouse(document.body, 'mouseup'); vi.advanceTimersByTime(1) }],
+    ['released where the page did not see it, then the mouse moved', () => { mouse(document.body, 'mousemove', { buttons: 0 }) }],
+    ['the mouse went down again elsewhere', () => { mouse(document.body, 'pointerdown') }],
+    ['ten seconds went by', () => { vi.advanceTimersByTime(10_000) }]
+  ])('%s: a later click with no press of its own takes the current printer', (_why, over) => {
+    mouse(button(w), 'mousedown')
+    over()
+    goTo('Maple')
+    mouse(button(w), 'click')
+    expect(send.mock.calls).toEqual([['Oak'], ['Maple']])
+  })
+
+  it('a finger elsewhere, and its cancel, leave a held mouse press alone', () => {
+    const finger = (target: EventTarget, type: string) => {
+      const event = new MouseEvent(type, { bubbles: true })
+      Object.defineProperty(event, 'pointerType', { value: 'touch' })
+      target.dispatchEvent(event)
+    }
+    mouse(button(w), 'mousedown')
+    goTo('Maple')
+    finger(document.body, 'pointerdown')
+    finger(document.body, 'pointercancel')
+    finger(button(w), 'pointercancel')
+    mouse(button(w), 'mouseup')
+    mouse(button(w), 'click')
+    expect(send.mock.calls).toEqual([['Oak']])
   })
 
   it.each(['blur', 'mouseout'])('after a %s, a click with no press and no release before it takes the current printer', type => {
@@ -155,6 +193,7 @@ describe('a stop button', () => {
     send.mockImplementationOnce(() => { throw new Error('nothing left') })
     press(button(w))
     expect(send.mock.calls).toEqual([['Oak'], ['Oak']])
+    vi.restoreAllMocks()
   })
 
   it.each(['dragend', 'pointercancel'])('%s holds no click back', type => {
@@ -164,19 +203,58 @@ describe('a stop button', () => {
     expect(send).toHaveBeenCalledTimes(2)
   })
 
-  it.each([
-    ['throws', () => { throw new Error('not yet') }],
-    ['returns nothing', () => undefined]
-  ])('an aim that %s at the press and works at the click: sent once', (_how, first) => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    const aim = vi.fn<[], unknown>().mockImplementationOnce(first).mockImplementation(() => () => send('Oak'))
+  const bound = (aim: unknown) => {
     const el = document.body.appendChild(document.createElement('button'))
     stopPress.bind!(el, { value: aim } as never, {} as never, {} as never)
-    press(el)
-    expect(send.mock.calls).toEqual([['Oak']])
+    return el
+  }
+  const unbound = (el: HTMLElement) => {
     stopPress.unbind!(el, {} as never, {} as never, {} as never)
     el.remove()
+    stopState.phase = 'idle'
     vi.restoreAllMocks()
+  }
+
+  it.each([
+    ['throws', () => { throw new Error('no printer') }],
+    ['returns nothing', () => undefined]
+  ])('an aim that %s every time: nothing sent, and the notice says so', (_how, broken) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    stopState.phase = 'idle'
+    const el = bound(broken)
+    mouse(el, 'mousedown')
+    expect([stopState.phase, stopState.why]).toEqual(['failed', 'unsent'])
+    mouse(el, 'mouseup')
+    mouse(el, 'click')
+    expect(send).not.toHaveBeenCalled()
+    expect([stopState.phase, stopState.why]).toEqual(['failed', 'unsent'])
+    unbound(el)
+  })
+
+  it('a target taken at pointer-down more than 1 s earlier is taken again', () => {
+    button(w).dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    vi.advanceTimersByTime(1001)
+    goTo('Maple')
+    press(button(w))
+    expect(send.mock.calls).toEqual([['Maple']])
+  })
+
+  it('an aim that fails at the press and works at the click: sent once, and the notice is gone', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    stopState.phase = 'idle'
+    let broken = true
+    const el = bound(() => {
+      if (broken) throw new Error('not yet')
+      return () => { stopState.phase = 'sending'; send('Oak') }
+    })
+    mouse(el, 'mousedown')
+    expect([stopState.phase, stopState.why]).toEqual(['failed', 'unsent'])
+    broken = false
+    mouse(el, 'mouseup')
+    mouse(el, 'click')
+    expect(send.mock.calls).toEqual([['Oak']])
+    expect(stopState.phase).toBe('sending')
+    unbound(el)
   })
 
   it('two quick clicks are two presses', () => {
