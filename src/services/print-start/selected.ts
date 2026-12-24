@@ -1,7 +1,7 @@
 /** Starts on the printer Control is on, over its own connection, through the one check (guard.ts). */
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
-import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE } from './guard'
+import { guardedStart, PAUSED_MESSAGE, QUEUE_RUNNING_MESSAGE, RUNNING_MESSAGE } from './guard'
 import { typedIsResume } from './typed'
 
 export interface SelectedStartOptions {
@@ -12,10 +12,11 @@ export interface SelectedStartOptions {
 }
 
 /** Makes the start call if the printer allows it, else says why. True when the call was made. */
-async function startSelected (send: () => unknown, options: SelectedStartOptions): Promise<boolean> {
+async function startSelected (send: () => unknown, options: SelectedStartOptions, running?: string): Promise<boolean> {
   const key = options.printer()
   const outcome = await guardedStart({
     key,
+    running,
     still: () => options.printer() === key && (options.still?.() ?? true),
     start: send
   })
@@ -35,7 +36,7 @@ export function startPrintOnSelected (filename: string, options: SelectedStartOp
 }
 
 export function startQueueOnSelected (options: SelectedStartOptions): Promise<boolean> {
-  return startSelected(() => SocketActions.serverJobQueueStart(), options)
+  return startSelected(() => SocketActions.serverJobQueueStart(), options, QUEUE_RUNNING_MESSAGE)
 }
 
 /** For a path that refuses on what the screen shows, before anything is read: says why, in the same words. */

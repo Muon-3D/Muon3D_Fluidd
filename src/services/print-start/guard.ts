@@ -24,7 +24,8 @@ export const START_HOLD_MS = 150_000
 export const CHECK_FAILED_MESSAGE = "Couldn't check the printer. Nothing was started."
 export const PAUSED_MESSAGE = 'A print is paused. Resume or cancel it first.'
 export const RUNNING_MESSAGE = 'A print is running. Nothing was started.'
-export const INTERRUPTED_MESSAGE = 'Stopped, paused or cancelled while checking. Nothing was started.'
+export const INTERRUPTED_MESSAGE = 'Stopped, paused or cancelled. Nothing was started.'
+export const QUEUE_RUNNING_MESSAGE = "A print is running. You can resume the queue when it's finished."
 
 const STARTABLE = ['standby', 'complete', 'cancelled', 'error']
 
@@ -46,8 +47,13 @@ export interface StartOptions<T> {
   start: () => Promise<T> | T;
   /** Reads START_CHECK_QUERY from the same printer (the selected one, when left out). */
   read?: () => Promise<unknown>;
-  /** interruptMark() at the press, when work came between the press and this check. */
-  since?: number;
+  /**
+   * interruptMark() at the press, when work came between the press and this check.
+   * False for a printer the presses are not about: a send to another printer, while a stop is for the open one.
+   */
+  since?: number | false;
+  /** What a running print is told, where the start is not of a print. */
+  running?: string;
   /** Asked after the read: false when the printer or the page has moved on, so nothing is sent. */
   still?: () => boolean;
 }
@@ -125,8 +131,8 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
       held = { kind: 'held', why: 'unchecked', message: CHECK_FAILED_MESSAGE, filename: '', cause }
     }
     // Pressed since the start was asked for: whatever the answer says, it is older than the press.
-    if (interruptMark() !== mark) return { kind: 'held', why: 'interrupted', message: INTERRUPTED_MESSAGE, filename: '' }
-    if (held) return held
+    if (mark !== false && interruptMark() !== mark) return { kind: 'held', why: 'interrupted', message: INTERRUPTED_MESSAGE, filename: '' }
+    if (held) return held.why === 'printing' && options.running ? { ...held, message: options.running } : held
     if (options.still && !options.still()) {
       return { kind: 'held', why: 'changed', message: 'Nothing was started: the printer changed.', filename: '' }
     }

@@ -98,7 +98,7 @@ import type { Verb } from '@/services/panel-embed/protocol'
 import { PanelBridge } from '@/services/panel-embed/bridge'
 import Vue from 'vue'
 import { httpClientActions } from '@/api/httpClientActions'
-import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
+import { guardedStart, PAUSED_MESSAGE, QUEUE_RUNNING_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
 import { cloudState } from '@/services/muon-cloud/state'
 import { loadPanelBundle, PANEL_URL, type PanelBundle } from '@/services/panel-embed/bundle'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
@@ -318,7 +318,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
         if (method === 'printer.print.start' || method === 'server.job_queue.start') {
           const printer = () => this.$store.state.config.apiUrl ?? ''
           const key = printer()
-          const outcome = await guardedStart({ key, still: () => printer() === key && !this.rpcRefusal(method, params), start: send })
+          const outcome = await guardedStart({ key, running: method === 'server.job_queue.start' ? QUEUE_RUNNING_MESSAGE : undefined, still: () => printer() === key && !this.rpcRefusal(method, params), start: send })
           if (outcome.kind === 'pending') throw new Error('A start is already on its way.')
           if (outcome.kind === 'held') { this.say(outcome.message); throw new Error(outcome.message) }
           result = await outcome.done
