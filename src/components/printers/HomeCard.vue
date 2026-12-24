@@ -721,15 +721,17 @@ export default class HomeCard extends Vue {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 3px;
+    // 24px targets whose centres are as far apart as the storyboard's 22px circles, 3px apart (WCAG 2.5.8).
+    gap: 1px;
     width: fit-content;
     height: 22px;
     margin-left: auto;
   }
 
   .hcard__routes :deep(.route-ic) {
-    min-width: 22px;
-    min-height: 22px;
+    min-width: 24px;
+    min-height: 24px;
+    margin: -1px 0;
   }
 
   // 14 px inside the card, 14 px under the picture box's own 10 px, 16 px under the last row.
