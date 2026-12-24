@@ -118,19 +118,6 @@
       />
 
       <p
-        v-if="searching && !page.found.length"
-        role="status"
-        class="printers__looking"
-        data-tid="printers-looking"
-      >
-        <v-progress-circular
-          indeterminate
-          size="11"
-          width="2"
-        />
-        Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }} for printers…
-      </p>
-      <p
         v-if="blockedByPage"
         class="note"
         data-tid="blocked-by-page"
@@ -146,15 +133,6 @@
           Add by name
         </button>
       </p>
-
-      <div
-        v-if="lanAnswers.length"
-        class="printers__looking"
-        role="status"
-        data-tid="mdns-answers"
-      >
-        {{ lanAnswers.join(' · ') }}
-      </div>
 
       <!-- Printing now leads: a printer shows in one place, so groups say which of theirs print above. -->
       <printers-section
@@ -248,7 +226,30 @@
         @drop="onDrop"
       />
 
-      <!-- Under the printers: a hint never comes before one (Jack, 23 December). -->
+      <!-- Under the printers: a hint never comes before one (Jack, 23 December). Nor does a line that goes away by
+           itself: the printers would move under a finger, and a press would meet the one below (KAN-13648). -->
+      <p
+        v-if="searching && !page.found.length"
+        role="status"
+        class="printers__looking"
+        data-tid="printers-looking"
+      >
+        <v-progress-circular
+          indeterminate
+          size="11"
+          width="2"
+        />
+        Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }} for printers…
+      </p>
+      <div
+        v-if="lanAnswers.length"
+        class="printers__looking"
+        role="status"
+        data-tid="mdns-answers"
+      >
+        {{ lanAnswers.join(' · ') }}
+      </div>
+
       <nearby-empty-hint
         :secure="pageIsSecure()"
         :checked="nearbyChecked"
@@ -848,7 +849,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   /** Card order also determines which stills load eagerly. */
   get cardTiles () {
-    return [...this.shownGroups.flatMap(group => this.groupTiles[group.id]), ...this.foundCards, ...this.offlineShown]
+    return [...this.shownGroups.flatMap(group => this.groupTiles[group.id]), ...this.foundCards, ...this.offlineShown, ...this.page.late ?? []]
   }
 
   get cardModels () {

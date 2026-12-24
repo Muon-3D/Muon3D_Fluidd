@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
-import { holdPlaces, keepPlaces, Places, REST_MS, watchPresses } from '../places'
+import { addFound, holdPlaces, keepPlaces, Places, REST_MS, watchPresses } from '../places'
 import type { PrintersPage, PrinterTile } from '../model'
 
 // KAN-13615: a printer keeps its place while somebody presses, or has a menu open.
@@ -75,6 +75,32 @@ describe('the order of the page', () => {
     expect(order(vm.page)[0]).toEqual(['Birch'])
   })
 
+  it('a printer found while a menu is open is drawn after all the others, but never while a finger is down', async () => {
+    const more = page([tile('Aspen'), tile('Ash'), tile('Birch'), tile('Cedar')])
+    const late = () => vm.page.late?.map(t => t.name)
+    send('touchstart', { touches: [1] })
+    const release = holdPlaces()
+    await comes(more)
+    expect(late()).toBeUndefined()
+    send('touchend', { touches: [] })
+    vi.advanceTimersByTime(REST_MS + 10)
+    expect(late()).toEqual(['Aspen'])
+    // Another press: what is there stays, and the next one waits.
+    send('touchstart', { touches: [1] })
+    await comes(page([tile('Alder'), tile('Aspen', { detail: 'Ready, 24°' }), tile('Ash'), tile('Birch'), tile('Cedar')]))
+    expect(late()).toEqual(['Aspen'])
+    expect(vm.page.late![0].detail).toBe('Ready, 24°')
+    send('touchend', { touches: [] })
+    vi.advanceTimersByTime(REST_MS + 10)
+    expect(late()).toEqual(['Aspen', 'Alder'])
+    expect(order(vm.page)).toEqual([[], ['Ash', 'Birch', 'Cedar']])
+    // Closed: each goes to its own place.
+    release()
+    vi.advanceTimersByTime(REST_MS + 10)
+    expect(late()).toBeUndefined()
+    expect(order(vm.page)[1]).toEqual(['Alder', 'Aspen', 'Ash', 'Birch', 'Cedar'])
+  })
+
   it('a finger whose button went away with its press is up when its pointer is; one that scrolls is still down', async () => {
     const finger = { pointerId: 7, pointerType: 'touch' }
     send('pointerdown', finger)
@@ -122,6 +148,11 @@ describe('what a held place says', () => {
   it('goes on with the printer whose id is known by now, at the same address under the same name', () => {
     const was = tile('Oak', {}, { endpointId: null, host: '10.0.0.5' })
     expect(held(was, tile('Oak', { key: 'cloud:oak', detail: 'new' }, { endpointId: 'oak', host: '10.0.0.5' }))).toMatchObject({ key: 'found:Oak', detail: 'new' })
+  })
+
+  it('one found at the address of a printer that is there already is not drawn twice', () => {
+    const was = page([tile('10.0.0.5', {}, { endpointId: null, host: '10.0.0.5' })])
+    expect(addFound(was, page([tile('Oak', {}, { host: '10.0.0.5' })]))).toBe(was)
   })
 
   it('one that would be another kind of card waits with all it says', () => {

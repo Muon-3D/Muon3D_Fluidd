@@ -82,6 +82,8 @@ export interface PrintersPage {
   found: PrinterTile[];
   offline: PrinterTile[];
   other: PrinterTile[];
+  /** Found nearby while a menu was open: drawn after all others, until the page takes its new order (places.ts). */
+  late?: PrinterTile[];
   counts: { printers: number, printing: number, ready: number, needsYou: number, offline: number, found: number };
   /** Nothing saved, linked or found: the page welcomes. */
   welcome: boolean;

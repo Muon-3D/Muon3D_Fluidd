@@ -45,6 +45,9 @@ describe('the Printers page on its first load', () => {
       mocks: { $store: store, $vuetify: { breakpoint: { mobile: false } } }
     })
     expect(wrapper.get('[data-tid="mdns-answers"]').text()).toBe('printer1 answered in under 0.1 s · printer2 answered in 0.4 s')
+    // It goes away by itself: under the printers, where that moves none of them (KAN-13648).
+    const grid = wrapper.get('printer-tile-grid-stub').element
+    expect(grid.compareDocumentPosition(wrapper.get('[data-tid="mdns-answers"]').element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     wrapper.destroy()
   })
 

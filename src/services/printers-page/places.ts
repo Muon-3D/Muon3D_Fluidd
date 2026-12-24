@@ -6,8 +6,9 @@
  * menu open on it closed, with Emergency stop in it, and another printer could come under the finger.
  *
  * So the order stands still from the moment a finger or a button goes down until REST_MS after the last one is up, and for
- * as long as a menu with the stop is open. What is said of a printer goes on being read, in the place it has. Then the page
- * takes the order as it is by now, once.
+ * as long as a menu with the stop is open. What is said of a printer goes on being read, in the place it has. A printer
+ * found while a menu is open is drawn after all the others, where it moves none of them (KAN-13648). Then the page takes
+ * the order as it is by now, once.
  */
 import Vue from 'vue'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -33,8 +34,9 @@ function rest () {
   clearTimeout(resting)
   resting = setTimeout(() => {
     resting = undefined
-    if (held() || !waiting) return
-    waiting = false
+    if (pressed || !waiting) return
+    // With a menu still open the order stays as it is: only what was found meanwhile is added.
+    waiting = menus > 0
     waited.turn++
   }, REST_MS)
 }
@@ -136,8 +138,18 @@ export function keepPlaces (shown: PrintersPage, now: PrintersPage, byState = fa
     groups: shown.groups.map(g => ({ ...g, tiles: keep(g.tiles, now.groups.find(n => n.id === g.id)?.tiles ?? []) })),
     found: keep(shown.found, now.found),
     offline: keep(shown.offline, now.offline),
-    other: keep(shown.other, now.other)
+    other: keep(shown.other, now.other),
+    ...(shown.late ? { late: keep(shown.late, now.found) } : {})
   }
+}
+
+const hostOf = ({ entry }: PrinterTile) => entry.lan?.host ?? entry.host
+
+/** `shown` with the printers found since, at its end. One that may be a printer already there waits. */
+export function addFound (shown: PrintersPage, now: PrintersPage): PrintersPage {
+  const there = [...shown.printingNow, ...shown.groups.flatMap(g => g.tiles), ...shown.found, ...shown.offline, ...shown.other, ...shown.late ?? []]
+  const fresh = now.found.filter(tile => !there.some(t => samePrinter(t, tile) || (!!hostOf(t) && hostOf(t) === hostOf(tile))))
+  return fresh.length ? { ...shown, late: [...shown.late ?? [], ...fresh] } : shown
 }
 
 /** For one page: the order to draw. Called again whenever what it is made of changes, and when a held order may go. */
@@ -149,6 +161,8 @@ export class Places {
     const turn = waited.turn
     if (turn >= 0 && held() && this.shown) {
       waiting = true
+      // Never under a finger that is down, or was a moment ago.
+      if (!pressed && resting === undefined) this.shown = addFound(this.shown, now)
       return keepPlaces(this.shown, now, byState)
     }
     this.shown = now
