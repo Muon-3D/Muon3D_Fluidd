@@ -428,7 +428,7 @@ test.describe('Updating', () => {
     await page.route('**/server/aux/update/status', route => route.fulfill({ json: { state: 'idle', current_version: '0.9.3', update_available: true, target_version: '0.9.4' } }))
     const installs = watchInstalls(page)
     await open('/updating')
-    await expect(page.getByRole('status').filter({ hasText: 'Up to date' })).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: 'No update under way' })).toBeVisible()
     await expect(page.getByTestId('updating-leave')).toBeVisible()
     await expect(page.getByTestId('updating-warning')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /install|activate/i })).toHaveCount(0)

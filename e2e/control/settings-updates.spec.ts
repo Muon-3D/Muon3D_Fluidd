@@ -146,12 +146,14 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     install: { phase: 'idle' },
     session: null
   }
+  /** A look for an update that worked. */
+  const CHECKED = { state: 'succeeded', last_success: new Date().toISOString(), error: null }
   const PRINTING = { print_stats: { state: 'printing', filename: 'M1_bracket.gcode' }, idle_timeout: { state: 'Printing' }, virtual_sdcard: { is_active: true, progress: 0.44 } }
   const hero = (page: Page) => page.getByTestId('software-hero')
 
   test('with an update ready: what is ready, what you have, what is new, how long, and one Install', async ({ page, open }) => {
     await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
-    await printerChoices(page, { ...READY, channel: 'test' })
+    await printerChoices(page, { ...READY, channel: 'test', check: CHECKED })
     await open('/settings#versions')
     await expect(page.getByTestId('software-state')).toHaveText('Update ready')
     await expect(page.getByTestId('software-hero-title')).toHaveText('MuonOS 6 November 2026')
@@ -172,7 +174,7 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
 
   test('with no update: Up to date, the version it has, and no Install', async ({ page, open }) => {
     await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
-    await printerChoices(page, { ...READY, target_version: null, update_available: false, release_notes: null, check: { state: 'succeeded', last_success: new Date().toISOString(), error: null } })
+    await printerChoices(page, { ...READY, target_version: null, update_available: false, release_notes: null, check: CHECKED })
     await open('/settings#versions')
     await expect(page.getByTestId('software-state')).toHaveText('Up to date')
     await expect(page.getByTestId('software-hero-title')).toHaveText('MuonOS 30 October 2026')
@@ -193,6 +195,48 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     await expect(page).toHaveURL(/\/updating/)
     await expect(page.getByRole('status').filter({ hasText: 'Installing update' })).toContainText('Step 1 of 4')
   })
+
+  test('an update the printer turned down is never "Up to date": it says so, why, and offers to check again', async ({ page, open }) => {
+    await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+    // As printers in use today report it: a check that worked, with the refusal only in its error.
+    await printerChoices(page, { ...READY, target_version: null, update_available: false, release_notes: null, check: { ...CHECKED, error: { kind: 'fleet_refused', message: 'Fleet did not offer an update: unpromoted', retryable: false } } })
+    await open('/settings#versions')
+    await expect(page.getByTestId('software-state')).toHaveText("Couldn't check for updates")
+    await expect(page.getByTestId('software-check-problem')).toContainText("This version isn't available for this printer right now. Try again later.")
+    await expect(page.getByTestId('software-check-problem-again')).toHaveText('Check again')
+    await expect(page.getByTestId('software-check-problem-code')).toHaveText('For support: unpromoted')
+    await expect(page.getByTestId('software-settings')).not.toContainText(/up to date|fleet/i)
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(overflow).toBeLessThanOrEqual(1)
+  })
+
+  for (const allowed of [true, false]) {
+    test(`an update that only needs a restart: ${allowed ? 'Restart now asks the printer once' : 'no button for somebody the printer would refuse'}`, async ({ page, open }) => {
+      await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+      await printerChoices(page, { ...READY, check: CHECKED, restart_ready: true })
+      await page.route('**/server/aux/permissions', route => route.fulfill({
+        json: { version: 1, claimed: false, can_change: allowed, change_refusal: allowed ? null : 'paired_only', knobs: [{ id: 'update_install', value: 'anyone' }], switches: [] }
+      }))
+      const sent: string[] = []
+      await page.route(/\/server\/aux\/update\/(install|restart)$/, route => {
+        sent.push(new URL(route.request().url()).pathname)
+        return route.fulfill({ json: { result: { state: 'installing', install: { phase: 'installing' } } } })
+      })
+      await open('/settings#versions')
+      await expect(page.getByTestId('software-state')).toHaveText('Ready. Restart to finish')
+      const restart = page.getByTestId('software-restart')
+      if (!allowed) {
+        await expect(page.getByTestId('software-restart-elsewhere')).toHaveText('The printer restarts by itself when nobody has used it for 10 minutes. To restart now, use its screen.')
+        await expect(restart).toHaveCount(0)
+        await expect(page.getByTestId('software-install')).toHaveCount(0)
+        return
+      }
+      await expect(restart).toHaveText('Restart now')
+      await restart.click()
+      await page.getByRole('dialog').getByTestId('confirm-ok').last().click()
+      await expect.poll(() => sent).toEqual(['/server/aux/update/restart'])
+    })
+  }
 
   test('when the last one failed: the reason in plain words, and Install again', async ({ page, open }) => {
     await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
