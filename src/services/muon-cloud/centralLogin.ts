@@ -205,13 +205,17 @@ const FRAME_TIMEOUT_MS = 5000
  *   worth nothing without the verifier, which is kept in memory here and nowhere else.
  * - "Nobody is signed in", no answer in time, or an accounts that cannot be reached: the tab stays signed out, and
  *   signing in is the person's click. Control never leaves the page by itself, so it works while accounts does not.
+ * - Only an answer settles it for this tab. Without one the next load asks again, and so does this one, once, when the
+ *   page is seen again (`askAgainWhenSeen` in services/startup/session-start.ts).
  *
  * For whoever sets Control's headers: its own root must stay framable by itself (`X-Frame-Options: SAMEORIGIN` at most),
  * and a `frame-src` must name accounts and 'self'. Otherwise this check finds nobody and only the button signs in.
  */
 async function checkAccountsSession (): Promise<void> {
+  unanswered = false
   if (!shouldAskAccounts()) return
   session()?.setItem(SILENT_KEY, '1')
+  let answered = false
   const revision = ++signInRevision
   const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), FRAME_TIMEOUT_MS)
@@ -224,16 +228,31 @@ async function checkAccountsSession (): Promise<void> {
     const url = authorizeUrl(authServerUrl(), { redirectUri: callback, challenge: await challengeFor(verifier), state, silent: true })
     const answer = await answerInFrame(url, callback, controller.signal)
     if (!answer || !current()) return
+    // A code only settles it once it has been exchanged; everything else that came back does so now.
+    answered = !answer.searchParams.has('code')
     if (await redeemSilent(answer, { state, verifier, callback, base: cloudBaseUrl(), issuerOk: accountsIssuerOk, current, signal: controller.signal })) {
       // As after a return from accounts: the tab may ask again once this session has ended, but not within a minute.
       noteReturned()
       clearSilentAttempt()
     }
+    answered = true
   } catch {
     // offline, timeout or refused at the exchange: signed out for now, and the app is usable
   } finally {
     window.clearTimeout(timeout)
+    // The mark is this check's own only while nobody has signed in or out here since.
+    if (!answered && revision === signInRevision) {
+      session()?.removeItem(SILENT_KEY)
+      unanswered = true
+    }
   }
+}
+
+/** Whether accounts was asked in the background and gave no answer. */
+let unanswered = false
+
+export function accountsUnanswered (): boolean {
+  return unanswered
 }
 
 /**

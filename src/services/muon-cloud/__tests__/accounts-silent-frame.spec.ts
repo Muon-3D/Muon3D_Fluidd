@@ -6,7 +6,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { challengeFor } from '@/services/oauth/pkce'
-import { checkCentralSession, holdSilentSignIn, RESIGNIN_GAP_MS, startCentralSignIn } from '../centralLogin'
+import { askAgainWhenSeen } from '@/services/startup/session-start'
+import { accountsUnanswered, checkCentralSession, holdSilentSignIn, RESIGNIN_GAP_MS, startCentralSignIn } from '../centralLogin'
 import { storedRefreshToken, storedToken, storeRefreshToken, storeToken } from '../api'
 
 const CONTROL = 'https://control.muon3d.com'
@@ -161,14 +162,93 @@ describe('answers that are no answer', () => {
     expect(`${location.pathname}${location.search}${location.hash}`).toBe(ADDRESS)
   })
 
-  it('gives up after five seconds, takes the frame away and stays signed out', async () => {
+  /** A check that nobody answers, to its end. */
+  async function unansweredCheck () {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const check = checkCentralSession()
     await vi.waitFor(() => expect(frames()).toHaveLength(1))
     await vi.advanceTimersByTimeAsync(5000)
     await check
+    vi.useRealTimers()
+  }
+
+  it('gives up after five seconds, takes the frame away and stays signed out', async () => {
+    await unansweredCheck()
     expect(frames()).toHaveLength(0)
     expect(storedToken()).toBeNull()
+  })
+
+  it('without an answer the next load asks again; with one it is settled for this tab', async () => {
+    await unansweredCheck()
+    expect(accountsUnanswered()).toBe(true)
+    const check = checkCentralSession()
+    const { frame, ask } = await asked()
+    arrive(frame, back(ask, { error: 'login_required' }))
+    await check
+    expect(accountsUnanswered()).toBe(false)
+    await checkCentralSession()
+    expect(frames()).toHaveLength(0)
+  })
+
+  it('a code that could not be exchanged is no answer either', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    const check = checkCentralSession()
+    const { frame, ask } = await asked()
+    arrive(frame, back(ask, { code: 'c' }))
+    await check
+    expect(accountsUnanswered()).toBe(true)
+    expect(sessionStorage.getItem('muon.cloud.silent')).toBeNull()
+  })
+
+  it('leaves the mark of a sign-out alone, however late its own end comes', async () => {
+    const check = checkCentralSession()
+    const { frame } = await asked()
+    holdSilentSignIn()
+    arrive(frame, null)
+    await check
+    expect(sessionStorage.getItem('muon.cloud.silent')).toBe('1')
+    expect(accountsUnanswered()).toBe(false)
+  })
+
+  it('asks once more by itself when the page is seen again, and hands on the session it finds', async () => {
+    await unansweredCheck()
+    const adopt = vi.fn(async () => {})
+    askAgainWhenSeen(adopt)
+    expect(frames()).toHaveLength(0)
+    window.dispatchEvent(new Event('focus'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    const { frame, ask } = await asked()
+    expect(adopt).not.toHaveBeenCalled()
+    arrive(frame, back(ask, { code: 'code-2' }))
+    await vi.waitFor(() => expect(adopt).toHaveBeenCalledOnce())
+    expect(storedToken()).toBe('a')
+    window.dispatchEvent(new Event('focus'))
+    await new Promise(resolve => setTimeout(resolve, 30))
+    expect(frames()).toHaveLength(0)
+  })
+
+  it('does not ask again after an answer, and hands on nothing when there is still none', async () => {
+    const adopt = vi.fn(async () => {})
+    const check = checkCentralSession()
+    const first = await asked()
+    arrive(first.frame, back(first.ask, { error: 'login_required' }))
+    await check
+    askAgainWhenSeen(adopt)
+    window.dispatchEvent(new Event('focus'))
+    await new Promise(resolve => setTimeout(resolve, 30))
+    expect(frames()).toHaveLength(0)
+
+    sessionStorage.clear()
+    await unansweredCheck()
+    askAgainWhenSeen(adopt)
+    window.dispatchEvent(new Event('focus'))
+    const second = await asked()
+    arrive(second.frame, null)
+    await vi.waitFor(() => expect(frames()).toHaveLength(0))
+    window.dispatchEvent(new Event('focus'))
+    await new Promise(resolve => setTimeout(resolve, 30))
+    expect(frames()).toHaveLength(0)
+    expect(adopt).not.toHaveBeenCalled()
   })
 })
 

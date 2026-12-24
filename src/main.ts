@@ -28,10 +28,10 @@ import { InlineSvgPlugin } from 'vue-inline-svg'
 // Init.
 import { appInit } from './init'
 import { deferred } from './services/muon-cloud/deferred-open'
-import { initCloud, onPrinterUnlinked } from './services/muon-cloud/state'
+import { initCloud, onPrinterUnlinked, reconcileStoredSession } from './services/muon-cloud/state'
 import { setPageBusyCheck } from './services/muon-cloud/centralLogin'
 import { accountsSignInEnabled } from './services/muon-cloud/accounts'
-import { startSession } from './services/startup/session-start'
+import { askAgainWhenSeen, startSession } from './services/startup/session-start'
 import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance, forgetUnlinkedPrinter } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
 import { localSession } from './services/muon-cloud/local-session'
@@ -264,7 +264,9 @@ function startApp (sessionCheck: Promise<void>) {
       //
       // Wait for the first navigation: a lazy route is not the current route
       // until its chunk has loaded, and its meta decides here.
-      initCloud(sessionCheck).then((returnTo) => router.onReady(async () => {
+      const account = initCloud(sessionCheck)
+      account.then(() => askAgainWhenSeen(reconcileStoredSession)).catch(() => {})
+      account.then((returnTo) => router.onReady(async () => {
         // Back from the console's /authorize: go on where the sign-in started,
         // before anything below reads the current route.
         if (returnTo && returnTo !== '/') await router.replace(returnTo).catch(() => {})
