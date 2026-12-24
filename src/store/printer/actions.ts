@@ -15,7 +15,7 @@ import { savedMaterialColour } from '@/services/control/model'
 import { httpClientActions } from '@/api/httpClientActions'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
-import { subscribeLean, fetchHeavyFields, bluetoothSettings } from '@/services/muon-ble/lean-subscribe'
+import { subscribeLean, fetchHeavyFields, bluetoothSettings, COMMANDS_QUERY } from '@/services/muon-ble/lean-subscribe'
 import { takeFirstState } from '@/services/muon-ble/first-state'
 
 /**
@@ -220,6 +220,9 @@ export const actions: ActionTree<PrinterState, RootState> = {
     heavyFieldsFor = null
     await dispatch('charts/initTempStore', {}, { root: true })
     const stillHere = () => subscription === lean.subscription && cloudState.activePrinterId === lean.printerId
+    const commands = await fetchHeavyFields({ query: queryStatus }, undefined, undefined, COMMANDS_QUERY)
+    if (commands && stillHere()) await dispatch('onNotifyStatusUpdate', commands)
+    if (!stillHere()) return
     const heavy = await fetchHeavyFields({ query: queryStatus })
     if (heavy && stillHere()) {
       await dispatch('onNotifyStatusUpdate', heavy)

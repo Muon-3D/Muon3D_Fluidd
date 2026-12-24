@@ -43,7 +43,8 @@ const OBJECTS = ['webhooks', 'configfile', 'gcode', 'toolhead', 'system_stats', 
 
 function answer (path: string) {
   if (path.startsWith('/printer/objects/query?toolhead')) return { result: { status: { toolhead: { position: [], print_time: 1, homed_axes: '' } } } }
-  if (path.startsWith('/printer/objects/query?configfile')) return { result: { status: { configfile: { settings: { printer: { kinematics: 'corexy' } }, config: {} }, gcode: { commands: {} } } } }
+  if (path.startsWith('/printer/objects/query?configfile')) return { result: { status: { configfile: { settings: { printer: { kinematics: 'corexy' } }, config: {} } } } }
+  if (path.startsWith('/printer/objects/query?gcode')) return { result: { status: { gcode: { commands: { SET_PRINT_MODE: {} } } } } }
   if (path === '/printer/gcode/help') return { result: { G28: 'Home' } }
   if (path.startsWith('/server/temperature_store')) return { result: { heater_bed: { temperatures: [] } } }
   throw new Error(`unexpected ${path}`)
