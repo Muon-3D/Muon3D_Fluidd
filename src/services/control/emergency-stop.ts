@@ -58,6 +58,8 @@ export interface StopReport {
   unanswered?: () => void;
   /** It answered that it stopped, at an address that did not say who it is: never counted as stopped. */
   unsure?: (address: string) => void;
+  /** Whether the stop is already confirmed: a way still connecting asks right before it sends. */
+  needless?: () => boolean;
 }
 
 /** One way to the printer besides the open socket. */
@@ -563,6 +565,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         tries.push(attempt)
         const sending = way.send(abort.signal, {
           sent: () => noteSent(attempt),
+          needless: () => done,
           refused: () => noteRefused(attempt),
           unanswered: () => { attempt.unanswered = true; reword() },
           unsure: at => {

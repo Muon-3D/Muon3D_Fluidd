@@ -145,7 +145,7 @@ describe('Muon3D and Bluetooth', () => {
     await expect(all(managed())).resolves.toEqual(['stopped', 'stopped', 'lost'])
     expect(m.held).toHaveBeenCalledWith('hazel')
     expect(fetch).toHaveBeenCalledWith(STOP, expect.objectContaining({ method: 'POST' }), undefined, undefined)
-    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'cloud', STOP, expect.anything(), undefined)
+    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'cloud', STOP, expect.anything(), undefined, undefined)
     // The placeholder address is never dialled.
     expect(m.post).not.toHaveBeenCalled()
     expect(m.lanFetch).not.toHaveBeenCalled()
@@ -156,7 +156,7 @@ describe('Muon3D and Bluetooth', () => {
     m.postOnce.mockImplementation(async () => ok())
     await all(target())
     expect(m.postOnce).toHaveBeenCalledOnce()
-    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'bluetooth', STOP, expect.anything(), undefined)
+    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'bluetooth', STOP, expect.anything(), undefined, undefined)
   })
 
   it('sends nothing when the connection only comes up after the press was given up on', async () => {

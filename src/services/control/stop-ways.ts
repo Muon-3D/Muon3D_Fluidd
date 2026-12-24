@@ -91,7 +91,7 @@ function atItsAddress (target: StopTarget): Send {
 function overHeld (id: string): Send {
   return async (signal, report) => {
     const transport = await heldConnection(id)
-    if (!transport || signal.aborted) return 'lost'
+    if (!transport || signal.aborted || report?.needless?.()) return 'lost'
     return readResponse(await transport.fetch(STOP_PATH, { method: 'POST', signal }, undefined, report?.sent))
   }
 }
@@ -100,7 +100,7 @@ function overHeld (id: string): Send {
 function overMuon3d (id: string): Send {
   return async (signal, report) => {
     const grant = await accessForStop(id, signal)
-    return readResponse(await postOnce(grant.relay_url, id, 'cloud', STOP_PATH, signal, report?.sent))
+    return readResponse(await postOnce(grant.relay_url, id, 'cloud', STOP_PATH, signal, report?.sent, report?.needless))
   }
 }
 
@@ -150,7 +150,7 @@ function overNewLan (id: string): Send {
       noteSeen(id, plainUrl(addr))
       const hangUp = () => session.close()
       try {
-        if (signal.aborted || done) return 'lost'
+        if (signal.aborted || done || report?.needless?.()) return 'lost'
         signal.addEventListener('abort', hangUp, { once: true })
         report?.sent()
         out += 1
@@ -228,7 +228,7 @@ function offersLan (id: string): boolean {
 function overBackgroundBluetooth (id: string): Send {
   return async (signal, report) => {
     if (!backgroundBluetoothFor(id) || !cloudState.config) return 'lost'
-    return readResponse(await postOnce(cloudState.config.relay_url, id, 'bluetooth', STOP_PATH, signal, report?.sent))
+    return readResponse(await postOnce(cloudState.config.relay_url, id, 'bluetooth', STOP_PATH, signal, report?.sent, report?.needless))
   }
 }
 
@@ -249,7 +249,7 @@ function atOtherAddress (id: string, apiUrl: string, own = false): Send {
     // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
     // time (WHO_MS), and never counted as stopped.
     const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && seenThere(id, apiUrl)
-    if ((who.verdict !== 'match' && !cannot && !blind) || signal.aborted) return 'lost'
+    if ((who.verdict !== 'match' && !cannot && !blind) || signal.aborted || report?.needless?.()) return 'lost'
     report?.sent()
     const answer = await bare(apiUrl, signal, signIn)
     if (!blind || answer !== 'stopped') return answer

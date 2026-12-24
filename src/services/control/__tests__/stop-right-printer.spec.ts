@@ -19,6 +19,8 @@ const w = vi.hoisted(() => ({
   stops: [] as string[],
   /** The ways that take a stop and never answer: 'socket', 'http', 'held', 'muon3d'. */
   frozen: new Set<string>(),
+  /** How long a way takes to connect before it can send: 'held', 'muon3d'. */
+  dial: {} as Record<string, number>,
   /** Whose connection the socket is. */
   socketOf: null as string | null,
   held: new Set<string>(),
@@ -72,7 +74,7 @@ vi.mock('@/api/httpClientActions', () => ({
 }))
 vi.mock('@/services/muon-cloud/state', () => ({
   cloudState: { activePrinterId: null, printers: [], config: { relay_url: 'https://relay.test' } },
-  heldConnection: (id: string) => w.held.has(id) ? Promise.resolve({ fetch: async (_p: string, i: RequestInit) => { await reach('held', id, i.signal!); return ok() } }) : null,
+  heldConnection: (id: string) => w.held.has(id) ? new Promise(resolve => setTimeout(resolve, w.dial.held ?? 0)).then(() => ({ fetch: async (_p: string, i: RequestInit) => { await reach('held', id, i.signal!); return ok() } })) : null,
   accessForStop: async () => ({ relay_url: 'https://relay.test' })
 }))
 vi.mock('@/services/muon-cloud/discovery', () => ({
@@ -92,7 +94,12 @@ vi.mock('@/services/muon-cloud/identity-check', () => ({
   }
 }))
 vi.mock('@/services/muon-cloud/iroh', () => ({
-  postOnce: async (_relay: string, id: string, _route: string, _path: string, signal: AbortSignal) => { await reach('muon3d', id, signal); return ok() }
+  postOnce: async (_relay: string, id: string, _route: string, _path: string, signal: AbortSignal, _sending?: () => void, needless?: () => boolean) => {
+    if (w.dial.muon3d) await new Promise(resolve => setTimeout(resolve, w.dial.muon3d))
+    if (needless?.()) throw new Error('already confirmed')
+    await reach('muon3d', id, signal)
+    return ok()
+  }
 }))
 vi.mock('@/services/muon-cloud/known-addresses', () => ({ knownAddresses: () => [] }))
 vi.mock('@/services/muon-ble/link', () => ({ backgroundBluetoothFor: () => false, wantsBluetoothFor: () => false }))
@@ -130,6 +137,7 @@ beforeEach(() => {
   Object.assign(w.config, { apiUrl: '', instances: [] })
   w.frozen.clear()
   w.held.clear()
+  w.dial = {}
   cloudState.activePrinterId = null
   cloudState.printers = []
   localSession.instance = null
@@ -381,6 +389,29 @@ describe('another printer now has the open address', () => {
 })
 
 describe('nothing is sent once the printer has confirmed', () => {
+  it.each(['held', 'muon3d'])('a way still connecting (%s) sends nothing once another has confirmed', async slow => {
+    account('hazel')
+    onMuon3d('hazel')
+    w.frozen = new Set(['socket'])
+    w.dial[slow] = 300
+    press()
+    await run(2000)
+    expect(stopState.phase).toBe('stopped')
+    // The socket, and the one way that was quick.
+    expect(w.stops).toHaveLength(2)
+  })
+
+  it.each(['held', 'muon3d'])('a way still connecting (%s) sends while nothing has confirmed', async slow => {
+    account('hazel')
+    onMuon3d('hazel')
+    w.frozen = new Set(['socket', slow === 'held' ? 'muon3d' : 'held'])
+    w.dial[slow] = 300
+    press()
+    await run(2000)
+    expect(w.stops).toHaveLength(3)
+    expect(stopState.phase).toBe('stopped')
+  })
+
   it('drops the stop still queued on every way that has gone quiet, the socket too', async () => {
     account('hazel')
     onMuon3d('hazel')

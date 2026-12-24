@@ -62,6 +62,14 @@ describe('postOnce', () => {
   })
 })
 
+describe('postOnce, asked right before it sends', () => {
+  it.each([[true, 0], [false, 1]])('already confirmed: %s', async (confirmed, sends) => {
+    await postOnce(RELAY, 'hazel', 'cloud', STOP, new AbortController().signal, undefined, () => confirmed).catch(() => {})
+    expect(binding.fetch).toHaveBeenCalledTimes(sends)
+    expect(binding.close).toHaveBeenCalled()
+  })
+})
+
 describe('postOnce, saying that the request is leaving', () => {
   it('after the dial, as it is sent; never when the dial fails', async () => {
     const sending = vi.fn()
