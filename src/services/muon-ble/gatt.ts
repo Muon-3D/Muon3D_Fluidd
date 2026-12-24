@@ -15,7 +15,7 @@
 import type { ConnectTiming } from './timing'
 import { bluetoothProgress } from './progress'
 import { bluetoothStep, bluetoothTimed, errorWords } from './trace'
-import type { BleDevice, GattServer } from './webBluetooth'
+import type { BleDevice, GattServer } from './web-bluetooth-types'
 
 /** How long a new connection's answers may take, by try: it is 1.2 s where all is well, and a slow computer gets longer. */
 export const GATT_QUIET_MS = [4_000, 5_000, 6_000, 8_000]
