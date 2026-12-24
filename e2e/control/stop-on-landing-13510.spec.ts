@@ -144,3 +144,51 @@ test('the account menu opened with a second finger, and its entry, one press', a
   const stops = await printerAt(page, '/settings/appearance')
   await throughMenu(page, stops, page.locator('.app-header [data-stop-menu]'), page.locator('[data-tid="estop"]:visible'))
 })
+
+test.describe('a card\'s menu that lies over another printer\'s card', () => {
+  test.use({ signedIn: true })
+
+  const printer = (id: string, name: string) => ({ id, name, online: true, model: 'M1', state: 'idle', role: 'owner' })
+
+  // The menu is gone as the finger lands: the browser's own click after the lift would press what lay under it.
+  test('one finger on its stop: one press, and nothing under the menu is pressed or opened', async ({ page, account }) => {
+    account.printers = [printer('aaaa1111', 'Alder M1'), printer('bbbb2222', 'Birch M1'), printer('cccc3333', 'Cedar M1')] as never
+    const stops = await printerAt(page, '/?view=cards')
+    for (const name of ['Alder M1', 'Birch M1', 'Cedar M1']) await expect(page.getByRole('button', { name: `More actions for ${name}` })).toBeAttached()
+
+    const dots = page.locator('.hcard__more')
+    let finger: Finger | null = null
+    for (let i = 0; i < await dots.count() && !finger; i++) {
+      await dots.nth(i).scrollIntoViewIfNeeded()
+      await dots.nth(i).click()
+      await expect(entry(page)).toBeVisible()
+      await page.waitForTimeout(400)
+      const spot = await at(1, entry(page))
+      const overAnother = await dots.nth(i).evaluate((own, { x, y }) => {
+        const under = document.elementsFromPoint(x, y).find(el => !el.closest('.menuable__content__active'))?.closest('.hcard')
+        return !!under && !under.contains(own)
+      }, spot)
+      if (overAnother) finger = spot
+      else await page.keyboard.press('Escape')
+    }
+    expect(finger, 'a menu whose stop lies over another printer\'s card').not.toBeNull()
+
+    await page.evaluate(() => {
+      const clicks: boolean[] = (window as any).__clicks = []
+      document.addEventListener('click', event => { clicks.push(event.isTrusted) }, true)
+    })
+    const url = page.url()
+    const touch = await fingers(page)
+    await touch(finger!)
+    await expect(entry(page), 'the menu closes as the finger lands').toHaveCount(0)
+    await page.waitForTimeout(100)
+    await touch()
+    await page.waitForTimeout(1000)
+    // One press, made by Control as the finger landed; no click of the browser's own anywhere.
+    expect(await page.evaluate(() => (window as any).__clicks)).toEqual([false])
+    await expect(page.getByTestId('stop-notice')).toHaveCount(1)
+    expect(stops()).toBeLessThanOrEqual(1)
+    expect(page.url()).toBe(url)
+    await expect(page.locator('.v-dialog--active, .menuable__content__active:visible')).toHaveCount(0)
+  })
+})
