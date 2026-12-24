@@ -2,6 +2,7 @@
   <div
     v-if="problem || ask"
     class="route-problem"
+    role="alert"
     data-tid="route-problem"
   >
     <printer-access-request
@@ -99,6 +100,7 @@ export default class PrinterRouteProblem extends Vue {
   .route-problem {
     margin: 8px 0;
     font-size: 14px;
+    scroll-margin: 96px;
   }
 
   .route-problem__line {

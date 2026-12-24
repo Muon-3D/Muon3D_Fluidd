@@ -232,6 +232,8 @@ const choiceKeyOf = (e: DirectoryEntry): string => plainKey(idOf(e), plainWaysOf
 /** What a failed route says of its own. `asks`: it is the question itself, the one place for "Connect anyway". */
 interface RouteWords { detail?: string, page: string | null, asks?: boolean }
 
+const BLUETOOTH_FAILED = "Couldn't connect over Bluetooth."
+
 /** Printers whose "opened through Muon3D" notice has been shown on this page load. */
 const toldRelay = new Set<string>()
 
@@ -404,7 +406,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   }
 
   get activationError () {
-    return this.routeProblem?.access ? null : activationState.error
+    // Said once: with its buttons, where it has some.
+    return this.routeProblem?.access || this.routeProblem?.line === activationState.error ? null : activationState.error
   }
 
   /** The printer that refused this browser over Bluetooth: Control can pair with it (KAN-1253). */
@@ -834,7 +837,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     chooseRouteMode(id, hold ? 'ble' : 'auto')
     // The account may not hold it (nobody signed in): it still needs a name for its page.
     if (!cloudState.printers.some(p => p.id === id)) rememberBluetoothOnly(id, heard.display || heard.localName || id.slice(0, 8))
-    await this.run(key, async () => {
+    const opened = await this.run(key, async () => {
       useBluetoothFor(id, heard.device)
       await releaseBluetoothLink(id)
       reconnectBluetooth(id)
@@ -842,7 +845,12 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       await activateCloudPrinter(id)
       return true
     }, true, 'ble', id)
-    if (activationState.pairing === id) await startPairing(id)
+    if (activationState.pairing === id) return await startPairing(id)
+    // Never back at the list without a word (KAN-13413).
+    if (opened === false && this.refusedKey !== key) {
+      this.routeProblemEntry = null
+      this.routeProblem = { line: activationState.error ?? BLUETOOTH_FAILED, choices: [{ id: 'bluetooth-list', label: 'Try again' }] }
+    }
   }
 
   /** From the click to the end, the row says it is connecting, whichever route is tried (KAN-6743). */
@@ -971,7 +979,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const bluetooth = why === 'elsewhere' ? !!e.nearby : !!(e.nearby || idOf(e))
     const webBluetooth = !onNetwork || bluetoothSupport().supported
     if (picked === 'bluetooth' && idOf(e)) {
-      choices.push({ id: 'search-bluetooth', label: 'Search for Bluetooth printers' })
+      choices.push({ id: 'search-bluetooth', label: 'Try again' })
     }
     if (picked !== 'bluetooth' && bluetooth && webBluetooth) {
       choices.push({ id: 'bluetooth', label: onNetwork ? 'Connect over Bluetooth' : 'Over Bluetooth' })
@@ -1001,6 +1009,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (url) window.open(url, '_blank', 'noopener,noreferrer')
       return
     }
+    // The browser's own list of printers, straight from this press.
+    if (id === 'bluetooth-list') return this.onConnectOverBluetooth()
     if (!e) return
     if (id === 'plain') {
       allowPlain(choiceKeyOf(e))
@@ -1035,7 +1045,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // A picked route is held: no other is tried, and the person is told and offered the rest.
       if (opened === false && route && !auto && this.refusedKey !== e.key) {
         this.failRoute(e, route === 'relay' ? 'cloud' : 'bluetooth',
-          route === 'relay' ? "Couldn't connect over the cloud." : "Couldn't connect over Bluetooth.")
+          route === 'relay' ? "Couldn't connect over the cloud." : activationState.error ?? BLUETOOTH_FAILED)
       }
       return opened
     })

@@ -375,6 +375,8 @@
     <p
       v-if="activationError"
       class="note note--error"
+      role="alert"
+      data-tid="activation-error"
     >
       {{ activationError }}
       <template v-if="activationFallback">
@@ -1195,6 +1197,16 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   onRouteNotice (notice: string | null) {
     if (notice !== LNA_PREPROMPT) return
     this.$nextTick(() => (this.$refs.routeNotice as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' }))
+  }
+
+  /** What stopped a printer from opening. It stands at the foot of the page, and the press was anywhere on it. */
+  get stoppedBy (): string | null {
+    return this.nearby.error ?? this.routeProblem?.line ?? this.activationError
+  }
+
+  @Watch('stoppedBy')
+  onStoppedBy (why: string | null) {
+    if (why) this.$nextTick(() => this.$el.querySelector?.('[data-tid="nearby-error"], [data-tid="route-problem"], [data-tid="activation-error"]')?.scrollIntoView?.({ block: 'nearest' }))
   }
 
   @Watch('instanceDialogOpen')
