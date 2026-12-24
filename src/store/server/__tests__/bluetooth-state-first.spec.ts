@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const carrying = vi.hoisted(() => ({ value: true }))
-vi.mock('@/services/muon-ble/link', () => ({ bluetoothCarrying: () => carrying.value }))
+vi.mock('@/services/muon-ble/link', () => ({ bluetoothCarrying: () => carrying.value, overTheRadio: () => carrying.value }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { activePrinterId: 'printer-a' } }))
 const socket = vi.hoisted(() => new Proxy({} as Record<string, () => void>, {
   get: (all, name: string) => (all[name] ??= () => { sent.push(name) })
@@ -14,6 +14,8 @@ const sent = vi.hoisted(() => [] as string[])
 vi.mock('@/api/socketActions', () => ({ SocketActions: socket }))
 
 const { actions } = await import('../actions')
+/** The answer to the first small question. */
+const first = { answer: Promise.resolve() as Promise<void> }
 
 const PAYLOAD = { klippy_state: 'ready', registered_directories: ['config'], components: ['muon_protection', 'history', 'update_manager', 'webcam'] }
 const inits = { protection: 'protection/init', history: 'history/init', updates: 'version/init', webcams: 'webcams/init' }
@@ -25,12 +27,14 @@ function server () {
     const own = (actions as Record<string, unknown>)[name]
     if (own) return (own as (c: unknown, p?: unknown) => unknown)(context, payload)
     sent.push(name)
+    if (name === 'printer/onFirstState') return first.answer
   })
   return (name: string, payload?: unknown) => context.dispatch(name, payload)
 }
 
 beforeEach(() => {
   carrying.value = true
+  first.answer = Promise.resolve()
   sent.splice(0)
   vi.useFakeTimers()
   return () => { vi.useRealTimers() }
@@ -47,6 +51,28 @@ describe('what the page asks as it opens a printer over Bluetooth', () => {
     const all = sent.length
     await dispatch('onStateShown')
     expect(sent).toHaveLength(all)
+  })
+
+  // On Jack's laptop the small question stood behind 382 kB for 7 s (24 Dec 2026).
+  it('nothing large goes out before the small question has its answer, or 1.5 s have gone', async () => {
+    first.answer = new Promise(() => {})
+    const asked = server()('onServerInfo', PAYLOAD)
+    await vi.advanceTimersByTimeAsync(1_400)
+    expect(sent).toEqual(['printer/onFirstState'])
+    await vi.advanceTimersByTimeAsync(200)
+    await asked
+    expect(sent).toContain('printerObjectsList')
+  })
+
+  it('a connection that ended meanwhile asks nothing on the next one', async () => {
+    let answer: () => void = () => {}
+    first.answer = new Promise(resolve => { answer = resolve })
+    const dispatch = server()
+    const asked = dispatch('onServerInfo', PAYLOAD)
+    await dispatch('reset')
+    answer()
+    await asked
+    expect(sent).toEqual(['printer/onFirstState'])
   })
 
   it('a state that never comes holds the rest up for 15 s, not for ever', async () => {

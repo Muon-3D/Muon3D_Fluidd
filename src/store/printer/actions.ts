@@ -14,7 +14,7 @@ import { clearPendingLoadedColour, pendingLoadedColour } from '@/services/contro
 import { savedMaterialColour } from '@/services/control/model'
 import { httpClientActions } from '@/api/httpClientActions'
 import { cloudState } from '@/services/muon-cloud/state'
-import { bluetoothCarrying } from '@/services/muon-ble/link'
+import { bluetoothCarrying, overTheRadio } from '@/services/muon-ble/link'
 import { subscribeLean, fetchHeavyFields, bluetoothSettings, COMMANDS_QUERY } from '@/services/muon-ble/lean-subscribe'
 import { takeFirstState } from '@/services/muon-ble/first-state'
 
@@ -151,7 +151,7 @@ export const actions: ActionTree<PrinterState, RootState> = {
     // Moonraker's ping past its timeout, and the socket would close before it was through (KAN-9668).
     const current = ++subscription
     const printerId = cloudState.activePrinterId
-    if (printerId && bluetoothCarrying(printerId)) {
+    if (printerId && overTheRadio(printerId)) {
       heavyFieldsFor = { printerId, subscription: current }
       bluetoothSettings.pending = true
       await subscribeLean(Object.keys(intendedSubscriptions), {
@@ -201,7 +201,7 @@ export const actions: ActionTree<PrinterState, RootState> = {
     if (!lean) {
       // Never the large answers on a Bluetooth socket, even for an answer this page can't place.
       const printerId = cloudState.activePrinterId
-      if (printerId && bluetoothCarrying(printerId)) {
+      if (printerId && overTheRadio(printerId)) {
         await dispatch('charts/initTempStore', {}, { root: true })
         return
       }

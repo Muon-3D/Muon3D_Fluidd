@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RootState } from '@/store/types'
 
 const carrying = vi.hoisted(() => ({ value: false }))
-vi.mock('@/services/muon-ble/link', () => ({ bluetoothCarrying: () => carrying.value }))
+vi.mock('@/services/muon-ble/link', () => ({ bluetoothCarrying: () => carrying.value, overTheRadio: () => carrying.value }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { activePrinterId: 'printer-a' } }))
 const get = vi.hoisted(() => vi.fn())
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { get } }))

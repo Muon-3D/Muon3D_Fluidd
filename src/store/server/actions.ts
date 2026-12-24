@@ -11,7 +11,7 @@ import { EventBus } from '@/eventBus'
 import i18n from '@/plugins/i18n'
 import { gte, valid } from 'semver'
 import { cloudState } from '@/services/muon-cloud/state'
-import { bluetoothCarrying } from '@/services/muon-ble/link'
+import { overTheRadio } from '@/services/muon-ble/link'
 
 let retryTimeout: number
 
@@ -21,6 +21,11 @@ let afterState: { run: () => void, timer: number } | null = null
 const STATE_WAIT_MS = 15_000
 /** What this person may do here is asked at once: the page's controls wait for it. */
 const FIRST_COMPONENTS = ['authorization', 'muon_protection']
+
+/** The large questions wait this long for the first state's answer. */
+const FIRST_STATE_WAIT_MS = 1_500
+/** Counts the connections and their answers: what waited on an earlier one asks nothing on a later one. */
+let connection = 0
 
 function dropWaiting () {
   if (afterState) clearTimeout(afterState.timer)
@@ -32,6 +37,7 @@ export const actions: ActionTree<ServerState, RootState> = {
    * Reset our store
    */
   async reset ({ commit }) {
+    connection++
     dropWaiting()
     commit('setReset')
   },
@@ -123,13 +129,20 @@ export const actions: ActionTree<ServerState, RootState> = {
     // This payload should return a list of enabled components
     // and root directories that are available.
     const printerId = cloudState.activePrinterId
-    if (payload.klippy_state === 'ready' && printerId && bluetoothCarrying(printerId)) {
+    if (payload.klippy_state === 'ready' && printerId && overTheRadio(printerId)) {
       // Bluetooth carries a few kilobytes a second: the state first (KAN-13765).
       if (state.info?.klippy_state === 'startup') toolheadGrace(true)
       const first = state.klippy_retries === 0
       commit('setServerInfo', payload)
       commit('setKlippyRetries', 0)
-      dispatch('printer/onFirstState', undefined, { root: true })
+      const mine = ++connection
+      // Its answer first, and only then the large questions: the radio sends one after another, and whatever is behind them
+      // waits for all of them.
+      await Promise.race([
+        Promise.resolve(dispatch('printer/onFirstState', undefined, { root: true })).catch(() => {}),
+        new Promise(resolve => setTimeout(resolve, FIRST_STATE_WAIT_MS))
+      ])
+      if (mine !== connection) return
       const only = (which: (name: string) => boolean) => ({ ...payload, components: (payload.components ?? []).filter(which) })
       dispatch('initComponents', only(name => FIRST_COMPONENTS.includes(name)))
       SocketActions.printerObjectsList()
