@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
+import HeaderStop from '../HeaderStop.vue'
+import StopMenu from '../StopMenu.vue'
+import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
 import AppBar from '../AppBar.vue'
+import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
 import barSource from '../AppBar.vue?raw'
 import selectorSource from '../SuiteSelector.vue?raw'
 
@@ -9,6 +13,8 @@ vi.mock('@/services/flags', () => ({
   helpEnabled: () => false,
   searchLabel: (config?: { hosted?: boolean }) => config?.hosted === true ? 'Search printers, files and actions' : 'Search or run a command'
 }))
+// The app's router is not installed here: installed, it takes $route from the mocks below and leaves the bar none.
+vi.mock('@/router', () => ({ default: { currentRoute: { params: {} } } }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, activePrinterId: null, printers: [] } }))
 vi.mock('@/services/printer-pages', () => ({
@@ -17,7 +23,7 @@ vi.mock('@/services/printer-pages', () => ({
   knownPrinters: () => []
 }))
 
-function bar (computed: Record<string, unknown> = {}, hosted = false) {
+function bar (computed: Record<string, unknown> = {}, hosted = false, route?: object) {
   return shallowMount(AppBar, {
     computed: {
       phone: () => false,
@@ -42,7 +48,7 @@ function bar (computed: Record<string, unknown> = {}, hosted = false) {
     },
     mocks: {
       $store: { state: { config: { uiSettings: { general: {} } } }, getters: { 'config/getHostConfig': { hosted } } },
-      $route: { name: 'Overview', path: '/hazel-1234', params: { printer: 'hazel-1234' } },
+      $route: route ?? { name: 'Overview', path: '/hazel-1234', params: { printer: 'hazel-1234' } },
       $globals: { HEADER_HEIGHT: 64, HEADER_HEIGHT_PHONE: 56 },
       $tc: (key: string) => key,
       $t: (key: string) => key,
@@ -55,6 +61,17 @@ function bar (computed: Record<string, unknown> = {}, hosted = false) {
     }
   })
 }
+
+/** How many stops the bar offers: the octagon, the three-dot menu, or the signed-out account menu's entry. */
+function stops (w: ReturnType<typeof bar>): number {
+  const account = w.findComponent(CloudAccountMenu)
+  return w.findAllComponents(HeaderStop).length + w.findAllComponents(StopMenu).length +
+    (account.exists() && account.props('stopNameOf') ? 1 : 0)
+}
+const stop = (w: ReturnType<typeof bar>) => stops(w) === 1
+
+const ACCOUNT = { name: 'Account', path: '/account', params: {}, meta: { printerIndependent: true } }
+const ALL = { name: 'Home', path: '/', params: {} }
 
 describe('the top bar', () => {
   it('is opaque on every page, the banner\'s too, without a scroll condition (KAN-13411, KAN-12451)', () => {
@@ -76,28 +93,50 @@ describe('the top bar', () => {
     expect(w.find('[aria-label="Keyboard shortcuts"]').exists()).toBe(false)
   })
 
-  it('has Quick actions and the E-STOP on a printer', () => {
+  it('has Quick actions and the emergency stop on a printer, and no second stop in a menu', () => {
     const w = bar()
     expect(w.find('quickactionsmenu-stub').exists()).toBe(true)
-    expect(w.find('[data-tid="estop"]').exists()).toBe(true)
-    expect(w.find('[data-tid="estop"]').attributes('disabled')).toBeUndefined()
+    expect(stop(w)).toBe(true)
+  })
+
+  it.each([true, false])('has the named menu entry, not the octagon, on an account page with a printer open behind (phone %s)', phone => {
+    const w = bar({ phone: () => phone, printerFrame: () => false }, false, ACCOUNT)
+    expect(stop(w)).toBe(true)
+    expect(w.findComponent(HeaderStop).exists()).toBe(false)
+  })
+
+  it('has exactly one stop at every step between a printer page, its account page and back, and none on All printers', async () => {
+    for (const phone of [true, false]) {
+      const steps: Array<[object | undefined, number, boolean]> = [[undefined, 1, true], [ACCOUNT, 1, false], [undefined, 1, true], [ALL, 0, false]]
+      for (const [route, count, octagon] of steps) {
+        const w = bar({ phone: () => phone, printerFrame: () => !route }, false, route)
+        expect(stops(w)).toBe(count)
+        expect(w.findComponent(HeaderStop).exists()).toBe(octagon)
+        w.destroy()
+      }
+    }
+  })
+
+  it.each([true, false])('puts the stop right after the bell (phone %s)', phone => {
+    const w = bar({ phone: () => phone })
+    // By the elements themselves, not by how a stand-in is written out.
+    const actions = w.find('.app-header__actions').element
+    expect(actions.lastElementChild).toBe(w.findComponent(NoticesBell).element)
+    expect(actions.nextElementSibling).toBe(w.findComponent(HeaderStop).element)
   })
 
   it.each([true, false])('shows the stop to everyone with access, whatever the role or route (phone %s)', phone => {
     const w = bar({ phone: () => phone })
     try {
-      expect(w.find('[data-tid="estop"]').exists()).toBe(true)
-      expect(w.find('[data-tid="estop"]').attributes('disabled')).toBeUndefined()
+      expect(stop(w)).toBe(true)
     } finally {
       w.destroy()
     }
   })
 
-  it.each([true, false])('keeps the E-STOP usable when the connection is lost: the press goes another way (KAN-12607, phone %s)', phone => {
+  it.each([true, false])('keeps the stop usable when the connection is lost: the press goes another way (KAN-12607, phone %s)', phone => {
     const w = bar({ phone: () => phone, socketConnected: () => false, klippyReady: () => false })
-    const stop = w.find('[data-tid="estop"]')
-    expect(stop.exists()).toBe(true)
-    expect(stop.attributes('disabled')).toBeUndefined()
+    expect(stop(w)).toBe(true)
   })
 
   const states: Array<[string, Record<string, () => unknown>]> = [
@@ -105,23 +144,23 @@ describe('the top bar', () => {
     ['nobody is signed in to it', { authenticated: () => false }],
     ['another printer is opening, and this state is still the last one\'s', { klippyReady: () => false, klippyState: () => 'Error', socketConnected: () => true }]
   ]
-  it.each(states)('never greys the E-STOP: %s', (_why, state) => {
+  it.each(states)('never takes the stop away: %s', (_why, state) => {
     for (const phone of [true, false]) {
-      expect(bar({ phone: () => phone, ...state }).find('[data-tid="estop"]').attributes('disabled')).toBeUndefined()
+      expect(stop(bar({ phone: () => phone, ...state }))).toBe(true)
     }
   })
 
-  it('has neither on a page with no printer', () => {
-    const w = bar({ printerFrame: () => false })
+  it('has neither on All printers', () => {
+    const w = bar({ printerFrame: () => false }, false, ALL)
     expect(w.find('quickactionsmenu-stub').exists()).toBe(false)
-    expect(w.find('[data-tid="estop"]').exists()).toBe(false)
+    expect(stops(w)).toBe(0)
   })
 
-  it('on a phone, Quick actions take the place of the search icon and the E-STOP stays', () => {
+  it('on a phone, Quick actions take the place of the search icon and the stop stays', () => {
     const w = bar({ phone: () => true })
     expect(w.find('quickactionsmenu-stub').exists()).toBe(true)
     expect(w.find('[data-tid="command-bar-open"]').exists()).toBe(false)
-    expect(w.find('[data-tid="estop"]').exists()).toBe(true)
+    expect(stop(w)).toBe(true)
   })
 
   it('on a phone with no printer, search stays', () => {

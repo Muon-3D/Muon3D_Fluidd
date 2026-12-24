@@ -3,6 +3,7 @@
     <div
       v-if="value"
       class="home-card-menu"
+      :class="{ 'home-card-menu--aside': aside }"
     >
       <div
         v-for="panel in panels"
@@ -38,11 +39,12 @@
         <div
           v-if="!panel.connection"
           class="v-list"
+          @click.capture="guard"
         >
-          <template v-for="row in panel.rows">
+          <template v-for="(row, index) in panel.rows">
             <div
               v-if="row.id === 'separator'"
-              :key="row.id"
+              :key="`separator-${index}`"
               class="home-card-menu__divider"
               role="separator"
             />
@@ -56,7 +58,7 @@
                 role="menuitem"
                 tabindex="-1"
                 class="v-list-item home-card-menu__item"
-                :class="{ 'home-card-menu__item--open': row.id === 'open', 'home-card-menu__item--danger': row.danger, 'v-list-item--disabled': row.disabled }"
+                :class="{ 'home-card-menu__item--open': row.id === 'open', 'home-card-menu__item--danger': row.danger, 'home-card-menu__item--estop': row.id === 'estop', 'v-list-item--disabled': row.disabled }"
                 :data-action="row.id"
                 :data-tid="`card-menu-${row.id}`"
                 :aria-label="locked(row) ? text('account_needed', { action: label(row) }) : label(row)"
@@ -65,8 +67,12 @@
                 :aria-expanded="row.id === 'connection' ? (connectionOpen ? 'true' : 'false') : undefined"
                 :aria-controls="row.id === 'connection' && connectionOpen ? connectionMenuId : undefined"
                 :aria-keyshortcuts="shortcut(row)"
+                :draggable="row.id === 'estop' ? 'true' : undefined"
                 @pointerenter="row.id === 'connection' && hoverConnection($event)"
                 @pointerleave="row.id === 'connection' && leaveConnection()"
+                @dragstart.stop.prevent
+                @mousedown.stop
+                @pointerdown="row.id === 'estop' && hold($event)"
                 @click="activate(row)"
               >
                 <frame-icon :name="row.icon" />
@@ -105,6 +111,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import { holdPointer, openingPress, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import ConnectionSubmenu from '@/components/connection/ConnectionSubmenu.vue'
 import type { ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
@@ -249,8 +256,9 @@ export default class HomeCardMenu extends Vue {
       window.addEventListener('resize', this.onResize)
       document.addEventListener('click', this.onOutsideClick)
       this.$nextTick(() => {
-        if (this.value) this.focusAt(this.focusLast ? -1 : 0)
+        if (this.value) this.focusAt(this.focusLast ? -1 : 0, false, { preventScroll: true })
         this.focusLast = false
+        if (this.value) this.showLast()
       })
     } else {
       this.cancelHoverClose()
@@ -268,7 +276,8 @@ export default class HomeCardMenu extends Vue {
     }
   }
 
-  onOpenerClick () {
+  onOpenerClick (event: MouseEvent) {
+    this.opened = openingPress(event)
     this.$emit('input', !this.value)
   }
 
@@ -280,6 +289,7 @@ export default class HomeCardMenu extends Vue {
     }
     if (!['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) return
     event.preventDefault()
+    this.opened = null
     this.focusLast = event.key === 'ArrowUp'
     if (this.value) {
       this.focusAt(this.focusLast ? -1 : 0)
@@ -289,9 +299,9 @@ export default class HomeCardMenu extends Vue {
     }
   }
 
-  focusAt (index: number, connection = false) {
+  focusAt (index: number, connection = false, options?: FocusOptions) {
     const buttons = connection ? this.connectionButtons() : this.menuButtons()
-    buttons[(index + buttons.length) % buttons.length]?.focus()
+    buttons[(index + buttons.length) % buttons.length]?.focus(options)
   }
 
   close () {
@@ -308,7 +318,8 @@ export default class HomeCardMenu extends Vue {
   }
 
   label (row: HomeCardMenuAction): string {
-    return this.text(row.label)
+    // Which printer it stops is read in the entry itself.
+    return row.id === 'estop' ? this.text('emergency_stop_named', { name: this.name }) : this.text(row.label)
   }
 
   description (row: HomeCardMenuAction): string | undefined {
@@ -319,6 +330,40 @@ export default class HomeCardMenu extends Vue {
   shortcut (row: HomeCardMenuAction): string | undefined {
     if (row.disabled) return
     return row.hint === 'P' || row.hint === 'S' || row.hint === 'F2' ? row.hint : undefined
+  }
+
+  opened: OpeningPress = null
+
+  hold = holdPointer
+
+  /**
+   * Opened by a press, the menu stands beside the three dots, never under them (KAN-13215): the stop then cannot be
+   * under that press, wherever the card is and however the page scrolls. Nothing is measured.
+   */
+  get aside (): boolean {
+    return !!this.opened && this.panels[0].rows.some(row => row.id === 'estop')
+  }
+
+  /** Before any entry hears it: the second click of a double click does nothing. */
+  guard (event: MouseEvent) {
+    if (!swallowedClick(event, this.opened)) return
+    event.stopPropagation()
+    event.preventDefault()
+  }
+
+  /**
+   * On a short screen the menu runs below the edge: the page is scrolled so that its last entry, Emergency stop, is on
+   * it. As the menu opens, before it is drawn, so no entry ever moves under a finger. Measured by layout: the opening
+   * animation's scale says nothing about where the menu will be.
+   */
+  showLast () {
+    const menu = this.$el as HTMLElement
+    const card = menu.offsetParent as HTMLElement | null
+    if (!card) return
+    // Under 600px the tabs lie over the bottom of the screen.
+    const below = window.innerWidth < 600 ? 104 : 12
+    const over = card.getBoundingClientRect().top + menu.offsetTop + menu.offsetHeight + below - window.innerHeight
+    if (over > 0) window.scrollBy({ top: over, behavior: 'instant' as ScrollBehavior })
   }
 
   activate (row?: HomeCardMenuAction) {
@@ -447,6 +492,12 @@ export default class HomeCardMenu extends Vue {
   overflow: visible;
   transform-origin: top right;
 
+  // Left of the three dots, which stand 12px in from the card's edge and are 44px wide.
+  &.home-card-menu--aside {
+    right: 68px;
+    max-width: calc(100% - 80px);
+  }
+
   &__panel {
     position: relative;
     display: block;
@@ -519,6 +570,17 @@ export default class HomeCardMenu extends Vue {
     &--danger .frame-icon {
       color: var(--m3d-danger);
     }
+  }
+
+  // Emergency stop: solid red, finger-sized, apart from the rest (KAN-12956).
+  &__item.home-card-menu__item--estop {
+    min-height: 44px !important;
+    background: var(--m3d-estop, #e0241f);
+    color: #fff !important;
+    font-weight: 700;
+
+    .frame-icon,
+    .home-card-menu__label { color: #fff !important; }
   }
 
   &__label {

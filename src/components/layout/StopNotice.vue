@@ -17,8 +17,8 @@
       class="stop-notice__icon"
     />
     <div class="stop-notice__text">
-      <strong>{{ title }}</strong>
-      <span v-if="detail">{{ detail }}</span>
+      <strong>{{ said.title }}</strong>
+      <span v-if="said.detail">{{ said.detail }}</span>
       <span v-if="after">{{ after }}</span>
     </div>
     <button
@@ -49,6 +49,7 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { dismissStop, stopState, tryStopAgain } from '@/services/control/emergency-stop'
+import { agreedWords } from './stop-words'
 
 /** "Stopped" and "No printer is open" go by themselves; a failure stays until it is read. */
 const SHOWS_MS = 6000
@@ -94,6 +95,11 @@ export default class StopNotice extends Vue {
     // It may have arrived: what to do, nearest first.
     if (why === 'unconfirmed') return 'Treat it as still running. Look at the printer, press stop again, or unplug it.'
     return "Treat it as still running. Use the printer's own screen, or switch it off."
+  }
+
+  /** What is shown: the words agreed with the phone app where there are some (stop-words.ts). */
+  get said (): { title: string, detail: string } {
+    return agreedWords(this.state) ?? { title: this.title, detail: this.detail }
   }
 
   /** Whether the failed press can still get there: never left to wonder about. */

@@ -25,7 +25,7 @@ export interface HomeCardMenuContext {
 export type HomeCardMenuActionId =
   | 'open' | 'pause' | 'resume' | 'stop' | 'start' | 'share' | 'rename' | 'move'
   | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'unlink' | 'leave' | 'save'
-  | 'link' | 'ask' | 'retry-bluetooth'
+  | 'link' | 'ask' | 'retry-bluetooth' | 'estop'
 
 export interface HomeCardMenuAction {
   id: HomeCardMenuActionId
@@ -116,5 +116,7 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
       note: 'owner_only'
     })
   }
+  // Last and apart, for every printer whoever asks, in every state: the printer decides (KAN-12956).
+  rows.push({ id: 'separator' }, { id: 'estop', icon: 'estop', label: 'emergency_stop', danger: true })
   return rows
 }

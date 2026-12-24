@@ -76,6 +76,8 @@ vi.mock('@/services/muon-cloud/state', () => ({
   accessForStop: async () => ({ relay_url: 'https://relay.test' })
 }))
 vi.mock('@/services/muon-cloud/discovery', () => ({
+  discoveryState: { cloud: [] },
+  refreshCloudNearby: async () => {},
   lanFetch: async (url: string, i: RequestInit) => { await reach('http', w.at[originOf(url)], i.signal!); return ok() },
   localNetworkPermission: async () => 'granted'
 }))
@@ -314,7 +316,8 @@ describe('another printer now has the open address', () => {
       expect([...phases]).toEqual(['failed'])
       expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'oak', printerName: 'hazel' })
       // The other printer is not stopped over and over, and Hazel's own way was tried.
-      expect(w.stops.filter(p => p === 'oak')).toHaveLength(1)
+      // Once for each way to that address: the open socket and the address go together, neither waiting for who answers.
+      expect(w.stops.filter(p => p === 'oak')).toHaveLength(by === 'socket' ? 2 : 1)
       expect(w.stops).toContain('hazel')
     })
   }
@@ -322,7 +325,8 @@ describe('another printer now has the open address', () => {
   it('Hazel\'s other ways still stop Hazel, and it is said that the other printer took the stop too', async () => {
     press()
     await run(1000)
-    expect(w.stops).toEqual(['oak', 'hazel'])
+    // The open socket, then the open address, then its own key.
+    expect(w.stops).toEqual(['oak', 'oak', 'hazel'])
     expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel', otherPrinter: 'oak' })
   })
 

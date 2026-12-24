@@ -144,7 +144,10 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
     const refusal = this.refusal
     if (!refusal || refusal.printerId) return
     const id = await connectedEndpointId()
-    if (this.refusal === refusal) this.reportedId = id
+    if (this.refusal !== refusal) return
+    this.reportedId = id
+    // The bar's stop is for the same printer: it is told who that is (KAN-13215).
+    this.$set(refusal, 'reportedId', id)
   }
 
   get showHelp (): boolean {

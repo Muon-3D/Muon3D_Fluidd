@@ -91,6 +91,8 @@ export interface DirectoryEntry {
    * account entry keeps the row, and carries this one's secure name and local addresses (KAN-9478).
    */
   beside?: CloudNearbyPrinter;
+  /** Where a locked printer answered on this network, for the emergency stop alone (KAN-12749): never shown. */
+  stopOnly?: string;
   /** The transport Fluidd is really using for it, when that is Bluetooth (I-133). */
   route?: 'bluetooth';
   /**
@@ -516,6 +518,7 @@ export function printerDirectory (input: DirectorySources): Directory {
         active: null,
         linkedTo: 'other',
         saved: [],
+        stopOnly: row.lan?.apiUrl ?? row.host ?? undefined,
         beside
       }
     }

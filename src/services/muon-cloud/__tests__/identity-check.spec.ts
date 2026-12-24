@@ -92,7 +92,7 @@ describe('verifyLocalIdentity', () => {
 
   it('is unknown, never a mismatch, when the printer does not answer the question', async () => {
     answers({}, false)
-    expect(await check.verifyLocalIdentity('http://192.168.137.5', [NEWT])).toEqual({ verdict: 'unknown' })
+    expect(await check.verifyLocalIdentity('http://192.168.137.5', [NEWT])).toEqual({ verdict: 'unknown', cannot: true })
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
     expect(await check.verifyLocalIdentity('http://192.168.137.5', [NEWT])).toEqual({ verdict: 'unknown' })
   })

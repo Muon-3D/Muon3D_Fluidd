@@ -20,7 +20,8 @@ export const DIFFERENT_PRINTER_LINE = 'This address now reaches a different prin
 
 export type IdentityVerdict =
   /** `refused`: something at a plain address answered 401 or 403 and would not say who it is (KAN-12442). */
-  | { verdict: 'match' | 'unknown' | 'refused' }
+  /** `cannot`: it answered that it has no identity to give (an older version, or no such route). */
+  | { verdict: 'match' | 'unknown' | 'refused', cannot?: boolean }
   | { verdict: 'mismatch', foundId: string, foundName: string | null }
 
 const norm = (v: unknown): string => (typeof v === 'string' ? v.trim().toLowerCase() : '')
@@ -67,14 +68,15 @@ export async function refusalIsIts (apiUrl: string, id: string | null | undefine
  * access (KAN-12442). Not so at a secure name, where the certificate says who answers, nor from the printer whose own
  * page this is.
  */
-export async function verifyLocalIdentity (apiUrl: string, expected: ReadonlyArray<string | null | undefined>, timeout = ASK_MS): Promise<IdentityVerdict> {
+export async function verifyLocalIdentity (apiUrl: string, expected: ReadonlyArray<string | null | undefined>, timeout = ASK_MS, headers?: Record<string, string>): Promise<IdentityVerdict> {
   if (!wantedIds(expected).length) return { verdict: 'unknown' }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeout)
   try {
     const response = await lanFetch(`${apiUrl.replace(/\/+$/, '')}/server/muon/identity`, {
-      mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal
+      mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal, ...(headers ? { headers } : {})
     })
+    if (response.status === 404) return { verdict: 'unknown', cannot: true }
     if (!response.ok) return { verdict: [401, 403].includes(response.status) && !provesItself(apiUrl) ? 'refused' : 'unknown' }
     const body = await response.json()
     return compareIdentity(body?.result ?? body, expected)

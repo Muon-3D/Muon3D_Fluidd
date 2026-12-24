@@ -246,23 +246,29 @@
     <v-menu
       v-if="!account && !printerUser"
       v-model="menu"
+      :z-index="stopNameOf ? 10001 : undefined"
       bottom
       left
       offset-y
       :close-on-content-click="false"
       nudge-bottom="8"
-      min-width="320"
-      max-width="320"
+      :nudge-left="stopNameOf ? BESIDE : 0"
+      :min-width="signedOutWidth"
+      :max-width="signedOutWidth"
       content-class="muon-account__menu"
     >
       <template #activator="{ on, attrs }">
         <button
           type="button"
           class="muon-account__more"
+          :class="{ 'app-header__stop': !!stopNameOf }"
           aria-label="More"
           data-tid="topbar-more"
+          :data-stop-menu="stopNameOf ? '' : undefined"
           v-bind="attrs"
           v-on="on"
+          @mousedown.prevent
+          @click="focusStop($event)"
         >
           <frame-icon name="more" />
         </button>
@@ -273,6 +279,22 @@
         aria-label="More"
         data-tid="signed-out-menu"
       >
+        <!-- On a printer's pages, first and red (KAN-13126): one press, never asked about. -->
+        <button
+          v-if="stopNameOf"
+          ref="stop"
+          type="button"
+          class="acct-menu__item acct-menu__stop"
+          role="menuitem"
+          data-tid="estop"
+          @keydown.enter="$event.repeat && $event.preventDefault()"
+          @click="menu = false; $emit('stop')"
+        >
+          <frame-icon
+            name="estop"
+            small
+          />{{ stopWords }}
+        </button>
         <sign-in-card
           @sign-in="menu = false; openDialog('sign-in')"
           @sign-up="menu = false; openDialog('sign-up')"
@@ -298,9 +320,10 @@
 </template>
 
 <script lang="ts">
+import { BESIDE_DOTS_PX } from '@/services/control/card-stop'
 import { openSharingCentre } from '@/services/share/share-intent'
 import { accountState, loadApprovals } from '@/services/account/state'
-import { Component, Vue, Watch } from 'vue-property-decorator'
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
 import { accountsHostAccountUrl } from '@/services/account/links'
 import { reachState, watchCloudReachable } from '@/services/muon-cloud/reachable'
@@ -326,9 +349,39 @@ import UserPasswordDialog from '@/components/settings/auth/UserPasswordDialog.vu
 /** A trusted client or an API key has no name to show, password or log out. */
 const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
 
+/** No account and no name at the printer: the header offers Sign in and a three-dot menu. */
+export function signedOut (store: { getters: Record<string, any> }): boolean {
+  const user = store.getters['auth/getCurrentUser'] as { username: string } | null
+  return !cloudState.account && (!user || NAMELESS_USERS.includes(user.username))
+}
+
 /** Cloud account actions and the separate Moonraker login on a printer's own page. */
 @Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace } })
 export default class CloudAccountMenu extends Vue {
+  /** Set on a printer's pages: the signed-out menu starts with that printer's emergency stop. */
+  @Prop({ type: Function, default: null }) readonly stopNameOf!: (() => string) | null
+
+  get stopWords (): string {
+    const name = this.menu && this.$route?.fullPath !== undefined ? this.stopNameOf?.() : ''
+    return name ? `Emergency stop, ${name}` : 'Emergency stop'
+  }
+
+  /** Opened by a key, the menu puts the keyboard on the stop, its first entry: it is drawn outside the bar. */
+  focusStop (event: MouseEvent) {
+    if (event.detail || !this.stopNameOf) return
+    setTimeout(() => (this.$refs.stop as HTMLElement | undefined)?.focus(), 50)
+  }
+
+  readonly BESIDE = BESIDE_DOTS_PX
+
+  /**
+   * With the stop in it, the menu opens beside its button, not over it (KAN-13215): in a short window it would lie
+   * under the press that opened it. Narrower where the screen leaves less room there.
+   */
+  get signedOutWidth (): number {
+    return this.menu && this.stopNameOf ? Math.min(320, window.innerWidth - BESIDE_DOTS_PX - 16) : 320
+  }
+
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
   menu = false
@@ -724,6 +777,17 @@ export default class CloudAccountMenu extends Vue {
 
   .acct-menu__out {
     margin-left: auto;
+  }
+
+  .acct-menu .acct-menu__item.acct-menu__stop {
+    flex: none;
+    min-height: 44px;
+    margin-bottom: 4px;
+    background: var(--m3d-estop, #e0241f);
+    color: #fff !important;
+    font-weight: 700;
+
+    .frame-icon { color: #fff; }
   }
 
   // The printer's own login, under the account (AppUserMenu).

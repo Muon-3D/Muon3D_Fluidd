@@ -76,9 +76,11 @@ export class WebSocketClient {
   /** The connection is a plain `ws://` one from an https page: nothing secret is sent on it (KAN-12442). */
   private plain = false
   private readonly stillThere: SocketPluginOptions['stillThere']
+  private readonly opened: SocketPluginOptions['opened']
 
   constructor (options: SocketPluginOptions) {
     this.stillThere = options.stillThere
+    this.opened = options.opened
     this.url = options.url
     this.reconnectEnabled = options.reconnectEnabled || false
     this.reconnectInterval = options.reconnectInterval || 1000
@@ -332,6 +334,10 @@ export class WebSocketClient {
     this.reconnectCount = 0
     this.lastFrameAt = Date.now()
     this.armSilenceTimers()
+    // Who is at the other end is asked after every open; another printer there ends this connection.
+    this.opened?.(this.url, connection).then(who => {
+      if (who === 'different' && this.connection === connection) this.close()
+    }, () => {})
     if (this.store) {
       this.store.dispatch('socket/onSocketConnecting', false)
       this.store.dispatch('socket/onSocketOpen', true)
@@ -623,6 +629,8 @@ interface SocketPluginOptions {
   url: string;
   /** Who answers at a plain address the socket is about to go back to (KAN-12442). Handed in by main.ts. */
   stillThere?: (socketUrl: string) => Promise<'same' | 'different' | 'silent'>;
+  /** Asked after each open, and marks the connection when it is the printer meant. */
+  opened?: (socketUrl: string, connection: object) => Promise<'same' | 'different' | 'silent'>
   token?: string;
   reconnectEnabled?: boolean;
   reconnectInterval?: number;
