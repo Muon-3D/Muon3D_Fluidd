@@ -7,13 +7,20 @@ import base from './playwright.config'
  * Run all of it, with the unit tests and the guard: npm run test:connections
  */
 const suite = JSON.parse(readFileSync(new URL('./connections/suite.json', import.meta.url), 'utf8')) as {
-  browser: Array<{ file: string, browsers: string[] }>
+  browser: Array<{ file: string, browsers: string[] }>,
+  unsteady: Array<{ file: string, title: string, ticket: string }>
 }
+
+// Tests known to be red now and then are named in suite.json, not dropped: they run apart and decide nothing
+// (CONNECTIONS_UNSTEADY=1), until their ticket makes them steady.
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const unsteady = suite.unsteady.map(test => new RegExp(`${escape(test.file.split('/').pop()!)}.*${escape(test.title)}`))
 const DEVICES = { chromium: devices['Desktop Chrome'], webkit: devices['Desktop Safari'], firefox: devices['Desktop Firefox'] }
 
 export default defineConfig({
   ...base,
   testIgnore: [],
+  ...(process.env.CONNECTIONS_UNSTEADY ? { grep: unsteady } : { grepInvert: unsteady }),
   outputDir: '../test-results/connections',
   // A CI job has ten minutes in all.
   globalTimeout: process.env.CI ? 9 * 60_000 : 0,

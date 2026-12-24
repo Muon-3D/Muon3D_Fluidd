@@ -8,7 +8,8 @@ printer before trusting it. This page says what holds that, and what to do when 
 1. **Stability comes before speed, and speed before new things.** A change that makes one way faster and another less
    certain is not taken.
 2. **Nothing unencrypted without a yes.** The person is told why the connection would not be secure and presses for it.
-   Loading a page, reloading it or opening a link is not a yes. A yes counts for that one printer.
+   Loading a page, reloading it or opening a link is not a yes. A yes counts for that one printer. The one thing that
+   may be asked without it is who is there: a read of the printer's identity, which carries nothing of the person.
 3. **Who answers at an address proves who it is before anything is sent.** A printer that answers at a saved or listed
    address under another identity is not opened.
 4. **The stop never waits.** Not for a question, a probe, a sign-in, another way, or the page's own loading.
@@ -46,6 +47,10 @@ npm run test:connections -- --unit              no browser
 - `e2e/connections/faults.json`: each repaired fault, what a person saw, and the tests that hold it.
 - `e2e/connections/tests.txt`: the names of all tests in the suite.
 
+A test that is red now and then is not dropped. It is named under `unsteady` in `suite.json` with its ticket, runs apart
+and decides nothing until it is steady; naming one needs a line under "Changes to the suite". Stop tests outside this
+suite that are also unsteady are under the same ticket (KAN-13784).
+
 CI runs it on every pull request as the job **Connections**, in Chromium, WebKit and Firefox. **Build** requires it.
 
 After a merge into `develop` the long E2E run is skipped only when a pull request run already tested exactly the same
@@ -66,3 +71,4 @@ Connections job is not part of that: it runs on every pull request and on every 
 Newest first.
 
 - First version.
+- First version names one test unsteady: the stop on a locked printer's card (KAN-13784).

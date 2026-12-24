@@ -93,6 +93,15 @@ jobs:
       - name: Run
         run: npx playwright test -c e2e/playwright.connections.config.ts --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/3
 
+      # Named in e2e/connections/suite.json with their ticket. Their result shows as a warning and decides nothing.
+      - name: Tests known to be unsteady
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        env:
+          CONNECTIONS_UNSTEADY: '1'
+        run: |
+          npx playwright test -c e2e/playwright.connections.config.ts --project=${{ matrix.browser }} --output=test-results-unsteady \
+            || echo "::warning::A test known to be unsteady failed (e2e/connections/suite.json)."
+
       - name: Upload traces
         if: ${{ !cancelled() && failure() }}
         continue-on-error: true

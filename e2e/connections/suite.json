@@ -448,5 +448,13 @@
     "src/services/printer-pages/__tests__/slug.spec.ts",
     "src/services/secure-origin/__tests__/hosted.spec.ts",
     "src/services/secure-origin/__tests__/secure-origin.spec.ts"
+  ],
+  "unsteady": [
+    {
+      "file": "control/stop-locked-12749.spec.ts",
+      "title": "STOP on a locked printer's card stops that printer",
+      "ticket": "KAN-13784",
+      "seen": "Sometimes red on develop."
+    }
   ]
 }

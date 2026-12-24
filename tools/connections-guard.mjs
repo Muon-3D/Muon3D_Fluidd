@@ -40,7 +40,7 @@ const TITLES = [
   /(?:^|\n)[ \t]*(?:test|it)(?:\.(?:only|skip|fixme|fail|slow|concurrent))?\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/g,
   /(?:\]|\.each\([^\n]*)\)\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/g
 ]
-const titlesOf = source => TITLES.flatMap(pattern => [...source.matchAll(pattern)].map(match => match[2]))
+const titlesOf = source => TITLES.flatMap(pattern => [...source.matchAll(pattern)].map(match => match[2].replace(/\\(['"`])/g, '$1')))
 
 const lines = (source, pattern) => source.split('\n').map(line => line.trim()).filter(line => !/^(\/\/|\*|\/\*)/.test(line) && pattern.test(line))
 const EXPECTS = /\bexpect\b|\bwithin\(|\bassert\b/
@@ -81,6 +81,11 @@ if (args.includes('--write')) {
   problems.push('run: node tools/connections-guard.mjs --write')
 }
 
+for (const { file, title, ticket } of suite.unsteady ?? []) {
+  if (!ticket) problems.push(`unsteady without a ticket: ${file} :: ${title}`)
+  if (!names.includes(`e2e/${file} :: ${title}`)) problems.push(`named unsteady but not in the suite: ${file} :: ${title}`)
+}
+
 // Every fault that was repaired names the tests that hold it.
 for (const fault of JSON.parse(read(FAULTS))) {
   for (const { file, title } of fault.tests) {
@@ -104,6 +109,8 @@ if (base) {
       for (const line of missing(lines(was, EXPECTS), lines(is, EXPECTS))) weaker.push(`expectation removed or changed in ${path}: ${line}`)
       for (const line of missing(lines(is, SKIPS), lines(was, SKIPS))) weaker.push(`new skip in ${path}: ${line}`)
     }
+    const unsteady = list => (list.unsteady ?? []).map(t => `${t.file} :: ${t.title}`)
+    for (const name of missing(unsteady(suite), unsteady(JSON.parse(oldSuite)))) weaker.push(`no longer required, named unsteady: ${name}`)
     const budgets = budgetsOf(read(BUDGETS))
     for (const [key, ms] of Object.entries(budgetsOf(before(BUDGETS)))) {
       if (!(key in budgets)) weaker.push(`time limit removed: ${key}`)

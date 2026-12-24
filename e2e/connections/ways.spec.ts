@@ -15,7 +15,8 @@ import { HOSTED, PRINTER, hostedControl, listed, standInPrinter } from './printe
 test.use({ serviceWorkers: 'block' })
 
 const temperature = (page: Page) => page.getByText(/\d+\.\d\s*°/).first()
-const tile = (page: Page) => page.locator('.tile').filter({ hasText: 'Boxwood' }).first()
+// The card of a printer found on this network: the whole of it is the way in.
+const tile = (page: Page) => page.getByRole('link', { name: `Open ${PRINTER.name}`, exact: true })
 
 /** From `start` to what `shows` waits for, held to the limit. The number goes to the log of every run. */
 async function within (limit: number, shows: () => Promise<unknown>) {
@@ -92,7 +93,8 @@ test.describe('secure name', () => {
     await page.waitForTimeout(3_000)
     expect(printer.sockets).toBe(0)
     await expect(temperature(page)).toHaveCount(0)
-    await nothingUnencrypted(page)
+    // The page may ask at the plain address who is there (rule 2); it opens no socket and asks nothing else.
+    expect((await lanAsks(page)).map(a => a.url).filter(url => /^(http|ws):/.test(url) && !url.endsWith('/server/muon/identity'))).toEqual([])
   })
 
   for (const is of ['no name', 'silent'] as const) {

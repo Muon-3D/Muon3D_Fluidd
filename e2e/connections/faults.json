@@ -175,7 +175,7 @@
     "tests": [
       {
         "file": "e2e/control/saved-stale-address-9478.spec.ts",
-        "title": "its own page address connects in place over the nearby secure name, not \"Can\\'t reach\""
+        "title": "its own page address connects in place over the nearby secure name, not \"Can't reach\""
       }
     ]
   },
