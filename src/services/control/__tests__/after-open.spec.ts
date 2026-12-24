@@ -18,6 +18,8 @@ const m = vi.hoisted(() => ({
 }))
 vi.mock('@/services/muon-cloud/identity-check', () => ({ verifyLocalIdentity: m.identity }))
 vi.mock('@/services/muon-cloud/activate', () => ({ noteDifferentPrinter: m.different }))
+// Where nothing else is said, the other printer is one this browser has.
+vi.mock('../stop-ways', () => ({ knownPrinter: () => true }))
 vi.mock('@/services/muon-cloud/direct-address', () => ({ stillTheSamePrinter: m.still }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: m.stop, serverMuonIdentity: m.said } }))
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { defaults: m.defaults, accessOneshotTokenGet: async () => ({ data: { result: 'token' } }) } }))

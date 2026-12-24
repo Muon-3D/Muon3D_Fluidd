@@ -6,6 +6,7 @@
 import Vue from 'vue'
 import { noteAnotherThere, noteSeen } from './connection-proof'
 import { signInFor } from './sign-in'
+import { knownPrinter } from './stop-ways'
 import { noteDifferentPrinter } from '@/services/muon-cloud/activate'
 import { stillTheSamePrinter } from '@/services/muon-cloud/direct-address'
 import { verifyLocalIdentity, type IdentityVerdict } from '@/services/muon-cloud/identity-check'
@@ -37,7 +38,7 @@ async function ask (open: OpenPrinter, id: string, knows: Knows = () => true): P
  * another printer that is known here names itself: no answer and a refusal say nothing about who is there. An id nobody
  * here knows may be the same printer installed afresh: its page stays, and only what a stop says of it takes note.
  */
-export async function askAfterOpen (socketUrl: string, connection: object, open: OpenPrinter | null | undefined, knows?: Knows): Promise<Who> {
+export async function askAfterOpen (socketUrl: string, connection: object, open: OpenPrinter | null | undefined, knows: Knows = knownPrinter): Promise<Who> {
   const id = open?.endpointId || open?.learnedId
   // With no id there is nothing to compare, and a managed route's address is no printer's.
   if (!open || !id || !/^wss?:/i.test(socketUrl) || isTransportApiUrl(open.apiUrl)) return 'silent'
@@ -52,7 +53,7 @@ export async function askAfterOpen (socketUrl: string, connection: object, open:
         return 'same'
       }
       if (found.verdict === 'mismatch') {
-        if (!knows || knows(found.foundId)) return 'different'
+        if (knows(found.foundId)) return 'different'
         noteAnotherThere(open.apiUrl)
         break
       }
