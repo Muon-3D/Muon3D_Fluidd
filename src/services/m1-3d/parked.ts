@@ -28,11 +28,16 @@ export function viewerKey (): string {
 let webgl: boolean | null = null
 export function canDrawWebgl (): boolean {
   if (webgl === null) {
+    let gl: WebGLRenderingContext | WebGL2RenderingContext | null = null
     try {
       const c = document.createElement('canvas')
-      webgl = !!(c.getContext('webgl2') || c.getContext('webgl'))
+      gl = c.getContext('webgl2') || c.getContext('webgl')
+      webgl = !!gl
     } catch {
       webgl = false
+    } finally {
+      // Given back at once: the browser keeps only a few contexts, and the 3D view's own must never be the one dropped.
+      try { gl?.getExtension('WEBGL_lose_context')?.loseContext() } catch { /* nothing more to give back */ }
     }
   }
   return webgl
