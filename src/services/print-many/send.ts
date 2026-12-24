@@ -16,6 +16,7 @@ import { isPrinterError, type PrinterError } from '@/services/slicer-bridge/vend
 import { answerText, parsePrinterAnswer, parseUploadAnswer } from '@/services/slicer-bridge/vendor/printer-client/errors/parse'
 import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
 import { printAccess } from './access'
+import { interruptMark } from '@/services/print-start/interrupt'
 import { resolveRoute, RouteError, type PrintRoute, type PrintRouteKind, type ResolveRouteDeps } from './route'
 
 /** Maximum printers uploading/starting concurrently in `sendMany`. */
@@ -99,6 +100,8 @@ export interface SendDeps {
   resolveRoute?: (entry: DirectoryEntry) => PrintRoute | Promise<PrintRoute>;
   /** Passed to `resolveRoute(entry, routeDeps)` when `deps.resolveRoute` is omitted. */
   routeDeps?: ResolveRouteDeps;
+  /** Whether `entry` is the printer Fluidd is on: the one a stop pressed during a send is for. */
+  isOpenPrinter?: (entry: DirectoryEntry) => boolean;
   /** Maximum concurrent printers in `sendMany` (defaults to `MAX_CONCURRENT_SENDS` = 3). */
   concurrency?: number;
   /** Timeout for start / queue answer in ms (defaults to `START_ANSWER_MS` = 150 000). */
@@ -106,6 +109,8 @@ export interface SendDeps {
 }
 
 interface InternalOptions {
+  /** interruptMark() when Send was pressed. */
+  since?: number;
   getUploadBody?: () => UploadBody;
   /** Enqueues a resolved Bluetooth target onto the dedicated serial BLE lane without holding a pool slot. */
   enqueueBluetooth?: (routeKind: PrintRouteKind, run: () => Promise<SendResult>) => void;
@@ -345,7 +350,8 @@ async function sendOneInternal (
   if (knownBluetooth && internal.enqueueBluetooth) {
     // Run route resolution (which may open GATT / BLE) + transfer on the dedicated serial BLE lane.
     internal.enqueueBluetooth('bluetooth', () => sendOneInternal(job, target, deps, onUpdate, signal, {
-      getUploadBody: internal.getUploadBody
+      getUploadBody: internal.getUploadBody,
+      since: internal.since
     }) as Promise<SendResult>)
     return null
   }
@@ -508,8 +514,10 @@ async function sendOneInternal (
     }
 
     // Once start is sent, do NOT pass `signal`: an already-started print is never cancelled by aborting `signal`.
+    // A stop for the open printer, pressed any time since Send, ends its start. Other printers are not its business.
     const outcome = await guardedStart({
       key: target.key,
+      since: deps.isOpenPrinter && !deps.isOpenPrinter(target.entry) ? false : internal.since,
       read: async () => {
         const res = await raceWithAbort(
           route.request('GET', START_CHECK_QUERY, undefined, undefined, START_CHECK_MS, signal),
@@ -588,7 +596,7 @@ export async function sendOne (
   onUpdate: (key: string, step: SendStep) => void,
   signal?: AbortSignal
 ): Promise<SendResult> {
-  return (await sendOneInternal(job, target, deps, onUpdate, signal, {})) as SendResult
+  return (await sendOneInternal(job, target, deps, onUpdate, signal, { since: interruptMark() })) as SendResult
 }
 
 /**
@@ -605,6 +613,7 @@ export async function sendMany (
   signal?: AbortSignal
 ): Promise<SendResult[]> {
   if (targets.length === 0) return []
+  const since = interruptMark()
 
   // Build the multipart body lazily at most once and share its bytes across all targets.
   let cachedBody: UploadBody | null = null
@@ -678,6 +687,7 @@ export async function sendMany (
           signal,
           {
             getUploadBody,
+            since,
             enqueueBluetooth: (routeKind, run) => enqueueBluetooth(index, routeKind, run)
           }
         )
