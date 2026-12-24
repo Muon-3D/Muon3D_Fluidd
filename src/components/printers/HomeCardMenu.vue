@@ -58,7 +58,7 @@
               <button
                 type="button"
                 role="menuitem"
-                tabindex="-1"
+                :tabindex="index === 0 ? 0 : -1"
                 class="v-list-item home-card-menu__item"
                 :class="{ 'home-card-menu__item--open': row.id === 'open', 'home-card-menu__item--danger': row.danger, 'home-card-menu__item--estop': row.id === 'estop', 'v-list-item--disabled': row.disabled }"
                 :data-action="row.id"
