@@ -7,11 +7,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { localSession } from '@/services/muon-cloud/local-session'
+import { noteSeen, seenThere } from '@/services/control/connection-proof'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { currentOpenGeneration, currentPrinterGeneration } from '@/services/printer-pages/generation'
 
+const identity = vi.hoisted(() => ({ verifyLocalIdentity: vi.fn() }))
+vi.mock('@/services/muon-cloud/identity-check', async orig => ({ ...(await orig<object>()), ...identity }))
+vi.mock('@/services/muon-cloud/discovery', async orig => ({ ...(await orig<object>()), discoverPrinters: vi.fn(async () => {}) }))
 vi.mock('@/services/muon-cloud/activate', async orig => ({ ...(await orig<object>()), activateCloudPrinter: vi.fn() }))
 
 const init = vi.hoisted(() => ({ appInit: vi.fn() }))
@@ -57,6 +61,15 @@ beforeEach(() => {
   discoveryState.cloudChecked = true
   discoveryState.cloud = []
   store.state.config.instances = [saved]
+})
+
+describe('a manual reconnect that finds another printer at the address', () => {
+  it.each([['mismatch', false], ['refused', true]] as const)('is noted for the stop only when that printer names itself (%s)', async (verdict, stillSeen) => {
+    identity.verifyLocalIdentity.mockResolvedValue({ verdict })
+    noteSeen(NEWT, saved.apiUrl)
+    await methods.reconnect.call({ activeInstance: saved, $store: store, viaCloud: false, printerName: 'Newt' })
+    expect(seenThere(NEWT, saved.apiUrl)).toBe(stillSeen)
+  })
 })
 
 describe('Try again (tryNow)', () => {
