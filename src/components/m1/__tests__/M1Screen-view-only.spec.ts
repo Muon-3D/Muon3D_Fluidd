@@ -47,14 +47,45 @@ describe('the framed printer screen and input', () => {
     bridge.turn.mockClear()
   })
 
-  it('is view only before the hello, and says so below the picture', async () => {
+  it('is blocked while it loads, without the line under the picture', async () => {
     const w = await show()
     expect(w.attributes('data-view-only')).toBe('on')
-    expect(tid(w, 'm1-screen-view-only').text()).toBe(LINE)
+    expect(tid(w, 'm1-screen-view-only').exists()).toBe(false)
     expect(tid(w, 'm1-screen-shield').exists()).toBe(true)
     expect(tid(w, 'm1-screen-frame').attributes('tabindex')).toBe('-1')
     expect(tid(w, 'm1-screen-frame').attributes('inert')).toBeDefined()
     expect(tid(w, 'm1-screen-view-said').exists()).toBe(false)
+    w.destroy()
+  })
+
+  it('answers a press while it loads', async () => {
+    const w = await show()
+    await tid(w, 'm1-screen-shield').trigger('pointerdown')
+    expect(tid(w, 'm1-screen-view-said').text()).toBe(SAID)
+    expect(stopHighlight.on).toBe(true)
+    w.destroy()
+  })
+
+  it('says view only below the picture for a hello without the flag', async () => {
+    const w = await show()
+    bridge.events.onHello(false)
+    await w.vm.$nextTick()
+    expect(tid(w, 'm1-screen-view-only').text()).toBe(LINE)
+    expect(tid(w, 'm1-screen-shield').exists()).toBe(true)
+    w.destroy()
+  })
+
+  it('says it after 5 s with no hello, counted again for a new frame', async () => {
+    const w = await show()
+    await vi.advanceTimersByTimeAsync(4900)
+    expect(tid(w, 'm1-screen-view-only').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(tid(w, 'm1-screen-view-only').text()).toBe(LINE)
+    ;(w.vm as any).rehandshake()
+    await vi.advanceTimersByTimeAsync(4900)
+    expect(tid(w, 'm1-screen-view-only').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(tid(w, 'm1-screen-view-only').exists()).toBe(true)
     w.destroy()
   })
 
@@ -84,6 +115,7 @@ describe('the framed printer screen and input', () => {
     bridge.events.onHello(true)
     await w.vm.$nextTick()
     expect(w.attributes('data-view-only')).toBe('off')
+    await vi.advanceTimersByTimeAsync(6000)
     for (const id of ['m1-screen-shield', 'm1-screen-view-only']) expect(tid(w, id).exists()).toBe(false)
     expect(tid(w, 'm1-screen-frame').attributes('tabindex')).toBeUndefined()
     expect(tid(w, 'm1-screen-frame').attributes('inert')).toBeUndefined()
