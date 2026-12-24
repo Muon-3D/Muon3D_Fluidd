@@ -76,7 +76,7 @@ describe('displayName', () => {
 })
 
 describe('choosePrinter', () => {
-  it('asks the chooser for the Muon service and its manufacturer data, reads INFO once and hangs up', async () => {
+  it('asks the chooser for the Muon service and its manufacturer data, reads INFO once, and keeps the connection for the opening that follows', async () => {
     const printer = fakePrinter()
     const { requests } = fakeBluetooth({ chosen: printer.device })
     const chosen = await choosePrinter()
@@ -86,7 +86,7 @@ describe('choosePrinter', () => {
       filters: [{ services: [MUON_BLE_SERVICE] }],
       optionalManufacturerData: [MUON_BLE_COMPANY_ID]
     }])
-    expect(printer.calls).toEqual(['connect', `service ${MUON_BLE_SERVICE}`, 'read INFO', 'disconnect'])
+    expect(printer.calls).toEqual(['connect', `service ${MUON_BLE_SERVICE}`, 'read INFO'])
   })
 
   it('hangs up even when INFO cannot be decoded', async () => {

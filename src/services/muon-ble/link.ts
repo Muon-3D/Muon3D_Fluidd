@@ -18,6 +18,8 @@
 import Vue, { shallowRef } from 'vue'
 import { onEndpointReplacing, relaySessionUp, relaySessionUpSince } from '@/services/muon-cloud/endpoint-hooks'
 import { ConnectTiming } from './timing'
+import { GattGaveUp, overGatt } from './gatt'
+import { bluetoothStep, bluetoothTimed } from './trace'
 import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold, saidTaken } from './nearby'
 import {
   decodeInfo,
@@ -27,6 +29,7 @@ import {
   MUON_BLE_RX,
   MUON_BLE_SERVICE,
   MUON_BLE_TX,
+  takeConnection,
   type BleDevice,
   type BleInfo,
   type GattCharacteristic
@@ -114,7 +117,8 @@ export interface OpenLinkOptions {
   log?: (line: string) => void;
 }
 
-const CONNECT_TIMEOUT_MS = 20_000
+/** One silent connection after another, each hung up and made again (gatt.ts), fits in this. */
+const CONNECT_TIMEOUT_MS = 30_000
 /** Iroh_BLE's own driver gives `HELLO` 10 s. */
 const HELLO_TIMEOUT_MS = 10_000
 const HELLO_RETRY_MS = 1_000
@@ -133,14 +137,6 @@ const MAX_WRITE_FAILURES = 16
  * so the last pause lands after that; all three fit in CONNECT_TIMEOUT_MS.
  */
 export const GATT_RETRY_MS = [750, 1500, 3000]
-
-/** True when a GATT step failed because the connection went down under it. */
-export function gattWentDown (error: unknown, gatt: { connected?: boolean }): boolean {
-  if (error instanceof GattDropped) return true
-  if (gatt.connected === false) return true
-  const e = error as { name?: string, message?: string } | null
-  return e?.name === 'NetworkError' || /disconnected|\(re\)connect/i.test(e?.message ?? '')
-}
 
 /** The printer by its short name, as its Bluetooth name gives it; for a message. */
 const calledBy = (device: BleDevice): string => displayName(device.name)?.split(' · ')[0] ?? 'the printer'
@@ -193,10 +189,6 @@ class DroppedBeforeHello extends Error {
  */
 export const TAKEN_RETRY_MS = 3_500
 
-class GattDropped extends Error {
-  constructor () { super('The printer went away while connecting.') }
-}
-
 /** One link per device: two would share its GATT connection and every TX notification. */
 const owners = new WeakMap<BleDevice, BleLinkHandle | 'opening'>()
 
@@ -240,6 +232,7 @@ export async function openBleLink (
   } catch (error) {
     if (!(error instanceof DroppedBeforeHello)) throw error
     options.log?.('bluetooth: the printer hung up before HELLO; asking once more')
+    bluetoothStep('it hung up before the handshake', `asking once more in ${(options.takenRetryMs ?? TAKEN_RETRY_MS) / 1000} s`)
     await sleep(options.takenRetryMs ?? TAKEN_RETRY_MS)
     try {
       return await openLinkOnce(endpoint, device, options)
@@ -262,6 +255,7 @@ async function openLinkOnce (
     throw new Error('This page is already connected to that printer over Bluetooth.')
   }
   owners.set(device, 'opening')
+  takeConnection(device)
   const timing = ConnectTiming.opening(device)
 
   let link: WasmBleLink | null = null
@@ -302,6 +296,7 @@ async function openLinkOnce (
     link?.onDisconnected()
     if (owners.get(device) === handle || owners.get(device) === 'opening') owners.delete(device)
     log('bluetooth: GATT disconnected')
+    bluetoothStep('radio connection ended', hungUp ? 'by this page' : farewell ? 'by the printer, which said so' : 'by the printer or the radio')
     resolveClosed()
   }
 
@@ -335,59 +330,35 @@ async function openLinkOnce (
     lastHeardAt: () => lastHeard
   }
 
-  // One GATT setup. A drop during it fails only this attempt (onGone is not
-  // armed yet), so the next attempt starts clean.
+  // Each try looks everything up again on its own connection; a drop during it fails only that try (onGone is not armed yet).
   let abandoned = false
-  const setUpGatt = async () => {
-    let dropped = false
-    const onDrop = () => { dropped = true }
-    // A call, not an inline test: the connection can end at any await.
-    const wentDown = () => dropped || gatt.connected === false
-    device.addEventListener('gattserverdisconnected', onDrop)
-    let phase: 'gatt' | 'discovery' = 'gatt'
-    let txChar: GattCharacteristic | null = null
-    try {
-      timing?.begin()
-      const server = await gatt.connect()
-      timing?.end('gatt')
-      phase = 'discovery'
-      if (wentDown()) throw new GattDropped()
-      const service = await server.getPrimaryService(MUON_BLE_SERVICE)
+  let listening: GattCharacteristic | null = null
+  const setUpWithRetries = () => overGatt({
+    device,
+    pausesMs: GATT_RETRY_MS,
+    timing,
+    stopped: () => abandoned,
+    undo: () => {
+      listening?.removeEventListener('characteristicvaluechanged', onNotification)
+      listening = null
+      early.splice(0)
+    },
+    use: async (server, step) => {
+      const service = await step('its service', server.getPrimaryService(MUON_BLE_SERVICE))
       // One at a time: some platforms refuse concurrent GATT operations.
-      const infoChar = await service.getCharacteristic(MUON_BLE_INFO)
-      const rxChar = await service.getCharacteristic(MUON_BLE_RX)
-      txChar = await service.getCharacteristic(MUON_BLE_TX)
-      const value = await infoChar.readValue()
+      const infoChar = await step('who it is, looked up', service.getCharacteristic(MUON_BLE_INFO))
+      const rxChar = await step('the way to it', service.getCharacteristic(MUON_BLE_RX))
+      const txChar = await step('the way back', service.getCharacteristic(MUON_BLE_TX))
+      const value = await step('who it is, read', infoChar.readValue())
       const decoded = decodeInfo(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
       if (!decoded) throw new Error('The printer answered with an INFO value this page does not understand.')
       // Listen before subscribing, so no notification is missed.
+      listening = txChar
       txChar.addEventListener('characteristicvaluechanged', onNotification)
-      if (typeof txChar.startNotifications === 'function') await txChar.startNotifications()
-      if (wentDown()) throw new GattDropped()
+      if (typeof txChar.startNotifications === 'function') await step('listening to it', txChar.startNotifications())
       return { info: decoded, rx: rxChar, tx: txChar }
-    } catch (error) {
-      txChar?.removeEventListener('characteristicvaluechanged', onNotification)
-      early.splice(0)
-      throw error
-    } finally {
-      timing?.end(phase)
-      device.removeEventListener('gattserverdisconnected', onDrop)
     }
-  }
-  const setUpWithRetries = async () => {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await setUpGatt()
-      } catch (error) {
-        if (abandoned || !gattWentDown(error, gatt)) throw error
-        if (attempt >= GATT_RETRY_MS.length) throw new Error(gattDroppedMessage(device.name))
-        log(`bluetooth: GATT setup ${attempt + 1} lost the connection (${(error as Error)?.message ?? error}); trying again`)
-        try { gatt.disconnect() } catch { /* already gone */ }
-        await sleep(GATT_RETRY_MS[attempt])
-        if (abandoned) throw error
-      }
-    }
-  }
+  }).catch(error => { throw error instanceof GattGaveUp ? new Error(gattDroppedMessage(device.name)) : error })
 
   try {
     const { info, rx, tx: txChar } = await withTimeout(setUpWithRetries(), options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS, 'Connecting over Bluetooth')
@@ -465,7 +436,7 @@ async function openLinkOnce (
     let printerId: string
     try {
       l.retryHandshake()
-      printerId = await withTimeout(l.connected(), options.helloTimeoutMs ?? HELLO_TIMEOUT_MS, 'The Bluetooth handshake')
+      printerId = await bluetoothTimed('handshake on the radio', withTimeout(l.connected(), options.helloTimeoutMs ?? HELLO_TIMEOUT_MS, 'The Bluetooth handshake'))
     } finally {
       clearInterval(retry)
     }

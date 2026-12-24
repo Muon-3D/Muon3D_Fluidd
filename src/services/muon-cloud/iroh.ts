@@ -14,10 +14,13 @@ import type {
   ManagedIrohRelay,
   PrinterSocket
 } from '@/services/managed-transport'
-import { bluetoothHungUp, printerNotReady, backgroundBluetoothFor, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
+import { bluetoothHungUp, printerNotReady, backgroundBluetoothFor, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, reconnectBluetooth, releaseBluetoothLink, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
+import { takeSecondTry } from '@/services/muon-ble/second-try'
+import { bluetoothMessage, bluetoothStep, bluetoothTimed, bluetoothWeight, errorWords } from '@/services/muon-ble/trace'
 import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFileSize, isLongBluetoothUpload, watchBluetoothUpload } from '@/services/muon-ble/upload'
 import { EventBus } from '@/eventBus'
-import { pinnedBluetoothError } from '@/services/muon-ble/refusal'
+import { pairableRefusal, pinnedBluetoothError } from '@/services/muon-ble/refusal'
+import { requestRefused } from '@/services/managed-transport/refusal'
 import { CloudError, INSECURE_ORIGIN_MESSAGE, cloudBaseUrl, cloudSessionAllowed, cloudTokensPersist } from './api'
 import { cloudRouteOpen, endpointBusy, NO_CLOUD_ROUTE, notifyEndpointRebound, notifyEndpointReplacing } from './endpoint-hooks'
 import bundledWasmUrl from './vendor/muon-link-web/2c5e3b1/muon_link_web_bg.wasm?url'
@@ -249,13 +252,18 @@ class IrohSocket implements PrinterSocket {
 
   private readonly inner: WasmSocket
 
-  constructor (inner: WasmSocket) {
+  /** On Bluetooth, for the trace. */
+  private readonly radio: () => boolean
+
+  constructor (inner: WasmSocket, radio: () => boolean = () => false) {
     this.inner = inner
+    this.radio = radio
     this.pump()
   }
 
   send (data: string) {
     if (this.readyState !== 1) return
+    if (this.radio()) bluetoothMessage('asked', data)
     this.inner.send(data).catch(error => this.fail(error))
   }
 
@@ -291,6 +299,7 @@ class IrohSocket implements PrinterSocket {
         return
       }
       const data = typeof message === 'string' ? message : new TextDecoder().decode(message)
+      if (this.radio()) bluetoothMessage('heard', data)
       this.emit('message', { data })
     }
   }
@@ -436,6 +445,7 @@ export class IrohPrinter implements ManagedIrohRelay {
       ? watchBluetoothUpload(send, progress, () => { this.ended = true; this.printer.close() }, signal)
       : send(progress)
     const answer = await untilAborted(work, signal)
+    if (this.carryingBluetooth()) bluetoothWeight('answered', `${method} ${path}`, answer.body.length)
     const responseHeaders = new Headers()
     for (let i = 0; i + 1 < answer.headers.length; i += 2) {
       try {
@@ -448,7 +458,7 @@ export class IrohPrinter implements ManagedIrohRelay {
 
   async openWebSocket (path: string): Promise<PrinterSocket> {
     this.assertRoute()
-    return new IrohSocket(await this.printer.openWebSocket(path))
+    return new IrohSocket(await this.printer.openWebSocket(path), () => this.carryingBluetooth())
   }
 
   close () {
@@ -457,23 +467,66 @@ export class IrohPrinter implements ManagedIrohRelay {
   }
 }
 
+/** A first try over Bluetooth that took longer than this is the only one: the open itself has 30 s. */
+const SECOND_TRY_WITHIN_MS = 12_000
+/** The pause before the second. */
+export const SECOND_TRY_PAUSE_MS = 1_000
+
 /**
  * Dials `printerId`. When the person asked to open it over Bluetooth
  * (`useBluetoothFor`), the link comes up first, and Iroh then has the radio
  * as a path as well as the relay: for a printer with no Wi-Fi, the only one.
+ *
+ * A first radio connection can fail for no reason that lasts (KAN-13413), so a press gets one more try by itself, on a
+ * link of its own. Not where the printer gave an answer: it refused this browser, is taken (asked twice already), or is
+ * still starting. Nothing but the dial is repeated: no request has gone out yet.
  */
 export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): Promise<WasmPrinter> {
+  // A route that dropped waits for the person: no try of its own, and no second one.
   const dropped = bluetoothDropped(printerId)
   if (dropped) throw new Error(`Bluetooth dropped: ${dropped} Reconnect, or choose how to connect.`)
+  const started = Date.now()
+  const answered = (error: unknown) => bluetoothHungUp(error) || printerNotReady(error) || requestRefused(error) || !!pairableRefusal(error) ||
+    // The person turned away from it (approval.ts).
+    (error as Error)?.message === 'Cancelled'
+  try {
+    return await dialOnce(endpoint, printerId)
+  } catch (error) {
+    if (!wantsBluetoothFor(printerId)) throw error
+    if (answered(error) || Date.now() - started > SECOND_TRY_WITHIN_MS || !takeSecondTry(printerId)) throw saidPlainly(printerId, error)
+    bluetoothStep('opening it', `FAILED ${errorWords(error)}; once more in ${SECOND_TRY_PAUSE_MS} ms`)
+    await releaseBluetoothLink(printerId)
+    reconnectBluetooth(printerId)
+    await new Promise(resolve => setTimeout(resolve, SECOND_TRY_PAUSE_MS))
+    if (!wantsBluetoothFor(printerId)) throw saidPlainly(printerId, error)
+    return await dialOnce(endpoint, printerId).catch((again: unknown) => { throw saidPlainly(printerId, again) })
+  }
+}
+
+/** The radio connection itself did not come up. */
+class RadioFailed extends Error {
+  readonly why: unknown
+  constructor (why: unknown) {
+    super(`Couldn't reach the printer over Bluetooth: ${(why as Error)?.message ?? why}`)
+    this.why = why
+  }
+}
+
+/** What the person is told of a dial over Bluetooth that failed for good, with the route marked as dropped. */
+function saidPlainly (printerId: string, error: unknown): unknown {
+  if (!(error instanceof RadioFailed) && !bluetoothHungUp(error) && !printerNotReady(error)) return error
+  // KAN-12957: a printer that is taken, or still starting, is not out of reach, and is not said to be.
+  noteBluetoothDropped(printerId, error instanceof RadioFailed ? (error.why as Error).message : error.message)
+  return new Error(error.message)
+}
+
+async function dialOnce (endpoint: WasmEndpoint, printerId: string): Promise<WasmPrinter> {
   let link
   try {
     link = await bluetoothRouteFor(endpoint, printerId)
     if (wantsBluetoothFor(printerId) && !link) throw new Error('Bluetooth is unavailable on this endpoint.')
   } catch (error) {
-    // KAN-12957: a printer that is taken, or still starting, is not out of reach, and is not said to be.
-    const known = bluetoothHungUp(error) || printerNotReady(error) ? error.message : null
-    noteBluetoothDropped(printerId, known ?? (error as Error).message)
-    throw new Error(known ?? `Couldn't reach the printer over Bluetooth: ${(error as Error).message}`)
+    throw bluetoothHungUp(error) || printerNotReady(error) ? error : new RadioFailed(error)
   }
   // KAN-7616: no Bluetooth choice and no session or link for Muon3D: there is no route left to dial, and the relay
   // is never tried for it.
@@ -481,7 +534,8 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
   // An explicit Bluetooth choice is held as the route: "auto" includes the relay, which offline stalls.
   // Auto could select the still-live radio again after a cloud switch.
   const route = wantsBluetoothFor(printerId) ? 'bluetooth' : backgroundBluetoothFor(printerId) ? 'cloud' : undefined
-  const printer = await connectWithApproval(endpoint, printerId, 'Muon3D Control', route) ?? await (route ? endpoint.connect(printerId, route) : endpoint.connect(printerId))
+  const dial = async () => await connectWithApproval(endpoint, printerId, 'Muon3D Control', route) ?? await (route ? endpoint.connect(printerId, route) : endpoint.connect(printerId))
+  const printer = await (link ? bluetoothTimed('secure connection to the printer', dial()) : dial())
   if (link) {
     if (!link.isOpen()) {
       printer.close?.()

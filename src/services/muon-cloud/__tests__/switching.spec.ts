@@ -29,7 +29,7 @@ const ble = vi.hoisted(() => ({
 vi.mock('@/services/muon-ble/link', () => ble)
 
 const { localSession } = await import('../local-session')
-const { cancelActivation, activateCloudPrinter, activateLocalPrinter, activationState, LOAD_WAIT_MS, REMOTE_OPEN_TIMEOUT_MS, RemoteOpenTimeout, SwitchSuperseded } = await import('../activate')
+const { cancelActivation, activateCloudPrinter, activateLocalPrinter, activationState, BLUETOOTH_OPEN_TIMEOUT_MS, LOAD_WAIT_MS, REMOTE_OPEN_TIMEOUT_MS, RemoteOpenTimeout, SwitchSuperseded } = await import('../activate')
 
 const walnut: InstanceConfig = {
   name: 'Walnut · 8987',
@@ -91,7 +91,7 @@ describe('asking a printer ends when the person leaves it', () => {
     cancelActivation()
     expect(checkingRightsFor('maple')).toBe(false)
     await quiet(maple)
-    await vi.advanceTimersByTimeAsync(REMOTE_OPEN_TIMEOUT_MS)
+    await vi.advanceTimersByTimeAsync(BLUETOOTH_OPEN_TIMEOUT_MS)
     await opening
   })
 
@@ -102,7 +102,7 @@ describe('asking a printer ends when the person leaves it', () => {
     ble.bluetoothLinkUp.mockReturnValue(up)
     cloud.borrowCloudPrinter.mockResolvedValue({ ...transport(), fetch: vi.fn(() => new Promise(() => {})) })
     const opening = activateCloudPrinter('maple').catch(e => e)
-    await vi.advanceTimersByTimeAsync(REMOTE_OPEN_TIMEOUT_MS + 100)
+    await vi.advanceTimersByTimeAsync(BLUETOOTH_OPEN_TIMEOUT_MS + 100)
     expect((await opening).message).toMatch(words)
     ble.bluetoothLinkUp.mockReturnValue(false)
   })
