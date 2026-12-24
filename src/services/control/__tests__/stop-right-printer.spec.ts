@@ -749,6 +749,41 @@ describe('a socket that names a printer after the stop left and before its answe
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
   })
 
+  /** No id; the socket names Oak, another saved printer, so its address is only name-claimed; the ways given answer as set. */
+  const guessedPress = async (ways: Array<{ address?: string, send: () => Promise<'refused' | 'lost'> }>, at: string) => {
+    onLocal(null, at, 'oak')
+    w.config.instances.push({ ...saved('oak', OAK), name: 'oak' })
+    // The stop over the socket and to the address leaves, and no answer comes over the socket.
+    vi.mocked(SocketActions.printerEmergencyStop).mockImplementationOnce(() => new Promise(() => { /* never answers */ }))
+    useStopRoutes({ ...stopRoutes, ways: () => ways })
+    press()
+    await run(100)
+    askWhoTheSocketIs(at)
+    const phases = new Set<string>()
+    for (let i = 0; i < CANCEL_AFTER_MS / 50; i++) {
+      await run(50)
+      phases.add(stopState.phase)
+    }
+    return phases
+  }
+
+  it('(a) no id, one way refuses, the stop at the name-claimed address is unanswered: not confirmed, never "did not take it"', async () => {
+    const at = `http://midway-${n++}.local`
+    const phases = await guessedPress([{ send: async () => 'refused' as const }], at)
+    expect(phases).not.toContain('stopped')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed' })
+  })
+
+  it('(b) no id, the way and the name-claimed address both refuse, all ended: the socket\'s stop there is still in doubt, so not confirmed', async () => {
+    const at = `http://midway-${n++}.local`
+    const phases = await guessedPress([{ send: async () => 'refused' as const }, { address: at, send: async () => 'refused' as const }], at)
+    expect(phases).not.toContain('stopped')
+    expect(stopState.phase).toBe('failed')
+    // A refusal from an address another printer holds says nothing about this one (the ways, on 'refused'), and the
+    // socket has no refusal of its own: the stop that left there over the socket stays in doubt.
+    expect(stopState.why).toBe('unconfirmed')
+  })
+
   it('no id, the same name: stopped, as usual', async () => {
     expect(await namedMidway(null, 'x')).toContain('stopped')
   })

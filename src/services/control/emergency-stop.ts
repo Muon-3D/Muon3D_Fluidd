@@ -658,10 +658,12 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       // With no id a name only refuses "Stopped": what went to such an address is not confirmed, never "did not reach".
       if (unproven && (!elsewhere.has(unproven) || guessed.has(unproven))) return 'unproven'
       const out = sends()
-      if (answered && !out.some(t => !t.refused || t.unanswered)) return allEnded() ? 'refused' : 'unconfirmed'
+      const leftToGuessed = tries.some(t => t.left && !!t.address && guessed.has(t.address))
+      // A stop that left to an address only a name claims, and is still in doubt there: never "did not take it" while it is.
+      const guessedInDoubt = tries.some(t => t.left && !!t.address && guessed.has(t.address) && (!t.refused || t.unanswered))
+      if (answered && !out.some(t => !t.refused || t.unanswered)) return allEnded() && !guessedInDoubt ? 'refused' : 'unconfirmed'
       // Never "did not reach" once an answer has come back from where this printer may be.
       const came = tries.some(t => t.came && !(t.address && elsewhere.has(t.address)))
-      const leftToGuessed = tries.some(t => t.left && !!t.address && guessed.has(t.address))
       if (out.length || came || leftToGuessed || !allEnded()) return 'unconfirmed'
       return shut ? 'unreached' : 'unreachable'
     }
