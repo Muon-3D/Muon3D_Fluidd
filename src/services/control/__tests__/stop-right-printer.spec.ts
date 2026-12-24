@@ -306,7 +306,9 @@ describe('an open socket that has itself named another printer', () => {
     ['neither with a real name', 'Muon3D', 'Muon M1', true],
     ['no name here', '', 'Walnut', true],
     ['the product\'s name here', 'Muon3D', 'Walnut', true],
-    ['a default name on the other', 'Boxwood', ' printer ', true]
+    ['a default name on the other', 'Boxwood', ' printer ', true],
+    ['its own address as the name here', 'HTTP://Hazel.local/', 'Walnut', true],
+    ['an address as each name', 'hazel.local', 'oak.local', true]
   ])('with no id and a saved printer elsewhere, %s', async (_, here, there, sent) => {
     onLocal(null, HAZEL, 'oak')
     w.config.instances = [{ ...saved(null, HAZEL, true), name: here }, { ...saved('oak', OAK), name: there }]

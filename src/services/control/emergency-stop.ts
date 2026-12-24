@@ -256,11 +256,27 @@ export function openPrinter (store: StoreLike): StopTarget | null {
 export const NO_NAME = 'the printer'
 
 /** Names a printer has before anyone gives it one. */
-const DEFAULT_NAMES = [NO_NAME, 'printer', 'm1', 'muon m1', 'muon3d m1']
+const DEFAULT_NAMES = [NO_NAME, 'printer', 'm1', 'muon m1', 'muon3d', 'muon3d m1']
 
-/** A printer's own name, to compare with another's: '' for none, the product's, or a default. */
-function realName (name: string | null | undefined): string {
-  const shown = stopName(name).trim().toLowerCase()
+interface SavedEntry { apiUrl: string, name?: string, mdnsHost?: string | null, endpointId?: string | null }
+
+/** An address as a name is compared with it. */
+const asWritten = (text: string) => text.trim().toLowerCase().replace(/\/+$/, '')
+
+/** Every usual way of writing where an entry is: Control may show one as its name. */
+function addressForms (entry: SavedEntry): string[] {
+  const forms = [entry.apiUrl, entry.mdnsHost ?? '']
+  try {
+    const url = new URL(entry.apiUrl)
+    forms.push(url.hostname, url.host, url.hostname.replace(/^\[|\]$/g, ''))
+  } catch { /* not a full address: as it is written is all there is */ }
+  return forms.map(asWritten).filter(Boolean)
+}
+
+/** A printer's own name, to compare with another's: '' for none, the product's, a default, or just its address. */
+function realName (entry: SavedEntry | undefined): string {
+  if (!entry || addressForms(entry).includes(asWritten(entry.name ?? ''))) return ''
+  const shown = stopName(entry.name).trim().toLowerCase()
   return DEFAULT_NAMES.includes(shown) ? '' : shown
 }
 
@@ -377,12 +393,12 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       if (!said) return false
       const meant = (target.id || target.lateId?.())?.toLowerCase()
       if (meant) return said.id !== meant
-      const saved = (target.store?.state.config as { instances?: Array<{ apiUrl: string, name?: string, endpointId?: string | null }> } | undefined)?.instances ?? []
+      const saved = (target.store?.state.config as { instances?: SavedEntry[] } | undefined)?.instances ?? []
       const here = saved.find(i => i.apiUrl === apiUrl)
       // Only two real names that differ tell two printers apart: anything less may be one printer at two addresses, and
       // in doubt it sends.
-      const mine = realName(here?.name)
-      return !!mine && saved.some(i => i.apiUrl !== apiUrl && i.endpointId?.toLowerCase() === said.id && !!realName(i.name) && realName(i.name) !== mine)
+      const mine = realName(here)
+      return !!mine && saved.some(i => i.apiUrl !== apiUrl && i.endpointId?.toLowerCase() === said.id && !!realName(i) && realName(i) !== mine)
     }
     /** No stop goes over such a socket, and it is closed. The address and the printer's own ways go by their own rules. */
     const leaveSocket = (connection: object, apiUrl: string) => {
