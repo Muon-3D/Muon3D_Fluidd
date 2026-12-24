@@ -27,6 +27,10 @@ const w = vi.hoisted(() => ({
   signals: [] as AbortSignal[],
   /** A printer that says who it is to nobody without a sign-in: what the signed-in question gets. */
   locked: null as number | null,
+  /** The ways the printer itself refuses: 'muon3d'. */
+  refusing: new Set<string>(),
+  /** Muon3D's nearby list, while it is still being read. */
+  listing: null as Promise<void> | null,
   route: { params: {} as { printer?: string } },
   active: null as string | null,
   slugs: {} as Record<string, unknown>,
@@ -83,7 +87,7 @@ vi.mock('@/services/muon-cloud/state', () => ({
 }))
 vi.mock('@/services/muon-cloud/discovery', () => ({
   discoveryState: { cloud: [] },
-  refreshCloudNearby: async () => {},
+  refreshCloudNearby: async () => { await w.listing },
   lanFetch: async (url: string, i: RequestInit) => { await reach('http', w.at[originOf(url)], i.signal!); return ok() },
   localNetworkPermission: async () => 'granted'
 }))
@@ -102,7 +106,7 @@ vi.mock('@/services/muon-cloud/iroh', () => ({
     if (w.dial.muon3d) await new Promise(resolve => setTimeout(resolve, w.dial.muon3d))
     if (needless?.()) throw new Error('already confirmed')
     await reach('muon3d', id, signal)
-    return ok()
+    return w.refusing.has('muon3d') ? new Response('{}', { status: 403 }) : ok()
   }
 }))
 vi.mock('@/services/muon-cloud/known-addresses', () => ({ knownAddresses: () => [] }))
@@ -137,7 +141,8 @@ beforeEach(() => {
   vi.useFakeTimers()
   Vue.$socket = socket as never
   socket.connection = { readyState: 1 }
-  Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null })
+  Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null, listing: null })
+  w.refusing.clear()
   Object.assign(w.config, { apiUrl: '', instances: [] })
   w.frozen.clear()
   w.held.clear()
@@ -401,25 +406,80 @@ describe('a printer at a plain address that refuses to say who it is, and was ne
     w.locked = 401
   })
 
-  it('with no other way: said refused at once, nothing sent, and it stays so', async () => {
+  it('with no other way: said at once that it did not reach, never that the printer refused', async () => {
     card()
     await run(100)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused' })
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unreached' })
     await run(FAIL_AFTER_MS)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused' })
+    expect(stopState.why).toBe('unreached')
+    await run(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ why: 'unreached', trying: false })
     expect(w.stops).toEqual([])
   })
 
-  it('with another way still open: as before, and nothing sent to the address', async () => {
+  it('with the nearby list still being read: not confirmed yet, until it has been', async () => {
+    let read = () => {}
+    w.listing = new Promise<void>(resolve => { read = resolve })
+    card()
+    await run(100)
+    expect(stopState.phase).toBe('sending')
+    await run(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
+    read()
+    await run(100)
+    expect(stopState.why).toBe('unreached')
+  })
+
+  it('with the socket to it still coming back: not confirmed yet, until the press ends', async () => {
+    onLocal('hazel', HAZEL)
+    socket.connection = { readyState: 3 }
+    w.socketOf = null
+    sendStop({ id: 'hazel', apiUrl: OAK, name: 'hazel', store: store as never, moved: true })
+    w.at[OAK] = 'hazel'
+    await run(FAIL_AFTER_MS + 100)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
+    await run(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ why: 'unreached', trying: false })
+  })
+
+  it('with another way still open: not confirmed yet, and nothing sent to the address', async () => {
     account('hazel')
     w.frozen = new Set(['muon3d'])
     card()
     await run(100)
     expect(stopState.phase).toBe('sending')
     await run(FAIL_AFTER_MS)
-    expect(stopState.why).not.toBe('refused')
+    expect(stopState.why).toBe('unconfirmed')
     // Muon3D's own way alone.
     expect(w.stops).toEqual(['hazel'])
+  })
+})
+
+describe('the printer refuses on one way while another is still open', () => {
+  const pressByKey = (dial: number) => {
+    account('hazel')
+    w.held.add('hazel')
+    w.dial = { held: dial }
+    w.refusing.add('muon3d')
+    sendStop({ id: 'hazel', apiUrl: '', name: 'hazel', store: null })
+  }
+
+  it('says not confirmed yet, and the refusal only when every way has ended', async () => {
+    pressByKey(60_000)
+    await run(100)
+    expect(stopState.phase).toBe('sending')
+    await run(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
+    await run(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ why: 'refused', trying: false })
+  })
+
+  it('says stopped when the other way confirms, and never that it was not', async () => {
+    pressByKey(3000)
+    await run(FAIL_AFTER_MS + 100)
+    expect(stopState.why).toBe('unconfirmed')
+    await run(2000)
+    expect(stopState.phase).toBe('stopped')
   })
 })
 

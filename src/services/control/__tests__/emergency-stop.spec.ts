@@ -107,8 +107,11 @@ describe('the three outcomes', () => {
     way.mockResolvedValue('refused')
     sendStop(openPrinter(store()))
     await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused' })
+    // The socket to it may still come back and take the stop: nothing final is said of the refusal yet.
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
     expect(way).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused', trying: false })
   })
 })
 
@@ -372,11 +375,13 @@ describe('the three sentences of a failed stop', () => {
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
   })
 
-  it('did not take the stop: as soon as the refusal is in, while a way is still trying', async () => {
+  it('did not take the stop: said only once the way still trying has ended too', async () => {
     only(async (_signal, report) => { report!.sent(); report!.refused(); return new Promise(() => {}) })
     sendStop(target)
     await vi.advanceTimersByTimeAsync(50)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused', trying: true })
+    expect(stopState.phase).toBe('sending')
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
     expect(stopState).toMatchObject({ why: 'refused', trying: false })
   })

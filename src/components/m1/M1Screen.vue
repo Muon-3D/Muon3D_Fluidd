@@ -307,7 +307,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
         const why = this.rpcRefusal(method, params)
         if (why) { this.say(why); throw new Error(why) }
         if (method === 'printer.emergency_stop') {
-          if (await sendStop(openPrinter(this.$store)) !== 'stopped') throw new Error(stopState.why === 'unreachable' ? 'The stop did not reach the printer.' : 'The stop is not confirmed.')
+          if (await sendStop(openPrinter(this.$store)) !== 'stopped') throw new Error(stopState.why === 'unreachable' || stopState.why === 'unreached' ? 'The stop did not reach the printer.' : 'The stop is not confirmed.')
           return { result: 'ok' }
         }
         const result = await this.$socket.emit(method, { params })

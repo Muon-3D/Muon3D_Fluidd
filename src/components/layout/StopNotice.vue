@@ -79,7 +79,6 @@ export default class StopNotice extends Vue {
     switch (this.state.why) {
       case 'unproven': return `NOT confirmed: sent to ${this.state.sentTo}, which did not say ${name === 'the printer' ? 'which printer it is' : `it's ${name}`}`
       case 'elsewhere': return `NOT stopped: the stop reached a different printer, not ${name}`
-      case 'refused': return `NOT stopped: ${name} did not take the stop`
       case 'unconfirmed': return `NOT confirmed: ${name} has not answered the stop`
       default: return `The stop did NOT reach ${name}`
     }
@@ -87,12 +86,13 @@ export default class StopNotice extends Vue {
 
   /**
    * Whether this page offers a sign-in for the printer the stop was for, and has none: it is the printer the page is
-   * on, it answered and asked for its own login, and this page may send a password there.
+   * on, at an address that has proved to be that printer, it asked for its own login, and this page may send a
+   * password there.
    */
   get signInOffered (): boolean {
     const store = this.$store
     const url = this.state.apiUrl
-    if (!store || !url || url !== store.state.config.apiUrl || isManagedApiUrl(url)) return false
+    if (!this.state.proven || !store || !url || url !== store.state.config.apiUrl || isManagedApiUrl(url)) return false
     return store.state.socket.apiConnected && !store.getters['auth/getAuthenticated'] && allowsCredentialsTo(url)
   }
 
@@ -107,10 +107,6 @@ export default class StopNotice extends Vue {
     if (why === 'elsewhere' && this.state.sentTo) return `${this.state.sentTo} answered as ${other}, not ${name}, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'unproven') return "Stop it on the printer's screen, or unplug it."
-    if (why === 'refused') {
-      const first = "Stop it on the printer's screen, or unplug it."
-      return this.signInOffered ? `${first} If you have a sign-in for this printer, sign in and press stop again.` : first
-    }
     // It may have arrived: what to do, nearest first.
     if (why === 'unconfirmed') return 'Treat it as still running. Look at the printer, press stop again, or unplug it.'
     return "Treat it as still running. Use the printer's own screen, or switch it off."
@@ -118,7 +114,7 @@ export default class StopNotice extends Vue {
 
   /** What is shown: the words agreed with the phone app where there are some (stop-words.ts). */
   get said (): { title: string, detail: string } {
-    return agreedWords(this.state) ?? { title: this.title, detail: this.detail }
+    return agreedWords({ ...this.state, signIn: this.signInOffered }) ?? { title: this.title, detail: this.detail }
   }
 
   /** Whether the failed press can still get there: never left to wonder about. */

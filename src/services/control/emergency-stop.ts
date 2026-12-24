@@ -60,7 +60,7 @@ export interface StopReport {
   unsure?: (address: string) => void;
   /** Whether the stop is already confirmed: a way still connecting asks right before it sends. */
   needless?: () => boolean;
-  /** The only way there is was refused at its door, so nothing was sent: the printer would not even say who it is. */
+  /** Refused at its door, so nothing was sent: the address would not even say who it is, and has not proved itself. */
   shut?: () => void;
 }
 
@@ -120,7 +120,8 @@ export function useStopRoutes (other: StopRoutes | null) {
   forgetAddresses()
 }
 
-export type StopFailure = 'unreachable' | 'unconfirmed' | 'refused' | 'elsewhere' | 'unproven'
+/** `refused` is only a printer's own proven refusal. `unreached`: nothing was sent, and no way is left to try. */
+export type StopFailure = 'unreachable' | 'unreached' | 'unconfirmed' | 'refused' | 'elsewhere' | 'unproven'
 
 /** What StopNotice shows. */
 export const stopState = Vue.observable({
@@ -133,6 +134,8 @@ export const stopState = Vue.observable({
   offline: false,
   /** The address the press was for, '' for a printer only reached by its key. */
   apiUrl: '',
+  /** That address has shown, or named itself as, this printer since this page last changed network. */
+  proven: false,
   /** Another printer, now at this one's address, took the stop: its name, or 'another printer'. */
   otherPrinter: null as string | null,
   /** The address that took the stop, when it is not known to be this printer's, or answered as another one. */
@@ -259,6 +262,7 @@ function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, othe
   stopState.phase = phase
   stopState.printerName = target.name
   stopState.apiUrl = target.apiUrl
+  stopState.proven = !!target.id && seenThere(target.id, target.apiUrl)
   stopState.otherPrinter = other
   stopState.why = why
   stopState.trying = trying
@@ -298,8 +302,10 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const doubted = new Set<string>()
     /** The sockets that answered before they had said who they are: the address, and the id that would confirm it. */
     const owed = new Map<object, { address: string, meant: string }>()
-    /** The printer refused the one way there was, before anything could be sent. */
+    /** Its address refused to say who it is, so nothing was sent there. */
     let shut = false
+    /** The ways that have not yet had their say. */
+    let pending = 0
     /** The address whose socket said it is another printer. */
     let namedOther = ''
     /** The address the notice names: the one whose socket said another printer, or the one not known to be this one. */
@@ -489,15 +495,24 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     /** What has left and may have reached this printer: what went to an address another printer holds did not. */
     const sends = () => tries.filter(t => t.left && !(t.address && elsewhere.has(t.address)))
+    /** The socket to this printer may yet open again, or has not been tried since it did. */
+    const socketMayReturn = () => {
+      if (!connected()) return false
+      const connection = Vue.$socket?.connection
+      return connection?.readyState !== PRINTER_SOCKET_OPEN || connection !== carrier
+    }
+    /** Every way has had its say: a refusal by one, or an address that would not answer, means nothing before that. */
+    const allEnded = () => over || (othersOut && !pending && !socketMayReturn())
     /** "Did not take the stop" only when the printer refused it and nothing else that left is still in doubt. */
     const verdict = (): StopFailure => {
       if (unproven && !elsewhere.has(unproven)) return 'unproven'
       const out = sends()
-      if (answered && !out.some(t => !t.refused || t.unanswered)) return 'refused'
+      if (answered && !out.some(t => !t.refused || t.unanswered)) return allEnded() ? 'refused' : 'unconfirmed'
       // Never "did not reach" once an answer has come back from where this printer may be.
       const came = tries.some(t => t.came && !(t.address && elsewhere.has(t.address)))
       if (out.length || came) return 'unconfirmed'
-      return shut ? 'refused' : 'unreachable'
+      if (!shut) return 'unreachable'
+      return allEnded() ? 'unreached' : 'unconfirmed'
     }
     /** A send, an answer, or news of who is at an address, can change what the notice says. */
     const reword = () => {
@@ -511,13 +526,17 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       attempt.refused = false
       reword()
     }
-    /** Said as soon as the answer is in: another way may still stop it, and then the notice says so. */
+    /** The last words are said as soon as every way has ended, without waiting for the notice's own time. */
+    const sayLast = () => {
+      if (done || other || shown !== press || stopState.phase === 'idle') return
+      const why = verdict()
+      if (why === 'refused' || why === 'unreached') show('failed', press.target, null, why, !over, sentTo())
+      else reword()
+    }
     const noteRefused = (attempt: typeof tries[number]) => {
       answered = true
       attempt.refused = true
-      if (done || other || shown !== press || stopState.phase === 'idle') return
-      if (verdict() === 'refused') show('failed', press.target, null, 'refused', !over, sentTo())
-      else reword()
+      sayLast()
     }
 
     const overSocket = (apiUrl: string) => {
@@ -565,6 +584,13 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       let wait = RETRY_MS
       // A way's first send is never held, nor taken away by what was heard since the press.
       let first = true
+      let waitedFor = true
+      const hadItsSay = () => {
+        if (!waitedFor) return
+        waitedFor = false
+        pending--
+        sayLast()
+      }
       while (!abort.signal.aborted && (first || !(way.address && elsewhere.has(way.address)))) {
         // Over, though not yet expired (the socket is having its moment): nothing more is sent.
         if (over) return
@@ -574,12 +600,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         const sending = way.send(abort.signal, {
           sent: () => noteSent(attempt),
           needless: () => done,
-          shut: () => {
-            if (done || other || shown !== press || stopState.phase === 'idle' || connected()) return
-            shut = true
-            // Said at once. Anything that does get through later words it again.
-            if (verdict() === 'refused') show('failed', press.target, null, 'refused', !over, sentTo())
-          },
+          shut: () => { shut = true },
           refused: () => noteRefused(attempt),
           unanswered: () => { attempt.unanswered = true; reword() },
           unsure: at => {
@@ -593,16 +614,17 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         if (answer === 'stopped') {
           await took(way.address)
           // Not known who took it: asked, and sent, again, so that proof can still come in this press.
-          if (done || over || !way.address || elsewhere.has(way.address)) return
+          if (done || over || !way.address || elsewhere.has(way.address)) return hadItsSay()
         }
         // Its answer to this caller: asking the same way again does not change it.
         if (answer === 'refused') {
           // Another printer at that address refusing says nothing about this one.
           if (!way.address || (await whoIsAt(way.address)).who !== 'other') noteRefused(attempt)
-          return
+          return hadItsSay()
         }
         // It answered, so nobody may say that nothing got there.
         if (answer === 'error' && !attempt.left) noteSent(attempt)
+        hadItsSay()
         await new Promise(resolve => setTimeout(resolve, wait))
         while (holding() && live.has(press)) await Promise.race([...questions, new Promise(resolve => setTimeout(resolve, holdUntil - Date.now()))])
         wait = Math.min(MAX_RETRY_MS, wait * 2)
@@ -614,7 +636,10 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       othersOut = true
       // A reconnect waiting out its backoff goes now.
       if (connected()) Vue.$socket?.retryNow?.()
-      for (const way of routes?.ways(target) ?? []) go(way)
+      const ways = routes?.ways(target) ?? []
+      pending = ways.length
+      for (const way of ways) go(way)
+      sayLast()
     }
 
     const fail = (trying: boolean) => {
