@@ -61,10 +61,14 @@ async function identity (page: Page, id: string, gate?: Promise<void>) {
   })
 }
 
-/** `who`: what the printer at the address says it is. Registered after the mock printer's own routes, so it answers first. */
-async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], mode: LnaMode, addrs: string[], who?: { id: string, gate?: Promise<void> }, online = true) {
+/**
+ * `who`: what the printer at the address says it is. Registered after the mock printer's own routes, so it answers first.
+ * `muon3d`: what becomes of an open over Muon3D for a printer the account does not see online. 'fails' at once, or
+ * 'hangs': the real client, whose dial of the test's relay gets no answer.
+ */
+async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], mode: LnaMode, addrs: string[], who?: { id: string, gate?: Promise<void> }, muon3d?: 'fails' | 'hangs') {
   await useAllRoutes(page, account)
-  account.printers[0].online = online
+  account.printers[0].online = !muon3d
   ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
   // The name never resolves: the router drops it.
   await page.route(/^https:\/\/[a-z2-7]{20}\.muonlan\.net\/.*/, route => route.abort('namenotresolved'))
@@ -74,7 +78,7 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], m
   await lna(page, mode, IP)
   if (who) await identity(page, who.id, who.gate)
   await hostedPage(page)
-  if (!online) await muon3dOutOfReach(page)
+  if (muon3d === 'fails') await muon3dOutOfReach(page)
   await page.goto(`${HOSTED}/`)
   await ready(page)
   await allowDirectHttp(page)
@@ -174,19 +178,23 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     expect((await lanAsks(page)).filter(a => a.url.includes(IP))).toEqual([])
   })
 
-  test('already allowed, Auto, the name blocked and Muon3D out of reach: a click on the printer leads to its page, and "Connect anyway" connects by address, last', async ({ page, account }) => {
-    const seen = consoleOf(page)
-    await start(page, account, 'granted', [IP], { id: ROUTE_PRINTER.id }, false)
-    await page.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).first().click()
-    await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
-    await expectOnlyWho(page)
-    await page.getByTestId('printer-opening-anyway').click()
-    await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`))).toBe(true)
-    await expectConnected(page, seen)
-    await goToAllPrinters(page)
-    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
-    await expectBadge(page, seen)
-  })
+  for (const [muon3d, how] of [['fails', 'out of reach'], ['hangs', 'not answering']] as const) {
+    test(`already allowed, Auto, the name blocked and Muon3D ${how}: a click on the printer leads to its page, and "Connect anyway" connects by address, last`, async ({ page, account }) => {
+      const seen = consoleOf(page)
+      await start(page, account, 'granted', [IP], { id: ROUTE_PRINTER.id }, muon3d)
+      await page.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).first().click()
+      // Muon3D has fifteen seconds before the page asks; it is asked for all that time.
+      await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 25_000 })
+      await expect(page.getByTestId('printer-opening-still')).toBeVisible()
+      await expectOnlyWho(page)
+      await page.getByTestId('printer-opening-anyway').click()
+      await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`))).toBe(true)
+      await expectConnected(page, seen)
+      await goToAllPrinters(page)
+      await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
+      await expectBadge(page, seen)
+    })
+  }
 
   test('another printer answers at that address: it is never shown as this one, and its page says so without offering it', async ({ page, account }) => {
     await start(page, account, 'granted', [IP], { id: 'cd34'.repeat(16) })
@@ -231,7 +239,8 @@ test.describe('Connect locally by address when the secure name is blocked', () =
   test('an address that is not private is never tried', async ({ page, account }) => {
     await start(page, account, 'granted', ['8.8.8.8', '203.0.113.9', '10.42.0.1'])
     await connectLocally(page)
-    await expect(page.getByTestId('route-problem-line')).toContainText('DNS rebinding protection')
+    // Its own .local name is still a way in, so the list asks before that one is used.
+    await expect(page.getByTestId('route-problem-line')).toContainText('There is no secure connection to')
     await expect(page.getByTestId('route-choice-open-page')).toBeVisible()
     expect(await lanAsks(page)).toEqual([])
   })

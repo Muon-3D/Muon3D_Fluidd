@@ -441,6 +441,109 @@ describe('one reason per case, and none guessed', () => {
     expect(opened.sockets).toEqual([WS])
   }, 20000)
 
+  describe('an account printer while Muon3D does not answer', () => {
+    /** An open that waits, and what the test ends it with. */
+    const hang = () => {
+      let end!: { answer: () => void, fail: () => void }
+      activateCloudPrinter.mockImplementationOnce(() => new Promise<void>((resolve, reject) => {
+        end = { answer: resolve, fail: () => reject(new Error("Maple didn't open over the cloud")) }
+      }))
+      return { answer: () => end.answer(), fail: () => end.fail() }
+    }
+    const status = (over: object = {}) => { cloudState.status = { [ID]: { reachable: true, via: 'relay', lastContactAt: Date.now(), ...over } } as never }
+    beforeEach(() => {
+      vi.useFakeTimers()
+      cloudState.printers = [{ id: ID, name: 'Maple e5ca', online: true, secure_name: NAME }] as never
+      cloudState.status = {}
+    })
+    afterEach(() => { cloudState.status = {} })
+
+    it('asks after fifteen seconds, and an answer that comes later opens it', async () => {
+      const muon3d = hang()
+      const opening = openPrinterAt(SLUG)
+      await vi.advanceTimersByTimeAsync(12_000)
+      expect(activateCloudPrinter).toHaveBeenCalledTimes(1)
+      expect(plain()).toBeFalsy()
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(printerPagesState.notOpened).toMatchObject({ action: 'Connect anyway', trying: true })
+      expect(opened.sockets).toEqual([])
+      muon3d.answer()
+      await expect(opening).resolves.toBe(true)
+      expect(printerPagesState.notOpened).toBeNull()
+      expect(opened.sockets).toEqual([])
+    })
+
+    it('asks when the list names it on this network only after Muon3D was started', async () => {
+      net.rows = []
+      await refreshCloudNearby()
+      const muon3d = hang()
+      const opening = openPrinterAt(SLUG).catch(() => {})
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(activateCloudPrinter).toHaveBeenCalledTimes(1)
+      expect(plain()).toBeFalsy()
+      net.rows = [row()]
+      await refreshCloudNearby()
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(plain()).toBeTruthy()
+      muon3d.fail()
+      await vi.advanceTimersByTimeAsync(5000)
+      await opening
+    })
+
+    it('"Connect anyway" does not wait for it, and its later failure changes nothing', async () => {
+      net.name = 'silent'
+      const muon3d = hang()
+      const opening = openPrinterAt(SLUG).catch(() => {})
+      await vi.advanceTimersByTimeAsync(18_000)
+      const pressed = openPrinterAt(SLUG, true, true)
+      await vi.advanceTimersByTimeAsync(1000)
+      await expect(pressed).resolves.toBe(true)
+      expect(opened.sockets).toEqual([WS])
+      muon3d.fail()
+      await vi.advanceTimersByTimeAsync(5000)
+      await opening
+      expect(printerPagesState.notOpened).toBeNull()
+      expect(opened.sockets).toEqual([WS])
+    })
+
+    it('a stop goes to its address meanwhile', async () => {
+      const muon3d = hang()
+      const opening = openPrinterAt(SLUG).catch(() => {})
+      await vi.advanceTimersByTimeAsync(18_000)
+      expect(plain()).toBeTruthy()
+      const stopping = press()
+      await vi.advanceTimersByTimeAsync(5000)
+      await expect(stopping).resolves.toBe('stopped')
+      expect(net.stops).toContain(IP)
+      expect(opened.sockets).toEqual([])
+      muon3d.fail()
+      await vi.advanceTimersByTimeAsync(5000)
+      await opening
+    })
+
+    it('goes on after Muon3D failed: once its status is read over Muon3D again, it opens by itself', async () => {
+      const opening = openPrinterAt(SLUG).catch(() => {})
+      await vi.advanceTimersByTimeAsync(8000)
+      await opening
+      expect(plain()).toMatchObject({ looking: true })
+      const tried = activateCloudPrinter.mock.calls.length
+      // Not on an answer it gave over Bluetooth, nor on an old one.
+      status({ via: 'bluetooth' })
+      await vi.advanceTimersByTimeAsync(11_000)
+      status({ lastContactAt: Date.now() - 60_000 })
+      await vi.advanceTimersByTimeAsync(11_000)
+      expect(activateCloudPrinter).toHaveBeenCalledTimes(tried)
+      activateCloudPrinter.mockResolvedValue(undefined)
+      for (let i = 0; i < 5; i++) {
+        status()
+        await vi.advanceTimersByTimeAsync(3000)
+      }
+      expect(activateCloudPrinter).toHaveBeenCalledTimes(tried + 1)
+      expect(printerPagesState.notOpened).toBeNull()
+      expect(opened.sockets).toEqual([])
+    })
+  })
+
   it('an account printer on this network that Muon3D cannot carry asks as well', async () => {
     cloudState.printers = [{ id: ID, name: 'Maple e5ca', online: true, secure_name: NAME }] as never
     await openPrinterAt(SLUG).catch(() => {})

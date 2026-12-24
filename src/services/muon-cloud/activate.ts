@@ -21,7 +21,7 @@ import { type PrinterTransport } from '@/services/managed-transport'
 import { borrowCloudPrinter, cloudState, dropCloudConnection, printerName, reachablePrinters, setActiveCloudPrinter } from './state'
 import { MANAGED_API_URL, MANAGED_SOCKET_URL, WT_API_URL, WT_SOCKET_URL } from './origin'
 import { chooseRouteMode, noteRelayLost, noteUserOpen } from './route-choice'
-import { PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
+import { policyRefusal, PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { discoverPrinters, isOwnHotspot, pageReach } from './discovery'
 import { compareIdentity, mismatchLine, verifyLocalIdentity, wantedIds } from './identity-check'
 import { forgetAddress, rememberAddresses } from './known-addresses'
@@ -279,10 +279,30 @@ async function holdRememberedBluetooth (printerId: string) {
 }
 
 /**
- * Points Fluidd at a cloud printer. Rejects with `SwitchSuperseded` when
- * another printer is opened before this one is on.
+ * Resolves once the printer answers over `transport`; a refusal is an answer too. Asked twice, as a page's own load does:
+ * the first dial can fail on a path that then works.
  */
-export async function activateCloudPrinter (printerId: string) {
+async function answersOver (transport: PrinterTransport, over: () => boolean): Promise<void> {
+  const ask = async () => {
+    try {
+      await transport.fetch('/server/info')
+    } catch (error) {
+      if (!requestRefused(error) && !policyRefusal(error)) throw error
+    }
+  }
+  await ask().catch(error => {
+    if (over()) throw error
+    return ask()
+  })
+}
+
+/**
+ * Points Fluidd at a cloud printer. Rejects with `SwitchSuperseded` when
+ * another printer is opened before this one is on. `answerFirst`: it is the
+ * open printer only once it has answered; until then its page can say why it
+ * is not open yet, and offer another way in (KAN-13413).
+ */
+export async function activateCloudPrinter (printerId: string, o: { answerFirst?: boolean } = {}) {
   const mine = ++generation
   const superseded = () => mine !== generation
   noteUserOpen(printerId)
@@ -323,6 +343,8 @@ export async function activateCloudPrinter (printerId: string) {
         // KAN-4309: an Open printer admitted this browser as an Operator guest. The page doesn't wait for the printer to
         // say so: its controls say they are checking, and open by themselves.
         mineRights = followRights(printerId, borrowed)
+      } else if (o.answerFirst) {
+        await answersOver(borrowed, superseded)
       }
       if (superseded()) throw new SwitchSuperseded()
       await oneAtATime(mine, async () => {

@@ -244,7 +244,9 @@ function startApp () {
       }
 
       // The address names the printer Fluidd shows (/boxwood-367a/jobs).
-      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter, secure: { connectInPlace, permissionLine, openFailureLine, connectByAddress, answersPlain, directFailure } })
+      // Through Muon3D a printer counts as open once it has answered: a dial that hangs leaves its page to say so.
+      const viaMuon3d = (id: string) => activateCloudPrinter(id, { answerFirst: true })
+      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter: viaMuon3d, secure: { connectInPlace, permissionLine, openFailureLine, connectByAddress, answersPlain, directFailure } })
 
       // A printer's own address opens that printer's page from the first frame:
       // the list of every printer must never draw while the account restores.

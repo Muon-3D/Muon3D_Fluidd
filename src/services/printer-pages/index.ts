@@ -28,7 +28,7 @@ import { connectedByAddress, directAddressState } from '@/services/muon-cloud/di
 import { HEAD_START_MS, type SecureReach } from '@/services/muon-cloud/secure-head-start'
 import { plainPage, plainWays } from '@/services/muon-cloud/known-addresses'
 import { lnaSupported, mdnsHostFromName, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
-import { beginOpen, endOpen, routeMode } from '@/services/muon-cloud/route-choice'
+import { beginOpen, endOpen, RELAY_HOLD_MS, relayLostAt, routeMode } from '@/services/muon-cloud/route-choice'
 import { hasSession } from '@/services/muon-cloud/api'
 import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor, NEARBY_WAIT_MS, nearbyKnown, refreshCloudNearby, type CloudNearbyPrinter } from '@/services/muon-cloud/discovery'
 import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
@@ -650,10 +650,23 @@ async function sayWhy (instance: InstanceConfig, slug: string, isCurrent: () => 
   printerPagesState.notOpened = { slug, line, page: plainPage(plainHostsFor(instance), besideOf(id), false), ask: false }
 }
 
-/** The page after five seconds without an answer, while the secure ways go on. Returns the way to call it off. */
-function offerAfter (instance: InstanceConfig, slug: string, isCurrent: () => boolean, ms = PAGE_AFTER_MS): () => void {
+/** Between two looks at whether a printer is on this network, where the service's list has not named it yet. */
+const LISTED_YET_MS = 1000
+
+/**
+ * The page after five seconds without an answer, while the secure ways go on. Returns the way to call it off.
+ * `here`: whether it may be offered; read when it is due and, the service's list being late, every second after.
+ */
+function offerAfter (instance: InstanceConfig, slug: string, isCurrent: () => boolean, ms = PAGE_AFTER_MS, here: () => boolean = () => true): () => void {
   if (!lnaSupported()) return () => {}
-  const timer = setTimeout(() => { offerPlain(instance, slug, isCurrent, true).catch(() => {}) }, ms)
+  let timer: ReturnType<typeof setTimeout>
+  const say = () => {
+    // It has answered: what loads now is its own page.
+    if (isActiveSlug(slug)) return
+    if (here()) offerPlain(instance, slug, isCurrent, true).catch(() => {})
+    else timer = setTimeout(say, LISTED_YET_MS)
+  }
+  timer = setTimeout(say, ms)
   return () => clearTimeout(timer)
 }
 
@@ -731,6 +744,12 @@ export const SECURE_AGAIN_MS = 10_000
 /** The longest the page goes on, the time it waited for work under way included. */
 export const LOOK_AT_MOST_MS = 30 * 60_000
 
+/** Muon3D is asked for the printer's status all the time (state.ts): whether it has just carried an answer. */
+function answersOverMuon3d (id: string): boolean {
+  const status = cloudState.status[id]
+  return !heldLocal(id) && !!status?.reachable && status.via === 'relay' && Date.now() - (status.lastContactAt ?? 0) < SECURE_AGAIN_MS
+}
+
 /**
  * While the page says that there is no secure connection, the secure ways go on being tried, and the first that answers
  * opens the printer (KAN-13413). Not while the connection that is open is at work (switchBusy: an upload, a print start, a
@@ -753,6 +772,19 @@ async function keepLooking (held: NotOpened, instance: InstanceConfig, isCurrent
       continue
     }
     if (held.trying || document.visibilityState === 'hidden') continue
+    // Muon3D is a secure way too, and needs no permission for this network.
+    if (answersOverMuon3d(id)) {
+      beginOpen()
+      try {
+        if (await openViaAccount(id, stands)) {
+          tookOff(true)
+          return
+        }
+      } catch { /* the next try */ } finally {
+        endOpen()
+      }
+      if (!stands()) return
+    }
     // The browser's question was put away: it is not raised again by itself.
     if (await localNetworkPermission() === 'prompt') continue
     await refreshCloudNearby().catch(() => {})
@@ -1034,6 +1066,7 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
     return generation === currentOpenGeneration() && (here === routeAtStart || here === slug || here === target.slug)
   }
   beginOpen()
+  let hide = () => {}
   try {
     if (target.kind === 'foreign') return true
     if (!openers) return false
@@ -1080,10 +1113,16 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
       allowPlain(choiceKey(entry))
       return tookOff(await openByAddress(entry, isCurrent, target.slug)) === true
     }
+    // Muon3D is a secure way in: it has longer before the page speaks. Only for a printer the service sees on this network.
+    const here = () => mayTrySecureName() && ['auto', 'lan'].includes(routeMode(target.printerId)) && !relayChosen(target.printerId) && !wantsBluetoothFor(target.printerId) && !!besideOf(target.printerId)?.localAddrs.length
+    // Muon3D has just failed for it (the click on the list tried it): the page does not wait as long again.
+    const justLost = Date.now() - (relayLostAt(target.printerId) ?? 0) < RELAY_HOLD_MS
+    // From the start of the open: the name's own time counts too.
+    if (!heldLocal(target.printerId)) hide = offerAfter(entry, target.slug, isCurrent, justLost ? PAGE_AFTER_MS : MUON3D_FIRST_MS, here)
     if (mayTrySecureName() && !relayChosen(target.printerId) && !wantsBluetoothFor(target.printerId)) {
       let viaName = await openOverSecureName(target.printerId, label, isCurrent, { headStart: true })
       if (viaName === 'stale') return false
-      if (viaName === true) return true
+      if (viaName === true) return tookOff(true)
       // Held on "Connect locally" there is no relay to start beside it; a plain address is asked as for a failed name.
       if (typeof viaName === 'object' && heldLocal(target.printerId)) {
         const off = plainChosen(choiceKey(entry)) ? () => {} : offerAfter(entry, target.slug, isCurrent, PAGE_AFTER_MS - HEAD_START_MS)
@@ -1105,14 +1144,11 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
       }
     }
     if (!isCurrent()) return false
-    // Muon3D is a secure way in: it has longer before the page speaks. Only for a printer the service sees on this network.
-    const here = () => mayTrySecureName() && ['auto', 'lan'].includes(routeMode(target.printerId)) && !relayChosen(target.printerId) && !wantsBluetoothFor(target.printerId) && !!besideOf(target.printerId)?.localAddrs.length
-    const hide = here() ? offerAfter(entry, target.slug, isCurrent, MUON3D_FIRST_MS) : () => {}
     try {
       await openers.activateCloudPrinter(target.printerId)
     } catch (error) {
       if (permissionRefused(error)) throw error
-      if (slow) {
+      if (slow && isCurrent()) {
         // Muon3D did not carry it: the secure name, still being asked, gets the rest of its time (KAN-9748).
         sayStillTrying(label, target.slug, target.printerId)
         if (await openOverSecureName(target.printerId, label, isCurrent, { probe: slow.slow }) === true) return tookOff(true)
@@ -1122,8 +1158,6 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
       if (plainChosen(choiceKey(entry))) return tookOff(await openByAddress(entry, isCurrent, target.slug)) === true
       await sayWhy(entry, target.slug, isCurrent)
       throw error
-    } finally {
-      hide()
     }
     return tookOff(true)
   } catch (error) {
@@ -1134,6 +1168,7 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
     }
     return false
   } finally {
+    hide()
     endOpen()
     if (openingBy === generation) opening = null
     settle(generation)
