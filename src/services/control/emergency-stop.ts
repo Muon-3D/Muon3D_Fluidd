@@ -315,7 +315,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const owed = new Map<object, { address: string, meant: string }>()
     /** Its address refused to say who it is, so nothing was sent there. */
     let shut = false
-    /** The ways that have not yet had their say. */
+    /** The ways that are still sending, or will try again. */
     let pending = 0
     /** The address whose socket said it is another printer. */
     let namedOther = ''
@@ -538,7 +538,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       const connection = Vue.$socket?.connection
       return connection?.readyState !== PRINTER_SOCKET_OPEN || connection !== carrier
     }
-    /** Every way has had its say: a refusal by one, or an address that would not answer, means nothing before that. */
+    /** Nothing is left trying: before that no way's failure, and no refusal, is the last word. */
     const allEnded = () => over || (othersOut && !pending && !socketMayReturn())
     /** "Did not take the stop" only when the printer refused it and nothing else that left is still in doubt. */
     const verdict = (): StopFailure => {
@@ -547,9 +547,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       if (answered && !out.some(t => !t.refused || t.unanswered)) return allEnded() ? 'refused' : 'unconfirmed'
       // Never "did not reach" once an answer has come back from where this printer may be.
       const came = tries.some(t => t.came && !(t.address && elsewhere.has(t.address)))
-      if (out.length || came) return 'unconfirmed'
-      if (!shut) return 'unreachable'
-      return allEnded() ? 'unreached' : 'unconfirmed'
+      if (out.length || came || !allEnded()) return 'unconfirmed'
+      return shut ? 'unreached' : 'unreachable'
     }
     /** A send, an answer, or news of who is at an address, can change what the notice says. */
     const reword = () => {
@@ -567,8 +566,11 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const sayLast = () => {
       if (done || other || shown !== press || stopState.phase === 'idle') return
       const why = verdict()
-      if (why === 'refused' || why === 'unreached') show('failed', press.target, null, why, !over, sentTo())
-      else reword()
+      if (!allEnded() || why === 'unconfirmed' || why === 'unproven') return reword()
+      // Nothing is left to try: the press is over, and these words are said once.
+      end()
+      show('failed', press.target, null, why, false, sentTo())
+      resolve('failed')
     }
     const noteRefused = (attempt: typeof tries[number]) => {
       answered = true
@@ -622,10 +624,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       let wait = RETRY_MS
       // A way's first send is never held, nor taken away by what was heard since the press.
       let first = true
-      let waitedFor = true
-      const hadItsSay = () => {
-        if (!waitedFor) return
-        waitedFor = false
+      /** This way will not try again. */
+      const ended = () => {
         pending--
         sayLast()
       }
@@ -652,21 +652,22 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         if (answer === 'stopped') {
           await took(way.address)
           // Not known who took it: asked, and sent, again, so that proof can still come in this press.
-          if (done || over || !way.address || elsewhere.has(way.address)) return hadItsSay()
+          if (done || over || !way.address || elsewhere.has(way.address)) return ended()
         }
         // Its answer to this caller: asking the same way again does not change it.
         if (answer === 'refused') {
           // Another printer at that address refusing says nothing about this one.
           if (!way.address || (await whoIsAt(way.address)).who !== 'other') noteRefused(attempt)
-          return hadItsSay()
+          return ended()
         }
         // It answered, so nobody may say that nothing got there.
         if (answer === 'error' && !attempt.left) noteSent(attempt)
-        hadItsSay()
         await new Promise(resolve => setTimeout(resolve, wait))
         while (holding() && live.has(press)) await Promise.race([...questions, new Promise(resolve => setTimeout(resolve, holdUntil - Date.now()))])
         wait = Math.min(MAX_RETRY_MS, wait * 2)
       }
+      // Another printer has its address now: nothing more goes this way.
+      ended()
     }
 
     const otherWays = () => {

@@ -90,13 +90,14 @@ describe('the three outcomes', () => {
     expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
   })
 
-  it('failed: nothing is reachable, so it says within 2 seconds that the stop did not get there', async () => {
+  it('failed: nothing is reachable: not confirmed yet within 2 seconds, then that it did not get there', async () => {
     drop()
     const outcome = sendStop(openPrinter(store()))
     await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS - 1)
     expect(stopState.phase).toBe('sending')
     await vi.advanceTimersByTimeAsync(1)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable', trying: true })
+    // The ways are still trying: no last word yet.
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
     await expect(outcome).resolves.toBe('failed')
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS - FAIL_AFTER_MS)
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable', trying: false })
@@ -377,7 +378,7 @@ describe('the three sentences of a failed stop', () => {
     only(async (_signal, report) => { setTimeout(report!.sent, FAIL_AFTER_MS + 500); return new Promise(() => {}) })
     sendStop(target)
     await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
-    expect(stopState.why).toBe('unreachable')
+    expect(stopState.why).toBe('unconfirmed')
     await vi.advanceTimersByTimeAsync(500)
     expect(stopState.why).toBe('unconfirmed')
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)

@@ -455,18 +455,18 @@ describe('a printer at a plain address that refuses to say who it is, and was ne
     w.locked = 401
   })
 
-  it('with no other way: said at once that it did not reach, never that the printer refused', async () => {
+  it('with no other way: at the end of the retries it did not reach, never that the printer refused', async () => {
     card()
     await run(100)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'unreached' })
+    expect(stopState.phase).toBe('sending')
     await run(FAIL_AFTER_MS)
-    expect(stopState.why).toBe('unreached')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
     await run(CANCEL_AFTER_MS)
     expect(stopState).toMatchObject({ why: 'unreached', trying: false })
     expect(w.stops).toEqual([])
   })
 
-  it('with the nearby list still being read: not confirmed yet, until it has been', async () => {
+  it('with the nearby list read late: not confirmed yet until the retries are over', async () => {
     let read = () => {}
     w.listing = new Promise<void>(resolve => { read = resolve })
     card()
@@ -476,7 +476,9 @@ describe('a printer at a plain address that refuses to say who it is, and was ne
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
     read()
     await run(100)
-    expect(stopState.why).toBe('unreached')
+    expect(stopState.why).toBe('unconfirmed')
+    await run(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ why: 'unreached', trying: false })
   })
 
   it('with the socket to it still coming back: not confirmed yet, until the press ends', async () => {
