@@ -122,7 +122,7 @@ describe('a reload, in order: secure name, Muon3D, and only then the plain addre
     account()
     cloudState.ready = true
     expect(await opening).toBe(true)
-    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(FERRET)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(FERRET, expect.any(Function))
     expect(byAddress).not.toHaveBeenCalled()
   })
 

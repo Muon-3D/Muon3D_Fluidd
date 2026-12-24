@@ -23,6 +23,11 @@ import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'
 import { carriesSecret, plainAddress } from '@/services/printer-credentials'
 import { noteSocketRequest } from '@/services/print-start/interrupt'
+import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
+import { EventBus } from '@/eventBus'
+
+/** What starts, heats, moves or restarts a printer, or changes its print. The emergency stop is not among them. */
+const ACTS = /^(printer\.(gcode\.script|print\.(start|resume|pause|cancel)|restart|firmware_restart)|server\.job_queue\.start|machine\.(reboot|shutdown|device_power\.(on|off)))$/
 
 /** The longest wait between two tries to reconnect. */
 const MAX_RECONNECT_DELAY_MS = 30_000
@@ -554,6 +559,13 @@ export class WebSocketClient {
       consola.debug(`${this.logPrefix} Socket emit denied, in disconnecting state:`, method, options)
 
       return
+    }
+
+    // Every such command of the page, the header, a key or a dialog leaves here, for the open printer only.
+    const waiting = ACTS.test(method) ? pageWaitsFor() : null
+    if (waiting) {
+      EventBus.$emit(`Not sent. ${notOpenYet(waiting)}`, { type: 'warning', timeout: 5000 })
+      return Promise.resolve(undefined)
     }
 
     if (this.plain && (/^access\./.test(method) || carriesSecret(options?.params))) {

@@ -40,7 +40,7 @@ import { allowPlain, forgetPlain, hostName, plainChosen, plainKey, resumePlain }
 import { insecureLine } from '@/services/muon-cloud/why-not-secure'
 import { PAGE_AFTER_MS } from '@/services/muon-cloud/secure-tries'
 import { switchBusy } from '@/services/muon-cloud/switch-busy'
-import { setActiveSlugSource, setForeignSlugSource } from '@/router/printerSlugSource'
+import { setActiveSlugSource, setForeignSlugSource, setPageWaitsSource } from '@/router/printerSlugSource'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
 import type { ForeignPrinterRecord } from '@/services/foreign-printers/types'
 import {
@@ -776,11 +776,18 @@ async function keepLooking (held: NotOpened, instance: InstanceConfig, isCurrent
     if (answersOverMuon3d(id)) {
       beginOpen()
       try {
-        if (await openViaAccount(id, stands)) {
+        if (await openViaAccount(id, stands, () => stands() && mayTakeOver())) {
           tookOff(true)
           return
         }
-      } catch { /* the next try */ } finally {
+      } catch (error) {
+        // The account's own answer: no way in would change it.
+        if (permissionRefused(error) && stands()) {
+          printerPagesState.notOpened = null
+          printerPagesState.refused = { slug: held.slug, printerId: id }
+          return
+        }
+      } finally {
         endOpen()
       }
       if (!stands()) return
@@ -935,10 +942,19 @@ async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean
     listedLater(instance)
     return false
   }
+  const wasOpen = isActiveSlug(slug)
   let result: Awaited<ReturnType<NonNullable<SecureNameOpener['connectByAddress']>>>
   try {
     result = await c.connectByAddress({
-      addrs, label: instance.name, printerId: id, endpointId: id, key: choiceKey(instance), temporary: instance.temporary, names: [beside?.name, instance.mdnsHost?.replace(/\.local$/i, '')], isCurrent
+      addrs,
+      label: instance.name,
+      printerId: id,
+      endpointId: id,
+      key: choiceKey(instance),
+      temporary: instance.temporary,
+      names: [beside?.name, instance.mdnsHost?.replace(/\.local$/i, '')],
+      // Opened by a secure way meanwhile: that one stays.
+      isCurrent: () => isCurrent() && (wasOpen || !isActiveSlug(slug))
     })
   } catch (error) {
     // As over the secure name: that request carried no Muon3D session, and the account may still hold it (KAN-12490).
@@ -990,9 +1006,9 @@ function localRefusal (error: unknown): boolean {
  * when the account holds it online. False when it does not (or another open came meanwhile), so nothing says "no
  * access". A refusal of this route carried the session: it throws, and the caller shows "no access" (KAN-12490).
  */
-async function openViaAccount (id: string | null | undefined, isCurrent: () => boolean): Promise<boolean> {
+async function openViaAccount (id: string | null | undefined, isCurrent: () => boolean, mayTakeOver = isCurrent): Promise<boolean> {
   if (!id || !openers || !isCurrent() || !cloudState.printers.some(p => p.id === id && p.online)) return false
-  await openers.activateCloudPrinter(id)
+  await openers.activateCloudPrinter(id, mayTakeOver)
   return true
 }
 
@@ -1003,7 +1019,10 @@ function hostnameOf (url: string): string | null {
 /** How a printer is opened: `services/muon-cloud/activate`, handed in by main.ts. */
 export interface PrinterOpeners {
   activateLocalPrinter: (instance: InstanceConfig) => Promise<boolean>
-  activateCloudPrinter: (printerId: string) => Promise<void>
+  /** `mayTakeOver`: asked before the printer that is open is let go of. */
+  activateCloudPrinter: (printerId: string, mayTakeOver?: () => boolean) => Promise<void>
+  /** Ends an open that is still on its way. */
+  cancelActivation?: () => void
   /** `services/muon-cloud/connect-in-place`: opening over a printer's secure name (KAN-9478). */
   secure?: SecureNameOpener
 }
@@ -1036,6 +1055,7 @@ let openers: PrinterOpeners | null = null
 export async function openPrinterAt (slug: string, clicked = false, anyway = false): Promise<boolean> {
   if (isActiveSlug(slug)) {
     printerPagesState.missing = null
+    backToOpen(slug)
     return true
   }
   stopListed()
@@ -1049,13 +1069,15 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
     return false
   }
   printerPagesState.missing = null
-  // Try again while the slow name is still being waited for starts afresh.
-  if (opening === target.slug && !(clicked && printerPagesState.notOpened?.trying)) return true
-  printerPagesState.refused = null
   // Consent to connect without encryption is only the press on a button that said so (KAN-12763): "Try again" is not.
   // The offer must be this printer's.
   const offer = printerPagesState.notOpened
   const accepted = anyway && !!offer?.action && (offer.slug === slug || offer.slug === target.slug || resolveSlug(offer.slug)?.slug === target.slug)
+  // The person has chosen: a secure way still on its way is not waited for, and does not take the page back.
+  if (accepted) openers?.cancelActivation?.()
+  // Try again while the slow name is still being waited for starts afresh.
+  if (opening === target.slug && !(clicked && printerPagesState.notOpened?.trying)) return true
+  printerPagesState.refused = null
   printerPagesState.notOpened = null
   opening = target.slug
   const generation = openingBy = noteOpenStarted()
@@ -1145,7 +1167,7 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
     }
     if (!isCurrent()) return false
     try {
-      await openers.activateCloudPrinter(target.printerId)
+      await openers.activateCloudPrinter(target.printerId, isCurrent)
     } catch (error) {
       if (permissionRefused(error)) throw error
       if (slow && isCurrent()) {
@@ -1416,14 +1438,35 @@ export function openChosen (slug: string, printerId: string): Promise<boolean> {
  * - once the printer's identity is known, an address made before it is
  *   corrected to the real one.
  */
+/** The name of the page's printer while it is not the open one (printerSlugSource.ts). */
+function pageWaits (route: { params?: { printer?: string } } | null | undefined = pageRouter?.currentRoute): string | null {
+  const slug = route?.params?.printer
+  if (!slug || isForeignSlug(slug) || isActiveSlug(slug)) return null
+  const target = resolveSlug(slug)
+  if (target?.kind === 'cloud') return reachablePrinters().find(p => p.id === target.printerId)?.name ?? slug
+  if (target?.kind === 'local') return target.instance.name || slug
+  return nearbyNamed(slug)[0]?.name ?? slug
+}
+
+/** The person is back on the page of the printer that is open: an open of another one, still on its way, is over. */
+function backToOpen (slug: string): void {
+  if (!opening || opening === slug || isActiveSlug(opening)) return
+  noteOpenStarted(true)
+  opening = null
+  printerPagesState.notOpened = null
+  openers?.cancelActivation?.()
+}
+
 export function installPrinterPages (router: VueRouter, how: PrinterOpeners): void {
   openers = how
   pageRouter = router
   setActiveSlugSource(activeSlug)
   setForeignSlugSource(isForeignSlug)
+  setPageWaitsSource(pageWaits)
 
-  router.afterEach((to) => {
+  router.afterEach((to, from) => {
     const slug = to.params.printer
+    if (slug && slug !== from?.params?.printer && isActiveSlug(slug)) backToOpen(slug)
     if (slug && !isActiveSlug(slug)) openPrinterAt(slug).catch(() => {})
     // A page that landed on the address made before the printer said who it
     // is (a bare /slice redirected while the identity was in flight) is

@@ -31,7 +31,7 @@ import { deferred } from './services/muon-cloud/deferred-open'
 import { initCloud, onPrinterUnlinked } from './services/muon-cloud/state'
 import { startCloudSession } from './services/muon-cloud/api'
 import { checkCentralSession, setPageBusyCheck, shouldRedirectToAccounts, startCentralSignIn } from './services/muon-cloud/centralLogin'
-import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance, forgetUnlinkedPrinter } from './services/muon-cloud/activate'
+import { activateCloudPrinter, activateLocalPrinter, cancelActivation, forgetManagedInstance, forgetUnlinkedPrinter } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
 import { localSession } from './services/muon-cloud/local-session'
 import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallback'
@@ -245,8 +245,8 @@ function startApp () {
 
       // The address names the printer Fluidd shows (/boxwood-367a/jobs).
       // Through Muon3D a printer counts as open once it has answered: a dial that hangs leaves its page to say so.
-      const viaMuon3d = (id: string) => activateCloudPrinter(id, { answerFirst: true })
-      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter: viaMuon3d, secure: { connectInPlace, permissionLine, openFailureLine, connectByAddress, answersPlain, directFailure } })
+      const viaMuon3d = (id: string, mayTakeOver?: () => boolean) => activateCloudPrinter(id, { answerFirst: true, mayTakeOver })
+      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter: viaMuon3d, cancelActivation, secure: { connectInPlace, permissionLine, openFailureLine, connectByAddress, answersPlain, directFailure } })
 
       // A printer's own address opens that printer's page from the first frame:
       // the list of every printer must never draw while the account restores.

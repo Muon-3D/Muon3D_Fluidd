@@ -300,14 +300,16 @@ async function answersOver (transport: PrinterTransport, over: () => boolean): P
  * Points Fluidd at a cloud printer. Rejects with `SwitchSuperseded` when
  * another printer is opened before this one is on. `answerFirst`: it is the
  * open printer only once it has answered; until then its page can say why it
- * is not open yet, and offer another way in (KAN-13413).
+ * is not open yet, and offer another way in (KAN-13413). `mayTakeOver`: asked
+ * at the last moment, before the printer that is open is let go of.
  */
-export async function activateCloudPrinter (printerId: string, o: { answerFirst?: boolean } = {}) {
+export async function activateCloudPrinter (printerId: string, o: { answerFirst?: boolean, mayTakeOver?: () => boolean } = {}) {
   const mine = ++generation
   const superseded = () => mine !== generation
   noteUserOpen(printerId)
   deferred.opening = { id: printerId, name: printerName(printerId) }
-  forgetLocalUnlessHeld()
+  // Where the answer comes first, the local printer that is open keeps its session until then.
+  if (!o.answerFirst) forgetLocalUnlessHeld()
   activationState.switching = printerId
   activationState.error = null
   activationState.fallbackUrl = null
@@ -348,6 +350,9 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       }
       if (superseded()) throw new SwitchSuperseded()
       await oneAtATime(mine, async () => {
+        // The answer can take long: the person may have gone back, or something may have started on the open printer.
+        if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
+        if (o.answerFirst) forgetLocalUnlessHeld()
         Vue.$socket?.releaseTransportSocket(true)
         await releaseCurrent(printerId)
         if (superseded()) throw new SwitchSuperseded()

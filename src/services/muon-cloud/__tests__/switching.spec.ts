@@ -28,6 +28,7 @@ const ble = vi.hoisted(() => ({
 }))
 vi.mock('@/services/muon-ble/link', () => ble)
 
+const { localSession } = await import('../local-session')
 const { cancelActivation, activateCloudPrinter, activateLocalPrinter, activationState, LOAD_WAIT_MS, REMOTE_OPEN_TIMEOUT_MS, RemoteOpenTimeout, SwitchSuperseded } = await import('../activate')
 
 const walnut: InstanceConfig = {
@@ -403,6 +404,47 @@ describe('opening a printer over the cloud', () => {
       await vi.advanceTimersByTimeAsync(LOAD_WAIT_MS)
       await opening
       expect(cloud.setActiveCloudPrinter).toHaveBeenLastCalledWith('boxwood')
+    })
+
+    it.each([
+      ['the person went back to it', { mayTakeOver: () => false }, () => {}],
+      ['the open was ended', {}, () => cancelActivation()]
+    ])('leaves the open printer and its socket alone when the answer comes after %s', async (_what, may, before) => {
+      const walnuts = transport()
+      cloud.borrowCloudPrinter.mockResolvedValueOnce(walnuts)
+      const first = activateCloudPrinter('walnut')
+      await vi.advanceTimersByTimeAsync(LOAD_WAIT_MS)
+      await first
+      vi.clearAllMocks()
+
+      const answer = later<Response>()
+      const boxwood = { ...transport(), fetch: vi.fn(() => answer.promise) }
+      cloud.borrowCloudPrinter.mockResolvedValueOnce(boxwood)
+      const settled = expect(activateCloudPrinter('boxwood', { ...answerFirst, ...may })).rejects.toBeInstanceOf(SwitchSuperseded)
+      await vi.advanceTimersByTimeAsync(5000)
+      before()
+      answer.resolve(new Response('{}'))
+      await vi.advanceTimersByTimeAsync(LOAD_WAIT_MS)
+      await settled
+      expect(socket.releaseTransportSocket).not.toHaveBeenCalled()
+      expect(walnuts.close).not.toHaveBeenCalled()
+      expect(cloud.setActiveCloudPrinter).not.toHaveBeenCalled()
+      expect(init.appInit).not.toHaveBeenCalled()
+      expect(boxwood.close).toHaveBeenCalled()
+      expect(activationState.switching).toBeNull()
+    })
+
+    it('a local printer that is open keeps its session until the answer', async () => {
+      localSession.instance = walnut
+      const answer = later<Response>()
+      cloud.borrowCloudPrinter.mockResolvedValueOnce({ ...transport(), fetch: vi.fn(() => answer.promise) })
+      const opening = activateCloudPrinter('boxwood', answerFirst)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(localSession.instance).toEqual(walnut)
+      answer.resolve(new Response('{}'))
+      await vi.advanceTimersByTimeAsync(LOAD_WAIT_MS)
+      await opening
+      expect(localSession.instance).toBeNull()
     })
 
     it('takes a refusal as an answer', async () => {

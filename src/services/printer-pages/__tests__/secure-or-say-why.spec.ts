@@ -73,12 +73,14 @@ const { whyNotSecure } = await import('@/services/muon-cloud/why-not-secure')
 const { openPrinter, sendStop, useStopRoutes } = await import('@/services/control/emergency-stop')
 const { stopRoutes } = await import('@/services/control/stop-ways')
 const { guardedStart } = await import('@/services/print-start/guard')
-const { installPrinterPages, noteOpenStarted, openPrinterAt, printerPagesState } = await import('..')
+const { installPrinterPages, noteOpenStarted, openPrinterAt, printerPagesState, slugForInstance } = await import('..')
 const { default: AppBar } = await import('@/components/layout/AppBar.vue')
 const { default: HeaderStop } = await import('@/components/layout/HeaderStop.vue')
 const { default: PrinterOpening } = await import('@/components/muon-cloud/PrinterOpening.vue')
 const { default: TileActions } = await import('@/components/printers/TileActions.vue')
 const { discoveryState } = await import('@/services/muon-cloud/discovery')
+const { MANAGED_API_URL } = await import('@/services/muon-cloud/origin')
+const { pageWaitsFor } = await import('@/router/printerSlugSource')
 
 Vue.use(Vuetify)
 
@@ -90,6 +92,8 @@ const WS = `ws://${IP}/websocket`
 const HASH = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='
 const row = (over: object = {}) => ({ printer_id: ID, name: 'Maple e5ca', model: 'M1', linked: false, access: 'open', local_addrs: [IP], secure_name: NAME, wt: null, ...over })
 const activateCloudPrinter = vi.fn()
+const cancelActivation = vi.fn()
+const afterEachRoute = vi.fn()
 
 const plain = () => printerPagesState.notOpened?.plain
 const page = (slug = SLUG) => { route.params = { printer: slug } }
@@ -107,6 +111,8 @@ beforeEach(async () => {
   opened.sockets.length = 0
   opened.lan.mockReset().mockImplementation(async (_o: unknown, connect: () => Promise<unknown>) => { await connect(); return true })
   activateCloudPrinter.mockReset().mockRejectedValue(new Error('No path to the printer'))
+  cancelActivation.mockReset()
+  afterEachRoute.mockReset()
   Object.assign(window, { WebTransport: class {} })
   vi.stubGlobal('Request', class { get targetAddressSpace () { return '' } })
   vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (X11) Chrome/159.0.0.0 Safari/537.36', onLine: true, permissions: { query: async () => ({ state: net.permission }) } })
@@ -140,8 +146,8 @@ beforeEach(async () => {
   store.state.config.apiUrl = ''
   Object.assign(printerPagesState, { notOpened: null, missing: null, reason: null, typed: null, refused: null, choices: null, looking: null })
   useStopRoutes(stopRoutes)
-  installPrinterPages({ afterEach: vi.fn(), currentRoute: route } as unknown as VueRouter, {
-    activateLocalPrinter, activateCloudPrinter, secure: { connectInPlace, permissionLine, openFailureLine, connectByAddress, answersPlain, directFailure }
+  installPrinterPages({ afterEach: afterEachRoute, currentRoute: route } as unknown as VueRouter, {
+    activateLocalPrinter, activateCloudPrinter, cancelActivation, secure: { connectInPlace, permissionLine, openFailureLine, connectByAddress, answersPlain, directFailure }
   })
   page()
   await refreshCloudNearby()
@@ -504,6 +510,112 @@ describe('one reason per case, and none guessed', () => {
       await opening
       expect(printerPagesState.notOpened).toBeNull()
       expect(opened.sockets).toEqual([WS])
+    })
+
+    describe('and another printer is open', () => {
+      const walnut = { name: 'Walnut 8987', apiUrl: 'http://10.1.1.5', socketUrl: 'ws://10.1.1.5/websocket', active: true, endpointId: 'b2'.repeat(32) }
+      const mayTakeOver = () => (activateCloudPrinter.mock.calls.at(-1)![1] as () => boolean)()
+      beforeEach(() => {
+        store.state.config.instances = [walnut]
+        store.state.config.apiUrl = walnut.apiUrl
+      })
+
+      it.each([
+        ['a click on it', (slug: string) => { openPrinterAt(slug).catch(() => {}) }],
+        ['the Back button', (slug: string) => { afterEachRoute.mock.calls[0][0]({ params: { printer: slug } }, { params: { printer: SLUG } }) }]
+      ])('going back to it by %s ends the open that waits', async (_how, back) => {
+        const muon3d = hang()
+        const opening = openPrinterAt(SLUG).catch(() => {})
+        await vi.advanceTimersByTimeAsync(18_000)
+        expect(plain()).toBeTruthy()
+        expect(mayTakeOver()).toBe(true)
+        expect(pageWaitsFor()).toBe('Maple e5ca')
+        const slug = slugForInstance(walnut)
+        page(slug)
+        back(slug)
+        expect(cancelActivation).toHaveBeenCalledTimes(1)
+        expect(mayTakeOver()).toBe(false)
+        expect(pageWaitsFor()).toBeNull()
+        expect(printerPagesState.notOpened).toBeNull()
+        muon3d.fail()
+        await vi.advanceTimersByTimeAsync(5000)
+        await opening
+        expect(printerPagesState.notOpened).toBeNull()
+      })
+
+      it('another page of the open printer ends nothing', async () => {
+        const slug = slugForInstance(walnut)
+        page(slug)
+        afterEachRoute.mock.calls[0][0]({ params: { printer: slug } }, { params: { printer: slug } })
+        expect(cancelActivation).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        ['an upload', () => {
+          store.commit('files/setUpdateFileUpload', { filepath: 'gcodes/part.gcode', loaded: 1, size: 9, speed: 0, percent: 1, unit: 'kB', complete: false, cancelled: false })
+          return () => store.commit('files/setRemoveFileUpload', 'gcodes/part.gcode')
+        }],
+        ['a print start', () => {
+          store.commit('wait/setAddWait', 'printStart')
+          return () => store.commit('wait/setRemoveWait', 'printStart')
+        }]
+      ])('%s on it that began while the page tried Muon3D again is not cut off', async (_what, begin) => {
+        const opening = openPrinterAt(SLUG).catch(() => {})
+        await vi.advanceTimersByTimeAsync(8000)
+        await opening
+        const muon3d = hang()
+        const tried = activateCloudPrinter.mock.calls.length
+        for (let i = 0; i < 5; i++) {
+          status()
+          await vi.advanceTimersByTimeAsync(3000)
+        }
+        expect(activateCloudPrinter).toHaveBeenCalledTimes(tried + 1)
+        expect(mayTakeOver()).toBe(true)
+        const finish = begin()
+        try {
+          expect(mayTakeOver()).toBe(false)
+        } finally {
+          finish()
+        }
+        expect(mayTakeOver()).toBe(true)
+        muon3d.fail()
+      })
+    })
+
+    it('says "no access" when the account refuses it meanwhile, and tries no more', async () => {
+      const opening = openPrinterAt(SLUG).catch(() => {})
+      await vi.advanceTimersByTimeAsync(8000)
+      await opening
+      const tried = activateCloudPrinter.mock.calls.length
+      activateCloudPrinter.mockRejectedValue(Object.assign(new Error('no'), { status: 403 }))
+      for (let i = 0; i < 15; i++) {
+        status()
+        await vi.advanceTimersByTimeAsync(3000)
+      }
+      expect(printerPagesState.refused).toEqual({ slug: SLUG, printerId: ID })
+      expect(printerPagesState.notOpened).toBeNull()
+      expect(activateCloudPrinter).toHaveBeenCalledTimes(tried + 1)
+    })
+
+    it('"Connect anyway" ends the open over Muon3D at the press; one that is open by then stays', async () => {
+      const muon3d = hang()
+      const opening = openPrinterAt(SLUG).catch(() => {})
+      await vi.advanceTimersByTimeAsync(18_000)
+      const pressed = openPrinterAt(SLUG, true, true)
+      expect(cancelActivation).toHaveBeenCalledTimes(1)
+      cloudState.activePrinterId = ID
+      store.state.config.apiUrl = MANAGED_API_URL
+      try {
+        await vi.advanceTimersByTimeAsync(3000)
+        await pressed
+        expect(opened.sockets).toEqual([])
+      } finally {
+        cloudState.activePrinterId = null
+        store.state.config.apiUrl = ''
+      }
+      muon3d.fail()
+      await vi.advanceTimersByTimeAsync(5000)
+      await opening
     })
 
     it('a stop goes to its address meanwhile', async () => {
