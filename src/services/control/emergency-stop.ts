@@ -612,6 +612,12 @@ export function stopShown (): StopTarget | undefined {
 
 /** A press that could not be sent at all. It takes the notice from whatever it showed; a later send takes it back. */
 export function stopNotSent () {
+  // A press on the stop ends a start still being checked, even when the stop itself could not go: first, and on its own.
+  try {
+    notePrintInterrupted()
+  } catch (error) {
+    console.error('Emergency stop: a start being checked could not be ended', error)
+  }
   shown = null
   stopState.trying = false
   stopState.why = 'unsent'
