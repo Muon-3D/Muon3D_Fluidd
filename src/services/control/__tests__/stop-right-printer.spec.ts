@@ -299,6 +299,25 @@ describe('an open socket that has itself named another printer', () => {
     expect(w.stops).toContain('oak')
   })
 
+  it.each([
+    ['the same name', 'Walnut', 'Walnut', true],
+    ['one name written two ways', 'walnut', 'Walnut ', true],
+    ['two real names', 'Boxwood', 'Walnut', false],
+    ['neither with a real name', 'Muon3D', 'Muon M1', true],
+    ['no name here', '', 'Walnut', true],
+    ['the product\'s name here', 'Muon3D', 'Walnut', true],
+    ['a default name on the other', 'Boxwood', ' printer ', true]
+  ])('with no id and a saved printer elsewhere, %s', async (_, here, there, sent) => {
+    onLocal(null, HAZEL, 'oak')
+    w.config.instances = [{ ...saved(null, HAZEL, true), name: here }, { ...saved('oak', OAK), name: there }]
+    askWhoTheSocketIs(HAZEL)
+    await run(0)
+    press()
+    await run(100)
+    expect(overSocket()).toHaveBeenCalledTimes(sent ? 1 : 0)
+    expect(socket.close).toHaveBeenCalledTimes(sent ? 0 : 1)
+  })
+
   it('with no id, a printer that is not saved: sent as before', async () => {
     await said(null, 'oak')
     expect(overSocket()).toHaveBeenCalledOnce()

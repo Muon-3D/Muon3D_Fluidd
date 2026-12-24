@@ -255,6 +255,15 @@ export function openPrinter (store: StoreLike): StopTarget | null {
 /** Said where no printer's name is known. */
 export const NO_NAME = 'the printer'
 
+/** Names a printer has before anyone gives it one. */
+const DEFAULT_NAMES = [NO_NAME, 'printer', 'm1', 'muon m1', 'muon3d m1']
+
+/** A printer's own name, to compare with another's: '' for none, the product's, or a default. */
+function realName (name: string | null | undefined): string {
+  const shown = stopName(name).trim().toLowerCase()
+  return DEFAULT_NAMES.includes(shown) ? '' : shown
+}
+
 /** The name as the header says it, from `slug` too. The product's own name is no printer's. */
 export function stopName (name: string | null | undefined, slug?: string): string {
   const shown = shownPrinterName(name ?? '', slug)
@@ -370,8 +379,10 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       if (meant) return said.id !== meant
       const saved = (target.store?.state.config as { instances?: Array<{ apiUrl: string, name?: string, endpointId?: string | null }> } | undefined)?.instances ?? []
       const here = saved.find(i => i.apiUrl === apiUrl)
-      // Two entries of one name may be one printer at two addresses: in doubt it sends.
-      return saved.some(i => i.apiUrl !== apiUrl && i.endpointId?.toLowerCase() === said.id && (!here?.name || stopName(i.name) !== stopName(here.name)))
+      // Only two real names that differ tell two printers apart: anything less may be one printer at two addresses, and
+      // in doubt it sends.
+      const mine = realName(here?.name)
+      return !!mine && saved.some(i => i.apiUrl !== apiUrl && i.endpointId?.toLowerCase() === said.id && !!realName(i.name) && realName(i.name) !== mine)
     }
     /** No stop goes over such a socket, and it is closed. The address and the printer's own ways go by their own rules. */
     const leaveSocket = (connection: object, apiUrl: string) => {
