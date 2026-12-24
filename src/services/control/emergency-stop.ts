@@ -595,7 +595,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const sends = () => tries.filter(t => t.left && !(t.address && elsewhere.has(t.address)))
     /** The socket to this printer may yet open again, or has not been tried since it did. */
     const socketMayReturn = () => {
-      if (left || !connected()) return false
+      if (left || !connectedNow()) return false
       const connection = Vue.$socket?.connection
       return connection?.readyState !== PRINTER_SOCKET_OPEN || connection !== carrier
     }
