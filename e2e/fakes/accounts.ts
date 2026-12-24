@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto'
 import type { Page } from '@playwright/test'
 
+/** What accounts sends with every answer, its redirects included: no page of its own may be framed. */
+export const ACCOUNTS_HEADERS = { 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" }
+
 interface KnownAccount {
   handle: string
   name: string

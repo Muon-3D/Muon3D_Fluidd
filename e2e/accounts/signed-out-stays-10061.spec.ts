@@ -6,6 +6,7 @@
 import type { Page, Request } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { serveConsoleHere } from '../fakes/console'
+import { ACCOUNTS_HEADERS } from '../fakes/accounts'
 
 const PORT = Number(process.env.E2E_ACCOUNTS_PORT || 8092)
 const ORIGIN = `http://localhost:${PORT}`
@@ -24,7 +25,7 @@ async function noSession (page: Page): Promise<Fake> {
       ? { error: 'login_required', state: q.get('state')!, iss: ISS }
       : { code: 'code-1', state: q.get('state')!, iss: ISS })
     fake.answers.push(back)
-    route.fulfill({ status: 303, headers: { location: `${ORIGIN}/?${back.toString()}` } })
+    route.fulfill({ status: 303, headers: { ...ACCOUNTS_HEADERS, location: `${ORIGIN}/?${back.toString()}` } })
   })
   await page.route(`${ISS}/token`, route => route.fulfill({
     status: 200,

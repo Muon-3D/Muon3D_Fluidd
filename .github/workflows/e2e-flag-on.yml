@@ -23,6 +23,8 @@ on:
       - 'e2e/playwright.accounts.config.ts'
       - 'e2e/playwright.year.config.ts'
       - 'e2e/playwright.first-paint.config.ts'
+      - 'e2e/engines/**'
+      - 'e2e/playwright.engines.config.ts'
       - 'e2e/global-setup.ts'
       - 'e2e/fixtures.ts'
       - 'e2e/ports.ts'
@@ -220,6 +222,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run test:e2e:first-paint
 
+      # Signing in beside the page is up to the browser, so it runs in all three, on the built Control (KAN-13770).
+      - name: Sign-in beside the page, in Chromium, WebKit and Firefox
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 600 npx playwright install --with-deps webkit firefox
+          npm run build
+          npm run test:e2e:engines
+
       - name: Upload traces
         if: ${{ !cancelled() && failure() }}
         continue-on-error: true
@@ -230,6 +240,7 @@ jobs:
             test-results-year/
             test-results-first-paint/
             test-results/help/
+            test-results-engines/
           retention-days: 1
           if-no-files-found: ignore
 

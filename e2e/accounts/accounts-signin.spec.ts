@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
 import { test, expect, ready } from '../fixtures'
 import { serveConsoleHere } from '../fakes/console'
+import { ACCOUNTS_HEADERS } from '../fakes/accounts'
 import { expectNoA11yViolations } from '../a11y'
 import { useAppearance } from '../theme'
 
@@ -23,7 +24,7 @@ async function fakeAccounts (page: Page, answer: (q: URLSearchParams, n: number)
     const q = new URL(route.request().url()).searchParams
     seen.authorize.push(q)
     const back = new URLSearchParams(answer(q, seen.authorize.length))
-    route.fulfill({ status: 303, headers: { location: `${ORIGIN}/?${back.toString()}` } })
+    route.fulfill({ status: 303, headers: { ...ACCOUNTS_HEADERS, location: `${ORIGIN}/?${back.toString()}` } })
   })
   await page.route(`${ISS}/token`, route => {
     seen.token.push(new URLSearchParams(route.request().postData() ?? ''))
@@ -71,7 +72,7 @@ test('with no session, Control asks accounts beside the page (prompt=none) and i
   // KAN-13770: one load, and code, state and iss were never in this page's address.
   expect(navs).toEqual(['/'])
   expect(page.url()).not.toMatch(/[?&](code|state|iss)=/)
-  await expect(page.locator('iframe[sandbox="allow-same-origin"]')).toHaveCount(0)
+  await expect.poll(() => page.frames().length).toBe(1)
 })
 
 test('an address keeps its query and fragment while accounts is asked', async ({ page }) => {
@@ -97,7 +98,7 @@ test('an answer with the wrong state redeems nothing', async ({ page, open }) =>
   const seen = await fakeAccounts(page, () => ({ code: 'code-1', state: 'not-ours', iss: ISS }))
   await open('/')
   await expect.poll(() => seen.authorize.length).toBe(1)
-  await expect(page.locator('iframe[sandbox="allow-same-origin"]')).toHaveCount(0)
+  await expect.poll(() => page.frames().length).toBe(1)
   expect(seen.token).toHaveLength(0)
   expect((await tokens(page)).access).toBeNull()
 })
