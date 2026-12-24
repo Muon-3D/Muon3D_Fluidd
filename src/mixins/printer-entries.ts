@@ -851,8 +851,12 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (activationState.pairing === id) return await startPairing(id)
     // Never back at the list without a word (KAN-13413).
     if (opened === false && this.refusedKey !== key) {
+      const line = activationState.error ?? BLUETOOTH_FAILED
+      // It never opened, so nothing "dropped" and nothing tries it again behind the person's back: a try of its own that
+      // came through left them at the list, connected, while their own press was still under way.
+      stopUsingBluetoothFor(id)
       this.routeProblemEntry = null
-      this.routeProblem = { line: activationState.error ?? BLUETOOTH_FAILED, choices: [{ id: 'bluetooth-list', label: 'Try again' }] }
+      this.routeProblem = { line, choices: [{ id: 'bluetooth-list', label: 'Try again' }] }
     }
   }
 

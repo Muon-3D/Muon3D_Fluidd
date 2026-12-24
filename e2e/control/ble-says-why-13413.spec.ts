@@ -20,6 +20,8 @@ async function list (page: Page) {
   await ready(page)
   await page.getByRole('button', { name: 'Look nearby' }).click()
   await expect(page.getByTestId('connect-bluetooth')).toBeVisible()
+  // The connection the search was read over is let go of after a few seconds.
+  await expect.poll(() => page.evaluate(() => (window as any).__e2ePair.linkUp()), { timeout: 10_000 }).toBe(false)
 }
 
 test('KAN-13413: a connection lost four times as it comes up still opens the printer, on one press', async ({ page }) => {

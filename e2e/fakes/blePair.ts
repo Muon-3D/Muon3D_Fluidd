@@ -479,6 +479,7 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     // The link alone drops (the page's GATT link is cut); the radio stays on and the printer is still heard, but it does
     // not take a new link, so the page's own reconnect (BluetoothFallbackBanner) cannot win the race with the check.
     state.dropLink = () => { state.refuseLink = true; device.gatt.disconnect() }
+    state.linkUp = () => connected
     state.sayLevel = (level: number) => {
       state.level = level
       const message = JSON.stringify({ jsonrpc: '2.0', method: 'notify_muon_protection_changed', params: [{ level, name: level ? 'protected' : 'open' }] })
