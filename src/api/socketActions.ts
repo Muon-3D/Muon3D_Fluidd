@@ -567,6 +567,19 @@ export const SocketActions = {
     )
   },
 
+  /** Moves a queued job to the front. Adds nothing. */
+  async serverJobQueueJump (jobId: string) {
+    baseEmit(
+      'server.job_queue.jump', {
+        dispatch: 'jobQueue/onJobQueueStatus',
+        params: {
+          job_id: jobId
+        },
+        wait: Waits.onJobQueue
+      }
+    )
+  },
+
   async serverJobQueueDeleteJobs (jobIds: string[]) {
     const params = jobIds.length > 0 && jobIds[0] === 'all'
       ? { all: true }

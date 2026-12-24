@@ -46,7 +46,8 @@ function makeTarget (id: string, name: string, entryOverrides: Partial<Directory
       linkedTo: 'mine',
       saved: [],
       ...entryOverrides
-    }
+    },
+    plateClear: true
   }
 }
 
@@ -78,6 +79,10 @@ interface FakePrinterOptions {
     body: PrintRouteBody | undefined,
     timeoutMs?: number
   ) => Promise<PrintRouteResponse> | PrintRouteResponse;
+  /** The printer's own queue; 404 (none) when left out. */
+  queueStatus?: () => Promise<PrintRouteResponse> | PrintRouteResponse;
+  /** What GET /server/config answers; refused when left out. */
+  config?: Record<string, unknown>;
 }
 
 function makeFakeRoute (options: FakePrinterOptions = {}): { route: PrintRoute, calls: RecordedCall[] } {
@@ -103,6 +108,9 @@ function makeFakeRoute (options: FakePrinterOptions = {}): { route: PrintRoute, 
           json: { result: { status: { print_stats: { state, filename } } } }
         }
       }
+
+      if (method === 'GET' && path === '/server/job_queue/status' && options.queueStatus) return options.queueStatus()
+      if (method === 'GET' && path === '/server/config' && options.config) return { status: 200, json: { result: { config: options.config } } }
 
       if (method === 'POST' && path === '/server/files/upload') {
         if (options.onUpload) return options.onUpload(body, progress, signal)
@@ -171,10 +179,11 @@ describe('sendMany & sendOne', () => {
     expect(p1.calls.map(c => `${c.method} ${c.path}`)).toEqual([
       'GET /printer/objects/query?print_stats=state,filename',
       'POST /server/files/upload',
+      'GET /server/job_queue/status',
       'GET /printer/objects/query?print_stats=state,filename&pause_resume=is_paused',
       'POST /printer/print/start'
     ])
-    expect(p1.calls[3].body).toEqual({
+    expect(p1.calls[4].body).toEqual({
       bytes: JSON.stringify({ filename: 'benchy.gcode' }),
       contentType: 'application/json'
     })
@@ -849,5 +858,85 @@ describe('sendMany & sendOne', () => {
     expect(bleResolvePeak).toBe(1)
     expect(results.every(r => r.outcome === 'started')).toBe(true)
     expect(results[3].route).toBe('lan')
+  })
+})
+
+describe('a printer\'s plate and its own queue (KAN-13309)', () => {
+  const run = async (options: FakePrinterOptions, intent: SendJob['intent'] = 'print', plateClear = true) => {
+    const printer = makeFakeRoute(options)
+    const target = { ...makeTarget('1', 'Walnut'), plateClear }
+    const result = await sendOne(makeJob({ intent }), target, { resolveRoute: () => printer.route }, () => {})
+    const posted = printer.calls.filter(c => c.method === 'POST' && c.path !== '/server/files/upload').map(c => c.path)
+    return { result, posted }
+  }
+  const queue = (queueState: string, jobs: number) => () => ({
+    status: 200,
+    json: { result: { queue_state: queueState, queued_jobs: Array.from({ length: jobs }, (_, i) => ({ job_id: String(i) })) } }
+  })
+  const plate = "Uploaded, not started: the plate of Walnut isn't confirmed."
+  const running = "Uploaded, not started: Walnut's queue starts prints by itself. Pause the queue first, or add this to it."
+  const unread = "Uploaded, not started: Walnut's queue could not be read."
+
+  it('starts nothing without that printer\'s tick, and goes on with the others', async () => {
+    const one = makeFakeRoute()
+    const two = makeFakeRoute()
+    const t1 = { ...makeTarget('1', 'Walnut'), plateClear: false }
+    const t2 = makeTarget('2', 'Oak')
+    const routes = new Map([[t1.entry.key, one.route], [t2.entry.key, two.route]])
+    const results = await sendMany(makeJob(), [t1, t2], { resolveRoute: routeFromMap(routes) }, () => {})
+    expect(results[0]).toMatchObject({ outcome: 'uploaded', reason: plate })
+    expect(results[1]).toMatchObject({ outcome: 'started' })
+  })
+
+  it.each([
+    ['a ready queue with a job', queue('ready', 1), running],
+    ['a loading queue with a job', queue('loading', 1), running],
+    ['a queue that is refused', () => ({ status: 500, json: {} }), unread],
+    ['an answer that is not a queue', () => ({ status: 200, json: { result: {} } }), unread]
+  ])('does not start past %s', async (_, queueStatus, reason) => {
+    const { result, posted } = await run({ queueStatus })
+    expect(result).toMatchObject({ outcome: 'uploaded', reason })
+    expect(posted).toEqual([])
+  })
+
+  it('does not start when the queue does not answer in time', async () => {
+    vi.useFakeTimers()
+    const pending = run({ queueStatus: () => new Promise(() => {}) })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect((await pending).result).toMatchObject({ outcome: 'uploaded', reason: unread })
+  })
+
+  it.each([
+    ['there is no queue', undefined],
+    ['the queue is paused', queue('paused', 2)],
+    ['the queue is empty', queue('ready', 0)]
+  ])('starts when %s', async (_, queueStatus) => {
+    const { result, posted } = await run({ queueStatus })
+    expect(result.outcome).toBe('started')
+    expect(posted).toEqual(['/printer/print/start'])
+  })
+
+  it('still says busy for a printer that started meanwhile', async () => {
+    const { result } = await run({ queueStatus: queue('ready', 1), afterUploadState: 'printing' })
+    expect(result.reason).toBe('Uploaded, not started: A print is running. Nothing was started.')
+  })
+
+  it.each([
+    ['preheating is on', { preheat_on_queue: { enable: true } }],
+    ['its settings are refused', undefined]
+  ])('adds nothing to an idle printer\'s queue without the tick when %s', async (_, config) => {
+    const { result, posted } = await run({ config }, 'queue', false)
+    expect(result).toMatchObject({ outcome: 'uploaded', reason: plate })
+    expect(posted).toEqual([])
+  })
+
+  it.each([
+    ['preheating is off', { config: { preheat_on_queue: { enable: false } } }, false],
+    ['a print is running', { initialState: 'printing', config: { preheat_on_queue: { enable: true } } }, false],
+    ['the plate is ticked', {}, true]
+  ])('adds to the queue when %s', async (_, options, plateClear) => {
+    const { result, posted } = await run(options, 'queue', plateClear)
+    expect(result.outcome).toBe('queued')
+    expect(posted).toEqual(['/server/job_queue/job'])
   })
 })

@@ -21,7 +21,7 @@ import { EventBus } from '@/eventBus'
 import { httpClientActions } from '@/api/httpClientActions'
 import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
 import { interruptMark } from '@/services/print-start/interrupt'
-import { SocketActions } from '@/api/socketActions'
+import { addToSelectedQueue } from '@/services/print-start/queue-add'
 import { isActiveSlug, printerPath } from '@/services/printer-pages'
 import { cloudPrinterConnection } from '@/services/muon-cloud/state'
 import { savedMaterialName } from '@/services/control/model'
@@ -249,6 +249,8 @@ export async function sendToPrinter (options: {
   mode: SendMode;
   model?: string | null;
   step?: (text: string) => void;
+  /** Asks the person before the queue is added to, where that warms the bed; only a yes adds. */
+  confirm?: (question: string) => Promise<unknown>;
 }): Promise<void> {
   const { router, store, item, setup, target, mode } = options
   // A stop, cancel or pause from here on means this send starts nothing.
@@ -302,8 +304,18 @@ export async function sendToPrinter (options: {
     })
   }
   if (mode === 'queue') {
-    watchForStart(store, path, printed, QUEUE_WATCH_MS)
-    await SocketActions.serverJobQueuePostJob([path])
+    const unwatch = watchForStart(store, path, printed, QUEUE_WATCH_MS)
+    const added = await addToSelectedQueue([path], {
+      printer: () => store.state.config.apiUrl ?? '',
+      name: target.name,
+      // With nobody to ask, nothing is added where it would warm the bed.
+      confirm: options.confirm ?? (async () => false)
+    })
+    if (!added) {
+      unwatch()
+      EventBus.$emit(`${item.name} is in ${target.name}'s Jobs, not in its queue.`, { timeout: 5000 })
+      return
+    }
     EventBus.$emit(`${item.name} is in ${target.name}'s queue.`, { type: 'success', timeout: 4000 })
     return
   }

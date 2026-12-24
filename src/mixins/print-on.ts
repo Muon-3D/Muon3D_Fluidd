@@ -100,7 +100,8 @@ export default class PrintOnMixin extends Mixins(PrinterRowsMixin) {
         target: row,
         mode,
         model: this.modelOf(row.id),
-        step: (text) => { this.step = text }
+        step: (text) => { this.step = text },
+        confirm: question => this.$confirm(question, { title: 'Add to the queue?', buttonTrueText: 'Add', buttonFalseText: 'Not now' })
       })
       if (mode !== 'print') this.$emit('close')
     } catch (error) {
