@@ -89,7 +89,7 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
   var CSS = ${JSON.stringify(styles)}
   var PAGES = ${JSON.stringify(pages)}
   for (var i = 0; i < PAGES.length; i++) {
-    if (!new RegExp(PAGES[i].path).test(window.location.pathname)) continue
+    if (!new RegExp(PAGES[i].path).test(location.pathname) || !new RegExp(PAGES[i].host).test(location.hostname)) continue
     PAGES[i].files.forEach(function (href) {
       var l = document.createElement('link')
       var css = /\\.css$/.test(href)
@@ -154,14 +154,15 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
 })()
 </script>`
 
-/** What an address needs beyond the app: `path` is a regular expression for the address, `files` what its page loads. */
-interface FirstPage { path: string, files: string[] }
+/** What an address needs beyond the app: `path` and `host` are regular expressions for it, `files` what its page loads. */
+interface FirstPage { path: string, host: string, files: string[] }
 
 /** The app, and the pages worth fetching before the app has run: the list of printers, and a printer's own page. */
 const APP = 'src/main.ts'
-const FIRST_PAGES: Array<{ path: string, modules: string[] }> = [
-  { path: '^/$', modules: ['src/views/Printers.vue'] },
-  { path: '^/[a-z0-9][a-z0-9-]*-[a-z0-9]{4}/?$', modules: ['src/components/foreign/OverviewRoute.vue', 'src/views/Overview.vue'] }
+const FIRST_PAGES: Array<{ path: string, host: string, modules: string[] }> = [
+  // The hosted Control only: at a printer's own address the root becomes that printer's page (idle.ts, fetchFirstPage).
+  { path: '^/$', host: '(^|\\.)muon3d\\.com$', modules: ['src/views/Printers.vue'] },
+  { path: '^/([a-z0-9][a-z0-9-]*-[a-z0-9]{4}/?)?$', host: '', modules: ['src/components/foreign/OverviewRoute.vue', 'src/views/Overview.vue'] }
 ]
 
 /** The chunk that holds a module, and everything it imports statically: scripts first, then their styles. */
@@ -217,7 +218,7 @@ const vitePluginStartup = (): Plugin => {
 
         const known = new Set([...there, ...app])
         const pages = bundle
-          ? FIRST_PAGES.map(({ path, modules }) => ({ path, files: [...new Set(modules.flatMap(m => filesOf(bundle, m)))].filter(file => !known.has(file)) }))
+          ? FIRST_PAGES.map(({ path, host, modules }) => ({ path, host, files: [...new Set(modules.flatMap(m => filesOf(bundle, m)))].filter(file => !known.has(file)) }))
           : []
 
         return html.replace('</body>', `${bootstrap(entries[0] ?? '', styles, pages)}\n</body>`)

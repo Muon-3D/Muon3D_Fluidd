@@ -65,7 +65,7 @@ import { ConfirmPlugin } from './plugins/confirm'
 import App from './App.vue'
 import { LOADER_ID, setLoaderProgress, startupState } from './services/startup/loader'
 import { readSnapshot, renderCachedState } from './services/startup/snapshot'
-import { afterFirstPaint, NO_PREFETCH_PATHS, prefetchRoutes } from './services/startup/idle'
+import { afterFirstPaint, fetchFirstPage, fetchOnPointing, prefetchRoutes } from './services/startup/idle'
 import { retireProStorage } from './services/retired-storage'
 import { firstPaintEnabled } from './services/flags'
 import { startFirstPaint } from './services/startup/first-paint/state'
@@ -93,15 +93,6 @@ const cachedSlot = document.querySelector<HTMLElement>(`#${LOADER_ID} .muon-load
 // First paint (KAN-5929, flag) takes the whole first screen: the cached last state would sit under it.
 startupState.cachedShown = !firstPaintEnabled() && !!cachedSlot && renderCachedState(cachedSlot, readSnapshot(), window.location.pathname)
 if (startupState.cachedShown) document.getElementById(LOADER_ID)?.classList.add('muon-loader--cached')
-
-// The first frame's two pages' chunks, fetched in parallel with appInit;
-// the warm load would otherwise wait for the router to resolve the route.
-// Silent sign-in now keeps this document, so its chunks are useful too.
-const prefetchFirstPages = () => {
-  if (NO_PREFETCH_PATHS.test(window.location.pathname)) return
-  import('@/views/Printers.vue').catch(() => {})
-  import('@/views/Overview.vue').catch(() => {})
-}
 
 // Directives...
 Vue.directive('blur', Blur)
@@ -155,8 +146,11 @@ const mountApp = () => {
     render: (h) => h(App)
   }).$mount('#app')
 
-  // The printer pages' chunks fetch ahead once the first frame is drawn.
-  router.onReady(() => afterFirstPaint(() => prefetchRoutes()))
+  // The next pages are fetched ahead: the likely ones once this one stands still, any other when it is pointed at.
+  router.onReady(() => {
+    fetchOnPointing(router)
+    prefetchRoutes().catch(() => {})
+  })
 }
 
 // First-run setup, and the console's sign-in page (WEB-12), mount at once and
@@ -208,7 +202,8 @@ function startApp (sessionCheck: Promise<void>) {
   // KAN-9701: the saved browser-only printers are read in step with appInit, so a database that does not answer
   // (the first read gives up after 0.3 s, then keeps trying in the background) adds almost nothing to the mount.
   const savedPrinters = import('./services/foreign-printers/load').then(load => load.startFirstRead()).catch(() => ({ status: 'slow' as const }))
-  prefetchFirstPages()
+  // The first page's own chunk comes beside appInit; a warm load would otherwise wait for the router to ask for it.
+  fetchFirstPage()
   appInit()
     .then(async (config: InitConfig) => {
       consola.debug('Loaded App Configuration', config)

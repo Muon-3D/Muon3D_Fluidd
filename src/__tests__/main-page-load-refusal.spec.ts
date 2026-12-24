@@ -70,7 +70,7 @@ vi.mock('@/services/muon-cloud/direct-address', () => ({ connectByAddress: vi.fn
 vi.mock('@/services/muon-cloud/local-session', () => ({ localSession: { instance: null, refused: null } }))
 vi.mock('@/services/printer-pages', () => ({ preferSavedPrinterFor: vi.fn(), installPrinterPages: vi.fn(), activeSlug: () => null, isActiveSlug: () => false, openPrinterAt: boot.openPrinterAt, slugForInstance: () => 'newt-ead9', printerPagesState: {}, learnActiveIdentity: vi.fn(async () => null), ownPageHome: () => null, isPrintersOwnPage: () => false }))
 vi.mock('@/services/startup/snapshot', () => ({ readSnapshot: vi.fn(), renderCachedState: vi.fn() }))
-vi.mock('@/services/startup/idle', () => ({ NO_PREFETCH_PATHS: /setup/, afterFirstPaint: vi.fn(), prefetchRoutes: vi.fn() }))
+vi.mock('@/services/startup/idle', () => ({ afterFirstPaint: vi.fn(), fetchFirstPage: vi.fn(), fetchOnPointing: vi.fn(), prefetchRoutes: vi.fn(async () => {}) }))
 vi.mock('@/views/Printers.vue', () => ({ default: {} }))
 vi.mock('@/views/Overview.vue', () => ({ default: {} }))
 vi.mock('@/services/foreign-printers/store', () => ({ readForeign: async () => [], readForeignOutcome: async () => ({ status: 'ok', records: [] }), DB_WRITE_TIMEOUT_MS: 10000 }))
