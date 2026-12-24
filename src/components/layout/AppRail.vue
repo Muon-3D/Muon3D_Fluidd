@@ -34,6 +34,15 @@
           :compact="compact"
           :data-tid="`rail-${section.id}`"
         />
+        <app-rail-link
+          v-if="section.id === 'control' && designTo"
+          :key="`${section.id}-design`"
+          :href="designTo"
+          icon="design"
+          label="Design"
+          :compact="compact"
+          data-tid="rail-design"
+        />
       </template>
 
       <div
