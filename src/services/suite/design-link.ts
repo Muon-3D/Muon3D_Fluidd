@@ -2,7 +2,7 @@
  * The Design tab (KAN-13416): Muon3D Design, opened for the printer on the page.
  *
  * Off unless Control is built with VITE_CONTROL_DESIGN_TAB=true. design.muon3d.com serves another Design until the
- * SolidCraft one replaces it, and the tab must never lead to that one: turn it on only once that has happened.
+ * new one replaces it, and the tab must never lead to that one: turn it on only once that has happened.
  *
  * Design is told what a part is drawn for: the printer's name, its bed and its nozzle. They go after the `#`, which a
  * browser sends to no server. Never the printer's key, its address or anything about the account: the link needs none.
