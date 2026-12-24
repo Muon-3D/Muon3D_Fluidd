@@ -1297,7 +1297,6 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     },
     wake: invalidate,
     setPrint (path, colour) {
-      budget.skip()
       colourShown = colour
       partMaterial.color.setHex(colour)
       rig.setColour(colour)
@@ -1375,7 +1374,6 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     setFocus (part, mode, leanIn) {
       const same = focus?.part === part && focus?.mode === mode && focus?.lean === leanIn
       if (same) return
-      budget.skip()
       const moved = focus?.part !== part
       focus = part ? { part, mode, lean: leanIn, centred: moved ? !!partCentre(part, focusPoint) : !!focus?.centred } : null
       if (part) light.light(meshesOf(part), mode)
@@ -1408,7 +1406,6 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
         view.phi = view.goalPhi
       }
       viewMode = mode
-      budget.skip()
       showPanelView()
       showPlate(mode === 'free')
       aimLean()
@@ -1524,7 +1521,6 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     height = h
     renderer.setPixelRatio(bare ? 1 : liveRenderOptions(w).pixelRatio)
     renderer.setSize(w, h, false)
-    budget.skip()
     restyle()
     // Drawn at once, in this very frame: setSize empties the canvas, so waiting for the next animation frame lets the
     // browser show one blank (white) frame of the stage between (KAN-5983).

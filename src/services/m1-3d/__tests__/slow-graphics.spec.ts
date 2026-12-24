@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FrameBudget, HOLD_MS, SETTLE_MS, SKIP_FRAMES, isSoftwareRenderer, otherWork, overBudget, probeSoftware, stopUnderWay, untilClear, wantsSimple, type Frame } from '../slow-graphics'
+import { FrameBudget, HOLD_MS, SETTLE_MS, SKIP_FRAMES, VERY_SLOW_MS, isSoftwareRenderer, otherWork, overBudget, probeSoftware, stopUnderWay, untilClear, wantsSimple, type Frame } from '../slow-graphics'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -147,14 +147,43 @@ describe('the frame budget', () => {
     expect(draw(budget, { renderMs: 900, at: 10_000 + SETTLE_MS })).toBe(true)
   })
 
-  it('does not count the first frames after a build or a view change', () => {
+  const frame = (renderMs: number, at = 0): Frame => ({ at, renderMs, gap: 0, busy: false, hidden: false })
+
+  it('does not count the first frames after a build', () => {
     const budget = new FrameBudget()
-    const slow = { at: 0, renderMs: 900, gap: 0, busy: false, hidden: false }
-    for (let i = 0; i < SKIP_FRAMES; i++) expect(budget.frame(slow)).toBe(false)
-    expect(budget.frame(slow)).toBe(false)
-    budget.skip()
-    for (let i = 0; i < SKIP_FRAMES; i++) expect(budget.frame(slow)).toBe(false)
-    expect(budget.frame(slow)).toBe(true)
+    for (let i = 0; i < SKIP_FRAMES; i++) expect(budget.frame(frame(900))).toBe(false)
+    expect(budget.frame(frame(900))).toBe(false)
+    expect(budget.frame(frame(900))).toBe(true)
+  })
+
+  it('counts very slow frames while the model warms up, but never its first', () => {
+    const budget = new FrameBudget()
+    expect(budget.frame(frame(VERY_SLOW_MS))).toBe(false)
+    expect(budget.frame(frame(VERY_SLOW_MS))).toBe(false)
+    expect(budget.frame(frame(VERY_SLOW_MS))).toBe(true)
+  })
+
+  it.each([0, 3])('gives up for two very slow frames %i frames apart, right after a view change too', apart => {
+    const budget = new FrameBudget()
+    // A view change tells the budget nothing: only a new model starts it over.
+    expect(draw(budget, {})).toBe(false)
+    expect(budget.frame(frame(VERY_SLOW_MS))).toBe(false)
+    for (let i = 0; i < apart; i++) expect(budget.frame(frame(8))).toBe(false)
+    expect(budget.frame(frame(VERY_SLOW_MS))).toBe(true)
+  })
+
+  it('stays detailed for one single very slow frame', () => {
+    const budget = new FrameBudget()
+    draw(budget, {})
+    expect(budget.frame(frame(5000))).toBe(false)
+    for (let i = 0; i < 10; i++) expect(budget.frame(frame(8))).toBe(false)
+    expect(budget.frame(frame(5000))).toBe(false)
+  })
+
+  it('reaches a verdict on slow frames drawn a second apart, as while a print progresses', () => {
+    const budget = new FrameBudget()
+    const verdicts = [0, 1, 2, 3, 4, 5].map(i => budget.frame(frame(150, i * 1000)))
+    expect(verdicts).toEqual([false, false, false, false, false, true])
   })
 
   it('tells other work from its own drawing', () => {

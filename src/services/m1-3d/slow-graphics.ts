@@ -68,7 +68,9 @@ export const SLOW_COUNT = 3
 /** A frame this slow needs to happen only twice in the window. */
 export const STALL_MS = 500
 export const WINDOW = 5
-/** Frames not counted after a model is built or the view changes: they carry shader builds and uploads. */
+/** A render call this long (ms) counts even while a new model warms up: twice within WINDOW frames is enough. */
+export const VERY_SLOW_MS = 1000
+/** Frames not counted after a model is built: they carry shader builds and uploads. */
 export const SKIP_FRAMES = 3
 /** Nothing is counted for this long (ms) after the page comes back into view. */
 export const SETTLE_MS = 2000
@@ -110,33 +112,34 @@ export interface Frame {
  */
 export class FrameBudget {
   private frames: number[] = []
-  private skipping = SKIP_FRAMES
+  /** Which of the last WINDOW frames were very slow. */
+  private verySlow: boolean[] = []
+  private drawn = 0
   private quietUntil = 0
 
   /** A new model: start over. */
   reset () {
     this.frames = []
-    this.skip()
-  }
-
-  /** The view changed: the next frames are not counted. */
-  skip () {
-    this.skipping = SKIP_FRAMES
+    this.verySlow = []
+    this.drawn = 0
   }
 
   /** The page came back into view. */
   shown (now: number) {
     this.frames = []
+    this.verySlow = []
     this.quietUntil = now + SETTLE_MS
   }
 
   /** Counts a frame; true once the view is over budget. */
   frame ({ at, renderMs, gap, busy, hidden }: Frame): boolean {
-    if (hidden || at < this.quietUntil) return false
-    if (this.skipping > 0) {
-      this.skipping--
-      return false
-    }
+    if (hidden) return false
+    const n = this.drawn++
+    // A model's first frame carries all its uploads: it says nothing.
+    if (n === 0) return false
+    this.verySlow = [...this.verySlow, renderMs >= VERY_SLOW_MS].slice(-WINDOW)
+    if (this.verySlow.filter(Boolean).length >= 2) return true
+    if (n < SKIP_FRAMES || at < this.quietUntil) return false
     this.frames = [...this.frames, Math.max(renderMs, busy ? 0 : gap)].slice(-WINDOW)
     return overBudget(this.frames)
   }
