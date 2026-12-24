@@ -107,10 +107,12 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
   lanFetch: async (url: string, i: RequestInit) => { await reach('http', w.at[originOf(url)], i.signal!); return ok() },
   localNetworkPermission: async () => 'granted'
 }))
-vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: (id: string) => {
-  if (w.brokenBuilder) throw new Error('broken')
-  return (cloudState.printers as Array<{ id: string }>).some(p => p.id === id)
-} }))
+vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({
+  cloudRouteOpen: (id: string) => {
+    if (w.brokenBuilder) throw new Error('broken')
+    return (cloudState.printers as Array<{ id: string }>).some(p => p.id === id)
+  }
+}))
 vi.mock('@/services/muon-cloud/identity-check', () => ({
   compareIdentity: (identity: { endpoint_id?: string } | undefined, [id]: string[]) => ({ verdict: !identity?.endpoint_id ? 'unknown' : identity.endpoint_id === id ? 'match' : 'mismatch' }),
   verifyLocalIdentity: async (url: string, [id]: string[]) => {
