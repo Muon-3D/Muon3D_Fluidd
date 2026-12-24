@@ -29,6 +29,8 @@ const w = vi.hoisted(() => ({
   /** The notice, or the note that ends a pending start, throws. */
   noticeBroken: false,
   interruptBroken: false,
+  /** Building the Muon3D way throws, as on damaged saved data. */
+  brokenBuilder: false,
   held: new Set<string>(),
   signals: [] as AbortSignal[],
   /** A printer that says who it is to nobody without a sign-in: what the signed-in question gets. */
@@ -105,7 +107,10 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
   lanFetch: async (url: string, i: RequestInit) => { await reach('http', w.at[originOf(url)], i.signal!); return ok() },
   localNetworkPermission: async () => 'granted'
 }))
-vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: (id: string) => (cloudState.printers as Array<{ id: string }>).some(p => p.id === id) }))
+vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: (id: string) => {
+  if (w.brokenBuilder) throw new Error('broken')
+  return (cloudState.printers as Array<{ id: string }>).some(p => p.id === id)
+} }))
 vi.mock('@/services/muon-cloud/identity-check', () => ({
   compareIdentity: (identity: { endpoint_id?: string } | undefined, [id]: string[]) => ({ verdict: !identity?.endpoint_id ? 'unknown' : identity.endpoint_id === id ? 'match' : 'mismatch' }),
   verifyLocalIdentity: async (url: string, [id]: string[]) => {
@@ -155,7 +160,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   Vue.$socket = socket as never
   socket.connection = { readyState: 1 }
-  Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null, listing: null, mute: false, noticeBroken: false, interruptBroken: false })
+  Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null, listing: null, mute: false, noticeBroken: false, interruptBroken: false, brokenBuilder: false })
   w.refusing.clear()
   Object.assign(w.config, { apiUrl: '', instances: [] })
   w.frozen.clear()
@@ -499,6 +504,46 @@ describe('nothing about the notice can cost the stop', () => {
       reported.mockRestore()
     })
   }
+})
+
+describe('a way that cannot be built, with no open socket', () => {
+  /** Pressed on Hazel with the socket gone: the ways are all there is. */
+  const pressCut = (...more: Array<ReturnType<typeof saved>>) => {
+    onLocal('hazel', HAZEL)
+    w.config.instances.push(...more)
+    socket.connection = null
+    w.socketOf = null
+    delete w.at[HAZEL]
+    return press()
+  }
+
+  it('the others are still built and dialled in the same press', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => { /* expected */ })
+    const other = 'http://hazel-2.local'
+    w.at[other] = 'hazel'
+    w.brokenBuilder = true
+    const done = pressCut(saved('hazel', other))
+    await run(1000)
+    // Its other saved address comes after the Muon3D way in the list.
+    expect(w.stops).toEqual(['hazel'])
+    await expect(done).resolves.toBe('stopped')
+    expect(reported).toHaveBeenCalled()
+    reported.mockRestore()
+  })
+
+  it('no way at all can be read: reported, and never "Stopped"', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => { /* expected */ })
+    useStopRoutes({ ...stopRoutes, ways: () => { throw new Error('broken') } })
+    const done = pressCut()
+    const phases = new Set<string>()
+    for (let i = 0; i < (CANCEL_AFTER_MS + 1000) / 100; i++) { await run(100); phases.add(stopState.phase) }
+    await expect(done).resolves.toBe('failed')
+    expect(phases).not.toContain('stopped')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable' })
+    expect(w.stops).toEqual([])
+    expect(reported).toHaveBeenCalled()
+    reported.mockRestore()
+  })
 })
 
 describe('the network drops during a press and comes back with another printer at the address', () => {
