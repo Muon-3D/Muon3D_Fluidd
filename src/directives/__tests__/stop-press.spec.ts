@@ -9,10 +9,13 @@ const send = vi.fn()
 const show = () => mount({
   directives: { stopPress },
   data: () => ({ moved: false, printer: 'Oak' }),
-  methods: { send, aim () {
-    const to = (this as unknown as { printer: string }).printer
-    return () => send(to)
-  } },
+  methods: {
+    send,
+    aim () {
+      const to = (this as unknown as { printer: string }).printer
+      return () => send(to)
+    }
+  },
   template: `
     <div>
       <button v-if="!moved" key="a" v-stop-press="aim">STOP</button>
