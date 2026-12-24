@@ -24,6 +24,8 @@ import { placementToNozzle } from './drag-map'
 import { HEAD_MARGIN, easePan, panNeeded } from './head-follow'
 import { KNOB_PRESS_MM, KNOB_PRESS_MS, knobGoal, knobPressDepth } from './knob'
 import { buildKnobWheelGeometry, knobArcDegrees, knobDrawAngle, measureKnobArc } from './knob-wheel'
+import { HOLD_MS, isSlow, markSlow, modelOverride, overBudget, softwareGraphics, stopUnderWay, untilClear, wantsSimple, yieldToPage } from './slow-graphics'
+import { stopState } from '@/services/control/emergency-stop'
 
 /** Frees a model's GPU resources: geometries, materials, their textures, and a rigged mesh's bone texture. */
 function disposeTree (root: THREE.Object3D) {
@@ -161,6 +163,15 @@ const LEAN_EASE = 0.16
 
 /** The accurate model gets this long to load before the simple one is shown instead. */
 const ACCURATE_TIMEOUT_MS = 20000
+/** Loading works this long (ms) before it lets the page have a turn. */
+const SLICE_MS = 16
+/** No model is built or moved while a stop is being sent. */
+const stopBusy = () => stopUnderWay(stopState)
+/** Between two pieces of loading: the page's turn, and the end of any stop under way. */
+async function step () {
+  await yieldToPage()
+  await untilClear(stopBusy)
+}
 
 /**
  * The model on the stage, whichever it is: the accurate M1 (a GLB, loaded
@@ -199,15 +210,6 @@ function glassOverride (): 'cheap' | 'real' | null {
     return v === 'cheap' || v === 'real' ? v : null
   } catch {
     return null
-  }
-}
-
-/** Whether the page asked for the simple model: ?m1model=simple, or localStorage m1model=simple. */
-function wantsSimpleModel (): boolean {
-  try {
-    return new URLSearchParams(location.search).get('m1model') === 'simple' || localStorage.getItem('m1model') === 'simple'
-  } catch {
-    return false
   }
 }
 
@@ -399,7 +401,11 @@ function calibrate (model: M1Root, mats: Record<string, THREE.Material>) {
 export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
   // Marks for the browser's performance timeline: how long the build, the shaders and the first frame take on this device.
   performance.mark('m1:create')
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'default' })
+  // Drawn by the processor, and no model asked for by hand: the simple model, with nothing costly around it.
+  const override = modelOverride()
+  const software = softwareGraphics()
+  const bare = software && override === null
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !bare, powerPreference: 'default' })
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 0.85
   renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -407,15 +413,19 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
   renderer.shadowMap.type = THREE.PCFShadowMap
 
   const scene = new THREE.Scene()
-  const env = studioEnv(renderer)
-  scene.environment = env
+  /** The studio's light, made as a step of its own before the first model. */
+  let env: THREE.Texture | null = null
+  const ensureEnv = () => {
+    if (!env) scene.environment = env = studioEnv(renderer)
+  }
   // The studio's reflections held down, so the white shell keeps its shading rather than washing out.
   scene.environmentIntensity = 0.6
 
   const key = new THREE.DirectionalLight(0xffffff, 1.85)
   key.position.set(-520, 780, 640)
   // Settings › G-code preview and 3D › Detail: Low draws without the shadow.
-  const detail = liveRenderOptions(canvas.clientWidth)
+  const asked = liveRenderOptions(canvas.clientWidth)
+  const detail = bare ? { ...asked, shadows: false, shadowMapSize: 512 } : asked
   key.castShadow = detail.shadows
   key.shadow.mapSize.set(detail.shadowMapSize, detail.shadowMapSize)
   Object.assign(key.shadow.camera, { near: 20, far: 2600, left: -420, right: 420, top: 480, bottom: -180 })
@@ -456,7 +466,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       if (!mesh.isMesh) return
       for (const m of ([] as THREE.Material[]).concat(mesh.material)) {
         const std = m as THREE.MeshStandardMaterial
-        if (std && std.envMapIntensity !== undefined && !std.envMap) {
+        if (env && std && std.envMapIntensity !== undefined && !std.envMap) {
           std.envMap = env
           std.needsUpdate = true
         }
@@ -1129,20 +1139,80 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     performance.mark(`m1:cheap-glass:${why}`)
   }
 
+  /** Whether the last frame asked for this one, so the time between them is the frame's own. */
+  let chained = false
+  /** A model's first frame carries its uploads, so the budget starts with the second. */
+  let warm = false
+  let frameTimes: number[] = []
+  /** The accurate model has proved too slow: the simple one takes its place once nothing is pointed at or looked into. */
+  let swapWanted = false
+  let swapping = false
+  let holdTimer = 0
+
+  /** Looks again shortly: a stop is being sent, and nothing moves meanwhile. */
+  function holdForStop () {
+    if (holdTimer) return
+    holdTimer = window.setTimeout(() => {
+      holdTimer = 0
+      invalidate()
+    }, HOLD_MS)
+  }
+
+  /** Over the frame budget: no more camera moves this session, and the simple model. */
+  function tooSlow () {
+    markSlow()
+    performance.mark('m1:slow')
+    flight = null
+    view.theta = view.goalTheta
+    view.phi = view.goalPhi
+    swapWanted = rig.kind === 'accurate'
+    invalidate()
+  }
+
+  const maySwap = () => !disposed && rig.kind === 'accurate' && viewMode === 'free' && !focus && !dragging
+
+  async function swapToSimple () {
+    if (!swapWanted || swapping || !maySwap()) return
+    swapping = true
+    try {
+      await step()
+      if (!maySwap()) return
+      const next = buildSimpleRig()
+      scene.remove(next.root)
+      await step()
+      // Not wanted after all: it was never drawn, so it is only dropped.
+      if (!maySwap()) return
+      swapWanted = false
+      adopt(next)
+    } finally {
+      swapping = false
+    }
+  }
+
   function draw () {
-    if (disposed || !gate.open || !ready || !width || !height) return
+    if (disposed || !gate.open || !ready || !width || !height) {
+      chained = false
+      return
+    }
+    if (stopBusy()) {
+      chained = false
+      holdForStop()
+      return
+    }
     const now = performance.now()
     if (!dragging && now - lastDraw < FRAME_MS - 4) {
       loop.invalidate()
       return
     }
-    const d = liveRenderOptions(width).animate ? 0.25 : 1
+    const jump = override !== 'accurate' && isSlow()
+    const d = liveRenderOptions(width).animate && !jump ? 0.25 : 1
+    const ease = jump ? 1 : LEAN_EASE
     view.theta += (view.goalTheta - view.theta) * d
     view.phi += (view.goalPhi - view.phi) * d
     if (dragging) aimLean()
-    lean.theta += (leanGoal.theta - lean.theta) * LEAN_EASE
-    lean.phi += (leanGoal.phi - lean.phi) * LEAN_EASE
-    lean.closer += (leanGoal.closer - lean.closer) * LEAN_EASE
+    lean.theta += (leanGoal.theta - lean.theta) * ease
+    lean.phi += (leanGoal.phi - lean.phi) * ease
+    lean.closer += (leanGoal.closer - lean.closer) * ease
     if (flight) {
       const t = Math.min(1, (now - flight.at) / FLIGHT_MS)
       const e = 1 - (1 - t) ** 3
@@ -1162,6 +1232,12 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     const first = !lastDraw
     renderer.render(scene, camera)
     if (first) performance.mark('m1:first-frame')
+    const gap = chained && lastDraw > 0 ? now - lastDraw : 0
+    if (warm && override !== 'accurate' && !jump) {
+      frameTimes = [...frameTimes.slice(-1), Math.max(gap, performance.now() - now)]
+      if (overBudget(frameTimes)) tooSlow()
+    }
+    warm = true
     lastDraw = now
     if (autoCheap && rig.kind === 'accurate' && !cheapGlass) {
       watch.push(now)
@@ -1172,7 +1248,9 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     const turning = Math.abs(view.goalTheta - view.theta) > 1e-3 || Math.abs(view.goalPhi - view.phi) > 1e-3 ||
       Math.abs(leanGoal.theta - lean.theta) > 1e-4 || Math.abs(leanGoal.phi - lean.phi) > 1e-4 || Math.abs(leanGoal.closer - lean.closer) > 1e-3 ||
       !!flight
-    if (moving || pulsing || turning || panning || knobMoving) invalidate()
+    chained = moving || pulsing || turning || panning || knobMoving
+    if (chained) invalidate()
+    void swapToSimple()
   }
 
   /** Asks for a frame. */
@@ -1183,7 +1261,10 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
   // Frames are asked for only while the gate is open, and the one in flight is cancelled when it shuts.
   const loop = createFrameLoop(draw)
   // Draws only while switched on, the tab is visible and the canvas is on screen.
-  const gate = createRenderGate(canvas, open => loop.setOpen(open))
+  const gate = createRenderGate(canvas, open => {
+    chained = false
+    loop.setOpen(open)
+  })
 
   const viewer: M1Viewer = {
     onFrame: null,
@@ -1280,6 +1361,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       else light.clear()
       aimLean()
       invalidate()
+      void swapToSimple()
     },
     get accurate () {
       return rig.kind === 'accurate'
@@ -1297,12 +1379,19 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
         view.goalPhi = freeView.phi
       }
       zoomGoal = mode === 'screen' ? 1 : 0
-      if (mode === 'screen' || viewMode === 'screen') flight = from
+      // On graphics that have proved slow the camera is there at once.
+      const jump = override !== 'accurate' && isSlow()
+      flight = !jump && (mode === 'screen' || viewMode === 'screen') ? from : null
+      if (jump) {
+        view.theta = view.goalTheta
+        view.phi = view.goalPhi
+      }
       viewMode = mode
       showPanelView()
       showPlate(mode === 'free')
       aimLean()
       invalidate()
+      void swapToSimple()
     },
     setOrbit (on) {
       orbit = on
@@ -1377,6 +1466,8 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     dispose () {
       disposed = true
       loop.stop()
+      clearTimeout(holdTimer)
+      clearTimeout(resizeTimer)
       light.dispose()
       gate.dispose()
       resize.disconnect()
@@ -1386,20 +1477,28 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       canvas.removeEventListener('webglcontextrestored', onContextRestored)
       // The trace's array is the printer's sync's, kept for the next view; only its GPU copy goes.
       disposeTree(scene)
-      env.dispose()
+      env?.dispose()
       ;(scene.background as THREE.Texture | null)?.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
     }
   }
 
-  const resize = new ResizeObserver(() => {
+  let resizeTimer = 0
+  const onResize = () => {
+    clearTimeout(resizeTimer)
+    if (disposed) return
+    // Resizing empties the canvas, so it too waits for a stop to be sent.
+    if (stopBusy()) {
+      resizeTimer = window.setTimeout(onResize, HOLD_MS)
+      return
+    }
     const w = canvas.clientWidth
     const h = canvas.clientHeight
     if (!w || !h || (w === width && h === height)) return
     width = w
     height = h
-    renderer.setPixelRatio(liveRenderOptions(w).pixelRatio)
+    renderer.setPixelRatio(bare ? 1 : liveRenderOptions(w).pixelRatio)
     renderer.setSize(w, h, false)
     restyle()
     // Drawn at once, in this very frame: setSize empties the canvas, so waiting for the next animation frame lets the
@@ -1407,14 +1506,60 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     if (lastDraw) lastDraw = Number.NEGATIVE_INFINITY
     draw()
     invalidate()
-  })
+  }
+  const resize = new ResizeObserver(onResize)
   resize.observe(canvas)
 
-  // Every shader is built before the first frame, off the main thread where
-  // the browser can, so the page doesn't freeze while they compile. The glass
-  // has no transmission pass (glass-material.ts), so each is built once.
+  // Every shader is built before the first frame, a few at a time and off the
+  // main thread where the browser can, so the page doesn't freeze while they
+  // compile. The glass has no transmission pass (glass-material.ts), so each is built once.
   // Only the shadow pass's few are left to the first frame.
   scene.background = stageBackdrop(64, 64, stageColours(canvas))
+
+  /** Counts the models put on the stage, so work for a replaced one stops. */
+  let adopted = 0
+
+  /** Sends a model's textures up and builds its shaders a slice at a time, then lets it be drawn. */
+  async function prepare (next: Rig, turn: number) {
+    const current = () => !disposed && turn === adopted
+    let since = 0
+    const pause = async () => {
+      if (performance.now() - since < SLICE_MS && !stopBusy()) return current()
+      await step()
+      since = performance.now()
+      return current()
+    }
+    const textures = new Set<THREE.Texture>()
+    const meshes = new Map<THREE.Material, THREE.Mesh>()
+    next.root.traverse(o => {
+      const mesh = o as THREE.Mesh
+      if (!mesh.isMesh) return
+      for (const m of ([] as THREE.Material[]).concat(mesh.material)) {
+        meshes.set(m, mesh)
+        for (const value of Object.values(m)) {
+          if (value instanceof THREE.Texture && !value.isRenderTargetTexture && value.image) textures.add(value)
+        }
+      }
+    })
+    try {
+      for (const texture of textures) {
+        if (!await pause()) return
+        renderer.initTexture(texture)
+      }
+      for (const mesh of new Set(meshes.values())) {
+        if (!await pause()) return
+        renderer.compile(mesh, camera, scene)
+      }
+      if (!await pause()) return
+      await renderer.compileAsync(scene, camera)
+    } catch {
+      // The first frame builds whatever is left.
+    }
+    if (!current()) return
+    performance.mark('m1:compiled')
+    ready = true
+    invalidate()
+  }
 
   /** Puts a model on the stage: the print moves onto its plate, the stage is fitted to it, its shaders are built; then it can be drawn. */
   function adopt (next: Rig) {
@@ -1429,6 +1574,14 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       view.goalPhi = freeView.phi
     }
     rig = next
+    if (next.kind === 'simple') {
+      // The accurate model draws the print opaque (accurateRig); the simple one fades it.
+      partMaterial.transparent = tapMaterial.transparent = true
+      partMaterial.needsUpdate = tapMaterial.needsUpdate = true
+    }
+    warm = false
+    frameTimes = []
+    knobArc = 0
     partsOf = new Map()
     proxies = new Map()
     nodes = new Map()
@@ -1473,19 +1626,18 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     refit()
     frame()
     ready = false
-    renderer.compileAsync(scene, camera)
-      .catch(() => undefined)
-      .then(() => {
-        performance.mark('m1:compiled')
-        ready = true
-        invalidate()
-      })
+    void prepare(next, ++adopted)
   }
 
   /** The accurate model if the GLB loads, the simple one if it can't (or if the page asks for it). */
   async function chooseModel () {
     const options = liveRenderOptions(canvas.clientWidth)
-    if (!wantsSimpleModel() && options.model === 'accurate') {
+    await step()
+    if (disposed) return
+    ensureEnv()
+    await step()
+    if (disposed) return
+    if (!wantsSimple(override, software, isSlow()) && options.model === 'accurate') {
       try {
         // Behind dynamic imports, so neither the loader nor the 3 MB asset is in the first-load bundle.
         const [{ loadAccurateModel }, { buildAccurateRig }, { default: url }] = await Promise.all([
@@ -1509,16 +1661,31 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
           disposeTree(loaded.scene)
           return
         }
+        await step()
+        if (disposed) {
+          disposeTree(loaded.scene)
+          return
+        }
         const built = buildAccurateRig(loaded.scene as unknown as THREE.Group)
         if (built.missing.length) throw new Error(`the accurate M1 lacks nodes: ${built.missing.join(', ')}`)
         performance.mark('m1:glb-loaded')
+        await step()
+        if (disposed) {
+          disposeTree(built.root)
+          return
+        }
         adopt(accurateRig(built))
         return
       } catch (e) {
         console.warn('[m1] the accurate model could not be shown; using the simple one', e)
       }
     }
-    if (!disposed) adopt(buildSimpleRig())
+    await step()
+    if (disposed) return
+    const simple = buildSimpleRig()
+    scene.remove(simple.root)
+    await step()
+    if (!disposed) adopt(simple)
   }
   chooseModel().catch(e => console.warn('[m1] no model could be shown', e))
 
@@ -1544,6 +1711,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     drag = null
     dragging = false
     canvas.removeEventListener('pointermove', onMove)
+    void swapToSimple()
   }
   function onReset () {
     if (viewMode === 'top') return
@@ -1564,6 +1732,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     if (disposed) return
     renderer.resetState()
     ready = false
+    ensureEnv()
     adopt(buildSimpleRig())
   }
   canvas.addEventListener('webglcontextlost', onContextLost)
