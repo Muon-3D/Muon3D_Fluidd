@@ -273,6 +273,24 @@ describe('typed G-code with an emergency stop in it', () => {
     expect(read).not.toHaveBeenCalled()
   })
 
+  it.each([
+    'M112', 'm112', 'M 112', 'm  112', 'N10 M112', 'n10 m 112', 'N10M112', 'N 10 M112*97', '  M112  ', 'M112 ; stop',
+    'M0112', 'M1 12', 'M112.5', 'M112X', '(M112)', '5 M112'
+  ])('reads %j as the stop: alone it is pressed, with a start it goes whole', line => {
+    expect(typedIsOnlyStop(line)).toBe(true)
+    expect(typedHasStop(`${line}\nM24`)).toBe(true)
+    expect(typedHasStop(`SDCARD_PRINT_FILE FILENAME=a.gcode\n${line}`)).toBe(true)
+    expect(typedIsOnlyStop(`${line}\nM24`)).toBe(false)
+  })
+
+  it.each(['M1120', 'M11', 'M12', 'G28', 'M24', '; M112', '  ;M112'])('does not read %j as the stop', line => {
+    expect(typedHasStop(line)).toBe(false)
+  })
+
+  it.each(['M24', 'm24', 'M 24', 'm  24', 'N10 M24', 'n10 m 24'])('reads %j as a start', line => {
+    expect(typedStartsPrint(line)).toBe(true)
+  })
+
   it('does not take a comment for a stop', () => {
     expect(typedHasStop('; M112\nM24')).toBe(false)
     expect(typedIsOnlyStop('M112 ; stop')).toBe(true)

@@ -13,12 +13,23 @@ export const notePrintInterrupted = () => { presses++ }
 export const interruptMark = () => presses
 
 const METHODS = ['printer.emergency_stop', 'printer.print.cancel', 'printer.print.pause', 'server.job_queue.pause']
-const SCRIPT = /^\s*(N\d+\s*)?(M\s*112|M\s*25|M\s*524|PAUSE|CANCEL_PRINT)\b/mi
+const SCRIPT = /^\s*(N\s*\d+\s*)?(M\s*25|M\s*524|PAUSE|CANCEL_PRINT)\b/mi
+
+/**
+ * A line that is, or could be read as, the emergency stop: however it is
+ * spaced, cased or numbered. In doubt it is a stop.
+ */
+export function isStopLine (line: string): boolean {
+  const word = line.split(';', 1)[0].toUpperCase().replace(/\s+/g, '').replace(/^[^A-Z]+/, '').replace(/^N\d+/, '')
+  return /^M0*112(?!\d)/.test(word)
+}
+
+const hasStopLine = (script: string) => script.split(/[\r\n]+/).some(isStopLine)
 
 /** A request on the printer's socket, counted when it stops, cancels or pauses. */
 export function noteSocketRequest (method: string, params?: unknown) {
   const script = method === 'printer.gcode.script' ? (params as { script?: unknown } | undefined)?.script : undefined
-  if (METHODS.includes(method) || (typeof script === 'string' && SCRIPT.test(script))) notePrintInterrupted()
+  if (METHODS.includes(method) || (typeof script === 'string' && (SCRIPT.test(script) || hasStopLine(script)))) notePrintInterrupted()
 }
 
 /** The same for a request over HTTP. */
