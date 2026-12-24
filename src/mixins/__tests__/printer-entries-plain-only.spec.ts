@@ -249,7 +249,7 @@ describe('no secure way in, and no "Connect anyway" pressed (KAN-13413)', () => 
     expect(c.routeProblem.line).toMatch(/^There is no secure connection to Ferret · 80ED right now, because /)
     expect(c.routeProblem.choices).toContainEqual({ id: 'plain', label: 'Connect anyway' })
     // What it means and how long it counts, as on the printer's page.
-    expect(c.routeProblem.detail).toContain('Other people on this network could see or change what is sent.')
+    expect(c.routeProblem.detail).toContain("Others on this network could see or change what's sent.")
     expect(c.routeProblem.detail).toContain('this tab remembers it for Ferret · 80ED at this address for up to 1 hour')
   })
 

@@ -154,7 +154,7 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     await expect(page.getByTestId('printer-opening-anyway')).toHaveCount(0)
     release()
     await page.evaluate(() => (window as any).__lanGrant())
-    await expect(page.getByTestId('printer-opening-insecure')).toContainText('can be opened, but the connection won\'t be secure')
+    await expect(page.getByTestId('printer-opening-insecure')).toContainText('opened securely over this network')
     await expectOnlyWho(page)
     await page.getByTestId('printer-opening-anyway').click()
     await expectConnected(page, seen)
@@ -199,7 +199,7 @@ test.describe('Connect locally by address when the secure name is blocked', () =
   test('another printer answers at that address: it is never shown as this one, and its page says so without offering it', async ({ page, account }) => {
     await start(page, account, 'granted', [IP], { id: 'cd34'.repeat(16) })
     await connectLocally(page)
-    await expect(page.getByTestId('printer-opening-insecure')).toContainText('There is no secure connection to', { timeout: 30_000 })
+    await expect(page.getByTestId('printer-opening-insecure')).toBeVisible({ timeout: 30_000 })
     await expect(page.getByTestId('printer-opening-plain-said')).toContainText('another printer', { ignoreCase: true })
     await expect(page.getByTestId('printer-opening-anyway')).toHaveCount(0)
     await expectOnlyWho(page)

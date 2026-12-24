@@ -147,10 +147,40 @@ export function insecureLine (id: string | null | undefined, name: string, reach
     : `There is no secure connection to ${name} right now, because ${because}.`
 }
 
+export interface PageHead {
+  title: string;
+  /** One line under it, where the title leaves the person with a question. */
+  line: string | null;
+  /** Behind "Why?". */
+  reason: string;
+}
+
+/**
+ * The page's first look (Jack, 24 Dec 2026: at a glance). `unreachable`: it answers this device nowhere here. Then it "can't
+ * be reached on this network", not "isn't on this network": a network that keeps its devices apart looks the same from here.
+ */
+export function pageHead (id: string | null | undefined, name: string, unreachable: boolean): PageHead {
+  const why = whyNotSecure(id)
+  const { because } = whyWords(id, name)
+  const reason = why === 'elsewhere' ? elsewhereLine(name) : `${because[0].toUpperCase()}${because.slice(1)}.`
+  if (unreachable) {
+    return {
+      title: `${name} can't be reached on this network`,
+      line: why === 'elsewhere' ? "It's probably on another one, such as a hotspot or a guest Wi-Fi." : 'Check that it is on, and on the same network as this device.',
+      reason
+    }
+  }
+  return {
+    title: why === 'pending' ? `No secure connection to ${name} yet` : `${name} can't be opened securely over this network`,
+    line: null,
+    reason
+  }
+}
+
 /** What not secure means, and how long the choice counts (plain-choice.ts). */
-export const PLAIN_RISK = 'Other people on this network could see or change what is sent.'
+export const PLAIN_RISK = "Others on this network could see or change what's sent."
 /** Only where a stop really can go out: see `stopGoes` in PrinterOpening.vue. */
-export const STOP_GOES = "The emergency stop doesn't wait for this choice."
+export const STOP_GOES = 'The emergency stop works either way.'
 export function plainKept (name: string): string {
   return `If you connect anyway, this tab remembers it for ${name} at this address for up to 1 hour. In a new tab, or on another network, we ask again.`
 }

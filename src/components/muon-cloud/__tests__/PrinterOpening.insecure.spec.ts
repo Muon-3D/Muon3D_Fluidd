@@ -53,6 +53,8 @@ const offer = (over: object = {}, top: object = {}) => {
   }
 }
 const show = () => mount(PrinterOpening, { localVue, vuetify: new Vuetify(), propsData: { slug: 'maple-e5ca' }, stubs: ['router-link', 'link-printer-dialog'] })
+/** "Its secure address…": the reason as it stands behind "Why?". */
+const whole = (because: string) => `${because[0].toUpperCase()}${because.slice(1)}.`
 const tid = (w: ReturnType<typeof show>, id: string) => w.find(`[data-tid="${id}"]`)
 const said = (w: ReturnType<typeof show>, id: string) => tid(w, id).text().replace(/\s+/g, ' ')
 const name = async (reach: SecureReach) => { noteNameTry(ID, Promise.resolve(reach)); await new Promise(resolve => setTimeout(resolve)) }
@@ -93,12 +95,13 @@ describe('the sentence, one reason each', () => {
     await arrange()
     offer()
     const w = show()
-    expect(said(w, 'printer-opening-insecure')).toBe(`Maple can be opened, but the connection won't be secure, because ${because}.`)
+    expect(said(w, 'printer-opening-reason')).toContain(whole(because))
+    expect(said(w, 'printer-opening-insecure')).toBe(because.startsWith("its secure connection hasn't") ? 'No secure connection to Maple yet' : "Maple can't be opened securely over this network")
   })
 
   it('a printer saved by its address alone', () => {
     offer({ id: null })
-    expect(said(show(), 'printer-opening-insecure')).toContain('because this browser only knows its address, not which printer it is.')
+    expect(said(show(), 'printer-opening-reason')).toContain('This browser only knows its address, not which printer it is.')
   })
 
   it('shows without the internet, which is a reason of its own; not without any network', async () => {
@@ -106,7 +109,7 @@ describe('the sentence, one reason each', () => {
     Object.assign(discoveryState, { cloud: [], cloudAt: 0, cloudFailed: true })
     offer()
     const w = show()
-    expect(said(w, 'printer-opening-insecure')).toContain("because we can't reach Muon3D over the internet")
+    expect(said(w, 'printer-opening-reason')).toContain("We can't reach Muon3D over the internet")
     networkState.online = false
     await Vue.nextTick()
     expect(tid(w, 'printer-opening-insecure').exists()).toBe(false)
@@ -119,10 +122,10 @@ describe('the sentence, one reason each', () => {
     noteNameTry(ID, new Promise(resolve => { answer = resolve }))
     offer()
     const w = show()
-    expect(tid(w, 'printer-opening-fix').exists()).toBe(false)
+    expect(said(w, 'printer-opening-insecure')).toBe('No secure connection to Maple yet')
     answer('unreachable')
     await new Promise(resolve => setTimeout(resolve))
-    expect(said(w, 'printer-opening-insecure')).toContain("software doesn't offer a secure connection")
+    expect(said(w, 'printer-opening-reason')).toContain("software doesn't offer a secure connection")
     expect(said(w, 'printer-opening-fix')).toBe('Update the printer, then try again.')
   })
 
@@ -143,7 +146,7 @@ describe('the sentence, one reason each', () => {
 describe('what it may claim, and what it may offer', () => {
   it.each(['checking', 'asking', 'unanswered', 'no'])('"%s": never says that it can be opened', reach => {
     offer({ reach })
-    expect(said(show(), 'printer-opening-insecure')).toMatch(/^There is no secure connection to Maple right now, because /)
+    expect(said(show(), 'printer-opening-insecure')).toMatch(/^(No secure connection to Maple yet|Maple can't be (opened securely over|reached on) this network)$/)
   })
 
   it.each([['yes', true], ['checking', true], ['unanswered', true], ['asking', false], ['no', false]])('"%s": Connect anyway is offered: %s', (reach, offered) => {
@@ -177,8 +180,8 @@ describe('what it may claim, and what it may offer', () => {
   it('says what is remembered, for how long and where', () => {
     offer()
     const w = show()
-    expect(said(w, 'printer-opening-risk')).toBe('Other people on this network could see or change what is sent.')
-    const text = said(w, 'printer-opening-kept')
+    expect(said(w, 'printer-opening-kept')).toBe('This tab remembers it for an hour.')
+    const text = said(w, 'printer-opening-kept-long')
     expect(text).toContain('for up to 1 hour')
     expect(text).toContain('In a new tab, or on another network, we ask again')
   })
@@ -195,7 +198,7 @@ describe('what it may claim, and what it may offer', () => {
     offer({ reach })
     const line = tid(show(), 'printer-opening-stop-goes')
     expect(line.exists()).toBe(goes)
-    if (goes) expect(line.text()).toBe("The emergency stop doesn't wait for this choice.")
+    if (goes) expect(line.text()).toBe('The emergency stop works either way.')
   })
 
   // Jack, 24 Dec 2026: a home whose router hides the secure name had only the unencrypted way, and nobody said that
@@ -203,8 +206,8 @@ describe('what it may claim, and what it may offer', () => {
   it('KAN-13413: Bluetooth comes first, "Try again" second, and the way without encryption last of all', () => {
     withBluetooth()
     offer()
-    const ids = show().findAll('.printer-opening__actions button').wrappers.map(b => b.attributes('data-tid') ?? b.text())
-    expect(ids).toEqual(['bluetooth-way-connect', 'printer-opening-retry', 'printer-opening-link', 'printer-opening-anyway'])
+    const ids = show().findAll('button').wrappers.map(b => b.attributes('data-tid') ?? b.text())
+    expect(ids).toEqual(['printer-opening-why', 'bluetooth-way-connect', 'printer-opening-retry', 'printer-opening-link', 'printer-opening-anyway'])
   })
 
   it('KAN-13413: a browser without Bluetooth says in one sentence what to use, with no button for it', () => {
@@ -214,20 +217,43 @@ describe('what it may claim, and what it may offer', () => {
     expect(said(w, 'bluetooth-way-why')).toContain("This browser can't use Bluetooth. Use Chrome, Edge")
   })
 
+  it('KAN-13413: a browser without Bluetooth has the next best thing as its main button, once', () => {
+    offer()
+    const ids = (w: ReturnType<typeof show>) => w.findAll('button').wrappers.map(b => b.attributes('data-tid'))
+    expect(ids(show())).toEqual(['printer-opening-why', 'printer-opening-link', 'printer-opening-retry', 'printer-opening-anyway'])
+    offer({}, { link: null })
+    expect(ids(show())).toEqual(['printer-opening-why', 'printer-opening-retry', 'printer-opening-anyway'])
+  })
+
+  // The first look is short (Jack, 24 Dec 2026), and what the press risks is not what was cut.
+  it('KAN-13413: what "Connect anyway" risks stands beside it with "Why?" closed; the reason opens in place', async () => {
+    offer()
+    const w = show()
+    const button = tid(w, 'printer-opening-anyway')
+    expect(button.element.parentElement!.textContent).toContain("Others on this network could see or change what's sent.")
+    const reason = tid(w, 'printer-opening-reason').element as HTMLElement
+    expect(reason.style.display).toBe('none')
+    expect(tid(w, 'printer-opening-why').attributes('aria-expanded')).toBe('false')
+    await tid(w, 'printer-opening-why').trigger('click')
+    expect(reason.style.display).toBe('')
+    expect(tid(w, 'printer-opening-why').attributes('aria-expanded')).toBe('true')
+  })
+
   it('KAN-13413: a printer behind another router: what is known, and no "can be opened", no weak Wi-Fi', async () => {
     withBluetooth()
     noteHere(ID, 'no')
     noteNameTry(ID, new Promise(() => {}))
     offer({ reach: 'no', said: { line: "Couldn't find Maple on this network. Tried 192.168.2.7." } })
     const w = show()
-    expect(said(w, 'printer-opening-insecure')).toBe("Maple can't be reached from here. It uses the same internet connection as this device, but it's probably on another network, such as a hotspot or a guest Wi-Fi.")
+    expect(said(w, 'printer-opening-insecure')).toBe("Maple can't be reached on this network")
+    expect(said(w, 'printer-opening-line')).toBe("It's probably on another one, such as a hotspot or a guest Wi-Fi.")
     expect(tid(w, 'printer-opening-plain-said').exists()).toBe(false)
     expect(tid(w, 'bluetooth-way-connect').exists()).toBe(true)
     expect(tid(w, 'printer-opening-anyway').exists()).toBe(false)
     // It answers after all: that word goes.
     noteHere(ID, 'yes')
     await w.vm.$nextTick()
-    expect(said(w, 'printer-opening-insecure')).not.toContain('another network')
+    expect(said(w, 'printer-opening-reason')).not.toContain('another network')
   })
 
   it('only "Connect anyway" is consent', async () => {
@@ -263,5 +289,29 @@ describe('KAN-13413: the header is told whether anything is on its way', () => {
     expect(openingStands.now).toBe(true)
     w.destroy()
     expect(openingStands.now).toBe(false)
+  })
+})
+
+describe('KAN-13799: printers that go by the name of the address', () => {
+  const ask = (rows: object[]) => {
+    page.state.notOpened = null
+    page.state.choices = { slug: 'maple-e5ca', rows }
+    return show()
+  }
+  const one = { printerId: ID, label: 'Maple · E5CA at 192.168.2.7', locked: false }
+  afterEach(() => { page.state.choices = null })
+
+  it('one is asked about, by its name and the end of its number, never called several', () => {
+    const w = ask([one])
+    expect(w.text()).toContain('Is this the printer you want?')
+    expect(w.text()).not.toContain('More than one')
+    expect(said(w, 'printer-opening-which')).toBe('Maple · E5CA at 192.168.2.7, number ending in a1a1')
+    expect(said(w, 'printer-opening-choice')).toBe('Open')
+  })
+
+  it('several are listed as before', () => {
+    const w = ask([one, { ...one, printerId: 'b2'.repeat(32), label: 'Maple · E5CA at 192.168.2.8', locked: true }])
+    expect(w.text()).toContain('More than one printer here is called maple-e5ca')
+    expect(w.findAll('[data-tid="printer-opening-choice"]').wrappers.map(b => b.text())).toEqual(['Maple · E5CA at 192.168.2.7', 'Maple · E5CA at 192.168.2.8 (locked)'])
   })
 })

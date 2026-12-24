@@ -24,7 +24,7 @@ const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 const asks = (page: Page) => page.evaluate(() => ((window as any).__bluetoothAsks ?? []).length as number)
 
 /** Maple, on this network with no secure way in, on its own page. `picked`: what the person chooses in the browser's list. */
-async function onItsPage (page: Page, picked = MAPLE) {
+async function onItsPage (page: Page, picked = MAPLE, bluetooth = true) {
   await useAppearance(page, process.env.THEME === 'light' ? 'light' : 'dark')
   await lna(page, 'granted', IP)
   await useNearbyPrinters(page, picked, { advertise: false })
@@ -60,6 +60,8 @@ async function onItsPage (page: Page, picked = MAPLE) {
   await page.route(`${CONSOLE}/v1/links/nearby`, route => route.fulfill({
     json: { printers: [{ printer_id: MAPLE.id, name: 'Maple · E5CA', model: 'M1', linked: false, access: 'open', local_addrs: [IP] }] }, headers: cors
   }))
+  // Safari and Firefox have none.
+  if (!bluetooth) await page.addInitScript(() => { Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: undefined }) })
   await page.goto(`${HOSTED}/maple-e5ca`)
   await ready(page)
   await expect(page.getByTestId('printer-opening-insecure')).toBeVisible({ timeout: 30_000 })
@@ -84,9 +86,9 @@ async function picture (page: Page, name: string) {
 test('KAN-13413: Bluetooth stands first, the unencrypted way last, and one press opens the printer', async ({ page }) => {
   await onItsPage(page)
   await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
-  const buttons = page.locator('.printer-opening__actions').locator('button, a')
-  await expect(buttons.first()).toHaveText(/Connect over Bluetooth/)
-  await expect(buttons.nth(1)).toHaveText(/Try again/)
+  const buttons = page.getByTestId('printer-opening').locator('button, a')
+  await expect(buttons.nth(1)).toHaveText(/Connect over Bluetooth/)
+  await expect(buttons.nth(2)).toHaveText(/Try again/)
   await expect(buttons.last()).toHaveAttribute('data-tid', 'printer-opening-anyway')
   await picture(page, 'bluetooth-first')
   const before = await asks(page)
@@ -94,6 +96,38 @@ test('KAN-13413: Bluetooth stands first, the unencrypted way last, and one press
   await shown(page)
   await expect(page).toHaveURL(/\/maple-e5ca(\/|$)/)
   expect(await asks(page) - before).toBe(1)
+})
+
+test('KAN-13413: all of it fits a small phone, and the emergency stop and what the press risks stay in sight with "Why?" open', async ({ page }) => {
+  if (test.info().project.name === 'phone') await page.setViewportSize({ width: 375, height: 667 })
+  await onItsPage(page)
+  await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByTestId('printer-opening-stop-goes')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId('printer-opening-stop-goes')).toBeInViewport({ ratio: 1 })
+  await expect(page.getByTestId('printer-opening-risk')).toBeInViewport({ ratio: 1 })
+  await picture(page, 'small-phone')
+  const stop = page.getByRole('button', { name: /emergency stop/i }).first()
+  const place = await stop.boundingBox()
+  await page.getByTestId('printer-opening-why').click()
+  await expect(page.getByTestId('printer-opening-reason')).toContainText('It has no certificate for a secure connection.')
+  await expect(page.getByTestId('printer-opening-risk')).toBeVisible()
+  await picture(page, 'why-open')
+  await page.getByTestId('printer-opening-risk').scrollIntoViewIfNeeded()
+  expect(await stop.boundingBox()).toEqual(place)
+  // Nothing lies over it: a press there meets the stop itself.
+  expect(await stop.evaluate(el => {
+    const b = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+  })).toBe(true)
+})
+
+test('KAN-13413: a browser without Bluetooth offers the next best way first, and one line says what to use', async ({ page }) => {
+  await onItsPage(page, MAPLE, false)
+  await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByTestId('bluetooth-way-connect')).toHaveCount(0)
+  await expect(page.getByTestId('bluetooth-way-why')).toContainText('Use Chrome')
+  await expect(page.getByTestId('printer-opening').locator('.cbtn--primary')).toHaveText('Link to your account')
+  await picture(page, 'without-bluetooth')
 })
 
 test('KAN-13413: another printer chosen in the list is named and not opened', async ({ page }) => {

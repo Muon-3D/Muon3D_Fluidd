@@ -12,13 +12,6 @@
     >
       {{ said }}
     </p>
-    <p
-      v-if="note && !why"
-      class="bluetooth-way__why"
-      data-tid="bluetooth-way-note"
-    >
-      {{ note }}
-    </p>
     <button
       v-if="!why"
       type="button"
@@ -40,6 +33,11 @@
     >
       <bluetooth-why-text :why="why" />
     </p>
+    <small
+      v-if="note && !why"
+      class="bluetooth-way__why"
+      data-tid="bluetooth-way-note"
+    >{{ note }}</small>
   </div>
 </template>
 
@@ -62,7 +60,7 @@ export default class BluetoothWay extends Vue {
   @Prop({ type: String, default: 'Connect over Bluetooth' })
   readonly label!: string
 
-  /** What speaks for this way, over the button. */
+  /** What speaks for this way, small under the button. */
   @Prop({ type: String, default: '' })
   readonly note!: string
 
