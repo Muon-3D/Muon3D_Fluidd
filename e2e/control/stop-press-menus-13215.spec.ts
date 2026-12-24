@@ -69,3 +69,55 @@ for (const view of ['cards', 'list']) {
     expect([...new Set(sent)]).toEqual([ASH.at])
   })
 }
+
+test.describe('with printers of an account around it', () => {
+  test.use({ signedIn: true })
+
+  for (const view of ['cards', 'list']) {
+    test(`${view}: a second press on the stop in a hurry opens nothing that lay under the menu`, async ({ page, account }) => {
+      account.printers = ['Alder', 'Elm', 'Hazel', 'Linden', 'Oak', 'Rowan'].map((name, i) => ({ id: `${i + 1}`.repeat(8), name: `${name} M1`, online: true, model: 'M1', state: 'idle', role: 'owner' }) as never)
+      await page.route('**/v1/printers/*/access', route => route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*' }, json: {} }))
+      await threeNearby(page, view)
+      const at = page.url()
+      for (const gap of [60, 200, 380]) {
+        await opener(page, 'Elm M1').first().click()
+        await expect(entry(page)).toBeVisible()
+        await page.waitForTimeout(600)
+        const box = (await entry(page).boundingBox())!
+        await page.mouse.click(box.x + 30, box.y + box.height / 2)
+        await page.waitForTimeout(gap)
+        await page.mouse.click(box.x + 30, box.y + box.height / 2)
+        await page.waitForTimeout(800)
+        expect(page.url(), `${gap} ms`).toBe(at)
+        await expect(entry(page), `${gap} ms`).toHaveCount(0)
+      }
+    })
+  }
+})
+
+test('list: a menu that is closing takes no press', async ({ page }) => {
+  await threeNearby(page, 'list')
+  await openMenu(page)
+  const seen = await entry(page).evaluate(async el => {
+    const menu = el.closest<HTMLElement>('.v-menu__content')!
+    const dots = [...document.querySelectorAll<HTMLElement>('.printer-more')].find(d => d.getAttribute('aria-expanded') === 'true')!
+    dots.click()
+    const seen: string[] = []
+    for (let i = 0; i < 40; i++) {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      if (menu.classList.contains('fade-transition-leave-active')) seen.push(getComputedStyle(menu).pointerEvents)
+    }
+    return seen
+  })
+  expect(seen.length).toBeGreaterThan(2)
+  expect([...new Set(seen)]).toEqual(['none'])
+})
+
+test('cards: the three dots show without a pointer over the card', async ({ page }) => {
+  await threeNearby(page, 'cards')
+  await page.mouse.move(1, 1)
+  await page.waitForTimeout(400)
+  const shown = await page.locator('.hcard__more').evaluateAll(all => all.map(el => getComputedStyle(el).opacity))
+  expect(shown.length).toBeGreaterThan(2)
+  expect([...new Set(shown)]).toEqual(['1'])
+})

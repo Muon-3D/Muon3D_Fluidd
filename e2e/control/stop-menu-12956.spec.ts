@@ -7,6 +7,7 @@ import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { MOCK_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
+import { cardsStill } from './cards-still'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
 
@@ -51,6 +52,7 @@ async function visit (page: Page, view: string) {
   await page.goto(`/?view=${view}`)
   await ready(page)
   for (const name of PRINTERS) await expect(opener(page, name).first()).toBeAttached()
+  await cardsStill(page)
 }
 
 const opener = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^(More actions for|Options for|Printing options for) ${name}$`) })
@@ -59,11 +61,10 @@ const entry = (page: Page) => page.locator('.menuable__content__active:visible')
 const notice = (page: Page) => page.getByTestId('stop-notice')
 
 /** Opens `name`'s menu. A card may still be moving into place as a list arrives: then it is pressed again. */
+/** One press opens it, and it stays open. */
 async function openMenu (page: Page, name: string) {
-  await expect(async () => {
-    if (!await entry(page).isVisible()) await opener(page, name).first().click({ timeout: 2000 })
-    await expect(entry(page)).toBeVisible({ timeout: 2000 })
-  }).toPass()
+  await opener(page, name).first().click()
+  await expect(entry(page)).toBeVisible()
 }
 
 async function stopFromMenu (page: Page, name: string) {

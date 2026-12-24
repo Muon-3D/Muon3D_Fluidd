@@ -30,11 +30,10 @@ const entry = (page: Page) => page.locator('.menuable__content__active:visible')
 const notice = (page: Page) => page.getByTestId('stop-notice')
 
 /** Opens the menu. No wait after: a press is taken at once. */
+/** One press opens it, and it stays open. */
 async function openMenu (page: Page, name: string) {
-  await expect(async () => {
-    if (!await entry(page).isVisible()) await dots(page, name).click({ timeout: 2000 })
-    await expect(entry(page)).toBeVisible({ timeout: 2000 })
-  }).toPass()
+  await dots(page, name).click()
+  await expect(entry(page)).toBeVisible()
 }
 
 /** Stands still: the menu's opening animation is over, so a point measured in it is still that entry. */

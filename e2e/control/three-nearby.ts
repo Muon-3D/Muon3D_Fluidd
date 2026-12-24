@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import { ready } from '../fixtures'
+import { cardsStill } from './cards-still'
 import { PRESETS, usePrinter } from './printer'
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
@@ -38,14 +39,6 @@ export async function threeNearby (page: Page, view: string) {
   await ready(page)
   for (const p of NEARBY) await expect(page.getByRole('button', { name: new RegExp(`^(More actions for|Options for) ${p.name}$`) }).first()).toBeAttached()
   await expect(page.getByText(/Looking for it on this network/)).toHaveCount(0)
-  // A printer listed by the service is drawn anew as it answers at its address (KAN-13615): the cards are taken after that.
-  const still = () => page.evaluate(async () => {
-    const cards = () => [...document.querySelectorAll('.printer-more')]
-    const before = cards()
-    await new Promise(resolve => setTimeout(resolve, 1500))
-    const after = cards()
-    return before.length === after.length && before.every((el, i) => el === after[i])
-  })
-  await expect.poll(still, { message: 'the cards stand still', timeout: 30_000 }).toBe(true)
+  await cardsStill(page)
   return { printer, sent }
 }
