@@ -50,7 +50,6 @@ export function sendScript (how: ScriptHow, ...args: Parameters<typeof SocketAct
   if (typedStartsPrint(script)) {
     const sent = sendTypedStart(script, post, {
       printer: () => how.store.state.config?.apiUrl ?? '',
-      paused: () => String(how.store.getters?.['printer/getPrinterState'] ?? '').toLowerCase() === 'paused',
       still: how.still
     })
     return { sent, stopOnly: false, answer: sent.then(ok => ok ? answer : undefined) }

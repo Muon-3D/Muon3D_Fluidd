@@ -184,7 +184,7 @@ describe('a stop, cancel or pause pressed while the printer is still being asked
 })
 
 describe('typed G-code that starts a print', () => {
-  const options = (paused = false) => ({ printer, paused: () => paused })
+  const options = () => ({ printer })
 
   it.each([
     ['SDCARD_PRINT_FILE FILENAME=a.gcode', true],
@@ -213,19 +213,18 @@ describe('typed G-code that starts a print', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
-  it('sends M24 on a paused print as the resume it is, whether the screen or the printer says paused', async () => {
+  it('sends M24 whole to a printer that says paused: the resume it is, after it was asked', async () => {
     const send = vi.fn()
     const read = answer('paused')
-    await expect(sendTypedStart('M24', send, options(true))).resolves.toBe(true)
-    expect(read).not.toHaveBeenCalled()
-    await expect(sendTypedStart('M24', send, options(false))).resolves.toBe(true)
-    expect(send).toHaveBeenCalledTimes(2)
+    await expect(sendTypedStart('M24', send, options())).resolves.toBe(true)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledTimes(1)
   })
 
   it('checks M23 with M24 as a new start', async () => {
     const send = vi.fn()
     answer('paused')
-    await expect(sendTypedStart('M23 b.gcode\nM24', send, options(true))).resolves.toBe(false)
+    await expect(sendTypedStart('M23 b.gcode\nM24', send, options())).resolves.toBe(false)
     expect(send).not.toHaveBeenCalled()
   })
 })
@@ -239,7 +238,7 @@ describe('M23 on its own', () => {
     answer(state)
     const send = vi.fn()
     const said = vi.spyOn(EventBus, '$emit')
-    await expect(sendTypedStart('M23 a.gcode', send, { printer, paused: () => state === 'paused' })).resolves.toBe(false)
+    await expect(sendTypedStart('M23 a.gcode', send, { printer })).resolves.toBe(false)
     expect(send).not.toHaveBeenCalled()
     expect(said).toHaveBeenCalledWith(message, expect.anything())
   })
@@ -247,14 +246,14 @@ describe('M23 on its own', () => {
   it('is not sent when the printer cannot be read', async () => {
     get().mockRejectedValue(new Error('Network Error'))
     const send = vi.fn()
-    await expect(sendTypedStart('M23 a.gcode', send, { printer, paused: () => false })).resolves.toBe(false)
+    await expect(sendTypedStart('M23 a.gcode', send, { printer })).resolves.toBe(false)
     expect(send).not.toHaveBeenCalled()
   })
 
   it.each(['standby', 'complete', 'cancelled', 'error'])('goes on a %s printer', async state => {
     answer(state)
     const send = vi.fn()
-    await expect(sendTypedStart('M23 a.gcode', send, { printer, paused: () => false })).resolves.toBe(true)
+    await expect(sendTypedStart('M23 a.gcode', send, { printer })).resolves.toBe(true)
     expect(send).toHaveBeenCalledTimes(1)
   })
 })
