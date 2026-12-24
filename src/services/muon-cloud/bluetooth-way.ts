@@ -12,6 +12,7 @@ import { beginOpen, chooseRouteMode, endOpen, routeMode } from './route-choice'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from './state'
 import { localSession } from './local-session'
 import { isManagedApiUrl } from './origin'
+import { switchBusy } from './switch-busy'
 import { mdnsHostFromName } from './ways-in'
 import { currentOpenGeneration, noteOpenStarted } from '@/services/printer-pages/generation'
 import { isPrinter, lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -57,8 +58,24 @@ export type BluetoothOutcome = 'opened' | 'pairing' | 'dismissed' | 'another' | 
 
 let turn = 0
 
-/** Call it straight from the press: the browser opens its list for that alone, so nothing is waited for before it. */
-export async function connectByBluetooth (want: WantedPrinter): Promise<BluetoothOutcome> {
+/** How long a printer that has answered waits for what is still running on the open one. */
+const WAIT_FOR_WORK_MS = 60_000
+const WORK_LOOK_MS = 250
+
+/** Until nothing is on its way to the open printer; false when that took too long, or this open is no longer wanted. */
+async function workIsOver (wanted: () => boolean, until: number): Promise<boolean> {
+  while (switchBusy()) {
+    if (!wanted() || Date.now() > until) return false
+    await new Promise(resolve => setTimeout(resolve, WORK_LOOK_MS))
+  }
+  return wanted()
+}
+
+/**
+ * Call it straight from the press: the browser opens its list for that alone, so nothing is waited for before it.
+ * `here`: whether the person is still on the page the press was made on.
+ */
+export async function connectByBluetooth (want: WantedPrinter, here: () => boolean = () => true): Promise<BluetoothOutcome> {
   const picking = lookNearby()
   const mine = ++turn
   const key = keyOf(want)
@@ -79,14 +96,24 @@ export async function connectByBluetooth (want: WantedPrinter): Promise<Bluetoot
   if (!picked.endpointId || !isTheOne(picked, want)) {
     return end('another', `You chose ${called(picked)}, and this page is for ${short}. Nothing was opened. Choose ${short} in the list.`)
   }
-  // Something else was opened while the list stood open.
-  if (before !== currentOpenGeneration()) return end('stale')
+  // Something else was opened, or the page was left, while the list stood open.
+  if (before !== currentOpenGeneration() || !here()) return end('stale')
   const id = picked.endpointId
   if (openAlready(id)) return end('stale')
   bluetoothWay.phase = 'connecting'
   const was = routeMode(id)
   // The network's ways stop here: this is the person's choice.
   const generation = noteOpenStarted()
+  // The radio can take most of a minute, and leaving for the list of printers, or going back to the one that is open,
+  // starts no other open that would end this one. So it is asked at the last moment, before the open printer is let go
+  // of: only for the page the press was made on, and never under a stop, an upload or a print start (KAN-13413).
+  const wanted = () => generation === currentOpenGeneration() && here()
+  let heldBack = false
+  const mayTakeOver = () => {
+    heldBack = wanted() && switchBusy()
+    return wanted() && !heldBack
+  }
+  const until = Date.now() + WAIT_FOR_WORK_MS
   beginOpen()
   try {
     chooseRouteMode(id, 'ble')
@@ -96,10 +123,24 @@ export async function connectByBluetooth (want: WantedPrinter): Promise<Bluetoot
     await releaseBluetoothLink(id)
     reconnectBluetooth(id)
     dropCloudConnection(id)
-    await activateCloudPrinter(id)
-    return end('opened')
+    for (;;) {
+      heldBack = false
+      try {
+        await activateCloudPrinter(id, { answerFirst: true, mayTakeOver })
+        return end('opened')
+      } catch (error) {
+        // It answered, and only the work on the open printer was in its way: once that is over it is opened after all.
+        if (!heldBack || !await workIsOver(wanted, until)) throw error
+      }
+    }
   } catch (error) {
     if (generation !== currentOpenGeneration()) return end('stale')
+    if (!here()) {
+      // Left meanwhile: the printer that is open stays, and nothing holds the radio for this one.
+      stopUsingBluetoothFor(id)
+      chooseRouteMode(id, was)
+      return end('stale')
+    }
     // The printer wants its code: the pairing dialog takes it from here, and Bluetooth stays the way.
     if (activationState.pairing === id) {
       startPairing(id).catch(() => {})
@@ -108,7 +149,9 @@ export async function connectByBluetooth (want: WantedPrinter): Promise<Bluetoot
     // Not held: the page goes on offering every way there is.
     stopUsingBluetoothFor(id)
     chooseRouteMode(id, was)
-    const said = activationState.error ?? (error as Error)?.message ?? "Couldn't connect over Bluetooth."
+    const said = heldBack
+      ? `Something is still being sent to the printer that is open. Connect to ${short} once that is done.`
+      : activationState.error ?? (error as Error)?.message ?? "Couldn't connect over Bluetooth."
     activationState.error = null
     return end('failed', said)
   } finally {

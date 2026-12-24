@@ -82,7 +82,11 @@ export default class BluetoothWay extends Vue {
 
   /** Straight from the press: the browser opens its list for nothing else. */
   press () {
-    connectByBluetooth(this.want).then(outcome => this.$emit('done', outcome)).catch(() => {})
+    // This component goes while the printer is being opened, so the page is asked of the router.
+    const router = this.$router
+    const at = this.$route?.params?.printer
+    const here = () => !router?.currentRoute || router.currentRoute.params?.printer === at
+    connectByBluetooth(this.want, here).then(outcome => this.$emit('done', outcome)).catch(() => {})
   }
 }
 </script>

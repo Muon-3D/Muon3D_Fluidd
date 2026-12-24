@@ -21,6 +21,8 @@ const cloud = vi.hoisted(() => ({ cloudState: { printers: [] as Array<{ id: stri
 vi.mock('../state', () => cloud)
 const activate = vi.hoisted(() => ({ activateCloudPrinter: vi.fn(), activationState: { error: null as string | null, pairing: null as string | null } }))
 vi.mock('../activate', () => activate)
+const work = vi.hoisted(() => ({ switchBusy: vi.fn(() => false) }))
+vi.mock('../switch-busy', () => work)
 vi.mock('@/store', () => ({ default: { state: { config: { apiUrl: '' }, socket: { open: false } } } }))
 
 const { bluetoothWay, connectByBluetooth, mayBeKnown } = await import('../bluetooth-way')
@@ -36,6 +38,7 @@ beforeEach(() => {
   activate.activateCloudPrinter.mockReset().mockResolvedValue(undefined)
   Object.assign(activate.activationState, { error: null, pairing: null })
   nearby.nearbyState.error = null
+  work.switchBusy.mockReset().mockReturnValue(false)
   chooseRouteMode(ID, 'auto')
 })
 afterEach(() => { vi.clearAllMocks() })
@@ -49,7 +52,7 @@ describe('KAN-13413: one press on Connect over Bluetooth', () => {
   it('opens the printer chosen, and holds Bluetooth as the way', async () => {
     expect(await connectByBluetooth(WELLIE)).toBe('opened')
     expect(link.useBluetoothFor).toHaveBeenCalledWith(ID, { id: 'dev' })
-    expect(activate.activateCloudPrinter).toHaveBeenCalledWith(ID)
+    expect(activate.activateCloudPrinter).toHaveBeenCalledWith(ID, { answerFirst: true, mayTakeOver: expect.any(Function) })
     expect(routeMode(ID)).toBe('ble')
     expect(bluetoothWay).toMatchObject({ phase: null, said: null })
   })
@@ -97,6 +100,69 @@ describe('KAN-13413: one press on Connect over Bluetooth', () => {
     look.mockImplementation(async () => { await Promise.resolve(); noteOpenStarted(); return heard() })
     expect(await connectByBluetooth(WELLIE)).toBe('stale')
     expect(activate.activateCloudPrinter).not.toHaveBeenCalled()
+  })
+
+  describe('the printer that is open stays open until this one may take its place', () => {
+    /** As activate.ts does it: the printer has answered, and the open one is let go of only when that is allowed. */
+    const answered = (before: () => void = () => {}) => activate.activateCloudPrinter.mockImplementation(async (_id: string, o: { mayTakeOver: () => boolean }) => {
+      before()
+      if (!o.mayTakeOver()) throw new Error('superseded')
+    })
+
+    it('the page was left while the radio was at it: nothing is taken over, and Bluetooth is let go of', async () => {
+      let here = true
+      answered(() => { here = false })
+      expect(await connectByBluetooth(WELLIE, () => here)).toBe('stale')
+      expect(activate.activateCloudPrinter).toHaveBeenCalledTimes(1)
+      expect(link.stopUsingBluetoothFor).toHaveBeenCalledWith(ID)
+      expect(routeMode(ID)).toBe('auto')
+      expect(bluetoothWay).toMatchObject({ phase: null, said: null })
+    })
+
+    it('the page was left while the list stood open: nothing is opened', async () => {
+      expect(await connectByBluetooth(WELLIE, () => false)).toBe('stale')
+      expect(activate.activateCloudPrinter).not.toHaveBeenCalled()
+    })
+
+    it('another printer was opened meanwhile: that one stays', async () => {
+      answered(() => { noteOpenStarted() })
+      expect(await connectByBluetooth(WELLIE)).toBe('stale')
+      expect(activate.activateCloudPrinter).toHaveBeenCalledTimes(1)
+    })
+
+    it('something is on its way to the open printer: it waits for that, then opens', async () => {
+      vi.useFakeTimers()
+      try {
+        work.switchBusy.mockReturnValue(true)
+        answered()
+        const opened = connectByBluetooth(WELLIE)
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(activate.activateCloudPrinter).toHaveBeenCalledTimes(1)
+        expect(bluetoothWay.phase).toBe('connecting')
+        expect(link.stopUsingBluetoothFor).not.toHaveBeenCalled()
+        work.switchBusy.mockReturnValue(false)
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(await opened).toBe('opened')
+        expect(activate.activateCloudPrinter).toHaveBeenCalledTimes(2)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('what is on its way does not end: it says so, and the open printer stays', async () => {
+      vi.useFakeTimers()
+      try {
+        work.switchBusy.mockReturnValue(true)
+        answered()
+        const opened = connectByBluetooth(WELLIE)
+        await vi.advanceTimersByTimeAsync(61_000)
+        expect(await opened).toBe('failed')
+        expect(activate.activateCloudPrinter).toHaveBeenCalledTimes(1)
+        expect(bluetoothWay.said).toBe('Something is still being sent to the printer that is open. Connect to Wellie once that is done.')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 
   it('a printer known by its name alone is told by its whole name, and one with only an address is not offered', async () => {
