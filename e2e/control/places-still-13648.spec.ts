@@ -74,6 +74,8 @@ test('the search\'s own lines, and one filter more or less, move no printer', as
   const first = () => page.evaluate(all => Math.round(document.querySelector(all)!.getBoundingClientRect().y + window.scrollY), DOTS)
 
   await account(['idle'])
+  await search(false)
+  await expect(page.locator('.printers > .printers__looking')).toHaveCount(0)
   await page.waitForTimeout(800)
   const quiet = { top: await first(), filters: await strip.getByRole('button').count(), height: (await strip.boundingBox())!.height }
   await search(true)

@@ -995,6 +995,15 @@ describe('the card of a printer that was installed afresh: as on its own page', 
     expect(w.stops).toEqual([])
   })
 
+  it('nor does an unknown one at the address of a printer that is not saved there: it was heard of nearby with its own id', async () => {
+    onLocal('oak', OAK)
+    w.at[HAZEL] = 'new-one'
+    pressCardStop({ key: 'hazel', endpointId: 'hazel', host: 'hazel.local', saved: [], active: null } as never, 'Hazel', store as never)
+    await run(CANCEL_AFTER_MS + 100)
+    expect(w.stops).toEqual([])
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable', newIdentity: false })
+  })
+
   it('one that will not say who it is now, and gave that id there last: the stop goes, not confirmed', async () => {
     noteAnotherThere(HAZEL, 'new-one')
     w.locked = 401

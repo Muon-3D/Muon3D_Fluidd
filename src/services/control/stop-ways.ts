@@ -240,8 +240,8 @@ function overBackgroundBluetooth (id: string): Send {
  * On purpose, with a known id: no stop goes to such an address before it has said who is there, and none once another way
  * has confirmed exactly this printer, because an address that has not said may be another printer's. "The first stop
  * always goes out" is about the open connection and an entry without an id, not about this way.
- * One exception, at the printer's `own` address: an id nobody here knows may be this printer, installed afresh. It gets
- * the stop, as on the printer's own page, and is never called stopped (emergency-stop.ts).
+ * One exception, at the `own` address of a printer saved there: an id nobody here knows may be this printer, installed
+ * afresh. It gets the stop, as on the printer's own page, and is never called stopped (emergency-stop.ts).
  */
 function atOtherAddress (id: string, apiUrl: string, own = false): Send {
   return async (signal, report) => {
@@ -254,7 +254,7 @@ function atOtherAddress (id: string, apiUrl: string, own = false): Send {
     const cannot = own && who.verdict === 'unknown' && !!who.cannot && !anotherLastAt(id, apiUrl)
     if (who.verdict === 'match') noteSeen(id, apiUrl)
     if (who.verdict === 'mismatch') noteAnotherThere(apiUrl, who.foundId)
-    const afresh = own && who.verdict === 'mismatch' && !knownPrinter(who.foundId)
+    const afresh = own && who.verdict === 'mismatch' && !knownPrinter(who.foundId) && savedAt(id, apiUrl)
     // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
     // time (WHO_MS), and never counted as stopped.
     const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && (seenThere(id, apiUrl) || (own && afreshLastAt(id, apiUrl)))
@@ -331,20 +331,28 @@ export function knownPrinter (id: string): boolean {
   return (Array.isArray(saved) && saved.some(i => same(i?.endpointId))) || cloudState.printers.some(p => same(p?.id))
 }
 
-/** The id last named at `apiUrl` is one nobody here knows: that may be the printer `id`, installed afresh. */
-function afreshLastAt (id: string, apiUrl: string): boolean {
-  const there = namedLast(apiUrl)
-  return !!there && there !== id.toLowerCase() && !knownPrinter(there)
+/** Each saved entry's id and address. A damaged list has none. */
+function savedPlaces (): Array<{ id: string | undefined, at: URL }> {
+  const saved: unknown = store.state.config.instances
+  return (Array.isArray(saved) ? saved : []).flatMap(i => {
+    try { return [{ id: savedText(i.endpointId)?.toLowerCase(), at: new URL(i.apiUrl) }] } catch { return [] }
+  })
 }
 
-/** Two addresses of one machine that differ by their port. */
-function besidePort (one: string, other: string): boolean {
+/** Whether the printer `id` is saved here at this very address. One only heard of nearby has the id it was heard with. */
+function savedAt (id: string, apiUrl: string): boolean {
   try {
-    const [a, b] = [new URL(one), new URL(other)]
-    return a.hostname === b.hostname && a.port !== b.port
+    const { host } = new URL(apiUrl)
+    return savedPlaces().some(p => p.id === id.toLowerCase() && p.at.host === host)
   } catch {
     return false
   }
+}
+
+/** The id last named where the printer `id` is saved is one nobody here knows: that may be it, installed afresh. */
+function afreshLastAt (id: string, apiUrl: string): boolean {
+  const there = namedLast(apiUrl)
+  return !!there && there !== id.toLowerCase() && !knownPrinter(there) && savedAt(id, apiUrl)
 }
 
 /**
@@ -355,8 +363,12 @@ function besidePort (one: string, other: string): boolean {
 export function anotherLastAt (id: string, apiUrl: string): boolean {
   const there = namedLast(apiUrl)
   if (!there || there === id.toLowerCase() || !knownPrinter(there)) return false
-  const saved: unknown = store.state.config.instances
-  return !(Array.isArray(saved) && saved.some(i => savedText(i?.endpointId)?.toLowerCase() === there && besidePort(savedText(i?.apiUrl) ?? '', apiUrl)))
+  try {
+    const { hostname, port } = new URL(apiUrl)
+    return !savedPlaces().some(p => p.id === there && p.at.hostname === hostname && p.at.port !== port)
+  } catch {
+    return true
+  }
 }
 
 /** A saved value as text. A damaged entry is read before the first send, so nothing here may throw. */

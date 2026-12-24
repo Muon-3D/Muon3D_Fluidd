@@ -8,6 +8,7 @@ import { test, expect, ready } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
 import { headerStop, pressStop } from './stop-press'
+import { cardsStill } from './cards-still'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -49,6 +50,7 @@ test('installed afresh: the page works, a stop goes out at once, and the words a
   await expect.poll(stops, { timeout: 1500 }).toBeGreaterThan(0)
   const notice = page.getByTestId('stop-notice')
   await expect(notice).toContainText('has a new identity')
+  await expect(notice).toContainText('It calls itself Wellie and took the stop.')
   await expect(notice).toContainText('installed afresh')
   await expect(notice).not.toContainText(/stopped\./i)
   await page.waitForTimeout(5000)
@@ -56,13 +58,25 @@ test('installed afresh: the page works, a stop goes out at once, and the words a
   expect(await connected(page), 'and after the stop').toBe(true)
 })
 
-test('another printer known here has the address: the connection ends, and the page says which one', async ({ page }) => {
-  await saved(page, [{ name: 'Wellie', apiUrl: 'http://192.168.1.77', socketUrl: 'ws://192.168.1.77/websocket', active: false, endpointId: NEW_ID }])
+test('another printer known here has the address: the connection ends, the page says which one, and a stop does not go there', async ({ page }) => {
+  let id = NEW_ID
+  const { stops } = await saved(page, [{ name: 'Wellie', apiUrl: 'http://192.168.1.77', socketUrl: 'ws://192.168.1.77/websocket', active: false, endpointId: NEW_ID }], () => id)
   const bar = page.getByTestId('connection-reconnecting')
   await expect(bar).toContainText('Wellie answered instead of Boxwood')
   await expect(bar).toContainText('Wellie is under All printers.')
   expect(await connected(page)).toBe(false)
   await expect(headerStop(page)).toBeVisible()
+  // The address is only asked, and there is no other way: said at once.
+  await pressStop(page)
+  const notice = page.getByTestId('stop-notice')
+  await expect(notice).toContainText("A different printer is at Boxwood's address. Stop Boxwood on its own screen, or unplug it.", { timeout: 1500 })
+  await page.waitForTimeout(3000)
+  expect(stops()).toBe(0)
+  // Boxwood is back there: the open question is answered, and the stop goes.
+  id = OLD_ID
+  await page.getByTestId('stop-try-again').click()
+  await expect.poll(stops, { timeout: 3000 }).toBeGreaterThan(0)
+  await expect(notice).toContainText('Boxwood stopped.')
 })
 
 test('installed afresh while its page is open: the page connects again by itself and works on', async ({ page }) => {
@@ -80,4 +94,30 @@ test('installed afresh while its page is open: the page connects again by itself
   await pressStop(page)
   await expect.poll(stops, { timeout: 1500 }).toBeGreaterThan(0)
   await expect(page.getByTestId('stop-notice')).toContainText('has a new identity')
+})
+
+test('installed afresh, from its card on the printers page: the stop goes out, and the words are the same', async ({ page }) => {
+  const AT = 'http://192.168.1.77'
+  const sent: string[] = []
+  await page.route(`${AT}/**`, route => {
+    const { pathname } = new URL(route.request().url())
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
+    if (pathname === '/server/muon/identity') return route.fulfill({ json: { endpoint_id: 'f7'.repeat(32), name: 'Hazel', display: 'Hazel' }, headers: CORS })
+    if (pathname !== '/printer/emergency_stop') return route.abort()
+    sent.push(pathname)
+    return route.fulfill({ json: { result: 'ok' }, headers: CORS })
+  })
+  await saved(page, [{ name: 'Hazel', apiUrl: AT, socketUrl: 'ws://192.168.1.77/websocket', active: false, endpointId: 'a7'.repeat(32) }])
+  await page.goto('/')
+  await ready(page)
+  await cardsStill(page)
+  await page.getByRole('button', { name: /^(More actions for|Options for) Hazel$/ }).first().click()
+  await page.getByRole('menuitem', { name: /^Emergency stop/ }).click()
+  await expect.poll(() => sent.length, { timeout: 1900 }).toBe(1)
+  const notice = page.getByTestId('stop-notice')
+  await expect(notice).toContainText("NOT confirmed: the printer at Hazel's address has a new identity")
+  await expect(notice).toContainText('It calls itself Hazel and took the stop.')
+  await page.waitForTimeout(5000)
+  await expect(notice).not.toContainText(/stopped\./i)
+  expect(sent).toHaveLength(1)
 })

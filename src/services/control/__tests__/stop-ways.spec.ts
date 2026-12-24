@@ -337,6 +337,18 @@ describe('a silent or locked address the printer was seen at (KAN-13215)', () =>
     useAliases(() => [])
   })
 
+  it.each([
+    ['another printer that is known here', ['oak'], 0],
+    ['an id nobody here knows', [], 1]
+  ])('one that answers that it has no identity to give, where %s named itself last', async (_, known, times) => {
+    cloudState.printers = known.map(id => ({ id })) as never
+    noteAnotherThere(HERE, 'oak')
+    m.identity.mockResolvedValue({ verdict: 'unknown', cannot: true })
+    press()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(stops()).toHaveLength(times)
+  })
+
   it('never seen there, is only asked', async () => {
     m.identity.mockImplementation(silent('unknown'))
     press()
