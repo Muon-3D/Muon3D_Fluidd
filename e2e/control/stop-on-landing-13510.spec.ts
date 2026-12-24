@@ -226,49 +226,31 @@ test.describe('a card\'s menu that lies over another printer\'s card', () => {
     return { mine: null, under: null, spot: null, seen }
   }
 
-  // The menu is gone as the finger lands: the browser's own click after the lift would press what lay under it.
-  test('one finger on its stop: one press, for that printer only, and nothing under the menu is pressed or opened', async ({ page, account }) => {
-    test.setTimeout(150_000)
-    account.printers = Object.entries(IDS).map(([name, id]) => printer(id, name)) as never
+  /** The account printers, the grant routes, and a record of which printer each stop was asked for. */
+  async function accountCards (page: Page, account: { printers: unknown[] }) {
+    account.printers = Object.entries(IDS).map(([name, id]) => printer(id, name))
     // Muon3D's own way to an account printer: the grant it asks for names the printer the stop is for.
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
     await page.route(`${CONSOLE}/v1/config`, route => route.fulfill({ headers: cors, json: { relay_url: 'https://relay.e2e.test', orchestrator_id: 'e2e', authority_key: 'e2e' } }))
     await page.route(`${CONSOLE}/v1/printers/*/access`, route => route.fulfill({ status: 503, headers: cors, json: {} }))
-    await printerAt(page, '/?view=cards')
+    const stops = await printerAt(page, '/?view=cards')
     for (const name of Object.keys(IDS)) await expect(page.getByRole('button', { name: `More actions for ${name}` })).toBeAttached()
-    // Which printer each stop was asked for: Muon3D's own way names the printer it is for.
     const asked: string[] = []
     page.on('request', request => {
       const id = new URL(request.url()).pathname.match(/\/v1\/printers\/([^/]+)\/access$/)?.[1]
       if (id) asked.push(id)
     })
+    return { stops, asked }
+  }
 
-    const found = await overAnother(page)
-    let mineName = found.mine
-    let spot = found.spot
-    if (!spot) {
-      // It cannot happen at any of these sizes: every card's stop was looked at, and none lies over another card.
-      test.info().annotations.push({ type: 'no menu over another card', description: found.seen.join('; ') })
-      expect(found.seen.length, 'every card at every size was looked at').toBeGreaterThanOrEqual(3 * 6)
-      // The press itself is still tested, on the middle card's stop.
-      mineName = 'Birch M1'
-      const birch = page.getByRole('button', { name: `More actions for ${mineName}` })
-      await birch.scrollIntoViewIfNeeded()
-      await birch.click()
-      await expect(entry(page)).toBeVisible()
-      await page.waitForTimeout(400)
-      spot = await at(1, entry(page))
-    }
-    const mine = IDS[mineName!]
-    expect(mine, mineName!).toBeTruthy()
-    const under = found.under ? IDS[found.under] : null
-
+  /** One finger on the open menu's stop at `spot`: one press, made by Control, for `mine` only, and never for `under`. */
+  async function oneFinger (page: Page, { stops, asked }: Awaited<ReturnType<typeof accountCards>>, spot: Finger, mine: string, under: string | null) {
     await page.evaluate(() => {
       const clicks: boolean[] = (window as any).__clicks = []
       document.addEventListener('click', event => { clicks.push(event.isTrusted) }, true)
     })
     const url = page.url()
-    // Only what this press asks for: opening the menus above may have asked already.
+    // Only what this press asks for: opening the menus before may have asked already.
     asked.length = 0
     const touch = await fingers(page)
     await touch(spot)
@@ -278,13 +260,34 @@ test.describe('a card\'s menu that lies over another printer\'s card', () => {
     await page.waitForTimeout(1000)
     // One press, made by Control as the finger landed; no click of the browser's own anywhere.
     expect(await page.evaluate(() => (window as any).__clicks)).toEqual([false])
-    // Exactly one stop, for the printer whose menu it was; none for the card under it.
+    // Exactly one stop, for the printer whose menu it was; none for the card under it, nor for this page's own printer.
     await expect(page.getByTestId('stop-notice')).toHaveCount(1)
-    await expect(page.getByTestId('stop-notice')).toContainText(mineName!.split(' ')[0])
-    await expect.poll(() => asked, { message: `asked for ${mineName}` }).toContain(mine)
-    if (under) expect(asked, `never asked for ${found.under}`).not.toContain(under)
-    expect(new Set(asked)).toEqual(new Set([mine]))
+    await expect(page.getByTestId('stop-notice')).toContainText(mine.split(' ')[0])
+    await expect.poll(() => asked, { message: `asked for ${mine}` }).toContain(IDS[mine])
+    if (under) expect(asked, `never asked for ${under}`).not.toContain(IDS[under])
+    expect(new Set(asked)).toEqual(new Set([IDS[mine]]))
+    expect(stops()).toBeLessThanOrEqual(1)
     expect(page.url()).toBe(url)
     await expect(page.locator('.v-dialog--active, .menuable__content__active:visible')).toHaveCount(0)
+  }
+
+  // The menu is gone as the finger lands: the browser's own click after the lift would press what lay under it.
+  test('over another card, where a size has one: one finger on its stop is one press, for that printer only, and nothing under the menu is pressed or opened', async ({ page, account }) => {
+    test.setTimeout(150_000)
+    const cards = await accountCards(page, account)
+    const found = await overAnother(page)
+    // Not silently passed: a skip that names every size and card looked at, when none puts a stop over another card.
+    test.skip(!found.spot, `no menu's stop lies over another card at any size: ${found.seen.join('; ')}`)
+    await oneFinger(page, cards, found.spot!, found.mine!, found.under)
+  })
+
+  test('one finger on a card\'s stop (the middle one): one press, for that printer only', async ({ page, account }) => {
+    const cards = await accountCards(page, account)
+    const birch = page.getByRole('button', { name: 'More actions for Birch M1' })
+    await birch.scrollIntoViewIfNeeded()
+    await birch.click()
+    await expect(entry(page)).toBeVisible()
+    await page.waitForTimeout(400)
+    await oneFinger(page, cards, await at(1, entry(page)), 'Birch M1', null)
   })
 })

@@ -12,6 +12,13 @@ const dots = (page: Page) => page.getByRole('button', { name: /^(More actions fo
 const entry = (page: Page) => page.locator('.menuable__content__active:visible').getByRole('menuitem', { name: /^Emergency stop/ })
 const notice = (page: Page) => page.getByTestId('stop-notice')
 
+/** Extra rows in the first list menu, before it opens. */
+const moreRows = (page: Page, count: number) => page.evaluate(n => {
+  const find = (vm: any): any => vm.$options.name === 'TileActions' ? vm : vm.$children.map(find).find(Boolean)
+  const menu = find((document.querySelector('.v-application') as any).__vue__.$root)
+  menu._props.actions = [...menu.actions, ...Array.from({ length: n }, (_, i) => ({ id: `extra-${i}`, label: `Extra ${i}`, icon: '' }))]
+}, count)
+
 for (const view of ['cards', 'list']) {
   for (const edge of ['top', 'bottom'] as const) {
     for (const scheme of ['light', 'dark'] as const) {
@@ -194,17 +201,11 @@ for (const view of ['cards', 'list']) {
     await ready(page)
     await dots(page).scrollIntoViewIfNeeded()
     await page.waitForTimeout(500)
+    // More rows than fit under it, there before it opens and is held.
+    if (view === 'list') await moreRows(page, 14)
     await dots(page).click()
     await expect(entry(page)).toBeVisible()
-    if (view === 'list') {
-      // More rows than fit under it.
-      await page.evaluate(() => {
-        const find = (vm: any): any => vm.$options.name === 'TileActions' && vm.open ? vm : vm.$children.map(find).find(Boolean)
-        const menu = find((document.querySelector('.v-application') as any).__vue__.$root)
-        menu._props.actions = [...menu.actions, ...Array.from({ length: 14 }, (_, i) => ({ id: `extra-${i}`, label: `Extra ${i}`, icon: '' }))]
-      })
-      await expect(page.locator('.menuable__content__active:visible').getByRole('menuitem', { name: 'Extra 13' })).toBeAttached()
-    }
+    if (view === 'list') await expect(page.locator('.menuable__content__active:visible').getByRole('menuitem', { name: 'Extra 13' })).toBeAttached()
     await page.waitForTimeout(300)
     const box = (await entry(page).boundingBox())!
     expect(box.y, 'top inside the window').toBeGreaterThanOrEqual(0)
@@ -216,4 +217,55 @@ for (const view of ['cards', 'list']) {
     await expect(entry(page)).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => [document.documentElement.style.minHeight, document.documentElement.style.overflowAnchor]), { message: 'the page is let go' }).toEqual(['', ''])
   })
+}
+
+for (const view of ['list', 'cards'] as const) {
+  for (const [width, height] of [[390, 420], [1280, 360]]) {
+    for (const where of ['top', 'bottom'] as const) {
+      test(`${view}, a tall menu on a scrolled page at ${width}x${height}, its button near the ${where}: Emergency stop on the screen, one press sends`, async ({ page }) => {
+        const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+        printer.state.answers['printer.emergency_stop'] = 'ok'
+        await page.goto(`/?view=${view}`)
+        await ready(page)
+        await page.evaluate(() => {
+          const room = document.createElement('div')
+          room.style.height = '2000px'
+          document.body.appendChild(room)
+        })
+        await page.setViewportSize({ width, height })
+        // Many rows from the start: there before the menu opens and is held.
+        if (view === 'list') await moreRows(page, 10)
+        // The page scrolled so that the button stands near that edge of the window.
+        await dots(page).evaluate((el, edge) => el.scrollIntoView({ block: edge === 'top' ? 'start' : 'end' }), where)
+        await page.waitForTimeout(500)
+        expect(await page.evaluate(() => window.scrollY), 'the page is scrolled').toBeGreaterThan(0)
+        await dots(page).click()
+        await expect(entry(page)).toBeVisible()
+        await expect(page.locator('[data-pinned]:has([data-action="estop"]):visible')).toHaveCount(1)
+        await page.waitForTimeout(300)
+        const box = (await entry(page).boundingBox())!
+        expect(box.y, 'top on the screen').toBeGreaterThanOrEqual(0)
+        expect(box.y + box.height, 'bottom on the screen').toBeLessThanOrEqual(height)
+        expect(await entry(page).evaluate(el => {
+          const r = el.getBoundingClientRect()
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        }), 'nothing over the stop').toBe(true)
+        if (view === 'list') {
+          // The last row is reached by scrolling inside the menu, and shows on the screen.
+          const last = page.locator('.menuable__content__active:visible').getByRole('menuitem', { name: 'Extra 9' })
+          await last.scrollIntoViewIfNeeded()
+          const end = (await last.boundingBox())!
+          expect(end.y + end.height, 'the last row on the screen').toBeLessThanOrEqual(height)
+          expect(end.y).toBeGreaterThanOrEqual(0)
+          // Scrolling inside left the stop where it is.
+          expect((await entry(page).boundingBox())!.y).toBeCloseTo(box.y, 0)
+        }
+        // One press: one notice, and the stop went out.
+        const sent = () => printer.calls.filter(c => c.method === 'printer.emergency_stop').length
+        await entry(page).click()
+        await expect(notice(page)).toHaveCount(1)
+        await expect.poll(sent, { message: 'the stop went out' }).toBeGreaterThan(0)
+      })
+    }
+  }
 }

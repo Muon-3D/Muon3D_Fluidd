@@ -169,19 +169,19 @@ export default class TileActions extends Vue {
     if (drawn) unpinMenu(drawn)
     window.addEventListener('resize', this.onResize)
     // Vuetify places it over a few frames: held in the first one in which it is laid out.
-    const hold = (frames: number) => requestAnimationFrame(() => {
+    const pinSoon = (frames: number) => requestAnimationFrame(() => {
       const content = this.menuContent()
       if (!this.open) return
       if (!content) {
-        if (frames) hold(frames - 1)
+        if (frames) pinSoon(frames - 1)
         return
       }
       this.releasePage()
       this.release = holdPage()
       if (pinMenu(content)) this.pinnedAt = window.innerWidth
-      else if (frames) hold(frames - 1)
+      else if (frames) pinSoon(frames - 1)
     })
-    hold(30)
+    pinSoon(30)
   }
 
   onResize () {
