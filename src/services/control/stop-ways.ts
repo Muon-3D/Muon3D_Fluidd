@@ -236,7 +236,7 @@ function overBackgroundBluetooth (id: string): Send {
  * An address it is known by that Control does not have open. Only a printer that says it is this one is stopped there, never
  * one that says nothing. Not tried where the browser would block it or ask the person first.
  */
-function atOtherAddress (id: string, apiUrl: string, own = false): Send {
+function atOtherAddress (id: string, apiUrl: string, own = false, alone = false): Send {
   return async (signal, report) => {
     if (location.protocol === 'https:' && !/^https:/i.test(apiUrl) && await localNetworkPermission() !== 'granted') return 'lost'
     const signIn = signInFor(apiUrl)
@@ -249,6 +249,8 @@ function atOtherAddress (id: string, apiUrl: string, own = false): Send {
     // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
     // time (WHO_MS), and never counted as stopped.
     const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && seenThere(id, apiUrl)
+    // Refused before anything was sent, and there is no other way: said now, not after the wait.
+    if (own && alone && who.verdict === 'refused' && !blind && !signal.aborted) report?.shut?.()
     if ((who.verdict !== 'match' && !cannot && !blind) || signal.aborted || report?.needless?.()) return 'lost'
     report?.sent()
     const answer = await bare(apiUrl, signal, signIn)
@@ -460,10 +462,12 @@ export const stopRoutes: StopRoutes = {
     if (cloudRouteOpen(id)) ways.push({ send: overMuon3d(id) })
     if (backgroundBluetoothFor(id) && !wantsBluetoothFor(id)) ways.push({ send: overBackgroundBluetooth(id) })
     const others = otherAddresses(target, id)
+    // No way but to its own address: nothing held, no way by its key, and no other address known.
+    const alone = !!target.moved && ways.length === 1 && !heldConnection(id) && others.every(apiUrl => apiUrl === target.apiUrl)
     for (const apiUrl of others) {
       const own = apiUrl === target.apiUrl
       // Its answer at its own address counts only once it is known who gave it.
-      ways.push({ send: atOtherAddress(id, apiUrl, own), ...(own ? { address: apiUrl } : {}) })
+      ways.push({ send: atOtherAddress(id, apiUrl, own, alone), ...(own ? { address: apiUrl } : {}) })
     }
     ways.push({ send: atNewlyListed(id, [...others, target.apiUrl]) })
     return ways

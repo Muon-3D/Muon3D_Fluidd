@@ -60,6 +60,8 @@ export interface StopReport {
   unsure?: (address: string) => void;
   /** Whether the stop is already confirmed: a way still connecting asks right before it sends. */
   needless?: () => boolean;
+  /** The only way there is was refused at its door, so nothing was sent: the printer would not even say who it is. */
+  shut?: () => void;
 }
 
 /** One way to the printer besides the open socket. */
@@ -129,6 +131,8 @@ export const stopState = Vue.observable({
   why: null as StopFailure | null,
   /** Control had no open connection to the printer when it was pressed. */
   offline: false,
+  /** The address the press was for, '' for a printer only reached by its key. */
+  apiUrl: '',
   /** Another printer, now at this one's address, took the stop: its name, or 'another printer'. */
   otherPrinter: null as string | null,
   /** The address that took the stop, when it is not known to be this printer's, or answered as another one. */
@@ -254,6 +258,7 @@ function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, othe
   stopState.sentTo = sentTo
   stopState.phase = phase
   stopState.printerName = target.name
+  stopState.apiUrl = target.apiUrl
   stopState.otherPrinter = other
   stopState.why = why
   stopState.trying = trying
@@ -293,6 +298,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const doubted = new Set<string>()
     /** The sockets that answered before they had said who they are: the address, and the id that would confirm it. */
     const owed = new Map<object, { address: string, meant: string }>()
+    /** The printer refused the one way there was, before anything could be sent. */
+    let shut = false
     /** The address whose socket said it is another printer. */
     let namedOther = ''
     /** The address the notice names: the one whose socket said another printer, or the one not known to be this one. */
@@ -489,7 +496,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       if (answered && !out.some(t => !t.refused || t.unanswered)) return 'refused'
       // Never "did not reach" once an answer has come back from where this printer may be.
       const came = tries.some(t => t.came && !(t.address && elsewhere.has(t.address)))
-      return out.length || came ? 'unconfirmed' : 'unreachable'
+      if (out.length || came) return 'unconfirmed'
+      return shut ? 'refused' : 'unreachable'
     }
     /** A send, an answer, or news of who is at an address, can change what the notice says. */
     const reword = () => {
@@ -566,6 +574,12 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         const sending = way.send(abort.signal, {
           sent: () => noteSent(attempt),
           needless: () => done,
+          shut: () => {
+            if (done || other || shown !== press || stopState.phase === 'idle' || connected()) return
+            shut = true
+            // Said at once. Anything that does get through later words it again.
+            if (verdict() === 'refused') show('failed', press.target, null, 'refused', !over, sentTo())
+          },
           refused: () => noteRefused(attempt),
           unanswered: () => { attempt.unanswered = true; reword() },
           unsure: at => {

@@ -8,7 +8,7 @@ vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/control/emergency-stop', async original => ({ ...await original<object>(), tryStopAgain: again }))
 
 const show = (state: Partial<typeof stopState>) => {
-  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '' }, state)
+  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', apiUrl: '' }, state)
   return shallowMount(StopNotice)
 }
 const NOTICE = '[data-tid="stop-notice"]'
@@ -47,7 +47,7 @@ describe('KAN-12607 what became of the stop', () => {
     const notice = w.get(NOTICE)
     expect(notice.attributes('role')).toBe('alert')
     expect(notice.text()).toContain(title)
-    if (why === 'refused') expect(notice.text()).toContain("Use the printer's own screen, or switch it off.")
+    if (why === 'refused') expect(notice.text()).toContain("Stop it on the printer's screen, or unplug it.")
     expect(notice.text()).toContain('It will not be sent later.')
     await w.get('[data-tid="stop-try-again"]').trigger('click')
     expect(again).toHaveBeenCalledOnce()
@@ -56,6 +56,22 @@ describe('KAN-12607 what became of the stop', () => {
     expect(w.find(NOTICE).exists()).toBe(true)
     await w.get('[data-tid="stop-close"]').trigger('click')
     expect(w.find(NOTICE).exists()).toBe(false)
+  })
+
+  const HERE = 'http://hazel.local'
+  const SIGN_IN = 'If you have a sign-in for this printer, sign in and press stop again.'
+  it.each([
+    ['the page asks for its login and has none', HERE, false, true],
+    ['already signed in', HERE, true, false],
+    ['a printer the page is not on', 'http://oak.local', false, false],
+    ['a printer reached only by its key', '', false, false]
+  ] as const)('refused, %s: a sign-in is named only where one is offered', (_, apiUrl, signedIn, named) => {
+    Object.assign(stopState, { printerName: 'Hazel', why: 'refused', phase: 'failed', apiUrl, trying: false, otherPrinter: null, sentTo: '' })
+    const $store = { state: { config: { apiUrl: HERE }, socket: { apiConnected: true } }, getters: { 'auth/getAuthenticated': signedIn } }
+    const text = shallowMount(StopNotice, { mocks: { $store } }).get(NOTICE).text()
+    expect(text).toContain('NOT stopped: Hazel did not take the stop')
+    expect(text).toContain("Stop it on the printer's screen, or unplug it.")
+    expect(text.includes(SIGN_IN)).toBe(named)
   })
 
   it('says Control is not connected, when it was not and nothing left', () => {
