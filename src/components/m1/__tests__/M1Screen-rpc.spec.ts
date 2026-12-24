@@ -132,7 +132,7 @@ describe('a G-code script with an M112 from the printer screen', () => {
     const emit = vi.fn()
     const say = vi.fn()
     ;(M1Screen as unknown as { options: { methods: { connect: () => void } } }).options.methods.connect.call({
-      $refs: { frame: {} }, $store: { state: { socket: { connectionId: 1 } }, subscribeAction: () => () => {} }, $socket: { emit }, rpcRefusal: () => 'Not while the printer is busy.', say
+      $refs: { frame: {} }, $store: { state: { socket: { connectionId: 1 } }, subscribeAction: () => () => {} }, $socket: { emit }, rpcRefusal: () => 'Not while the printer is busy.', say, awaitHello: () => {}
     })
     return { emit, say }
   }
