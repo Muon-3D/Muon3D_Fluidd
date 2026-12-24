@@ -147,6 +147,40 @@ describe('two printers with one page address, each picked by its key (KAN-13799)
     expect(press(MINE)).toBe(at)
     expect(resolveSlug(at)).toMatchObject({ kind: 'cloud', printerId: MINE })
   })
+
+  it('saved here and in the account, two printers: the first press already opens the one that was pressed', () => {
+    session.on = true
+    account()
+    cloudState.printers = [{ ...cloudState.printers[0], name: 'Maple 5e5e' }]
+    expect(press(SAVED)).toBe(at)
+    expect(resolveSlug(at)).toMatchObject({ kind: 'local', instance: { endpointId: SAVED } })
+    expect(press(MINE)).toBe(at)
+    expect(resolveSlug(at)).toMatchObject({ kind: 'cloud', printerId: MINE })
+  })
+
+  it('a pick is for the page it was made for: reached another way later, the address is the saved one again', () => {
+    const landed = router.afterEach.mock.calls[router.afterEach.mock.calls.length - 1][0] as (to: unknown, from?: unknown) => void
+    const page = (printer?: string) => ({ params: { printer } })
+    press(OTHER)
+    landed(page(at), page())
+    expect(unsavedFor(at)?.id).toBe(OTHER)
+    // Another page of the same printer.
+    landed(page(at), page(at))
+    expect(resolveSlug(at)).toBeNull()
+    // Away, and back by the switcher or a print's list of printers.
+    landed(page(), page(at))
+    landed(page(at), page())
+    expect(resolveSlug(at)).toMatchObject({ kind: 'local', instance: { endpointId: SAVED } })
+  })
+
+  it('one opened by an address that was typed in is not an earlier pick', () => {
+    press(OTHER)
+    const typed = { name: 'Maple 5e5e', apiUrl: 'http://192.168.1.77', socketUrl: 'ws://192.168.1.77/websocket', active: false, mdnsHost: 'muon-maple-5e5e.local' }
+    store.state.config.instances = []
+    expect(pageForPrinter({ id: null, name: 'Maple 5e5e', instance: typed })).toBe(at)
+    expect(resolveSlug(at)).toMatchObject({ kind: 'local', instance: { apiUrl: 'http://192.168.1.77' } })
+    printerPagesState.typed = null
+  })
 })
 
 describe('an account request that failed', () => {
