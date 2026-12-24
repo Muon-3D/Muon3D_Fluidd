@@ -24,6 +24,29 @@ async function list (page: Page) {
   await expect.poll(() => page.evaluate(() => (window as any).__e2ePair.linkUp()), { timeout: 10_000 }).toBe(false)
 }
 
+// Every first connection on one Windows computer ended after a quarter of a second (24 Dec 2026, 13 times in 10 openings).
+test('the first link is lost right away: tried again within the same press, the person sees no failure', async ({ page }) => {
+  await list(page)
+  await fake(page, { lose: 1 })
+  await page.evaluate(() => {
+    const w = window as any
+    w.__failures = []
+    const look = () => {
+      for (const el of document.querySelectorAll<HTMLElement>('[role=alert], [data-tid="route-problem"], [data-tid="nearby-error"], [data-tid="activation-error"], [data-tid="flash-message"]')) {
+        if (el.innerText.trim()) w.__failures.push(el.innerText.trim())
+      }
+      if (/dropped|couldn't|failed|try again/i.test(document.body.innerText)) w.__failures.push(document.body.innerText.match(/.*(dropped|couldn't|failed|try again).*/i)![0])
+    }
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
+  const before = await asks(page)
+  await page.getByTestId('connect-bluetooth').click()
+  await expect(page).toHaveURL(/\/maple-e5ca(\/|$)/, { timeout: 30_000 })
+  await expect.poll(() => page.evaluate(() => (window as any).__e2ePair.linkUp())).toBe(true)
+  expect(await asks(page) - before).toBe(1)
+  expect(await page.evaluate(() => (window as any).__failures)).toEqual([])
+})
+
 test('KAN-13413: a connection lost four times as it comes up still opens the printer, on one press', async ({ page }) => {
   await list(page)
   await fake(page, { lose: 4 })
