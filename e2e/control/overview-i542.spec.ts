@@ -30,7 +30,8 @@ for (const width of [390, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 })
       await open('/')
       await expect(page.getByTestId('macros-all')).toBeVisible()
-      expect(await rows(page)).toBe(2)
+      // The tile fits its commands to its width once it has been laid out: read again until it has settled.
+      await expect.poll(() => rows(page), { message: `Quick commands rows at ${width}` }).toBe(2)
       // The last tile in order is All commands, and it is the only one that is.
       const ids = await chips(page).evaluateAll(els => els.map(e => (e as HTMLElement).dataset.tid))
       expect(ids[ids.length - 1]).toBe('macros-all')
@@ -47,11 +48,12 @@ test('a narrower tile shows fewer commands, dropping from the tail (negative con
   await page.setViewportSize({ width: 1920, height: 900 })
   await open('/')
   await expect(page.getByTestId('macros-all')).toBeVisible()
+  // The tile fits its commands to its width once laid out; at 390 it holds 4 (home, load, unload, All commands), so wait until the wide one holds more.
+  await expect.poll(() => chips(page).count(), { message: 'Quick commands fitted at 1920' }).toBeGreaterThan(4)
   const wide = await chips(page).count()
   await page.setViewportSize({ width: 390, height: 900 })
   await expect.poll(() => chips(page).count()).toBeLessThan(wide)
-  const keys = await page.locator('[data-tile="macros"] [data-tid="macro-chip"]').evaluateAll(els => els.map(e => (e as HTMLElement).dataset.macro))
-  expect(keys).toEqual(['home', 'load', 'unload'])
+  await expect.poll(() => page.locator('[data-tile="macros"] [data-tid="macro-chip"]').evaluateAll(els => els.map(e => (e as HTMLElement).dataset.macro)), { message: 'Quick commands at 390' }).toEqual(['home', 'load', 'unload'])
 })
 
 test('only macros the printer has are shown (negative control: Purge line and Lights off absent without them)', async ({ page, open }) => {

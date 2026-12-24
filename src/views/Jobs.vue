@@ -608,6 +608,7 @@ import consola from 'consola'
 import JobsMixin, { type JobFile } from '@/mixins/jobs'
 import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
+import { startQueueOnSelected } from '@/services/print-start/selected'
 import { EventBus } from '@/eventBus'
 import type { QueuedJob } from '@/store/jobQueue/types'
 import type { AppDirectory, AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
@@ -1367,8 +1368,9 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
     if (ok && target === this.commandTarget && this.controlReady) SocketActions.serverJobQueueDeleteJobs(jobs)
   }
 
-  startQueue () {
-    if (this.controlReady) SocketActions.serverJobQueueStart()
+  async startQueue () {
+    if (!this.controlReady) return
+    await startQueueOnSelected({ printer: () => this.$store.state.config.apiUrl, still: () => this.controlReady })
   }
 
   async moveQueued (job: QueuedJob, by: number) {

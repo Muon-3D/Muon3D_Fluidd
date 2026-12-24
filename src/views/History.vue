@@ -427,7 +427,7 @@
             class="cbtn cbtn--primary"
             :disabled="!controlReady || busy"
             data-tid="history-detail-print-again"
-            @click="printAgain(detail.filename)"
+            @click="printFromDetail(detail.filename)"
           >
             Print again
           </button>
@@ -497,6 +497,12 @@ interface Row {
  */
 @Component({ components: { SegPicker, TonePill, YearGlance } })
 export default class History extends Mixins(OverviewMixin, BrowserMixin) {
+  /** The details window closes at the press: nothing covers the stop while the printer is checked. */
+  printFromDetail (filename: string) {
+    this.detailId = null
+    return this.printAgain(filename)
+  }
+
   filter: HistoryFilter = 'all'
   query = ''
   range = 30

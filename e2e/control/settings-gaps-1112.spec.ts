@@ -7,6 +7,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
+import { answerStartCheck } from '../start-check'
 
 /** The print sheet from History: the row's ··· menu on a desktop, a tap on the row then Print again on a phone. */
 async function openPrintSheet (page: Page, isMobile: boolean) {
@@ -71,6 +72,7 @@ test('Timelapse: the header has Videos, which opens the videos', async ({ page, 
 })
 
 test('the print sheet has Film it: it starts as the printer\'s setting, and changing it sets the timelapse before the print starts', async ({ page, open, isMobile }) => {
+  await answerStartCheck(page)
   const printer = await usePrinter(page, PRESETS.idleHomed(), { components: [...OTHER, 'timelapse'] })
   printer.state.answers['machine.timelapse.get_settings'] = { enabled: false, mode: 'layermacro', blockedsettings: [] }
   printer.state.answer['server.history.list'] = { count: 1, jobs: [{ job_id: '000001', filename: 'cable_clip.gcode', status: 'completed', start_time: Date.now() / 1000 - 90000, end_time: Date.now() / 1000 - 85000, print_duration: 5000, total_duration: 5200, filament_used: 900, exists: true, metadata: {} }] }
@@ -89,6 +91,7 @@ test('the print sheet has Film it: it starts as the printer\'s setting, and chan
 })
 
 test('Film it left alone sends nothing: no timelapse setting is posted, and the print still starts', async ({ page, open, isMobile }) => {
+  await answerStartCheck(page)
   const printer = await usePrinter(page, PRESETS.idleHomed(), { components: [...OTHER, 'timelapse'] })
   printer.state.answers['machine.timelapse.get_settings'] = { enabled: true, mode: 'layermacro', blockedsettings: [] }
   printer.state.answer['server.history.list'] = { count: 1, jobs: [{ job_id: '000001', filename: 'cable_clip.gcode', status: 'completed', start_time: Date.now() / 1000 - 90000, end_time: Date.now() / 1000 - 85000, print_duration: 5000, total_duration: 5200, filament_used: 900, exists: true, metadata: {} }] }

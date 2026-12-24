@@ -56,6 +56,7 @@
         v-if="showEstop"
         type="button"
         class="app-header__estop app-header__estop--small"
+        :class="{ 'app-header__estop--point': pointAtStop }"
         :aria-label="$tc('app.general.tooltip.estop')"
         data-tid="estop"
         v-stop-press="aimStop"
@@ -172,6 +173,7 @@
             <button
               type="button"
               class="app-header__estop"
+              :class="{ 'app-header__estop--point': pointAtStop }"
               :aria-label="$tc('app.general.tooltip.estop')"
               data-tid="estop"
               v-bind="attrs"
@@ -238,6 +240,7 @@ import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import { isModelFile } from '@/services/jobs/model'
 import { MODEL_ACCEPT } from '@/services/slicer-bridge/handover'
+import { stopHighlight } from '@/services/control/stop-highlight'
 import type { OutputPin } from '@/store/printer/types'
 import type { Device } from '@/store/power/types'
 
@@ -276,6 +279,11 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
    * Always in the bar on a printer, and never greyed for a lost connection: a press then goes every other way (KAN-12607).
    * Account is a top-level page with no printer frame, but a printer open behind it can still be stopped.
    */
+  /** A press that could not stop anything pointed here (KAN-13515). */
+  get pointAtStop (): boolean {
+    return stopHighlight.on
+  }
+
   get showEstop (): boolean {
     return ((!this.sectionContext.foreign && this.printerFrame) || this.accountOverPrinter === true)
   }
@@ -588,6 +596,22 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   .v-application:has(.v-bottom-sheet.v-dialog--active) .v-app-bar.app-header,
   body:has(.v-bottom-sheet.v-dialog--active) .v-app-bar.app-header {
     z-index: 202 !important;
+  }
+
+  // "This one, here" (KAN-13515): a still outline, which pulses only where motion is welcome.
+  .app-header .app-header__estop.app-header__estop--point {
+    outline: 3px solid #ffd60a;
+    outline-offset: 1px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .app-header .app-header__estop.app-header__estop--point {
+      animation: app-header-estop-point 0.5s ease-in-out 4 alternate;
+    }
+  }
+
+  @keyframes app-header-estop-point {
+    to { outline-offset: 5px; }
   }
 
   // Nothing may cover STOP or take its first press (KAN-12698). Only while STOP is in the bar does the bar stand above
