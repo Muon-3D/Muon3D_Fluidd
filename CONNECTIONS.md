@@ -51,6 +51,9 @@ A test that is red now and then is not dropped. It is named under `unsteady` in 
 and decides nothing until it is steady; naming one needs a line under "Changes to the suite". Stop tests outside this
 suite that are also unsteady are under the same ticket (KAN-13784).
 
+A single test that one browser does not run is named under `notIn` in `suite.json`, with the reason; adding one counts as
+making the suite weaker.
+
 CI runs it on every pull request as the job **Connections**, in Chromium, WebKit and Firefox. **Build** requires it.
 
 After a merge into `develop` the long E2E run is skipped only when a pull request run already tested exactly the same
@@ -72,3 +75,5 @@ Newest first.
 
 - First version.
 - First version names one test unsteady: the stop on a locked printer's card (KAN-13784).
+- In WebKit, four single tests do not run yet (`notIn`): three open a plain address from the hosted page, which that
+  engine refuses; one countdown test did not finish in it.

@@ -86,6 +86,11 @@ for (const { file, title, ticket } of suite.unsteady ?? []) {
   if (!names.includes(`e2e/${file} :: ${title}`)) problems.push(`named unsteady but not in the suite: ${file} :: ${title}`)
 }
 
+for (const { file, title, why } of suite.notIn ?? []) {
+  if (!why) problems.push(`left out of a browser without a reason: ${file} :: ${title}`)
+  if (!names.includes(`e2e/${file} :: ${title}`)) problems.push(`left out of a browser but not in the suite: ${file} :: ${title}`)
+}
+
 // Every fault that was repaired names the tests that hold it.
 for (const fault of JSON.parse(read(FAULTS))) {
   for (const { file, title } of fault.tests) {
@@ -111,6 +116,8 @@ if (base) {
     }
     const unsteady = list => (list.unsteady ?? []).map(t => `${t.file} :: ${t.title}`)
     for (const name of missing(unsteady(suite), unsteady(JSON.parse(oldSuite)))) weaker.push(`no longer required, named unsteady: ${name}`)
+    const notIn = list => (list.notIn ?? []).flatMap(t => t.browsers.map(browser => `${t.file} in ${browser} :: ${t.title}`))
+    for (const name of missing(notIn(suite), notIn(JSON.parse(oldSuite)))) weaker.push(`no longer runs: ${name}`)
     const budgets = budgetsOf(read(BUDGETS))
     for (const [key, ms] of Object.entries(budgetsOf(before(BUDGETS)))) {
       if (!(key in budgets)) weaker.push(`time limit removed: ${key}`)
