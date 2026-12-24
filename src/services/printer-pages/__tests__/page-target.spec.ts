@@ -302,7 +302,17 @@ describe('two keys under one name (KAN-13412)', () => {
   afterEach(() => {
     forgetPageTarget(MAPLE, NEWT)
     printerPagesState.typed = null
+    window.history.replaceState(null, '', '/')
   })
+  /** The page as a reload at `path` makes it anew, with the older one saved. */
+  async function reload (path: string) {
+    window.history.replaceState(null, '', path)
+    vi.resetModules()
+    const again = await import('..')
+    const { stopRoutes: routes } = await import('@/services/control/stop-ways')
+    ;(await import('@/store')).default.state.config.instances = [older]
+    return { again, routes }
+  }
 
   it('the page is of the one the person took last, and its stop for that one', () => {
     instances(older)
@@ -322,10 +332,7 @@ describe('two keys under one name (KAN-13412)', () => {
     const slug = pageForPrinter({ id: NEWT, name: NAME, instance: now })
     expect(JSON.parse(sessionStorage.getItem('muon.pagePicks')!)).toEqual({ [slug]: { to: NEWT, from: MAPLE } })
     // As a new page would read it.
-    vi.resetModules()
-    const again = await import('..')
-    const { stopRoutes: routes } = await import('@/services/control/stop-ways')
-    ;(await import('@/store')).default.state.config.instances = [older]
+    const { again, routes } = await reload(`/${slug}`)
     route.params = { printer: slug }
     expect(again.resolveSlug(slug)).toBeNull()
     expect(again.pageTarget(slug).target).toBeNull()
@@ -334,6 +341,50 @@ describe('two keys under one name (KAN-13412)', () => {
     expect(sessionStorage.getItem('muon.pagePicks')).not.toBeNull()
     forgetPagePicks(MAPLE)
     expect(sessionStorage.getItem('muon.pagePicks')).toBeNull()
+  })
+
+  it('a reload keeps it for the page that was shown; gone to by the switcher afterwards, that is the older one’s again', async () => {
+    instances(older)
+    const slug = pageForPrinter({ id: NEWT, name: NAME, instance: now })
+    const { again, routes } = await reload(`/${slug}/jobs`)
+    again.installPrinterPages(router as unknown as VueRouter, openers as never)
+    const go = (from: Record<string, string>, to: Record<string, string>) => {
+      route.params = to
+      arrive({ params: to }, { params: from })
+    }
+    // The router starts from nowhere. Then another page of the same printer.
+    go({}, { printer: slug })
+    go({ printer: slug }, { printer: slug })
+    expect(routes.pagePrinter()).toMatchObject({ id: NEWT })
+    expect(sessionStorage.getItem('muon.pagePicks')).not.toBeNull()
+    go({ printer: slug }, {})
+    expect(sessionStorage.getItem('muon.pagePicks')).toBeNull()
+    go({}, { printer: slug })
+    expect(again.resolveSlug(slug)).toMatchObject({ instance: { endpointId: MAPLE } })
+    expect(routes.pagePrinter()).toMatchObject({ id: MAPLE })
+  })
+
+  it('a reload of any other page ends it', async () => {
+    instances(older)
+    const slug = pageForPrinter({ id: NEWT, name: NAME, instance: now })
+    const { again } = await reload('/')
+    expect(again.resolveSlug(slug)).toMatchObject({ instance: { endpointId: MAPLE } })
+    expect(sessionStorage.getItem('muon.pagePicks')).toBeNull()
+  })
+
+  it('pressed on the older one’s waiting page: from the press on, the page and its stop are for the one that was pressed', () => {
+    instances(older)
+    const slug = waitOn(older)
+    expect(stopRoutes.pagePrinter()).toMatchObject({ id: MAPLE })
+    discoveryState.cloud = [{ printerId: NEWT, name: NAME, model: 'M1', linked: false, localAddrs: ['192.168.1.60'], secureName: null }] as never
+    expect(pageForPrinter({ id: NEWT, name: NAME, instance: null })).toBe(slug)
+    expect(stopRoutes.pagePrinter()).toMatchObject({ id: NEWT })
+    expect(nameOnPage(slug)).toBe(NAME)
+    openers.activateLocalPrinter.mockClear()
+    pageForPrinter({ id: MAPLE, name: NAME, instance: older })
+    openPrinterAt(slug).catch(() => {})
+    expect(openers.activateLocalPrinter).toHaveBeenCalledOnce()
+    expect(stopRoutes.pagePrinter()).toMatchObject({ id: MAPLE })
   })
 
   it('without it, a stop on the older one’s page says that another printer is there', () => {

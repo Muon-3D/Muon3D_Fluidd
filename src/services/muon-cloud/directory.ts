@@ -677,7 +677,7 @@ export function cloudDetail (online: boolean, s: PrinterStatus | undefined, last
     return `${state} · ${percent}%${s.filename ? ` · ${s.filename}` : ''}`
   }
   const fault = faultSummary(s.faults)
-  return fault ? `${fault} � ${state}` : state
+  return fault ? `${fault} · ${state}` : state
 }
 
 /**

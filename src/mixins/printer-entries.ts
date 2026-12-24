@@ -45,7 +45,7 @@ import { oldKeyAnswers } from '@/services/muon-cloud/ask-old-key'
 import { forgetKey } from '@/services/muon-cloud/forget-key'
 import { hasSession } from '@/services/muon-cloud/api'
 import { freshNearby, presenceClock } from '@/services/muon-cloud/local-presence'
-import { activeSlug, cancelNearbyRetry, forgetPagePicks, forgetPageTarget, isActiveSlug, noteOpenStarted, openPrinterAt, pageForPrinter, printerPath, slugForInstance } from '@/services/printer-pages'
+import { activeSlug, cancelNearbyRetry, forgetPagePicks, forgetPageTarget, isActiveSlug, noteOpenStarted, openPrinterAt, pageOf, printerPath, slugForInstance } from '@/services/printer-pages'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { scopedPath } from '@/router/printerPagePaths'
 import { bluetoothWhy as whyNoBluetooth, type BluetoothWhy } from '@/services/muon-ble/unavailable'
@@ -1204,13 +1204,15 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   goToItsPage (e: DirectoryEntry): boolean {
     if (!this.$router || !this.leavesForPage()) return false
     const instance = this.localInstance(e)
-    const slug = pageForPrinter({ id: idOf(e), name: e.name, instance: instance && { ...instance, ...(e.section === 'found' ? { temporary: true } : {}) } })
+    const page = pageOf({ id: idOf(e), name: e.name, instance: instance && { ...instance, ...(e.section === 'found' ? { temporary: true } : {}) } })
+    const { slug } = page
     if (isActiveSlug(slug)) return false
+    page.take()
     this.notice = null
     this.routeProblem = null
     this.$emit('click')
     if (this.$route?.params?.printer === slug) openPrinterAt(slug).catch(() => {})
-    else this.$router.push(printerPath(slug)).catch(() => {})
+    else this.$router.push(printerPath(slug)).catch(page.missed)
     return true
   }
 
@@ -1505,7 +1507,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // Typed on the https page: its address is unencrypted, so its page asks first (KAN-13413).
     if (window.location.protocol === 'https:' && /^http:/i.test(instance.apiUrl) && lnaSupported() && this.$router) {
       this.$emit('click')
-      this.$router.push(printerPath(pageForPrinter({ id: instance.endpointId ?? null, name: instance.name ?? '', instance }))).catch(() => {})
+      const page = pageOf({ id: instance.endpointId ?? null, name: instance.name ?? '', instance })
+      page.take()
+      this.$router.push(printerPath(page.slug)).catch(page.missed)
       return
     }
     await this.run(`address:${instance.apiUrl}`, () => activateLocalPrinter(instance), false, 'lan', instance.endpointId)

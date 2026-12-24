@@ -194,7 +194,7 @@ import { printerStatusWord } from '@/util/printer-status-word'
 import { describe } from '@/services/account/state'
 import PrinterRouteProblem, { type RouteProblem } from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import { openOnNetwork } from '@/services/muon-cloud/connect-in-place'
-import { pageForPrinter, printerHomePath, printerPath } from '@/services/printer-pages'
+import { pageOf, printerHomePath, printerPath } from '@/services/printer-pages'
 import { finishSignIn, forgotPassword, passkeySignIn } from '@/services/account/sign-in'
 import { cancelledPasskey, passkeysSupported } from '@/services/account/webauthn'
 import { forgetSignedOut, readSignedOut, reasonLine, type SignedOutNote } from '@/services/account/signed-out-note'
@@ -312,7 +312,11 @@ export default class SignedOut extends Vue {
     this.error = ''
     this.slowPrinter = r.again ? printer : null
     if (r.opened) this.$router.push(printerHomePath()).catch(() => {})
-    if (r.page) this.$router.push(printerPath(pageForPrinter({ id: printer.id, name: printer.name, instance: null }))).catch(() => {})
+    if (r.page) {
+      const page = pageOf({ id: printer.id, name: printer.name, instance: null })
+      page.take()
+      this.$router.push(printerPath(page.slug)).catch(page.missed)
+    }
     if (r.line) this.error = r.line
     this.refusal = r.refusal ?? null
     this.askLocal = r.ask
