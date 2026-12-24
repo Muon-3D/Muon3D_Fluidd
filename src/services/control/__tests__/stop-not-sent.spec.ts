@@ -27,10 +27,10 @@ const bound = (aim: unknown) => {
 }
 const press = (el: Element) => el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, detail: 1 }))
 
-/** A start being checked: the printer's answer comes only once `answer()` is called. */
+/** A start being checked: the printer's answer (the body, as readSelected gives it) comes only once `answer()` is called. */
 function startBeingChecked (key: string) {
   let answer!: () => void
-  const read = () => new Promise<unknown>(resolve => { answer = () => resolve(fresh('standby')) })
+  const read = () => new Promise<unknown>(resolve => { answer = () => resolve(fresh('standby').data) })
   const start = vi.fn(async () => 'ok')
   const outcome = guardedStart({ key, start, read })
   return { start, outcome, answer: () => answer() }
@@ -58,6 +58,13 @@ describe('a press on the stop that could not be sent', () => {
     checking.answer()
     await expect(checking.outcome).resolves.toMatchObject({ kind: 'held', why: 'interrupted' })
     expect(checking.start).not.toHaveBeenCalled()
+  })
+
+  it('without a press, the same start check sends: the printer\'s answer alone does not hold it', async () => {
+    const checking = startBeingChecked('no-press')
+    checking.answer()
+    await expect(checking.outcome).resolves.toMatchObject({ kind: 'sent' })
+    expect(checking.start).toHaveBeenCalledTimes(1)
   })
 
   it('ending the start throws: the notice is shown all the same', () => {

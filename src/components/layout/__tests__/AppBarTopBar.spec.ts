@@ -24,8 +24,10 @@ vi.mock('@/services/printer-pages', () => ({
   knownPrinters: () => []
 }))
 
-function bar (computed: Record<string, unknown> = {}, hosted = false) {
+/** `attached`: in the document, so that window hears its mouse events, as the stop's press listens for its release there. */
+function bar (computed: Record<string, unknown> = {}, hosted = false, attached = false) {
   return shallowMount(AppBar, {
+    attachTo: attached ? document.body.appendChild(document.createElement('div')) : undefined,
     computed: {
       phone: () => false,
       printerFrame: () => true,
@@ -121,7 +123,7 @@ describe('the top bar', () => {
     const send = vi.spyOn(stopping, 'emergencyStop').mockResolvedValue('stopped')
     let open = 'Oak'
     vi.spyOn(stopping, 'openPrinter').mockImplementation(() => ({ name: open }) as ReturnType<typeof stopping.openPrinter>)
-    const w = bar()
+    const w = bar({}, false, true)
     const button = w.get('[data-tid="estop"]')
     await mouse(button, 'mousedown')
     button.element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 3 }))
