@@ -16,7 +16,7 @@ vi.mock('@/services/muon-cloud/api', async orig => ({ ...(await orig<object>()),
 // The list's answer is still on its way for as long as a test says so.
 vi.mock('@/services/muon-cloud/discovery', async orig => ({ ...(await orig<object>()), refreshCloudNearby: vi.fn(() => new Promise<void>(() => {})) }))
 
-const { installPrinterPages, noteOpenStarted, openChosen, openPrinterAt, printerPagesState, unsavedFor } = await import('..')
+const { installPrinterPages, noteOpenStarted, openChosen, openPrinterAt, pageForPrinter, printerPagesState, resolveSlug, unsavedFor } = await import('..')
 
 const MINE = 'aaaa'.repeat(16)
 const OTHER = 'bbbb'.repeat(16)
@@ -210,6 +210,53 @@ describe('while it is not known whether somebody is signed in (KAN-13799)', () =
     await vi.advanceTimersByTimeAsync(0)
     expect(asked()).toEqual([MINE])
     await expect(opened).resolves.toBe(true)
+  })
+
+  it('one that was picked opens at once, by its key, once the list has it', async () => {
+    vi.useFakeTimers()
+    router.currentRoute.params = { printer: 'maple-5e5e' }
+    discoveryState.cloud = [row(OTHER, 'Maple 5e5e'), row(MINE, 'Maple 5e5e')]
+    const opened = openChosen('maple-5e5e', OTHER)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(asked()).toEqual([OTHER])
+    await expect(opened).resolves.toBe(true)
+  })
+
+  it('picked, but the list not there yet, as after a reload: the list is waited for, not "not found"', async () => {
+    router.currentRoute.params = { printer: 'teak-1a1a' }
+    discoveryState.cloudChecked = false
+    discoveryState.cloud = []
+    const opened = openChosen('teak-1a1a', OTHER)
+    await soon()
+    expect(printerPagesState.looking).toBe('teak-1a1a')
+    expect(printerPagesState.missing).toBeNull()
+    discoveryState.cloud = [row(OTHER, 'Teak 1a1a')]
+    discoveryState.cloudChecked = true
+    session.unknown = false
+    cloudState.ready = true
+    await opened
+    expect(asked()).toEqual([OTHER])
+  })
+
+  it('what was pressed stays open when the account brings a printer of its own with the same address', async () => {
+    const at = 'cedar-9c9c'
+    router.currentRoute.params = { printer: at }
+    discoveryState.cloud = [row(OTHER, 'Cedar 9c9c')]
+    await openChosen(at, OTHER)
+    openers.secure.connectInPlace.mockClear()
+    // The account's list arrives, and the page opens again by itself.
+    session.on = true
+    account('Cedar 9c9c')
+    await openPrinterAt(at)
+    expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
+    expect(asked()).not.toContain(MINE)
+    // The page and its stop are for the one that was pressed.
+    expect(resolveSlug(at)).toBeNull()
+    expect(unsavedFor(at)?.id).toBe(OTHER)
+    // Pressing the account's own opens that one.
+    expect(pageForPrinter({ id: MINE, name: 'Cedar 9c9c', instance: null })).toBe(at)
+    await openPrinterAt(at)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(MINE, expect.any(Function))
   })
 
   it('a stop is answered at once: no namesake for its target, and the one that was chosen', () => {
