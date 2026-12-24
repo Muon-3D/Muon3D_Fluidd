@@ -195,7 +195,7 @@ export function knownPrinters (): PrinterTarget[] {
  * page may reach it (served by a printer, or plain http); an https page
  * (the console) opens it through Muon3D.
  */
-export function resolveSlug (slug: string, printers: PrinterTarget[] = knownPrinters()): PrinterTarget | null {
+export function resolveSlug (slug: string, printers: PrinterTarget[] = pickedAmong(slug, knownPrinters())): PrinterTarget | null {
   let matches = printers.filter(p => p.slug === slug)
   if (!matches.length) {
     const bySuffix = printers.filter(p => slugSuffix(p.slug) === slugSuffix(slug))
@@ -1274,8 +1274,37 @@ export function unsavedFor (slug: string): { id: string, name: string, secureNam
   return { id: named[0].printerId, name: named[0].name, secureName: secureNameOf({ secure_name: named[0].secureName }) }
 }
 
-/** Which of several the person picked for an address, kept for this tab. */
+/** Which of several the person picked for an address, kept while its page is shown (`landedOn`). */
 const chosen = new Map<string, string>()
+/** The address picked since the last page change: the page that comes next is that pick's. */
+let justPicked: string | null = null
+
+function pickPrinter (slug: string, key: string | null): void {
+  if (key) chosen.set(slug, key)
+  else chosen.delete(slug)
+  justPicked = key ? slug : null
+}
+
+/**
+ * A page was reached. A pick counts for the page it was made for: reached any other way (the switcher, a print's list of
+ * printers, a link), an address stands for whom it did before anyone was picked, not for an earlier pick (KAN-13806).
+ */
+function landedOn (slug: string | undefined, before: string | undefined): void {
+  if (slug && slug !== before && slug !== justPicked) chosen.delete(slug)
+  justPicked = null
+}
+
+const keyOf = (p: PrinterTarget): string | null =>
+  (p.kind === 'cloud' ? p.printerId : p.kind === 'local' ? p.instance.endpointId : null)?.toLowerCase() ?? null
+
+/**
+ * The known printers an address may stand for. Where one was picked by its key, only that one: another that goes by the same
+ * address, saved here or the account's own and arriving with its list later, takes neither the page nor its stop (KAN-13799).
+ */
+function pickedAmong (slug: string, printers: PrinterTarget[]): PrinterTarget[] {
+  const pick = chosen.get(slug)?.toLowerCase()
+  return pick ? printers.filter(p => keyOf(p) === pick) : printers
+}
 
 let stopListed: () => void = () => {}
 
@@ -1413,21 +1442,27 @@ export function pageForPrinter (o: { id: string | null, name: string, instance: 
   const known = knownPrinters().find(t => t.kind === 'cloud'
     ? t.printerId.toLowerCase() === id
     : t.kind === 'local' && (id ? t.instance.endpointId?.toLowerCase() === id : !!o.instance && t.instance.apiUrl === o.instance.apiUrl))
-  if (known) return known.slug
+  if (known) {
+    // Pressed by its own key: any other that goes by the same address, picked earlier or not, gives way.
+    pickPrinter(known.slug, keyOf(known))
+    return known.slug
+  }
   const slug = slugForMdnsHost(mdnsHostFromName(o.name)) ?? slugify(o.name)
   const listed = nearbyNamed(slug).find(p => p.printerId.toLowerCase() === id)
   if (listed) {
-    chosen.set(slug, listed.printerId)
+    pickPrinter(slug, listed.printerId)
     return slug
   }
   if (!o.instance) return slug
   printerPagesState.typed = o.instance
-  return slugForInstance(o.instance)
+  const typed = slugForInstance(o.instance)
+  pickPrinter(typed, null)
+  return typed
 }
 
 /** The person picked one of several printers of a name. */
 export function openChosen (slug: string, printerId: string): Promise<boolean> {
-  chosen.set(slug, printerId)
+  pickPrinter(slug, printerId)
   return openPrinterAt(slug)
 }
 
@@ -1466,6 +1501,7 @@ export function installPrinterPages (router: VueRouter, how: PrinterOpeners): vo
 
   router.afterEach((to, from) => {
     const slug = to.params.printer
+    landedOn(slug, from?.params?.printer)
     if (slug && slug !== from?.params?.printer && isActiveSlug(slug)) backToOpen(slug)
     if (slug && !isActiveSlug(slug)) openPrinterAt(slug).catch(() => {})
     // A page that landed on the address made before the printer said who it
