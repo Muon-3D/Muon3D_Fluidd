@@ -3,9 +3,11 @@
  * that start (KAN-13311). This only counts the presses, at the places they
  * leave Control; the start check (guard.ts) compares the count before it sends
  * anything. A press is never delayed by it. Counted for all printers: ending
- * one start too many is the harmless way round. No imports, so every
- * transport can use it.
+ * one start too many is the harmless way round. It imports nothing that
+ * imports anything, so every transport can use it.
  */
+import { PY_SPACE } from '@/services/console/python-space'
+
 let presses = 0
 
 export const notePrintInterrupted = () => { presses++ }
@@ -15,13 +17,16 @@ export const interruptMark = () => presses
 const METHODS = ['printer.emergency_stop', 'printer.print.cancel', 'printer.print.pause', 'server.job_queue.pause']
 const SCRIPT = /^\s*(N\s*\d+\s*)?(M\s*25|M\s*524|PAUSE|CANCEL_PRINT)\b/mi
 
+/** White space to either language: a person sees none of it. */
+const SPACES = new RegExp(`[\\s${PY_SPACE}]+`, 'g')
+
 /**
  * A line a person would take for the emergency stop, however it is spaced,
  * cased or numbered. Wider than what the printer reads (typed.ts): in doubt
  * it is a stop.
  */
 export function isStopLine (line: string): boolean {
-  const word = line.split(';', 1)[0].toUpperCase().replace(/\s+/g, '').replace(/^[^A-Z]+/, '').replace(/^N[^A-Z]*/, '')
+  const word = line.split(';', 1)[0].toUpperCase().replace(SPACES, '').replace(/^[^A-Z]+/, '').replace(/^N[^A-Z]*/, '')
   return /^M0*112(?!\d)/.test(word)
 }
 

@@ -1,4 +1,5 @@
 import { sensorCommand, type SensorConfigFile } from '@/services/control/model'
+import { pyFirstWord, pyStrip } from './python-space'
 
 export interface TypedBatch {
   refusal: string | null;
@@ -14,7 +15,7 @@ export const RECOVERY_COMMANDS = ['FIRMWARE_RESTART', 'RESTART', 'STATUS', 'M112
 
 export function isRecoveryCommand (command: string): boolean {
   // Exact names: Klipper reads "FIRMWARE_RESTART 1" as another command, so it is not a recovery one.
-  return (RECOVERY_COMMANDS as readonly string[]).includes(command.trim().toUpperCase())
+  return (RECOVERY_COMMANDS as readonly string[]).includes(pyStrip(command).toUpperCase())
 }
 
 /**
@@ -24,9 +25,10 @@ export function isRecoveryCommand (command: string): boolean {
  * M118 and M23 run by their first word, so "M23 20mm_cube.gcode" is M23.
  */
 export function commandOf (line: string): string {
-  const parts = line.split(';', 1)[0].toUpperCase().split(/([A-Z_]+|[A-Z*])/)
-  const command = (parts.slice(0, 2).join('') === 'N' ? parts.slice(3, 5) : parts.slice(0, 3)).join('').trim()
-  const first = command.split(/\s+/)[0]
+  const parts = pyStrip(line).split(';', 1)[0].toUpperCase().split(/([A-Z_]+|[A-Z*])/)
+  const command = pyStrip((parts.slice(0, 2).join('') === 'N' ? parts.slice(3, 5) : parts.slice(0, 3)).join(''))
+  // Klipper looks for the first word only when the command holds a plain space.
+  const first = command.includes(' ') ? pyFirstWord(command) : command
   return ['M117', 'M118', 'M23'].includes(first) ? first : command
 }
 
@@ -67,7 +69,7 @@ export function inspectTypedGcode (script: string, configfile?: SensorConfigFile
   let onlyRecovery = true
   let hasCommand = false
   for (const original of script.split('\n')) {
-    const line = original.trim()
+    const line = pyStrip(original)
     const command = commandOf(line)
     if (!command) continue
     hasCommand = true

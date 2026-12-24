@@ -3,7 +3,7 @@ import { commandOf } from '@/services/console/typed-gcode'
 import { isStopLine } from './interrupt'
 
 /** The lines as the printer splits them. */
-const lines = (script: string) => script.split('\n').map(line => line.trim())
+const lines = (script: string) => script.split('\n')
 
 /** The commands of the real lines: a comment or a blank line is none. */
 const commands = (script: string) => lines(script).map(commandOf).filter(Boolean)
