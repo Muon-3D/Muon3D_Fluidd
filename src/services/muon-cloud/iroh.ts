@@ -14,6 +14,7 @@ import type {
   ManagedIrohRelay,
   PrinterSocket
 } from '@/services/managed-transport'
+import { NO_RELAY } from './relay'
 import { bluetoothHungUp, printerNotReady, backgroundBluetoothFor, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, reconnectBluetooth, releaseBluetoothLink, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
 import { takeSecondTry } from '@/services/muon-ble/second-try'
 import { bluetoothMessage, bluetoothStep, bluetoothTimed, bluetoothWeight, errorWords } from '@/services/muon-ble/trace'
@@ -21,7 +22,7 @@ import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFi
 import { EventBus } from '@/eventBus'
 import { pairableRefusal, pinnedBluetoothError } from '@/services/muon-ble/refusal'
 import { requestRefused } from '@/services/managed-transport/refusal'
-import { CloudError, INSECURE_ORIGIN_MESSAGE, cloudBaseUrl, cloudSessionAllowed, cloudTokensPersist } from './api'
+import { CloudError, INSECURE_ORIGIN_MESSAGE, cloudBaseUrl, cloudSessionAllowed, cloudTokensPersist, hasSession } from './api'
 import { cloudRouteOpen, endpointBusy, NO_CLOUD_ROUTE, notifyEndpointRebound, notifyEndpointReplacing } from './endpoint-hooks'
 import bundledWasmUrl from './vendor/muon-link-web/2c5e3b1/muon_link_web_bg.wasm?url'
 
@@ -159,13 +160,16 @@ async function createEndpoint (relayUrl: string): Promise<WasmEndpoint> {
   return endpoint
 }
 
-/** The tab's endpoint, bound to `relayUrl`. */
+const relayFor = (relayUrl: string): string => hasSession() ? relayUrl : NO_RELAY
+
+/** The tab's endpoint, bound to `relayUrl`. One that has a relay also serves who needs none. */
 export function browserEndpoint (relayUrl: string): Promise<WasmEndpoint> {
   if (!cloudSessionAllowed()) return Promise.reject(new CloudError(INSECURE_ORIGIN_MESSAGE, 0, 'insecure_origin'))
-  if (!endpointPromise || endpointRelay !== relayUrl) {
-    endpointRelay = relayUrl
+  const relay = relayFor(relayUrl)
+  if (!endpointPromise || (endpointRelay !== relay && relay !== NO_RELAY)) {
+    endpointRelay = relay
     dialed.clear()
-    endpointPromise = createEndpoint(relayUrl)
+    endpointPromise = createEndpoint(relay)
     endpointPromise.catch(() => { endpointPromise = null })
   }
   return endpointPromise
@@ -182,7 +186,8 @@ export function browserEndpoint (relayUrl: string): Promise<WasmEndpoint> {
 export function freshBrowserEndpoint (relayUrl: string): Promise<WasmEndpoint> {
   if (!cloudSessionAllowed()) return Promise.reject(new CloudError(INSECURE_ORIGIN_MESSAGE, 0, 'insecure_origin'))
   const old = endpointPromise
-  endpointRelay = relayUrl
+  const relay = relayFor(relayUrl)
+  endpointRelay = relay
   dialed.clear()
   // Every Bluetooth link on the old endpoint is about to close: that is not a drop (#370).
   notifyEndpointReplacing()
@@ -205,7 +210,7 @@ export function freshBrowserEndpoint (relayUrl: string): Promise<WasmEndpoint> {
         }
       }
     }
-    return createEndpoint(relayUrl)
+    return createEndpoint(relay)
   })()
   endpointPromise = fresh
   fresh.catch(() => { if (endpointPromise === fresh) endpointPromise = null })
