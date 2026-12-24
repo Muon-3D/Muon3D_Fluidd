@@ -126,6 +126,7 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import FrameMixin from '@/mixins/frame'
 import BrowserMixin from '@/mixins/browser'
+import RouteLiveMixin, { NOT_CONNECTED } from '@/mixins/route-live'
 import { ALL_PRINTERS_KEY, type Section } from '@/router/printerSections'
 import { cloudState } from '@/services/muon-cloud/state'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
@@ -145,7 +146,7 @@ import HotspotCount from './HotspotCount.vue'
  * (NetworkQuickMenu). Below the lg breakpoint it keeps the icons.
  */
 @Component({ components: { AppRailLink, NetworkQuickMenu, HotspotCount } })
-export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
+export default class AppRail extends Mixins(FrameMixin, BrowserMixin, RouteLiveMixin) {
   allPrintersKey = ALL_PRINTERS_KEY
 
   created () {
@@ -198,15 +199,17 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
   get wifiLine (): RailWifiLine | null {
     // Reading both fields makes the line follow the shared poll.
     const { ssid, known } = wifiCurrentState
+    // Another printer's network, or the last answer of one that has dropped, is not this printer's to show under "Not connected".
+    if (this.routeIconDim) return null
     return railWifiLine(this.remote, { ssid, known })
   }
 
   get routeTitle (): string {
-    return this.remote ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
+    return this.shownRoute(this.remote ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel(), this.remote)
   }
 
   get routeIconDim (): boolean {
-    return this.remote && this.routeTitle === 'Not connected'
+    return this.routeTitle === NOT_CONNECTED
   }
 
   /** What the quick menu's head and a compact rail's title say under the route. The printer's address lives in Networking information (KAN-9221). */
@@ -339,6 +342,7 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
   }
 
   .app-rail__route-icon--dim {
+    color: var(--m3d-text-subtle);
     opacity: 0.5;
   }
 

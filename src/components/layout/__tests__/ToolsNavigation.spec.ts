@@ -9,6 +9,7 @@ import { sectionOf, type SectionContext } from '@/router/printerSections'
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/printer-pages', () => ({
   activeSlug: () => 'hazel-1234',
+  isActiveSlug: (slug: string) => slug === 'hazel-1234',
   isForeignSlug: () => false,
   knownPrinters: () => []
 }))

@@ -5,6 +5,7 @@ import { mount, shallowMount, type Wrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ControlMixin from '@/mixins/control'
 import JobTile from '@/components/widgets/overview/tiles/JobTile.vue'
+import OverviewActions from '@/components/overview/OverviewActions.vue'
 import Jobs from '@/views/Jobs.vue'
 import Camera from '@/views/Camera.vue'
 import MaintenanceChecks from '@/components/maintenance/MaintenanceCalibration.vue'
@@ -21,6 +22,7 @@ const socket = vi.hoisted(() => ({
   printerGcodeScript: vi.fn(),
   printerEmergencyStop: vi.fn().mockResolvedValue({ result: 'ok' }),
   printerPrintPause: vi.fn(),
+  printerPrintResume: vi.fn(),
   printerPrintCancel: vi.fn(),
   serverJobQueueStart: vi.fn(),
   machineUpdateClient: vi.fn(),
@@ -117,6 +119,12 @@ function overview (): Fixture {
   return fixture
 }
 
+function overviewHeader (state: 'printing' | 'paused' = 'printing'): Fixture {
+  const fixture = base(OverviewActions)
+  fixture.store.getters['printer/getPrinterState'] = state
+  return fixture
+}
+
 function jobs (): Fixture {
   const fixture = base(Jobs, {
     computed: { queue: () => [{ job_id: 'q1', filename: 'part.gcode' }], jobFiles: () => [], history: () => [], printerName: () => 'Hazel' },
@@ -162,6 +170,8 @@ function palette (): Fixture {
 const rows: MatrixRow[] = [
   { name: 'Overview / pause print', command: 'printerPrintPause', mount: overview, control: '[data-tid="job-pause"]', invoke: f => (f.wrapper.vm as any).pauseCurrent() },
   { name: 'Overview / stop print', command: 'printerPrintCancel', mount: overview, control: '[data-tid="job-stop"]', confirm: true, invoke: f => (f.wrapper.vm as any).stopCurrent() },
+  { name: 'Overview header / pause print', command: 'printerPrintPause', mount: overviewHeader, control: '[data-tid="overview-pause"]', invoke: f => (f.wrapper.vm as any).pauseOrResume() },
+  { name: 'Overview header / stop print', command: 'printerPrintCancel', mount: overviewHeader, control: '[data-tid="overview-stop"]', confirm: true, invoke: f => (f.wrapper.vm as any).stopPrint() },
   { name: 'Control Move / home', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).home() },
   { name: 'Control Heat / set nozzle', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).setHeater((f.wrapper.vm as any).nozzle, 220) },
   { name: 'Control Speed / speed factor', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).setSpeed(90) },
@@ -230,6 +240,58 @@ describe('Control authority matrix', () => {
         })
       }
     }
+  }
+})
+
+// The header's Pause and Stop print follow the same rule by role, as a person sees them: a viewer or a person with no role gets
+// disabled buttons that send nothing; an operator and an owner are unchanged; a printer open on its own network is open to all on it.
+describe('Control authority matrix: the Overview header Pause and Stop print (KAN-10406)', () => {
+  const open = (fixture: Fixture, role: string | undefined | 'local') => {
+    if (role === 'local') {
+      fixture.store.state.config.apiUrl = 'http://hazel.local'
+      return
+    }
+    fixture.store.state.config.apiUrl = 'https://muon-cloud.invalid'
+    cloudState.activePrinterId = 'hazel'
+    cloudState.printers = [{ id: 'hazel', name: 'Hazel', model: 'M1', version: 'test', linked_at: 0, last_seen: 0, online_since: null, online: true, role }] as never
+    printerTransportBinding.remote = true
+  }
+  for (const [scenario, role, allowed] of [
+    ['viewer', 'viewer', false],
+    ['missing role', undefined, false],
+    ['unknown role', 'random', false],
+    ['operator', 'operator', true],
+    ['owner (linked it, so the console says operator)', 'operator', true],
+    ['local open printer', 'local', true]
+  ] as const) {
+    for (const state of ['printing', 'paused'] as const) {
+      it(`pause or resume while ${state} — ${scenario}`, async () => {
+        const f = overviewHeader(state)
+        try {
+          open(f, role)
+          await Vue.nextTick()
+          const button = f.wrapper.find('[data-tid="overview-pause"]')
+          expect(button.text()).toContain(state === 'printing' ? 'Pause' : 'Resume')
+          expect(button.attributes('disabled') === undefined, `${scenario}: button enabled`).toBe(allowed)
+          ;(f.wrapper.vm as any).pauseOrResume()
+          expect(socket.printerPrintPause.mock.calls.length + socket.printerPrintResume.mock.calls.length).toBe(allowed ? 1 : 0)
+        } finally { f.wrapper.destroy() }
+      })
+    }
+
+    it(`Stop print — ${scenario}`, async () => {
+      const f = overviewHeader('printing')
+      try {
+        open(f, role)
+        await Vue.nextTick()
+        expect(f.wrapper.find('[data-tid="overview-stop"]').attributes('disabled') === undefined, `${scenario}: button enabled`).toBe(allowed)
+        // Connected, only without the right: the reason is not "connect".
+        expect(f.wrapper.find('[data-tid="overview-stop"]').attributes('title')).toBe(allowed ? undefined : 'You can watch this printer, not control it.')
+        await (f.wrapper.vm as any).stopPrint()
+        expect(socket.printerPrintCancel).toHaveBeenCalledTimes(allowed ? 1 : 0)
+        expect(f.confirm).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      } finally { f.wrapper.destroy() }
+    })
   }
 })
 

@@ -5,6 +5,7 @@ import consola from 'consola'
 import type { InstanceConfig } from '@/store/config/types'
 import StateMixin from './state'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from '@/services/muon-cloud/state'
+import { UNNAMED_PRINTER } from '@/services/muon-cloud/unnamed-printer'
 import { addressesOfNetwork, plainPage, plainWays, rememberAddresses } from '@/services/muon-cloud/known-addresses'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { deletionState } from '@/services/muon-cloud/deletion'
@@ -831,7 +832,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     this.notice = null
     chooseRouteMode(id, hold ? 'ble' : 'auto')
     // The account may not hold it (nobody signed in): it still needs a name for its page.
-    if (!cloudState.printers.some(p => p.id === id)) rememberBluetoothOnly(id, heard.display || heard.localName || id.slice(0, 8))
+    if (!cloudState.printers.some(p => p.id === id)) rememberBluetoothOnly(id, heard.display || heard.localName || UNNAMED_PRINTER)
     await this.run(key, async () => {
       useBluetoothFor(id, heard.device)
       await releaseBluetoothLink(id)

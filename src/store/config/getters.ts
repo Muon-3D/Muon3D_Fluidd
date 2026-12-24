@@ -9,17 +9,19 @@ import type { MoonrakerRootFile } from '../files/types'
 import md5 from 'md5'
 import { isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { localSession } from '@/services/muon-cloud/local-session'
+import { UNNAMED_PRINTER } from '@/services/muon-cloud/unnamed-printer'
 import { Globals } from '@/globals'
 
 export const getters: GetterTree<ConfigState, RootState> = {
   /**
    * The name to show for this printer. The stock default instance name is
    * Fluidd's client name and identifies nothing, so fall back to the
-   * printer's hostname, then the product name.
+   * printer's hostname, then the product name. So does the stand-in for a
+   * printer whose name isn't known yet.
    */
   getDisplayName: (state, getters, rootState): string => {
     const name = (state.uiSettings.general.instanceName ?? '').trim()
-    if (name && name !== Globals.APP_NAME) return name
+    if (name && name !== Globals.APP_NAME && name !== UNNAMED_PRINTER) return name
 
     const hostname = rootState.printer.printer.info?.hostname as string | undefined
 

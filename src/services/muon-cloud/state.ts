@@ -4,6 +4,7 @@
  * Kept outside Vuex on purpose: Fluidd resets its whole store every time it
  * switches printer, and the account must survive the switch.
  */
+import { UNNAMED_PRINTER } from './unnamed-printer'
 import { justUnlinked, wasJustUnlinked } from './just-unlinked'
 import { normalId } from './ids'
 import { visibleInterval } from '@/util/visible-interval'
@@ -1249,5 +1250,5 @@ export function reachablePrinters (): Array<{ id: string, name: string }> {
 }
 
 export function printerName (id: string): string {
-  return reachablePrinters().find(p => p.id === id)?.name ?? id.slice(0, 8)
+  return reachablePrinters().find(p => p.id === id)?.name || UNNAMED_PRINTER
 }
