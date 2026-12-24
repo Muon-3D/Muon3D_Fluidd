@@ -16,7 +16,7 @@
  * There is no role, route or setting check here, and there must not be: the printer decides (KAN-12440).
  */
 import Vue from 'vue'
-import { forgetAddresses, knownThere, noteAnotherThere, noteSeen } from './connection-proof'
+import { forgetAddresses, knownThere, noteAnotherThere, noteSeen, seenThere } from './connection-proof'
 import { notePrintInterrupted } from '@/services/print-start/interrupt'
 import { SocketActions } from '@/api/socketActions'
 import { requestRefused } from '@/services/managed-transport/refusal'
@@ -296,20 +296,26 @@ function samePrinter (a: StopTarget, b: StopTarget): boolean {
 const hostOf = (address: string) => address.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
 
 function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, other: string | null = null, why: StopFailure | null = null, trying = false, sentTo = '') {
-  stopState.sentTo = sentTo
-  stopState.phase = phase
-  stopState.printerName = target.name
-  stopState.apiUrl = target.apiUrl
-  stopState.proven = !!target.id && seenThere(target.id, target.apiUrl)
-  stopState.otherPrinter = other
-  stopState.why = why
-  stopState.trying = trying
+  // The notice must never cost the stop: an error here is reported and the press goes on.
+  try {
+    stopState.sentTo = sentTo
+    stopState.phase = phase
+    stopState.printerName = target.name
+    stopState.apiUrl = target.apiUrl
+    stopState.otherPrinter = other
+    stopState.why = why
+    stopState.trying = trying
+    stopState.proven = !!target.id && seenThere(target.id, target.apiUrl)
+  } catch (error) {
+    console.error('Emergency stop: the notice could not be updated', error)
+  }
 }
 
 /** Sends the stop to `target` now. Resolves once it is confirmed, or once the person has been told it failed. */
 export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
-  // Every press of a stop ends a start still being checked, by whichever way the stop itself goes.
-  notePrintInterrupted()
+  // Every press of a stop ends a start still being checked, by whichever way the stop itself goes. It must never cost
+  // the stop itself.
+  try { notePrintInterrupted() } catch (error) { console.error('Emergency stop: a pending start could not be ended', error) }
   if (!target) {
     // A stop still under way keeps the notice: what became of it matters more.
     if (!live.size) {

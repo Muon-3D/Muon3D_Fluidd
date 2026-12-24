@@ -6,7 +6,6 @@ import {
 } from '../emergency-stop'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
-import { RequestExpired } from '@/services/managed-transport/types'
 
 // When a stop counts as confirmed: the living socket's own answer, unless it says it is another printer or can no longer
 // say who it is; from an address, only once the address says in that press which printer it is.

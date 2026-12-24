@@ -20,7 +20,7 @@
         :class="[buttonClass, 'printer-more']"
         :aria-label="label || `Options for ${name}`"
         v-bind="attrs"
-        v-on="{ ...on, click: event => onOpener(event, on.click) }"
+        v-on="openerListeners(on)"
       >
         <frame-icon name="more" />
       </button>
@@ -142,6 +142,11 @@ export default class TileActions extends Vue {
 
   get content (): HTMLElement | undefined {
     return (this.$refs.menu as Vue | undefined)?.$refs?.content as HTMLElement | undefined
+  }
+
+  /** The menu's own listeners on the opener, with its click through onOpener. */
+  openerListeners (on: Record<string, (event: MouseEvent) => void>): Record<string, (event: MouseEvent) => void> {
+    return { ...on, click: (event: MouseEvent) => this.onOpener(event, on.click) }
   }
 
   onOpener (event: MouseEvent, toggle?: (event: MouseEvent) => void) {
