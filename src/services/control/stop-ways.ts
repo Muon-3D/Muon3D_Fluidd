@@ -329,7 +329,7 @@ function connected (): { id: string | null, savedName?: string } {
   if (isWebTransportApiUrl(apiUrl)) {
     const live = localSession.instance?.apiUrl === apiUrl ? localSession.instance : null
     // With nothing else left to say which printer, the session Control still holds does.
-    return { id: live?.endpointId ?? heldLanId(), savedName: live ? nameOf(live) : undefined }
+    return { id: savedText(live?.endpointId) ?? heldLanId(), savedName: live ? nameOf(live) : undefined }
   }
   if (isManagedApiUrl(apiUrl)) return { id: printerTransportBinding.remote ? cloudState.activePrinterId : null }
   const here = (store.state.config.instances as InstanceConfig[]).filter(i => i?.apiUrl === apiUrl)
