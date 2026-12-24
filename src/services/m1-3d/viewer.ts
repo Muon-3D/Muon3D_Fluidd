@@ -24,7 +24,7 @@ import { placementToNozzle } from './drag-map'
 import { HEAD_MARGIN, easePan, panNeeded } from './head-follow'
 import { KNOB_PRESS_MM, KNOB_PRESS_MS, knobGoal, knobPressDepth } from './knob'
 import { buildKnobWheelGeometry, knobArcDegrees, knobDrawAngle, measureKnobArc } from './knob-wheel'
-import { FrameBudget, HOLD_MS, isSlow, markSlow, modelOverride, otherWork, softwareGraphics, stopUnderWay, untilClear, wantsSimple, yieldToPage, type LongTask } from './slow-graphics'
+import { buildShaders, FrameBudget, HOLD_MS, isSlow, markSlow, modelOverride, otherWork, softwareGraphics, stopUnderWay, untilClear, wantsSimple, yieldToPage, type LongTask } from './slow-graphics'
 import { stopState } from '@/services/control/emergency-stop'
 
 /** Frees a model's GPU resources: geometries, materials, their textures, and a rigged mesh's bone texture. */
@@ -1205,6 +1205,11 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     }
   }
 
+  /** The simple model, when it is wanted; if putting it in fails, the accurate one stays on the stage as it was. */
+  function trySimple () {
+    swapToSimple().catch(e => console.warn('[m1] the simple model could not be put in; the accurate one stays', e))
+  }
+
   function draw () {
     if (disposed || !gate.open || !ready || !width || !height) {
       chained = false
@@ -1269,7 +1274,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     chained = moving || pulsing || turning || panning || knobMoving
     if (chained) invalidate()
     drawnTo = performance.now()
-    void swapToSimple()
+    trySimple()
   }
 
   /** Asks for a frame. */
@@ -1380,7 +1385,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       else light.clear()
       aimLean()
       invalidate()
-      void swapToSimple()
+      trySimple()
     },
     get accurate () {
       return rig.kind === 'accurate'
@@ -1410,7 +1415,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       showPlate(mode === 'free')
       aimLean()
       invalidate()
-      void swapToSimple()
+      trySimple()
     },
     setOrbit (on) {
       orbit = on
@@ -1567,12 +1572,9 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
         if (!await pause()) return
         renderer.initTexture(texture)
       }
-      for (const mesh of new Set(meshes.values())) {
-        if (!await pause()) return
-        renderer.compile(mesh, camera, scene)
-      }
-      if (!await pause()) return
-      await renderer.compileAsync(scene, camera)
+      // In the background where the browser can; one mesh at a time where every link holds the page. Never waited for
+      // forever: lost, refused or slow, the view shows itself and the first frame builds the rest.
+      if (!await buildShaders(renderer, new Set(meshes.values()), scene, camera, software, pause)) return
     } catch {
       // The first frame builds whatever is left.
     }
@@ -1646,7 +1648,15 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     refit()
     frame()
     ready = false
-    void prepare(next, ++adopted)
+    const turn = ++adopted
+    prepare(next, turn).catch(e => {
+      console.warn('[m1] the model could not be prepared; the first frame builds the rest', e)
+      // Never left blank: the model is drawn as it is.
+      if (!disposed && turn === adopted) {
+        ready = true
+        invalidate()
+      }
+    })
   }
 
   /** The accurate model if the GLB loads, the simple one if it can't (or if the page asks for it). */
@@ -1731,7 +1741,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     drag = null
     dragging = false
     canvas.removeEventListener('pointermove', onMove)
-    void swapToSimple()
+    trySimple()
   }
   function onReset () {
     if (viewMode === 'top') return

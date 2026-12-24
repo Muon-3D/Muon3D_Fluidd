@@ -214,3 +214,53 @@ export function yieldToPage (): Promise<void> {
 export async function untilClear (busy: () => boolean): Promise<void> {
   while (busy()) await new Promise(resolve => setTimeout(resolve, HOLD_MS))
 }
+
+/** The longest a model's shaders are waited for (ms); after it the view shows itself, and its first frame builds the rest. */
+export const SHADER_WAIT_MS = 4000
+
+/** What building shaders needs of three.js's renderer. */
+export interface ShaderBuilder<O, C, S> {
+  extensions: { has (name: string): boolean };
+  compile (object: O, camera: C, scene: S): unknown;
+  compileAsync (scene: S, camera: C): Promise<unknown>;
+}
+
+/**
+ * Builds a model's shaders without holding the page. Where the browser links them in the background
+ * (KHR_parallel_shader_compile, on a graphics chip) that is all that runs. Drawn in software, or without that
+ * extension, every link stops the page until it is done: then one mesh at a time, with the page's turn between them
+ * (`pause`; false once the model is no longer wanted). Never waits longer than `waitMs` for the whole, and a failure
+ * only ends the wait: the first frame builds whatever is left. False when the model was given up on the way.
+ */
+export async function buildShaders<O, C, S> (
+  renderer: ShaderBuilder<O, C, S>, meshes: Iterable<O>, scene: S, camera: C, inSoftware: boolean,
+  pause: () => Promise<boolean>, waitMs = SHADER_WAIT_MS
+): Promise<boolean> {
+  let inBackground = false
+  try {
+    inBackground = !inSoftware && renderer.extensions.has('KHR_parallel_shader_compile')
+  } catch {}
+  if (!inBackground) {
+    for (const mesh of meshes) {
+      if (!await pause()) return false
+      try {
+        renderer.compile(mesh, camera, scene)
+      } catch (error) {
+        console.warn('[m1] a shader could not be built ahead; the first frame builds it', error)
+      }
+    }
+  }
+  if (!await pause()) return false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      Promise.resolve().then(() => renderer.compileAsync(scene, camera)),
+      new Promise(resolve => { timer = setTimeout(resolve, waitMs) })
+    ])
+  } catch (error) {
+    console.warn('[m1] the shaders could not be built ahead; the first frame builds them', error)
+  } finally {
+    clearTimeout(timer)
+  }
+  return true
+}
