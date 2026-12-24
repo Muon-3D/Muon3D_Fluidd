@@ -75,7 +75,8 @@ export async function openUntilShown (o: OpenWhole): Promise<void> {
       try {
         return await o.open()
       } catch (error) {
-        const answer = isSettled(error) || requestRefused(error) || !!pairableRefusal(error) || (error as Error)?.message === 'Cancelled'
+        // Superseded: another printer was opened, or something started on the one that is open. Then this one is not wanted.
+        const answer = isSettled(error) || (error as Error)?.name === 'SwitchSuperseded' || requestRefused(error) || !!pairableRefusal(error) || (error as Error)?.message === 'Cancelled'
         if (answer || round >= ROUNDS || o.over() || Date.now() - started > START_OVER_WITHIN_MS) throw error
         bluetoothStep(`opening, round ${round}`, `FAILED ${errorWords(error)}; again from the radio`)
         bluetoothProgress.before += 1

@@ -69,7 +69,8 @@ describe('KAN-13413: an opening goes on until the state is shown', () => {
   it.each([
     ['the printer refused this browser', Object.assign(new Error('no'), { kind: 'refused' })],
     ['it is taken, or no radio link ever held', settled(new Error('Another device may be connected to it.'))],
-    ['the person turned away', new Error('Cancelled')]
+    ['the person turned away', new Error('Cancelled')],
+    ['something started on the printer that is open', Object.assign(new Error(''), { name: 'SwitchSuperseded' })]
   ])('not where that is the answer: %s', async (_what, error) => {
     const { log, done } = run([error])
     await done
