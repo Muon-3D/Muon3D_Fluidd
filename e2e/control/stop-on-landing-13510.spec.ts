@@ -7,7 +7,7 @@ import type { Locator, Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { PRESETS, usePrinter } from './printer'
 import { headerStop } from './stop-press'
-import { CONSOLE } from '../fakes/console'
+import { NEARBY, threeNearby } from './three-nearby'
 
 test.use({ serviceWorkers: 'block', hasTouch: true })
 
@@ -203,10 +203,8 @@ test('the account menu opened with a second finger, and its entry, one press', a
 })
 
 test.describe('a card\'s menu that lies over another printer\'s card', () => {
-  test.use({ signedIn: true })
-
-  const printer = (id: string, name: string) => ({ id, name, online: true, model: 'M1', state: 'idle', role: 'owner' })
-  const IDS: Record<string, string> = { 'Alder M1': 'aaaa1111', 'Birch M1': 'bbbb2222', 'Cedar M1': 'cccc3333' }
+  /** The address of each printer, by its name: where a stop went is read from the printers themselves. */
+  const AT = Object.fromEntries(NEARBY.map(p => [p.name, p.at]))
 
   /** Every width and card, until a card's menu has its stop over another printer's card: that card's name, the one under it, and the spot. */
   async function overAnother (page: Page) {
@@ -224,12 +222,12 @@ test.describe('a card\'s menu that lies over another printer\'s card', () => {
         const found = await dots.nth(i).evaluate((own, { x, y }) => {
           const name = (el: Element | null | undefined) => el?.querySelector('.hcard__more')?.getAttribute('aria-label')?.replace(/^More actions for /, '') ?? null
           const mine = own.closest('.hcard')
-          const under = document.elementsFromPoint(x, y).find(el => !el.closest('.menuable__content__active'))?.closest('.hcard')
+          const under = document.elementsFromPoint(x, y).find(el => !el.closest('.menuable__content__active, .home-card-menu'))?.closest('.hcard')
           return { mine: name(mine), under: under && under !== mine ? name(under) : null }
         }, spot)
         seen.push(`${width}x${height} ${found.mine}: ${found.under ?? '-'}`)
-        // A card of the account's own printers, not the page's own printer (its card may be in the grid too).
-        if (found.mine && IDS[found.mine] && found.under) return { ...found, spot, seen }
+        // One of the three nearby, not the page's own printer (its card may be in the grid too).
+        if (found.mine && AT[found.mine] && found.under) return { ...found, spot, seen }
         await page.keyboard.press('Escape')
         // Gone before the next card's button is pressed.
         await expect(page.locator('.home-card-menu')).toHaveCount(0)
@@ -238,40 +236,20 @@ test.describe('a card\'s menu that lies over another printer\'s card', () => {
     return { mine: null, under: null, spot: null, seen }
   }
 
-  /** The account printers, the grant routes, and a record of which printer each stop was asked for. */
-  async function accountCards (page: Page, account: { printers: unknown[] }) {
-    account.printers = Object.entries(IDS).map(([name, id]) => printer(id, name))
-    // Muon3D's own way to an account printer: the grant it asks for names the printer the stop is for.
-    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
-    await page.route(`${CONSOLE}/v1/config`, route => route.fulfill({ headers: cors, json: { relay_url: 'https://relay.e2e.test', orchestrator_id: 'e2e', authority_key: 'e2e' } }))
-    // Refused, not "try later": the cards' own asks in the background end, and are not asked again (a 503 is).
-    await page.route(`${CONSOLE}/v1/printers/*/access`, route => route.fulfill({ status: 403, headers: cors, json: {} }))
-    const stops = await printerAt(page, '/?view=cards')
-    const asked: string[] = []
-    page.on('request', request => {
-      const id = new URL(request.url()).pathname.match(/\/v1\/printers\/([^/]+)\/access$/)?.[1]
-      if (id) asked.push(id)
-    })
-    for (const name of Object.keys(IDS)) await expect(page.getByRole('button', { name: `More actions for ${name}` })).toBeAttached()
-    await listed(page, page.getByRole('button', { name: 'More actions for Birch M1' }))
-    // Quiet: a whole second with no ask for a grant, so that what is asked after the press is the press's own.
-    await expect.poll(async () => {
-      const before = asked.length
-      await page.waitForTimeout(1000)
-      return asked.length === before
-    }, { message: 'the background asks for grants have ended', timeout: 20_000 }).toBe(true)
-    return { stops, asked }
+  /** The three nearby printers' cards, and every stop: the page's own printer's, and the addresses the others went to. */
+  async function nearbyCards (page: Page) {
+    const { printer, sent } = await threeNearby(page, 'cards')
+    return { stops: () => printer.called('printer.emergency_stop').length, asked: sent }
   }
 
   /** One finger on the open menu's stop at `spot`: one press, made by Control, for `mine` only, and never for `under`. */
-  async function oneFinger (page: Page, { stops, asked }: Awaited<ReturnType<typeof accountCards>>, spot: Finger, mine: string, under: string | null) {
+  async function oneFinger (page: Page, { stops, asked }: Awaited<ReturnType<typeof nearbyCards>>, spot: Finger, mine: string, under: string | null) {
     await page.evaluate(() => {
       const clicks: boolean[] = (window as any).__clicks = []
       document.addEventListener('click', event => { clicks.push(event.isTrusted) }, true)
     })
     const url = page.url()
-    // Only what this press asks for: opening the menus before may have asked already.
-    asked.length = 0
+    expect(asked, 'opening the menus has sent nothing').toEqual([])
     const touch = await fingers(page)
     await touch(spot)
     await expect(entry(page), 'the menu closes as the finger lands').toHaveCount(0)
@@ -283,29 +261,28 @@ test.describe('a card\'s menu that lies over another printer\'s card', () => {
     // Exactly one stop, for the printer whose menu it was; none for the card under it, nor for this page's own printer.
     await expect(page.getByTestId('stop-notice')).toHaveCount(1)
     await expect(page.getByTestId('stop-notice')).toContainText(mine.split(' ')[0])
-    // The stop's own asks for a grant, for that printer only. Refused, its way is tried again within the press, so it
-    // may ask more than once; it never asks for another printer.
-    await expect.poll(() => asked.length, { message: `asked for ${mine}` }).toBeGreaterThan(0)
+    // It reached that printer, and no other: the ways to it may each bring it, so it can arrive more than once.
+    await expect.poll(() => asked.length, { message: `the stop reached ${mine}` }).toBeGreaterThan(0)
     await page.waitForTimeout(600)
-    expect(new Set(asked), `only ${mine}, never ${under ?? 'another printer'}`).toEqual(new Set([IDS[mine]]))
-    expect(stops()).toBeLessThanOrEqual(1)
+    expect([...new Set(asked)], `only ${mine}, never ${under ?? 'another printer'}`).toEqual([AT[mine]])
+    expect(stops(), 'never this page\'s own printer').toBe(0)
     expect(page.url()).toBe(url)
     await expect(page.locator('.v-dialog--active, .menuable__content__active:visible')).toHaveCount(0)
   }
 
   // The menu is gone as the finger lands: the browser's own click after the lift would press what lay under it.
-  test('over another card, where a size has one: one finger on its stop is one press, for that printer only, and nothing under the menu is pressed or opened', async ({ page, account }) => {
+  test('over another card, where a size has one: one finger on its stop is one press, for that printer only, and nothing under the menu is pressed or opened', async ({ page }) => {
     test.setTimeout(150_000)
-    const cards = await accountCards(page, account)
-    // Narrow cards side by side, so that a card's menu, which opens beside its dots, lies over the card next to it.
-    await page.addStyleTag({ content: '.printer-tile-grid, .printer-tile-grid * { --tile-min: 110px !important; }' })
+    const cards = await nearbyCards(page)
+    // A card's menu keeps to its own card: here it is drawn left of it instead, over the card next to it.
+    await page.addStyleTag({ content: '.home-card-menu.home-card-menu--aside { right: calc(100% + 40px) !important; }' })
     const found = await overAnother(page)
     expect(found.spot, `a menu's stop over another card (looked at: ${found.seen.join('; ')})`).not.toBeNull()
     await oneFinger(page, cards, found.spot!, found.mine!, found.under)
   })
 
-  test('one finger on a card\'s stop (the middle one): one press, for that printer only', async ({ page, account }) => {
-    const cards = await accountCards(page, account)
+  test('one finger on a card\'s stop (the middle one): one press, for that printer only', async ({ page }) => {
+    const cards = await nearbyCards(page)
     const birch = page.getByRole('button', { name: 'More actions for Birch M1' })
     await birch.scrollIntoViewIfNeeded()
     await birch.click()
