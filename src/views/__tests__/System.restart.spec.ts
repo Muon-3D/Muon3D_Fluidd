@@ -248,10 +248,11 @@ describe('leaving the page while it waits to shut down', () => {
     expect(said).not.toHaveBeenCalled()
   })
 
-  it('keeps the wait when the page does not go after all', async () => {
+  it('keeps the wait when the navigation ends on this page after all', async () => {
     const ctx = await cooling()
     const question = asking(ctx)
     await question.answer(true)
+    ctx.onNavigated(route('System'))
     ctx.hotendTemp = 24
     await wait(3_000)
     expect(ctx.hostShutdown).toHaveBeenCalledTimes(1)
