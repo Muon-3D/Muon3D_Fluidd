@@ -338,15 +338,21 @@ describe('a silent or locked address the printer was seen at (KAN-13215)', () =>
   })
 
   it.each([
-    ['another printer that is known here', ['oak'], 0],
-    ['an id nobody here knows', [], 1]
-  ])('one that answers that it has no identity to give, where %s named itself last', async (_, known, times) => {
+    ['another printer that is known here', ['oak']],
+    ['an id nobody here knows', []]
+  ])('one that answers that it has no identity to give gets it, though %s named itself last', async (_, known) => {
     cloudState.printers = known.map(id => ({ id })) as never
     noteAnotherThere(HERE, 'oak')
     m.identity.mockResolvedValue({ verdict: 'unknown', cannot: true })
     press()
     await vi.advanceTimersByTimeAsync(10)
-    expect(stops()).toHaveLength(times)
+    expect(stops()).toEqual([`${HERE}${STOP}`])
+  })
+
+  it('the address that served this page is its own proof: it is never asked first', () => {
+    cloudState.printers = [{ id: 'oak' }] as never
+    for (const at of [HERE, location.origin]) noteAnotherThere(at, 'oak')
+    expect([HERE, location.origin].map(at => stopRoutes.anotherLastAt!('hazel', at))).toEqual([true, false])
   })
 
   it('never seen there, is only asked', async () => {

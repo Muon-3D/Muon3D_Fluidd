@@ -44,6 +44,11 @@ export function noteAnotherThere (address: string, id?: string | null) {
 
 const newest = (address: string) => spellings(address).flatMap(spelt => last.get(spelt) ?? []).sort((a, b) => b.turn - a.turn)[0]
 
+/** Who was heard at a connection's address right after it opened, for a page that kept it (after-open.ts). */
+const kept = new WeakMap<object, string>()
+export const noteKept = (connection: object, id: string) => { kept.set(connection, id.toLowerCase()) }
+export const keptFor = (connection: object): string | undefined => kept.get(connection)
+
 /** The id of the last printer that named itself at an address, whichever it was. */
 export const namedLast = (address: string): string | null => newest(address)?.named ?? null
 

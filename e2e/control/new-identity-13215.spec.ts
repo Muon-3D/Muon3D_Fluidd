@@ -17,6 +17,7 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 /** The identity the mock printer gives. */
 const NEW_ID = 'mockendpointboxwood367a'
 const OLD_ID = 'e5'.repeat(32)
+const HAZEL_ID = 'a7'.repeat(32)
 
 /** Boxwood saved under its old identity, at the address where the mock answers with the new one. */
 async function saved (page: Page, others: Array<Record<string, unknown>> = [], identity = () => NEW_ID) {
@@ -69,7 +70,8 @@ test('another printer known here has the address: the connection ends, the page 
   // The address is only asked, and there is no other way: said at once.
   await pressStop(page)
   const notice = page.getByTestId('stop-notice')
-  await expect(notice).toContainText("A different printer is at Boxwood's address. Stop Boxwood on its own screen, or unplug it.", { timeout: 1500 })
+  await expect(notice).toContainText('NOT stopped: nothing was sent to Boxwood', { timeout: 1500 })
+  await expect(notice).toContainText("Wellie was the last to answer at Boxwood's address, and has its own stop under All printers. Stop Boxwood on its own screen, or unplug it.")
   await page.waitForTimeout(3000)
   expect(stops()).toBe(0)
   // Boxwood is back there: the open question is answered, and the stop goes.
@@ -96,23 +98,51 @@ test('installed afresh while its page is open: the page connects again by itself
   await expect(page.getByTestId('stop-notice')).toContainText('has a new identity')
 })
 
-test('installed afresh, from its card on the printers page: the stop goes out, and the words are the same', async ({ page }) => {
-  const AT = 'http://192.168.1.77'
+test('installed afresh, and linked while its page is open: the stop still goes at once to the printer the page shows', async ({ page }) => {
+  const { stops } = await saved(page)
+  await page.waitForTimeout(3000)
+  await page.evaluate(async id => {
+    const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
+    cloudState.printers = [{ id, name: 'Wellie', model: 'M1', role: 'owner', online: true, state: 'idle', last_seen_at: null }]
+  }, NEW_ID)
+  await page.waitForTimeout(1000)
+  expect(await connected(page)).toBe(true)
+  await pressStop(page)
+  // Over the open connection and at the address.
+  await expect.poll(stops, { timeout: 1500 }).toBe(2)
+  const notice = page.getByTestId('stop-notice')
+  await expect(notice).toContainText("NOT confirmed: the printer at Boxwood's address has a new identity")
+  await expect(notice).toContainText('It calls itself Wellie and took the stop.')
+  await page.waitForTimeout(3000)
+  await expect(notice).not.toContainText(/stopped\./i)
+  expect(await connected(page)).toBe(true)
+})
+
+/** Hazel, saved at an old plain address where a printer with another id answers. Returns the stops that reached that one. */
+async function hazelMoved (page: Page, name: string) {
   const sent: string[] = []
-  await page.route(`${AT}/**`, route => {
+  await page.route('http://192.168.1.77/**', route => {
     const { pathname } = new URL(route.request().url())
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
-    if (pathname === '/server/muon/identity') return route.fulfill({ json: { endpoint_id: 'f7'.repeat(32), name: 'Hazel', display: 'Hazel' }, headers: CORS })
+    if (pathname === '/server/muon/identity') return route.fulfill({ json: { endpoint_id: 'f7'.repeat(32), name, display: name }, headers: CORS })
     if (pathname !== '/printer/emergency_stop') return route.abort()
     sent.push(pathname)
     return route.fulfill({ json: { result: 'ok' }, headers: CORS })
   })
-  await saved(page, [{ name: 'Hazel', apiUrl: AT, socketUrl: 'ws://192.168.1.77/websocket', active: false, endpointId: 'a7'.repeat(32) }])
+  await saved(page, [{ name: 'Hazel', apiUrl: 'http://192.168.1.77', socketUrl: 'ws://192.168.1.77/websocket', active: false, endpointId: HAZEL_ID }])
   await page.goto('/')
   await ready(page)
   await cardsStill(page)
+  return sent
+}
+const stopHazel = async (page: Page) => {
   await page.getByRole('button', { name: /^(More actions for|Options for) Hazel$/ }).first().click()
   await page.getByRole('menuitem', { name: /^Emergency stop/ }).click()
+}
+
+test('installed afresh, from its card on the printers page: the stop goes out, and the words are the same', async ({ page }) => {
+  const sent = await hazelMoved(page, 'Hazel')
+  await stopHazel(page)
   await expect.poll(() => sent.length, { timeout: 1900 }).toBe(1)
   const notice = page.getByTestId('stop-notice')
   await expect(notice).toContainText("NOT confirmed: the printer at Hazel's address has a new identity")
@@ -120,4 +150,17 @@ test('installed afresh, from its card on the printers page: the stop goes out, a
   await page.waitForTimeout(5000)
   await expect(notice).not.toContainText(/stopped\./i)
   expect(sent).toHaveLength(1)
+})
+
+test('Hazel is online in the account and a stranger has her old address: her card\'s stop never goes to the stranger', async ({ page }) => {
+  const sent = await hazelMoved(page, 'Smew')
+  await page.evaluate(async id => {
+    const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
+    cloudState.printers = [{ id, name: 'Hazel', model: 'M1', role: 'owner', online: true, state: 'idle', last_seen_at: null }]
+  }, HAZEL_ID)
+  await cardsStill(page)
+  await stopHazel(page)
+  await page.waitForTimeout(7000)
+  expect(sent).toEqual([])
+  await expect(page.getByTestId('stop-notice')).not.toContainText('Smew')
 })

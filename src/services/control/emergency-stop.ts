@@ -16,7 +16,7 @@
  * There is no role, route or setting check here, and there must not be: the printer decides (KAN-12440).
  */
 import Vue from 'vue'
-import { forgetAddresses, knownThere, noteAnotherThere, noteSeen, seenThere } from './connection-proof'
+import { forgetAddresses, keptFor, knownThere, noteAnotherThere, noteSeen, seenThere } from './connection-proof'
 import { notePrintInterrupted } from '@/services/print-start/interrupt'
 import { SocketActions } from '@/api/socketActions'
 import { requestRefused } from '@/services/managed-transport/refusal'
@@ -121,8 +121,10 @@ export interface StopRoutes {
    * installed afresh. Left out: every other id counts as another printer.
    */
   knows?: (id: string) => boolean;
-  /** Whether the last printer that named itself at `apiUrl` is another one than `id`, and known here. */
-  anotherLastAt?: (id: string, apiUrl: string) => boolean;
+  /** Whether the last printer that named itself at `apiUrl` is another one than `id` and `onPage`, and known here. */
+  anotherLastAt?: (id: string, apiUrl: string, onPage?: string) => boolean;
+  /** What that printer is called here, '' for nothing. */
+  nameLastAt?: (apiUrl: string) => string;
   /** Asks who is at `apiUrl`. Bounded, and never rejects. `other` only when that printer itself says it is not `id`. */
   whoIsAt: (apiUrl: string, id: string) => Promise<{ who: 'this' | 'unknown' } | { who: 'other', name: string | null, id?: string }>;
 }
@@ -163,7 +165,9 @@ export const stopState = Vue.observable({
   /** The address that took the stop, when it is not known to be this printer's, or answered as another one. */
   sentTo: '',
   /** The open socket had named another printer, so it got no stop and was closed. */
-  socketOther: false
+  socketOther: false,
+  /** The name of the other printer that is known here and was the last to answer at the address: '' for none. */
+  there: ''
 })
 
 type Said = { id: string, name: string }
@@ -363,16 +367,38 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     }
     return Promise.resolve('failed')
   }
-  // Row 21b (KAN-13648): where another printer that is known here named itself last at this one's address, the address is
-  // asked first, for a first press and for Try again. In doubt it is not, and the stop goes there at once.
   const { id, apiUrl } = pressed
+  /** The connection that was open as the stop was pressed. */
+  const openAtPress = Vue.$socket?.connection?.readyState === PRINTER_SOCKET_OPEN ? Vue.$socket.connection : null
+  /**
+   * What the page shows live is what its stop stops (KAN-13648): the id that the page's own open connection has named,
+   * whether it is known here or not, where that is not `id`. The stop then goes to it at once, over that connection and
+   * at that address, and is said of a printer with a new identity.
+   */
+  const namedOnPage = (): string | undefined => {
+    try {
+      if (!id || !openAtPress || openAtPress !== Vue.$socket?.connection || isTransportApiUrl(apiUrl)) return undefined
+      const here = pressed.store && connectedPrinter(pressed.store)
+      if (!here || here.apiUrl !== apiUrl || !(samePrinter(here, pressed) || pressed.openAddress)) return undefined
+      const there = socketSaid.get(openAtPress)?.id ?? keptFor(openAtPress)
+      return there === id.toLowerCase() ? undefined : there
+    } catch {
+      return undefined
+    }
+  }
+  // Row 21b (KAN-13648), for every other case: where another printer that is known here named itself last at this one's
+  // address, the address is asked first, for a first press and for Try again. In doubt it is not, and the stop goes there
+  // at once.
   const anotherLast = () => {
-    try { return !!id && !!apiUrl && !isTransportApiUrl(apiUrl) && !!routes?.anotherLastAt?.(id, apiUrl) } catch { return false }
+    try { return !!id && !!apiUrl && !isTransportApiUrl(apiUrl) && !!routes?.anotherLastAt?.(id, apiUrl, namedOnPage()) } catch { return false }
   }
   const asksFirst = anotherLast()
+  const shownAtPress = namedOnPage()
+  /** A connection that names itself only after the press still counts, where nothing has gone out to its printer yet. */
+  const isOnPage = (other: string) => other === (asksFirst ? namedOnPage() : shownAtPress)
   // Its own name then: the header's may be what the printer at the address calls itself.
   const again = asksFirst ? { ...pressed, name: pressed.savedName ?? pressed.name } : pressed
-  const target = asksFirst ? { ...again, moved: true } : pressed
+  const target = asksFirst ? { ...again, moved: true } : shownAtPress ? { ...pressed, moved: false } : pressed
   return new Promise(resolve => {
     const abort = new AbortController()
     let over = false
@@ -464,7 +490,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       const meant = (target.id || target.lateId?.())?.toLowerCase()
       // An id nobody here knows may be the printer meant, installed afresh: the stop goes over its socket too, which is at
       // the address it goes to anyway. What it answers never proves the printer meant (`namedBySocket`).
-      return meant ? said.id !== meant && knownOther(said.id) : anotherSaved(said.id, apiUrl)
+      return meant ? said.id !== meant && !isOnPage(said.id) && knownOther(said.id) : anotherSaved(said.id, apiUrl)
     }
     const knownOther = (id: string) => {
       try { return routes?.knows?.(id) ?? true } catch { return true }
@@ -510,7 +536,11 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         // What it named is not held as what this address first said.
         if (firstSaid.get(apiUrl)?.id === socketSaid.get(connection)?.id) firstSaid.delete(apiUrl)
         if (connection === Vue.$socket?.connection) Vue.$socket.close?.()
-        if (shown === press) stopState.socketOther = true
+        if (shown === press) {
+          stopState.socketOther = true
+          const name = stopName(socketSaid.get(connection)?.name)
+          if (!stopState.there && name !== NO_NAME) stopState.there = name
+        }
       } catch (error) {
         console.error('Emergency stop: the other printer\'s connection could not be left', error)
       }
@@ -589,8 +619,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
 
     type Who = Awaited<ReturnType<StopRoutes['whoIsAt']>>
 
-    /** Whether `id` is one nobody here knows, at the address of a printer whose id is known. */
-    const isAfresh = (id?: string) => !!target.id && !!id && !knownOther(id)
+    /** Whether `id`, at the address of a printer whose id is known, is one nobody here knows, or the one the page shows. */
+    const isAfresh = (id?: string) => !!target.id && !!id && (isOnPage(id) || !knownOther(id))
 
     /** After `show`: the notice's words for a printer that has a new identity. */
     const sayStranger = () => {
@@ -976,14 +1006,12 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     // Nothing here may stop the sends below.
     try {
       stopState.socketOther = false
+      stopState.there = asksFirst ? routes?.nameLastAt?.(apiUrl) ?? '' : ''
       stopState.offline = !connectedNow() || Vue.$socket?.connection?.readyState !== PRINTER_SOCKET_OPEN
     } catch (error) {
       console.error('Emergency stop: the notice could not be updated', error)
     }
     show('sending', again, null, null, true)
-
-    /** The connection that was open as the stop was pressed. */
-    const openAtPress = Vue.$socket?.connection?.readyState === PRINTER_SOCKET_OPEN ? Vue.$socket.connection : null
 
     // The socket came back while the press was waiting: it goes there too, once a connection.
     const look = setInterval(() => {
@@ -1034,6 +1062,7 @@ export function stopNotSent (printer = '') {
   stopState.trying = false
   // What was found out about another press's printer is not said of this one.
   stopState.socketOther = false
+  stopState.there = ''
   stopState.newIdentity = false
   stopState.why = 'unsent'
   stopState.phase = 'failed'

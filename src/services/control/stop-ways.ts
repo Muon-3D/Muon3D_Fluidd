@@ -25,7 +25,7 @@ import { compareIdentity, verifyLocalIdentity } from '@/services/muon-cloud/iden
 import { postOnce } from '@/services/muon-cloud/iroh'
 import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { knownAddresses } from '@/services/muon-cloud/known-addresses'
-import { lnaSupported, plainUrl } from '@/services/muon-cloud/ways-in'
+import { lnaSupported, plainUrl, provesItself } from '@/services/muon-cloud/ways-in'
 import { secureNameOf } from '@/services/secure-origin/hosted'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
@@ -240,8 +240,9 @@ function overBackgroundBluetooth (id: string): Send {
  * On purpose, with a known id: no stop goes to such an address before it has said who is there, and none once another way
  * has confirmed exactly this printer, because an address that has not said may be another printer's. "The first stop
  * always goes out" is about the open connection and an entry without an id, not about this way.
- * One exception, at the `own` address of a printer saved there: an id nobody here knows may be this printer, installed
- * afresh. It gets the stop, as on the printer's own page, and is never called stopped (emergency-stop.ts).
+ * One exception, at the `own` address of a printer saved there that nothing shows alive: an id nobody here knows may be
+ * this printer, installed afresh. It gets the stop, as on the printer's own page, and is never called stopped
+ * (emergency-stop.ts).
  */
 function atOtherAddress (id: string, apiUrl: string, own = false): Send {
   return async (signal, report) => {
@@ -249,15 +250,14 @@ function atOtherAddress (id: string, apiUrl: string, own = false): Send {
     const signIn = signInFor(apiUrl)
     const who = await verifyLocalIdentity(apiUrl, [id], WHO_MS, signIn)
     // At the printer's own address, one that answers that it can't say who it is gets the stop all the same: it is then
-    // reported as not confirmed. Silence, or another printer's answer, does not; nor does it where another printer that is
-    // known here named itself last.
-    const cannot = own && who.verdict === 'unknown' && !!who.cannot && !anotherLastAt(id, apiUrl)
+    // reported as not confirmed. Silence, or another printer's answer, does not.
+    const cannot = own && who.verdict === 'unknown' && !!who.cannot
     if (who.verdict === 'match') noteSeen(id, apiUrl)
     if (who.verdict === 'mismatch') noteAnotherThere(apiUrl, who.foundId)
-    const afresh = own && who.verdict === 'mismatch' && !knownPrinter(who.foundId) && savedAt(id, apiUrl)
+    const afresh = own && who.verdict === 'mismatch' && !knownPrinter(who.foundId) && savedAt(id, apiUrl) && !await shownAlive(id)
     // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
     // time (WHO_MS), and never counted as stopped.
-    const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && (seenThere(id, apiUrl) || (own && afreshLastAt(id, apiUrl)))
+    const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && (seenThere(id, apiUrl) || (own && afreshLastAt(id, apiUrl) && !await shownAlive(id)))
     // Refused at its door by an address that has not proved itself: nothing is sent, and it is not the printer's refusal.
     if (own && who.verdict === 'refused' && !blind && !signal.aborted) report?.shut?.()
     if ((who.verdict !== 'match' && !cannot && !blind && !afresh) || signal.aborted || report?.needless?.()) return 'lost'
@@ -349,6 +349,24 @@ function savedAt (id: string, apiUrl: string): boolean {
   }
 }
 
+/**
+ * Whether anything shows the printer `id` alive under that id: then another id at its address is not this one installed
+ * afresh, whose old id answers nowhere. In doubt it is alive, and nothing is sent to the other one.
+ */
+async function shownAlive (id: string): Promise<boolean> {
+  const same = (other: unknown) => typeof other === 'string' && other.toLowerCase() === id.toLowerCase()
+  try {
+    return cloudState.printers.some(p => same(p?.id) && p.online) ||
+      Object.entries(cloudState.status ?? {}).some(([key, status]) => same(key) && !!status?.reachable) ||
+      discoveryState.cloud.some(p => same(p?.printerId)) || (discoveryState.found ?? []).some(p => same(p?.endpointId)) ||
+      !!heldLanSession(id) || backgroundBluetoothFor(id) ||
+      // Held already, not one that is still being made.
+      !!await Promise.race([heldConnection(id), Promise.resolve(null)])
+  } catch {
+    return true
+  }
+}
+
 /** The id last named where the printer `id` is saved is one nobody here knows: that may be it, installed afresh. */
 function afreshLastAt (id: string, apiUrl: string): boolean {
   const there = namedLast(apiUrl)
@@ -357,18 +375,27 @@ function afreshLastAt (id: string, apiUrl: string): boolean {
 
 /**
  * Whether the last printer that named itself at `apiUrl` is another one than `id`, and known here (KAN-13648): then the
- * stop asks that address first. Not where that printer is saved at another port of the same machine: the note is by
- * machine, and says nothing of this port.
+ * stop asks that address first. Not where it is the printer the page shows (`onPage`), nor at an address that is its own
+ * proof, such as the one that served this page. Not where that printer is saved at another port of the same machine: the
+ * note is by machine, and says nothing of this port.
  */
-export function anotherLastAt (id: string, apiUrl: string): boolean {
+export function anotherLastAt (id: string, apiUrl: string, onPage?: string): boolean {
   const there = namedLast(apiUrl)
-  if (!there || there === id.toLowerCase() || !knownPrinter(there)) return false
+  if (!there || there === id.toLowerCase() || there === onPage || !knownPrinter(there) || provesItself(apiUrl)) return false
   try {
     const { hostname, port } = new URL(apiUrl)
     return !savedPlaces().some(p => p.id === there && p.at.hostname === hostname && p.at.port !== port)
   } catch {
     return true
   }
+}
+
+/** The name of the printer that named itself last at `apiUrl`, as it is known here: '' for none. */
+function nameLastAt (apiUrl: string): string {
+  const there = namedLast(apiUrl)
+  const saved = (store.state.config.instances as InstanceConfig[]).find(i => savedText(i?.endpointId)?.toLowerCase() === there)
+  const name = stopName((saved && nameOf(saved)) || cloudState.printers.find(p => p.id.toLowerCase() === there)?.name)
+  return name === NO_NAME ? '' : name
 }
 
 /** A saved value as text. A damaged entry is read before the first send, so nothing here may throw. */
@@ -512,6 +539,7 @@ export const stopRoutes: StopRoutes = {
   connected: () => ({ ...connected(), slug: router.currentRoute?.params?.printer }),
   knows: knownPrinter,
   anotherLastAt,
+  nameLastAt,
   pagePrinter,
 
   async whoIsAt (apiUrl, id) {

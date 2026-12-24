@@ -4,7 +4,7 @@
  * socket's own word does (emergency-stop.ts).
  */
 import Vue from 'vue'
-import { noteAnotherThere, noteSeen } from './connection-proof'
+import { noteAnotherThere, noteKept, noteSeen } from './connection-proof'
 import { signInFor } from './sign-in'
 import { knownPrinter } from './stop-ways'
 import { noteDifferentPrinter } from '@/services/muon-cloud/activate'
@@ -55,6 +55,8 @@ export async function askAfterOpen (socketUrl: string, connection: object, open:
       if (found.verdict === 'mismatch') {
         if (knows(found.foundId)) return 'different'
         noteAnotherThere(open.apiUrl, found.foundId)
+        // The page goes on showing it, so its stop is for it, also once that id is known here (KAN-13648).
+        noteKept(connection, found.foundId)
         break
       }
       if (found.verdict === 'unknown' && found.cannot) break

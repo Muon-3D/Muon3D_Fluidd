@@ -4,9 +4,10 @@ import store from '@/store'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { cloudState } from '@/services/muon-cloud/state'
+import { discoveryState } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { CANCEL_AFTER_MS, FAIL_AFTER_MS, askWhoTheSocketIs, dismissStop, emergencyStop, markStopped, openPrinter, sendStop, stopMarks, stopState, tryStopAgain, useStopRoutes } from '../emergency-stop'
-import { forgetAddresses, noteAnotherThere, noteSeen } from '../connection-proof'
+import { forgetAddresses, noteAnotherThere, noteKept, noteSeen } from '../connection-proof'
 import { stopRoutes } from '../stop-ways'
 import { pressCardStop } from '../card-stop'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
@@ -97,7 +98,7 @@ vi.mock('@/api/httpClientActions', () => ({
   }
 }))
 vi.mock('@/services/muon-cloud/state', () => ({
-  cloudState: { activePrinterId: null, printers: [], config: { relay_url: 'https://relay.test' } },
+  cloudState: { activePrinterId: null, printers: [], status: {}, config: { relay_url: 'https://relay.test' } },
   heldConnection: (id: string) => {
     if (!w.held.has(id)) return null
     const open = { fetch: async (_p: string, i: RequestInit) => { await reach('held', id, i.signal!); return ok() } }
@@ -106,7 +107,7 @@ vi.mock('@/services/muon-cloud/state', () => ({
   accessForStop: async () => ({ relay_url: 'https://relay.test' })
 }))
 vi.mock('@/services/muon-cloud/discovery', () => ({
-  discoveryState: { cloud: [] },
+  discoveryState: { cloud: [], found: [] },
   refreshCloudNearby: async () => { await w.listing },
   lanFetch: async (url: string, i: RequestInit) => { await reach('http', w.at[originOf(url)], i.signal!); return ok() },
   localNetworkPermission: async () => 'granted'
@@ -182,6 +183,8 @@ beforeEach(() => {
   w.dial = {}
   cloudState.activePrinterId = null
   cloudState.printers = []
+  cloudState.status = {}
+  Object.assign(discoveryState, { cloud: [], found: [] })
   localSession.instance = null
   printerTransportBinding.remote = false
   useStopRoutes(stopRoutes)
@@ -310,13 +313,15 @@ describe('an open socket that has itself named another printer', () => {
   }
   const overSocket = () => vi.mocked(SocketActions.printerEmergencyStop)
 
-  it('with a known id, another printer known here: nothing over it, it is closed, the key goes and the address is only asked', async () => {
+  it('with a known id it is what the page shows, known here or not: it goes there at once, and is said of a new identity', async () => {
     account('hazel', 'oak')
+    w.frozen = new Set(['muon3d'])
     await said('hazel', 'oak')
-    expect(overSocket()).not.toHaveBeenCalled()
-    expect(socket.close).toHaveBeenCalled()
-    expect(w.stops).toEqual(['hazel'])
-    expect(stopState.socketOther).toBe(true)
+    expect(overSocket()).toHaveBeenCalledOnce()
+    expect(socket.close).not.toHaveBeenCalled()
+    // Over the socket, at the address, and Hazel's own key.
+    expect([...w.stops].sort()).toEqual(['hazel', 'oak', 'oak'])
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: true, newName: 'oak', printerName: 'hazel', socketOther: false })
   })
 
   it('with no id, a different saved printer: the same', async () => {
@@ -627,10 +632,10 @@ describe('the first stop goes over the socket and to the address, always', () =>
 
 describe('a connection a press has left', () => {
   const overSocket = () => vi.mocked(SocketActions.printerEmergencyStop)
-  /** The socket had named Oak; nothing else answers at Hazel's address. */
+  /** With no id, the socket had named Oak, which is saved elsewhere; nothing else answers at the address. */
   const pressedOnOak = async () => {
-    account('oak')
-    onLocal('hazel', HAZEL, 'oak')
+    onLocal(null, HAZEL, 'oak')
+    w.config.instances.push(saved('oak', OAK))
     delete w.at[HAZEL]
     askWhoTheSocketIs(HAZEL)
     await run(0)
@@ -648,11 +653,27 @@ describe('a connection a press has left', () => {
     w.socketOf = 'hazel'
     socket.connection = { readyState: 1 }
     await run(200)
-    // Oak was the last to name itself there: the new one is asked too, as after every connect, and goes by its word.
+    expect(overSocket()).toHaveBeenCalledOnce()
+  })
+
+  it.each([['hazel', 1], ['oak', 0]])('with an id, one made while the address is being asked goes by its own word: %s', async (named, times) => {
+    account('hazel', 'oak')
+    onLocal('hazel', HAZEL, 'oak')
+    delete w.at[HAZEL]
+    noteAnotherThere(HAZEL, 'oak')
+    w.frozen = new Set(['muon3d'])
+    socket.connection = null
+    press()
+    await run(300)
+    w.socketOf = named
+    socket.connection = { readyState: 1 }
+    await run(200)
+    // It has not said who it is yet.
     expect(overSocket()).not.toHaveBeenCalled()
     askWhoTheSocketIs(HAZEL)
     await run(200)
-    expect(overSocket()).toHaveBeenCalledOnce()
+    expect(overSocket()).toHaveBeenCalledTimes(times)
+    expect(socket.close).toHaveBeenCalledTimes(times ? 0 : 1)
   })
 
   it('is judged afresh by a new press', async () => {
@@ -955,14 +976,58 @@ describe('a printer with an id nobody here knows is at the open address: perhaps
     expect(stopState).toMatchObject({ phase: 'stopped', newIdentity: false, printerName: 'hazel' })
   })
 
-  it('one that is saved here, or in the account, is another printer: nothing is said of a new identity', async () => {
+  it.each([
+    ['linked while its page is open', () => {}],
+    ['in the account\'s list, which came after the page had asked, with a socket that cannot say who it is', () => {
+      socket.connection = { readyState: 1 }
+      w.mute = true
+      noteAnotherThere(HAZEL, 'new-one')
+      noteKept(socket.connection, 'new-one')
+    }]
+  ])('%s: the page still shows it, so the stop and Try again go to it at once', async (_, before) => {
+    await run(0)
+    before()
     account('hazel', 'new-one')
+    w.frozen = new Set(['held', 'muon3d'])
+    for (const again of [false, true]) {
+      w.stops.length = 0
+      if (again) tryStopAgain()
+      else press()
+      await run(0)
+      // The socket and the address, in the same step as the press.
+      expect(w.stops.filter(p => p === 'new-one')).toHaveLength(2)
+      await run(CANCEL_AFTER_MS + 100)
+      expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: true, newName: 'new-one', printerName: 'hazel' })
+    }
+    expect(socket.close).not.toHaveBeenCalled()
+  })
+
+  it('known already when the page opened, which closed its connection: the address is only asked', async () => {
+    account('hazel', 'new-one')
+    socket.connection = null
+    w.socketOf = null
+    noteAnotherThere(HAZEL, 'new-one')
     w.frozen = new Set(['held', 'muon3d'])
     press()
     await run(FAIL_AFTER_MS)
-    expect(stopState).toMatchObject({ phase: 'failed', newIdentity: false, socketOther: true })
     expect(w.stops).not.toContain('new-one')
-    expect(socket.close).toHaveBeenCalled()
+    expect(stopState).toMatchObject({ phase: 'failed', newIdentity: false })
+  })
+
+  it('a socket that names itself only after the press still gets it, where the address was only asked', async () => {
+    account('hazel', 'new-one')
+    socket.connection = { readyState: 1 }
+    noteAnotherThere(HAZEL, 'new-one')
+    delete w.at[HAZEL]
+    w.frozen = new Set(['held', 'muon3d'])
+    press()
+    await run(50)
+    expect(w.stops).not.toContain('new-one')
+    askWhoTheSocketIs(HAZEL)
+    await run(150)
+    expect(w.stops).toContain('new-one')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: true })
+    expect(socket.close).not.toHaveBeenCalled()
   })
 })
 
@@ -986,6 +1051,34 @@ describe('the card of a printer that was installed afresh: as on its own page', 
     expect(w.stops).toEqual(['new-one'])
     expect(Object.keys(stopMarks.failed)).toContain('hazel')
     expect(stopMarks.stopped.hazel).toBeUndefined()
+  })
+
+  const alive: Array<[string, () => void]> = [
+    ['online in the account', () => { cloudState.printers = [{ id: 'hazel', name: 'hazel', online: true }] as never }],
+    ['answering over Muon3D', () => { cloudState.status = { hazel: { reachable: true } } as never }],
+    ['listed nearby', () => { discoveryState.cloud = [{ printerId: 'HAZEL', localAddrs: [] }] as never }],
+    ['found on this network', () => { discoveryState.found = [{ endpointId: 'hazel', host: '192.168.1.30' }] as never }],
+    ['on a connection Control holds', () => { w.held.add('hazel') }]
+  ]
+  it.each(alive)('a printer that is %s was not installed afresh: a stranger at its old address gets nothing', async (_, shows) => {
+    w.frozen = new Set(['held', 'muon3d'])
+    shows()
+    pressed('smew')
+    await run(CANCEL_AFTER_MS)
+    noteAnotherThere(HAZEL, 'smew')
+    w.locked = 401
+    tryStopAgain()
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops).not.toContain('smew')
+  })
+
+  it('one the account shows offline is not alive', async () => {
+    w.frozen = new Set(['muon3d'])
+    cloudState.printers = [{ id: 'hazel', name: 'hazel', online: false }] as never
+    cloudState.status = { hazel: { reachable: false } } as never
+    pressed('new-one')
+    await run(30)
+    expect(w.stops).toContain('new-one')
   })
 
   it('a known printer there gets nothing', async () => {
@@ -1081,6 +1174,7 @@ describe('another printer now has the open address', () => {
   })
 
   it('Try again goes to Hazel only: the address must prove itself first now', async () => {
+    unheard()
     w.frozen = new Set(['held', 'muon3d'])
     press()
     await run(FAIL_AFTER_MS)
@@ -1093,6 +1187,7 @@ describe('another printer now has the open address', () => {
   })
 
   it('Try again with Oak still there: Hazel\'s own key at once, and nothing to Oak, over the address or a socket that is new', async () => {
+    unheard()
     w.frozen = new Set(['held', 'muon3d'])
     press()
     await run(FAIL_AFTER_MS)
@@ -1108,6 +1203,7 @@ describe('another printer now has the open address', () => {
   })
 
   it('Try again with Hazel back at the address: sent there as soon as it says so, and "Stopped" on its own word', async () => {
+    unheard()
     w.frozen = new Set(['held', 'muon3d'])
     press()
     await run(FAIL_AFTER_MS)
@@ -1126,6 +1222,7 @@ describe('another printer now has the open address', () => {
   })
 
   it('Try again while nobody answers at the address: nothing goes there until Hazel says it is there', async () => {
+    unheard()
     w.frozen = new Set(['held', 'muon3d'])
     press()
     await run(FAIL_AFTER_MS)
@@ -1152,7 +1249,6 @@ describe('another printer now has the open address', () => {
 })
 
 describe('another printer that is known here named itself last at the open address (row 21b)', () => {
-  const OTHER = 'A different printer is at hazel\'s address.'
   beforeEach(() => {
     account('hazel', 'oak')
     onLocal('hazel', HAZEL, 'oak')
@@ -1162,7 +1258,7 @@ describe('another printer that is known here named itself last at the open addre
     w.socketOf = null
     w.name = 'oak'
   })
-  const words = () => agreedWords({ ...stopState })?.title
+  const words = () => agreedWords({ ...stopState })
 
   it('the first press: its own key at once, nothing to Oak, and "Stopped" by its own word', async () => {
     press()
@@ -1206,7 +1302,10 @@ describe('another printer that is known here named itself last at the open addre
     press()
     await run(0)
     expect(stopState).toMatchObject({ phase: 'failed', why: 'taken', trying: true, printerName: 'hazel' })
-    expect(words()).toBe(`${OTHER} Stop hazel on its own screen, or unplug it.`)
+    expect(words()).toEqual({
+      title: 'NOT stopped: nothing was sent to hazel',
+      detail: 'oak was the last to answer at hazel\'s address, and has its own stop under All printers. Stop hazel on its own screen, or unplug it.'
+    })
     await run(8000)
     expect(w.stops).toEqual([])
     expect(stopState).toMatchObject({ why: 'taken', trying: true })
