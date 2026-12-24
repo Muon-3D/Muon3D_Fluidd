@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import Vue, { nextTick } from 'vue'
 import Vuetify from 'vuetify'
 import i18n from '@/plugins/i18n'
@@ -34,7 +34,7 @@ interface Menu {
   /** Opens the menu and gives its Emergency stop. */
   open: () => Promise<HTMLElement>;
   /** The list sorts itself anew: the same place now shows another printer. */
-  resort: () => Promise<unknown>;
+  resort: () => unknown;
   isOpen: () => boolean;
 }
 
@@ -87,8 +87,8 @@ function bar (): Menu {
 }
 
 describe.each([['a card\'s menu', card], ['a list row\'s menu', row], ['the top bar\'s menu', bar]])('Emergency stop in %s', (_, make) => {
-  let send: ReturnType<typeof vi.spyOn>
-  const names = () => send.mock.calls.map(([target]: any[]) => target.name)
+  let send: MockInstance<Parameters<typeof stop.sendStop>, ReturnType<typeof stop.sendStop>>
+  const names = () => send.mock.calls.map(([target]) => target!.name)
 
   beforeEach(() => {
     document.body.innerHTML = '<div data-app="true"></div>'
