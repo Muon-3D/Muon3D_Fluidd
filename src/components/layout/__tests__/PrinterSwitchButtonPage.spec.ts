@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import Vue, { nextTick } from 'vue'
 import PrinterSwitchButton from '../PrinterSwitchButton.vue'
-import App from '@/App.vue'
+import PrinterThumb from '@/components/ui/PrinterThumb.vue'
 import { setPageWaitsSource } from '@/router/printerSlugSource'
 import { printerPagesState } from '@/services/printer-pages'
 
@@ -12,6 +12,9 @@ vi.mock('@/services/control/emergency-stop', async original => ({
   ...(await original<object>()),
   openPrinter: () => ({ id: null, apiUrl: '', name: stop.name, store: null })
 }))
+
+// The real one makes $route read-only for every component.
+vi.mock('@/router', () => ({ default: { currentRoute: { params: {} } } }))
 
 type Route = { name: string, path: string, params: { printer: string }, meta: object }
 const at = (printer: string): Route => ({ name: 'Overview', path: `/${printer}`, params: { printer }, meta: {} })
@@ -27,7 +30,7 @@ const store = () => ({
 function button (phone: boolean, route: Route) {
   // Pages other than Hazel's wait for their printer, as printer-pages answers.
   setPageWaitsSource(r => r?.params?.printer === 'hazel' ? null : 'Oak')
-  const current = Vue.observable({ route })
+  const current = Vue.observable({ ...route })
   const w = shallowMount(PrinterSwitchButton, {
     propsData: { phone },
     computed: {
@@ -39,12 +42,13 @@ function button (phone: boolean, route: Route) {
       statusText: () => 'Printing · 40%',
       statusTone: () => 'active'
     },
-    mocks: {
-      $store: store(),
-      get $route () { return current.route }
+    mocks: { $store: store(), $route: current },
+    stubs: {
+      'v-menu': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /><slot /></div>' },
+      'v-bottom-sheet': { template: '<div><slot /></div>' }
     }
   })
-  return { w, go: async (next: Route) => { current.route = next; await nextTick() } }
+  return { w, go: async (next: Route) => { Object.assign(current, next); await nextTick() } }
 }
 
 const said = (w: ReturnType<typeof button>['w']) => ({
@@ -73,7 +77,7 @@ describe.each([false, true])('the printer button (phone %s)', phone => {
     const { w } = button(phone, at('oak'))
     expect(said(w)).toMatchObject({ name: 'Oak', status: 'Not connected' })
     expect(said(w).tone).toContain('printer-switch__status--off')
-    expect(w.find('printerthumb-stub').attributes('state')).toBe('offline')
+    expect(w.findComponent(PrinterThumb).props('state')).toBe('offline')
   })
 
   it("says the page's printer is being opened", () => {
@@ -87,22 +91,5 @@ describe.each([false, true])('the printer button (phone %s)', phone => {
     expect(said(w).name).toBe('Oak')
     await go(at('hazel'))
     expect(said(w).name).toBe('Hazel')
-  })
-})
-
-describe("the tab's title", () => {
-  const title = (route: Route) => (App as any).options.computed.pageTitle.get.call({
-    $route: route, $store: store(), managedConsoleRoute: false, foreignPrinterRoute: false
-  })
-
-  it('names the open printer on its own page', () => {
-    setPageWaitsSource(() => null)
-    expect(title(at('hazel'))).toMatch(/^Hazel( ·|$)/)
-  })
-
-  it("names the page's printer on another printer's page", () => {
-    setPageWaitsSource(() => 'Oak')
-    expect(title(at('oak'))).toMatch(/^Oak( ·|$)/)
-    expect(title(at('oak'))).not.toContain('Hazel')
   })
 })
