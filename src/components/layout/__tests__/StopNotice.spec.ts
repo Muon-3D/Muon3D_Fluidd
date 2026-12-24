@@ -62,12 +62,13 @@ describe('KAN-12607 what became of the stop', () => {
   const SIGN_IN = 'If you have a sign-in for this printer, sign in and press stop again.'
   it.each([
     ['the page asks for its login and has none', HERE, false, true],
+    ['the address has not proved it is this printer', 'https://hazel.local', false, false],
     ['already signed in', HERE, true, false],
     ['a printer the page is not on', 'http://oak.local', false, false],
     ['a printer reached only by its key', '', false, false]
   ] as const)('refused, %s: a sign-in is named only where one is offered', (_, apiUrl, signedIn, named) => {
-    Object.assign(stopState, { printerName: 'Hazel', why: 'refused', phase: 'failed', apiUrl, trying: false, otherPrinter: null, sentTo: '' })
-    const $store = { state: { config: { apiUrl: HERE }, socket: { apiConnected: true } }, getters: { 'auth/getAuthenticated': signedIn } }
+    Object.assign(stopState, { printerName: 'Hazel', why: 'refused', phase: 'failed', apiUrl, proven: !apiUrl.startsWith('https'), trying: false, otherPrinter: null, sentTo: '' })
+    const $store = { state: { config: { apiUrl: apiUrl.startsWith('https') ? apiUrl : HERE }, socket: { apiConnected: true } }, getters: { 'auth/getAuthenticated': signedIn } }
     const text = shallowMount(StopNotice, { mocks: { $store } }).get(NOTICE).text()
     expect(text).toContain('NOT stopped: Hazel did not take the stop')
     expect(text).toContain("Stop it on the printer's screen, or unplug it.")
