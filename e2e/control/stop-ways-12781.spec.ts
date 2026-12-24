@@ -108,7 +108,7 @@ test.describe('the last printer\'s open breaks off halfway', () => {
       const app = (document.querySelector('.v-application') as any).__vue__
       emergencyStop(app)
     })
-    await expect(notice(page)).toContainText(`${ROUTE_PRINTER.name.split(' ')[0]} stopped.`)
+    await expect(notice(page)).toContainText(`${ROUTE_PRINTER.name} stopped.`)
     expect(await page.evaluate(() => (window as any).__stops)).toBeGreaterThan(0)
   })
 })
