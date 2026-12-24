@@ -397,18 +397,28 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       const said = socketSaid.get(connection)
       if (!said) return false
       const meant = (target.id || target.lateId?.())?.toLowerCase()
-      if (meant) return said.id !== meant
+      return meant ? said.id !== meant : anotherSaved(said.id, apiUrl)
+    }
+    /** Where this press has no id: `id` is that of a different printer saved here, not the one at `apiUrl`. */
+    const anotherSaved = (id: string, apiUrl: string) => {
       const saved = (target.store?.state.config as { instances?: SavedEntry[] } | undefined)?.instances ?? []
       const here = saved.find(i => i.apiUrl === apiUrl)
       // Only two real names that differ tell two printers apart: anything less may be one printer at two addresses, and
       // in doubt it sends.
       const mine = realName(here)
-      return !!mine && saved.some(i => typeof i.apiUrl === 'string' && i.apiUrl !== apiUrl && i.endpointId?.toLowerCase() === said.id && !!realName(i) && realName(i) !== mine)
+      return !!mine && saved.some(i => typeof i.apiUrl === 'string' && i.apiUrl !== apiUrl && i.endpointId?.toLowerCase() === id && !!realName(i) && realName(i) !== mine)
+    }
+    /** What the socket first said at `apiUrl`, unless that is a different printer saved here: never held as this one. */
+    const firstThere = (apiUrl: string) => {
+      const id = knownAt(apiUrl)
+      try { return id && !anotherSaved(id, apiUrl) ? id : undefined } catch { return undefined }
     }
     /** No stop goes over such a socket, and it is closed. The address and the printer's own ways go by their own rules. */
     const leaveSocket = (connection: object, apiUrl: string) => {
       left = true
       noteAnotherThere(apiUrl)
+      // What it named is not held as what this address first said.
+      if (firstSaid.get(apiUrl)?.id === socketSaid.get(connection)?.id) firstSaid.delete(apiUrl)
       if (connection === Vue.$socket?.connection) Vue.$socket.close?.()
       if (shown === press) stopState.socketOther = true
     }
@@ -451,7 +461,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const whoIsAt = (address: string) => {
       const sharing = asked.get(address)
       if (sharing) return sharing
-      const expected = target.id || target.lateId?.() || knownAt(address)
+      const expected = target.id || target.lateId?.() || firstThere(address)
       // With no id from anywhere, an address is another printer's only where the page knew who was there and it now
       // names itself differently. The stop has gone out by then; it is not sent again, and not confirmed.
       const known = expected ? null : knownThere(address)
@@ -618,7 +628,11 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const overSocket = (apiUrl: string) => {
       const connection = Vue.$socket?.connection ?? null
       const isOpen = connection?.readyState === PRINTER_SOCKET_OPEN
-      if (connection && namesAnother(connection, apiUrl)) return leaveSocket(connection, apiUrl)
+      if (connection && namesAnother(connection, apiUrl)) {
+        leaveSocket(connection, apiUrl)
+        // Not left to the timer: with the socket gone these are the ways there are. It runs once.
+        return otherWays()
+      }
       if (isOpen) {
         carrier = connection
         carriedAt = Date.now()
@@ -640,7 +654,15 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         // What the socket that answered has said it is, since it opened.
         const said = connection ? socketSaid.get(connection) : undefined
         Object.assign(attempt, { came: true })
-        const meant = (target.id || target.lateId?.())?.toLowerCase() ?? knownAt(apiUrl)
+        const meant = (target.id || target.lateId?.())?.toLowerCase() ?? firstThere(apiUrl)
+        // Asked again here: it may have named another printer between the send and this answer. Nothing is confirmed by
+        // such a socket. It is left, and the other ways go on.
+        if (connection && namesAnother(connection, apiUrl)) {
+          leaveSocket(connection, apiUrl)
+          if (said && meant && said.id !== meant) return namedBySocket(said, address, apiUrl, meant)
+          unproven = address ?? apiUrl
+          return judge(unproven, { who: 'unknown' })
+        }
         if (said && meant && said.id !== meant) return namedBySocket(said, address, apiUrl, meant)
         // A managed connection reaches the printer by its own key. Where nothing names a printer, the answer of the
         // connection that was open at the press is the proof; one made since may be another printer's.

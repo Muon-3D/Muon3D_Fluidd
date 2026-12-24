@@ -416,6 +416,42 @@ describe('the connection that counts is the one open at the press', () => {
   })
 })
 
+describe('a socket that names a printer after the stop left and before its answer', () => {
+  let n = 0
+
+  /** Pressed on an entry called `x`; the socket then says it is `oak`, saved elsewhere as `there`, then answers. */
+  const namedMidway = async (id: string | null, there: string) => {
+    const at = `http://midway-${n++}.local`
+    onLocal(id, at, 'oak')
+    w.config.instances.push({ ...saved('oak', OAK), name: there })
+    vi.mocked(SocketActions.printerEmergencyStop).mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve({ result: 'ok' }), 300)))
+    press()
+    await run(100)
+    askWhoTheSocketIs(at)
+    const phases = new Set<string>()
+    for (let i = 0; i < CANCEL_AFTER_MS / 50; i++) { await run(50); phases.add(stopState.phase) }
+    return phases
+  }
+
+  it('no id, a different saved printer: never "Stopped", and said at the address', async () => {
+    const phases = await namedMidway(null, 'oak')
+    expect(phases).not.toContain('stopped')
+    expect(stopState.socketOther).toBe(true)
+    expect(socket.close).toHaveBeenCalled()
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+  })
+
+  it('no id, the same name: stopped, as usual', async () => {
+    expect(await namedMidway(null, 'x')).toContain('stopped')
+  })
+
+  it('with an id: as before', async () => {
+    const phases = await namedMidway('hazel', 'oak')
+    expect(phases).not.toContain('stopped')
+    expect(stopState.why).toBe('elsewhere')
+  })
+})
+
 describe('the network drops during a press and comes back with another printer at the address', () => {
   /** The first question about who is there gets no answer, or the right one, before the drop. */
   it.each(['no answer', 'the right printer'])('its answer is not taken for the first one\'s (who was there at first: %s)', async first => {
