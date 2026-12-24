@@ -218,15 +218,49 @@ test.describe('two printers: only the one it was pressed for', () => {
     await expect(notice(page)).toHaveAttribute('role', 'alert')
   })
 
-  test('another printer answers on the open socket and says so: it is not called stopped', async ({ page, account, open }) => {
+  /** The stops the open socket was given. */
+  const overSocket = (printer: Awaited<ReturnType<typeof usePrinter>>) => printer.called('printer.emergency_stop').length
+
+  test('the open socket has named another printer: nothing goes over it, and the address still gets the stop', async ({ page, account, open }) => {
     await lastActiveIsOak(page, account, { endpoint_id: LOCAL_ID, display: 'Boxwood' })
-    await onBoxwood(page, open, WALNUT)
-    // Nothing comes back over HTTP: only the socket's own word is there.
-    await httpStop(page, () => new Promise(() => { /* never answers */ }))
+    const printer = await onBoxwood(page, open, WALNUT)
+    // Nothing comes back from the address: the press is not confirmed, whatever the socket is.
+    const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))
     await pressStop(page)
-    await expect(notice(page)).toContainText('NOT stopped: the stop reached a different printer, not Boxwood', { timeout: 5000 })
-    await expect(notice(page)).toContainText(`localhost:${MOCK_PORT} answered as Walnut, not Boxwood, and it took the stop`)
+    await expect.poll(() => stops.length).toBeGreaterThan(0)
+    await expect(notice(page)).toContainText("A different printer is at Boxwood's address.", { timeout: 5000 })
+    await expect(notice(page)).toContainText('not confirmed', { timeout: 5000 })
+    expect(overSocket(printer)).toBe(0)
   })
+
+  /** Boxwood's entry at this address, saved without an id, and the other printers that are saved. */
+  const savedWithoutId = (page: Page, others: Array<{ name: string, endpointId: string }>) => page.addInitScript(({ here, others }) => {
+    localStorage.setItem('appInstances', JSON.stringify([
+      { active: true, name: 'Boxwood', apiUrl: here, socketUrl: here.replace(/^http/, 'ws') + '/websocket' },
+      ...others.map((o, i) => ({ ...o, active: false, apiUrl: `http://192.0.2.${i + 1}`, socketUrl: `ws://192.0.2.${i + 1}/websocket` }))
+    ]))
+  }, { here: HERE, others })
+
+  for (const [name, others, sent] of [
+    ['a different saved printer', [{ name: 'Walnut', endpointId: WALNUT.endpoint_id }], 0],
+    ['a printer that is not saved', [], 1]
+  ] as const) {
+    test(`no id, and the socket named ${name}: ${sent ? 'it is sent as before' : 'nothing goes over it'}`, async ({ page }) => {
+      const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+      printer.state.answers['printer.emergency_stop'] = 'ok'
+      printer.state.answers['server.muon.identity'] = WALNUT
+      await page.route(`${HERE}/server/muon/identity`, route => route.fulfill({ status: 404, json: {}, headers: CORS }))
+      await savedWithoutId(page, [...others])
+      const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))
+      await page.goto('/wifi')
+      await ready(page)
+      await expect.poll(() => printer.called('server.muon.identity').length).toBeGreaterThan(0)
+      await pressStop(page)
+      await expect.poll(() => stops.length).toBeGreaterThan(0)
+      await expect(notice(page)).toBeVisible()
+      expect(overSocket(printer)).toBe(sent)
+    })
+  }
 })
 
 test('with no printer open, the key stops nothing and says so', async ({ page, isMobile }) => {

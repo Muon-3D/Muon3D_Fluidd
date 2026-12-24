@@ -23,7 +23,7 @@ const store = {
   state: { config: { apiUrl: '' }, socket: { stalled: false } },
   getters: { 'config/getDisplayName': 'muon-hazel-1234' }
 }
-const socket = { connection: null as { readyState: number } | null, retryNow: vi.fn(), replaceIfSilentSince: vi.fn() }
+const socket = { connection: null as { readyState: number } | null, retryNow: vi.fn(), replaceIfSilentSince: vi.fn(), close: vi.fn() }
 const before = Vue.$socket
 const byKey = vi.fn<[AbortSignal], Promise<'stopped' | 'lost'>>()
 const atAddress = vi.fn<[AbortSignal], Promise<'stopped' | 'lost'>>()
@@ -182,12 +182,16 @@ describe('over the living socket', () => {
     await expect(press()).resolves.toBe('stopped')
   })
 
-  it('a socket that said it is another printer is told, and the other ways go on', async () => {
+  it('a socket that said it is another printer gets nothing and is closed, and the other ways go on', async () => {
     await connect('oak')
     press()
     await run(100)
+    expect(socketActions.printerEmergencyStop).not.toHaveBeenCalled()
+    expect(socket.close).toHaveBeenCalled()
     expect(byKey).toHaveBeenCalled()
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', sentTo: at.slice(7), otherPrinter: 'oak' })
+    expect(atAddress).toHaveBeenCalled()
+    expect(stopState.socketOther).toBe(true)
+    expect(stopState.phase).not.toBe('stopped')
   })
 
   it('ends as stopped, with the other one noted, when a way by its own key confirms after the socket named another', async () => {
@@ -195,9 +199,9 @@ describe('over the living socket', () => {
     byKey.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve('stopped'), 3000)))
     press()
     await run(100)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere' })
+    expect(stopState.phase).not.toBe('stopped')
     await run(3000)
-    expect(stopState).toMatchObject({ phase: 'stopped', otherPrinter: 'oak', printerName: 'Hazel' })
+    expect(stopState).toMatchObject({ phase: 'stopped', socketOther: true, printerName: 'Hazel' })
   })
 
   it('not "stopped" once another printer answers at the address the page was opened at', async () => {
@@ -421,18 +425,15 @@ describe('over a managed connection', () => {
     await expect(press()).resolves.toBe('stopped')
   })
 
-  it('that says it is another printer is told, and a way that confirms after it leaves nothing queued', async () => {
+  it('that says it is another printer gets nothing over it, and a way by its own key still confirms', async () => {
     await connect('oak')
-    let signal: AbortSignal | null = null
-    const quiet = vi.fn((s: AbortSignal) => { signal = s; return new Promise<'lost'>(() => {}) })
     byKey.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve('stopped'), 500)))
-    useStopRoutes({ connected: () => ({ id }), pagePrinter: () => undefined, whoIsAt, ways: () => [{ send: quiet }, { send: byKey }] })
     press()
     await run(100)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'oak', sentTo: 'The open connection' })
+    expect(socketActions.printerEmergencyStop).not.toHaveBeenCalled()
+    expect(socket.close).toHaveBeenCalled()
     await run(500)
     expect(stopState.phase).toBe('stopped')
-    expect(signal!.reason).toBeInstanceOf(RequestExpired)
   })
 })
 

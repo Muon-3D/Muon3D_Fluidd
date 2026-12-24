@@ -8,7 +8,7 @@ vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/control/emergency-stop', async original => ({ ...await original<object>(), tryStopAgain: again }))
 
 const show = (state: Partial<typeof stopState>) => {
-  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '' }, state)
+  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false }, state)
   return shallowMount(StopNotice)
 }
 const NOTICE = '[data-tid="stop-notice"]'
@@ -95,10 +95,14 @@ describe('KAN-12607 what became of the stop', () => {
     expect(text).toContain('Try again')
   })
 
-  it('with no name known, says only that it stopped', () => {
+  it('with no name known, says the printer, never the product\'s name', () => {
     const text = show({ phase: 'stopped', printerName: 'the printer' }).get(NOTICE).text()
-    expect(text).toContain('Stopped.')
-    expect(text).not.toContain('printer stopped')
+    expect(text).toContain('The printer stopped.')
+  })
+
+  it('says a different printer is at the address when the socket had named one', () => {
+    const text = show({ phase: 'failed', why: 'unconfirmed', trying: true, socketOther: true }).get(NOTICE).text()
+    expect(text).toContain("A different printer is at Hazel's address.")
   })
 
   it('never says a stop will not be sent while it still may be', () => {

@@ -133,7 +133,9 @@ export const stopState = Vue.observable({
   /** Another printer, now at this one's address, took the stop: its name, or 'another printer'. */
   otherPrinter: null as string | null,
   /** The address that took the stop, when it is not known to be this printer's, or answered as another one. */
-  sentTo: ''
+  sentTo: '',
+  /** The open socket had named another printer, so it got no stop and was closed. */
+  socketOther: false
 })
 
 type Said = { id: string, name: string }
@@ -229,8 +231,10 @@ function connectedPrinter (store: StoreLike): StopTarget | null {
   const { id, savedName, slug } = routes?.connected() ?? { id: null, savedName: undefined, slug: undefined }
   // Muon3D's placeholder address names no printer: with no id there is none.
   if (!apiUrl || (isTransportApiUrl(apiUrl) && !id)) return null
-  const name = stopName(store.getters?.['config/getDisplayName'] as string | undefined, slug)
   const saved = savedName ? stopName(savedName) : NO_NAME
+  const shownName = stopName(store.getters?.['config/getDisplayName'] as string | undefined, slug)
+  // The header's name, else the one it is saved under, as its card shows it.
+  const name = shownName !== NO_NAME ? shownName : saved
   return { id, apiUrl, name, ...(saved !== NO_NAME ? { savedName: saved } : {}), store }
 }
 
@@ -337,6 +341,30 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       }
     }
 
+    /** The socket was left: it had named another printer. */
+    let left = false
+    /**
+     * The socket has itself named another printer since it opened: any other id, where this press has one; with none,
+     * only a different printer that is saved here. One that has not said takes the stop at once, as always.
+     */
+    const namesAnother = (connection: object, apiUrl: string) => {
+      const said = socketSaid.get(connection)
+      if (!said) return false
+      const meant = (target.id || target.lateId?.())?.toLowerCase()
+      if (meant) return said.id !== meant
+      const saved = (target.store?.state.config as { instances?: Array<{ apiUrl: string, name?: string, endpointId?: string | null }> } | undefined)?.instances ?? []
+      const here = saved.find(i => i.apiUrl === apiUrl)
+      // Two entries of one name may be one printer at two addresses: in doubt it sends.
+      return saved.some(i => i.apiUrl !== apiUrl && i.endpointId?.toLowerCase() === said.id && (!here?.name || stopName(i.name) !== stopName(here.name)))
+    }
+    /** No stop goes over such a socket, and it is closed. The address and the printer's own ways go by their own rules. */
+    const leaveSocket = (connection: object, apiUrl: string) => {
+      left = true
+      noteAnotherThere(apiUrl)
+      if (connection === Vue.$socket?.connection) Vue.$socket.close?.()
+      if (shown === press) stopState.socketOther = true
+    }
+
     const press: Press = {
       target,
       stopped: (overMuon3dSocket = false) => {
@@ -353,7 +381,9 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         const answer = owed.get(connection)
         if (!answer) return
         owed.delete(connection)
-        if (said) namedBySocket(said, answer.address, answer.address, answer.meant)
+        if (!said) return
+        if (namesAnother(connection, answer.address)) leaveSocket(connection, answer.address)
+        namedBySocket(said, answer.address, answer.address, answer.meant)
       }
     }
 
@@ -522,6 +552,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const overSocket = (apiUrl: string) => {
       const connection = Vue.$socket?.connection ?? null
       const isOpen = connection?.readyState === PRINTER_SOCKET_OPEN
+      if (connection && namesAnother(connection, apiUrl)) return leaveSocket(connection, apiUrl)
       if (isOpen) {
         carrier = connection
         carriedAt = Date.now()
@@ -606,7 +637,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       if (othersOut || over) return
       othersOut = true
       // A reconnect waiting out its backoff goes now.
-      if (connected()) Vue.$socket?.retryNow?.()
+      if (!left && connected()) Vue.$socket?.retryNow?.()
       for (const way of routes?.ways(target) ?? []) go(way)
     }
 
@@ -618,6 +649,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     live.add(press)
     shown = press
+    stopState.socketOther = false
     stopState.offline = !connected() || Vue.$socket?.connection?.readyState !== PRINTER_SOCKET_OPEN
     show('sending', target, null, null, true)
 

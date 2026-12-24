@@ -7,6 +7,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { CANCEL_AFTER_MS, FAIL_AFTER_MS, askWhoTheSocketIs, dismissStop, emergencyStop, openPrinter, sendStop, stopState, tryStopAgain, useStopRoutes } from '../emergency-stop'
 import { stopRoutes } from '../stop-ways'
+import { SocketActions } from '@/api/socketActions'
 
 // KAN-12607 safety review: a stop reaches the printer it was pressed for and no other, and "Stopped <name>" is only ever
 // said of that printer. The stop function and its ways run together here, against a small world that knows which printer
@@ -110,7 +111,7 @@ vi.mock('@/services/muon-ble/link', () => ({ backgroundBluetoothFor: () => false
 
 const HAZEL = 'http://hazel.local'
 const OAK = 'http://oak.local'
-const socket = { connection: null as { readyState: number } | null, retryNow: vi.fn(), replaceIfSilentSince: vi.fn() }
+const socket = { connection: null as { readyState: number } | null, retryNow: vi.fn(), replaceIfSilentSince: vi.fn(), close: vi.fn() }
 const account = (...ids: string[]) => { cloudState.printers = ids.map(id => ({ id, name: id })) as never }
 const saved = (id: string | null, apiUrl: string, active = false) => ({ name: id ?? 'x', apiUrl, active, ...(id ? { endpointId: id } : {}) })
 
@@ -260,6 +261,53 @@ describe('a printer opened by its address alone', () => {
   })
 })
 
+describe('an open socket that has itself named another printer', () => {
+  /** On Hazel's page, the socket already answered that it is `physical`. */
+  const said = async (id: string | null, physical: string | null) => {
+    onLocal(id, HAZEL, physical ?? 'nobody')
+    w.socketOf = physical
+    askWhoTheSocketIs(HAZEL)
+    await run(0)
+    press()
+    await run(100)
+  }
+  const overSocket = () => vi.mocked(SocketActions.printerEmergencyStop)
+
+  it('with a known id, any other id: nothing over it, it is closed, the address and the key still go', async () => {
+    account('hazel')
+    await said('hazel', 'oak')
+    expect(overSocket()).not.toHaveBeenCalled()
+    expect(socket.close).toHaveBeenCalled()
+    expect(w.stops).toEqual(expect.arrayContaining(['oak', 'hazel']))
+    expect(stopState.socketOther).toBe(true)
+  })
+
+  it('with no id, a different saved printer: the same', async () => {
+    onLocal(null, HAZEL, 'oak')
+    w.config.instances.push(saved('oak', OAK))
+    askWhoTheSocketIs(HAZEL)
+    await run(0)
+    press()
+    await run(100)
+    expect(overSocket()).not.toHaveBeenCalled()
+    expect(socket.close).toHaveBeenCalled()
+    expect(w.stops).toContain('oak')
+  })
+
+  it('with no id, a printer that is not saved: sent as before', async () => {
+    await said(null, 'oak')
+    expect(overSocket()).toHaveBeenCalledOnce()
+    expect(socket.close).not.toHaveBeenCalled()
+  })
+
+  it('one that has said nothing yet gets the stop at once', () => {
+    onLocal('hazel', HAZEL, 'oak')
+    press()
+    expect(overSocket()).toHaveBeenCalledOnce()
+    expect(socket.close).not.toHaveBeenCalled()
+  })
+})
+
 describe('the network drops during a press and comes back with another printer at the address', () => {
   /** The first question about who is there gets no answer, or the right one, before the drop. */
   it.each(['no answer', 'the right printer'])('its answer is not taken for the first one\'s (who was there at first: %s)', async first => {
@@ -276,9 +324,10 @@ describe('the network drops during a press and comes back with another printer a
     askWhoTheSocketIs(HAZEL)
     const phases = new Set<string>()
     for (let i = 0; i < 60; i++) { await run(50); phases.add(stopState.phase) }
-    expect(w.stops).toContain('oak')
+    // The new connection named Oak before anything went over it: nothing did, and it was closed.
+    expect(socket.close).toHaveBeenCalled()
     expect([...phases]).toEqual(['failed'])
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', printerName: 'hazel', otherPrinter: 'oak' })
+    expect(stopState).toMatchObject({ phase: 'failed', printerName: 'hazel', socketOther: true })
   })
 })
 
