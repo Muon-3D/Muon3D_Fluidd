@@ -309,6 +309,18 @@ describe('building a model\'s shaders (KAN-13573)', () => {
     await expect(buildShaders(r, ['a'], 'scene', 'camera', false, watch({ allReady: () => true, lost: () => true }))).resolves.toBe('gone')
   })
 
+  it('closed during the wait: it ends at the next look and leaves no timer', async () => {
+    vi.useFakeTimers()
+    let wanted = true
+    const settled = vi.fn()
+    buildShaders(builder(true, never), ['a'], 'scene', 'camera', false, watch({ pause: async () => wanted })).then(settled)
+    await vi.advanceTimersByTimeAsync(1000)
+    wanted = false
+    await vi.advanceTimersByTimeAsync(SHADER_POLL_MS)
+    expect(settled.mock.calls).toEqual([['gone']])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it.each([
     ['rejects', () => Promise.reject(new Error('refused'))],
     ['throws', () => { throw new Error('refused') }]

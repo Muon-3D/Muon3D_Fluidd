@@ -11,6 +11,8 @@ test.use({ webgl: true })
 
 /** The page must answer within this, in every phase. */
 const ANSWER_MS = 5000
+/** No single task while loading may be longer (ms): processor-drawn graphics take a few seconds. */
+const LOADING_MS = 10_000
 
 /** Whether the header STOP's centre hits STOP and nothing above it is inert; fails if the page does not answer in time. */
 async function stopInReach (page: Page): Promise<boolean> {
@@ -58,7 +60,9 @@ test('STOP stays in reach while the printer screen opens, is open and closes ove
   const stage = page.getByTestId('m1-live')
   await expect(stage).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
   if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer!)) await expect(stage).toHaveAttribute('data-model', 'simple')
-  console.log(`[m1] ${renderer}: longest task while loading ${await longestTask(page)} ms`)
+  const loading = await longestTask(page)
+  console.log(`[m1] ${renderer}: longest task while loading ${loading} ms`)
+  expect(loading).toBeLessThan(LOADING_MS)
 
   const chip = page.getByTestId('m1-part-screen')
   if (isMobile) await chip.tap()
