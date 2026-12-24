@@ -76,11 +76,16 @@
         referrerpolicy="no-referrer"
         :tabindex="interactive ? null : -1"
         :inert="interactive ? null : true"
+        @load="onFrameLoad"
+        @focus="keepFocusOut"
+        @focusin="keepFocusOut"
       />
       <!-- View only: every press on the picture lands here, never in the frame, and is answered. -->
       <div
         v-if="!interactive"
+        ref="shield"
         class="m1-screen__shield"
+        tabindex="-1"
         data-tid="m1-screen-shield"
         @pointerdown.stop.prevent="press"
         @click.stop.prevent
@@ -288,12 +293,35 @@ export default class M1Screen extends Mixins(ControlMixin) {
     bridges.get(this)?.turn(steps)
   }
 
-  /** Blocked, and nothing said yet: a new screen gets NO_HELLO_LINE_MS to say hello. */
+  /** Blocked, and nothing said yet: a new frame. */
   awaitHello () {
     this.interactive = false
     this.sayViewOnly = false
     clearTimeout(this.lineTimer)
+  }
+
+  /** The frame has its page: from now the screen has NO_HELLO_LINE_MS to say hello, however long the page took. */
+  onFrameLoad () {
+    clearTimeout(this.lineTimer)
     this.lineTimer = window.setTimeout(() => { this.sayViewOnly = !this.interactive }, NO_HELLO_LINE_MS)
+  }
+
+  /**
+   * A view-only frame never keeps the focus, or keys would reach it: a browser without `inert` lets Tab, a click or the
+   * page's own script in. Control takes it back to the layer over the picture, which does nothing with a key.
+   */
+  keepFocusOut () {
+    const frame = this.$refs.frame as HTMLIFrameElement | undefined
+    if (this.interactive || !frame || document.activeElement !== frame) return
+    frame.blur()
+    window.focus()
+    ;(this.$refs.shield as HTMLElement | undefined)?.focus({ preventScroll: true })
+  }
+
+  /** Focus going into the frame leaves this window: looked at then, and again once the focused element has settled. */
+  onWindowBlur () {
+    this.keepFocusOut()
+    window.setTimeout(() => this.keepFocusOut(), 0)
   }
 
   /** A press on the picture, wherever it came from. True when the screen is view only and the press was answered here. */
@@ -317,8 +345,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
 
   async mounted () {
     document.addEventListener('keydown', this.onKey)
-    // Also while the screen loads, or cannot be had at all.
-    this.awaitHello()
+    window.addEventListener('blur', this.onWindowBlur)
     this.align()
     if (typeof ResizeObserver !== 'undefined') {
       this.resize = new ResizeObserver(() => this.align())
@@ -487,6 +514,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
     clearTimeout(this.saidTimer)
     clearTimeout(this.lineTimer)
     document.removeEventListener('keydown', this.onKey)
+    window.removeEventListener('blur', this.onWindowBlur)
     this.stopActions?.()
     bridges.get(this)?.dispose()
     bridges.delete(this)
@@ -827,6 +855,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
   }
 
   .m1-screen__shield {
+    outline: none;
     position: absolute;
     inset: 0;
     border-radius: 50%;

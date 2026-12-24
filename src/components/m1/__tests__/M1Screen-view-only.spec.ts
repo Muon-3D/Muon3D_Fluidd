@@ -20,8 +20,9 @@ vi.mock('@/services/panel-embed/bundle', async original => ({
 const SAID = 'This screen is view only. To stop the printer, press the red stop at the top.'
 const LINE = 'View only until this printer is updated.'
 
-async function show () {
+async function show (attachTo?: Element) {
   const wrapper = shallowMount(M1Screen, {
+    attachTo,
     mocks: {
       $store: {
         state: { config: { apiUrl: 'http://hazel.local', hostConfig: { hosted: false } }, socket: { open: true, connectionId: 1 }, printer: { printer: {} } },
@@ -75,17 +76,52 @@ describe('the framed printer screen and input', () => {
     w.destroy()
   })
 
-  it('says it after 5 s with no hello, counted again for a new frame', async () => {
+  it('says it 5 s after the frame has its page with no hello, however long that took, and counts again for a new frame', async () => {
     const w = await show()
+    // A slow load: nothing is said while the page is still coming.
+    await vi.advanceTimersByTimeAsync(7000)
+    expect(tid(w, 'm1-screen-view-only').exists()).toBe(false)
+    await tid(w, 'm1-screen-frame').trigger('load')
     await vi.advanceTimersByTimeAsync(4900)
     expect(tid(w, 'm1-screen-view-only').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(200)
     expect(tid(w, 'm1-screen-view-only').text()).toBe(LINE)
     ;(w.vm as any).rehandshake()
+    await vi.advanceTimersByTimeAsync(0)
+    await tid(w, 'm1-screen-frame').trigger('load')
     await vi.advanceTimersByTimeAsync(4900)
     expect(tid(w, 'm1-screen-view-only').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(200)
     expect(tid(w, 'm1-screen-view-only').exists()).toBe(true)
+    w.destroy()
+  })
+
+  it('takes the focus back from a view-only frame at once, also without `inert`', async () => {
+    vi.spyOn(window, 'focus').mockImplementation(() => {})
+    const w = await show(document.body)
+    const frame = tid(w, 'm1-screen-frame').element as HTMLIFrameElement
+    const shield = tid(w, 'm1-screen-shield').element
+    frame.removeAttribute('inert')
+    // Out of the tab order by itself.
+    expect(frame.getAttribute('tabindex')).toBe('-1')
+    frame.focus()
+    expect(document.activeElement).toBe(shield)
+    w.destroy()
+  })
+
+  it('takes it back when only the window says the focus left', async () => {
+    vi.spyOn(window, 'focus').mockImplementation(() => {})
+    const w = await show(document.body)
+    bridge.events.onHello(true)
+    await w.vm.$nextTick()
+    const frame = tid(w, 'm1-screen-frame').element as HTMLIFrameElement
+    // An interactive screen keeps it.
+    frame.focus()
+    expect(document.activeElement).toBe(frame)
+    bridge.events.onHello(false)
+    await w.vm.$nextTick()
+    window.dispatchEvent(new Event('blur'))
+    expect(document.activeElement).toBe(tid(w, 'm1-screen-shield').element)
     w.destroy()
   })
 
