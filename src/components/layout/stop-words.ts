@@ -41,6 +41,7 @@ export function agreedWords ({ phase, printerName: name, why, trying, offline, o
     return { title: `NOT stopped: ${name} did not take the stop`, detail: `${OR_ELSE}${then}` }
   }
   if (why === 'unreached') return { title: `The stop did NOT reach ${name}. ${OR_ELSE}`, detail: '' }
+  if (why === 'taken') return { title: `${otherAtAddress(name)} Stop ${name} on its own screen, or unplug it.`, detail: '' }
   if (why !== 'unreachable') return null
   return { title: offline ? `Not connected to ${name}. ${OR_ELSE}` : `The stop did NOT reach ${name}. ${OR_ELSE}`, detail: '' }
 }

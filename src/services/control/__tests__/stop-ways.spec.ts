@@ -92,6 +92,19 @@ describe('the address Control has open', () => {
   })
 
   it.each([
+    ['is on another printer', () => { m.defaults.baseURL = 'http://oak.local' }],
+    ['goes through Muon3D', () => { printerTransportBinding.remote = true }]
+  ])('refused, and the page %s by then: the second try still goes to this address, with no sign-in', async (_, moves) => {
+    m.defaults.headers.common.Authorization = 'Bearer old'
+    m.post.mockImplementation(async () => { moves(); return { status: 401, data: null } })
+    await expect(first()(signal())).resolves.toBe('stopped')
+    // The page's client would have sent the second one wherever the page is now.
+    expect(m.post).toHaveBeenCalledOnce()
+    expect(m.lanFetch.mock.calls.map(c => c[0])).toEqual([`http://hazel.local${STOP}`])
+    expect(m.lanFetch.mock.calls[0][1].headers).toBeUndefined()
+  })
+
+  it.each([
     [200, '<html>a hotel sign-in page</html>', 'error'],
     [503, { error: { message: 'Klippy Host not connected' } }, 'error'],
     [200, { result: 'ok' }, 'stopped']

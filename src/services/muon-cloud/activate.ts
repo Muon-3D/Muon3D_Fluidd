@@ -753,7 +753,7 @@ export function webTransportReopen (): (() => Promise<boolean>) | null {
 export function noteDifferentPrinter (label: string, wanted: string, address: string, foundId: string, foundName: string | null) {
   const host = address.toLowerCase().replace(/^\[|\]$/g, '')
   // For the emergency stop: nothing at this address is called stopped without its own word.
-  noteAnotherThere(host)
+  noteAnotherThere(host, foundId)
   activationState.error = mismatchLine(label, foundName)
   activationState.mismatch = { wanted, foundId, foundName, host }
   try {

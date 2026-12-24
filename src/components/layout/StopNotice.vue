@@ -19,7 +19,7 @@
     <div class="stop-notice__text">
       <strong>{{ said.title }}</strong>
       <span v-if="said.detail">{{ said.detail }}</span>
-      <span v-if="state.socketOther">{{ otherThere }}</span>
+      <span v-if="state.socketOther && state.why !== 'taken'">{{ otherThere }}</span>
       <span v-if="after">{{ after }}</span>
     </div>
     <button
@@ -109,7 +109,7 @@ export default class StopNotice extends Vue {
     if (this.state.phase === 'stopped') {
       return `It has to restart before it can do anything else.${Other ? ` ${Other}, now at its old address, took the stop too.` : ''}`
     }
-    if (why === 'elsewhere' && this.state.newIdentity) return `It took the stop. If ${name} was installed afresh, this is that printer: look at it to be sure. If not, treat ${name} as still running: use its own screen, or switch it off.`
+    if (why === 'elsewhere' && this.state.newIdentity) return `It ${this.state.newName ? `calls itself ${this.state.newName} and ` : ''}took the stop. If ${name} was installed afresh, this is that printer: look at it to be sure. If not, treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'elsewhere' && this.state.sentTo) return `${this.state.sentTo} answered as ${other}, not ${name}, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'unproven' || why === 'unsent') return "Stop it on the printer's screen, or unplug it."

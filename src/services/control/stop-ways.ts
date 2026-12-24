@@ -7,7 +7,7 @@
  * No sign-in goes anywhere new. The address Control has open gets what its own HTTP client already sends there (sign-in.ts); any other
  * address gets a bare request, which the printer takes from someone nearby (LAN_GATE_CONTRACT section 11) or refuses.
  */
-import { noteAnotherThere, noteSeen, seenThere, useAliases } from './connection-proof'
+import { namedLast, noteAnotherThere, noteSeen, seenThere, useAliases } from './connection-proof'
 import { signInFor } from './sign-in'
 import { normalId } from '@/services/muon-cloud/ids'
 import { wtStopUrl } from '@/services/muon-cloud/wt'
@@ -77,10 +77,12 @@ function atItsAddress (target: StopTarget): Send {
     // Sent, unless the browser is known to shut this request in. Not waited for: the send goes now.
     if (location.protocol !== 'https:' || !/^http:/i.test(target.apiUrl)) report?.sent()
     else shutByBrowser().then(shut => { if (!shut) report?.sent() })
-    if (target.store && httpClientActions.defaults.baseURL === target.apiUrl && !printerTransportBinding.remote) {
+    // The page's client goes to the address the page has: asked before each try, as the page may have moved on.
+    const stillHere = () => httpClientActions.defaults.baseURL === target.apiUrl && !printerTransportBinding.remote
+    if (target.store && stillHere()) {
       let answer = await overOpenClient(signal, true)
       // The sign-in may only have run out: once more, with a fresh one.
-      if (answer === 'refused' && httpClientActions.defaults.headers.common.Authorization) answer = await overOpenClient(signal, false)
+      if (answer === 'refused' && stillHere() && httpClientActions.defaults.headers.common.Authorization) answer = await overOpenClient(signal, false)
       if (answer !== 'refused') return answer
     }
     return bare(target.apiUrl, signal)
@@ -238,6 +240,8 @@ function overBackgroundBluetooth (id: string): Send {
  * On purpose, with a known id: no stop goes to such an address before it has said who is there, and none once another way
  * has confirmed exactly this printer, because an address that has not said may be another printer's. "The first stop
  * always goes out" is about the open connection and an entry without an id, not about this way.
+ * One exception, at the printer's `own` address: an id nobody here knows may be this printer, installed afresh. It gets
+ * the stop, as on the printer's own page, and is never called stopped (emergency-stop.ts).
  */
 function atOtherAddress (id: string, apiUrl: string, own = false): Send {
   return async (signal, report) => {
@@ -245,16 +249,18 @@ function atOtherAddress (id: string, apiUrl: string, own = false): Send {
     const signIn = signInFor(apiUrl)
     const who = await verifyLocalIdentity(apiUrl, [id], WHO_MS, signIn)
     // At the printer's own address, one that answers that it can't say who it is gets the stop all the same: it is then
-    // reported as not confirmed. Silence, or another printer's answer, does not.
-    const cannot = own && who.verdict === 'unknown' && !!who.cannot
+    // reported as not confirmed. Silence, or another printer's answer, does not; nor does it where another printer that is
+    // known here named itself last.
+    const cannot = own && who.verdict === 'unknown' && !!who.cannot && !anotherLastAt(id, apiUrl)
     if (who.verdict === 'match') noteSeen(id, apiUrl)
-    if (who.verdict === 'mismatch') noteAnotherThere(apiUrl)
+    if (who.verdict === 'mismatch') noteAnotherThere(apiUrl, who.foundId)
+    const afresh = own && who.verdict === 'mismatch' && !knownPrinter(who.foundId)
     // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
     // time (WHO_MS), and never counted as stopped.
-    const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && seenThere(id, apiUrl)
+    const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && (seenThere(id, apiUrl) || (own && afreshLastAt(id, apiUrl)))
     // Refused at its door by an address that has not proved itself: nothing is sent, and it is not the printer's refusal.
     if (own && who.verdict === 'refused' && !blind && !signal.aborted) report?.shut?.()
-    if ((who.verdict !== 'match' && !cannot && !blind) || signal.aborted || report?.needless?.()) return 'lost'
+    if ((who.verdict !== 'match' && !cannot && !blind && !afresh) || signal.aborted || report?.needless?.()) return 'lost'
     report?.sent()
     const answer = await bare(apiUrl, signal, signIn)
     if (!blind || answer !== 'stopped') return answer
@@ -323,6 +329,34 @@ export function knownPrinter (id: string): boolean {
   const same = (other: unknown) => typeof other === 'string' && other.toLowerCase() === id.toLowerCase()
   const saved: unknown = store.state.config.instances
   return (Array.isArray(saved) && saved.some(i => same(i?.endpointId))) || cloudState.printers.some(p => same(p?.id))
+}
+
+/** The id last named at `apiUrl` is one nobody here knows: that may be the printer `id`, installed afresh. */
+function afreshLastAt (id: string, apiUrl: string): boolean {
+  const there = namedLast(apiUrl)
+  return !!there && there !== id.toLowerCase() && !knownPrinter(there)
+}
+
+/** Two addresses of one machine that differ by their port. */
+function besidePort (one: string, other: string): boolean {
+  try {
+    const [a, b] = [new URL(one), new URL(other)]
+    return a.hostname === b.hostname && a.port !== b.port
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether the last printer that named itself at `apiUrl` is another one than `id`, and known here (KAN-13648): then the
+ * stop asks that address first. Not where that printer is saved at another port of the same machine: the note is by
+ * machine, and says nothing of this port.
+ */
+export function anotherLastAt (id: string, apiUrl: string): boolean {
+  const there = namedLast(apiUrl)
+  if (!there || there === id.toLowerCase() || !knownPrinter(there)) return false
+  const saved: unknown = store.state.config.instances
+  return !(Array.isArray(saved) && saved.some(i => savedText(i?.endpointId)?.toLowerCase() === there && besidePort(savedText(i?.apiUrl) ?? '', apiUrl)))
 }
 
 /** A saved value as text. A damaged entry is read before the first send, so nothing here may throw. */
@@ -417,7 +451,8 @@ async function signedInWho (apiUrl: string, id: string) {
   try {
     let response = await ask(true)
     // The sign-in may only have run out, as for the stop itself.
-    if ([401, 403].includes(response.status) && httpClientActions.defaults.headers.common.Authorization) response = await ask(false)
+    if ([401, 403].includes(response.status) && httpClientActions.defaults.baseURL === apiUrl && !printerTransportBinding.remote &&
+      httpClientActions.defaults.headers.common.Authorization) response = await ask(false)
     if (response.status !== 200) return null
     const body = response.data as { result?: unknown } | undefined
     const found = compareIdentity(body?.result ?? body, [id])
@@ -464,6 +499,7 @@ useAliases(address => {
 export const stopRoutes: StopRoutes = {
   connected: () => ({ ...connected(), slug: router.currentRoute?.params?.printer }),
   knows: knownPrinter,
+  anotherLastAt,
   pagePrinter,
 
   async whoIsAt (apiUrl, id) {
@@ -488,19 +524,23 @@ export const stopRoutes: StopRoutes = {
     // As the account and the Bluetooth link spell it.
     let id = target.id
     try { id = cloudState.printers.find(p => p.id.toLowerCase() === target.id!.toLowerCase())?.id ?? target.id } catch { /* as the press has it */ }
-    add(() => ({ send: overHeld(id) }))
+    add(() => ({ send: overHeld(id), maybe: !heldConnection(id) }))
     add(() => heldLanSession(id) ? { send: overHeldLan(id) } : null)
     add(() => offersLan(id) ? { send: overNewLan(id) } : null)
     add(() => cloudRouteOpen(id) ? { send: overMuon3d(id) } : null)
     add(() => backgroundBluetoothFor(id) && !wantsBluetoothFor(id) ? { send: overBackgroundBluetooth(id) } : null)
     let others: string[] = []
-    try { others = otherAddresses(target, id) } catch (error) { console.error('Emergency stop: other addresses could not be read', error) }
+    try { others = otherAddresses(target, id) } catch (error) {
+      console.error('Emergency stop: other addresses could not be read', error)
+      // Its own, held back above, needs no list.
+      if (target.moved && target.apiUrl && !isTransportApiUrl(target.apiUrl)) others = [target.apiUrl]
+    }
     for (const apiUrl of others) {
       const own = apiUrl === target.apiUrl
       // Its answer at its own address counts only once it is known who gave it.
-      add(() => ({ send: atOtherAddress(id, apiUrl, own), ...(own ? { address: apiUrl } : {}) }))
+      add(() => ({ send: atOtherAddress(id, apiUrl, own), maybe: anotherLastAt(id, apiUrl), ...(own ? { address: apiUrl } : {}) }))
     }
-    add(() => ({ send: atNewlyListed(id, [...others, target.apiUrl]) }))
+    add(() => ({ send: atNewlyListed(id, [...others, target.apiUrl]), maybe: true }))
     return ways
   }
 }

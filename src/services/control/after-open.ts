@@ -54,7 +54,7 @@ export async function askAfterOpen (socketUrl: string, connection: object, open:
       }
       if (found.verdict === 'mismatch') {
         if (knows(found.foundId)) return 'different'
-        noteAnotherThere(open.apiUrl)
+        noteAnotherThere(open.apiUrl, found.foundId)
         break
       }
       if (found.verdict === 'unknown' && found.cannot) break

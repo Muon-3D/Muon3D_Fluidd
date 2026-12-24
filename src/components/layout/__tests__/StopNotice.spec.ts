@@ -8,7 +8,7 @@ vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/control/emergency-stop', async original => ({ ...await original<object>(), tryStopAgain: again }))
 
 const show = (state: Partial<typeof stopState>) => {
-  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false, newIdentity: false, apiUrl: '' }, state)
+  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false, newIdentity: false, newName: '', apiUrl: '' }, state)
   return shallowMount(StopNotice)
 }
 const NOTICE = '[data-tid="stop-notice"]'
@@ -85,6 +85,18 @@ describe('KAN-12607 what became of the stop', () => {
     expect(text).toContain("NOT confirmed: the printer at Hazel's address has a new identity")
     expect(text).toContain('If Hazel was installed afresh, this is that printer: look at it to be sure.')
     expect(text).not.toMatch(/stopped\./i)
+    expect(text).toContain('It took the stop.')
+    // The name that printer gave, also where it is the same one.
+    for (const newName of ['Wellie', 'Hazel']) {
+      expect(show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Wellie', newIdentity: true, newName }).get(NOTICE).text()).toContain(`It calls itself ${newName} and took the stop.`)
+    }
+  })
+
+  it('another printer was the last to answer at the address, and nothing was sent: said once, with what to do', () => {
+    const text = show({ phase: 'failed', why: 'taken', trying: true, socketOther: true }).get(NOTICE).text()
+    expect(text).toContain("A different printer is at Hazel's address. Stop Hazel on its own screen, or unplug it.")
+    expect(text.match(/A different printer/g)).toHaveLength(1)
+    expect(text).toContain('Still trying')
   })
 
   it('names the printer that took the stop when it was a different one, and what to do about the one that was meant', () => {
