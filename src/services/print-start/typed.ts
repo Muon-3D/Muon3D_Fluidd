@@ -13,7 +13,7 @@ export function typedStartsPrint (script: string): boolean {
   return commands(script).some(c => c === 'SDCARD_PRINT_FILE' || c === 'M23' || c === 'M24')
 }
 
-/** The printer reads a line as the emergency stop: the submission goes at once, whole, with no check before it. */
+/** The printer reads a line as the emergency stop: the stop goes, then the submission, whole, with no check before it. */
 export function typedHasStop (script: string): boolean {
   return commands(script).includes('M112')
 }

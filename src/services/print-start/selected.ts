@@ -82,20 +82,22 @@ export async function sendTypedStart (script: string, send: () => unknown, optio
 export const ONLY_STOP_MESSAGE = 'Only the emergency stop was sent.'
 
 /**
- * A typed submission with an emergency stop in it. One the printer reads goes
- * at once, whole and in its order, never held, refused or split. One it would
- * not read, or one that cannot be sent, is the stop by itself, pressed every
- * way as the button is. False when the text was left unsent for that reason.
+ * A typed submission with an emergency stop in it. The real stop goes first,
+ * every way, as the button is pressed: the printer runs one script at a time,
+ * so an M112 inside a script can wait minutes behind heating or homing. A
+ * script the printer reads an M112 in then follows, whole and unchanged, with
+ * no start check. One it would not read, or one that cannot be sent, stays
+ * unsent. False when the text was left unsent for that reason.
  */
 export function sendTypedStop (script: string, how: { canSend: boolean, send: () => unknown, store: Parameters<typeof openPrinter>[0], entry: (message: string) => void }): boolean {
   const alone = typedIsOnlyStop(script)
+  sendStop(openPrinter(how.store))
   if (!alone && how.canSend && !typedLooksLikeStop(script)) {
     // Auto-recovery must not restart what a person stopped (KAN-9069).
     noteEmergencyStop()
     how.send()
     return true
   }
-  sendStop(openPrinter(how.store))
   how.entry(script)
   if (alone) return true
   how.entry(ONLY_STOP_MESSAGE)

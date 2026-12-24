@@ -20,11 +20,14 @@ export function isRecoveryCommand (command: string): boolean {
 /**
  * A line's command exactly as Klipper reads it (gcode.py, _process_commands),
  * numbered lines included; not macro expansion. Nothing is tidied: to Klipper
- * "M 24" is not M24.
+ * "M 24" is not M24. The one exception is Klipper's own (cmd_default): M117,
+ * M118 and M23 run by their first word, so "M23 20mm_cube.gcode" is M23.
  */
 export function commandOf (line: string): string {
   const parts = line.split(';', 1)[0].toUpperCase().split(/([A-Z_]+|[A-Z*])/)
-  return (parts.slice(0, 2).join('') === 'N' ? parts.slice(3, 5) : parts.slice(0, 3)).join('').trim()
+  const command = (parts.slice(0, 2).join('') === 'N' ? parts.slice(3, 5) : parts.slice(0, 3)).join('').trim()
+  const first = command.split(/\s+/)[0]
+  return ['M117', 'M118', 'M23'].includes(first) ? first : command
 }
 
 /** POSIX-style quotes/comments for sensor arguments. Escapes are refused conservatively. */
