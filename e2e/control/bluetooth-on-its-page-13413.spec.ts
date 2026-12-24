@@ -120,6 +120,8 @@ test('KAN-13413: after a reload the page says what to do, "Try again" opens the 
     await expect(page.locator('.app-rail__route-name')).toHaveText('Not connected')
     await expect(icon).toHaveClass(/app-rail__route-icon--dim/)
   }
+  // Nor that anything is under way, and by its name.
+  await expect(page.locator('body')).not.toContainText('Connecting…')
   await picture(page, 'after-a-reload')
   await page.getByTestId('bluetooth-way-connect').click()
   await shown(page)

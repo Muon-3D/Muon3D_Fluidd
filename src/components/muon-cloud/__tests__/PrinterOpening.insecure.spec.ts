@@ -16,6 +16,7 @@ import { discoveryState } from '@/services/muon-cloud/discovery'
 import { forgetTries, noteHere, noteLanTry, noteNameTry } from '@/services/muon-cloud/secure-tries'
 import { noteCloudUnreachable, resetCloudOutage } from '@/services/muon-cloud/outage'
 import { networkState } from '@/services/connection/network'
+import { openingStands } from '@/services/connection/standing'
 import type { SecureReach } from '@/services/muon-cloud/secure-head-start'
 
 const page = vi.hoisted(() => ({ open: vi.fn(() => Promise.resolve(true)), state: null as any }))
@@ -246,5 +247,21 @@ describe('what it may claim, and what it may offer', () => {
     expect(tid(w, 'printer-opening-still').exists()).toBe(true)
     // In the page: no dialog and no overlay, so the emergency stop in the bar is never behind it.
     expect(w.find('.v-overlay, .v-dialog').exists()).toBe(false)
+  })
+})
+
+describe('KAN-13413: the header is told whether anything is on its way', () => {
+  it('not while the page asks; again once the page has gone or is trying', async () => {
+    offer()
+    const w = show()
+    expect(openingStands.now).toBe(true)
+    offer({}, { plain: null, trying: true })
+    await w.vm.$nextTick()
+    expect(openingStands.now).toBe(false)
+    offer()
+    await w.vm.$nextTick()
+    expect(openingStands.now).toBe(true)
+    w.destroy()
+    expect(openingStands.now).toBe(false)
   })
 })

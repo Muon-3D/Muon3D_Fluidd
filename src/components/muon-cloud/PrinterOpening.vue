@@ -349,6 +349,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import BluetoothWay from './BluetoothWay.vue'
 import { deviceOffline, networkState, offlineLine } from '@/services/connection/network'
+import { openingStands } from '@/services/connection/standing'
 import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
@@ -450,6 +451,7 @@ export default class PrinterOpening extends Vue {
 
   beforeDestroy () {
     if (this.longTimer) clearTimeout(this.longTimer)
+    openingStands.now = false
   }
 
   get errorTitle (): string {
@@ -586,6 +588,17 @@ export default class PrinterOpening extends Vue {
   /** No network on this device: say that, never that the printer could not be opened. */
   get offline (): boolean {
     return deviceOffline()
+  }
+
+  /** Nothing is on its way: the page gives a reason, or asks. The header goes by it (services/connection/standing.ts). */
+  get stands (): boolean {
+    if (this.overBluetooth || this.unreadable || this.looking || this.offline || this.notOpened?.trying) return false
+    return !!(this.choices || this.missing || this.refusal || this.plain || this.error)
+  }
+
+  @Watch('stands', { immediate: true })
+  onStands (stands: boolean) {
+    openingStands.now = stands
   }
 
   /** No network at all. Without the internet alone the printer can still be reached, and its page says so (KAN-13413). */
