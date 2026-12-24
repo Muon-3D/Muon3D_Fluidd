@@ -391,6 +391,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
 
     /** The socket was left: it had named another printer. */
     let left = false
+    /** The connections this press left: not tried again by it. A new one, and a new press, are judged afresh. */
+    const leftBehind = new WeakSet<object>()
     /**
      * The socket has itself named another printer since it opened: any other id, where this press has one; with none,
      * only a different printer that is saved here. One that has not said takes the stop at once, as always.
@@ -422,6 +424,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     /** No stop goes over such a socket, and it is closed. The address and the printer's own ways go by their own rules. */
     const leaveSocket = (connection: object, apiUrl: string) => {
       left = true
+      leftBehind.add(connection)
       noteAnotherThere(apiUrl)
       // What it named is not held as what this address first said.
       if (firstSaid.get(apiUrl)?.id === socketSaid.get(connection)?.id) firstSaid.delete(apiUrl)
@@ -779,7 +782,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     // The socket came back while the press was waiting: it goes there too, once a connection.
     const look = setInterval(() => {
       const connection = Vue.$socket?.connection
-      if (holding() || !connection || connection === carrier || connection.readyState !== PRINTER_SOCKET_OPEN) return
+      if (holding() || !connection || connection === carrier || leftBehind.has(connection) || connection.readyState !== PRINTER_SOCKET_OPEN) return
       const now = connectedNow()
       if (now) overSocket(now.apiUrl)
     }, SOCKET_LOOK_MS)

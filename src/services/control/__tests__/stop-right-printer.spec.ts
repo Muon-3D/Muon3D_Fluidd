@@ -7,6 +7,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { CANCEL_AFTER_MS, FAIL_AFTER_MS, askWhoTheSocketIs, dismissStop, emergencyStop, openPrinter, sendStop, stopState, tryStopAgain, useStopRoutes } from '../emergency-stop'
 import { stopRoutes } from '../stop-ways'
+import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { SocketActions } from '@/api/socketActions'
 
 // KAN-12607 safety review: a stop reaches the printer it was pressed for and no other, and "Stopped <name>" is only ever
@@ -135,7 +136,13 @@ vi.mock('@/services/muon-ble/link', () => ({ backgroundBluetoothFor: () => false
 
 const HAZEL = 'http://hazel.local'
 const OAK = 'http://oak.local'
-const socket = { connection: null as { readyState: number } | null, retryNow: vi.fn(), replaceIfSilentSince: vi.fn(), close: vi.fn() }
+const socket = {
+  connection: null as { readyState: number } | null,
+  retryNow: vi.fn(),
+  replaceIfSilentSince: vi.fn(),
+  // Really closes: nothing is open until a new connection is made.
+  close: vi.fn(() => { if (socket.connection) socket.connection.readyState = 3 })
+}
 const account = (...ids: string[]) => { cloudState.printers = ids.map(id => ({ id, name: id })) as never }
 const saved = (id: string | null, apiUrl: string, active = false) => ({ name: id ?? 'x', apiUrl, active, ...(id ? { endpointId: id } : {}) })
 
@@ -162,6 +169,8 @@ beforeEach(() => {
   vi.useFakeTimers()
   Vue.$socket = socket as never
   socket.connection = { readyState: 1 }
+  // Nothing an earlier test's socket said at an address carries over.
+  noteOpenStarted()
   Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null, listing: null, mute: false, noticeBroken: false, interruptBroken: false, brokenBuilder: false })
   w.refusing.clear()
   Object.assign(w.config, { apiUrl: '', instances: [] })
@@ -381,6 +390,42 @@ describe('an open socket that has itself named another printer', () => {
   })
 })
 
+describe('a connection a press has left', () => {
+  const overSocket = () => vi.mocked(SocketActions.printerEmergencyStop)
+  /** The socket had named Oak; nothing else answers at Hazel's address. */
+  const pressedOnOak = async () => {
+    onLocal('hazel', HAZEL, 'oak')
+    delete w.at[HAZEL]
+    askWhoTheSocketIs(HAZEL)
+    await run(0)
+    press()
+    await run(200)
+    expect(overSocket()).not.toHaveBeenCalled()
+  }
+
+  it('is not tried again by that press, and a new one is', async () => {
+    await pressedOnOak()
+    socket.connection!.readyState = 1
+    await run(300)
+    expect(socket.close).toHaveBeenCalledOnce()
+    expect(overSocket()).not.toHaveBeenCalled()
+    w.socketOf = 'hazel'
+    socket.connection = { readyState: 1 }
+    await run(200)
+    expect(overSocket()).toHaveBeenCalledOnce()
+  })
+
+  it('is judged afresh by a new press', async () => {
+    await pressedOnOak()
+    socket.connection!.readyState = 1
+    w.socketOf = 'hazel'
+    askWhoTheSocketIs(HAZEL)
+    await run(0)
+    press()
+    expect(overSocket()).toHaveBeenCalledOnce()
+  })
+})
+
 describe('the connection that counts is the one open at the press', () => {
   // A fresh address each: what a socket first said at an address is remembered.
   let n = 0
@@ -397,8 +442,8 @@ describe('the connection that counts is the one open at the press', () => {
     await run(100)
     socket.connection = { readyState: 1 }
     await run(500)
-    // Still sent over it, at once.
-    expect(overSocket()).toHaveBeenCalledTimes(2)
+    // Still sent over it, at once. With an id the address has confirmed before the socket is back.
+    expect(overSocket()).toHaveBeenCalledTimes(id === null ? 2 : 1)
     return at
   }
 
@@ -617,8 +662,12 @@ describe('another printer now has the open address', () => {
       expect([...phases]).toEqual(['failed'])
       expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'oak', printerName: 'hazel' })
       // The other printer is not stopped over and over, and Hazel's own way was tried.
-      // Once for each way to that address: the open socket and the address go together, neither waiting for who answers.
-      expect(w.stops.filter(p => p === 'oak')).toHaveLength(by === 'socket' ? 2 : 1)
+      // The socket had named Oak before the press: nothing goes over it and it is closed. The address still gets it.
+      expect(w.stops.filter(p => p === 'oak')).toHaveLength(1)
+      if (by === 'socket') {
+        expect(socket.close).toHaveBeenCalled()
+        expect(stopState.socketOther).toBe(true)
+      }
       expect(w.stops).toContain('hazel')
     })
   }
@@ -626,8 +675,8 @@ describe('another printer now has the open address', () => {
   it('Hazel\'s other ways still stop Hazel, and it is said that the other printer took the stop too', async () => {
     press()
     await run(1000)
-    // The open socket, then the open address, then its own key.
-    expect(w.stops).toEqual(['oak', 'oak', 'hazel'])
+    // The open address, then its own key: nothing over the socket that named Oak.
+    expect(w.stops).toEqual(['oak', 'hazel'])
     expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel', otherPrinter: 'oak' })
   })
 
@@ -648,6 +697,8 @@ describe('another printer now has the open address', () => {
     press()
     await run(FAIL_AFTER_MS)
     w.stops.length = 0
+    // The closed socket reconnected: a new connection, which has said nothing yet.
+    socket.connection = { readyState: 1 }
     tryStopAgain()
     await run(0)
     expect(w.stops.filter(p => p === 'oak')).toHaveLength(2)
@@ -665,6 +716,7 @@ describe('another printer now has the open address', () => {
     w.socketOf = 'hazel'
     // The socket does not answer, so the address's own send is not overtaken by it.
     w.frozen.add('socket')
+    socket.connection = { readyState: 1 }
     tryStopAgain()
     await run(0)
     // The open socket, the open address and Hazel's own key: nothing to anyone else.
