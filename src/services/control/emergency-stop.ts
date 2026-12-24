@@ -430,11 +430,16 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     const leaveSocket = (connection: object, apiUrl: string) => {
       left = true
       leftBehind.add(connection)
-      noteAnotherThere(apiUrl)
-      // What it named is not held as what this address first said.
-      if (firstSaid.get(apiUrl)?.id === socketSaid.get(connection)?.id) firstSaid.delete(apiUrl)
-      if (connection === Vue.$socket?.connection) Vue.$socket.close?.()
-      if (shown === press) stopState.socketOther = true
+      // Leaving it must never cost the other ways that follow: an error here is reported and the press goes on.
+      try {
+        noteAnotherThere(apiUrl)
+        // What it named is not held as what this address first said.
+        if (firstSaid.get(apiUrl)?.id === socketSaid.get(connection)?.id) firstSaid.delete(apiUrl)
+        if (connection === Vue.$socket?.connection) Vue.$socket.close?.()
+        if (shown === press) stopState.socketOther = true
+      } catch (error) {
+        console.error('Emergency stop: the other printer\'s connection could not be left', error)
+      }
     }
 
     const press: Press = {
