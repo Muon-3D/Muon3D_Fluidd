@@ -304,6 +304,11 @@ describe('building a model\'s shaders (KAN-13573)', () => {
     expect(settled.mock.calls).toEqual([['gone']])
   })
 
+  it('a lost context whose programs read as complete is given up, never drawn', async () => {
+    const r = builder(true)
+    await expect(buildShaders(r, ['a'], 'scene', 'camera', false, watch({ allReady: () => true, lost: () => true }))).resolves.toBe('gone')
+  })
+
   it.each([
     ['rejects', () => Promise.reject(new Error('refused'))],
     ['throws', () => { throw new Error('refused') }]

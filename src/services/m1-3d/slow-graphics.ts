@@ -281,8 +281,10 @@ export async function buildShaders<O, C, S> (
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([building, new Promise(resolve => { timer = setTimeout(resolve, pollMs) })])
     clearTimeout(timer)
+    // Asked first: a lost context reports its programs as complete.
+    if (lost()) return 'gone'
     if (state !== 'building') return 'ready'
-    if (lost() || !await pause()) return 'gone'
+    if (!await pause()) return 'gone'
     let ready = false
     try {
       ready = allReady()

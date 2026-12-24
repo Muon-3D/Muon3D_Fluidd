@@ -1576,6 +1576,8 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       // the programs are ready (a first frame would finish the build in one piece); far too slow, the simple model.
       const built = await buildShaders(renderer, new Set(meshes.values()), scene, camera, software, {
         pause,
+        // The simple model has nothing simpler to give way to: the picture stays until it is ready.
+        giveUpMs: next.kind === 'accurate' ? undefined : Infinity,
         allReady: () => {
           const programs = (renderer.info.programs ?? []) as Array<{ isReady?: () => boolean }>
           return programs.length > 0 && programs.every(program => program.isReady?.() !== false)
@@ -1583,7 +1585,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
         lost: () => renderer.getContext().isContextLost()
       })
       if (built === 'gone') return
-      if (built === 'slow' && next.kind === 'accurate') {
+      if (built === 'slow') {
         if (!current()) return
         console.warn('[m1] the accurate model\'s shaders were not ready in time; using the simple one')
         markSlow()

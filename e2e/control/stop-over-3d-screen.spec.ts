@@ -80,3 +80,35 @@ test('STOP stays in reach while the printer screen opens, is open and closes ove
   expect(await stopInReach(page)).toBe(true)
   console.log(`[m1] longest task while closing ${await longestTask(page)} ms`)
 })
+
+// Runs where the browser builds shaders in the background (a graphics chip); CI's SwiftShader cannot, and skips it.
+test('while the model\'s shaders are unfinished it is not drawn and STOP sends; once they are, it shows', async ({ page, open }) => {
+  // The browser is made to say "still linking" (COMPLETION_STATUS_KHR) until the test lets go.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __hold: boolean, __asked: number }
+    w.__hold = true
+    w.__asked = 0
+    // The simple model by hand: it has nothing to give way to, so however long this lasts it is not drawn.
+    localStorage.setItem('m1model', 'simple')
+    const real = WebGL2RenderingContext.prototype.getProgramParameter
+    WebGL2RenderingContext.prototype.getProgramParameter = function (program: WebGLProgram, name: number) {
+      if (name !== 0x91B1 || !w.__hold) return real.call(this, program, name)
+      w.__asked++
+      return false
+    }
+  })
+  const printer = await usePrinter(page, PRESETS.idleHomed())
+  await open('/')
+  const canLink = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2')?.getExtension('KHR_parallel_shader_compile'))
+  test.skip(!canLink, 'this browser cannot say whether shaders are still linking')
+  const asked = () => page.evaluate(() => (window as unknown as { __asked: number }).__asked)
+  await expect.poll(asked, { timeout: 60_000 }).toBeGreaterThan(0)
+  await page.getByTestId('estop').click({ timeout: ANSWER_MS })
+  await expect.poll(() => printer.calls.some(c => c.method === 'printer.emergency_stop'), { timeout: ANSWER_MS }).toBe(true)
+  // Past the 30 s after which the detailed model is given up.
+  await page.waitForTimeout(33_000)
+  const stage = page.getByTestId('m1-live')
+  await expect(stage).toHaveAttribute('data-live', 'off')
+  await page.evaluate(() => { (window as unknown as { __hold: boolean }).__hold = false })
+  await expect(stage).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
+})
