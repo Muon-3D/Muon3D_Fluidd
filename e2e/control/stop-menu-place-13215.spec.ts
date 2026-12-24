@@ -95,7 +95,7 @@ for (const width of [320, 390, 1440]) {
     test.describe(`${view} at ${width} px, by a finger`, () => {
       test.use({ hasTouch: true })
 
-      test('a double click, a double tap and a held press on the dots send nothing; a held press leaves the menu open', async ({ page }) => {
+      test('a double click, a double tap and a held press on the dots send nothing and leave the menu open', async ({ page }) => {
         const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
         const stopsSent = () => printer.called('printer.emergency_stop').length
         await page.setViewportSize({ width, height: 800 })
@@ -109,8 +109,6 @@ for (const width of [320, 390, 1440]) {
           const x = box.x + box.width / 2
           const y = box.y + box.height / 2
           const listAt = page.url()
-          // Where this printer's own card or row opens to: the one page besides the list that a double tap may reach.
-          const ownPage = await dots(page).evaluate(el => (el.closest('article, [data-tid^="printer-tile-"], tr, li')?.querySelector('a[href]') as HTMLAnchorElement | null)?.href ?? null)
           if (how === 'double click') await page.mouse.dblclick(x, y, { delay: 60 })
           if (how === 'double tap') {
             await page.touchscreen.tap(x, y)
@@ -126,28 +124,11 @@ for (const width of [320, 390, 1440]) {
           await page.waitForTimeout(700)
           await expect(notice(page), how).toHaveCount(0)
           expect(stopsSent(), `${how}: no stop sent`).toBe(0)
-          if (how === 'held press') {
-            await expect(entry(page), how).toBeVisible()
-            // No row lies under the point that was pressed.
-            expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-action]'), [x, y]), how).toBe(false)
-          } else if (!await entry(page).isVisible()) {
-            // A quick second tap may miss the dots and land on the card (KAN-13614): never another printer's page,
-            // and back on the list one tap opens the menu.
-            expect([listAt, ownPage], `${how}: the list or this printer's own page`).toContain(page.url())
-            if (page.url() !== listAt) {
-              await page.goBack()
-              await ready(page)
-              await listed(page)
-            }
-            await dots(page).scrollIntoViewIfNeeded()
-            const again = (await dots(page).boundingBox())!
-            await page.touchscreen.tap(again.x + again.width / 2, again.y + again.height / 2)
-            await expect(entry(page), `${how}, then one tap`).toBeVisible()
-            await expect(notice(page), `${how}, then one tap`).toHaveCount(0)
-            expect(stopsSent(), `${how}, then one tap: no stop sent`).toBe(0)
-          } else {
-            expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-action]'), [x, y]), how).toBe(false)
-          }
+          // The second press lands where the dots were, whatever lies there by then: no page opens, and the menu stays.
+          expect(page.url(), `${how}: still on the list`).toBe(listAt)
+          await expect(entry(page), how).toBeVisible()
+          // No row lies under the point that was pressed.
+          expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-action]'), [x, y]), how).toBe(false)
         }
       })
     })
