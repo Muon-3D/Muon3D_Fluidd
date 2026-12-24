@@ -378,7 +378,8 @@ describe('another printer now has the open address', () => {
     w.frozen.add('socket')
     tryStopAgain()
     await run(0)
-    expect(w.stops.filter(p => p === 'hazel')).toHaveLength(2)
+    // The open socket, the open address and Hazel's own key: nothing to anyone else.
+    expect(w.stops).toEqual(['hazel', 'hazel', 'hazel'])
     await run(1000)
     expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'hazel' })
   })
