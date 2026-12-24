@@ -126,7 +126,8 @@ describe('the top bar', () => {
     await mouse(button, 'mousedown')
     button.element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 3 }))
     open = 'Maple'
-    vi.runAllTimers()
+    // The Back button's release settles; the press's own 10 s are far off.
+    vi.advanceTimersByTime(50)
     await mouse(button, 'mouseup')
     await mouse(button, 'click')
     expect(send.mock.calls.map(c => c[1]!.name)).toEqual(['Oak', 'Oak'])

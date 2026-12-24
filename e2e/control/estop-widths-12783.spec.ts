@@ -82,20 +82,40 @@ test('STOP is in view and pressable at every width', async ({ page, open }) => {
   }
 })
 
-test('STOP acts on press, also while the bar shifts under the pointer', async ({ page, open }) => {
+test('STOP acts on press, also while the bar shifts under the pointer', async ({ page, open, isMobile }) => {
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   const stops = countStops(page, printer.calls)
   await open('/wifi')
-  await crowdTheBar(page, printer.report)
-  await page.setViewportSize({ width: 800, height: 375 })
-  await expectStop(page, 800)
+  if (!isMobile) {
+    await crowdTheBar(page, printer.report)
+    await page.setViewportSize({ width: 800, height: 375 })
+    await expectStop(page, 800)
+    const before = stops()
+    await page.mouse.move(...await stopMiddle(page))
+    await page.mouse.down()
+    // Sent before the release, and the bar is another one by then.
+    await expect.poll(stops).toBeGreaterThan(before)
+    await page.setViewportSize({ width: 390, height: 375 })
+    await page.mouse.up()
+    await expectStop(page, 390)
+    return
+  }
+  // The phone: the emulated phone cannot change to the computer's bar while running (its width is not taken up), so
+  // the bar shifts under the pointer as the save and power buttons come into it, at one width.
+  await page.setViewportSize({ width: 390, height: 375 })
+  await expectStop(page, 390)
   const before = stops()
   await page.mouse.move(...await stopMiddle(page))
   await page.mouse.down()
-  // Sent before the release, and the bar is another one by then.
+  // Sent before the release.
   await expect.poll(stops).toBeGreaterThan(before)
-  await page.setViewportSize({ width: 390, height: 375 })
+  await crowdTheBar(page, printer.report)
+  await page.waitForTimeout(500)
+  const pressed = stops()
   await page.mouse.up()
+  await page.waitForTimeout(600)
+  // The release and its click send nothing more: one press, one stop.
+  expect(stops(), 'nothing more after the release').toBe(pressed)
   await expectStop(page, 390)
 })
 

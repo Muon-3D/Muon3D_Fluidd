@@ -79,7 +79,8 @@ describe('a stop button', () => {
 
   it('down, dragged off, up: sent once', () => {
     dragOff(button(w))
-    vi.runAllTimers()
+    // The release outside settles; not the press's 10 s running out.
+    vi.advanceTimersByTime(50)
     expect(send).toHaveBeenCalledOnce()
   })
 
@@ -98,7 +99,8 @@ describe('a stop button', () => {
 
   it('a later click is not held back by a press that was dragged off', () => {
     dragOff(button(w))
-    vi.runAllTimers()
+    // The release outside settles; not the press's 10 s running out.
+    vi.advanceTimersByTime(50)
     send.mockClear()
     mouse(button(w), 'click')
     expect(send).toHaveBeenCalledOnce()
@@ -176,7 +178,8 @@ describe('a stop button', () => {
 
   it('the keyboard, and a click with no press before it, take the current printer', () => {
     dragOff(button(w))
-    vi.runAllTimers()
+    // The release outside settles; not the press's 10 s running out.
+    vi.advanceTimersByTime(50)
     goTo('Maple')
     send.mockClear()
     mouse(button(w), 'click', { detail: 0 })
