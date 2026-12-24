@@ -1,5 +1,6 @@
 <template>
   <v-menu
+    ref="menu"
     v-model="open"
     :left="!toRight"
     :right="toRight"
@@ -18,19 +19,47 @@
         :class="[buttonClass, 'printer-more']"
         :aria-label="label || `Options for ${name}`"
         v-bind="attrs"
-        @click.stop="onOpener"
-        v-on="on"
+        v-on="{ ...on, click: event => onOpener(event, on.click) }"
       >
         <frame-icon name="more" />
       </button>
     </template>
-    <!-- No padding below: a press on the edge beside Emergency stop must not close the menu with nothing sent. -->
+    <!-- No padding above the stop: a press on the edge beside it must not close the menu with nothing sent. -->
     <v-list
       dense
-      class="pb-0"
-      :class="{ 'pt-0': !actions.length }"
+      :class="{ 'pt-0': !!entry, 'pb-0': !actions.length }"
       @click.capture.native="guard"
+      @pointerdown.capture.native="press"
     >
+      <template v-if="entry && entry.section !== 'foreign'">
+        <!-- First, never disabled and never asked about: one press sends it (KAN-12956, KAN-13215). -->
+        <v-list-item
+          class="menu-estop"
+          data-action="estop"
+          data-tid="menu-estop"
+          draggable="true"
+          @click="stop"
+          @dragstart.native.stop.prevent
+          @mousedown.native.stop
+          @pointerdown.native="hold"
+        >
+          <v-list-item-icon class="mr-3">
+            <frame-icon
+              name="estop"
+              small
+            />
+          </v-list-item-icon>
+          <v-list-item-content>
+            <v-list-item-title class="menu-estop__title">
+              Emergency stop, {{ name }}
+            </v-list-item-title>
+          </v-list-item-content>
+        </v-list-item>
+        <v-divider
+          v-if="actions.length"
+          class="my-2"
+        />
+      </template>
       <v-list-item
         v-for="a in actions"
         :key="a.id"
@@ -55,41 +84,16 @@
           </v-list-item-subtitle>
         </v-list-item-content>
       </v-list-item>
-      <template v-if="entry && entry.section !== 'foreign'">
-        <v-divider v-if="actions.length" />
-        <!-- Never disabled and never asked about: one press sends it (KAN-12956). -->
-        <v-list-item
-          class="menu-estop"
-          data-action="estop"
-          data-tid="menu-estop"
-          draggable="true"
-          @click="stop"
-          @dragstart.native.stop.prevent
-          @mousedown.native.stop
-          @pointerdown.native="hold"
-        >
-          <v-list-item-icon class="mr-3">
-            <frame-icon
-              name="estop"
-              small
-            />
-          </v-list-item-icon>
-          <v-list-item-content>
-            <v-list-item-title class="menu-estop__title">
-              Emergency stop, {{ name }}
-            </v-list-item-title>
-          </v-list-item-content>
-        </v-list-item>
-      </template>
     </v-list>
   </v-menu>
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue } from 'vue-property-decorator'
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
-import { holdPointer, openingPress, pressCardStop, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
+import { changedRow, holdPointer, openingPress, pressCardStop, rowMeaning, secondClick, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
+import { pinMenu, unpinMenu } from '@/services/control/pin-menu'
 
 const MENU_PX = 260
 
@@ -123,7 +127,54 @@ export default class TileActions extends Vue {
 
   hold = holdPointer
 
-  onOpener (event: MouseEvent) {
+  /** The window's width when the menu was held in place; 0 while it is not. */
+  pinnedAt = 0
+
+  /** The row the finger went down on, as it read then. */
+  pressed = ''
+
+  press (event: PointerEvent) {
+    this.pressed = rowMeaning(event.target)
+  }
+
+  get content (): HTMLElement | undefined {
+    return (this.$refs.menu as Vue | undefined)?.$refs?.content as HTMLElement | undefined
+  }
+
+  onOpener (event: MouseEvent, toggle?: (event: MouseEvent) => void) {
+    event.stopPropagation()
+    // The second click of a double click leaves the menu as it is.
+    if (this.open && secondClick(event, this.opened)) return
+    this.measure(event)
+    toggle?.(event)
+  }
+
+  /** A menu with the stop is held where it was first drawn (pin-menu.ts), and closes when the window changes width. */
+  @Watch('open')
+  onOpen (open: boolean) {
+    window.removeEventListener('resize', this.onResize)
+    this.pinnedAt = 0
+    if (!open || !this.entry) return
+    if (this.content) unpinMenu(this.content)
+    window.addEventListener('resize', this.onResize)
+    // Vuetify places it over a few frames: held in the first one in which it is laid out.
+    const hold = (frames: number) => requestAnimationFrame(() => {
+      if (!this.open || !this.content) return
+      if (pinMenu(this.content)) this.pinnedAt = window.innerWidth
+      else if (frames) hold(frames - 1)
+    })
+    hold(30)
+  }
+
+  onResize () {
+    if (this.pinnedAt && window.innerWidth !== this.pinnedAt) this.open = false
+  }
+
+  beforeDestroy () {
+    window.removeEventListener('resize', this.onResize)
+  }
+
+  measure (event: MouseEvent) {
     this.opened = openingPress(event)
     const dots = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect()
     if (!this.entry || !dots) return
@@ -137,7 +188,9 @@ export default class TileActions extends Vue {
 
   /** Before any entry hears it: the second click of a double click does nothing, and the menu stays open. */
   guard (event: MouseEvent) {
-    if (!swallowedClick(event, this.opened)) return
+    const changed = changedRow(event, this.pressed)
+    this.pressed = ''
+    if (!changed && !swallowedClick(event, this.opened)) return
     event.stopPropagation()
     event.preventDefault()
   }
@@ -157,6 +210,21 @@ export default class TileActions extends Vue {
 
 <style lang="scss">
   // The way to the stop: never squeezed, and finger-sized on a touch screen (KAN-12956).
+  // Held where it opened (pin-menu.ts): a longer list scrolls under its first entry.
+  .v-menu__content[data-pinned] {
+    position: fixed !important;
+    top: var(--pin-top) !important;
+    left: var(--pin-left) !important;
+    max-height: var(--pin-room) !important;
+    overflow-y: auto;
+  }
+
+  .v-application .v-list-item.menu-estop {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+  }
+
   .v-application .printer-more { flex: none; }
 
   @media (max-width: 599px), (pointer: coarse) {

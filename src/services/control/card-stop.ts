@@ -44,6 +44,21 @@ export function swallowedClick (event: MouseEvent, opened: OpeningPress): boolea
   return !(event.target as Element | null)?.closest?.('[data-action="estop"]') && secondClick(event, opened)
 }
 
+/** A menu's row as it reads now. Empty off a row. */
+export function rowMeaning (target: EventTarget | null): string {
+  const row = (target as Element | null)?.closest?.('[data-action]')
+  return row ? `${row.getAttribute('data-action')}|${row.textContent?.replace(/\s+/g, ' ').trim()}` : ''
+}
+
+/**
+ * A click on a row that no longer reads as it did when the finger went down presses nothing (KAN-13215). Never for the
+ * stop, and never for a key.
+ */
+export function changedRow (event: MouseEvent, pressed: string): boolean {
+  const now = rowMeaning(event.target)
+  return !!event.detail && !!pressed && !now.startsWith('estop|') && now !== pressed
+}
+
 /** Whether a press at `opened` lands on `box`, or as near as a double click reaches. */
 export function underPress (box: { left: number, right: number, top: number, bottom: number }, opened: OpeningPress): boolean {
   return !!opened && opened.x >= box.left - DOUBLE_CLICK_PX && opened.x <= box.right + DOUBLE_CLICK_PX &&

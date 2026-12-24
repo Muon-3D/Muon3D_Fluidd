@@ -40,6 +40,7 @@
           v-if="!panel.connection"
           class="v-list"
           @click.capture="guard"
+          @pointerdown.capture="press"
         >
           <template v-for="(row, index) in panel.rows">
             <div
@@ -51,6 +52,7 @@
             <div
               v-else
               :key="row.id"
+              :class="{ 'home-card-menu__first': row.id === 'estop' }"
               role="none"
             >
               <button
@@ -111,7 +113,8 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { holdPointer, openingPress, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
+import { changedRow, holdPointer, openingPress, rowMeaning, secondClick, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
+import { pinMenu } from '@/services/control/pin-menu'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import ConnectionSubmenu from '@/components/connection/ConnectionSubmenu.vue'
 import type { ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
@@ -191,6 +194,11 @@ export default class HomeCardMenu extends Vue {
   }
 
   onResize () {
+    // Turned, or the window made another width: a held menu would stand where its card no longer is.
+    if (this.pinnedAt && window.innerWidth !== this.pinnedAt) {
+      this.pinnedAt = 0
+      return this.close()
+    }
     const phone = window.innerWidth < 600
     const layoutChanged = this.phone !== phone
     this.phone = phone
@@ -252,13 +260,17 @@ export default class HomeCardMenu extends Vue {
   onValue (open: boolean) {
     this.updateOpener()
     if (open) {
+      this.pinnedAt = 0
       this.onResize()
       window.addEventListener('resize', this.onResize)
       document.addEventListener('click', this.onOutsideClick)
       this.$nextTick(() => {
-        if (this.value) this.focusAt(this.focusLast ? -1 : 0, false, { preventScroll: true })
+        if (this.value) this.focusAt(this.focusLast ? -1 : this.firstIndex(), false, { preventScroll: true })
         this.focusLast = false
-        if (this.value) this.showLast()
+        if (!this.value) return
+        this.showLast()
+        // Then held there, before it is drawn. Under 600px the tabs lie over the bottom of the screen.
+        if (pinMenu(this.$el as HTMLElement, window.innerWidth < 600 ? 104 : 12)) this.pinnedAt = window.innerWidth
       })
     } else {
       this.cancelHoverClose()
@@ -277,6 +289,8 @@ export default class HomeCardMenu extends Vue {
   }
 
   onOpenerClick (event: MouseEvent) {
+    // The second click of a double click leaves the menu as it is.
+    if (this.value && secondClick(event, this.opened)) return
     this.opened = openingPress(event)
     this.$emit('input', !this.value)
   }
@@ -292,7 +306,7 @@ export default class HomeCardMenu extends Vue {
     this.opened = null
     this.focusLast = event.key === 'ArrowUp'
     if (this.value) {
-      this.focusAt(this.focusLast ? -1 : 0)
+      this.focusAt(this.focusLast ? -1 : this.firstIndex())
       this.focusLast = false
     } else {
       this.$emit('input', true)
@@ -302,6 +316,11 @@ export default class HomeCardMenu extends Vue {
   focusAt (index: number, connection = false, options?: FocusOptions) {
     const buttons = connection ? this.connectionButtons() : this.menuButtons()
     buttons[(index + buttons.length) % buttons.length]?.focus(options)
+  }
+
+  /** Where the keyboard starts: the first entry below the stop, so that no second Enter sends one unmeant. */
+  firstIndex (): number {
+    return this.menuButtons()[0]?.dataset.action === 'estop' && this.menuButtons().length > 1 ? 1 : 0
   }
 
   close () {
@@ -334,6 +353,16 @@ export default class HomeCardMenu extends Vue {
 
   opened: OpeningPress = null
 
+  /** The window's width when the menu was held in place; 0 while it is not. */
+  pinnedAt = 0
+
+  /** The row the finger went down on, as it read then. */
+  pressed = ''
+
+  press (event: PointerEvent) {
+    this.pressed = rowMeaning(event.target)
+  }
+
   hold = holdPointer
 
   /**
@@ -346,15 +375,17 @@ export default class HomeCardMenu extends Vue {
 
   /** Before any entry hears it: the second click of a double click does nothing. */
   guard (event: MouseEvent) {
-    if (!swallowedClick(event, this.opened)) return
+    const changed = changedRow(event, this.pressed)
+    this.pressed = ''
+    if (!changed && !swallowedClick(event, this.opened)) return
     event.stopPropagation()
     event.preventDefault()
   }
 
   /**
-   * On a short screen the menu runs below the edge: the page is scrolled so that its last entry, Emergency stop, is on
-   * it. As the menu opens, before it is drawn, so no entry ever moves under a finger. Measured by layout: the opening
-   * animation's scale says nothing about where the menu will be.
+   * On a short screen the menu runs below the edge: the page is scrolled so that more of it is on it, but never so far
+   * that its first entry, Emergency stop, leaves the top. As the menu opens, before it is drawn, so no entry ever moves
+   * under a finger. Measured by layout.
    */
   showLast () {
     const menu = this.$el as HTMLElement
@@ -362,7 +393,9 @@ export default class HomeCardMenu extends Vue {
     if (!card) return
     // Under 600px the tabs lie over the bottom of the screen.
     const below = window.innerWidth < 600 ? 104 : 12
-    const over = card.getBoundingClientRect().top + menu.offsetTop + menu.offsetHeight + below - window.innerHeight
+    const top = card.getBoundingClientRect().top + menu.offsetTop
+    // 72: the top bar, and a little air.
+    const over = Math.min(top + menu.offsetHeight + below - window.innerHeight, top - 72)
     if (over > 0) window.scrollBy({ top: over, behavior: 'instant' as ScrollBehavior })
   }
 
@@ -439,6 +472,12 @@ export default class HomeCardMenu extends Vue {
     const current = this.menuButtons().findIndex(button => button === document.activeElement)
     const key = event.key
     const action = actions[current]
+
+    // A held key presses once.
+    if (event.repeat && (key === 'Enter' || key === ' ')) {
+      event.preventDefault()
+      return
+    }
 
     if (key === 'Tab') {
       // The browser continues from the trigger in the original tab direction.
@@ -574,8 +613,30 @@ export default class HomeCardMenu extends Vue {
     }
   }
 
+  // Held where it opened (pin-menu.ts): a longer list scrolls under its first entry.
+  &[data-pinned] {
+    position: fixed !important;
+    top: var(--pin-top) !important;
+    right: auto !important;
+    left: var(--pin-left) !important;
+    width: var(--pin-width) !important;
+    max-width: none !important;
+  }
+
+  &[data-pinned] &__panel:not(&__flyout) {
+    max-height: var(--pin-room) !important;
+    overflow-y: auto;
+  }
+
+  &__first {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+  }
+
   // Emergency stop: solid red, finger-sized, apart from the rest (KAN-12956).
   &__item.home-card-menu__item--estop {
+    margin-bottom: 4px;
     min-height: 44px !important;
     background: var(--m3d-estop, #e0241f);
     color: #fff !important;

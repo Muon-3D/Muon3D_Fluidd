@@ -20,7 +20,7 @@ const stubs = { 'printer-still': true, 'printer-stage': true, 'route-icons': tru
 
 afterEach(() => { vi.restoreAllMocks() })
 
-describe('every kind of card has the menu that ends in Emergency stop (KAN-12956)', () => {
+describe('every kind of card has the menu with Emergency stop (KAN-12956)', () => {
   const offline = { ...tile, state: 'offline' as const }
   it.each([
     ['a nearby row', FoundList, { tiles: [tile], actionsFor: () => [], busyKey: null }],

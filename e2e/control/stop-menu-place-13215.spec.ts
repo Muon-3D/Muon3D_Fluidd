@@ -77,3 +77,88 @@ for (const view of ['cards', 'list']) {
     expect([...new Set(places)]).toHaveLength(1)
   })
 }
+
+for (const width of [320, 390, 1440]) {
+  for (const view of ['cards', 'list']) {
+    test.describe(`${view} at ${width} px, by a finger`, () => {
+      test.use({ hasTouch: true })
+
+      test('a double click, a double tap and a held press on the dots send nothing and leave the menu open', async ({ page }) => {
+        await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+        await page.setViewportSize({ width, height: 800 })
+        for (const how of ['double click', 'double tap', 'held press'] as const) {
+          await page.goto(`/?view=${view}`)
+          await ready(page)
+          await dots(page).scrollIntoViewIfNeeded()
+          await page.waitForTimeout(500)
+          const box = (await dots(page).boundingBox())!
+          const x = box.x + box.width / 2
+          const y = box.y + box.height / 2
+          if (how === 'double click') await page.mouse.dblclick(x, y, { delay: 60 })
+          if (how === 'double tap') {
+            await page.touchscreen.tap(x, y)
+            await page.waitForTimeout(120)
+            await page.touchscreen.tap(x, y)
+          }
+          if (how === 'held press') {
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            await page.waitForTimeout(1200)
+            await page.mouse.up()
+          }
+          await page.waitForTimeout(700)
+          await expect(entry(page), how).toBeVisible()
+          await expect(notice(page), how).toHaveCount(0)
+          // No row lies under the point that was pressed.
+          expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-action]'), [x, y]), how).toBe(false)
+        }
+      })
+    })
+  }
+}
+
+/** "Stop print" comes into the open menu, as when the printer starts to print. */
+const startsPrinting = (page: Page) => page.evaluate(() => {
+  const find = (vm: any): any => (vm.$options.name === 'HomeCardMenu' && vm.value) || (vm.$options.name === 'TileActions' && vm.open)
+    ? vm
+    : vm.$children.map(find).find(Boolean)
+  const menu = find((document.querySelector('.v-application') as any).__vue__.$root)
+  if (menu.$options.name === 'HomeCardMenu') menu._props.context = { ...menu.context, state: 'printing', controlBlocked: false }
+  else menu._props.actions = [{ id: 'stop', label: 'Stop print…', icon: '', danger: true }, ...menu.actions]
+})
+
+for (const [view, opens] of [['cards', 'downwards'], ['list', 'downwards'], ['list', 'upwards']] as const) {
+  test(`${view}, opening ${opens}: "Stop print" appearing does not move Emergency stop in any frame`, async ({ page }) => {
+    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await page.goto(`/?view=${view}`)
+    await ready(page)
+    await dots(page).scrollIntoViewIfNeeded()
+    if (opens === 'upwards') {
+      const box = (await dots(page).boundingBox())!
+      await page.setViewportSize({ width: page.viewportSize()!.width, height: Math.ceil(box.y + box.height + 6) })
+    }
+    await page.waitForTimeout(500)
+    await page.evaluate(() => {
+      const seen: string[] = (window as any).__places = []
+      const look = () => {
+        const stop = Array.from(document.querySelectorAll('.menuable__content__active [data-action="estop"]'))
+          .map(el => el.getBoundingClientRect()).find(r => r.width > 0)
+        if (stop) seen.push([stop.x, stop.y, stop.width, stop.height].map(Math.round).join())
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    await dots(page).click()
+    await expect(entry(page)).toBeVisible()
+    await page.waitForTimeout(500)
+    await startsPrinting(page)
+    await expect(page.locator('.menuable__content__active:visible').getByRole('menuitem', { name: /^Stop print/ })).toBeAttached()
+    await page.waitForTimeout(500)
+    // Scrolled, it stays where it is.
+    await page.mouse.wheel(0, 120)
+    await page.waitForTimeout(300)
+    const places: string[] = await page.evaluate(() => (window as any).__places)
+    expect(places.length).toBeGreaterThan(10)
+    expect([...new Set(places)]).toHaveLength(1)
+  })
+}

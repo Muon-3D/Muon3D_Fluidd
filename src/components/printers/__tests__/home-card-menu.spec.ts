@@ -11,8 +11,8 @@ const details = { id: 'details', icon: 'info', label: 'details' }
 const connection = { id: 'connection', icon: 'wifi', label: 'connection' }
 const separator = { id: 'separator' }
 const remove = { id: 'remove', icon: 'trash', label: 'remove', danger: true }
-/** Every menu ends in this, apart from the rest (KAN-12956). */
-const estop = [separator, { id: 'estop', icon: 'estop', label: 'emergency_stop', danger: true }]
+/** Every menu starts with this, apart from the rest (KAN-12956, KAN-13215). */
+const estop = [{ id: 'estop', icon: 'estop', label: 'emergency_stop', danger: true }, separator]
 
 const printActions = [
   ['printing', { id: 'pause', icon: 'pause', label: 'pause', hint: 'P' }],
@@ -76,11 +76,11 @@ describe('the card menu control gate is an allow-list for cloud entries (KAN-976
 })
 
 describe('homeCardMenuRows', () => {
-  it('ends in Emergency stop for every kind of printer, state and role, never disabled (KAN-12956)', () => {
+  it('starts with Emergency stop for every kind of printer, state and role, never disabled (KAN-12956)', () => {
     for (const kind of ['own', 'shared', 'bt-only', 'found'] as const) {
       for (const [state] of printActions) {
         for (const controlBlocked of [false, true]) {
-          expect(rowsFor({ kind, state, controlBlocked, signedIn: false }).slice(-2)).toStrictEqual(estop)
+          expect(rowsFor({ kind, state, controlBlocked, signedIn: false }).slice(0, 2)).toStrictEqual(estop)
         }
       }
     }
@@ -88,6 +88,7 @@ describe('homeCardMenuRows', () => {
 
   it.each(printActions)('lists the full own %s menu', (state, action) => {
     expect(rowsFor({ state, hasConnection: true })).toStrictEqual([
+      ...estop,
       open,
       action,
       ...(['printing', 'paused'].includes(state) ? [{ id: 'stop', icon: 'x', label: 'stop', danger: true }] : []),
@@ -97,13 +98,13 @@ describe('homeCardMenuRows', () => {
       details,
       connection,
       separator,
-      remove,
-      ...estop
+      remove
     ])
   })
 
   it.each(printActions)('lists the full shared %s menu with the owner note', (state, action) => {
     expect(rowsFor({ kind: 'shared', state, ownerName: 'Alex Example', hasConnection: true, canLeave: true })).toStrictEqual([
+      ...estop,
       open,
       action,
       ...(['printing', 'paused'].includes(state) ? [{ id: 'stop', icon: 'x', label: 'stop', danger: true }] : []),
@@ -111,17 +112,17 @@ describe('homeCardMenuRows', () => {
       details,
       connection,
       separator,
-      { id: 'leave', icon: 'leave', label: 'leave', danger: true, note: 'owner_only' },
-      ...estop
+      { id: 'leave', icon: 'leave', label: 'leave', danger: true, note: 'owner_only' }
     ])
   })
 
   it('keeps Leave off until enabled', () => {
-    expect(ids({ kind: 'shared' })).toEqual(['open', 'pause', 'stop', 'move', 'details', 'separator', 'estop'])
+    expect(ids({ kind: 'shared' })).toEqual(['estop', 'separator', 'open', 'pause', 'stop', 'move', 'details'])
   })
 
   it.each(['printing', 'paused', 'idle', 'offline'] as const)('lists Bluetooth-only %s actions with Start disabled', state => {
     expect(rowsFor({ kind: 'bt-only', state, hasConnection: true })).toStrictEqual([
+      ...estop,
       open,
       {
         id: 'start',
@@ -134,8 +135,7 @@ describe('homeCardMenuRows', () => {
       details,
       connection,
       separator,
-      remove,
-      ...estop
+      remove
     ])
   })
 
@@ -143,26 +143,26 @@ describe('homeCardMenuRows', () => {
   const save = { id: 'save', icon: 'download', label: 'save' }
 
   it.each(['printing', 'paused', 'idle', 'offline'] as const)('lists the full found %s menu', state => {
-    expect(rowsFor({ ...found, state })).toStrictEqual([open, save, details, connection, ...estop])
+    expect(rowsFor({ ...found, state })).toStrictEqual([...estop, open, save, details, connection])
   })
 
   it('offers a single route chooser and distinct printer details while Bluetooth is open', () => {
-    expect(rowsFor({ ...found, bleLinkOpen: true })).toStrictEqual([open, save, details, connection, ...estop])
+    expect(rowsFor({ ...found, bleLinkOpen: true })).toStrictEqual([...estop, open, save, details, connection])
   })
 
   it('keeps Save off until enabled', () => {
-    expect(ids({ kind: 'found' })).toEqual(['open', 'details', 'separator', 'estop'])
+    expect(ids({ kind: 'found' })).toEqual(['estop', 'separator', 'open', 'details'])
   })
 
   it('places Connection after Details and before Remove', () => {
-    expect(ids({ hasConnection: true }).slice(-6, -2)).toEqual(['details', 'connection', 'separator', 'remove'])
+    expect(ids({ hasConnection: true }).slice(-4)).toEqual(['details', 'connection', 'separator', 'remove'])
   })
 
   it('puts Bluetooth disconnect and reconnect in the main menu after Details', () => {
     const connection = { ...context, hasConnection: true }
-    expect(ids({ ...connection, bleLinkOpen: true }).slice(-7, -2))
+    expect(ids({ ...connection, bleLinkOpen: true }).slice(-5))
       .toEqual(['details', 'ble-disconnect', 'connection', 'separator', 'remove'])
-    expect(ids({ ...connection, canReconnectBluetooth: true }).slice(-7, -2))
+    expect(ids({ ...connection, canReconnectBluetooth: true }).slice(-5))
       .toEqual(['details', 'retry-bluetooth', 'connection', 'separator', 'remove'])
     expect(ids({ ...connection, kind: 'found', bleLinkOpen: true })).not.toContain('ble-disconnect')
   })
