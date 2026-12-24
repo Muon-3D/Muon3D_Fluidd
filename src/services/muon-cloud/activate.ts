@@ -30,6 +30,7 @@ import { followGrantedRole, forgetGrantedRole, grantedRoleFor, type FollowedRigh
 import { carriedByBluetooth } from '@/services/muon-ble/carried'
 import { bluetoothLinkUp, closeBackgroundBluetooth, leaveBluetoothRoute, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { askFirstState } from '@/services/muon-ble/first-state'
+import { askOwnName } from '@/services/muon-ble/own-name'
 import { allowSecondTry } from '@/services/muon-ble/second-try'
 import { bluetoothStep, bluetoothTimed, errorWords } from '@/services/muon-ble/trace'
 import { permittedPrinterFor } from '@/services/muon-ble/nearby'
@@ -364,6 +365,8 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
         if (superseded()) throw new SwitchSuperseded()
         activationState.checking = null
         askFirstState(printerId, path => borrowed.fetch(path))
+        // Before the page has an address: that carries the name.
+        await askOwnName(printerId, path => borrowed.fetch(path)).catch(() => {})
         // KAN-4309: an Open printer admitted this browser as an Operator guest. The page doesn't wait for the printer to
         // say so: its controls say they are checking, and open by themselves.
         mineRights = followRights(printerId, borrowed)
