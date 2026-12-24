@@ -49,6 +49,7 @@ vi.mock('@/services/printer-pages', () => ({
   activeSlug: () => 'newt-1234',
   isActiveSlug: () => true,
   isForeignSlug: () => false,
+  plainHostsOnPage: (): string[] => [],
   resolveSlug: () => null,
   unsavedFor: () => null,
   knownPrinters: () => [],

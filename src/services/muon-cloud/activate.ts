@@ -21,7 +21,7 @@ import { type PrinterTransport } from '@/services/managed-transport'
 import { borrowCloudPrinter, cloudState, dropCloudConnection, printerName, reachablePrinters, setActiveCloudPrinter } from './state'
 import { MANAGED_API_URL, MANAGED_SOCKET_URL, WT_API_URL, WT_SOCKET_URL } from './origin'
 import { chooseRouteMode, noteRelayLost, noteUserOpen } from './route-choice'
-import { PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
+import { policyRefusal, PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { discoverPrinters, isOwnHotspot, pageReach } from './discovery'
 import { compareIdentity, mismatchLine, verifyLocalIdentity, wantedIds } from './identity-check'
 import { forgetAddress, rememberAddresses } from './known-addresses'
@@ -35,6 +35,8 @@ import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { onApprovalWatch, type ApprovalWatch } from './approval'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { holdLanSession, plainBarred } from './wt-route'
+import { hostName, plainKey } from './plain-choice'
+import { lnaSupported } from './ways-in'
 import { LEVEL_PROTECTED } from '@/store/protection/types'
 
 export { MANAGED_API_URL, MANAGED_SOCKET_URL }
@@ -277,15 +279,37 @@ async function holdRememberedBluetooth (printerId: string) {
 }
 
 /**
- * Points Fluidd at a cloud printer. Rejects with `SwitchSuperseded` when
- * another printer is opened before this one is on.
+ * Resolves once the printer answers over `transport`; a refusal is an answer too. Asked twice, as a page's own load does:
+ * the first dial can fail on a path that then works.
  */
-export async function activateCloudPrinter (printerId: string) {
+async function answersOver (transport: PrinterTransport, over: () => boolean): Promise<void> {
+  const ask = async () => {
+    try {
+      await transport.fetch('/server/info')
+    } catch (error) {
+      if (!requestRefused(error) && !policyRefusal(error)) throw error
+    }
+  }
+  await ask().catch(error => {
+    if (over()) throw error
+    return ask()
+  })
+}
+
+/**
+ * Points Fluidd at a cloud printer. Rejects with `SwitchSuperseded` when
+ * another printer is opened before this one is on. `answerFirst`: it is the
+ * open printer only once it has answered; until then its page can say why it
+ * is not open yet, and offer another way in (KAN-13413). `mayTakeOver`: asked
+ * at the last moment, before the printer that is open is let go of.
+ */
+export async function activateCloudPrinter (printerId: string, o: { answerFirst?: boolean, mayTakeOver?: () => boolean } = {}) {
   const mine = ++generation
   const superseded = () => mine !== generation
   noteUserOpen(printerId)
   deferred.opening = { id: printerId, name: printerName(printerId) }
-  forgetLocalUnlessHeld()
+  // Where the answer comes first, the local printer that is open keeps its session until then.
+  if (!o.answerFirst) forgetLocalUnlessHeld()
   activationState.switching = printerId
   activationState.error = null
   activationState.fallbackUrl = null
@@ -321,9 +345,14 @@ export async function activateCloudPrinter (printerId: string) {
         // KAN-4309: an Open printer admitted this browser as an Operator guest. The page doesn't wait for the printer to
         // say so: its controls say they are checking, and open by themselves.
         mineRights = followRights(printerId, borrowed)
+      } else if (o.answerFirst) {
+        await answersOver(borrowed, superseded)
       }
       if (superseded()) throw new SwitchSuperseded()
       await oneAtATime(mine, async () => {
+        // The answer can take long: the person may have gone back, or something may have started on the open printer.
+        if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
+        if (o.answerFirst) forgetLocalUnlessHeld()
         Vue.$socket?.releaseTransportSocket(true)
         await releaseCurrent(printerId)
         if (superseded()) throw new SwitchSuperseded()
@@ -446,7 +475,7 @@ export const LOCAL_OPEN_TIMEOUT_MS = 45_000
  * `activationState.fallbackUrl` is the printer's own page, which works in any
  * browser. False with no reason: another printer was opened meanwhile.
  */
-export async function activateLocalPrinter (instance: InstanceConfig, printerId?: string | null): Promise<boolean> {
+export async function activateLocalPrinter (instance: InstanceConfig, printerId?: string | null, mayTakeOver?: () => boolean): Promise<boolean> {
   const mine = ++generation
   noteUserOpen(printerId, `address:${instance.apiUrl}`)
   const openingId = printerId ?? instance.endpointId
@@ -464,13 +493,13 @@ export async function activateLocalPrinter (instance: InstanceConfig, printerId?
     }, LOCAL_OPEN_TIMEOUT_MS)
   })
   try {
-    return await Promise.race([openLocalPrinter(instance, mine, printerId), timedOut])
+    return await Promise.race([openLocalPrinter(instance, mine, printerId, mayTakeOver), timedOut])
   } finally {
     clearTimeout(timer)
   }
 }
 
-async function openLocalPrinter (instance: InstanceConfig, mine: number, printerId?: string | null): Promise<boolean> {
+async function openLocalPrinter (instance: InstanceConfig, mine: number, printerId?: string | null, mayTakeOver?: () => boolean): Promise<boolean> {
   const superseded = () => mine !== generation
   // A cloud switch this one replaces no longer says it is opening.
   activationState.switching = null
@@ -479,14 +508,18 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
   activationState.mismatch = null
   const name = instance.name || instance.apiUrl
   try {
-    // KAN-12770: not even one `ws://` while the secure way is offered and the person has not chosen the plain one.
-    if (location.protocol === 'https:' && /^http:/i.test(instance.apiUrl) && await plainBarred(printerId ?? instance.endpointId)) {
+    // KAN-12770, KAN-13413: not even one `ws://` to any printer while the person has not chosen the plain way for it.
+    const plain = location.protocol === 'https:' && /^http:/i.test(instance.apiUrl)
+    const barred = plain && await plainBarred(plainKey(printerId ?? instance.endpointId, hostName(instance.apiUrl)), hostName(instance.apiUrl))
+    // A browser that has no plain way at all goes on to the line that says so, and to the printer's own page.
+    const reach = barred && lnaSupported() ? 'reached' : await pageReach(instance.apiUrl)
+    if (barred && reach === 'reached') {
       activationState.error = `Could not make a secure connection to ${name}.`
       return false
     }
-    const reach = await pageReach(instance.apiUrl)
     if (reach !== 'reached') {
-      forgetLocalUnlessHeld()
+      // A move nobody pressed that gets nowhere leaves the printer that is open as it is, its id for a stop included.
+      if (!mayTakeOver) forgetLocalUnlessHeld()
       if (superseded()) throw new SwitchSuperseded()
       const host = hostOf(instance.apiUrl)
       // The printer's own page is offered only where it would open: the
@@ -524,6 +557,8 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       return false
     }
     return await oneAtATime(mine, async () => {
+      // A move nobody pressed: asked at the last moment, as something may have started meanwhile.
+      if (mayTakeOver && !mayTakeOver()) throw new SwitchSuperseded()
       const target = printerId ?? instance.endpointId ?? undefined
       if (target && wantsBluetoothFor(target)) {
         leaveBluetoothRoute(target)

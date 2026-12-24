@@ -1,6 +1,8 @@
 export interface WebcamsState {
   webcams: WebcamConfig[];
   activeWebcam: string;
+  /** The printer has said which cameras it has: until then an empty list says nothing (KAN-13414). */
+  listed: boolean;
 }
 
 export interface NewWebcamConfig

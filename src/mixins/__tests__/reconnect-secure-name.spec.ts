@@ -99,7 +99,7 @@ describe('Try again (tryNow)', () => {
     await methods.tryNow.call(c)
     // The anonymous local 403 sets nothing: the account route is tried first, and only its refusal is shown.
     expect(refusedBeforeCloud).toBeNull()
-    expect(relay).toHaveBeenCalledWith(NEWT)
+    expect(relay).toHaveBeenCalledWith(NEWT, expect.any(Function))
     expect(localSession.refused).toEqual({ apiUrl: saved.apiUrl, printerId: NEWT })
     expect(retryNow).not.toHaveBeenCalled()
     expect(reconnect).not.toHaveBeenCalled()

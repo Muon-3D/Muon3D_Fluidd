@@ -14,6 +14,7 @@ export const mutations: MutationTree<WebcamsState> = {
 
   setWebcamsList (state, payload: { webcams: WebcamConfig[] }) {
     state.webcams = payload.webcams || []
+    state.listed = true
   },
 
   setUpdateWebcam (state, payload: WebcamConfig) {

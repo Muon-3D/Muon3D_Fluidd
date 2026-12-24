@@ -91,6 +91,118 @@
       </v-btn>
     </template>
 
+    <!-- No secure way in (KAN-13413). In the page, never over it: the emergency stop in the bar stays as it is. -->
+    <template v-else-if="plain && !noNetwork">
+      <v-icon
+        x-large
+        class="mb-4 printer-opening__icon"
+      >
+        $alertCircle
+      </v-icon>
+      <h2
+        class="printer-opening__title printer-opening__title--long"
+        data-tid="printer-opening-insecure"
+      >
+        {{ insecureTitle }}
+      </h2>
+      <p
+        v-if="plain.said"
+        class="printer-opening__text"
+        role="status"
+        data-tid="printer-opening-plain-said"
+      >
+        {{ plain.said.line }}
+      </p>
+      <p
+        v-else-if="plain.reach === 'asking'"
+        class="printer-opening__text"
+        role="status"
+        data-tid="printer-opening-plain-asking"
+      >
+        {{ askingText }}
+      </p>
+      <p
+        v-if="canConnectAnyway"
+        class="printer-opening__text"
+        data-tid="printer-opening-risk"
+      >
+        {{ riskText }}
+      </p>
+      <p
+        v-if="!why.pending"
+        class="printer-opening__text"
+        data-tid="printer-opening-fix"
+      >
+        {{ why.fix }}
+      </p>
+      <p
+        v-if="stopGoes"
+        class="printer-opening__text"
+        data-tid="printer-opening-stop-goes"
+      >
+        {{ stopText }}
+      </p>
+      <p
+        v-if="canConnectAnyway"
+        class="printer-opening__text"
+        data-tid="printer-opening-kept"
+      >
+        {{ keptText }}
+      </p>
+      <div class="printer-opening__actions">
+        <v-btn
+          color="primary"
+          data-tid="printer-opening-retry"
+          @click="retry"
+        >
+          Try again
+        </v-btn>
+        <v-btn
+          v-if="canConnectAnyway"
+          outlined
+          data-tid="printer-opening-anyway"
+          @click="connectAnyway"
+        >
+          {{ anywayText }}
+        </v-btn>
+        <v-btn
+          v-if="linkId"
+          text
+          data-tid="printer-opening-link"
+          @click="linking = true"
+        >
+          Link to your account
+        </v-btn>
+        <link-printer-dialog
+          v-if="linking"
+          v-model="linking"
+          :initial-printer-id="linkId"
+        />
+        <v-btn
+          text
+          to="/"
+        >
+          All printers
+        </v-btn>
+      </div>
+      <p
+        v-if="plain.looking"
+        class="printer-opening__text mt-4"
+        role="status"
+        data-tid="printer-opening-still"
+      >
+        We keep trying the secure connection. If it answers, {{ plain.label }} opens by itself.
+      </p>
+      <p
+        v-else-if="plain.gaveUp"
+        class="printer-opening__text mt-4"
+        role="status"
+        data-tid="printer-opening-gave-up"
+      >
+        We've stopped trying the secure connection. "Try again" starts anew.
+      </p>
+    </template>
+
     <template v-else-if="error">
       <v-icon
         x-large
@@ -186,7 +298,7 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
-import { deviceOffline, offlineLine } from '@/services/connection/network'
+import { deviceOffline, networkState, offlineLine } from '@/services/connection/network'
 import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
@@ -194,7 +306,10 @@ import { startPairing } from '@/services/muon-ble/pairing'
 import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 import { bluetoothLinkUp } from '@/services/muon-ble/link'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
-import { openChosen, openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
+import { openChosen, openPrinterAt, printerPagesState, resolveSlug, type PlainOffer } from '@/services/printer-pages'
+import { insecureLine, PLAIN_RISK, plainKept, STOP_GOES, whyNotSecure, whyWords } from '@/services/muon-cloud/why-not-secure'
+import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
+import { discoveryState } from '@/services/muon-cloud/discovery'
 
 /**
  * Shown on a printer's page while Fluidd is on another printer: opening the
@@ -274,6 +389,62 @@ export default class PrinterOpening extends Vue {
     return n?.slug === this.slug || (n && resolveSlug(this.slug)?.slug === n.slug) ? n : null
   }
 
+  /** What the button that goes without encryption says. None, and there is no such button. */
+  get anywayText (): string | null {
+    return this.notOpened?.action ?? null
+  }
+
+  /** The printer to offer linking for, where it is not on the account. */
+  get linkId (): string | null {
+    return this.notOpened?.link ?? null
+  }
+
+  /** There is no secure way in, and the page offers to go without (KAN-13413). */
+  get plain (): PlainOffer | null {
+    const plain = this.notOpened?.plain ?? null
+    // It does not answer on this network either, and Muon3D has said more about it (that it is off, say).
+    return plain?.reach === 'no' && activationState.error ? null : plain
+  }
+
+  /** The reason, from what is known at this moment: it changes while the page stands. */
+  get why () {
+    return { ...whyWords(this.plain!.id, this.plain!.label), pending: whyNotSecure(this.plain!.id) === 'pending' }
+  }
+
+  /** "Can be opened" only once it has answered there. */
+  get insecureTitle (): string {
+    return insecureLine(this.plain!.id, this.plain!.label, this.plain!.reach === 'yes')
+  }
+
+  /** Not while the browser's own question is open, nor for a printer that does not answer there. */
+  get canConnectAnyway (): boolean {
+    return !!this.plain && !!this.anywayText && !['asking', 'no'].includes(this.plain.reach)
+  }
+
+  /**
+   * Whether the stop in the bar can really go out now: the browser lets this page reach the printer, and it has just said
+   * who it is. For a locked printer the page makes no such promise (KAN-12749).
+   */
+  get stopGoes (): boolean {
+    const id = this.plain!.id?.toLowerCase()
+    const locked = discoveryState.cloud.some(p => p.printerId.toLowerCase() === id && p.access === 'locked')
+    return this.plain!.reach === 'yes' && !locked
+  }
+
+  readonly askingText = LNA_PREPROMPT
+  readonly riskText = PLAIN_RISK
+  readonly stopText = STOP_GOES
+
+  get keptText (): string {
+    return plainKept(this.plain!.label)
+  }
+
+  /** The person's own choice to go without encryption, and the only thing that is. */
+  connectAnyway () {
+    activationState.error = null
+    openPrinterAt(this.slug, true, true).catch(() => {})
+  }
+
   get ask (): boolean {
     return !!this.notOpened?.action || (!activationState.error && !!this.notOpened?.ask)
   }
@@ -281,6 +452,11 @@ export default class PrinterOpening extends Vue {
   /** No network on this device: say that, never that the printer could not be opened. */
   get offline (): boolean {
     return deviceOffline()
+  }
+
+  /** No network at all. Without the internet alone the printer can still be reached, and its page says so (KAN-13413). */
+  get noNetwork (): boolean {
+    return !networkState.online
   }
 
   get offlineText (): string {
@@ -343,6 +519,12 @@ export default class PrinterOpening extends Vue {
   font-size: 22px;
   font-weight: 600;
   margin-bottom: 8px;
+}
+
+.printer-opening__title--long {
+  max-width: 560px;
+  font-size: 20px;
+  line-height: 1.35;
 }
 
 .printer-opening__text {

@@ -28,6 +28,7 @@ const ble = vi.hoisted(() => ({
 }))
 vi.mock('@/services/muon-ble/link', () => ble)
 
+const { localSession } = await import('../local-session')
 const { cancelActivation, activateCloudPrinter, activateLocalPrinter, activationState, LOAD_WAIT_MS, REMOTE_OPEN_TIMEOUT_MS, RemoteOpenTimeout, SwitchSuperseded } = await import('../activate')
 
 const walnut: InstanceConfig = {
@@ -358,6 +359,111 @@ describe('opening a printer over the cloud', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  // KAN-13413: a printer's page asks for this, so that it can say why it is not open yet.
+  describe('when it is to answer first', () => {
+    const answerFirst = { answerFirst: true }
+    beforeEach(() => {
+      vi.useFakeTimers()
+      init.appInit.mockResolvedValue(loaded('https://muon-cloud.invalid'))
+    })
+    afterEach(() => { vi.useRealTimers() })
+
+    it('is not the open printer while the dial hangs, and the one that is open stays', async () => {
+      const walnuts = transport()
+      cloud.borrowCloudPrinter.mockResolvedValueOnce(walnuts)
+      const first = activateCloudPrinter('walnut')
+      await vi.advanceTimersByTimeAsync(LOAD_WAIT_MS)
+      await first
+      cloud.setActiveCloudPrinter.mockClear()
+      init.appInit.mockClear()
+
+      const boxwood = { ...transport(), fetch: vi.fn(() => new Promise(() => {})) }
+      cloud.borrowCloudPrinter.mockResolvedValueOnce(boxwood)
+      const settled = expect(activateCloudPrinter('boxwood', answerFirst)).rejects.toBeInstanceOf(RemoteOpenTimeout)
+      await vi.advanceTimersByTimeAsync(REMOTE_OPEN_TIMEOUT_MS - 1000)
+      expect(boxwood.fetch).toHaveBeenCalledWith('/server/info')
+      expect(activationState.switching).toBe('boxwood')
+      await vi.advanceTimersByTimeAsync(1000)
+      await settled
+      expect(cloud.setActiveCloudPrinter).not.toHaveBeenCalled()
+      expect(init.appInit).not.toHaveBeenCalled()
+      expect(walnuts.close).not.toHaveBeenCalled()
+      expect(boxwood.close).toHaveBeenCalled()
+      expect(cloud.dropCloudConnection).toHaveBeenCalledWith('boxwood')
+    })
+
+    it('opens by itself when the answer comes late', async () => {
+      const answer = later<Response>()
+      cloud.borrowCloudPrinter.mockResolvedValueOnce({ ...transport(), fetch: vi.fn(() => answer.promise) })
+      const opening = activateCloudPrinter('boxwood', answerFirst)
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(cloud.setActiveCloudPrinter).not.toHaveBeenCalled()
+      answer.resolve(new Response('{}'))
+      await vi.advanceTimersByTimeAsync(LOAD_WAIT_MS)
+      await opening
+      expect(cloud.setActiveCloudPrinter).toHaveBeenLastCalledWith('boxwood')
+    })
+
+    it.each([
+      ['the person went back to it', { mayTakeOver: () => false }, () => {}],
+      ['the open was ended', {}, () => cancelActivation()]
+    ])('leaves the open printer and its socket alone when the answer comes after %s', async (_what, may, before) => {
+      const walnuts = transport()
+      cloud.borrowCloudPrinter.mockResolvedValueOnce(walnuts)
+      const first = activateCloudPrinter('walnut')
+      await vi.advanceTimersByTimeAsync(LOAD_WAIT_MS)
+      await first
+      vi.clearAllMocks()
+
+      const answer = later<Response>()
+      const boxwood = { ...transport(), fetch: vi.fn(() => answer.promise) }
+      cloud.borrowCloudPrinter.mockResolvedValueOnce(boxwood)
+      const settled = expect(activateCloudPrinter('boxwood', { ...answerFirst, ...may })).rejects.toBeInstanceOf(SwitchSuperseded)
+      await vi.advanceTimersByTimeAsync(5000)
+      before()
+      answer.resolve(new Response('{}'))
+      await vi.advanceTimersByTimeAsync(LOAD_WAIT_MS)
+      await settled
+      expect(socket.releaseTransportSocket).not.toHaveBeenCalled()
+      expect(walnuts.close).not.toHaveBeenCalled()
+      expect(cloud.setActiveCloudPrinter).not.toHaveBeenCalled()
+      expect(init.appInit).not.toHaveBeenCalled()
+      expect(boxwood.close).toHaveBeenCalled()
+      expect(activationState.switching).toBeNull()
+    })
+
+    it('a local printer that is open keeps its session until the answer', async () => {
+      localSession.instance = walnut
+      const answer = later<Response>()
+      cloud.borrowCloudPrinter.mockResolvedValueOnce({ ...transport(), fetch: vi.fn(() => answer.promise) })
+      const opening = activateCloudPrinter('boxwood', answerFirst)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(localSession.instance).toEqual(walnut)
+      answer.resolve(new Response('{}'))
+      await vi.advanceTimersByTimeAsync(LOAD_WAIT_MS)
+      await opening
+      expect(localSession.instance).toBeNull()
+    })
+
+    it('takes a refusal as an answer', async () => {
+      cloud.borrowCloudPrinter.mockResolvedValueOnce({ ...transport(), fetch: vi.fn(async () => { throw Object.assign(new Error('only the owner is forwarded'), { status: 403 }) }) })
+      const opening = activateCloudPrinter('boxwood', answerFirst)
+      await vi.advanceTimersByTimeAsync(LOAD_WAIT_MS)
+      await opening
+      expect(cloud.setActiveCloudPrinter).toHaveBeenLastCalledWith('boxwood')
+    })
+
+    it('asks once more after a dial that failed, and only once', async () => {
+      const fetch = vi.fn(async () => { throw new Error('No path to the printer') })
+      cloud.borrowCloudPrinter.mockResolvedValueOnce({ ...transport(), fetch })
+      const settled = expect(activateCloudPrinter('boxwood', answerFirst)).rejects.toThrow('No path to the printer')
+      await vi.advanceTimersByTimeAsync(0)
+      await settled
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(cloud.setActiveCloudPrinter).not.toHaveBeenCalledWith('boxwood')
+    })
   })
 
   it('does not time out a printer that opens in time', async () => {

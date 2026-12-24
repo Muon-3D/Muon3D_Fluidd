@@ -500,3 +500,24 @@ export function setNetworkMode (page: Page, mode: 'ok' | 'older' | 'path_disable
 export function setStations (page: Page, stations: unknown) {
   return page.evaluate(v => { (window as any).__e2eRoute.network.stations = v }, stations)
 }
+
+/**
+ * Muon3D cannot carry the printer: its client's dial fails at once. `online = false` on the account's row does not do
+ * that, since the page asks Muon3D all the same. Call it last, after the hosted page's own route: that one would bring
+ * the real client, whose dial hangs.
+ */
+export async function muon3dOutOfReach (page: Page): Promise<void> {
+  await page.route(/muon_link_web\.js(\?.*)?$/, route => route.fulfill({
+    status: 200,
+    contentType: 'text/javascript',
+    body: `export default async function init () {}
+      class Endpoint {
+        endpointId () { return 'e2e' }
+        secretKey () { return new Uint8Array(32).fill(7) }
+        pinBluetooth () {}
+        connect () { return Promise.reject(new Error('No path to the printer: the relay is unreachable')) }
+        async close () {}
+      }
+      export const MuonEndpoint = { async create () { return new Endpoint() } }`
+  }))
+}

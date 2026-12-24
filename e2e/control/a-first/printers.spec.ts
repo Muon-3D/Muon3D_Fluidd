@@ -111,7 +111,7 @@ async function withNoPrinters (page: Page) {
   })
 }
 
-test('the page is All printers: a title, one muted line, and Boxwood printing now', async ({ page }) => {
+test('the page is All printers: a title, a count only a screen reader hears, and Boxwood printing now', async ({ page }) => {
   await openPrinters(page)
   await page.getByTestId('view-list').click()
   await expect(page.getByTestId('page-title')).toHaveText('All printers')
@@ -572,15 +572,10 @@ test.describe('signed in', () => {
   test('with an account there is no Sign in line', async ({ page, isMobile }) => {
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
     await openPrinters(page)
-    // The count line rides in the toolbar row on a computer; on a phone the row has no room for
-    // it (785 hides it, as it hides search), and the status strip carries the count instead:
+    // The count line isn't drawn (KAN-13415). On a phone the status strip has the count:
     // Elm and this run's mock printer (config.json), so two.
-    if (isMobile) {
-      await expect(page.getByTestId('printers-summary')).toBeHidden()
-      await expect(page.getByTestId('strip-all')).toHaveText('All · 2')
-    } else {
-      await expect(page.getByTestId('printers-summary')).toBeVisible()
-    }
+    expect((await page.getByTestId('printers-summary').boundingBox())!.width).toBeLessThanOrEqual(1)
+    if (isMobile) await expect(page.getByTestId('strip-all')).toHaveText('All · 2')
     await expect(page.getByTestId('sign-in')).toHaveCount(0)
   })
 })

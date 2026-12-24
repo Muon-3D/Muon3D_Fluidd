@@ -10,6 +10,7 @@ import {
   connectByAddress, directCandidates, directFailure, directHttp, directInstance, identityMatches, isPrivateAddress, lnaSupported, urlHost
 } from '../direct-address'
 import { byAddressLabel, directAddressState } from '../direct-address-state'
+import { allowPlain, forgetPlainMemory } from '../plain-choice'
 import store from '@/store'
 
 vi.mock('../activate', () => ({ activateLocalPrinter: vi.fn(), noteDifferentPrinter: vi.fn() }))
@@ -30,6 +31,8 @@ function chrome (major: number) {
 }
 
 beforeEach(() => {
+  forgetPlainMemory()
+  sessionStorage.clear()
   vi.unstubAllGlobals()
   activate.mockReset()
   fetchLan.mockReset()
@@ -51,14 +54,17 @@ describe('with the switch off, the https page never fetches an http address (KAN
 })
 
 describe('which addresses are private', () => {
-  it.each(['10.0.0.5', '172.16.0.1', '172.31.255.254', '192.168.137.178', '169.254.10.20', 'fd12:3456::1', 'fc00::2', 'fe80::1'])('%s is', a => {
+  it.each(['10.0.0.5', '172.16.0.1', '172.31.255.254', '192.168.137.178', '169.254.10.20', '100.64.0.1', '100.127.255.254', 'fd12:3456::1', 'fc00::2', 'fe80::1'])('%s is', a => {
     expect(isPrivateAddress(a)).toBe(true)
   })
-  it.each(['8.8.8.8', '172.32.0.1', '172.15.0.1', '192.169.1.1', '11.0.0.1', '1.2.3.4.5', '010.0.0.1', '256.1.1.1', '2001:db8::1', '2606:4700::1', 'muon3d.local', 'evil.example.com', '192.168.1.1/x', '', null, 42])('%s is not', a => {
+  it.each(['8.8.8.8', '172.32.0.1', '172.15.0.1', '192.169.1.1', '11.0.0.1', '100.63.255.254', '100.128.0.1', '1.2.3.4.5', '010.0.0.1', '256.1.1.1', '2001:db8::1', '2606:4700::1', 'muon3d.local', 'evil.example.com', '192.168.1.1/x', '', null, 42])('%s is not', a => {
     expect(isPrivateAddress(a)).toBe(false)
   })
   it('keeps only private addresses, never the printer hotspot, once each', () => {
     expect(directCandidates(['10.42.0.1', '8.8.8.8', 'muon3d.local', '192.168.1.20', '192.168.1.20', null, '10.0.0.7'])).toEqual(['192.168.1.20', '10.0.0.7'])
+  })
+  it('keeps a printer on another machine\'s shared network: only .1 is a printer\'s own hotspot (KAN-13413)', () => {
+    expect(directCandidates(['10.42.0.1', '10.42.0.17', '100.64.3.9'])).toEqual(['10.42.0.17', '100.64.3.9'])
   })
   it('brackets an IPv6 literal in a URL', () => {
     expect(urlHost('fd00::1')).toBe('[fd00::1]')
@@ -107,7 +113,19 @@ describe('the printer must answer as the one expected', () => {
   })
 })
 
-describe('connectByAddress', () => {
+describe('connectByAddress, once the person pressed "Connect anyway"', () => {
+  beforeEach(() => allowPlain(ID))
+
+  it('without that press asks the network nothing and opens nothing, for a printer with no secure way too (KAN-13413)', async () => {
+    forgetPlainMemory()
+    sessionStorage.clear()
+    fetchLan.mockResolvedValue(identity())
+    expect(await connectByAddress({ label: 'Sloe b26d', printerId: ID, addrs: ['192.168.1.20'] })).toMatchObject({ ok: false, why: 'unencrypted' })
+    expect(await connectByAddress({ label: 'Sloe b26d', addrs: ['192.168.1.20'] })).toMatchObject({ ok: false, why: 'unencrypted' })
+    expect(fetchLan).not.toHaveBeenCalled()
+    expect(activate).not.toHaveBeenCalled()
+  })
+
   it('an anonymous 403 from the identity probe is unreachable, not a refusal of this person (KAN-12442)', async () => {
     // The probe sends no session: a printer refusing it has not refused whoever is asking, so the next route is tried.
     fetchLan.mockResolvedValueOnce(new Response('', { status: 403 }))
@@ -214,6 +232,8 @@ describe('a saved printer whose address moved (KAN-12442)', () => {
     localStorage.clear()
     vi.mocked(noteDifferentPrinter).mockReset()
     activate.mockResolvedValue(true)
+    allowPlain(FERRET)
+    allowPlain('host muon-ferret-80ed.local')
     store.state.config.instances = [{ name: 'Ferret · 80ED', apiUrl: 'http://192.168.2.3', socketUrl: 'ws://192.168.2.3/websocket', active: false, endpointId: FERRET }]
   })
 

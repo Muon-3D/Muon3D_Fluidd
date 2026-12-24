@@ -158,6 +158,7 @@ import HomeCommand from './components/control/HomeCommand'
 import KeyboardShortcutsDialog from './components/common/KeyboardShortcutsDialog.vue'
 import { eventTargetIsContentEditable, keyboardEventToKeyboardShortcut } from './util/event-helpers'
 import { isManagedConsolePath } from '@/router/managedPath'
+import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
 import {
   activeSlug,
   openPrinterAt,
@@ -1060,6 +1061,14 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     }
 
     if (this.handleGoKey(event, shortcut)) {
+      return
+    }
+
+    // The page's printer is not open yet: these would act on the one that still is.
+    const waiting = pageWaitsFor(this.$route)
+    if (waiting && ['u', 'Shift+C', 'Shift+P', 'Shift+H'].includes(shortcut)) {
+      event.preventDefault()
+      EventBus.$emit(`Not sent. ${notOpenYet(waiting)}`, { type: 'warning', timeout: 5000 })
       return
     }
 

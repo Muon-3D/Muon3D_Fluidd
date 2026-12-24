@@ -26,6 +26,7 @@ import { printerName } from './services/secure-origin'
 import { HEAD_START_MS } from './services/muon-cloud/secure-head-start'
 import { deferred } from './services/muon-cloud/deferred-open'
 import { rememberByAddress } from './services/muon-cloud/direct-address-state'
+import { forgetPlain } from './services/muon-cloud/plain-choice'
 
 export { ownEndpoint }
 
@@ -446,8 +447,12 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
   // Learn the printer's own slug (its name and serial suffix), and correct an
   // address made before it was known, such as one from a saved IP.
-  // KAN-12763: started on its secure name, so the plain address it once used is no longer a choice that stands.
-  if (apiConnected && isSecureName(apiConfig.apiUrl)) rememberByAddress((apiConfig as InstanceConfig).endpointId, null)
+  // KAN-12763: started on its secure name, so the plain address it once used is no longer a choice that stands, nor is
+  // "Connect anyway" (KAN-13413).
+  if (apiConnected && isSecureName(apiConfig.apiUrl)) {
+    rememberByAddress((apiConfig as InstanceConfig).endpointId, null)
+    forgetPlain((apiConfig as InstanceConfig).endpointId)
+  }
   if (apiConnected && apiAuthenticated) {
     learnActiveIdentity().then(() => correctAddress(router)).catch(() => {})
   }
