@@ -442,6 +442,7 @@ export class IrohPrinter implements ManagedIrohRelay {
       if (isLongBluetoothUpload(size)) EventBus.$emit(bluetoothLargeFileMessage(size), { type: 'warning', timeout: 12000 })
     }
     sending?.()
+    if (this.carryingBluetooth()) bluetoothWeight('asked', `${method} ${path}`, body.length)
     const send = (report?: UploadProgress) => this.printer.fetchWithProgress
       ? this.printer.fetchWithProgress(method, path, headers, body, report)
       : this.printer.fetch(method, path, headers, body)
