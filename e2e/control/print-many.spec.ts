@@ -835,7 +835,7 @@ test.describe('with the 3D printer drawn', () => {
     await expect(page.getByTestId('m1-screen')).toHaveAttribute('data-phase', 'open')
     // KAN-13515: this screen's page says nothing about presses, so it is view only, and STOP stays on top.
     await expect(page.getByTestId('m1-screen')).toHaveAttribute('data-view-only', 'on')
-    await expect(page.getByTestId('m1-screen-view-only')).toHaveText('View only until this printer is updated.')
+    await expect(page.getByTestId('m1-screen-view-only')).toHaveText('View only until this printer is updated.', { timeout: 15_000 })
     const shield = page.getByTestId('m1-screen-shield')
     if (isMobile) await shield.tap()
     else await shield.click()

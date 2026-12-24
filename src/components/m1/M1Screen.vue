@@ -96,7 +96,7 @@
       </p>
     </div>
     <p
-      v-if="!interactive"
+      v-if="sayViewOnly"
       class="m1-screen__viewonly"
       data-tid="m1-screen-view-only"
     >
@@ -144,6 +144,8 @@ const BEZEL_PX = 340
 const STRIP_PX = 64
 /** The room the "View only" line takes below the picture, px. */
 const VIEW_ONLY_PX = 40
+/** With no hello for this long, the line under the picture says it is view only. Input is blocked all along. */
+const NO_HELLO_LINE_MS = 5000
 /** How long the answer to a press on a view-only picture stays, ms. */
 const SAID_VIEW_ONLY_MS = 8000
 /** How long a new frame gets to say hello before it is made again, ms. */
@@ -232,6 +234,9 @@ export default class M1Screen extends Mixins(ControlMixin) {
    * the picture is view only: an older screen acts on any press, on whatever is selected (KAN-13515).
    */
   interactive = false
+  /** Said below the picture: the screen said nothing about presses, or nothing at all for a while. Not while it loads. */
+  sayViewOnly = false
+  lineTimer = 0
   /** A press on the view-only picture is being answered. */
   saidViewOnly = false
   saidTimer = 0
@@ -283,6 +288,14 @@ export default class M1Screen extends Mixins(ControlMixin) {
     bridges.get(this)?.turn(steps)
   }
 
+  /** Blocked, and nothing said yet: a new screen gets NO_HELLO_LINE_MS to say hello. */
+  awaitHello () {
+    this.interactive = false
+    this.sayViewOnly = false
+    clearTimeout(this.lineTimer)
+    this.lineTimer = window.setTimeout(() => { this.sayViewOnly = !this.interactive }, NO_HELLO_LINE_MS)
+  }
+
   /** A press on the picture, wherever it came from. True when the screen is view only and the press was answered here. */
   press (): boolean {
     if (this.interactive) return false
@@ -304,6 +317,8 @@ export default class M1Screen extends Mixins(ControlMixin) {
 
   async mounted () {
     document.addEventListener('keydown', this.onKey)
+    // Also while the screen loads, or cannot be had at all.
+    this.awaitHello()
     this.align()
     if (typeof ResizeObserver !== 'undefined') {
       this.resize = new ResizeObserver(() => this.align())
@@ -360,7 +375,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
     if (!frame) return
     this.handshakeConnectionId = (this.$store.state.socket.connectionId as number | null) ?? null
     // A new frame is view only until its own hello says otherwise.
-    this.interactive = false
+    this.awaitHello()
     bridges.set(this, new PanelBridge(frame, {
       rpc: async (method, params) => {
         // A script with an M112 in it, or a line that looks like one, is the emergency stop: pressed as the button is, never
@@ -412,7 +427,11 @@ export default class M1Screen extends Mixins(ControlMixin) {
     }, {
       onRefused: what => this.say(refusalNote(what)),
       onSupport: supported => { this.liveSupported = supported },
-      onHello: pressNeedsTarget => { this.interactive = pressNeedsTarget }
+      onHello: pressNeedsTarget => {
+        clearTimeout(this.lineTimer)
+        this.interactive = pressNeedsTarget
+        this.sayViewOnly = !pressNeedsTarget
+      }
     }))
     // An embed that never says hello (it booted before the bridge listened, or the link stalled it) is sent for again, twice at most.
     clearTimeout(this.helloTimer)
@@ -442,7 +461,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
     this.stopActions = null
     bridges.get(this)?.dispose()
     bridges.delete(this)
-    this.interactive = false
+    this.awaitHello()
     this.frameKey++
     this.$nextTick(() => this.connect())
   }
@@ -466,6 +485,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
     clearTimeout(this.helloTimer)
     clearTimeout(this.flyTimer)
     clearTimeout(this.saidTimer)
+    clearTimeout(this.lineTimer)
     document.removeEventListener('keydown', this.onKey)
     this.stopActions?.()
     bridges.get(this)?.dispose()
