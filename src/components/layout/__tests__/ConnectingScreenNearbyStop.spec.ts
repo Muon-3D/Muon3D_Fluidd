@@ -17,6 +17,7 @@ vi.mock('@/services/people-access/identity', () => ({ connectedEndpointId: vi.fn
 vi.mock('@/services/connection/network', () => ({ deviceOffline: () => false, offlineLine: () => '' }))
 vi.mock('@/services/printer-pages', () => ({
   activeSlug: () => 'newt-1234',
+  pageTarget: () => ({ target: null, lost: false }),
   noteOpenStarted: vi.fn(),
   retryOverSecureName: vi.fn(),
   printerPagesState: { reason: null }

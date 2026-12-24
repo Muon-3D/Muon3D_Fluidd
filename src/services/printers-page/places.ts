@@ -124,11 +124,17 @@ const sameKind = (a: PrinterTile, b: PrinterTile, byState: boolean) => (!byState
 /** The page as `shown`, each printer in its place there, with what `now` says of it. */
 export function keepPlaces (shown: PrintersPage, now: PrintersPage, byState = false): PrintersPage {
   const everywhere = [...now.printingNow, ...now.groups.flatMap(g => g.tiles), ...now.found, ...now.offline, ...now.other]
+  // An older entry (new-key.ts) neither comes into a card nor leaves it meanwhile, though its printer may have answered. The
+  // question goes at once.
+  const withOlder = (entry: DirectoryEntry, was: DirectoryEntry): DirectoryEntry => {
+    if (!was.older) return entry.older ? { ...entry, older: undefined, newKey: undefined } : entry
+    return entry.older ? entry : { ...entry, older: was.older.map(o => everywhere.find(t => !!idOf(o) && idOf(t.entry) === idOf(o))?.entry ?? o) }
+  }
   const keep = (tiles: PrinterTile[], first: PrinterTile[]) => tiles.map(tile => {
     const is = (t: PrinterTile) => samePrinter(tile, t)
     // Two entries can be one printer: each goes on as itself.
     const by = first.find(t => t.entry.key === tile.entry.key && is(t)) ?? first.find(is) ?? everywhere.find(is)
-    return by && sameKind(tile, by, byState) ? { ...by, key: tile.key } : tile
+    return by && sameKind(tile, by, byState) ? { ...by, key: tile.key, entry: withOlder(by.entry, tile.entry) } : tile
   })
   return {
     ...shown,

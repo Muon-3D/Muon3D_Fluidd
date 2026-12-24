@@ -10,14 +10,17 @@ import { connectInPlace } from '@/services/muon-cloud/connect-in-place'
 import { connectByAddress } from '@/services/muon-cloud/direct-address'
 import { activationState } from '@/services/muon-cloud/activate'
 import { discoveryState } from '@/services/muon-cloud/discovery'
-import { forgetPlainMemory } from '@/services/muon-cloud/plain-choice'
+import { forgetPlainMemory, plainChosen, plainKey } from '@/services/muon-cloud/plain-choice'
 import { printerPagesState, resolveSlug } from '@/services/printer-pages'
+import { oldKeyAnswers } from '@/services/muon-cloud/ask-old-key'
+import { newKeys } from '@/services/muon-cloud/new-key'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 
 type Fn = (this: unknown, ...a: unknown[]) => unknown
 const methods = (PrinterEntriesMixin as unknown as { options: { methods: Record<string, Fn> } }).options.methods
 
 vi.mock('@/services/muon-cloud/connect-in-place', async (orig) => ({ ...(await orig<object>()), connectInPlace: vi.fn() }))
+vi.mock('@/services/muon-cloud/ask-old-key', () => ({ oldKeyAnswers: vi.fn() }))
 vi.mock('@/services/muon-cloud/direct-address', async (orig) => ({ ...(await orig<object>()), connectByAddress: vi.fn() }))
 const inPlace = vi.mocked(connectInPlace)
 const direct = vi.mocked(connectByAddress)
@@ -72,6 +75,103 @@ beforeEach(() => {
   ;(discoveryState as { cloudAt?: number }).cloudAt = Date.now()
   inPlace.mockReset().mockResolvedValue({ ok: false, why: 'unreachable' })
   direct.mockReset().mockResolvedValue({ ok: true, host: '192.168.137.177' })
+})
+
+describe('a card whose printer the person has yet to confirm (KAN-13412)', () => {
+  it('keeps "Connect anyway" for the address it was saved at, never for the printer that answers there', async () => {
+    const unsure = entry({ unsure: true, name: 'fluidd' }, { name: 'fluidd', endpointId: undefined })
+    const c = component()
+    c.routeProblemEntry = unsure
+    await c.onProblemChoice('plain')
+    expect(direct).toHaveBeenCalledWith(expect.objectContaining({ printerId: FERRET, key: 'host 192.168.2.3', byAddress: true }))
+    expect([plainChosen(plainKey(null, '192.168.2.3')), plainChosen(plainKey(FERRET, null))]).toEqual([true, false])
+  })
+
+  it('and for one that asks about its new key: under neither key', async () => {
+    const OLD_KEY = '0a1b'.repeat(16)
+    const asking = entry({ section: 'found', saved: [], beside: beside as never, newKey: { from: OLD_KEY, to: FERRET } })
+    const c = component()
+    c.routeProblemEntry = asking
+    await c.onProblemChoice('plain')
+    expect([FERRET, OLD_KEY].map(key => plainChosen(plainKey(key, null)))).toEqual([false, false])
+  })
+})
+
+describe('the answer about a new key (KAN-13412)', () => {
+  const OLD_KEY = '0a1b'.repeat(16)
+  const older = entry({ key: 'local:old', endpointId: OLD_KEY }, { endpointId: OLD_KEY })
+  const card = (o: Partial<DirectoryEntry> = {}) => entry({ key: 'found:new', section: 'found', saved: [], beside: beside as never, older: [older], newKey: { from: OLD_KEY, to: FERRET }, ...o })
+  function asked (now: DirectoryEntry[], e = card()) {
+    const commit = vi.fn()
+    const c = Object.assign(component(), { directory: { cloud: [], local: [], found: now }, $store: { commit } }) as Record<string, any>
+    return { c, commit, say: (yes: boolean): Promise<void> => c.answerNewKey(e, yes) }
+  }
+  beforeEach(() => {
+    newKeys.answers = []
+    newKeys.heard = []
+    vi.mocked(oldKeyAnswers).mockReset().mockResolvedValue(false)
+  })
+
+  it('Yes gives the older entry the new key at the address the printer has, and nothing before the old key was asked', async () => {
+    const { commit, say } = asked([card()])
+    let silent = (_: boolean) => {}
+    vi.mocked(oldKeyAnswers).mockReturnValueOnce(new Promise(resolve => { silent = resolve }))
+    const said = say(true)
+    await Promise.resolve()
+    expect(oldKeyAnswers).toHaveBeenCalledWith(older)
+    expect(commit).not.toHaveBeenCalled()
+    silent(false)
+    await said
+    expect(commit.mock.calls).toEqual([
+      ['config/setNewKey', { from: older.saved[0], instance: expect.objectContaining({ endpointId: FERRET, apiUrl: 'http://192.168.137.177', mdnsHost: 'muon-ferret-80ed.local' }) }],
+      ['config/setForgetKey', { from: OLD_KEY, to: FERRET }]
+    ])
+    expect(newKeys.answers).toEqual([])
+  })
+
+  it('Yes joins nothing where the old key answers, and says that they are two', async () => {
+    const { c, commit, say } = asked([card()])
+    vi.mocked(oldKeyAnswers).mockResolvedValueOnce(true)
+    await say(true)
+    expect(commit).not.toHaveBeenCalled()
+    expect(newKeys.answers).toEqual([])
+    expect(newKeys.heard).toEqual([OLD_KEY])
+    expect(c.notice).toBe('Your saved Ferret · 80ED just answered. These are two printers.')
+  })
+
+  it('nor where the question was settled while the old key was asked', async () => {
+    const { c, commit, say } = asked([card()])
+    vi.mocked(oldKeyAnswers).mockImplementationOnce(async () => {
+      c.directory = { cloud: [], local: [], found: [entry({ key: 'found:new', saved: [] })] }
+      return false
+    })
+    await say(true)
+    expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('Yes for an entry that only the account holds saves the printer here and leaves the account alone', async () => {
+    const held = { ...older, saved: [], cloud: { id: OLD_KEY } } as unknown as DirectoryEntry
+    const { commit, say } = asked([card({ older: [held] })])
+    await say(true)
+    expect(commit.mock.calls).toEqual([['config/setSaveInstance', expect.objectContaining({ endpointId: FERRET })], ['config/setForgetKey', { from: OLD_KEY, to: FERRET }]])
+    expect(newKeys.answers).toEqual([{ from: OLD_KEY, to: FERRET, same: true }])
+  })
+
+  it('No is only remembered, and asks nobody', async () => {
+    const { commit, say } = asked([card()])
+    await say(false)
+    expect(commit).not.toHaveBeenCalled()
+    expect(oldKeyAnswers).not.toHaveBeenCalled()
+    expect(newKeys.answers).toEqual([{ from: OLD_KEY, to: FERRET, same: false }])
+  })
+
+  it('does nothing once the old key has answered since the card was drawn', async () => {
+    const { commit, say } = asked([entry({ key: 'found:new', saved: [] })])
+    await say(true)
+    await say(false)
+    expect(commit).not.toHaveBeenCalled()
+    expect(newKeys.answers).toEqual([])
+  })
 })
 
 describe('a click on the card', () => {

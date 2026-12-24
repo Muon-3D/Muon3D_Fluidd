@@ -13,6 +13,23 @@ const page = (found: PrinterTile[], mine: PrinterTile[] = []): PrintersPage => (
 }) as unknown as PrintersPage
 const order = (p: PrintersPage) => [p.groups[0].tiles, p.found].map(list => list.map(t => t.name))
 
+describe('an older entry in a card (KAN-13412)', () => {
+  const birch = { key: 'local:birch-old', endpointId: 'birch-old', saved: [] }
+  const card = (over: object = {}) => tile('Birch', {}, { older: [birch], newKey: { from: 'birch-old', to: 'birch' }, ...over })
+
+  it('stays with its own row while places are held, and the question goes at once', () => {
+    const kept = keepPlaces(page([card()]), page([tile('Birch'), tile('Old', { key: 'local:birch-old' }, { endpointId: 'birch-old', health: 'online' })]))
+    expect(kept.found[0].entry.older).toMatchObject([{ endpointId: 'birch-old', health: 'online' }])
+    expect(kept.found[0].entry.newKey).toBeUndefined()
+  })
+
+  it('does not come into a card meanwhile, nor does a question', () => {
+    const kept = keepPlaces(page([tile('Birch')]), page([card()]))
+    expect(kept.found[0].entry.older).toBeUndefined()
+    expect(kept.found[0].entry.newKey).toBeUndefined()
+  })
+})
+
 describe('the order of the page', () => {
   let now: PrintersPage
   let vm: { page: PrintersPage, tick: number, $nextTick: () => Promise<void> }

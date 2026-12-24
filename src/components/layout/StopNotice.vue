@@ -2,7 +2,7 @@
   <div
     v-if="state.phase !== 'idle'"
     class="stop-notice"
-    :class="`stop-notice--${state.phase}`"
+    :class="[`stop-notice--${state.phase}`, { 'stop-notice--beside': beside }]"
     :role="failed ? 'alert' : 'status'"
     :aria-live="failed ? 'assertive' : 'polite'"
     data-tid="stop-notice"
@@ -13,13 +13,21 @@
     />
     <frame-icon
       v-else
-      :name="state.phase === 'stopped' ? 'check' : 'alert'"
+      :name="state.phase === 'stopped' && !beside ? 'check' : 'alert'"
       class="stop-notice__icon"
     />
     <div class="stop-notice__text">
       <strong>{{ said.title }}</strong>
+      <span
+        v-if="beside"
+        data-tid="stop-silent"
+      >Another printer saved for this entry hasn't answered.</span>
       <span v-if="said.detail">{{ said.detail }}</span>
       <span v-if="state.socketOther">{{ otherThere }}</span>
+      <span
+        v-if="also"
+        data-tid="stop-also"
+      >{{ also }}</span>
       <span v-if="after">{{ after }}</span>
     </div>
     <button
@@ -31,6 +39,15 @@
       data-tid="stop-try-again"
     >
       Try again
+    </button>
+    <button
+      v-if="beside && state.mayDeny"
+      type="button"
+      class="cbtn"
+      data-tid="stop-not-mine"
+      @click="notMine"
+    >
+      The other one isn't my printer
     </button>
     <button
       v-if="state.phase !== 'sending'"
@@ -52,12 +69,12 @@
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress from '@/directives/stop-press'
 import { Component, Vue, Watch } from 'vue-property-decorator'
-import { dismissStop, stopShown, stopState, tryStopAgain } from '@/services/control/emergency-stop'
+import { dismissStop, stopNotMine, stopShown, stopState, tryStopAgain } from '@/services/control/emergency-stop'
 import { agreedWords, notConfirmedYet, otherAtAddress } from './stop-words'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { allowsCredentialsTo } from '@/services/printer-credentials'
 
-/** "Stopped" and "No printer is open" go by themselves; a failure stays until it is read. */
+/** "Stopped" and "No printer is open" go by themselves; a failure, or another printer that has not answered, stays until it is read. */
 const SHOWS_MS = 6000
 
 /**
@@ -73,6 +90,11 @@ export default class StopNotice extends Vue {
     return this.state.phase === 'failed'
   }
 
+  /** This one has stopped, and another one its entry was once taken for has not answered (KAN-13412). */
+  get beside (): boolean {
+    return this.state.phase === 'stopped' && this.state.silentOther
+  }
+
   get title (): string {
     const name = this.state.printerName
     if (this.state.phase === 'sending') return `Sending the stop to ${name}…`
@@ -84,6 +106,8 @@ export default class StopNotice extends Vue {
       case 'elsewhere': return this.state.newIdentity
         ? `NOT confirmed: the printer at ${name}'s address has a new identity`
         : `NOT stopped: the stop reached a different printer, not ${name}`
+      case 'taken': return `NOT stopped: another printer has ${name}'s address now`
+      case 'unsettled': return `NOT confirmed: nothing says ${name} has stopped`
       case 'unconfirmed': return `NOT confirmed: ${name} has not answered the stop`
       default: return `The stop did NOT reach ${name}`
     }
@@ -112,10 +136,19 @@ export default class StopNotice extends Vue {
     if (why === 'elsewhere' && this.state.newIdentity) return `It took the stop. If ${name} was installed afresh, this is that printer: look at it to be sure. If not, treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'elsewhere' && this.state.sentTo) return `${this.state.sentTo} answered as ${other}, not ${name}, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
+    if (why === 'taken') return `Nothing was sent to that one. Treat ${name} as still running: use its own screen, or switch it off.`
+    if (why === 'unsettled') return `The printer that had ${name}'s address before got the stop and stopped. If ${name} is another one, treat it as still running: use its own screen, or switch it off.`
     if (why === 'unproven' || why === 'unsent') return "Stop it on the printer's screen, or unplug it."
     // It may have arrived: what to do, nearest first.
     if (why === 'unconfirmed') return 'Treat it as still running. Look at the printer, press stop again, or unplug it.'
     return "Treat it as still running. Use the printer's own screen, or switch it off."
+  }
+
+  /** The printer met at this address before got the stop too, before the one that is there now said who it is (KAN-13412). */
+  get also (): string {
+    const { phase, alsoSent, printerName } = this.state
+    if (alsoSent === null || !['stopped', 'failed'].includes(phase)) return ''
+    return `${alsoSent || `The printer that had ${printerName}'s address before`} may have been stopped too.`
   }
 
   /** What is shown: the words agreed with the phone app where there are some (stop-words.ts). */
@@ -136,8 +169,11 @@ export default class StopNotice extends Vue {
   }
 
   @Watch('state.phase', { immediate: true })
+  @Watch('state.silentOther')
   onPhase () {
     this.clear()
+    // Something may still be running: that stays until it is read.
+    if (this.beside) return
     if (this.state.phase === 'stopped' || this.state.phase === 'none') this.timer = window.setTimeout(dismissStop, SHOWS_MS)
   }
 
@@ -154,6 +190,10 @@ export default class StopNotice extends Vue {
   aim () {
     const target = stopShown()
     return Object.assign(() => tryStopAgain(target), { printer: target?.name })
+  }
+
+  notMine () {
+    stopNotMine()
   }
 
   close () {
@@ -204,7 +244,8 @@ export default class StopNotice extends Vue {
     color: var(--m3d-success);
   }
 
-  .stop-notice--none .stop-notice__icon {
+  .stop-notice--none .stop-notice__icon,
+  .stop-notice--beside .stop-notice__icon {
     color: var(--m3d-warning);
   }
 

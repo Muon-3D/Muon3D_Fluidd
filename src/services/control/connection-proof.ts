@@ -51,8 +51,13 @@ export function knownThere (address: string): string | null {
 
 export const seenThere = (id: string, address: string): boolean => !!id && knownThere(address) === id.toLowerCase()
 
+/** Counts the networks this page has been on: what was learned on one says nothing on the next. */
+let network = 0
+export const networkNow = () => network
+
 export function forgetAddresses () {
   last.clear()
+  network += 1
 }
 
 // Another network: an address there may be anyone's.

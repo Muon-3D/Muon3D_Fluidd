@@ -300,13 +300,13 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import { deviceOffline, networkState, offlineLine } from '@/services/connection/network'
 import { activationState } from '@/services/muon-cloud/activate'
-import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
+import { cloudState } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 import { bluetoothLinkUp } from '@/services/muon-ble/link'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
-import { openChosen, openPrinterAt, printerPagesState, resolveSlug, type PlainOffer } from '@/services/printer-pages'
+import { nameOnPage, openChosen, openPrinterAt, printerPagesState, resolveSlug, type PlainOffer } from '@/services/printer-pages'
 import { insecureLine, PLAIN_RISK, plainKept, STOP_GOES, whyNotSecure, whyWords } from '@/services/muon-cloud/why-not-secure'
 import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
 import { discoveryState } from '@/services/muon-cloud/discovery'
@@ -339,10 +339,7 @@ export default class PrinterOpening extends Vue {
   }
 
   get name (): string {
-    const target = resolveSlug(this.slug)
-    if (target?.kind === 'local') return target.instance.name || this.slug
-    if (target?.kind === 'cloud') return reachablePrinters().find(p => p.id === target.printerId)?.name ?? this.slug
-    return this.slug
+    return nameOnPage(this.slug)
   }
 
   /** Only once the account's printers are known: one of them may be it. */

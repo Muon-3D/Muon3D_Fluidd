@@ -38,6 +38,7 @@ import { consolePresence } from './presence'
 import { relayUrlForBluetooth } from './relay'
 import { announceAccount, confirmedAccountId, confirmToken, currentAccount, identityOf, SIGNED_OUT } from './account-events'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
+import { noteReading } from '@/services/control/restarts'
 import { deletionState } from './deletion'
 import { forgetSharedWith } from '@/services/sharing/shared-with-cache'
 import { forgetOwnAvatar } from '@/services/account/avatar'
@@ -435,6 +436,7 @@ async function pollOne (printer: CloudPrinter) {
   try {
     const connection = await statusConnection(printer.id)
     let silence: ReturnType<typeof setTimeout> | undefined
+    const asked = Date.now()
     const response = await Promise.race([
       connection.fetch(STATUS_QUERY),
       new Promise<never>((_resolve, reject) => { silence = setTimeout(() => reject(new StatusSilence()), STATUS_TIMEOUT_MS) })
@@ -447,11 +449,13 @@ async function pollOne (printer: CloudPrinter) {
     if (overBluetooth) noteBluetoothSuccess(printer.id)
     const latest = cloudState.printers.find(p => p.id === printer.id)
     if (!latest) return
+    const read = statusFrom(s)
+    noteReading(printer.id, read.state, asked)
     const presence = bluetoothCarrying(printer.id) ? 'online' : consolePresence(latest)
     Vue.set(cloudState.status, printer.id, {
       reachable: presence === 'online',
       error: presence === 'online' ? undefined : presence,
-      ...statusFrom(s),
+      ...read,
       lastContactAt: Date.now(),
       via: overBluetooth ? 'bluetooth' : 'relay',
       updatedAt: Date.now()
@@ -1164,6 +1168,8 @@ export async function signUp (email: string, password: string, name: string, dec
 
 /** True when the console's logout form is navigating away. */
 export async function signOut (): Promise<boolean> {
+  // Which printer a page of this tab was of (services/printer-pages): not for whoever signs in next.
+  try { sessionStorage.removeItem('muon.pagePicks') } catch { /* no storage */ }
   if (centralLoginEnabled()) {
     await dropSession(true)
     forgetBrowserKey()
@@ -1231,6 +1237,12 @@ function loadBluetoothOnly (): Record<string, string> {
 
 export function rememberBluetoothOnly (id: string, name: string) {
   Vue.set(bluetoothOnly.names, normalId(id), name)
+  saveBluetoothNames()
+}
+
+export function forgetBluetoothOnly (id: string) {
+  if (!(normalId(id) in bluetoothOnly.names)) return
+  Vue.delete(bluetoothOnly.names, normalId(id))
   saveBluetoothNames()
 }
 

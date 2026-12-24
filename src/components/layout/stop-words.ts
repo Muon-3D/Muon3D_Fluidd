@@ -40,6 +40,7 @@ export function agreedWords ({ phase, printerName: name, why, trying, offline, o
     const then = signIn ? ' If you have a sign-in for this printer, sign in and press stop again.' : ''
     return { title: `NOT stopped: ${name} did not take the stop`, detail: `${OR_ELSE}${then}` }
   }
+  if (why === 'withheld') return { title: `Couldn't send the stop to ${name}.`, detail: OR_ELSE }
   if (why === 'unreached') return { title: `The stop did NOT reach ${name}. ${OR_ELSE}`, detail: '' }
   if (why !== 'unreachable') return null
   return { title: offline ? `Not connected to ${name}. ${OR_ELSE}` : `The stop did NOT reach ${name}. ${OR_ELSE}`, detail: '' }

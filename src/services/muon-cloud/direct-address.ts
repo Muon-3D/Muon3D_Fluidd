@@ -21,7 +21,7 @@
 import type { InstanceConfig } from '@/store/config/types'
 import { activateLocalPrinter, noteDifferentPrinter } from './activate'
 import { secureBeforePlain } from './wt-open'
-import { carryPlain, plainKey } from './plain-choice'
+import { carryPlain, notePlainBy, plainKey } from './plain-choice'
 import { insecureDetail, insecureLine, plainMeans } from './why-not-secure'
 import { compareIdentity, wantedIds, whoIsAt } from './identity-check'
 import { directAddressState, rememberByAddress } from './direct-address-state'
@@ -206,6 +206,11 @@ export async function connectByAddress (o: {
   isCurrent?: () => boolean;
   /** What the person's "Connect anyway" was kept under, where that is not the printer's id (plain-choice.ts). */
   key?: string;
+  /**
+   * The person has yet to say which printer this entry is (KAN-13412): the choice counts under `key`, its address, and is
+   * never kept under the id of whoever answers there. That printer's own card still asks.
+   */
+  byAddress?: boolean;
 }): Promise<DirectResult> {
   if (!lnaSupported()) return { ok: false, why: 'unsupported' }
   let candidates = directCandidates(o.addrs)
@@ -213,7 +218,7 @@ export async function connectByAddress (o: {
   // KAN-12770: a `ws://` socket costs the tab its lock. The secure way without the name, where offered, comes first, and
   // without the person's own choice nothing plain is opened, whichever printer it is (KAN-13413).
   const lanId = o.printerId ?? o.endpointId
-  const key = lanId ? plainKey(lanId, null) : o.key ?? plainKey(null, candidates[0])
+  const key = lanId && !o.byAddress ? plainKey(lanId, null) : o.key ?? plainKey(null, candidates[0])
   const first = await secureBeforePlain({ key, hosts: candidates, printerId: lanId, label: o.label, endpointId: o.endpointId, temporary: o.temporary, isCurrent: o.isCurrent })
   if (first === 'opened') return { ok: true, host: candidates[0] }
   if (first === 'ask') return { ok: false, why: 'unencrypted', tried: candidates, id: lanId }
@@ -247,11 +252,14 @@ export async function connectByAddress (o: {
   // Another printer holds an address this one was known by.
   for (const other of others) forgetAddress(id, other.host)
   const instance = directInstance(found.host, o.label, o.endpointId ?? id, mdnsHostFor(found.identity))
-  if (id) carryPlain(key, plainKey(id, null))
+  const there = plainKey(null, found.host)
+  if (o.byAddress) carryPlain(key, there)
+  else if (id) carryPlain(key, plainKey(id, null))
+  if (id) for (const kept of [key, there]) notePlainBy(kept, id)
   if (o.temporary) instance.temporary = true
   // Before it opens: opening marks the saved entry at this address as the open one, and would add a second beside a stale one.
   else moveSavedTo(instance, id)
-  if (!(await activateLocalPrinter(instance, id))) {
+  if (!(await (o.byAddress ? activateLocalPrinter(instance, id, undefined, there) : activateLocalPrinter(instance, id)))) {
     return o.isCurrent && !o.isCurrent() ? { ok: false, why: 'stale' } : { ok: false, why: 'failed', tried: [found.host] }
   }
   directAddressState.host = found.host

@@ -51,6 +51,7 @@ vi.mock('@/services/printer-pages', () => ({
   isForeignSlug: () => false,
   plainHostsOnPage: (): string[] => [],
   resolveSlug: () => null,
+  pageTarget: () => ({ target: null, lost: false }),
   unsavedFor: () => null,
   knownPrinters: () => [],
   noteOpenStarted: vi.fn(),

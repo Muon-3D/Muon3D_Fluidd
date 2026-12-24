@@ -357,6 +357,21 @@ describe('pressing again', () => {
     expect(stopState.phase).toBe('sending')
     await expect(again).resolves.toBe('stopped')
   })
+
+  it('Try again sends also where damaged saved data left an id that is no text', async () => {
+    open = null
+    drop()
+    const target = { id: 5 as unknown as string, apiUrl: HAZEL, name: 'Hazel', store: store() }
+    sendStop(target)
+    stopState.alsoSent = 'oak'
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    way.mockClear()
+    way.mockResolvedValue('stopped')
+    const again = tryStopAgain()
+    expect(stopState.alsoSent).toBe('oak')
+    await expect(again).resolves.toBe('stopped')
+    expect(way).toHaveBeenCalled()
+  })
 })
 
 describe('the three sentences of a failed stop', () => {

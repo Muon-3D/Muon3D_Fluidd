@@ -27,7 +27,7 @@ const m = vi.hoisted(() => ({
 const route = vi.hoisted(() => ({ params: {} as Record<string, string> }))
 const named = vi.hoisted(() => ({ list: [] as unknown[] }))
 vi.mock('@/router', () => ({ default: { currentRoute: route } }))
-vi.mock('@/services/printer-pages', () => ({ isActiveSlug: () => false, isForeignSlug: () => false, resolveSlug: () => null, plainHostsOnPage: (): string[] => [], unsavedFor: () => named.list[0] ?? null }))
+vi.mock('@/services/printer-pages', () => ({ isActiveSlug: () => false, isForeignSlug: () => false, resolveSlug: () => null, pageTarget: () => ({ target: null, lost: false }), plainHostsOnPage: (): string[] => [], unsavedFor: () => named.list[0] ?? null }))
 vi.mock('@/store', () => ({ default: { state: { config: { apiUrl: '', instances: [] } }, getters: { get 'config/getInstances' () { return m.instances } } } }))
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { post: m.post, defaults: m.defaults } }))
 vi.mock('@/services/muon-cloud/state', () => ({

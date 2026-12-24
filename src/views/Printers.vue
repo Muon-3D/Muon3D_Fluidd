@@ -340,6 +340,7 @@
         data-tid="notice-link"
       >{{ noticeLink }}</a>
     </p>
+    <same-printer-question :questions="directory.questions" />
     <printer-route-problem
       :problem="routeProblem"
       :ask="askMuonLocal"
@@ -467,11 +468,11 @@ import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
 import { sessionStamp } from '@/services/muon-cloud/api'
 import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
-import { abortSweep, discoverPrinters, discoveryState, lanAddresses, lanFetch, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
+import { abortSweep, discoverPrinters, discoveryState, lanFetch, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
 import { jobPicture } from '@/services/printers-page/pictures'
 import { printerLinkState } from '@/mixins/printer-entries'
-import { savedUpdates, type CardAction, type DirectoryEntry } from '@/services/muon-cloud/directory'
+import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
 import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
@@ -502,6 +503,7 @@ import { alreadyListed, listedPrinters } from '@/components/printers/find/listed
 import { searchRunning } from '@/components/printers/find/find-state'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import NearbyEmptyHint from '@/components/printers/NearbyEmptyHint.vue'
+import SamePrinterQuestion from '@/components/printers/SamePrinterQuestion.vue'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import PrinterDetailsDialog from '@/components/printers/PrinterDetailsDialog.vue'
@@ -557,6 +559,7 @@ function readView (): View {
     PrintersSection,
     PrintersWelcome,
     NearbyEmptyHint,
+    SamePrinterQuestion,
     PrinterAccessRequest,
     PrinterRouteProblem,
     AddPrinterSheet: () => import('@/components/printers/AddPrinterSheet.vue'),
@@ -1318,16 +1321,13 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   // -- keeping saved printers current ----------------------------------------
 
-  /** A saved printer said who it is, or moved: keep the saved entry up to date. */
   @Watch('savedFound', { immediate: true })
   onFound () {
-    for (const update of savedUpdates(this.savedInstances, discoveryState.found, !!discoveryState.blockedByPage)) {
-      this.$store.dispatch('config/relocateInstance', update)
-    }
+    this.keepSavedCurrent()
   }
 
   get savedFound () {
-    return discoveryState.found.map(l => `${l.endpointId}@${lanAddresses(l).join(',')}`).join(';')
+    return this.savedNews()
   }
 }
 </script>

@@ -329,9 +329,26 @@ describe('moveSavedTo (KAN-9478)', () => {
   it('moves an old entry with no EndpointId held at an address the service lists for this printer', async () => {
     const dispatch = vi.spyOn(store, 'dispatch').mockResolvedValue(undefined)
     discoveryState.cloud = [near]
-    store.state.config.instances = [saved('Muon3D')]
+    store.state.config.instances = [saved('Newt')]
     moveSavedTo(secure, PRINTER)
     expect(dispatch).toHaveBeenCalledWith('config/relocateInstance', expect.objectContaining({ apiUrl: 'http://192.168.137.101' }))
+  })
+
+  it('leaves an old entry saved under no name of its own but for its stop: the person is asked which printer it is (KAN-13412)', async () => {
+    const dispatch = vi.spyOn(store, 'dispatch').mockResolvedValue(undefined)
+    discoveryState.cloud = [near]
+    store.state.config.instances = [saved('Muon3D')]
+    moveSavedTo(secure, PRINTER)
+    expect(dispatch.mock.calls).toEqual([['config/relocateInstance', { apiUrl: 'http://192.168.137.101', sameAs: '', entry: expect.anything(), changes: { stopId: PRINTER } }]])
+  })
+
+  it.each([['a name somebody may have typed', undefined, true, undefined], ['its own network name', 'muon-newt-ead9.local', undefined, true]])('not settled by %s: a guess for its stop, or its own (KAN-13412)', (_, mdnsHost, guess, own) => {
+    const dispatch = vi.spyOn(store, 'dispatch').mockResolvedValue(undefined)
+    const old = { ...saved('Newt · EAD9'), mdnsHost }
+    // Another printer goes by the same name and serial, so neither takes the entry.
+    store.state.config.instances = [old, { ...saved('Newt · EAD9'), apiUrl: 'http://192.0.2.9', endpointId: 'ead90000'.repeat(8) }]
+    moveSavedTo({ ...secure, mdnsHost: 'muon-newt-ead9.local' }, PRINTER)
+    expect(dispatch.mock.calls).toEqual([['config/relocateInstance', { apiUrl: old.apiUrl, sameAs: '', entry: expect.anything(), changes: { stopId: PRINTER, stopGuess: guess, stopOwn: own } }]])
   })
 
   it('refuses an entry whose real name contradicts the nearby printer (the address was handed to another one)', async () => {

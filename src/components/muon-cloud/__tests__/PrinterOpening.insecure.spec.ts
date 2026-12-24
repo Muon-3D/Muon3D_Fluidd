@@ -26,6 +26,7 @@ vi.mock('@/services/printer-pages', async () => {
     openPrinterAt: page.open,
     openChosen: vi.fn(),
     printerPagesState: page.state,
+    nameOnPage: () => 'Maple',
     resolveSlug: () => ({ kind: 'local', slug: 'maple-e5ca', instance: { name: 'Maple' } })
   }
 })

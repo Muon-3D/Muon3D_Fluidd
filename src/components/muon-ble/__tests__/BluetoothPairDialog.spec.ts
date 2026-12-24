@@ -21,7 +21,7 @@ const source = vi.hoisted(() => ({
 }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: source.cloudState, reachablePrinters: () => [...source.cloudState.printers, ...source.bluetoothOnly] }))
 vi.mock('@/services/muon-cloud/activate', () => ({ activationState: source.activationState }))
-vi.mock('@/services/printer-pages', () => ({ resolveSlug: () => ({ kind: 'cloud', printerId: 'boxwood' }), printerPagesState: { missing: null }, openPrinterAt: vi.fn(), printerHomePath: () => '/boxwood-367a' }))
+vi.mock('@/services/printer-pages', () => ({ resolveSlug: () => ({ kind: 'cloud', printerId: 'boxwood' }), nameOnPage: () => [...source.cloudState.printers, ...source.bluetoothOnly].find(p => p.id === 'boxwood')?.name, printerPagesState: { missing: null }, openPrinterAt: vi.fn(), printerHomePath: () => '/boxwood-367a' }))
 
 const { default: BluetoothPairDialog } = await import('../BluetoothPairDialog.vue')
 const { default: PrinterOpening } = await import('@/components/muon-cloud/PrinterOpening.vue')

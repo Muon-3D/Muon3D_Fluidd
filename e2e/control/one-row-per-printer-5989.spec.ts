@@ -50,3 +50,65 @@ test('the same printer saved at two addresses stays one row when it is offline',
   await expect(tiles(page, 'Sloe').first()).toBeVisible()
   await expect(tiles(page, 'Sloe')).toHaveCount(1)
 })
+
+// KAN-13412: saved on another network, so its old address says nothing here.
+const MAPLE = 'b2b2b2b2'.repeat(8)
+const mapleNearby = { printer_id: MAPLE, name: 'Maple · E5CA', model: 'M1', linked: false, local_addrs: ['172.20.10.4'] }
+const savedKeys = (page: Page) => page.evaluate(() => (JSON.parse(localStorage.getItem('appInstances') ?? '[]') as Array<{ endpointId?: string }>).map(i => i.endpointId ?? null))
+
+test('a printer that moved to another network is one row, and its key is kept with the old entry', async ({ page }) => {
+  await savedWithoutId(page, [{ name: 'Maple · E5CA', host: '192.168.1.5' }])
+  await nearby(page, [mapleNearby])
+  await page.goto('/')
+  await ready(page)
+  await expect(tiles(page, 'Maple')).toHaveCount(1)
+  await expect.poll(() => savedKeys(page)).toContain(MAPLE)
+  await expect(page.getByTestId('same-printer-yes')).toHaveCount(0)
+})
+
+test('with only the name alike the page asks, and Yes makes it one row', async ({ page }) => {
+  await savedWithoutId(page, [{ name: 'Maple', host: '192.168.1.5' }])
+  await nearby(page, [mapleNearby])
+  await page.goto('/')
+  await ready(page)
+  await expect(page.getByTestId('same-printer-yes')).toBeVisible()
+  expect(await savedKeys(page)).not.toContain(MAPLE)
+  await page.getByTestId('same-printer-yes').click()
+  await expect(page.getByTestId('same-printer-yes')).toHaveCount(0)
+  await expect(tiles(page, 'Maple')).toHaveCount(1)
+  expect(await savedKeys(page)).toContain(MAPLE)
+})
+
+// KAN-13412: set up again since it was saved. The old key answers nowhere, and the printer nearby has its name and serial.
+const OLD_MAPLE = 'c3c3c3c3'.repeat(8)
+for (const [answer, rows] of [['yes', 1], ['no', 2]] as const) {
+  test(`a printer with a new key is one card that asks: ${answer} makes it ${rows}, after a reload too`, async ({ page }) => {
+    test.slow()
+    // Once: the reload must find what the page itself has saved.
+    await page.addInitScript(id => {
+      if (sessionStorage.getItem('seeded')) return
+      sessionStorage.setItem('seeded', '1')
+      localStorage.setItem('appInstances', JSON.stringify([{
+        name: 'Maple · E5CA', apiUrl: 'http://192.168.1.5', socketUrl: 'ws://192.168.1.5/websocket', active: false, endpointId: id
+      }]))
+    }, OLD_MAPLE)
+    await nearby(page, [mapleNearby])
+    await page.goto('/')
+    await ready(page)
+    // Asked once this network has been searched to its end.
+    await expect(page.getByTestId('new-key-question')).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByTestId('new-key-question')).toContainText('Maple · E5CA yourself?')
+    await expect(tiles(page, 'Maple')).toHaveCount(1)
+    expect(await savedKeys(page)).toEqual([OLD_MAPLE])
+    // A press just as the question comes up is no answer.
+    await page.waitForTimeout(700)
+    await page.getByTestId(`new-key-${answer}`).click()
+    // Yes asks the older one itself first.
+    await expect(page.getByTestId('new-key-question')).toHaveCount(0, { timeout: 10_000 })
+    await page.reload()
+    await ready(page)
+    await expect(tiles(page, 'Maple')).toHaveCount(rows)
+    expect(await savedKeys(page)).toEqual(answer === 'yes' ? [MAPLE] : [OLD_MAPLE])
+    await expect(page.getByTestId('new-key-question')).toHaveCount(0)
+  })
+}
