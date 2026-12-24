@@ -276,7 +276,8 @@ describe('typed G-code with an emergency stop in it', () => {
     Vue.$socket = client as never
     try {
       SocketActions.printerGcodeScript('M190 S60')
-      sendTypedStop('M112\nM24', { canSend: true, send: () => SocketActions.printerGcodeScript('M112\nM24'), store, entry: vi.fn() })
+      const open = { state: { config: { apiUrl: 'http://hazel.local' } }, getters: {} } as never
+      sendTypedStop('M112\nM24', { canSend: true, send: () => SocketActions.printerGcodeScript('M112\nM24'), store: open, entry: vi.fn() })
     } finally {
       Vue.$socket = before
     }
