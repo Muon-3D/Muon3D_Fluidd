@@ -229,10 +229,7 @@
       <!-- Under the printers: a hint never comes before one (Jack, 23 December). The search's own line comes and goes by
            itself, so it keeps its room, too: a page that gets shorter while it is scrolled to its end would move the
            printers under a finger, and a press would meet the one below (KAN-13648). -->
-      <div
-        class="printers__search"
-        data-tid="printers-search"
-      >
+      <div class="printers__search-line">
         <span
           v-if="searching && !page.found.length"
           role="status"
@@ -1450,7 +1447,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   // Always there, one line high, whatever the search has to say. What has no room is a swipe away.
-  .printers__search {
+  .printers__search-line {
     display: flex;
     flex: none;
     align-items: center;
