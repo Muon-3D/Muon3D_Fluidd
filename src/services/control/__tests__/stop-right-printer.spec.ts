@@ -26,6 +26,9 @@ const w = vi.hoisted(() => ({
   socketOf: null as string | null,
   /** The socket takes a stop and cannot say who it is. */
   mute: false,
+  /** The notice, or the note that ends a pending start, throws. */
+  noticeBroken: false,
+  interruptBroken: false,
   held: new Set<string>(),
   signals: [] as AbortSignal[],
   /** A printer that says who it is to nobody without a sign-in: what the signed-in question gets. */
@@ -63,6 +66,14 @@ vi.mock('@/store', () => ({
     }
   }
 }))
+vi.mock('../connection-proof', async original => {
+  const real = await original<typeof import('../connection-proof')>()
+  return { ...real, seenThere: (id: string, address: string) => { if (w.noticeBroken) throw new Error('broken'); return real.seenThere(id, address) } }
+})
+vi.mock('@/services/print-start/interrupt', async original => {
+  const real = await original<typeof import('@/services/print-start/interrupt')>()
+  return { ...real, notePrintInterrupted: () => { if (w.interruptBroken) throw new Error('broken'); real.notePrintInterrupted() } }
+})
 vi.mock('@/router', () => ({ default: { get currentRoute () { return w.route } } }))
 vi.mock('@/services/printer-pages', () => ({
   isActiveSlug: (slug: string) => slug === w.active,
@@ -144,7 +155,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   Vue.$socket = socket as never
   socket.connection = { readyState: 1 }
-  Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null, listing: null, mute: false })
+  Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null, listing: null, mute: false, noticeBroken: false, interruptBroken: false })
   w.refusing.clear()
   Object.assign(w.config, { apiUrl: '', instances: [] })
   w.frozen.clear()
@@ -418,6 +429,9 @@ describe('the connection that counts is the one open at the press', () => {
 
 describe('a socket that names a printer after the stop left and before its answer', () => {
   let n = 0
+  /** Another way to the printer, never answered: how often it was dialled, and how often when the socket was left. */
+  let dials = 0
+  let dialsWhenLeft: number | null = null
 
   /** Pressed on an entry called `x`; the socket then says it is `oak`, saved elsewhere as `there`, then answers. */
   const namedMidway = async (id: string | null, there: string) => {
@@ -425,19 +439,28 @@ describe('a socket that names a printer after the stop left and before its answe
     onLocal(id, at, 'oak')
     w.config.instances.push({ ...saved('oak', OAK), name: there })
     vi.mocked(SocketActions.printerEmergencyStop).mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve({ result: 'ok' }), 300)))
+    dials = 0
+    dialsWhenLeft = null
+    useStopRoutes({ ...stopRoutes, ways: () => [{ send: async () => { dials++; return 'lost' as const } }] })
     press()
     await run(100)
     askWhoTheSocketIs(at)
     const phases = new Set<string>()
-    for (let i = 0; i < CANCEL_AFTER_MS / 50; i++) { await run(50); phases.add(stopState.phase) }
+    for (let i = 0; i < CANCEL_AFTER_MS / 50; i++) {
+      await run(50)
+      phases.add(stopState.phase)
+      if (dialsWhenLeft === null && socket.close.mock.calls.length) dialsWhenLeft = dials
+    }
     return phases
   }
 
-  it('no id, a different saved printer: never "Stopped", and said at the address', async () => {
+  it('no id, a different saved printer: never "Stopped", said at the address, and the other ways go on', async () => {
     const phases = await namedMidway(null, 'oak')
     expect(phases).not.toContain('stopped')
     expect(stopState.socketOther).toBe(true)
     expect(socket.close).toHaveBeenCalled()
+    expect(dialsWhenLeft).not.toBeNull()
+    expect(dials).toBeGreaterThan(dialsWhenLeft!)
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
   })
 
@@ -450,6 +473,32 @@ describe('a socket that names a printer after the stop left and before its answe
     expect(phases).not.toContain('stopped')
     expect(stopState.why).toBe('elsewhere')
   })
+})
+
+describe('nothing about the notice can cost the stop', () => {
+  /** Pressed on a printer whose id is known: it goes over the socket before anything else is awaited. */
+  const pressedKnown = async () => {
+    onLocal('hazel', HAZEL)
+    const done = press()
+    expect(SocketActions.printerEmergencyStop).toHaveBeenCalledTimes(1)
+    expect(w.stops).toEqual(['hazel'])
+    await run(100)
+    await expect(done).resolves.toBe('stopped')
+  }
+
+  it('a printer with a known id: sent in the same tick as the press, and resolved', async () => {
+    await pressedKnown()
+  })
+
+  for (const [what, broken] of [['updating the notice', 'noticeBroken'], ['ending a pending start', 'interruptBroken']] as const) {
+    it(`${what} throws: still sent in the same tick, and reported`, async () => {
+      const reported = vi.spyOn(console, 'error').mockImplementation(() => { /* expected */ })
+      w[broken] = true
+      await pressedKnown()
+      expect(reported).toHaveBeenCalled()
+      reported.mockRestore()
+    })
+  }
 })
 
 describe('the network drops during a press and comes back with another printer at the address', () => {
