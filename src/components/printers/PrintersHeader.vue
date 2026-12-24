@@ -47,8 +47,10 @@
           small
         />
       </button>
+      <!-- Not drawn (KAN-13415): the page shows its printers. Someone who can't see it hears the count, and when it changes. -->
       <p
         class="phead__summary"
+        role="status"
         data-tid="printers-summary"
       >
         {{ summary }}
@@ -147,13 +149,12 @@ export default class PrintersHeader extends Vue {
   }
 
   .phead__summary {
-    flex: 1 1 0;
-    min-width: 0;
+    position: absolute;
+    width: 1px;
+    height: 1px;
     margin: 0;
     overflow: hidden;
-    color: var(--m3d-text-muted);
-    font-size: 13px;
-    text-overflow: ellipsis;
+    clip-path: inset(50%);
     white-space: nowrap;
   }
 
@@ -161,9 +162,5 @@ export default class PrintersHeader extends Vue {
     margin: 0;
     color: var(--m3d-text-muted);
     font-size: 13px;
-  }
-
-  @media (max-width: 699px) {
-    .phead__summary { display: none; }
   }
 </style>

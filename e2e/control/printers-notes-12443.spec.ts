@@ -40,7 +40,7 @@ test.describe('signed in', () => {
     await expect(page.getByTestId('found')).toContainText('Ferret')
     await expect(page.getByTestId('strip-all')).toHaveText('All · 2')
     await expect(page.getByTestId('strip-online')).toHaveText('1 online')
-    // The line under the title says the same number.
+    // A screen reader hears the same number.
     await expect(page.getByTestId('printers-summary')).toHaveText(/^\s*2 printers · /)
     await page.getByTestId('strip-online').click()
     await expect(page.getByTestId('found')).toContainText('Ferret')
