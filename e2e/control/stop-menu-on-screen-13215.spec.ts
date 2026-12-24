@@ -55,14 +55,10 @@ const wrong = (page: Page, index: number) => entry(page).evaluate((el, { dots, i
     const top = document.elementFromPoint(r.x + x, r.y + y)
     if (!el.contains(top)) said.push(`under ${top?.tagName}.${top?.getAttribute('class')?.split(' ')[0]} at ${Math.round(x)},${Math.round(y)}`)
   }
-  // The menu over any three dots of the lists: a second press there would find another printer's stop, or one never
-  // meant. The Printing now card has its dots at its start: there it is the stop itself that may not lie on them.
-  const menu = el.closest('.v-menu__content')!.getBoundingClientRect()
-  /** The stop, less the 12 px at each edge where it only touches a button's rim. */
-  const middled = (r: DOMRect) => new DOMRect(r.x + 12, r.y + 12, r.width - 24, r.height - 24)
+  // The menu over any three dots: a second press there would find another printer's stop, or one never meant.
+  const m = el.closest('.v-menu__content')!.getBoundingClientRect()
   document.querySelectorAll(dots).forEach((other, i) => {
     const o = other.getBoundingClientRect()
-    const m = other.closest('.printers__now, [data-tid="printing-now"]') ? middled(r) : menu
     if (o.width && Math.min(o.right, m.right) - Math.max(o.left, m.left) >= 1 && Math.min(o.bottom, m.bottom) - Math.max(o.top, m.top) >= 1) {
       said.push(`over ${i === index ? 'its own' : other.getAttribute('aria-label')} dots: ${[m.left, m.top, m.right, m.bottom].map(Math.round)} on ${[o.left, o.top, o.right, o.bottom].map(Math.round)}`)
     }

@@ -124,6 +124,15 @@ for (const width of [320, 390, 1440]) {
           await page.waitForTimeout(700)
           await expect(notice(page), how).toHaveCount(0)
           expect(stopsSent(), `${how}: no stop sent`).toBe(0)
+          if (how === 'double tap') {
+            // A tap there a moment later is one on the dots again: the menu closes, and still no page opens.
+            await expect(entry(page), how).toBeVisible()
+            await page.touchscreen.tap(x, y)
+            await expect(entry(page), 'a later tap').toHaveCount(0)
+            await page.waitForTimeout(300)
+            expect(page.url(), 'a later tap').toBe(listAt)
+            continue
+          }
           // The second press lands where the dots were, whatever lies there by then: no page opens, and the menu stays.
           expect(page.url(), `${how}: still on the list`).toBe(listAt)
           await expect(entry(page), how).toBeVisible()

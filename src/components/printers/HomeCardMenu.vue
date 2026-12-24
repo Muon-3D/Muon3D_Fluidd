@@ -299,13 +299,13 @@ export default class HomeCardMenu extends Vue {
       this.$nextTick(() => {
         const menu = this.drawn()
         if (!this.value || !menu) return
-        this.showLast(menu)
         // The page first, as long as it is now; then the menu, before it is drawn. Under 600px the tabs lie over the
         // bottom of the screen.
         this.releasePage()
         this.release = holdPage()
-        // At the app's root, as a list's menu: no notice, message or bar lies over the stop in it.
-        if (pinMenu(menu, window.innerWidth < 600 ? 104 : 12, document.querySelector('[data-app]'))) this.pinnedAt = window.innerWidth
+        // At the app's root, as a list's menu: no notice, message or bar lies over the stop in it. 72: the top bar, and a
+        // little air.
+        if (pinMenu(menu, window.innerWidth < 600 ? 104 : 12, document.querySelector('[data-app]'), 72)) this.pinnedAt = window.innerWidth
         this.focusAt(this.focusLast ? -1 : this.firstIndex(), false, { preventScroll: true })
         this.focusLast = false
       })
@@ -332,7 +332,7 @@ export default class HomeCardMenu extends Vue {
     // The second click of a double click leaves the menu as it is.
     if (this.value && secondClick(event, this.opened)) return
     this.opened = openingPress(event)
-    if (!this.value && this.opener) dropSecondPress(this.opened, this.opener.getBoundingClientRect(), () => this.value)
+    if (!this.value && this.opener) dropSecondPress(this.opened, this.opener.getBoundingClientRect(), () => this.value, () => this.close())
     this.$emit('input', !this.value)
   }
 
@@ -421,22 +421,6 @@ export default class HomeCardMenu extends Vue {
     if (!changed && !swallowedClick(event, this.opened)) return
     event.stopPropagation()
     event.preventDefault()
-  }
-
-  /**
-   * On a short screen the menu runs below the edge: the page is scrolled so that more of it is on it, but never so far
-   * that its first entry, Emergency stop, leaves the top. As the menu opens, before it is drawn, so no entry ever moves
-   * under a finger. Measured by layout.
-   */
-  showLast (menu: HTMLElement) {
-    const card = menu.offsetParent as HTMLElement | null
-    if (!card) return
-    // Under 600px the tabs lie over the bottom of the screen.
-    const below = window.innerWidth < 600 ? 104 : 12
-    const top = card.getBoundingClientRect().top + menu.offsetTop
-    // 72: the top bar, and a little air.
-    const over = Math.min(top + menu.offsetHeight + below - window.innerHeight, top - 72)
-    if (over > 0) window.scrollBy({ top: over, behavior: 'instant' as ScrollBehavior })
   }
 
   /** The menu closes as the stop goes, and a hurried second press opens nothing that lay under it. */

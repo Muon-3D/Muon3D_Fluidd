@@ -102,6 +102,7 @@ import { holdPage } from '@/services/control/pin-menu'
 import { dropPressAt, dropSecondPress } from '@/services/control/second-press'
 
 const MENU_PX = 260
+const LEAST_PX = 140
 
 @Component({ components: { FrameIcon }, directives: { stopOnLanding, stopPress } })
 export default class TileActions extends Vue {
@@ -150,7 +151,7 @@ export default class TileActions extends Vue {
     // The second click of a double click leaves the menu as it is.
     if (this.open && secondClick(event, this.opened)) return
     this.measure(event)
-    if (!this.open && this.entry) dropSecondPress(this.opened, (event.currentTarget as HTMLElement).getBoundingClientRect(), () => this.open)
+    if (!this.open && this.entry) dropSecondPress(this.opened, (event.currentTarget as HTMLElement).getBoundingClientRect(), () => this.open, () => { this.open = false })
     toggle?.(event)
   }
 
@@ -194,15 +195,22 @@ export default class TileActions extends Vue {
     this.opened = openingPress(event)
     const dots = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect()
     if (!this.entry || !dots) return
-    // Clear of every three dots in this column, whose lists are not all as wide: a second press meant for another
-    // printer's must never find this one's stop there.
-    const column = Array.from(document.querySelectorAll('.printer-more'), el => el.getBoundingClientRect())
-      .filter(r => r.width && Math.abs(r.left - dots.left) < dots.width)
+    // Clear of every other three dots: beside those of this column, whose lists are not all as wide, and short of any that
+    // stand elsewhere, as the Printing now card's do. A second press meant for another printer's must never find this
+    // one's stop there.
+    const all = Array.from(document.querySelectorAll('.printer-more'), el => el.getBoundingClientRect()).filter(r => r.width)
+    const column = all.filter(r => Math.abs(r.left - dots.left) < dots.width)
     const left = Math.min(dots.left, ...column.map(r => r.left))
     const right = Math.max(dots.right, ...column.map(r => r.right))
-    // What is left beside the column on each side, past an 8 px gap and a 12 px margin.
-    const onLeft = left - 20
-    const onRight = (document.documentElement.clientWidth || window.innerWidth) - right - 20
+    const edge = document.documentElement.clientWidth || window.innerWidth
+    // What is left beside the column on each side, with an 8 px gap to any dots and 12 px to the window.
+    const room = (others: DOMRect[]) => ({
+      onLeft: left - 8 - Math.max(12, ...others.filter(r => r.right <= left).map(r => r.right + 8)),
+      onRight: Math.min(edge - 12, ...others.filter(r => r.left >= right).map(r => r.left - 8)) - right - 8
+    })
+    let { onLeft, onRight } = room(all)
+    // Too little to read a name in: the window alone counts.
+    if (Math.max(onLeft, onRight) < LEAST_PX) ({ onLeft, onRight } = room([]))
     this.toRight = onLeft < MENU_PX && onRight > onLeft
     this.width = Math.max(0, Math.min(MENU_PX, this.toRight ? onRight : onLeft))
     this.aside = 8 + (this.toRight ? right - dots.left : dots.right - left)
