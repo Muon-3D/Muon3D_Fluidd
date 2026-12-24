@@ -48,6 +48,10 @@ npm run test:connections -- --unit              no browser
 
 CI runs it on every pull request as the job **Connections**, in Chromium, WebKit and Firefox. **Build** requires it.
 
+After a merge into `develop` the long E2E run is skipped only when a pull request run already tested exactly the same
+tree, all shards, green (`tools/e2e-already-green.mjs`). A merge that gives another tree is always tested. The
+Connections job is not part of that: it runs on every pull request and on every push.
+
 ## When you change connecting
 
 - **A new test:** add it, then `node tools/connections-guard.mjs --write`. A new file also goes into `suite.json`.

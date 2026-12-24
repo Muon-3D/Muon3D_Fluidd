@@ -255,6 +255,7 @@ describe('GitHub workflows', () => {
       'e2e-flag-on.yml:flag-on-other:Upload traces',
       'e2e.yml:e2e:Upload traces',
       'e2e.yml:merge-reports:Delete blob reports',
+      'e2e.yml:merge-reports:Record the tested tree',
       'e2e.yml:merge-reports:Upload HTML report'
     ]
 
@@ -305,7 +306,8 @@ describe('GitHub workflows', () => {
       expect(doc.permissions).toEqual({ contents: 'read' })
       expect(job.permissions?.actions).toBe('write')
       for (const [name, def] of Object.entries(doc.jobs)) {
-        if (name !== 'merge-reports') expect(def.permissions?.actions, name).toBeUndefined()
+        // Reading is allowed (the job "tree" asks about earlier runs); only merge-reports may write.
+        if (name !== 'merge-reports') expect(def.permissions?.actions, name).not.toBe('write')
       }
       // Never delete the blobs when the merge failed or the needed report did not upload: they are then the only evidence.
       expect(steps.find(step => step.name === 'Merge into one HTML report')?.id).toBe('merge')

@@ -50,11 +50,32 @@ jobs:
       - name: Run type check
         run: npm run type-check
 
+  # After a merge (push only): when a pull request run already tested exactly this tree, all shards and green, the
+  # shards are not run again. A merge that gives another tree is always tested, and so is anything unclear: a failed
+  # job here leaves the output empty, and only the word true skips.
+  tree:
+    name: Was this tree already tested?
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.ask.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: ask
+        run: node tools/e2e-already-green.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
   e2e:
     name: Playwright shard ${{ matrix.shard }}/9
-    needs: [gate]
+    needs: [gate, tree]
     # Draft PRs skip. On a develop push the gate is skipped, which counts as fine here.
-    if: ${{ !cancelled() && needs.gate.result != 'failure' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
+    if: ${{ !cancelled() && needs.gate.result != 'failure' && needs.tree.outputs.skip != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || 'ubuntu-latest' }}
     # 40, not 30 (Jack, 13 Nov, D-117): a shard of about 410 tests on 2 workers ran 26-30 min and was
     # cancelled at 30 with no test failing, costing a rerun on most PRs. A green run costs no more.
@@ -134,9 +155,9 @@ jobs:
   # match. Fails if any shard failed, was cancelled or was skipped.
   merge-reports:
     name: Playwright (desktop + phone)
-    needs: [e2e]
+    needs: [e2e, tree]
     # Draft PRs skip (reported as skipped); otherwise always run so a failed shard fails this check.
-    if: ${{ always() && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
+    if: ${{ always() && needs.tree.outputs.skip != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
     # Always GitHub's own machine: this job's token may write to Actions.
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -206,3 +227,20 @@ jobs:
         run: |
           echo "Shard job result: ${{ needs.e2e.result }}"
           exit 1
+
+      # What was tested, for the push after the merge (the job "tree"). Last, so that only a green run records it.
+      - name: Name the tested tree
+        id: tested
+        if: ${{ success() && github.event_name == 'pull_request' }}
+        run: |
+          git rev-parse 'HEAD^{tree}' > e2e-tree.txt
+          echo "tree=$(cat e2e-tree.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Record the tested tree
+        if: ${{ success() && steps.tested.outputs.tree != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-tree-${{ steps.tested.outputs.tree }}
+          path: e2e-tree.txt
+          retention-days: 1
