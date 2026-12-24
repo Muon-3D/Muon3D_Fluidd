@@ -402,7 +402,7 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       // Only two real names that differ tell two printers apart: anything less may be one printer at two addresses, and
       // in doubt it sends.
       const mine = realName(here)
-      return !!mine && saved.some(i => i.apiUrl !== apiUrl && i.endpointId?.toLowerCase() === said.id && !!realName(i) && realName(i) !== mine)
+      return !!mine && saved.some(i => typeof i.apiUrl === 'string' && i.apiUrl !== apiUrl && i.endpointId?.toLowerCase() === said.id && !!realName(i) && realName(i) !== mine)
     }
     /** No stop goes over such a socket, and it is closed. The address and the printer's own ways go by their own rules. */
     const leaveSocket = (connection: object, apiUrl: string) => {
