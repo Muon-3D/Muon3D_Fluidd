@@ -14,7 +14,10 @@ const CONTROL = 'https://control.muon3d.com'
 const ACCOUNTS = 'https://accounts.muon3d.com'
 const ADDRESS = '/library?view=grid#card'
 
-const frames = () => [...document.querySelectorAll('iframe')]
+/** The frame sits in a closed shadow root, which only whoever made it can open: here, by watching it being made. */
+const roots: ShadowRoot[] = []
+const attachShadow = Element.prototype.attachShadow
+const frames = () => roots.filter(root => root.host.isConnected).flatMap(root => [...root.querySelectorAll('iframe')])
 
 /** The frame this check made, once it is there. */
 async function asked (): Promise<{ frame: HTMLIFrameElement, ask: URL }> {
@@ -40,6 +43,12 @@ const tokenAnswer = () => new Response(JSON.stringify({ access_token: 'a', refre
 let fetches: Array<{ url: string, body: URLSearchParams }>
 
 beforeEach(() => {
+  roots.length = 0
+  vi.spyOn(Element.prototype, 'attachShadow').mockImplementation(function (this: Element, init) {
+    const root = attachShadow.call(this, init)
+    roots.push(root)
+    return root
+  })
   localStorage.clear()
   sessionStorage.clear()
   vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'true')
@@ -55,7 +64,7 @@ afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
-  frames().forEach(frame => frame.remove())
+  roots.forEach(root => root.host.remove())
   window.history.replaceState(null, '', '/')
   localStorage.clear()
   sessionStorage.clear()
@@ -69,7 +78,11 @@ describe('asking accounts beside the page', () => {
     expect(Object.fromEntries(ask.searchParams)).toMatchObject({ prompt: 'none', client_id: 'fluidd', code_challenge_method: 'S256', redirect_uri: `${CONTROL}/` })
     expect(frame.getAttribute('sandbox')).toBe('allow-same-origin')
     expect(frame.referrerPolicy).toBe('no-referrer')
-    expect(frame.style.display).toBe('none')
+    // Not shown, and not to be found by going through the page.
+    expect((roots[0].host as HTMLElement).style.display).toBe('none')
+    expect(roots[0].mode).toBe('closed')
+    expect((roots[0].host as HTMLElement).shadowRoot).toBeNull()
+    expect(document.querySelectorAll('iframe')).toHaveLength(0)
     // Nothing of the question is kept where another page or a later load could find it.
     expect(sessionStorage.getItem('muon.cloud.authorize')).toBeNull()
     expect(JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage })).not.toContain(ask.searchParams.get('state'))

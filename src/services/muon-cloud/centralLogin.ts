@@ -267,13 +267,16 @@ function answerInFrame (url: string, callback: string, signal: AbortSignal): Pro
     frame.setAttribute('aria-hidden', 'true')
     frame.referrerPolicy = 'no-referrer'
     frame.tabIndex = -1
-    frame.style.display = 'none'
+    // Out of reach of anything else on the page that goes through its frames.
+    const host = document.createElement('div')
+    host.style.display = 'none'
+    host.attachShadow({ mode: 'closed' }).appendChild(frame)
     let done = false
     const end = (answer: URL | null) => {
       if (done) return
       done = true
       window.clearInterval(look)
-      frame.remove()
+      host.remove()
       resolve(answer)
     }
     const read = (): URL | null => {
@@ -292,7 +295,7 @@ function answerInFrame (url: string, callback: string, signal: AbortSignal): Pro
     frame.addEventListener('load', () => end(read()))
     signal.addEventListener('abort', () => end(null))
     frame.src = url
-    document.body.appendChild(frame)
+    document.body.appendChild(host)
   })
 }
 
