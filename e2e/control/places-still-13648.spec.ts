@@ -70,17 +70,15 @@ test('the search\'s own lines, and one filter more or less, move no printer', as
     })
     await page.$forceUpdate()
   }, answers)
-  /** The top of the first printer's row, from the top of the page's own box. */
-  const first = () => page.evaluate(all => Math.round(document.querySelector(all)!.getBoundingClientRect().y + window.scrollY), DOTS)
-
   await account(['idle'])
   await search(false)
   await expect(page.locator('.printers > .printers__looking')).toHaveCount(0)
   await page.waitForTimeout(800)
-  const quiet = { top: await first(), filters: await strip.getByRole('button').count(), height: (await strip.boundingBox())!.height }
+  const quiet = { places: await places(page), filters: await strip.getByRole('button').count(), height: (await strip.boundingBox())!.height }
   await search(true)
   await expect(page.getByTestId('mdns-answers')).toContainText('answered in')
-  expect(await first(), 'the answers of a search').toBe(quiet.top)
+  await expect(page.getByTestId('found').locator('.printers__looking')).toBeVisible()
+  expect(await places(page), 'the lines of a search').toEqual(quiet.places)
   await search(false)
   await expect(page.getByTestId('mdns-answers')).toHaveCount(0)
 

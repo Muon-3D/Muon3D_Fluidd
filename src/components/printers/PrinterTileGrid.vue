@@ -246,13 +246,15 @@
             v-if="searching"
             class="printers__looking"
             role="status"
+            :title="scanNetwork ? `Looking on ${scanNetwork}` : undefined"
           >
             <v-progress-circular
               indeterminate
               size="11"
               width="2"
             />
-            Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }}…
+            <!-- Short, so the heading stays on one line and moves nothing as the search ends (KAN-13648). -->
+            Looking…
           </span>
         </template>
         <div
@@ -921,6 +923,7 @@ export default class PrinterTileGrid extends Vue {
     gap: 6px;
     color: var(--m3d-text-muted);
     font-size: 13px;
+    white-space: nowrap;
   }
 
   .foreign-warning {
