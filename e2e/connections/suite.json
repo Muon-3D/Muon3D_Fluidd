@@ -1,0 +1,452 @@
+{
+  "browser": [
+    {
+      "file": "connections/ways.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/ble-chooser.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/ble-first-connect.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/ble-fresh-endpoint.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/ble-header-button.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/ble-hold-5974.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/ble-rights-12957.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/ble-stall-no-cloud-7616.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/ble-works-offline.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/bluetooth-signed-out.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/bluetooth-unavailable-4802.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/card-connection-10439.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/connect-direct-address-6283.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/connect-local-fallback-6283.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/connect-local-same-tab.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/connect-local-status-6743.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/connect-local-switch.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/connect-reach-2528-2530.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/connecting-bounded-9445.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/fast-fallback-9748.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/hidden-name-load-12763.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/hosted-no-origin-printer-7615.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/lan-socket-pool.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/live-online-status.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/local-bt-any-account-7390.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/nearby-only-reload.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/nearby-without-address-5988.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/never-false-offline.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/one-row-per-printer-5989.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/open-printer-ble.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/open-printer-followups-3993.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/open-printer-refresh-5972.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/printer-not-stuck-connecting-5975.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/printer-switch-reconnecting.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/reconnect-on-online-9446.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/recover-after-drop-1923.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/route-label-e05.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/route-menus-2487.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/saved-secure-status-9445.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/saved-stale-address-9478.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/saved-stale-plain-12442.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/secure-route-no-mixed-content.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/stop-locked-12749.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/stop-ways-12781.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/wrong-printer-at-address-9809.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    }
+  ],
+  "unit": [
+    "src/services/control/__tests__/stop-confirm.spec.ts",
+    "src/services/control/__tests__/stop-lan.spec.ts",
+    "src/services/control/__tests__/stop-not-sent.spec.ts",
+    "src/services/control/__tests__/stop-proof.spec.ts",
+    "src/services/control/__tests__/stop-right-printer.spec.ts",
+    "src/services/control/__tests__/stop-table.spec.ts",
+    "src/services/control/__tests__/stop-ways.spec.ts",
+    "src/services/muon-ble/__tests__/carried.spec.ts",
+    "src/services/muon-ble/__tests__/entry.spec.ts",
+    "src/services/muon-ble/__tests__/granted-role-retry.spec.ts",
+    "src/services/muon-ble/__tests__/lean-subscribe.spec.ts",
+    "src/services/muon-ble/__tests__/link.spec.ts",
+    "src/services/muon-ble/__tests__/nearby.spec.ts",
+    "src/services/muon-ble/__tests__/owner-only-refusal.spec.ts",
+    "src/services/muon-ble/__tests__/pairing.spec.ts",
+    "src/services/muon-ble/__tests__/refusal.spec.ts",
+    "src/services/muon-ble/__tests__/retry.spec.ts",
+    "src/services/muon-ble/__tests__/route-truth.spec.ts",
+    "src/services/muon-ble/__tests__/setup.spec.ts",
+    "src/services/muon-ble/__tests__/setupOffer.spec.ts",
+    "src/services/muon-ble/__tests__/timing.spec.ts",
+    "src/services/muon-ble/__tests__/unavailable.spec.ts",
+    "src/services/muon-ble/__tests__/webBluetooth.spec.ts",
+    "src/services/muon-cloud/__tests__/activate-web-transport.spec.ts",
+    "src/services/muon-cloud/__tests__/bluetooth-only-names.spec.ts",
+    "src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts",
+    "src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts",
+    "src/services/muon-cloud/__tests__/connect-in-place.spec.ts",
+    "src/services/muon-cloud/__tests__/connection-facts.spec.ts",
+    "src/services/muon-cloud/__tests__/direct-address-state.spec.ts",
+    "src/services/muon-cloud/__tests__/direct-address.spec.ts",
+    "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+    "src/services/muon-cloud/__tests__/directory-same-address-9809.spec.ts",
+    "src/services/muon-cloud/__tests__/directory-stale-saved.spec.ts",
+    "src/services/muon-cloud/__tests__/directory.spec.ts",
+    "src/services/muon-cloud/__tests__/found-open.spec.ts",
+    "src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts",
+    "src/services/muon-cloud/__tests__/identity-check.spec.ts",
+    "src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts",
+    "src/services/muon-cloud/__tests__/lan-fetch.spec.ts",
+    "src/services/muon-cloud/__tests__/lan-link-start.spec.ts",
+    "src/services/muon-cloud/__tests__/lan-link-status.spec.ts",
+    "src/services/muon-cloud/__tests__/lan-status.spec.ts",
+    "src/services/muon-cloud/__tests__/local-connect.spec.ts",
+    "src/services/muon-cloud/__tests__/local-presence.spec.ts",
+    "src/services/muon-cloud/__tests__/local-route.spec.ts",
+    "src/services/muon-cloud/__tests__/look-for-printers.spec.ts",
+    "src/services/muon-cloud/__tests__/nearby-age.spec.ts",
+    "src/services/muon-cloud/__tests__/nearby-both-families.spec.ts",
+    "src/services/muon-cloud/__tests__/no-cloud-without-session-7616.spec.ts",
+    "src/services/muon-cloud/__tests__/no-lan-sweep-http.spec.ts",
+    "src/services/muon-cloud/__tests__/no-lan-sweep-https.spec.ts",
+    "src/services/muon-cloud/__tests__/offline-detection.spec.ts",
+    "src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts",
+    "src/services/muon-cloud/__tests__/presence-watch.spec.ts",
+    "src/services/muon-cloud/__tests__/printer-opening.spec.ts",
+    "src/services/muon-cloud/__tests__/reachable.spec.ts",
+    "src/services/muon-cloud/__tests__/reconnect.spec.ts",
+    "src/services/muon-cloud/__tests__/relay.spec.ts",
+    "src/services/muon-cloud/__tests__/route-choice.spec.ts",
+    "src/services/muon-cloud/__tests__/route-label.spec.ts",
+    "src/services/muon-cloud/__tests__/route-menu.spec.ts",
+    "src/services/muon-cloud/__tests__/saved-address.spec.ts",
+    "src/services/muon-cloud/__tests__/saved-plain-status.spec.ts",
+    "src/services/muon-cloud/__tests__/saved-secure-status.spec.ts",
+    "src/services/muon-cloud/__tests__/silent-session.spec.ts",
+    "src/services/muon-cloud/__tests__/stop-access-offline.spec.ts",
+    "src/services/muon-cloud/__tests__/sweep-bound.spec.ts",
+    "src/services/muon-cloud/__tests__/switching.spec.ts",
+    "src/services/muon-cloud/__tests__/ways-in.spec.ts",
+    "src/services/muon-cloud/__tests__/wt-open-paths.spec.ts",
+    "src/services/muon-cloud/__tests__/wt-parity-12816.spec.ts",
+    "src/services/muon-cloud/__tests__/wt-review.spec.ts",
+    "src/services/muon-cloud/__tests__/wt-review2.spec.ts",
+    "src/services/muon-cloud/__tests__/wt-route.spec.ts",
+    "src/services/muon-cloud/__tests__/wt-wasm.spec.ts",
+    "src/services/printer-pages/__tests__/cloud-slug.spec.ts",
+    "src/services/printer-pages/__tests__/open-by-address.spec.ts",
+    "src/services/printer-pages/__tests__/open-fast-fallback.spec.ts",
+    "src/services/printer-pages/__tests__/open-saved-name.spec.ts",
+    "src/services/printer-pages/__tests__/open-secure-first.spec.ts",
+    "src/services/printer-pages/__tests__/open-unsaved.spec.ts",
+    "src/services/printer-pages/__tests__/printer-pages.spec.ts",
+    "src/services/printer-pages/__tests__/slug.spec.ts",
+    "src/services/secure-origin/__tests__/hosted.spec.ts",
+    "src/services/secure-origin/__tests__/secure-origin.spec.ts"
+  ]
+}

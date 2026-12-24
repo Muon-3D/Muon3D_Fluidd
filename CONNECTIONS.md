@@ -1,0 +1,64 @@
+# Connecting to a printer: the rules
+
+Connecting is finished work. It may get faster or clearer. It must not stop working, get slower or ask less of a
+printer before trusting it. This page says what holds that, and what to do when you change it.
+
+## Rules
+
+1. **Stability comes before speed, and speed before new things.** A change that makes one way faster and another less
+   certain is not taken.
+2. **Nothing unencrypted without a yes.** The person is told why the connection would not be secure and presses for it.
+   Loading a page, reloading it or opening a link is not a yes. A yes counts for that one printer.
+3. **Who answers at an address proves who it is before anything is sent.** A printer that answers at a saved or listed
+   address under another identity is not opened.
+4. **The stop never waits.** Not for a question, a probe, a sign-in, another way, or the page's own loading.
+5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
+   live comes back by itself.
+6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does
+   not wait for a download at the moment of the press.
+7. **A way that cannot work says so.** The page gives the reason it knows, never a guess, and offers what does work.
+
+## The ways
+
+| Way | When | In the browser suite |
+|---|---|---|
+| Secure name | The printer has a certificate and the name resolves | yes |
+| Second secure way, by printer number | The name is hidden and the printer offers it | unit tests only: no test browser can play the other side |
+| Through the account | Signed in, printer linked and online | yes |
+| Bluetooth | Near the printer, in a browser that has it | yes, with a stand-in radio |
+| The printer's own page | Served by the printer | yes |
+| The printer's hotspot | By address, on the hotspot | by address only |
+| Unencrypted | Only after a yes, where the browser can | yes, Chromium only |
+
+## The suite
+
+```
+npm run test:connections                        the guard, the unit tests, then three browsers
+npm run test:connections -- --project=webkit    one browser
+npm run test:connections -- --unit              no browser
+```
+
+- `e2e/connections/suite.json`: which files belong to it, and in which browsers each runs.
+- `e2e/connections/ways.spec.ts`: one test for each way, with its time limit.
+- `e2e/connections/budgets.ts`: the limits. They only go down.
+- `e2e/connections/printer.ts`: the stand-in printer: answering, a name that does not resolve, an address that never
+  answers, switched off and on again, another printer at the address. Use it for new tests.
+- `e2e/connections/faults.json`: each repaired fault, what a person saw, and the tests that hold it.
+- `e2e/connections/tests.txt`: the names of all tests in the suite.
+
+CI runs it on every pull request as the job **Connections**, in Chromium, WebKit and Firefox. **Build** requires it.
+
+## When you change connecting
+
+- **A new test:** add it, then `node tools/connections-guard.mjs --write`. A new file also goes into `suite.json`.
+- **A repaired fault:** one test whose name starts with the ticket, with one line in `faults.json` saying what a person
+  saw. It must fail without the repair.
+- **Removing, renaming, skipping or changing an expectation, raising a time limit, or changing the suite's own files:**
+  write it under "Changes to the suite" below, in the same pull request, with the reason. CI fails otherwise, and the
+  reviewer judges the reason.
+
+## Changes to the suite
+
+Newest first.
+
+- First version.

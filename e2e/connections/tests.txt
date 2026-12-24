@@ -1,0 +1,1332 @@
+e2e/connections/ways.spec.ts :: ${is === 'silent' ? 'the address never answers' : 'the name does not resolve'}: the page says so in time, and sends nothing unencrypted by itself
+e2e/connections/ways.spec.ts :: a printer connected before opens again with no chooser
+e2e/connections/ways.spec.ts :: a reload of the printer page comes back by the secure name
+e2e/connections/ways.spec.ts :: another printer answers at the name: it is never opened as this one
+e2e/connections/ways.spec.ts :: from the list to live readings, with nothing unencrypted
+e2e/connections/ways.spec.ts :: from the printer menu to live readings
+e2e/connections/ways.spec.ts :: opens to live readings
+e2e/connections/ways.spec.ts :: the printer restarts: the same page is live again by itself
+e2e/connections/ways.spec.ts :: the question comes in time, nothing is sent before the press, and the press connects
+e2e/control/ble-chooser.spec.ts :: a chosen device that names no printer is refused, not connected as the printer that was clicked
+e2e/control/ble-chooser.spec.ts :: a device this browser was already allowed is reused: no chooser (KAN-3591)
+e2e/control/ble-chooser.spec.ts :: a different printer picked anyway is refused with its name
+e2e/control/ble-chooser.spec.ts :: a dismissed chooser from the big button does nothing and shows no error
+e2e/control/ble-chooser.spec.ts :: a printer picked with the big button that is new to this browser is listed over Bluetooth
+e2e/control/ble-chooser.spec.ts :: the big Connect over Bluetooth button lists only Muon printers
+e2e/control/ble-chooser.spec.ts :: the menu's Connect over Bluetooth asks the chooser exactly what the top-right button does (KAN-3589)
+e2e/control/ble-chooser.spec.ts :: without Web Bluetooth there is no button, only one quiet line
+e2e/control/ble-first-connect.spec.ts :: Bluetooth dropped on a printer that is not on this account offers no cloud, and keeps Try Bluetooth again
+e2e/control/ble-first-connect.spec.ts :: pairing from the top-right button never shows Reconnecting
+e2e/control/ble-fresh-endpoint.spec.ts :: Connect over Bluetooth after a cloud session binds a fresh endpoint, lands on Bluetooth, and says Via Bluetooth only then
+e2e/control/ble-fresh-endpoint.spec.ts :: when the relay answers anyway, it says the session is not on Bluetooth and never shows Via Bluetooth
+e2e/control/ble-header-button.spec.ts :: Connect on a found printer survives a matching setup advertisement during GATT connect
+e2e/control/ble-header-button.spec.ts :: a failed Connect retries the connection and announces progress
+e2e/control/ble-header-button.spec.ts :: signed out and offline, once a printer is listed the header button connects it
+e2e/control/ble-header-button.spec.ts :: the empty page connects an open printer directly without a discovery step
+e2e/control/ble-header-button.spec.ts :: the header Bluetooth button connects with the console and relay unreachable
+e2e/control/ble-header-button.spec.ts :: the header Bluetooth button opens the chooser and connects, online
+e2e/control/ble-hold-5974.spec.ts :: a printer connected over Bluetooth is still recognised on Printers, held, and a click reconnects with no chooser
+e2e/control/ble-hold-5974.spec.ts :: after a reload the printer is still recognised from getDevices and reconnects with no chooser
+e2e/control/ble-hold-5974.spec.ts :: once the link drops the printer is no longer held as connected
+e2e/control/ble-hold-5974.spec.ts :: once the printer goes away (link drops, no advertising) the tile no longer says connected, and no longer claims it is nearby once stale
+e2e/control/ble-rights-12957.spec.ts :: a printer is called Maple, never by its Bluetooth name
+e2e/control/ble-rights-12957.spec.ts :: a printer that does not know its level yet: checking, then every right, on the same connection
+e2e/control/ble-rights-12957.spec.ts :: a printer that hangs up because another device holds it: says so by its name, and not to come closer
+e2e/control/ble-rights-12957.spec.ts :: closing the printer takes the rights at once, opening it brings them back, with no reconnect
+e2e/control/ble-rights-12957.spec.ts :: the Wi-Fi page says the network the printer is on while it still scans
+e2e/control/ble-stall-no-cloud-7616.spec.ts :: a quiet socket during the first load does not drop the link or replace the socket
+e2e/control/ble-stall-no-cloud-7616.spec.ts :: signed out with an unlinked printer, a redial never goes to Muon3D
+e2e/control/ble-works-offline.spec.ts :: a set-up Open printer offers Connect, never Set it up, and opens (advertisement ${advertise ? 'heard' : 'not heard'})
+e2e/control/ble-works-offline.spec.ts :: offline after a reload, an Open printer opens over Bluetooth on the cached relay
+e2e/control/ble-works-offline.spec.ts :: offline on a first load with nothing cached, Bluetooth uses the built-in relay
+e2e/control/ble-works-offline.spec.ts :: offline, a guest on an Open printer can upload and print over Bluetooth
+e2e/control/bluetooth-signed-out.spec.ts :: Grid shows Ready and the Bluetooth tooltip and starts Wi-Fi setup for a new printer
+e2e/control/bluetooth-signed-out.spec.ts :: a printer that has never been set up opens the Bluetooth sheet and its code check, signed out
+e2e/control/bluetooth-signed-out.spec.ts :: a printer that is set up and was never paired here is paired over Bluetooth, signed out, and opens
+e2e/control/bluetooth-signed-out.spec.ts :: a printer this browser was paired with before opens from Pair over Bluetooth with no code, signed out
+e2e/control/bluetooth-signed-out.spec.ts :: a set-up printer heard nearby is paired from its tile: Pair over Bluetooth, and a reload stays on its page
+e2e/control/bluetooth-unavailable-4802.spec.ts :: an iPad that claims to be a Mac gets the iPhone and iPad line too
+e2e/control/bluetooth-unavailable-4802.spec.ts :: an iPhone browser says iPhone and iPad browsers cannot use Bluetooth, even on a secure page
+e2e/control/bluetooth-unavailable-4802.spec.ts :: an insecure page says it needs a secure page and links control.muon3d.com in the same tab
+e2e/control/bluetooth-unavailable-4802.spec.ts :: negative control: Chrome with Web Bluetooth on a secure page shows no reason and a working button
+e2e/control/card-connection-10439.spec.ts :: Auto counts down in Connection when the live cloud socket drops
+e2e/control/card-connection-10439.spec.ts :: Auto shows Next and Then through LAN loss until Cloud takes over
+e2e/control/card-connection-10439.spec.ts :: Reconnect Bluetooth reuses the remembered device from the card menu
+e2e/control/card-connection-10439.spec.ts :: Reconnect offers search when a disconnected device is still permitted but out of range
+e2e/control/card-connection-10439.spec.ts :: card Connection switches to ${mode} and holds it
+e2e/control/card-connection-10439.spec.ts :: tapping the live ${mode} route keeps the session and link open
+e2e/control/card-connection-10439.spec.ts :: the ${route} icon opens that route directly
+e2e/control/connect-direct-address-6283.spec.ts :: Auto, the name blocked and Muon3D there: Muon3D carries it, and the plain address is never asked (KAN-12442)
+e2e/control/connect-direct-address-6283.spec.ts :: Chrome with Local Network Access: the browser question is explained first, then it connects in place, by address
+e2e/control/connect-direct-address-6283.spec.ts :: a browser without Local Network Access: the printer page on this network is the primary button, with Bluetooth; nothing is dialled
+e2e/control/connect-direct-address-6283.spec.ts :: already allowed, Auto, the name blocked and Muon3D out of reach: a click on the printer connects by address, last
+e2e/control/connect-direct-address-6283.spec.ts :: an address that is not private is never tried
+e2e/control/connect-direct-address-6283.spec.ts :: another printer answers at that address: it is never shown as this one, and the fallback buttons show
+e2e/control/connect-direct-address-6283.spec.ts :: the person refused the browser question: the permission line, the printer page and Bluetooth; nothing is dialled
+e2e/control/connect-local-fallback-6283.spec.ts :: Auto: the click tries the secure name first, then carries on without leaving the page or signing in
+e2e/control/connect-local-fallback-6283.spec.ts :: another network: "This printer isn\'t on your network", the other routes, and never the sign-in page
+e2e/control/connect-local-fallback-6283.spec.ts :: beside this browser: says the router blocks the name, offers the routes, and opens the printer page only on a click
+e2e/control/connect-local-fallback-6283.spec.ts :: local network access refused: the permission message is unchanged
+e2e/control/connect-local-same-tab.spec.ts :: Boxwood on the same Wi-Fi with a secure name: Connect locally connects IN PLACE, the address stays, no popup
+e2e/control/connect-local-same-tab.spec.ts :: Chrome blocked local network access: Connect locally says what to allow, in one line, and the page stays
+e2e/control/connect-local-same-tab.spec.ts :: Sloe with an empty nearby list: the name the printer reported is not opened; Connect locally says it needs the secure address
+e2e/control/connect-local-same-tab.spec.ts :: Sloe, not mine: Connect locally tries its secure name in this tab, and offers no Link or Muon3D route
+e2e/control/connect-local-same-tab.spec.ts :: a picked Connect locally whose secure name does not answer stays local: the message and the other routes, nothing opened
+e2e/control/connect-local-same-tab.spec.ts :: a renamed printer (Living Room) has no guessable .local name: Connect locally goes to no guessed or listed host
+e2e/control/connect-local-same-tab.spec.ts :: negative control: nothing the printer said and an empty nearby list stays Not found, and the page stays
+e2e/control/connect-local-same-tab.spec.ts :: the page words the not-yours section plainly
+e2e/control/connect-local-status-6743.spec.ts :: by address: spinner while the printer is slow to answer, then Ready
+e2e/control/connect-local-status-6743.spec.ts :: by secure name: spinner while the probe is slow, and gone when it fails
+e2e/control/connect-local-status-6743.spec.ts :: the service lists no nearby row, but a known 192.168.137.x address (a Windows hotspot): the secure name fails, then it connects by address
+e2e/control/connect-local-switch.spec.ts :: ${route} A → LAN B from ${surface} closes A before B opens, without mixed data
+e2e/control/connect-local-switch.spec.ts :: BLE heartbeat continues after connecting over ${route} (KAN-10442)
+e2e/control/connect-local-switch.spec.ts :: signed out, the ${surface} menu opens LAN from a Bluetooth session
+e2e/control/connect-local-switch.spec.ts :: the ${surface} menu moves the running session onto LAN
+e2e/control/connect-local-switch.spec.ts :: the nearby tile primary action shows the Bluetooth icon and opens its BLE session
+e2e/control/connect-local-switch.spec.ts :: the primary Bluetooth button uses the Bluetooth icon and opens a BLE session
+e2e/control/connect-reach-2528-2530.spec.ts :: a cancelled chooser stays silent
+e2e/control/connect-reach-2528-2530.spec.ts :: a printer picked that is not on the account shows something
+e2e/control/connect-reach-2528-2530.spec.ts :: a printer the console calls offline, but whose advert is heard, is Nearby
+e2e/control/connect-reach-2528-2530.spec.ts :: is the Bluetooth icon alone, named and with a tooltip
+e2e/control/connect-reach-2528-2530.spec.ts :: the same printer with no advert stays Offline (control)
+e2e/control/connecting-bounded-9445.spec.ts :: a cloud printer with no status reads Connecting, then Not reachable after the limit
+e2e/control/fast-fallback-9748.spec.ts :: a printer on the account shows a temperature quickly over the cloud, with no plain request
+e2e/control/fast-fallback-9748.spec.ts :: a saved printer opened by its address before shows a temperature quickly
+e2e/control/fast-fallback-9748.spec.ts :: without Local Network Access, a printer on no account says what to do
+e2e/control/hidden-name-load-12763.spec.ts :: an account printer is opened over the cloud, with no plain request
+e2e/control/hidden-name-load-12763.spec.ts :: an account printer whose Muon3D route ${how}, opened by its address before: it ends at the address
+e2e/control/hidden-name-load-12763.spec.ts :: an account printer whose Muon3D route errors, never opened without encryption: the line and the button
+e2e/control/hidden-name-load-12763.spec.ts :: an address that does not answer: no socket is opened, so the page loses nothing
+e2e/control/hidden-name-load-12763.spec.ts :: loaded at "/": the last printer is still opened
+e2e/control/hidden-name-load-12763.spec.ts :: never opened without encryption: one line and a button; nothing plain until it is pressed
+e2e/control/hidden-name-load-12763.spec.ts :: opened by its address before: the page opens it that way, and says it is not encrypted
+e2e/control/hidden-name-load-12763.spec.ts :: the name answering: the page starts on it, as before
+e2e/control/hidden-name-load-12763.spec.ts :: the name never answers: the page starts anyway, "Try again" asks for nothing plain, then the button does
+e2e/control/hosted-no-origin-printer-7615.spec.ts :: a saved entry at the hosted page itself is never a printer row, and is forgotten
+e2e/control/lan-socket-pool.spec.ts :: discarded discovery responses release the printer’s HTTP connections (KAN-10103)
+e2e/control/live-online-status.spec.ts :: a printer offline at page load flips to online in the printers list without a refresh
+e2e/control/live-online-status.spec.ts :: the open printer page that said Offline comes alive when the printer comes online, without a refresh
+e2e/control/local-bt-any-account-7390.spec.ts :: LAN and Bluetooth stay available through owner sign-out and a non-owner account switch
+e2e/control/nearby-only-reload.spec.ts :: a locked printer says it is locked, and nothing of it is asked
+e2e/control/nearby-only-reload.spec.ts :: a printer with no certificate: its address only when the button is pressed
+e2e/control/nearby-only-reload.spec.ts :: fails: the old page, which goes away by itself when the list names it later
+e2e/control/nearby-only-reload.spec.ts :: its page opens it from the list of this network, and again after a reload, without saving it
+e2e/control/nearby-only-reload.spec.ts :: slow by 3 s: the page says it is looking, never that there is no such printer
+e2e/control/nearby-only-reload.spec.ts :: two printers under one name: nothing opens by itself, the person chooses
+e2e/control/nearby-without-address-5988.spec.ts :: a same-network printer with no address and no secure name is listed with an honest state
+e2e/control/never-false-offline.spec.ts :: KAN-1175: Bluetooth is offered while online over ${route}
+e2e/control/never-false-offline.spec.ts :: KAN-3052: cloud-owned and LAN-reachable stays Ready through sign-out and another account
+e2e/control/never-false-offline.spec.ts :: KAN-3154: a signed-out saved Bluetooth printer stays reachable without advertisements while connected
+e2e/control/never-false-offline.spec.ts :: KAN-3154: signed-out ${saved ? 'saved' : 'discovered'} LAN printer is Ready
+e2e/control/never-false-offline.spec.ts :: KAN-3410: an off-account nearby printer offers Bluetooth and shows its refusal
+e2e/control/never-false-offline.spec.ts :: KAN-3411: console-offline printer present over ${route} is not Offline
+e2e/control/never-false-offline.spec.ts :: Pair this browser remembers the admitted printer name and navigates to it
+e2e/control/never-false-offline.spec.ts :: a LAN-discovered printer header does not say Offline when its websocket drops
+e2e/control/one-row-per-printer-5989.spec.ts :: a saved printer with no id and the same printer in the same-network list are one row
+e2e/control/one-row-per-printer-5989.spec.ts :: the same printer saved at two addresses stays one row when it is offline
+e2e/control/open-printer-ble.spec.ts :: a printer its owner opened while the code step was up lets the person in on Try again, with no code
+e2e/control/open-printer-ble.spec.ts :: a printer whose answer has no entry is treated as protected, never as open
+e2e/control/open-printer-ble.spec.ts :: a protected printer keeps the code step, with no Add a device instruction
+e2e/control/open-printer-ble.spec.ts :: an Open printer lets a stranger in over Bluetooth with no code and no Add a device
+e2e/control/open-printer-followups-3993.spec.ts :: an Open printer carried over Bluetooth lets the person in with no code
+e2e/control/open-printer-followups-3993.spec.ts :: an Open printer linked to another account offers no Ask for access
+e2e/control/open-printer-followups-3993.spec.ts :: control: a protected printer linked to another account keeps Ask its owner
+e2e/control/open-printer-refresh-5972.spec.ts :: Try again after a failed reopen retries it and opens the printer
+e2e/control/open-printer-refresh-5972.spec.ts :: refreshing an Open printer this browser holds reopens it, with no error
+e2e/control/printer-not-stuck-connecting-5975.spec.ts :: a printer found ready on this network is not left on Connecting when its socket never opens
+e2e/control/printer-switch-reconnecting.spec.ts :: a drop right after opening another printer still says Reconnecting and keeps the page
+e2e/control/printer-switch-reconnecting.spec.ts :: opening another printer never reads Reconnecting
+e2e/control/reconnect-on-online-9446.spec.ts :: KAN-9446: offline is said honestly, the asks stay bounded, and it reconnects with no click
+e2e/control/reconnect-on-online-9446.spec.ts :: KAN-9451: a socket that keeps answering is never called dead, over a minute of fake time
+e2e/control/recover-after-drop-1923.spec.ts :: ${section}: a clean close from Moonraker, with the printer changed meanwhile, shows the new state
+e2e/control/recover-after-drop-1923.spec.ts :: All printers shows what changed while the printer was out of reach
+e2e/control/recover-after-drop-1923.spec.ts :: Console takes the printer's lines again after a drop
+e2e/control/recover-after-drop-1923.spec.ts :: History lists the print that finished while the printer was out of reach
+e2e/control/recover-after-drop-1923.spec.ts :: Jobs shows what changed while the printer was out of reach
+e2e/control/recover-after-drop-1923.spec.ts :: Overview shows live data again after a drop
+e2e/control/recover-after-drop-1923.spec.ts :: Settings shows what changed while the printer was out of reach
+e2e/control/route-label-e05.spec.ts :: Bluetooth session shows the Bluetooth icon and “Via Bluetooth”
+e2e/control/route-label-e05.spec.ts :: KAN-10441 the printer header shows the local route in its tooltip
+e2e/control/route-label-e05.spec.ts :: a dropped Bluetooth link reads "Bluetooth dropped", never "Over the cloud"
+e2e/control/route-label-e05.spec.ts :: light and dark
+e2e/control/route-label-e05.spec.ts :: no session shows “Not connected”, never “Over the cloud”
+e2e/control/route-menus-2487.spec.ts :: Connect locally is open on Bluetooth when the printer answers on the network, and holds the local route
+e2e/control/route-menus-2487.spec.ts :: KAN-10440 the card keeps local and Muon3D icons after connecting over Bluetooth
+e2e/control/route-menus-2487.spec.ts :: a known printer shows on the network before any session is opened to it
+e2e/control/route-menus-2487.spec.ts :: a printer you do not own is offered over Bluetooth, and choosing it holds Bluetooth
+e2e/control/route-menus-2487.spec.ts :: after Connect locally the local route stays in the menu, marked as the current route (I-881, KAN-9192)
+e2e/control/route-menus-2487.spec.ts :: signed in as an account that owns no printers, the printer on this network still connects locally
+e2e/control/route-menus-2487.spec.ts :: the Connection section of a printer that is not open lists all three, with the unavailable one greyed and why
+e2e/control/route-menus-2487.spec.ts :: the printer menu lists the routes it is not on, and follows the route it is on
+e2e/control/route-menus-2487.spec.ts :: the printer on this network still connects locally
+e2e/control/saved-secure-status-9445.spec.ts :: one printer refuses its status read: it reads Not reachable within 8 s (before the 20 s Connecting limit), never On this network for ever
+e2e/control/saved-secure-status-9445.spec.ts :: three saved printers, none open: every tile shows its real state within 15 s, none on Connecting
+e2e/control/saved-stale-address-9478.spec.ts :: Remove works on the stale entry although it is the active one
+e2e/control/saved-stale-address-9478.spec.ts :: a slow service (nearby list after 3 s): the deep link still connects over the secure name
+e2e/control/saved-stale-address-9478.spec.ts :: from the list, Open uses the secure name, and Cutter and Bradawl are listed beside it
+e2e/control/saved-stale-address-9478.spec.ts :: its own page address connects in place over the nearby secure name, not "Can\'t reach"
+e2e/control/saved-stale-plain-12442.spec.ts :: access refused in the browser: that is what is said, with the printer\'s own page one tap away
+e2e/control/saved-stale-plain-12442.spec.ts :: another printer has its old address and it is off: that one is never opened, and the page says where it looked
+e2e/control/saved-stale-plain-12442.spec.ts :: before the browser\'s question is answered the card says to open it, and opening it works
+e2e/control/saved-stale-plain-12442.spec.ts :: from the list: its state is read by itself, a click opens it in place, and the entry follows it
+e2e/control/saved-stale-plain-12442.spec.ts :: its own page address: asks for the click, then opens; a reload comes back to it
+e2e/control/saved-stale-plain-12442.spec.ts :: not on the service\'s list: found by its own .local name
+e2e/control/secure-route-no-mixed-content.spec.ts :: a camera that is only reachable over http says it needs a secure address, and is never asked for
+e2e/control/secure-route-no-mixed-content.spec.ts :: a printer saved at http://<ip> and a remembered address are never dialled by themselves: load, connect by secure name, zero http or ws
+e2e/control/secure-route-no-mixed-content.spec.ts :: a webcam the printer reports as http://<ip>/webcam/ is loaded from the secure origin
+e2e/control/secure-route-no-mixed-content.spec.ts :: connected by the secure name, nothing is asked over http:// or ws://, on any page
+e2e/control/secure-route-no-mixed-content.spec.ts :: on the secure name the printer is not labelled "without encryption"
+e2e/control/secure-route-no-mixed-content.spec.ts :: still connects when the secure name does not resolve and Muon3D is out of reach, and alone says "without encryption"
+e2e/control/stop-locked-12749.spec.ts :: STOP on a locked printer\'s card stops that printer
+e2e/control/stop-locked-12749.spec.ts :: another printer at that address is never sent the stop, and the card says it did not reach it
+e2e/control/stop-ways-12781.spec.ts :: a stop pressed on the printers page goes to that printer
+e2e/control/stop-ways-12781.spec.ts :: another printer at the listed address is never sent the stop
+e2e/control/stop-ways-12781.spec.ts :: the page\'s own address is dead: the stop reaches the printer at the one listed now
+e2e/control/wrong-printer-at-address-9809.spec.ts :: a click on Newt where Smew now answers stops with a plain line; Smew, saved at the same address, still opens
+e2e/control/wrong-printer-at-address-9809.spec.ts :: a printer whose identity read answers ${status} ${status === 404 ? 'still opens' : 'is not opened, and that is said'}, with no mismatch line
+src/services/control/__tests__/stop-confirm.spec.ts :: %s that cannot say who it is, after it was known, is not confirmed
+src/services/control/__tests__/stop-confirm.spec.ts :: a new question ends what the socket said before, whatever becomes of it
+src/services/control/__tests__/stop-confirm.spec.ts :: a page with no id: the address answers before the socket does
+src/services/control/__tests__/stop-confirm.spec.ts :: a printer opened anew is not held to what the address said before
+src/services/control/__tests__/stop-confirm.spec.ts :: a saved printer, first connection to an address where the device cannot say: not confirmed, and the others go on
+src/services/control/__tests__/stop-confirm.spec.ts :: a socket that closes without answering is not waited for
+src/services/control/__tests__/stop-confirm.spec.ts :: a socket that said it is another printer gets nothing and is closed, and the other ways go on
+src/services/control/__tests__/stop-confirm.spec.ts :: a socket that stays silent is waited for no longer than the notice is
+src/services/control/__tests__/stop-confirm.spec.ts :: a way that failed waits for the socket\'s word, and is not sent again once that confirms
+src/services/control/__tests__/stop-confirm.spec.ts :: an answer that is an error is never "did not reach the printer"
+src/services/control/__tests__/stop-confirm.spec.ts :: asks after every identified connection, and forgets when the socket closes
+src/services/control/__tests__/stop-confirm.spec.ts :: asks again when the question was refused before the sign-in, at the latest when a stop needs it
+src/services/control/__tests__/stop-confirm.spec.ts :: ends as stopped, with the other one noted, when a way by its own key confirms after the socket named another
+src/services/control/__tests__/stop-confirm.spec.ts :: goes on once nobody could say, and is not held up by the same address again
+src/services/control/__tests__/stop-confirm.spec.ts :: its key names the printer: stopped, also where it cannot say who it is
+src/services/control/__tests__/stop-confirm.spec.ts :: not "stopped" once another printer answers at the address the page was opened at
+src/services/control/__tests__/stop-confirm.spec.ts :: not confirmed when another printer has the address
+src/services/control/__tests__/stop-confirm.spec.ts :: not confirmed when the address %s, and the other ways go on
+src/services/control/__tests__/stop-confirm.spec.ts :: one proof settles every press for the printer, and none of them sends again
+src/services/control/__tests__/stop-confirm.spec.ts :: refused before the sign-in, then asked again after it on the same connection: stopped
+src/services/control/__tests__/stop-confirm.spec.ts :: says it is another printer: told, though the wait was over
+src/services/control/__tests__/stop-confirm.spec.ts :: says who it is after it was said to be not confirmed: stopped
+src/services/control/__tests__/stop-confirm.spec.ts :: stopped at once when it said it is this printer
+src/services/control/__tests__/stop-confirm.spec.ts :: stopped on a page with no id of its own, as the page a printer serves itself
+src/services/control/__tests__/stop-confirm.spec.ts :: stopped when a way by its own key confirms later in the press
+src/services/control/__tests__/stop-confirm.spec.ts :: stopped when the address says it is this printer in this press, at once or later
+src/services/control/__tests__/stop-confirm.spec.ts :: that is not saved here: the stop keeps going there, not confirmed; Try again sends again
+src/services/control/__tests__/stop-confirm.spec.ts :: that says it is another printer gets nothing over it, and a way by its own key still confirms
+src/services/control/__tests__/stop-confirm.spec.ts :: the address answers first and names nobody, and the socket says who it is a moment later
+src/services/control/__tests__/stop-confirm.spec.ts :: waits for a socket that has not said yet, so a press right after it opens is not a false alarm
+src/services/control/__tests__/stop-confirm.spec.ts :: what it says after it was opened again does not explain an answer from before
+src/services/control/__tests__/stop-confirm.spec.ts :: with no id of its own, a cut socket is never "Stopped" by what an earlier one said at the address
+src/services/control/__tests__/stop-confirm.spec.ts :: with no id, known once, %s tried again, open at the press and unable to say who it is: stopped
+src/services/control/__tests__/stop-lan.spec.ts :: a browser with no local network access blocks it as mixed content: not sent
+src/services/control/__tests__/stop-lan.spec.ts :: a session of its own: only once one is up (the printer %s)
+src/services/control/__tests__/stop-lan.spec.ts :: another printer at the old address gets no stop, and the other ways go as before
+src/services/control/__tests__/stop-lan.spec.ts :: carries the stop when the ordinary places are full
+src/services/control/__tests__/stop-lan.spec.ts :: costs no time where the printer\u2019s answer to it is: %s
+src/services/control/__tests__/stop-lan.spec.ts :: does not land when the network comes back, and the person was told it failed
+src/services/control/__tests__/stop-lan.spec.ts :: goes over the session Control holds
+src/services/control/__tests__/stop-lan.spec.ts :: is dialled beside the ordinary one
+src/services/control/__tests__/stop-lan.spec.ts :: its own sessions say "refused" only once none of their sends is unanswered
+src/services/control/__tests__/stop-lan.spec.ts :: never has more than two dials pending on an address
+src/services/control/__tests__/stop-lan.spec.ts :: raises no local network prompt: it dials nothing while the browser would ask
+src/services/control/__tests__/stop-lan.spec.ts :: still knows the printer by the session it holds, with nothing else left to say which
+src/services/control/__tests__/stop-lan.spec.ts :: to a plain address from this HTTPS page, with local network access %s
+src/services/control/__tests__/stop-lan.spec.ts :: with %s of pinned certificates, nothing is dialled
+src/services/control/__tests__/stop-lan.spec.ts :: with every dial refused and %i address(es): spaced tries, within the limits
+src/services/control/__tests__/stop-not-sent.spec.ts :: a new press of Start after it works as usual
+src/services/control/__tests__/stop-not-sent.spec.ts :: an aim that %s: the start being checked is not sent, and the notice says so
+src/services/control/__tests__/stop-not-sent.spec.ts :: ending the start throws: the notice is shown all the same
+src/services/control/__tests__/stop-not-sent.spec.ts :: nothing found out about an earlier press\'s printer is said of it
+src/services/control/__tests__/stop-not-sent.spec.ts :: the notice names the printer whose send %s
+src/services/control/__tests__/stop-not-sent.spec.ts :: without a press, the same start check sends: the printer\'s answer alone does not hold it
+src/services/control/__tests__/stop-proof.spec.ts :: Try again still goes to its address, the only way there is
+src/services/control/__tests__/stop-proof.spec.ts :: a record of another printer at an address takes no stop away: with no id it is sent, said to be not confirmed
+src/services/control/__tests__/stop-proof.spec.ts :: an answer from an address whose printer says it is this one
+src/services/control/__tests__/stop-proof.spec.ts :: at an address where another was before and names itself now, unsaved: still sent, not confirmed
+src/services/control/__tests__/stop-proof.spec.ts :: ends 1.5 s after the press, however long the questions take
+src/services/control/__tests__/stop-proof.spec.ts :: follows the right printer seen there again, and is gone on another network
+src/services/control/__tests__/stop-proof.spec.ts :: gets nothing more in that press, and is sent to again by the next one
+src/services/control/__tests__/stop-proof.spec.ts :: is the same address, and only its last printer counts there
+src/services/control/__tests__/stop-proof.spec.ts :: not when %s: not confirmed, and the address is said
+src/services/control/__tests__/stop-proof.spec.ts :: says so when another printer names itself there
+src/services/control/__tests__/stop-proof.spec.ts :: the other ways have already started
+src/services/control/__tests__/stop-proof.spec.ts :: the stop goes at once, and is confirmed once the address says it is the printer whose id came
+src/services/control/__tests__/stop-proof.spec.ts :: where nothing was known before, nothing is asked and nothing is taken away
+src/services/control/__tests__/stop-right-printer.spec.ts :: ${previous} Oak, then ${now} Hazel${linked ? '' : ' (Hazel not on the account)'}: a quiet socket never sends Hazel's stop to Oak
+src/services/control/__tests__/stop-right-printer.spec.ts :: ${what} throws: still sent in the same tick, and reported
+src/services/control/__tests__/stop-right-printer.spec.ts :: %s: it keeps sending, not confirmed
+src/services/control/__tests__/stop-right-printer.spec.ts :: (a) no id, one way refuses, the stop at the name-claimed address is unanswered: not confirmed, never "did not take it"
+src/services/control/__tests__/stop-right-printer.spec.ts :: (b) no id, the way and the name-claimed address both refuse, all ended: the socket\'s stop there is still in doubt, so not confirmed
+src/services/control/__tests__/stop-right-printer.spec.ts :: Hazel confirming before it is known who has the address stays "Stopped"
+src/services/control/__tests__/stop-right-printer.spec.ts :: Hazel\'s other ways still stop Hazel, and it is said that the other printer took the stop too
+src/services/control/__tests__/stop-right-printer.spec.ts :: Try again goes out at once too, and says the same: it may well be the one meant
+src/services/control/__tests__/stop-right-printer.spec.ts :: Try again goes to Hazel only: the address must prove itself first now
+src/services/control/__tests__/stop-right-printer.spec.ts :: Try again while nobody answers at the address: nothing goes there until Hazel says it is there
+src/services/control/__tests__/stop-right-printer.spec.ts :: Try again with Hazel back at the address: sent there as soon as it says so, and "Stopped" on its own word
+src/services/control/__tests__/stop-right-printer.spec.ts :: Try again with Oak still there: Hazel\'s own key at once, and nothing to Oak, over the address or a socket that is new
+src/services/control/__tests__/stop-right-printer.spec.ts :: a connection naming an unsaved printer, not the one seen before: still sent everywhere, only not confirmed
+src/services/control/__tests__/stop-right-printer.spec.ts :: a damaged item in the saved list costs no stop
+src/services/control/__tests__/stop-right-printer.spec.ts :: a local printer that is also on the account still has its own Muon3D route, by its own id
+src/services/control/__tests__/stop-right-printer.spec.ts :: a name of another saved printer that comes after "Stopped" puts the notice right at once
+src/services/control/__tests__/stop-right-printer.spec.ts :: a printer open by an address with no known id goes nowhere but that address
+src/services/control/__tests__/stop-right-printer.spec.ts :: a printer with a known id: sent in the same tick as the press, and resolved
+src/services/control/__tests__/stop-right-printer.spec.ts :: a question still open on it is waited for: another saved printer is never "Stopped"
+src/services/control/__tests__/stop-right-printer.spec.ts :: a refused identity question counts as silence
+src/services/control/__tests__/stop-right-printer.spec.ts :: a socket that answered is kept
+src/services/control/__tests__/stop-right-printer.spec.ts :: a way still connecting (%s) sends nothing once another has confirmed
+src/services/control/__tests__/stop-right-printer.spec.ts :: a way still connecting (%s) sends while nothing has confirmed
+src/services/control/__tests__/stop-right-printer.spec.ts :: a way that throws costs no other its stop
+src/services/control/__tests__/stop-right-printer.spec.ts :: an address naming an unsaved printer, not the one seen before: sent again and again, only not confirmed
+src/services/control/__tests__/stop-right-printer.spec.ts :: an address never gives "Stopped", though it is the printer seen there before
+src/services/control/__tests__/stop-right-printer.spec.ts :: an earlier press that is still waiting is dropped with it
+src/services/control/__tests__/stop-right-printer.spec.ts :: an unsaved printer named ${when}: not confirmed, and nothing is held back
+src/services/control/__tests__/stop-right-printer.spec.ts :: and every repeat goes out on its time to the end, over each connection and to the address; Try again sends afresh
+src/services/control/__tests__/stop-right-printer.spec.ts :: and stopped once it says who it is within the press
+src/services/control/__tests__/stop-right-printer.spec.ts :: another saved printer with another real name: nothing more goes there, and a different printer is said
+src/services/control/__tests__/stop-right-printer.spec.ts :: asks again with a renewed sign-in when the first is refused
+src/services/control/__tests__/stop-right-printer.spec.ts :: does not hide what became of a stop that is still under way
+src/services/control/__tests__/stop-right-printer.spec.ts :: drops the stop still queued on every way that has gone quiet, the socket too
+src/services/control/__tests__/stop-right-printer.spec.ts :: has its identity checked too: another printer at the address later is not taken for it
+src/services/control/__tests__/stop-right-printer.spec.ts :: has its own Muon3D route once it has said who it is
+src/services/control/__tests__/stop-right-printer.spec.ts :: is asked with the sign-in the stop carries, and so can say who it is
+src/services/control/__tests__/stop-right-printer.spec.ts :: is judged afresh by a new press
+src/services/control/__tests__/stop-right-printer.spec.ts :: is not tried again by that press, and a new one is
+src/services/control/__tests__/stop-right-printer.spec.ts :: its answer is not taken for the first one\'s (who was there at first: %s)
+src/services/control/__tests__/stop-right-printer.spec.ts :: its answer over the ${by} is not Hazel's: says a different printer was reached, never "Stopped"
+src/services/control/__tests__/stop-right-printer.spec.ts :: never takes the id of the printer saved at that address before (it said it is %s)
+src/services/control/__tests__/stop-right-printer.spec.ts :: no id, a different saved printer: never "Stopped", said at the address, and the other ways go on
+src/services/control/__tests__/stop-right-printer.spec.ts :: no id, made again during the press and silent: never "Stopped"
+src/services/control/__tests__/stop-right-printer.spec.ts :: no id, open at the press: its answer is the proof
+src/services/control/__tests__/stop-right-printer.spec.ts :: no id, the same name: stopped, as usual
+src/services/control/__tests__/stop-right-printer.spec.ts :: no way at all can be read: reported, and never "Stopped"
+src/services/control/__tests__/stop-right-printer.spec.ts :: on the page of a printer that is still opening, the stop is for that printer, not the one Control is still on
+src/services/control/__tests__/stop-right-printer.spec.ts :: one that has said nothing yet gets the stop at once
+src/services/control/__tests__/stop-right-printer.spec.ts :: one that is saved here, or in the account, is another printer: nothing is said of a new identity
+src/services/control/__tests__/stop-right-printer.spec.ts :: says not confirmed yet, and the refusal only when every way has ended
+src/services/control/__tests__/stop-right-printer.spec.ts :: says nothing within one limit when neither question is answered
+src/services/control/__tests__/stop-right-printer.spec.ts :: says so and sends nothing, with %s
+src/services/control/__tests__/stop-right-printer.spec.ts :: says stopped when the other way confirms, and never that it was not
+src/services/control/__tests__/stop-right-printer.spec.ts :: the connection open at the press proves by its answer, though it cannot say who it is
+src/services/control/__tests__/stop-right-printer.spec.ts :: the others are still built and dialled in the same press
+src/services/control/__tests__/stop-right-printer.spec.ts :: the printer meant confirming over its own key is still "Stopped", with nothing said of a new identity
+src/services/control/__tests__/stop-right-printer.spec.ts :: the socket saying it is Hazel counts, though the address gives no id
+src/services/control/__tests__/stop-right-printer.spec.ts :: the stop goes out at once, over its open connection too, which stays open, and is never called "Stopped"
+src/services/control/__tests__/stop-right-printer.spec.ts :: though the socket answers before any timer: the address gets exactly one
+src/services/control/__tests__/stop-right-printer.spec.ts :: whose question is refused still gets the stop with the sign-in, and is not said to be stopped
+src/services/control/__tests__/stop-right-printer.spec.ts :: with a known id, another printer known here: nothing over it, it is closed, the address and the key still go
+src/services/control/__tests__/stop-right-printer.spec.ts :: with an id: as before
+src/services/control/__tests__/stop-right-printer.spec.ts :: with an id: as before, by what the address says
+src/services/control/__tests__/stop-right-printer.spec.ts :: with another way still open: not confirmed yet, and nothing sent to the address
+src/services/control/__tests__/stop-right-printer.spec.ts :: with no id and a saved printer elsewhere, %s
+src/services/control/__tests__/stop-right-printer.spec.ts :: with no id, a damaged entry at the address itself costs no stop over the socket
+src/services/control/__tests__/stop-right-printer.spec.ts :: with no id, a damaged saved entry with %s costs no stop over the socket
+src/services/control/__tests__/stop-right-printer.spec.ts :: with no id, a different saved printer: the same
+src/services/control/__tests__/stop-right-printer.spec.ts :: with no id, a printer that is not saved: sent as before
+src/services/control/__tests__/stop-right-printer.spec.ts :: with no other way: at the end of the retries it did not reach, never that the printer refused
+src/services/control/__tests__/stop-right-printer.spec.ts :: with the nearby list read late: not confirmed yet until the retries are over
+src/services/control/__tests__/stop-right-printer.spec.ts :: with the socket to it still coming back: not confirmed yet, until the press ends
+src/services/control/__tests__/stop-table.spec.ts :: %s
+src/services/control/__tests__/stop-ways.spec.ts :: a sign-in that ran out is refreshed and tried again, then the printer is asked as someone nearby
+src/services/control/__tests__/stop-ways.spec.ts :: gets a POST from the page\'s own HTTP client, at once and without signing anyone out
+src/services/control/__tests__/stop-ways.spec.ts :: gets nothing once another printer answered at its number, learnt to be the same machine only later
+src/services/control/__tests__/stop-ways.spec.ts :: gets nothing once another printer has answered there
+src/services/control/__tests__/stop-ways.spec.ts :: gets the stop within 1.5 s, never counted as stopped (%s)
+src/services/control/__tests__/stop-ways.spec.ts :: goes over the held connection and a new Muon3D one, together
+src/services/control/__tests__/stop-ways.spec.ts :: goes to the printer the address stands for, at its secure name; with none, to nothing
+src/services/control/__tests__/stop-ways.spec.ts :: goes to the printer the page could not start on, by its id, so Muon3D carries it
+src/services/control/__tests__/stop-ways.spec.ts :: is asked who it is first, and stopped with no sign-in
+src/services/control/__tests__/stop-ways.spec.ts :: is left alone when the printer there is a %s
+src/services/control/__tests__/stop-ways.spec.ts :: is not used once something is open, or once the printer has been removed
+src/services/control/__tests__/stop-ways.spec.ts :: never seen there, is only asked
+src/services/control/__tests__/stop-ways.spec.ts :: no sign-in goes to a printer the page is not open on: moved on, or refused at its door
+src/services/control/__tests__/stop-ways.spec.ts :: only once the printer there has said it is this one: %s
+src/services/control/__tests__/stop-ways.spec.ts :: refused with and without a sign-in is refused
+src/services/control/__tests__/stop-ways.spec.ts :: sends nothing when the connection only comes up after the press was given up on
+src/services/control/__tests__/stop-ways.spec.ts :: still gets the stop, with no sign-in on it or on the question before it
+src/services/control/__tests__/stop-ways.spec.ts :: the held connection, Muon3D and Bluetooth leave that to the send itself, after their dials
+src/services/control/__tests__/stop-ways.spec.ts :: the stop is for the one asked for last
+src/services/control/__tests__/stop-ways.spec.ts :: uses the Bluetooth link kept up beside a local connection
+src/services/muon-ble/__tests__/carried.spec.ts :: offline but fallen back, it is not carried
+src/services/muon-ble/__tests__/carried.spec.ts :: offline, a route that has not fallen back is carried at once
+src/services/muon-ble/__tests__/carried.spec.ts :: online and fallen back to the relay (off the account): never admitted, never an Operator guest
+src/services/muon-ble/__tests__/entry.spec.ts :: reads "open" as open
+src/services/muon-ble/__tests__/entry.spec.ts :: reads %s as protected, never as open
+src/services/muon-ble/__tests__/entry.spec.ts :: reads an error, an unreadable body or a dropped session as protected
+src/services/muon-ble/__tests__/entry.spec.ts :: reads the answer of GET /pairing over a session
+src/services/muon-ble/__tests__/granted-role-retry.spec.ts :: an answer that comes after the session is over grants nothing
+src/services/muon-ble/__tests__/granted-role-retry.spec.ts :: asks less and less often, and not at all while the page is hidden
+src/services/muon-ble/__tests__/granted-role-retry.spec.ts :: does not wait for ever on an answer that is lost
+src/services/muon-ble/__tests__/granted-role-retry.spec.ts :: follows a level that changes, both ways, in the same session
+src/services/muon-ble/__tests__/granted-role-retry.spec.ts :: keeps a yes that stands while it is asked again and the read fails
+src/services/muon-ble/__tests__/granted-role-retry.spec.ts :: takes the word of %s, once
+src/services/muon-ble/__tests__/lean-subscribe.spec.ts :: asks only for the objects it shapes, names encoded
+src/services/muon-ble/__tests__/lean-subscribe.spec.ts :: leaves out the diagnostics objects and the once-fetched G-code list
+src/services/muon-ble/__tests__/lean-subscribe.spec.ts :: leaves out the fields that change on every update, and keeps the rest
+src/services/muon-ble/__tests__/lean-subscribe.spec.ts :: still subscribes when the ask fails, with the shaped objects whole
+src/services/muon-ble/__tests__/lean-subscribe.spec.ts :: subscribes a shaped object whole when its field names are unknown, so nothing is lost
+src/services/muon-ble/__tests__/lean-subscribe.spec.ts :: subscribes to configfile without its ~290 KB config and settings
+src/services/muon-ble/__tests__/lean-subscribe.spec.ts :: subscribes to every other object whole
+src/services/muon-ble/__tests__/lean-subscribe.spec.ts :: subscribes with the asked field names
+src/services/muon-ble/__tests__/lean-subscribe.spec.ts :: tries the heavy fields again before giving up
+src/services/muon-ble/__tests__/link.spec.ts :: caps the segment size at 244 even when INFO says 512 (BlueZ drops 512-byte writes)
+src/services/muon-ble/__tests__/link.spec.ts :: closes the link when the radio drops
+src/services/muon-ble/__tests__/link.spec.ts :: connects again when the first connection goes down before its services are read (Boxwood, 5 Nov)
+src/services/muon-ble/__tests__/link.spec.ts :: connects on the second try when the place was still held by the link before, or the radio dropped once
+src/services/muon-ble/__tests__/link.spec.ts :: does not retry a GATT failure that is not a lost connection
+src/services/muon-ble/__tests__/link.spec.ts :: does nothing with an endpoint that takes no Bluetooth links (the console before muon-link#31)
+src/services/muon-ble/__tests__/link.spec.ts :: dropped
+src/services/muon-ble/__tests__/link.spec.ts :: dropped with a stale relay status reads Bluetooth dropped
+src/services/muon-ble/__tests__/link.spec.ts :: gives up when HELLO gets no answer, and frees the device for another try
+src/services/muon-ble/__tests__/link.spec.ts :: hangs up on a printer nearby that is not the one asked for
+src/services/muon-ble/__tests__/link.spec.ts :: hangs up with BYE, then drops the GATT connection
+src/services/muon-ble/__tests__/link.spec.ts :: holds the printer as reachable while the link is up and after a deliberate hang-up, and stops when the radio drops (KAN-5974)
+src/services/muon-ble/__tests__/link.spec.ts :: joins the GATT connection to the endpoint: INFO's segment size, HELLO out on RX, the reply in on TX
+src/services/muon-ble/__tests__/link.spec.ts :: keeps a smaller INFO segment size, and leaves an unknown one to the endpoint
+src/services/muon-ble/__tests__/link.spec.ts :: nothing up
+src/services/muon-ble/__tests__/link.spec.ts :: opens a link only for a printer the person asked to open over Bluetooth
+src/services/muon-ble/__tests__/link.spec.ts :: outlasts a Windows teardown: three lost setups, then the fourth connects (btmon, 5 Nov)
+src/services/muon-ble/__tests__/link.spec.ts :: refuses a printer whose HELLO names another printer than its INFO
+src/services/muon-ble/__tests__/link.spec.ts :: refuses a second link to a device that has one
+src/services/muon-ble/__tests__/link.spec.ts :: relay up
+src/services/muon-ble/__tests__/link.spec.ts :: releasing the link forgets it at once and hangs it up, and keeps the choice
+src/services/muon-ble/__tests__/link.spec.ts :: remoteRouteLabel carrying
+src/services/muon-ble/__tests__/link.spec.ts :: says another device is connected only when the printer itself said so
+src/services/muon-ble/__tests__/link.spec.ts :: says the connection dropped, and what may hold it, when the printer hangs up on this device twice
+src/services/muon-ble/__tests__/link.spec.ts :: stops holding the printer once the person stops using Bluetooth for it (KAN-5974)
+src/services/muon-ble/__tests__/nearby.spec.ts :: a chooser pick is heard now
+src/services/muon-ble/__tests__/nearby.spec.ts :: a dismissed targeted chooser shows nothing and no error
+src/services/muon-ble/__tests__/nearby.spec.ts :: a getDevices printer that was already linked stops being held when its radio link drops
+src/services/muon-ble/__tests__/nearby.spec.ts :: a remembered device that was never heard is not heard recently (KAN-2528)
+src/services/muon-ble/__tests__/nearby.spec.ts :: are heard again without the chooser, with the flags their advertisement carries
+src/services/muon-ble/__tests__/nearby.spec.ts :: are not heard once the search stops
+src/services/muon-ble/__tests__/nearby.spec.ts :: becomes the chooser name filter when the EndpointId cannot be matched
+src/services/muon-ble/__tests__/nearby.spec.ts :: choosing the same printer again lists it once
+src/services/muon-ble/__tests__/nearby.spec.ts :: follows availabilitychanged
+src/services/muon-ble/__tests__/nearby.spec.ts :: forget a remembered EndpointId that the advertisement contradicts (a factory reset)
+src/services/muon-ble/__tests__/nearby.spec.ts :: is held at once when Chrome lists it as allowed and its radio link is up
+src/services/muon-ble/__tests__/nearby.spec.ts :: is the name the printer advertised when it was chosen, matched by EndpointId in any case
+src/services/muon-ble/__tests__/nearby.spec.ts :: is undefined for a printer never chosen here, or with nothing stored
+src/services/muon-ble/__tests__/nearby.spec.ts :: lists the chosen printer with its whole EndpointId, and remembers it
+src/services/muon-ble/__tests__/nearby.spec.ts :: passes the target to the chooser
+src/services/muon-ble/__tests__/nearby.spec.ts :: says so when the printer cannot be read
+src/services/muon-ble/__tests__/nearby.spec.ts :: shows nothing when the person closes the chooser
+src/services/muon-ble/__tests__/nearby.spec.ts :: stays reachable after its last advertisement, until the link drops
+src/services/muon-ble/__tests__/nearby.spec.ts :: stays unknown where the browser cannot tell, and support says why Bluetooth is missing
+src/services/muon-ble/__tests__/nearby.spec.ts :: uses getDevices when the browser has it, and the chooser when it is undefined
+src/services/muon-ble/__tests__/owner-only-refusal.spec.ts :: a Viewer on a Protected printer (level 1, or protection refused) is not open
+src/services/muon-ble/__tests__/owner-only-refusal.spec.ts :: a refusal that is not the policy, or a 401, is protected
+src/services/muon-ble/__tests__/owner-only-refusal.spec.ts :: also accepts it when the admitted answer arrives late (carried over the radio a moment after)
+src/services/muon-ble/__tests__/owner-only-refusal.spec.ts :: does NOT make a Viewer an Operator: a Protected printer (level 1) refuses the same way (negative control)
+src/services/muon-ble/__tests__/owner-only-refusal.spec.ts :: does not take any other refusal for it
+src/services/muon-ble/__tests__/owner-only-refusal.spec.ts :: grants nothing for a refusal that is not the Owner-only policy (negative control)
+src/services/muon-ble/__tests__/owner-only-refusal.spec.ts :: grants nothing when the printer will not say whether it is Open (an older muon-link refuses protection too)
+src/services/muon-ble/__tests__/owner-only-refusal.spec.ts :: grants the Operator role when the printer says it is Open (protection level 0)
+src/services/muon-ble/__tests__/owner-only-refusal.spec.ts :: knows them in an HTTP body, a JSON-RPC error and an Aux answer
+src/services/muon-ble/__tests__/owner-only-refusal.spec.ts :: never gives open to a stranger that is not admitted or not carried over Bluetooth
+src/services/muon-ble/__tests__/owner-only-refusal.spec.ts :: never infers on a relay fallback or when not admitted, even on an Open printer
+src/services/muon-ble/__tests__/owner-only-refusal.spec.ts :: never takes a 401 for it, whatever the words
+src/services/muon-ble/__tests__/owner-only-refusal.spec.ts :: reads an Open printer from the policy refusal only when admitted, carried and the printer says Open
+src/services/muon-ble/__tests__/pairing.spec.ts :: "no pairing window is open": says the printer is locked and to ask its owner
+src/services/muon-ble/__tests__/pairing.spec.ts :: "pairing did not complete" at the start: says so, and that a wrong code or a slow one can cause it
+src/services/muon-ble/__tests__/pairing.spec.ts :: "pairing did not complete" while the code is sent (a burn, or a code typed after 90 s)
+src/services/muon-ble/__tests__/pairing.spec.ts :: "pairing is busy": says another pairing is in progress, not that no window is open
+src/services/muon-ble/__tests__/pairing.spec.ts :: a code typed late whose Confirm never answers still says Control may have been added when the start timer runs out
+src/services/muon-ble/__tests__/pairing.spec.ts :: a reason it does not know is shown as the printer said it
+src/services/muon-ble/__tests__/pairing.spec.ts :: another device already in the window: says to wait for it
+src/services/muon-ble/__tests__/pairing.spec.ts :: brings the Bluetooth link up, starts the pairing over it and shows the six symbols
+src/services/muon-ble/__tests__/pairing.spec.ts :: can be tried again after a failure, without choosing Bluetooth again
+src/services/muon-ble/__tests__/pairing.spec.ts :: cancelling at the code step simply closes
+src/services/muon-ble/__tests__/pairing.spec.ts :: cancelling while connecting leaves no link open and never starts the pairing
+src/services/muon-ble/__tests__/pairing.spec.ts :: cancelling while it waits for the panel lets the radio go, ignores a late answer and warns it may have been added
+src/services/muon-ble/__tests__/pairing.spec.ts :: does not count as open when the session fell back to the cloud relay: strangers never get in that way (KAN-3993)
+src/services/muon-ble/__tests__/pairing.spec.ts :: does not start without a Bluetooth choice for that printer
+src/services/muon-ble/__tests__/pairing.spec.ts :: frees the pairing object after a failure
+src/services/muon-ble/__tests__/pairing.spec.ts :: frees the pairing object when the answer comes after a cancel while waiting, and not before
+src/services/muon-ble/__tests__/pairing.spec.ts :: frees the pairing object when the window runs out before a code is typed
+src/services/muon-ble/__tests__/pairing.spec.ts :: gives up if the printer does not answer within the start limit, and lets a late pairing go
+src/services/muon-ble/__tests__/pairing.spec.ts :: gives up on a code nobody typed once the window must have closed, and nothing was added
+src/services/muon-ble/__tests__/pairing.spec.ts :: goes straight in with no code step when GET /pairing says entry is open
+src/services/muon-ble/__tests__/pairing.spec.ts :: keeps the code step when the printer refuses this browser (a stranger on a protected printer)
+src/services/muon-ble/__tests__/pairing.spec.ts :: keeps the code step when the printer says %s
+src/services/muon-ble/__tests__/pairing.spec.ts :: no longer carries branches for a pause or window limits the printer never sends a client
+src/services/muon-ble/__tests__/pairing.spec.ts :: reads as the plain not-on-Bluetooth message, as the open path does, not the raw text
+src/services/muon-ble/__tests__/pairing.spec.ts :: reason "%s" from the pairing call has its own plain line
+src/services/muon-ble/__tests__/pairing.spec.ts :: refuses something that is not eight digits without asking the printer
+src/services/muon-ble/__tests__/pairing.spec.ts :: says how many tries are left after a wrong code, and lets the person type it again
+src/services/muon-ble/__tests__/pairing.spec.ts :: says the window closed when the printer reports it expired
+src/services/muon-ble/__tests__/pairing.spec.ts :: sends the eight digits, and after the panel confirms it reconnects over the same link
+src/services/muon-ble/__tests__/pairing.spec.ts :: shows an error when the panel ends the pairing, and lets the radio go
+src/services/muon-ble/__tests__/pairing.spec.ts :: stops after three wrong codes, names the 15 minute pause and stores nothing
+src/services/muon-ble/__tests__/pairing.spec.ts :: the reason lines that differ are different
+src/services/muon-ble/__tests__/pairing.spec.ts :: when the panel never confirms, stops waiting and says Control may have been added
+src/services/muon-ble/__tests__/refusal.spec.ts :: a held request that ended "%s" is not offered the code
+src/services/muon-ble/__tests__/refusal.spec.ts :: a policy refusal and a plain error are not pairable
+src/services/muon-ble/__tests__/refusal.spec.ts :: a printer whose owner turned off "Allow new devices to ask" is pairable by the code (I-170)
+src/services/muon-ble/__tests__/refusal.spec.ts :: code %i
+src/services/muon-ble/__tests__/retry.spec.ts :: Retry starts a fresh attempt
+src/services/muon-ble/__tests__/retry.spec.ts :: backs off between tries instead of every 3 s
+src/services/muon-ble/__tests__/retry.spec.ts :: does not retry a definitive refusal at all
+src/services/muon-ble/__tests__/retry.spec.ts :: stops after 5 tries, with the error to show, and stays stopped
+src/services/muon-ble/__tests__/retry.spec.ts :: waits 2, 4, 8, 16, then 30 seconds
+src/services/muon-ble/__tests__/route-truth.spec.ts :: a fresh try after a silent drop opens a new link, not the stale one
+src/services/muon-ble/__tests__/route-truth.spec.ts :: a link that is up is not carrying until the printer speaks on it, and then says it is not on Bluetooth (KAN-2531)
+src/services/muon-ble/__tests__/route-truth.spec.ts :: a link the printer never spoke on is not a drop: the session is on the relay, and that is said once (KAN-2531 with #370)
+src/services/muon-ble/__tests__/route-truth.spec.ts :: an idle but alive Bluetooth route keeps its label
+src/services/muon-ble/__tests__/route-truth.spec.ts :: asking for Bluetooth is not carrying over Bluetooth
+src/services/muon-ble/__tests__/route-truth.spec.ts :: chooses the Bluetooth route with chooseRoute where muon-link-web has it, and Auto when the person stops
+src/services/muon-ble/__tests__/route-truth.spec.ts :: counts an open link that carries nothing as dropped, and hangs it up (KAN-2080: the radio can stay up)
+src/services/muon-ble/__tests__/route-truth.spec.ts :: does not call it a drop when the person hangs up
+src/services/muon-ble/__tests__/route-truth.spec.ts :: does not call it a drop when the tab replaces its endpoint under a link (#421 rebind, #370)
+src/services/muon-ble/__tests__/route-truth.spec.ts :: fails an explicit Bluetooth open rather than using Muon3D
+src/services/muon-ble/__tests__/route-truth.spec.ts :: forgets the note when the choice is undone
+src/services/muon-ble/__tests__/route-truth.spec.ts :: is carrying once the printer speaks over the link, and stops when it is hung up
+src/services/muon-ble/__tests__/route-truth.spec.ts :: is opening while the link comes up, and not once it is up or has failed
+src/services/muon-ble/__tests__/route-truth.spec.ts :: keeps the pin when the person picks the printer again on a new device
+src/services/muon-ble/__tests__/route-truth.spec.ts :: pins the printer on the endpoint when the route opens, and unpins when the person stops
+src/services/muon-ble/__tests__/route-truth.spec.ts :: records nothing when the link comes up
+src/services/muon-ble/__tests__/route-truth.spec.ts :: says Bluetooth is waiting for the printer once it has been quiet on the radio past the window, until the silent drop is called (KAN-2531, KAN-1913)
+src/services/muon-ble/__tests__/route-truth.spec.ts :: says Bluetooth not connected until the Bluetooth link is up, then Over the cloud while the printer is silent on it, then Via Bluetooth, then not connected again once hung up (KAN-1566, KAN-7832)
+src/services/muon-ble/__tests__/route-truth.spec.ts :: says Not connected with no printer
+src/services/muon-ble/__tests__/route-truth.spec.ts :: says it dropped when muon-link reports the chosen route has no path
+src/services/muon-ble/__tests__/route-truth.spec.ts :: says the Bluetooth route dropped when the printer or the radio ends the link
+src/services/muon-ble/__tests__/route-truth.spec.ts :: stops when the printer drops the link
+src/services/muon-ble/__tests__/route-truth.spec.ts :: works with an older muon-link-web that cannot pin, and survives one that throws
+src/services/muon-ble/__tests__/setup.spec.ts :: an unrecognised value that never settles ends in not ready, within a bound
+src/services/muon-ble/__tests__/setup.spec.ts :: calls a printer whose radio went away unreachable
+src/services/muon-ble/__tests__/setup.spec.ts :: carries the cap across redials: a redial never restarts it
+src/services/muon-ble/__tests__/setup.spec.ts :: counts the time the reads take, not only the sleeps
+src/services/muon-ble/__tests__/setup.spec.ts :: hangs up on a connection with no comparison value to check (before muon-link#33)
+src/services/muon-ble/__tests__/setup.spec.ts :: is carried plain and shown grouped
+src/services/muon-ble/__tests__/setup.spec.ts :: knows a set-up printer from its state too
+src/services/muon-ble/__tests__/setup.spec.ts :: knows a set-up printer: muon-link refuses a stranger once setup is complete
+src/services/muon-ble/__tests__/setup.spec.ts :: leaves no abort listener behind after many waits, and ends early on abort
+src/services/muon-ble/__tests__/setup.spec.ts :: links the radio, dials the gateway over it, and reads the setup state once: nothing but a read
+src/services/muon-ble/__tests__/setup.spec.ts :: pending, then unknown, then new: reads again and then succeeds
+src/services/muon-ble/__tests__/setup.spec.ts :: records when the printer first answered undecided, and whether it said pending, for the caller
+src/services/muon-ble/__tests__/setup.spec.ts :: rejects %s as an invalid setup response and hangs up
+src/services/muon-ble/__tests__/setup.spec.ts :: reports endpoint startup failures before touching the radio
+src/services/muon-ble/__tests__/setup.spec.ts :: says a printer that is near but does not answer is not ready, and hangs up
+src/services/muon-ble/__tests__/setup.spec.ts :: says another device holds the printer when its advertisement said so
+src/services/muon-ble/__tests__/setup.spec.ts :: says the connection dropped when the printer turns this device away, with no advertisement to say why
+src/services/muon-ble/__tests__/setup.spec.ts :: says the console's connection cannot use Bluetooth yet, and touches no radio
+src/services/muon-ble/__tests__/setup.spec.ts :: stops waiting and hangs up at once when aborted
+src/services/muon-ble/__tests__/setup.spec.ts :: switches to the pending cap when pending arrives during the unknown window
+src/services/muon-ble/__tests__/setup.spec.ts :: treats HTTP %i as the specific set-up refusal and hangs up
+src/services/muon-ble/__tests__/setup.spec.ts :: waits up to 12 minutes for pending, not 30 s
+src/services/muon-ble/__tests__/setupOffer.spec.ts :: connects first when no advertisement was heard, as for a Chrome chooser pick
+src/services/muon-ble/__tests__/setupOffer.spec.ts :: keeps the page for an advertised printer, an unknown id, or another failure
+src/services/muon-ble/__tests__/setupOffer.spec.ts :: pairs a chooser pick that turns out to be set up
+src/services/muon-ble/__tests__/setupOffer.spec.ts :: pairs a printer whose advertisement says it is set up
+src/services/muon-ble/__tests__/setupOffer.spec.ts :: sets up only a printer whose advertisement says unclaimed
+src/services/muon-ble/__tests__/timing.spec.ts :: counts both GATT sessions and reports only durations, once for the matching status
+src/services/muon-ble/__tests__/timing.spec.ts :: counts failed GATT and discovery attempts on the %s path without retry pauses
+src/services/muon-ble/__tests__/timing.spec.ts :: is opt-in and tolerates blocked browser storage
+src/services/muon-ble/__tests__/timing.spec.ts :: releases a hung INFO read without retrying or continuing a stale connection
+src/services/muon-ble/__tests__/timing.spec.ts :: uses the median and nearest-rank p90, excluding skipped choosers
+src/services/muon-ble/__tests__/unavailable.spec.ts :: 1. comes before the secure-page cause
+src/services/muon-ble/__tests__/unavailable.spec.ts :: 1. says iPhone and iPad browsers cannot, whatever the browser
+src/services/muon-ble/__tests__/unavailable.spec.ts :: 1. spots an iPad that claims to be a Mac by its touch points, and not a real Mac
+src/services/muon-ble/__tests__/unavailable.spec.ts :: 2. says an insecure page needs control.muon3d.com, with a link
+src/services/muon-ble/__tests__/unavailable.spec.ts :: 3. says an iframe without Bluetooth permission cannot
+src/services/muon-ble/__tests__/unavailable.spec.ts :: 4. tells a Chromium browser with the radio off to turn it on and allow Chrome
+src/services/muon-ble/__tests__/unavailable.spec.ts :: 5. says a browser without Web Bluetooth is unsupported, and names the ones that work
+src/services/muon-ble/__tests__/unavailable.spec.ts :: is null on Chrome with Web Bluetooth on a secure page
+src/services/muon-ble/__tests__/unavailable.spec.ts :: links control.muon3d.com in the same tab inside the insecure sentence
+src/services/muon-ble/__tests__/unavailable.spec.ts :: negative control: a secure Chromium page with Web Bluetooth is supported
+src/services/muon-ble/__tests__/unavailable.spec.ts :: never says Chrome or Edge is needed
+src/services/muon-ble/__tests__/unavailable.spec.ts :: reads the stubbed navigator, isSecureContext and user agent
+src/services/muon-ble/__tests__/unavailable.spec.ts :: shows other reasons as plain text with no link
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: accepts a longer value, as later versions may add fields
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: after every attempt fails, says it in plain words, never the DOMException
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: asks for every Muon printer with no target
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: asks the browser for only that printer, and reads INFO from the pick
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: asks the chooser for the Muon service and its manufacturer data, reads INFO once and hangs up
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: builds the prefix in the layout decodeAdvert reads (bytes 2 to 9)
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: connects again and reads INFO after one drop
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: falls back to the name, or to every printer, when the id is not usable
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: hangs up even when INFO cannot be decoded
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: leaves a name that is not an M1's alone
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: lists remembered devices only where the browser keeps them
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: needs Web Bluetooth
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: reads INFO again once when the first read fails while the browser finishes pairing
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: reads the EndpointId, the segment size and the capability bits
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: reads the flags and the EndpointId prefix
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: refuses a short value and another version
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: refuses nothing, a short value and another version
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: says the adapter's state only where the browser can tell
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: shows an advertised name as the printer's screen does (ADR 0032 D6)
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: tells a dismissed chooser apart from a failure
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: with an EndpointId ANDs the service with that printer's manufacturer data, ignoring the flags
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: with neither id nor name lists every Muon printer, as before
+src/services/muon-ble/__tests__/webBluetooth.spec.ts :: with only a name matches that name exactly
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: a printer that wants Moonraker\'s own login is not opened: it cannot be signed in to over this session
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: a session that comes up after another printer was opened is closed, never bound
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: an open replaced while the printer loads closes its session and adopts no socket
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: another printer behind the session never opens, and nothing is torn down
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: each printer has its own token key, though they share one placeholder url
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: gives up after 45 s, closing the session, so the next way can be tried
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: leaves a session over the cloud open too
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: leaves no placeholder address, and the printer the page could not start on is the stop\'s again
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: leaves the session over WebTransport open, and the stop goes to that printer
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: one that will not say who it is does not open either
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: opens a printer over WebTransport as a local one: not the relay, not remote, session recorded
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: releases everything and says so when the printer does not load
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: releases when the session cannot be set up, with the reason, and opens nothing
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: releases when the socket cannot be opened
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: reopen opens the same printer again, and is gone once another printer is opened
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: something started while the session was set up: nothing is torn down
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: still lets go of that same printer\'s own dead Muon3D session
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: that never got a session leaves the printer that is open alone
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: when another printer\'s plain address does not answer
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: when opening it again can not dial
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: while another printer is being opened over the cloud
+src/services/muon-cloud/__tests__/bluetooth-only-names.spec.ts :: are still known after the page is reloaded
+src/services/muon-cloud/__tests__/bluetooth-only-names.spec.ts :: keep nothing but ids and names, and ignore storage that is not that
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: a printer off the account with the service unreachable (navigator.onLine %s)
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: and an account printer reaches it after one failed ask, never surfacing the status-0 error
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: does not wait past the 4 s grace for the grant, even for a printer the service calls online (I-133)
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: gives up on a printer the service calls online but keeps refusing, and stops asking
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: keeps body progress through the borrowed shared connection
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: leaves the relay route alone: no Bluetooth asked for, an offline printer is still offline
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: online with the printer list not loaded yet, still asks for the grant (ready %s)
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: opens over Bluetooth with no cloud call awaited, so it is immediate
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: opens the Bluetooth link and reaches the printer, never saying it is offline
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: refuses when the console answers the ask itself with deletion pending (KAN-1396)
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: signed out skips the console and cannot renew until the account returns
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: stays blocked while the account is waiting to be deleted
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: still opens over Bluetooth when registering the endpoint fails (KAN-1396)
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: still opens over Bluetooth when the network to the console is down (KAN-1396)
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: still opens over Bluetooth, grantless, when the console answers %i (%s) (KAN-1396)
+src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: takes the cloud grant for an online printer, and links Bluetooth as well
+src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: a name that does not resolve for a printer beside this browser says so, with both fixes
+src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: a printer the service does not put beside this browser is on another network
+src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: a refused permission is the list page line
+src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: anything else adds nothing
+src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: denied and prompt read as the list page does; granted and unknown say nothing
+src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: is the http address when the name did not resolve, and the secure name only for a refused permission
+src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: moves each older http entry for the printer to the working address, with the id an old entry lacked
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: Bluetooth failing leaves no held route and falls to the question
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a %s answer from Muon3D is not "no access"
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a device this browser may already use counts as detected
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a name that answers connects in place: the socket is wss://<name>/websocket and the address does not change
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a printer beside this browser whose name does not resolve: the router blocks it (KAN-6283), and the question stays
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a printer the service does not put on this network: says so, with no muon3d.local question
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a probe that fails opens nothing
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a refusal of the request that carried a session (Muon3D) does say no access
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a refused local-network permission is told apart from an unreachable printer
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: an anonymous 403 from the secure name is unreachable: Muon3D is tried and opens it, with no "no access" (KAN-12442)
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: an anonymous 403 with no other route says nothing about access
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: another open during the probe: nothing is activated
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: connects in place first
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: is the only address the tab is sent to, and only when asked for
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: is wss://<name>/websocket and https://<name>, only for a name in our zone
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: keeps a %s refusal on a scan result instead of falling through
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: moves an old entry with no EndpointId held at an address the service lists for this printer
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: never dials a name outside the zone
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: never navigates to the printer
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: not detected nearby: asks, as before, and the chooser is never opened
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: openOnNetwork: another open during the probe means nothing is activated and nothing is said
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: opens a nearby secure name temporarily when Save was not selected
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: refuses an entry whose real name contradicts the nearby printer (the address was handed to another one)
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: signed out (no relay): this network, then Bluetooth, then the question
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: still current after the probe: activated
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: the printer refusing to open on this network (no Muon3D session sent) still tries Muon3D, and opens
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: the probe does not declare targetAddressSpace, even from an https page (KAN-9628)
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: the probe sends no credentials, no token and no headers, and refuses redirects
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: then Muon3D when the account holds it online
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: then asks about muon3d.local, and says the permission line when it was refused
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: this network answering never tries Bluetooth
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: this network failing and Muon3D failing, a printer detected nearby opens over Bluetooth, with no question
+src/services/muon-cloud/__tests__/connection-facts.spec.ts :: checks known local routes and ignores unconfirmed address hints
+src/services/muon-cloud/__tests__/connection-facts.spec.ts :: facts from a Bluetooth-carried session
+src/services/muon-cloud/__tests__/connection-facts.spec.ts :: facts from a cloud entry
+src/services/muon-cloud/__tests__/connection-facts.spec.ts :: facts from a local entry
+src/services/muon-cloud/__tests__/connection-facts.spec.ts :: facts when signed out
+src/services/muon-cloud/__tests__/connection-facts.spec.ts :: keeps Bluetooth search idle while the browser chooser is open
+src/services/muon-cloud/__tests__/connection-facts.spec.ts :: keeps a live relay available during a Bluetooth-carried session with stale presence
+src/services/muon-cloud/__tests__/connection-facts.spec.ts :: lists the cloud as available after a Bluetooth drop with a %s status from the time of the drop
+src/services/muon-cloud/__tests__/connection-facts.spec.ts :: marks cloud unavailable when only Bluetooth is reachable on a shared printer
+src/services/muon-cloud/__tests__/connection-facts.spec.ts :: only gives the reconnect countdown to the matching printer in Auto
+src/services/muon-cloud/__tests__/connection-facts.spec.ts :: reads Bluetooth opening and dropped state without treating them as carrying
+src/services/muon-cloud/__tests__/connection-facts.spec.ts :: shows only LAN when a LAN read succeeds and the relay is down
+src/services/muon-cloud/__tests__/direct-address-state.spec.ts :: is cleared when the secure name connects
+src/services/muon-cloud/__tests__/direct-address-state.spec.ts :: matches only the printer and address that were connected by address
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: %s is
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: %s is not
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: Chrome and Edge 142 and newer
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: a browser without Local Network Access: nothing is asked of the network
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: a newer open while it looked: opens nothing and moves nothing
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: a newer open while it opened: stale, not a failure to report
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: a public address, a name or a hotspot address is never dialled
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: a request that fails because the person said no is blocked
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: an address that does not answer goes on to the next, then reports unreachable
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: an anonymous 403 from the identity probe is unreachable, not a refusal of this person (KAN-12442)
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: an answer without an id is not a printer whose id we hold, whatever its name (KAN-12442)
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: an entry saved before ids were kept opens only for a printer with its whole name
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: an id that is not ours is another printer, even with the same name
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: another printer at that address is never shown as this one
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: another printer at the old address is passed over, silently, when the right one answers
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: brackets an IPv6 literal in a URL
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: by its id, whatever the case
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: by name, only when neither side has an id
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: connects in place over http and ws, sends nothing of the account, and records the address
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: keeps only private addresses, never the printer hotspot, once each
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: makes no request at all, and says the browser is not tried
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: nothing usable is not a match
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: older Chrome, Firefox, Safari and iOS Chrome are not tried
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: only another printer answers: nothing opens, nothing moves, and it is named
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: opens a nearby address temporarily when Save was not selected
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: opens it by its .local name when that is all that answers
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: opens it where it is, and the saved entry has moved, with its .local name, before it opens
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: permission already refused: blocked, and the browser is not asked again
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: the browser asked and was not told yes
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: the permission by name when that is what stopped it, refused or not yet given
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: the person is told about the browser question before it is asked, once
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: the printer would not open after it answered: failed, nothing recorded
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: what to do next when another printer has the old address, and nothing when a newer open took over
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: where it was looked for, and what to do next
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not attach an ambiguous Bluetooth name to a legacy saved printer
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not bring a previous account\'s printers back (KAN-2249)
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: is Offline again once the advert is older than the window
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: is still Offline with no advert at all
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: keeps a same-named radio sighting separate from a legacy saved printer for %s
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: leaves an online printer as the service reports it
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: shows a locked printer without exposing a connect action or Bluetooth details
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: shows a printer saved in this browser and heard over Bluetooth as Nearby, not Offline
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: shows a saved printer that is not heard as Offline
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: shows an account printer the console calls offline as Nearby while its advert is fresh
+src/services/muon-cloud/__tests__/directory-same-address-9809.spec.ts :: a saved printer with an EndpointId is not the printer a LAN search found at its address under another id
+src/services/muon-cloud/__tests__/directory-same-address-9809.spec.ts :: an old saved entry with no EndpointId, named Newt, is not the printer now answering its address as Cutter
+src/services/muon-cloud/__tests__/directory-same-address-9809.spec.ts :: an old saved entry with no name to contradict is still taken to be the printer at its address
+src/services/muon-cloud/__tests__/directory-same-address-9809.spec.ts :: lists two printers saved at one address under different keys, and only the one Fluidd is on is connected
+src/services/muon-cloud/__tests__/directory-same-address-9809.spec.ts :: two saved printers with different EndpointIds at the same address are two entries, each keeping its own saved address
+src/services/muon-cloud/__tests__/directory-stale-saved.spec.ts :: %s: one entry, carrying the nearby address; the others still show
+src/services/muon-cloud/__tests__/directory-stale-saved.spec.ts :: DHCP reuse with Newt not beside the browser: its entry is no printer beside it, and Cutter and Bradawl still list
+src/services/muon-cloud/__tests__/directory-stale-saved.spec.ts :: DHCP reuse: Newt saved at the address Cutter has now stays Newt; Cutter keeps its own row
+src/services/muon-cloud/__tests__/directory-stale-saved.spec.ts :: a name that contradicts the nearby printer blocks an address match; a missing or agreeing name does not
+src/services/muon-cloud/__tests__/directory-stale-saved.spec.ts :: compares the 4-character hex suffix when both names have one: a rename on the printer keeps the entry
+src/services/muon-cloud/__tests__/directory-stale-saved.spec.ts :: compares whole names or whole words, never a substring
+src/services/muon-cloud/__tests__/directory-stale-saved.spec.ts :: merges a stale active http entry with its nearby secure name, and keeps Cutter and Bradawl listed
+src/services/muon-cloud/__tests__/directory-stale-saved.spec.ts :: never matches an older entry by display name alone
+src/services/muon-cloud/__tests__/directory-stale-saved.spec.ts :: only one name with a suffix: the words without it are compared
+src/services/muon-cloud/__tests__/directory.spec.ts :: a LAN hit and a service hit for the same id are one row, and a saved address with that name joins it
+src/services/muon-cloud/__tests__/directory.spec.ts :: a saved Open printer with no id and the service listing it beside this browser are one row, on this network
+src/services/muon-cloud/__tests__/directory.spec.ts :: a saved printer another account linked is linked to another, with no LAN probe (KAN-3586)
+src/services/muon-cloud/__tests__/directory.spec.ts :: absorbs a saved entry with no EndpointId when the printer at its address is the cloud one
+src/services/muon-cloud/__tests__/directory.spec.ts :: an account printer and a nameless-id saved copy are one row
+src/services/muon-cloud/__tests__/directory.spec.ts :: does not mark a different or unidentified saved printer active (%s)
+src/services/muon-cloud/__tests__/directory.spec.ts :: does not repeat an account printer the service sees nearby under Discovery
+src/services/muon-cloud/__tests__/directory.spec.ts :: does not take another printer at a saved printer\'s old address for it
+src/services/muon-cloud/__tests__/directory.spec.ts :: does not tie an old saved entry to a printer whose name only contains its name
+src/services/muon-cloud/__tests__/directory.spec.ts :: follows a printer saved by IP address to its new one
+src/services/muon-cloud/__tests__/directory.spec.ts :: is Needs access, not Connecting for good, when the printer refused this browser (KAN-3585)
+src/services/muon-cloud/__tests__/directory.spec.ts :: is an error when Klipper is not ready
+src/services/muon-cloud/__tests__/directory.spec.ts :: is connecting for an online cloud printer not read yet
+src/services/muon-cloud/__tests__/directory.spec.ts :: is green for a cloud printer that answered and is ready
+src/services/muon-cloud/__tests__/directory.spec.ts :: is its address when it has neither
+src/services/muon-cloud/__tests__/directory.spec.ts :: is its network name when it has only Fluidd\'s default
+src/services/muon-cloud/__tests__/directory.spec.ts :: is the name it was given
+src/services/muon-cloud/__tests__/directory.spec.ts :: keeps a saved off-account printer active when it is opened over Bluetooth
+src/services/muon-cloud/__tests__/directory.spec.ts :: keeps browser-local foreign records separate from local and cloud printers
+src/services/muon-cloud/__tests__/directory.spec.ts :: leaves a printer saved by name at its name
+src/services/muon-cloud/__tests__/directory.spec.ts :: leaves the entry Fluidd is connected through alone
+src/services/muon-cloud/__tests__/directory.spec.ts :: lists Boxwood once, under Cloud, when it is linked, saved at an old address and found here
+src/services/muon-cloud/__tests__/directory.spec.ts :: lists a saved printer once, at its address on this network, after it moved
+src/services/muon-cloud/__tests__/directory.spec.ts :: lists account printers whether or not they are here, because the account keeps them
+src/services/muon-cloud/__tests__/directory.spec.ts :: lists the printer serving this page once, though it is saved by name and found by IP
+src/services/muon-cloud/__tests__/directory.spec.ts :: maps foreign status into directory health and detail
+src/services/muon-cloud/__tests__/directory.spec.ts :: merges two saved entries for one printer
+src/services/muon-cloud/__tests__/directory.spec.ts :: moves a printer saved by IP to its .local name when this page may not reach IPs
+src/services/muon-cloud/__tests__/directory.spec.ts :: one saved with an id and one without, same name, are one row
+src/services/muon-cloud/__tests__/directory.spec.ts :: puts a printer found here and saved nowhere under Discovery
+src/services/muon-cloud/__tests__/directory.spec.ts :: reads a cloud printer the service lost from this network instead
+src/services/muon-cloud/__tests__/directory.spec.ts :: reads a printer the page opened locally, whose socket has not come up, from its probe
+src/services/muon-cloud/__tests__/directory.spec.ts :: reads an account printer with no status yet from its probe
+src/services/muon-cloud/__tests__/directory.spec.ts :: records the EndpointId a saved printer published
+src/services/muon-cloud/__tests__/directory.spec.ts :: remembers the .local name of a saved printer
+src/services/muon-cloud/__tests__/directory.spec.ts :: says On this network for an account printer the service finds beside this browser
+src/services/muon-cloud/__tests__/directory.spec.ts :: says a printer under Discovery is linked to another account
+src/services/muon-cloud/__tests__/directory.spec.ts :: shows Reconnecting for a recently seen console-offline printer, then Offline after two minutes
+src/services/muon-cloud/__tests__/directory.spec.ts :: shows a saved printer that no longer answers as offline once the search is over
+src/services/muon-cloud/__tests__/directory.spec.ts :: shows it as being looked for while the search runs
+src/services/muon-cloud/__tests__/directory.spec.ts :: still says Connecting for a printer nothing has answered for
+src/services/muon-cloud/__tests__/directory.spec.ts :: takes the live socket for the printer Fluidd is on, through the cloud card it is under
+src/services/muon-cloud/__tests__/directory.spec.ts :: the same printer saved twice with no id, then offline, stays one row
+src/services/muon-cloud/__tests__/directory.spec.ts :: ties an old saved entry with no EndpointId to its printer by its full display name, once its address is gone
+src/services/muon-cloud/__tests__/directory.spec.ts :: two different printers on muon3d.local-style addresses stay two rows
+src/services/muon-cloud/__tests__/found-open.spec.ts :: asks for sign-in when a linked printer is found and nobody is signed in
+src/services/muon-cloud/__tests__/found-open.spec.ts :: keeps the LAN way for a printer linked to another account
+src/services/muon-cloud/__tests__/found-open.spec.ts :: keeps the LAN way for an unlinked printer
+src/services/muon-cloud/__tests__/found-open.spec.ts :: keeps the LAN way on http
+src/services/muon-cloud/__tests__/found-open.spec.ts :: uses the relay for an account printer on https
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: a close that fails is logged and the old endpoint abandoned; the new one still binds
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: a cloud session of another printer does not cost this one a new endpoint, and is not dropped by it
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: a later cloud dial after the Bluetooth one lands on the new endpoint
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: a plain cloud open never rebinds the endpoint
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: a retry after the session landed on the relay gets another fresh endpoint
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: becomes a plain message that says Muon3D was not used; other errors pass through
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: binds the new endpoint only after the old one has finished closing
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: closes the endpoint and binds a new one before the link and the dial
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: does not replace the endpoint while a pairing runs, and says why
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: is recognised, and only that kind
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: keeps the endpoint when the radio is already carrying this printer
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: keeps the same key on the new endpoint
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: negative control: a printer with no cloud session before keeps the tab endpoint
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: reaches the person from an open: the dial rejects with that message
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: two printers: A on the cloud, then Bluetooth for B that the endpoint never dialled, touches nothing
+src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts :: two printers: Bluetooth for B that was dialled too replaces the endpoint, drops the others, and A recovers on the new one
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: a %i to the identity read: still opens at a secure name, never at a plain address
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: asks the printer at that address, with no credentials and no redirects
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: cannot tell when nothing is known of either side, and never calls that a mismatch
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: catches another printer, and says who answered
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: does not ask at all when there is no id to hold the printer to
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: holds a printer to the id the caller names even when the saved entry has none
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: is unknown, never a mismatch, when the printer does not answer the question
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: is unknown, never a mismatch, when the printer hangs: the read gives up
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: matches the printer asked for, ignoring case and spaces
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: matches when any one of the ids asked for is the printer
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: never names one printer twice when two carry the same name
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: opens it when the printer at the address is the one asked for
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: reads the identity without credentials, so an Open or guest printer never asks for a sign-in
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: reports a different printer at the address
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: says who answered when it has another name
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: still opens an address-only printer it has no id for
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: still opens when the identity read is %s
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: still reads when the printer gave no name
+src/services/muon-cloud/__tests__/identity-check.spec.ts :: stops before Smew is loaded, says so, and forgets the address as Newt\'s
+src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts :: brings the Bluetooth link up before dialling a printer the person opened over Bluetooth
+src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts :: closes the session on a Bluetooth drop and blocks background redials
+src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts :: dials cloud explicitly while BLE is still up and retires a silent radio without dropping cloud
+src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts :: dials through the relay alone for any other printer
+src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts :: does not try the relay when an explicit Bluetooth open fails
+src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts :: gives the relay error when no Bluetooth was asked for
+src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts :: holds the Bluetooth route on connectAs too, and leaves other opens on auto
+src/services/muon-cloud/__tests__/lan-fetch.spec.ts :: adds nothing for a relative or unparsable URL
+src/services/muon-cloud/__tests__/lan-fetch.spec.ts :: adds nothing for a secure name, which may resolve to a global IPv6 address
+src/services/muon-cloud/__tests__/lan-fetch.spec.ts :: adds nothing on an http page
+src/services/muon-cloud/__tests__/lan-fetch.spec.ts :: declares an http LAN address local from an https page
+src/services/muon-cloud/__tests__/lan-link-start.spec.ts :: asks the person to type the code while one is on its way
+src/services/muon-cloud/__tests__/lan-link-start.spec.ts :: is an error when the printer is already linked
+src/services/muon-cloud/__tests__/lan-link-start.spec.ts :: names the status when a refusal has no message
+src/services/muon-cloud/__tests__/lan-link-start.spec.ts :: passes on any other refusal
+src/services/muon-cloud/__tests__/lan-link-start.spec.ts :: points at the screen when an offer is already waiting there
+src/services/muon-cloud/__tests__/lan-link-start.spec.ts :: posts a JSON body, which Moonraker needs before it forwards the start
+src/services/muon-cloud/__tests__/lan-link-start.spec.ts :: returns %s when someone got there first
+src/services/muon-cloud/__tests__/lan-link-start.spec.ts :: returns where the link stands
+src/services/muon-cloud/__tests__/lan-link-start.spec.ts :: says to wait when the printer is rate limiting, rather than passing on its message
+src/services/muon-cloud/__tests__/lan-link-start.spec.ts :: treats an answer without a phase as connecting
+src/services/muon-cloud/__tests__/lan-link-status.spec.ts :: calls a 404 unsupported: that MuonOS has no account link
+src/services/muon-cloud/__tests__/lan-link-status.spec.ts :: calls a network failure unreachable, which says nothing about the version
+src/services/muon-cloud/__tests__/lan-link-status.spec.ts :: calls a server error unreachable too
+src/services/muon-cloud/__tests__/lan-link-status.spec.ts :: gives each reason its own sentence
+src/services/muon-cloud/__tests__/lan-link-status.spec.ts :: keeps muon-link\'s own unavailable, the phase for no orchestrator
+src/services/muon-cloud/__tests__/lan-link-status.spec.ts :: never tells the owner of an up-to-date printer to update it
+src/services/muon-cloud/__tests__/lan-link-status.spec.ts :: reads the phase the printer reports
+src/services/muon-cloud/__tests__/lan-link-status.spec.ts :: still offers a code for an unlinked printer
+src/services/muon-cloud/__tests__/lan-status.spec.ts :: a malformed record falls back to the legacy keys
+src/services/muon-cloud/__tests__/lan-status.spec.ts :: is part of a status read over the cloud as well
+src/services/muon-cloud/__tests__/lan-status.spec.ts :: loaded=false is nothing loaded, even with legacy keys still set
+src/services/muon-cloud/__tests__/lan-status.spec.ts :: reads the material and the colour, in either spelling
+src/services/muon-cloud/__tests__/lan-status.spec.ts :: reads the muon_filament record first (KAN-9485)
+src/services/muon-cloud/__tests__/lan-status.spec.ts :: says in one read what its card shows: the job, progress, layer, temperatures and what is loaded
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: a network error is "could not connect", not a refusal
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: asks the person to answer the browser\'s prompt while it is open
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: asks the printer with a local-network declaration from app.muon3d.com
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: connects and reports success when the printer answers
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: does not ask from a plain-HTTP page, where nothing is mixed content
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: has nothing to offer for a printer that reported no address
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: is false when the browser blocks the request as mixed content
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: keeps other 10.x networks, which are ordinary home and office LANs
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: leaves Fluidd where it was, and offers no printer address, when the browser blocks it
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: offers no address when the hotspot is the only one reported
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: offers no page for the printer\'s own hotspot address, which nobody on the home network reaches
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: reports failure, with no printer page to offer, when Moonraker never answers
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: reports success for a printer that wants a password, so its login page shows
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: says the printer is not answering, and offers no page, when the browser let the request out
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: skips the printer's own hotspot address, which sorts first
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: takes a request that waits out the time limit as unanswered, unless the prompt is still open
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: tells a block from an address nobody answers on
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: throws a refusal for an anonymous 403 so the caller tries the account, and shows no "no access" itself
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: clears it on a network switch, which empties the list until it is read again
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: clears it once the list is older than its lifetime: moved off the LAN, nothing refreshed
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: comes back when the list is read again
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: does not list a printer from a stale list as found nearby, as after a reload
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: drops the list at its lifetime, by the presence clock, else now
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: goes online, offline, online again: the card and the offline count agree each time
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: is a LAN probe, an open local session, or a secure name reached lately; not an account printer alone
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: judges by the real time when nothing moved the clock
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: keeps a printer with an open local session out of Offline
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: makes an account printer offline for a browser with no network, unless something local or Bluetooth answers
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: moves from on the LAN to off it: the probe is lost and the list lapses
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: refreshes inside its lifetime, which is three refreshes
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: shows a stale same-network list as Offline when the browser is offline, not as here
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: shows it while the list is recent
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: still shows here for a printer this page reached on the LAN with the browser offline
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: uses a list of unknown age as given, and a recent one
+src/services/muon-cloud/__tests__/local-presence.spec.ts :: uses a list that was never stamped as given: invalidation empties the list instead
+src/services/muon-cloud/__tests__/local-route.spec.ts :: accepts %s
+src/services/muon-cloud/__tests__/local-route.spec.ts :: blames the page, not the network, when the service list was never read
+src/services/muon-cloud/__tests__/local-route.spec.ts :: derives the name from the display name
+src/services/muon-cloud/__tests__/local-route.spec.ts :: does not invent a .local name for a renamed printer, and opens its listed address instead
+src/services/muon-cloud/__tests__/local-route.spec.ts :: is greyed out with "Not found on this network" when the service looked and has nothing
+src/services/muon-cloud/__tests__/local-route.spec.ts :: keeps the LAN path on a printer-served page
+src/services/muon-cloud/__tests__/local-route.spec.ts :: never builds a route from a bad address, even alone
+src/services/muon-cloud/__tests__/local-route.spec.ts :: never offers a guess, a hotspot address or an unsafe one without the service (KAN-4898)
+src/services/muon-cloud/__tests__/local-route.spec.ts :: offers an address the printer itself reported when the service list does not show it (KAN-4898)
+src/services/muon-cloud/__tests__/local-route.spec.ts :: otherwise opens the printer address in this tab, skipping the hotspot range
+src/services/muon-cloud/__tests__/local-route.spec.ts :: prefers the .local name over the address, and takes it when only the hotspot address is reported (KAN-3584)
+src/services/muon-cloud/__tests__/local-route.spec.ts :: rejects %s
+src/services/muon-cloud/__tests__/local-route.spec.ts :: says the page is the reason on an http page that cannot reach addresses
+src/services/muon-cloud/__tests__/local-route.spec.ts :: takes a hotspot address only when the page is itself on the hotspot
+src/services/muon-cloud/__tests__/local-route.spec.ts :: uses the secure address on the hosted page when the printer has one
+src/services/muon-cloud/__tests__/look-for-printers.spec.ts :: asks the service who is beside this browser, and asks the saved printer, with no session open
+src/services/muon-cloud/__tests__/look-for-printers.spec.ts :: does not ask the printers again inside the minute a search stays fresh (no hammering)
+src/services/muon-cloud/__tests__/nearby-age.spec.ts :: drops an answer that was on its way when the network changed
+src/services/muon-cloud/__tests__/nearby-age.spec.ts :: invalidating empties the list, which described the old network
+src/services/muon-cloud/__tests__/nearby-age.spec.ts :: records when it was read, and that nothing was read when the read fails
+src/services/muon-cloud/__tests__/nearby-both-families.spec.ts :: adds a v6-only printer and collapses duplicates
+src/services/muon-cloud/__tests__/nearby-both-families.spec.ts :: adds the v6-only printer after the v4 rows
+src/services/muon-cloud/__tests__/nearby-both-families.spec.ts :: asks nearby6 as a simple GET on production and uses a configured host elsewhere
+src/services/muon-cloud/__tests__/nearby-both-families.spec.ts :: does not restore a locked route from a second address family
+src/services/muon-cloud/__tests__/nearby-both-families.spec.ts :: honours a configured host and gives up after the timeout
+src/services/muon-cloud/__tests__/nearby-both-families.spec.ts :: leaves the v4 result alone when v6 fails
+src/services/muon-cloud/__tests__/nearby-both-families.spec.ts :: makes no request on staging or with no config
+src/services/muon-cloud/__tests__/nearby-both-families.spec.ts :: merges by id, prefers v4, unions addresses, keeps a non-null wt and secure_name
+src/services/muon-cloud/__tests__/nearby-both-families.spec.ts :: shows v4 rows before a slow v6 answers
+src/services/muon-cloud/__tests__/no-cloud-without-session-7616.spec.ts :: after sign-out the old account list does not count as loaded for the next account
+src/services/muon-cloud/__tests__/no-cloud-without-session-7616.spec.ts :: signed in with a token but the printer list never loaded: the dial is not refused
+src/services/muon-cloud/__tests__/no-cloud-without-session-7616.spec.ts :: signed in with the printer on the account, the console is still asked
+src/services/muon-cloud/__tests__/no-cloud-without-session-7616.spec.ts :: signed in, but the printer is not on the account: no grant is asked for and no relay is dialled
+src/services/muon-cloud/__tests__/no-cloud-without-session-7616.spec.ts :: signed out, with no Bluetooth choice: refuses in words and calls nothing
+src/services/muon-cloud/__tests__/no-lan-sweep-http.spec.ts :: still runs the local discovery
+src/services/muon-cloud/__tests__/no-lan-sweep-https.spec.ts :: "Search again" does not fetch http either, and offers no printer address
+src/services/muon-cloud/__tests__/no-lan-sweep-https.spec.ts :: clears service sightings on sign-in, switch and sign-out without reviving a late response
+src/services/muon-cloud/__tests__/no-lan-sweep-https.spec.ts :: opening the printers page issues no http request: no sweep, no probes
+src/services/muon-cloud/__tests__/offline-detection.spec.ts :: a status refusal (%s) never marks the route down or redials
+src/services/muon-cloud/__tests__/offline-detection.spec.ts :: does not call one slow read Offline
+src/services/muon-cloud/__tests__/offline-detection.spec.ts :: does not hide console offline when no Bluetooth route is carrying the printer
+src/services/muon-cloud/__tests__/offline-detection.spec.ts :: keeps a carrying Bluetooth printer reachable when console last_seen is %s ms old
+src/services/muon-cloud/__tests__/offline-detection.spec.ts :: keeps the Bluetooth dropped label when an in-flight Bluetooth status poll answers
+src/services/muon-cloud/__tests__/offline-detection.spec.ts :: shows Offline within 10 seconds when the relay goes silent, and flips back when it answers (I-133)
+src/services/muon-cloud/__tests__/offline-detection.spec.ts :: still surfaces failed reads over Bluetooth even if the radio is carrying packets
+src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: asks a printer saved by IP at its .local name when the page may not reach IPs
+src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: asks once per page
+src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: asks saved printers at the address they were saved at
+src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: builds the hostname from the serial name and suffix, lower case
+src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: gives nothing when a part is missing or is not a plain word
+src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: ignores the owner\'s rename, which does not change the hostname
+src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: is a plain-HTTP page opened by a name
+src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: is blocked when the browser refuses the page\'s own printer by IP at once
+src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: is not a page opened by IP address, over HTTPS, or on this machine
+src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: is not blocked by a failure that took the network\'s time, which was sent
+src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: is not blocked when the printer answers by IP
+src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: keeps the saved port for both IP and .local probes
+src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: keeps the serial from a LAN reply even without an endpoint ID (KAN-12450)
+src/services/muon-cloud/__tests__/presence-watch.spec.ts :: asks nothing for a connection change while the browser has no network
+src/services/muon-cloud/__tests__/presence-watch.spec.ts :: forgets at once, and asks nothing, when the network goes
+src/services/muon-cloud/__tests__/presence-watch.spec.ts :: forgets what it knew and reads again when the network comes back
+src/services/muon-cloud/__tests__/presence-watch.spec.ts :: reads again when the tab is shown, and not when it is hidden
+src/services/muon-cloud/__tests__/presence-watch.spec.ts :: reads again, and forgets nothing, when the connection changes (its speed moves as often as its network)
+src/services/muon-cloud/__tests__/presence-watch.spec.ts :: reads every refresh while shown, skips it hidden, and keeps the clock that lapses the list moving
+src/services/muon-cloud/__tests__/presence-watch.spec.ts :: reads once for a burst of connection changes, and not at all while hidden
+src/services/muon-cloud/__tests__/presence-watch.spec.ts :: removes every listener and timer when the last page leaves
+src/services/muon-cloud/__tests__/presence-watch.spec.ts :: starts again after it was stopped
+src/services/muon-cloud/__tests__/printer-opening.spec.ts :: says Reconnecting while a recently seen cloud printer is opening, and Offline after the grace period
+src/services/muon-cloud/__tests__/reachable.spec.ts :: does not let a failed local socket override a fresh advertisement
+src/services/muon-cloud/__tests__/reachable.spec.ts :: does not lose live Bluetooth when console presence and a failed status read say offline
+src/services/muon-cloud/__tests__/reachable.spec.ts :: keeps a connected Bluetooth printer Ready after its last advertisement expired
+src/services/muon-cloud/__tests__/reachable.spec.ts :: leaves printers with no evidence Offline, including expired sightings and unrelated printers
+src/services/muon-cloud/__tests__/reachable.spec.ts :: preserves actual printing status even if the console says offline
+src/services/muon-cloud/__tests__/reachable.spec.ts :: recognises independent evidence: %j
+src/services/muon-cloud/__tests__/reachable.spec.ts :: uses LAN identity discovery even when its separate status probe failed
+src/services/muon-cloud/__tests__/reconnect.spec.ts :: cancels outstanding 503 retries when the account signs out
+src/services/muon-cloud/__tests__/reconnect.spec.ts :: discards a page\'s late HTTP answer after it closes while the shared connection stays usable
+src/services/muon-cloud/__tests__/reconnect.spec.ts :: does not retry non-503 grant errors
+src/services/muon-cloud/__tests__/reconnect.spec.ts :: marks a console-offline printer Offline only at two minutes since last_seen
+src/services/muon-cloud/__tests__/reconnect.spec.ts :: pollOne retains cached state through online flapping and uses the existing connection
+src/services/muon-cloud/__tests__/reconnect.spec.ts :: restores the dashboard socket and cached status after a simulated 60 second drop
+src/services/muon-cloud/__tests__/reconnect.spec.ts :: retries a 503 grant at 1, 2, 4, 8, then 15 seconds and recovers a 60 second drop without a reload
+src/services/muon-cloud/__tests__/reconnect.spec.ts :: uses one grant and one connection for status polling plus the dashboard
+src/services/muon-cloud/__tests__/relay.spec.ts :: accepts only https on muon3d.com or a subdomain
+src/services/muon-cloud/__tests__/relay.spec.ts :: does not save a bad address
+src/services/muon-cloud/__tests__/relay.spec.ts :: orders cloud, then cached, then built-in, and ignores a bad cloud value
+src/services/muon-cloud/__tests__/relay.spec.ts :: removes a bad cached value and falls back to the built-in relay
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: believes the account list when the relay never failed
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: counts a kept "over the cloud" choice as the cloud route when no mode was recorded
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: counts the relay again once a list asked after the failure has had the hold to settle
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: does not count the relay for the hold, even on a list asked after the failure
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: does not count the relay while the list is older than the failure, however long ago it was
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: does not take the old printer back while the person is still opening another
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: fails over off a dead session to the best route left
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: forgets it when the person opened a printer with no id, such as a bare address
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: forgets it when the person opened another printer and that did not open
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: ignores a stored mode it does not know
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: is auto until chosen, and case does not matter
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: keeps a chosen mode in this tab, like the active printer and the relay choice
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: keeps the printer whose route died under the person
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: looks after the open printer in auto mode, and drops the memory when another is open
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: never moves a live session down, and stays where it is best
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: offers the local network only when it is reachable, and always the cloud and another try
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: remembers a failure per printer, whatever the case of its id
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: returns to a better route when it comes back
+src/services/muon-cloud/__tests__/route-choice.spec.ts :: takes the best route that is there
+src/services/muon-cloud/__tests__/route-label.spec.ts :: names Bluetooth, not Muon3D, in a Bluetooth open timeout
+src/services/muon-cloud/__tests__/route-label.spec.ts :: says Bluetooth, not offline, when the transport is Bluetooth and the cloud says offline
+src/services/muon-cloud/__tests__/route-label.spec.ts :: still follows the console when the transport is not Bluetooth and no read reached it
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: Auto on %s still offers every explicit route
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: Bluetooth is greyed for a printer that cannot be told apart
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: Bluetooth is greyed where the browser has none, unless the printer was heard
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: Bluetooth is open for a printer you do not own, signed in or not
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: Locally is greyed when the printer is not on this network, with that reason
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: Locally is open, with where it goes, while the printer answers on the network
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: Muon3D is greyed when the service says the printer is offline
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: Muon3D is not offered for a printer that is not on the account (KAN-3586)
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: never offers Muon3D or Bluetooth when it is already on that route
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: not open: all three, so the main menu lists every route
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: offers every route if its explicit choice is no longer carrying the session
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: on Bluetooth: Muon3D and Locally
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: on Muon3D: Locally and Bluetooth
+src/services/muon-cloud/__tests__/route-menu.spec.ts :: on the local network: Locally stays listed as the current route, then Muon3D and Bluetooth (I-881)
+src/services/muon-cloud/__tests__/saved-address.spec.ts :: a printer opened by its old address is reopened by the new one on a reload
+src/services/muon-cloud/__tests__/saved-address.spec.ts :: an entry at a secure name is not moved to a plain address, but learns the .local name
+src/services/muon-cloud/__tests__/saved-address.spec.ts :: an entry at a secure name with an old address in it moves to the stable name, never to a plain address
+src/services/muon-cloud/__tests__/saved-address.spec.ts :: an entry from before ids were kept is this printer by its whole name, suffix and all, and gets its id
+src/services/muon-cloud/__tests__/saved-address.spec.ts :: another printer saved at that same old address stays where it is
+src/services/muon-cloud/__tests__/saved-address.spec.ts :: is never a name outside our zone, or a plain address
+src/services/muon-cloud/__tests__/saved-address.spec.ts :: is the stable one, even when an old address is written into it
+src/services/muon-cloud/__tests__/saved-address.spec.ts :: the stale address goes, and the .local name is kept with the new one
+src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: a printer of the account is left to Muon3D
+src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: an entry that never kept an id waits for the person: there is nothing to hold an answer to
+src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: another printer at the old address is never read as this one
+src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: answering at an address, its entry moves there
+src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: is found by its .local name alone when the service does not list it
+src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: is found where it is now, reads its state, and its entry follows it with the .local name
+src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: nothing is asked before local network access is granted, and the page knows it was not
+src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: off, it is not looked for everywhere on every round
+src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: once found it is asked only where it is, and looked for again when it moves
+src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: one also saved at its secure name is left to that name
+src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: one with a secure name beside this browser is left to that name: nothing is asked over http (KAN-9478)
+src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: two printers saved at one address are two: the one found is read, the other is marked, and neither hides the other
+src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: a printer removed before the next round leaves no found record and no unread mark
+src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: a printer removed while its read is out gets no record and no mark when the read lands
+src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: every successful read refreshes the remembered last seen, and a failed read keeps the last good one (KAN-9644)
+src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: keeps one read in flight per printer
+src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: lookForPrinters reads them too, and an unreachable one leaves the list
+src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: never forgets a record another path added
+src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: reads a saved https entry, never an http one, and the printer open now keeps its socket
+src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: reads nothing unless local network access is already granted, so the list never raises the prompt
+src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: reads nothing while the tab is hidden
+src/services/muon-cloud/__tests__/silent-session.spec.ts :: aborts a stalled check after five seconds
+src/services/muon-cloud/__tests__/silent-session.spec.ts :: discards a late check after %s
+src/services/muon-cloud/__tests__/silent-session.spec.ts :: discards tokens that arrive after sign-out during the exchange
+src/services/muon-cloud/__tests__/silent-session.spec.ts :: does not check on %s
+src/services/muon-cloud/__tests__/silent-session.spec.ts :: does not send a code or verifier to a console configured while the request was in flight
+src/services/muon-cloud/__tests__/silent-session.spec.ts :: exchanges a code using the matching PKCE verifier and stores both tokens without a navigation
+src/services/muon-cloud/__tests__/silent-session.spec.ts :: keeps the page usable on %s failure
+src/services/muon-cloud/__tests__/silent-session.spec.ts :: refuses a near miss of the accounts issuer without sending a token request (%s)
+src/services/muon-cloud/__tests__/silent-session.spec.ts :: refuses an unexpected final URL without sending a token request (%s)
+src/services/muon-cloud/__tests__/silent-session.spec.ts :: shows signed out without navigating, changing history, or leaving a pending callback
+src/services/muon-cloud/__tests__/silent-session.spec.ts :: takes a code issued by the accounts issuer from a production console (KAN-9845)
+src/services/muon-cloud/__tests__/stop-access-offline.spec.ts :: asks Muon3D all the same: the list may be out of date
+src/services/muon-cloud/__tests__/sweep-bound.spec.ts :: a printer connection opening aborts the sweep, and leaves the next look free to sweep again
+src/services/muon-cloud/__tests__/sweep-bound.spec.ts :: a second search aborts the first one\'s probes at once
+src/services/muon-cloud/__tests__/sweep-bound.spec.ts :: aborts a hung range probe at 1.5 s, and a hung saved printer at 3 s
+src/services/muon-cloud/__tests__/sweep-bound.spec.ts :: cancels link and health reads when a connection supersedes discovery
+src/services/muon-cloud/__tests__/sweep-bound.spec.ts :: leaving the page aborts the sweep
+src/services/muon-cloud/__tests__/sweep-bound.spec.ts :: never has more than 16 probes in flight, over a whole range of silent addresses
+src/services/muon-cloud/__tests__/sweep-bound.spec.ts :: probes every saved printer before the first address of the range
+src/services/muon-cloud/__tests__/sweep-bound.spec.ts :: times only fresh replies on rescan, including a delayed cached printer and a silent one
+src/services/muon-cloud/__tests__/switching.spec.ts :: by Cancel, while it loads
+src/services/muon-cloud/__tests__/switching.spec.ts :: by opening another printer, while this one still waits its turn
+src/services/muon-cloud/__tests__/switching.spec.ts :: closes the old socket and Bluetooth route, waiting for hangup before loading the next printer
+src/services/muon-cloud/__tests__/switching.spec.ts :: does not disconnect a new Bluetooth link when reopening the same printer
+src/services/muon-cloud/__tests__/switching.spec.ts :: does not load a switch that was replaced while it waited its turn
+src/services/muon-cloud/__tests__/switching.spec.ts :: does not time out a printer that opens in time
+src/services/muon-cloud/__tests__/switching.spec.ts :: gives up after a while, says why, and lets go of the printer, when the load never finishes
+src/services/muon-cloud/__tests__/switching.spec.ts :: gives up after the time limit and says the truth when %s
+src/services/muon-cloud/__tests__/switching.spec.ts :: gives up on a grant that never comes, and closes the printer if it comes later
+src/services/muon-cloud/__tests__/switching.spec.ts :: keeps the held Bluetooth choice and drop state when retrying the same printer fails
+src/services/muon-cloud/__tests__/switching.spec.ts :: leaves the printer Fluidd is on alone when the next one times out waiting for its grant
+src/services/muon-cloud/__tests__/switching.spec.ts :: lets the next printer open while a switch still waits for its grant
+src/services/muon-cloud/__tests__/switching.spec.ts :: moves the same printer to LAN without hanging up its Bluetooth link (KAN-10442)
+src/services/muon-cloud/__tests__/switching.spec.ts :: never loads two printers at once: the second waits for the first
+src/services/muon-cloud/__tests__/switching.spec.ts :: tells the caller when a later switch replaced it, rather than resolving as if it worked
+src/services/muon-cloud/__tests__/switching.spec.ts :: waits for a load that stalls only so long
+src/services/muon-cloud/__tests__/ways-in.spec.ts :: %s is %s
+src/services/muon-cloud/__tests__/ways-in.spec.ts :: a renamed printer keeps the .local name saved with it, and the addresses it was seen at
+src/services/muon-cloud/__tests__/ways-in.spec.ts :: another printer answering first, at the old address, is not taken for it
+src/services/muon-cloud/__tests__/ways-in.spec.ts :: does not wait for a silent address, and abandons it
+src/services/muon-cloud/__tests__/ways-in.spec.ts :: nothing found once all have answered or failed, and at once with nowhere to ask
+src/services/muon-cloud/__tests__/ways-in.spec.ts :: private addresses and one printer\'s own .local name, once each; nothing public, shared or the hotspot
+src/services/muon-cloud/__tests__/ways-in.spec.ts :: the laptop\'s record: a stale address and no .local name still gives the name, and where the service lists it
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: 10. does not break into an action sent over HTTP, checked again at the last moment
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: a browser without WebTransport is as before
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: a client build without the call is as before, and the plain way is not held back
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: a hash the printer does not have opens nothing
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: a name that answers in its head start wins, and nothing is dialled
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: a name that was only slow takes the printer back once it answers twice, never while busy
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: a remembered plain address is asked about too while the service\'s list is not read
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: after the secure way fails, waits for the person to choose it
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: an older printer that offers no route is as before: nothing dialled
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: and as before where this Safari has no WebTransport
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: consent to the plain way is forgotten once the printer opened securely
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: goes out over a session of its own while the printer is still opening
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: is not started before the secure way, which wins
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: is not told there is no way before the route was tried, and opens over it
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: is told only once the route failed
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: of a printer saved by its hidden name opens over WebTransport, though the list lands after the load began
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: takes nothing off the screen
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: with a hidden name opens over WebTransport within 3 s, and no ws:// is ever attempted
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: with no secure name at all opens the same way
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: with the local network permission refused says so and offers no plain way (KAN-12812)
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: with the question put away says that, and keeps the choice to go without (KAN-12812)
+src/services/muon-cloud/__tests__/wt-parity-12816.spec.ts :: a key nothing has written is not a toast
+src/services/muon-cloud/__tests__/wt-parity-12816.spec.ts :: a key that is not there reads as absent, not as a failure
+src/services/muon-cloud/__tests__/wt-parity-12816.spec.ts :: a refused download is said in one line
+src/services/muon-cloud/__tests__/wt-parity-12816.spec.ts :: a refused read is not a toast
+src/services/muon-cloud/__tests__/wt-parity-12816.spec.ts :: a write the printer did not take is a failure
+src/services/muon-cloud/__tests__/wt-parity-12816.spec.ts :: are marked from can_change, and a printer without it is as before
+src/services/muon-cloud/__tests__/wt-parity-12816.spec.ts :: nothing changes
+src/services/muon-cloud/__tests__/wt-parity-12816.spec.ts :: permissions are asked of muon-link
+src/services/muon-cloud/__tests__/wt-parity-12816.spec.ts :: writes, keyed reads and deletes go over the socket; a whole namespace is still read over HTTP
+src/services/muon-cloud/__tests__/wt-review.spec.ts :: does not run the dial\'s clock until it is answered
+src/services/muon-cloud/__tests__/wt-review.spec.ts :: has a time limit
+src/services/muon-cloud/__tests__/wt-review.spec.ts :: is a choice the person made, not a fallback the browser remembered
+src/services/muon-cloud/__tests__/wt-review.spec.ts :: is the live session\'s id, so a file queued for one printer never prints on the next
+src/services/muon-cloud/__tests__/wt-review.spec.ts :: never dials a remembered address: the session gets its own socket back
+src/services/muon-cloud/__tests__/wt-review.spec.ts :: opens neither by address, also when only one offers the route
+src/services/muon-cloud/__tests__/wt-review.spec.ts :: says it needs another connection rather than loading an address that does not exist
+src/services/muon-cloud/__tests__/wt-review2.spec.ts :: a dial that fails at once is not repeated while the question reads the same: a dismissed one is not raised again
+src/services/muon-cloud/__tests__/wt-review2.spec.ts :: and is made again once the question is answered
+src/services/muon-cloud/__tests__/wt-review2.spec.ts :: comes back down when the request is cut or aborted and the error names no request
+src/services/muon-cloud/__tests__/wt-review2.spec.ts :: says the same as a relative one
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: builds the session URL for a private IPv4 only
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: does not wait for the nearby list past its budget, and uses the list as it stands
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: ignores %s
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: is false when it does not open, leaving the by-address state to the next route
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: is false, and opens nothing, where the wasm client has no connectWebTransport yet
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: is skipped on a page that is not https
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: is skipped with no wt, or no private address, or no entry
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: is skipped without WebTransport in the browser
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: is the printer\'s private addresses and its wt
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: keeps a valid wt and drops an invalid one
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: one predicate says there is no address here (either placeholder), and only the relay is the account
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: opens it as a local printer, dialling the pinned address, and clears the by-address mark
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: reads a valid value
+src/services/muon-cloud/__tests__/wt-route.spec.ts :: reads the nearby list again, and dials its current addresses and hashes, not the first ones
+src/services/muon-cloud/__tests__/wt-wasm.spec.ts :: is false with the vendored build that has no connectWebTransport
+src/services/muon-cloud/__tests__/wt-wasm.spec.ts :: is false without WebTransport in the browser
+src/services/muon-cloud/__tests__/wt-wasm.spec.ts :: is not refused for an old Bluetooth drop recorded for that printer
+src/services/muon-cloud/__tests__/wt-wasm.spec.ts :: is true with both
+src/services/muon-cloud/__tests__/wt-wasm.spec.ts :: passes the url, hashes and printer id, and wraps the session as the relay adapter
+src/services/muon-cloud/__tests__/wt-wasm.spec.ts :: rejects "wt: unsupported" without the build
+src/services/printer-pages/__tests__/cloud-slug.spec.ts :: a name with no 4-character tail still gets a slug the router accepts
+src/services/printer-pages/__tests__/cloud-slug.spec.ts :: differs for two printers with the same name
+src/services/printer-pages/__tests__/cloud-slug.spec.ts :: is the printer name: "Boxwood · 367A" is boxwood-367a
+src/services/printer-pages/__tests__/cloud-slug.spec.ts :: resolves to a printer page, not the not-found page
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: a browser with no way to do it opens as before, and says so itself
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: a record saved with no .local name is still found at the address its name implies
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: a refusal at the plain address says where it stayed; it is not "no access", and it does not move to Muon3D
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: a refusal at the secure name stops there: no plain http after it, no Muon3D
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: a reload of a printer that only ever used its secure name never falls to plain http by itself, and never moves to Muon3D
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: a reload whose secure name fails, of a printer opened here by its plain address before, stays on this network, never Muon3D
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: a secure name that lands late and refuses never moves the held choice to Muon3D
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: and says why when it is not here, instead of moving
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: as the saved record (the account not read yet), a refusal at its secure name says where it stayed, not "Opening" for ever
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: found nowhere: says where it looked, with its own page
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: looks for it at every way in, not at the stale address again
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: neither works: the plain address, last
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: never opened from here before: no socket by itself (I-133), and the page asks for the click instead of saying "Opening" for ever
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: opened by its address before: opens by itself, wherever it is now, not only at the address it had
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: refused with the person\'s own session: that is the answer, and no plain address after it
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: says why it was not found, on that screen
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: signed out, with a service that never answers: after a moment, not ten seconds
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: signed out, with the list read: at once
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: the click opens it at its plain address when the secure name fails (the person chose the unencrypted way)
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: the click opens it, wherever it is now
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: the name blocked and the account loading late: waits for it, and Muon3D carries it
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: the secure name is tried again, though the plain address was used last
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 10: a failed switch goes back to the plain address only for the same printer
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 1: a switch that fails does not reopen this printer over the one opened since
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 1: an open begun meanwhile is not cancelled by the name answering
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 2: a name too slow to load on never takes a working route down
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 2: the banner’s own move, over an open session, with a name answering in %d ms: moves %d times
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 2: two quick answers in a row are needed to leave it
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 3: a first try that fails at once and a second that hangs hold the next route a second, not ten
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 3: a name answering at %d ms while the relay is still opening waits for it, and loads once
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 5: any HTTP answer means the name resolves, so the router is not blamed
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 5: with the device offline nothing is blamed; and the second try waits a second
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 6: the Secure DNS sentence is for Chrome and Edge on a computer only
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 7: says it is still trying from the end of the head start, with a way to link
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 8: no switch under %s
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 9: the asking ends when the printer is %s
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a click on a scan result: the slow line and Try again, or the router line
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a failure while the tab was out of sight is never the router
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a name slower than its head start still opens the printer when nothing else does
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a name that answers within its head start is taken, and the address is never asked
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a name that fails at once: the address is opened at once
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a name that fails at once: the same line at once, also after a click
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a name that hangs: the address is opened after the head start, not after the 8 s probe
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a name that never answers is a slow printer, not the router: asked twice, then the line
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a name that works again is used again, and is forgotten as a slow one
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a printer never opened by its address, not clicked: no plain request at all (unchanged)
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a route the person chose is not moved off
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a slow answer on the second try opens it, and nothing is said
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: answers after %d ms and then quickly: the plain address opens first, then Control moves over
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: fails at once, twice: the router may be named, and nothing is asked in the background
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: fails at once: the router line
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: goes out in the same tick on %s, while the secure name is still being asked
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: in Safari too, in both shapes
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: never answers and nothing else opens: the slow line
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: never answers: the fallback stays, and the router is never blamed
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: the next load does not pay the head start again
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: the relay starts after the head start, and no plain request is made
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: the same from the relay
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: times out twice: the slow line, never the router
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: while the browser asks about the local network, nothing else starts before the person answers
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: with the device offline, a scan click still tries the address
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: "Try again", pressed with no offer on the screen, opens nothing plain
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: a name already known is asked at once, not after the service’s list
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: a name that hangs: nothing plain until the button, then the address
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: a person who chose "Connect locally" is not moved onto Muon3D
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: a person who chose Muon3D is not moved by the failure
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: a press on anything without the offer’s own action is no consent
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: a refusal (%d) stays a refusal
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: an entry saved at http that also has a secure name, never used plain here: the offer, and the button opens it
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: an offer left on the screen for another printer is no consent for this one
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: does when the name answers, and not when it does not
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: going to the same printer’s page while it is opening from "/" changes nothing
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: leaves %s as it was
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: never before: the offer and nothing plain; the button then opens the address
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: never on a printer’s own page
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: never opened without encryption: one line and the person’s choice, and nothing plain
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: opened by its address before: it falls through to it
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: opened that way before: the address, with no click
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: opens over the name when it answers, and asks no address
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: signed out, the same offer, with linking
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: the browser keeping the page off the network: its own reason, and no button
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: the button opens it at its address
+src/services/printer-pages/__tests__/open-saved-name.spec.ts :: the older offer carries the same action
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: a %s answer from Muon3D is never "no access"
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: a %s answer from the local route falls through to Muon3D and is not "no access"
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: a 403 of the request that carried the session (Muon3D) does show "no access"
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: a 403 of the saved printer\'s own address tries the account route too
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: a Remove during the nearby wait wins: nothing connects
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: a Remove during the probe wins: the removed printer is never activated
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: a list open during the nearby wait wins: nothing connects
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: a list open during the probe wins: the stale printer is never activated
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: a list that lands after the wait, with a secure name, retries once over it
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: a saved printer: the local 403 is passed over and the Muon3D 403 (it carried the session) shows "no access"
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: an account printer whose secure name refuses is opened over the cloud, with no refusal
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: an account printer: a list open before the relay fallback means the relay is not opened
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: an anonymous 403 on a saved printer the account does not hold says nothing about access
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: an anonymous 403 on a saved printer tries the account route and opens it, with no refusal
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: does nothing after the printer was removed through the real remove()
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: does nothing when another open started since, even if the page is still on the slug
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: does nothing when the person opened another printer since (the page moved)
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: opens a saved printer with a stale http address in place over the nearby secure name
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: opens an account printer over its secure name first, and over the cloud only when that fails
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: opens once when the page is still on the printer
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: retryOverSecureName reports stale when a list open came during its wait
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: says why when the name did not answer although the service puts the printer beside this browser
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: shows a refusal from a secure name discovered after the page opened
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: shows a refusal of the Muon3D route on an account printer link and clears it on retry
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: still refuses the stale http address when the service has no secure name for it
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: the connecting-screen retry tries the account route after an anonymous 403, and only a Muon3D 403 is a refusal
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: the connecting-screen retry with no account route and an anonymous 403 is no refusal
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: the late-list watcher going stale after the probe never activates the printer
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: the old open does not wipe the line a newer open set
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: two opens of the same printer leave one watcher and at most one open
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: waits for the nearby list of the service before it decides (a slow service)
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: with nothing in between, the probe goes on to activate once
+src/services/printer-pages/__tests__/open-unsaved.spec.ts :: %s: it says it did not open
+src/services/printer-pages/__tests__/open-unsaved.spec.ts :: is an unknown account: a choice, not a namesake opened
+src/services/printer-pages/__tests__/open-unsaved.spec.ts :: is found by its address
+src/services/printer-pages/__tests__/open-unsaved.spec.ts :: is the only one opened under that address, and the stop’s, also once it has left the list
+src/services/printer-pages/__tests__/open-unsaved.spec.ts :: the account answering first opens it while the list is still being waited for
+src/services/printer-pages/__tests__/open-unsaved.spec.ts :: the account staying unknown: a choice, nothing opened, and the stop has no target
+src/services/printer-pages/__tests__/open-unsaved.spec.ts :: waits for the account: my own printer is opened, not a namesake the list brought first
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: asks for its own login once it is on and wants one
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: asks nothing before it is on, while unreachable, or once signed in
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: comes from its .local name, once Fluidd has seen it
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: comes from what the printer said about itself, before anything else
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: do nothing with one printer
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: does not activate local or cloud printers or change the store
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: does not take the address of a printer saved here
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: follow the switcher's order: the account's printers, a linked one among them, then this browser's
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: go round from the last to the first
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: goes onto the saved entry that is that printer, never over another printer\'s id
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: is corrected to the real slug as it lands, even after the identity has already come
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: is dropped, so neither printer's address becomes the other's
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: is its name and a hash of its address otherwise
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: is kept when Fluidd is still on that printer
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: is kept with a session opened by its address alone, first answer only, whatever is saved there (KAN-12607)
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: is never kept as another name for the printer Fluidd is on
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: is none when two different printers share the suffix, or nothing matches
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: is not the shared name, the console, or a page with no printer
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: is not written onto a saved entry that already names another printer
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: is the exact one, and the saved one when this page may reach it
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: is the one with the same suffix after a rename
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: is the open printer under its own address once it has said who it is over the cloud
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: is the page the printer Fluidd is on serves
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: keeps Bluetooth for a held printer whose saved address is plain http, which an https page cannot reach
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: keeps a temporary printer’s slug separate from a saved printer at the same address
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: keeps the list for the shared name, the console and a printer that is not this page
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: keeps the page, its query and its fragment
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: leaves every other address alone
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: leaves the login page and the pages that belong to no printer alone
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: leaves the saved printers alone when it names none of them
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: marks only the printer it names when two are saved at one address (KAN-9809)
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: names a printer by its first part
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: names the open printer by the active entry, and keeps a learned slug off the other printer saved there
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: never asks for Moonraker's login over the cloud
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: opens an Open printer held here by its secure local address, not through an account that lacks it
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: opens at its own address on this network when it is in no account
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: opens at its own address, through the account when it is in it
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: prefers the saved printer on a plain http page
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: sends the root of a printer own page straight to that printer, before any list can draw
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: starts Fluidd on the saved printer it names
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: stays the printer's page once it has, so the address is corrected rather than opened as another printer
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: step to the next printer and the one before, each printer once
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: still identifies the clicked printer after the account list is renamed and reordered
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: still opens an account printer over the cloud
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: waits for the old behaviour when no printer slug is known
+src/services/printer-pages/__tests__/slug.spec.ts :: always has the shape the router accepts, and Fluidd routes never do
+src/services/printer-pages/__tests__/slug.spec.ts :: keeps the suffix, which a rename never changes
+src/services/printer-pages/__tests__/slug.spec.ts :: makes words from a display name
+src/services/printer-pages/__tests__/slug.spec.ts :: names a Muon3D printer by its name and serial suffix
+src/services/printer-pages/__tests__/slug.spec.ts :: names an account printer by its name, never by its complete ID (KAN-1279)
+src/services/printer-pages/__tests__/slug.spec.ts :: names any other printer by its name and a hash of its address
+src/services/printer-pages/__tests__/slug.spec.ts :: never starts with a path the printer's nginx sends to Moonraker
+src/services/printer-pages/__tests__/slug.spec.ts :: reads the same slug from the .local name
+src/services/secure-origin/__tests__/hosted.spec.ts :: a failure (%s) is false and retried only after 60 seconds
+src/services/secure-origin/__tests__/hosted.spec.ts :: accepts a name under our zone
+src/services/secure-origin/__tests__/hosted.spec.ts :: ignores %s
+src/services/secure-origin/__tests__/hosted.spec.ts :: ignores a missing printer
+src/services/secure-origin/__tests__/hosted.spec.ts :: is set, read and cleared
+src/services/secure-origin/__tests__/hosted.spec.ts :: is true on https and false on http
+src/services/secure-origin/__tests__/hosted.spec.ts :: remembers a success for five minutes
+src/services/secure-origin/__tests__/hosted.spec.ts :: survives a module reload through sessionStorage
+src/services/secure-origin/__tests__/hosted.spec.ts :: two concurrent calls make one fetch
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: a 20-character label directly under a known zone, and nothing else
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: accepts only the fixed marker from the probe location
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: an address with secure=off asks to stay, in the query or in the hash route
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: asks nothing at all on a page that could not have one
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: falls back to the address-in-name form when the stable name does not resolve here
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: finds the stable name when it answers
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: gives up on a probe whose body stalls, and tries the next address
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: ignores the description\'s own `origin` and builds the address from the checked name
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: is false on plain HTTP, another zone, the console, a short label or extra labels
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: is true for the stable name and for the address written into it
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: keeps the route, the query and the hash
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: never follows a description that names anything but a printer name
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: only a plain-HTTP page that is not loopback and not the hotspot
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: remembers a yes, and a no sticks: Stay here and the toggle off both end automatic switching
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: sends no credentials and follows no redirect
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: stays put on a description it cannot read
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: stays put when the certificate in the description has already lapsed
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: stays put when the printer has no secure address
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: stays put when the router refuses the name: no probe answers
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: switches automatically for anyone who has never chosen (KAN-5110)
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: switches only on time, with auto on and nothing in flight; otherwise offers
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: takes a DNS zone and falls back to the default for anything else
+src/services/secure-origin/__tests__/secure-origin.spec.ts :: tries the stable name first, then this page\'s own address written into the name

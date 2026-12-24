@@ -1,0 +1,115 @@
+# The connections suite (CONNECTIONS.md). BUILD calls this on every pull request and every push, and its summary job
+# requires it. GitHub's own machines only: they are free for this repository, so never PR_TESTS_RUNS_ON here.
+name: Connections
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Connections guard and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NODE_OPTIONS: --experimental-websocket
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: The suite is whole, and no weaker than the base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          base="${BASE_SHA:-$BEFORE_SHA}"
+          if [ -n "$base" ] && [ "${base#0000000}" = "$base" ] && git cat-file -e "$base^{commit}"; then
+            node tools/connections-guard.mjs --base "$base"
+          else
+            node tools/connections-guard.mjs
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests of connecting
+        run: npm run test:connections -- --unit
+
+  browsers:
+    name: Connections (${{ matrix.browser }} ${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit, firefox]
+        shard: [1, 2, 3]
+    env:
+      NODE_OPTIONS: --experimental-websocket
+      PYTHON: python3
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          python3 -m pip install -r e2e/mock/requirements.txt
+
+      - name: Read Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ matrix.browser }}-${{ runner.os }}-${{ steps.pw.outputs.version }}
+
+      # Chromium too: the warm-up before the tests (e2e/global-setup.ts) uses it.
+      - name: Install browsers
+        run: |
+          npx playwright install chromium
+          if [ "${{ matrix.browser }}" != chromium ]; then
+            timeout 300 npx playwright install --with-deps ${{ matrix.browser }}
+          fi
+
+      - name: Run
+        run: npx playwright test -c e2e/playwright.connections.config.ts --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/3
+
+      - name: Upload traces
+        if: ${{ !cancelled() && failure() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: connections-traces-${{ matrix.browser }}-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 1
+          if-no-files-found: ignore
+
+  result:
+    name: Connections
+    needs: [guard, browsers]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the guard and every browser
+        run: |
+          echo "guard: ${{ needs.guard.result }}, browsers: ${{ needs.browsers.result }}"
+          [ "${{ needs.guard.result }}" = success ] && [ "${{ needs.browsers.result }}" = success ]

@@ -148,15 +148,20 @@ jobs:
         run: |
           npm run check:setup-budget
 
+  # Every pull request, with no label (CONNECTIONS.md).
+  connections:
+    name: Connections
+    uses: ./.github/workflows/connections.yml
+
   # Keeps the original check name "Build" (people and tooling look at it). Fails if any unit
   # shard or the build job failed, was cancelled or was skipped.
   build-result:
     name: Build
-    needs: [unit, build]
+    needs: [unit, build, connections]
     if: ${{ always() }}
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || 'ubuntu-latest' }}
     steps:
       - name: Require every unit shard and the build job to pass
         run: |
-          echo "unit: ${{ needs.unit.result }}, build: ${{ needs.build.result }}"
-          [ "${{ needs.unit.result }}" = success ] && [ "${{ needs.build.result }}" = success ]
+          echo "unit: ${{ needs.unit.result }}, build: ${{ needs.build.result }}, connections: ${{ needs.connections.result }}"
+          [ "${{ needs.unit.result }}" = success ] && [ "${{ needs.build.result }}" = success ] && [ "${{ needs.connections.result }}" = success ]

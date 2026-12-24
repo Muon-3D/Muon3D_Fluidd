@@ -34,6 +34,7 @@
     "test:e2e:accounts": "playwright test -c e2e/playwright.accounts.config.ts",
     "test:e2e:year": "playwright test -c e2e/playwright.year.config.ts",
     "test:e2e:first-paint": "playwright test -c e2e/playwright.first-paint.config.ts",
+    "test:connections": "node tools/connections.mjs",
     "type-check": "node --max-old-space-size=6144 ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.vitest.json --composite false",
     "vendor:check": "node tools/vendor.mjs check",
     "vendor:scenes": "node tools/vendor.mjs fetch --repo Muon-3D/muon3d-design-system --tag v0.7.1-rc.1 --src web/scenes --dest vendor/muon3d-scenes",
