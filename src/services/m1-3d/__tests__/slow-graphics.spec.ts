@@ -36,9 +36,14 @@ describe('software renderers', () => {
   })
 
   it('asks for a context without a major performance caveat', () => {
-    const get = vi.fn(() => null)
+    const get = vi.fn((_type: string, attributes?: { failIfMajorPerformanceCaveat?: boolean }) =>
+      attributes?.failIfMajorPerformanceCaveat ? null : context('Apple M2'))
     expect(probeSoftware(canvas(get))).toBe(true)
     expect(get).toHaveBeenCalledWith('webgl2', { failIfMajorPerformanceCaveat: true })
+  })
+
+  it('does not call a browser with no WebGL at all software', () => {
+    expect(probeSoftware(canvas(() => null))).toBe(false)
   })
 
   it('goes by the unmasked renderer name when the context is given', () => {

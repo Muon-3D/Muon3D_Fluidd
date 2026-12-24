@@ -1,6 +1,7 @@
 import type { M1Viewer } from './viewer'
 import { modelSettings } from './device-settings'
 import { modelDetail, modelGlass } from './render-options'
+import { slowClears } from './slow-graphics'
 
 /**
  * The live M1 between views. Building the model and its shaders takes a
@@ -18,9 +19,9 @@ export interface Held {
   key: string;
 }
 
-/** What a viewer is built with: the detail (the model, the pixels, the shadow) and the glass. */
+/** What a viewer is built with: the detail (the model, the pixels, the shadow), the glass, and whether High was asked for again. */
 export function viewerKey (): string {
-  return `${modelDetail(modelSettings.detail)}/${modelGlass(modelSettings.glass)}`
+  return `${modelDetail(modelSettings.detail)}/${modelGlass(modelSettings.glass)}/${slowClears()}`
 }
 
 /** Whether this browser can draw WebGL at all, asked once. */

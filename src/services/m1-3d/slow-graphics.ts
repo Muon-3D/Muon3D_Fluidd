@@ -1,8 +1,10 @@
+import Vue from 'vue'
+
 /**
  * Keeping the page answering while the 3D printer is drawn on slow graphics
  * (KAN-13573): which computers get the simple model from the start, when a
  * slow frame sends the rest of the session there, and the pauses that loading
- * takes. Pure of three.js so it is testable.
+ * takes, and what Settings says about it. Pure of three.js so it is testable.
  */
 
 /** Renderer names that mean the processor draws the picture, not a graphics chip. */
@@ -20,7 +22,8 @@ export function isSoftwareRenderer (name: string): boolean {
 export function probeSoftware (create: () => HTMLCanvasElement = () => document.createElement('canvas')): boolean {
   try {
     const gl = create().getContext('webgl2', { failIfMajorPerformanceCaveat: true }) as WebGL2RenderingContext | null
-    if (!gl) return true
+    // Refused only as slow, or no WebGL at all (then there is no model to choose).
+    if (!gl) return !!create().getContext('webgl2')
     const info = gl.getExtension('WEBGL_debug_renderer_info')
     const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '')
     gl.getExtension('WEBGL_lose_context')?.loseContext()
@@ -59,23 +62,49 @@ export function overBudget (frames: readonly number[]): boolean {
 }
 
 const SLOW_KEY = 'muon3d.model3d.slow'
-let slow = false
-
-/** Whether a frame has gone over budget in this session. */
-export function isSlow (): boolean {
-  if (slow) return true
+function keptSlow (): boolean {
   try {
     return sessionStorage.getItem(SLOW_KEY) === '1'
   } catch {
     return false
   }
 }
+/** Observable, so Settings' line follows it. */
+const session = Vue.observable({ slow: keptSlow(), clears: 0 })
+
+/** Whether a frame has gone over budget in this session. */
+export function isSlow (): boolean {
+  return session.slow
+}
 
 export function markSlow () {
-  slow = true
+  session.slow = true
   try {
     sessionStorage.setItem(SLOW_KEY, '1')
   } catch {}
+}
+
+/** The person has asked for High again: the detailed model is tried until a frame next goes over budget. */
+export function clearSlow () {
+  if (!session.slow) return
+  session.slow = false
+  session.clears++
+  try {
+    sessionStorage.removeItem(SLOW_KEY)
+  } catch {}
+}
+
+/** How often the mark has been cleared: a model kept from before a clear is not the one to show (parked.ts). */
+export function slowClears (): number {
+  return session.clears
+}
+
+/** The line under the Detail setting when the simple model is used against it, else ''. */
+export function detailNote (detail: string, inSoftware: boolean, tooSlow: boolean): string {
+  if (detail === 'low') return ''
+  if (inSoftware) return 'This computer has no graphics support, so the simple model is used.'
+  if (!tooSlow) return ''
+  return `Switched to the simple model because the 3D view was slowing the page. Choose High${detail === 'high' ? ' again' : ''} to try the detailed model again.`
 }
 
 /** Whether the simple model is the one to build. */
