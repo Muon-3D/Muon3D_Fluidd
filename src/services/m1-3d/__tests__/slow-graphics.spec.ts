@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildShaders, FrameBudget, HOLD_MS, SETTLE_MS, SHADER_WAIT_MS, SKIP_FRAMES, VERY_SLOW_MS, isSoftwareRenderer, otherWork, overBudget, probeSoftware, stopUnderWay, untilClear, wantsSimple, type Frame } from '../slow-graphics'
+import { buildShaders, FrameBudget, HOLD_MS, SETTLE_MS, SHADER_GIVE_UP_MS, SHADER_POLL_MS, SKIP_FRAMES, VERY_SLOW_MS, isSoftwareRenderer, otherWork, overBudget, probeSoftware, stopUnderWay, untilClear, wantsSimple, type Frame } from '../slow-graphics'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -231,61 +231,93 @@ describe('building a model\'s shaders (KAN-13573)', () => {
     compile: vi.fn(),
     compileAsync: vi.fn(compileAsync)
   })
-  const go = async () => true
+  const watch = (more: Partial<Parameters<typeof buildShaders>[5]> = {}) => ({
+    pause: async () => true,
+    allReady: () => false,
+    lost: () => false,
+    ...more
+  })
+  const never = () => new Promise(() => {})
 
   it('on a graphics chip that links in the background: only that, no mesh is built in the page\'s turn', async () => {
     const r = builder(true)
-    await expect(buildShaders(r, ['a', 'b'], 'scene', 'camera', false, go)).resolves.toBe(true)
+    await expect(buildShaders(r, ['a', 'b'], 'scene', 'camera', false, watch())).resolves.toBe('ready')
     expect(r.compile).not.toHaveBeenCalled()
     expect(r.compileAsync).toHaveBeenCalledTimes(1)
   })
 
   it('without that extension: one mesh at a time, with a pause before each', async () => {
     const r = builder(false)
-    const pause = vi.fn(go)
-    await buildShaders(r, ['a', 'b'], 'scene', 'camera', false, pause)
+    const pause = vi.fn(async () => true)
+    await buildShaders(r, ['a', 'b'], 'scene', 'camera', false, watch({ pause }))
     expect(r.compile.mock.calls.map(call => call[0])).toEqual(['a', 'b'])
     expect(pause).toHaveBeenCalledTimes(3)
   })
 
   it('drawn in software, even where the extension says yes: one mesh at a time', async () => {
     const r = builder(true)
-    await buildShaders(r, ['a', 'b'], 'scene', 'camera', true, go)
+    await buildShaders(r, ['a', 'b'], 'scene', 'camera', true, watch())
     expect(r.compile).toHaveBeenCalledTimes(2)
   })
 
   it('a model given up on the way builds nothing more', async () => {
     const r = builder(false)
-    await expect(buildShaders(r, ['a', 'b'], 'scene', 'camera', false, async () => false)).resolves.toBe(false)
+    await expect(buildShaders(r, ['a', 'b'], 'scene', 'camera', false, watch({ pause: async () => false }))).resolves.toBe('gone')
     expect(r.compile).not.toHaveBeenCalled()
     expect(r.compileAsync).not.toHaveBeenCalled()
   })
 
-  it('never waits forever: a build that never ends is let go after SHADER_WAIT_MS', async () => {
+  it('a slow build is not drawn: it waits, looking now and then, and is ready once, when every program is', async () => {
     vi.useFakeTimers()
-    const r = builder(true, () => new Promise(() => {}))
-    let done = false
-    const built = buildShaders(r, ['a'], 'scene', 'camera', false, go).then(value => { done = true; return value })
-    await vi.advanceTimersByTimeAsync(SHADER_WAIT_MS - 1)
-    expect(done).toBe(false)
-    await vi.advanceTimersByTimeAsync(1)
-    await expect(built).resolves.toBe(true)
+    let ready = false
+    const allReady = vi.fn(() => ready)
+    const settled = vi.fn()
+    buildShaders(builder(true, never), ['a'], 'scene', 'camera', false, watch({ allReady })).then(settled)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(settled).not.toHaveBeenCalled()
+    expect(allReady.mock.calls.length).toBeGreaterThan(10)
+    ready = true
+    await vi.advanceTimersByTimeAsync(SHADER_POLL_MS)
+    expect(settled.mock.calls).toEqual([['ready']])
+    await vi.advanceTimersByTimeAsync(10 * SHADER_POLL_MS)
+    expect(settled).toHaveBeenCalledTimes(1)
+  })
+
+  it('never ready: after SHADER_GIVE_UP_MS the answer is slow (the simple model), not a draw', async () => {
+    vi.useFakeTimers()
+    const settled = vi.fn()
+    buildShaders(builder(true, never), ['a'], 'scene', 'camera', false, watch()).then(settled)
+    await vi.advanceTimersByTimeAsync(SHADER_GIVE_UP_MS - SHADER_POLL_MS)
+    expect(settled).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2 * SHADER_POLL_MS)
+    expect(settled.mock.calls).toEqual([['slow']])
+  })
+
+  it('the graphics context lost while waiting: it ends, given up', async () => {
+    vi.useFakeTimers()
+    let lost = false
+    const settled = vi.fn()
+    buildShaders(builder(true, never), ['a'], 'scene', 'camera', false, watch({ lost: () => lost })).then(settled)
+    await vi.advanceTimersByTimeAsync(1000)
+    lost = true
+    await vi.advanceTimersByTimeAsync(SHADER_POLL_MS)
+    expect(settled.mock.calls).toEqual([['gone']])
   })
 
   it.each([
-    ['rejects', () => Promise.reject(new Error('context lost'))],
-    ['throws', () => { throw new Error('context lost') }]
-  ])('a build that %s only ends the wait', async (_how, failing) => {
+    ['rejects', () => Promise.reject(new Error('refused'))],
+    ['throws', () => { throw new Error('refused') }]
+  ])('a build that %s ends the wait: the first frame builds the rest', async (_how, failing) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const r = builder(true, failing as () => Promise<unknown>)
-    await expect(buildShaders(r, ['a'], 'scene', 'camera', false, go)).resolves.toBe(true)
+    await expect(buildShaders(r, ['a'], 'scene', 'camera', false, watch())).resolves.toBe('ready')
   })
 
   it('a mesh whose build throws costs the others nothing', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const r = builder(false)
     r.compile.mockImplementationOnce(() => { throw new Error('bad shader') })
-    await expect(buildShaders(r, ['a', 'b'], 'scene', 'camera', false, go)).resolves.toBe(true)
+    await expect(buildShaders(r, ['a', 'b'], 'scene', 'camera', false, watch())).resolves.toBe('ready')
     expect(r.compile).toHaveBeenCalledTimes(2)
     expect(r.compileAsync).toHaveBeenCalledTimes(1)
   })

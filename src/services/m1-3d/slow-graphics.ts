@@ -215,8 +215,10 @@ export async function untilClear (busy: () => boolean): Promise<void> {
   while (busy()) await new Promise(resolve => setTimeout(resolve, HOLD_MS))
 }
 
-/** The longest a model's shaders are waited for (ms); after it the view shows itself, and its first frame builds the rest. */
-export const SHADER_WAIT_MS = 4000
+/** How often (ms) a background shader build is looked at. */
+export const SHADER_POLL_MS = 250
+/** After this long (ms) with the shaders still not ready, the simple model is taken instead of drawing this one. */
+export const SHADER_GIVE_UP_MS = 30_000
 
 /** What building shaders needs of three.js's renderer. */
 export interface ShaderBuilder<O, C, S> {
@@ -225,24 +227,40 @@ export interface ShaderBuilder<O, C, S> {
   compileAsync (scene: S, camera: C): Promise<unknown>;
 }
 
+export interface ShaderWatch {
+  /** The page's turn; false once the model is no longer wanted. */
+  pause: () => Promise<boolean>;
+  /** Every program built and linked, asked without waiting (three's WebGLProgram.isReady()). */
+  allReady: () => boolean;
+  /** The graphics context is gone. */
+  lost: () => boolean;
+  pollMs?: number;
+  giveUpMs?: number;
+}
+
 /**
  * Builds a model's shaders without holding the page. Where the browser links them in the background
  * (KHR_parallel_shader_compile, on a graphics chip) that is all that runs. Drawn in software, or without that
- * extension, every link stops the page until it is done: then one mesh at a time, with the page's turn between them
- * (`pause`; false once the model is no longer wanted). Never waits longer than `waitMs` for the whole, and a failure
- * only ends the wait: the first frame builds whatever is left. False when the model was given up on the way.
+ * extension, every link stops the page until it is done: then one mesh at a time, with the page's turn between them.
+ * Nothing is drawn before the build is done: a first frame would finish it in one piece and hold the page. So it is
+ * looked at now and then, never waited on:
+ * - 'ready': compileAsync ended, or every program is ready though its promise has not ended, or compileAsync failed
+ *   (then the first frame builds what is left);
+ * - 'gone': the model was given up, or the graphics context was lost;
+ * - 'slow': not ready after giveUpMs; the caller takes the simple model instead.
  */
 export async function buildShaders<O, C, S> (
-  renderer: ShaderBuilder<O, C, S>, meshes: Iterable<O>, scene: S, camera: C, inSoftware: boolean,
-  pause: () => Promise<boolean>, waitMs = SHADER_WAIT_MS
-): Promise<boolean> {
+  renderer: ShaderBuilder<O, C, S>, meshes: Iterable<O>, scene: S, camera: C, inSoftware: boolean, watch: ShaderWatch
+): Promise<'ready' | 'gone' | 'slow'> {
+  const { pause, allReady, lost, pollMs = SHADER_POLL_MS, giveUpMs = SHADER_GIVE_UP_MS } = watch
   let inBackground = false
   try {
     inBackground = !inSoftware && renderer.extensions.has('KHR_parallel_shader_compile')
   } catch {}
   if (!inBackground) {
     for (const mesh of meshes) {
-      if (!await pause()) return false
+      if (!await pause()) return 'gone'
+      if (lost()) return 'gone'
       try {
         renderer.compile(mesh, camera, scene)
       } catch (error) {
@@ -250,17 +268,26 @@ export async function buildShaders<O, C, S> (
       }
     }
   }
-  if (!await pause()) return false
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    await Promise.race([
-      Promise.resolve().then(() => renderer.compileAsync(scene, camera)),
-      new Promise(resolve => { timer = setTimeout(resolve, waitMs) })
-    ])
-  } catch (error) {
-    console.warn('[m1] the shaders could not be built ahead; the first frame builds them', error)
-  } finally {
+  if (!await pause()) return 'gone'
+  const began = Date.now()
+  let state: 'building' | 'ended' | 'failed' = 'building'
+  const building = Promise.resolve()
+    .then(() => renderer.compileAsync(scene, camera))
+    .then(() => { state = 'ended' }, error => {
+      console.warn('[m1] the shaders could not be built ahead; the first frame builds them', error)
+      state = 'failed'
+    })
+  for (;;) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([building, new Promise(resolve => { timer = setTimeout(resolve, pollMs) })])
     clearTimeout(timer)
+    if (state !== 'building') return 'ready'
+    if (lost() || !await pause()) return 'gone'
+    let ready = false
+    try {
+      ready = allReady()
+    } catch {}
+    if (ready) return 'ready'
+    if (Date.now() - began >= giveUpMs) return 'slow'
   }
-  return true
 }

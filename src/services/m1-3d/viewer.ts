@@ -1572,9 +1572,25 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
         if (!await pause()) return
         renderer.initTexture(texture)
       }
-      // In the background where the browser can; one mesh at a time where every link holds the page. Never waited for
-      // forever: lost, refused or slow, the view shows itself and the first frame builds the rest.
-      if (!await buildShaders(renderer, new Set(meshes.values()), scene, camera, software, pause)) return
+      // In the background where the browser can; one mesh at a time where every link holds the page. Not drawn before
+      // the programs are ready (a first frame would finish the build in one piece); far too slow, the simple model.
+      const built = await buildShaders(renderer, new Set(meshes.values()), scene, camera, software, {
+        pause,
+        allReady: () => {
+          const programs = (renderer.info.programs ?? []) as Array<{ isReady?: () => boolean }>
+          return programs.length > 0 && programs.every(program => program.isReady?.() !== false)
+        },
+        lost: () => renderer.getContext().isContextLost()
+      })
+      if (built === 'gone') return
+      if (built === 'slow' && next.kind === 'accurate') {
+        if (!current()) return
+        console.warn('[m1] the accurate model\'s shaders were not ready in time; using the simple one')
+        markSlow()
+        performance.mark('m1:slow-shaders')
+        adopt(buildSimpleRig())
+        return
+      }
     } catch {
       // The first frame builds whatever is left.
     }
