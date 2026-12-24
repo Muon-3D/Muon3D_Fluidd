@@ -5,7 +5,7 @@
  */
 import type { Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, PRINTER, ready } from '../fixtures'
 import { serveConsoleHere } from '../fakes/console'
 import { ACCOUNTS_HEADERS } from '../fakes/accounts'
 import { expectNoA11yViolations } from '../a11y'
@@ -70,7 +70,7 @@ test('with no session, Control asks accounts beside the page (prompt=none) and i
   const stored = await page.evaluate(() => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }))
   expect(stored).not.toContain(verifier)
   // KAN-13770: one load, and code, state and iss were never in this page's address.
-  expect(navs).toEqual(['/'])
+  expect(navs).toEqual([`${PRINTER}/`])
   expect(page.url()).not.toMatch(/[?&](code|state|iss)=/)
   await expect.poll(() => page.frames().length).toBe(1)
 })
