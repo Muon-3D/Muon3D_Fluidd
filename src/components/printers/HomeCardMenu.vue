@@ -114,7 +114,7 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { changedRow, holdPointer, openingPress, rowMeaning, secondClick, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
-import { pinMenu } from '@/services/control/pin-menu'
+import { holdPage, pinMenu } from '@/services/control/pin-menu'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import ConnectionSubmenu from '@/components/connection/ConnectionSubmenu.vue'
 import type { ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
@@ -186,7 +186,16 @@ export default class HomeCardMenu extends Vue {
     this.onValue(this.value)
   }
 
+  /** Lets the page be as long as its content again. */
+  release: (() => void) | null = null
+
+  releasePage () {
+    this.release?.()
+    this.release = null
+  }
+
   beforeDestroy () {
+    this.releasePage()
     this.cancelHoverClose()
     window.removeEventListener('resize', this.onResize)
     this.bindOpener(undefined, this.opener)
@@ -269,11 +278,15 @@ export default class HomeCardMenu extends Vue {
         this.focusLast = false
         if (!this.value) return
         this.showLast()
-        // Then held there, before it is drawn. Under 600px the tabs lie over the bottom of the screen.
+        // The page first, as long as it is now; then the menu, before it is drawn. Under 600px the tabs lie over the
+        // bottom of the screen.
+        this.releasePage()
+        this.release = holdPage()
         if (pinMenu(this.$el as HTMLElement, window.innerWidth < 600 ? 104 : 12)) this.pinnedAt = window.innerWidth
       })
     } else {
       this.cancelHoverClose()
+      this.releasePage()
       this.connectionPinned = this.connectionOpen = false
       window.removeEventListener('resize', this.onResize)
       document.removeEventListener('click', this.onOutsideClick)

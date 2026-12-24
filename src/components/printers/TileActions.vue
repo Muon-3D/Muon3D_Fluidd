@@ -93,7 +93,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { changedRow, holdPointer, openingPress, pressCardStop, rowMeaning, secondClick, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
-import { pinMenu, unpinMenu } from '@/services/control/pin-menu'
+import { holdPage, pinMenu, unpinMenu } from '@/services/control/pin-menu'
 
 const MENU_PX = 260
 
@@ -154,12 +154,15 @@ export default class TileActions extends Vue {
   onOpen (open: boolean) {
     window.removeEventListener('resize', this.onResize)
     this.pinnedAt = 0
+    this.releasePage()
     if (!open || !this.entry) return
     if (this.content) unpinMenu(this.content)
     window.addEventListener('resize', this.onResize)
     // Vuetify places it over a few frames: held in the first one in which it is laid out.
     const hold = (frames: number) => requestAnimationFrame(() => {
       if (!this.open || !this.content) return
+      this.releasePage()
+      this.release = holdPage()
       if (pinMenu(this.content)) this.pinnedAt = window.innerWidth
       else if (frames) hold(frames - 1)
     })
@@ -170,7 +173,16 @@ export default class TileActions extends Vue {
     if (this.pinnedAt && window.innerWidth !== this.pinnedAt) this.open = false
   }
 
+  /** Lets the page be as long as its content again. */
+  release: (() => void) | null = null
+
+  releasePage () {
+    this.release?.()
+    this.release = null
+  }
+
   beforeDestroy () {
+    this.releasePage()
     window.removeEventListener('resize', this.onResize)
   }
 
