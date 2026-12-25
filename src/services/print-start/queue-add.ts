@@ -131,7 +131,7 @@ export async function reorderSelectedQueue (current: Queued[], wanted: Queued[],
 
 /** The question, in Control's own dialog: the answer that adds nothing comes first. */
 export const queueConfirm = (vm: any) => (question: string): Promise<unknown> =>
-  vm.$confirm(question, { title: 'Add to the queue?', buttonTrueText: 'Add', buttonFalseText: 'Not now' })
+  vm.$confirm(question, { title: 'Add to the queue?', buttonTrueText: 'Add', buttonFalseText: 'Not now', safeFirst: true })
 
 /** The options for a component of the selected printer's pages. */
 export function queueOptions (vm: any, still?: () => boolean): QueueAddOptions {

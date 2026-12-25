@@ -7,7 +7,7 @@
     :max-width="dialogWidth"
     :persistent="persistent"
     :close-label="cancelText"
-    :content-class="preprint ? 'm3-confirm-preprint-frame' : ''"
+    :content-class="preprint ? 'm3-confirm-preprint-frame' : (safeFirst ? 'm3-confirm-safe-first' : '')"
     data-tid="confirm"
     @close="choose(false)"
   >
@@ -132,6 +132,10 @@ export default class M3Confirm extends Vue {
 
   @Prop({ type: Boolean })
   readonly persistent!: boolean
+
+  /** A phone stacks the button that does it on top; here the one that does nothing stays first. */
+  @Prop({ type: Boolean })
+  readonly safeFirst!: boolean
 
   @Prop({ type: Number, default: undefined })
   readonly width?: number
@@ -271,6 +275,12 @@ export default class M3Confirm extends Vue {
       > * {
         flex-shrink: 0;
       }
+    }
+  }
+
+  @media (max-width: 480px) {
+    .v-dialog.m3-confirm-safe-first .m3-dlg__actions {
+      flex-direction: column;
     }
   }
 
