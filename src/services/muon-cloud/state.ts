@@ -95,6 +95,8 @@ interface CloudState {
   layout: FleetLayout;
   error: string | null;
   endpointId: string | null;
+  /** The printer whose open page a session held when it ended. Until that page is let go of, only a stop goes to it. */
+  endedPage?: string | null;
 }
 
 export const cloudState = Vue.observable<CloudState>({
@@ -107,7 +109,8 @@ export const cloudState = Vue.observable<CloudState>({
   activePrinterId: readActive(),
   layout: { ...DEFAULT_FLEET_LAYOUT },
   error: null,
-  endpointId: null
+  endpointId: null,
+  endedPage: null
 })
 
 function readActive (): string | null {
@@ -120,6 +123,7 @@ function readActive (): string | null {
 
 export function setActiveCloudPrinter (id: string | null) {
   cloudState.activePrinterId = id
+  cloudState.endedPage = null
   try {
     if (id) localStorage.setItem(ACTIVE_KEY, id)
     else localStorage.removeItem(ACTIVE_KEY)
@@ -493,9 +497,12 @@ export async function borrowCloudPrinter (printerId: string): Promise<PrinterTra
   const shared = await statusConnection(printerId)
   const sockets = new Set<PrinterSocket>()
   let closed = false
+  // Whose page this is. Once that session is gone, nothing but a stop goes over it.
+  const owner = cloudState.account?.id
   return {
     async fetch (path, init, progress) {
       if (closed) throw new Error('Printer page closed')
+      if (owner !== undefined && cloudState.account?.id !== owner && !path.startsWith('/printer/emergency_stop')) throw new Error("You're signed out.")
       const response = await shared.fetch(path, init, progress)
       if (closed) throw new Error('Printer page closed')
       return response
@@ -828,6 +835,7 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   // The cookie session has no token to clear: this tab just stops being signed in (a new generation).
   if (cookieMode()) endCookieSession()
   closeConnectionsAfterStops()
+  if (cloudState.account) cloudState.endedPage = cloudState.activePrinterId
   cloudState.account = null
   cloudState.printers = []
   cloudState.printersAsOf = 0

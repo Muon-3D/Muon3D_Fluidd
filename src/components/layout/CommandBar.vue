@@ -251,7 +251,9 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   get inPrinter (): boolean {
-    return !this.waitingFor && !this.sectionContext.foreign && !!activeSlug() && this.socketConnected && this.authenticated
+    // A printer whose session has ended is not one to command; its stop is still offered.
+    const ended = !cloudState.account && !!cloudState.endedPage && cloudState.endedPage === cloudState.activePrinterId
+    return !this.waitingFor && !this.sectionContext.foreign && !ended && !!activeSlug() && this.socketConnected && this.authenticated
   }
 
   /** Commands belong to the selected printer and to the account that selected it. */

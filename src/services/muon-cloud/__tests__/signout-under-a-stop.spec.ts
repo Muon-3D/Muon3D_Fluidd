@@ -44,7 +44,8 @@ describe('signing out while an emergency stop is running', () => {
     api.storeToken('a-token')
     state.cloudState.account = { id: 'a1', email: 'a@example.test', name: 'A' } as never
     state.setActiveCloudPrinter('p1')
-    await state.cloudPrinterConnection('p1')
+    const shared = await state.cloudPrinterConnection('p1')
+    const page = await state.borrowCloudPrinter('p1')
     const held = state.heldConnection('p1')
     expect(held).not.toBeNull()
 
@@ -53,6 +54,10 @@ describe('signing out while an emergency stop is running', () => {
     expect(localStorage.getItem(api.TOKEN_KEY)).toBeNull()
     expect(state.cloudState.account).toBeNull()
     expect(state.cloudState.printers).toEqual([])
+    // Only a stop goes over the page's connection from here on.
+    await expect(page.fetch('/server/files/list')).rejects.toThrow("You're signed out.")
+    await page.fetch('/printer/emergency_stop', { method: 'POST' })
+    expect(shared.fetch).toHaveBeenCalledOnce()
     // What the stop holds is still there for its next try.
     expect(state.heldConnection('p1')).toBe(held)
     await vi.advanceTimersByTimeAsync(90_000)

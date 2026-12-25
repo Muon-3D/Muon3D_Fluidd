@@ -561,6 +561,12 @@ export class WebSocketClient {
       return
     }
 
+    // A session that ended while a stop holds its connection has no other say over the printer (KAN-13825).
+    if (method !== 'printer.emergency_stop' && cloudState.endedPage && cloudState.endedPage === cloudState.activePrinterId && !cloudState.account) {
+      if (ACTS.test(method)) EventBus.$emit("You're signed out.", { type: 'warning', timeout: 5000 })
+      return Promise.resolve(undefined)
+    }
+
     // Every such command of the page, the header, a key or a dialog leaves here, for the open printer only.
     const waiting = ACTS.test(method) ? pageWaitsFor() : null
     if (waiting) {
