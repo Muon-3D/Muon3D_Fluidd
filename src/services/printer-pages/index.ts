@@ -1506,9 +1506,18 @@ export function installPrinterPages (router: VueRouter, how: PrinterOpeners): vo
   setForeignSlugSource(isForeignSlug)
   setPageWaitsSource(pageWaits)
 
+  // KAN-13834: `reason` is one line for the whole app. What was said on the page of a printer that is not open is not said
+  // over the open one on the way back to it, where it stood under "Connecting to" that one.
+  let askedOther: string | null = null
+
   router.afterEach((to, from) => {
     const slug = to.params.printer
     landedOn(slug, from?.params?.printer)
+    if (slug && !isActiveSlug(slug)) askedOther = slug
+    else if (slug && askedOther && askedOther !== slug) {
+      askedOther = null
+      printerPagesState.reason = null
+    }
     if (slug && slug !== from?.params?.printer && isActiveSlug(slug)) backToOpen(slug)
     if (slug && !isActiveSlug(slug)) openPrinterAt(slug).catch(() => {})
     // A page that landed on the address made before the printer said who it

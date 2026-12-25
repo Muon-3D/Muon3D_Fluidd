@@ -543,6 +543,20 @@ describe('one reason per case, and none guessed', () => {
         expect(printerPagesState.notOpened).toBeNull()
       })
 
+      it('what was said of the other one is not said on the way back to the open one (KAN-13834)', async () => {
+        const muon3d = hang()
+        const slug = slugForInstance(walnut)
+        const go = (to: string, from: string) => { page(to); afterEachRoute.mock.calls[0][0]({ params: { printer: to } }, { params: { printer: from } }) }
+        go(SLUG, slug)
+        await vi.advanceTimersByTimeAsync(18_000)
+        expect(printerPagesState.reason).toContain('Maple')
+        go(slug, SLUG)
+        expect(printerPagesState.reason).toBeNull()
+        muon3d.fail()
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(printerPagesState.reason).toBeNull()
+      })
+
       it('another page of the open printer ends nothing', async () => {
         const slug = slugForInstance(walnut)
         page(slug)

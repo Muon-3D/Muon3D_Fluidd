@@ -659,6 +659,15 @@ const saidGoodbye = new Set<string>()
 /** Whether the printer itself hung up: it is not called back at once, as that place may be somebody else's by now. */
 export const printerHungUp = (printerId: string): boolean => saidGoodbye.has(printerId.toLowerCase())
 
+/** The printers whose link ended under this page, until there is one again. */
+const lostLinks = new Set<string>()
+
+/**
+ * Whether the link to `printerId` was lost, which is what may be made again with no press (KAN-13413). One that stayed up and
+ * carried nothing is not: this page hung it up, and that is said with the choices, with nothing dialled until the person asks.
+ */
+export const bluetoothLinkLost = (printerId: string): boolean => lostLinks.has(printerId.toLowerCase())
+
 /** Only a deliberate retry clears the held route's drop. */
 export function reconnectBluetooth (printerId: string) {
   Vue.delete(routeState.dropped, printerId.toLowerCase())
@@ -848,6 +857,7 @@ export async function bluetoothRouteFor (endpoint: unknown, printerId: string, o
   // must still say it can be reconnected, with no chooser.
   holdBluetooth(route.device, { endpointId: id })
   saidGoodbye.delete(id)
+  lostLinks.delete(id)
   const gone = noteLinkUp(id, () => link.lastHeardAt?.() ?? 0)
   link.closed.then(gone)
   Vue.set(routeState.up, id, true)
@@ -888,6 +898,7 @@ export async function bluetoothRouteFor (endpoint: unknown, printerId: string, o
         route.link = null
       } else if (!routeState.dropped[id]) {
         if (link.saidGoodbye?.()) saidGoodbye.add(id)
+        lostLinks.add(id)
         noteBluetoothDropped(id, 'The Bluetooth link dropped.')
       }
     }

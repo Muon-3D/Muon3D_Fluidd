@@ -80,6 +80,7 @@ import {
   bluetoothDropped,
   bluetoothDroppedAt,
   bluetoothFellBack,
+  bluetoothLinkLost,
   clearBluetoothDropped,
   droppedBluetoothPrinters,
   printerHungUp
@@ -320,13 +321,13 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   /**
-   * Whether the link to `id` may be made again with no press: the browser still has the device, the radio is on, it is the
-   * printer the person is on, and it did not hang up itself (then the place may be another device's by now).
+   * Whether the link to `id` may be made again with no press: it was lost, the browser still has the device, the radio is on,
+   * it is the printer the person is on, and it did not hang up itself (then the place may be another device's by now).
    */
   mayRemake (id: string): boolean {
     const lower = id.toLowerCase()
     const here = lower === cloudState.activePrinterId?.toLowerCase() || lower === userOpenTarget()
-    return here && !!bluetoothDeviceFor(id) && !this.radioOff && !printerHungUp(id)
+    return here && bluetoothLinkLost(id) && !!bluetoothDeviceFor(id) && !this.radioOff && !printerHungUp(id)
   }
 
   /**

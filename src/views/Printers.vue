@@ -534,6 +534,12 @@ const FOUND_OUTLINE_MS = 6000 // SPEC 4.4
 const CLOUD_LIST_GRACE_MS = 1500
 const VIEW_KEY = 'muon3d.printers.view'
 
+/**
+ * The full cards, once this tab has had them: a page opened again begins with them. Waiting again, as after the press that
+ * brought the person here, drew the simple cards first and took them away a moment later (KAN-13413).
+ */
+let loadedHomeCards: typeof import('@/components/printers/HomeCard.vue').homeCardActions | null = null
+
 function readView (): View {
   try {
     const v = localStorage.getItem(VIEW_KEY)
@@ -777,7 +783,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   @Watch('v3', { immediate: true })
   async loadHomeCards (enabled: boolean) {
     if (!enabled || this.homeCards) return
+    if (loadedHomeCards) {
+      this.homeCards = loadedHomeCards
+      return
+    }
     const { homeCardActions } = await import('@/components/printers/HomeCard.vue')
+    loadedHomeCards = homeCardActions
     // The full cards replace the simple ones the page began with: not under a press or an open menu (KAN-13648).
     await whenStill()
     this.homeCards = homeCardActions

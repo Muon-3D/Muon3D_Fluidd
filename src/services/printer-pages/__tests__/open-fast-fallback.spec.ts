@@ -18,6 +18,12 @@ import { SocketActions } from '@/api/socketActions'
 import { dismissStop, emergencyStop, stopState, useStopRoutes } from '@/services/control/emergency-stop'
 
 const activation = vi.hoisted(() => ({ local: vi.fn(), cloud: vi.fn() }))
+/** A press of the stop still running, as switch-busy.ts asks it. */
+const stop = vi.hoisted(() => ({ running: false }))
+vi.mock('@/services/control/emergency-stop', async (orig) => ({
+  ...(await orig<object>()),
+  stopRunning: () => stop.running
+}))
 vi.mock('@/services/muon-cloud/activate', async (orig) => ({
   ...(await orig<object>()),
   activateLocalPrinter: activation.local,
@@ -527,7 +533,7 @@ describe('the review of the switch-over (KAN-9748)', () => {
   it.each([
     ['a print start', () => { Vue.$socket = { requests: [{ method: 'printer.print.start' }] } as never }],
     ['a console command', () => { Vue.$socket = { requests: [{ method: 'printer.gcode.script' }] } as never }],
-    ['a stop still being tried', () => { stopState.trying = true }],
+    ['a stop still being tried', () => { stop.running = true }],
     ['a print start over HTTP', () => { store.commit('wait/setAddWait', 'printStart') }]
   ])('8: no switch under %s', async (_what, arrange) => {
     secure = 1200
@@ -537,7 +543,7 @@ describe('the review of the switch-over (KAN-9748)', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(securely()).toHaveLength(0)
     Vue.$socket = undefined as never
-    stopState.trying = false
+    stop.running = false
     store.commit('wait/setRemoveWait', 'printStart')
     await vi.advanceTimersByTimeAsync(60_000)
     expect(securely()).toHaveLength(1)
