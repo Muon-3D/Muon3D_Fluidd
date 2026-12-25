@@ -18,6 +18,16 @@ printer before trusting it. This page says what holds that, and what to do when 
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does
    not wait for a download at the moment of the press.
 7. **A way that cannot work says so.** The page gives the reason it knows, never a guess, and offers what does work.
+8. **A chosen way is kept.** A Bluetooth connection that drops while it opens is made again from the radio within the
+   same press. It does not move to the cloud by itself (KAN-13413).
+9. **Nothing is taken down under a stop.** A connection is made afresh only once no stop is on its way. The stop waits
+   for nothing (KAN-13413).
+10. **One printer, one card.** A printer is one entry and one card, by its identity and not by its address or name
+    (KAN-13412).
+11. **A page speaks of its own printer.** The bar, the corner, the tab's title and the stop are for the printer the page
+    shows, also while another one is still the connected one (KAN-13817, KAN-13413).
+12. **Looking comes before "not found".** While a printer is still being looked for, the page says "Looking for ...",
+    never "No printer called ..." (KAN-13770).
 
 ## The ways
 
@@ -73,7 +83,5 @@ Connections job is not part of that: it runs on every pull request and on every 
 
 Newest first.
 
-- First version.
+- First version. No test is left out of a browser beforehand: what is red in one is listed on its ticket.
 - First version names one test unsteady: the stop on a locked printer's card (KAN-13784).
-- In WebKit, seven single tests do not run yet (`notIn`): five open a plain address from the hosted page, which that
-  engine refuses; one countdown test and one "says what to do" test were red in it and are not examined.

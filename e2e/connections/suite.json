@@ -57,6 +57,14 @@
       ]
     },
     {
+      "file": "control/ble-says-why-13413.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
       "file": "control/ble-stall-no-cloud-7616.spec.ts",
       "browsers": [
         "chromium",
@@ -66,6 +74,14 @@
     },
     {
       "file": "control/ble-works-offline.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/bluetooth-on-its-page-13413.spec.ts",
       "browsers": [
         "chromium",
         "webkit",
@@ -225,6 +241,14 @@
       ]
     },
     {
+      "file": "control/new-identity-13215.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
       "file": "control/one-row-per-printer-5989.spec.ts",
       "browsers": [
         "chromium",
@@ -250,6 +274,14 @@
     },
     {
       "file": "control/open-printer-refresh-5972.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "control/places-still-13648.spec.ts",
       "browsers": [
         "chromium",
         "webkit",
@@ -359,11 +391,32 @@
         "webkit",
         "firefox"
       ]
+    },
+    {
+      "file": "control/zz-last/route-hold.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
     }
   ],
   "unit": [
+    "src/__tests__/page-title-13817.spec.ts",
+    "src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts",
+    "src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts",
+    "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
+    "src/components/printers/__tests__/NewKeyNote.spec.ts",
+    "src/components/printers/__tests__/SamePrinterQuestion.spec.ts",
+    "src/mixins/__tests__/printer-entries-bluetooth.spec.ts",
+    "src/mixins/__tests__/printer-entries-plain-only.spec.ts",
+    "src/mixins/__tests__/reconnect-secure-name.spec.ts",
+    "src/plugins/__tests__/socket-page-waits.spec.ts",
+    "src/services/connection/__tests__/route-label.spec.ts",
+    "src/services/control/__tests__/after-stops.spec.ts",
     "src/services/control/__tests__/stop-confirm.spec.ts",
     "src/services/control/__tests__/stop-lan.spec.ts",
+    "src/services/control/__tests__/stop-nearby-plain.spec.ts",
     "src/services/control/__tests__/stop-not-sent.spec.ts",
     "src/services/control/__tests__/stop-proof.spec.ts",
     "src/services/control/__tests__/stop-right-printer.spec.ts",
@@ -371,10 +424,13 @@
     "src/services/control/__tests__/stop-ways.spec.ts",
     "src/services/muon-ble/__tests__/carried.spec.ts",
     "src/services/muon-ble/__tests__/entry.spec.ts",
+    "src/services/muon-ble/__tests__/gatt.spec.ts",
     "src/services/muon-ble/__tests__/granted-role-retry.spec.ts",
     "src/services/muon-ble/__tests__/lean-subscribe.spec.ts",
     "src/services/muon-ble/__tests__/link.spec.ts",
     "src/services/muon-ble/__tests__/nearby.spec.ts",
+    "src/services/muon-ble/__tests__/opening-13413.spec.ts",
+    "src/services/muon-ble/__tests__/own-name-13766.spec.ts",
     "src/services/muon-ble/__tests__/owner-only-refusal.spec.ts",
     "src/services/muon-ble/__tests__/pairing.spec.ts",
     "src/services/muon-ble/__tests__/refusal.spec.ts",
@@ -383,10 +439,14 @@
     "src/services/muon-ble/__tests__/setup.spec.ts",
     "src/services/muon-ble/__tests__/setupOffer.spec.ts",
     "src/services/muon-ble/__tests__/timing.spec.ts",
+    "src/services/muon-ble/__tests__/trace.spec.ts",
     "src/services/muon-ble/__tests__/unavailable.spec.ts",
     "src/services/muon-ble/__tests__/webBluetooth.spec.ts",
+    "src/services/muon-cloud/__tests__/account-switch.spec.ts",
     "src/services/muon-cloud/__tests__/activate-web-transport.spec.ts",
+    "src/services/muon-cloud/__tests__/ask-old-key.spec.ts",
     "src/services/muon-cloud/__tests__/bluetooth-only-names.spec.ts",
+    "src/services/muon-cloud/__tests__/bluetooth-way.spec.ts",
     "src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts",
     "src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts",
     "src/services/muon-cloud/__tests__/connect-in-place.spec.ts",
@@ -397,9 +457,11 @@
     "src/services/muon-cloud/__tests__/directory-same-address-9809.spec.ts",
     "src/services/muon-cloud/__tests__/directory-stale-saved.spec.ts",
     "src/services/muon-cloud/__tests__/directory.spec.ts",
+    "src/services/muon-cloud/__tests__/forget-key-13412.spec.ts",
     "src/services/muon-cloud/__tests__/found-open.spec.ts",
     "src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts",
     "src/services/muon-cloud/__tests__/identity-check.spec.ts",
+    "src/services/muon-cloud/__tests__/ids.spec.ts",
     "src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts",
     "src/services/muon-cloud/__tests__/lan-fetch.spec.ts",
     "src/services/muon-cloud/__tests__/lan-link-start.spec.ts",
@@ -411,10 +473,12 @@
     "src/services/muon-cloud/__tests__/look-for-printers.spec.ts",
     "src/services/muon-cloud/__tests__/nearby-age.spec.ts",
     "src/services/muon-cloud/__tests__/nearby-both-families.spec.ts",
+    "src/services/muon-cloud/__tests__/new-key-13412.spec.ts",
     "src/services/muon-cloud/__tests__/no-cloud-without-session-7616.spec.ts",
     "src/services/muon-cloud/__tests__/no-lan-sweep-http.spec.ts",
     "src/services/muon-cloud/__tests__/no-lan-sweep-https.spec.ts",
     "src/services/muon-cloud/__tests__/offline-detection.spec.ts",
+    "src/services/muon-cloud/__tests__/one-entry-13412.spec.ts",
     "src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts",
     "src/services/muon-cloud/__tests__/presence-watch.spec.ts",
     "src/services/muon-cloud/__tests__/printer-opening.spec.ts",
@@ -430,6 +494,7 @@
     "src/services/muon-cloud/__tests__/silent-session.spec.ts",
     "src/services/muon-cloud/__tests__/stop-access-offline.spec.ts",
     "src/services/muon-cloud/__tests__/sweep-bound.spec.ts",
+    "src/services/muon-cloud/__tests__/switcher-groups.spec.ts",
     "src/services/muon-cloud/__tests__/switching.spec.ts",
     "src/services/muon-cloud/__tests__/ways-in.spec.ts",
     "src/services/muon-cloud/__tests__/wt-open-paths.spec.ts",
@@ -444,10 +509,17 @@
     "src/services/printer-pages/__tests__/open-saved-name.spec.ts",
     "src/services/printer-pages/__tests__/open-secure-first.spec.ts",
     "src/services/printer-pages/__tests__/open-unsaved.spec.ts",
+    "src/services/printer-pages/__tests__/page-target.spec.ts",
     "src/services/printer-pages/__tests__/printer-pages.spec.ts",
+    "src/services/printer-pages/__tests__/secure-or-say-why.spec.ts",
     "src/services/printer-pages/__tests__/slug.spec.ts",
+    "src/services/printers-page/__tests__/places.spec.ts",
     "src/services/secure-origin/__tests__/hosted.spec.ts",
-    "src/services/secure-origin/__tests__/secure-origin.spec.ts"
+    "src/services/secure-origin/__tests__/secure-origin.spec.ts",
+    "src/store/__tests__/init-discovery-13765.spec.ts",
+    "src/store/config/__tests__/one-entry-13412.spec.ts",
+    "src/store/printer/__tests__/bluetooth-lean-subscribe.spec.ts",
+    "src/store/server/__tests__/bluetooth-state-first.spec.ts"
   ],
   "unsteady": [
     {
@@ -457,62 +529,5 @@
       "seen": "Sometimes red on develop."
     }
   ],
-  "notIn": [
-    {
-      "file": "control/connect-direct-address-6283.spec.ts",
-      "title": "Chrome with Local Network Access: the browser question is explained first, then it connects in place, by address",
-      "browsers": [
-        "webkit"
-      ],
-      "why": "A plain address from the hosted page, which this engine refuses."
-    },
-    {
-      "file": "control/connect-direct-address-6283.spec.ts",
-      "title": "already allowed, Auto, the name blocked and Muon3D out of reach: a click on the printer connects by address, last",
-      "browsers": [
-        "webkit"
-      ],
-      "why": "A plain address from the hosted page, which this engine refuses."
-    },
-    {
-      "file": "control/connect-direct-address-6283.spec.ts",
-      "title": "another printer answers at that address: it is never shown as this one, and the fallback buttons show",
-      "browsers": [
-        "webkit"
-      ],
-      "why": "A plain address from the hosted page, which this engine refuses."
-    },
-    {
-      "file": "control/card-connection-10439.spec.ts",
-      "title": "Auto shows Next and Then through LAN loss until Cloud takes over",
-      "browsers": [
-        "webkit"
-      ],
-      "why": "The countdown did not reach its last second in this engine. Not examined."
-    },
-    {
-      "file": "control/connect-local-status-6743.spec.ts",
-      "title": "the service lists no nearby row, but a known 192.168.137.x address (a Windows hotspot): the secure name fails, then it connects by address",
-      "browsers": [
-        "webkit"
-      ],
-      "why": "A plain address from the hosted page, which this engine refuses."
-    },
-    {
-      "file": "control/connect-local-status-6743.spec.ts",
-      "title": "by address: spinner while the printer is slow to answer, then Ready",
-      "browsers": [
-        "webkit"
-      ],
-      "why": "A plain address from the hosted page, which this engine refuses."
-    },
-    {
-      "file": "control/fast-fallback-9748.spec.ts",
-      "title": "without Local Network Access, a printer on no account says what to do",
-      "browsers": [
-        "webkit"
-      ],
-      "why": "Red in this engine with the name that hangs. Not examined."
-    }
-  ]
+  "notIn": []
 }

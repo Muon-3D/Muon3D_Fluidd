@@ -85,7 +85,7 @@
     "tests": [
       {
         "file": "e2e/control/ble-works-offline.spec.ts",
-        "title": "offline on a first load with nothing cached, Bluetooth uses the built-in relay"
+        "title": "offline on a first load with nothing cached, signed out: the same"
       }
     ]
   },
@@ -115,7 +115,7 @@
     "tests": [
       {
         "file": "e2e/control/connect-direct-address-6283.spec.ts",
-        "title": "Chrome with Local Network Access: the browser question is explained first, then it connects in place, by address"
+        "title": "Chrome with Local Network Access: its page says why, explains the browser question, and connects by address after \"Connect anyway\" (KAN-13413)"
       }
     ]
   },
@@ -125,7 +125,7 @@
     "tests": [
       {
         "file": "e2e/control/connect-local-status-6743.spec.ts",
-        "title": "by address: spinner while the printer is slow to answer, then Ready"
+        "title": "by address: its page says it is opening while the printer is slow to answer, then the tile says Ready"
       }
     ]
   },
@@ -210,6 +210,16 @@
     ]
   },
   {
+    "ticket": "KAN-9809",
+    "saw": "A printer page opened a connection before it knew which printer answered.",
+    "tests": [
+      {
+        "file": "e2e/connections/ways.spec.ts",
+        "title": "KAN-9809: a printer page asks who is there before it opens a connection to it"
+      }
+    ]
+  },
+  {
     "ticket": "KAN-10103",
     "saw": "Printers stopped answering after the page had searched for a while.",
     "tests": [
@@ -235,11 +245,11 @@
     "tests": [
       {
         "file": "e2e/control/hidden-name-load-12763.spec.ts",
-        "title": "never opened without encryption: one line and a button; nothing plain until it is pressed"
+        "title": "no choice made: the reason and two buttons, the stop at hand; nothing plain is opened until \"Connect anyway\" (KAN-13413)"
       },
       {
         "file": "e2e/control/hidden-name-load-12763.spec.ts",
-        "title": "opened by its address before: the page opens it that way, and says it is not encrypted"
+        "title": "chosen in this tab a moment ago: the page opens it that way, and says it is not encrypted"
       }
     ]
   },
@@ -260,6 +270,100 @@
       {
         "file": "e2e/control/ble-rights-12957.spec.ts",
         "title": "a printer that does not know its level yet: checking, then every right, on the same connection"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13412",
+    "saw": "One printer stood on the list twice, or as two after it was set up afresh.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/one-entry-13412.spec.ts",
+        "title": "stays one entry when it moves: its key is kept while the address still says who it is"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/new-key-13412.spec.ts",
+        "title": "is the card of the printer that answers, with the older entry in it and the question"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13413",
+    "saw": "A first Bluetooth connection was lost and the person stood at the list again, pressing several times.",
+    "tests": [
+      {
+        "file": "src/services/muon-ble/__tests__/opening-13413.spec.ts",
+        "title": "a lost link and a silent printer start again from the radio, on the same press, and the page says that it goes on"
+      },
+      {
+        "file": "e2e/control/ble-says-why-13413.spec.ts",
+        "title": "KAN-13413: a connection lost four times as it comes up still opens the printer, on one press"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13413",
+    "saw": "A chosen Bluetooth connection that went quiet could be moved to another way without being asked.",
+    "tests": [
+      {
+        "file": "e2e/control/zz-last/route-hold.spec.ts",
+        "title": "Bluetooth that goes quiet with the radio up says \"Bluetooth dropped\", moves nowhere, and Try Bluetooth again reconnects"
+      },
+      {
+        "file": "src/services/muon-ble/__tests__/opening-13413.spec.ts",
+        "title": "a lost link and a silent printer start again from the radio, on the same press, and the page says that it goes on"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13413",
+    "saw": "A connection is made afresh only when nothing that is being sent still needs it.",
+    "tests": [
+      {
+        "file": "src/services/control/__tests__/after-stops.spec.ts",
+        "title": "waits as long as a stop runs, then goes on"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/bluetooth-way.spec.ts",
+        "title": "pressed before the printer was chosen: nothing of its connections is taken down until the stop has ended"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13413",
+    "saw": "With no secure way to a printer, the page offered nothing but going on without encryption.",
+    "tests": [
+      {
+        "file": "e2e/control/bluetooth-on-its-page-13413.spec.ts",
+        "title": "KAN-13413: Bluetooth stands first, the unencrypted way last, and one press opens the printer"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13770",
+    "saw": "A page said there was no printer of that name while it was still looking for it.",
+    "tests": [
+      {
+        "file": "src/services/printer-pages/__tests__/open-unsaved.spec.ts",
+        "title": "says it is looking and opens nothing by the name; then my own printer, never the namesake"
+      },
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "slow by 3 s: the page says it is looking, never that there is no such printer"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13817",
+    "saw": "The bar, the tab title and the page named different printers.",
+    "tests": [
+      {
+        "file": "src/__tests__/page-title-13817.spec.ts",
+        "title": "names the page's printer on another printer's page"
+      },
+      {
+        "file": "src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts",
+        "title": "shows the page's printer, and nothing of the open one's print, on another printer's page"
       }
     ]
   }

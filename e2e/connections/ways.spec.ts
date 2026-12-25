@@ -85,6 +85,19 @@ test.describe('secure name', () => {
     await nothingUnencrypted(page)
   })
 
+  // KAN-9809: a person pressed one printer and another one opened. An address is not an identity.
+  test('KAN-9809: a printer page asks who is there before it opens a connection to it', async ({ page }) => {
+    const printer = await standInPrinter(page)
+    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await lna(page, 'granted', PRINTER.address)
+    await listed(page)
+    await hostedControl(page)
+    await page.goto(`${HOSTED}/${PRINTER.slug}`)
+    await live(page, 30_000)
+    expect(printer.events.indexOf('/server/muon/identity')).toBeGreaterThanOrEqual(0)
+    expect(printer.events.indexOf('socket')).toBeGreaterThan(printer.events.indexOf('/server/muon/identity'))
+  })
+
   test('another printer answers at the name: it is never opened as this one', async ({ page }) => {
     const printer = await printersPage(page)
     printer.is = 'someone else'

@@ -61,6 +61,8 @@ export async function standInPrinter (page: Page) {
     is: 'there' as Is,
     /** Everything the page asked of the secure name, in order. */
     asked: [] as string[],
+    /** The same with each socket's opening, to hold the order. */
+    events: [] as string[],
     sockets: 0,
     async goOff () {
       printer.is = 'off'
@@ -76,6 +78,7 @@ export async function standInPrinter (page: Page) {
     const request = route.request()
     const url = new URL(request.url())
     printer.asked.push(url.pathname)
+    printer.events.push(url.pathname)
     if (printer.is === 'no name') return route.abort('namenotresolved')
     if (printer.is === 'off') return route.abort('connectionrefused')
     // Left unanswered: the page's own limit has to end it. drainRoutes (fixtures.ts) lets it go after the test.
@@ -97,6 +100,7 @@ export async function standInPrinter (page: Page) {
     if (printer.is === 'silent') return
     if (printer.is === 'no name' || printer.is === 'off') { ws.close().catch(() => {}); return }
     printer.sockets++
+    printer.events.push('socket')
     sockets.add(ws)
     const server = new NodeSocket(`ws://localhost:${MOCK_PORT}/websocket`)
     const waiting: Array<string | Buffer> = []
