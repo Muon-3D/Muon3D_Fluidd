@@ -17,19 +17,24 @@
  * KAN-12442: it is also the only way in to a printer that holds no certificate, so has no secure name. KAN-9478 left
  * that printer with none: it moves a stale saved address to the nearby SECURE name, and turned this route off. All the
  * printer's known ways are asked at once, and the saved entry moves to the one it answered at.
+ *
+ * KAN-13896: Chrome on Windows can wait 6 s for a `.local` name, so where the printer's id is known a numeric address
+ * that proves itself is taken over the name, and the name is what finds the printer again when that address is silent.
  */
 import type { InstanceConfig } from '@/store/config/types'
 import { activateLocalPrinter, noteDifferentPrinter } from './activate'
 import { secureBeforePlain } from './wt-open'
-import { carryPlain, notePlainBy, plainKey } from './plain-choice'
+import { carryPlain, hostName, notePlainBy, plainKey } from './plain-choice'
 import { insecureDetail, insecureLine, plainMeans } from './why-not-secure'
 import { compareIdentity, wantedIds, whoIsAt } from './identity-check'
 import { directAddressState, rememberByAddress } from './direct-address-state'
-import { lanFetch, localNetworkPermission, mdnsHostFor } from './discovery'
-import { forgetAddress } from './known-addresses'
+import { discoveryState, lanFetch, localNetworkPermission, mdnsHostFor, refreshCloudNearby } from './discovery'
+import { addressesOfNetwork, forgetAddress, plainWays, rememberAddresses } from './known-addresses'
 import { isPrivateAddress } from './private-address'
 import { moveSavedTo } from './saved-address'
 import { directHttp, firstMatch, lnaSupported, mdnsHostFromName, waysIn } from './ways-in'
+import store from '@/store'
+import { currentOpenGeneration } from '@/services/printer-pages/generation'
 
 export { directHttp, isPrivateAddress, lnaSupported }
 
@@ -164,8 +169,24 @@ export function directInstance (addr: string, label: string, endpointId?: string
 const wantedPrinter = (o: { label: string, printerId?: string | null, endpointId?: string | null, names?: ReadonlyArray<string | null | undefined> }): ExpectedPrinter =>
   ({ ids: [o.printerId, o.endpointId], names: [o.label, ...(o.names ?? [])] })
 
-const askAll = (hosts: string[], want: ExpectedPrinter, asking: boolean) =>
-  firstMatch(hosts, (host, stop) => identityAt(host, asking ? ASKING_MS : PROBE_MS, stop), identity => identityMatches(identity, want))
+/** How long an answer by the `.local` name waits for a numeric address, which was asked at the same moment. */
+export const NAME_HELD_MS = 300
+
+const askAll = (hosts: string[], want: ExpectedPrinter, asking: boolean, holdMs = 0) =>
+  firstMatch(hosts, (host, stop) => identityAt(host, asking ? ASKING_MS : PROBE_MS, stop), identity => identityMatches(identity, want), holdMs)
+
+/**
+ * The numeric addresses the printer at `name` reports, asked who is there. One that proves to be the printer `id` is kept
+ * for the next open. It is not moved to now: "Connect anyway" was not given for an address it did not have (plain-choice.ts).
+ */
+async function learnAddress (name: string, id: string): Promise<void> {
+  const response = await lanFetch(`http://${name}/machine/system_info`, { mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store' })
+  if (!response.ok) return
+  const body = await response.json()
+  const hosts = directCandidates(addressesOfNetwork((body?.result ?? body)?.system_info?.network))
+  const { found } = await askAll(hosts, { ids: [id], names: [] }, false)
+  if (found) rememberAddresses(id, [found.host])
+}
 
 /**
  * Whether the printer answers at one of `addrs` (KAN-13413), so its page can say that it can be connected to, and so the
@@ -234,7 +255,8 @@ export async function connectByAddress (o: {
     await new Promise(resolve => setTimeout(resolve, 0))
   }
   const want = wantedPrinter(o)
-  const { found, others } = await askAll(candidates, want, asking)
+  // With no id nothing can be proven, and whichever answers first is taken, as before.
+  const { found, others } = await askAll(candidates, want, asking, wantedIds(want.ids).length ? NAME_HELD_MS : 0)
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
   if (!found) {
     // KAN-9809: a printer that names itself as another one at this address is said so, and the address is let go.
@@ -264,6 +286,8 @@ export async function connectByAddress (o: {
   }
   directAddressState.host = found.host
   rememberByAddress(id, found.host)
+  // Not awaited: the printer is open.
+  if (id && found.host.endsWith('.local')) learnAddress(found.host, id).catch(() => {})
   return { ok: true, host: found.host }
 }
 
@@ -278,5 +302,31 @@ export async function stillTheSamePrinter (socketUrl: string, id: string | null 
     const other = found.verdict === 'mismatch' ? found : { foundId: '', foundName: null }
     noteDifferentPrinter(label, wantedIds([id])[0], new URL(socketUrl).hostname, other.foundId, other.foundName)
   }
+  // Not awaited: the socket's own retries go on meanwhile.
+  if (at.who !== 'same' && id) findItAgain(hostName(socketUrl), id, label).catch(() => {})
   return at.who
+}
+
+let finding = false
+
+/**
+ * The numeric address `at` no longer answers as the printer `id` after a drop (KAN-13896): it may have moved. Its name and
+ * the service's list are asked, and it is opened where it proves to be, by the same rules as any open by address.
+ */
+async function findItAgain (at: string | null, id: string, label: string): Promise<void> {
+  if (finding || !at || !isPrivateAddress(at) || !lnaSupported()) return
+  finding = true
+  try {
+    const since = currentOpenGeneration()
+    const stillHere = () => since === currentOpenGeneration() && hostName(store.state.config.apiUrl) === at
+    await refreshCloudNearby().catch(() => {})
+    const is = (other: string | null | undefined) => other?.toLowerCase() === id.toLowerCase()
+    const saved = (store.state.config.instances as InstanceConfig[]).filter(i => is(i.endpointId))
+    const addrs = plainWays({ id, saved, beside: discoveryState.cloud.find(p => is(p.printerId)) }).filter(h => h !== at)
+    const { found } = await askAll(addrs, { ids: [id], names: [] }, false)
+    if (!found || !stillHere()) return
+    await connectByAddress({ addrs, label, printerId: id, endpointId: id, temporary: !saved.length, isCurrent: stillHere })
+  } finally {
+    finding = false
+  }
 }

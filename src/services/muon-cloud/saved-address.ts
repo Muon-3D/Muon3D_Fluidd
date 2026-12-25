@@ -77,6 +77,9 @@ export function moveSavedTo (instance: InstanceConfig, id: string | null | undef
       changes.socketUrl = instance.socketUrl
     }
     if (instance.mdnsHost && s.mdnsHost !== instance.mdnsHost) changes.mdnsHost = instance.mdnsHost
+    // Leaving a `.local` address for a numeric one, the name stays with the entry: it finds the printer when it moves (KAN-13896).
+    const was = hostOf(s.apiUrl)
+    if (changes.apiUrl && !changes.mdnsHost && !s.mdnsHost && was?.endsWith('.local') && was !== 'muon3d.local') changes.mdnsHost = was
     if (!Object.keys(changes).length) continue
     store.dispatch('config/relocateInstance', { apiUrl: s.apiUrl, sameAs: s.endpointId ?? '', entry: s, changes: { ...changes, endpointId: s.endpointId ?? id } })
     // This browser opened it by its old address: a reload goes to the new one the same way.

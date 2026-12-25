@@ -101,23 +101,33 @@ export interface FirstMatch {
 /**
  * Asks every host at once who it is and settles on the first that `isIt`, without waiting for the rest: a stale address
  * takes its whole time limit to fail. The others are abandoned. Null once all have answered or failed.
+ *
+ * `holdMs`: a `.local` name that matches is held that long for a numeric address to match instead. Chrome on Windows can
+ * wait 6 s to look a `.local` name up, for every request to it (KAN-13896).
  */
-export function firstMatch (hosts: string[], ask: (host: string, signal: AbortSignal) => Promise<unknown>, isIt: (identity: unknown) => boolean): Promise<FirstMatch> {
+export function firstMatch (hosts: string[], ask: (host: string, signal: AbortSignal) => Promise<unknown>, isIt: (identity: unknown) => boolean, holdMs = 0): Promise<FirstMatch> {
   const controller = new AbortController()
   const others: Answer[] = []
   return new Promise(resolve => {
     let left = hosts.length
+    let byName: Answer | null = null
+    let held: ReturnType<typeof setTimeout> | undefined
     const settle = (found: Answer | null) => {
+      clearTimeout(held)
       resolve({ found, others: [...others] })
       controller.abort()
     }
     if (!left) return settle(null)
     for (const host of hosts) {
       ask(host, controller.signal).then(identity => {
-        if (isIt(identity)) settle({ host, identity })
-        else others.push({ host, identity })
+        if (!isIt(identity)) others.push({ host, identity })
+        else if (!holdMs || !host.endsWith('.local')) settle({ host, identity })
+        else if (!byName) {
+          byName = { host, identity }
+          held = setTimeout(settle, holdMs, byName)
+        }
       }).catch(() => { /* nothing there, or nothing a printer says */ }).then(() => {
-        if (--left === 0) settle(null)
+        if (--left === 0) settle(byName)
       })
     }
   })
