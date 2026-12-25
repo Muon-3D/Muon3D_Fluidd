@@ -11,7 +11,7 @@ vi.mock('@/services/control/stop-running', async original => ({
   ...await original<object>(),
   stopRunning: () => stop.running
 }))
-vi.mock('../iroh', () => ({ browserEndpoint: vi.fn(), forgetBrowserKey: vi.fn(), IrohPrinter: class {} }))
+vi.mock('../iroh', () => ({ browserEndpoint: vi.fn(), forgetBrowserKey: vi.fn(), managedEndpointFactory: vi.fn(), IrohPrinter: class {} }))
 const close = vi.hoisted(() => vi.fn())
 vi.mock('@/services/managed-transport', async original => ({
   ...await original<object>(),
