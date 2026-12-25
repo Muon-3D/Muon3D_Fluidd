@@ -219,7 +219,13 @@ export class WebSocketClient {
   }
 
   async connect (url?: string) {
-    if (url) this.url = url
+    if (url) {
+      this.url = url
+      // Given an address, this is a new open (a person's press, or another printer), not a retry: its backoff starts
+      // over. close() between two tries has no connection to reset it by, so the failed tries of the open before it
+      // would otherwise set the wait here. Automatic retries give no address and keep theirs.
+      this.reconnectCount = 0
+    }
     const attempt = ++this.attempt
     this.purgeRequests()
     const target = this.url

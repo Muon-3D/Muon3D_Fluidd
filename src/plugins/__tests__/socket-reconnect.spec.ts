@@ -294,6 +294,38 @@ describe('WebSocketClient reconnecting', () => {
     expect(reopen).toHaveBeenCalledTimes(1)
   })
 
+  it('left during an opening, opened again by a press: a lost first socket is retried after 1 s', async () => {
+    const { client } = lanClient()
+    await client.connect('ws://printer/websocket')
+    // The first opening fails a few times, and its next try is left waiting with no connection.
+    for (const wait of [1000, 2000, 4000]) {
+      sockets[sockets.length - 1].emit('close', { code: 1006, reason: '', wasClean: false })
+      await vi.advanceTimersByTimeAsync(wait)
+    }
+    sockets[sockets.length - 1].emit('close', { code: 1006, reason: '', wasClean: false })
+    expect(client.reconnectCount).toBe(4)
+
+    // As an open by address does: close what was there, then connect.
+    client.close()
+    await client.connect('ws://printer/websocket')
+    expect(sockets).toHaveLength(5)
+    sockets[4].emit('close', { code: 1006, reason: '', wasClean: false })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(sockets).toHaveLength(6)
+  })
+
+  it('automatic retries after such a press still back off', async () => {
+    const { client } = lanClient()
+    await client.connect('ws://printer/websocket')
+    for (const [i, wait] of [1000, 2000, 4000, 8000].entries()) {
+      sockets[i].emit('close', { code: 1006, reason: '', wasClean: false })
+      await vi.advanceTimersByTimeAsync(wait - 1)
+      expect(sockets).toHaveLength(i + 1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(sockets).toHaveLength(i + 2)
+    }
+  })
+
   it("drops a connect still waiting for its token once another printer's socket is adopted", async () => {
     // 14 Oct: a Walnut connect that outlived a switch to Boxwood would open
     // Walnut's socket under Boxwood's page.
