@@ -529,7 +529,7 @@ describe('a way auto mode moved to that drops before a look saw it (KAN-13917)',
     banners.push(vm)
     vm.entryFor = () => ({ key: 'k', name: 'Newt', cloud: { id: EID, online: true } })
     vm.availability = () => ({ lan: true, cloud: true, ble: false })
-    let opened = (_ok: boolean) => {}
+    let opened: (ok: boolean) => void = () => {}
     const connectLocal = vi.fn(() => {
       store.state.socket.open = false
       store.state.config.apiUrl = 'http://192.168.1.20'
