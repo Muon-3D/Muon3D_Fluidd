@@ -1,0 +1,486 @@
+[
+  {
+    "ticket": "KAN-1175",
+    "saw": "Bluetooth was offered only when the printer was offline.",
+    "tests": [
+      {
+        "file": "e2e/control/never-false-offline.spec.ts",
+        "title": "KAN-1175: Bluetooth is offered while online over ${route}"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-2487",
+    "saw": "The printer menu did not offer the other ways to connect.",
+    "tests": [
+      {
+        "file": "e2e/control/route-menus-2487.spec.ts",
+        "title": "the printer menu lists the routes it is not on, and follows the route it is on"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-2528",
+    "saw": "A printer heard over Bluetooth was shown as offline.",
+    "tests": [
+      {
+        "file": "e2e/control/connect-reach-2528-2530.spec.ts",
+        "title": "a printer the console calls offline, but whose advert is heard, is Nearby"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-3052",
+    "saw": "A printer on the same network read offline after signing out.",
+    "tests": [
+      {
+        "file": "e2e/control/never-false-offline.spec.ts",
+        "title": "KAN-3052: cloud-owned and LAN-reachable stays Ready through sign-out and another account"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-3154",
+    "saw": "Signed out, a printer that could be reached was shown as offline.",
+    "tests": [
+      {
+        "file": "e2e/control/never-false-offline.spec.ts",
+        "title": "KAN-3154: signed-out ${saved ? 'saved' : 'discovered'} LAN printer is Ready"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-3411",
+    "saw": "A printer found on this network or over Bluetooth still showed offline.",
+    "tests": [
+      {
+        "file": "e2e/control/never-false-offline.spec.ts",
+        "title": "KAN-3411: console-offline printer present over ${route} is not Offline"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-3589",
+    "saw": "The Bluetooth menu opened the browser chooser with no device in it.",
+    "tests": [
+      {
+        "file": "e2e/control/ble-chooser.spec.ts",
+        "title": "the menu's Connect over Bluetooth asks the chooser exactly what the top-right button does (KAN-3589)"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-3783",
+    "saw": "A printer stayed offline after it was switched on, until the page was reloaded.",
+    "tests": [
+      {
+        "file": "e2e/control/live-online-status.spec.ts",
+        "title": "a printer offline at page load flips to online in the printers list without a refresh"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-4368",
+    "saw": "Without internet, Bluetooth did not connect.",
+    "tests": [
+      {
+        "file": "e2e/control/ble-works-offline.spec.ts",
+        "title": "offline on a first load with nothing cached, signed out: the same"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-5974",
+    "saw": "A printer connected over Bluetooth was forgotten on going back to the list.",
+    "tests": [
+      {
+        "file": "e2e/control/ble-hold-5974.spec.ts",
+        "title": "a printer connected over Bluetooth is still recognised on Printers, held, and a click reconnects with no chooser"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-5975",
+    "saw": "A printer found ready on this network stayed on \"Connecting\".",
+    "tests": [
+      {
+        "file": "e2e/control/printer-not-stuck-connecting-5975.spec.ts",
+        "title": "a printer found ready on this network is not left on Connecting when its socket never opens"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-6283",
+    "saw": "Behind a router that hides the secure name, the printer could not be opened.",
+    "tests": [
+      {
+        "file": "e2e/control/connect-direct-address-6283.spec.ts",
+        "title": "Chrome with Local Network Access: its page says why, explains the browser question, and connects by address after \"Connect anyway\" (KAN-13413)"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-6743",
+    "saw": "A local connection showed no progress and the card stayed grey.",
+    "tests": [
+      {
+        "file": "e2e/control/connect-local-status-6743.spec.ts",
+        "title": "by address: its page says it is opening while the printer is slow to answer, then the tile says Ready"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-7616",
+    "saw": "Signed out, a slow Bluetooth connection was dialled again through the cloud.",
+    "tests": [
+      {
+        "file": "e2e/control/ble-stall-no-cloud-7616.spec.ts",
+        "title": "signed out with an unlinked printer, a redial never goes to Muon3D"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-9445",
+    "saw": "A printer on this network stayed on \"Connecting\" in the list.",
+    "tests": [
+      {
+        "file": "e2e/control/saved-secure-status-9445.spec.ts",
+        "title": "three saved printers, none open: every tile shows its real state within 15 s, none on Connecting"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-9446",
+    "saw": "Opening a printer said it could not connect until \"Try again\" was pressed.",
+    "tests": [
+      {
+        "file": "e2e/control/reconnect-on-online-9446.spec.ts",
+        "title": "KAN-9446: offline is said honestly, the asks stay bounded, and it reconnects with no click"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-9451",
+    "saw": "A busy printer flipped to \"Could not connect\" every few seconds.",
+    "tests": [
+      {
+        "file": "e2e/control/reconnect-on-online-9446.spec.ts",
+        "title": "KAN-9451: a socket that keeps answering is never called dead, over a minute of fake time"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-9478",
+    "saw": "A saved printer whose address had changed could not be opened.",
+    "tests": [
+      {
+        "file": "e2e/control/saved-stale-address-9478.spec.ts",
+        "title": "its own page address connects in place over the nearby secure name, not \"Can't reach\""
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-9668",
+    "saw": "Over Bluetooth the connection closed about every 30 seconds.",
+    "tests": [
+      {
+        "file": "src/services/muon-ble/__tests__/lean-subscribe.spec.ts",
+        "title": "leaves out the diagnostics objects and the once-fetched G-code list"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-9748",
+    "saw": "Opening a printer waited about ten seconds before trying another way.",
+    "tests": [
+      {
+        "file": "e2e/control/fast-fallback-9748.spec.ts",
+        "title": "a printer on the account shows a temperature quickly over the cloud, with no plain request"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-9809",
+    "saw": "A press on one printer opened another one.",
+    "tests": [
+      {
+        "file": "e2e/control/wrong-printer-at-address-9809.spec.ts",
+        "title": "a click on Newt where Smew now answers stops with a plain line; Smew, saved at the same address, still opens"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-9809",
+    "saw": "A printer page opened a connection before it knew which printer answered.",
+    "tests": [
+      {
+        "file": "e2e/connections/ways.spec.ts",
+        "title": "KAN-9809: a printer page asks who is there before it opens a connection to it"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-10103",
+    "saw": "Printers stopped answering after the page had searched for a while.",
+    "tests": [
+      {
+        "file": "e2e/control/lan-socket-pool.spec.ts",
+        "title": "discarded discovery responses release the printer’s HTTP connections (KAN-10103)"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-12442",
+    "saw": "A printer saved with an old address and no secure name did not open.",
+    "tests": [
+      {
+        "file": "e2e/control/saved-stale-plain-12442.spec.ts",
+        "title": "from the list: its state is read by itself, a click opens it in place, and the entry follows it"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-12763",
+    "saw": "A printer saved by its secure name looked dead on a network that hides the name.",
+    "tests": [
+      {
+        "file": "e2e/control/hidden-name-load-12763.spec.ts",
+        "title": "no choice made: the reason and two buttons, the stop at hand; nothing plain is opened until \"Connect anyway\" (KAN-13413)"
+      },
+      {
+        "file": "e2e/control/hidden-name-load-12763.spec.ts",
+        "title": "chosen in this tab a moment ago: the page opens it that way, and says it is not encrypted"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-12801",
+    "saw": "Reloading a printer found nearby said there is no printer of that name.",
+    "tests": [
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "its page opens it from the list of this network, and again after a reload, without saving it"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-12957",
+    "saw": "The first Bluetooth connection had no rights: nothing could be done with the printer.",
+    "tests": [
+      {
+        "file": "e2e/control/ble-rights-12957.spec.ts",
+        "title": "a printer that does not know its level yet: checking, then every right, on the same connection"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13412",
+    "saw": "One printer stood on the list twice, or as two after it was set up afresh.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/one-entry-13412.spec.ts",
+        "title": "stays one entry when it moves: its key is kept while the address still says who it is"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/new-key-13412.spec.ts",
+        "title": "is the card of the printer that answers, with the older entry in it and the question"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13413",
+    "saw": "A first Bluetooth connection was lost and the person stood at the list again, pressing several times.",
+    "tests": [
+      {
+        "file": "src/services/muon-ble/__tests__/gatt.spec.ts",
+        "title": "while the link itself is set up: the same"
+      },
+      {
+        "file": "src/services/muon-ble/__tests__/opening-13413.spec.ts",
+        "title": "a lost link and a silent printer start again from the radio, on the same press, and the page says that it goes on"
+      },
+      {
+        "file": "e2e/control/ble-says-why-13413.spec.ts",
+        "title": "KAN-13413: a connection lost four times as it comes up still opens the printer, on one press"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13413",
+    "saw": "A chosen Bluetooth connection that went quiet could be moved to another way without being asked.",
+    "tests": [
+      {
+        "file": "e2e/control/zz-last/route-hold.spec.ts",
+        "title": "Bluetooth that goes quiet with the radio up says \"Bluetooth dropped\", moves nowhere, and Try Bluetooth again reconnects"
+      },
+      {
+        "file": "src/services/muon-ble/__tests__/opening-13413.spec.ts",
+        "title": "a lost link and a silent printer start again from the radio, on the same press, and the page says that it goes on"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13413",
+    "saw": "A connection is made afresh only when nothing that is being sent still needs it.",
+    "tests": [
+      {
+        "file": "src/services/control/__tests__/after-stops.spec.ts",
+        "title": "waits as long as a stop runs, then goes on"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/bluetooth-way.spec.ts",
+        "title": "pressed before the printer was chosen: nothing of its connections is taken down until the stop has ended"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13413",
+    "saw": "With no secure way to a printer, the page offered nothing but going on without encryption.",
+    "tests": [
+      {
+        "file": "e2e/control/bluetooth-on-its-page-13413.spec.ts",
+        "title": "KAN-13413: Bluetooth stands first, the unencrypted way last, and one press opens the printer"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13770",
+    "saw": "A page said there was no printer of that name while it was still looking for it.",
+    "tests": [
+      {
+        "file": "src/services/printer-pages/__tests__/open-unsaved.spec.ts",
+        "title": "says it is looking and opens nothing by the name; then my own printer, never the namesake"
+      },
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "slow by 3 s: the page says it is looking, never that there is no such printer"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13817",
+    "saw": "The bar, the tab title and the page named different printers.",
+    "tests": [
+      {
+        "file": "src/__tests__/page-title-13817.spec.ts",
+        "title": "names the page's printer on another printer's page"
+      },
+      {
+        "file": "src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts",
+        "title": "shows the page's printer, and nothing of the open one's print, on another printer's page"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13825",
+    "saw": "A link is let go only once nothing that is being sent still needs it, also when signing out or forgetting a key.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/signout-under-a-stop.spec.ts",
+        "title": "clears the session at once; the connection stays and the page is left only after the stop"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/iroh-forget-key-under-a-stop.spec.ts",
+        "title": "a stop still dials on the old endpoint; anything else gets a new one, which stays open"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13863",
+    "saw": "\"All printers\" pressed while a printer was opening was undone when the opening finished.",
+    "tests": [
+      {
+        "file": "e2e/control/all-printers-stays-13863.spec.ts",
+        "title": "All printers pressed during an open: the open finishes, the page stays on All printers"
+      },
+      {
+        "file": "src/components/printers/__tests__/open-stays-put-13863.spec.ts",
+        "title": "stays where the person went, and the open still finishes"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13866",
+    "saw": "The page does not load itself afresh, or leave, while what was sent is still waiting for its answer.",
+    "tests": [
+      {
+        "file": "src/util/__tests__/reload-waits-for-stop.spec.ts",
+        "title": "a stop under way: no reload until the printer has answered and that has been on the page"
+      },
+      {
+        "file": "src/services/control/__tests__/leave-page.spec.ts",
+        "title": "another printer's stop still being sent, which the notice says nothing of: that holds it too"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13896",
+    "saw": "Opening a printer waited seconds for its .local name, though its numeric address answered.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/direct-address.spec.ts",
+        "title": "the name answering first still opens by the numeric address that proves itself"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/direct-address.spec.ts",
+        "title": "a name that hangs holds nothing up while the numeric address answers"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/direct-address.spec.ts",
+        "title": "a numeric address that is another printer is let go, and the name is used"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13896",
+    "saw": "A printer that had moved to another address was not found again after a drop.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/direct-address.spec.ts",
+        "title": "after a drop, a silent numeric address has the printer looked for by its name"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/direct-address.spec.ts",
+        "title": "after a drop, a printer that is back at its numeric address stays on it"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/find-again-13896.spec.ts",
+        "title": "opens the printer by its name when nothing else is under way"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13896",
+    "saw": "Every way kept for a printer is used, also its name beside a numeric address.",
+    "tests": [
+      {
+        "file": "src/services/control/__tests__/stop-ways.spec.ts",
+        "title": "is also the name kept with an entry saved at a numeric address, beside that address (KAN-13896)"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13917",
+    "saw": "A connection lost just after the automatic move to the local network was not said for a long while.",
+    "tests": [
+      {
+        "file": "e2e/connections/after-a-move.spec.ts",
+        "title": "KAN-13917: a drop just after Auto moves to the local network is said at once"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13944",
+    "saw": "After the local connection dropped, Bluetooth was taken next although the cloud comes first.",
+    "tests": [
+      {
+        "file": "e2e/control/card-connection-10439.spec.ts",
+        "title": "Auto shows Next and Then through LAN loss until Cloud takes over"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "does not take the relay it left itself for lost (KAN-13944)"
+      }
+    ]
+  }
+]
