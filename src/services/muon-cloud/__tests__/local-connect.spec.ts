@@ -8,6 +8,7 @@ const init = vi.hoisted(() => ({ appInit: vi.fn() }))
 vi.mock('@/init', () => init)
 vi.mock('@/store', () => ({ default: { state: { config: { hostConfig: {} } } } }))
 vi.mock('../api', () => ({ cloudApi: {} }))
+vi.mock('../centralLogin', () => ({ sessionUnknown: () => false }))
 vi.mock('../iroh', () => ({ managedEndpointFactory: vi.fn() }))
 vi.mock('../state', () => ({
   cloudState: { account: null },
