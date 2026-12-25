@@ -164,8 +164,6 @@ test('Reconnect offers search when a disconnected device is still permitted but 
   await expect.poll(asks).toBe(before + 1)
 })
 
-// Red in some runs since KAN-13917's repair: the next way named is Bluetooth and not the cloud (KAN-13944).
-// Named unsteady until 2027-01-02 (connections/suite.json): it runs and is shown, and decides nothing until then.
 test('Auto shows Next and Then through LAN loss until Cloud takes over', async ({ page }) => {
   test.setTimeout(180_000)
   const sockets = new Set<import('@playwright/test').WebSocketRoute>()

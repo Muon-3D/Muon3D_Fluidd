@@ -479,6 +479,7 @@
     "src/services/muon-cloud/__tests__/directory-same-address-9809.spec.ts",
     "src/services/muon-cloud/__tests__/directory-stale-saved.spec.ts",
     "src/services/muon-cloud/__tests__/directory.spec.ts",
+    "src/services/muon-cloud/__tests__/find-again-13896.spec.ts",
     "src/services/muon-cloud/__tests__/forget-key-13412.spec.ts",
     "src/services/muon-cloud/__tests__/found-open.spec.ts",
     "src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts",
@@ -555,13 +556,6 @@
       "ticket": "KAN-13784",
       "until": "2027-01-02",
       "seen": "Sometimes red on develop."
-    },
-    {
-      "file": "control/card-connection-10439.spec.ts",
-      "title": "Auto shows Next and Then through LAN loss until Cloud takes over",
-      "ticket": "KAN-13944",
-      "until": "2027-01-02",
-      "seen": "In some runs the next way named is Bluetooth and not the cloud."
     }
   ],
   "notIn": []

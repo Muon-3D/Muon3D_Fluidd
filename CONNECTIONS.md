@@ -32,6 +32,11 @@ printer before trusting it. This page says what holds that, and what to do when 
     for the stop's answer (KAN-13866, KAN-13825).
 14. **Where the person went, they stay.** "All printers" pressed while a printer is opening is not undone when the
     opening finishes (KAN-13863).
+15. **A proven numeric address wins.** Where a printer's identity is known, a numeric address that proves it is taken
+    over its `.local` name. The name finds the printer and is never waited for alone (KAN-13896).
+16. **After a drop, the address says first who is there.** A printer that moved is looked for by its name, without
+    taking over from anything the person is doing (KAN-13896).
+17. **The stop keeps every way**, the name kept beside a numeric address included (KAN-13896).
 
 ## The ways
 
@@ -112,5 +117,3 @@ Newest first.
 
 - First version. No test is left out of a browser beforehand: what is red in one is listed on its ticket.
 - First version names one test unsteady: the stop on a locked printer's card (KAN-13784), until 2027-01-02.
-- Named unsteady until 2027-01-02: `card-connection-10439`, "Auto shows Next and Then through LAN loss until Cloud
-  takes over" (KAN-13944).

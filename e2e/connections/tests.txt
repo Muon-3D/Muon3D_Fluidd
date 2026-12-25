@@ -265,6 +265,7 @@ src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: backs off aut
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts a move as worked once its session has lived a while, and starts the waits afresh
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts down to the actual cloud dial after LAN loss (${delay}s including backoff)
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts the shorter settle period when a better route is ready
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: does not take the relay it left itself for lost (KAN-13944)
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: fails a way that dies during a long open, however long it had lived
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: fails a way that is gone when judged late, though the socket never closed
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: forgets a move once it is over, and leaves a newer one in place
@@ -722,6 +723,7 @@ src/services/control/__tests__/stop-ways.spec.ts :: gets the stop within 1.5 s, 
 src/services/control/__tests__/stop-ways.spec.ts :: goes over the held connection and a new Muon3D one, together
 src/services/control/__tests__/stop-ways.spec.ts :: goes to the printer the address stands for, at its secure name; with none, to nothing
 src/services/control/__tests__/stop-ways.spec.ts :: goes to the printer the page could not start on, by its id, so Muon3D carries it
+src/services/control/__tests__/stop-ways.spec.ts :: is also the name kept with an entry saved at a numeric address, beside that address (KAN-13896)
 src/services/control/__tests__/stop-ways.spec.ts :: is asked who it is first, and stopped with no sign-in
 src/services/control/__tests__/stop-ways.spec.ts :: is left alone when the printer there is a %s
 src/services/control/__tests__/stop-ways.spec.ts :: is not used once something is open, or once the printer has been removed
@@ -1108,10 +1110,15 @@ src/services/muon-cloud/__tests__/direct-address.spec.ts :: %s is
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: %s is not
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: Chrome and Edge 142 and newer
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: a browser without Local Network Access: nothing is asked of the network
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: a name that hangs holds nothing up while the numeric address answers
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: a newer open while it looked: opens nothing and moves nothing
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: a newer open while it opened: stale, not a failure to report
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: a numeric address that is another printer is let go, and the name is used
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: a public address, a name or a hotspot address is never dialled
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: a request that fails because the person said no is blocked
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: a saved entry that leaves its name for a numeric address keeps the name, and stays one
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: after a drop, a printer that is back at its numeric address stays on it
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: after a drop, a silent numeric address has the printer looked for by its name
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: an address that does not answer goes on to the next, then reports unreachable
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: an anonymous 403 from the identity probe is unreachable, not a refusal of this person (KAN-12442)
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: an answer without an id is not a printer whose id we hold, whatever its name (KAN-12442)
@@ -1132,15 +1139,18 @@ src/services/muon-cloud/__tests__/direct-address.spec.ts :: nothing usable is no
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: older Chrome, Firefox, Safari and iOS Chrome are not tried
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: only another printer answers: nothing opens, nothing moves, and it is named
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: opens a nearby address temporarily when Save was not selected
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: opens by the name when only that is known, and keeps the address it reports once that has proven itself
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: opens it by its .local name when that is all that answers
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: opens it where it is, and the saved entry has moved, with its .local name, before it opens
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: permission already refused: blocked, and the browser is not asked again
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: the browser asked and was not told yes
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: the name answering first still opens by the numeric address that proves itself
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: the permission by name when that is what stopped it, refused or not yet given
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: the person is told about the browser question before it is asked, once
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: the printer would not open after it answered: failed, nothing recorded
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: what to do next when another printer has the old address, and nothing when a newer open took over
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: where it was looked for, and what to do next
+src/services/muon-cloud/__tests__/direct-address.spec.ts :: with no id nothing is proven, and the first answer is taken as before
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: without that press asks the network nothing and opens nothing, for a printer with no secure way too (KAN-13413)
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not attach an ambiguous Bluetooth name to a legacy saved printer
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not bring a previous account's printers back (KAN-2249)
@@ -1211,6 +1221,13 @@ src/services/muon-cloud/__tests__/directory.spec.ts :: takes the live socket for
 src/services/muon-cloud/__tests__/directory.spec.ts :: the same printer saved twice with no id, then offline, stays one row
 src/services/muon-cloud/__tests__/directory.spec.ts :: ties an old saved entry with no EndpointId to its printer by its name and serial, once its address is gone and that printer has proved itself (KAN-13412)
 src/services/muon-cloud/__tests__/directory.spec.ts :: two different printers on muon3d.local-style addresses stay two rows
+src/services/muon-cloud/__tests__/find-again-13896.spec.ts :: a name that then cannot be reached keeps the open printer, and says nothing
+src/services/muon-cloud/__tests__/find-again-13896.spec.ts :: a printer that then %s is said so: the one that was open had to be let go of
+src/services/muon-cloud/__tests__/find-again-13896.spec.ts :: dials no secure way, though the printer has one
+src/services/muon-cloud/__tests__/find-again-13896.spec.ts :: does not replace a person's open that is in flight
+src/services/muon-cloud/__tests__/find-again-13896.spec.ts :: does not start again within 10 s
+src/services/muon-cloud/__tests__/find-again-13896.spec.ts :: does not start while a stop is running
+src/services/muon-cloud/__tests__/find-again-13896.spec.ts :: opens the printer by its name when nothing else is under way
 src/services/muon-cloud/__tests__/forget-key-13412.spec.ts :: is deleted, and nothing of another printer
 src/services/muon-cloud/__tests__/found-open.spec.ts :: asks for sign-in when a linked printer is found and nobody is signed in
 src/services/muon-cloud/__tests__/found-open.spec.ts :: keeps the LAN way for a printer linked to another account

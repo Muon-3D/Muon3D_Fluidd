@@ -414,12 +414,72 @@
     ]
   },
   {
+    "ticket": "KAN-13896",
+    "saw": "Opening a printer waited seconds for its .local name, though its numeric address answered.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/direct-address.spec.ts",
+        "title": "the name answering first still opens by the numeric address that proves itself"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/direct-address.spec.ts",
+        "title": "a name that hangs holds nothing up while the numeric address answers"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/direct-address.spec.ts",
+        "title": "a numeric address that is another printer is let go, and the name is used"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13896",
+    "saw": "A printer that had moved to another address was not found again after a drop.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/direct-address.spec.ts",
+        "title": "after a drop, a silent numeric address has the printer looked for by its name"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/direct-address.spec.ts",
+        "title": "after a drop, a printer that is back at its numeric address stays on it"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/find-again-13896.spec.ts",
+        "title": "opens the printer by its name when nothing else is under way"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13896",
+    "saw": "Every way kept for a printer is used, also its name beside a numeric address.",
+    "tests": [
+      {
+        "file": "src/services/control/__tests__/stop-ways.spec.ts",
+        "title": "is also the name kept with an entry saved at a numeric address, beside that address (KAN-13896)"
+      }
+    ]
+  },
+  {
     "ticket": "KAN-13917",
     "saw": "A connection lost just after the automatic move to the local network was not said for a long while.",
     "tests": [
       {
         "file": "e2e/connections/after-a-move.spec.ts",
         "title": "KAN-13917: a drop just after Auto moves to the local network is said at once"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13944",
+    "saw": "After the local connection dropped, Bluetooth was taken next although the cloud comes first.",
+    "tests": [
+      {
+        "file": "e2e/control/card-connection-10439.spec.ts",
+        "title": "Auto shows Next and Then through LAN loss until Cloud takes over"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "does not take the relay it left itself for lost (KAN-13944)"
       }
     ]
   }
