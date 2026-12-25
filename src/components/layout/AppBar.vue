@@ -282,7 +282,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   /** The one notification icon carries this printer's warnings and notifications too. */
   get printerNotices (): boolean {
-    return !this.sectionContext.foreign && this.authenticated && this.socketConnected
+    // Not on the page of a printer that is not open: the open one's warnings would read as its own (KAN-13817).
+    return !this.sectionContext.foreign && !pageWaitsFor(this.$route) && this.authenticated && this.socketConnected
   }
 
   /** Quick actions are on every printer's bar; each says why it cannot run when it cannot. */

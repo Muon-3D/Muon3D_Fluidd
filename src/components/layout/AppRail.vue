@@ -83,7 +83,10 @@
 
       <div class="app-rail__spacer" />
 
-      <div class="app-rail__net">
+      <div
+        v-if="!pageWaiting"
+        class="app-rail__net"
+      >
         <hotspot-count
           class="app-rail__hotspot"
           :compact="compact"
@@ -137,6 +140,7 @@ import FrameMixin from '@/mixins/frame'
 import BrowserMixin from '@/mixins/browser'
 import { ALL_PRINTERS_KEY, type Section } from '@/router/printerSections'
 import { cloudState } from '@/services/muon-cloud/state'
+import { pageWaitsFor } from '@/router/printerSlugSource'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { networkRouteIcon, networkRouteLabel } from '@/services/hotspot/model'
 import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
@@ -179,6 +183,14 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
 
   keysFor (key: string): string | undefined {
     return this.enableKeyboardShortcuts ? `G ${key.toUpperCase()}` : undefined
+  }
+
+  /**
+   * The corner says how the open printer is reached and what network it is on. On the page of another one it would read
+   * as that page's printer being connected, so it is not shown there (KAN-13817).
+   */
+  get pageWaiting (): boolean {
+    return !!pageWaitsFor(this.$route)
   }
 
   /** Through Muon3D's service, rather than straight to the printer. */
