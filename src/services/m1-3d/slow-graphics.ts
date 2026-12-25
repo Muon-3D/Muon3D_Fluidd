@@ -216,22 +216,24 @@ export async function untilClear (busy: () => boolean): Promise<void> {
 }
 
 /** How often (ms) a background shader build is looked at. */
-export const SHADER_POLL_MS = 250
+export const SHADER_POLL_MS = 50
 /** After this long (ms) with the shaders still not ready, the simple model is taken instead of drawing this one. */
 export const SHADER_GIVE_UP_MS = 30_000
 
-/** What building shaders needs of three.js's renderer. */
-export interface ShaderBuilder<O, C, S> {
-  extensions: { has (name: string): boolean };
-  compile (object: O, camera: C, scene: S): unknown;
-  compileAsync (scene: S, camera: C): Promise<unknown>;
+/** What of three.js's WebGLProgram building needs. */
+export interface ShaderProgram {
+  /** Linked? Asked without waiting. */
+  isReady?: () => boolean;
+  /** Each reads the linked program's details once; before it is linked they wait for it. */
+  getUniforms?: () => unknown;
+  getAttributes?: () => unknown;
 }
 
 export interface ShaderWatch {
   /** The page's turn; false once the model is no longer wanted. */
   pause: () => Promise<boolean>;
-  /** Every program built and linked, asked without waiting (three's WebGLProgram.isReady()). */
-  allReady: () => boolean;
+  /** The renderer's programs, as they are now. */
+  programs: () => readonly ShaderProgram[];
   /** The graphics context is gone. */
   lost: () => boolean;
   pollMs?: number;
@@ -239,57 +241,70 @@ export interface ShaderWatch {
 }
 
 /**
- * Builds a model's shaders without holding the page. Where the browser links them in the background
- * (KHR_parallel_shader_compile, on a graphics chip) that is all that runs. Drawn in software, or without that
- * extension, every link stops the page until it is done: then one mesh at a time, with the page's turn between them.
- * Nothing is drawn before the build is done: a first frame would finish it in one piece and hold the page. So it is
- * looked at now and then, never waited on:
- * - 'ready': compileAsync ended, or every program is ready though its promise has not ended, or compileAsync failed
- *   (then the first frame builds what is left);
+ * Whether the browser links shaders without holding the page (KHR_parallel_shader_compile, on a graphics chip).
+ * Drawn in software, or without that extension, a link holds the page wherever it is waited for.
+ */
+export function linksInBackground (renderer: { extensions: { has (name: string): boolean } }, inSoftware: boolean): boolean {
+  try {
+    return !inSoftware && renderer.extensions.has('KHR_parallel_shader_compile')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Builds a model's shaders without holding the page (KAN-13935): each job asks for one mesh's build, with the page's turn
+ * between them. In the background, the programs are then looked at now and then until all are linked, never waited on.
+ * Otherwise each new program is waited for on its own, straight after it was asked for, so the waits are not left to add
+ * up in the first frame. Last, each program's details are read, a few at a time, so the first frame has none to read.
+ * - 'ready': every program is linked and read;
  * - 'gone': the model was given up, or the graphics context was lost;
  * - 'slow': not ready after giveUpMs; the caller takes the simple model instead.
  */
-export async function buildShaders<O, C, S> (
-  renderer: ShaderBuilder<O, C, S>, meshes: Iterable<O>, scene: S, camera: C, inSoftware: boolean, watch: ShaderWatch
-): Promise<'ready' | 'gone' | 'slow'> {
-  const { pause, allReady, lost, pollMs = SHADER_POLL_MS, giveUpMs = SHADER_GIVE_UP_MS } = watch
-  let inBackground = false
-  try {
-    inBackground = !inSoftware && renderer.extensions.has('KHR_parallel_shader_compile')
-  } catch {}
-  if (!inBackground) {
-    for (const mesh of meshes) {
-      if (!await pause()) return 'gone'
-      if (lost()) return 'gone'
+export async function buildShaders (jobs: Iterable<() => void>, inBackground: boolean, watch: ShaderWatch): Promise<'ready' | 'gone' | 'slow'> {
+  const { pause, programs, lost, pollMs = SHADER_POLL_MS, giveUpMs = SHADER_GIVE_UP_MS } = watch
+  const began = Date.now()
+  const late = () => Date.now() - began >= giveUpMs
+  const read = new Set<ShaderProgram>()
+  const readNew = async () => {
+    for (const program of programs()) {
+      if (read.has(program)) continue
+      if (!await pause() || lost()) return false
+      read.add(program)
       try {
-        renderer.compile(mesh, camera, scene)
+        program.getUniforms?.()
+        program.getAttributes?.()
       } catch (error) {
-        console.warn('[m1] a shader could not be built ahead; the first frame builds it', error)
+        console.warn('[m1] a shader could not be read ahead; the first frame reads it', error)
       }
     }
+    return true
   }
-  if (!await pause()) return 'gone'
-  const began = Date.now()
-  let state: 'building' | 'ended' | 'failed' = 'building'
-  const building = Promise.resolve()
-    .then(() => renderer.compileAsync(scene, camera))
-    .then(() => { state = 'ended' }, error => {
-      console.warn('[m1] the shaders could not be built ahead; the first frame builds them', error)
-      state = 'failed'
-    })
-  for (;;) {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([building, new Promise(resolve => { timer = setTimeout(resolve, pollMs) })])
-    clearTimeout(timer)
-    // Asked first: a lost context reports its programs as complete.
-    if (lost()) return 'gone'
-    if (state !== 'building') return 'ready'
-    if (!await pause()) return 'gone'
-    let ready = false
+  for (const job of jobs) {
+    if (!await pause() || lost()) return 'gone'
     try {
-      ready = allReady()
-    } catch {}
-    if (ready) return 'ready'
-    if (Date.now() - began >= giveUpMs) return 'slow'
+      job()
+    } catch (error) {
+      console.warn('[m1] a shader could not be built ahead; the first frame builds it', error)
+    }
+    if (!inBackground) {
+      if (!await readNew()) return 'gone'
+      if (late()) return 'slow'
+    }
   }
+  if (inBackground) {
+    for (;;) {
+      if (!await pause()) return 'gone'
+      // Asked before the programs: a lost context reports them as complete.
+      if (lost()) return 'gone'
+      let ready = false
+      try {
+        ready = programs().every(program => program.isReady?.() !== false)
+      } catch {}
+      if (ready) break
+      if (late()) return 'slow'
+      await new Promise(resolve => setTimeout(resolve, pollMs))
+    }
+  }
+  return await readNew() && !lost() ? 'ready' : 'gone'
 }
