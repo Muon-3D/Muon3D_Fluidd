@@ -459,7 +459,8 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'save': return view.onFoundAction(entry, 'save')
     case 'ble-disconnect': {
       const id = entry.endpointId
-      if (id && !await letGoAfterStops(() => releaseBluetoothLink(id))) view.notice = STOP_STILL_SENT
+      // Not awaited: the menu is done, and the link closes once no stop runs.
+      if (id) letGoAfterStops(() => releaseBluetoothLink(id)).catch(() => {})
     }
   }
 }

@@ -22,6 +22,7 @@ import { GattGaveUp, noteHungUp, overGatt } from './gatt'
 import { noteLinkUp } from './opening'
 import { bluetoothStep, bluetoothTimed } from './trace'
 import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold, saidTaken } from './nearby'
+import { letGoAfterStops } from '@/services/control/after-stops'
 import {
   decodeInfo,
   gattDroppedMessage,
@@ -805,14 +806,20 @@ export function leaveBluetoothRoute (printerId: string) {
 }
 
 export function stopUsingBluetoothFor (printerId: string) {
-  if (backgroundBluetoothFor(printerId)) closeBackgroundBluetooth()
   const id = printerId.toLowerCase()
   const route = routes.get(id)
+  const behind = backgroundBluetoothFor(id) ? background.value : null
+  // The choice is off at once, so nothing connects again meanwhile. Only the radio's close waits for a running stop.
   pinOn(route?.pinnedOn, id, false)
-  route?.link?.disconnect()
-  if (route) dropBluetoothHold(route.device)
   routes.delete(id)
   forgetRouteState(id)
+  letGoAfterStops(() => {
+    if (behind && background.value === behind) closeBackgroundBluetooth()
+    // Chosen again meanwhile, on the same device: the radio is the newer choice's now.
+    if (!route || routes.get(id)?.device === route.device) return
+    route.link?.disconnect()
+    dropBluetoothHold(route.device)
+  }).catch(error => { console.error('The Bluetooth link could not be closed', error) })
 }
 
 /**

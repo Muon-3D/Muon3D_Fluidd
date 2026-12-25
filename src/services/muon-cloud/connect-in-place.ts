@@ -24,7 +24,7 @@ import { noteNameTry } from './secure-tries'
 import { whyNotSecure } from './why-not-secure'
 import { switchBusy } from './switch-busy'
 import { stopRunning } from '@/services/control/emergency-stop'
-import { letGoAfterStops, stopsOver } from '@/services/control/after-stops'
+import { stopsOver } from '@/services/control/after-stops'
 import { dialForOpen, openOverWebTransport } from './wt-open'
 import { localSession } from './local-session'
 import type { InstanceConfig } from '@/store/config/types'
@@ -539,7 +539,7 @@ async function openOverBluetooth (printerId: string, label: string, heard: Nearb
       await startPairing(printerId).catch(() => {})
       return 'pairing'
     }
-    letGoAfterStops(() => stopUsingBluetoothFor(printerId), isCurrent).catch(() => {})
+    stopUsingBluetoothFor(printerId)
     if (permissionRefused(error)) throw error
     return 'failed'
   }

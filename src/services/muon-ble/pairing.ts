@@ -24,7 +24,7 @@ import { BLUETOOTH_NOT_CONNECTED_MESSAGE, bluetoothUnavailable } from './refusal
 import { activateCloudPrinter, activationState } from '@/services/muon-cloud/activate'
 import { currentOpenGeneration, noteOpenStarted } from '@/services/printer-pages/generation'
 import { stopRunning } from '@/services/control/emergency-stop'
-import { STOP_STILL_SENT, letGoAfterStops } from '@/services/control/after-stops'
+import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { noteAdmittedAtPanel } from '@/services/muon-cloud/approval'
 import { cloudState, dropCloudConnection } from '@/services/muon-cloud/state'
 import { relayUrlForBluetooth } from '@/services/muon-cloud/relay'
@@ -83,7 +83,8 @@ function freeOnce (pairing: PairingSession | null) {
 }
 let expiry: ReturnType<typeof setTimeout> | undefined
 /** The last hang-up, so a retry never meets a link that is still closing. */
-let hangingUp: Promise<unknown> = Promise.resolve()
+/** The last hang-up; false where a newer open had taken the link over. */
+let hangingUp: Promise<boolean> = Promise.resolve(true)
 
 const kindOf = (error: unknown) => (error as { kind?: string } | null)?.kind
 const textOf = (error: unknown) => (error as Error)?.message ?? String(error)
@@ -205,9 +206,12 @@ async function dropBeforeOpen (printerId: string): Promise<boolean> {
     dropCloudConnection(printerId)
     return true
   }
-  if (await letGoAfterStops(() => dropCloudConnection(printerId), current)) return true
-  if (current()) activationState.error = STOP_STILL_SENT
-  return false
+  if (!await stopsOver(current)) {
+    if (current()) activationState.error = STOP_STILL_SENT
+    return false
+  }
+  dropCloudConnection(printerId)
+  return true
 }
 
 /** Goes into a printer that needs no pairing: the same hand-over as after a finished ceremony. */
@@ -232,6 +236,13 @@ export async function startPairing (printerId: string): Promise<void> {
   pairingState.message = null
   pairingState.phase = 'connecting'
   try {
+    // Pairing opens the printer: it waits for a stop as an open does, and says so where it gives up.
+    if (stopRunning() && !await stopsOver(() => mine === generation)) {
+      if (mine !== generation) return
+      pairingState.phase = 'error'
+      pairingState.message = STOP_STILL_SENT
+      return
+    }
     await hangingUp
     if (mine !== generation) return
     if (!wantsBluetoothFor(printerId)) throw new Error('Choose Connect over Bluetooth for this printer first.')

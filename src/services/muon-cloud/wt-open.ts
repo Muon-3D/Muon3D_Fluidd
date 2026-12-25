@@ -92,7 +92,8 @@ export async function openOverWebTransport (
   if (ok) {
     clearRelayChoice(o.printerId)
     const at = currentOpenGeneration()
-    await letGoAfterStops(() => leaveBluetoothRoute(o.printerId), () => at === currentOpenGeneration())
+    // Not awaited: the printer is open, and only what is left behind waits for a stop.
+    letGoAfterStops(() => leaveBluetoothRoute(o.printerId), () => at === currentOpenGeneration()).catch(() => {})
     // Encrypted: the by-address notice and its memory do not apply.
     directAddressState.host = null
     rememberByAddress(o.printerId, null)

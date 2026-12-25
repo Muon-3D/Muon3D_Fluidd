@@ -458,6 +458,15 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       })
     ])
   } catch (error) {
+    // Cancelled after it had bound its printer, and no switch since: nothing else would let go of it. Not under a stop.
+    const own = transport
+    const left = () => !!own && current?.transport === own && !activationState.switching
+    if (superseded() && left()) {
+      letGoAfterStops(() => {
+        setActiveCloudPrinter(null)
+        return releaseCurrent(printerId)
+      }, left).catch(() => {})
+    }
     if (!superseded() && !(error instanceof SwitchSuperseded)) {
       endRights(printerId)
       // The relay did not work for this printer: auto mode stays off it for a while (a refusal says nothing about a route).

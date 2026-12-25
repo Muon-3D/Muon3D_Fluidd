@@ -23,11 +23,11 @@ export async function stopsOver (wanted: () => boolean = () => true, until = Dat
 
 /**
  * The one step before anything lets go of a printer's Bluetooth link or closes its connection. With no stop running it
- * happens at once, in this call; otherwise once none runs. False, and nothing let go of, when it is no longer `wanted` by
- * then or that took too long.
+ * happens at once, in this call; otherwise once none runs, however long that is. False, and nothing let go of, only when
+ * it is no longer `wanted`: a newer open has taken it over. Nothing a person is waiting on may await this.
  */
 export async function letGoAfterStops (letGo: () => unknown, wanted: () => boolean = () => true): Promise<boolean> {
-  if (stopRunning() && !await stopsOver(wanted)) return false
+  if (stopRunning() && !await stopsOver(wanted, Infinity)) return false
   await letGo()
   return true
 }

@@ -278,12 +278,13 @@ async function afterStops (mine: number): Promise<void> {
 }
 
 /**
- * Lets go of a connection an open left behind, once no stop runs: never one that a newer open has taken since. Resolves
- * false where nothing was let go of.
+ * Lets go of a connection an open left behind, once no stop runs: never one that a newer open has taken since. Not
+ * awaited: the open is done, and the person is not held up by a stop.
  */
-function letGoAfterOpen (letGo: () => unknown): Promise<boolean> {
+function letGoAfterOpen (letGo: () => unknown): void {
   const at = currentOpenGeneration()
-  return letGoAfterStops(letGo, () => at === currentOpenGeneration())
+  letGoAfterStops(letGo, () => at === currentOpenGeneration())
+    .catch(error => { consola.warn('A connection could not be let go of', error) })
 }
 
 /**
@@ -900,14 +901,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     noteOpenStarted()
     this.busyKey = null
     this.openingRoute = null
-    if (!id) return
-    const at = currentOpenGeneration()
-    letGoAfterOpen(() => {
-      stopUsingBluetoothFor(id)
-      releaseBluetoothLink(id).catch(() => {})
-    }).then(done => {
-      if (!done && at === currentOpenGeneration()) this.notice = STOP_STILL_SENT
-    }).catch(() => {})
+    // The choice goes at once; the link itself closes once no stop runs (link.ts).
+    if (id) stopUsingBluetoothFor(id)
   }
 
   /** Opens any printer the way its group does: the account's, a saved one, or one found here. */
@@ -1001,7 +996,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       const line = activationState.error ?? BLUETOOTH_FAILED
       // It never opened, so nothing "dropped" and nothing tries it again behind the person's back: a try of its own that
       // came through left them at the list, connected, while their own press was still under way.
-      letGoAfterOpen(() => stopUsingBluetoothFor(id)).catch(() => {})
+      stopUsingBluetoothFor(id)
       this.routeProblemEntry = null
       this.routeProblem = { line, choices: [{ id: 'bluetooth-list', label: 'Try again' }] }
     }
@@ -1256,7 +1251,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (direct.ok && id) {
         rememberAddresses(id, [direct.host])
         clearRelayChoice(id)
-        await letGoAfterOpen(() => leaveBluetoothRoute(id))
+        letGoAfterOpen(() => leaveBluetoothRoute(id))
       }
       return direct.ok
     }, false, 'lan', id)
@@ -1326,7 +1321,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           if (!result.ok && result.why === 'stale') wentStale = true
           if (result.ok && id) {
             clearRelayChoice(id)
-            await letGoAfterOpen(() => leaveBluetoothRoute(id))
+            letGoAfterOpen(() => leaveBluetoothRoute(id))
           }
           return result.ok
         }, false, 'lan', id)
@@ -1439,7 +1434,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         .catch((error: unknown): InPlaceResult => refusedHere(e, error))
       if (result.ok && id) {
         clearRelayChoice(id)
-        await letGoAfterOpen(() => leaveBluetoothRoute(id))
+        letGoAfterOpen(() => leaveBluetoothRoute(id))
       }
       return result.ok
     }, false, 'lan', id)
@@ -1470,7 +1465,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })
       if (result.ok && id) {
         clearRelayChoice(id)
-        if (routeMode(id) === 'auto') await letGoAfterOpen(() => leaveBluetoothRoute(id))
+        if (routeMode(id) === 'auto') letGoAfterOpen(() => leaveBluetoothRoute(id))
       }
       return result.ok
     }, false, 'lan', id)
@@ -1532,7 +1527,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (opened) {
         if (e.endpointId && (!auto || routeMode(id) === 'auto')) {
           const printer = e.endpointId
-          await letGoAfterOpen(() => {
+          letGoAfterOpen(() => {
             leaveBluetoothRoute(printer)
             dropCloudConnection(printer)
           })

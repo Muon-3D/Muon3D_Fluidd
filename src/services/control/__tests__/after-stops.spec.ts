@@ -72,3 +72,16 @@ describe('a connection is let go of only once no stop runs (KAN-13825)', () => {
     expect(letGo).not.toHaveBeenCalled()
   })
 })
+
+describe('letting go has no time limit (KAN-13825)', () => {
+  it('still waits long after an open would have given up, and lets go when the stop ends', async () => {
+    const letGo = vi.fn()
+    const done = letGoAfterStops(letGo)
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(letGo).not.toHaveBeenCalled()
+    stop.stopRunning.mockReturnValue(false)
+    await vi.advanceTimersByTimeAsync(250)
+    await expect(done).resolves.toBe(true)
+    expect(letGo).toHaveBeenCalledOnce()
+  })
+})
