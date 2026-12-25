@@ -1060,9 +1060,12 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
     return true
   }
   stopListed()
-  printerPagesState.looking = null
   printerPagesState.choices = null
   const target = resolveSlug(slug)
+  // One load asks for its address twice: as the page is reached, and once the account is restored, which can be in the
+  // very same tick. The second ask joins the search that is under way (openUnsaved), so it must leave its line standing:
+  // taken down, the page never said that it looked, and went on to "No printer called" (KAN-13770).
+  if (target || seeking !== slug) printerPagesState.looking = null
   if (!target) {
     // A printer this browser never saved and the account does not hold: the service's list of this network may name it.
     if (mayTrySecureName()) return await openUnsaved(slug, clicked, anyway)

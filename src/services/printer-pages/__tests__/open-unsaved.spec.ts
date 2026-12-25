@@ -351,6 +351,28 @@ describe('while it is not known whether somebody is signed in (KAN-13799)', () =
 })
 
 describe('signed out for certain', () => {
+  it('asked again while the list is still out, the page goes on saying that it looks (KAN-13770)', async () => {
+    const SLUG = 'rowan-4b4b'
+    router.currentRoute.params = { printer: SLUG }
+    discoveryState.cloudChecked = false
+    discoveryState.cloud = []
+    vi.useFakeTimers()
+    const first = openPrinterAt(SLUG)
+    // In the same tick, as when the account is restored before the first page change ends.
+    const second = openPrinterAt(SLUG)
+    expect(printerPagesState.looking).toBe(SLUG)
+    await expect(second).resolves.toBe(true)
+    await vi.advanceTimersByTimeAsync(4900)
+    expect(printerPagesState.looking).toBe(SLUG)
+    expect(printerPagesState.missing).toBeNull()
+    discoveryState.cloud = [row(OTHER, 'Rowan 4b4b')]
+    discoveryState.cloudChecked = true
+    await expect(first).resolves.toBe(true)
+    expect(asked()).toEqual([OTHER])
+    expect(printerPagesState.looking).toBeNull()
+    router.currentRoute.params = { printer: 'newt-ead9' }
+  })
+
   it('opens the one listed printer without waiting for anything', async () => {
     const SLUG = 'sloe-77aa'
     router.currentRoute.params = { printer: SLUG }
