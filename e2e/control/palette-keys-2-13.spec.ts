@@ -141,6 +141,8 @@ test('on close, focus goes back to the control that opened it', async ({ page, i
   if (isMobile) await opener.click()
   else await page.keyboard.press('Control+k')
   await expect(page.getByTestId('command-bar')).toBeVisible()
+  // The box takes the focus a moment after the dialog shows: an Escape before that is followed by the box taking it.
+  await expect(page.locator('.command-bar input')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('command-bar')).toBeHidden()
   // Vuetify's dialog hands focus back to what had it when it opened.
