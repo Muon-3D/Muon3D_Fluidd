@@ -30,6 +30,7 @@ import { plainPage, plainWays } from '@/services/muon-cloud/known-addresses'
 import { lnaSupported, mdnsHostFromName, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
 import { beginOpen, endOpen, RELAY_HOLD_MS, relayLostAt, routeMode } from '@/services/muon-cloud/route-choice'
 import { hasSession } from '@/services/muon-cloud/api'
+import { sessionUnknown } from '@/services/muon-cloud/centralLogin'
 import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor, NEARBY_WAIT_MS, nearbyKnown, refreshCloudNearby, type CloudNearbyPrinter } from '@/services/muon-cloud/discovery'
 import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { printerName } from '@/services/secure-origin'
@@ -533,7 +534,7 @@ async function openByWays (instance: InstanceConfig, isCurrent: () => boolean, p
   // The account is read while the service's list is: an unlinked printer has only the plain way, and must not wait twice.
   // Signed out there is no account to wait for. A printer never seen here at a secure name waits a moment for the list to
   // name one; a service that is slow or blocked then no longer holds up the only way in.
-  const account = hasSession() ? accountKnown() : Promise.resolve()
+  const account = hasSession() || sessionUnknown() ? accountKnown() : Promise.resolve()
   const known = !!besideSecureName(id)
   if (!known) await nearbyKnown(plain ? NEARBY_WAIT_PLAIN_MS : NEARBY_WAIT_MS)
   if (!isCurrent()) return 'stale'
@@ -1066,9 +1067,12 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
     return true
   }
   stopListed()
-  printerPagesState.looking = null
   printerPagesState.choices = null
   const target = resolveSlug(slug)
+  // One load asks for its address twice: as the page is reached, and once the account is restored, which can be in the
+  // very same tick. The second ask joins the search that is under way (openUnsaved), so it must leave its line standing:
+  // taken down, the page never said that it looked, and went on to "No printer called" (KAN-13770).
+  if (target || !searching(slug)) printerPagesState.looking = null
   if (!target) {
     // A printer this browser never saved and the account does not hold: the service's list of this network may name it.
     if (mayTrySecureName()) return await openUnsaved(slug, clicked, anyway)
@@ -1262,9 +1266,9 @@ export function nearbyNamed (slug: string): CloudNearbyPrinter[] {
   return discoveryState.cloud.filter(p => slugForMdnsHost(mdnsHostFromName(p.name)) === slug || slugify(p.name) === slug)
 }
 
-/** Signed in, and the account's printers not known yet: one of them may be the printer an address names. */
+/** Signed in, or perhaps, and the account's printers not known yet: one of them may be the printer an address names. */
 // A request for it that failed leaves no account or no list: that is unknown too.
-const accountUnknown = (): boolean => hasSession() && (!cloudState.ready || !cloudState.account || !cloudState.printersAsOf)
+const accountUnknown = (): boolean => sessionUnknown() || (hasSession() && (!cloudState.ready || !cloudState.account || !cloudState.printersAsOf))
 
 /**
  * The one listed printer an address that nobody knows stands for, for a stop: the one the person chose, listed or not;
@@ -1352,11 +1356,13 @@ export const LIST_FOR_MS = 10 * 60_000
 /** The address being looked up in the list. Its own mark: the account's answer must still be able to open it. */
 let seeking: string | null = null
 let seekingBy = 0
+/** Whether this address is being searched for now. A search that another open has replaced will not open anything any more. */
+const searching = (slug: string): boolean => seeking === slug && seekingBy === currentOpenGeneration()
 
 /** An address for a printer only the service's list can name (a reload of one opened from the list, or a link). */
 async function openUnsaved (slug: string, clicked: boolean, anyway: boolean): Promise<boolean> {
   const offer = printerPagesState.notOpened
-  if (seeking === slug && !(clicked && offer?.trying)) return true
+  if (searching(slug) && !(clicked && offer?.trying)) return true
   const accepted = anyway && !!offer?.action && offer.slug === slug
   printerPagesState.notOpened = null
   printerPagesState.refused = null
@@ -1370,7 +1376,10 @@ async function openUnsaved (slug: string, clicked: boolean, anyway: boolean): Pr
   }
   beginOpen()
   try {
-    if (!discoveryState.cloudChecked || accountUnknown()) {
+    // One that was picked, and is in the list, is known by its key: neither the list nor the account has more to say.
+    const pickedOne = chosen.get(slug)
+    const here = !!pickedOne && nearbyNamed(slug).some(p => p.printerId === pickedOne)
+    if (!here && (!discoveryState.cloudChecked || accountUnknown())) {
       printerPagesState.looking = slug
       if (!discoveryState.cloudChecked) refreshCloudNearby().catch(() => {})
       // Both: a printer of the account's own must never lose to a namesake the list happened to bring first.
@@ -1414,8 +1423,11 @@ async function openUnsaved (slug: string, clicked: boolean, anyway: boolean): Pr
   } finally {
     endOpen()
     settle(generation)
-    if (seeking === slug && seekingBy === generation) seeking = null
-    if (printerPagesState.looking === slug) printerPagesState.looking = null
+    if (seekingBy === generation) {
+      if (seeking === slug) seeking = null
+      // Not the line of a later search for the same address.
+      if (printerPagesState.looking === slug) printerPagesState.looking = null
+    }
   }
 }
 

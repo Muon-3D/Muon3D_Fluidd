@@ -5,8 +5,9 @@
  */
 import type { Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, PRINTER, ready } from '../fixtures'
 import { serveConsoleHere } from '../fakes/console'
+import { ACCOUNTS_HEADERS } from '../fakes/accounts'
 import { expectNoA11yViolations } from '../a11y'
 import { useAppearance } from '../theme'
 
@@ -23,7 +24,7 @@ async function fakeAccounts (page: Page, answer: (q: URLSearchParams, n: number)
     const q = new URL(route.request().url()).searchParams
     seen.authorize.push(q)
     const back = new URLSearchParams(answer(q, seen.authorize.length))
-    route.fulfill({ status: 303, headers: { location: `${ORIGIN}/?${back.toString()}` } })
+    route.fulfill({ status: 303, headers: { ...ACCOUNTS_HEADERS, location: `${ORIGIN}/?${back.toString()}` } })
   })
   await page.route(`${ISS}/token`, route => {
     seen.token.push(new URLSearchParams(route.request().postData() ?? ''))
@@ -36,11 +37,21 @@ test.beforeEach(async ({ page, account }) => {
   await serveConsoleHere(page, account, ORIGIN)
 })
 
+/** Every navigation of the page itself, as its path: a hidden frame's do not count. */
+function watchNavigations (page: Page): string[] {
+  const navs: string[] = []
+  page.on('request', request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navs.push(new URL(request.url()).pathname)
+  })
+  return navs
+}
+
 const granted = (q: URLSearchParams) => ({ code: 'code-1', state: q.get('state')!, iss: ISS })
 const tokens = (page: Page) => page.evaluate(() => ({ access: localStorage.getItem('muon.cloud.token'), refresh: localStorage.getItem('muon.cloud.refresh') }))
 
-test('with no session, Control bounces to accounts (prompt=none) and comes back signed in', async ({ page, open }) => {
+test('with no session, Control asks accounts beside the page (prompt=none) and is signed in without leaving it', async ({ page, open }) => {
   const seen = await fakeAccounts(page, granted)
+  const navs = watchNavigations(page)
   await open('/')
   await expect.poll(async () => (await tokens(page)).access).toBe('issued-access')
   expect((await tokens(page)).refresh).toBe('issued-refresh')
@@ -58,11 +69,21 @@ test('with no session, Control bounces to accounts (prompt=none) and comes back 
   expect(seen.token[0].get('client_id')).toBe('fluidd')
   const stored = await page.evaluate(() => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }))
   expect(stored).not.toContain(verifier)
-  // code, state and iss are gone from the address.
+  // KAN-13770: one load, and code, state and iss were never in this page's address.
+  expect(navs).toEqual([`${PRINTER}/`])
   expect(page.url()).not.toMatch(/[?&](code|state|iss)=/)
+  await expect.poll(() => page.frames().length).toBe(1)
 })
 
-test('login_required after the bounce leaves Control signed out, with no second trip to accounts', async ({ page, open }) => {
+test('an address keeps its query and fragment while accounts is asked', async ({ page }) => {
+  const seen = await fakeAccounts(page, granted)
+  await page.goto('/?view=list#card')
+  await expect.poll(async () => (await tokens(page)).access).toBe('issued-access')
+  expect(seen.authorize).toHaveLength(1)
+  expect(new URL(page.url()).hash).toBe('#card')
+})
+
+test('login_required leaves Control signed out, and accounts is asked only once', async ({ page, open }) => {
   const seen = await fakeAccounts(page, q => ({ error: 'login_required', state: q.get('state')!, iss: ISS }))
   await open('/')
   await expect.poll(() => seen.authorize.length).toBe(1)
@@ -73,19 +94,25 @@ test('login_required after the bounce leaves Control signed out, with no second 
   expect((await tokens(page)).access).toBeNull()
 })
 
-test('a return with the wrong state redeems nothing and leaves no code in the address', async ({ page, open }) => {
+test('an answer with the wrong state redeems nothing', async ({ page, open }) => {
   const seen = await fakeAccounts(page, () => ({ code: 'code-1', state: 'not-ours', iss: ISS }))
   await open('/')
-  await expect.poll(() => page.url()).not.toContain('code=')
+  await expect.poll(() => seen.authorize.length).toBe(1)
+  await expect.poll(() => page.frames().length).toBe(1)
   expect(seen.token).toHaveLength(0)
   expect((await tokens(page)).access).toBeNull()
 })
 
 test('a return from the wrong issuer redeems nothing', async ({ page, open }) => {
+  // The person's own trip: the tab has asked in the background already.
+  await page.addInitScript(() => sessionStorage.setItem('muon.cloud.silent', '1'))
   const seen = await fakeAccounts(page, q => ({ code: 'code-1', state: q.get('state')!, iss: 'https://control.muon3d.com' }))
+  await open('/')
+  const signIn = page.locator('[data-tid="topbar-sign-in"]:visible').first()
+  if (!await signIn.isVisible()) await page.getByTestId('tab-more').click()
   await Promise.all([
     page.waitForURL(url => url.searchParams.get('code') === 'code-1', { waitUntil: 'commit' }),
-    open('/')
+    signIn.click()
   ])
   expect(seen.authorize).toHaveLength(1)
   await expect.poll(() => page.evaluate(async (stateModule) => {
