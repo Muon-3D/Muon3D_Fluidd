@@ -9,7 +9,8 @@ import store from '@/store'
 import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 
-const session = vi.hoisted(() => ({ on: false }))
+const session = vi.hoisted(() => ({ on: false, unknown: false }))
+vi.mock('@/services/muon-cloud/centralLogin', async orig => ({ ...(await orig<object>()), sessionUnknown: () => session.unknown && !session.on }))
 vi.mock('@/services/muon-cloud/api', async orig => ({ ...(await orig<object>()), hasSession: () => session.on }))
 
 // The list's answer is still on its way for as long as a test says so.
@@ -30,8 +31,8 @@ const openers = {
 const router = { afterEach: vi.fn(), currentRoute: { params: { printer: SLUG } as Record<string, string> } }
 const row = (id: string, name = 'Newt ead9', secureName: string | null = NAME) =>
   ({ printerId: id, name, model: 'M1', linked: false, localAddrs: ['192.168.1.20'], secureName })
-const account = () => {
-  cloudState.printers = [{ id: MINE, name: 'Newt ead9', model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: false, online_since: null }] as never
+const account = (name = 'Newt ead9') => {
+  cloudState.printers = [{ id: MINE, name, model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: false, online_since: null }] as never
   cloudState.account = { id: 'me' } as never
   cloudState.printersAsOf = 1
   cloudState.ready = true
@@ -42,6 +43,7 @@ beforeEach(() => {
   // Ends what the last test left watching for the list or the account.
   noteOpenStarted()
   session.on = false
+  session.unknown = false
   Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (iPhone) Version/18.0 Safari/605.1.15' })
   openers.activateCloudPrinter.mockReset().mockResolvedValue(undefined)
   openers.secure.connectInPlace.mockReset().mockResolvedValue({ ok: true })
@@ -298,5 +300,183 @@ describe('a name of several words', () => {
     router.currentRoute.params = { printer: 'living-room-e5ca' }
     await expect(openPrinterAt('living-room-e5ca')).resolves.toBe(true)
     router.currentRoute.params = { printer: SLUG }
+  })
+})
+
+describe('while it is not known whether somebody is signed in (KAN-13799)', () => {
+  const soon = () => new Promise(resolve => setTimeout(resolve, 20))
+  // An address of its own: a printer picked for one stays picked for the tab, and the tests above picked one.
+  const SLUG = 'hazel-1234'
+  beforeEach(() => {
+    session.unknown = true
+    router.currentRoute.params = { printer: SLUG }
+    discoveryState.cloud = [row(OTHER, 'Hazel 1234')]
+  })
+  afterEach(() => { router.currentRoute.params = { printer: 'newt-ead9' } })
+
+  it('says it is looking and opens nothing by the name; then my own printer, never the namesake', async () => {
+    const opened = openPrinterAt(SLUG)
+    await soon()
+    expect(printerPagesState.looking).toBe(SLUG)
+    expect(openers.secure.connectInPlace).not.toHaveBeenCalled()
+    session.on = true
+    account('Hazel 1234')
+    await opened
+    expect(asked()).not.toContain(OTHER)
+    expect(openers.activateCloudPrinter.mock.calls.length + asked().filter(id => id === MINE).length).toBeGreaterThan(0)
+  })
+
+  it('signed in, but the printers of the account not there yet: still not the namesake', async () => {
+    const opened = openPrinterAt(SLUG)
+    await soon()
+    session.on = true
+    session.unknown = false
+    cloudState.ready = true
+    await opened
+    expect(openers.secure.connectInPlace).not.toHaveBeenCalled()
+    expect(printerPagesState.choices?.rows).toHaveLength(1)
+  })
+
+  it('signed out for certain: the one printer of that name opens the moment that is known', async () => {
+    const opened = openPrinterAt(SLUG)
+    await soon()
+    expect(openers.secure.connectInPlace).not.toHaveBeenCalled()
+    session.unknown = false
+    cloudState.ready = true
+    await expect(opened).resolves.toBe(true)
+    expect(asked()).toEqual([OTHER])
+  })
+
+  it('no answer within the time limit: the one that was found is offered, not opened', async () => {
+    vi.useFakeTimers()
+    const opened = openPrinterAt(SLUG)
+    await vi.advanceTimersByTimeAsync(4900)
+    expect(printerPagesState.looking).toBe(SLUG)
+    await vi.advanceTimersByTimeAsync(1100)
+    await expect(opened).resolves.toBe(false)
+    expect(printerPagesState.choices?.rows.map(r => r.printerId)).toEqual([OTHER])
+    expect(openers.secure.connectInPlace).not.toHaveBeenCalled()
+  })
+
+  it('a printer saved here opens at once, by its key: nobody waits for accounts on their own network', async () => {
+    vi.useFakeTimers()
+    store.state.config.instances = [{ name: 'Hazel 1234', apiUrl: `https://${NAME}`, socketUrl: `wss://${NAME}/websocket`, active: true, endpointId: MINE }] as never
+    const opened = openPrinterAt(SLUG)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(asked()).toEqual([MINE])
+    await expect(opened).resolves.toBe(true)
+  })
+
+  it('one that was picked opens at once, by its key, once the list has it', async () => {
+    vi.useFakeTimers()
+    router.currentRoute.params = { printer: 'maple-5e5e' }
+    discoveryState.cloud = [row(OTHER, 'Maple 5e5e'), row(MINE, 'Maple 5e5e')]
+    const opened = openChosen('maple-5e5e', OTHER)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(asked()).toEqual([OTHER])
+    await expect(opened).resolves.toBe(true)
+  })
+
+  it('picked, but the list not there yet, as after a reload: the list is waited for, not "not found"', async () => {
+    router.currentRoute.params = { printer: 'teak-1a1a' }
+    discoveryState.cloudChecked = false
+    discoveryState.cloud = []
+    const opened = openChosen('teak-1a1a', OTHER)
+    await soon()
+    expect(printerPagesState.looking).toBe('teak-1a1a')
+    expect(printerPagesState.missing).toBeNull()
+    discoveryState.cloud = [row(OTHER, 'Teak 1a1a')]
+    discoveryState.cloudChecked = true
+    session.unknown = false
+    cloudState.ready = true
+    await opened
+    expect(asked()).toEqual([OTHER])
+  })
+
+  it('what was pressed stays open when the account brings a printer of its own with the same address', async () => {
+    const at = 'cedar-9c9c'
+    router.currentRoute.params = { printer: at }
+    discoveryState.cloud = [row(OTHER, 'Cedar 9c9c')]
+    await openChosen(at, OTHER)
+    openers.secure.connectInPlace.mockClear()
+    // The account's list arrives, and the page opens again by itself.
+    session.on = true
+    account('Cedar 9c9c')
+    await openPrinterAt(at)
+    expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
+    expect(asked()).not.toContain(MINE)
+    // The page and its stop are for the one that was pressed.
+    expect(resolveSlug(at)).toBeNull()
+    expect(unsavedFor(at)?.id).toBe(OTHER)
+    // Pressing the account's own opens that one.
+    expect(pageForPrinter({ id: MINE, name: 'Cedar 9c9c', instance: null })).toBe(at)
+    await openPrinterAt(at)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(MINE, expect.any(Function))
+  })
+
+  it('a stop is answered at once: no namesake for its target, and the one that was chosen', () => {
+    expect(unsavedFor(SLUG)).toBeNull()
+    openChosen(SLUG, OTHER).catch(() => {})
+    expect(unsavedFor(SLUG)?.id).toBe(OTHER)
+  })
+})
+
+describe('signed out for certain', () => {
+  it('asked again while the list is still out, the page goes on saying that it looks (KAN-13770)', async () => {
+    const SLUG = 'rowan-4b4b'
+    router.currentRoute.params = { printer: SLUG }
+    discoveryState.cloudChecked = false
+    discoveryState.cloud = []
+    vi.useFakeTimers()
+    const first = openPrinterAt(SLUG)
+    // In the same tick, as when the account is restored before the first page change ends.
+    const second = openPrinterAt(SLUG)
+    expect(printerPagesState.looking).toBe(SLUG)
+    await expect(second).resolves.toBe(true)
+    await vi.advanceTimersByTimeAsync(4900)
+    expect(printerPagesState.looking).toBe(SLUG)
+    expect(printerPagesState.missing).toBeNull()
+    discoveryState.cloud = [row(OTHER, 'Rowan 4b4b')]
+    discoveryState.cloudChecked = true
+    await expect(first).resolves.toBe(true)
+    expect(asked()).toEqual([OTHER])
+    expect(printerPagesState.looking).toBeNull()
+    router.currentRoute.params = { printer: 'newt-ead9' }
+  })
+
+  it('left for another printer and come back to while the list is out: it is searched for afresh (KAN-13770)', async () => {
+    const SLUG = 'rowan-5c5c'
+    router.currentRoute.params = { printer: SLUG }
+    discoveryState.cloudChecked = false
+    discoveryState.cloud = []
+    vi.useFakeTimers()
+    const first = openPrinterAt(SLUG)
+    await vi.advanceTimersByTimeAsync(2000)
+    // Another printer is opened meanwhile.
+    noteOpenStarted()
+    const second = openPrinterAt(SLUG)
+    // The first search's time runs out: it ends without a word, and without the later one's line.
+    await vi.advanceTimersByTimeAsync(3500)
+    await expect(first).resolves.toBe(false)
+    expect(printerPagesState.looking).toBe(SLUG)
+    expect(printerPagesState.missing).toBeNull()
+    discoveryState.cloud = [row(OTHER, 'Rowan 5c5c')]
+    discoveryState.cloudChecked = true
+    await expect(second).resolves.toBe(true)
+    expect(asked()).toEqual([OTHER])
+    router.currentRoute.params = { printer: 'newt-ead9' }
+  })
+
+  it('opens the one listed printer without waiting for anything', async () => {
+    const SLUG = 'sloe-77aa'
+    router.currentRoute.params = { printer: SLUG }
+    discoveryState.cloud = [row(OTHER, 'Sloe 77aa')]
+    vi.useFakeTimers()
+    cloudState.ready = false
+    const opened = openPrinterAt(SLUG)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(asked()).toEqual([OTHER])
+    await expect(opened).resolves.toBe(true)
+    router.currentRoute.params = { printer: 'newt-ead9' }
   })
 })

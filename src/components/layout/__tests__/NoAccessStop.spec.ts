@@ -35,7 +35,7 @@ vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: m
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { post: m.post, defaults: { baseURL: 'http://newt.local', headers: { common: {} } } } }))
 vi.mock('@/init', () => ({ appInit: vi.fn() }))
 vi.mock('@/services/flags', () => ({ controlHomeV3: () => false, helpEnabled: () => false, searchLabel: () => 'Search' }))
-vi.mock('@/services/muon-cloud/activate', () => ({ activateCloudPrinter: vi.fn() }))
+vi.mock('@/services/muon-cloud/activate', () => ({ activateCloudPrinter: vi.fn(), activationState: { switching: null, checking: null, error: null } }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, activePrinterId: null, printers: [], config: null }, heldConnection: async () => null, accessForStop: vi.fn() }))
 vi.mock('@/services/muon-cloud/discovery', () => ({ discoveryState: { cloud: [], found: [] }, refreshCloudNearby: async () => {}, lanFetch: m.lanFetch, localNetworkPermission: async () => 'granted' }))
 vi.mock('@/services/muon-cloud/endpoint-hooks', async original => ({ ...await original<object>(), cloudRouteOpen: () => false }))

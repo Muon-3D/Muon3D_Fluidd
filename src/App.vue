@@ -159,6 +159,7 @@ import KeyboardShortcutsDialog from './components/common/KeyboardShortcutsDialog
 import { eventTargetIsContentEditable, keyboardEventToKeyboardShortcut } from './util/event-helpers'
 import { isManagedConsolePath } from '@/router/managedPath'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
+import { waitingPageName } from '@/services/printer-pages/page-name'
 import {
   activeSlug,
   openPrinterAt,
@@ -518,7 +519,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   /** The bar over every page while the printer installs an update, but on the Updating page itself. */
   get showUpdateBanner (): boolean {
-    if (this.foreignPrinterRoute) return false
+    // The banner names no printer, so it is not shown on another printer's page (KAN-13817).
+    if (this.foreignPrinterRoute || pageWaitsFor(this.$route)) return false
     const r = updateWatch.remembered
     return bannerVisible(r, updateWatch.now, updateWatch.answered) && this.printerFrame && this.socketConnected &&
       this.$route.name !== 'Updating' && updateWatch.printer === (activeSlug() ?? '')
@@ -719,7 +721,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       ? ''
       : this.foreignPrinterRoute
         ? foreignRecordForSlug(slug)?.name ?? 'Other printer'
-        : shownPrinterName(this.$store.getters['config/getDisplayName'] || '', slug)
+        // The tab names the printer of the page, as the bar and the stop do (KAN-13817).
+        : waitingPageName(this.$store, this.$route) ?? shownPrinterName(this.$store.getters['config/getDisplayName'] || '', slug)
     return [printer, page].filter(Boolean).join(' · ')
   }
 
@@ -754,7 +757,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   get printInProgressIconDataUrl () {
-    if (this.printerPrinting) return progressFavicon(this.progress, this.primaryColor)
+    // The tab's icon never shows one printer's progress on another's page (KAN-13817).
+    if (this.printerPrinting && !pageWaitsFor(this.$route)) return progressFavicon(this.progress, this.primaryColor)
   }
 
   get defaultIconDataUrl () {

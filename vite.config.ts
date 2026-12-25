@@ -14,6 +14,7 @@ import startup, { offlineSet } from './vite.config.startup'
 import dns from 'dns/promises'
 import { cpSync, realpathSync } from 'fs'
 import { muonLinkWeb } from './tools/muon-link-web'
+import { onlyUsedUtilities } from './vite.config.utility-css'
 
 // Fix for incorrect typings on vite-plugin-monaco-editor
 const isObjectWithDefaultFunction = (module: unknown): module is { default: typeof monacoEditorPluginModule } => (
@@ -187,6 +188,8 @@ export default defineConfig(async ({ command, mode }) => {
   ],
 
   css: {
+    // Builds only: a class typed while the dev server runs must show at once.
+    postcss: { plugins: command === 'build' ? [onlyUsedUtilities()] : [] },
     preprocessorOptions: {
       css: { charset: false },
       scss: {
@@ -206,9 +209,12 @@ export default defineConfig(async ({ command, mode }) => {
   envPrefix: ['VUE_', 'VITE_'],
 
   resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src')
-    }
+    alias: [
+      { find: '@', replacement: path.resolve(__dirname, './src') },
+      // One Vue for everyone. A package that asks for it with require() is given another file than one that imports it,
+      // so the main file carried the whole of Vue twice (KAN-13770).
+      ...(testing ? [] : [{ find: /^vue$/, replacement: 'vue/dist/vue.runtime.esm.js' }])
+    ]
   },
 
   test: {

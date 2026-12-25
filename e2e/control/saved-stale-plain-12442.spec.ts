@@ -157,6 +157,8 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
     await page.getByTestId('printer-opening-anyway').click()
     await openAt(page, FERRET.ip)
     await page.reload()
+    // The page counts as loaded before the app has started (start.ts): asking its store sooner would load that first.
+    await ready(page)
     await openAt(page, FERRET.ip)
   })
 })
