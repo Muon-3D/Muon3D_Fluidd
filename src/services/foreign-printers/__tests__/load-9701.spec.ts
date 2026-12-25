@@ -31,6 +31,13 @@ describe('loading the saved browser-only printers at start-up (KAN-9701)', () =>
     expect(foreignRegistry.loading).toBe(false)
   })
 
+  it('the first read, which holds up the mount, waits 0.3 s at most (KAN-13318)', async () => {
+    read.mockResolvedValueOnce(null).mockResolvedValueOnce([])
+    await loadForeignRecords(vi.fn(), instant)
+    expect(read.mock.calls[0][0]).toBeGreaterThan(0)
+    expect(read.mock.calls[0][0]).toBeLessThanOrEqual(300)
+  })
+
   it('a slow database: resolves at once as loading (not empty), then the records appear', async () => {
     read.mockResolvedValueOnce(null).mockResolvedValueOnce([rec('a')])
     const late = vi.fn()
