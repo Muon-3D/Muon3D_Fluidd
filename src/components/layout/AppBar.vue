@@ -682,7 +682,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
     :deep(.suite__product) {
       display: var(--suite-narrow-product);
-      font-size: var(--suite-narrow-product-size, 13px);
+      font-size: 13px;
     }
   }
 
@@ -827,9 +827,9 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   @media (320px < width < 360px) {
     .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .muon-account__avatar, .app-header__stop) {
-      // The one that stands alone (below) shrinks between the full-size and compact breakpoints.
+      // MUON3D, where it is the one that stands alone (below), shrinks between the full-size and compact breakpoints;
+      // the product's name stays 13px.
       --suite-narrow-mark-size: calc(12vw - 28.2px);
-      --suite-narrow-product-size: calc((12vw - 28.2px) * 0.86);
 
       :deep(.suite__mark) {
         font-size: var(--suite-narrow-mark-size);

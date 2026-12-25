@@ -75,7 +75,7 @@
               :data-tid="`suite-item-${product.id}`"
               :aria-current="product.id === activeId ? 'page' : undefined"
               :aria-label="rowName(product)"
-              @click="select(product)"
+              @click="select(product, $event)"
               @mouseenter="product.id === 'app' && (hoveredApp = product.href)"
               @mouseleave="hoveredApp = ''"
               @focus="product.id === 'app' && (focusedApp = product.href)"
@@ -128,9 +128,7 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import { isNavigationFailure } from 'vue-router'
 import { cloudState } from '@/services/muon-cloud/state'
 import { staffRole } from '@/services/admin/membership'
-import { stopState } from '@/services/control/emergency-stop'
-import { anyBluetoothLink } from '@/services/muon-ble/link'
-import type { FilesUpload } from '@/store/files/types'
+import { leavingLoses } from '@/services/control/leaving-loses'
 import { suiteProducts, suiteStaffProducts, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
 
 @Component({
@@ -162,14 +160,11 @@ export default class SuiteSelector extends Vue {
   }
 
   /**
-   * What leaving this page now would lose, in the menu's words: a stop nobody has confirmed yet, a live Bluetooth
-   * connection, or a file still going to a printer. '' when nothing.
+   * The menu's words and arrows: a hint, looked at as it opens and when something a render can follow changes. What a
+   * click does is asked again at the click (select).
    */
   get keepReason (): string {
-    if (stopState.phase === 'sending' || stopState.phase === 'failed') return 'Opens in a new tab: the emergency stop is not confirmed yet.'
-    if (anyBluetoothLink()) return 'Opens in a new tab, so the printer stays connected over Bluetooth.'
-    const uploads = (this.$store?.state.files?.uploads ?? []) as FilesUpload[]
-    return uploads.some(file => !file.cancelled && !file.complete) ? 'Opens in a new tab, so the upload carries on.' : ''
+    return this.open ? leavingLoses(this.$store) : ''
   }
 
   /** The products open in this tab (KAN-13411); the phone app's store page, and any of them while this page is needed, in a new one. */
@@ -254,7 +249,15 @@ export default class SuiteSelector extends Vue {
     if (this.open && !event.composedPath().includes(this.$el)) this.close()
   }
 
-  async select (product: SuiteProduct) {
+  async select (product: SuiteProduct, event: Event) {
+    // Asked at the click, not taken from what was drawn (KAN-13411): a stop's presses, a send and a start are plain
+    // counts, so the menu may be older than they are. Before anything else, while the browser has yet to follow the
+    // link; it then does so itself, with the person's own Ctrl, Cmd or Shift. Only ever towards a new tab.
+    if (this.isLink(product) && leavingLoses(this.$store)) {
+      const link = event.currentTarget as HTMLAnchorElement
+      link.target = '_blank'
+      link.rel = 'noopener'
+    }
     if (product.id === 'app' && !this.onPhone) {
       this.pinnedApp = product.href
       return

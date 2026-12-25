@@ -2,7 +2,9 @@ import Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { cloudState } from '@/services/muon-cloud/state'
-import { stopState } from '@/services/control/emergency-stop'
+import { stopMarks, stopState } from '@/services/control/emergency-stop'
+import { running } from '@/services/control/stop-running'
+import { countedSend } from '@/services/print-many/sends-running'
 import SuiteSelector from '../SuiteSelector.vue'
 
 vi.mock('@/services/muon-cloud/state', async () => {
@@ -50,6 +52,8 @@ const state = vi.hoisted(() => ({ app: true }))
 afterEach(() => {
   cloudState.account = null
   stopState.phase = 'idle'
+  running.clear()
+  Vue.delete(stopMarks.failed, 'card')
   radio.link!.up = false
   vi.unstubAllEnvs()
 })
@@ -134,10 +138,37 @@ describe('SuiteSelector', () => {
       // The stop comes first, whatever else is under way.
       expect(note().text(), phase).toContain('emergency stop')
     }
-    stopState.phase = 'stopped'
+    stopState.phase = 'idle'
     radio.link!.up = false
     await Vue.nextTick()
     expect(row('library').attributes('target')).toBeUndefined()
+    wrapper.destroy()
+  })
+
+  // KAN-13411: asked at the click. The notice speaks of the last press alone, and the menu may have been drawn earlier.
+  it.each([
+    ['one stop still runs though the last press says stopped', () => { running.add({}); stopState.phase = 'stopped' }],
+    ['a card says NOT stopped after its notice was closed', () => { Vue.set(stopMarks.failed, 'card', {}) }],
+    ['a stop starts after the menu was drawn', () => { running.add({}) }],
+    ['a send to printers is under way', () => { countedSend(() => new Promise(() => {})) }]
+  ])('opens a new tab at the click when %s', async (_, begin) => {
+    const { wrapper, trigger, row } = selector()
+    await trigger.trigger('click')
+    const link = row('library').element
+    expect(link.getAttribute('target')).toBeNull()
+    begin()
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener')
+    wrapper.destroy()
+  })
+
+  it('follows the link in this tab at a click with nothing to lose', async () => {
+    const { wrapper, trigger, row } = selector()
+    await trigger.trigger('click')
+    const link = row('library').element
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    expect(link.getAttribute('target')).toBeNull()
     wrapper.destroy()
   })
 
