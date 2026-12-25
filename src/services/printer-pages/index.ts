@@ -1065,7 +1065,7 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
   // One load asks for its address twice: as the page is reached, and once the account is restored, which can be in the
   // very same tick. The second ask joins the search that is under way (openUnsaved), so it must leave its line standing:
   // taken down, the page never said that it looked, and went on to "No printer called" (KAN-13770).
-  if (target || seeking !== slug) printerPagesState.looking = null
+  if (target || !searching(slug)) printerPagesState.looking = null
   if (!target) {
     // A printer this browser never saved and the account does not hold: the service's list of this network may name it.
     if (mayTrySecureName()) return await openUnsaved(slug, clicked, anyway)
@@ -1349,11 +1349,13 @@ export const LIST_FOR_MS = 10 * 60_000
 /** The address being looked up in the list. Its own mark: the account's answer must still be able to open it. */
 let seeking: string | null = null
 let seekingBy = 0
+/** Whether this address is being searched for now. A search that another open has replaced will not open anything any more. */
+const searching = (slug: string): boolean => seeking === slug && seekingBy === currentOpenGeneration()
 
 /** An address for a printer only the service's list can name (a reload of one opened from the list, or a link). */
 async function openUnsaved (slug: string, clicked: boolean, anyway: boolean): Promise<boolean> {
   const offer = printerPagesState.notOpened
-  if (seeking === slug && !(clicked && offer?.trying)) return true
+  if (searching(slug) && !(clicked && offer?.trying)) return true
   const accepted = anyway && !!offer?.action && offer.slug === slug
   printerPagesState.notOpened = null
   printerPagesState.refused = null
@@ -1414,8 +1416,11 @@ async function openUnsaved (slug: string, clicked: boolean, anyway: boolean): Pr
   } finally {
     endOpen()
     settle(generation)
-    if (seeking === slug && seekingBy === generation) seeking = null
-    if (printerPagesState.looking === slug) printerPagesState.looking = null
+    if (seekingBy === generation) {
+      if (seeking === slug) seeking = null
+      // Not the line of a later search for the same address.
+      if (printerPagesState.looking === slug) printerPagesState.looking = null
+    }
   }
 }
 

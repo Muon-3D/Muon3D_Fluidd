@@ -373,6 +373,29 @@ describe('signed out for certain', () => {
     router.currentRoute.params = { printer: 'newt-ead9' }
   })
 
+  it('left for another printer and come back to while the list is out: it is searched for afresh (KAN-13770)', async () => {
+    const SLUG = 'rowan-5c5c'
+    router.currentRoute.params = { printer: SLUG }
+    discoveryState.cloudChecked = false
+    discoveryState.cloud = []
+    vi.useFakeTimers()
+    const first = openPrinterAt(SLUG)
+    await vi.advanceTimersByTimeAsync(2000)
+    // Another printer is opened meanwhile.
+    noteOpenStarted()
+    const second = openPrinterAt(SLUG)
+    // The first search's time runs out: it ends without a word, and without the later one's line.
+    await vi.advanceTimersByTimeAsync(3500)
+    await expect(first).resolves.toBe(false)
+    expect(printerPagesState.looking).toBe(SLUG)
+    expect(printerPagesState.missing).toBeNull()
+    discoveryState.cloud = [row(OTHER, 'Rowan 5c5c')]
+    discoveryState.cloudChecked = true
+    await expect(second).resolves.toBe(true)
+    expect(asked()).toEqual([OTHER])
+    router.currentRoute.params = { printer: 'newt-ead9' }
+  })
+
   it('opens the one listed printer without waiting for anything', async () => {
     const SLUG = 'sloe-77aa'
     router.currentRoute.params = { printer: SLUG }
