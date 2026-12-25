@@ -323,6 +323,12 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     ? route.fulfill({ status: 204, headers })
     : route.fulfill({ status: 401, contentType: 'application/json', headers, body: JSON.stringify({ error: { code: 'unauthorised', message: 'Sign in first.' } }) }))
   await page.route(/muon_link_web\.js(\?.*)?$/, route => route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeClient(`http://localhost:${MOCK_PORT}`) }))
+  // The LAN sweep's hundreds of silent addresses never leave the browser (KAN-2703, e2e/fakes/routes.ts): on a CI runner
+  // they fill its one socket pool, and what the faked Bluetooth link asks of the mock printer then gets no answer, which
+  // a real link never waits for. On the context, so a spec's own answer for such an address still comes first.
+  await page.context().route(/^http:\/\/(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/, route => {
+    setTimeout(() => { route.abort('timedout').catch(() => {}) }, 3_500)
+  })
   // No address for any printer: they are reached only over Bluetooth.
   await page.route('**/config.json', async route => {
     const response = await route.fetch()

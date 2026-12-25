@@ -22,6 +22,7 @@ import { GattGaveUp, noteHungUp, overGatt } from './gatt'
 import { noteLinkUp } from './opening'
 import { bluetoothStep, bluetoothTimed } from './trace'
 import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold, saidTaken } from './nearby'
+import { letGoAfterStops } from '@/services/control/after-stops'
 import {
   decodeInfo,
   gattDroppedMessage,
@@ -80,7 +81,10 @@ export interface BleCapableEndpoint {
   routeUnavailable? (printerId: string): boolean;
 }
 
-/** Pins or unpins `id` on `endpoint`, where its muon-link-web can. Never throws. */
+/**
+ * Pins or unpins `id` on `endpoint`, where its muon-link-web can. Never throws. Unpinning need not wait for a running
+ * stop that keeps the radio: the stop's own post names Bluetooth as its route (`postOnce`, stop-ways.ts).
+ */
 function pinOn (endpoint: BleCapableEndpoint | undefined, id: string, pinned: boolean) {
   try {
     if (endpoint?.chooseRoute) endpoint.chooseRoute(id, pinned ? 'ble' : 'auto')
@@ -804,15 +808,29 @@ export function leaveBluetoothRoute (printerId: string) {
   })
 }
 
+/** A hang-up still to come, by device, of a link whose choice went off: the next link on that device waits for it. */
+const leaving = new Map<BleDevice, Promise<unknown>>()
+
 export function stopUsingBluetoothFor (printerId: string) {
-  if (backgroundBluetoothFor(printerId)) closeBackgroundBluetooth()
   const id = printerId.toLowerCase()
   const route = routes.get(id)
+  const behind = backgroundBluetoothFor(id) ? background.value : null
+  // The choice is off at once, so nothing connects again meanwhile. Only the radio's close waits for a running stop.
   pinOn(route?.pinnedOn, id, false)
-  route?.link?.disconnect()
-  if (route) dropBluetoothHold(route.device)
   routes.delete(id)
   forgetRouteState(id)
+  const old = route?.link
+  const gone = letGoAfterStops(() => {
+    if (behind && background.value === behind) closeBackgroundBluetooth()
+    if (!route) return
+    // Chosen again meanwhile, on the same device: the old link still goes, and the device stays held for the newer choice.
+    if (routes.get(id)?.device !== route.device) dropBluetoothHold(route.device)
+    return old?.disconnect()
+  }).catch(error => { console.error('The Bluetooth link could not be closed', error) })
+  if (route && old) {
+    leaving.set(route.device, gone)
+    gone.finally(() => { if (leaving.get(route.device) === gone) leaving.delete(route.device) })
+  }
 }
 
 /**
@@ -841,6 +859,8 @@ export async function bluetoothRouteFor (endpoint: unknown, printerId: string, o
     route.pinnedOn = endpoint
   }
   if (route.link?.isOpen()) return route.link
+  const before = leaving.get(route.device)
+  if (before) await before
   Vue.set(routeState.opening, id, true)
   let link: BleLinkHandle
   try {

@@ -14,8 +14,8 @@ import type { InstanceConfig } from '@/store/config/types'
 import { cancelNearbyRetry, slugForInstance } from '@/services/printer-pages'
 import { localSession } from './local-session'
 import { noteAnotherThere, noteSeen } from '@/services/control/connection-proof'
-import { stopRunning } from '@/services/control/emergency-stop'
-import { STOP_STILL_SENT, stopsOver } from '@/services/control/after-stops'
+import { stopRunning } from '@/services/control/stop-running'
+import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { deferred } from './deferred-open'
 import { Globals } from '@/globals'
 import { bindHttpClientToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
@@ -39,7 +39,7 @@ import { permittedPrinterFor } from '@/services/muon-ble/nearby'
 import { pairableRefusal, type PairableRefusal } from '@/services/muon-ble/refusal'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { onApprovalWatch, type ApprovalWatch } from './approval'
-import { noteOpenStarted } from '@/services/printer-pages/generation'
+import { isBackOnOpen, noteBackOnOpen, noteOpenStarted } from '@/services/printer-pages/generation'
 import { holdLanSession, plainBarred } from './wt-route'
 import { hostName, plainKey } from './plain-choice'
 import { lnaSupported } from './ways-in'
@@ -263,6 +263,7 @@ export class RemoteOpenTimeout extends Error {
 export function cancelActivation () {
   const cancelled = activationState.switching
   ++generation
+  noteBackOnOpen(false)
   activationState.switching = null
   activationState.checking = null
   // Nothing goes on asking a printer the person has turned away from.
@@ -378,6 +379,11 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       await oneAtATime(mine, async () => {
         // The answer can take long: the person may have gone back, or something may have started on the open printer.
         if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
+        // What is taken down below may be what a stop is going out over.
+        if (stopRunning()) {
+          if (!await stopsOver(() => !superseded())) throw superseded() ? new SwitchSuperseded() : settled(new Error(STOP_STILL_SENT))
+          if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
+        }
         if (o.answerFirst) forgetLocalUnlessHeld()
         Vue.$socket?.releaseTransportSocket(true)
         await releaseCurrent(printerId)
@@ -453,6 +459,16 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       })
     ])
   } catch (error) {
+    // Cancelled after it had bound its printer, no switch since, and the person has not come back to its page: nothing
+    // else would let go of it. Not under a stop.
+    const own = transport
+    const left = () => !!own && current?.transport === own && !activationState.switching && !isBackOnOpen()
+    if (superseded() && left()) {
+      letGoAfterStops(() => {
+        setActiveCloudPrinter(null)
+        return releaseCurrent(printerId)
+      }, left).catch(() => {})
+    }
     if (!superseded() && !(error instanceof SwitchSuperseded)) {
       endRights(printerId)
       // The relay did not work for this printer: auto mode stays off it for a while (a refusal says nothing about a route).
@@ -462,20 +478,26 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       activationState.error = refusal ? notPairedMessage(refusal) : plain ?? errorText(error)
       if (wantsBluetoothFor(printerId)) bluetoothStep('not opened', errorWords(error))
       activationState.pairing = refusal && panelCodePairing() ? printerId : null
+      // Nothing is let go of under a stop. Where this open already gave up waiting for one, it does not wait again.
+      const clear = !stopRunning() || ((error as Error | null)?.message !== STOP_STILL_SENT && await stopsOver(() => !superseded()))
+      // Another open since: what is bound is that one's to let go of.
+      if (superseded()) throw error
       // Timed out before this printer was bound: the one Fluidd is on stays. So does another printer's live session when
       // this one is refused at once: closing it would leave an emergency stop with no target (KAN-9628). Over
       // WebTransport only what this open bound is let go of; else also this same printer's own old session.
       const mine = !!transport && current?.transport === transport
       const anothers = !mine && !!current && (!!webTransportOpen || current.printerId !== printerId)
       const bound = !anothers && (!(error instanceof RemoteOpenTimeout) || mine)
-      if (bound) {
+      if (bound && clear) {
         setActiveCloudPrinter(null)
         await releaseCurrent(printerId)
       }
       if (error instanceof RemoteOpenTimeout) {
-        transport?.close()
-        // Trying again must dial afresh, not borrow the stalled connection.
-        dropCloudConnection(printerId)
+        if (clear) {
+          transport?.close()
+          // Trying again must dial afresh, not borrow the stalled connection.
+          dropCloudConnection(printerId)
+        }
         activationState.switching = null
         // The open still waits on Iroh: at its next step it finds it was replaced.
         ++generation
@@ -615,6 +637,15 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     return await oneAtATime(mine, async () => {
       // A move nobody pressed: asked at the last moment, as something may have started meanwhile.
       if (mayTakeOver && !mayTakeOver()) throw new SwitchSuperseded()
+      // What is taken down below may be what a stop is going out over.
+      if (stopRunning()) {
+        if (!await stopsOver(() => !superseded())) {
+          if (superseded()) throw new SwitchSuperseded()
+          activationState.error = STOP_STILL_SENT
+          return false
+        }
+        if (mayTakeOver && !mayTakeOver()) throw new SwitchSuperseded()
+      }
       const target = printerId ?? instance.endpointId ?? undefined
       if (target && wantsBluetoothFor(target)) {
         leaveBluetoothRoute(target)
@@ -687,13 +718,16 @@ export async function activateWebTransportPrinter (
         activationState.error = `${o.label} didn't open within ${LAN_OPEN_TIMEOUT_MS / 1000} seconds.`
         ++generation
         // Only what this open bound: the printer that is still open keeps its session.
-        if (session && current?.transport === session) {
-          releaseCurrent(o.printerId).catch(() => {})
-          localSession.instance = null
-          forgetLanAddress(lastDeferred)
-        }
-      }
-      session?.close()
+        const made = session
+        if (made && current?.transport === made) {
+          letGoAfterStops(() => {
+            releaseCurrent(o.printerId).catch(() => {})
+            localSession.instance = null
+            forgetLanAddress(lastDeferred)
+            made.close()
+          }, () => current?.transport === made).catch(() => {})
+        } else made?.close()
+      } else session?.close()
       resolve(false)
     }, LAN_OPEN_TIMEOUT_MS)
   })
@@ -742,6 +776,11 @@ async function openLanPrinter (
     const connected = await oneAtATime(mine, async () => {
       // Asked again at the last moment: something may have started while the session was set up.
       if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
+      // What is taken down below may be what a stop is going out over.
+      if (stopRunning()) {
+        if (!await stopsOver(() => !superseded())) throw superseded() ? new SwitchSuperseded() : new Error(STOP_STILL_SENT)
+        if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
+      }
       Vue.$socket?.releaseTransportSocket(true)
       if (wantsBluetoothFor(o.printerId)) {
         leaveBluetoothRoute(o.printerId)
@@ -789,14 +828,18 @@ async function openLanPrinter (
     })
     if (!connected) {
       activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${o.label}.`
-      await releaseCurrent()
-      localSession.instance = null
-      transport.close()
+      await letGoAfterStops(async () => {
+        await releaseCurrent()
+        localSession.instance = null
+        dialled.close()
+      }, () => !superseded())
     }
     return connected
   } catch (error) {
     // Replaced after it was bound: no successor has released it yet, and one may never come (a cancel).
-    if (transport && current?.transport === transport && superseded()) await releaseCurrent(o.printerId)
+    // Bound and then replaced: no successor may ever come, so it is let go of here, though not under a stop.
+    const bound = transport
+    if (bound && current?.transport === bound && superseded()) await letGoAfterStops(() => releaseCurrent(o.printerId), () => current?.transport === bound)
     else if (transport && current?.transport !== transport) transport.close()
     if (error instanceof SwitchSuperseded) {
       if (current?.transport !== transport) transport?.close()
@@ -805,8 +848,10 @@ async function openLanPrinter (
     if (!superseded()) {
       // Only what this open bound: a reopen that could not dial leaves the printer whose session is still held.
       if (transport && current?.transport === transport) {
-        await releaseCurrent()
-        localSession.instance = null
+        await letGoAfterStops(async () => {
+          await releaseCurrent()
+          localSession.instance = null
+        }, () => !superseded())
       } else forgetLocalUnlessHeld()
       if (error instanceof PrinterAccessRefused) throw error
       activationState.error = errorText(error)

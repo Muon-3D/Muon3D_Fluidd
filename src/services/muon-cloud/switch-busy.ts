@@ -5,7 +5,7 @@
  */
 import Vue from 'vue'
 import store from '@/store'
-import { stopRunning } from '@/services/control/emergency-stop'
+import { stopRunning } from '@/services/control/stop-running'
 import { actionsInFlight } from '@/services/http-actions'
 import { startsInFlight } from '@/services/print-start/guard'
 

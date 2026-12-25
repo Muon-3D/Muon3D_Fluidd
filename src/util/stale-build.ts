@@ -8,6 +8,7 @@
  * cannot reload forever. A later build gets its own recovery attempt.
  */
 
+import { leavePageAfterStops } from '@/services/control/leave-page'
 import { refreshServiceWorker } from './service-worker-update'
 
 const RELOADED_BUILD_KEY = 'muon:stale-build-reloaded-build'
@@ -59,9 +60,12 @@ export function reloadForNewBuild (target?: string, deps: ReloadDeps = browserDe
   } catch {
     return false
   }
+  // Not while a stop is being sent or its answer is on the page (KAN-13866).
   const navigate = () => {
-    if (target) deps.assign(target)
-    else deps.reload()
+    leavePageAfterStops(() => {
+      if (target) deps.assign(target)
+      else deps.reload()
+    }).catch(() => {})
   }
   // The old worker can otherwise answer the reload with its old precached
   // shell. Record the guard before awaiting: Vite and the router can report

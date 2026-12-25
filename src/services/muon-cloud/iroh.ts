@@ -5,6 +5,7 @@
  * so the grants the console issues for it survive a reload. Every printer is
  * reached through the relay the console names; a browser has no other path.
  */
+import { letGoAfterStops } from '@/services/control/after-stops'
 import { ConnectTiming } from '@/services/muon-ble/timing'
 import { connectWithApproval, type ApprovingEndpoint } from './approval'
 import type { UploadProgress } from '@/services/managed-transport/types'
@@ -92,6 +93,8 @@ interface WasmModule {
 let modulePromise: Promise<WasmModule> | null = null
 let endpointPromise: Promise<WasmEndpoint> | null = null
 let endpointRelay = ''
+/** A forgotten key's endpoint, kept until no stop runs: only a stop dials on it (`postOnce`). */
+let retiring: Promise<WasmEndpoint> | null = null
 
 export function loadWasm (): Promise<WasmModule> {
   if (!modulePromise) {
@@ -168,8 +171,9 @@ export function browserEndpoint (relayUrl: string): Promise<WasmEndpoint> {
   if (!endpointPromise || (endpointRelay !== relay && relay !== NO_RELAY)) {
     endpointRelay = relay
     dialed.clear()
-    endpointPromise = createEndpoint(relay)
-    endpointPromise.catch(() => { endpointPromise = null })
+    const made = createEndpoint(relay)
+    endpointPromise = made
+    made.catch(() => { if (endpointPromise === made) endpointPromise = null })
   }
   return endpointPromise
 }
@@ -245,8 +249,15 @@ export function forgetBrowserKey () {
   try {
     localStorage.removeItem(KEY_STORAGE)
   } catch { /* no storage */ }
-  endpointPromise?.then(e => e.close()).catch(() => {})
+  // The key and its endpoint are forgotten at once. Closing it ends its connections, which a running stop may be using.
+  const ended = endpointPromise
+  if (!ended) return
   endpointPromise = null
+  retiring = ended
+  letGoAfterStops(() => {
+    if (retiring === ended) retiring = null
+    ended.then(e => e.close()).catch(() => {})
+  }).catch(() => {})
 }
 
 /** A WebSocket-shaped object over a gateway WebSocket, for Fluidd's socket client. */
@@ -551,11 +562,12 @@ export async function dialWebTransport (url: string, certHashes: string[], print
 
 /**
  * One POST over one named route, on a connection of its own that is hung up afterwards: an emergency stop goes beside
- * whatever route the page holds, and changes nothing about it (KAN-12607). The tab's endpoint is used as it is, never
+ * whatever route the page holds, and changes nothing about it (KAN-12607). The tab's endpoint is used as it is (or one
+ * just forgotten, while it lasts), never
  * replaced, and nobody is asked to approve this browser. Hanging up on abort drops what was not delivered.
  */
 export async function postOnce (relayUrl: string, printerId: string, route: 'bluetooth' | 'cloud', path: string, signal: AbortSignal, sending?: () => void, needless?: () => boolean): Promise<Response> {
-  const endpoint = await (endpointPromise ?? browserEndpoint(relayUrl))
+  const endpoint = await (endpointPromise ?? retiring ?? browserEndpoint(relayUrl))
   if (signal.aborted) throw abortError(signal)
   dialed.add(printerId.toLowerCase())
   const printer = await endpoint.connect(printerId, route)

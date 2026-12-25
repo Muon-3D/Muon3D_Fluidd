@@ -20,7 +20,7 @@ import { dismissStop, emergencyStop, stopState, useStopRoutes } from '@/services
 const activation = vi.hoisted(() => ({ local: vi.fn(), cloud: vi.fn() }))
 /** A press of the stop still running, as switch-busy.ts asks it. */
 const stop = vi.hoisted(() => ({ running: false }))
-vi.mock('@/services/control/emergency-stop', async (orig) => ({
+vi.mock('@/services/control/stop-running', async (orig) => ({
   ...(await orig<object>()),
   stopRunning: () => stop.running
 }))

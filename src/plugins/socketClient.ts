@@ -19,6 +19,7 @@ import {
 } from '@/services/managed-transport'
 import axios from 'axios'
 import { cloudState } from '@/services/muon-cloud/state'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { overTheRadio } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'
 import { carriesSecret, plainAddress } from '@/services/printer-credentials'
@@ -559,6 +560,14 @@ export class WebSocketClient {
       consola.debug(`${this.logPrefix} Socket emit denied, in disconnecting state:`, method, options)
 
       return
+    }
+
+    // A session that ended while a stop holds its connection has no other say over the printer (KAN-13825). Only over that
+    // session's own connection: a printer open at its own address needs none, whatever was opened through Muon3D before.
+    if (method !== 'printer.emergency_stop' && cloudState.endedPage && cloudState.endedPage === cloudState.activePrinterId && !cloudState.account &&
+      isManagedApiUrl(this.store.state.config.apiUrl)) {
+      if (ACTS.test(method)) EventBus.$emit("You're signed out.", { type: 'warning', timeout: 5000 })
+      return Promise.resolve(undefined)
     }
 
     // Every such command of the page, the header, a key or a dialog leaves here, for the open printer only.

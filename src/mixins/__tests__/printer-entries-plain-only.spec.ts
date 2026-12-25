@@ -24,7 +24,7 @@ vi.mock('@/services/muon-cloud/ask-old-key', () => ({ oldKeyAnswers: vi.fn() }))
 vi.mock('@/services/muon-cloud/direct-address', async (orig) => ({ ...(await orig<object>()), connectByAddress: vi.fn() }))
 /** A press of the stop still running. */
 const stop = vi.hoisted(() => ({ running: false }))
-vi.mock('@/services/control/emergency-stop', async (orig) => ({ ...(await orig<object>()), stopRunning: () => stop.running }))
+vi.mock('@/services/control/stop-running', async (orig) => ({ ...(await orig<object>()), stopRunning: () => stop.running }))
 const inPlace = vi.mocked(connectInPlace)
 const direct = vi.mocked(connectByAddress)
 
