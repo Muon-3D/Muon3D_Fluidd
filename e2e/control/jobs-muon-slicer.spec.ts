@@ -58,9 +58,12 @@ for (const theme of ['light', 'dark'] as const) {
     test.skip(isMobile, 'Desktop capture only')
     await setup(page, theme)
     await open('/jobs')
-    await page.evaluate(() => {
+    // The dialog has a file of its own, fetched once the shell is there.
+    await page.waitForFunction(() => {
       const find = (vm: any): any => vm.$options.name === 'JobReadyDialog' ? vm : vm.$children.map(find).find(Boolean)
-      find((document.querySelector('.v-application') as any).__vue__).showJob('ours.gcode')
+      const dialog = find((document.querySelector('.v-application') as any).__vue__)
+      dialog?.showJob('ours.gcode')
+      return !!dialog
     })
     const dialog = page.getByTestId('job-ready')
     await expect(dialog).toContainText('Sliced with Muon Slicer')

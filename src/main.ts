@@ -4,7 +4,6 @@ import './services/scrub-printer-credentials'
 
 // Styles
 import '@/scss/global.scss'
-import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
 
 // Global Registrations
 import './registerComponentHooks'
@@ -20,10 +19,7 @@ import { consola } from 'consola'
 
 // 3rd party.
 import vuetify from './plugins/vuetify'
-import VueVirtualScroller from 'vue-virtual-scroller'
 import VueMeta from 'vue-meta'
-import Vue2TouchEvents from 'vue2-touch-events'
-import { InlineSvgPlugin } from 'vue-inline-svg'
 
 // Init.
 import { appInit } from './init'
@@ -73,7 +69,6 @@ import Blur from '@/directives/blur'
 import { restoreUiStyle } from '@/util/ui-style'
 import { followStartup } from '@/services/startup/heard'
 import { isHostedControl } from '@/services/panel-keyboard'
-import { applyGlassIcons } from '@/util/glass-icons'
 import { followMotionSetting } from '@/services/m1-3d/device-settings'
 
 // KAN-2198: no automatic sign-in trip away from a printer's page while a file is uploading to it.
@@ -99,7 +94,6 @@ Vue.directive('blur', Blur)
 Vue.component('EChart', () => import('./vue-echarts-chunk'))
 
 // Use any Plugins
-Vue.use(VueVirtualScroller)
 Vue.use(FiltersPlugin)
 Vue.use(VueMeta)
 Vue.use(ColorSetPlugin, {})
@@ -107,8 +101,6 @@ Vue.use(ConfirmPlugin, {
   vuetify,
   i18n
 })
-Vue.use(InlineSvgPlugin)
-Vue.use(Vue2TouchEvents)
 
 Vue.use(HttpClientPlugin, {
   store
@@ -124,9 +116,7 @@ forgetManagedInstance()
 // An address that names a saved printer (/boxwood-367a/jobs) starts on it.
 preferSavedPrinterFor(window.location.pathname, Globals.LOCAL_INSTANCES_STORAGE_KEY)
 
-const restoredUiStyle = restoreUiStyle()
-store.commit('config/setRestoredUiStyle', restoredUiStyle)
-applyGlassIcons(vuetify.framework.icons.values as unknown as Record<string, unknown>, restoredUiStyle === 'glass')
+store.commit('config/setRestoredUiStyle', restoreUiStyle())
 
 followMotionSetting()
 followStartup(store)

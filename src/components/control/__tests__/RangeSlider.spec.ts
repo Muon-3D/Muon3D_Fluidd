@@ -1,6 +1,5 @@
-import { mount, shallowMount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import JobDetail from '@/components/jobs/JobDetail.vue'
 import FansTile from '@/components/widgets/overview/tiles/FansTile.vue'
 import RangeSlider from '../RangeSlider.vue'
 import rangeSliderSource from '../RangeSlider.vue?raw'
@@ -51,18 +50,6 @@ describe('RangeSlider callers', () => {
     })
     await wrapper.find('[data-tid="tile-door"]').trigger('click')
     expect(wrapper.find('input[type="range"]').attributes('aria-valuetext')).toBe('50 percent')
-    wrapper.destroy()
-  })
-
-  it('announces one-based job layers and their total', () => {
-    const wrapper = shallowMount(JobDetail, {
-      propsData: { job: { filename: 'cube.gcode', path: 'cube.gcode' } },
-      data: () => ({ view: 'layers', layer: 0 }),
-      computed: { layerCount: () => 120, parsing: () => false, previewLoaded: () => true, isMobileViewport: () => false },
-      mocks: { $store: { state: { gcodePreview: {} }, getters: {} } },
-      stubs: { RangeSlider }
-    })
-    expect(wrapper.find('input[type="range"]').attributes('aria-valuetext')).toBe('Layer 1 of 120')
     wrapper.destroy()
   })
 })

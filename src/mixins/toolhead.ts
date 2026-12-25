@@ -85,12 +85,4 @@ export default class ToolheadMixin extends Vue {
   get isManualProbeActive (): boolean {
     return this.$store.getters['printer/getIsManualProbeActive'] as boolean
   }
-
-  get isBedScrewsAdjustActive (): boolean {
-    return this.$store.getters['printer/getIsBedScrewsAdjustActive'] as boolean
-  }
-
-  get hasScrewsTiltAdjustResults (): boolean {
-    return this.$store.getters['printer/getHasScrewsTiltAdjustResults'] as boolean
-  }
 }

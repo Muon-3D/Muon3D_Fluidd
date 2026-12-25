@@ -263,6 +263,7 @@ import BrowserMixin from '@/mixins/browser'
 import { Globals } from '@/globals'
 import type { ConsoleEntry, GcodeHelp } from '@/store/console/types'
 import { commandHelp, entryKind, explain, explainError, filterEntries, suggestions, type LogFilter, type Suggestion } from '@/services/console/model'
+import { DynamicScroller, DynamicScrollerItem } from '@/util/list-scroller'
 import TonePill from '@/components/printers/TonePill.vue'
 import ConsoleMacros from '@/components/console/ConsoleMacros.vue'
 import { consoleView } from '@/services/console/view'
@@ -299,7 +300,7 @@ interface Line {
  * and Klipper's commands with their help. A command in the log, clicked,
  * goes into the line.
  */
-@Component({ components: { TonePill, ConsoleMacros } })
+@Component({ components: { TonePill, ConsoleMacros, DynamicScroller, DynamicScrollerItem } })
 export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMixin) {
   @Ref('scroller')
   readonly scroller!: { $el: HTMLElement, scrollToBottom: () => void }
