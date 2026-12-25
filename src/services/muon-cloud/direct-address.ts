@@ -288,8 +288,10 @@ export async function connectByAddress (o: {
   if (o.temporary) instance.temporary = true
   // Before it opens: opening marks the saved entry at this address as the open one, and would add a second beside a stale one.
   else moveSavedTo(instance, id)
-  const quiet: [mayTakeOver?: () => boolean] = o.mayTakeOver ? [o.mayTakeOver] : []
-  if (!(await (o.byAddress ? activateLocalPrinter(instance, id, o.mayTakeOver, there) : activateLocalPrinter(instance, id, ...quiet)))) {
+  const chosenAs = o.byAddress ? there : undefined
+  const how: [mayTakeOver?: () => boolean, chosenAs?: string, unasked?: boolean] =
+    o.mayTakeOver ? [o.mayTakeOver, chosenAs, true] : chosenAs ? [undefined, chosenAs] : []
+  if (!(await activateLocalPrinter(instance, id, ...how))) {
     return o.isCurrent && !o.isCurrent() ? { ok: false, why: 'stale' } : { ok: false, why: 'failed', tried: [found.host] }
   }
   directAddressState.host = found.host

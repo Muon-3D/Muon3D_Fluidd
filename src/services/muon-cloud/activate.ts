@@ -560,14 +560,16 @@ export function openUnderWay (): boolean {
  *
  * `chosenAs`: what "Connect anyway" was kept under (plain-choice.ts), where that is not this printer's id.
  *
- * `mayTakeOver`: nobody pressed. It does not start over another open or when that says no, is not noted as the person's
- * choice, writes no line, and one that gets nowhere leaves the open printer as it is (KAN-13896).
+ * `mayTakeOver`: a move nobody pressed, asked at the last moment; one that gets nowhere leaves the open printer as it is.
+ *
+ * `unasked`: the page's own search after a drop (KAN-13896). It also does not start over another open, is not noted as the
+ * person's choice, and says nothing unless the printer that was open had to be let go of.
  */
-export async function activateLocalPrinter (instance: InstanceConfig, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string): Promise<boolean> {
-  if (mayTakeOver && (openUnderWay() || !mayTakeOver())) return false
+export async function activateLocalPrinter (instance: InstanceConfig, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string, unasked = false): Promise<boolean> {
+  if (unasked && (openUnderWay() || mayTakeOver?.() === false)) return false
   const mine = ++generation
   const openingId = printerId ?? instance.endpointId
-  if (!mayTakeOver) {
+  if (!unasked) {
     noteUserOpen(printerId, `address:${instance.apiUrl}`)
     deferred.opening = openingId ? { id: openingId, name: instance.name ?? '' } : null
   }
@@ -575,7 +577,7 @@ export async function activateLocalPrinter (instance: InstanceConfig, printerId?
   const timedOut = new Promise<false>(resolve => {
     timer = setTimeout(() => {
       if (mine === generation) {
-        if (!mayTakeOver) {
+        if (!unasked) {
           activationState.error = `${instance.name || instance.apiUrl} didn't open within ${LOCAL_OPEN_TIMEOUT_MS / 1000} seconds. ` +
             'The printer may be restarting: wait a moment, then try again.'
         }
@@ -587,14 +589,14 @@ export async function activateLocalPrinter (instance: InstanceConfig, printerId?
   })
   localOpens++
   try {
-    return await Promise.race([openLocalPrinter(instance, mine, printerId, mayTakeOver, chosenAs), timedOut])
+    return await Promise.race([openLocalPrinter(instance, mine, printerId, mayTakeOver, chosenAs, unasked), timedOut])
   } finally {
     localOpens--
     clearTimeout(timer)
   }
 }
 
-async function openLocalPrinter (instance: InstanceConfig, mine: number, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string): Promise<boolean> {
+async function openLocalPrinter (instance: InstanceConfig, mine: number, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string, unasked = false): Promise<boolean> {
   const superseded = () => mine !== generation
   const clearLines = () => {
     activationState.error = null
@@ -602,8 +604,8 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     activationState.fallbackUrl = null
     activationState.mismatch = null
   }
-  const say = (line: string) => { if (!mayTakeOver) activationState.error = line }
-  if (!mayTakeOver) {
+  const say = (line: string) => { if (!unasked) activationState.error = line }
+  if (!unasked) {
     // A cloud switch this one replaces no longer says it is opening.
     activationState.switching = null
     clearLines()
@@ -646,7 +648,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     if (superseded()) throw new SwitchSuperseded()
     if (verdict.verdict === 'mismatch') {
       // Nothing was torn down: the printer Fluidd is on stays, as it does for a printer that does not answer.
-      noteDifferentPrinter(instance.name || 'the printer', expected[0], hostOf(instance.apiUrl), verdict.foundId, verdict.foundName, !!mayTakeOver)
+      noteDifferentPrinter(instance.name || 'the printer', expected[0], hostOf(instance.apiUrl), verdict.foundId, verdict.foundName, unasked)
       return false
     }
     if (verdict.verdict === 'match' && expected.length === 1) noteSeen(expected[0], instance.apiUrl)
@@ -697,9 +699,9 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
           throw new PrinterAccessRefused()
         }
         // A dropped network is not the printer's doing (KAN-9446).
-        say(deviceOffline() ? offlineLine() : `Could not connect to ${name}.`)
+        activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${name}.`
         localSession.instance = null
-      } else if (mayTakeOver) clearLines()
+      } else if (unasked) clearLines()
       return connected
     })
   } catch (error) {

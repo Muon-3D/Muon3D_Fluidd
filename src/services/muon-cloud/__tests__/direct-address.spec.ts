@@ -449,7 +449,7 @@ describe('a slow `.local` name is only for finding the printer (KAN-13896)', () 
     store.state.config.apiUrl = `http://${IP}`
     at({ [NAME]: after(0, says()) })
     expect(await stillTheSamePrinter(`ws://${IP}/websocket`, ID13896, 'Ferret · 80ED')).toBe('silent')
-    await vi.waitFor(() => expect(activate).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: `http://${NAME}` }), ID13896, expect.any(Function)))
+    await vi.waitFor(() => expect(activate).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: `http://${NAME}` }), ID13896, expect.any(Function), undefined, true))
     store.state.config.apiUrl = ''
   })
 })

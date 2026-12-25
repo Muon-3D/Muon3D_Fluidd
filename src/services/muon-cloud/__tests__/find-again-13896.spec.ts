@@ -130,6 +130,13 @@ describe('the search after a drop', () => {
     expect(init.appInit).not.toHaveBeenCalled()
   })
 
+  it('a printer that then does not load is said so: the one that was open had to be let go of', async () => {
+    network()
+    init.appInit.mockResolvedValue({ apiConfig: { apiUrl: `http://${NAME}`, socketUrl: `ws://${NAME}/websocket` }, apiConnected: false, apiAuthenticated: false })
+    await dropped()
+    await vi.waitFor(() => expect(activationState.error).toBe('Could not connect to Ferret.'))
+  })
+
   it('does not start while a stop is running', async () => {
     network()
     stop.running = true
