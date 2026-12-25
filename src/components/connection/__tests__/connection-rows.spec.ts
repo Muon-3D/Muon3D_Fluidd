@@ -93,6 +93,22 @@ describe('connection rows by storyboard frame', () => {
   })
 })
 
+describe('Active is said only of a session that is there (KAN-13917)', () => {
+  it('reads Connecting, with no loss, while the way opened by has no session', () => {
+    const m = connectionModel(facts({ sessionDown: true }))
+    expect(m.routes[0]).toMatchObject({ badge: { text: 'Connecting' }, action: null })
+    expect(m.lost).toBeNull()
+    const cloud = connectionModel(facts({ active: 'cloud', relaySessionUp: true, sessionDown: true }))
+    expect(cloud.routes[1]).toMatchObject({ badge: { text: 'Connecting' }, action: null })
+  })
+
+  it('gives way to the loss, with Next and Then, once there is one', () => {
+    const m = connectionModel(facts({ sessionDown: true, drop: { route: 'lan', secondsLeft: 3 } }))
+    expect(m.routes.map(r => r.badge.text)).toEqual(['Reconnecting', 'Next', 'Then'])
+    expect(m.lost).toMatchObject({ route: 'lan' })
+  })
+})
+
 describe('what the person chose', () => {
   it('a route held this session wins over the saved default', () => {
     expect(pickedMode({ sessionMode: 'cloud', defaultMode: 'ble' })).toBe('cloud')

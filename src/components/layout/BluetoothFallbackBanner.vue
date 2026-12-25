@@ -575,6 +575,27 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
    */
   awaitingLive: Record<string, { to: Route, at: number }> = {}
 
+  /** The move being opened now, and whether its new way has been live: it may open and close again before the open returns. */
+  moving: { key: string, to: Route, live: boolean } | null = null
+
+  get sessionOpen (): boolean {
+    return !!this.$store.state.socket?.open
+  }
+
+  /**
+   * A move's new way is noted the moment its socket opens, not at the next look: one that opens and closes between two
+   * looks was still there, so its closing is a drop like any other. Until it has opened, the gap is the move itself,
+   * for as long as `expireMoves` allows.
+   */
+  @Watch('sessionOpen')
+  onSessionOpen (open: boolean) {
+    const id = this.autoId
+    if (!open || !id) return
+    const key = id.toLowerCase()
+    if (this.moving?.key === key && this.currentRoute(id) === this.moving.to) this.moving.live = true
+    if (this.awaitingLive[key]) this.routeForAuto(id, Date.now())
+  }
+
   /** The session is live on `route`: a move that was waiting for it has worked, or (another route) has not. */
   settleMove (id: string, route: Route) {
     const key = id.toLowerCase()
@@ -682,6 +703,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       else Vue.delete(this.moveNotBefore, key)
     }
     if (attempt === undefined) return
+    const move = { key, to, live: false }
+    this.moving = move
     beginOpen()
     // A move that ends live on another route than the one asked for did not move: it waits like a failure.
     Promise.resolve(attempt).then(ok => {
@@ -689,8 +712,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       // Opened (HTTP answered): the session is expected on `to`. Hold it as that route while the socket comes up,
       // and count the move a success only once it is seen live there (or a failure if it never is).
       const done = Date.now()
-      this.awaitingLive[key] = { to, at: done }
       this.lastLive = { id, route: to, at: done }
+      // Already live there while the open ran: nothing is left to wait for.
+      if (move.live) return this.noteMoveResult(id, true)
+      this.awaitingLive[key] = { to, at: done }
       const live = this.currentRoute(id)
       if (live) this.settleMove(id, live)
     }, () => this.noteMoveResult(id, false)).finally(endOpen)

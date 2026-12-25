@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import Vue from 'vue'
 import { mount as vueMount } from '@vue/test-utils'
-import BluetoothFallbackBanner from '../BluetoothFallbackBanner.vue'
+import BluetoothFallbackBanner, { AUTO_DROP_GRACE_MS } from '../BluetoothFallbackBanner.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothDropped, noteBluetoothDropped, noteBluetoothFellBack, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
 import { autoRetry, autoRetryDelay, chooseRouteMode, noteUserOpen, relayLostAt, routeMode, beginOpen, endOpen } from '@/services/muon-cloud/route-choice'
@@ -492,5 +493,96 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     // Down the whole time: a try, then 30 s later the next (never the 60 s step of a live session's backoff).
     expect(vm.connectLocal.mock.calls.length).toBeGreaterThanOrEqual(2)
     expect(vm.moveNotBefore[EID] - Date.now()).toBeLessThanOrEqual(30_000)
+  })
+})
+
+describe('a way auto mode moved to that drops before a look saw it (KAN-13917)', () => {
+  const plain = store.state.socket
+  afterEach(() => {
+    vi.useRealTimers()
+    store.state.socket = plain
+    store.state.config.apiUrl = ''
+    autoRetry.current = null
+  })
+
+  const seconds = async (n: number) => {
+    for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(1000)
+  }
+  const socket = async (open: boolean) => {
+    store.state.socket.open = open
+    await Vue.nextTick()
+  }
+
+  /** On the relay, with the local network there: auto mode moves, and the relay's socket is let go. */
+  const moveToLan = async () => {
+    vi.useFakeTimers()
+    store.state.socket = Vue.observable({ open: true, apiConnected: false })
+    store.state.config.apiUrl = MANAGED_API_URL
+    cloudState.activePrinterId = EID
+    const vm = mount(BluetoothFallbackBanner).vm as any
+    vm.entryFor = () => ({ key: 'k', name: 'Newt', cloud: { id: EID, online: true } })
+    vm.availability = () => ({ lan: true, cloud: true, ble: false })
+    let opened = (_ok: boolean) => {}
+    const connectLocal = vi.fn(() => {
+      store.state.socket.open = false
+      store.state.config.apiUrl = 'http://192.168.1.20'
+      cloudState.activePrinterId = null
+      return new Promise<boolean>(resolve => { opened = resolve })
+    })
+    vm.connectLocal = connectLocal
+    for (let i = 0; i < 10 && !connectLocal.mock.calls.length; i++) await seconds(1)
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+    const answer = async () => {
+      opened(true)
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    return { connectLocal, answer }
+  }
+  const lost = { id: EID, route: 'lan', fallback: ['cloud'] }
+
+  it('says the loss at the next look, and goes on by its usual wait', async () => {
+    const { connectLocal, answer } = await moveToLan()
+    await answer()
+    await socket(true)
+    await socket(false)
+    await seconds(1)
+    expect(autoRetry.current).toMatchObject(lost)
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+    await seconds(20)
+    expect(connectLocal).toHaveBeenCalledTimes(2)
+  })
+
+  it('says it too when the new way opened and closed before the open returned', async () => {
+    const { answer } = await moveToLan()
+    await socket(true)
+    await socket(false)
+    await answer()
+    await seconds(1)
+    expect(autoRetry.current).toMatchObject(lost)
+  })
+
+  it('shows no loss in the gap before the new way has opened', async () => {
+    const { connectLocal, answer } = await moveToLan()
+    await answer()
+    for (let i = 0; i < 10; i++) {
+      await seconds(1)
+      expect(autoRetry.current).toBeNull()
+    }
+    await socket(true)
+    await seconds(1)
+    expect(autoRetry.current).toBeNull()
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('says the loss once the time a move may take is over, and clears it when the way opens late', async () => {
+    const { answer } = await moveToLan()
+    await answer()
+    await seconds(AUTO_DROP_GRACE_MS / 1000 - 2)
+    expect(autoRetry.current).toBeNull()
+    await seconds(3)
+    expect(autoRetry.current).toMatchObject(lost)
+    await socket(true)
+    await seconds(1)
+    expect(autoRetry.current).toBeNull()
   })
 })
