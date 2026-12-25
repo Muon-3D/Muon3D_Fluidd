@@ -528,7 +528,7 @@ async function openOverBluetooth (printerId: string, label: string, heard: Nearb
     useBluetoothFor(printerId, heard.device)
     await releaseBluetoothLink(printerId)
     // Pressed while the link was being hung up.
-    if (stopRunning() && !await stopsOver(isCurrent)) return 'failed'
+    if (stopRunning() && !await stopsOver(isCurrent)) throw new Error('Not opened: a stop is still being sent')
     reconnectBluetooth(printerId)
     dropCloudConnection(printerId)
     await activateCloudPrinter(printerId)

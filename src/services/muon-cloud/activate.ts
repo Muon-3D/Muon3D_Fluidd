@@ -423,7 +423,7 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
     startOver: async () => {
       // A stop pressed while this was opening has perhaps nothing but these two to go out over (KAN-13413).
       if (stopRunning() && !await stopsOver(() => !superseded())) {
-        throw superseded() ? new SwitchSuperseded() : new Error(STOP_STILL_SENT)
+        throw superseded() ? new SwitchSuperseded() : settled(new Error(STOP_STILL_SENT))
       }
       // The link may look open and carry nothing: a new one, from the radio on.
       dropCloudConnection(printerId)
@@ -438,7 +438,14 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
     await Promise.race([
       opening,
       new Promise<never>((_resolve, reject) => {
-        const giveUp = () => reject(new RemoteOpenTimeout(printerName(printerId), wantsBluetoothFor(printerId), activationState.checking === printerId && bluetoothLinkUp(printerId)))
+        const giveUp = () => {
+          // Giving up takes the connections down too: not under a stop that may be going out over them.
+          if (stopRunning() && !superseded()) {
+            timer = setTimeout(giveUp, 250)
+            return
+          }
+          reject(new RemoteOpenTimeout(printerName(printerId), wantsBluetoothFor(printerId), activationState.checking === printerId && bluetoothLinkUp(printerId)))
+        }
         timer = setTimeout(() => {
           if (!wantsBluetoothFor(printerId)) return giveUp()
           timer = setTimeout(giveUp, BLUETOOTH_OPEN_TIMEOUT_MS - REMOTE_OPEN_TIMEOUT_MS)

@@ -134,10 +134,15 @@ export async function connectByBluetooth (want: WantedPrinter, here: () => boole
     return wanted() && !heldBack
   }
   const until = Date.now() + WAIT_FOR_WORK_MS
+  const heldBefore = heldBy.get(id)
   heldBy.set(id, mine)
   // Before anything of this printer's is taken down: a stop may be going out over the link it still has (KAN-13413).
   if (stopRunning() && !await stopsOver(wanted, until)) {
-    letGo(id, mine).catch(() => {})
+    // This press took nothing, so it lets go of nothing: the link there is may be the open printer's own.
+    if (heldBy.get(id) === mine) {
+      if (heldBefore === undefined) heldBy.delete(id)
+      else heldBy.set(id, heldBefore)
+    }
     return wanted() ? end('failed', STOP_STILL_SENT) : end('stale')
   }
   beginOpen()

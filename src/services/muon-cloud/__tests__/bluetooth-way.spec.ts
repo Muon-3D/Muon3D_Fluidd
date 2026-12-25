@@ -222,8 +222,10 @@ describe('KAN-13413: one press on Connect over Bluetooth', () => {
         here = false
         await vi.advanceTimersByTimeAsync(500)
         expect(await opening).toBe('stale')
-        expect(link.releaseBluetoothLink).not.toHaveBeenCalled()
-        expect(cloud.dropCloudConnection).not.toHaveBeenCalled()
+        stopping(false)
+        await vi.advanceTimersByTimeAsync(1_000)
+        // The link there was before this press is not this press's to let go of.
+        for (const takesDown of [link.stopUsingBluetoothFor, link.releaseBluetoothLink, cloud.dropCloudConnection]) expect(takesDown).not.toHaveBeenCalled()
       })
 
       it('the same printer is the open one by then: its link stays', async () => {
