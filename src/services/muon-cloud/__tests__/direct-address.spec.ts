@@ -16,7 +16,9 @@ import { plainIsOver } from '../plain-over'
 import store from '@/store'
 
 vi.mock('../activate', () => ({ activateLocalPrinter: vi.fn(), noteDifferentPrinter: vi.fn(), openUnderWay: () => false }))
-vi.mock('../discovery', async (orig) => ({ ...(await orig<object>()), lanFetch: vi.fn(), localNetworkPermission: vi.fn() }))
+// The service's own list never comes from the network here: a unit test that asked the real service was red whenever its
+// answer took over a second (25 Dec 2026, on develop, after KAN-13896).
+vi.mock('../discovery', async (orig) => ({ ...(await orig<object>()), lanFetch: vi.fn(), localNetworkPermission: vi.fn(), refreshCloudNearby: vi.fn(async () => {}) }))
 
 const activate = vi.mocked(activateLocalPrinter)
 const fetchLan = vi.mocked(lanFetch)
