@@ -196,7 +196,8 @@ test.describe('unencrypted, only after a yes', () => {
       await page.goto(`${HOSTED}/${PRINTER.slug}`)
       await expect(yes).toBeVisible({ timeout: BUDGET_MS.askBeforeUnencrypted + 5_000 })
     })
-    await nothingUnencrypted(page)
+    // Who is there may be asked at the plain address before the yes (rule 2): nothing else, and no socket.
+    expect((await lanAsks(page)).map(a => a.url).filter(url => /^(http|ws):/.test(url) && !url.endsWith('/server/muon/identity'))).toEqual([])
     await within(BUDGET_MS.unencryptedAfterYes, async () => {
       await yes.click()
       await live(page, BUDGET_MS.unencryptedAfterYes)

@@ -292,6 +292,10 @@
     "saw": "A first Bluetooth connection was lost and the person stood at the list again, pressing several times.",
     "tests": [
       {
+        "file": "src/services/muon-ble/__tests__/gatt.spec.ts",
+        "title": "while the link itself is set up: the same"
+      },
+      {
         "file": "src/services/muon-ble/__tests__/opening-13413.spec.ts",
         "title": "a lost link and a silent printer start again from the radio, on the same press, and the page says that it goes on"
       },
