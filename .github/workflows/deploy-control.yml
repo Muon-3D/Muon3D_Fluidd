@@ -102,9 +102,15 @@ jobs:
       - run: npm run check:setup-budget
 
       # Ready-packed copies (.br, .gz) beside each file, for a server that sends them as they are (KAN-13770). Before the
-      # asset store, so that a file carried to a later deploy keeps its own.
+      # asset store, so that a file carried to a later deploy keeps its own. An older commit (`older_commit`) may not have
+      # the script: it is deployed without them, as it was before.
       - name: Pack the files ahead
-        run: node scripts/precompress.mjs dist
+        run: |
+          if [ -f scripts/precompress.mjs ]; then
+            node scripts/precompress.mjs dist
+          else
+            echo "This commit has no scripts/precompress.mjs: no ready-packed copies."
+          fi
 
       # KAN-9641: a browser still on the previous build asks for its hashed /assets files, which each deploy
       # replaces. The server script is not in this repository, so the recent ones travel inside the tarball:
