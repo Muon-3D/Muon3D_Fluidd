@@ -160,11 +160,8 @@ test('KAN-13413: after a reload the page says what to do, "Try again" opens the 
   await ready(page)
   await expect(page.getByTestId('printer-opening')).toContainText('Press "Try again" and choose Maple', { timeout: 30_000 })
   await expect(page.locator('body')).not.toContainText('Connected locally')
-  if (test.info().project.name === 'desktop') {
-    const icon = page.getByTestId('route-icon')
-    await expect(page.locator('.app-rail__route-name')).toHaveText('Not connected')
-    await expect(icon).toHaveClass(/app-rail__route-icon--dim/)
-  }
+  // The corner that names the connection, with its menu, is not there while the page's printer is not open (KAN-13817).
+  if (test.info().project.name === 'desktop') await expect(page.locator('.app-rail__route-name')).toHaveCount(0)
   // Nor that anything is under way, and by its name.
   await expect(page.locator('body')).not.toContainText('Connecting…')
   await picture(page, 'after-a-reload')
