@@ -19,13 +19,13 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
+import { Component, Vue, Watch } from 'vue-property-decorator'
 import { consola } from 'consola'
 import { EventBus } from '@/eventBus'
 import M3Toast from '@/components/ui/M3Toast.vue'
 import { activationState } from '@/services/muon-cloud/activate'
 import { stopsOver } from '@/services/control/after-stops'
-import { leavePageAfterStops, stopOrItsAnswer } from '@/services/control/leave-page'
+import { leavePageAfterStops, pageLoads, stopOrItsAnswer } from '@/services/control/leave-page'
 import { applyUpdateWhenIdle } from '@/util/service-worker-update'
 import { watchForNewBuild } from '@/util/build-update'
 import { appPainted } from '@/services/startup/idle'
@@ -37,6 +37,16 @@ export default class RegisterServiceWorker extends Vue {
   needRefresh = false
   gone = false
   stopWatching: () => void = () => {}
+
+  get loadsWaiting (): number {
+    return pageLoads.waiting
+  }
+
+  /** A stop's answer keeps the page (KAN-13866), and a part of it that could not be fetched stays missing: never in silence. */
+  @Watch('loadsWaiting', { immediate: true })
+  onLoadsWaiting (now: number, before = 0) {
+    if (now > before) this.needRefresh = true
+  }
 
   onOfflineReady () {
     consola.debug('[PWA] ready for offline work')
@@ -89,7 +99,7 @@ export default class RegisterServiceWorker extends Vue {
     consola.error('[PWA] registration error', e)
   }
 
-  /** The toast's Reload: a person's own press waits only for a stop still being sent, which is seconds. */
+  /** The toast's Reload: a person's own press waits only for a stop still being sent, which is seconds, not for its answer. */
   updateServiceWorker () {
     this.activateNewWorker().then(() => stopsOver(undefined, Infinity)).then(() => window.location.reload())
   }

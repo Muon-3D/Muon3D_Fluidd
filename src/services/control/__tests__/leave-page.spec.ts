@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dismissStop, markStopped, stopMarks, stopState, type StopTarget } from '../emergency-stop'
 import { running } from '../stop-running'
-import { leavePageAfterStops } from '../leave-page'
+import { afterStopsAndAnswers, leavePageAfterStops, pageLoads } from '../leave-page'
 
 // KAN-13866: the one step before Control loads its page afresh, or leaves it, by itself.
 const go = vi.fn()
@@ -45,6 +45,19 @@ describe('the page goes only once no stop runs and its answer is off the page', 
     markStopped('hazel')
     await vi.advanceTimersByTimeAsync(250)
     expect(go).toHaveBeenCalledOnce()
+  })
+
+  it('while a load of the page waits it is counted, for the toast that offers it; what is no such load is not', async () => {
+    leavePageAfterStops(go)
+    expect(pageLoads.waiting).toBe(0)
+    stopState.phase = 'failed'
+    leavePageAfterStops(go)
+    afterStopsAndAnswers(go)
+    expect(pageLoads.waiting).toBe(1)
+    dismissStop()
+    await vi.advanceTimersByTimeAsync(250)
+    expect(pageLoads.waiting).toBe(0)
+    expect(go).toHaveBeenCalledTimes(3)
   })
 
   it('no longer wanted: the page stays, whatever comes', async () => {

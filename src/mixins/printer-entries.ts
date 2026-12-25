@@ -48,6 +48,7 @@ import { freshNearby, presenceClock } from '@/services/muon-cloud/local-presence
 import { activeSlug, cancelNearbyRetry, forgetPagePicks, forgetPageTarget, isActiveSlug, noteOpenStarted, openPrinterAt, pageOf, printerPath, slugForInstance } from '@/services/printer-pages'
 import { currentOpenGeneration, sinceAllPrinters } from '@/services/printer-pages/generation'
 import { stopRunning } from '@/services/control/stop-running'
+import { forgetCardStop } from '@/services/control/card-stop'
 import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { scopedPath } from '@/router/printerPagePaths'
 import { bluetoothWhy as whyNoBluetooth, type BluetoothWhy } from '@/services/muon-ble/unavailable'
@@ -1666,6 +1667,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const gone = (e.endpointId ?? e.cloud?.id)?.toLowerCase()
     if (gone && deferred.opening?.id.toLowerCase() === gone) deferred.opening = null
     for (const s of e.saved) await this.$store.dispatch('config/removeInstance', s)
+    if (!e.cloud) forgetCardStop(e)
     if (live) this.$router?.push('/').catch(() => {})
   }
 

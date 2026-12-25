@@ -46,6 +46,7 @@ import { forgetOwnAvatar } from '@/services/account/avatar'
 import { bluetoothCarrying, closeBackgroundBluetooth, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { stopRunning } from '@/services/control/stop-running'
 import { letGoAfterStops, stopsOver } from '@/services/control/after-stops'
+import { afterStopsAndAnswers, stopOrItsAnswer } from '@/services/control/leave-page'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { forgetSecureReach } from '@/services/secure-origin/hosted'
@@ -749,9 +750,10 @@ function sessionRefused (force = false, reason?: string): Promise<void> {
         showSignedOut(refusingReason, refusingEmail)
         return
       }
-      // Signing in again loads another page: not while a stop is going out from this one.
-      if (!stopRunning()) await signInAgainOnPrinterOrigin().catch(() => {})
-      else letGoAfterStops(() => signInAgainOnPrinterOrigin(), () => !cloudState.account && handSignOuts === at).catch(() => {})
+      // Signing in again loads another page: not while a stop is going out from this one, nor over its answer. The session
+      // that ended may be why it says "not confirmed".
+      if (!stopOrItsAnswer()) await signInAgainOnPrinterOrigin().catch(() => {})
+      else afterStopsAndAnswers(() => signInAgainOnPrinterOrigin(), () => !cloudState.account && handSignOuts === at).catch(() => {})
     })().finally(() => { refusing = null })
   } else if (reason && !refusingReason) {
     // A run already on its way without a reason (the refresh's own hook) is joined by the caller that has it.
@@ -775,9 +777,10 @@ function showSignedOut (reason: string, email: string | undefined) {
     // Already there: the page has read its note, and a new one would greet the next visit to `/` with a stale sign-out.
     if (window.location.pathname === '/signed-out') return
     noteSignedOut({ scope: scopeOfReason(reason), email, reason })
-    // The load takes the page away: not while a stop is going out from it. A sign-out by hand meanwhile loads its own.
+    // The load takes the page away: not while a stop is going out from it, nor over its answer. A sign-out by hand
+    // meanwhile loads its own.
     const at = handSignOuts
-    letGoAfterStops(() => leaveForSignedOut(), () => handSignOuts === at).catch(() => {})
+    afterStopsAndAnswers(() => leaveForSignedOut(), () => handSignOuts === at).catch(() => {})
   } catch { /* no window */ }
 }
 

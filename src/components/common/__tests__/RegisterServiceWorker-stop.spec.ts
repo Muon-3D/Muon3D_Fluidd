@@ -4,6 +4,7 @@
 import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dismissStop, stopState } from '@/services/control/emergency-stop'
+import { leavePageAfterStops } from '@/services/control/leave-page'
 
 const registerSW = vi.hoisted(() => vi.fn())
 vi.mock('virtual:pwa-register', () => ({ registerSW }))
@@ -61,6 +62,18 @@ describe('a new version comes unasked', () => {
 
   it.each(['onNeedRefresh', 'onNewer'])('%s: with no stop it comes at once, as before', async (told) => {
     page.vm[told]()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('a part of the page that could not be fetched waits for the answer: the page offers Reload, and a press loads it', async () => {
+    stopState.phase = 'failed'
+    const recover = vi.fn()
+    leavePageAfterStops(recover)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.vm.needRefresh).toBe(true)
+    expect(recover).not.toHaveBeenCalled()
+    page.vm.updateServiceWorker()
     await vi.advanceTimersByTimeAsync(0)
     expect(reload).toHaveBeenCalledOnce()
   })

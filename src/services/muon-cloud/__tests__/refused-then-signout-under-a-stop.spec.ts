@@ -59,3 +59,26 @@ describe('a refused session, then a sign-out by hand, under a stop', () => {
     expect(assign.mock.calls).toEqual([['/signed-out']])
   })
 })
+
+describe('a refused session while the answer of a stop is on the page', () => {
+  it('signs in again, which loads another page, only once that is gone', async () => {
+    vi.resetModules()
+    const api = await import('../api')
+    const state = await import('../state')
+    const { setStopAnswerSource } = await import('@/services/control/stop-running')
+    let shown = true
+    setStopAnswerSource(() => shown)
+    stop.running = false
+    api.storeToken('a-token')
+    state.cloudState.account = { id: 'a1', email: 'a@example.test', name: 'A' } as never
+
+    api.sessionRefused('a-token')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(state.cloudState.account).toBeNull()
+    expect(signInAgain).not.toHaveBeenCalled()
+
+    shown = false
+    await vi.advanceTimersByTimeAsync(250)
+    expect(signInAgain).toHaveBeenCalledOnce()
+  })
+})

@@ -181,7 +181,7 @@ import RouteIcons from './RouteIcons.vue'
 import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
-import { pressCardStop } from '@/services/control/card-stop'
+import { forgetCardStop, pressCardStop } from '@/services/control/card-stop'
 import { placed } from '@/services/printers-page/places'
 import { cloudControlBlocked, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
 import { hasLiveLocalEvidence } from '@/services/muon-cloud/local-presence'
@@ -343,6 +343,7 @@ async function leaveHomePrinter (tile: PrinterTile, confirm: Vue['$confirm']) {
   if (stopRunning() && !await stopsOver()) return STOP_STILL_SENT
   try {
     await accountApi.removeShare(printer.id, shareId)
+    forgetCardStop(tile.entry)
     await refreshPrinters()
     return `You left ${tile.name}`
   } catch (error) {
@@ -376,6 +377,7 @@ async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntr
     view.noticeLink = null
     view.notice = progress
     const result = await unlinkOwnedPrinter(account, printer)
+    if (result === 'unlinked') forgetCardStop(entry)
     if (view.account !== account) return
     switch (result) {
       case 'unlinked': view.notice = `${name} was unlinked from your account. You can link it again.`; break

@@ -12,3 +12,14 @@ export const running = new Set<object>()
 export function stopRunning (): boolean {
   return running.size > 0
 }
+
+/** Whether a stop's answer is on the page. Told by emergency-stop.ts, without which there is no stop and no answer. */
+let answerOnPage = () => false
+
+export function setStopAnswerSource (source: () => boolean): void {
+  answerOnPage = source
+}
+
+export function stopAnswerShown (): boolean {
+  return answerOnPage()
+}

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
-import { cardStopKey, pressCardStop } from '../card-stop'
+import { cardStopKey, forgetCardStop, pressCardStop } from '../card-stop'
 import { CANCEL_AFTER_MS, dismissStop, emergencyStop, FAIL_AFTER_MS, stopMarks, tryStopAgain, useStopRoutes, type StopAnswer } from '../emergency-stop'
 
 const socketStop = vi.hoisted(() => vi.fn())
@@ -52,6 +52,17 @@ describe('a card says "NOT stopped" only while that is so (KAN-12733)', () => {
     say = async () => 'stopped'
     await tryStopAgain()
     expect(marked('birch')).toBe(false)
+  })
+
+  it('it goes with its card, also where the press has not been answered yet', async () => {
+    await failedPress('fir')
+    forgetCardStop(entry('fir'))
+    expect(marked('fir')).toBe(false)
+    const press = pressCardStop(entry('gum'), 'gum', nothingOpen)
+    forgetCardStop(entry('gum'))
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    await press
+    expect(marked('gum')).toBe(false)
   })
 
   it('the toolbar STOP takes it away for its own printer, and leaves another printer\'s', async () => {

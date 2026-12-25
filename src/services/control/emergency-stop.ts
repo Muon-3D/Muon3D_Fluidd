@@ -27,7 +27,7 @@ import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { Globals } from '@/globals'
 import { shownPrinterName } from '@/util/printer-name'
 import { currentPrinterGeneration } from '@/services/printer-pages/generation'
-import { running } from './stop-running'
+import { running, setStopAnswerSource } from './stop-running'
 
 /** After another way confirmed, how long the socket has to answer before it is let go of. */
 export const SOCKET_GRACE_MS = 1000
@@ -393,6 +393,9 @@ export const stopMarks = Vue.observable({
   /** The cards that say "Stopped" for a moment: the notice follows only the last press. */
   stopped: {} as Record<string, boolean>
 })
+
+// Its notice ("Stopped" goes by itself after seconds, a failure when it is closed), or a card that says it is not confirmed.
+setStopAnswerSource(() => stopState.phase !== 'idle' || Object.keys(stopMarks.failed).length > 0)
 
 /** How long a card says "Stopped". */
 export const CARD_STOPPED_MS = 6000
