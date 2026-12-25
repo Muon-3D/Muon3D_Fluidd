@@ -37,6 +37,7 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
+import { stopOrItsAnswer } from '@/services/control/leave-page'
 import {
   asksToStay,
   couldHaveSecureAddress,
@@ -52,7 +53,7 @@ import {
  * On the printer's plain-HTTP page, once this browser has proved that the
  * printer's secure address answers (KAN-2198): one calm line offering to move
  * there. A browser moves by itself unless a person chose "stay here" (KAN-5110), but only when
- * the proof came soon after load and no upload is running, and never once `?secure=off` was used.
+ * the proof came soon after load and no upload or emergency stop is running, and never once `?secure=off` was used.
  * Nothing shows, and nothing is asked of the network, on any other page.
  */
 @Component({})
@@ -73,7 +74,8 @@ export default class SecureAddressBanner extends Vue {
     // The app may have replaced this banner while the probes ran.
     if (!origin || this.gone) return
     const uploads: { complete?: boolean, cancelled?: boolean }[] = this.$store?.state?.files?.uploads ?? []
-    const busy = uploads.some(u => !u.complete && !u.cancelled)
+    // With a stop under way, or its answer on the page, this only offers to move (KAN-13866).
+    const busy = stopOrItsAnswer() || uploads.some(u => !u.complete && !u.cancelled)
     if (switchDecision({ auto: switchesAutomatically(), elapsedMs: Date.now() - started, busy }) === 'switch') {
       // Same tab, and only an origin the probe just proved.
       window.location.replace(secureUrl(origin))
