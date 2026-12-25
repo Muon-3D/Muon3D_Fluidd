@@ -169,7 +169,9 @@ function mountDialog (opts: {
       isMobileViewport: () => false
     },
     mocks: {
-      $store: storeMock
+      $store: storeMock,
+      // A Retry asks about the plate: yes, unless a test says otherwise.
+      $confirm: async () => true
     },
     stubs: {
       M3Dialog: {
@@ -448,6 +450,66 @@ describe('PrintToPrintersDialog', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.find(`[data-tid="print-many-plate-${t1.key}"]`).exists()).toBe(false)
     expect(wrapper.find(`[data-tid="print-many-plate-${t2.key}"]`).exists()).toBe(true)
+    wrapper.destroy()
+  })
+
+  it.each([
+    ['print', 'It\'s clear, print'],
+    ['queue', 'It\'s clear, add']
+  ])('asks again before a Retry, so a yes for one attempt (%s) starts no later one (KAN-13309)', async (intent, button) => {
+    const t1 = makeTile('1', 'Boxwood')
+    // Refused the first time; by the Retry another print has run and finished.
+    let state = 'standby'
+    let refuse = true
+    const sent: string[] = []
+    const plain = makeRoute({ onUpload: () => refuse ? { status: 507, json: { error: { message: 'Disk full' } } } : { status: 201, json: { item: { path: 'benchy.gcode', root: 'gcodes', size: GCODE_BYTES.byteLength }, print_started: false, print_queued: false } } })
+    const route: PrintRoute = {
+      kind: 'lan',
+      async request (method, path, ...rest) {
+        if (method === 'POST') sent.push(path)
+        if (method === 'GET' && path.startsWith('/printer/objects/query')) return { status: 200, json: { result: { status: { print_stats: { state, filename: '' } } } } }
+        return plain.request(method, path, ...rest)
+      }
+    }
+    const wrapper = mountDialog({ sendDeps: { resolveRoute: () => route }, pageState: { page: makePage([t1]) } })
+    const vm = wrapper.vm as any
+    vm.setIntent(intent)
+    vm.toggleKey(t1.key)
+    vm.setPlate(t1.key, true)
+    await vm.startSend()
+    expect(vm.rows[0].result?.outcome).toBe('failed')
+
+    refuse = false
+    state = 'complete'
+    sent.length = 0
+    const confirm = vi.fn(async () => false)
+    vm.$confirm = confirm
+    await vm.retryRow(vm.rows[0])
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Boxwood'), expect.objectContaining({ buttonTrueText: button, safeFirst: true }))
+    expect(sent).toEqual([])
+    expect(vm.rows[0].result?.outcome).toBe('failed')
+
+    confirm.mockResolvedValue(true)
+    await vm.retryRow(vm.rows[0])
+    expect(sent).toEqual(['/server/files/upload', intent === 'print' ? '/printer/print/start' : '/server/job_queue/job'])
+    // No tick outlives the send it was for.
+    expect(vm.plates).toEqual([])
+    wrapper.destroy()
+  })
+
+  it('drops a printer\'s tick when it starts printing (KAN-13309)', async () => {
+    const t1 = makeTile('1', 'Boxwood')
+    const pageState = Vue.observable({ page: makePage([t1]) })
+    const wrapper = mountDialog({ sendDeps: { resolveRoute: () => makeRoute() }, pageState })
+    const vm = wrapper.vm as any
+    vm.setIntent('queue')
+    vm.toggleKey(t1.key)
+    vm.setPlate(t1.key, true)
+    pageState.page.groups[0].tiles[0].state = 'printing'
+    await wrapper.vm.$nextTick()
+    pageState.page.groups[0].tiles[0].state = 'ready'
+    await wrapper.vm.$nextTick()
+    expect(vm.plates).toEqual([])
     wrapper.destroy()
   })
 

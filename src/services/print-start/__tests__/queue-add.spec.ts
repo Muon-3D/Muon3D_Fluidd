@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { httpClientActions } from '@/api/httpClientActions'
 import { SocketActions } from '@/api/socketActions'
 import { setPageWaitsSource } from '@/router/printerSlugSource'
+import { EventBus } from '@/eventBus'
 import {
-  addToSelectedQueue, queueMayHeat, queuePlateQuestion, reorderSelectedQueue, QUEUE_CONFIG_QUERY, QUEUE_READ_MS,
+  addToSelectedQueue, isAddingToQueue, queueConfirm, queueMayHeat, queuePlateQuestion, reorderSelectedQueue, QUEUE_CONFIG_QUERY, QUEUE_READ_MS,
   type QueueAddOptions
 } from '../queue-add'
 
@@ -87,6 +88,29 @@ describe('adding to the selected printer\'s queue', () => {
     setPageWaitsSource(() => 'Oak')
     expect(await addToSelectedQueue(['a.gcode'], options())).toBe(false)
     expect(sent).not.toHaveBeenCalled()
+  })
+
+  it('says so when a second press comes while one is under way, and shows it as working', async () => {
+    answer('standby', ON)
+    post()
+    const say = vi.spyOn(EventBus, '$emit')
+    let no: (yes: boolean) => void = () => {}
+    const confirm = vi.fn(() => new Promise<boolean>(resolve => { no = resolve }))
+    const ask = options(true, { confirm })
+    const first = addToSelectedQueue(['a.gcode'], ask)
+    expect(isAddingToQueue('http://walnut')).toBe(true)
+    expect(await addToSelectedQueue(['a.gcode'], ask)).toBe(false)
+    expect(say).toHaveBeenCalledWith('Still adding to Walnut\'s queue.', expect.anything())
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalled())
+    no(false)
+    await first
+    expect(isAddingToQueue('http://walnut')).toBe(false)
+  })
+
+  it('names what a yes confirms', () => {
+    const confirm = vi.fn()
+    queueConfirm({ $confirm: confirm })('?')
+    expect(confirm).toHaveBeenCalledWith('?', expect.objectContaining({ buttonTrueText: 'It\'s clear, add', buttonFalseText: 'Not now', safeFirst: true }))
   })
 
   it('takes one press at a time', async () => {

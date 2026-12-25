@@ -183,7 +183,7 @@
                 :checked="plates.includes(tile.key)"
                 @change="setPlate(tile.key, $event)"
               >
-              {{ $t('app.slicer.many.plate_clear_on', { name: tile.name }) }}
+              {{ $t(intent === 'queue' ? 'app.slicer.many.plate_clear_add' : 'app.slicer.many.plate_clear_print', { name: tile.name }) }}
             </label>
           </div>
         </template>
@@ -249,7 +249,7 @@
               v-if="canRetry(row)"
               type="button"
               class="btn btn--sm"
-              :disabled="row.retrying || stage !== 'results'"
+              :disabled="row.retrying || row.asking || stage !== 'results'"
               :aria-label="`${$t('app.slicer.many.retry')} ${row.name}`"
               data-tid="result-retry"
               @click="retryRow(row)"
@@ -393,6 +393,7 @@ import {
   type ManyResult
 } from '@/services/slicer-bridge/vendor/printer-client/bridge/protocol'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
+import { queuePlateQuestion } from '@/services/print-start/queue-add'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
@@ -411,6 +412,8 @@ interface SendRow {
   total: number | null;
   result: SendResult | null;
   retrying: boolean;
+  /** Retry is waiting for the answer about this printer's plate. */
+  asking: boolean;
 }
 
 @Component({
@@ -527,6 +530,18 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   get plateTiles (): PrinterTile[] {
     if (this.intent === 'upload') return []
     return this.selectedTiles.filter(t => this.intent === 'print' || (t.state !== 'printing' && t.state !== 'paused'))
+  }
+
+  /** A printer that starts printing loses its tick: what it prints will be on the plate after. */
+  get busyPicked (): string {
+    return this.selectedTiles.filter(t => t.state === 'printing' || t.state === 'paused').map(t => t.key).join()
+  }
+
+  @Watch('busyPicked')
+  onBusyPicked (busy: string) {
+    if (!busy) return
+    const keys = busy.split(',')
+    this.plates = this.plates.filter(k => !keys.includes(k))
   }
 
   setPlate (key: string, tick: boolean | Event) {
@@ -789,7 +804,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       sent: null,
       total: null,
       result: null,
-      retrying: false
+      retrying: false,
+      asking: false
     }))
     for (const row of this.rows) {
       this.$emit('progress', { key: row.key, name: row.name, phase: 'waiting', sent: null, total: null })
@@ -801,6 +817,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       entry: tile.entry,
       plateClear: this.plates.includes(tile.key)
     }))
+    // A tick is for this send alone: the next one, and every Retry, asks again (KAN-13309).
+    this.plates = []
     const job = this.currentJob()
     const abort = new AbortController()
     this.sendAbort = abort
@@ -831,9 +849,39 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     await work
   }
 
+  /** An upload warms and starts nothing, and nor does a queue behind a print; everything else is asked about. */
+  retryAsks (row: SendRow): boolean {
+    if (this.intent === 'upload') return false
+    const state = this.allPickCandidates.find(t => t.key === row.key)?.state
+    return this.intent === 'print' || (state !== 'printing' && state !== 'paused')
+  }
+
+  /** The yes is for this one Retry of this one printer. */
+  confirmPlate (row: SendRow): Promise<boolean> {
+    const print = this.intent === 'print'
+    const question = print ? `${row.name} starts printing. Is its plate clear?` : queuePlateQuestion(row.name)
+    return this.$confirm(question, {
+      title: print ? `Print on ${row.name}?` : 'Add to the queue?',
+      buttonTrueText: print ? 'It\'s clear, print' : 'It\'s clear, add',
+      buttonFalseText: 'Not now',
+      safeFirst: true
+    })
+  }
+
   async retryRow (row: SendRow) {
-    if (this.stage !== 'results' || !this.current || !this.sendDeps || row.retrying) return
+    if (this.stage !== 'results' || !this.current || !this.sendDeps || row.retrying || row.asking) return
     const session = this.sessionId
+    let plateClear = false
+    if (this.retryAsks(row)) {
+      row.asking = true
+      try {
+        plateClear = await this.confirmPlate(row)
+      } finally {
+        row.asking = false
+      }
+      // No yes, or the dialog was closed or opened anew under the question: nothing is sent.
+      if (!plateClear || session !== this.sessionId || this.answered) return
+    }
     const prevRoute = row.result?.route
     const freshEntry = this.freshEntryFor(row)
     row.entry = freshEntry
@@ -854,7 +902,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       this.bleRetryTail = prevBleTail.then(() => currentBle, () => currentBle)
     }
 
-    const target: SendTarget = { key: row.key, name: row.name, entry: freshEntry, plateClear: this.plates.includes(row.key) }
+    const target: SendTarget = { key: row.key, name: row.name, entry: freshEntry, plateClear }
     try {
       if (needsBleSerial) {
         await this.waitForBleTurn(prevBleTail, controller.signal)

@@ -39,7 +39,7 @@ for (const size of [undefined, { width: 375, height: 667 }, { width: 375, height
     const dialog = page.getByTestId('confirm')
     await expect(page.getByTestId('confirm-message')).toHaveText(QUESTION)
     // The answer that adds nothing comes first.
-    await expect(dialog.locator('[data-tid="confirm-cancel"], [data-tid="confirm-ok"]')).toHaveText(['Not now', 'Add'])
+    await expect(dialog.locator('[data-tid="confirm-cancel"], [data-tid="confirm-ok"]')).toHaveText(['Not now', 'It\'s clear, add'])
     // Also as drawn: to the left, or on top where a phone stacks them.
     await expect.poll(async () => {
       const no = (await page.getByTestId('confirm-cancel').boundingBox())!
@@ -74,7 +74,25 @@ test('one press on STOP stops while the question is open', async ({ page, open }
   await addTwo(page)
   await expect(page.getByTestId('confirm-message')).toHaveText(QUESTION)
   await pressStopOnTop(page)
-  const confirm = page.getByTestId('confirm-ok').filter({ hasNotText: 'Add' })
-  await expect.poll(async () => printer.calls.some(c => c.method === 'printer.emergency_stop') || await confirm.isVisible()).toBe(true)
+  // The stop itself: it has no question, and no other dialog counts.
+  await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
   expect(printer.called('server.job_queue.post_job')).toEqual([])
+})
+
+test('while the printer is read, the button shows it is working', async ({ page, open }) => {
+  await usePrinter(page, PRESETS.idleHomed())
+  await idleAndPreheating(page)
+  let answer = () => {}
+  const held = new Promise<void>(resolve => { answer = resolve })
+  await page.route(
+    url => url.pathname.endsWith('/server/config'),
+    async route => { await held; await route.fallback() }
+  )
+  await open('/jobs')
+  await addTwo(page)
+  const button = page.locator('[data-tid="jobs-sel-queue"]:visible')
+  await expect(button).toHaveText('Adding…')
+  await expect(button).toBeDisabled()
+  answer()
+  await expect(page.getByTestId('confirm-message')).toHaveText(QUESTION)
 })

@@ -143,9 +143,10 @@
               type="button"
               class="cbtn cbtn--grow"
               data-tid="job-detail-queue"
+              :disabled="addingToQueue"
               @click="$emit('queue')"
             >
-              Add to queue
+              {{ addingToQueue ? 'Adding…' : 'Add to queue' }}
             </button>
           </div>
           <ul
@@ -209,6 +210,7 @@ import { longDuration } from '@/services/overview/model'
 import GcodePreview from '@/components/widgets/gcode-preview/GcodePreview.vue'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
 import RangeSlider from '@/components/control/RangeSlider.vue'
+import { isAddingToQueue } from '@/services/print-start/queue-add'
 
 /** How fast Play steps through the layers. */
 const PLAY_MS = 250
@@ -220,6 +222,10 @@ const PLAY_MS = 250
  */
 @Component({ components: { GcodePreview, SegPicker, RangeSlider } })
 export default class JobDetail extends Mixins(BrowserMixin, FilesMixin) {
+  get addingToQueue (): boolean {
+    return isAddingToQueue(this.$store?.state.config?.apiUrl ?? '')
+  }
+
   @Prop({ type: Object, default: null })
   readonly job!: JobFile | null
 

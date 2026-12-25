@@ -6,6 +6,7 @@
  * while a print is on the printer, or where its settings say preheating is off.
  * Anything that can't be read is asked about.
  */
+import Vue from 'vue'
 import { httpClientActions } from '@/api/httpClientActions'
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
@@ -74,7 +75,10 @@ export interface QueueAddOptions {
   still?: () => boolean;
 }
 
-const asking = new Set<string>()
+/** The printers an add is under way on, from the press until its answer: their buttons show it. */
+const asking = Vue.observable({ on: {} as Record<string, boolean> })
+
+export const isAddingToQueue = (printer: string): boolean => !!asking.on[printer]
 
 /**
  * Whether the printer Control is on may be added to now: asks where adding may warm its bed. For a caller that sends
@@ -82,9 +86,12 @@ const asking = new Set<string>()
  */
 export async function mayAddToSelectedQueue (options: QueueAddOptions): Promise<boolean> {
   const key = options.printer()
-  // One question at a time: a second press while it is open adds nothing.
-  if (asking.has(key)) return false
-  asking.add(key)
+  // One question at a time: a second press while it is open adds nothing, and says so.
+  if (asking.on[key]) {
+    EventBus.$emit(`Still adding to ${options.name}'s queue.`, { timeout: 3000 })
+    return false
+  }
+  Vue.set(asking.on, key, true)
   try {
     if (await queueMayHeat(readSelected) && !(await options.confirm(queuePlateQuestion(options.name)))) return false
     if (options.printer() !== key || options.still?.() === false) {
@@ -99,7 +106,7 @@ export async function mayAddToSelectedQueue (options: QueueAddOptions): Promise<
     }
     return true
   } finally {
-    asking.delete(key)
+    Vue.delete(asking.on, key)
   }
 }
 
@@ -131,7 +138,7 @@ export async function reorderSelectedQueue (current: Queued[], wanted: Queued[],
 
 /** The question, in Control's own dialog: the answer that adds nothing comes first. */
 export const queueConfirm = (vm: any) => (question: string): Promise<unknown> =>
-  vm.$confirm(question, { title: 'Add to the queue?', buttonTrueText: 'Add', buttonFalseText: 'Not now', safeFirst: true })
+  vm.$confirm(question, { title: 'Add to the queue?', buttonTrueText: 'It\'s clear, add', buttonFalseText: 'Not now', safeFirst: true })
 
 /** The options for a component of the selected printer's pages. */
 export function queueOptions (vm: any, still?: () => boolean): QueueAddOptions {

@@ -782,7 +782,8 @@ app:
       btn_print: 'Print on {n} printer | Print on {n} printers'
       btn_queue: 'Queue on {n} printer | Queue on {n} printers'
       btn_upload: 'Upload to {n} printer | Upload to {n} printers'
-      plate_clear_on: "The plate of {name} is clear"
+      plate_clear_print: "{name}'s plate is clear, print"
+      plate_clear_add: "{name}'s plate is clear, add"
       empty_title: No printers yet
       empty_body: Add a printer to start printing from the slicer.
       add_printer: Add a printer
