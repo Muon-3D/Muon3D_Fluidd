@@ -201,6 +201,7 @@
 
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import '@/icons/more'
 import StateMixin from '@/mixins/state'
 import DevGuardMixin from '@/mixins/dev-guard'
 import { SocketActions } from '@/api/socketActions'

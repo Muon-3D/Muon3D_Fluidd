@@ -69,7 +69,6 @@ import Blur from '@/directives/blur'
 import { restoreUiStyle } from '@/util/ui-style'
 import { followStartup } from '@/services/startup/heard'
 import { isHostedControl } from '@/services/panel-keyboard'
-import { applyGlassIcons } from '@/util/glass-icons'
 import { followMotionSetting } from '@/services/m1-3d/device-settings'
 
 // KAN-2198: no automatic sign-in trip away from a printer's page while a file is uploading to it.
@@ -117,9 +116,7 @@ forgetManagedInstance()
 // An address that names a saved printer (/boxwood-367a/jobs) starts on it.
 preferSavedPrinterFor(window.location.pathname, Globals.LOCAL_INSTANCES_STORAGE_KEY)
 
-const restoredUiStyle = restoreUiStyle()
-store.commit('config/setRestoredUiStyle', restoredUiStyle)
-applyGlassIcons(vuetify.framework.icons.values as unknown as Record<string, unknown>, restoredUiStyle === 'glass')
+store.commit('config/setRestoredUiStyle', restoreUiStyle())
 
 followMotionSetting()
 followStartup(store)

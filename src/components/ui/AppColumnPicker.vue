@@ -50,6 +50,7 @@
 
 <script lang="ts">
 import { Component, Mixins, Prop } from 'vue-property-decorator'
+import '@/icons/more'
 import StateMixin from '@/mixins/state'
 import type { AppTableHeader } from '@/types'
 
