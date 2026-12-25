@@ -70,7 +70,7 @@ describe('a card with no id, and another printer\'s confirmation at its address 
     const apiUrl = 'http://shared.local'
     stopMarks.failed.shared = { id: null, apiUrl, name: 'Garage', store: null }
     say = async () => 'stopped'
-    await expect(emergencyStop(nothingOpen, { id: 'hazel', apiUrl, name: 'Hazel', store: null })).resolves.toBe('stopped')
+    await expect(emergencyStop({ $store: nothingOpen }, { id: 'hazel', apiUrl, name: 'Hazel', store: null })).resolves.toBe('stopped')
     expect(stopMarks.failed).toHaveProperty('shared')
   })
 })

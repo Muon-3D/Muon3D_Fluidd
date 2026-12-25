@@ -1234,7 +1234,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         if (found.who === 'this') {
           namedThere(address, expected || metAt)
           noteSeen(expected || metAt, address)
-        } else if (found.who === 'other') namedThere(address, found.id)
+        }
         const forget = () => { if (asked.get(address) === answer) asked.delete(address) }
         if (found.who === 'unknown') forget()
         else setTimeout(forget, WHO_STANDS_MS)
