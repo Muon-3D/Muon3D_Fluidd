@@ -15,7 +15,9 @@ vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, act
 vi.mock('@/services/printer-pages', () => ({
   activeSlug: () => 'hazel-1234',
   isForeignSlug: () => false,
-  knownPrinters: () => []
+  knownPrinters: () => [],
+  resolveSlug: () => null,
+  printerPagesState: { notOpened: null }
 }))
 
 // KAN-9452: public/config.json's blacklist names control.muon3d.com. appInit dispatches `reset` before it loads
