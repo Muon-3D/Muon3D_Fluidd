@@ -509,6 +509,33 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.lastLive = null
     this.autoSeen = null
     this.lastLook = null
+    this.dropTrial()
+  }
+
+  /**
+   * Another printer to look after, or none (Auto off, a way picked by hand, signed out): what was still being judged
+   * or awaited for any other is left without a verdict.
+   */
+  @Watch('autoId')
+  onAutoId (id: string | null) {
+    const key = id?.toLowerCase()
+    if (this.trial && this.trial.key !== key) this.dropTrial()
+    for (const other of Object.keys(this.awaitingLive)) {
+      if (other === key) continue
+      this.restoreWait(other, this.awaitingLive[other].before)
+      Vue.delete(this.awaitingLive, other)
+    }
+  }
+
+  /** A move left without a verdict: its printer waits as long as it did before that move began. */
+  restoreWait (key: string, before: number | undefined) {
+    if (before === undefined) Vue.delete(this.moveNotBefore, key)
+    else Vue.set(this.moveNotBefore, key, before)
+  }
+
+  dropTrial () {
+    if (this.trial) this.restoreWait(this.trial.key, this.trial.before)
+    this.trial = null
   }
 
   /**
@@ -580,13 +607,16 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
    * Per printer: a move that reported success but has not been seen live yet. The open returns once HTTP answers; the
    * socket opens later, or not at all while a login is pending. Only a session seen live on the target is a success.
    */
-  awaitingLive: Record<string, { to: Route, at: number }> = {}
+  awaitingLive: Record<string, { to: Route, at: number, before?: number }> = {}
 
-  /** The move being opened now, and when its new way was first live: it may open and close again before the open returns. */
-  moving: { key: string, to: Route, liveAt: number } | null = null
+  /**
+   * The move being opened now: since when its new way is live, and whether it was and has closed. It may do both before
+   * the open returns.
+   */
+  moving: { key: string, to: Route, liveAt: number, dropped?: boolean } | null = null
 
   /** A move whose session has been live, until it has lived long enough to count as worked. */
-  trial: { key: string, to: Route, since: number } | null = null
+  trial: { key: string, to: Route, since: number, before?: number } | null = null
 
   /**
    * One verdict per move: worked once its session has lived AUTO_MOVE_PROVEN_MS, failed when it is gone before. The
@@ -596,11 +626,12 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const key = id.toLowerCase()
     const trial = this.trial
     if (!trial || trial.key !== key) return
+    const alive = this.currentRoute(id) === trial.to
     const proven = now - trial.since >= AUTO_MOVE_PROVEN_MS
-    if (!proven && this.currentRoute(id) === trial.to) return
+    if (alive && !proven) return
     this.trial = null
-    this.noteMoveResult(id, proven)
-    if (!proven && this.moveFailures[key] === 1) Vue.delete(this.moveNotBefore, key)
+    this.noteMoveResult(id, alive && proven)
+    if (!alive && this.moveFailures[key] === 1) Vue.delete(this.moveNotBefore, key)
   }
 
   get awaitingMove (): boolean {
@@ -626,15 +657,16 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const id = this.autoId
     if (!id) return
     const key = id.toLowerCase()
+    const move = this.moving?.key === key ? this.moving : null
     if (!open) {
+      // The time it has been live starts again if it opens again.
+      if (move?.liveAt) Object.assign(move, { liveAt: 0, dropped: true })
       if (this.trial?.key !== key) return
       if (!this.busyKey && !activationState.switching && !this.retrying && !openInFlight()) return this.judgeTrial(id, Date.now())
       // Another open took the session: that says nothing about the way.
-      this.trial = null
-      Vue.delete(this.moveNotBefore, key)
-      return
+      return this.dropTrial()
     }
-    if (this.moving?.key === key && this.currentRoute(id) === this.moving.to) this.moving.liveAt = Date.now()
+    if (move && this.currentRoute(id) === move.to) Object.assign(move, { liveAt: Date.now(), dropped: false })
     if (this.awaitingLive[key]) this.routeForAuto(id, Date.now())
   }
 
@@ -645,7 +677,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     if (!waiting) return
     Vue.delete(this.awaitingLive, key)
     if (route !== waiting.to) return this.noteMoveResult(id, false)
-    this.trial = { key, to: route, since: Date.now() }
+    this.trial = { key, to: route, since: Date.now(), before: waiting.before }
   }
 
   /** A reported success never seen live within the hold counts as a failure and waits like one. */
@@ -696,6 +728,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.lastLook = id ? { id, route } : null
     // An open still running elsewhere (a page's own, on its way from Muon3D to the plain address) is not moved (KAN-12763).
     if (!id || this.busyKey || activationState.switching || this.retrying || this.loginPending || openInFlight()) {
+      // The time a move may take runs out whatever else is going on.
+      this.expireMoves(Date.now())
       this.pendingMove = null
       return
     }
@@ -736,6 +770,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     // A different target than the last one is a fresh start; only the same one repeated backs off.
     if (this.lastMoveTo[key] !== to) Vue.delete(this.moveFailures, key)
     this.lastMoveTo[key] = to
+    const before = this.moveNotBefore[key]
     // Held until it ends; a failure replaces this with the longer wait.
     Vue.set(this.moveNotBefore, key, now + this.moveDelay((this.moveFailures[key] ?? 0) + 1, this.currentRoute(id)))
     let attempt: unknown
@@ -747,23 +782,27 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       else Vue.delete(this.moveNotBefore, key)
     }
     if (attempt === undefined) return
-    const move = { key, to, liveAt: 0 }
+    const move = { key, to, liveAt: 0, dropped: false }
     this.moving = move
     this.trial = null
     beginOpen()
     // A move that ends live on another route than the one asked for did not move: it waits like a failure.
     Promise.resolve(attempt).then(ok => {
+      // Taken over by another open that is still running: no verdict on the way.
+      if (ok === undefined && this.busyKey) return this.restoreWait(key, before)
       if (ok !== true) return this.noteMoveResult(id, false)
       // Opened (HTTP answered): the session is expected on `to`. Hold it as that route while the socket comes up,
       // and count the move a success only once it is seen live there (or a failure if it never is).
       const done = Date.now()
       this.lastLive = { id, route: to, at: done }
+      // No longer the printer Auto looks after: nothing to judge or to await.
+      if (this.autoId?.toLowerCase() !== key) return this.restoreWait(key, before)
       // Already live there while the open ran: nothing is left to wait for.
-      if (move.liveAt) {
-        this.trial = { key, to, since: move.liveAt }
+      if (move.liveAt || move.dropped) {
+        this.trial = { key, to, since: move.liveAt || done, before }
         return this.judgeTrial(id, done)
       }
-      Vue.set(this.awaitingLive, key, { to, at: done })
+      Vue.set(this.awaitingLive, key, { to, at: done, before })
       const live = this.currentRoute(id)
       if (live) this.settleMove(id, live)
     }, () => this.noteMoveResult(id, false)).finally(() => {

@@ -605,6 +605,67 @@ describe('a way auto mode moved to that drops before a look saw it (KAN-13917)',
     expect(vm.moveNotBefore[EID]).toBeUndefined()
   })
 
+  it('fails a way that dies during a long open, however long it had lived', async () => {
+    const { vm, answer } = await moveToLan()
+    await socket(true)
+    await seconds(AUTO_MOVE_PROVEN_MS / 1000 + 2)
+    await socket(false)
+    await answer()
+    await seconds(1)
+    expect(vm.moveFailures[EID]).toBe(1)
+    expect(autoRetry.current).toMatchObject(lost)
+  })
+
+  it('fails a way that is gone when judged late, though the socket never closed', async () => {
+    const { vm, answer } = await moveToLan()
+    await answer()
+    await socket(true)
+    // Another open holds the looks off while the session goes to another way.
+    beginOpen()
+    store.state.config.apiUrl = MANAGED_API_URL
+    cloudState.activePrinterId = EID
+    await seconds(AUTO_MOVE_PROVEN_MS / 1000 + 1)
+    endOpen()
+    await seconds(1)
+    expect(vm.moveFailures[EID]).toBe(1)
+  })
+
+  it('stops awaiting once Auto is off, but not for the same printer written another way', async () => {
+    const { vm, answer } = await moveToLan()
+    await answer()
+    vm.autoSeen = EID.toUpperCase()
+    await Vue.nextTick()
+    expect(openUnderWay()).toBe(true)
+    chooseRouteMode(EID, 'lan')
+    await Vue.nextTick()
+    expect(openUnderWay()).toBe(false)
+  })
+
+  it('lets the time a move may take run out while the looks are held off', async () => {
+    const { vm, answer } = await moveToLan()
+    await answer()
+    vm.retrying = true
+    await seconds(AUTO_DROP_GRACE_MS / 1000 + 1)
+    expect(openUnderWay()).toBe(false)
+  })
+
+  it('keeps the earlier wait when another open takes the session', async () => {
+    const { vm, answer, untilNextDial, openAndDrop } = await moveToLan()
+    await openAndDrop(1)
+    await untilNextDial()
+    await openAndDrop(1)
+    const earlier = vm.moveNotBefore[EID]
+    expect(earlier).toBeGreaterThan(Date.now())
+    await untilNextDial()
+    await answer()
+    await socket(true)
+    beginOpen()
+    await socket(false)
+    expect(vm.moveNotBefore[EID]).toBe(earlier)
+    expect(vm.moveFailures[EID]).toBe(2)
+    endOpen()
+  })
+
   it('forgets a move once it is over, and leaves a newer one in place', async () => {
     const first = await moveToLan()
     await first.answer()
