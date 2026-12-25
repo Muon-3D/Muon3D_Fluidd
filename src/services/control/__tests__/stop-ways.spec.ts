@@ -27,7 +27,7 @@ const m = vi.hoisted(() => ({
 const route = vi.hoisted(() => ({ params: {} as Record<string, string> }))
 const named = vi.hoisted(() => ({ list: [] as unknown[] }))
 vi.mock('@/router', () => ({ default: { currentRoute: route } }))
-vi.mock('@/services/printer-pages', () => ({ isActiveSlug: () => false, isForeignSlug: () => false, resolveSlug: () => null, plainHostsOnPage: (): string[] => [], unsavedFor: () => named.list[0] ?? null }))
+vi.mock('@/services/printer-pages', () => ({ isActiveSlug: () => false, isForeignSlug: () => false, resolveSlug: () => null, pageTarget: () => ({ target: null, lost: false }), plainHostsOnPage: (): string[] => [], unsavedFor: () => named.list[0] ?? null }))
 vi.mock('@/store', () => ({ default: { state: { config: { apiUrl: '', instances: [] } }, getters: { get 'config/getInstances' () { return m.instances } } } }))
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { post: m.post, defaults: m.defaults } }))
 vi.mock('@/services/muon-cloud/state', () => ({
@@ -347,6 +347,16 @@ describe('a silent or locked address the printer was seen at (KAN-13215)', () =>
     press()
     await vi.advanceTimersByTimeAsync(10)
     expect(stops()).toEqual([`${HERE}${STOP}`])
+  })
+
+  it("a kept key's own way to that address sends nothing to one that cannot say who it is: its answer would be taken for that key's printer (KAN-13412)", async () => {
+    m.identity.mockResolvedValue({ verdict: 'unknown', cannot: true })
+    const ways = stopRoutes.ways(target({ id: null, alsoBy: 'oak', moved: true }))
+    expect(ways.length).toBeGreaterThan(0)
+    for (const way of ways) way.send(signal(), { sent: vi.fn(), refused: vi.fn() }).catch(() => {})
+    await vi.advanceTimersByTimeAsync(10)
+    expect(ways.every(way => way.also)).toBe(true)
+    expect(stops()).toEqual([])
   })
 
   it('the address that served this page is its own proof: it is never asked first', () => {

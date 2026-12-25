@@ -527,8 +527,10 @@ export const LOCAL_OPEN_TIMEOUT_MS = 45_000
  * Fluidd stays on the printer it had, nothing is saved, and
  * `activationState.fallbackUrl` is the printer's own page, which works in any
  * browser. False with no reason: another printer was opened meanwhile.
+ *
+ * `chosenAs`: what "Connect anyway" was kept under (plain-choice.ts), where that is not this printer's id.
  */
-export async function activateLocalPrinter (instance: InstanceConfig, printerId?: string | null, mayTakeOver?: () => boolean): Promise<boolean> {
+export async function activateLocalPrinter (instance: InstanceConfig, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string): Promise<boolean> {
   const mine = ++generation
   noteUserOpen(printerId, `address:${instance.apiUrl}`)
   const openingId = printerId ?? instance.endpointId
@@ -546,13 +548,13 @@ export async function activateLocalPrinter (instance: InstanceConfig, printerId?
     }, LOCAL_OPEN_TIMEOUT_MS)
   })
   try {
-    return await Promise.race([openLocalPrinter(instance, mine, printerId, mayTakeOver), timedOut])
+    return await Promise.race([openLocalPrinter(instance, mine, printerId, mayTakeOver, chosenAs), timedOut])
   } finally {
     clearTimeout(timer)
   }
 }
 
-async function openLocalPrinter (instance: InstanceConfig, mine: number, printerId?: string | null, mayTakeOver?: () => boolean): Promise<boolean> {
+async function openLocalPrinter (instance: InstanceConfig, mine: number, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string): Promise<boolean> {
   const superseded = () => mine !== generation
   // A cloud switch this one replaces no longer says it is opening.
   activationState.switching = null
@@ -564,7 +566,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
   try {
     // KAN-12770, KAN-13413: not even one `ws://` to any printer while the person has not chosen the plain way for it.
     const plain = location.protocol === 'https:' && /^http:/i.test(instance.apiUrl)
-    const barred = plain && await plainBarred(plainKey(printerId ?? instance.endpointId, hostName(instance.apiUrl)), hostName(instance.apiUrl))
+    const barred = plain && await plainBarred(chosenAs ?? plainKey(printerId ?? instance.endpointId, hostName(instance.apiUrl)), hostName(instance.apiUrl))
     // A browser that has no plain way at all goes on to the line that says so, and to the printer's own page.
     const reach = barred && lnaSupported() ? 'reached' : await pageReach(instance.apiUrl)
     if (barred && reach === 'reached') {

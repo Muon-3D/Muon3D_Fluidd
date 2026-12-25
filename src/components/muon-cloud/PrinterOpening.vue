@@ -395,13 +395,13 @@ import BluetoothWay from './BluetoothWay.vue'
 import { deviceOffline, networkState, offlineLine } from '@/services/connection/network'
 import { openingStands } from '@/services/connection/standing'
 import { activationState } from '@/services/muon-cloud/activate'
-import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
+import { cloudState } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 import { bluetoothLinkUp } from '@/services/muon-ble/link'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
-import { activeSlug, openChosen, openPrinterAt, printerPagesState, printerPath, resolveSlug, unsavedFor, type PlainOffer } from '@/services/printer-pages'
+import { activeSlug, nameOnPage, openChosen, openPrinterAt, printerOnPage, printerPagesState, printerPath, resolveSlug, unsavedFor, type PlainOffer } from '@/services/printer-pages'
 import { bluetoothWay, keyOf, mayBeKnown, type BluetoothOutcome, type WantedPrinter } from '@/services/muon-cloud/bluetooth-way'
 import { bluetoothProgressText } from '@/services/muon-ble/progress'
 import { bluetoothWhy } from '@/services/muon-ble/unavailable'
@@ -435,11 +435,13 @@ export default class PrinterOpening extends Vue {
 
   /** The printer this page is for, as the browser's Bluetooth list can tell it. Null where nothing here says which it is. */
   get wanted (): WantedPrinter | null {
+    // The one the page names and its stop is for (KAN-13412): never the name of one with the key of another.
+    const target = printerOnPage(this.slug)
+    const id = target?.kind === 'cloud' ? target.printerId : target?.kind === 'local' ? target.instance.endpointId ?? null : null
+    // What the page asks about may be a printer that its address named only for a while.
     const plain = this.notOpened?.plain
-    if (plain) return { id: plain.id, name: plain.label }
-    const target = resolveSlug(this.slug)
-    if (target?.kind === 'cloud') return { id: target.printerId, name: this.name }
-    if (target?.kind === 'local') return { id: target.instance.endpointId ?? null, name: this.name }
+    if (plain && (!id || id.toLowerCase() === plain.id?.toLowerCase())) return { id: plain.id, name: plain.label }
+    if (target && target.kind !== 'foreign') return { id, name: this.name }
     const listed = target ? null : unsavedFor(this.slug)
     // Nobody here knows it: its address still says its name, `wellie-c120`.
     return target ? null : listed ? { id: listed.id, name: listed.name } : { id: null, name: this.slug }
@@ -515,10 +517,7 @@ export default class PrinterOpening extends Vue {
   }
 
   get name (): string {
-    const target = resolveSlug(this.slug)
-    if (target?.kind === 'local') return target.instance.name || this.slug
-    if (target?.kind === 'cloud') return reachablePrinters().find(p => p.id === target.printerId)?.name ?? this.slug
-    return this.slug
+    return nameOnPage(this.slug)
   }
 
   /** Only once the account's printers are known: one of them may be it. */

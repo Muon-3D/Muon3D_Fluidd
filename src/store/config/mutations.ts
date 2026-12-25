@@ -1,5 +1,7 @@
 import Vue from 'vue'
-import { normalInstance } from '@/services/muon-cloud/ids'
+import { idText, normalInstance, savedList } from '@/services/muon-cloud/ids'
+import { printerWords } from '@/services/muon-cloud/printer-names'
+import { differentPrinters, entryIn, isTheOneSaved, noteAdded, noteOpened, ownNameOf, sameAs, savedNames } from '@/services/muon-cloud/same-printer'
 import type { MutationTree } from 'vuex'
 import type { ThemeMode, ConfigState, UiSettings, SaveByPath, InstanceConfig, InitConfig, UiStyle, PersonalSettings } from './types'
 import { defaultState } from './state'
@@ -12,6 +14,23 @@ import type { FileFilterType } from '../files/types'
 import consola from 'consola'
 import { DEFAULT_UI_STYLE } from '@/util/ui-style'
 import { migrateLegacyAnimations } from '@/services/m1-3d/device-settings'
+
+/**
+ * An entry that now gets its key, or that a person names anew, needs its older name no more. Nor, once it has its key or the
+ * person has said it is not that printer, the key it was stopped by meanwhile.
+ */
+function settled (instance: InstanceConfig, changes: Partial<InstanceConfig>): InstanceConfig {
+  const kept = { ...instance }
+  const keyed = !!changes.endpointId && !instance.endpointId
+  if (keyed || changes.name !== undefined) delete kept.ownName
+  if (keyed || (!!kept.stopId && changes.notSame?.some(id => idText(id) === idText(kept.stopId)))) {
+    delete kept.stopId
+    delete kept.stopGuess
+    delete kept.stopOwn
+  }
+  if (keyed || (changes.apiUrl !== undefined && changes.apiUrl !== instance.apiUrl)) delete kept.stopMark
+  return kept
+}
 
 export const mutations: MutationTree<ConfigState> = {
   /**
@@ -118,11 +137,12 @@ export const mutations: MutationTree<ConfigState> = {
 
   setSaveInstance (state, given: InstanceConfig) {
     const instance = normalInstance(given)
-    const instances: InstanceConfig[] = (JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]') as InstanceConfig[]).map(normalInstance)
+    const instances: InstanceConfig[] = savedList(JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]'))
     const id = instance.endpointId
     const match = (saved: InstanceConfig) => id && saved.endpointId
       ? saved.endpointId === id
-      : saved.apiUrl === instance.apiUrl
+      // An entry without a key at this address, under another printer's name, is that one's: its address moved on.
+      : saved.apiUrl === instance.apiUrl && !(id && differentPrinters(saved, instance))
     const at = instances.findIndex(match)
     if (at >= 0) {
       // Saved again: a factory-reset note older than this must not forget it.
@@ -132,6 +152,7 @@ export const mutations: MutationTree<ConfigState> = {
       if (held) Vue.set(held, 'savedAt', instances[at].savedAt)
       return
     }
+    if (!id) noteAdded(instance.apiUrl)
     instances.push({ ...instance, active: false, savedAt: instance.savedAt ?? Date.now() })
     localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
     Vue.set(state, 'instances', instances)
@@ -145,7 +166,7 @@ export const mutations: MutationTree<ConfigState> = {
     // Only an open the printer answered counts as newer than a factory-reset note.
     const openedAt = payload.apiConnected ? Date.now() : undefined
     if (Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage) {
-      instances = (JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY]) as InstanceConfig[]).map(normalInstance)
+      instances = savedList(JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY]))
     }
 
     if ('temporary' in apiConfig && apiConfig.temporary) {
@@ -159,7 +180,8 @@ export const mutations: MutationTree<ConfigState> = {
     const wantId = (apiConfig as InstanceConfig | undefined)?.endpointId?.toLowerCase()
     const here = (instance: InstanceConfig) => instance.apiUrl === payload.apiConfig.apiUrl
     let i = wantId ? instances.findIndex((instance: InstanceConfig) => here(instance) && instance.endpointId?.toLowerCase() === wantId) : -1
-    if (i === -1) i = instances.findIndex((instance: InstanceConfig) => here(instance) && (!wantId || !instance.endpointId))
+    // Nor one saved there under another printer's name (KAN-13412): it would lose its name and become this one.
+    if (i === -1) i = instances.findIndex((instance: InstanceConfig) => here(instance) && (!wantId || (!instance.endpointId && !differentPrinters(instance, apiConfig as InstanceConfig))))
     if (i === -1) {
       if (
         (uiSettings || uiSettings === null) &&
@@ -167,13 +189,18 @@ export const mutations: MutationTree<ConfigState> = {
       ) {
         // Ensures we only add instances we've had a successful connection to.
         instances.forEach(instance => { instance.active = false })
+        if (!wantId) noteAdded(payload.apiConfig.apiUrl)
         instances.push({ ...normalInstance(apiConfig as InstanceConfig), active: true, name: state.uiSettings.general.instanceName, ...(openedAt ? { savedAt: openedAt } : {}) })
       }
     } else {
       instances.forEach((instance, index) => {
         instance.active = (index === i)
-        if (index === i && openedAt) instance.savedAt = openedAt
+        if (index === i && openedAt) {
+          noteOpened(instance)
+          instance.savedAt = openedAt
+        }
         if (index === i && instance.name !== '') {
+          if (!instance.endpointId && instance.ownName === undefined && instance.name !== state.uiSettings.general.instanceName) instance.ownName = instance.name
           instance.name = state.uiSettings.general.instanceName
         }
       })
@@ -189,13 +216,18 @@ export const mutations: MutationTree<ConfigState> = {
   setUpdateInstanceName (state, payload) {
     // `sameAs` (KAN-9809): the EndpointId the entry being changed holds now, '' for none. With it, only that entry at the
     // address is changed: two printers saved at one address are two entries.
-    const { sameAs, ...given } = payload
+    // `entry`: that very entry, where more than one without a key may be saved there (KAN-13412).
+    const { sameAs, entry, ...given } = payload
     const changes = normalInstance(given)
-    const index = state.instances.findIndex(instance => instance.apiUrl === changes.apiUrl &&
-      (sameAs === undefined || (instance.endpointId ?? '').toLowerCase() === String(sameAs).toLowerCase()))
+    const index = entry
+      ? entryIn(state.instances, entry)
+      : state.instances.findIndex(instance => instance.apiUrl === changes.apiUrl &&
+        (sameAs === undefined || (instance.endpointId ?? '').toLowerCase() === String(sameAs).toLowerCase()))
     if (index > -1) {
       const instance = state.instances[index]
-      Vue.set(state.instances, index, { ...instance, ...changes })
+      const rest = { ...changes }
+      delete rest.ownName
+      Vue.set(state.instances, index, { ...settled(instance, rest), ...rest })
     }
     localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(state.instances))
   },
@@ -204,12 +236,15 @@ export const mutations: MutationTree<ConfigState> = {
    * A saved printer answered somewhere else, or said who it is: keep its new
    * address and its EndpointId. `payload.apiUrl` is the address it was saved at.
    */
-  setRelocateInstance (state, payload: { apiUrl: string, changes: Partial<InstanceConfig>, sameAs?: string }) {
+  setRelocateInstance (state, payload: { apiUrl: string, changes: Partial<InstanceConfig>, sameAs?: string, entry?: InstanceConfig }) {
     // `sameAs` (KAN-9809): the EndpointId the entry being changed holds now, '' for none. With it, only that entry at the
     // address is changed: two printers saved at one address are two entries. Without it, the first at the address, as before.
+    // `entry`: that very entry, where more than one without a key may be saved there (KAN-13412).
     const want = payload.sameAs === undefined ? undefined : payload.sameAs.toLowerCase()
-    const index = state.instances.findIndex(instance => instance.apiUrl === payload.apiUrl &&
-      (want === undefined || (instance.endpointId ?? '').toLowerCase() === want))
+    const index = payload.entry
+      ? entryIn(state.instances, payload.entry)
+      : state.instances.findIndex(instance => instance.apiUrl === payload.apiUrl &&
+        (want === undefined || (instance.endpointId ?? '').toLowerCase() === want))
     if (index < 0) return
     const mover = state.instances[index]
     const moved = normalInstance(payload.changes as InstanceConfig).apiUrl
@@ -219,11 +254,22 @@ export const mutations: MutationTree<ConfigState> = {
     const here = moved && moved !== payload.apiUrl
       ? state.instances.filter(i => i !== mover && i.apiUrl === moved)
       : []
-    const duplicate = here.some(i => !i.endpointId || i.endpointId.toLowerCase() === endpointId)
+    const keyed = state.instances.filter(i => i.endpointId).map(i => ({ id: i.endpointId!, names: savedNames(i) }))
+    const duplicate = here.find(i => !!endpointId && i.endpointId?.toLowerCase() === endpointId) ??
+      here.find(i => !i.endpointId && (endpointId ? isTheOneSaved(i, endpointId, savedNames(mover), keyed) : !differentPrinters(i, mover)))
     if (!duplicate) {
-      Vue.set(state.instances, index, { ...mover, ...normalInstance(payload.changes as InstanceConfig) })
+      Vue.set(state.instances, index, { ...settled(mover, payload.changes), ...normalInstance(payload.changes as InstanceConfig) })
     } else if (!mover.active) {
-      // The new address is saved already, for this same printer: drop the duplicate.
+      // The new address is saved already, for this same printer: drop the duplicate. What only this one knew stays: the
+      // printer's key, without which it would be nobody's again (KAN-13412), and the name a person gave it.
+      const mdnsHost = duplicate.mdnsHost ?? payload.changes.mdnsHost ?? mover.mdnsHost
+      Vue.set(state.instances, state.instances.indexOf(duplicate), {
+        ...settled(duplicate, { endpointId }),
+        ...(endpointId ? { endpointId } : {}),
+        ...(mdnsHost ? { mdnsHost } : {}),
+        ...(mover.ownName ? { ownName: mover.ownName } : {}),
+        ...(!printerWords(duplicate.name) && printerWords(mover.name) ? { name: mover.name } : {})
+      })
       state.instances.splice(index, 1)
     } else {
       // Fluidd is connected through this entry: leave both until it is not.
@@ -232,13 +278,73 @@ export const mutations: MutationTree<ConfigState> = {
     localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(state.instances))
   },
 
+  /**
+   * The person said that the printer saved as `from` has a new key (new-key.ts): the entry becomes `instance`, in its place in
+   * the list and under its own name. Nothing else of the old key's entries stays, nor a second entry of the new one.
+   */
+  setNewKey (state, { from, instance }: { from: InstanceConfig, instance: InstanceConfig }) {
+    const at = entryIn(state.instances, from)
+    const now = normalInstance(instance)
+    if (at < 0 || !now.endpointId) return
+    const of = (id: string | undefined) => state.instances.filter(i => !!id && i.endpointId?.toLowerCase() === id.toLowerCase())
+    const [old, own] = [of(from.endpointId), of(now.endpointId)]
+    const where = { ...now }
+    for (const kept of ['stopId', 'stopGuess', 'stopOwn', 'stopMark', 'notSame'] as const) delete where[kept]
+    const ownName = ownNameOf(old) ?? sameAs(from, now.endpointId, now.name).changes.ownName ?? ownNameOf(own)
+    const next: InstanceConfig = {
+      ...where,
+      name: printerWords(from.name) ? from.name : now.name,
+      ...(ownName ? { ownName } : {}),
+      active: own.some(i => i.active),
+      savedAt: Date.now()
+    }
+    const instances = state.instances.map((i, n) => n === at ? next : i).filter(i => i === next || !(old.includes(i) || own.includes(i)))
+    localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
+    Vue.set(state, 'instances', instances)
+  },
+
+  /**
+   * What the other entries kept of the key `from`: its printer has the key `to` now. The way of their stop goes. A person's
+   * "that's not my printer" was said of the machine, so it holds for the new key too, or their stop could reach it unguarded;
+   * and it stays for the old one, should that ever answer again. Only the entry that is this printer never says so of itself.
+   */
+  setForgetKey (state, { from, to }: { from: string, to: string }) {
+    const is = (id: unknown) => typeof id === 'string' && id.toLowerCase() === from.toLowerCase()
+    const now = to.toLowerCase()
+    state.instances.forEach((given, at) => {
+      if (!is(given.stopId) && !given.notSame?.some(is)) return
+      const { stopId, stopGuess, stopOwn, notSame, ...rest } = given
+      const own = given.endpointId?.toLowerCase()
+      const said = (notSame ?? []).filter(id => typeof id === 'string').flatMap(id => is(id) ? (own === now ? [] : [id.toLowerCase(), now]) : [id.toLowerCase()])
+      const others = [...new Set(said)].filter(id => id !== own)
+      Vue.set(state.instances, at, {
+        ...rest,
+        ...(stopId && !is(stopId) ? { stopId, ...(stopGuess ? { stopGuess } : {}), ...(stopOwn ? { stopOwn } : {}) } : {}),
+        ...(others.length ? { notSame: others } : {})
+      })
+    })
+    localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(state.instances))
+  },
+
+  /** Gives this very entry its mark (`stopMark`): two can be saved at one address, so neither that nor a name finds it. */
+  setStopMark (state, instance: InstanceConfig) {
+    const index = state.instances.indexOf(instance)
+    if (index < 0) return
+    Vue.set(state.instances[index], 'stopMark', uuidv4())
+    localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(state.instances))
+  },
+
   setRemoveInstance (state, payload) {
     const instances = state.instances
     // KAN-9809: an entry is removed by its address and its id (none = none): Smew's removal never takes Newt, saved at
     // the same address, and an entry with no id never takes one that has an id.
     const id = typeof payload.endpointId === 'string' ? payload.endpointId.toLowerCase() : ''
-    const i = instances.findIndex((instance: InstanceConfig) => instance.apiUrl === payload.apiUrl &&
-      (instance.endpointId ?? '').toLowerCase() === id)
+    // Of two without a key at one address, the one that was asked for (KAN-13412).
+    const exact = entryIn(instances, payload)
+    const i = exact >= 0
+      ? exact
+      : instances.findIndex((instance: InstanceConfig) => instance.apiUrl === payload.apiUrl &&
+        (instance.endpointId ?? '').toLowerCase() === id)
     if (i >= 0) {
       instances.splice(i, 1)
       Vue.set(state, 'instances', instances)

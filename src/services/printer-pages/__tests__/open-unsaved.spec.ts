@@ -16,7 +16,7 @@ vi.mock('@/services/muon-cloud/api', async orig => ({ ...(await orig<object>()),
 // The list's answer is still on its way for as long as a test says so.
 vi.mock('@/services/muon-cloud/discovery', async orig => ({ ...(await orig<object>()), refreshCloudNearby: vi.fn(() => new Promise<void>(() => {})) }))
 
-const { installPrinterPages, noteOpenStarted, openChosen, openPrinterAt, pageForPrinter, printerPagesState, resolveSlug, unsavedFor } = await import('..')
+const { installPrinterPages, noteOpenStarted, openChosen, openPrinterAt, pageForPrinter, pageOf, printerPagesState, resolveSlug, unsavedFor } = await import('..')
 
 const MINE = 'aaaa'.repeat(16)
 const OTHER = 'bbbb'.repeat(16)
@@ -182,6 +182,77 @@ describe('two printers with one page address, each picked by its key (KAN-13799)
     expect(pageForPrinter({ id: null, name: 'Maple 5e5e', instance: typed })).toBe(at)
     expect(resolveSlug(at)).toMatchObject({ kind: 'local', instance: { apiUrl: 'http://192.168.1.77' } })
     printerPagesState.typed = null
+  })
+})
+
+describe('a pick whose page is not reached at once, or not at all (KAN-13809)', () => {
+  const SAVED = 'cccc'.repeat(16)
+  const at = 'maple-5e5e'
+  const other = { id: OTHER, name: 'Maple 5e5e', instance: null }
+  const older = { kind: 'local', instance: { endpointId: SAVED } }
+  const landed = (to: unknown, from: unknown) => router.afterEach.mock.calls[router.afterEach.mock.calls.length - 1][0](to, from)
+  const list = { name: 'Printers', params: {} }
+  const login = { name: 'Login', params: {} }
+  const page = { name: 'Printer', params: { printer: at } }
+  /** As the router says why a push came to nothing: 2 sent on to another page, 8 another one was gone to. */
+  const failure = (type: number) => Object.assign(new Error('Not reached'), { _isRouter: true, type })
+
+  beforeEach(() => {
+    router.currentRoute.params = {}
+    discoveryState.cloud = [row(OTHER, 'Maple 5e5e')]
+    openers.activateLocalPrinter.mockReset().mockResolvedValue(true)
+    store.state.config.instances = [{ name: 'Maple 5e5e', apiUrl: 'https://maple.muonlan.net', socketUrl: 'wss://maple.muonlan.net/websocket', active: false, endpointId: SAVED, mdnsHost: 'muon-maple-5e5e.local' }]
+    // Nobody is picked yet, whatever a test before left.
+    landed(list, page)
+    landed(page, list)
+    landed(list, page)
+  })
+  afterEach(() => { router.currentRoute.params = { printer: SLUG } })
+
+  it('a sign-in on the way keeps it, and any other page ends it', () => {
+    pageForPrinter(other)
+    landed(login, list)
+    landed(page, login)
+    expect(resolveSlug(at)).toBeNull()
+    expect(unsavedFor(at)?.id).toBe(OTHER)
+
+    pageForPrinter(other)
+    landed(login, page)
+    landed(list, login)
+    landed(page, list)
+    expect(resolveSlug(at)).toMatchObject(older)
+  })
+
+  it('nothing is picked before the page is gone to, nor where it was not reached', () => {
+    const to = pageOf(other)
+    expect(to.slug).toBe(at)
+    expect(resolveSlug(at)).toMatchObject(older)
+    to.take()
+    expect(resolveSlug(at)).toBeNull()
+    // Sent on to a sign-in: still on the way.
+    to.missed(failure(2))
+    expect(resolveSlug(at)).toBeNull()
+    to.missed(failure(8))
+    expect(resolveSlug(at)).toMatchObject(older)
+  })
+
+  it('a press that came to nothing does not take back the one after it', () => {
+    const first = pageOf(other)
+    first.take()
+    pageForPrinter(other)
+    first.missed(failure(8))
+    landed(page, list)
+    expect(unsavedFor(at)?.id).toBe(OTHER)
+    expect(resolveSlug(at)).toBeNull()
+  })
+
+  it('picked on its own page, it ends with that page', async () => {
+    router.currentRoute.params = { printer: at }
+    await openChosen(at, OTHER)
+    router.currentRoute.params = {}
+    landed(login, page)
+    landed(page, login)
+    expect(resolveSlug(at)).toMatchObject(older)
   })
 })
 

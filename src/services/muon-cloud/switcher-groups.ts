@@ -24,7 +24,7 @@ export function switcherGroups (
   const placed = new Set<string>()
   const out: SwitcherGroup[] = []
   for (const g of groups) {
-    const members = entries.filter(e => !placed.has(e.key) && !!e.cloud && g.printers.includes(e.cloud.id))
+    const members = entries.filter(e => !placed.has(e.key) && !!e.cloud && [e, ...(e.newKey ? [] : e.older ?? [])].some(m => !!m.cloud && g.printers.includes(m.cloud.id)))
     if (!members.length) continue
     members.forEach(e => placed.add(e.key))
     out.push({ id: g.id, name: g.name, hint: count(members.length), entries: members })

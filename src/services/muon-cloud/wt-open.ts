@@ -5,7 +5,8 @@ import { leaveBluetoothRoute } from '@/services/muon-ble/link'
 import { activateWebTransportPrinter } from './activate'
 import { discoveryState, localNetworkPermission } from './discovery'
 import { directAddressState, rememberByAddress } from './direct-address-state'
-import { forgetPlain, plainChosen, plainHosts, takePress } from './plain-choice'
+import { plainChosen, plainHosts, takePress } from './plain-choice'
+import { plainIsOver } from './plain-over'
 import { nameAnswersFirst } from './secure-tries'
 import { asWebTransportTarget, dialLanPrinter, lanJustFailed, realWtDeps, wtTargetById, type WtDeps, type WtTarget } from './wt-route'
 
@@ -92,7 +93,7 @@ export async function openOverWebTransport (
     // Encrypted: the by-address notice and its memory do not apply.
     directAddressState.host = null
     rememberByAddress(o.printerId, null)
-    forgetPlain(o.printerId)
+    plainIsOver(o.printerId)
   }
   return ok
 }

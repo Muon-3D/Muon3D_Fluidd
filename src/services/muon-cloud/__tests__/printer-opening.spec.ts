@@ -8,7 +8,7 @@ const source = vi.hoisted(() => ({
 }))
 vi.mock('../state', () => ({ cloudState: source.cloudState, reachablePrinters: () => source.cloudState.printers }))
 vi.mock('../activate', () => ({ activationState: source.activationState }))
-vi.mock('@/services/printer-pages', () => ({ resolveSlug: () => ({ kind: 'cloud', printerId: 'boxwood' }), printerPagesState: { missing: null }, openPrinterAt: vi.fn() }))
+vi.mock('@/services/printer-pages', () => ({ resolveSlug: () => ({ kind: 'cloud', printerId: 'boxwood' }), nameOnPage: () => 'Boxwood', printerOnPage: () => ({ kind: 'cloud', printerId: 'boxwood' }), printerPagesState: { missing: null }, openPrinterAt: vi.fn() }))
 
 afterEach(() => { vi.useRealTimers() })
 

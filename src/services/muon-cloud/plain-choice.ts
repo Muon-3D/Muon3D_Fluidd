@@ -19,6 +19,8 @@ interface Choice {
   at: number;
   /** Null until the first open that used it. */
   hosts: string[] | null;
+  /** The printer that answered there, once one has said who it is: the choice is over with that one, whatever it is kept under. */
+  by?: string;
   /** The service saw the printer on this device's network then. */
   listed?: boolean;
 }
@@ -105,6 +107,17 @@ export function plainHosts (key: string, hosts: ReadonlyArray<string>, listed: b
 export function carryPlain (from: string, to: string) {
   const choice = choiceFor(from)
   if (choice && norm(from) !== norm(to)) write(norm(to), choice)
+}
+
+/** The printer `id` is the one the choice under `key` opened. */
+export function notePlainBy (key: string, id: string) {
+  const choice = choiceFor(key)
+  if (choice) write(norm(key), { ...choice, by: norm(id) })
+}
+
+/** Every choice that opened the printer `id` is over, those kept under an address too. */
+export function forgetPlainOf (id: string) {
+  for (const [key, choice] of [...Object.entries(stored()), ...kept]) if (choice?.by === norm(id)) forgetPlain(key)
 }
 
 /** The printer was open at `host` without encryption and its connection is made again: a minute more, there only. */

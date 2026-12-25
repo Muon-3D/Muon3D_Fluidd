@@ -17,7 +17,7 @@ import Vue from 'vue'
 import { gateRefusal, permissionRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { currentOpenGeneration, noteOpenStarted } from './generation'
 import type VueRouter from 'vue-router'
-import type { Route } from 'vue-router'
+import { isNavigationFailure, NavigationFailureType, type Route } from 'vue-router'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { httpClientActions } from '@/api/httpClientActions'
@@ -34,7 +34,8 @@ import { sessionUnknown } from '@/services/muon-cloud/centralLogin'
 import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor, NEARBY_WAIT_MS, nearbyKnown, refreshCloudNearby, type CloudNearbyPrinter } from '@/services/muon-cloud/discovery'
 import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { printerName } from '@/services/secure-origin'
-import { savedSecureName } from '@/services/muon-cloud/saved-address'
+import { mayTakeKey, savedSecureName } from '@/services/muon-cloud/saved-address'
+import { addedNow, byNetworkName, mayBe, noteAnswered, savedBefore } from '@/services/muon-cloud/same-printer'
 import { wantsBluetoothFor } from '@/services/muon-ble/link'
 import { lanUntried, wtTargetById } from '@/services/muon-cloud/wt-route'
 import { allowPlain, forgetPlain, hostName, plainChosen, plainKey, resumePlain } from '@/services/muon-cloud/plain-choice'
@@ -91,6 +92,8 @@ export interface PlainOffer {
   looking: boolean;
   /** They were, and their time is over: only "Try again" starts them anew. */
   gaveUp: boolean;
+  /** The very entry it is for (`signOf`), where no id says which printer that is. */
+  entry?: string;
 }
 
 export interface NotOpened { slug: string, line: string, page: string | null, ask: boolean, trying?: boolean, link?: string | null, action?: string, plain?: PlainOffer }
@@ -147,7 +150,7 @@ function ownsAddress (instance: InstanceConfig): boolean {
 const openAmong = (here: InstanceConfig[]): InstanceConfig | undefined => here.find(i => i.active) ?? here[0]
 
 function savedInstances (): InstanceConfig[] {
-  return (store.state.config.instances as InstanceConfig[]).filter(i => !isTransportApiUrl(i.apiUrl))
+  return (store.state.config.instances as InstanceConfig[]).filter(i => !!i && !isTransportApiUrl(i.apiUrl))
 }
 
 /** Every printer this browser knows: saved ones, then account ones. */
@@ -208,6 +211,14 @@ export function resolveSlug (slug: string, printers: PrinterTarget[] = pickedAmo
   return pickTarget(matches, typeof window !== 'undefined' && window.location.protocol === 'https:')
 }
 
+/** The printer `id` picked for `slug`, where only the network search or its typed address knows it. */
+function pickedHere (slug: string, id: string): PrinterTarget | null {
+  const { typed } = printerPagesState
+  if (typed && keyText(typed.endpointId) === id) return { kind: 'local', slug, instance: typed }
+  const lan = discoveryState.found.find(l => keyText(l.endpointId) === id)
+  return lan ? { kind: 'local', slug, instance: { ...instanceFor(lan), temporary: true } } : null
+}
+
 /**
  * Which of the entries that share an address opens it. A foreign one first; on an https page an account printer
  * goes through Muon3D. KAN-5972: a printer held here but not on the account (an Open one) has no Muon3D route, so
@@ -223,6 +234,158 @@ export function pickTarget (matches: PrinterTarget[], https: boolean): PrinterTa
   const reachableHere = local?.kind === 'local' && /^https:/i.test(local.instance.apiUrl)
   if (cloud && !onAccount && reachableHere) return local ?? null
   return cloud ?? local ?? null
+}
+
+interface ListedPrinter { id: string, name: string, secureName: string | null }
+
+/**
+ * Which printer the page shown was last known to be (KAN-13412). While a page waits, its printer's entry can get its key, and
+ * another address with it, or be forgotten: the page's address then names nobody, or somebody else, and a stop pressed there
+ * went nowhere, or to that one. The page keeps its printer instead, and follows its entry wherever that goes.
+ * `saved`: it was in this browser's list. `gone`: it is no more, so an address it had is nobody's word any longer.
+ * `others`: every other entry there was, so that none of them is taken for it.
+ */
+const onPage = {
+  slug: '',
+  target: null as PrinterTarget | null,
+  listed: null as ListedPrinter | null,
+  saved: false,
+  gone: false,
+  others: [] as string[]
+}
+
+const keyText = (id: unknown): string => typeof id === 'string' ? id.toLowerCase() : ''
+const targetId = (t: PrinterTarget): string => t.kind === 'cloud' ? keyText(t.printerId) : t.kind === 'local' ? keyText(t.instance.endpointId) : ''
+
+/** The saved list for a stop: a damaged entry in it costs the others nothing. */
+function entriesNow (): InstanceConfig[] {
+  const all: unknown = store.state.config.instances
+  return Array.isArray(all) ? all.filter(i => !!i && typeof i === 'object' && typeof i.apiUrl === 'string') : []
+}
+
+const signOf = (i: InstanceConfig) => JSON.stringify([i.savedAt, i.name, i.ownName, i.apiUrl, keyText(i.endpointId)])
+
+function noteOthers () {
+  const { target } = onPage
+  const own = target?.kind === 'local' ? target.instance : null
+  onPage.others = entriesNow().filter(i => i !== own).map(signOf)
+}
+
+function keepOnPage (slug: string, target: PrinterTarget | null, listed: ListedPrinter | null = null) {
+  onPage.slug = slug
+  onPage.target = target
+  onPage.listed = listed
+  onPage.gone = false
+  onPage.saved = target?.kind === 'local' && entriesNow().includes(target.instance)
+  noteOthers()
+}
+
+/** The person said that these are the old and the new key of one printer: whom an address stood for is read afresh, for it alone. */
+export function forgetPageTarget (...ids: string[]) {
+  if (ids.includes(onPage.target ? targetId(onPage.target) : keyText(onPage.listed?.id))) keepOnPage('', null)
+  for (const [slug, id] of [...chosen]) if (ids.includes(keyText(id))) chosen.delete(slug)
+  ids.forEach(forgetPagePicks)
+}
+
+/** One change to the saved list, as the store tells of it. */
+interface ListChange { type: string, payload?: { entry?: InstanceConfig, apiUrl?: string, changes?: Partial<InstanceConfig> } }
+
+/**
+ * Where the entry `was` is in the list now, by what a change leaves it: its key; or the time it was saved, with its name or its
+ * address. An open writes a new time to it, and leaves the one before (`savedBefore`). Its name and address alone never: an
+ * entry that came with a list read anew may have both.
+ * Undefined once it is gone, or where two could be meant.
+ */
+function entryNow (was: InstanceConfig, change?: ListChange): InstanceConfig | undefined {
+  const list = entriesNow()
+  if (list.includes(was)) return was
+  const byKey = (id: string) => {
+    const own = list.filter(i => keyText(i.endpointId) === id)
+    return own.find(i => i.apiUrl === was.apiUrl) ?? own[0]
+  }
+  if (was.endpointId) return byKey(keyText(was.endpointId))
+  // Each of the others stands for one entry: a second one just like it is not among them.
+  const others = [...onPage.others]
+  const left = list.filter(i => {
+    const at = others.indexOf(signOf(i))
+    if (at >= 0) others.splice(at, 1)
+    return at < 0
+  })
+  const names = (i: InstanceConfig) => [i.ownName, i.name].filter(Boolean)
+  const named = (i: InstanceConfig) => names(i).some(n => names(was).includes(n))
+  const one = (fits: (i: InstanceConfig) => boolean) => {
+    const found = left.filter(fits)
+    return found.length === 1 ? found[0] : undefined
+  }
+  const same = one(i => [i.savedAt, savedBefore(i)].includes(was.savedAt) && (named(i) || i.apiUrl === was.apiUrl))
+  if (same) return same
+  // It moved to an address that was saved already for this same printer, and the two are one entry now.
+  const { entry, changes } = change?.payload ?? {}
+  if (change?.type !== 'config/setRelocateInstance' || !entry || !changes?.apiUrl || signOf(entry) !== signOf(was)) return undefined
+  if (changes.endpointId) return byKey(keyText(changes.endpointId))
+  const there = list.filter(i => !i.endpointId && i.apiUrl === changes.apiUrl)
+  return there.length === 1 ? there[0] : undefined
+}
+
+/** Keeps the page's printer with its entry. Once that is gone, none that comes later is it, however alike. */
+function followEntry (change?: ListChange) {
+  const { target } = onPage
+  if (target?.kind !== 'local' || !onPage.saved || onPage.gone) return
+  const now = entryNow(target.instance, change)
+  if (now) onPage.target = { ...target, instance: now }
+  else onPage.gone = true
+  noteOthers()
+}
+
+/** Whether `now`, which the page's address names, is the printer `kept` that the page has been showing. */
+function isKept (now: PrinterTarget, kept: PrinterTarget): boolean {
+  if (now.kind === 'foreign' || kept.kind === 'foreign') return now.kind === kept.kind
+  const id = targetId(kept)
+  // Always by the key where it has one: an entry without a key is never taken for it, whatever it is called.
+  if (id) return targetId(now) === id
+  if (now.kind !== 'local' || kept.kind !== 'local') return false
+  if (onPage.saved) return !onPage.gone && now.instance === kept.instance
+  // Not saved here when the page took it, only found or typed: it is read anew each time, and may have been saved since.
+  return now.instance.apiUrl === kept.instance.apiUrl && now.instance.name === kept.instance.name
+}
+
+/**
+ * The printer the page at `slug` is for, for its name and for its emergency stop: always one and the same. Once the page has taken one it stays that one, until the page
+ * itself opens another: never whoever has come to go by its address meanwhile, with a key or without.
+ * `lost`: it is not saved or listed at its address any more, so that has to say it is this printer before anything goes there.
+ */
+function readPage (slug: string): { target: PrinterTarget | null, lost: boolean, named?: true } {
+  let now: PrinterTarget | null = null
+  // From damaged saved data nothing may be read, and the page still has its printer.
+  try { now = resolveSlug(slug) } catch { /* the one it has */ }
+  if (onPage.slug === slug && onPage.target) {
+    try { followEntry() } catch { onPage.gone = true }
+    const kept = onPage.target
+    if (!now || !isKept(now, kept)) return { target: kept, lost: kept.kind === 'local' && (onPage.gone || !onPage.saved) }
+  } else if (onPage.slug === slug && onPage.listed && (!now || targetId(now) !== keyText(onPage.listed.id))) {
+    return { target: null, lost: false }
+  }
+  if (now) return { target: now, lost: false, named: true }
+  const alias = printerPagesState.aliases[slug]
+  return { target: alias ? resolveSlug(alias) : null, lost: false }
+}
+
+/** For the stop, which the page then stays with. */
+export function pageTarget (slug: string): { target: PrinterTarget | null, lost: boolean } {
+  const { named, ...page } = readPage(slug)
+  if (named) keepOnPage(slug, page.target)
+  return page
+}
+
+/** The printer the page at `slug` shows, for what else is offered there of it: the one it names, never whoever has its address now. */
+export const printerOnPage = (slug: string): PrinterTarget | null => readPage(slug).target
+
+/** What the page at `slug` calls its printer while that is not open: the one its stop goes to, never whoever has its address now. */
+export function nameOnPage (slug: string): string {
+  const { target } = readPage(slug)
+  if (target?.kind === 'cloud') return reachablePrinters().find(p => p.id === target.printerId)?.name ?? slug
+  if (target?.kind === 'local') return target.instance.name || slug
+  return unsavedFor(slug)?.name ?? nearbyNamed(slug)[0]?.name ?? slug
 }
 
 /** The slug of the printer Fluidd is on now, or null with none. */
@@ -337,11 +500,31 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
     // KAN-9809: two printers can be saved at one address. It is the entry already holding this printer's id, else one with
     // no id yet; never an entry that names another printer (its id is not ours to overwrite).
     const here = savedInstances().filter(i => addressKey(i.apiUrl) === addressKey(apiUrl))
-    const saved = here.find(i => endpointId && i.endpointId?.toLowerCase() === endpointId.toLowerCase()) ?? here.find(i => !i.endpointId)
+    // Of two without one, only the one that is open: the first at the address may be the other.
+    const keyless = here.filter(i => !i.endpointId)
+    const saved = here.find(i => endpointId && i.endpointId?.toLowerCase() === endpointId.toLowerCase()) ?? (keyless.length > 1 ? keyless.find(i => i.active) : keyless[0])
+    // An entry saved without a key takes it only from the printer it names (KAN-13412): the address may be another's now. Else the
+    // person is asked on the printers page, and the open session, the emergency stop with it, knows who answered. A secure name is
+    // one printer's for good.
+    const told = identity as { name?: string, display?: string } | undefined
+    const may = !saved || !endpointId || !!saved.endpointId || addedNow(saved.apiUrl) || !!savedSecureName([saved]) || mayTakeKey(saved, endpointId, [told?.name, told?.display, mdnsHost])
+    if (saved) noteAnswered(saved.apiUrl)
+    if (saved && !may) {
+      // Only for its emergency stop: after a reload on another network the address says nothing, and this key still reaches it.
+      // Whoever is here now takes the place of a printer met here before.
+      const stopId = mayBe(saved, endpointId!, [told?.name, told?.display, mdnsHost]) ? endpointId : undefined
+      const stopOwn = stopId && byNetworkName(saved, [mdnsHost]) ? true as const : undefined
+      if (stopId !== saved.stopId || saved.stopGuess || stopOwn !== saved.stopOwn) {
+        store.commit('config/setUpdateInstanceName', { apiUrl: saved.apiUrl, sameAs: '', entry: saved, stopId, stopGuess: undefined, stopOwn })
+      }
+      if (!localSession.instance) localSession.instance = { ...saved, active: true, endpointId }
+      return slug
+    }
     if (saved && ((mdnsHost && saved.mdnsHost !== mdnsHost) || (endpointId && saved.endpointId !== endpointId))) {
       store.commit('config/setUpdateInstanceName', {
         apiUrl: saved.apiUrl,
         sameAs: saved.endpointId ?? '',
+        entry: saved,
         ...(mdnsHost ? { mdnsHost } : {}),
         ...(endpointId ? { endpointId } : {})
       })
@@ -383,7 +566,8 @@ export function preferSavedPrinterFor (pathname: string, storageKey: string): vo
     const targets: PrinterTarget[] = instances
       .filter(i => !isTransportApiUrl(i.apiUrl))
       .map(instance => ({ kind: 'local', slug: slugForInstance(instance), instance }))
-    const target = resolveSlug(slug, targets)
+    // A reload of a page that was picked starts on no other printer of its address.
+    const target = resolveSlug(slug, pickedAmong(slug, targets))
     if (target?.kind !== 'local') return
     // Only the matched entry: two printers saved at one address (KAN-9809) are two entries.
     for (const i of instances) i.active = i === target.instance
@@ -687,7 +871,8 @@ async function offerPlain (instance: InstanceConfig, slug: string, isCurrent: ()
     return
   }
   const standing = printerPagesState.notOpened
-  if (standing?.plain && standing.slug === slug && standing.plain.id === id) {
+  const entry = id ? undefined : signOf(instance)
+  if (standing?.plain && standing.slug === slug && standing.plain.id === id && standing.plain.entry === entry) {
     standing.trying = trying
     return
   }
@@ -697,7 +882,7 @@ async function offerPlain (instance: InstanceConfig, slug: string, isCurrent: ()
   printerPagesState.reason = line
   const link = cloudState.printers.some(p => p.id === id) ? null : id
   const held: NotOpened = hosts.length
-    ? { slug, line, page: null, ask: true, action: PLAIN_ACTION, link, trying, plain: { id, label, hosts, reach: 'checking', said: null, looking: !!id, gaveUp: false } }
+    ? { slug, line, page: null, ask: true, action: PLAIN_ACTION, link, trying, plain: { id, label, hosts, reach: 'checking', said: null, looking: !!id, gaveUp: false, ...(entry ? { entry } : {}) } }
     : { slug, line, page: null, ask: false, link }
   printerPagesState.notOpened = held
   if (held.plain) readPlain(held, instance, isCurrent).catch(() => {})
@@ -861,6 +1046,17 @@ let reasonOwner = 0
 
 /** The button that is consent to connect without encryption; no other press is (KAN-12763, KAN-13413). */
 const PLAIN_ACTION = 'Connect anyway'
+
+/**
+ * Whether the page's offer is for this very printer. The page's address is not enough: it may name another entry by the time
+ * of the press, and that one would be opened without encryption though nobody was asked about it (KAN-13412). `entry`: for one
+ * without an id, which is only itself, not whatever else is called the same.
+ */
+function isOffered (offer: NotOpened | null, id: string, entry?: InstanceConfig): boolean {
+  if (!offer?.action || !offer.plain) return false
+  const offered = keyText(offer.plain.id)
+  return offered || id ? offered === id : !!entry && offer.plain.entry === signOf(entry)
+}
 
 /** The secure name's probe, still running after its head start (connect-in-place's 'slow'). */
 interface SlowName { slow: Promise<SecureReach> }
@@ -1061,6 +1257,8 @@ let openers: PrinterOpeners | null = null
  * `anyway`: the press was on "Connect anyway", the only consent to go without encryption (KAN-13413).
  */
 export async function openPrinterAt (slug: string, clicked = false, anyway = false): Promise<boolean> {
+  // Picked on its own page: that is reached already, and no later one is this pick's.
+  if (justPicked === slug && pageRouter?.currentRoute?.params?.printer === slug) justPicked = null
   if (isActiveSlug(slug)) {
     printerPagesState.missing = null
     backToOpen(slug)
@@ -1083,11 +1281,13 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
   // Consent to connect without encryption is only the press on a button that said so (KAN-12763): "Try again" is not.
   // The offer must be this printer's.
   const offer = printerPagesState.notOpened
-  const accepted = anyway && !!offer?.action && (offer.slug === slug || offer.slug === target.slug || resolveSlug(offer.slug)?.slug === target.slug)
+  const accepted = anyway && isOffered(offer, targetId(target), target.kind === 'local' ? target.instance : undefined) &&
+    (offer!.slug === slug || offer!.slug === target.slug || resolveSlug(offer!.slug)?.slug === target.slug)
   // The person has chosen: a secure way still on its way is not waited for, and does not take the page back.
   if (accepted) openers?.cancelActivation?.()
   // Try again while the slow name is still being waited for starts afresh.
-  if (opening === target.slug && !(clicked && printerPagesState.notOpened?.trying)) return true
+  if (opening === target.slug && (onPage.target ? isKept(target, onPage.target) : !onPage.listed) && !(clicked && printerPagesState.notOpened?.trying)) return true
+  keepOnPage(slug, target)
   printerPagesState.refused = null
   printerPagesState.notOpened = null
   opening = target.slug
@@ -1274,47 +1474,149 @@ const accountUnknown = (): boolean => sessionUnknown() || (hasSession() && (!clo
  * The one listed printer an address that nobody knows stands for, for a stop: the one the person chose, listed or not;
  * else the only one of that name. Null while it could be one of the account's own, and with two of a name.
  */
-export function unsavedFor (slug: string): { id: string, name: string, secureName: string | null } | null {
+export function unsavedFor (slug: string): ListedPrinter | null {
   const named = nearbyNamed(slug)
   const pick = chosen.get(slug)
   if (pick) {
     const p = named.find(n => n.printerId === pick)
     return { id: pick, name: p?.name ?? slug, secureName: secureNameOf({ secure_name: p?.secureName }) }
   }
+  const last = onPage.slug === slug ? onPage.listed : null
+  // The one this page has begun to open stays its printer, whoever leaves the list or comes to it.
+  const again = last && named.find(n => n.printerId === last.id)
+  if (last) return again ? listedPrinter(again) : last
   if (accountUnknown() || named.length !== 1) return null
-  return { id: named[0].printerId, name: named[0].name, secureName: secureNameOf({ secure_name: named[0].secureName }) }
+  return listedPrinter(named[0])
 }
+
+const listedPrinter = (p: CloudNearbyPrinter): ListedPrinter =>
+  ({ id: p.printerId, name: p.name, secureName: secureNameOf({ secure_name: p.secureName }) })
 
 /** Which of several the person picked for an address, kept while its page is shown (`landedOn`). */
 const chosen = new Map<string, string>()
 /** The address picked since the last page change: the page that comes next is that pick's. */
 let justPicked: string | null = null
+/** Counts the picks, so that a page that was not reached takes back its own and no later one. */
+let pickTurn = 0
 
-function pickPrinter (slug: string, key: string | null): void {
+/** The page at `slug` is of the printer with this key; null: of whoever goes by that address. */
+function holdPick (slug: string, key: string | null): void {
   if (key) chosen.set(slug, key)
   else chosen.delete(slug)
-  justPicked = key ? slug : null
+  storePick(slug, key)
 }
+
+function pickPrinter (slug: string, key: string | null): void {
+  holdPick(slug, key)
+  justPicked = key ? slug : null
+  pickTurn += 1
+  // On the page of another printer with this address already: from the press on it is this one's, and so is its stop.
+  if (key && onPage.slug === slug && (onPage.target ? targetId(onPage.target) : keyText(onPage.listed?.id)) !== keyText(key)) {
+    const p = nearbyNamed(slug).find(n => keyText(n.printerId) === keyText(key))
+    keepOnPage(slug, null, p ? listedPrinter(p) : { id: key, name: slug, secureName: null })
+  }
+}
+
+/** The sign-ins, a printer's own and the account's: what a press on a printer may lead through before its page comes. */
+const SIGN_INS = ['Login', 'Sign in']
 
 /**
  * A page was reached. A pick counts for the page it was made for: reached any other way (the switcher, a print's list of
- * printers, a link), an address stands for whom it did before anyone was picked, not for an earlier pick (KAN-13806).
+ * printers, a link), an address stands for whom it did before anyone was picked, not for an earlier pick (KAN-13806). A sign-in
+ * on the way to that page is not another way (KAN-13809).
  */
-function landedOn (slug: string | undefined, before: string | undefined): void {
+function landedOn (to: Pick<Route, 'params' | 'name'>, before: string | undefined): void {
+  const slug: string | undefined = to.params.printer
+  if (!slug && SIGN_INS.includes(to.name ?? '')) return
   if (slug && slug !== before && slug !== justPicked) chosen.delete(slug)
   justPicked = null
+  storeOnly(slug)
 }
-
-const keyOf = (p: PrinterTarget): string | null =>
-  (p.kind === 'cloud' ? p.printerId : p.kind === 'local' ? p.instance.endpointId : null)?.toLowerCase() ?? null
 
 /**
  * The known printers an address may stand for. Where one was picked by its key, only that one: another that goes by the same
  * address, saved here or the account's own and arriving with its list later, takes neither the page nor its stop (KAN-13799).
  */
 function pickedAmong (slug: string, printers: PrinterTarget[]): PrinterTarget[] {
-  const pick = chosen.get(slug)?.toLowerCase()
-  return pick ? printers.filter(p => keyOf(p) === pick) : printers
+  const pick = keyText(chosen.get(slug))
+  if (!pick) return printers
+  const own = printers.filter(p => targetId(p) === pick)
+  // Hidden from the known ones by an older entry with its address (KAN-13412).
+  const here = own.length ? null : pickedHere(slug, pick)
+  return here ? [here] : own
+}
+
+/**
+ * The pick of the page shown, for a reload of it, where a saved printer with another key goes by its address too: a printer that
+ * was set up again, while nobody has said so (KAN-13412). The reload would show the older entry, and send its stop to a printer
+ * that is no more. Kept until that is answered, that other printer (`from`) answers, or the page is left.
+ */
+const PICKS = 'muon.pagePicks'
+type Picks = Record<string, { to: string, from: string }>
+function pagePicks (): Picks {
+  try {
+    const all = JSON.parse(sessionStorage.getItem(PICKS) ?? '{}')
+    return Object.fromEntries(Object.entries(all as Picks).filter(([, p]) => typeof p?.to === 'string' && typeof p.from === 'string'))
+  } catch {
+    return {}
+  }
+}
+function keepPicks (all: Picks) {
+  try {
+    if (Object.keys(all).length) sessionStorage.setItem(PICKS, JSON.stringify(all))
+    else sessionStorage.removeItem(PICKS)
+  } catch { /* no storage: a reload shows the older entry, and its stop says that another printer is there */ }
+}
+
+function storePick (slug: string, key: string | null) {
+  const picks = pagePicks()
+  const other = key && knownPrinters().find(p => p.slug === slug && !!targetId(p) && targetId(p) !== keyText(key))
+  delete picks[slug]
+  if (key && other) picks[slug] = { to: key, from: targetId(other) }
+  keepPicks(picks)
+}
+
+/** Of what is stored, only the pick of the page at `slug`, while it counts there. */
+function storeOnly (slug: string | null | undefined) {
+  const kept = slug && chosen.has(slug) ? pagePicks()[slug] : undefined
+  keepPicks(slug && kept ? { [slug]: kept } : {})
+}
+
+// A reload: the first page reached is the one that was shown, and its pick is still the one made for it.
+const reloaded = typeof window === 'undefined' ? null : slugInPath(window.location.pathname)
+const pickBefore = reloaded ? pagePicks()[reloaded] : undefined
+if (reloaded && pickBefore) {
+  chosen.set(reloaded, pickBefore.to)
+  justPicked = reloaded
+}
+storeOnly(reloaded)
+
+/** The question about the printer with this key is answered, or it answers itself: a reload goes by the address alone again. */
+export function forgetPagePicks (key: string) {
+  keepPicks(Object.fromEntries(Object.entries(pagePicks()).filter(([, p]) => keyText(p.from) !== key.toLowerCase())))
+}
+
+/** The open printer's page is its own too where an older entry has the same address, however it was opened. */
+function takeOpenPage () {
+  const slug = activeSlug()
+  // What the person picked for this address stays.
+  if (!slug || chosen.has(slug)) return
+  const apiUrl: string = store.state.config.apiUrl
+  const live = localSession.instance
+  const here = (i: InstanceConfig | null) => !!i && addressKey(i.apiUrl) === addressKey(apiUrl)
+  // The same printer that `activeSlug` names.
+  const id = keyText(isTransportApiUrl(apiUrl) && !isWebTransportApiUrl(apiUrl)
+    ? cloudState.activePrinterId
+    : (isWebTransportApiUrl(apiUrl) || (live?.temporary && here(live)) ? live : openAmong(savedInstances().filter(here)))?.endpointId)
+  if (!id) return
+  if (knownPrinters().some(p => p.slug === slug && !!targetId(p) && targetId(p) !== id)) holdPick(slug, id)
+}
+
+/** Whether another printer than `id` that goes by this page address is on this network now, for the words of a stop. */
+export function anotherHere (slug: string, id: string): boolean {
+  const other = (key: string | null | undefined) => !!key && keyText(key) !== keyText(id)
+  return nearbyNamed(slug).some(p => other(p.printerId)) ||
+    discoveryState.found.some(l => other(l.endpointId) && slugForMdnsHost(l.mdnsHost) === slug)
 }
 
 let stopListed: () => void = () => {}
@@ -1363,7 +1665,8 @@ const searching = (slug: string): boolean => seeking === slug && seekingBy === c
 async function openUnsaved (slug: string, clicked: boolean, anyway: boolean): Promise<boolean> {
   const offer = printerPagesState.notOpened
   if (searching(slug) && !(clicked && offer?.trying)) return true
-  const accepted = anyway && !!offer?.action && offer.slug === slug
+  /** Which printer the address names is only known below: the offer must be for that one. */
+  const accepted = (id: string) => anyway && offer?.slug === slug && isOffered(offer, keyText(id))
   printerPagesState.notOpened = null
   printerPagesState.refused = null
   printerPagesState.missing = null
@@ -1401,6 +1704,8 @@ async function openUnsaved (slug: string, clicked: boolean, anyway: boolean): Pr
       return false
     }
     if (!picked) {
+      // The person says which: until then it is none of them.
+      if (onPage.slug === slug) onPage.listed = null
       whenListed(slug)
       printerPagesState.choices = {
         slug,
@@ -1408,7 +1713,8 @@ async function openUnsaved (slug: string, clicked: boolean, anyway: boolean): Pr
       }
       return false
     }
-    const opened = await openListed(picked, slug, isCurrent, accepted)
+    keepOnPage(slug, null, listedPrinter(picked))
+    const opened = await openListed(picked, slug, isCurrent, accepted(picked.printerId))
     // Never "Opening" for ever: where nothing opened and nothing was said, that is said.
     if (!opened && isCurrent() && !printerPagesState.notOpened) {
       printerPagesState.notOpened = { slug, line: printerPagesState.reason ?? `${picked.name} didn't open`, page: null, ask: false }
@@ -1452,31 +1758,59 @@ async function openListed (p: CloudNearbyPrinter, slug: string, isCurrent: () =>
   return await openSavedPlain(entry, isCurrent, { plain: plainChosen(key), pressed: accepted, slug }) === true
 }
 
-/**
- * The page of a printer picked from a list, for `openPrinterAt` to open (KAN-13413): the one place that says why there is
- * no secure connection, and where a stop is for exactly this printer. `instance`: how it would be saved, where it is not.
- */
-export function pageForPrinter (o: { id: string | null, name: string, instance: InstanceConfig | null }): string {
+interface PickedPrinter { id: string | null, name: string, instance: InstanceConfig | null }
+
+/** The page of a printer, before it is gone to. */
+export interface PrinterPage {
+  slug: string;
+  /** The person goes there now: from here on the address is this printer's. */
+  take: () => void;
+  /** For a push that failed: the page was not reached, and its pick goes with it (KAN-13809). */
+  missed: (error: unknown) => void;
+}
+
+export function pageOf (o: PickedPrinter): PrinterPage {
+  const page = (slug: string, pick: () => void, mine = 0): PrinterPage => ({
+    slug,
+    take: () => {
+      const before = pickTurn
+      pick()
+      mine = pickTurn === before ? 0 : pickTurn
+    },
+    missed: error => {
+      // Sent on to a sign-in, the person is still on the way; and what was picked since is not this one's to take back.
+      if (!mine || mine !== pickTurn || isNavigationFailure(error, NavigationFailureType.redirected)) return
+      holdPick(slug, null)
+      justPicked = null
+    }
+  })
   const id = o.id?.toLowerCase()
   const known = knownPrinters().find(t => t.kind === 'cloud'
     ? t.printerId.toLowerCase() === id
     : t.kind === 'local' && (id ? t.instance.endpointId?.toLowerCase() === id : !!o.instance && t.instance.apiUrl === o.instance.apiUrl))
-  if (known) {
-    // Pressed by its own key: any other that goes by the same address, picked earlier or not, gives way.
-    pickPrinter(known.slug, keyOf(known))
-    return known.slug
-  }
+  // Pressed by its own key: any other that goes by the same address, picked earlier or not, gives way.
+  if (known) return page(known.slug, () => pickPrinter(known.slug, targetId(known) || null))
   const slug = slugForMdnsHost(mdnsHostFromName(o.name)) ?? slugify(o.name)
   const listed = nearbyNamed(slug).find(p => p.printerId.toLowerCase() === id)
-  if (listed) {
-    pickPrinter(slug, listed.printerId)
-    return slug
-  }
-  if (!o.instance) return slug
-  printerPagesState.typed = o.instance
-  const typed = slugForInstance(o.instance)
-  pickPrinter(typed, null)
-  return typed
+  if (listed) return page(slug, () => pickPrinter(slug, listed.printerId))
+  const { instance } = o
+  if (!instance) return page(slug, () => {})
+  const own = slugForInstance(instance)
+  return page(own, () => {
+    printerPagesState.typed = instance
+    // An older entry with another key may have this address already (KAN-13412).
+    pickPrinter(own, id ?? null)
+  })
+}
+
+/**
+ * The page of a printer picked from a list, for `openPrinterAt` to open (KAN-13413): the one place that says why there is
+ * no secure connection, and where a stop is for exactly this printer. `instance`: how it would be saved, where it is not.
+ */
+export function pageForPrinter (o: PickedPrinter): string {
+  const page = pageOf(o)
+  page.take()
+  return page.slug
 }
 
 /** The person picked one of several printers of a name. */
@@ -1496,10 +1830,7 @@ export function openChosen (slug: string, printerId: string): Promise<boolean> {
 function pageWaits (route: { params?: { printer?: string } } | null | undefined = pageRouter?.currentRoute): string | null {
   const slug = route?.params?.printer
   if (!slug || isForeignSlug(slug) || isActiveSlug(slug)) return null
-  const target = resolveSlug(slug)
-  if (target?.kind === 'cloud') return reachablePrinters().find(p => p.id === target.printerId)?.name ?? slug
-  if (target?.kind === 'local') return target.instance.name || slug
-  return nearbyNamed(slug)[0]?.name ?? slug
+  return nameOnPage(slug)
 }
 
 /** The person is back on the page of the printer that is open: an open of another one, still on its way, is over. */
@@ -1511,12 +1842,21 @@ function backToOpen (slug: string): void {
   openers?.cancelActivation?.()
 }
 
+let unfollow: (() => void) | null = null
+
 export function installPrinterPages (router: VueRouter, how: PrinterOpeners): void {
   openers = how
   pageRouter = router
   setActiveSlugSource(activeSlug)
   setForeignSlugSource(isForeignSlug)
   setPageWaitsSource(pageWaits)
+  // At each change, not at the press: an entry can move and be opened there in one go, and only between the two is it known by
+  // what it kept.
+  unfollow?.()
+  unfollow = store.subscribe?.(({ type, payload }) => {
+    if (!type.startsWith('config/')) return
+    try { followEntry({ type, payload }) } catch (error) { console.error('The page could not follow its printer', error) }
+  }) ?? null
 
   // KAN-13834: `reason` is one line for the whole app. What was said on the page of a printer that is not open is not said
   // over the open one on the way back to it, where it stood under "Connecting to" that one.
@@ -1524,7 +1864,8 @@ export function installPrinterPages (router: VueRouter, how: PrinterOpeners): vo
 
   router.afterEach((to, from) => {
     const slug = to.params.printer
-    landedOn(slug, from?.params?.printer)
+    landedOn(to, from?.params?.printer)
+    if (onPage.slug !== slug) keepOnPage('', null)
     const left = from?.params?.printer
     if (left && left !== slug && !isActiveSlug(left)) saidElsewhere = printerPagesState.reason
     if (slug && saidElsewhere && isActiveSlug(slug)) {
@@ -1569,6 +1910,7 @@ export function correctAddress (router: VueRouter): void {
   const route = router.currentRoute
   const slug = route.params.printer
   const active = activeSlug()
+  takeOpenPage()
   if (!slug || !active || slug === active || !isActiveSlug(slug)) return
   router.replace(samePageFor(route, active)).catch(() => {})
 }

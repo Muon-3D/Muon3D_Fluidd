@@ -31,6 +31,15 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+it('an id that is no text, from damaged saved data, is compared as text', () => {
+  const there = 'http://rowan.local'
+  noteSeen(5 as never, there)
+  expect(knownThere(there)).toBe('5')
+  expect(seenThere(5 as never, there)).toBe(true)
+  noteAnotherThere(there)
+  expect(seenThere(5 as never, there)).toBe(false)
+})
+
 describe('what counts as stopped', () => {
   it('an answer from an address whose printer says it is this one', async () => {
     await expect(sendStop(target())).resolves.toBe('stopped')

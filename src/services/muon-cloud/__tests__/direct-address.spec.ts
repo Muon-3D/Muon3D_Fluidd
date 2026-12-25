@@ -10,7 +10,8 @@ import {
   connectByAddress, directCandidates, directFailure, directHttp, directInstance, identityMatches, isPrivateAddress, lnaSupported, urlHost
 } from '../direct-address'
 import { byAddressLabel, directAddressState } from '../direct-address-state'
-import { allowPlain, forgetPlainMemory } from '../plain-choice'
+import { allowPlain, forgetPlainMemory, plainChosen, plainKey } from '../plain-choice'
+import { plainIsOver } from '../plain-over'
 import store from '@/store'
 
 vi.mock('../activate', () => ({ activateLocalPrinter: vi.fn(), noteDifferentPrinter: vi.fn() }))
@@ -69,6 +70,53 @@ describe('which addresses are private', () => {
   it('brackets an IPv6 literal in a URL', () => {
     expect(urlHost('fd00::1')).toBe('[fd00::1]')
     expect(directInstance('fd00::1', 'Sloe').socketUrl).toBe('ws://[fd00::1]/websocket')
+  })
+})
+
+describe('an entry whose printer the person has yet to confirm (KAN-13412)', () => {
+  it('"Connect anyway" counts for its address alone: the card of the printer that answers there still asks', async () => {
+    permission.mockResolvedValue('granted')
+    fetchLan.mockImplementation(async () => identity())
+    activate.mockResolvedValue(true)
+    const HERE = '192.168.1.50'
+    const key = plainKey(null, HERE)
+    const asked = { addrs: [HERE], label: 'Maple', printerId: ID, endpointId: ID, key, byAddress: true }
+    allowPlain(key)
+    await expect(connectByAddress(asked)).resolves.toEqual({ ok: true, host: HERE })
+    expect(activate).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: `http://${HERE}` }), ID, undefined, key)
+    expect([plainChosen(key, HERE), plainChosen(plainKey(ID, null))]).toEqual([true, false])
+    await expect(connectByAddress({ addrs: [HERE], label: 'Sloe b26d', printerId: ID })).resolves.toMatchObject({ ok: false, why: 'unencrypted' })
+  })
+
+  it('is over with a secure open of the printer that answered there, though no list has that address by now', async () => {
+    permission.mockResolvedValue('granted')
+    fetchLan.mockImplementation(async () => identity())
+    activate.mockResolvedValue(true)
+    const key = plainKey(null, '192.168.1.50')
+    allowPlain(key)
+    await connectByAddress({ addrs: ['192.168.1.50'], label: 'Maple', printerId: ID, endpointId: ID, key, byAddress: true })
+    localStorage.clear()
+    plainIsOver('cd34'.repeat(16))
+    expect(plainChosen(key)).toBe(true)
+    plainIsOver(ID.toUpperCase())
+    expect(plainChosen(key)).toBe(false)
+    // Nor after a reload.
+    forgetPlainMemory()
+    expect(plainChosen(key)).toBe(false)
+  })
+
+  it('is over at every address the printer is known at, before anything opened there too', () => {
+    const before = store.state.config.instances
+    store.state.config.instances = [
+      { name: 'Maple', apiUrl: 'http://192.168.1.51', socketUrl: '', active: false, stopId: ID },
+      { name: 'Sloe', apiUrl: 'http://192.168.1.52', socketUrl: '', active: false, endpointId: ID },
+      { name: 'Newt', apiUrl: 'http://192.168.1.53', socketUrl: '', active: false, endpointId: 'cd34'.repeat(16) }
+    ]
+    const keys = ['192.168.1.51', '192.168.1.52', '192.168.1.53'].map(host => plainKey(null, host))
+    keys.forEach(allowPlain)
+    plainIsOver(ID)
+    expect(keys.map(k => plainChosen(k))).toEqual([false, false, true])
+    store.state.config.instances = before
   })
 })
 

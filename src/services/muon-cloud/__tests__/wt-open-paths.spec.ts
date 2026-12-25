@@ -48,6 +48,7 @@ const { installPrinterPages, openPrinterAt, printerPagesState, slugForInstance }
 const { connectInPlace, noWayHere, openOnNetwork } = await import('../connect-in-place')
 const { connectByAddress, directFailure } = await import('../direct-address')
 const { allowPlain, forgetLanMemory, plainChosen } = await import('../wt-route')
+const { notePlainBy } = await import('../plain-choice')
 const { WT_API_URL } = await import('../origin')
 const { discoveryState } = await import('../discovery')
 const { stopAsking } = await import('../secure-head-start')
@@ -270,8 +271,12 @@ describe('an automatic move while something is under way', () => {
 describe('consent and a slow or late answer', () => {
   it('consent to the plain way is forgotten once the printer opened securely', async () => {
     allowPlain('p1')
+    // Kept by the address alone, for a card the person had yet to confirm: this printer is who answered there (KAN-13412).
+    allowPlain('host 192.168.1.50')
+    notePlainBy('host 192.168.1.50', 'p1')
     expect(await open()).toEqual({ ok: true })
     expect(plainChosen('p1')).toBe(false)
+    expect(plainChosen('host 192.168.1.50')).toBe(false)
   })
 
   it('a remembered plain address is asked about too while the service\'s list is not read', async () => {

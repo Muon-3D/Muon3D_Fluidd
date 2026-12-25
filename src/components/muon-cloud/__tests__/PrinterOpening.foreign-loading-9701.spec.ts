@@ -11,6 +11,8 @@ import { foreignRegistry } from '@/services/foreign-printers/registry'
 vi.mock('@/services/printer-pages', () => ({
   openPrinterAt: vi.fn(() => Promise.resolve()),
   printerPagesState: { missing: 'octo-1a2b' },
+  nameOnPage: (slug: string) => slug,
+  printerOnPage: () => null,
   resolveSlug: () => null,
   unsavedFor: () => null
 }))

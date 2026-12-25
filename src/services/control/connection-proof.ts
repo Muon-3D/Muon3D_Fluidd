@@ -1,5 +1,7 @@
 /** Which printer was last shown or named at each address (KAN-13215), for where a stop may still go. */
 
+import { idText } from '@/services/muon-cloud/ids'
+
 /** An address by the machine it names, however it is written: a full address, or a bare host. */
 const plain = (address: string) => {
   try {
@@ -30,14 +32,14 @@ export function noteSeen (id: string | null | undefined, address: string) {
   if (!id || !address) return
   const turn = ++turns
   for (const spelt of spellings(address)) {
-    last.set(spelt, { id: id.toLowerCase(), named: id.toLowerCase(), turn })
+    last.set(spelt, { id: idText(id), named: idText(id), turn })
   }
 }
 
 /** `id`: the one it named itself as. An answer with none leaves standing who named itself there last. */
 export function noteAnotherThere (address: string, id?: string | null) {
   if (!address) return
-  const named = id?.trim().toLowerCase() || namedLast(address)
+  const named = idText(id).trim() || namedLast(address)
   const turn = ++turns
   for (const spelt of spellings(address)) last.set(spelt, { id: null, named, turn })
 }
@@ -46,7 +48,7 @@ const newest = (address: string) => spellings(address).flatMap(spelt => last.get
 
 /** Who was heard at a connection's address right after it opened, for a page that kept it (after-open.ts). */
 const kept = new WeakMap<object, string>()
-export const noteKept = (connection: object, id: string) => { kept.set(connection, id.toLowerCase()) }
+export const noteKept = (connection: object, id: string) => { kept.set(connection, idText(id)) }
 export const keptFor = (connection: object): string | undefined => kept.get(connection)
 
 /** The id of the last printer that named itself at an address, whichever it was. */
@@ -60,10 +62,15 @@ export function knownThere (address: string): string | null {
   return newest(address)?.id ?? null
 }
 
-export const seenThere = (id: string, address: string): boolean => !!id && knownThere(address) === id.toLowerCase()
+export const seenThere = (id: string, address: string): boolean => !!id && knownThere(address) === idText(id)
+
+/** Counts the networks this page has been on: what was learned on one says nothing on the next. */
+let network = 0
+export const networkNow = () => network
 
 export function forgetAddresses () {
   last.clear()
+  network += 1
 }
 
 // Another network: an address there may be anyone's.

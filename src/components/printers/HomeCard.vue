@@ -102,6 +102,10 @@
         :printer-id="place.entry.cloud?.id"
         :owner="ownsCloudPrinter"
       />
+      <new-key-note
+        v-if="tile.entry.older"
+        :entry="tile.entry"
+      />
     </div>
     <span
       v-if="secondsLeft !== null"
@@ -171,6 +175,7 @@ import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
+import NewKeyNote from './NewKeyNote.vue'
 import StopMark from './StopMark.vue'
 import RouteIcons from './RouteIcons.vue'
 import SharedWithRow from './SharedWithRow.vue'
@@ -465,6 +470,7 @@ let nextDescriptionId = 0
 @Component({
   directives: { stopOnLanding },
   components: {
+    NewKeyNote,
     StopMark,
     HomeCardMenu,
     PrinterStill,

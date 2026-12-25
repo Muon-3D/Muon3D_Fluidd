@@ -32,14 +32,20 @@ import {
 import {
   hostOf,
   printerDirectory,
+  savedUpdates,
   type CardAction,
   type Directory,
   type DirectoryEntry,
   type LocalLive,
   type PrinterHealth
 } from '@/services/muon-cloud/directory'
+import { sameAs, stopBy } from '@/services/muon-cloud/same-printer'
+import { keepAnswer, keyOf, networkNameOf, newKeys, type NewKeyQuestion } from '@/services/muon-cloud/new-key'
+import { oldKeyAnswers } from '@/services/muon-cloud/ask-old-key'
+import { forgetKey } from '@/services/muon-cloud/forget-key'
+import { hasSession } from '@/services/muon-cloud/api'
 import { freshNearby, presenceClock } from '@/services/muon-cloud/local-presence'
-import { activeSlug, cancelNearbyRetry, isActiveSlug, noteOpenStarted, openPrinterAt, pageForPrinter, printerPath, slugForInstance } from '@/services/printer-pages'
+import { activeSlug, cancelNearbyRetry, forgetPagePicks, forgetPageTarget, isActiveSlug, noteOpenStarted, openPrinterAt, pageOf, printerPath, slugForInstance } from '@/services/printer-pages'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { stopRunning } from '@/services/control/emergency-stop'
 import { STOP_STILL_SENT, stopsOver } from '@/services/control/after-stops'
@@ -55,7 +61,7 @@ import type { BleDevice } from '@/services/muon-ble/webBluetooth'
 import { besideAddrs, connectInPlace, localFailure, noWayHere, ownPageUrl, probeSecureApi, QUICK_MS, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, REBINDING_FIX, REBINDING_LINE, type InPlaceResult, type LocalFailure, type SecureReach } from '@/services/muon-cloud/connect-in-place'
 import { chooseRelay, clearRelayChoice, mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { wtTargetById } from '@/services/muon-cloud/wt-route'
-import { allowPlain, plainKey } from '@/services/muon-cloud/plain-choice'
+import { allowPlain, hostName, plainKey } from '@/services/muon-cloud/plain-choice'
 import { insecureDetail, insecureLine, whyNotSecure } from '@/services/muon-cloud/why-not-secure'
 import { connectByAddress, directFailure, LNA_PREPROMPT, type DirectResult } from '@/services/muon-cloud/direct-address'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
@@ -228,8 +234,16 @@ function routeFactsOf (e: DirectoryEntry): RouteMenuFacts {
   }
 }
 
-/** What "Connect anyway" is kept under for it: its id, or its address where it has none. */
-const choiceKeyOf = (e: DirectoryEntry): string => plainKey(idOf(e), plainWaysOf(e)[0])
+/**
+ * Whether the person has yet to say which printer this card is, or whether it is an older one with a new key: "Connect anyway"
+ * then counts for its address alone (KAN-13412).
+ */
+const byAddressOnly = (e: DirectoryEntry): boolean => !!e.unsure || !!e.newKey
+
+/** What "Connect anyway" is kept under for it: its id, or its address where it has none, or the person has yet to confirm one. */
+const choiceKeyOf = (e: DirectoryEntry): string => byAddressOnly(e)
+  ? plainKey(null, (e.saved[0] && hostName(e.saved[0].apiUrl)) || plainWaysOf(e)[0])
+  : plainKey(idOf(e), plainWaysOf(e)[0])
 
 /** What a failed route says of its own. `asks`: it is the question itself, the one place for "Connect anyway". */
 interface RouteWords { detail?: string, page: string | null, asks?: boolean }
@@ -356,7 +370,8 @@ function onSecureName (apiUrl: unknown): boolean {
   try { return printerName(new URL(String(apiUrl ?? '')).hostname) !== null } catch { return false }
 }
 
-@Component
+// For what is drawn inside a card, however deep: the answer to its question, and what an older entry in it offers (NewKeyNote).
+@Component({ provide (this: PrinterEntriesMixin) { return { printerEntries: this } } })
 export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   get deletionPending (): boolean {
     return deletionState.deleteAfter !== null
@@ -520,8 +535,99 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       elsewhere: id => whyNotSecure(id) === 'elsewhere',
       local: this.localLive,
       searching: discoveryState.scanning || !discoveryState.finishedAt,
+      newKeys: newKeys.answers,
+      heardKeys: newKeys.heard,
+      // Not while it is looked again: nothing is put together and taken apart by a search. On an https page the service's list is
+      // all there is to look in.
+      looked: !this.deletionPending && (!!discoveryState.finishedAt || location.protocol === 'https:') && (!!discoveryState.cloudAt || discoveryState.cloudChecked) &&
+        (cloudState.printersAsOf > 0 || (!!cloudState.ready && !hasSession())),
       lanAccess: discoveryState.lanAccess
     })
+  }
+
+  /** What `keepSavedCurrent` goes by: it runs when this changes. */
+  savedNews (): string {
+    return [
+      ...discoveryState.found.map(l => `${l.endpointId}@${lanAddresses(l).join(',')}`),
+      ...(this.directory.joined ?? []).map(j => `${j.saved.apiUrl}=${j.id}`),
+      ...(this.directory.stopIds ?? []).map(j => `${j.saved.apiUrl}!${j.id}${j.guess ? '?' : ''}${j.own ? '=' : ''}`),
+      ...(this.directory.newKeysOver ?? []).map(o => `${o.from}>${o.to}`),
+      ...(this.directory.apart ?? [])
+    ].join(';')
+  }
+
+  /**
+   * A saved printer said who it is, or moved: keep the saved entry up to date. Its key first (KAN-13412): an entry
+   * without one is a second printer as soon as the first is on another network.
+   */
+  keepSavedCurrent () {
+    for (const { from, to } of this.directory.newKeysOver ?? []) keepAnswer(from, to, null)
+    for (const key of this.directory.apart ?? []) forgetPagePicks(key)
+    for (const { saved, id } of this.directory.joined ?? []) this.$store.dispatch('config/relocateInstance', sameAs(saved, id))
+    for (const { saved, id, guess, own } of this.directory.stopIds ?? []) this.$store.dispatch('config/relocateInstance', stopBy(saved, id, guess, own))
+    for (const update of savedUpdates(this.savedInstances, discoveryState.found, !!discoveryState.blockedByPage)) {
+      this.$store.dispatch('config/relocateInstance', update)
+    }
+  }
+
+  /** The card that still asks this question, and its older entry. The old key may have answered since the card was drawn. */
+  stillAsked ({ from, to }: NewKeyQuestion): { now: DirectoryEntry, older: DirectoryEntry } | null {
+    const { cloud, local, found } = this.directory
+    const now = [...cloud, ...local, ...found].find(n => n.newKey?.from === from && n.newKey.to === to)
+    const older = now?.older?.find(o => keyOf(o) === from)
+    return now && older ? { now, older } : null
+  }
+
+  /** The person's answer to a card's question about its new key (new-key.ts). Only while the question still stands. */
+  async answerNewKey (e: DirectoryEntry, yes: boolean): Promise<void> {
+    const asked = e.newKey
+    if (!asked || !this.stillAsked(asked)) return
+    if (!yes) {
+      keepAnswer(asked.from, asked.to, false)
+      return forgetPagePicks(asked.from)
+    }
+    for (;;) {
+      const saved = this.stillAsked(asked)?.older
+      if (!saved) return
+      // Before anything is written, the old key itself is asked: a list that does not name it proves little.
+      if (await oldKeyAnswers(saved)) {
+        if (!newKeys.heard.includes(asked.from)) newKeys.heard.push(asked.from)
+        forgetPagePicks(asked.from)
+        this.notice = `Your saved ${saved.name} just answered. These are two printers.`
+        return
+      }
+      if (!stopRunning()) break
+      // What the old key is reached by goes with it: not while a stop, perhaps to that very key, is going out (KAN-13413).
+      // Its silence is old by the end of that, so it is asked again.
+      if (!await stopsOver()) {
+        this.notice = STOP_STILL_SENT
+        return
+      }
+    }
+    const still = this.stillAsked(asked)
+    if (!still) return
+    const { now, older } = still
+    const instance = this.instanceWithNewKey(now)
+    const held = older.saved.filter(s => s.endpointId?.toLowerCase() === asked.from)
+    if (held.length) this.$store.commit('config/setNewKey', { from: held[0], instance })
+    // Only in the account, which keeps its entry: this browser saves the printer under the new key.
+    else if (!now.saved.length) this.$store.commit('config/setSaveInstance', { ...instance, name: older.name })
+    this.$store.commit('config/setForgetKey', asked)
+    if (older.cloud) keepAnswer(asked.from, asked.to, true)
+    forgetKey(asked.from, held)
+    forgetPageTarget(asked.from, asked.to)
+  }
+
+  /** How the printer of this card is saved with its own key: as it is saved already, or where it is now. */
+  instanceWithNewKey (e: DirectoryEntry): InstanceConfig {
+    const endpointId = keyOf(e)
+    const mdnsHost = e.lan?.mdnsHost ?? `muon-${networkNameOf(e)}.local`
+    const saved = e.saved.find(s => s.active) ?? e.saved[0]
+    if (saved) return { ...saved, endpointId, mdnsHost: saved.mdnsHost ?? mdnsHost }
+    const secure = secureNameOf(e.cloud) ?? secureNameOf({ secure_name: e.beside?.secureName })
+    const host = e.lan?.host ?? e.host ?? e.beside?.localAddrs[0] ?? mdnsHost
+    const plain = instanceForHost(host, e.name, endpointId, mdnsHost)
+    return !e.lan && secure && mayTrySecureName() ? { ...plain, apiUrl: `https://${secure}`, socketUrl: `wss://${secure}/websocket` } : plain
   }
 
   rescan () {
@@ -1122,6 +1228,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         printerId: id,
         endpointId: e.endpointId,
         key: choiceKeyOf(e),
+        ...(byAddressOnly(e) ? { byAddress: true } : {}),
         names: namesOf(e),
         onAsking: () => { this.notice = LNA_PREPROMPT },
         isCurrent: () => generation === currentOpenGeneration()
@@ -1151,13 +1258,15 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   goToItsPage (e: DirectoryEntry): boolean {
     if (!this.$router || !this.leavesForPage()) return false
     const instance = this.localInstance(e)
-    const slug = pageForPrinter({ id: idOf(e), name: e.name, instance: instance && { ...instance, ...(e.section === 'found' ? { temporary: true } : {}) } })
+    const page = pageOf({ id: idOf(e), name: e.name, instance: instance && { ...instance, ...(e.section === 'found' ? { temporary: true } : {}) } })
+    const { slug } = page
     if (isActiveSlug(slug)) return false
+    page.take()
     this.notice = null
     this.routeProblem = null
     this.$emit('click')
     if (this.$route?.params?.printer === slug) openPrinterAt(slug).catch(() => {})
-    else this.$router.push(printerPath(slug)).catch(() => {})
+    else this.$router.push(printerPath(slug)).catch(page.missed)
     return true
   }
 
@@ -1468,7 +1577,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // Typed on the https page: its address is unencrypted, so its page asks first (KAN-13413).
     if (window.location.protocol === 'https:' && /^http:/i.test(instance.apiUrl) && lnaSupported() && this.$router) {
       this.$emit('click')
-      this.$router.push(printerPath(pageForPrinter({ id: instance.endpointId ?? null, name: instance.name ?? '', instance }))).catch(() => {})
+      const page = pageOf({ id: instance.endpointId ?? null, name: instance.name ?? '', instance })
+      page.take()
+      this.$router.push(printerPath(page.slug)).catch(page.missed)
       return
     }
     await this.run(`address:${instance.apiUrl}`, () => activateLocalPrinter(instance), false, 'lan', instance.endpointId)

@@ -69,6 +69,7 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import { cloudApi, CloudError } from '@/services/muon-cloud/api'
+import type { InstanceConfig } from '@/store/config/types'
 
 let nextFormId = 0
 
@@ -112,6 +113,12 @@ export default class RenamePrinterDialog extends Vue {
     try {
       if (this.printerId) {
         await cloudApi.renamePrinter(this.printerId, name)
+        // The new name replaces the nickname this browser kept for it, or that would still be shown (KAN-13412).
+        for (const s of (this.$store?.state?.config?.instances ?? []) as InstanceConfig[]) {
+          if (s.ownName && s.endpointId?.toLowerCase() === this.printerId.toLowerCase()) {
+            await this.$store.dispatch('config/relocateInstance', { apiUrl: s.apiUrl, sameAs: s.endpointId, changes: { name } })
+          }
+        }
       } else if (this.localApiUrl) {
         await this.$store.dispatch('config/relocateInstance', {
           apiUrl: this.localApiUrl,

@@ -131,6 +131,8 @@ const sameKind = (a: PrinterTile, b: PrinterTile, byState: boolean) => (!byState
 /** The printer as its place and its kind of card go by: what it was as its place was held, else as it is. */
 export const placed = (tile: PrinterTile): PrinterTile => tile.as ?? tile
 
+const withoutOlder = (entry: DirectoryEntry): DirectoryEntry => entry.older ? { ...entry, older: undefined, newKey: undefined } : entry
+
 /**
  * The page as `shown`, each printer in its place there, with what `now` says of it: a menu opened before the account's
  * list has come loses its "Link printer" and gets its Unlink, and one opened before the print is known gets Pause and Stop
@@ -139,13 +141,19 @@ export const placed = (tile: PrinterTile): PrinterTile => tile.as ?? tile
  */
 export function keepPlaces (shown: PrintersPage, now: PrintersPage, byState = false, pressed = false): PrintersPage {
   const everywhere = [...now.printingNow, ...now.groups.flatMap(g => g.tiles), ...now.found, ...now.offline, ...now.other]
+  // An older entry (new-key.ts) neither comes into a card nor leaves it meanwhile, though its printer may have answered. The
+  // question goes at once.
+  const withOlder = (entry: DirectoryEntry, was: DirectoryEntry): DirectoryEntry => {
+    if (!was.older) return withoutOlder(entry)
+    return entry.older ? entry : { ...entry, older: was.older.map(o => everywhere.find(t => !!idOf(o) && idOf(t.entry) === idOf(o))?.entry ?? o) }
+  }
   const keep = (tiles: PrinterTile[], first: PrinterTile[]) => tiles.map(tile => {
     const is = (t: PrinterTile) => samePrinter(tile, t)
     // Two entries can be one printer: each goes on as itself.
     const by = first.find(t => t.entry.key === tile.entry.key && is(t)) ?? first.find(is) ?? everywhere.find(is)
     if (!by || (pressed && !sameKind(tile, by, byState))) return tile
     const was = placed(tile)
-    return { ...by, key: tile.key, ...(sameKind(was, by, byState) ? {} : { as: was }) }
+    return { ...by, key: tile.key, entry: withOlder(by.entry, tile.entry), ...(sameKind(was, by, byState) ? {} : { as: was }) }
   })
   return {
     ...shown,
@@ -164,7 +172,8 @@ const hostOf = ({ entry }: PrinterTile) => entry.lan?.host ?? entry.host
 export function addFound (shown: PrintersPage, now: PrintersPage): PrintersPage {
   const there = [...shown.printingNow, ...shown.groups.flatMap(g => g.tiles), ...shown.found, ...shown.offline, ...shown.other, ...shown.late ?? []]
   const fresh = now.found.filter(tile => !there.some(t => samePrinter(t, tile) || (!!hostOf(t) && hostOf(t) === hostOf(tile))))
-  return fresh.length ? { ...shown, late: [...shown.late ?? [], ...fresh] } : shown
+  // Its older entry still has a place of its own, and is not drawn twice: the two come together with the new order (KAN-13412).
+  return fresh.length ? { ...shown, late: [...shown.late ?? [], ...fresh.map(tile => ({ ...tile, entry: withoutOlder(tile.entry) }))] } : shown
 }
 
 /** For one page: the order to draw. Called again whenever what it is made of changes, and when a held order may go. */
@@ -177,8 +186,8 @@ export class Places {
     if (turn >= 0 && held() && this.shown) {
       waiting = true
       // Never under a finger that is down, or was a moment ago. What has been said since the hold began stays said.
-      const down = pressed || resting !== undefined
-      if (down) return keepPlaces(this.shown, now, byState, true)
+      const underFinger = pressed || resting !== undefined
+      if (underFinger) return keepPlaces(this.shown, now, byState, true)
       this.shown = keepPlaces(addFound(this.shown, now), now, byState)
       return this.shown
     }

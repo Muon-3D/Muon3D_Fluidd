@@ -45,6 +45,7 @@ import { heldByAccount } from './endpoint-hooks'
 import { plainWays } from './known-addresses'
 import { isOwnHotspot } from './private-address'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
+import { noteReading } from '@/services/control/restarts'
 import { firstMatch, lnaSupported, plainUrl, type FirstMatch } from './ways-in'
 
 export { isOwnHotspot }
@@ -195,17 +196,6 @@ export const discoveryState = Vue.observable({
 /** Letters and digits only, lower case: "Boxwood · 367A" and "Muon-boxwood-367a" both contain "boxwood367a". */
 function nameKey (name: string) {
   return name.toLowerCase().replace(/[^a-z0-9]/g, '')
-}
-
-/**
- * Whether two names are the same printer's display name, letter for letter
- * ("Boxwood · 367A" and "boxwood-367a"). Stricter than `sameNamedPrinter`:
- * the display name carries the serial suffix, so an exact match is safe
- * enough to tie an old saved entry with no EndpointId to its printer.
- */
-export function sameExactName (a: string, b: string) {
-  const x = nameKey(a)
-  return !!x && x === nameKey(b)
 }
 
 /** Whether a printer found on the LAN is the same one the service reported. */
@@ -602,6 +592,7 @@ async function describe (host: string, identity: any, signal?: AbortSignal): Pro
     printerHealth(apiUrl, PROBE_TIMEOUT_MS, signal)
   ])
   if (signal?.aborted) return null
+  if (health) noteReading(endpointId, health.status?.state, health.checkedAt)
   const entry = identity.entry === 'open' ? 'open' as const : undefined
   return { host, apiUrl, name, endpointId, mdnsHost, ...(serial ? { serial } : {}), link, ...(entry ? { entry } : {}), health: health ?? undefined }
 }

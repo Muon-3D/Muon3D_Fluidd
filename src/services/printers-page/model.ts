@@ -1,4 +1,5 @@
 import type { Directory, DirectoryEntry } from '@/services/muon-cloud/directory'
+import { keyOf } from '@/services/muon-cloud/new-key'
 import type { PrinterStatus } from '@/services/muon-cloud/state'
 import { printerNameParts } from '@/util/printer-name'
 import { entryRouteLabel } from '@/services/hotspot/model'
@@ -462,11 +463,13 @@ export function printersPage (src: PageSources): PrintersPage {
     return shown
   }
 
-  const cloud = src.directory.cloud
+  const { cloud, local } = src.directory
   const grouped = new Set<string>()
+  // A printer that the person said has a new key takes the place its older entry has in the account's groups.
+  const isNow = (id: string) => [...cloud, ...local].find(e => e.older?.some(o => o.cloud?.id === id && !(e.newKey && keyOf(o) === e.newKey.from)))
   for (const g of src.groups) {
     const members = g.printers
-      .map(id => cloud.find(e => e.cloud?.id === id))
+      .map(id => cloud.find(e => e.cloud?.id === id) ?? isNow(id))
       .filter((e): e is DirectoryEntry => !!e && !grouped.has(e.key))
     members.forEach(e => grouped.add(e.key))
     groups.push(group(g.id, g.name, place(members.map(e => tileFor(e, src, g.name)), true), true))
@@ -486,8 +489,9 @@ export function printersPage (src: PageSources): PrintersPage {
   if (shared.length) {
     groups.push(group('shared', 'Shared with you', place(shared.map(e => tileFor(e, src, null)), true), false))
   }
-  if (src.directory.local.length) {
-    groups.push(group('saved', 'Saved in this browser', place(src.directory.local.map(e => tileFor(e, src, null))), false))
+  const saved = local.filter(e => !grouped.has(e.key))
+  if (saved.length) {
+    groups.push(group('saved', 'Saved in this browser', place(saved.map(e => tileFor(e, src, null))), false))
   }
 
   const found = src.directory.found.map(e => tileFor(e, src, null))
