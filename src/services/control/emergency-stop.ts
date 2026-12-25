@@ -1578,7 +1578,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       }
       if (!goes) return ended()
       // A kept key's own way asks there for that key's printer: another one than the target being there is no end of it.
-      while (!abort.signal.aborted && (first || key || !(way.address && elsewhere.has(way.address)))) {
+      const goneFromThere = () => !key && !!way.address && elsewhere.has(way.address)
+      while (!abort.signal.aborted && (first || !goneFromThere())) {
         // Over, though not yet expired (the socket is having its moment): nothing more is sent. A way's first send is not
         // taken away by that, unless it goes by another printer's key: that one had to be looked at first.
         if (over && (!first || key)) return
