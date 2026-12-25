@@ -15,7 +15,7 @@ import { headStatus } from '@/services/control/safe-move'
 import { clearPendingLoadedColour } from '@/services/control/loaded-colour'
 import { noteKlipperRefusal } from '@/services/control/hand-queue'
 import { resetGates } from '@/services/gates/state'
-import { askWhoTheSocketIs, forgetSocket } from '@/services/control/emergency-stop'
+import { askWhoTheSocketIs, forgetSocket, noteKlipperReady, noteKlipperShutdown } from '@/services/control/emergency-stop'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 
 /** Background reads the page makes for itself; Owner-only for a guest, so "not available to you" and no toast. */
@@ -222,6 +222,7 @@ export const actions: ActionTree<SocketState, RootState> = {
    * This is fired when, for example - an estop is emitted.
    */
   async notifyKlippyShutdown () {
+    noteKlipperShutdown()
     headStatus.fresh = false
     clearPendingLoadedColour()
     SocketActions.serverInfo()
@@ -230,6 +231,7 @@ export const actions: ActionTree<SocketState, RootState> = {
   async notifyKlippyReady () {
     toolheadGrace(true)
     consola.debug('Klippy Ready')
+    noteKlipperReady()
     SocketActions.serverInfo()
   },
 

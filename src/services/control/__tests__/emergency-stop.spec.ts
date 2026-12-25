@@ -4,7 +4,7 @@ import { RequestExpired } from '@/services/managed-transport/types'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import {
   CANCEL_AFTER_MS, FAIL_AFTER_MS, SOCKET_GRACE_MS,
-  dismissStop, emergencyStop, openPrinter, stopName, sendStop, stopState, tryStopAgain, useStopRoutes,
+  dismissStop, emergencyStop, openPrinter, stopName, stopRunning, sendStop, stopState, tryStopAgain, useStopRoutes,
   type StopAnswer, type StopTarget, type StopWay
 } from '../emergency-stop'
 
@@ -357,6 +357,37 @@ describe('pressing again', () => {
     expect(stopState.phase).toBe('sending')
     await expect(again).resolves.toBe('stopped')
   })
+
+  it('Try again sends also where damaged saved data left an id that is no text', async () => {
+    open = null
+    drop()
+    const target = { id: 5 as unknown as string, apiUrl: HAZEL, name: 'Hazel', store: store() }
+    sendStop(target)
+    stopState.alsoSent = 'oak'
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    way.mockClear()
+    way.mockResolvedValue('stopped')
+    const again = tryStopAgain()
+    expect(stopState.alsoSent).toBe('oak')
+    await expect(again).resolves.toBe('stopped')
+    expect(way).toHaveBeenCalled()
+  })
+
+  it('with such an id the notice is kept up to its last words, whichever they are', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    open = null
+    drop()
+    sendStop({ id: 5 as unknown as string, apiUrl: HAZEL, name: 'Hazel', store: store() })
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS - FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable', trying: false })
+    way.mockResolvedValue('stopped')
+    await expect(tryStopAgain()).resolves.toBe('stopped')
+    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'Hazel' })
+    expect(logged).not.toHaveBeenCalled()
+    logged.mockRestore()
+  })
 })
 
 describe('the three sentences of a failed stop', () => {
@@ -438,5 +469,35 @@ describe('the three sentences of a failed stop', () => {
       await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
       expect(stopState.why).toBe('unconfirmed')
     }
+  })
+})
+
+describe('whether a stop is still on its way', () => {
+  const target = (name: string): StopTarget => ({ id: name.toLowerCase(), apiUrl: '', name, store: null })
+
+  it("a second printer's stop is confirmed first: the first one's still counts, until it ends", async () => {
+    socket.connection = null
+    ways.mockImplementation(pressed => pressed.id === 'oak' ? [never] : [async () => 'stopped'])
+    expect(stopRunning()).toBe(false)
+    const presses = [sendStop(target('Oak')), sendStop(target('Hazel'))]
+    await vi.advanceTimersByTimeAsync(500)
+    // The notice is about the last press only.
+    expect(stopState).toMatchObject({ phase: 'stopped', trying: false, printerName: 'Hazel' })
+    expect(stopRunning()).toBe(true)
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopRunning()).toBe(false)
+    expect(await Promise.all(presses)).toEqual(['failed', 'stopped'])
+  })
+
+  it('a notice put away does not end the stop it was about', async () => {
+    socket.connection = null
+    ways.mockReturnValue([never])
+    const press = sendStop(target('Oak'))
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    dismissStop()
+    expect(stopRunning()).toBe(true)
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopRunning()).toBe(false)
+    expect(await press).toBe('failed')
   })
 })

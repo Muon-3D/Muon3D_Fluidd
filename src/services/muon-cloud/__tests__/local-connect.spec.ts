@@ -8,6 +8,7 @@ const init = vi.hoisted(() => ({ appInit: vi.fn() }))
 vi.mock('@/init', () => init)
 vi.mock('@/store', () => ({ default: { state: { config: { hostConfig: {} } } } }))
 vi.mock('../api', () => ({ cloudApi: {} }))
+vi.mock('../centralLogin', () => ({ sessionUnknown: () => false }))
 vi.mock('../iroh', () => ({ managedEndpointFactory: vi.fn() }))
 vi.mock('../state', () => ({
   cloudState: { account: null },
@@ -21,6 +22,7 @@ vi.mock('@/services/managed-session/httpTransportBinding', () => ({ bindHttpClie
 const { activateLocalPrinter, activationState } = await import('../activate')
 const { nearbyHost, pageCanReach, pageReach } = await import('../discovery')
 const { localSession } = await import('../local-session')
+const { allowPlain, forgetPlainMemory } = await import('../plain-choice')
 const { PrinterAccessRefused } = await import('@/services/managed-transport/refusal')
 
 const printer: InstanceConfig = {
@@ -136,7 +138,9 @@ describe('pageCanReach', () => {
   })
 })
 
-describe('activateLocalPrinter', () => {
+describe('activateLocalPrinter, for a printer the person chose to open without encryption', () => {
+  beforeEach(() => allowPlain('host 192.168.1.153'))
+
   it('leaves Fluidd where it was, and offers no printer address, when the browser blocks it', async () => {
     servedOver('https:')
     browserSays('blocks')
@@ -231,6 +235,75 @@ describe('activateLocalPrinter', () => {
     expect(await activateLocalPrinter(printer)).toBe(false)
     expect(activationState.error).toBe('Could not connect to Muon-boxwood-367a.')
     expect(localSession.refused).toBeNull()
+  })
+
+  it('a move nobody pressed leaves the open printer when something has started on it meanwhile', async () => {
+    servedOver('https:')
+    browserSays('answers')
+    moonraker(true)
+
+    expect(await activateLocalPrinter(printer, null, () => false)).toBe(false)
+    expect(init.appInit).not.toHaveBeenCalled()
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(socket.connect).not.toHaveBeenCalled()
+    expect(activationState.error).toBeNull()
+  })
+})
+
+describe('the printer that is open, when another address cannot be reached', () => {
+  const open: InstanceConfig = { name: 'Oak', apiUrl: 'http://192.168.1.9', socketUrl: 'ws://192.168.1.9/websocket', active: true, endpointId: 'oak' }
+
+  type Move = [what: string, mayTakeOver: (() => boolean) | undefined, left: InstanceConfig | null]
+  const moves: Move[] = [
+    ['a move nobody pressed, with work under way: it stays, its id included', () => false, open],
+    ['a move nobody pressed, with nothing under way: it stays too', () => true, open],
+    ['a press: it is let go of', undefined, null]
+  ]
+
+  it.each(moves)('%s', async (_what, mayTakeOver, left) => {
+    allowPlain('host 192.168.1.153')
+    servedOver('https:')
+    browserSays('blocks')
+    localSession.instance = open
+
+    expect(await activateLocalPrinter(printer, null, mayTakeOver)).toBe(false)
+    expect(localSession.instance).toEqual(left)
+    expect(socket.close).not.toHaveBeenCalled()
+    localSession.instance = null
+  })
+})
+
+describe('activateLocalPrinter with no choice made (KAN-13413)', () => {
+  beforeEach(() => {
+    forgetPlainMemory()
+    sessionStorage.clear()
+    servedOver('https:')
+    moonraker(true)
+  })
+
+  const nothingOpened = () => {
+    expect(init.appInit).not.toHaveBeenCalled()
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(socket.connect).not.toHaveBeenCalled()
+  }
+
+  it('a browser that has the plain way: says that no secure connection was made, and asks the network nothing', async () => {
+    vi.stubGlobal('Request', class { get targetAddressSpace () { return '' } })
+    const fetch = browserSays('answers')
+
+    expect(await activateLocalPrinter(printer)).toBe(false)
+    expect(activationState.error).toBe('Could not make a secure connection to Muon-boxwood-367a.')
+    expect(activationState.fallbackUrl).toBeNull()
+    expect(fetch).not.toHaveBeenCalled()
+    nothingOpened()
+  })
+
+  it('a browser that has none: the line that says so', async () => {
+    browserSays('blocks')
+
+    expect(await activateLocalPrinter(printer)).toBe(false)
+    expect(activationState.error).toBe('This browser does not let app.muon3d.com reach Muon-boxwood-367a on your network.')
+    nothingOpened()
   })
 })
 

@@ -229,7 +229,7 @@ test.describe('two printers: only the one it was pressed for', () => {
   /** The stops the open socket was given. */
   const overSocket = (printer: Awaited<ReturnType<typeof usePrinter>>) => printer.called('printer.emergency_stop').length
 
-  test('the open socket has named another printer: nothing goes over it, and the address still gets the stop', async ({ page, account, open }) => {
+  test('the open socket has named another printer: that is what the page shows, so the stop goes to it at once, over it and at the address', async ({ page, account, open }) => {
     await lastActiveIsOak(page, account, { endpoint_id: LOCAL_ID, display: 'Boxwood' })
     await walnutIsSaved(page)
     const printer = await onBoxwood(page, open, WALNUT)
@@ -237,9 +237,9 @@ test.describe('two printers: only the one it was pressed for', () => {
     const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))
     await pressStop(page)
     await expect.poll(() => stops.length).toBeGreaterThan(0)
-    await expect(notice(page)).toContainText("A different printer is at Boxwood's address.", { timeout: 5000 })
-    await expect(notice(page)).toContainText('not confirmed', { timeout: 5000 })
-    expect(overSocket(printer)).toBe(0)
+    expect(overSocket(printer)).toBe(1)
+    await expect(notice(page)).toContainText("NOT confirmed: Walnut answers at Boxwood's address and took the stop", { timeout: 5000 })
+    await expect(notice(page)).not.toContainText(/stopped\./i)
   })
 
   /** Boxwood's entry at this address, saved without an id, and the other printers that are saved. */

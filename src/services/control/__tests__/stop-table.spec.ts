@@ -38,6 +38,8 @@ vi.mock('@/router', () => ({ default: { get currentRoute () { return w.route } }
 vi.mock('@/services/printer-pages', () => ({
   isActiveSlug: () => false,
   isForeignSlug: () => false,
+  plainHostsOnPage: (): string[] => [],
+  pageTarget: (slug: string) => ({ target: w.slugs[slug] ?? null, lost: false }),
   resolveSlug: (slug: string) => w.slugs[slug] ?? null,
   unsavedFor: () => null
 }))

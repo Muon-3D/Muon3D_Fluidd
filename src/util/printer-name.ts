@@ -37,3 +37,8 @@ export function shownPrinterName (displayName: string, slug?: string): string {
   const name = displayName.trim()
   return printerNameParts(name && name !== Globals.PRODUCT_NAME ? name : slug || name).name
 }
+
+/** Only the model, with or without its four letters: "M1", "M1 · c120". What the radio gives where no name fitted. */
+export function modelOnlyName (name: string | null | undefined): boolean {
+  return /^m\d+(?:[\s·.-]+[0-9a-f]{4})?$/i.test((name ?? '').trim())
+}

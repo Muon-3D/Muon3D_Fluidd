@@ -57,7 +57,7 @@ describe('moveSavedTo', () => {
     discoveryState.cloud = [{ printerId: ID, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: ['192.168.137.44'], secureName: NAME }]
     store.state.config.instances = [
       { name: 'a', apiUrl: 'http://10.9.9.9', socketUrl: 'ws://10.9.9.9/websocket', active: true, endpointId: ID },
-      { name: 'Muon3D', apiUrl: 'http://192.168.137.44', socketUrl: 'ws://192.168.137.44/websocket', active: false },
+      { name: 'Newt', apiUrl: 'http://192.168.137.44', socketUrl: 'ws://192.168.137.44/websocket', active: false },
       { name: 'c', apiUrl: 'http://10.1.1.1', socketUrl: 'ws://10.1.1.1/websocket', active: false, endpointId: 'other' }
     ]
     moveSavedTo({ name: 'Newt', apiUrl: `https://${NAME}`, socketUrl: `wss://${NAME}/websocket`, active: true }, ID)

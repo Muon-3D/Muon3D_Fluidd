@@ -1,6 +1,6 @@
 /** @vitest-environment node */
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { assertBluetoothUploadSize, BLUETOOTH_UPLOAD_STALLED, BLUETOOTH_UPLOAD_STALL_MS, BLUETOOTH_UPLOAD_BYTES_PER_SECOND, bluetoothLargeFileMessage, bluetoothUploadMinutes, estimateBluetoothUploadSeconds, isLongBluetoothUpload, MAX_BLUETOOTH_UPLOAD_BYTES, watchBluetoothUpload } from '../upload'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { assertBluetoothUploadSize, BLUETOOTH_UPLOAD_STALLED, BLUETOOTH_UPLOAD_STALL_MS, BLUETOOTH_UPLOAD_BYTES_PER_SECOND, bluetoothLargeFileMessage, bluetoothUploadMinutes, estimateBluetoothUploadSeconds, followRadio, isLongBluetoothUpload, MAX_BLUETOOTH_UPLOAD_BYTES, RADIO_OVERHEAD, watchBluetoothUpload } from '../upload'
 
 afterEach(() => { vi.useRealTimers() })
 
@@ -31,21 +31,21 @@ describe('Bluetooth upload estimate', () => {
     expect(estimateBluetoothUploadSeconds(0)).toBe(0)
     expect(estimateBluetoothUploadSeconds(1)).toBe(1)
     expect(estimateBluetoothUploadSeconds(BLUETOOTH_UPLOAD_BYTES_PER_SECOND * 60)).toBe(60)
-    expect(estimateBluetoothUploadSeconds(2 * 1024 * 1024)).toBe(410)
+    expect(estimateBluetoothUploadSeconds(2 * 1024 * 1024)).toBe(256)
   })
 
   it('names whole minutes, at least one', () => {
     expect(bluetoothUploadMinutes(10)).toBe(1)
-    expect(bluetoothUploadMinutes(2 * 1024 * 1024)).toBe(7)
+    expect(bluetoothUploadMinutes(2 * 1024 * 1024)).toBe(5)
   })
 
   it('calls an upload long only past five minutes', () => {
-    expect(isLongBluetoothUpload(BLUETOOTH_UPLOAD_BYTES_PER_SECOND * 300)).toBe(false)
-    expect(isLongBluetoothUpload(BLUETOOTH_UPLOAD_BYTES_PER_SECOND * 300 + 1)).toBe(true)
+    expect(isLongBluetoothUpload(BLUETOOTH_UPLOAD_BYTES_PER_SECOND * 120)).toBe(false)
+    expect(isLongBluetoothUpload(BLUETOOTH_UPLOAD_BYTES_PER_SECOND * 120 + 1)).toBe(true)
   })
 
   it('words the hotspot hint with the minutes', () => {
-    expect(bluetoothLargeFileMessage(2 * 1024 * 1024)).toBe("This file is large for Bluetooth (about 7 min). Join the printer's hotspot and upload from there for a faster transfer.")
+    expect(bluetoothLargeFileMessage(2 * 1024 * 1024)).toBe("This file is large for Bluetooth (about 5 min). Join the printer's hotspot and upload from there for a faster transfer.")
   })
 })
 
@@ -132,5 +132,33 @@ describe('Bluetooth upload progress watchdog', () => {
     expect(stop).not.toHaveBeenCalled()
     controller.abort()
     expect(stop).not.toHaveBeenCalled()
+  })
+})
+
+// On 24 Dec 2026 a person sent 192 kB to Wellie over Bluetooth: "100 %" from the first second, and 22 s of nothing.
+describe('KAN-13767: how much of a file has really left this computer', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it("follows the radio's own count, and the last hundredth is the printer's to give", async () => {
+    let out = 5_000
+    const said: number[] = []
+    const end = followRadio(100_000, () => out, loaded => { said.push(loaded) })!
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(said).toEqual([])
+    out += 55_000
+    await vi.advanceTimersByTimeAsync(500)
+    expect(said).toEqual([Math.floor(55_000 / RADIO_OVERHEAD)])
+    out += 500_000
+    await vi.advanceTimersByTimeAsync(500)
+    expect(said[1]).toBe(99_000)
+    end()
+    out += 500_000
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(said).toHaveLength(2)
+  })
+
+  it('says nothing where the radio does not count, so that the old progress stands', () => {
+    expect(followRadio(100, () => null, () => {})).toBeNull()
   })
 })

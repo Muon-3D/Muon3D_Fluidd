@@ -3,6 +3,8 @@ import StateMixin from './state'
 import { pageOfRoute } from '@/router/printerPagePaths'
 import { printerStatusWord } from '@/util/printer-status-word'
 import { startup } from '@/services/startup/heard'
+import { openingStands } from '@/services/connection/standing'
+import { NOT_CONNECTED } from '@/services/connection/route-label'
 import { Globals } from '@/globals'
 import { shownPrinterName } from '@/util/printer-name'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -74,7 +76,7 @@ export default class PrinterStatusMixin extends Mixins(StateMixin) {
 
   /** Still waiting to hear the name: draw a placeholder for it. */
   get nameWaiting (): boolean {
-    return !this.nameKnown && !startup.heard
+    return !this.nameKnown && !startup.heard && !openingStands.now
   }
 
   /**
@@ -105,6 +107,7 @@ export default class PrinterStatusMixin extends Mixins(StateMixin) {
     // Before the first answer the printer is being reached, not offline; and
     // an empty Klipper state means not yet reported, not "offline".
     if (!this.socketConnected) {
+      if (openingStands.now) return NOT_CONNECTED
       // Reconnecting: a socket that answered before is being re-opened.
       if (this.socketConnecting && startup.heard) return 'Reconnecting…'
       // Connecting: before the first answer, or a reachable printer not yet up.

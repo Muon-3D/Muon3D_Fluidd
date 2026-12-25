@@ -36,7 +36,21 @@ describe('cardStopTarget', () => {
     connectedTo('other')
     const saved = [{ apiUrl: 'http://192.168.1.7', socketUrl: '', name: 'Ash', active: false }] as DirectoryEntry['saved']
     expect(cardStopTarget(entry({ saved }), 'Ash', store('http://192.168.1.9')))
-      .toEqual({ id: null, apiUrl: 'http://192.168.1.7', name: 'Ash (192.168.1.7)', store: null })
+      .toEqual({ id: null, apiUrl: 'http://192.168.1.7', name: 'Ash (192.168.1.7)', store: null, entry: saved[0] })
+  })
+
+  it('takes what is kept for the open entry only on that entry\'s own card, not on another one saved at its address', () => {
+    const at = 'http://192.168.1.9'
+    const [ash, elm] = ['Ash', 'Elm'].map(name => ({ apiUrl: at, socketUrl: '', name, active: name === 'Ash' }))
+    const open = (id: string | null) => useStopRoutes({ connected: () => ({ id, entry: ash, ...(id ? { learned: true } : { alsoBy: 'oak' }) }), pagePrinter: () => undefined } as unknown as StopRoutes)
+    const card = (saved: object, fields: Partial<DirectoryEntry> = {}) => cardStopTarget(entry({ saved: [saved] as DirectoryEntry['saved'], active: 'local', ...fields }), 'Ash', store(at))
+    open(null)
+    expect(card(ash)).toMatchObject({ alsoBy: 'oak', entry: ash })
+    expect(card(elm)).toMatchObject({ apiUrl: at, entry: elm })
+    expect(card(elm)).not.toHaveProperty('alsoBy')
+    open('hazel')
+    expect(card({ ...elm, endpointId: 'hazel' }, { endpointId: 'hazel' })).toMatchObject({ id: 'hazel' })
+    expect(card({ ...elm, endpointId: 'hazel' }, { endpointId: 'hazel' })).not.toHaveProperty('entry')
   })
 
   it('a secure name is its own proof: not marked as moved', () => {

@@ -14,13 +14,17 @@
  * the page off the zone.
  */
 import { noPermissionProblem, permissionRefused } from '@/services/managed-transport/refusal'
-import Vue from 'vue'
 import store from '@/store'
 import { deviceOffline } from '@/services/connection/network'
-import { stopState } from '@/services/control/emergency-stop'
 import { isManagedApiUrl, isWebTransportApiUrl } from './origin'
-import { actionsInFlight } from '@/services/http-actions'
-import { forgetPlain, lanUntried, wtTargetById, type WtTarget } from './wt-route'
+import { lanUntried, wtTargetById, type WtTarget } from './wt-route'
+import { hostName, plainKey, resumePlain } from './plain-choice'
+import { plainIsOver } from './plain-over'
+import { noteNameTry } from './secure-tries'
+import { whyNotSecure } from './why-not-secure'
+import { switchBusy } from './switch-busy'
+import { stopRunning } from '@/services/control/emergency-stop'
+import { stopsOver } from '@/services/control/after-stops'
 import { dialForOpen, openOverWebTransport } from './wt-open'
 import { localSession } from './local-session'
 import type { InstanceConfig } from '@/store/config/types'
@@ -120,7 +124,7 @@ export function localFailure (printerId: string | null | undefined, why: string,
   const want = printerId?.toLowerCase()
   const beside = want ? discoveryState.cloud.find(c => c.printerId.toLowerCase() === want) : undefined
   // Only a failure that came at once can be the name: after a timeout the router is never blamed (KAN-9748).
-  if (beside) return !probed ? 'other' : why === 'late' ? 'weak' : 'rebinding'
+  if (beside) return !probed ? 'other' : whyNotSecure(printerId) === 'elsewhere' ? 'elsewhere' : why === 'late' ? 'weak' : 'rebinding'
   return discoveryState.cloudChecked ? 'elsewhere' : 'other'
 }
 
@@ -285,13 +289,6 @@ function onFallback (id: string): boolean {
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-/** A stop on its way, an upload, a print start or a console command: the session is not to be torn down under it. */
-function busy (): boolean {
-  const requests: Array<{ method: string }> = (Vue.$socket as { requests?: Array<{ method: string }> } | undefined)?.requests ?? []
-  return stopState.phase === 'sending' || stopState.trying || (store.state.files?.uploads?.length ?? 0) > 0 ||
-    !!store.state.wait?.waits?.includes('printStart') || actionsInFlight() > 0 || requests.some(r => /^printer\.(print\.|gcode\.script)/.test(r.method))
-}
-
 /**
  * Keeps asking a secure name that was slow, and moves over to it when it answers (KAN-9748): from Muon3D or the plain
  * address that opened meanwhile (after two quick answers in a row), or onto a page still waiting for this printer.
@@ -319,7 +316,7 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
     const working = onFallback(id)
     if (!working && !waiting()) return
     if (working ? quick >= 2 : reach === 'reached') {
-      if (!busy()) break
+      if (!switchBusy()) break
       await sleep(BACKGROUND_PAUSE_MS)
       continue
     }
@@ -349,7 +346,11 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
     if (!working || !unchanged()) return
     if (relayed) await activateCloudPrinter(o.printerId ?? id)
     else if (reopen) await reopen()
-    else if (before) await connectByAddress({ addrs: [new URL(before.apiUrl).hostname], label: before.name, printerId: o.printerId ?? id, isCurrent: unchanged })
+    else if (before) {
+      // It was open there a moment ago, by the person's own choice: that is not opening it anew (KAN-13413).
+      resumePlain(plainKey(o.printerId ?? id, null), hostName(before.apiUrl)!)
+      await connectByAddress({ addrs: [new URL(before.apiUrl).hostname], label: before.name, printerId: o.printerId ?? id, isCurrent: unchanged })
+    }
   } finally {
     endOpen()
     if (asking.get(id) === mine) asking.delete(id)
@@ -366,7 +367,9 @@ export interface ConnectInPlaceOptions {
   /** Whether the page still waits for this printer, should the name answer after nothing else opened it. */
   stillShown?: () => boolean,
   /** The background asking's own move: it stays on record until it is done. */
-  switching?: boolean
+  switching?: boolean,
+  /** For a move nobody pressed: asked again right before what is open is let go of. False leaves it open. */
+  mayTakeOver?: () => boolean
 }
 
 /**
@@ -412,7 +415,7 @@ async function overWebTransport (o: ConnectInPlaceOptions, id: string, target: W
   // Another open or a removal came while it was dialled, or this printer's session is in the middle of an upload or a
   // print start: neither is broken into.
   const stale = !!o.isCurrent && !o.isCurrent()
-  const mayTakeOver = () => !(openIs(id) && busy())
+  const mayTakeOver = () => !(openIs(id) && switchBusy()) && (o.mayTakeOver?.() ?? true)
   if (stale || !mayTakeOver()) {
     first.close()
     return { ok: false, why: stale ? 'stale' : 'failed' }
@@ -440,6 +443,7 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   }
   const started = Date.now()
   const probe = o.probe ?? probeTwice(o.name!)
+  if (id && !o.probe) noteNameTry(id, probe)
   let reach = o.headStart ? await headStart(o.name!, probe, id) : await probe
   // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
@@ -461,11 +465,15 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   if (reach === 'reached' && !o.switching) asking.delete((o.printerId ?? o.endpointId ?? '').toLowerCase())
   if (reach !== 'reached') return { ok: false, why: reach }
   if (o.temporary) instance.temporary = true
+  if (o.mayTakeOver && !o.mayTakeOver()) return { ok: false, why: 'failed' }
   const weak = !!o.probe || Date.now() - started >= FAILS_AT_ONCE_MS
-  let activated = await activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null)
+  const activate = () => o.mayTakeOver
+    ? activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null, o.mayTakeOver)
+    : activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null)
+  let activated = await activate()
   // A weak link loses a request now and then: one more go, unless it was another printer or another open took over.
   if (!activated && weak && activationState.error && !activationState.mismatch && !(o.isCurrent && !o.isCurrent())) {
-    activated = await activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null)
+    activated = await activate()
   }
   if (!activated) {
     // The name answered and would not open: the way without it, unless another printer is at that name.
@@ -477,7 +485,7 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   }
   // The secure name works again: a reload goes to it, not to the address used while it did not.
   rememberByAddress(o.printerId ?? o.endpointId, null)
-  forgetPlain(o.printerId ?? o.endpointId)
+  plainIsOver(o.printerId ?? o.endpointId)
   if (!o.temporary) moveSavedTo(instance, o.endpointId ?? o.printerId)
   return { ok: true }
 }
@@ -492,6 +500,8 @@ export interface OpenOnNetwork {
   ask: boolean;
   /** The printer answered too slowly: offer Try again. */
   again?: boolean;
+  /** Only a connection without encryption is left: the printer's own page says why, and asks (KAN-13413). */
+  page?: boolean;
 }
 
 /**
@@ -509,13 +519,17 @@ async function detectedNearby (printerId: string): Promise<NearbyPrinter | null>
  * Opens the printer over Bluetooth, as the tile does (pairNearbyPrinter with no held route). A printer that does
  * not know this browser goes into pairing. Returns whether Bluetooth took it; on a failure nothing stays held.
  */
-async function openOverBluetooth (printerId: string, label: string, heard: NearbyPrinter): Promise<'opened' | 'pairing' | 'failed'> {
+async function openOverBluetooth (printerId: string, label: string, heard: NearbyPrinter, isCurrent: () => boolean): Promise<'opened' | 'pairing' | 'failed'> {
+  // A stop may be going out over the connections taken down here. Nothing was touched yet, so nothing is let go of either.
+  if (stopRunning() && !await stopsOver(isCurrent)) return 'failed'
   chooseRouteMode(printerId, 'auto')
   if (!cloudState.printers.some(p => p.id === printerId)) rememberBluetoothOnly(printerId, heard.display || heard.localName || label)
   retryBluetooth(printerId)
   try {
     useBluetoothFor(printerId, heard.device)
     await releaseBluetoothLink(printerId)
+    // Pressed while the link was being hung up.
+    if (stopRunning() && !await stopsOver(isCurrent)) throw new Error('Not opened: a stop is still being sent')
     reconnectBluetooth(printerId)
     dropCloudConnection(printerId)
     await activateCloudPrinter(printerId)
@@ -588,7 +602,7 @@ async function tryNetworkRoutes (o: Parameters<typeof openOnNetwork>[0], generat
   }
   const heard = await detectedNearby(o.printerId)
   if (heard) {
-    const bt = await openOverBluetooth(o.printerId, o.label, heard)
+    const bt = await openOverBluetooth(o.printerId, o.label, heard, isCurrent)
     if (bt === 'opened') return { opened: true, line: null, ask: false }
     if (bt === 'pairing') return { opened: false, line: null, ask: false }
   }
@@ -610,6 +624,7 @@ async function tryNetworkRoutes (o: Parameters<typeof openOnNetwork>[0], generat
       clearRelayChoice(o.printerId)
       return { opened: true, line: null, ask: false }
     }
+    if (direct.why === 'unencrypted') return { opened: false, line: null, ask: false, page: true }
     if (direct.why === 'stale' && !(answered && isCurrent())) return { opened: false, line: null, ask: false }
     if (direct.why === 'blocked') {
       blocked = true

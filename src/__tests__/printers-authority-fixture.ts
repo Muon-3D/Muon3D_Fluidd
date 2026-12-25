@@ -61,6 +61,8 @@ export async function mountPrintingNow (tile: PrinterTile, mobile: boolean) {
     router: new VueRouter({ mode: 'abstract', routes: [] }),
     vuetify: new Vuetify(),
     computed: {
+      // The page's list of printers comes from `page` below: no saved entry to keep current here (KAN-13412).
+      directory: () => ({ joined: [], stopIds: [] }),
       page: () => ({
         welcome: false,
         counts: { printers: 1, printing: 1, ready: 0, needsYou: 0, offline: 0, found: 0 },

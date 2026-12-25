@@ -145,7 +145,7 @@ describe('the offline row', () => {
 })
 
 describe('the printing card', () => {
-  const printing = (label: string, state = 'printing') => ({ key: 'a', name: 'Boxwood', state, tone: 'run', label, detail: 'bracket', remote: false, groupName: null, job: { file: 'bracket.gcode', progress: 44, secondsLeft: 600 } }) as never
+  const printing = (label: string, state = 'printing') => ({ key: 'a', entry: { key: 'a', name: 'Boxwood', saved: [] }, name: 'Boxwood', state, tone: 'run', label, detail: 'bracket', remote: false, groupName: null, job: { file: 'bracket.gcode', progress: 44, secondsLeft: 600 } }) as never
   const mountCard = (propsData: Record<string, unknown>) => shallowMount(PrintingNowCard, { propsData, stubs: { 'v-icon': true, 'frame-icon': true } })
 
   it('reads its pill from the label: Paused for a paused print, Printing when the label is the percent', () => {

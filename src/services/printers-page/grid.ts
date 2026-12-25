@@ -174,6 +174,11 @@ export function stripCandidateTiles ({ groups, offline, other, found }: Pick<Pri
   return out
 }
 
+/** Every printer on the page, one found under an open menu too. */
+export function everyTile (page: Parameters<typeof stripCandidateTiles>[0] & Pick<PrintersPage, 'late'>): PrinterTile[] {
+  return [...stripCandidateTiles(page), ...page.late ?? []]
+}
+
 /** State pill copy & tone for the §1.6 card. */
 export function cardStatePill (tile: PrinterTile, nowMs: number = Date.now()): { label: string, tone: TileTone } {
   switch (tile.state) {

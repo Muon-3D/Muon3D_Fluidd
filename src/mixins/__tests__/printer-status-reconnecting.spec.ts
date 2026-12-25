@@ -3,6 +3,7 @@ import PrinterStatusMixin from '../printer-status'
 import AppPageTitle from '@/components/layout/AppPageTitle.vue'
 import { startup } from '@/services/startup/heard'
 import { hostPower } from '@/services/system/restart'
+import { openingStands } from '@/services/connection/standing'
 
 const computed = (PrinterStatusMixin as unknown as { options: { computed: Record<string, { get: (this: unknown) => unknown }> } }).options.computed
 const heard = startup.heard
@@ -12,6 +13,7 @@ const header = (AppPageTitle as unknown as { options: { computed: Record<string,
 afterEach(() => {
   startup.heard = heard
   hostPower.offAt = offAt
+  openingStands.now = false
 })
 
 describe('printer status while the websocket reconnects', () => {
@@ -33,6 +35,15 @@ describe('printer status while the websocket reconnects', () => {
     startup.heard = false
     expect(computed.statusText.get.call({ socketConnected: false, socketConnecting: false })).toBe('Connecting…')
     expect(computed.statusText.get.call({ socketConnected: false, socketConnecting: true })).toBe('Connecting…')
+  })
+
+  it('KAN-13413: nothing is connecting while the page asks what to do, and the name it goes by is shown', () => {
+    startup.heard = false
+    openingStands.now = true
+    expect(computed.statusText.get.call({ socketConnected: false, socketConnecting: false })).toBe('Not connected')
+    expect(computed.nameWaiting.get.call({ nameKnown: false })).toBe(false)
+    // A printer that answers is what it says it is.
+    expect(computed.statusText.get.call({ socketConnected: true, klippyReady: true, printerState: 'printing', printerPrinting: true, printProgress: 42 })).toBe('Printing · 42%')
   })
 
   it('preserves live status and Klipper failures', () => {

@@ -131,7 +131,7 @@ describe('one entry per printer', () => {
   it('absorbs a saved entry with no EndpointId when the printer at its address is the cloud one', () => {
     const d = directory({
       account: [owned(BOXWOOD, 'Boxwood')],
-      saved: [saved('http://192.168.137.88')],
+      saved: [saved('http://192.168.137.88', { name: 'Boxwood' })],
       found: [lan('Boxwood · 367A', '192.168.137.88', BOXWOOD)]
     })
     expect(d.cloud).toHaveLength(1)
@@ -161,21 +161,25 @@ describe('one entry per printer', () => {
     expect(d.local[0]).toMatchObject({ active: 'local', health: 'online', endpointId: BOXWOOD })
   })
 
-  it('ties an old saved entry with no EndpointId to its printer by its full display name, once its address is gone', () => {
+  it('ties an old saved entry with no EndpointId to its printer by its name and serial, once its address is gone and that printer has proved itself (KAN-13412)', () => {
     // Saved on the other Wi-Fi by a Fluidd that did not record EndpointIds.
-    const d = directory({
-      account: [owned(BOXWOOD, 'Boxwood')],
-      saved: [saved('http://192.168.1.153', { name: 'Boxwood · 367A' })],
-      found: [lan('Boxwood · 367A', '192.168.137.88', BOXWOOD)]
+    const old = saved('http://192.168.1.153', { name: 'Boxwood · 367A' })
+    const here = [lan('Boxwood · 367A', '192.168.137.88', BOXWOOD)]
+    const proven = directory({
+      account: [owned(BOXWOOD, 'Boxwood · 367A')],
+      status: { [BOXWOOD]: { reachable: true, state: 'standby', updatedAt: 1 } },
+      saved: [old],
+      found: here
     })
-    expect(d.cloud).toHaveLength(1)
-    expect(d.local).toHaveLength(0)
-    expect(savedUpdates([saved('http://192.168.1.153', { name: 'Boxwood · 367A' })], [lan('Boxwood · 367A', '192.168.137.88', BOXWOOD)]))
-      .toEqual([{
-        apiUrl: 'http://192.168.1.153',
-        sameAs: '',
-        changes: { endpointId: BOXWOOD, apiUrl: 'http://192.168.137.88', socketUrl: 'ws://192.168.137.88/websocket' }
-      }])
+    expect(proven.cloud).toHaveLength(1)
+    expect(proven.local).toHaveLength(0)
+    expect(proven.joined).toEqual([{ saved: old, id: BOXWOOD }])
+    // Its word over plain HTTP proves nothing: the person is asked, and nothing is written down.
+    const claimed = directory({ saved: [old], found: here })
+    expect(claimed.local).toHaveLength(1)
+    expect(claimed.joined).toEqual([])
+    expect(claimed.questions).toHaveLength(1)
+    expect(savedUpdates([old], here)).toEqual([])
   })
 
   it('does not tie an old saved entry to a printer whose name only contains its name', () => {
@@ -356,12 +360,11 @@ describe('health', () => {
 })
 
 describe('savedUpdates', () => {
-  it('records the EndpointId a saved printer published', () => {
-    const updates = savedUpdates(
-      [saved('http://muon-boxwood-367a.local')],
-      [lan('Boxwood', '192.168.137.88', BOXWOOD, { aliases: ['muon-boxwood-367a.local', '192.168.137.88'] })]
-    )
-    expect(updates).toEqual([{ apiUrl: 'http://muon-boxwood-367a.local', sameAs: '', changes: { endpointId: BOXWOOD } }])
+  it('leaves an entry without an EndpointId to the directory, which records the one it turned out to have (KAN-13412)', () => {
+    const s = saved('http://muon-boxwood-367a.local', { name: 'fluidd' })
+    const found = [lan('Boxwood', '192.168.137.88', BOXWOOD, { aliases: ['muon-boxwood-367a.local', '192.168.137.88'] })]
+    expect(savedUpdates([s], found)).toEqual([])
+    expect(directory({ saved: [s], found }).joined).toEqual([{ saved: s, id: BOXWOOD }])
   })
 
   it('follows a printer saved by IP address to its new one', () => {
@@ -436,11 +439,10 @@ describe('one printer is one row, however many sources report it (KAN-5989)', ()
     expect(d.local[0].health).toBe('offline')
   })
 
-  it('one saved with an id and one without, same name, are one row', () => {
-    const d = directory({
-      saved: [saved('http://sloe.local', { name: 'Sloe · 11AA', endpointId: OTTER }), saved('http://192.168.1.9', { name: 'Sloe · 11AA' })]
-    })
-    expect(rows(d)).toHaveLength(1)
+  it('one saved with an id and one without, same name and serial, are one row once that printer has proved itself (KAN-13412)', () => {
+    const list = [saved('http://sloe.local', { name: 'Sloe · 11AA', endpointId: OTTER }), saved('http://192.168.1.9', { name: 'Sloe · 11AA' })]
+    expect(rows(directory({ saved: list, viaBluetooth: id => id === OTTER }))).toHaveLength(1)
+    expect(rows(directory({ saved: list }))).toHaveLength(2)
   })
 
   it('a LAN hit and a service hit for the same id are one row, and a saved address with that name joins it', () => {
@@ -452,8 +454,9 @@ describe('one printer is one row, however many sources report it (KAN-5989)', ()
     expect(rows(d)).toHaveLength(1)
   })
 
-  it('an account printer and a nameless-id saved copy are one row', () => {
-    const d = directory({ account: [owned(OTTER, 'Otter · 4B2C')], saved: [saved('http://otter.local', { name: 'Otter · 4B2C' })] })
+  it('an account printer that answered and a nameless-id saved copy are one row', () => {
+    const status = { [OTTER]: { reachable: true, state: 'standby', updatedAt: 1 } }
+    const d = directory({ account: [owned(OTTER, 'Otter · 4B2C')], status, saved: [saved('http://otter.local', { name: 'Otter · 4B2C' })] })
     expect(rows(d)).toHaveLength(1)
     expect(d.cloud[0].saved).toHaveLength(1)
   })

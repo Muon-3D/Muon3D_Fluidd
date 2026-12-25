@@ -232,46 +232,48 @@
         </div>
       </div>
 
-      <!-- Found nearby, not yours yet: hidden when nothing is found. -->
+      <!-- Found nearby, not yours yet: hidden when nothing is found. Those found while a menu is open stand at the end. -->
       <printers-section
-        v-else-if="block.id === 'found'"
+        v-else-if="block.found"
         :key="block.id"
-        title="Nearby, not saved"
-        :count="foundShown.length"
-        :style="sectionStyles['found']"
-        data-tid="found"
+        :title="block.id === 'late' ? 'Just found nearby' : 'Nearby, not saved'"
+        :count="block.count"
+        :style="sectionStyles[block.id]"
+        :data-tid="block.id === 'late' ? 'found-late' : 'found'"
       >
         <template #actions>
           <span
             v-if="searching"
             class="printers__looking"
             role="status"
+            :title="scanNetwork ? `Looking on ${scanNetwork}` : undefined"
           >
             <v-progress-circular
               indeterminate
               size="11"
               width="2"
             />
-            Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }}…
+            <!-- Short, so the heading stays on one line and moves nothing as the search ends (KAN-13648). -->
+            Looking…
           </span>
         </template>
         <div
-          v-if="homeCardsOn && variant === 'card' && foundCards.length"
+          v-if="homeCardsOn && variant === 'card' && block.found.cards.length"
           :class="gridClass"
         >
           <home-card
-            v-for="tile in foundCards"
+            v-for="tile in block.found.cards"
             :key="tile.key"
             v-bind="cardPropsFor(tile)"
             @action="$emit('card-action', tile, $event)"
           />
         </div>
         <div
-          v-if="lockedTiles.length"
+          v-if="block.found.locked.length"
           class="printers__grid printers__grid--card"
         >
           <locked-printer-card
-            v-for="tile in lockedTiles"
+            v-for="tile in block.found.locked"
             :key="tile.key"
             :name="tile.name"
             :printer-key="tile.key"
@@ -283,8 +285,8 @@
           />
         </div>
         <found-list
-          v-if="foundRows.length"
-          :tiles="foundRows"
+          v-if="block.found.rows.length"
+          :tiles="block.found.rows"
           :cards="homeCardsOn && variant === 'card'"
           :actions-for="foundActionsFor"
           :busy-key="openingKey"
@@ -381,12 +383,16 @@ import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory
 import type { PrintersPage, PrinterTile, TileGroup } from '@/services/printers-page/model'
 import { layoutGroups } from '@/services/printers-page/group-layout'
 import { matchesStatusFilter, type GridFilter } from '@/services/printers-page/grid'
+import { placed } from '@/services/printers-page/places'
 import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
 import PrintersSection from './PrintersSection.vue'
 import PrinterTileCard from './PrinterTileCard.vue'
 import FoundList from './FoundList.vue'
 import OtherPrinters from './OtherPrinters.vue'
 import OfflineList from './OfflineList.vue'
+
+interface FoundParts { cards: PrinterTile[], locked: PrinterTile[], rows: PrinterTile[] }
+interface Section { id: string, count: number, group?: TileGroup, last?: boolean, found?: FoundParts }
 
 /**
  * The printer tiles area shared by Control's All printers page (`mode="open"`)
@@ -541,7 +547,7 @@ export default class PrinterTileGrid extends Vue {
   }
 
   matches (tile: PrinterTile): boolean {
-    return matchesStatusFilter(tile, this.filter, this.finishingKeys ?? undefined, this.browserOnline)
+    return matchesStatusFilter(placed(tile), this.filter, this.finishingKeys ?? undefined, this.browserOnline)
   }
 
   /** Each group's printers matching the status filter, worked out once per change rather than on every render. */
@@ -598,11 +604,11 @@ export default class PrinterTileGrid extends Vue {
    * The sections of the page in their own order: the ones with printers, then the placeholders (a group with none,
    * the signed-out hint), which never come before a printer (Jack, 23 December).
    */
-  get sections (): Array<{ id: string, count: number, group?: TileGroup, last?: boolean }> {
+  get sections (): Section[] {
     const columns = this.columns
     const groups = this.shownGroups.map(group => ({ id: `group-${group.id}`, group, count: this.groupTiles[group.id].length + (this.ghostGroupId === `group-${group.id}` ? 1 : 0) }))
-    const sections: Array<{ id: string, count: number, group?: TileGroup, last?: boolean }> = groups.filter(g => g.count)
-    if (this.foundShown.length) sections.push({ id: 'found', count: this.foundShown.length })
+    const sections: Section[] = groups.filter(g => g.count)
+    if (this.foundShown.length) sections.push({ id: 'found', count: this.foundShown.length, found: this.foundParts(this.foundShown, this.foundCards) })
     // Other brands always use a full-width list.
     if (this.otherShown.length) sections.push({ id: 'other-printers', count: columns })
     if (this.offlineShown.length) sections.push({ id: 'offline', count: this.homeCardsOn ? this.offlineShown.length : columns })
@@ -624,7 +630,11 @@ export default class PrinterTileGrid extends Vue {
   /** The sections in the order they are drawn. */
   get blocks () {
     const styles = this.sectionStyles
-    return [...this.sections].sort((a, b) => (styles[a.id]?.order ?? 0) - (styles[b.id]?.order ?? 0))
+    const late = (this.page.late ?? []).filter(t => this.matches(t))
+    const blocks = [...this.sections].sort((a, b) => (styles[a.id]?.order ?? 0) - (styles[b.id]?.order ?? 0))
+    // Not one of the sections that share the rows between them: it would move those.
+    if (late.length) blocks.push({ id: 'late', count: late.length, found: this.foundParts(late, late.filter(t => placed(t).entry.row?.action === 'open')) })
+    return blocks
   }
 
   get columns (): number {
@@ -666,17 +676,14 @@ export default class PrinterTileGrid extends Vue {
     return this.homeGrid && !this.isPick
   }
 
-  get lockedTiles () {
-    return this.isPick ? [] : this.foundShown.filter(tile => tile.entry.beside?.access === 'locked')
-  }
-
-  get foundRows (): PrinterTile[] {
+  /** Found printers by how each is drawn. */
+  foundParts (tiles: PrinterTile[], cards: PrinterTile[]): FoundParts {
+    const locked = this.isPick ? [] : tiles.filter(tile => placed(tile).entry.beside?.access === 'locked')
     // Bluetooth setup and pairing still use the found list's actions and progress.
-    const cards = new Set(this.lockedTiles.map(tile => tile.key))
-    if (this.homeCardsOn && this.variant === 'card') {
-      for (const tile of this.foundCards) cards.add(tile.key)
-    }
-    return this.foundShown.filter(tile => !cards.has(tile.key))
+    const drawn = new Set([...locked, ...(this.homeCardsOn && this.variant === 'card' ? cards : [])].map(tile => tile.key))
+    // The menu of a locked card or a row holds only its stop. Their buttons stand on them and set their height: they wait
+    // with the place. A full card keeps its height, and its menu says what is known by now.
+    return { cards, locked: locked.map(placed), rows: tiles.filter(tile => !drawn.has(tile.key)).map(placed) }
   }
 
   get otherShown (): PrinterTile[] {
@@ -919,6 +926,7 @@ export default class PrinterTileGrid extends Vue {
     gap: 6px;
     color: var(--m3d-text-muted);
     font-size: 13px;
+    white-space: nowrap;
   }
 
   .foreign-warning {

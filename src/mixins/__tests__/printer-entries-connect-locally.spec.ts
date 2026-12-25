@@ -114,7 +114,7 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
     discoveryState.cloud = [{ printerId: 'p1', name: 'Sloe b26d', model: 'M1', linked: true, localAddrs: ['192.168.1.20'] }]
     const c = component()
     await methods.connectLocal.call(c, entry(NAME))
-    expect(c.routeProblem?.choices.map(x => x.label)).toEqual(['Open Boxwood on this network', 'Connect over Bluetooth', 'Over the cloud'])
+    expect(c.routeProblem?.choices.map(x => x.label)).toEqual(['Connect over Bluetooth', 'Open Boxwood on this network', 'Over the cloud'])
     // the printer's own route, from its name
     expect(c.routeProblemUrl).toBe('http://192.168.1.20/sloe-b26d')
   })

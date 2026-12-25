@@ -83,7 +83,7 @@ test('the tab title uses the page names people see', async ({ page, open }) => {
   await expect(page).toHaveTitle('Control · Boxwood · Settings')
 })
 
-test('a printer that never answers is named from its address and said to be offline, not left connecting', async ({ page }) => {
+test('a printer that never answers is named from its address and said not to be connected, not left connecting', async ({ page }) => {
   const printer = new RegExp(`//(localhost|127[.]0[.]0[.]1):${MOCK_PORT}/`)
   await page.route(printer, route => route.abort())
   await page.routeWebSocket(printer, ws => { ws.close() })
@@ -92,6 +92,7 @@ test('a printer that never answers is named from its address and said to be offl
   // After at most the quiet time (8 s), the silence is the answer.
   await expect(name).toHaveText(/Boxwood/, { timeout: 20_000 })
   await expect(page.locator('[data-tid="printer-name-pending"]:visible')).toHaveCount(0)
-  await expect(page.locator('.printer-switch__status-text:visible').first()).toHaveText(/Offline/)
+  // Its page is not the open printer's: not "Offline", which nobody knows of a printer that was never opened (KAN-13817).
+  await expect(page.locator('.printer-switch__status-text:visible').first()).toHaveText('Not connected')
   await expect(page).toHaveTitle('Control · Boxwood · Overview')
 })

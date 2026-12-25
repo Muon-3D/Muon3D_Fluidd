@@ -11,7 +11,7 @@ const boot = vi.hoisted(() => ({
   initCloud: vi.fn(async () => null),
   onPrinterUnlinked: vi.fn(),
   forgetUnlinkedPrinter: vi.fn(),
-  redirect: vi.fn(() => false),
+  install: vi.fn(),
   navigate: vi.fn(async () => {}),
   retire: vi.fn()
 }))
@@ -26,9 +26,9 @@ vi.mock('vue', () => ({
 }))
 vi.mock('@/init', () => ({ appInit: boot.appInit }))
 vi.mock('@/services/retired-storage', () => ({ retireProStorage: boot.retire }))
-vi.mock('@/services/muon-cloud/api', () => ({ startCloudSession: boot.start }))
-vi.mock('@/services/muon-cloud/state', () => ({ initCloud: boot.initCloud, onPrinterUnlinked: boot.onPrinterUnlinked }))
-vi.mock('@/services/muon-cloud/centralLogin', () => ({ shouldRedirectToAccounts: boot.redirect, checkCentralSession: boot.check, startCentralSignIn: boot.navigate, setPageBusyCheck: vi.fn(), captureCallbackEarly: vi.fn() }))
+vi.mock('@/services/muon-cloud/api', () => ({ hasSession: () => false, startCloudSession: boot.start }))
+vi.mock('@/services/muon-cloud/state', () => ({ reconcileStoredSession: vi.fn(), initCloud: boot.initCloud, onPrinterUnlinked: boot.onPrinterUnlinked }))
+vi.mock('@/services/muon-cloud/centralLogin', () => ({ accountsUnanswered: () => false, checkCentralSession: boot.check, startCentralSignIn: boot.navigate, setPageBusyCheck: vi.fn(), captureCallbackEarly: vi.fn() }))
 vi.mock('@/App.vue', () => ({ default: {} }))
 vi.mock('@/router', () => ({ default: { onReady: vi.fn() } }))
 vi.mock('@/store', () => ({ default: { commit: vi.fn() } }))
@@ -53,14 +53,14 @@ vi.mock('@/util/glass-icons', () => ({ applyGlassIcons: vi.fn() }))
 vi.mock('@/services/m1-3d/device-settings', () => ({ followMotionSetting: vi.fn() }))
 vi.mock('@/services/startup/heard', () => ({ followStartup: vi.fn() }))
 vi.mock('@/services/startup/first-paint/state', () => ({ startFirstPaint: vi.fn() }))
-vi.mock('@/services/muon-cloud/activate', () => ({ forgetUnlinkedPrinter: boot.forgetUnlinkedPrinter, forgetManagedInstance: vi.fn(), activateCloudPrinter: vi.fn(), activateLocalPrinter: vi.fn() }))
+vi.mock('@/services/muon-cloud/activate', () => ({ forgetUnlinkedPrinter: boot.forgetUnlinkedPrinter, forgetManagedInstance: vi.fn(), activateCloudPrinter: vi.fn(), cancelActivation: vi.fn(), activateLocalPrinter: vi.fn() }))
 vi.mock('@/services/muon-cloud/connect-in-place', () => ({ connectInPlace: vi.fn(), permissionLine: vi.fn(), openFailureLine: vi.fn() }))
 vi.mock('@/services/control/after-open', () => ({ askAfterOpen: vi.fn(), askBeforeReconnect: vi.fn() }))
-vi.mock('@/services/muon-cloud/direct-address', () => ({ connectByAddress: vi.fn(), directFailure: vi.fn(), stillTheSamePrinter: vi.fn() }))
+vi.mock('@/services/muon-cloud/direct-address', () => ({ answersPlain: vi.fn(), connectByAddress: vi.fn(), directFailure: vi.fn(), stillTheSamePrinter: vi.fn() }))
 vi.mock('@/services/muon-cloud/local-session', () => ({ localSession: { instance: null, refused: null } }))
-vi.mock('@/services/printer-pages', () => ({ preferSavedPrinterFor: vi.fn(), installPrinterPages: vi.fn() }))
+vi.mock('@/services/printer-pages', () => ({ preferSavedPrinterFor: vi.fn(), installPrinterPages: boot.install }))
 vi.mock('@/services/startup/snapshot', () => ({ readSnapshot: vi.fn(), renderCachedState: vi.fn() }))
-vi.mock('@/services/startup/idle', () => ({ NO_PREFETCH_PATHS: /setup/, afterFirstPaint: vi.fn(), prefetchRoutes: vi.fn() }))
+vi.mock('@/services/startup/idle', () => ({ afterFirstPaint: vi.fn(), fetchFirstPage: vi.fn(), fetchOnPointing: vi.fn(), prefetchRoutes: vi.fn(async () => {}) }))
 vi.mock('@/views/Printers.vue', () => ({ default: {} }))
 vi.mock('@/views/Overview.vue', () => ({ default: {} }))
 vi.mock('@/services/foreign-printers/store', () => ({ readForeign: async () => [], readForeignOutcome: async () => ({ status: 'ok', records: [] }), DB_WRITE_TIMEOUT_MS: 10000 }))
@@ -83,20 +83,28 @@ it('initializes and mounts the app while the silent check is unresolved, without
   expect(boot.retire).toHaveBeenCalledOnce()
 })
 
-it('leaves the loader in place when Accounts is taking over the document', async () => {
-  boot.redirect.mockReturnValueOnce(true)
+it('starts the app only once this origin has said whether it holds a session', async () => {
+  let known!: () => void
+  boot.start.mockImplementationOnce(() => new Promise<void>(resolve => { known = resolve }))
   await import('@/main')
-  expect(boot.navigate).toHaveBeenCalledWith({ silent: true }, expect.any(Function))
-  expect(boot.check).not.toHaveBeenCalled()
+  await Promise.resolve()
   expect(boot.appInit).not.toHaveBeenCalled()
-  expect(boot.mount).not.toHaveBeenCalled()
+  known()
+  await vi.waitFor(() => expect(boot.mount).toHaveBeenCalledWith('#app'))
 })
 
-it('mounts locally if preparing the Accounts redirect fails', async () => {
-  boot.redirect.mockReturnValueOnce(true)
-  boot.navigate.mockRejectedValueOnce(new Error('Cannot prepare redirect'))
-  await import('@/main')
+it('asks once, from the first script, and the app takes the same answers (KAN-13770)', async () => {
+  await import('@/start')
   await vi.waitFor(() => expect(boot.mount).toHaveBeenCalledWith('#app'))
-  expect(boot.navigate).toHaveBeenCalledOnce()
-  expect(boot.appInit).toHaveBeenCalledOnce()
+  expect(boot.start).toHaveBeenCalledOnce()
+  expect(boot.check).toHaveBeenCalledOnce()
+  expect(boot.initCloud).toHaveBeenCalledOnce()
+})
+
+it('comes up at once at a printer\'s own address too, its emergency stop included (KAN-13799)', async () => {
+  window.history.replaceState(null, '', '/boxwood-367a/jobs')
+  await import('@/main')
+  await vi.waitFor(() => expect(boot.mount).toHaveBeenCalledWith('#app'), { timeout: 1000 })
+  expect(boot.install).toHaveBeenCalledOnce()
+  window.history.replaceState(null, '', '/')
 })
