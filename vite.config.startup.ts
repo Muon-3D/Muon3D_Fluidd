@@ -168,9 +168,42 @@ interface FirstPage { path: string, host: string, files: string[] }
 const APP = 'src/main.ts'
 const FIRST_PAGES: Array<{ path: string, host: string, modules: string[] }> = [
   // The hosted Control only: at a printer's own address the root becomes that printer's page (idle.ts, fetchFirstPage).
-  { path: '^/$', host: '(^|\\.)muon3d\\.com$', modules: ['src/views/Printers.vue'] },
+  { path: '^/$', host: '(^|\\.)muon3d\\.com$', modules: ['src/views/Printers.vue', 'src/components/printers/HomeCard.vue', 'src/components/layout/SuiteSelector.vue'] },
   { path: '^/([a-z0-9][a-z0-9-]*-[a-z0-9]{4}/?)?$', host: '', modules: ['src/components/foreign/OverviewRoute.vue', 'src/views/Overview.vue'] }
 ]
+
+/**
+ * What must be there as soon as the app runs, and never in a file that is fetched later or could be missing (KAN-13865): the
+ * stop's button, menus, key and answer, Pause and Stop print with their question, and what the printer itself asks.
+ */
+export const IN_THE_FIRST_FILE = [
+  'src/App.vue', // the stop's key
+  'src/services/control/emergency-stop.ts',
+  'src/services/control/stop-ways.ts',
+  'src/directives/stop-press.ts',
+  'src/directives/stop-on-landing.ts',
+  'src/components/layout/HeaderStop.vue',
+  'src/components/layout/StopMenu.vue',
+  'src/components/layout/StopOctagon.vue',
+  'src/components/layout/StopNotice.vue',
+  'src/components/layout/AppPageTitle.vue',
+  'src/components/overview/OverviewActions.vue',
+  'src/components/control/ControlActions.vue',
+  'src/components/ui/M3Confirm.vue',
+  'src/components/muon-cloud/NoticesBell.vue',
+  'src/components/muon-cloud/CloudAccountMenu.vue', // signed out on a phone, its menu starts with the stop
+  'src/components/share/NearbyStop.vue', // on the screen that says it is connecting
+  'src/components/common/ActionCommandPromptDialog.vue'
+]
+
+/** Those of `modules` that are not in the app's own files: the chunk that holds it, and what that imports statically. */
+export function missingFromFirst (bundle: OutputBundle, modules = IN_THE_FIRST_FILE): string[] {
+  const first = new Set(filesOf(bundle, APP))
+  const there = Object.values(bundle)
+    .filter((c): c is OutputChunk => c.type === 'chunk' && first.has(`/${c.fileName}`))
+    .flatMap(c => Object.keys(c.modules).map(id => id.split('?')[0].replace(/\\/g, '/')))
+  return modules.filter(module => !there.some(id => id.endsWith(`/${module}`)))
+}
 
 /** The chunk that holds a module, and everything it imports statically: scripts first, then their styles. */
 function filesOf (bundle: OutputBundle, module: string): string[] {
@@ -216,6 +249,8 @@ const vitePluginStartup = (): Plugin => {
         // The app's own files, which the entry only imports later: fetched from the start all the same.
         const there = new Set([...html.matchAll(/<link [^>]*href="([^"]+)"/g)].map(m => m[1]))
         const app = bundle ? filesOf(bundle, APP) : []
+        const late = bundle ? missingFromFirst(bundle) : []
+        if (late.length) throw new Error(`muon-startup: these must be in the first file, and are not (KAN-13865): ${late.join(', ')}`)
         const early = app.filter(file => !there.has(file)).map(file => {
           if (!file.endsWith('.css')) return `<link rel="modulepreload" crossorigin href="${file}">`
           styles.push(file)

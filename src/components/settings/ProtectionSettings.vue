@@ -43,6 +43,7 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
+import '@/icons/more'
 import type { ProtectionStatus } from '@/store/protection/types'
 
 /**

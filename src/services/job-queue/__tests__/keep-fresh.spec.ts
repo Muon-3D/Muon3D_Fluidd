@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SocketActions } from '@/api/socketActions'
-import { keepQueueFresh, setQueueDrag, QUEUE_REFRESH_GIVE_UP_MS, QUEUE_REFRESH_MS } from '../keep-fresh'
+import { keepQueueFresh, QUEUE_REFRESH_GIVE_UP_MS, QUEUE_REFRESH_MS } from '../keep-fresh'
 
 const queue = (...ids: string[]) => ({ queue_state: 'paused', queued_jobs: ids.map(id => ({ job_id: id })) })
 const fakeStore = (supported = true) => {
@@ -114,17 +114,6 @@ describe('a queue list on screen (KAN-13309)', () => {
     answers[0](queue('b', 'a'))
     await wait(0)
     expect(store.dispatch).not.toHaveBeenCalled()
-  })
-
-  it('waits for a drag to end', async () => {
-    read(() => queue('b', 'a'))
-    const store = fakeStore()
-    watch(store)
-    setQueueDrag(true)
-    await wait(QUEUE_REFRESH_MS)
-    expect(store.dispatch).not.toHaveBeenCalled()
-    setQueueDrag(false)
-    expect(store.dispatch).toHaveBeenCalledTimes(1)
   })
 
   it('has one read out at a time, also with two lists, and gives up on a silent one', async () => {

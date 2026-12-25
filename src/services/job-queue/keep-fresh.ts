@@ -21,18 +21,6 @@ let stop: (() => void) | null = null
 let sent = 0
 let taken = 0
 let asking = 0
-let dragging = false
-/** An answer that came during a drag, taken when the drag ends. */
-let held: (() => void) | null = null
-
-/** A row is being dragged: the list is not changed under it. */
-export function setQueueDrag (active: boolean) {
-  dragging = active
-  if (active) return
-  const apply = held
-  held = null
-  apply?.()
-}
 
 async function refresh (store: any) {
   if (document.visibilityState === 'hidden' || asking) return
@@ -47,14 +35,10 @@ async function refresh (store: any) {
     const { queued_jobs: jobs, queue_state: state } = store.state.jobQueue
     const answer = await SocketActions.serverJobQueueRead() as Status | undefined
     if (!answer || !Array.isArray(answer.queued_jobs)) return
-    const apply = () => {
-      if (mine < taken || store.state.config.apiUrl !== printer) return
-      if (store.state.jobQueue.queued_jobs !== jobs || store.state.jobQueue.queue_state !== state) return
-      taken = mine
-      if (shape(answer) !== shape(store.state.jobQueue)) store.dispatch('jobQueue/onJobQueueStatus', answer)
-    }
-    if (dragging) held = apply
-    else apply()
+    if (mine < taken || store.state.config.apiUrl !== printer) return
+    if (store.state.jobQueue.queued_jobs !== jobs || store.state.jobQueue.queue_state !== state) return
+    taken = mine
+    if (shape(answer) !== shape(store.state.jobQueue)) store.dispatch('jobQueue/onJobQueueStatus', answer)
   } finally {
     clearTimeout(giveUp)
     release()
@@ -66,7 +50,6 @@ function forget () {
   taken = sent + 1
   sent = taken
   asking = 0
-  held = null
 }
 
 /** Reads on a timer while the page is seen, starting afresh for each printer. */
@@ -105,7 +88,6 @@ function start (store: any): () => void {
     window.removeEventListener('focus', now)
     document.removeEventListener('visibilitychange', visibility)
     forget()
-    dragging = false
   }
 }
 
