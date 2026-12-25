@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import Vue from 'vue'
 import { mount as vueMount } from '@vue/test-utils'
-import BluetoothFallbackBanner from '../BluetoothFallbackBanner.vue'
+import BluetoothFallbackBanner, { AUTO_DROP_GRACE_MS, AUTO_MOVE_PROVEN_MS } from '../BluetoothFallbackBanner.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothDropped, noteBluetoothDropped, noteBluetoothFellBack, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
-import { autoRetry, autoRetryDelay, chooseRouteMode, noteUserOpen, relayLostAt, routeMode, beginOpen, endOpen } from '@/services/muon-cloud/route-choice'
+import { autoRetry, autoRetryDelay, chooseRouteMode, noteUserOpen, relayLostAt, routeMode, beginOpen, endOpen, openUnderWay } from '@/services/muon-cloud/route-choice'
 import { clearRelayChoice, relayChosen } from '@/services/secure-origin/hosted'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
@@ -492,5 +493,225 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     // Down the whole time: a try, then 30 s later the next (never the 60 s step of a live session's backoff).
     expect(vm.connectLocal.mock.calls.length).toBeGreaterThanOrEqual(2)
     expect(vm.moveNotBefore[EID] - Date.now()).toBeLessThanOrEqual(30_000)
+  })
+})
+
+describe('a way auto mode moved to that drops before a look saw it (KAN-13917)', () => {
+  const plain = store.state.socket
+  /** Opens not answered yet, and the banners made: ended after each test, so none is left running for the next. */
+  const unanswered: Array<(ok: boolean) => void> = []
+  const banners: any[] = []
+  afterEach(async () => {
+    for (const end of unanswered.splice(0)) end(false)
+    await vi.advanceTimersByTimeAsync(0)
+    for (const vm of banners.splice(0)) vm.$destroy()
+    vi.useRealTimers()
+    store.state.socket = plain
+    store.state.config.apiUrl = ''
+    autoRetry.current = null
+  })
+
+  const seconds = async (n: number) => {
+    for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(1000)
+  }
+  const socket = async (open: boolean) => {
+    store.state.socket.open = open
+    await Vue.nextTick()
+  }
+
+  /** On the relay, with the local network there: auto mode moves, and the relay's socket is let go. */
+  const moveToLan = async () => {
+    vi.useFakeTimers()
+    store.state.socket = Vue.observable({ open: true, apiConnected: false })
+    store.state.config.apiUrl = MANAGED_API_URL
+    cloudState.activePrinterId = EID
+    const vm = mount(BluetoothFallbackBanner).vm as any
+    banners.push(vm)
+    vm.entryFor = () => ({ key: 'k', name: 'Newt', cloud: { id: EID, online: true } })
+    vm.availability = () => ({ lan: true, cloud: true, ble: false })
+    let opened: (ok: boolean) => void = () => {}
+    const connectLocal = vi.fn(() => {
+      store.state.socket.open = false
+      store.state.config.apiUrl = 'http://192.168.1.20'
+      cloudState.activePrinterId = null
+      return new Promise<boolean>(resolve => {
+        opened = resolve
+        unanswered.push(resolve)
+      })
+    })
+    vm.connectLocal = connectLocal
+    for (let i = 0; i < 10 && !connectLocal.mock.calls.length; i++) await seconds(1)
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+    const answer = async () => {
+      opened(true)
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    /** Seconds until auto mode dials again. */
+    const untilNextDial = async () => {
+      const before = connectLocal.mock.calls.length
+      let waited = 0
+      for (; connectLocal.mock.calls.length === before && waited < 60; waited++) await seconds(1)
+      return waited
+    }
+    /** The way opens, lives `lived` seconds and drops. */
+    const openAndDrop = async (lived: number) => {
+      await answer()
+      await socket(true)
+      await seconds(lived)
+      await socket(false)
+    }
+    return { vm, connectLocal, answer, untilNextDial, openAndDrop }
+  }
+  const lost = { id: EID, route: 'lan', fallback: ['cloud'] }
+
+  it('says the loss at the next look, and goes on by its usual wait', async () => {
+    const { connectLocal, answer } = await moveToLan()
+    await answer()
+    await socket(true)
+    await socket(false)
+    await seconds(1)
+    expect(autoRetry.current).toMatchObject(lost)
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+    await seconds(10)
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+    await seconds(8)
+    expect(connectLocal).toHaveBeenCalledTimes(2)
+  })
+
+  it('waits longer for a way that keeps opening and dropping, after a first retry as soon as usual', async () => {
+    const { vm, untilNextDial, openAndDrop } = await moveToLan()
+    const waits: number[] = []
+    for (let i = 0; i < 3; i++) {
+      await openAndDrop(1)
+      expect(vm.moveFailures[EID]).toBe(i + 1)
+      waits.push(await untilNextDial())
+    }
+    expect(waits[0]).toBeLessThanOrEqual(AUTO_DROP_GRACE_MS / 1000)
+    expect(waits[1]).toBeGreaterThanOrEqual(29)
+    expect(waits[2]).toBeGreaterThanOrEqual(29)
+    expect(waits[2]).toBeLessThanOrEqual(31)
+  })
+
+  it('counts a move as worked once its session has lived a while, and starts the waits afresh', async () => {
+    const { vm, answer, untilNextDial, openAndDrop } = await moveToLan()
+    await openAndDrop(1)
+    await untilNextDial()
+    await answer()
+    await socket(true)
+    await seconds(AUTO_MOVE_PROVEN_MS / 1000 - 2)
+    expect(vm.moveFailures[EID]).toBe(1)
+    await seconds(3)
+    expect(vm.moveFailures[EID]).toBeUndefined()
+    expect(vm.moveNotBefore[EID]).toBeUndefined()
+  })
+
+  it('fails a way that dies during a long open, however long it had lived', async () => {
+    const { vm, answer } = await moveToLan()
+    await socket(true)
+    await seconds(AUTO_MOVE_PROVEN_MS / 1000 + 2)
+    await socket(false)
+    await answer()
+    await seconds(1)
+    expect(vm.moveFailures[EID]).toBe(1)
+    expect(autoRetry.current).toMatchObject(lost)
+  })
+
+  it('fails a way that is gone when judged late, though the socket never closed', async () => {
+    const { vm, answer } = await moveToLan()
+    await answer()
+    await socket(true)
+    // Another open holds the looks off while the session goes to another way.
+    beginOpen()
+    store.state.config.apiUrl = MANAGED_API_URL
+    cloudState.activePrinterId = EID
+    await seconds(AUTO_MOVE_PROVEN_MS / 1000 + 1)
+    endOpen()
+    await seconds(1)
+    expect(vm.moveFailures[EID]).toBe(1)
+  })
+
+  it('stops awaiting once Auto is off, but not for the same printer written another way', async () => {
+    const { vm, answer } = await moveToLan()
+    await answer()
+    vm.autoSeen = EID.toUpperCase()
+    await Vue.nextTick()
+    expect(openUnderWay()).toBe(true)
+    chooseRouteMode(EID, 'lan')
+    await Vue.nextTick()
+    expect(openUnderWay()).toBe(false)
+  })
+
+  it('lets the time a move may take run out while the looks are held off', async () => {
+    const { vm, answer } = await moveToLan()
+    await answer()
+    vm.retrying = true
+    await seconds(AUTO_DROP_GRACE_MS / 1000 + 1)
+    expect(openUnderWay()).toBe(false)
+  })
+
+  it('keeps the earlier wait when another open takes the session', async () => {
+    const { vm, answer, untilNextDial, openAndDrop } = await moveToLan()
+    await openAndDrop(1)
+    await untilNextDial()
+    await openAndDrop(1)
+    const earlier = vm.moveNotBefore[EID]
+    expect(earlier).toBeGreaterThan(Date.now())
+    await untilNextDial()
+    await answer()
+    await socket(true)
+    beginOpen()
+    await socket(false)
+    expect(vm.moveNotBefore[EID]).toBe(earlier)
+    expect(vm.moveFailures[EID]).toBe(2)
+    endOpen()
+  })
+
+  it('forgets a move once it is over, and leaves a newer one in place', async () => {
+    const first = await moveToLan()
+    await first.answer()
+    expect(first.vm.moving).toBeNull()
+    await first.openAndDrop(1)
+    await first.untilNextDial()
+    const newer = { key: EID, to: 'cloud', liveAt: 0 }
+    first.vm.moving = newer
+    const held = first.vm.moving
+    await first.answer()
+    expect(first.vm.moving).toBe(held)
+  })
+
+  it('says it too when the new way opened and closed before the open returned', async () => {
+    const { answer } = await moveToLan()
+    await socket(true)
+    await socket(false)
+    await answer()
+    await seconds(1)
+    expect(autoRetry.current).toMatchObject(lost)
+  })
+
+  it('shows no loss in the gap before the new way has opened', async () => {
+    const { connectLocal, answer } = await moveToLan()
+    await answer()
+    expect(openUnderWay()).toBe(true)
+    for (let i = 0; i < 10; i++) {
+      await seconds(1)
+      expect(autoRetry.current).toBeNull()
+    }
+    await socket(true)
+    await seconds(1)
+    expect(autoRetry.current).toBeNull()
+    expect(openUnderWay()).toBe(false)
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('says the loss once the time a move may take is over, and clears it when the way opens late', async () => {
+    const { answer } = await moveToLan()
+    await answer()
+    await seconds(AUTO_DROP_GRACE_MS / 1000 - 2)
+    expect(autoRetry.current).toBeNull()
+    await seconds(3)
+    expect(autoRetry.current).toMatchObject(lost)
+    await socket(true)
+    await seconds(1)
+    expect(autoRetry.current).toBeNull()
   })
 })

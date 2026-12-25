@@ -135,7 +135,7 @@
       :name="tile.name"
       :context="menuContext"
       :aim-stop="aimStop"
-      :facts="connectionFacts ?? facts"
+      :facts="menuFacts"
       @connection-action="onConnectionAction"
       @prefer="onPreferRoute"
       @input="setMenu"
@@ -199,10 +199,12 @@ import { releaseBluetoothLink } from '@/services/muon-ble/link'
 import { stopRunning } from '@/services/control/stop-running'
 import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { liveRouteOf, localRouteOf, printerLinkState } from '@/mixins/printer-entries'
-import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
+import { activationState } from '@/services/muon-cloud/activate'
+import { chooseRouteMode, openUnderWay } from '@/services/muon-cloud/route-choice'
 import { chooseRelay } from '@/services/secure-origin/hosted'
 import { connectionModel, routeInUse, type ConnMode, type ConnRoute, type RowActionKind } from '@/components/connection/connection-rows'
 import type Printers from '@/views/Printers.vue'
+import { sessionGone } from '@/services/connection/view'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
 import { cardStatePill, formatLastSeenAge, isCardOffline, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
@@ -532,6 +534,13 @@ export default class HomeCard extends Vue {
   /** The printer as it was when its place was held, or as it is. */
   get place (): PrinterTile {
     return placed(this.tile)
+  }
+
+  /** The menu's facts, with whether the open printer's session is there now. */
+  get menuFacts (): ConnectionFacts & { sessionDown?: boolean, underWay?: boolean } {
+    const facts = this.connectionFacts ?? this.facts
+    const down = !!facts.active && sessionGone(this.$store?.state?.socket, !!this.$store?.getters?.['auth/getAuthenticated'])
+    return down ? { ...facts, sessionDown: true, underWay: this.busy || openUnderWay() || !!activationState.switching } : facts
   }
 
   get menuListeners () {

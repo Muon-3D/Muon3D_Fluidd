@@ -196,16 +196,24 @@ export function dropChoices (lanReachable: boolean, cloudUsable = true): DropCho
  * Opens of a printer in flight (a person's, an automatic move, a Bluetooth retry). The one reconnect-on-online
  * owner (App) leaves the network's return alone while any is running (KAN-9446).
  */
-let opensInFlight = 0
+const opens = Vue.observable({ running: 0 })
 
 export function beginOpen () {
-  opensInFlight++
+  opens.running++
 }
 
 export function endOpen () {
-  opensInFlight = Math.max(0, opensInFlight - 1)
+  opens.running = Math.max(0, opens.running - 1)
 }
 
 export function openInFlight (): boolean {
-  return opensInFlight > 0
+  return opens.running > 0
+}
+
+/** Set by the Auto controller while a way it moved to has opened over HTTP and its socket is still awaited. */
+export const autoAwaiting = Vue.observable({ on: false })
+
+/** Whether something is on its way to opening: an open that runs, or a move still awaited. */
+export function openUnderWay (): boolean {
+  return openInFlight() || autoAwaiting.on
 }
