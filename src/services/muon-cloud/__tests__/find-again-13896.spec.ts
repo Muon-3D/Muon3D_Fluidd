@@ -23,7 +23,9 @@ const store = vi.hoisted(() => ({
   }
 }))
 vi.mock('@/store', () => store)
-vi.mock('../api', () => ({ cloudApi: {} }))
+/** The service's nearby list. */
+const service = vi.hoisted(() => ({ printers: [] as unknown[] }))
+vi.mock('../api', () => ({ cloudApi: { nearby: async () => ({ printers: service.printers }) } }))
 vi.mock('../centralLogin', () => ({ sessionUnknown: () => false }))
 vi.mock('../iroh', () => ({ managedEndpointFactory: vi.fn() }))
 vi.mock('../state', () => ({
@@ -37,7 +39,6 @@ vi.mock('@/services/managed-session/httpTransportBinding', () => ({ bindHttpClie
 
 const { activateLocalPrinter, activationState } = await import('../activate')
 const { stillTheSamePrinter } = await import('../direct-address')
-const { discoveryState } = await import('../discovery')
 const { localSession } = await import('../local-session')
 const { allowPlain, forgetPlainMemory } = await import('../plain-choice')
 const { realWtDeps, wtTargetById } = await import('../wt-route')
@@ -90,6 +91,7 @@ beforeEach(() => {
   allowPlain(ID)
   allowPlain(OTHER)
   stop.running = false
+  service.printers = []
   activationState.error = null
   activationState.switching = null
   store.default.state.config.apiUrl = open.apiUrl
@@ -136,13 +138,12 @@ describe('the search after a drop', () => {
     vi.stubGlobal('WebTransport', class {})
     vi.spyOn(realWtDeps, 'available').mockResolvedValue(true)
     const dial = vi.spyOn(realWtDeps, 'dial').mockRejectedValue(new Error('not there'))
-    discoveryState.cloud = [{ printerId: ID, name: 'Ferret', model: 'M1', linked: true, localAddrs: [IP], wt: { port: 4433, cert_hashes: ['aa'] } }]
+    service.printers = [{ printer_id: ID, name: 'Ferret', model: 'M1', linked: true, local_addrs: [IP], wt: { port: 4433, cert_hashes: [`${'A'.repeat(43)}=`] } }]
     network()
     await dropped()
     await vi.waitFor(() => expect(socket.connect).toHaveBeenCalled())
     expect(wtTargetById(ID)).not.toBeNull()
     expect(dial).not.toHaveBeenCalled()
-    discoveryState.cloud = []
   })
 
   it.each([
