@@ -27,7 +27,7 @@ afterEach(() => {
 })
 
 describe("the page's printer is not open yet", () => {
-  const acts = ['printer.gcode.script', 'printer.print.start', 'printer.print.resume', 'printer.print.pause', 'printer.print.cancel', 'printer.restart', 'printer.firmware_restart', 'server.job_queue.start', 'machine.reboot', 'machine.shutdown', 'machine.device_power.on', 'machine.device_power.off']
+  const acts = ['printer.gcode.script', 'printer.print.start', 'printer.print.resume', 'printer.print.pause', 'printer.print.cancel', 'printer.restart', 'printer.firmware_restart', 'server.job_queue.start', 'server.job_queue.post_job', 'machine.reboot', 'machine.shutdown', 'machine.device_power.on', 'machine.device_power.off']
 
   it.each(acts)('%s is not sent, and is once it is open', async method => {
     setPageWaitsSource(() => 'Oak')

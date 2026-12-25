@@ -55,6 +55,8 @@
 
 <script lang="ts">
 import { SocketActions } from '@/api/socketActions'
+import { addToSelectedQueue, queueOptions } from '@/services/print-start/queue-add'
+import { keepQueueFresh } from '@/services/job-queue/keep-fresh'
 import type { QueuedJob } from '@/store/jobQueue/types'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import JobQueueToolbar from './JobQueueToolbar.vue'
@@ -89,6 +91,15 @@ export default class JobQueue extends Vue {
 
   selected: QueuedJob[] = []
   overlay = false
+  stopRefresh: (() => void) | null = null
+
+  mounted () {
+    this.stopRefresh = keepQueueFresh(this.$store)
+  }
+
+  beforeDestroy () {
+    this.stopRefresh?.()
+  }
 
   @Prop({ type: Boolean })
   readonly dense?: boolean
@@ -177,7 +188,7 @@ export default class JobQueue extends Vue {
       .map(() => filenames)
       .flat()
 
-    SocketActions.serverJobQueuePostJob(multipliedFilenames)
+    addToSelectedQueue(multipliedFilenames, queueOptions(this))
   }
 
   handleDragOver (event: DragEvent) {
@@ -209,7 +220,7 @@ export default class JobQueue extends Vue {
       const filenames = files.items
         .map(file => `${filePath}${file}`)
 
-      SocketActions.serverJobQueuePostJob(filenames)
+      addToSelectedQueue(filenames, queueOptions(this))
     }
   }
 }

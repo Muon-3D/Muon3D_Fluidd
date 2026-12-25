@@ -130,6 +130,7 @@ import type { Verb } from '@/services/panel-embed/protocol'
 import { PanelBridge } from '@/services/panel-embed/bridge'
 import Vue from 'vue'
 import { httpClientActions } from '@/api/httpClientActions'
+import { mayAddToSelectedQueue, queueOptions } from '@/services/print-start/queue-add'
 import { guardedStart, PAUSED_MESSAGE, QUEUE_RUNNING_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
 import { cloudState } from '@/services/muon-cloud/state'
 import { loadPanelBundle, PANEL_URL, type PanelBundle } from '@/services/panel-embed/bundle'
@@ -429,6 +430,10 @@ export default class M1Screen extends Mixins(ControlMixin) {
           if (outcome.kind === 'held') { this.say(outcome.message); throw new Error(outcome.message) }
           result = await outcome.done
         } else {
+          // Adding can warm the bed: asked about, as from Control's own pages (KAN-13309).
+          if (method === 'server.job_queue.post_job' && !(await mayAddToSelectedQueue(queueOptions(this, () => !this.rpcRefusal(method, params))))) {
+            throw new Error('Nothing was added to the queue.')
+          }
           result = await send()
         }
         if (result === undefined) throw new Error(sentence || 'The printer refused that.')

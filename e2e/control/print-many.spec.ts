@@ -12,7 +12,7 @@
  * Playwright and recorded (filename, checksum, no print=true, start/queue).
  */
 import { createHash } from 'node:crypto'
-import type { FrameLocator, Page, Route } from '@playwright/test'
+import type { FrameLocator, Locator, Page, Route } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { MOCK_PORT } from '../ports'
@@ -78,6 +78,11 @@ interface RecordedPrinter {
   failUploadMessage: string;
   /** Optional promise gate that delays answering POST /server/files/upload until resolved. */
   holdUpload?: Promise<void>;
+}
+
+/** Ticks each picked printer's own plate. */
+async function tickPlates (dialog: Locator) {
+  for (const tick of await dialog.getByTestId('print-many-plates').locator('input').all()) await tick.check()
 }
 
 function parseMultipart (raw: Buffer | null): RecordedUpload {
@@ -419,9 +424,9 @@ test('b. pick two ready printers, tick plate clear, Print on 2 printers -> both 
   await boxwoodTile.getByTestId('tile-checkbox').click()
   await walnutTile.getByTestId('tile-checkbox').click()
   await expect(sendBtn).toHaveText('Print on 2 printers')
-  await expect(sendBtn).toBeDisabled()
+  await expect(sendBtn).toBeEnabled()
 
-  await dialog.getByTestId('print-many-plate').click()
+  await tickPlates(dialog)
   await expect(sendBtn).toBeEnabled()
 
   await testInfo.attach(`print-many-picked-${testInfo.project.name}`, {
@@ -483,11 +488,11 @@ test('c. Queue intent: printing printer becomes pickable, no plate tick asked, q
   const oakTile = dialog.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Oak' })
   await expect(oakTile.getByTestId('tile-disabled-reason')).toHaveText('Printing: choose Queue', { timeout: 15_000 })
   await expect(oakTile.getByTestId('tile-checkbox')).toHaveAttribute('aria-disabled', 'true')
-  await expect(dialog.getByTestId('print-many-plate')).toBeVisible()
+  await expect(dialog.getByTestId('print-many-plates')).toHaveCount(0)
 
   await dialog.getByTestId('intent-queue').click()
   await expect(dialog).toContainText('Queue on printers')
-  await expect(dialog.getByTestId('print-many-plate')).toHaveCount(0)
+  await expect(dialog.getByTestId('print-many-plates')).toHaveCount(0)
   await expect(oakTile.getByTestId('tile-checkbox')).not.toHaveAttribute('aria-disabled', 'true')
 
   await oakTile.getByTestId('tile-checkbox').click()
@@ -531,7 +536,7 @@ test('d. upload refusal (HTTP 507) shows Retry disabled while sending, enabled w
 
   await boxwoodTile.getByTestId('tile-checkbox').click()
   await walnutTile.getByTestId('tile-checkbox').click()
-  await dialog.getByTestId('print-many-plate').click()
+  await tickPlates(dialog)
   await dialog.getByTestId('print-many-send').click()
 
   const results = dialog.getByTestId('print-many-results')
@@ -554,6 +559,17 @@ test('d. upload refusal (HTTP 507) shows Retry disabled while sending, enabled w
   // Fix the route and click Retry on the failed row.
   walnut.failUploadStatus = null
   await walnutRow.getByTestId('result-retry').click()
+  // The tick of the first try does not count again (KAN-13309): asked afresh, over the send dialog, the stop in reach.
+  await expect(page.getByTestId('confirm-message')).toHaveText('Walnut starts printing. Is its plate clear?')
+  await expect(page.getByTestId('confirm-cancel')).toHaveText('Not now')
+  await expect.poll(() => stopOnTop(page)).toBe(true)
+  await page.getByTestId('confirm-cancel').click()
+  await expect(page.getByTestId('confirm')).toHaveCount(0)
+  expect(walnut.uploads).toHaveLength(1)
+  expect(walnut.starts).toEqual([])
+  await walnutRow.getByTestId('result-retry').click()
+  await expect(page.getByTestId('confirm-ok')).toHaveText('It\'s clear, print')
+  await page.getByTestId('confirm-ok').click()
   await expect(walnutRow.getByTestId('result-row-status')).toHaveText('Printing ✓', { timeout: 15_000 })
   expect(walnut.starts).toEqual(['benchy.gcode'])
 
@@ -796,7 +812,7 @@ test('KAN-13311: STOP is in reach over the send dialog, takes one press, and the
   await expect.poll(() => stopOnTop(page)).toBe(true)
   await tile('Boxwood').getByTestId('tile-checkbox').click()
   await tile('Walnut').getByTestId('tile-checkbox').click()
-  await dialog.getByTestId('print-many-plate').click()
+  await tickPlates(dialog)
   await dialog.getByTestId('print-many-send').click()
 
   const row = (name: string) => dialog.getByTestId('print-many-results').locator('[data-tid^="result-row-"]').filter({ hasText: name })

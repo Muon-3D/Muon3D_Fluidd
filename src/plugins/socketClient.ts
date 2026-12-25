@@ -27,8 +27,8 @@ import { noteSocketRequest } from '@/services/print-start/interrupt'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
 import { EventBus } from '@/eventBus'
 
-/** What starts, heats, moves or restarts a printer, or changes its print. The emergency stop is not among them. */
-const ACTS = /^(printer\.(gcode\.script|print\.(start|resume|pause|cancel)|restart|firmware_restart)|server\.job_queue\.start|machine\.(reboot|shutdown|device_power\.(on|off)))$/
+/** What starts, heats, moves or restarts a printer, or changes its print. The emergency stop is not among them. A queued job may warm the bed. */
+const ACTS = /^(printer\.(gcode\.script|print\.(start|resume|pause|cancel)|restart|firmware_restart)|server\.job_queue\.(start|post_job)|machine\.(reboot|shutdown|device_power\.(on|off)))$/
 
 /** The longest wait between two tries to reconnect. */
 const MAX_RECONNECT_DELAY_MS = 30_000
@@ -607,6 +607,7 @@ export class WebSocketClient {
       }
       if (options && options.dispatch) request.dispatch = options.dispatch
       if (options?.handMove) request.handMove = true
+      if (options?.quiet) request.quiet = true
       if (options?.onError) request.onError = options.onError
       if (options?.captureContext && this.store) {
         request.requestContext = {
@@ -672,6 +673,8 @@ export interface NotifyOptions {
   handMove?: boolean;
   /** An emergency stop: goes out whenever the connection itself is open, whatever Control thinks it is doing (KAN-12607). */
   urgent?: boolean;
+  /** A background read: an error answer is not told to the person. */
+  quiet?: boolean;
   /** Told the printer's error answer, before the request settles with `undefined`. */
   onError?: (error: { code?: number, message?: string }) => void;
 }
@@ -684,6 +687,7 @@ interface Request {
   params?: any;
   wait?: string;
   handMove?: boolean;
+  quiet?: boolean;
   resolve?: (result: unknown) => void;
   onError?: NotifyOptions['onError'];
   requestContext?: { apiUrl: string; connectionId: string | null, printerId: string | null, connectionAttempt: number };
