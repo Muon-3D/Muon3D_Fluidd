@@ -48,7 +48,7 @@ import { freshNearby, presenceClock } from '@/services/muon-cloud/local-presence
 import { activeSlug, cancelNearbyRetry, forgetPagePicks, forgetPageTarget, isActiveSlug, noteOpenStarted, openPrinterAt, pageOf, printerPath, slugForInstance } from '@/services/printer-pages'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { stopRunning } from '@/services/control/emergency-stop'
-import { STOP_STILL_SENT, stopsOver } from '@/services/control/after-stops'
+import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { scopedPath } from '@/router/printerPagePaths'
 import { bluetoothWhy as whyNoBluetooth, type BluetoothWhy } from '@/services/muon-ble/unavailable'
 import { isPrinter, lookNearby, nearbyState, permittedPrinterFor, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -275,6 +275,15 @@ async function afterStops (mine: number): Promise<void> {
   if (mine !== currentOpenGeneration()) throw new SwitchSuperseded()
   activationState.error = STOP_STILL_SENT
   throw new Error(STOP_STILL_SENT)
+}
+
+/**
+ * Lets go of a connection an open left behind, once no stop runs: never one that a newer open has taken since. Resolves
+ * false where nothing was let go of.
+ */
+function letGoAfterOpen (letGo: () => unknown): Promise<boolean> {
+  const at = currentOpenGeneration()
+  return letGoAfterStops(letGo, () => at === currentOpenGeneration())
 }
 
 /**
@@ -883,14 +892,18 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   cancelOpen (e: DirectoryEntry) {
     const id = idOf(e)
     cancelActivation()
-    if (id) {
-      stopUsingBluetoothFor(id)
-      releaseBluetoothLink(id).catch(() => {})
-    }
     ++runCounter
     noteOpenStarted()
     this.busyKey = null
     this.openingRoute = null
+    if (!id) return
+    const at = currentOpenGeneration()
+    letGoAfterOpen(() => {
+      stopUsingBluetoothFor(id)
+      releaseBluetoothLink(id).catch(() => {})
+    }).then(done => {
+      if (!done && at === currentOpenGeneration()) this.notice = STOP_STILL_SENT
+    }).catch(() => {})
   }
 
   /** Opens any printer the way its group does: the account's, a saved one, or one found here. */
@@ -984,7 +997,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       const line = activationState.error ?? BLUETOOTH_FAILED
       // It never opened, so nothing "dropped" and nothing tries it again behind the person's back: a try of its own that
       // came through left them at the list, connected, while their own press was still under way.
-      stopUsingBluetoothFor(id)
+      letGoAfterOpen(() => stopUsingBluetoothFor(id)).catch(() => {})
       this.routeProblemEntry = null
       this.routeProblem = { line, choices: [{ id: 'bluetooth-list', label: 'Try again' }] }
     }
@@ -1236,7 +1249,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (direct.ok && id) {
         rememberAddresses(id, [direct.host])
         clearRelayChoice(id)
-        leaveBluetoothRoute(id)
+        await letGoAfterOpen(() => leaveBluetoothRoute(id))
       }
       return direct.ok
     }, false, 'lan', id)
@@ -1305,7 +1318,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           if (!result.ok && result.why === 'stale') wentStale = true
           if (result.ok && id) {
             clearRelayChoice(id)
-            leaveBluetoothRoute(id)
+            await letGoAfterOpen(() => leaveBluetoothRoute(id))
           }
           return result.ok
         }, false, 'lan', id)
@@ -1417,7 +1430,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         .catch((error: unknown): InPlaceResult => refusedHere(e, error))
       if (result.ok && id) {
         clearRelayChoice(id)
-        leaveBluetoothRoute(id)
+        await letGoAfterOpen(() => leaveBluetoothRoute(id))
       }
       return result.ok
     }, false, 'lan', id)
@@ -1448,7 +1461,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })
       if (result.ok && id) {
         clearRelayChoice(id)
-        if (routeMode(id) === 'auto') leaveBluetoothRoute(id)
+        if (routeMode(id) === 'auto') await letGoAfterOpen(() => leaveBluetoothRoute(id))
       }
       return result.ok
     }, false, 'lan', id)
@@ -1509,8 +1522,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       }
       if (opened) {
         if (e.endpointId && (!auto || routeMode(id) === 'auto')) {
-          leaveBluetoothRoute(e.endpointId)
-          dropCloudConnection(e.endpointId)
+          const printer = e.endpointId
+          await letGoAfterOpen(() => {
+            leaveBluetoothRoute(printer)
+            dropCloudConnection(printer)
+          })
         }
         return true
       }
@@ -1627,6 +1643,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    * connects, so asking for another connection first left it for good. The session it holds is dropped, then it goes.
    */
   async remove (e: DirectoryEntry) {
+    // Removing closes its connection, and a stop may be going out over it.
+    if (stopRunning() && !await stopsOver()) {
+      this.notice = STOP_STILL_SENT
+      return
+    }
     noteOpenStarted()
     const live = e.saved.some(s => s.active || s.apiUrl === this.$store.state.config.apiUrl) || (e.active === 'local')
     if (live) {

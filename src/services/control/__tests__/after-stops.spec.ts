@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const stop = vi.hoisted(() => ({ stopRunning: vi.fn(() => false) }))
 vi.mock('../emergency-stop', () => stop)
 
-const { stopsOver } = await import('../after-stops')
+const { letGoAfterStops, stopsOver } = await import('../after-stops')
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -40,5 +40,35 @@ describe('a connection is made afresh only once no stop runs (KAN-13413)', () =>
     const seen = watch(stopsOver())
     await vi.advanceTimersByTimeAsync(61_000)
     expect(seen.said).toBe(false)
+  })
+})
+
+describe('a connection is let go of only once no stop runs (KAN-13825)', () => {
+  it('at once, in the same call, with no stop running', () => {
+    stop.stopRunning.mockReturnValue(false)
+    const letGo = vi.fn()
+    letGoAfterStops(letGo).catch(() => {})
+    expect(letGo).toHaveBeenCalledOnce()
+  })
+
+  it('once the stop is over', async () => {
+    const letGo = vi.fn()
+    const done = letGoAfterStops(letGo)
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(letGo).not.toHaveBeenCalled()
+    stop.stopRunning.mockReturnValue(false)
+    await vi.advanceTimersByTimeAsync(250)
+    await expect(done).resolves.toBe(true)
+    expect(letGo).toHaveBeenCalledOnce()
+  })
+
+  it('never once it is not wanted any more', async () => {
+    const letGo = vi.fn()
+    let wanted = true
+    const done = letGoAfterStops(letGo, () => wanted)
+    wanted = false
+    await vi.advanceTimersByTimeAsync(250)
+    await expect(done).resolves.toBe(false)
+    expect(letGo).not.toHaveBeenCalled()
   })
 })

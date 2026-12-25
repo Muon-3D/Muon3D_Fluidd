@@ -7,6 +7,7 @@ import { httpClientActions } from '@/api/httpClientActions'
 import router from '@/router'
 import { consola } from 'consola'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { letGoAfterStops } from '@/services/control/after-stops'
 
 export const actions: ActionTree<AuthState, RootState> = {
   /**
@@ -226,7 +227,9 @@ export const actions: ActionTree<AuthState, RootState> = {
     // Partial logouts are used for trusted clients, in that they remain
     // authenticated (and socket remains open) when logging out.
     if (!opts.partial) {
-      if (Vue.$socket) Vue.$socket.close()
+      // The open connection may be what a stop is going out over: it is closed once that is done.
+      const connection = Vue.$socket?.connection
+      letGoAfterStops(() => Vue.$socket?.close(), () => Vue.$socket?.connection === connection).catch(() => {})
       commit('setAuthenticated', false)
       if (router.currentRoute.path !== '/login') router.push('/login')
     }

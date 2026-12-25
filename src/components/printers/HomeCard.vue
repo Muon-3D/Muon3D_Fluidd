@@ -196,6 +196,8 @@ import { accountApi } from '@/services/account/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
 import { rememberedName } from '@/services/muon-ble/nearby'
 import { releaseBluetoothLink } from '@/services/muon-ble/link'
+import { stopRunning } from '@/services/control/emergency-stop'
+import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { liveRouteOf, localRouteOf, printerLinkState } from '@/mixins/printer-entries'
 import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
 import { chooseRelay } from '@/services/secure-origin/hosted'
@@ -337,6 +339,8 @@ async function leaveHomePrinter (tile: PrinterTile, confirm: Vue['$confirm']) {
     title: `Leave ${tile.name}?`, buttonTrueText: 'Leave', danger: true
   })
   if (!confirmed) return null
+  // Leaving ends this account's way to the printer: not while a stop may be using it.
+  if (stopRunning() && !await stopsOver()) return STOP_STILL_SENT
   try {
     await accountApi.removeShare(printer.id, shareId)
     await refreshPrinters()
@@ -376,6 +380,7 @@ async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntr
     switch (result) {
       case 'unlinked': view.notice = `${name} was unlinked from your account. You can link it again.`; break
       case 'storage': view.notice = `${name} was unlinked, but Control couldn't clear this browser's saved entry.`; break
+      case 'stopping': view.notice = STOP_STILL_SENT; break
       case 'refused': view.notice = `Could not unlink ${name}. Check that you still own it and try again.`; break
       case 'changed': view.notice = `The link for ${name} changed. Check your printer list.`
     }
@@ -452,8 +457,10 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
       view.notice = await leaveHomePrinter(tile, view.$confirm.bind(view))
       return
     case 'save': return view.onFoundAction(entry, 'save')
-    case 'ble-disconnect':
-      if (entry.endpointId) return releaseBluetoothLink(entry.endpointId)
+    case 'ble-disconnect': {
+      const id = entry.endpointId
+      if (id && !await letGoAfterStops(() => releaseBluetoothLink(id))) view.notice = STOP_STILL_SENT
+    }
   }
 }
 

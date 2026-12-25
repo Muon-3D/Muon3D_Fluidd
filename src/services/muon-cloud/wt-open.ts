@@ -2,6 +2,8 @@
 import { WT_REFRESH_BUDGET_MS, withinMs, type WebTransportPrinterTransport } from '@/services/managed-transport/webTransport'
 import { clearRelayChoice } from '@/services/secure-origin/hosted'
 import { leaveBluetoothRoute } from '@/services/muon-ble/link'
+import { letGoAfterStops } from '@/services/control/after-stops'
+import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { activateWebTransportPrinter } from './activate'
 import { discoveryState, localNetworkPermission } from './discovery'
 import { directAddressState, rememberByAddress } from './direct-address-state'
@@ -89,7 +91,8 @@ export async function openOverWebTransport (
   const ok = await activateWebTransportPrinter({ ...o, temporary, ...(mayTakeOver ? { mayTakeOver } : {}) }, connect)
   if (ok) {
     clearRelayChoice(o.printerId)
-    leaveBluetoothRoute(o.printerId)
+    const at = currentOpenGeneration()
+    await letGoAfterStops(() => leaveBluetoothRoute(o.printerId), () => at === currentOpenGeneration())
     // Encrypted: the by-address notice and its memory do not apply.
     directAddressState.host = null
     rememberByAddress(o.printerId, null)

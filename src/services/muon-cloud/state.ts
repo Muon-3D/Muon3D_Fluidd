@@ -44,6 +44,8 @@ import { deletionState } from './deletion'
 import { forgetSharedWith } from '@/services/sharing/shared-with-cache'
 import { forgetOwnAvatar } from '@/services/account/avatar'
 import { bluetoothCarrying, closeBackgroundBluetooth, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { stopRunning } from '@/services/control/emergency-stop'
+import { stopsOver } from '@/services/control/after-stops'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { forgetSecureReach } from '@/services/secure-origin/hosted'
 import { stopAsking } from './secure-head-start'
@@ -514,6 +516,8 @@ export async function borrowCloudPrinter (printerId: string): Promise<PrinterTra
 
 async function pollAll () {
   if (deletionState.deleteAfter !== null) {
+    // Not under a stop: the next round does it.
+    if (stopRunning()) return
     closeBackgroundBluetooth()
     for (const connection of statusConnections.values()) connection.then(c => c.close()).catch(() => {})
     statusConnections.clear()
@@ -571,8 +575,13 @@ export async function unlinkOwnedPrinter (account: CloudAccount, printer: CloudP
   const unchanged = () => cloudState.account === account && cloudState.printers.some(p =>
     p.id === printer.id && p.shared === false && p.linked_at === printer.linked_at)
   if (printer.shared !== false || !unchanged()) return 'refused'
+  // Unlinking ends this account's way to the printer: not while a stop may be using it.
+  if (stopRunning() && !await stopsOver()) return 'stopping'
+  if (!unchanged()) return 'changed'
   const { ok } = await cloudApi.unlinkPrinter(printer.id, unchanged)
   if (!ok) return 'refused'
+  // Pressed while the console was asked: the saved entry and the connection stay until it is done.
+  if (stopRunning()) await stopsOver()
   if (!unchanged()) return 'changed'
   appliedRequest = ++listRequest
   const remaining = cloudState.printers.filter(p => p.id !== printer.id)
@@ -757,6 +766,8 @@ function showSignedOut (reason: string, email: string | undefined) {
 
 /** True when the session was dropped, false when a hold deferred it (`force` drops through a hold). */
 async function dropSession (force = false, reason?: string): Promise<boolean> {
+  // The connections closed here may be what a stop is going out over. A session that has ended is dropped all the same.
+  if (stopRunning()) await stopsOver()
   if (signOutHolds > 0 && !force) {
     dropDeferred = true
     if (reason) deferredReason = reason
