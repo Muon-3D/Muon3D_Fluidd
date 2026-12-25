@@ -316,6 +316,7 @@ app:
         current screw; otherwise, click <b>Accept</b> to continue.
       offline_ready: This page is now saved on this device, so it opens even offline.
       needs_refresh: A new version of this page is ready. Reload to use it.
+      reload_waits: This page has to load again. It waits because of the stop. Reload once the printer is safe.
       pending_configuration_sections_deleted: The following sections are marked for deletion
       rolledover_logs: 'The following application logs have been rolled over: %{applications}'
       not_valid_fluidd_backup_file: That isn't a Control backup file.
