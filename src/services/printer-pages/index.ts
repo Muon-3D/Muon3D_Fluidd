@@ -671,7 +671,7 @@ export const NEARBY_WAIT_PLAIN_MS = 1500
 
 /** The page's line for a printer held on "Connect locally" that this network's printer would not open for (no session was carried). */
 function stayedLocal (label: string, slug: string): false {
-  printerPagesState.reason = `${label} did not accept this browser on your own network. It stays on this network, as you chose; choose Auto or Muon3D to reach it through your account.`
+  printerPagesState.reason = `${label} did not accept this browser on your own network. It stays on this network, as you chose; choose Auto or Cloud to reach it through your account.`
   printerPagesState.notOpened = { slug, line: printerPagesState.reason, page: null, ask: false }
   return false
 }

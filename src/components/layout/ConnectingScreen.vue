@@ -25,6 +25,7 @@
     >
       <printer-still
         size="cut"
+        clear
         :offline="state === 'unreachable'"
         eager
       />

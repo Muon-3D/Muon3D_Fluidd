@@ -123,7 +123,7 @@ describe('KAN-12442 no-access screen with the nearby stop', () => {
 })
 
 describe('the picture while it reconnects (KAN-12889)', () => {
-  it('is today\'s still of the printer, not the old photo', () => {
+  it('is today\'s printer with no background of its own, not the old photo', () => {
     const w = mount(ConnectingScreen, {
       propsData: { state: 'connecting' },
       mocks: {
@@ -135,6 +135,6 @@ describe('the picture while it reconnects (KAN-12889)', () => {
       },
       stubs: { PrinterAccessRequest: true, RouterLink: true }
     })
-    expect(w.find('img').attributes('src')).toContain('m1-card-empty-dark')
+    expect(w.find('img').attributes('src')).toContain('m1-cutout')
   })
 })
