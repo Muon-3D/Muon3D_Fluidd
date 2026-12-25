@@ -214,7 +214,7 @@ test('2.1 the ⋯ button always shows, and opens the menu', async ({ page }) => 
   await page.getByTestId('card-menu-connection').click()
   const connection = page.getByTestId('card-connection-menu')
   await expect(connection.locator('.connection-row__name')).toHaveText([
-    'Auto (recommended)', 'Local network', 'Muon3D Cloud', 'Bluetooth'
+    'Auto (recommended)', 'Local network', 'Cloud', 'Bluetooth'
   ])
   await expect(connection.getByTestId('connection-submenu')).toBeVisible()
   await expect(connection).toContainText('System › Bluetooth on the printer')

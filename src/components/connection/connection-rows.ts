@@ -17,7 +17,7 @@ export const ORDER: readonly ConnRoute[] = ['lan', 'cloud', 'ble']
 
 export const ROUTE_LABEL: Record<ConnRoute, string> = {
   lan: 'Local network',
-  cloud: 'Muon3D Cloud',
+  cloud: 'Cloud',
   ble: 'Bluetooth'
 }
 
@@ -230,7 +230,7 @@ export function connectionModel (f: ConnectionRowsInput, options: ConnectionRows
     label: page ? 'Automatic' : 'Auto (recommended)',
     badge: page ? 'Recommended' : null,
     line: pick === 'auto'
-      ? 'Uses your network first, then Muon3D Cloud, then Bluetooth.'
+      ? 'Uses your network first, then the cloud, then Bluetooth.'
       : `Off. You chose ${ROUTE_LABEL[pick]}. Fill this circle to go back to Auto.`,
     selected: pick === 'auto',
     ...(f.canPrefer === false ? { canPrefer: false } : {})

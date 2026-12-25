@@ -13,6 +13,7 @@
         :style="sectionStyles[block.id]"
         :count="groupTiles[block.group.id].length"
         :note="groupNote(block.group)"
+        class="printers__group"
         :class="{ 'printers__section--drop': !isPick && dropTarget === block.group.id }"
         :data-tid="`group-${block.group.id}`"
         @dragover.native="onGroupDragOver(block.group, $event)"
@@ -34,6 +35,7 @@
           <h2
             v-else
             class="printers__group-name"
+            :title="block.group.name"
           >
             {{ block.group.name }}
           </h2>
@@ -243,7 +245,7 @@
       >
         <template #actions>
           <span
-            v-if="searching"
+            v-if="searching && (mobile || variant !== 'card' || foundShown.length > 1)"
             class="printers__looking"
             role="status"
             :title="scanNetwork ? `Looking on ${scanNetwork}` : undefined"
@@ -379,6 +381,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import type { AsyncComponent } from 'vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrintersPage, PrinterTile, TileGroup } from '@/services/printers-page/model'
 import { layoutGroups } from '@/services/printers-page/group-layout'
@@ -395,6 +398,19 @@ interface FoundParts { cards: PrinterTile[], locked: PrinterTile[], rows: Printe
 interface Section { id: string, count: number, group?: TileGroup, last?: boolean, found?: FoundParts }
 
 /**
+ * The card's code, loaded apart. Once it has arrived the card is drawn in the same pass: Vue draws nothing for a
+ * frame where a component still has to be resolved, which left a found printer's place empty and moved what follows.
+ */
+let homeCard: typeof import('./HomeCard.vue') | null = null
+/** Said to every grid, whoever's load brought the code: a load that failed once can succeed later. */
+const homeCardCode = Vue.observable({ here: false })
+const loadHomeCard = () => import('./HomeCard.vue').then(loaded => {
+  homeCard = loaded
+  homeCardCode.here = true
+  return loaded
+})
+
+/**
  * The printer tiles area shared by Control's All printers page (`mode="open"`)
  * and the slicer's multi-printer picker (`mode="pick"`): groups, found nearby,
  * other brands and offline. Presentational — connection, access and layout logic
@@ -409,7 +425,10 @@ interface Section { id: string, count: number, group?: TileGroup, last?: boolean
     OfflineList,
     LockedPrinterCard: () => import('@/components/share/LockedPrinterCard.vue'),
     HomeList: () => import('./HomeList.vue'),
-    HomeCard: () => import('./HomeCard.vue')
+    HomeCard: ((resolve, reject) => {
+      if (homeCard) resolve(homeCard.default)
+      else loadHomeCard().then(loaded => resolve(loaded.default), reject)
+    }) as AsyncComponent
   }
 })
 export default class PrinterTileGrid extends Vue {
@@ -573,6 +592,20 @@ export default class PrinterTileGrid extends Vue {
   private observer: ResizeObserver | null = null
   private observedGrid: HTMLElement | null = null
 
+  /** Until the card's code is here a found printer stays a row. */
+  get homeCardReady (): boolean {
+    return homeCardCode.here
+  }
+
+  /**
+   * Fetched as soon as there is a grid that may draw these cards, so it is here when the home cards are switched on.
+   * The slicer's picker never draws them.
+   */
+  @Watch('isPick', { immediate: true })
+  onPickMode (pick: boolean) {
+    if (!pick && !homeCard) loadHomeCard().catch(() => {})
+  }
+
   mounted () {
     this.observeGrid()
   }
@@ -677,7 +710,8 @@ export default class PrinterTileGrid extends Vue {
   }
 
   /** Found printers by how each is drawn. */
-  foundParts (tiles: PrinterTile[], cards: PrinterTile[]): FoundParts {
+  foundParts (tiles: PrinterTile[], wanted: PrinterTile[]): FoundParts {
+    const cards = this.homeCardReady ? wanted : []
     const locked = this.isPick ? [] : tiles.filter(tile => placed(tile).entry.beside?.access === 'locked')
     // Bluetooth setup and pairing still use the found list's actions and progress.
     const drawn = new Set([...locked, ...(this.homeCardsOn && this.variant === 'card' ? cards : [])].map(tile => tile.key))
@@ -700,9 +734,12 @@ export default class PrinterTileGrid extends Vue {
 
   /** "1 printing · 2 ready", and for your own groups how to rearrange them. */
   groupNote (g: TileGroup): string {
+    // One card says its own state, and a note would wrap under the name: the card would sit lower than the ones
+    // beside it.
+    if (this.variant === 'card' && !this.mobile && this.groupTiles[g.id]?.length === 1) return ''
     let note = g.tiles.length ? g.summary : ''
     // One card is too narrow for the hint: it wrapped, and the card sat lower than its neighbours.
-    if (!this.isPick && g.editable && !this.mobile && this.groupTiles[g.id].length !== 1) note = [note, 'drag printers in or out'].filter(Boolean).join(' · ')
+    if (!this.isPick && g.editable && !this.mobile) note = [note, 'drag printers in or out'].filter(Boolean).join(' · ')
     return note
   }
 
@@ -873,6 +910,27 @@ export default class PrinterTileGrid extends Vue {
 
   .printers__section--drop {
     box-shadow: 0 0 0 2px var(--m3d-accent), 0 0 0 10px var(--m3d-accent-soft);
+  }
+
+  // A heading is one line above cards, so the cards of one row start level: the note is cut short first, then a long name.
+  .printer-tile-grid:not(.printer-tile-grid--phone) .printers__group ::v-deep > .psec__head {
+    flex-wrap: nowrap;
+
+    > .psec__note {
+      flex: 0 1000 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .printer-tile-grid:not(.printer-tile-grid--phone) .printers__group-name {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .printers__group-name {

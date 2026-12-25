@@ -23,9 +23,11 @@
       v-else
       class="conn-screen__card"
     >
-      <printer-thumb
-        :size="72"
-        :state="state === 'unreachable' ? 'offline' : 'idle'"
+      <printer-still
+        size="cut"
+        clear
+        :offline="state === 'unreachable'"
+        eager
       />
       <h1 class="conn-screen__title">
         {{ offline ? offlineText : state === 'unreachable' ? `Can't reach ${printerName}` : `Connecting to ${printerName}` }}
@@ -117,6 +119,7 @@
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import NearbyStop from '@/components/share/NearbyStop.vue'
+import PrinterStill from '@/components/printers/PrinterStill.vue'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { connectedEndpointId } from '@/services/people-access/identity'
 import { noteSeen } from '@/services/control/connection-proof'
@@ -139,7 +142,7 @@ const HELP_AFTER_MS = 8000
  * After the first connection a drop keeps the page instead
  * (ConnectionBanner).
  */
-@Component({ components: { BluetoothWay, PrinterAccessRequest, NearbyStop } })
+@Component({ components: { BluetoothWay, PrinterAccessRequest, NearbyStop, PrinterStill } })
 export default class ConnectingScreen extends Mixins(ReconnectMixin) {
   @Prop({ type: String, required: true })
   readonly state!: 'connecting' | 'unreachable'

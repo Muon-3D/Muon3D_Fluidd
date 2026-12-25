@@ -34,6 +34,7 @@
         <printer-still
           class="sacct__still"
           size="cut"
+          clear
           data-tid="account-needed-still"
         />
         <div>

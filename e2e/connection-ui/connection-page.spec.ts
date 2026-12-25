@@ -11,7 +11,7 @@ import { join } from 'node:path'
 const OUT = join(process.cwd(), 'test-results', 'connection-ui')
 
 const SHOTS: Array<{ frame: string, state: string, text: string[] }> = [
-  { frame: '2.16j', state: '2.16a', text: ['Settings', 'Workshop M1', 'Connection', 'How Control reaches Workshop M1', 'Pick how Control connects.', 'Automatic', 'Recommended', 'Local network', 'Active', 'Muon3D Cloud', 'Standby', 'Bluetooth', 'Available'] },
+  { frame: '2.16j', state: '2.16a', text: ['Settings', 'Workshop M1', 'Connection', 'How Control reaches Workshop M1', 'Pick how Control connects.', 'Automatic', 'Recommended', 'Local network', 'Active', 'Cloud', 'Standby', 'Bluetooth', 'Available'] },
   { frame: '2.16k', state: '2.16k', text: ['Pairing', "Choose the printer in Chrome's window."] },
   { frame: '2.16l', state: '2.16l', text: ['Connected', 'Paired, straight from this device.'] }
 ]

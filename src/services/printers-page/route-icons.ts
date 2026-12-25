@@ -32,7 +32,7 @@ export const CONNECTION_COPY = {
   }
 } as const
 
-export const ROUTE_NAMES = { lan: 'Local network', cloud: 'Muon3D cloud', ble: 'Bluetooth' } as const
+export const ROUTE_NAMES = { lan: 'Local network', cloud: 'Cloud', ble: 'Bluetooth' } as const
 
 export function connectionKind (route: Route, shared: boolean): ConnectionKind {
   if (route === 'lan') return 'wifi'
