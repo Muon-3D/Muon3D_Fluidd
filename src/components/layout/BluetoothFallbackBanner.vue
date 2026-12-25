@@ -93,6 +93,7 @@ import { webBluetooth } from '@/services/muon-ble/webBluetooth'
 import {
   AUTO_ORDER,
   autoMove,
+  autoAwaiting,
   autoRetry,
   autoRetryDelay,
   beginOpen,
@@ -119,6 +120,11 @@ export const AUTO_LOOK_MS = 1_000
 export const AUTO_DROP_GRACE_MS = 15_000
 /** A failed or ineffective automatic move after a real drop waits at most this long (the next may be sooner). */
 export const AUTO_DROP_RETRY_MAX_MS = 30_000
+/**
+ * How long a moved-to session must live before the move counts as worked. A way that opens and drops at once would
+ * otherwise start the backoff afresh each time and be redialled for ever.
+ */
+export const AUTO_MOVE_PROVEN_MS = 10_000
 /** The waits before each try to make a lost Bluetooth link again. */
 export const REMAKE_AFTER_MS = [0, 2_000, 5_000]
 /** How often auto mode asks whether the printer answers on this network, when it is not on it. */
@@ -552,6 +558,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.moveNotBefore = {}
     this.lastMoveTo = {}
     this.awaitingLive = {}
+    this.trial = null
     this.retryFailures = {}
     this.retryNotBefore = {}
     this.pendingMove = null
@@ -575,8 +582,35 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
    */
   awaitingLive: Record<string, { to: Route, at: number }> = {}
 
-  /** The move being opened now, and whether its new way has been live: it may open and close again before the open returns. */
-  moving: { key: string, to: Route, live: boolean } | null = null
+  /** The move being opened now, and when its new way was first live: it may open and close again before the open returns. */
+  moving: { key: string, to: Route, liveAt: number } | null = null
+
+  /** A move whose session has been live, until it has lived long enough to count as worked. */
+  trial: { key: string, to: Route, since: number } | null = null
+
+  /**
+   * One verdict per move: worked once its session has lived AUTO_MOVE_PROVEN_MS, failed when it is gone before. The
+   * first failure adds no wait of its own, so a single drop is retried after the usual grace; the next ones wait.
+   */
+  judgeTrial (id: string, now: number) {
+    const key = id.toLowerCase()
+    const trial = this.trial
+    if (!trial || trial.key !== key) return
+    const proven = now - trial.since >= AUTO_MOVE_PROVEN_MS
+    if (!proven && this.currentRoute(id) === trial.to) return
+    this.trial = null
+    this.noteMoveResult(id, proven)
+    if (!proven && this.moveFailures[key] === 1) Vue.delete(this.moveNotBefore, key)
+  }
+
+  get awaitingMove (): boolean {
+    return Object.keys(this.awaitingLive).length > 0
+  }
+
+  @Watch('awaitingMove')
+  onAwaitingMove (on: boolean) {
+    autoAwaiting.on = on
+  }
 
   get sessionOpen (): boolean {
     return !!this.$store.state.socket?.open
@@ -590,9 +624,17 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   @Watch('sessionOpen')
   onSessionOpen (open: boolean) {
     const id = this.autoId
-    if (!open || !id) return
+    if (!id) return
     const key = id.toLowerCase()
-    if (this.moving?.key === key && this.currentRoute(id) === this.moving.to) this.moving.live = true
+    if (!open) {
+      if (this.trial?.key !== key) return
+      if (!this.busyKey && !activationState.switching && !this.retrying && !openInFlight()) return this.judgeTrial(id, Date.now())
+      // Another open took the session: that says nothing about the way.
+      this.trial = null
+      Vue.delete(this.moveNotBefore, key)
+      return
+    }
+    if (this.moving?.key === key && this.currentRoute(id) === this.moving.to) this.moving.liveAt = Date.now()
     if (this.awaitingLive[key]) this.routeForAuto(id, Date.now())
   }
 
@@ -602,7 +644,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const waiting = this.awaitingLive[key]
     if (!waiting) return
     Vue.delete(this.awaitingLive, key)
-    this.noteMoveResult(id, route === waiting.to)
+    if (route !== waiting.to) return this.noteMoveResult(id, false)
+    this.trial = { key, to: route, since: Date.now() }
   }
 
   /** A reported success never seen live within the hold counts as a failure and waits like one. */
@@ -659,6 +702,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const now = Date.now()
     const current = this.routeForAuto(id, now)
     this.expireMoves(now)
+    this.judgeTrial(id, now)
     if (current !== 'lan' && now - this.lastDiscover > AUTO_DISCOVER_MS) {
       this.lastDiscover = now
       discoverPrinters(false, { nearby: false }).catch(() => {})
@@ -703,8 +747,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       else Vue.delete(this.moveNotBefore, key)
     }
     if (attempt === undefined) return
-    const move = { key, to, live: false }
+    const move = { key, to, liveAt: 0 }
     this.moving = move
+    this.trial = null
     beginOpen()
     // A move that ends live on another route than the one asked for did not move: it waits like a failure.
     Promise.resolve(attempt).then(ok => {
@@ -714,11 +759,18 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       const done = Date.now()
       this.lastLive = { id, route: to, at: done }
       // Already live there while the open ran: nothing is left to wait for.
-      if (move.live) return this.noteMoveResult(id, true)
-      this.awaitingLive[key] = { to, at: done }
+      if (move.liveAt) {
+        this.trial = { key, to, since: move.liveAt }
+        return this.judgeTrial(id, done)
+      }
+      Vue.set(this.awaitingLive, key, { to, at: done })
       const live = this.currentRoute(id)
       if (live) this.settleMove(id, live)
-    }, () => this.noteMoveResult(id, false)).finally(endOpen)
+    }, () => this.noteMoveResult(id, false)).finally(() => {
+      // Its own move is over: a socket that opens from now on is not this one's to mark.
+      if (this.moving === move) this.moving = null
+      endOpen()
+    })
   }
 
   /** An auto-mode move: the same open as a chosen route, but the choice stays auto. */
@@ -742,6 +794,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   beforeDestroy () {
     autoRetry.current = null
+    autoAwaiting.on = false
     if (this.autoTimer) clearInterval(this.autoTimer)
     this.stopNetworkWatch?.()
     webBluetooth()?.removeEventListener('availabilitychanged', this.onAvailability)

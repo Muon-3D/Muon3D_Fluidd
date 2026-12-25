@@ -65,6 +65,8 @@ export interface ConnectionRowsInput {
   active: 'cloud' | 'local' | null;
   /** The open printer's session is not there now (`sessionGone`): `active` still names the way it is opened by. */
   sessionDown?: boolean;
+  /** An open or a move is on its way: a session that is down offers nothing to press meanwhile. */
+  underWay?: boolean;
   signedIn: boolean;
   linkedMine: boolean;
   shared: boolean;
@@ -124,7 +126,7 @@ function baseRow (route: ConnRoute, f: ConnectionRowsInput, options: ConnectionR
   const none: Base = { badge: { text: 'Available', tone: 'available' }, line: '', action: connect, unavailable: false, focused: false }
   // Active is said only of a session that is there. Without one, and until a drop or an attempt says more, the way
   // the printer is opened by is connecting: a move between ways has such a gap, and it is no loss.
-  const opening: Base = { ...none, badge: { text: 'Connecting', tone: 'connecting', spinner: true }, line: `Trying ${ROUTE_LABEL[route]}…`, action: null }
+  const opening: Base = { ...none, badge: { text: 'Connecting', tone: 'connecting', spinner: true }, line: `Trying ${ROUTE_LABEL[route]}…`, action: f.underWay ? null : connect }
   if (route === 'lan') {
     if (f.active === 'local' || inUse === 'lan') {
       if (f.sessionDown) return opening
@@ -214,7 +216,7 @@ export function connectionModel (f: ConnectionRowsInput, options: ConnectionRows
           line = first ? `Next, if ${failing} is down.` : 'Last, if it is detected.'
         }
         action = connectOnce
-      } else if (pick === route && (inUse === route || (f.bluetoothLinkUp && route === 'ble'))) {
+      } else if (pick === route && ((inUse === route && !(f.sessionDown && route !== 'ble')) || (f.bluetoothLinkUp && route === 'ble'))) {
         badge = { text: 'Held', tone: 'held', pin: true }
         action = null
       } else if (pick !== 'auto' && pick !== route && action?.kind === 'connect') {

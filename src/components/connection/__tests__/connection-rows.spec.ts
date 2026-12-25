@@ -95,11 +95,21 @@ describe('connection rows by storyboard frame', () => {
 
 describe('Active is said only of a session that is there (KAN-13917)', () => {
   it('reads Connecting, with no loss, while the way opened by has no session', () => {
-    const m = connectionModel(facts({ sessionDown: true }))
+    const m = connectionModel(facts({ sessionDown: true, underWay: true }))
     expect(m.routes[0]).toMatchObject({ badge: { text: 'Connecting' }, action: null })
     expect(m.lost).toBeNull()
-    const cloud = connectionModel(facts({ active: 'cloud', relaySessionUp: true, sessionDown: true }))
+    const cloud = connectionModel(facts({ active: 'cloud', relaySessionUp: true, sessionDown: true, underWay: true }))
     expect(cloud.routes[1]).toMatchObject({ badge: { text: 'Connecting' }, action: null })
+  })
+
+  it('offers Connect once nothing is on its way', () => {
+    expect(connectionModel(facts({ sessionDown: true })).routes[0]).toMatchObject({ badge: { text: 'Connecting' }, action: { kind: 'connect' } })
+  })
+
+  it('says it of a way chosen by hand too, which stays the one chosen', () => {
+    const lan = connectionModel(facts({ sessionMode: 'lan', sessionDown: true })).routes[0]
+    expect(lan).toMatchObject({ badge: { text: 'Connecting' }, preferred: true, action: { kind: 'connect' } })
+    expect(connectionModel(facts({ sessionMode: 'lan' })).routes[0].badge.text).toBe('Held')
   })
 
   it('gives way to the loss, with Next and Then, once there is one', () => {

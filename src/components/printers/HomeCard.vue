@@ -199,7 +199,8 @@ import { releaseBluetoothLink } from '@/services/muon-ble/link'
 import { stopRunning } from '@/services/control/stop-running'
 import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { liveRouteOf, localRouteOf, printerLinkState } from '@/mixins/printer-entries'
-import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
+import { activationState } from '@/services/muon-cloud/activate'
+import { chooseRouteMode, openUnderWay } from '@/services/muon-cloud/route-choice'
 import { chooseRelay } from '@/services/secure-origin/hosted'
 import { connectionModel, routeInUse, type ConnMode, type ConnRoute, type RowActionKind } from '@/components/connection/connection-rows'
 import type Printers from '@/views/Printers.vue'
@@ -536,10 +537,10 @@ export default class HomeCard extends Vue {
   }
 
   /** The menu's facts, with whether the open printer's session is there now. */
-  get menuFacts (): ConnectionFacts & { sessionDown?: boolean } {
+  get menuFacts (): ConnectionFacts & { sessionDown?: boolean, underWay?: boolean } {
     const facts = this.connectionFacts ?? this.facts
     const down = !!facts.active && sessionGone(this.$store?.state?.socket, !!this.$store?.getters?.['auth/getAuthenticated'])
-    return down ? { ...facts, sessionDown: true } : facts
+    return down ? { ...facts, sessionDown: true, underWay: this.busy || openUnderWay() || !!activationState.switching } : facts
   }
 
   get menuListeners () {
