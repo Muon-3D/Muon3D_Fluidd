@@ -380,6 +380,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import type { AsyncComponent } from 'vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrintersPage, PrinterTile, TileGroup } from '@/services/printers-page/model'
 import { layoutGroups } from '@/services/printers-page/group-layout'
@@ -396,6 +397,13 @@ interface FoundParts { cards: PrinterTile[], locked: PrinterTile[], rows: Printe
 interface Section { id: string, count: number, group?: TileGroup, last?: boolean, found?: FoundParts }
 
 /**
+ * The card's code, loaded apart. Once it has arrived the card is drawn in the same pass: Vue draws nothing for a
+ * frame where a component still has to be resolved, which left a found printer's place empty and moved what follows.
+ */
+let homeCard: typeof import('./HomeCard.vue') | null = null
+const loadHomeCard = () => import('./HomeCard.vue').then(loaded => (homeCard = loaded))
+
+/**
  * The printer tiles area shared by Control's All printers page (`mode="open"`)
  * and the slicer's multi-printer picker (`mode="pick"`): groups, found nearby,
  * other brands and offline. Presentational — connection, access and layout logic
@@ -410,7 +418,10 @@ interface Section { id: string, count: number, group?: TileGroup, last?: boolean
     OfflineList,
     LockedPrinterCard: () => import('@/components/share/LockedPrinterCard.vue'),
     HomeList: () => import('./HomeList.vue'),
-    HomeCard: () => import('./HomeCard.vue')
+    HomeCard: ((resolve, reject) => {
+      if (homeCard) resolve(homeCard.default)
+      else loadHomeCard().then(loaded => resolve(loaded.default), reject)
+    }) as AsyncComponent
   }
 })
 export default class PrinterTileGrid extends Vue {
@@ -574,6 +585,14 @@ export default class PrinterTileGrid extends Vue {
   private observer: ResizeObserver | null = null
   private observedGrid: HTMLElement | null = null
 
+  /** Until the card's code is here a found printer stays a row. */
+  homeCardReady = !!homeCard
+
+  created () {
+    if (this.homeCardReady) return
+    loadHomeCard().then(() => { this.homeCardReady = true }, () => {})
+  }
+
   mounted () {
     this.observeGrid()
   }
@@ -678,7 +697,8 @@ export default class PrinterTileGrid extends Vue {
   }
 
   /** Found printers by how each is drawn. */
-  foundParts (tiles: PrinterTile[], cards: PrinterTile[]): FoundParts {
+  foundParts (tiles: PrinterTile[], wanted: PrinterTile[]): FoundParts {
+    const cards = this.homeCardReady ? wanted : []
     const locked = this.isPick ? [] : tiles.filter(tile => placed(tile).entry.beside?.access === 'locked')
     // Bluetooth setup and pairing still use the found list's actions and progress.
     const drawn = new Set([...locked, ...(this.homeCardsOn && this.variant === 'card' ? cards : [])].map(tile => tile.key))
