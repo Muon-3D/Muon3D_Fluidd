@@ -501,7 +501,9 @@ export async function borrowCloudPrinter (printerId: string): Promise<PrinterTra
   return {
     async fetch (path, init, progress) {
       if (closed) throw new Error('Printer page closed')
-      if (owner !== undefined && cloudState.account?.id !== owner && !path.startsWith('/printer/emergency_stop')) throw new Error("You're signed out.")
+      // Opened before the account was known, it has no owner to compare: the session's end says it then.
+      const ended = owner !== undefined ? cloudState.account?.id !== owner : cloudState.endedPage === printerId && !cloudState.account
+      if (ended && !path.startsWith('/printer/emergency_stop')) throw new Error("You're signed out.")
       const response = await shared.fetch(path, init, progress)
       if (closed) throw new Error('Printer page closed')
       return response
@@ -1239,8 +1241,10 @@ export async function signOut (): Promise<boolean> {
       // A running stop holds the logout page load back, so this browser's own listed session is ended at once, not
       // waited for: a tab closed meanwhile then leaves nobody signed in. The cookie says who asks, so it goes after.
       // A printer's own page leaves the console's session as it is (KAN-2756).
-      if (stopRunning() && !isPrinterSecureOrigin()) endOwnListedSession().catch(() => {}).finally(bffLogout)
-      else await bffLogout()
+      // At most 4 s: a console that never answers must not keep the cookie.
+      if (stopRunning() && !isPrinterSecureOrigin()) {
+        Promise.race([endOwnListedSession(), new Promise(resolve => setTimeout(resolve, 4000))]).catch(() => {}).finally(bffLogout)
+      } else await bffLogout()
     }
     // On a printer's own address the session is this page's (client
     // `printer-local`, a token in memory); the console's browser session is

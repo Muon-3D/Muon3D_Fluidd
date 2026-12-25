@@ -9,11 +9,12 @@ import { SocketActions } from '@/api/socketActions'
 import { httpClientActions } from '@/api/httpClientActions'
 import FilesMixin from '@/mixins/files'
 import { cloudState } from '@/services/muon-cloud/state'
+import { MANAGED_API_URL as OVER_MUON3D } from '@/services/muon-cloud/origin'
 import { WebSocketClient } from '../socketClient'
 
 const send = vi.fn()
-const client = () => {
-  const made = new WebSocketClient({ url: '', store: { state: { socket: {}, files: {} }, dispatch: vi.fn(), commit: vi.fn() } } as never)
+const client = (apiUrl = 'http://hazel.local') => {
+  const made = new WebSocketClient({ url: '', store: { state: { socket: {}, files: {}, config: { apiUrl } }, dispatch: vi.fn(), commit: vi.fn() } } as never)
   made.connection = { readyState: 1, send, close: vi.fn(), addEventListener: vi.fn() } as never
   return made
 }
@@ -69,13 +70,20 @@ describe("the session of the open printer's page has ended", () => {
 
   it.each(['printer.gcode.script', 'printer.print.start', 'printer.print.cancel', 'server.files.list'])('%s is not sent', async method => {
     cloudState.activePrinterId = cloudState.endedPage = 'p1'
-    await expect(Promise.resolve(client().emit(method, { params: {} }))).resolves.toBeUndefined()
+    await expect(Promise.resolve(client(OVER_MUON3D).emit(method, { params: {} }))).resolves.toBeUndefined()
     expect(send).not.toHaveBeenCalled()
   })
 
   it('the emergency stop is sent all the same', () => {
     cloudState.activePrinterId = cloudState.endedPage = 'p1'
-    Promise.resolve(client().emit('printer.emergency_stop', { urgent: true })).catch(() => {})
+    Promise.resolve(client(OVER_MUON3D).emit('printer.emergency_stop', { urgent: true })).catch(() => {})
     expect(methods()).toEqual(['printer.emergency_stop'])
+  })
+
+  it.each(['printer.print.pause', 'printer.print.cancel', 'printer.gcode.script'])('%s is sent to a printer open at its own address', method => {
+    // Another printer was opened through Muon3D before, and is still the last one of that kind.
+    cloudState.activePrinterId = cloudState.endedPage = 'p1'
+    Promise.resolve(client().emit(method, { params: {} })).catch(() => {})
+    expect(methods()).toEqual([method])
   })
 })
