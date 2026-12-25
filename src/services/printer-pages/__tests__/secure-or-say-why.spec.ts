@@ -882,6 +882,52 @@ describe('a yes is for one printer (KAN-13413)', () => {
     expect(opened.sockets).toEqual([])
   }, 30000)
 
+  // The page's address names another printer between the offer and the press.
+  const asksAfresh = async (slug: string) => {
+    await expect(openPrinterAt(slug, true, true)).resolves.toBe(false)
+    expect(opened.sockets).toEqual([])
+    expect(printerPagesState.notOpened?.action).toBe('Connect anyway')
+  }
+
+  it('nor for a saved one that the page’s address names by the time of the press: that one is asked about first', async () => {
+    await openPrinterAt(SLUG)
+    expect(plain()?.id).toBe(ID)
+    net.at = { [IP]: OAK }
+    const other = { name: 'Maple e5ca', apiUrl: `http://${IP}`, socketUrl: WS, active: false, endpointId: OAK }
+    store.state.config.instances = [other]
+    expect(slugForInstance(other)).toBe(SLUG)
+    await asksAfresh(SLUG)
+    expect(plain()?.id).toBe(OAK)
+    // Now it was.
+    await expect(openPrinterAt(SLUG, true, true)).resolves.toBe(true)
+    expect(opened.sockets).toEqual([WS])
+  }, 30000)
+
+  it('nor for a listed one that goes by the name by then', async () => {
+    await openPrinterAt(SLUG)
+    expect(plain()?.id).toBe(ID)
+    net.at = { [IP]: OAK }
+    net.rows = [row({ printer_id: OAK })]
+    await refreshCloudNearby()
+    await asksAfresh(SLUG)
+    expect(plain()?.id).toBe(OAK)
+  }, 30000)
+
+  it('and one without an id is only itself, not another entry with its name and address', async () => {
+    const shed = { name: 'Shed', apiUrl: `http://${IP}`, socketUrl: WS, active: false, savedAt: 1 }
+    vi.mocked(fetch).mockImplementation(async (_i, init) => new Response(JSON.stringify({ result: init?.method === 'POST' ? 'ok' : { name: 'Shed' } })))
+    net.rows = []
+    store.state.config.instances = [shed]
+    const slug = slugForInstance(shed)
+    page(slug)
+    await openPrinterAt(slug)
+    expect(plain()?.id).toBeNull()
+    store.state.config.instances = [{ ...shed, savedAt: 2 }]
+    await asksAfresh(slug)
+    await expect(openPrinterAt(slug, true, true)).resolves.toBe(true)
+    expect(opened.sockets).toEqual([WS])
+  }, 30000)
+
   it('nor for another printer that has the same address now', async () => {
     await openPrinterAt(SLUG)
     await openPrinterAt(SLUG, true, true)

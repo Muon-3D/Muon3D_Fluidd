@@ -1532,6 +1532,17 @@ describe('another printer that is known here named itself last at the open addre
     expect(w.stops).toEqual(['hazel'])
   })
 
+  it('nor, on the no-access screen, one that is no list at all', async () => {
+    localSession.refused = { apiUrl: HAZEL, printerId: 'hazel' }
+    // Nothing to call it by either, so its saved name is looked for.
+    Object.assign(w, { name: '' })
+    w.config.instances = 'damaged' as never
+    w.at[HAZEL] = 'hazel'
+    press()
+    await run(100)
+    expect(w.stops).toContain('hazel')
+  })
+
   it('Try again is judged afresh: Hazel seen there meanwhile gets it at once', async () => {
     account('oak')
     press()
@@ -1860,6 +1871,26 @@ describe('an entry saved without a key (KAN-13412)', () => {
     await run(1900)
     expect(w.stops).toEqual([])
     expect(stopState).toMatchObject({ phase: 'failed', why: 'denied' })
+  })
+
+  it('another way that sends after that: from then on nothing says that nothing was sent, nor that the press is over', async () => {
+    // An address no other test names: who answered at one is remembered for as long as the page is open.
+    const BEECH = 'http://beech.local'
+    onLocal('birch', 'http://birch.local')
+    account('oak')
+    w.at[BEECH] = 'hazel'
+    w.dial = { muon3d: 1500 }
+    w.frozen = new Set(['muon3d'])
+    sendStop({ ...card(BEECH, ['hazel']), alsoBy: 'oak' })
+    await run(1000)
+    expect(w.stops).toEqual([])
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'denied', trying: true, nothingSent: true })
+    await run(600)
+    expect(w.stops).toEqual(['oak'])
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true, nothingSent: false })
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops).not.toContain('hazel')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: false })
   })
 
   it('it still is not Hazel once Hazel was reset and has a new key: a stop at its address is not sent', async () => {

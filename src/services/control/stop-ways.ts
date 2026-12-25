@@ -551,14 +551,14 @@ function refusedPrinter (): StopTarget | undefined {
   if (!refused || refused.apiUrl !== store.state.config.apiUrl) return undefined
   // The header's name, else the one it is saved under, as its card shows it.
   const shownName = stopName(store.getters['config/getDisplayName'] as string | undefined, router.currentRoute?.params?.printer)
-  const name = shownName !== NO_NAME ? shownName : stopName((store.state.config.instances as InstanceConfig[] | undefined)?.find(i => i?.apiUrl === refused.apiUrl)?.name)
+  const name = shownName !== NO_NAME ? shownName : stopName(tryRead(() => (store.state.config.instances as InstanceConfig[] | undefined)?.find(i => i?.apiUrl === refused.apiUrl)?.name, undefined))
   // Only an id the refusal itself carries: one held over from another connection may be another printer's.
   const id = refused.printerId || refused.reportedId || null
   // With no id yet, it may still be learned while the press lasts (ConnectingScreen).
   const lateId = () => localSession.refused?.apiUrl === refused.apiUrl ? localSession.refused.printerId || localSession.refused.reportedId || null : null
   // What is kept for the entry saved there goes with its stop here as well (KAN-13412). Not who the person said it is not:
   // the page is on this printer, and as with an open one its stop is for whoever that is.
-  const open = savedAt(refused.apiUrl)
+  const open = tryRead(() => savedAt(refused.apiUrl), undefined)
   const kept = open && !savedText(open.endpointId) ? { ...entryPart(open), ...(id ? { learned: true as const } : keysOf(open)) } : {}
   return { ...kept, id, apiUrl: refused.apiUrl, name, store: store as unknown as StopTarget['store'], openAddress: true, ...(id ? {} : { lateId }) }
 }

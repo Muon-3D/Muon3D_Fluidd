@@ -172,7 +172,29 @@ describe('the answer about a new key (KAN-13412)', () => {
       stop.running = false
       await vi.advanceTimersByTimeAsync(1000)
       await said
+      // Asked again after that: what is written goes by an answer of now.
+      expect(oldKeyAnswers).toHaveBeenCalledTimes(2)
       expect(commit).toHaveBeenCalledTimes(2)
+    } finally {
+      stop.running = false
+      vi.useRealTimers()
+    }
+  })
+
+  it('nor anything at all where the old key answers once that stop is over: they are two', async () => {
+    vi.useFakeTimers()
+    try {
+      const { c, commit, say } = asked([card()])
+      vi.mocked(oldKeyAnswers).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+      stop.running = true
+      const said = say(true)
+      await vi.advanceTimersByTimeAsync(1000)
+      stop.running = false
+      await vi.advanceTimersByTimeAsync(1000)
+      await said
+      expect(commit).not.toHaveBeenCalled()
+      expect(newKeys.heard).toEqual([OLD_KEY])
+      expect(c.notice).toBe('Your saved Ferret · 80ED just answered. These are two printers.')
     } finally {
       stop.running = false
       vi.useRealTimers()

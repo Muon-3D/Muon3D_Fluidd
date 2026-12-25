@@ -707,7 +707,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     /** Its id is one nobody here knows. */
     let stranger = false
     const denied = deniedBy(target)
-    /** A printer the person said it is not has its address: nothing was sent there. */
+    /** A printer the person said it is not has its address, and nothing has been sent so far, that way or any other. */
     let deniedThere = false
     const had = markOf(target, false)
     const kept = keptKeys(target, had)
@@ -1392,6 +1392,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     }
     const noteSent = (attempt: typeof tries[number]) => {
       attempt.left = true
+      // From here on "nothing was sent" is not true any more: the words are those for a stop on its way.
+      deniedThere = false
       // A way that sends again after a refusal waits for an answer again.
       attempt.refused = false
       sayAlso()
@@ -1601,7 +1603,11 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           if (found.who === 'other') {
             deniedThere = !tries.some(t => t.left)
             if (deniedThere) {
-              if (shown === press && stopState.phase !== 'idle') show('failed', press.target, null, 'denied')
+              if (shown === press && stopState.phase !== 'idle') {
+                // Another way may still send: only `sayLast` says that the press is over.
+                show('failed', press.target, null, 'denied', true)
+                stopState.nothingSent = nothingLeft()
+              }
               resolve('failed')
             }
             return ended()
@@ -1728,7 +1734,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const fail = (trying: boolean) => {
       // Read and put away already: giving up on it is no news.
       if (done || shown !== press || stopState.phase === 'idle' || (!trying && stopState.phase !== 'failed')) return
-      show('failed', press.target, other, other ? 'elsewhere' : verdict(), trying && !deniedThere, sentTo())
+      show('failed', press.target, other, other ? 'elsewhere' : verdict(), trying, sentTo())
       stopState.nothingSent = nothingLeft()
       sayStranger()
     }

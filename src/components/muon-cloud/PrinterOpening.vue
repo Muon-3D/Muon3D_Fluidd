@@ -435,12 +435,13 @@ export default class PrinterOpening extends Vue {
 
   /** The printer this page is for, as the browser's Bluetooth list can tell it. Null where nothing here says which it is. */
   get wanted (): WantedPrinter | null {
-    const plain = this.notOpened?.plain
-    if (plain) return { id: plain.id, name: plain.label }
     // The one the page names and its stop is for (KAN-13412): never the name of one with the key of another.
     const target = printerOnPage(this.slug)
-    if (target?.kind === 'cloud') return { id: target.printerId, name: this.name }
-    if (target?.kind === 'local') return { id: target.instance.endpointId ?? null, name: this.name }
+    const id = target?.kind === 'cloud' ? target.printerId : target?.kind === 'local' ? target.instance.endpointId ?? null : null
+    // What the page asks about may be a printer that its address named only for a while.
+    const plain = this.notOpened?.plain
+    if (plain && (!id || id.toLowerCase() === plain.id?.toLowerCase())) return { id: plain.id, name: plain.label }
+    if (target && target.kind !== 'foreign') return { id, name: this.name }
     const listed = target ? null : unsavedFor(this.slug)
     // Nobody here knows it: its address still says its name, `wellie-c120`.
     return target ? null : listed ? { id: listed.id, name: listed.name } : { id: null, name: this.slug }

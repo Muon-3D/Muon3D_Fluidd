@@ -19,7 +19,12 @@ import { networkState } from '@/services/connection/network'
 import { openingStands } from '@/services/connection/standing'
 import type { SecureReach } from '@/services/muon-cloud/secure-head-start'
 
-const page = vi.hoisted(() => ({ open: vi.fn(() => Promise.resolve(true)), state: null as any }))
+const page = vi.hoisted(() => ({
+  open: vi.fn(() => Promise.resolve(true)),
+  state: null as any,
+  /** The printer the page names, and its stop is for. */
+  target: { kind: 'local', slug: 'maple-e5ca', instance: { name: 'Maple' } } as object
+}))
 vi.mock('@/services/printer-pages', async () => {
   const { default: Vue } = await import('vue')
   page.state = Vue.observable({ missing: null, notOpened: null as unknown, reason: null, refused: null, choices: null, looking: null })
@@ -28,7 +33,7 @@ vi.mock('@/services/printer-pages', async () => {
     openChosen: vi.fn(),
     printerPagesState: page.state,
     nameOnPage: () => 'Maple',
-    printerOnPage: () => ({ kind: 'local', slug: 'maple-e5ca', instance: { name: 'Maple' } }),
+    printerOnPage: () => page.target,
     resolveSlug: () => ({ kind: 'local', slug: 'maple-e5ca', instance: { name: 'Maple' } })
   }
 })
@@ -142,6 +147,24 @@ describe('the sentence, one reason each', () => {
     const w = show()
     expect(said(w, 'printer-opening-fix')).toBe('Try another network.')
     expect(tid(w, 'printer-opening-link').exists()).toBe(false)
+  })
+})
+
+describe('the printer that Bluetooth is offered for (KAN-13412)', () => {
+  const OTHER = 'b2'.repeat(32)
+  const was = page.target
+  afterEach(() => { page.target = was })
+  const wanted = () => (show().vm as unknown as { wanted: unknown }).wanted
+
+  it.each([
+    ['the one asked about, where the page names one without an id', { kind: 'local', slug: 'maple-e5ca', instance: { name: 'Maple' } }, ID, 'Maple asked'],
+    ['the one asked about, where that is the one it names', { kind: 'cloud', slug: 'maple-e5ca', printerId: ID.toUpperCase() }, ID, 'Maple asked'],
+    ['the one the page names, a saved one, where another is asked about', { kind: 'local', slug: 'maple-e5ca', instance: { name: 'Maple', endpointId: OTHER } }, OTHER, 'Maple'],
+    ['the one the page names, one of the account, where another is asked about', { kind: 'cloud', slug: 'maple-e5ca', printerId: OTHER }, OTHER, 'Maple']
+  ])('is %s', (_which, target, id, name) => {
+    page.target = target
+    offer({ label: 'Maple asked' })
+    expect(wanted()).toEqual({ id, name })
   })
 })
 

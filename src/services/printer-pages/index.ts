@@ -92,6 +92,8 @@ export interface PlainOffer {
   looking: boolean;
   /** They were, and their time is over: only "Try again" starts them anew. */
   gaveUp: boolean;
+  /** The very entry it is for (`signOf`), where no id says which printer that is. */
+  entry?: string;
 }
 
 export interface NotOpened { slug: string, line: string, page: string | null, ask: boolean, trying?: boolean, link?: string | null, action?: string, plain?: PlainOffer }
@@ -869,7 +871,8 @@ async function offerPlain (instance: InstanceConfig, slug: string, isCurrent: ()
     return
   }
   const standing = printerPagesState.notOpened
-  if (standing?.plain && standing.slug === slug && standing.plain.id === id) {
+  const entry = id ? undefined : signOf(instance)
+  if (standing?.plain && standing.slug === slug && standing.plain.id === id && standing.plain.entry === entry) {
     standing.trying = trying
     return
   }
@@ -879,7 +882,7 @@ async function offerPlain (instance: InstanceConfig, slug: string, isCurrent: ()
   printerPagesState.reason = line
   const link = cloudState.printers.some(p => p.id === id) ? null : id
   const held: NotOpened = hosts.length
-    ? { slug, line, page: null, ask: true, action: PLAIN_ACTION, link, trying, plain: { id, label, hosts, reach: 'checking', said: null, looking: !!id, gaveUp: false } }
+    ? { slug, line, page: null, ask: true, action: PLAIN_ACTION, link, trying, plain: { id, label, hosts, reach: 'checking', said: null, looking: !!id, gaveUp: false, ...(entry ? { entry } : {}) } }
     : { slug, line, page: null, ask: false, link }
   printerPagesState.notOpened = held
   if (held.plain) readPlain(held, instance, isCurrent).catch(() => {})
@@ -1043,6 +1046,17 @@ let reasonOwner = 0
 
 /** The button that is consent to connect without encryption; no other press is (KAN-12763, KAN-13413). */
 const PLAIN_ACTION = 'Connect anyway'
+
+/**
+ * Whether the page's offer is for this very printer. The page's address is not enough: it may name another entry by the time
+ * of the press, and that one would be opened without encryption though nobody was asked about it (KAN-13412). `entry`: for one
+ * without an id, which is only itself, not whatever else is called the same.
+ */
+function isOffered (offer: NotOpened | null, id: string, entry?: InstanceConfig): boolean {
+  if (!offer?.action || !offer.plain) return false
+  const offered = keyText(offer.plain.id)
+  return offered || id ? offered === id : !!entry && offer.plain.entry === signOf(entry)
+}
 
 /** The secure name's probe, still running after its head start (connect-in-place's 'slow'). */
 interface SlowName { slow: Promise<SecureReach> }
@@ -1267,7 +1281,8 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
   // Consent to connect without encryption is only the press on a button that said so (KAN-12763): "Try again" is not.
   // The offer must be this printer's.
   const offer = printerPagesState.notOpened
-  const accepted = anyway && !!offer?.action && (offer.slug === slug || offer.slug === target.slug || resolveSlug(offer.slug)?.slug === target.slug)
+  const accepted = anyway && isOffered(offer, targetId(target), target.kind === 'local' ? target.instance : undefined) &&
+    (offer!.slug === slug || offer!.slug === target.slug || resolveSlug(offer!.slug)?.slug === target.slug)
   // The person has chosen: a secure way still on its way is not waited for, and does not take the page back.
   if (accepted) openers?.cancelActivation?.()
   // Try again while the slow name is still being waited for starts afresh.
@@ -1650,7 +1665,8 @@ const searching = (slug: string): boolean => seeking === slug && seekingBy === c
 async function openUnsaved (slug: string, clicked: boolean, anyway: boolean): Promise<boolean> {
   const offer = printerPagesState.notOpened
   if (searching(slug) && !(clicked && offer?.trying)) return true
-  const accepted = anyway && !!offer?.action && offer.slug === slug
+  /** Which printer the address names is only known below: the offer must be for that one. */
+  const accepted = (id: string) => anyway && offer?.slug === slug && isOffered(offer, keyText(id))
   printerPagesState.notOpened = null
   printerPagesState.refused = null
   printerPagesState.missing = null
@@ -1698,7 +1714,7 @@ async function openUnsaved (slug: string, clicked: boolean, anyway: boolean): Pr
       return false
     }
     keepOnPage(slug, null, listedPrinter(picked))
-    const opened = await openListed(picked, slug, isCurrent, accepted)
+    const opened = await openListed(picked, slug, isCurrent, accepted(picked.printerId))
     // Never "Opening" for ever: where nothing opened and nothing was said, that is said.
     if (!opened && isCurrent() && !printerPagesState.notOpened) {
       printerPagesState.notOpened = { slug, line: printerPagesState.reason ?? `${picked.name} didn't open`, page: null, ask: false }

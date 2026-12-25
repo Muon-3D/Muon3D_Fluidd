@@ -186,8 +186,8 @@ export class Places {
     if (turn >= 0 && held() && this.shown) {
       waiting = true
       // Never under a finger that is down, or was a moment ago. What has been said since the hold began stays said.
-      const down = pressed || resting !== undefined
-      if (down) return keepPlaces(this.shown, now, byState, true)
+      const underFinger = pressed || resting !== undefined
+      if (underFinger) return keepPlaces(this.shown, now, byState, true)
       this.shown = keepPlaces(addFound(this.shown, now), now, byState)
       return this.shown
     }

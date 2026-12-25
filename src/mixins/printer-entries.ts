@@ -581,23 +581,28 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   /** The person's answer to a card's question about its new key (new-key.ts). Only while the question still stands. */
   async answerNewKey (e: DirectoryEntry, yes: boolean): Promise<void> {
     const asked = e.newKey
-    const before = asked && this.stillAsked(asked)
-    if (!asked || !before) return
+    if (!asked || !this.stillAsked(asked)) return
     if (!yes) {
       keepAnswer(asked.from, asked.to, false)
       return forgetPagePicks(asked.from)
     }
-    // Before anything is written, the old key itself is asked: a list that does not name it proves little.
-    if (await oldKeyAnswers(before.older)) {
-      if (!newKeys.heard.includes(asked.from)) newKeys.heard.push(asked.from)
-      forgetPagePicks(asked.from)
-      this.notice = `Your saved ${before.older.name} just answered. These are two printers.`
-      return
-    }
-    // What the old key is reached by goes with it: not while a stop, perhaps to that very key, is going out (KAN-13413).
-    if (stopRunning() && !await stopsOver()) {
-      this.notice = STOP_STILL_SENT
-      return
+    for (;;) {
+      const saved = this.stillAsked(asked)?.older
+      if (!saved) return
+      // Before anything is written, the old key itself is asked: a list that does not name it proves little.
+      if (await oldKeyAnswers(saved)) {
+        if (!newKeys.heard.includes(asked.from)) newKeys.heard.push(asked.from)
+        forgetPagePicks(asked.from)
+        this.notice = `Your saved ${saved.name} just answered. These are two printers.`
+        return
+      }
+      if (!stopRunning()) break
+      // What the old key is reached by goes with it: not while a stop, perhaps to that very key, is going out (KAN-13413).
+      // Its silence is old by the end of that, so it is asked again.
+      if (!await stopsOver()) {
+        this.notice = STOP_STILL_SENT
+        return
+      }
     }
     const still = this.stillAsked(asked)
     if (!still) return
