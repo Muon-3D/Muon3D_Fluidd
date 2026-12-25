@@ -130,7 +130,7 @@ import type { Verb } from '@/services/panel-embed/protocol'
 import { PanelBridge } from '@/services/panel-embed/bridge'
 import Vue from 'vue'
 import { httpClientActions } from '@/api/httpClientActions'
-import { QUEUE_MOVED_MESSAGE, QUEUE_READ_MS, queueMayHeat, queueOptions, queuePlateQuestion } from '@/services/print-start/queue-add'
+import { mayAddToSelectedQueue, queueOptions } from '@/services/print-start/queue-add'
 import { guardedStart, PAUSED_MESSAGE, QUEUE_RUNNING_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
 import { cloudState } from '@/services/muon-cloud/state'
 import { loadPanelBundle, PANEL_URL, type PanelBundle } from '@/services/panel-embed/bundle'
@@ -431,13 +431,8 @@ export default class M1Screen extends Mixins(ControlMixin) {
           result = await outcome.done
         } else {
           // Adding can warm the bed: asked about, as from Control's own pages (KAN-13309).
-          if (method === 'server.job_queue.post_job') {
-            const printer = () => this.$store.state.config.apiUrl ?? ''
-            const key = printer()
-            const read = async (path: string) => (await httpClientActions.get(path, { timeout: QUEUE_READ_MS })).data
-            const options = queueOptions(this)
-            if (await queueMayHeat(read) && !(await options.confirm(queuePlateQuestion(options.name)))) throw new Error('Nothing was added to the queue.')
-            if (printer() !== key || this.rpcRefusal(method, params)) throw new Error(QUEUE_MOVED_MESSAGE)
+          if (method === 'server.job_queue.post_job' && !(await mayAddToSelectedQueue(queueOptions(this, () => !this.rpcRefusal(method, params))))) {
+            throw new Error('Nothing was added to the queue.')
           }
           result = await send()
         }

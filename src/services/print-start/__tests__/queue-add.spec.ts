@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { httpClientActions } from '@/api/httpClientActions'
 import { SocketActions } from '@/api/socketActions'
+import { setPageWaitsSource } from '@/router/printerSlugSource'
 import {
   addToSelectedQueue, queueMayHeat, queuePlateQuestion, reorderSelectedQueue, QUEUE_CONFIG_QUERY, QUEUE_READ_MS,
   type QueueAddOptions
@@ -26,8 +27,7 @@ const options = (yes = true, over: Partial<QueueAddOptions> = {}) => {
   return { confirm, printer: () => 'http://walnut', name: 'Walnut', ...over }
 }
 
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
-
+afterEach(() => { setPageWaitsSource(() => null); vi.restoreAllMocks(); vi.useRealTimers() })
 describe('whether adding may warm the bed (KAN-13309)', () => {
   it.each([
     ['standby', ON, true],
@@ -78,6 +78,14 @@ describe('adding to the selected printer\'s queue', () => {
     let at = 'http://walnut'
     const ask = options(true, { printer: () => at, confirm: async () => { at = 'http://oak'; return true } })
     expect(await addToSelectedQueue(['a.gcode'], ask)).toBe(false)
+    expect(sent).not.toHaveBeenCalled()
+  })
+
+  it('adds nothing from a page whose printer is still opening', async () => {
+    answer('printing', ON)
+    const sent = post()
+    setPageWaitsSource(() => 'Oak')
+    expect(await addToSelectedQueue(['a.gcode'], options())).toBe(false)
     expect(sent).not.toHaveBeenCalled()
   })
 

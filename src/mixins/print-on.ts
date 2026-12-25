@@ -4,6 +4,7 @@ import { EventBus } from '@/eventBus'
 import { allState, emptyPreprintTicks, type PreprintKey } from '@/services/jobs/preprint'
 import { describeLibraryError } from '@/services/library/api'
 import { sendToPrinter, type SendMode, type StoredFileFacts } from '@/services/library/print-on'
+import { queueConfirm } from '@/services/print-start/queue-add'
 import type { TargetRow } from '@/services/library/print-targets'
 import PrinterRowsMixin from './printer-rows'
 
@@ -101,7 +102,7 @@ export default class PrintOnMixin extends Mixins(PrinterRowsMixin) {
         mode,
         model: this.modelOf(row.id),
         step: (text) => { this.step = text },
-        confirm: question => this.$confirm(question, { title: 'Add to the queue?', buttonTrueText: 'Add', buttonFalseText: 'Not now' })
+        confirm: queueConfirm(this)
       })
       if (mode !== 'print') this.$emit('close')
     } catch (error) {

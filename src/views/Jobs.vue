@@ -678,6 +678,7 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
   /** The USB stick's files are open in place of the printer's (KAN-4815). */
   usbOpen = false
   stopUsbWatch: (() => void) | null = null
+  stopQueueRefresh: (() => void) | null = null
 
   readonly checkingRights = CHECKING_RIGHTS
   readonly listDuration = listDuration

@@ -308,6 +308,8 @@ export async function sendToPrinter (options: {
     const added = await addToSelectedQueue([path], {
       printer: () => store.state.config.apiUrl ?? '',
       name: target.name,
+      // Only to the printer and connection the file was sent to.
+      still: () => (store.state.config.apiUrl ?? '') === printer && (store.state.socket?.connectionId ?? null) === connection,
       // With nobody to ask, nothing is added where it would warm the bed.
       confirm: options.confirm ?? (async () => false)
     })

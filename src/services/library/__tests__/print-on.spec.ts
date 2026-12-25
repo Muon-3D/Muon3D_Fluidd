@@ -196,6 +196,7 @@ describe('Print on…', () => {
   it('counts a queued print once the printer prints that file, and only once', async () => {
     const store = fakeStore()
     store.state.printer.printer.print_stats = { state: 'printing', filename: 'other.gcode' }
+    mocks.read.mockResolvedValue(fresh('printing'))
     const { service, item, sent } = await send('queue', store)
     await sent
     await settle()
@@ -231,10 +232,17 @@ describe('Print on…', () => {
     expect(mocks.upload).not.toHaveBeenCalled()
 
     mocks.active.slug = null
+    mocks.read.mockResolvedValue(fresh('printing'))
     const queued = await send('queue', store)
     await queued.sent
     expect(mocks.queue).toHaveBeenCalledWith(['Hinge bracket.gcode'])
     expect(mocks.start).not.toHaveBeenCalled()
+  })
+
+  it('leaves it out of the queue of an idle printer unless somebody says its plate is clear (KAN-13309)', async () => {
+    const { sent } = await send('queue')
+    await sent
+    expect(mocks.queue).not.toHaveBeenCalled()
   })
 
   it('Save to the printer uploads it and starts nothing', async () => {

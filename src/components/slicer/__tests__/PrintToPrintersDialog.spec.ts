@@ -434,6 +434,23 @@ describe('PrintToPrintersDialog', () => {
     wrapper.destroy()
   })
 
+  it('asks no plate tick of a printer that is printing, for its queue (KAN-13309)', async () => {
+    const t1 = makeTile('1', 'Boxwood')
+    const t2 = makeTile('2', 'Walnut')
+    const pageState = Vue.observable({ page: makePage([t1, t2]) })
+    const wrapper = mountDialog({ sendDeps: { resolveRoute: () => makeRoute() }, pageState })
+    const vm = wrapper.vm as any
+
+    vm.setIntent('queue')
+    vm.toggleKey(t1.key)
+    vm.toggleKey(t2.key)
+    pageState.page.groups[0].tiles[0].state = 'printing'
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find(`[data-tid="print-many-plate-${t1.key}"]`).exists()).toBe(false)
+    expect(wrapper.find(`[data-tid="print-many-plate-${t2.key}"]`).exists()).toBe(true)
+    wrapper.destroy()
+  })
+
   it('keeps a plate tick for each printer and supports keyboard arrows on the intent radiogroup', async () => {
     const t1 = makeTile('1', 'Boxwood')
     const t2 = makeTile('2', 'Walnut')
@@ -455,7 +472,6 @@ describe('PrintToPrintersDialog', () => {
     vm.toggleKey(t1.key)
     vm.toggleKey(t1.key)
     expect(vm.plates).toEqual([])
-
 
     // Radiogroup ArrowRight / ArrowLeft switches intent.
     const printRadio = wrapper.find('[data-tid="intent-print"]')

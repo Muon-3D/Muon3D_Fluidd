@@ -9,6 +9,7 @@
 import { httpClientActions } from '@/api/httpClientActions'
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
+import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
 import { shownPrinterName } from '@/util/printer-name'
 
 export const QUEUE_CONFIG_QUERY = '/server/config'
@@ -75,8 +76,11 @@ export interface QueueAddOptions {
 
 const asking = new Set<string>()
 
-/** Whether the printer Control is on may be added to now: asks where adding may warm its bed. */
-async function mayAdd (options: QueueAddOptions): Promise<boolean> {
+/**
+ * Whether the printer Control is on may be added to now: asks where adding may warm its bed. For a caller that sends
+ * the job itself (the printer's own screen); everything else uses addToSelectedQueue.
+ */
+export async function mayAddToSelectedQueue (options: QueueAddOptions): Promise<boolean> {
   const key = options.printer()
   // One question at a time: a second press while it is open adds nothing.
   if (asking.has(key)) return false
@@ -87,6 +91,12 @@ async function mayAdd (options: QueueAddOptions): Promise<boolean> {
       EventBus.$emit(QUEUE_MOVED_MESSAGE, { type: 'error', timeout: 5000 })
       return false
     }
+    // A page whose printer is still opening: the job would go to the printer that is open instead (KAN-13413).
+    const waiting = pageWaitsFor()
+    if (waiting) {
+      EventBus.$emit(`Not sent. ${notOpenYet(waiting)}`, { type: 'warning', timeout: 5000 })
+      return false
+    }
     return true
   } finally {
     asking.delete(key)
@@ -95,7 +105,7 @@ async function mayAdd (options: QueueAddOptions): Promise<boolean> {
 
 /** Adds to the selected printer's queue. True when the call was made. */
 export async function addToSelectedQueue (filenames: string[], options: QueueAddOptions): Promise<boolean> {
-  if (!filenames.length || !(await mayAdd(options))) return false
+  if (!filenames.length || !(await mayAddToSelectedQueue(options))) return false
   await SocketActions.serverJobQueuePostJob(filenames)
   return true
 }
@@ -114,17 +124,21 @@ export async function reorderSelectedQueue (current: Queued[], wanted: Queued[],
     for (let i = last; i >= 0; i--) await SocketActions.serverJobQueueJump(wanted[i].job_id)
     return
   }
-  if (!(await mayAdd(options))) return
+  if (!(await mayAddToSelectedQueue(options))) return
   await SocketActions.serverJobQueueDeleteJobs(['all'])
   await SocketActions.serverJobQueuePostJob(wanted.map(job => job.filename))
 }
+
+/** The question, in Control's own dialog: the answer that adds nothing comes first. */
+export const queueConfirm = (vm: any) => (question: string): Promise<unknown> =>
+  vm.$confirm(question, { title: 'Add to the queue?', buttonTrueText: 'Add', buttonFalseText: 'Not now' })
 
 /** The options for a component of the selected printer's pages. */
 export function queueOptions (vm: any, still?: () => boolean): QueueAddOptions {
   return {
     printer: () => vm.$store.state.config.apiUrl ?? '',
     name: shownPrinterName(vm.$store.getters['config/getDisplayName'] ?? '') || 'The printer',
-    confirm: question => vm.$confirm(question, { title: 'Add to the queue?', buttonTrueText: 'Add', buttonFalseText: 'Not now' }),
+    confirm: queueConfirm(vm),
     still
   }
 }

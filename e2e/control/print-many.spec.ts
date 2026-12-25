@@ -12,7 +12,7 @@
  * Playwright and recorded (filename, checksum, no print=true, start/queue).
  */
 import { createHash } from 'node:crypto'
-import type { FrameLocator, Page, Route } from '@playwright/test'
+import type { FrameLocator, Locator, Page, Route } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { MOCK_PORT } from '../ports'
@@ -80,17 +80,17 @@ interface RecordedPrinter {
   holdUpload?: Promise<void>;
 }
 
+/** Ticks each picked printer's own plate. */
+async function tickPlates (dialog: Locator) {
+  for (const tick of await dialog.getByTestId('print-many-plates').locator('input').all()) await tick.check()
+}
+
 function parseMultipart (raw: Buffer | null): RecordedUpload {
   const text = raw ? raw.toString('utf8') : ''
   const filename = /name="file";\s*filename="([^"]+)"/.exec(text)?.[1] ?? null
   const checksum = /name="checksum"\r\n\r\n([0-9a-f]{64})/.exec(text)?.[1] ?? null
   const root = /name="root"\r\n\r\n([^\r\n]+)/.exec(text)?.[1] ?? null
-  const hasPrintField = /name="print"/i./** Ticks each picked printer's own plate. */
-async function tickPlates (dialog: import('@playwright/test').Locator) {
-  for (const tick of await dialog.getByTestId('print-many-plates').locator('input').all()) await tick.check()
-}
-
-test(text) || /print=true/i.test(text)
+  const hasPrintField = /name="print"/i.test(text) || /print=true/i.test(text)
   return { filename, checksum, root, hasPrintField }
 }
 

@@ -166,14 +166,14 @@
 
           <!-- Plate check: one tick for each printer, and none for all of them (KAN-13309). -->
           <div
-            v-if="intent !== 'upload' && selectedTiles.length"
+            v-if="plateTiles.length"
             class="pm__plates"
             data-tid="print-many-plates"
           >
             <b>{{ $t('app.plate_check.title') }}</b>
             <span class="pm__plates-why">{{ $t('app.plate_check.why') }}</span>
             <label
-              v-for="tile in selectedTiles"
+              v-for="tile in plateTiles"
               :key="tile.key"
               class="pm__plate"
               :data-tid="`print-many-plate-${tile.key}`"
@@ -181,7 +181,7 @@
               <input
                 type="checkbox"
                 :checked="plates.includes(tile.key)"
-                @change="setPlate(tile.key, $event.target.checked)"
+                @change="setPlate(tile.key, $event)"
               >
               {{ $t('app.slicer.many.plate_clear_on', { name: tile.name }) }}
             </label>
@@ -523,7 +523,14 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       .filter((tile): tile is PrinterTile => !!tile)
   }
 
-  setPlate (key: string, clear: boolean) {
+  /** Those asked about their plate. A queue behind a print warms nothing, so a printing printer has no tick. */
+  get plateTiles (): PrinterTile[] {
+    if (this.intent === 'upload') return []
+    return this.selectedTiles.filter(t => this.intent === 'print' || (t.state !== 'printing' && t.state !== 'paused'))
+  }
+
+  setPlate (key: string, tick: boolean | Event) {
+    const clear = typeof tick === 'boolean' ? tick : (tick.target as HTMLInputElement).checked
     const others = this.plates.filter(k => k !== key)
     this.plates = clear ? [...others, key] : others
   }

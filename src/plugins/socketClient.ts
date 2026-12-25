@@ -27,8 +27,8 @@ import { noteSocketRequest } from '@/services/print-start/interrupt'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
 import { EventBus } from '@/eventBus'
 
-/** What starts, heats, moves or restarts a printer, or changes its print. The emergency stop is not among them. */
-const ACTS = /^(printer\.(gcode\.script|print\.(start|resume|pause|cancel)|restart|firmware_restart)|server\.job_queue\.start|machine\.(reboot|shutdown|device_power\.(on|off)))$/
+/** What starts, heats, moves or restarts a printer, or changes its print. The emergency stop is not among them. A queued job may warm the bed. */
+const ACTS = /^(printer\.(gcode\.script|print\.(start|resume|pause|cancel)|restart|firmware_restart)|server\.job_queue\.(start|post_job)|machine\.(reboot|shutdown|device_power\.(on|off)))$/
 
 /** The longest wait between two tries to reconnect. */
 const MAX_RECONNECT_DELAY_MS = 30_000
