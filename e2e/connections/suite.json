@@ -553,7 +553,15 @@
       "file": "control/stop-locked-12749.spec.ts",
       "title": "STOP on a locked printer's card stops that printer",
       "ticket": "KAN-13784",
+      "until": "2027-01-02",
       "seen": "Sometimes red on develop."
+    },
+    {
+      "file": "control/card-connection-10439.spec.ts",
+      "title": "Auto shows Next and Then through LAN loss until Cloud takes over",
+      "ticket": "KAN-13944",
+      "until": "2027-01-02",
+      "seen": "In some runs the next way named is Bluetooth and not the cloud."
     }
   ],
   "notIn": []

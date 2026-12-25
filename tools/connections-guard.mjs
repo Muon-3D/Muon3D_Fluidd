@@ -110,8 +110,17 @@ if (args.includes('--write')) {
   problems.push('run: node tools/connections-guard.mjs --write')
 }
 
-for (const { file, title, ticket } of suite.unsteady ?? []) {
-  if (!ticket) problems.push(`unsteady without a ticket: ${file} :: ${title}`)
+// "unsteady" is for a while, not for good: a ticket, a last day at most two weeks off, and only a few at a time.
+const UNSTEADY_MOST = 3
+const UNSTEADY_DAYS = 14
+const today = Date.parse(new Date().toISOString().slice(0, 10))
+if ((suite.unsteady ?? []).length > UNSTEADY_MOST) problems.push(`${suite.unsteady.length} tests are named unsteady; at most ${UNSTEADY_MOST} at a time`)
+for (const { file, title, ticket, until } of suite.unsteady ?? []) {
+  if (!/^KAN-\d+$/.test(ticket ?? '')) problems.push(`unsteady without a ticket: ${file} :: ${title}`)
+  const last = /^\d{4}-\d{2}-\d{2}$/.test(until ?? '') ? Date.parse(until) : NaN
+  if (Number.isNaN(last)) problems.push(`unsteady without a last day ("until": "YYYY-MM-DD"): ${file} :: ${title}`)
+  else if (last < today) problems.push(`unsteady until ${until}, which has passed (${ticket}): repair it, or decide again: ${file} :: ${title}`)
+  else if (last - today > UNSTEADY_DAYS * 86_400_000) problems.push(`unsteady until ${until} is more than ${UNSTEADY_DAYS} days away: ${file} :: ${title}`)
   if (!names.includes(`e2e/${file} :: ${title}`)) problems.push(`named unsteady but not in the suite: ${file} :: ${title}`)
 }
 

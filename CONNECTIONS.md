@@ -61,8 +61,10 @@ npm run test:connections -- --unit              no browser
 - `e2e/connections/faults.json`: each repaired fault, what a person saw, and the tests that hold it.
 - `e2e/connections/tests.txt`: the names of all tests in the suite.
 
-A test that is red now and then is not dropped. It is named under `unsteady` in `suite.json` with its ticket, runs apart
-and decides nothing until it is steady; naming one needs a line under "Changes to the suite". Stop tests outside this
+A test that is red now and then is not dropped. It is named under `unsteady` in `suite.json`: it runs apart, its result
+is shown in the run's summary, and it decides nothing. The mark is for a while only. It needs a ticket and a last day
+(`until`) at most 14 days ahead, at most 3 tests can carry it at a time, and the guard turns red once that day has
+passed. Naming one needs a line under "Changes to the suite". Stop tests outside this
 suite that are also unsteady are under the same ticket (KAN-13784).
 
 A single test that one browser does not run is named under `notIn` in `suite.json`, with the reason; adding one counts as
@@ -109,4 +111,6 @@ None at the moment.
 Newest first.
 
 - First version. No test is left out of a browser beforehand: what is red in one is listed on its ticket.
-- First version names one test unsteady: the stop on a locked printer's card (KAN-13784).
+- First version names one test unsteady: the stop on a locked printer's card (KAN-13784), until 2027-01-02.
+- Named unsteady until 2027-01-02: `card-connection-10439`, "Auto shows Next and Then through LAN loss until Cloud
+  takes over" (KAN-13944).

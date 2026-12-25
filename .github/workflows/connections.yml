@@ -119,8 +119,17 @@ jobs:
         env:
           CONNECTIONS_UNSTEADY: '1'
         run: |
+          result=passed
           npx playwright test -c e2e/playwright.connections.config.ts --project=${{ matrix.browser }} --output=test-results-unsteady \
-            || echo "::warning::A test known to be unsteady failed (e2e/connections/suite.json)."
+            > unsteady.log 2>&1 || result=FAILED
+          cat unsteady.log
+          {
+            echo "### Unsteady tests in ${{ matrix.browser }}: $result (they decide nothing)"
+            echo '```'
+            grep -E "✓|✘|flaky|passed|failed" unsteady.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$result" = passed ] || echo "::warning::A test known to be unsteady failed (e2e/connections/suite.json)."
 
       # What really ran, for the job "Connections" below.
       - name: Upload what ran
