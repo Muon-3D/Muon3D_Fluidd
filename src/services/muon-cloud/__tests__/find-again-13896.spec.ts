@@ -37,8 +37,10 @@ vi.mock('@/services/managed-session/httpTransportBinding', () => ({ bindHttpClie
 
 const { activateLocalPrinter, activationState } = await import('../activate')
 const { stillTheSamePrinter } = await import('../direct-address')
+const { discoveryState } = await import('../discovery')
 const { localSession } = await import('../local-session')
 const { allowPlain, forgetPlainMemory } = await import('../plain-choice')
+const { realWtDeps, wtTargetById } = await import('../wt-route')
 
 const ID = 'cd13'.repeat(16)
 const OTHER = 'ee12'.repeat(16)
@@ -130,9 +132,25 @@ describe('the search after a drop', () => {
     expect(init.appInit).not.toHaveBeenCalled()
   })
 
-  it('a printer that then does not load is said so: the one that was open had to be let go of', async () => {
+  it('dials no secure way, though the printer has one', async () => {
+    vi.stubGlobal('WebTransport', class {})
+    vi.spyOn(realWtDeps, 'available').mockResolvedValue(true)
+    const dial = vi.spyOn(realWtDeps, 'dial').mockRejectedValue(new Error('not there'))
+    discoveryState.cloud = [{ printerId: ID, name: 'Ferret', model: 'M1', linked: true, localAddrs: [IP], wt: { port: 4433, cert_hashes: ['aa'] } }]
     network()
-    init.appInit.mockResolvedValue({ apiConfig: { apiUrl: `http://${NAME}`, socketUrl: `ws://${NAME}/websocket` }, apiConnected: false, apiAuthenticated: false })
+    await dropped()
+    await vi.waitFor(() => expect(socket.connect).toHaveBeenCalled())
+    expect(wtTargetById(ID)).not.toBeNull()
+    expect(dial).not.toHaveBeenCalled()
+    discoveryState.cloud = []
+  })
+
+  it.each([
+    ['does not load', false],
+    ['refuses this page', true]
+  ])('a printer that then %s is said so: the one that was open had to be let go of', async (_what, localRefusal) => {
+    network()
+    init.appInit.mockResolvedValue({ apiConfig: { apiUrl: `http://${NAME}`, socketUrl: `ws://${NAME}/websocket` }, apiConnected: false, apiAuthenticated: false, localRefusal })
     await dropped()
     await vi.waitFor(() => expect(activationState.error).toBe('Could not connect to Ferret.'))
   })

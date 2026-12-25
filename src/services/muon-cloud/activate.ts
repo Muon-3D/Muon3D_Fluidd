@@ -696,6 +696,8 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
         // The printer's own 403 carried no session: the caller tries the account before saying "no access" (KAN-12536).
         if (config.localRefusal) {
           localSession.instance = null
+          // Nobody waits for the page's own search, so nobody else would say it.
+          if (unasked) activationState.error = `Could not connect to ${name}.`
           throw new PrinterAccessRefused()
         }
         // A dropped network is not the printer's doing (KAN-9446).
