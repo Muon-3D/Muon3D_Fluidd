@@ -46,7 +46,7 @@ import { forgetKey } from '@/services/muon-cloud/forget-key'
 import { hasSession } from '@/services/muon-cloud/api'
 import { freshNearby, presenceClock } from '@/services/muon-cloud/local-presence'
 import { activeSlug, cancelNearbyRetry, forgetPagePicks, forgetPageTarget, isActiveSlug, noteOpenStarted, openPrinterAt, pageOf, printerPath, slugForInstance } from '@/services/printer-pages'
-import { currentOpenGeneration } from '@/services/printer-pages/generation'
+import { currentOpenGeneration, sinceAllPrinters } from '@/services/printer-pages/generation'
 import { stopRunning } from '@/services/control/emergency-stop'
 import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { scopedPath } from '@/router/printerPagePaths'
@@ -404,6 +404,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    * routes after them are separate runs, and the row dropped its spinner between them (KAN-6743).
    */
   holdKey: string | null = null
+  /** For an open that goes through several ways: whether the person has gone to All printers since its click. */
+  chainWanted: (() => boolean) | null = null
   notice: string | null = null
   /** A route the person picked failed: what happened and the other routes as buttons (nothing switches by itself). */
   routeProblem: RouteProblem | null = null
@@ -842,6 +844,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       return
     }
     const mine = ++runCounter
+    const wanted = this.chainWanted ?? sinceAllPrinters()
     noteOpenStarted()
     this.refusedKey = null
     if (this.routeProblem?.access) this.routeProblem = null
@@ -856,7 +859,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           timer = setTimeout(() => reject(new RunTimeout()), RUN_TIMEOUT_MS)
         })
       ])
-      if (outcome) this.afterOpen()
+      // The connection may finish after the person has gone to All printers: the page stays where they went.
+      if (outcome && wanted()) this.afterOpen()
       return outcome
     } catch (error) {
       if (error instanceof RunTimeout) {
@@ -1006,6 +1010,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   /** From the click to the end, the row says it is connecting, whichever route is tried (KAN-6743). */
   async openCloudEntry (e: DirectoryEntry) {
     this.holdKey = e.key
+    this.chainWanted = sinceAllPrinters()
     try {
       // KAN-1279: `active` only says this printer was chosen. With its socket not
       // open and ready the page is empty, and going to it again did nothing.
@@ -1095,6 +1100,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       return opened
     } finally {
       this.holdKey = null
+      this.chainWanted = null
     }
   }
 
@@ -1232,6 +1238,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (id && this.$store.state.server?.system_info?.network && (e.active || bluetoothCarrying(id))) {
       rememberAddresses(id, addressesOfNetwork(this.$store.state.server.system_info.network))
     }
+    const wanted = this.chainWanted ?? sinceAllPrinters()
     await this.run(e.key, async () => {
       const generation = currentOpenGeneration()
       direct = await connectByAddress({
@@ -1255,7 +1262,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }, false, 'lan', id)
     if (this.notice === LNA_PREPROMPT) this.notice = null
     // An automatic move takes nobody anywhere: it only does not happen.
-    if (!direct.ok && direct.why === 'unencrypted' && !auto && this.goToItsPage(e)) return { ok: false, why: 'stale' }
+    if (!direct.ok && direct.why === 'unencrypted' && !auto && wanted() && this.goToItsPage(e)) return { ok: false, why: 'stale' }
     return direct
   }
 
@@ -1293,6 +1300,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    */
   async connectLocalFromHostedPage (e: DirectoryEntry, route: LocalRoute, picked = true, hold = picked): Promise<boolean | undefined> {
     this.holdKey = e.key
+    this.chainWanted = sinceAllPrinters()
     try {
       const id = e.cloud?.id ?? e.endpointId
       let result: InPlaceResult = { ok: false, why: 'unreachable' }
@@ -1418,6 +1426,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       return opened
     } finally {
       this.holdKey = null
+      this.chainWanted = null
     }
   }
 

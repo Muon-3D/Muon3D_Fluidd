@@ -23,3 +23,16 @@ export function currentPrinterGeneration (): number {
 export function currentOpenGeneration (): number {
   return openGeneration
 }
+
+/** How often the person has gone to All printers. An open still on its way then leaves the page where they are. */
+let toAllPrinters = 0
+
+export function noteAllPrinters (): void {
+  toAllPrinters++
+}
+
+/** Asked right before an open changes the address: false once the person has gone to All printers since this call. */
+export function sinceAllPrinters (): () => boolean {
+  const at = toAllPrinters
+  return () => at === toAllPrinters
+}

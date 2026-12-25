@@ -195,6 +195,7 @@ import { describe } from '@/services/account/state'
 import PrinterRouteProblem, { type RouteProblem } from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import { openOnNetwork } from '@/services/muon-cloud/connect-in-place'
 import { pageOf, printerHomePath, printerPath } from '@/services/printer-pages'
+import { sinceAllPrinters } from '@/services/printer-pages/generation'
 import { finishSignIn, forgotPassword, passkeySignIn } from '@/services/account/sign-in'
 import { cancelledPasskey, passkeysSupported } from '@/services/account/webauthn'
 import { forgetSignedOut, readSignedOut, reasonLine, type SignedOutNote } from '@/services/account/signed-out-note'
@@ -308,11 +309,12 @@ export default class SignedOut extends Vue {
       return
     }
     // In place (KAN-5459): this tab stays on the console. muon3d.local only when asked and chosen.
+    const wanted = sinceAllPrinters()
     const r = await openOnNetwork({ name: printer.secureName, label: printer.name, printerId: printer.id, onWaiting: line => { this.slowPrinter = printer; this.error = line } })
     this.error = ''
     this.slowPrinter = r.again ? printer : null
-    if (r.opened) this.$router.push(printerHomePath()).catch(() => {})
-    if (r.page) {
+    if (r.opened && wanted()) this.$router.push(printerHomePath()).catch(() => {})
+    if (r.page && wanted()) {
       const page = pageOf({ id: printer.id, name: printer.name, instance: null })
       page.take()
       this.$router.push(printerPath(page.slug)).catch(page.missed)
