@@ -212,7 +212,8 @@ test.describe('cloud', () => {
     expect(product.family).toMatch(/^["']?Krona One["']?(?:,|$)/)
     expect(product.family).toBe(mark.family)
     expect(Math.abs(mark.baseline - product.baseline)).toBeLessThanOrEqual(1)
-    expect(Math.abs(mark.capHeight - product.capHeight)).toBeLessThanOrEqual(1)
+    // The product is 16 px beside MUON3D at 18 px (KAN-13411), so its capitals are that much lower.
+    expect(Math.abs(product.capHeight - mark.capHeight * 16 / 18)).toBeLessThanOrEqual(1)
     expect(Math.abs(ruleHeight - 0.77 * parseFloat(mark.size))).toBeLessThanOrEqual(1)
     expect(Math.abs(before - 11)).toBeLessThanOrEqual(1)
     expect(Math.abs(after - 10)).toBeLessThanOrEqual(1)
