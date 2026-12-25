@@ -3,9 +3,10 @@
  * keyboard as ever, and nothing that is typed for the search reaches the page's own keys, which move and pause the printer.
  */
 import type { Page, Route } from '@playwright/test'
-import { test, expect } from '../fixtures'
+import { test, expect, ready } from '../fixtures'
 import { usePrinter, type PrinterHandle } from './printer'
 import { headerStop } from './stop-press'
+import { cardsStill } from './cards-still'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -49,6 +50,34 @@ for (const [file, answer] of [['on its way', never], ['that failed', (route: Rou
     expect(sent(printer)).toEqual([])
     await expect(notice(page)).toHaveCount(0)
     if (answer !== never) await expect(page.getByText("Couldn't load this. Try again.")).toBeVisible()
+  })
+}
+
+for (const view of ['cards', 'list']) {
+  test(`${view}: with the search's file on its way, a card's three dots, its menu and its stop work by keyboard`, async ({ page }) => {
+    const printer = await usePrinter(page, {}, { ticks: false })
+    printer.state.answers['printer.emergency_stop'] = 'ok'
+    for (const method of COMMANDS) printer.state.answers[method] = 'ok'
+    await page.route(FILE, never)
+    await page.goto(`/?view=${view}`)
+    await ready(page)
+    await cardsStill(page)
+    await page.locator('.printer-more').first().focus()
+    await page.keyboard.press('Control+k')
+    await page.keyboard.press('Enter')
+    const entry = page.locator('.menuable__content__active:visible').getByRole('menuitem', { name: /^Emergency stop/ })
+    await expect(entry).toBeVisible()
+    // What is typed there for the search is still nobody's.
+    for (const letter of ['Shift+H', 'Shift+P', 'u']) await page.keyboard.press(letter)
+    await expect(entry).toBeVisible()
+    // On to the entry: in the cards' menu it has the focus already, and the arrows come back to it.
+    const reached = () => entry.evaluate(el => el === document.activeElement || el.classList.contains('v-list-item--highlighted'))
+    await page.keyboard.press('ArrowDown')
+    if (!await reached()) await page.keyboard.press('ArrowUp')
+    await expect.poll(reached).toBe(true)
+    await page.keyboard.press('Enter')
+    await expect(notice(page)).toContainText('stopped.')
+    expect(sent(printer)).toEqual([])
   })
 }
 

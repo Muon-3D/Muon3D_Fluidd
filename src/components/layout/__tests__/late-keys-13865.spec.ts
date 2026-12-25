@@ -233,6 +233,27 @@ describe('the stop is never held up by a file', () => {
     expect(key('Tab', { shiftKey: true }).defaultPrevented).toBe(false)
   })
 
+  it.each(states)('a card\'s three dots on All printers and the menu they open lead to its stop, while a file %s', async (_, start) => {
+    const wrapper = add({
+      template: `<div>
+      <button class="hcard__more printer-more"><i>…</i></button>
+      <div class="home-card-menu"><button class="cards">Stop print</button></div>
+      <div class="v-menu__content menu-with-stop"><button class="list">Stop print</button></div>
+    </div>`
+    })
+    add(search())
+    await start()
+    const through = (name: string, at: string) => !key(name, {}, wrapper.find(at).element).defaultPrevented
+    for (const name of ['Enter', ' ', 'ArrowDown']) expect(through(name, '.printer-more i')).toBe(true)
+    for (const at of ['.cards', '.list']) {
+      for (const name of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) expect(through(name, at)).toBe(true)
+      // Another entry is not the stop: pressing that waits, as everything else does.
+      for (const name of ['Enter', ' ']) expect(through(name, at)).toBe(false)
+    }
+    for (const at of ['.printer-more', '.cards', '.list']) await type('Cool down Home', wrapper.find(at).element)
+    expect(commands()).toBe(0)
+  })
+
   it.each(states)('but a word typed with the focus on the stop is still not the page\'s, while a file %s', async (_, start) => {
     const { sent, button } = stopButton()
     add(search())

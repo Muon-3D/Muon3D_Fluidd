@@ -40,14 +40,22 @@ async function fetched (load: Load): Promise<typeof Vue> {
 /** What presses a stop that has the focus, or the dots that hold one, and moves in the menu they open. */
 const PRESSES = ['Enter', ' ', 'ArrowUp', 'ArrowDown']
 
+/** The header's dots; and a card's on All printers, the only way to that printer's stop there. */
+const DOTS = '[data-stop-menu], .printer-more'
+/** What a card's dots open: the arrows lead to its stop, and only the stop itself is pressed there. */
+const CARD_MENUS = '.home-card-menu, .menu-with-stop'
+
 function onAStop ({ target }: Event): boolean {
-  return target instanceof Element && (isStop(target) || !!target.closest('[data-stop-menu]'))
+  return target instanceof Element && (isStop(target) || !!target.closest(DOTS))
 }
+
+const movesInACardMenu = ({ key, target }: KeyboardEvent): boolean =>
+  key.startsWith('Arrow') && target instanceof Element && !!target.closest(CARD_MENUS)
 
 /** Never held: the stop's key (App.vue, onStopKey), a press of a stop by keyboard, and Tab. A letter typed there is. */
 function getsThrough (event: KeyboardEvent): boolean {
   return event.key === 'Tab' || keyboardEventToKeyboardShortcut(event) === 'Ctrl+Shift+E' ||
-    (PRESSES.includes(event.key) && onAStop(event))
+    (PRESSES.includes(event.key) && onAStop(event)) || movesInACardMenu(event)
 }
 
 /** What is waited for: each with how to give it up. */
