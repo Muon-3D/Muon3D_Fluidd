@@ -18,8 +18,8 @@ export function clearPlace (float: { height: number, left: number, right: number
   return places.find(free) ?? null
 }
 
-/** The emergency stop and what became of it, Pause and Stop print, wherever they stand on a page. */
-const KEEP = ['header-stop', 'estop', 'estop-menu', 'stop-notice', 'job-pause', 'job-stop', 'overview-pause', 'overview-stop', 'printing-now-pause', 'printing-now-stop']
+/** The emergency stop and what became of it, Pause and Stop print, and what ends a move, wherever they stand on a page. */
+const KEEP = ['header-stop', 'estop', 'estop-menu', 'stop-notice', 'job-pause', 'job-stop', 'overview-pause', 'overview-stop', 'printing-now-pause', 'printing-now-stop', 'preview-stop', 'trackpad-stop', 'usb-job-cancel']
   .map(tid => `[data-tid="${tid}"]`).join()
 
 /** The same for `el` on the page as it is now: under the header, over a phone's tab bar. */

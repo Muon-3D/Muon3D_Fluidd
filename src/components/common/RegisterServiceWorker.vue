@@ -34,6 +34,9 @@ import { watchForNewBuild } from '@/util/build-update'
 import { appPainted } from '@/services/startup/idle'
 import { serviceWorkerAllowed, serviceWorkerMustGo, unregisterServiceWorkers } from '@/util/service-worker-policy'
 
+/** After a press the toast stays where it is, so that the next one lands where it was aimed. */
+const HANDS_OFF_MS = 600
+
 @Component({ components: { M3Toast } })
 export default class RegisterServiceWorker extends Vue {
   updateSW: ((reloadPage?: boolean) => Promise<void>) | null = null
@@ -52,10 +55,19 @@ export default class RegisterServiceWorker extends Vue {
     this.stopPlacing()
     this.place = null
     if (!shown) return
+    // Never under a finger: once it stands, it moves only when none is down and the last one landed a while ago.
+    let down = false
+    let landed = -Infinity
+    const onDown = () => { down = true; landed = Date.now() }
+    const onUp = () => { down = false }
+    let stands: number | null | undefined
     const put = () => {
+      if (stands !== undefined && (down || Date.now() - landed < HANDS_OFF_MS)) return
       const el = (this.$refs.toast as Vue | undefined)?.$el
       if (!(el instanceof HTMLElement)) return
       const top = clearPlaceFor(el)
+      if (top === stands) return
+      stands = top
       this.place = top === null ? { visibility: 'hidden' } : { top: `${top}px`, bottom: 'auto' }
     }
     // The page scrolls, the stop's notice comes and goes, a print starts.
@@ -63,10 +75,16 @@ export default class RegisterServiceWorker extends Vue {
     const on = { capture: true, passive: true }
     window.addEventListener('scroll', put, on)
     window.addEventListener('resize', put)
+    window.addEventListener('pointerdown', onDown, on)
+    window.addEventListener('pointerup', onUp, on)
+    window.addEventListener('pointercancel', onUp, on)
     this.stopPlacing = () => {
       window.clearInterval(timer)
       window.removeEventListener('scroll', put, on)
       window.removeEventListener('resize', put)
+      window.removeEventListener('pointerdown', onDown, on)
+      window.removeEventListener('pointerup', onUp, on)
+      window.removeEventListener('pointercancel', onUp, on)
       this.stopPlacing = () => {}
     }
     await this.$nextTick()

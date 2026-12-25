@@ -13,6 +13,9 @@ vi.mock('@/services/muon-cloud/activate', () => ({ activationState: { switching:
 vi.mock('@/services/startup/idle', async original => ({ ...await original<object>(), appPainted: async () => {} }))
 vi.mock('@/components/ui/M3Toast.vue', () => ({ default: { props: ['value'], render (h: any) { const { value, $slots } = this as any; return value ? h('div', { class: 'toast' }, [$slots.default, $slots.action]) : h() } } }))
 
+const freeAt = vi.hoisted(() => vi.fn(() => 500 as number | null))
+vi.mock('@/util/clear-place', () => ({ clearPlaceFor: freeAt }))
+
 const reload = vi.fn()
 const updateSW = vi.fn(async () => {})
 const worker = new EventTarget()
@@ -105,6 +108,22 @@ describe('a new version comes unasked', () => {
     link()
     await vi.advanceTimersByTimeAsync(0)
     expect(page.find('.toast').text()).toContain('reload_waits')
+  })
+
+  it('the toast moves to where it covers nothing, and never while a finger is down or has just landed', async () => {
+    stopState.phase = 'failed'
+    freeAt.mockReturnValue(500)
+    leavePageAfterStops(vi.fn())
+    await vi.advanceTimersByTimeAsync(300)
+    expect(page.vm.place).toEqual({ top: '500px', bottom: 'auto' })
+    freeAt.mockReturnValue(100)
+    window.dispatchEvent(new Event('pointerdown'))
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(page.vm.place.top).toBe('500px')
+    window.dispatchEvent(new Event('pointerup'))
+    await vi.advanceTimersByTimeAsync(300)
+    expect(page.vm.place.top).toBe('100px')
+    freeAt.mockReturnValue(500)
   })
 
   it('the library, which would load the page by itself, never hears that the new worker has this tab', () => {
