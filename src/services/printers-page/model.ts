@@ -64,6 +64,8 @@ export interface PrinterTile {
   stalled?: boolean;
   /** Who shared it with you, on a printer shared with you (never an address). */
   sharedBy?: string | null;
+  /** Held in its place (places.ts), where it would be another kind of card by now: this decides where and how it is drawn. */
+  as?: PrinterTile;
 }
 
 export interface TileGroup {
@@ -83,6 +85,8 @@ export interface PrintersPage {
   found: PrinterTile[];
   offline: PrinterTile[];
   other: PrinterTile[];
+  /** Found nearby while a menu was open: drawn after all others, until the page takes its new order (places.ts). */
+  late?: PrinterTile[];
   counts: { printers: number, printing: number, ready: number, needsYou: number, offline: number, found: number };
   /** Nothing saved, linked or found: the page welcomes. */
   welcome: boolean;
@@ -226,6 +230,7 @@ function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): T
     const state = e.foreign.status?.state ?? 'connecting'
     return state === 'idle' ? 'ready' : state === 'offline' ? 'offline' : state
   }
+  if (e.elsewhere) return 'unreachable'
   if (e.section === 'found' && e.row?.action === 'set-up') return e.row.checkFirst ? 'nearby' : 'new'
   // Online at the service, but this browser could not reach it: the way in
   // failed, not the printer, so it is not one that needs you.
@@ -377,6 +382,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     detail = src.routeHold ? src.routeHold.line(e.key, line, carrying, src.now ?? Date.now()) : line
   } else if (state === 'here') {
     detail = e.unasked === 'denied' ? 'Your browser blocks local network access' : e.unasked ? 'Open it to connect' : 'Reading its status'
+  } else if (e.elsewhere) {
+    detail = 'Same internet connection, another network'
   } else if (stalled) {
     detail = 'No answer yet. Try again in a moment.'
   } else if (state === 'unreachable') {
@@ -508,7 +515,7 @@ export function printersPage (src: PageSources): PrintersPage {
       ready: count(t => t.state === 'ready'),
       needsYou: count(t => needsYou(t.state)),
       offline: count(t => t.state === 'offline'),
-      found: found.length
+      found: found.filter(t => !t.entry.elsewhere).length
     },
     welcome: !allKnown.length && !found.length && !src.signedIn
   }

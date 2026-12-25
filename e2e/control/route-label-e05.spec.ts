@@ -3,7 +3,7 @@
  *
  * - Bluetooth session shows the Bluetooth icon and "Via Bluetooth", never a cloud icon.
  * - A dropped Bluetooth link reads "Bluetooth dropped", never "Through Muon3D".
- * - With no session up, the label reads "Not connected" (cloud icon at 50% opacity), never "Through Muon3D".
+ * - With no session up, the label reads "Not connected" (cloud icon greyed), never "Through Muon3D".
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready, PRINTER } from '../fixtures'
@@ -99,7 +99,17 @@ test('no session shows “Not connected”, never “Over the cloud”', async (
     await expect(rail(page)).not.toContainText('Over the cloud')
     const icon = rail(page).getByTestId('route-icon')
     await expect(icon).toHaveAttribute('data-route-icon', 'cloud')
-    await expect(icon).toHaveCSS('opacity', '0.5')
+    // Greyed, not faded: a faded green still reads as a connection (KAN-13413).
+    await expect(icon).toHaveClass(/app-rail__route-icon--dim/)
+    const grey = await icon.evaluate(el => {
+      const probe = document.createElement('i')
+      probe.style.color = 'var(--m3d-text-subtle, red)'
+      el.parentElement!.appendChild(probe)
+      const colour = getComputedStyle(probe).color
+      probe.remove()
+      return colour
+    })
+    await expect(icon).toHaveCSS('color', grey)
     await expect(subtitle(page)).not.toContainText('Not connected')
     await page.getByTestId('subtitle-route-icon').hover()
     await expect(subtitle(page).getByRole('tooltip')).toHaveText('Not connected')

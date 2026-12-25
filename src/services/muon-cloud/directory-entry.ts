@@ -66,6 +66,8 @@ export interface DirectoryEntry {
    * state of that permission. A printer nobody asked is not one that did not answer.
    */
   unasked?: PermissionState | 'unknown';
+  /** The service sees it behind the same internet connection, and it can't be reached from this browser (KAN-13413). */
+  elsewhere?: boolean;
   /** Discovery only: the row the welcome page would show, with its action. */
   row?: SearchRow;
   foreign?: { record: ForeignPrinterRecord, status: ForeignStatus | null };

@@ -61,6 +61,13 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
     })
   }
   const wires: WebSocket[] = []
+  // What the secure connection hands to the radio: Control's own driver writes it, and its count is the upload's progress.
+  const outbox: Uint8Array[] = []
+  let wakeRadio: (() => void) | undefined
+  const overRadio = (bytes: number) => {
+    for (let left = Math.ceil(bytes * 1.1); left > 0; left -= 244) outbox.push(new Uint8Array(Math.min(244, left)))
+    wakeRadio?.()
+  }
   const endpoint: any = {
     pinBluetooth () {},
     addLink: () => {
@@ -68,7 +75,10 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
       let wake: (() => void) | undefined
       return {
         connected: async () => ID,
-        nextSegment: async () => { if (!closed) await new Promise<void>(resolve => { wake = resolve }); return undefined },
+        nextSegment: async () => {
+          while (!closed && !outbox.length) await new Promise<void>(resolve => { wake = wakeRadio = resolve })
+          return closed ? undefined : outbox.shift()
+        },
         onSegment () {},
         retryHandshake: () => true,
         isClosed: () => closed,
@@ -94,6 +104,7 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
           upload.attempts.push(attempt)
           progress?.(0, body.length)
           for (let sent = 32 * 1024; sent < body.length; sent += 32 * 1024) {
+            overRadio(32 * 1024)
             progress?.(sent, body.length)
             if (upload.dropAfter && sent >= upload.dropAfter) {
               upload.dropAfter = 0

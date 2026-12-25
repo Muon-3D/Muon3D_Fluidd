@@ -10,7 +10,7 @@ import { forgetAddresses, noteAnotherThere, noteSeen } from '@/services/control/
 const route = vi.hoisted(() => ({ params: {} as Record<string, string> }))
 vi.mock('@/router', () => ({ default: { currentRoute: route } }))
 
-const { forgetPagePicks, forgetPageTarget, installPrinterPages, nameOnPage, openPrinterAt, pageForPrinter, pageTarget, printerPagesState, resolveSlug, slugForInstance } = await import('..')
+const { forgetPagePicks, forgetPageTarget, installPrinterPages, nameOnPage, openPrinterAt, pageForPrinter, pageTarget, printerOnPage, printerPagesState, resolveSlug, slugForInstance } = await import('..')
 const { stopRoutes } = await import('@/services/control/stop-ways')
 
 const MAPLE = 'e5cae5ca'.repeat(8)
@@ -281,6 +281,8 @@ describe('where the stop of a waiting page is sent', () => {
     instances(saved('', ELSEWHERE, { savedAt: 9, ...keys }))
     expect(resolveSlug(slug)).toMatchObject({ instance: { name: 'Maple e5ca' } })
     expect(nameOnPage(slug)).toBe('Maple · E5CA')
+    // What else the page offers there, Bluetooth among it, is for that same one.
+    expect(printerOnPage(slug)).toMatchObject({ instance: { endpointId: MAPLE } })
     expect(stopRoutes.pagePrinter()).toMatchObject({ id: MAPLE })
   })
 

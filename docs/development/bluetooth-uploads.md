@@ -17,11 +17,19 @@ Selecting Bluetooth is not sufficient; Auto is subject to the same
 current-path check. LAN, hotspot and cloud-relay uploads are not limited by this
 policy. The check runs before encoding a file and again before calling WASM.
 
-A file whose estimate (size / 5 KiB/s) is over 5 minutes still uploads, with a
-warning, a progress bar, a time left and a Cancel button. Cancel closes the
+A file whose estimate (size / 8 KiB/s) is over 2 minutes still uploads, with a
+warning as it starts, a progress bar, a time left and a Cancel button. Cancel closes the
 session so the radio stops sending. Over the limit the upload is refused with:
 "This file is large for Bluetooth (about N min). Join the printer's hotspot and
 upload from there for a faster transfer."
+
+## Measured
+
+24 Dec 2026, an M1 and a Mac (Chrome 159): 192 kB took 22 s on an idle connection,
+about **8.5 kB/s**, so the estimate uses 8 KiB/s (KAN-13767). While the printer's
+settings (346 kB) are still loading, in the first 40 s or so after opening, both
+share the radio and the same file took 48 s. One segment write takes 0.2 ms; the
+time goes into waiting for the connection's next packet, not into the radio call.
 
 ## Derivation without hardware
 
@@ -53,9 +61,10 @@ segments, or noisy radios may be slower; hardware validation remains necessary.
 
 BLE and cloud relay share `IrohPrinter.fetch` → WASM `fetchWithProgress` →
 managed transport → Axios upload events → the existing upload progress UI.
-The pinned client reports body bytes written to QUIC at 32 KiB intervals,
-not every GATT write and not final Moonraker publication. A very small file
-may only report zero and completion.
+The pinned client reports body bytes written to QUIC, which takes a small file
+whole at once: over Bluetooth the page said 100 % from the first second. So over
+Bluetooth the progress is the radio's own count of bytes sent, less 10 % for
+headers, and stays at 99 % until the printer has answered (`followRadio`).
 
 At the assumed goodput, 32 KiB takes **6.4 seconds**, so the no-progress
 watchdog allows **30 seconds** between increasing byte counts. Duplicate

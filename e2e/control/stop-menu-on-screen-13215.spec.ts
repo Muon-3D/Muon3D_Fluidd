@@ -31,6 +31,48 @@ const pressable = (page: Page) => page.evaluate(dots => [...document.querySelect
   return [{ index, x, y, name: el.getAttribute('aria-label') ?? '' }]
 }), DOTS)
 
+/**
+ * Presses these three dots once, where they are now: the last menu is gone, and their place has been the same for 200 ms.
+ * The page moves by itself, too, as a printer reports in or a line above the list comes or goes: a place taken before the
+ * last menu was opened may be beside the dots by now. Returns which dots of the page they are.
+ */
+async function pressDots (page: Page, name: string, touch: boolean, where: string) {
+  const target = page.locator(`${DOTS}[aria-label="${name}"]:visible`).first()
+  const still = () => target.evaluate(async (el, all) => {
+    const place = () => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join() }
+    const closing = () => [...document.querySelectorAll('.v-menu__content')].some(menu => menu.getBoundingClientRect().width > 0)
+    const end = performance.now() + 15_000
+    let since = performance.now()
+    for (let last = place(); performance.now() - since < 200;) {
+      if (performance.now() > end) throw new Error('the three dots do not stand still')
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      if (!closing() && el.isConnected && place() === last) continue
+      since = performance.now()
+      last = place()
+    }
+    const r = el.getBoundingClientRect()
+    const [x, y] = [r.x + r.width / 2, r.y + r.height / 2]
+    const w = window as any
+    w.__landed = ''
+    window.addEventListener('click', event => {
+      const on = event.target as Element
+      w.__landed = el.contains(on) ? 'on the dots' : `beside them, on ${on.tagName}.${on.getAttribute('class')?.split(' ')[0]}`
+    }, { capture: true, once: true })
+    const free = r.top >= 0 && r.bottom <= window.innerHeight && el.contains(document.elementFromPoint(x, y))
+    return { x, y, free, index: [...document.querySelectorAll(all)].indexOf(el) }
+  }, DOTS)
+  let at = await still()
+  if (!at.free) {
+    // The page has moved them out of the window since they were counted.
+    await intoView(target)
+    at = await still()
+  }
+  if (touch) await page.touchscreen.tap(at.x, at.y)
+  else await page.mouse.click(at.x, at.y)
+  await expect.poll(() => page.evaluate(() => (window as any).__landed), { message: `${where}: the press` }).toBe('on the dots')
+  return at.index
+}
+
 /** From now on, where the stop is in every frame it is drawn. */
 const watch = (page: Page) => page.evaluate(() => {
   const w = window as any
@@ -109,11 +151,10 @@ for (const view of ['cards', 'list']) {
           reached.add(dots.index)
           await scroll()
           await watch(page)
-          if (hasTouch) await page.touchscreen.tap(dots.x, dots.y)
-          else await page.mouse.click(dots.x, dots.y)
+          const index = await pressDots(page, dots.name, hasTouch, dots.name)
           await expect(entry(page), dots.name).toBeVisible()
           await page.waitForTimeout(520)
-          for (const what of await wrong(page, dots.index)) off.push(`${dots.name}: ${what}`)
+          for (const what of await wrong(page, index)) off.push(`${dots.name}: ${what}`)
           await page.keyboard.press('Escape')
           await expect(entry(page)).toHaveCount(0)
         }
@@ -158,11 +199,10 @@ for (const view of ['cards', 'list']) {
           // Opening a card's menu may scroll the page: each one is pressed from the same place.
           await scroll()
           await watch(page)
-          if (hasTouch) await page.touchscreen.tap(dots.x, dots.y)
-          else await page.mouse.click(dots.x, dots.y)
+          const index = await pressDots(page, dots.name, hasTouch, `${dots.name} at ${width}x${height}, ${where}`)
           await expect(entry(page), `${dots.name} at ${width}x${height}, ${where}`).toBeVisible()
           await page.waitForTimeout(520)
-          for (const what of await wrong(page, dots.index)) off.push(`${width}x${height} ${where}, ${dots.name}: ${what}`)
+          for (const what of await wrong(page, index)) off.push(`${width}x${height} ${where}, ${dots.name}: ${what}`)
           looked[`${width}x${height}`] = (looked[`${width}x${height}`] ?? 0) + 1
           await page.keyboard.press('Escape')
           await expect(entry(page)).toHaveCount(0)

@@ -414,7 +414,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
         if (why) { this.say(why); throw new Error(why) }
         if (stops) {
           if (lookAlike) this.say(ONLY_STOP_MESSAGE)
-          if (await sendStop(openPrinter(this.$store)) !== 'stopped') throw new Error(stopState.why === 'unreachable' || stopState.why === 'unreached' ? 'The stop did not reach the printer.' : 'The stop is not confirmed.')
+          if (await sendStop(openPrinter(this.$store)) !== 'stopped') throw new Error(['unreachable', 'unreached', 'taken'].includes(stopState.why ?? '') ? 'The stop did not reach the printer.' : 'The stop is not confirmed.')
           return { result: 'ok' }
         }
         let sentence = ''

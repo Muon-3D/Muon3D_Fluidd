@@ -92,6 +92,19 @@ describe('the address Control has open', () => {
   })
 
   it.each([
+    ['is on another printer', () => { m.defaults.baseURL = 'http://oak.local' }],
+    ['goes through Muon3D', () => { printerTransportBinding.remote = true }]
+  ])('refused, and the page %s by then: the second try still goes to this address, with no sign-in', async (_, moves) => {
+    m.defaults.headers.common.Authorization = 'Bearer old'
+    m.post.mockImplementation(async () => { moves(); return { status: 401, data: null } })
+    await expect(first()(signal())).resolves.toBe('stopped')
+    // The page's client would have sent the second one wherever the page is now.
+    expect(m.post).toHaveBeenCalledOnce()
+    expect(m.lanFetch.mock.calls.map(c => c[0])).toEqual([`http://hazel.local${STOP}`])
+    expect(m.lanFetch.mock.calls[0][1].headers).toBeUndefined()
+  })
+
+  it.each([
     [200, '<html>a hotel sign-in page</html>', 'error'],
     [503, { error: { message: 'Klippy Host not connected' } }, 'error'],
     [200, { result: 'ok' }, 'stopped']
@@ -322,6 +335,34 @@ describe('a silent or locked address the printer was seen at (KAN-13215)', () =>
     await vi.advanceTimersByTimeAsync(10_000)
     expect(stops()).toEqual([])
     useAliases(() => [])
+  })
+
+  it.each([
+    ['another printer that is known here', ['oak']],
+    ['an id nobody here knows', []]
+  ])('one that answers that it has no identity to give gets it, though %s named itself last', async (_, known) => {
+    cloudState.printers = known.map(id => ({ id })) as never
+    noteAnotherThere(HERE, 'oak')
+    m.identity.mockResolvedValue({ verdict: 'unknown', cannot: true })
+    press()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(stops()).toEqual([`${HERE}${STOP}`])
+  })
+
+  it("a kept key's own way to that address sends nothing to one that cannot say who it is: its answer would be taken for that key's printer (KAN-13412)", async () => {
+    m.identity.mockResolvedValue({ verdict: 'unknown', cannot: true })
+    const ways = stopRoutes.ways(target({ id: null, alsoBy: 'oak', moved: true }))
+    expect(ways.length).toBeGreaterThan(0)
+    for (const way of ways) way.send(signal(), { sent: vi.fn(), refused: vi.fn() }).catch(() => {})
+    await vi.advanceTimersByTimeAsync(10)
+    expect(ways.every(way => way.also)).toBe(true)
+    expect(stops()).toEqual([])
+  })
+
+  it('the address that served this page is its own proof: it is never asked first', () => {
+    cloudState.printers = [{ id: 'oak' }] as never
+    for (const at of [HERE, location.origin]) noteAnotherThere(at, 'oak')
+    expect([HERE, location.origin].map(at => stopRoutes.anotherLastAt!('hazel', at))).toEqual([true, false])
   })
 
   it('never seen there, is only asked', async () => {

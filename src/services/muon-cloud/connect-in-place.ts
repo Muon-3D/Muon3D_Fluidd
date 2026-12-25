@@ -21,7 +21,10 @@ import { lanUntried, wtTargetById, type WtTarget } from './wt-route'
 import { hostName, plainKey, resumePlain } from './plain-choice'
 import { plainIsOver } from './plain-over'
 import { noteNameTry } from './secure-tries'
+import { whyNotSecure } from './why-not-secure'
 import { switchBusy } from './switch-busy'
+import { stopRunning } from '@/services/control/emergency-stop'
+import { stopsOver } from '@/services/control/after-stops'
 import { dialForOpen, openOverWebTransport } from './wt-open'
 import { localSession } from './local-session'
 import type { InstanceConfig } from '@/store/config/types'
@@ -121,7 +124,7 @@ export function localFailure (printerId: string | null | undefined, why: string,
   const want = printerId?.toLowerCase()
   const beside = want ? discoveryState.cloud.find(c => c.printerId.toLowerCase() === want) : undefined
   // Only a failure that came at once can be the name: after a timeout the router is never blamed (KAN-9748).
-  if (beside) return !probed ? 'other' : why === 'late' ? 'weak' : 'rebinding'
+  if (beside) return !probed ? 'other' : whyNotSecure(printerId) === 'elsewhere' ? 'elsewhere' : why === 'late' ? 'weak' : 'rebinding'
   return discoveryState.cloudChecked ? 'elsewhere' : 'other'
 }
 
@@ -516,13 +519,17 @@ async function detectedNearby (printerId: string): Promise<NearbyPrinter | null>
  * Opens the printer over Bluetooth, as the tile does (pairNearbyPrinter with no held route). A printer that does
  * not know this browser goes into pairing. Returns whether Bluetooth took it; on a failure nothing stays held.
  */
-async function openOverBluetooth (printerId: string, label: string, heard: NearbyPrinter): Promise<'opened' | 'pairing' | 'failed'> {
+async function openOverBluetooth (printerId: string, label: string, heard: NearbyPrinter, isCurrent: () => boolean): Promise<'opened' | 'pairing' | 'failed'> {
+  // A stop may be going out over the connections taken down here. Nothing was touched yet, so nothing is let go of either.
+  if (stopRunning() && !await stopsOver(isCurrent)) return 'failed'
   chooseRouteMode(printerId, 'auto')
   if (!cloudState.printers.some(p => p.id === printerId)) rememberBluetoothOnly(printerId, heard.display || heard.localName || label)
   retryBluetooth(printerId)
   try {
     useBluetoothFor(printerId, heard.device)
     await releaseBluetoothLink(printerId)
+    // Pressed while the link was being hung up.
+    if (stopRunning() && !await stopsOver(isCurrent)) throw new Error('Not opened: a stop is still being sent')
     reconnectBluetooth(printerId)
     dropCloudConnection(printerId)
     await activateCloudPrinter(printerId)
@@ -595,7 +602,7 @@ async function tryNetworkRoutes (o: Parameters<typeof openOnNetwork>[0], generat
   }
   const heard = await detectedNearby(o.printerId)
   if (heard) {
-    const bt = await openOverBluetooth(o.printerId, o.label, heard)
+    const bt = await openOverBluetooth(o.printerId, o.label, heard, isCurrent)
     if (bt === 'opened') return { opened: true, line: null, ask: false }
     if (bt === 'pairing') return { opened: false, line: null, ask: false }
   }

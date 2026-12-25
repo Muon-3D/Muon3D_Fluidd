@@ -12,7 +12,9 @@ vi.mock('@/services/printer-pages', () => ({
   openPrinterAt: vi.fn(() => Promise.resolve()),
   printerPagesState: { missing: 'octo-1a2b' },
   nameOnPage: (slug: string) => slug,
-  resolveSlug: () => null
+  printerOnPage: () => null,
+  resolveSlug: () => null,
+  unsavedFor: () => null
 }))
 vi.mock('@/services/muon-ble/pairing', () => ({ startPairing: vi.fn() }))
 

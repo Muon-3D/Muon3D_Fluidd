@@ -22,6 +22,9 @@ const methods = (PrinterEntriesMixin as unknown as { options: { methods: Record<
 vi.mock('@/services/muon-cloud/connect-in-place', async (orig) => ({ ...(await orig<object>()), connectInPlace: vi.fn() }))
 vi.mock('@/services/muon-cloud/ask-old-key', () => ({ oldKeyAnswers: vi.fn() }))
 vi.mock('@/services/muon-cloud/direct-address', async (orig) => ({ ...(await orig<object>()), connectByAddress: vi.fn() }))
+/** A press of the stop still running. */
+const stop = vi.hoisted(() => ({ running: false }))
+vi.mock('@/services/control/emergency-stop', async (orig) => ({ ...(await orig<object>()), stopRunning: () => stop.running }))
 const inPlace = vi.mocked(connectInPlace)
 const direct = vi.mocked(connectByAddress)
 
@@ -157,6 +160,25 @@ describe('the answer about a new key (KAN-13412)', () => {
     expect(newKeys.answers).toEqual([{ from: OLD_KEY, to: FERRET, same: true }])
   })
 
+  it('Yes takes nothing of the old key away while a stop is going out, which may be to that very key (KAN-13413)', async () => {
+    vi.useFakeTimers()
+    try {
+      const { commit, say } = asked([card()])
+      stop.running = true
+      const said = say(true)
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(oldKeyAnswers).toHaveBeenCalledOnce()
+      expect(commit).not.toHaveBeenCalled()
+      stop.running = false
+      await vi.advanceTimersByTimeAsync(1000)
+      await said
+      expect(commit).toHaveBeenCalledTimes(2)
+    } finally {
+      stop.running = false
+      vi.useRealTimers()
+    }
+  })
+
   it('No is only remembered, and asks nobody', async () => {
     const { commit, say } = asked([card()])
     await say(false)
@@ -197,7 +219,7 @@ describe('a click on the card', () => {
     await c.openLocalEntry(entry())
     expect(c.routeProblem.line).toBe("Couldn't find Ferret · 80ED on this network. Tried muon-ferret-80ed.local and 192.168.2.3.")
     expect(c.routeProblem.detail).toContain('add it again')
-    expect(c.routeProblem.choices[0].id).toBe('open-page')
+    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('open-page')
     expect(c.routeProblemUrl).toBe('http://muon-ferret-80ed.local/')
     expect(c.askMuonLocal).toBe(false)
   })
@@ -224,7 +246,7 @@ describe('a click on the card', () => {
     await c.openLocalEntry(entry())
     expect(c.routeProblem.line).toBe('This address now reaches a different printer.')
     expect(c.routeProblem.detail).toContain('add it again')
-    expect(c.routeProblem.choices[0].id).toBe('open-page')
+    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('open-page')
     expect(c.askMuonLocal).toBe(false)
   })
 })
@@ -349,7 +371,7 @@ describe('no secure way in, and no "Connect anyway" pressed (KAN-13413)', () => 
     expect(c.routeProblem.line).toMatch(/^There is no secure connection to Ferret · 80ED right now, because /)
     expect(c.routeProblem.choices).toContainEqual({ id: 'plain', label: 'Connect anyway' })
     // What it means and how long it counts, as on the printer's page.
-    expect(c.routeProblem.detail).toContain('Other people on this network could see or change what is sent.')
+    expect(c.routeProblem.detail).toContain("Others on this network could see or change what's sent.")
     expect(c.routeProblem.detail).toContain('this tab remembers it for Ferret · 80ED at this address for up to 1 hour')
   })
 

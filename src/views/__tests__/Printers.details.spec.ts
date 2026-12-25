@@ -67,6 +67,14 @@ describe('Printers details dialog', () => {
     expect(c.detailsTile).toBe(offline)
   })
 
+  it('opens for one found while a menu is open, too', async () => {
+    const late = { ...tile, state: 'nearby' } as PrinterTile
+    const c = ctx([])
+    c.page = { ...pageOf([]), late: [late] } as unknown as ReturnType<typeof pageOf>
+    await options.methods.onTileAction.call(c, late.entry, 'details')
+    expect(c.detailsTile).toBe(late)
+  })
+
   it('opens from a nearby row or set-up card, and passes every other action on', async () => {
     const found = { ...tile, state: 'nearby' } as PrinterTile
     const onFoundRow = vi.fn()

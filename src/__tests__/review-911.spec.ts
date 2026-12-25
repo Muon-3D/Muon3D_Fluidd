@@ -268,7 +268,7 @@ describe('the page', () => {
   })
 
   it('the signed-out hint takes a place after the last printer', () => {
-    const view = { shownGroups: [{ id: 'saved' }], groupTiles: { saved: [1] }, columns: 4, foundShown: [1], otherShown: [], offlineShown: [1], homeCardsOn: true, showGhostCard: true, ghostGroupId: null }
+    const view = { shownGroups: [{ id: 'saved' }], groupTiles: { saved: [1] }, columns: 4, foundShown: [1], otherShown: [], offlineShown: [1], homeCardsOn: true, showGhostCard: true, ghostGroupId: null, foundParts: () => ({ cards: [], locked: [], rows: [] }) }
     const sections = getter(PrinterTileGrid, 'sections').call(view) as Array<{ id: string }>
     expect(sections.map(s => s.id)).toEqual(['group-saved', 'found', 'offline', 'ghost'])
   })
