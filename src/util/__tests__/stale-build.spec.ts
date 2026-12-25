@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { dismissStop, stopState } from '@/services/control/emergency-stop'
 import { isStaleChunkError, reloadForNewBuild, type ReloadDeps } from '../stale-build'
 
 const deps = (now = 100_000, stored: Record<string, string> = {}): ReloadDeps & { stored: Record<string, string> } => ({
@@ -114,5 +115,24 @@ describe('reloadForNewBuild', () => {
     d.storage = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError') } }
     expect(reloadForNewBuild('/a', d)).toBe(false)
     expect(d.assign).not.toHaveBeenCalled()
+  })
+})
+
+describe('a stop is being sent, or its answer is on the page (KAN-13866)', () => {
+  it.each([['/boxwood/console', 'assign'], [undefined, 'reload']] as const)('to %s: it goes there only afterwards', async (target, way) => {
+    vi.useFakeTimers()
+    try {
+      const d = deps()
+      stopState.phase = 'failed'
+      expect(reloadForNewBuild(target, d)).toBe(true)
+      await vi.advanceTimersByTimeAsync(90_000)
+      expect(d[way]).not.toHaveBeenCalled()
+      dismissStop()
+      await vi.advanceTimersByTimeAsync(250)
+      expect(d[way]).toHaveBeenCalledOnce()
+    } finally {
+      dismissStop()
+      vi.useRealTimers()
+    }
   })
 })

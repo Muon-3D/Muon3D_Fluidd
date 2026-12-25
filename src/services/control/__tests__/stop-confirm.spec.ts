@@ -448,3 +448,53 @@ it('an answer that is an error is never "did not reach the printer"', async () =
   await run(FAIL_AFTER_MS)
   expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed' })
 })
+
+describe('another press that was confirmed, at the same address (KAN-13850)', () => {
+  it.each([
+    ['no id', {}],
+    ['an id learned during the press', { lateId: () => 'oak' }]
+  ])('by another printer\'s own key does not settle a press with %s', async (_, more) => {
+    noSocket()
+    atAddress.mockResolvedValue('lost')
+    let answer!: (said: 'stopped') => void
+    byKey.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    const first = sendStop({ id: 'hazel', apiUrl: at, name: 'Hazel', store: null })
+    const second = sendStop({ id: null, apiUrl: at, name: 'Garage', store: null, ...more })
+    answer('stopped')
+    await run(10)
+    await expect(first).resolves.toBe('stopped')
+    await run(CANCEL_AFTER_MS)
+    await expect(second).resolves.toBe('failed')
+  })
+})
+
+describe('an id heard at the address counts only for the press whose printer it can be (KAN-13850)', () => {
+  const took = (ms: number) => () => new Promise<{ result: string }>(resolve => setTimeout(() => resolve({ result: 'ok' }), ms))
+
+  it('not for a page printer with a learned id, when the connection there is another one', async () => {
+    atAddress.mockReturnValue(new Promise(() => {}))
+    whoIsAt.mockResolvedValue({ who: 'other', id: 'oak', name: 'oak' } as Who)
+    await connect('oak')
+    socketActions.printerEmergencyStop.mockImplementation(took(100))
+    const page = sendStop({ id: 'tin', learned: true, apiUrl: at, name: 'Tin', store })
+    const card = sendStop({ id: null, apiUrl: at, name: 'Garage', store })
+    await run(200)
+    await expect(card).resolves.toBe('stopped')
+    await run(CANCEL_AFTER_MS)
+    await expect(page).resolves.toBe('failed')
+  })
+
+  it('not one the person said this entry is not', async () => {
+    id = null
+    atAddress.mockResolvedValue('lost')
+    socketActions.printerEmergencyStop.mockImplementationOnce(took(50)).mockImplementationOnce(took(100))
+    const said = sendStop({ id: null, apiUrl: at, name: 'Garage', notSame: ['oak'], store })
+    const other = sendStop({ id: null, apiUrl: at, name: 'Shed', store })
+    // The connection open at both presses says who it is before either has its answer.
+    await connect('oak', socket.connection as { readyState: number })
+    await run(200)
+    await expect(other).resolves.toBe('stopped')
+    await run(CANCEL_AFTER_MS)
+    await expect(said).resolves.toBe('failed')
+  })
+})

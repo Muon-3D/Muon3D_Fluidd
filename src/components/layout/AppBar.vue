@@ -228,6 +228,7 @@ import FilesMixin, { uploadErrorText } from '@/mixins/files'
 import consola from 'consola'
 import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
+import { addToSelectedQueue, queueOptions } from '@/services/print-start/queue-add'
 import { EventBus } from '@/eventBus'
 import { isModelFile } from '@/services/jobs/model'
 import { MODEL_ACCEPT } from '@/services/slicer-bridge/model-files'
@@ -557,8 +558,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     const queue = this.uploadQueues
     await this.uploadFile(file, '/', 'gcodes', false)
 
-    if (queue) {
-      await SocketActions.serverJobQueuePostJob([file.name])
+    if (queue && await addToSelectedQueue([file.name], queueOptions(this))) {
       EventBus.$emit(this.$t('app.general.msg.upload_queued', { name: file.name }).toString(), { timeout: 4000 })
     } else {
       EventBus.$emit(this.$t('app.general.msg.upload_saved', { name: file.name }).toString(), { timeout: 4000 })

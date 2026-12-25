@@ -44,6 +44,10 @@ import { deletionState } from './deletion'
 import { forgetSharedWith } from '@/services/sharing/shared-with-cache'
 import { forgetOwnAvatar } from '@/services/account/avatar'
 import { bluetoothCarrying, closeBackgroundBluetooth, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { stopRunning } from '@/services/control/stop-running'
+import { letGoAfterStops, stopsOver } from '@/services/control/after-stops'
+import { afterStopsAndAnswers, stopOrItsAnswer } from '@/services/control/leave-page'
+import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { forgetSecureReach } from '@/services/secure-origin/hosted'
 import { stopAsking } from './secure-head-start'
@@ -91,6 +95,8 @@ interface CloudState {
   layout: FleetLayout;
   error: string | null;
   endpointId: string | null;
+  /** The printer whose open page a session held when it ended. Until that page is let go of, only a stop goes to it. */
+  endedPage?: string | null;
 }
 
 export const cloudState = Vue.observable<CloudState>({
@@ -103,7 +109,8 @@ export const cloudState = Vue.observable<CloudState>({
   activePrinterId: readActive(),
   layout: { ...DEFAULT_FLEET_LAYOUT },
   error: null,
-  endpointId: null
+  endpointId: null,
+  endedPage: null
 })
 
 function readActive (): string | null {
@@ -116,6 +123,7 @@ function readActive (): string | null {
 
 export function setActiveCloudPrinter (id: string | null) {
   cloudState.activePrinterId = id
+  cloudState.endedPage = null
   try {
     if (id) localStorage.setItem(ACTIVE_KEY, id)
     else localStorage.removeItem(ACTIVE_KEY)
@@ -476,7 +484,7 @@ async function pollOne (printer: CloudPrinter) {
 
 /** The connection already held to a printer, or null. Never opens one. */
 export function heldConnection (printerId: string): Promise<PrinterTransport> | null {
-  return statusConnections.get(printerId) ?? null
+  return statusConnections.get(printerId) ?? endedConnections.get(printerId) ?? null
 }
 
 /** A connection to a cloud printer for anything besides status, such as file reads. */
@@ -489,9 +497,14 @@ export async function borrowCloudPrinter (printerId: string): Promise<PrinterTra
   const shared = await statusConnection(printerId)
   const sockets = new Set<PrinterSocket>()
   let closed = false
+  // Whose page this is. Once that session is gone, nothing but a stop goes over it.
+  const owner = cloudState.account?.id
   return {
     async fetch (path, init, progress) {
       if (closed) throw new Error('Printer page closed')
+      // Opened before the account was known, it has no owner to compare: the session's end says it then.
+      const ended = owner !== undefined ? cloudState.account?.id !== owner : cloudState.endedPage === printerId && !cloudState.account
+      if (ended && !path.startsWith('/printer/emergency_stop')) throw new Error("You're signed out.")
       const response = await shared.fetch(path, init, progress)
       if (closed) throw new Error('Printer page closed')
       return response
@@ -514,6 +527,8 @@ export async function borrowCloudPrinter (printerId: string): Promise<PrinterTra
 
 async function pollAll () {
   if (deletionState.deleteAfter !== null) {
+    // Not under a stop: the next round does it.
+    if (stopRunning()) return
     closeBackgroundBluetooth()
     for (const connection of statusConnections.values()) connection.then(c => c.close()).catch(() => {})
     statusConnections.clear()
@@ -571,8 +586,13 @@ export async function unlinkOwnedPrinter (account: CloudAccount, printer: CloudP
   const unchanged = () => cloudState.account === account && cloudState.printers.some(p =>
     p.id === printer.id && p.shared === false && p.linked_at === printer.linked_at)
   if (printer.shared !== false || !unchanged()) return 'refused'
+  // Unlinking ends this account's way to the printer: not while a stop may be using it.
+  if (stopRunning() && !await stopsOver()) return 'stopping'
+  if (!unchanged()) return 'changed'
   const { ok } = await cloudApi.unlinkPrinter(printer.id, unchanged)
   if (!ok) return 'refused'
+  // Pressed while the console was asked: the saved entry and the connection stay until it is done.
+  if (stopRunning()) await stopsOver()
   if (!unchanged()) return 'changed'
   appliedRequest = ++listRequest
   const remaining = cloudState.printers.filter(p => p.id !== printer.id)
@@ -714,11 +734,14 @@ let refusing: Promise<void> | null = null
 let refusingReason: string | undefined
 let refusingEmail: string | undefined
 let refusingDropped = false
+/** Raised by every sign-out the person asks for: what a refused session put off until after a stop is then not done. */
+let handSignOuts = 0
 function sessionRefused (force = false, reason?: string): Promise<void> {
   if (!refusing) {
     refusingReason = reason
     refusingEmail = cloudState.account?.email
     refusingDropped = false
+    const at = handSignOuts
     refusing = (async () => {
       if (!await dropSession(force, refusingReason)) return
       refusingDropped = true
@@ -727,7 +750,10 @@ function sessionRefused (force = false, reason?: string): Promise<void> {
         showSignedOut(refusingReason, refusingEmail)
         return
       }
-      await signInAgainOnPrinterOrigin().catch(() => {})
+      // Signing in again loads another page: not while a stop is going out from this one, nor over its answer. The session
+      // that ended may be why it says "not confirmed".
+      if (!stopOrItsAnswer()) await signInAgainOnPrinterOrigin().catch(() => {})
+      else afterStopsAndAnswers(() => signInAgainOnPrinterOrigin(), () => !cloudState.account && handSignOuts === at).catch(() => {})
     })().finally(() => { refusing = null })
   } else if (reason && !refusingReason) {
     // A run already on its way without a reason (the refresh's own hook) is joined by the caller that has it.
@@ -751,8 +777,32 @@ function showSignedOut (reason: string, email: string | undefined) {
     // Already there: the page has read its note, and a new one would greet the next visit to `/` with a stale sign-out.
     if (window.location.pathname === '/signed-out') return
     noteSignedOut({ scope: scopeOfReason(reason), email, reason })
-    leaveForSignedOut()
+    // The load takes the page away: not while a stop is going out from it, nor over its answer. A sign-out by hand
+    // meanwhile loads its own.
+    const at = handSignOuts
+    afterStopsAndAnswers(() => leaveForSignedOut(), () => handSignOuts === at).catch(() => {})
   } catch { /* no window */ }
+}
+
+/** Connections of a session that has ended, kept only for a stop that is still going out over them. */
+const endedConnections = new Map<string, Promise<PrinterTransport>>()
+
+function closeConnectionsAfterStops () {
+  const ended = [...statusConnections]
+  statusConnections.clear()
+  for (const [id, connection] of ended) {
+    endedConnections.set(id, connection)
+    letGoAfterStops(() => {
+      if (endedConnections.get(id) === connection) endedConnections.delete(id)
+      connection.then(p => p.close()).catch(() => {})
+    }).catch(() => {})
+  }
+}
+
+/** The page of the open printer is let go of once no stop runs: a stop finds its printer by it. */
+function letGoOfActivePrinter () {
+  const open = cloudState.activePrinterId
+  letGoAfterStops(() => setActiveCloudPrinter(null), () => cloudState.activePrinterId === open).catch(() => {})
 }
 
 /** True when the session was dropped, false when a hold deferred it (`force` drops through a hold). */
@@ -776,7 +826,9 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   forgetSecureReach()
   stopAsking()
   stopPolling()
-  closeBackgroundBluetooth()
+  // Everything that says "signed in" goes at once. Only closing waits for a running stop, which keeps what it holds.
+  const opened = currentOpenGeneration()
+  letGoAfterStops(() => closeBackgroundBluetooth(), () => opened === currentOpenGeneration()).catch(() => {})
   sessionAbort.abort()
   sessionAbort = new AbortController()
   endpointRegistration = null
@@ -786,8 +838,8 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   storeRefreshToken(null)
   // The cookie session has no token to clear: this tab just stops being signed in (a new generation).
   if (cookieMode()) endCookieSession()
-  for (const c of statusConnections.values()) c.then(p => p.close()).catch(() => {})
-  statusConnections.clear()
+  closeConnectionsAfterStops()
+  if (cloudState.account) cloudState.endedPage = cloudState.activePrinterId
   cloudState.account = null
   cloudState.printers = []
   cloudState.printersAsOf = 0
@@ -1167,19 +1219,35 @@ export async function signUp (email: string, password: string, name: string, dec
   await adoptSession(token, account, true)
 }
 
+/** Ends this browser's own session as Account > Your devices lists it. */
+async function endOwnListedSession () {
+  // Loaded here: the account pages' client is not needed by everything that loads this module.
+  const { accountApi } = await import('@/services/account/api')
+  const { sessions } = await accountApi.sessions()
+  const current = sessions.find(s => s.current)
+  if (current) await accountApi.endSession(current.id)
+}
+
 /** True when the console's logout form is navigating away. */
 export async function signOut (): Promise<boolean> {
+  handSignOuts++
   // Which printer a page of this tab was of (services/printer-pages): not for whoever signs in next.
   try { sessionStorage.removeItem('muon.pagePicks') } catch { /* no storage */ }
   if (centralLoginEnabled()) {
     await dropSession(true)
     forgetBrowserKey()
-    setActiveCloudPrinter(null)
+    letGoOfActivePrinter()
     // The cookie session: the memory is cleared (above), the other tabs are told, and the console ends the cookie
     // (best effort) before the accounts logout below ends the browser session it hangs from.
     if (cookieMode()) {
       announceToOtherTabs('signed-out')
-      await bffLogout()
+      // A running stop holds the logout page load back, so this browser's own listed session is ended at once, not
+      // waited for: a tab closed meanwhile then leaves nobody signed in. The cookie says who asks, so it goes after.
+      // A printer's own page leaves the console's session as it is (KAN-2756).
+      // At most 4 s: a console that never answers must not keep the cookie.
+      if (stopRunning() && !isPrinterSecureOrigin()) {
+        Promise.race([endOwnListedSession(), new Promise(resolve => setTimeout(resolve, 4000))]).catch(() => {}).finally(bffLogout)
+      } else await bffLogout()
     }
     // On a printer's own address the session is this page's (client
     // `printer-local`, a token in memory); the console's browser session is
@@ -1190,8 +1258,10 @@ export async function signOut (): Promise<boolean> {
       return false
     }
     // The console ends the browser session and every session issued from
-    // it, this one included, and tells the other surfaces.
-    signOutCentral()
+    // it, this one included, and tells the other surfaces. That is a page load: it waits for a running stop, and no
+    // silent sign-in starts meanwhile.
+    holdSilentSignIn()
+    letGoAfterStops(() => signOutCentral(), () => !cloudState.account).catch(() => {})
     return true
   }
   try {
@@ -1199,7 +1269,7 @@ export async function signOut (): Promise<boolean> {
   } catch { /* the session ends here either way; on plain HTTP there is none and the call is refused unsent */ }
   await dropSession(true)
   forgetBrowserKey()
-  setActiveCloudPrinter(null)
+  letGoOfActivePrinter()
   return false
 }
 

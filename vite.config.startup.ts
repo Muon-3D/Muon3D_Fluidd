@@ -24,6 +24,9 @@ import type { OutputBundle, OutputChunk } from 'rollup'
  * that is stripped again once the page is up. A sessionStorage stamp allows one reload per 60 s per tab (it expires by itself, nothing clears it sooner); if
  * storage is unusable, or in dev, nothing reloads, so it can never loop. muonAssetRecovery returns false at once
  * when it will not reload, else a promise (true once the reload has been issued).
+ *
+ * KAN-13866: `env.leave` gets the reload last of all, after the worker has had its time, so that a stop pressed meanwhile
+ * counts too. The app gives it (asset-recovery.ts); the bootstrap's own `fail` has none, as no stop can run without the app.
  */
 export const assetRecoverySource = `
 var MUON_ASSET_KEY = 'muon.assetReload'
@@ -53,15 +56,19 @@ function muonAssetRecovery (env) {
   })
   var timeout = new Promise(function (resolve) { setTimeout(resolve, env.timeoutMs || 3000) })
   return Promise.race([update, timeout]).then(function () {
-    try {
-      var url = new URL(env.location.href)
-      url.searchParams.set('_r', String(now))
-      env.history.replaceState(env.history.state, '', url.pathname + url.search + url.hash)
-      env.location.reload()
-      return true
-    } catch (e) {
-      return false
+    var gone = false
+    var go = function () {
+      try {
+        /* It may have waited: the 60 s count from the reload. */
+        env.getStorage().setItem(MUON_ASSET_KEY, String(env.now()))
+        var url = new URL(env.location.href)
+        url.searchParams.set('_r', String(now))
+        env.history.replaceState(env.history.state, '', url.pathname + url.search + url.hash)
+        env.location.reload()
+        gone = true
+      } catch (e) {}
     }
+    return Promise.resolve(env.leave ? env.leave(go) : go()).then(function () { return gone })
   })
 }
 function muonStripCacheBust (env) {
@@ -80,10 +87,10 @@ function muonStripCacheBust (env) {
 const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<script>
 (function () {
   ${assetRecoverySource}
-  var realEnv = function () {
-    return { dev: false, now: function () { return Date.now() }, getStorage: function () { return window.sessionStorage }, serviceWorker: navigator.serviceWorker, location: window.location, history: window.history, timeoutMs: 3000 }
+  var realEnv = function (leave) {
+    return { leave: leave, dev: false, now: function () { return Date.now() }, getStorage: function () { return window.sessionStorage }, serviceWorker: navigator.serviceWorker, location: window.location, history: window.history, timeoutMs: 3000 }
   }
-  window.muonAssetRecovery = function () { return muonAssetRecovery(realEnv()) }
+  window.muonAssetRecovery = function (leave) { return muonAssetRecovery(realEnv(leave)) }
   muonStripCacheBust(realEnv())
   var ENTRY = ${JSON.stringify(entry)}
   var CSS = ${JSON.stringify(styles)}

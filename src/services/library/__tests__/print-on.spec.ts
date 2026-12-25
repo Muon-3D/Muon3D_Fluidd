@@ -196,6 +196,7 @@ describe('Print on…', () => {
   it('counts a queued print once the printer prints that file, and only once', async () => {
     const store = fakeStore()
     store.state.printer.printer.print_stats = { state: 'printing', filename: 'other.gcode' }
+    mocks.read.mockResolvedValue(fresh('printing'))
     const { service, item, sent } = await send('queue', store)
     await sent
     await settle()
@@ -231,10 +232,17 @@ describe('Print on…', () => {
     expect(mocks.upload).not.toHaveBeenCalled()
 
     mocks.active.slug = null
+    mocks.read.mockResolvedValue(fresh('printing'))
     const queued = await send('queue', store)
     await queued.sent
     expect(mocks.queue).toHaveBeenCalledWith(['Hinge bracket.gcode'])
     expect(mocks.start).not.toHaveBeenCalled()
+  })
+
+  it('leaves it out of the queue of an idle printer unless somebody says its plate is clear (KAN-13309)', async () => {
+    const { sent } = await send('queue')
+    await sent
+    expect(mocks.queue).not.toHaveBeenCalled()
   })
 
   it('Save to the printer uploads it and starts nothing', async () => {
@@ -358,7 +366,7 @@ describe('Print on…, a public print (Library v2 Discover)', () => {
     const { sha256, setup, item, router, printed } = await shared()
     const size = (await gzip(new TextEncoder().encode(GCODE))).byteLength
     const store = fakeStore()
-    await sendToPrinter({ router: router as never, store: store as never, item, setup, target: HAZEL, mode: 'queue', shared: { expected: { f1: { sha256, size_bytes: size, encoding: 'gzip' } } } })
+    await sendToPrinter({ router: router as never, store: store as never, item, setup, target: HAZEL, mode: 'queue', confirm: async () => true, shared: { expected: { f1: { sha256, size_bytes: size, encoding: 'gzip' } } } })
     expect(mocks.queue).toHaveBeenCalledWith(['Spiral vase.gcode'])
     // The printer reaches it in its queue: what a print of yours would count.
     store.printing('Spiral vase.gcode')

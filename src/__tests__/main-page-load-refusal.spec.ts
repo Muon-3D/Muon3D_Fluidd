@@ -41,7 +41,7 @@ vi.mock('@/store', () => ({ default: { commit: vi.fn(), state: { config: { apiUr
 vi.mock('@/services/muon-cloud/account-fallback', () => ({ tryAccountAfterLocalRefusal: boot.tryAccount }))
 vi.mock('@/services/muon-cloud/route-choice', () => ({ routeMode: (id: string) => boot.held.has(id) ? 'lan' : 'auto' }))
 vi.mock('@/services/people-access/identity', () => ({ connectedEndpointId: boot.endpoint }))
-vi.mock('@/services/printer-pages/generation', () => ({ currentOpenGeneration: () => boot.gen.value, noteOpenStarted: () => ++boot.gen.value }))
+vi.mock('@/services/printer-pages/generation', () => ({ currentOpenGeneration: () => boot.gen.value, noteOpenStarted: () => ++boot.gen.value, sinceAllPrinters: () => () => true, noteBackOnOpen: () => {}, isBackOnOpen: () => false }))
 vi.mock('@/plugins/i18n', () => ({ default: {} }))
 vi.mock('@/plugins/vuetify', () => ({ default: { framework: { icons: { values: {} } } } }))
 vi.mock('@/registerComponentHooks', () => ({}))

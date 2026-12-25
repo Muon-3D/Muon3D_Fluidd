@@ -156,6 +156,7 @@
 <script lang="ts">
 import { Component, Prop, Mixins, Watch } from 'vue-property-decorator'
 import { SocketActions } from '@/api/socketActions'
+import { addToSelectedQueue, queueOptions } from '@/services/print-start/queue-add'
 import { PAUSED_MESSAGE, RUNNING_MESSAGE } from '@/services/print-start/guard'
 import type { AppDirectory, AppFile, AppFileWithMeta, FilesUpload, FileFilterType, FileBrowserEntry, RootProperties } from '@/store/files/types'
 import StateMixin from '@/mixins/state'
@@ -1090,7 +1091,7 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
       .map(file => file.path ? `${file.path}/${file.filename}` : file.filename)
 
     if (filenames.length > 0) {
-      SocketActions.serverJobQueuePostJob(filenames)
+      addToSelectedQueue(filenames, queueOptions(this))
     }
   }
 

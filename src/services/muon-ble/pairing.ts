@@ -21,8 +21,10 @@ import Vue from 'vue'
 import { deviceLabel } from '@/services/account/webauthn'
 import { browserEndpoint } from '@/services/muon-cloud/iroh'
 import { BLUETOOTH_NOT_CONNECTED_MESSAGE, bluetoothUnavailable } from './refusal'
-import { activateCloudPrinter } from '@/services/muon-cloud/activate'
-import { noteOpenStarted } from '@/services/printer-pages/generation'
+import { activateCloudPrinter, activationState } from '@/services/muon-cloud/activate'
+import { currentOpenGeneration, noteOpenStarted } from '@/services/printer-pages/generation'
+import { stopRunning } from '@/services/control/stop-running'
+import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { noteAdmittedAtPanel } from '@/services/muon-cloud/approval'
 import { cloudState, dropCloudConnection } from '@/services/muon-cloud/state'
 import { relayUrlForBluetooth } from '@/services/muon-cloud/relay'
@@ -81,7 +83,8 @@ function freeOnce (pairing: PairingSession | null) {
 }
 let expiry: ReturnType<typeof setTimeout> | undefined
 /** The last hang-up, so a retry never meets a link that is still closing. */
-let hangingUp: Promise<void> = Promise.resolve()
+/** The last hang-up; false where a newer open had taken the link over. */
+let hangingUp: Promise<boolean> = Promise.resolve(true)
 
 const kindOf = (error: unknown) => (error as { kind?: string } | null)?.kind
 const textOf = (error: unknown) => (error as Error)?.message ?? String(error)
@@ -160,7 +163,8 @@ function release () {
   if (!submitting) freeOnce(session)
   session = null
   const id = pairingState.printerId
-  if (id) hangingUp = releaseBluetoothLink(id)
+  const mine = generation
+  if (id) hangingUp = letGoAfterStops(() => releaseBluetoothLink(id), () => mine === generation)
 }
 
 function fail (error: unknown) {
@@ -194,14 +198,30 @@ async function entryOfPrinter (endpoint: PairingEndpoint, printerId: string): Pr
   }
 }
 
+/** The old connection is dropped before the printer is opened afresh, though not under a stop. False: do not open. */
+async function dropBeforeOpen (printerId: string): Promise<boolean> {
+  const at = currentOpenGeneration()
+  const current = () => at === currentOpenGeneration()
+  if (!stopRunning()) {
+    dropCloudConnection(printerId)
+    return true
+  }
+  if (!await stopsOver(current)) {
+    if (current()) activationState.error = STOP_STILL_SENT
+    return false
+  }
+  dropCloudConnection(printerId)
+  return true
+}
+
 /** Goes into a printer that needs no pairing: the same hand-over as after a finished ceremony. */
 async function goIn (printerId: string) {
   pairingState.phase = 'idle'
   pairingState.message = null
   pairingState.printerId = null
   pairingState.comparison = ''
-  dropCloudConnection(printerId)
   noteOpenStarted()
+  if (!await dropBeforeOpen(printerId)) return
   try {
     await activateCloudPrinter(printerId)
   } catch { /* activationState holds the reason */ }
@@ -216,6 +236,13 @@ export async function startPairing (printerId: string): Promise<void> {
   pairingState.message = null
   pairingState.phase = 'connecting'
   try {
+    // Pairing opens the printer: it waits for a stop as an open does, and says so where it gives up.
+    if (stopRunning() && !await stopsOver(() => mine === generation)) {
+      if (mine !== generation) return
+      pairingState.phase = 'error'
+      pairingState.message = STOP_STILL_SENT
+      return
+    }
     await hangingUp
     if (mine !== generation) return
     if (!wantsBluetoothFor(printerId)) throw new Error('Choose Connect over Bluetooth for this printer first.')
@@ -229,7 +256,8 @@ export async function startPairing (printerId: string): Promise<void> {
         // the radio up or this browser as the window's candidate.
         const stale = () => abandoned || mine !== generation
         const letGo = () => {
-          if (mine === generation || pairingState.printerId === null) hangingUp = releaseBluetoothLink(printerId)
+          const wanted = () => mine === generation || pairingState.printerId === null
+          if (wanted()) hangingUp = letGoAfterStops(() => releaseBluetoothLink(printerId), wanted)
         }
         await bluetoothRouteFor(endpoint, printerId)
         if (stale()) { letGo(); throw new Stale() }
@@ -314,9 +342,9 @@ export async function submitPairingCode (text: string): Promise<void> {
   pairingState.phase = 'idle'
   pairingState.message = null
   pairingState.printerId = null
-  dropCloudConnection(printerId)
   noteAdmittedAtPanel(printerId)
   noteOpenStarted()
+  if (!await dropBeforeOpen(printerId)) return
   try {
     await activateCloudPrinter(printerId)
   } catch { /* activationState holds the reason */ }

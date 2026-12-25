@@ -542,14 +542,27 @@ export default class CloudAccountMenu extends Vue {
     this.dialog = true
   }
 
-  doForgetDevice () {
+  async doForgetDevice () {
     this.menu = false
-    return forgetThisDevice(this.$router)
+    try {
+      await forgetThisDevice(this.$router)
+    } catch (error) {
+      this.sayNotSignedOut(error)
+    }
   }
 
-  doSignOut () {
+  async doSignOut () {
     this.menu = false
-    return beginSignOut(this.$router)
+    try {
+      await beginSignOut(this.$router)
+    } catch (error) {
+      this.sayNotSignedOut(error)
+    }
+  }
+
+  sayNotSignedOut (error: unknown) {
+    const why = error instanceof Error && error.message ? ` ${error.message}` : ''
+    EventBus.$emit(`Could not sign out.${why}`, { type: 'error' })
   }
 }
 </script>

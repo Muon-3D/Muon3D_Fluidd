@@ -480,6 +480,7 @@ import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
 import { bluetoothProgressText } from '@/services/muon-ble/progress'
 import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
+import { sinceAllPrinters } from '@/services/printer-pages/generation'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
 import {
   type PrinterTile,
@@ -755,11 +756,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     }
     if (this.openingKey) return
     const ask = ++this.cardJobsAsk
+    const wanted = sinceAllPrinters()
     this.cardJobsKey = entry.key
     try {
       const opened = await this.openEntry(entry)
       // An already-open printer answers through afterOpen and returns nothing.
-      if ((opened || this.cardJobsOpened === ask) && ask === this.cardJobsAsk) this.pushJobsPage()
+      if ((opened || this.cardJobsOpened === ask) && ask === this.cardJobsAsk && wanted()) this.pushJobsPage()
       return opened || this.cardJobsOpened === ask
     } finally {
       if (ask === this.cardJobsAsk) this.cardJobsKey = null

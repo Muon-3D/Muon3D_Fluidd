@@ -6,6 +6,11 @@ import type { InstanceConfig } from '@/store/config/types'
 // import. None of them is under test here.
 const init = vi.hoisted(() => ({ appInit: vi.fn() }))
 vi.mock('@/init', () => init)
+const stop = vi.hoisted(() => ({ running: false }))
+vi.mock('@/services/control/stop-running', async original => ({
+  ...await original<object>(),
+  stopRunning: () => stop.running
+}))
 vi.mock('@/store', () => ({ default: { state: { config: { hostConfig: {} } } } }))
 vi.mock('../api', () => ({ cloudApi: {} }))
 vi.mock('../centralLogin', () => ({ sessionUnknown: () => false }))
@@ -151,6 +156,28 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
     expect(socket.close).not.toHaveBeenCalled()
     expect(activationState.error).toContain('Muon-boxwood-367a')
     expect(activationState.fallbackUrl).toBeNull()
+  })
+
+  it('closes nothing of the open printer while a stop is running, and opens once it is over', async () => {
+    servedOver('https:')
+    browserSays('answers')
+    moonraker(true)
+    vi.useFakeTimers()
+    stop.running = true
+    try {
+      const outcome = activateLocalPrinter(printer)
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(socket.close).not.toHaveBeenCalled()
+      expect(socket.releaseTransportSocket).not.toHaveBeenCalled()
+      expect(init.appInit).not.toHaveBeenCalled()
+      stop.running = false
+      await vi.advanceTimersByTimeAsync(250)
+      await expect(outcome).resolves.toBe(true)
+      expect(socket.close).toHaveBeenCalled()
+    } finally {
+      stop.running = false
+      vi.useRealTimers()
+    }
   })
 
   it('connects and reports success when the printer answers', async () => {
