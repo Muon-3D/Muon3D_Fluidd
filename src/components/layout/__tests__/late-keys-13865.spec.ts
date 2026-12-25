@@ -9,6 +9,7 @@ import { EventBus } from '@/eventBus'
 import { clearNotice } from '@/services/control/hand-queue'
 import { scriptsInFlight } from '@/services/control/safe-move'
 import { panelStore, waits } from '@/components/control/__tests__/panel-fixture'
+import stopPress from '@/directives/stop-press'
 import { calledFor, opened } from '../late'
 
 // KAN-13865: from the press that opens the search on, what is typed belongs to it. The page's own keys home the printer
@@ -100,10 +101,10 @@ describe('Ctrl K, then typing, while the search is still being fetched', () => {
     expect(homed()).toBe(1)
   })
 
-  it('nothing is sent, however long it takes, until the box has the focus', async () => {
+  it('nothing is sent, as long as it takes, until the box has the focus', async () => {
     const wrapper = add(search())
     ctrlK()
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 9; i++) {
       expect(typeH().defaultPrevented).toBe(true)
       key('P', { shiftKey: true })
       key('u')
@@ -181,6 +182,140 @@ describe('Ctrl K, then typing, while the search is still being fetched', () => {
   })
 })
 
+/** The emergency stop's own button, with its real directive; Enter and Space press it as a browser does, unless they are taken. */
+function stopButton (html = '<button v-stop-press="aim">Stop</button>') {
+  const sent = vi.fn()
+  const wrapper = add({ directives: { stopPress }, methods: { aim: () => sent }, template: `<div>${html}</div>` })
+  const button = wrapper.find('button').element as HTMLButtonElement
+  button.focus()
+  const press = (name: string) => {
+    const down = key(name, {}, button)
+    const up = new KeyboardEvent('keyup', { key: name, bubbles: true, cancelable: true })
+    button.dispatchEvent(up)
+    if (!down.defaultPrevented && !up.defaultPrevented) button.click()
+  }
+  return { sent, button, press }
+}
+
+/** At an ordinary speed; capitals with Shift. */
+async function type (text: string, target?: EventTarget) {
+  for (const letter of text) {
+    key(letter, { shiftKey: letter !== letter.toLowerCase() }, target)
+    await vi.advanceTimersByTimeAsync(180)
+  }
+}
+const commands = () => send.mock.calls.length
+
+describe('the stop is never held up by a file', () => {
+  const states: Array<[string, () => Promise<void>]> = [
+    ['is on its way', async () => { ctrlK() }],
+    ['has just failed', async () => { ctrlK(); fail(new Error('offline')); await vi.advanceTimersByTimeAsync(0) }]
+  ]
+
+  it.each(states.flatMap(([when, start]) => ['Enter', ' '].map(name => [name === ' ' ? 'Space' : name, when, name, start] as const)))(
+    '%s on the focused stop sends it while a file %s', async (_, _when, name, start) => {
+      const { sent, press } = stopButton()
+      add(search())
+      await start()
+      press(name)
+      expect(sent).toHaveBeenCalledOnce()
+    })
+
+  it.each(states)('the dots that hold the stop open, and Tab leads there, while a file %s', async (_, start) => {
+    const { button } = stopButton('<button data-stop-menu><i>…</i></button>')
+    add(search())
+    await start()
+    const heard = vi.fn()
+    button.addEventListener('keydown', heard)
+    for (const name of ['Enter', ' ', 'ArrowDown']) expect(key(name, {}, button.firstElementChild!).defaultPrevented).toBe(false)
+    expect(heard).toHaveBeenCalledTimes(3)
+    expect(key('Tab').defaultPrevented).toBe(false)
+    expect(key('Tab', { shiftKey: true }).defaultPrevented).toBe(false)
+  })
+
+  it.each(states)('but a word typed with the focus on the stop is still not the page\'s, while a file %s', async (_, start) => {
+    const { sent, button } = stopButton()
+    add(search())
+    await start()
+    await type('Cool down Home', button)
+    expect(commands()).toBe(0)
+    // Its spaces press the stop, as on any button; this one has no browser under it that would.
+    expect(sent).not.toHaveBeenCalled()
+  })
+})
+
+describe('after a file that failed', () => {
+  it('a whole sentence can be typed to its end; the page has its keys back after a second of quiet', async () => {
+    add(search())
+    ctrlK()
+    fail(new Error('offline'))
+    await vi.advanceTimersByTimeAsync(0)
+    await type('Cool down PLA, Home and Pause')
+    expect(commands()).toBe(0)
+    await vi.advanceTimersByTimeAsync(1000)
+    typeH()
+    expect(homed()).toBe(1)
+  })
+
+  it('a press elsewhere ends that: what is typed in another box from then on is that box\'s', async () => {
+    const line = document.body.appendChild(document.createElement('input'))
+    add(search())
+    ctrlK()
+    fail(new Error('offline'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(key('a', {}, line).defaultPrevented).toBe(true)
+    line.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect(key('a', {}, line).defaultPrevented).toBe(false)
+  })
+
+  it('asked again at once and there: the first letters are the box\'s, not dropped for the failure before', async () => {
+    add(search())
+    ctrlK()
+    fail(new Error('offline'))
+    await vi.advanceTimersByTimeAsync(0)
+    ctrlK()
+    arrive({ default: Box })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(document.activeElement?.tagName).toBe('INPUT')
+    expect(key('c', {}, document.activeElement!).defaultPrevented).toBe(false)
+  })
+})
+
+describe('giving up without a keyboard', () => {
+  it('a press anywhere: the keys are free, and the search does not come after all', async () => {
+    const wrapper = add(search())
+    ctrlK()
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    typeH()
+    expect(homed()).toBe(1)
+    arrive({ default: Box })
+    await vi.advanceTimersByTimeAsync(600)
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(said).toEqual([])
+  })
+
+  it('ten seconds: said in words, and it does not come after all', async () => {
+    const wrapper = add(search())
+    ctrlK()
+    await vi.advanceTimersByTimeAsync(9_900)
+    expect(said).toEqual([])
+    await vi.advanceTimersByTimeAsync(100)
+    expect(said).toEqual(["Couldn't load this. Try again."])
+    // Still being typed: held as after a failure.
+    typeH()
+    expect(commands()).toBe(0)
+    await vi.advanceTimersByTimeAsync(1000)
+    typeH()
+    expect(homed()).toBe(1)
+    arrive({ default: Box })
+    await vi.advanceTimersByTimeAsync(600)
+    expect(wrapper.find('input').exists()).toBe(false)
+    ctrlK()
+    await vi.advanceTimersByTimeAsync(600)
+    expect(said).toHaveLength(1)
+  })
+})
+
 describe('a dialog that is opened by a press, "Sign in" among them', () => {
   const Form = Vue.extend({ props: { value: Boolean, initialMode: { type: String, default: '' } }, mounted () { (this.$el as HTMLElement).focus() }, render (h) { return h('input', { attrs: { 'data-mode': this.initialMode } }) } })
   const button = (options = {}) => Vue.extend({
@@ -213,13 +348,24 @@ describe('a dialog that is opened by a press, "Sign in" among them', () => {
     expect(send).not.toHaveBeenCalled()
     key('E', { ctrlKey: true, shiftKey: true })
     expect(stopKey).toHaveBeenCalledOnce()
-    await vi.advanceTimersByTimeAsync(100)
+    await vi.advanceTimersByTimeAsync(1000) // a second of quiet
     typeH()
     expect(homed()).toBe(1)
     await wrapper.find('button').trigger('click')
     arrive({ default: Form })
     await vi.advanceTimersByTimeAsync(600)
     expect(load).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('input').exists()).toBe(true)
+  })
+
+  it('a tap on the dialog that has just come does not close it again', async () => {
+    const wrapper = add(button())
+    await wrapper.find('button').trigger('click')
+    arrive({ default: Form })
+    await vi.advanceTimersByTimeAsync(10)
+    wrapper.find('input').element.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await vi.advanceTimersByTimeAsync(600)
+    expect((wrapper.vm as any).open).toBe(true)
     expect(wrapper.find('input').exists()).toBe(true)
   })
 

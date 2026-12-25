@@ -5,13 +5,15 @@
  *
  * - Nothing that asks for a part is lost while it is on its way.
  * - What a person types from the press that opens it on is meant for it, never for the page: the page's own keys move and
- *   heat the printer. So those keys are dropped until it can take them, or could not be fetched. Esc gives up waiting.
+ *   heat the printer. So those keys are dropped until it can take them, or could not be fetched. Esc, a press anywhere, or
+ *   ten seconds give up waiting. The emergency stop is never held up: its own key, its buttons, and Tab, which leads there.
  * - A file that could not be fetched is said in words, and the next press asks for it again.
  *
  * Never use this for the emergency stop, for what the printer asks or says, for Pause and Stop print, or for what brings a
  * lost connection back: those are in the first file, and the build fails if one is not (vite.config.startup.ts).
  */
 import Vue, { type VNode } from 'vue'
+import { isStop } from '@/directives/stop-press'
 import { EventBus } from '@/eventBus'
 import { eventTargetIsContentEditable, keyboardEventToKeyboardShortcut } from '@/util/event-helpers'
 
@@ -22,6 +24,7 @@ const NOT_LOADED = "Couldn't load this. Try again."
 /** How long a part may take before the page says that it is on its way. */
 const SAY_AFTER_MS = 400
 const STILL_TYPED_MS = 1000
+const WAIT_AT_MOST_MS = 10_000
 
 /** One of the parts in late-parts.ts, by its name. */
 export const part = (name: keyof typeof import('./late-parts')): Load => () =>
@@ -34,50 +37,93 @@ async function fetched (load: Load): Promise<typeof Vue> {
   return found
 }
 
-/** What is waited for: each with what Esc does. */
+/** What presses a stop that has the focus, or the dots that hold one, and moves in the menu they open. */
+const PRESSES = ['Enter', ' ', 'ArrowUp', 'ArrowDown']
+
+function onAStop ({ target }: Event): boolean {
+  return target instanceof Element && (isStop(target) || !!target.closest('[data-stop-menu]'))
+}
+
+/** Never held: the stop's key (App.vue, onStopKey), a press of a stop by keyboard, and Tab. A letter typed there is. */
+function getsThrough (event: KeyboardEvent): boolean {
+  return event.key === 'Tab' || keyboardEventToKeyboardShortcut(event) === 'Ctrl+Shift+E' ||
+    (PRESSES.includes(event.key) && onAStop(event))
+}
+
+/** What is waited for: each with how to give it up. */
 const waiting = new Set<() => void>()
 
+const giveAllUp = () => { for (const giveUp of [...waiting]) giveUp() }
+
 function onKeyDown (event: KeyboardEvent): void {
-  // The stop's key is never held (App.vue, onStopKey).
-  if (keyboardEventToKeyboardShortcut(event) === 'Ctrl+Shift+E') return
+  if (getsThrough(event)) return
   event.stopImmediatePropagation()
   const key = event.key.toLowerCase()
   // The browser's own commands, copy or reload, go on working; Enter and Ctrl K would do something to the page or leave it.
   if (!(event.ctrlKey || event.metaKey) || key === 'enter' || key === 'k') event.preventDefault()
-  if (key === 'escape') for (const giveUp of [...waiting]) giveUp()
+  if (key === 'escape') giveAllUp()
 }
 
 /** Firefox presses a button as Space is let go. Others still hear it: a key held for a move ends with this. */
 function onKeyUp (event: KeyboardEvent): void {
-  if (event.key === ' ') event.preventDefault()
+  if (event.key === ' ' && !onAStop(event)) event.preventDefault()
 }
 
-/** Keeps every key from the page until the answer is called. */
+/** Keeps the keys from the page until the answer is called. */
 export function holdKeys (giveUp: () => void): () => void {
+  endStillTyped?.()
   if (!waiting.size) {
     window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('keyup', onKeyUp, true)
+    // The press that opened it came before this. A phone has no Esc.
+    window.addEventListener('pointerdown', giveAllUp, true)
   }
   waiting.add(giveUp)
+  const limit = setTimeout(() => {
+    sayNotLoaded()
+    dropWhatIsStillTyped()
+    giveUp()
+  }, WAIT_AT_MOST_MS)
   return () => {
+    clearTimeout(limit)
     if (!waiting.delete(giveUp) || waiting.size) return
     window.removeEventListener('keydown', onKeyDown, true)
     window.removeEventListener('keyup', onKeyUp, true)
+    window.removeEventListener('pointerdown', giveAllUp, true)
   }
 }
 
+const sayNotLoaded = () => EventBus.$emit(NOT_LOADED, { type: 'warning', timeout: 5000 })
+
+/** Ends what dropWhatIsStillTyped began, if anything. */
+let endStillTyped: (() => void) | null = null
+
 /**
  * It could not be fetched, and that can be known at once, while the person still types what was meant for it. So plain keys
- * are dropped for another second; the press that asks again, Ctrl K, and the stop's key get through.
+ * are dropped until there has been a second without one: a sentence is dropped to its end. The press that asks again,
+ * Ctrl K, gets through, and a press anywhere ends it: what is typed after that is meant for where it went.
  */
 function dropWhatIsStillTyped (): void {
+  endStillTyped?.()
+  const end = () => {
+    clearTimeout(quiet)
+    window.removeEventListener('keydown', drop, true)
+    window.removeEventListener('keyup', onKeyUp, true)
+    window.removeEventListener('pointerdown', end, true)
+    endStillTyped = null
+  }
   const drop = (event: KeyboardEvent) => {
-    if (event.ctrlKey || event.metaKey) return
+    if (event.ctrlKey || event.metaKey || getsThrough(event)) return
     event.stopImmediatePropagation()
     event.preventDefault()
+    clearTimeout(quiet)
+    quiet = setTimeout(end, STILL_TYPED_MS)
   }
+  let quiet = setTimeout(end, STILL_TYPED_MS)
   window.addEventListener('keydown', drop, true)
-  setTimeout(() => window.removeEventListener('keydown', drop, true), STILL_TYPED_MS)
+  window.addEventListener('keyup', onKeyUp, true)
+  window.addEventListener('pointerdown', end, true)
+  endStillTyped = end
 }
 
 /** Once a box has the focus that had not before; half a second after it is drawn for a part that has none. */
@@ -90,6 +136,12 @@ function onceItTakesKeys (done: () => void): void {
     else setTimeout(look, 20)
   }
   look()
+}
+
+/** It is there, and its keys are held on until it takes them. Esc or a press now ends only that: it stays open. */
+function holdUntilItTakesKeys (): void {
+  const release = holdKeys(() => release())
+  onceItTakesKeys(release)
 }
 
 /** "Opening…", once it takes long enough to be noticed. */
@@ -140,13 +192,12 @@ export function calledFor (load: Load, events: string[], { key, keys = false }: 
           this.$nextTick(() => {
             stop()
             for (const [event, args] of calls) EventBus.bus.$emit(event, ...args)
-            if (release) onceItTakesKeys(settle)
-            else settle()
-            calls = []
+            if (release) holdUntilItTakesKeys()
+            giveUp()
           })
         }, () => {
           fetching = false
-          if (calls.length) EventBus.$emit(NOT_LOADED, { type: 'warning', timeout: 5000 })
+          if (calls.length) sayNotLoaded()
           if (release) dropWhatIsStillTyped()
           giveUp()
         })
@@ -213,13 +264,13 @@ export function opened (load: Load, { inline = false } = {}) {
         fetched(load).then(found => {
           this.part = found
           this.$nextTick(() => {
-            if (this.release && !inline) onceItTakesKeys(() => this.settle())
-            else this.settle()
+            if (this.release && !inline) holdUntilItTakesKeys()
+            this.settle()
           })
         }, () => {
           // Closed or given up meanwhile: nobody waits for it any more.
           if (!this.release) return
-          EventBus.$emit(NOT_LOADED, { type: 'warning', timeout: 5000 })
+          sayNotLoaded()
           if (!inline) dropWhatIsStillTyped()
           this.close()
         })

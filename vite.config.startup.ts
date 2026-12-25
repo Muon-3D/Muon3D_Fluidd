@@ -191,6 +191,8 @@ export const IN_THE_FIRST_FILE = [
   'src/components/control/ControlActions.vue',
   'src/components/ui/M3Confirm.vue',
   'src/components/muon-cloud/NoticesBell.vue',
+  'src/components/muon-cloud/CloudAccountMenu.vue', // signed out on a phone, its menu starts with the stop
+  'src/components/share/NearbyStop.vue', // on the screen that says it is connecting
   'src/components/common/ActionCommandPromptDialog.vue'
 ]
 
