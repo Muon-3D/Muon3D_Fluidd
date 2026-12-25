@@ -163,6 +163,14 @@ test('Reconnect offers search when a disconnected device is still permitted but 
   await expect.poll(asks).toBe(before + 1)
 })
 
+// Whether Auto has seen the move it made arrive. Until its next look finds the new way live, a drop shows no
+// "Lost connection" line for a long while (a finding with its own ticket), so the loss below is made after that.
+const autoStillWaits = (page: Page) => page.evaluate(() => {
+  const find = (vm: any): any => vm && 'awaitingLive' in vm ? vm : (vm?.$children ?? []).map(find).find(Boolean)
+  const vm = find([...document.querySelectorAll('*')].map(el => (el as any).__vue__).find(Boolean)?.$root)
+  return Object.keys(vm.awaitingLive).length
+})
+
 test('Auto shows Next and Then through LAN loss until Cloud takes over', async ({ page }) => {
   test.setTimeout(180_000)
   const sockets = new Set<import('@playwright/test').WebSocketRoute>()
@@ -189,6 +197,7 @@ test('Auto shows Next and Then through LAN loss until Cloud takes over', async (
   await goToAllPrinters(page)
   await openConnection(page)
   await expect(page.getByTestId('connection-badge-lan')).toHaveText('Active')
+  await expect.poll(() => autoStillWaits(page), { timeout: 30_000 }).toBe(0)
   await reachOnLan(page, false)
   up = false
   for (const socket of sockets) await socket.close()
