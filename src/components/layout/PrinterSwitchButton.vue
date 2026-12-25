@@ -129,7 +129,6 @@
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import PrinterStatusMixin from '@/mixins/printer-status'
 import { printModeLabel } from '@/services/control/print-mode'
-import PrinterSwitcher from '@/components/muon-cloud/PrinterSwitcher.vue'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
 import type { TimeEstimates } from '@/store/printer/types'
 import { shortDuration } from '@/util/short-duration'
@@ -142,17 +141,24 @@ import { FOREIGN_STATE_LABELS, FOREIGN_STATE_TONES, type ForeignStatus } from '@
 import type { PrinterStatusTone } from '@/mixins/printer-status'
 import ForeignSilhouette from '@/components/foreign/ForeignSilhouette.vue'
 
+/** What the button opens, with the dialogs behind it: a file of its own, fetched as soon as the button is there. */
+const fetchSwitcher = () => import('@/components/muon-cloud/PrinterSwitcher.vue')
+
 /**
  * The printer you're on, top left: its picture, name and what it's doing,
  * on one line. It opens every printer: a menu on a computer, a sheet on a
  * phone. It is never hidden behind three dots, and never near the E-STOP.
  */
-@Component({ components: { ForeignSilhouette, PrinterSwitcher } })
+@Component({ components: { ForeignSilhouette, PrinterSwitcher: fetchSwitcher } })
 export default class PrinterSwitchButton extends Mixins(PrinterStatusMixin) {
   @Prop({ type: Boolean })
   readonly phone?: boolean
 
   open = false
+
+  created () {
+    fetchSwitcher().catch(() => {}) // asked again when it opens
+  }
 
   get foreignRecord () {
     const slug = this.$route.params.printer

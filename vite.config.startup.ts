@@ -161,7 +161,7 @@ interface FirstPage { path: string, host: string, files: string[] }
 const APP = 'src/main.ts'
 const FIRST_PAGES: Array<{ path: string, host: string, modules: string[] }> = [
   // The hosted Control only: at a printer's own address the root becomes that printer's page (idle.ts, fetchFirstPage).
-  { path: '^/$', host: '(^|\\.)muon3d\\.com$', modules: ['src/views/Printers.vue'] },
+  { path: '^/$', host: '(^|\\.)muon3d\\.com$', modules: ['src/views/Printers.vue', 'src/components/printers/HomeCard.vue', 'src/components/layout/SuiteSelector.vue'] },
   { path: '^/([a-z0-9][a-z0-9-]*-[a-z0-9]{4}/?)?$', host: '', modules: ['src/components/foreign/OverviewRoute.vue', 'src/views/Overview.vue'] }
 ]
 

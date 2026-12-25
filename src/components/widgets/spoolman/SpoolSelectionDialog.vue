@@ -229,6 +229,8 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
 
   async mounted () {
     this.hasDeviceCamera = await QrScanner.hasCamera()
+    // Made by being opened (App.vue), so there was no change for the watcher below to see.
+    if (this.open) this.onOpen()
   }
 
   @Watch('open')

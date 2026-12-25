@@ -63,13 +63,16 @@ import { sendScript } from '@/services/print-start/send-script'
 import { typedHasStop, typedLooksLikeStop, typedStartsPrint } from '@/services/print-start/typed'
 import { Globals } from '@/globals'
 import type { DinamicScroller } from 'vue-virtual-scroller'
+import { DynamicScroller, DynamicScrollerItem } from '@/util/list-scroller'
 import type { ConsoleEntry } from '@/store/console/types'
 import type { UpdateResponse } from '@/store/version/types'
 
 @Component({
   components: {
     ConsoleCommand,
-    ConsoleItem
+    ConsoleItem,
+    DynamicScroller,
+    DynamicScrollerItem
   }
 })
 export default class Console extends Mixins(StateMixin) {

@@ -4,7 +4,6 @@ import './services/scrub-printer-credentials'
 
 // Styles
 import '@/scss/global.scss'
-import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
 
 // Global Registrations
 import './registerComponentHooks'
@@ -20,9 +19,7 @@ import { consola } from 'consola'
 
 // 3rd party.
 import vuetify from './plugins/vuetify'
-import VueVirtualScroller from 'vue-virtual-scroller'
 import VueMeta from 'vue-meta'
-import Vue2TouchEvents from 'vue2-touch-events'
 
 // Init.
 import { appInit } from './init'
@@ -98,7 +95,6 @@ Vue.directive('blur', Blur)
 Vue.component('EChart', () => import('./vue-echarts-chunk'))
 
 // Use any Plugins
-Vue.use(VueVirtualScroller)
 Vue.use(FiltersPlugin)
 Vue.use(VueMeta)
 Vue.use(ColorSetPlugin, {})
@@ -106,7 +102,6 @@ Vue.use(ConfirmPlugin, {
   vuetify,
   i18n
 })
-Vue.use(Vue2TouchEvents)
 
 Vue.use(HttpClientPlugin, {
   store

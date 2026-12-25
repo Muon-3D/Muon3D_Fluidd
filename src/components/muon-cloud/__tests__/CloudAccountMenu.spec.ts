@@ -7,9 +7,9 @@ vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: { id: 'sa
 vi.mock('@/services/muon-cloud/centralLogin', () => ({ centralLoginEnabled: () => false, consoleServesPage: () => false }))
 vi.mock('@/services/account/state', () => ({ accountState: { approvals: [] }, loadApprovals: async () => {} }))
 vi.mock('@/services/account/sign-out', () => ({ beginSignOut: vi.fn() }))
-vi.mock('@/components/layout/AppUserMenu.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('@/components/settings/auth/UserPasswordDialog.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('../CloudAccountDialog.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/layout/AppUserMenu.vue', () => ({ __esModule: true, default: { template: '<div />' } }))
+vi.mock('@/components/settings/auth/UserPasswordDialog.vue', () => ({ __esModule: true, default: { template: '<div />' } }))
+vi.mock('../CloudAccountDialog.vue', () => ({ __esModule: true, default: { template: '<div />' } }))
 vi.mock('../LinkPrinterDialog.vue', () => ({ default: { template: '<div />' } }))
 
 function open (endpointId: string | null) {

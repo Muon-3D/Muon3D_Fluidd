@@ -237,7 +237,7 @@
               />Sign out
             </button>
           </template>
-          <app-user-menu @click="menu = false" />
+          <late-user-menu @click="menu = false" />
         </template>
       </div>
     </v-menu>
@@ -343,15 +343,12 @@ import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 import { initialsOf } from '@/services/account/model'
 import { EventBus } from '@/eventBus'
-import CloudAccountDialog from './CloudAccountDialog.vue'
 import AccountMenuSections from './AccountMenuSections.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 import SignInCard from './SignInCard.vue'
 import AccountBanner from './AccountBanner.vue'
 import PhotoFace from '@/components/account/profile/PhotoFace.vue'
 import { forgetOwnAvatar, loadOwnAvatar, ownAvatar } from '@/services/account/avatar'
-import AppUserMenu from '@/components/layout/AppUserMenu.vue'
-import UserPasswordDialog from '@/components/settings/auth/UserPasswordDialog.vue'
 
 /** A trusted client or an API key has no name to show, password or log out. */
 const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
@@ -363,7 +360,20 @@ export function signedOut (store: { getters: Record<string, any> }): boolean {
 }
 
 /** Cloud account actions and the separate Moonraker login on a printer's own page. */
-@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace }, directives: { stopOnLanding, stopPress } })
+@Component({
+  components: {
+    // Asked for by a press, and each behind a `v-if`: with their forms they came with every page (KAN-13770).
+    CloudAccountDialog: () => import('./CloudAccountDialog.vue'),
+    UserPasswordDialog: () => import('@/components/settings/auth/UserPasswordDialog.vue'),
+    LateUserMenu: () => import('@/components/layout/AppUserMenu.vue'),
+    AccountMenuSections,
+    AccountMenuTheme,
+    SignInCard,
+    AccountBanner,
+    PhotoFace
+  },
+  directives: { stopOnLanding, stopPress }
+})
 export default class CloudAccountMenu extends Vue {
   /** Set on a printer's pages: the signed-out menu starts with that printer's emergency stop. */
   @Prop({ type: Function, default: null }) readonly stopNameOf!: (() => string) | null
