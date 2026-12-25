@@ -22,6 +22,7 @@ export default class ConnectionsReporter {
       groups: test.titlePath().slice(0, -1),
       browser: test.parent.project().name,
       status: result.status,
+      expected: test.expectedStatus,
       expects: expectsIn(result.steps)
     })
   }

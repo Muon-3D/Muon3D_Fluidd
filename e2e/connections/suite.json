@@ -1,6 +1,14 @@
 {
   "browser": [
     {
+      "file": "connections/known.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
       "file": "connections/ways.spec.ts",
       "browsers": [
         "chromium",

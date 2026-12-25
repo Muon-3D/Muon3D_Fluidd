@@ -87,6 +87,14 @@ After a merge into `develop` the long E2E run is skipped only when a pull reques
 tree, all shards, green (`tools/e2e-already-green.mjs`). A merge that gives another tree is always tested. The
 Connections job is not part of that: it runs on every pull request and on every push.
 
+## Known faults
+
+`e2e/connections/known.spec.ts` holds what is known to be wrong, with its right expectation and its ticket. Such a test
+is marked as expected to fail at that expectation. When the repair goes in, the test passes, CI turns red, and the mark
+comes off. The guard allows the mark only on a test whose name starts `known, KAN-...`.
+
+- KAN-13917: a drop just after Auto moves to the local network is not said for a long while.
+
 ## When you change connecting
 
 - **A new test:** add it, then `node tools/connections-guard.mjs --write`. A new file also goes into `suite.json`.

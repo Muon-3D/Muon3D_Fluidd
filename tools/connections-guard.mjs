@@ -120,6 +120,14 @@ for (const { file, title, why } of suite.notIn ?? []) {
   if (!names.includes(`e2e/${file} :: ${title}`)) problems.push(`left out of a browser but not in the suite: ${file} :: ${title}`)
 }
 
+// The mark for a known fault is only for a test that names its ticket.
+for (const { path } of filesOf(suite)) {
+  if (!existsSync(path)) continue
+  for (const { line, title } of owners(read(path))) {
+    if (/\b(test|it)\.(fail|fails)\(/.test(line) && !/^known, KAN-\d+: /.test(title)) problems.push(`marked as failing outside a test named "known, KAN-...": ${path} :: ${title}`)
+  }
+}
+
 // Every fault that was repaired names the tests that hold it.
 for (const fault of JSON.parse(read(FAULTS))) {
   for (const { file, title } of fault.tests) {
@@ -165,7 +173,11 @@ function didRun (path, results, where) {
     const found = results.filter(r => r.file === path && [r.title, ...r.groups].some(name => asRun(title).test(name)))
     if (!found.length) problems.push(`did not run in ${where}: ${path} :: ${title}`)
     for (const r of found) {
-      if (r.status === 'skipped' || r.status === 'pending' || r.status === 'todo') {
+      // A known fault (test.fail): failing is what it must do until the repair, and a pass says: take the mark off.
+      if (r.expected === 'failed') {
+        if (!/^known, KAN-\d+: /.test(r.title)) problems.push(`expected to fail without a ticket in its name: ${path} :: ${r.title}`)
+        else if (r.status !== 'failed') problems.push(`${r.status} in ${where}, though marked as a known fault: ${path} :: ${r.title}`)
+      } else if (r.status === 'skipped' || r.status === 'pending' || r.status === 'todo') {
         if (!skips) problems.push(`skipped in ${where} with nothing in the file that says so: ${path} :: ${r.title}`)
       } else if (r.status !== 'passed') problems.push(`${r.status} in ${where}: ${path} :: ${r.title}`)
       else if (r.expects === 0) problems.push(`passed in ${where} without reaching a single expectation: ${path} :: ${r.title}`)
