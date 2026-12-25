@@ -23,7 +23,6 @@ import vuetify from './plugins/vuetify'
 import VueVirtualScroller from 'vue-virtual-scroller'
 import VueMeta from 'vue-meta'
 import Vue2TouchEvents from 'vue2-touch-events'
-import { InlineSvgPlugin } from 'vue-inline-svg'
 
 // Init.
 import { appInit } from './init'
@@ -107,7 +106,6 @@ Vue.use(ConfirmPlugin, {
   vuetify,
   i18n
 })
-Vue.use(InlineSvgPlugin)
 Vue.use(Vue2TouchEvents)
 
 Vue.use(HttpClientPlugin, {

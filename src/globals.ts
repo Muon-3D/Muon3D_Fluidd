@@ -215,7 +215,7 @@ export const Globals = Object.freeze({
   HEADER_HEIGHT_PHONE: 56,
   RAIL_WIDTH: 232,
   RAIL_WIDTH_COMPACT: 76,
-  CHART_FONT_FAMILY: "'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif",
+  CHART_FONT_FAMILY: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'Helvetica Neue', Arial, sans-serif",
   // Keep in step with --m3d-font-sans in src/scss/muon3d-glass.scss.
   CHART_FONT_FAMILY_GLASS: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'Helvetica Neue', Arial, sans-serif",
   DEFAULTS: {
@@ -556,8 +556,6 @@ export const Waits = Object.freeze({
   onHomeZ: 'onHomeZ',
   onQGL: 'onQGL',
   onZTilt: 'onZTilt',
-  onBedScrewsAdjust: 'onBedScrewAdjust',
-  onBedScrewsCalculate: 'onBedScrewsCalculate',
   onBedTiltCalibrate: 'onBedTiltCalibrate',
   onDeltaCalibrate: 'onDeltaCalibrate',
   onPrintPause: 'onPrintPause',

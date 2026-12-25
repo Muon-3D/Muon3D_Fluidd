@@ -49,10 +49,6 @@
   "dependencies": {
     "@ctrl/tinycolor": "^4.1.0",
     "@fontsource-variable/inter": "^5.3.0",
-    "@fontsource/ibm-plex-mono": "^5.3.0",
-    "@fontsource/ibm-plex-sans": "^5.3.0",
-    "@fontsource/raleway": "^5.1.0",
-    "@fontsource/roboto": "^5.1.0",
     "@irojs/iro-core": "^1.2.1",
     "@jaames/iro": "^5.5.2",
     "@noble/hashes": "^1.8.0",
@@ -83,7 +79,6 @@
     "vue-class-component": "^7.2.6",
     "vue-echarts": "^7.0.3",
     "vue-i18n": "^8.28.2",
-    "vue-inline-svg": "^2.1.4",
     "vue-json-viewer": "^2.2.22",
     "vue-meta": "^2.4.0",
     "vue-property-decorator": "^9.1.2",
@@ -91,7 +86,6 @@
     "vue-virtual-scroller": "^1.1.2",
     "vue2-touch-events": "^3.2.3",
     "vuetify": "^2.7.2",
-    "vuetify-confirm": "^2.0.6",
     "vuex": "^3.6.2"
   },
   "devDependencies": {
