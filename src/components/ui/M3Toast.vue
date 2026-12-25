@@ -127,7 +127,7 @@ export default class M3Toast extends Vue {
   }
 
   .m3-toast--top {
-    top: calc(env(safe-area-inset-top, 0px) + 72px);
+    top: calc(var(--muon-safe-top, 0px) + 72px);
   }
 
   .m3-toast--bottom {

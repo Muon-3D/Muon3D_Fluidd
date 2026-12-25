@@ -309,7 +309,11 @@ export default class SuiteSelector extends Vue {
 <style lang="scss" scoped>
 .suite-switcher {
   position: relative;
+  display: flex;
   flex: none;
+  // As tall as the bar's content, so that the menu below it starts where the bar ends (KAN-13411).
+  align-self: stretch;
+  align-items: center;
   margin-left: -12px;
 }
 
@@ -408,8 +412,16 @@ export default class SuiteSelector extends Vue {
   z-index: 1;
 }
 
+// One opaque header, its menu too: solid ground and fills, over the glass look's see-through menus (KAN-13411).
+.suite-switcher .suite-menu,
+.suite-switcher .suite-menu__qr {
+  background-color: var(--m3d-raised) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 .suite-menu {
-  top: calc(100% + 6px);
+  top: 100%;
   left: 0;
   width: max-content;
   min-width: min(280px, calc(100vw - 16px));
@@ -420,7 +432,7 @@ export default class SuiteSelector extends Vue {
 }
 
 .suite-menu__items {
-  max-height: calc(100vh - 80px);
+  max-height: calc(100vh - var(--muon-bar-height, 64px) - 16px);
   overflow-y: auto;
   padding: 6px;
 }
@@ -461,10 +473,10 @@ export default class SuiteSelector extends Vue {
   text-decoration: none;
   color: var(--m3d-text);
 
-  &[aria-current='page'] { background: var(--m3d-fill-2); }
-  &:hover, &:focus-visible { background: var(--m3d-fill); }
+  &[aria-current='page'] { background: color-mix(in srgb, var(--m3d-text) 5%, var(--m3d-raised)); }
+  &:hover, &:focus-visible { background: color-mix(in srgb, var(--m3d-text) 8%, var(--m3d-raised)); }
 
-  // The row fills lower the contrast of muted text on light glass.
+  // The row fills lower the contrast of muted text.
   &:is([aria-current='page'], :hover, :focus-visible) .suite-menu__description {
     color: color-mix(in srgb, var(--m3d-text-muted) 85%, var(--m3d-text));
   }
@@ -477,7 +489,7 @@ export default class SuiteSelector extends Vue {
   height: 36px;
   border-radius: var(--m3d-radius-sm);
   background: var(--m3d-surface);
-  color: var(--m3d-accent);
+  color: var(--m3d-accent-text);
   box-shadow: inset 0 0 0 1px var(--m3d-border);
 }
 
@@ -502,7 +514,7 @@ export default class SuiteSelector extends Vue {
   color: var(--m3d-text-muted);
 }
 
-.suite-menu__check { color: var(--m3d-accent); }
+.suite-menu__check { color: var(--m3d-accent-text); }
 .suite-menu__external { color: var(--m3d-text-muted); }
 
 .suite-menu__qr {

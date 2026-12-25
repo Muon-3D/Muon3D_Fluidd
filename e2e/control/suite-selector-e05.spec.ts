@@ -376,6 +376,24 @@ test.describe('signed in', () => {
     })
   }
 
+  test('the product menu is solid and starts where the bar ends, also below a safe area', async ({ page }) => {
+    await visit(page)
+    const bar = page.locator('.app-header')
+    const height = (await bar.boundingBox())!.height
+    for (const inset of [0, 44]) {
+      await page.evaluate(inset => document.documentElement.style.setProperty('--muon-safe-top', `${inset}px`), inset)
+      await expect(bar).toHaveCSS('height', `${height + inset}px`)
+      await expect(page.locator('.muon-main')).toHaveCSS('padding-top', `${height + inset}px`)
+      await selector(page).click()
+      await expect(menu(page)).toHaveCSS('opacity', '1')
+      await expect(menu(page)).toHaveCSS('background-color', /^rgb\(/)
+      await expect(menu(page)).toHaveCSS('backdrop-filter', 'none')
+      expect(Math.abs((await menu(page).boundingBox())!.y - height - inset)).toBeLessThanOrEqual(1)
+      await page.keyboard.press('Escape')
+      await expect(menu(page)).toBeHidden()
+    }
+  })
+
   // KAN-9262: CONTROL is Krona One caps, much wider than the Inter it was sized for.
   for (const width of [320, 340, 359, 360, 380, 399]) {
     test(`the signed-in bar fits at ${width} px: no overflow, nothing overlaps the lock-up`, async ({ page }) => {

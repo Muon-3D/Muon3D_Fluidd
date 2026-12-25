@@ -211,7 +211,7 @@ export default class StopNotice extends Vue {
   .stop-notice {
     position: fixed;
     z-index: 10000;
-    top: calc(env(safe-area-inset-top, 0px) + 72px);
+    top: calc(var(--muon-safe-top, 0px) + 72px);
     left: 50%;
     display: flex;
     flex-wrap: wrap;

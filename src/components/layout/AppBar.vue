@@ -651,37 +651,19 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   body:has(.app-header .app-header__stop) {
     .v-dialog__content:not(:has(> .v-bottom-sheet)) {
-      top: 64px;
-      height: calc(100% - 64px);
+      top: var(--muon-bar-height, 64px);
+      height: calc(100% - var(--muon-bar-height, 64px));
     }
 
     .v-dialog--fullscreen {
-      top: 64px !important;
-      height: calc(100% - 64px) !important;
+      top: var(--muon-bar-height, 64px) !important;
+      height: calc(100% - var(--muon-bar-height, 64px)) !important;
     }
 
     .sshare,
     .sacct,
     .lpp {
-      top: 64px;
-    }
-  }
-
-  body:has(.app-header--phone .app-header__stop) {
-    .v-dialog__content:not(:has(> .v-bottom-sheet)) {
-      top: 56px;
-      height: calc(100% - 56px);
-    }
-
-    .v-dialog--fullscreen {
-      top: 56px !important;
-      height: calc(100% - 56px) !important;
-    }
-
-    .sshare,
-    .sacct,
-    .lpp {
-      top: 56px;
+      top: var(--muon-bar-height, 64px);
     }
   }
 </style>
@@ -708,6 +690,9 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     border-bottom: 1px solid var(--m3d-border) !important;
     // Opaque on every page, the banner's too: one colour for every Muon3D product's header (KAN-13411).
     background-color: var(--m3d-bg) !important;
+    // The bar's ground reaches the top edge; its content starts below the safe area (muon3d-frame.scss).
+    height: var(--muon-bar-height) !important;
+    padding-top: var(--muon-safe-top) !important;
 
     :deep(.v-toolbar__content) {
       gap: 12px;
@@ -862,6 +847,13 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   @media (max-width: 399px) {
     // KAN-9262: with Sign-in beside them they do not both fit below 400 px; the avatar is smaller, so signed in they do.
     .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in) {
+      @include narrow-lockup;
+    }
+  }
+
+  // A page whose stop is in a menu goes to one name at the same width as a page with the octagon (KAN-13411).
+  @media (max-width: 420px) {
+    .app-header--suite.app-header--phone:not(.app-header--printer):has(.app-header__stop) {
       @include narrow-lockup;
     }
   }

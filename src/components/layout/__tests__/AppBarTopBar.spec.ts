@@ -7,8 +7,12 @@ import AppBar from '../AppBar.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
 import barSource from '../AppBar.vue?raw'
 import selectorSource from '../SuiteSelector.vue?raw'
+import appSource from '@/App.vue?raw'
+import { readFileSync } from 'node:fs'
 import * as stopping from '@/services/control/emergency-stop'
 import { nextTick } from 'vue'
+
+const frameSource = readFileSync('src/scss/muon3d-frame.scss', 'utf8')
 
 /** A real mouse event as the browser sends it (detail 1 = a pointer click), then Vue's next tick. trigger() can't set detail. */
 async function mouse (el: { element: Element }, type: 'mousedown' | 'mouseup' | 'click') {
@@ -97,7 +101,28 @@ describe('the top bar', () => {
     expect(selectorSource).toMatch(/--suite-narrow-mark: none;\s+--suite-narrow-product: inline;/)
     // No rule of the bar hides the name by itself.
     expect(barSource).not.toMatch(/\.suite__product\) \{\s+display: none/)
-    expect(barSource.match(/@include narrow-lockup;/g)).toHaveLength(4)
+    expect(barSource.match(/@include narrow-lockup;/g)).toHaveLength(5)
+  })
+
+  it('drops to one name on a page whose stop is in a menu at the width an octagon page does (KAN-13411)', () => {
+    for (const page of [':not\\(\\.app-header--printer\\):has\\(\\.app-header__stop\\)', '\\.app-header--printer']) {
+      expect(barSource).toMatch(new RegExp(`@media \\(max-width: 420px\\) \\{\\s+\\.app-header--suite\\.app-header--phone${page} \\{[^}]*(\\}[^}]*)?@include narrow-lockup;`))
+    }
+  })
+
+  it('places everything under the bar by one height, the safe area included (KAN-13411)', () => {
+    expect(frameSource).toMatch(/--muon-safe-top: env\(safe-area-inset-top, 0px\);\s+--muon-bar-height: calc\(64px \+ var\(--muon-safe-top\)\);/)
+    expect(frameSource).toContain('--muon-bar-height: calc(56px + var(--muon-safe-top));')
+    expect(frameSource).toContain('padding-top: var(--muon-bar-height) !important;')
+    expect(barSource).toMatch(/height: var\(--muon-bar-height\) !important;\s+padding-top: var\(--muon-safe-top\) !important;/)
+    expect(barSource).not.toMatch(/top: (56|64)px/)
+    expect(appSource).not.toContain('--muon-header-height')
+  })
+
+  it('has an opaque product menu that starts where the bar ends (KAN-13411)', () => {
+    expect(selectorSource).toMatch(/\.suite-menu \{\s+top: 100%;/)
+    expect(selectorSource).toMatch(/background-color: var\(--m3d-raised\) !important;\s+-webkit-backdrop-filter: none;\s+backdrop-filter: none;/)
+    expect(selectorSource).toMatch(/\.suite-switcher \{[^}]*align-self: stretch;/)
   })
 
   it('has no separate keyboard shortcuts button: the account menu holds them', () => {
