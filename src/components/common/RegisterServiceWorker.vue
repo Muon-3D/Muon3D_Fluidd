@@ -1,6 +1,8 @@
 <template>
   <m3-toast
+    ref="toast"
     v-model="needRefresh"
+    :style="place"
     position="bottom"
     data-tid="needs-refresh"
   >
@@ -26,6 +28,7 @@ import M3Toast from '@/components/ui/M3Toast.vue'
 import { activationState } from '@/services/muon-cloud/activate'
 import { stopsOver } from '@/services/control/after-stops'
 import { leavePageAfterStops, pageLoads, stopOrItsAnswer } from '@/services/control/leave-page'
+import { clearPlaceFor } from '@/util/clear-place'
 import { applyUpdateWhenIdle } from '@/util/service-worker-update'
 import { watchForNewBuild } from '@/util/build-update'
 import { appPainted } from '@/services/startup/idle'
@@ -39,6 +42,36 @@ export default class RegisterServiceWorker extends Vue {
   newVersion = false
   gone = false
   stopWatching: () => void = () => {}
+
+  /** Where the toast stands. A stop may be what it waits for: it covers neither that, nor its answer, nor Pause and Stop print. */
+  place: Record<string, string> | null = null
+  stopPlacing: () => void = () => {}
+
+  @Watch('needRefresh', { immediate: true })
+  async onToast (shown: boolean) {
+    this.stopPlacing()
+    this.place = null
+    if (!shown) return
+    const put = () => {
+      const el = (this.$refs.toast as Vue | undefined)?.$el
+      if (!(el instanceof HTMLElement)) return
+      const top = clearPlaceFor(el)
+      this.place = top === null ? { visibility: 'hidden' } : { top: `${top}px`, bottom: 'auto' }
+    }
+    // The page scrolls, the stop's notice comes and goes, a print starts.
+    const timer = window.setInterval(put, 300)
+    const on = { capture: true, passive: true }
+    window.addEventListener('scroll', put, on)
+    window.addEventListener('resize', put)
+    this.stopPlacing = () => {
+      window.clearInterval(timer)
+      window.removeEventListener('scroll', put, on)
+      window.removeEventListener('resize', put)
+      this.stopPlacing = () => {}
+    }
+    await this.$nextTick()
+    put()
+  }
 
   get loadsWaiting (): number {
     return pageLoads.waiting + pageLoads.missed
@@ -96,6 +129,7 @@ export default class RegisterServiceWorker extends Vue {
 
   beforeDestroy () {
     this.gone = true
+    this.stopPlacing()
     this.stopWatching()
   }
 
