@@ -184,10 +184,46 @@ describe('KAN-13413: one press on Connect over Bluetooth', () => {
       it('pressed again meanwhile, and opened: the earlier press lets go of nothing', async () => {
         activate.activateCloudPrinter.mockImplementationOnce(async () => { stopping(true); throw new Error('Not opened') })
         expect(await connectByBluetooth(WELLIE)).toBe('failed')
-        expect(await connectByBluetooth(WELLIE)).toBe('opened')
+        const again = connectByBluetooth(WELLIE)
+        await vi.advanceTimersByTimeAsync(1_000)
         stopping(false)
         await vi.advanceTimersByTimeAsync(1_000)
+        expect(await again).toBe('opened')
         expect(link.stopUsingBluetoothFor).not.toHaveBeenCalled()
+      })
+
+      it('pressed before the printer was chosen: nothing of its connections is taken down until the stop has ended', async () => {
+        stopping(true)
+        const opening = connectByBluetooth(WELLIE)
+        await vi.advanceTimersByTimeAsync(5_000)
+        for (const takesDown of [link.useBluetoothFor, link.releaseBluetoothLink, cloud.dropCloudConnection]) expect(takesDown).not.toHaveBeenCalled()
+        stopping(false)
+        await vi.advanceTimersByTimeAsync(500)
+        expect(await opening).toBe('opened')
+        expect(link.releaseBluetoothLink).toHaveBeenCalledTimes(1)
+      })
+
+      it('pressed while the old link was being hung up: the other connection stays until the stop has ended', async () => {
+        link.releaseBluetoothLink.mockImplementationOnce(async () => { stopping(true) })
+        const opening = connectByBluetooth(WELLIE)
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(cloud.dropCloudConnection).not.toHaveBeenCalled()
+        stopping(false)
+        await vi.advanceTimersByTimeAsync(500)
+        expect(await opening).toBe('opened')
+        expect(cloud.dropCloudConnection).toHaveBeenCalledTimes(1)
+      })
+
+      it('the page left during the wait: nothing is taken down for it', async () => {
+        let here = true
+        stopping(true)
+        const opening = connectByBluetooth(WELLIE, () => here)
+        await vi.advanceTimersByTimeAsync(1_000)
+        here = false
+        await vi.advanceTimersByTimeAsync(500)
+        expect(await opening).toBe('stale')
+        expect(link.releaseBluetoothLink).not.toHaveBeenCalled()
+        expect(cloud.dropCloudConnection).not.toHaveBeenCalled()
       })
 
       it('the same printer is the open one by then: its link stays', async () => {

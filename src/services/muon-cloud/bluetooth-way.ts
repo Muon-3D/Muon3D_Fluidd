@@ -15,6 +15,7 @@ import { isManagedApiUrl } from './origin'
 import { switchBusy } from './switch-busy'
 import { mdnsHostFromName } from './ways-in'
 import { stopRunning } from '@/services/control/emergency-stop'
+import { STOP_STILL_SENT, stopsOver } from '@/services/control/after-stops'
 import { currentOpenGeneration, noteOpenStarted } from '@/services/printer-pages/generation'
 import { isPrinter, lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
@@ -133,14 +134,21 @@ export async function connectByBluetooth (want: WantedPrinter, here: () => boole
     return wanted() && !heldBack
   }
   const until = Date.now() + WAIT_FOR_WORK_MS
+  heldBy.set(id, mine)
+  // Before anything of this printer's is taken down: a stop may be going out over the link it still has (KAN-13413).
+  if (stopRunning() && !await stopsOver(wanted, until)) {
+    letGo(id, mine).catch(() => {})
+    return wanted() ? end('failed', STOP_STILL_SENT) : end('stale')
+  }
   beginOpen()
   try {
     chooseRouteMode(id, 'ble')
     if (!cloudState.printers.some(p => p.id === id)) rememberBluetoothOnly(id, modelOnlyName(picked.display) ? want.name : picked.display)
     retryBluetooth(id)
     useBluetoothFor(id, picked.device)
-    heldBy.set(id, mine)
     await releaseBluetoothLink(id)
+    // Pressed while the link was being hung up.
+    if (stopRunning() && !await stopsOver(wanted, until)) throw new Error(STOP_STILL_SENT)
     reconnectBluetooth(id)
     dropCloudConnection(id)
     for (;;) {

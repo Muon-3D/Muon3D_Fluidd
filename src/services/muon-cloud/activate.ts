@@ -14,6 +14,8 @@ import type { InstanceConfig } from '@/store/config/types'
 import { cancelNearbyRetry, slugForInstance } from '@/services/printer-pages'
 import { localSession } from './local-session'
 import { noteAnotherThere, noteSeen } from '@/services/control/connection-proof'
+import { stopRunning } from '@/services/control/emergency-stop'
+import { STOP_STILL_SENT, stopsOver } from '@/services/control/after-stops'
 import { deferred } from './deferred-open'
 import { Globals } from '@/globals'
 import { bindHttpClientToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
@@ -419,6 +421,10 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
     // Only Bluetooth starts over by itself: any other way in has its own waits, and other ways beside it.
     over: () => superseded() || !wantsBluetoothFor(printerId),
     startOver: async () => {
+      // A stop pressed while this was opening has perhaps nothing but these two to go out over (KAN-13413).
+      if (stopRunning() && !await stopsOver(() => !superseded())) {
+        throw superseded() ? new SwitchSuperseded() : new Error(STOP_STILL_SENT)
+      }
       // The link may look open and carry nothing: a new one, from the radio on.
       dropCloudConnection(printerId)
       await releaseBluetoothLink(printerId)

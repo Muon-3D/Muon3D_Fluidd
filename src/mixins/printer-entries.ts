@@ -41,6 +41,8 @@ import {
 import { freshNearby, presenceClock } from '@/services/muon-cloud/local-presence'
 import { activeSlug, cancelNearbyRetry, isActiveSlug, noteOpenStarted, openPrinterAt, pageForPrinter, printerPath, slugForInstance } from '@/services/printer-pages'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
+import { stopRunning } from '@/services/control/emergency-stop'
+import { STOP_STILL_SENT, stopsOver } from '@/services/control/after-stops'
 import { scopedPath } from '@/router/printerPagePaths'
 import { bluetoothWhy as whyNoBluetooth, type BluetoothWhy } from '@/services/muon-ble/unavailable'
 import { isPrinter, lookNearby, nearbyState, permittedPrinterFor, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -251,6 +253,17 @@ function refusedHere (e: DirectoryEntry, error: unknown, picked = false): { ok: 
 let runCounter = 0
 
 /**
+ * Awaited before a printer's connections are taken down for new ones, wherever that is from: a stop may be going out over
+ * them (KAN-13413). `mine` is the open this is for: another one since then, and it is given up.
+ */
+async function afterStops (mine: number): Promise<void> {
+  if (!stopRunning() || await stopsOver(() => mine === currentOpenGeneration())) return
+  if (mine !== currentOpenGeneration()) throw new SwitchSuperseded()
+  activationState.error = STOP_STILL_SENT
+  throw new Error(STOP_STILL_SENT)
+}
+
+/**
  * Opens `e` the way `route` says. `auto` is auto mode's own move (the banner's
  * failover, or Connect locally's fall back to Muon3D): it opens the route but
  * records no choice, so nothing becomes held and later plain Connects behave as
@@ -261,6 +274,9 @@ async function openManagedRoute (e: DirectoryEntry, route?: 'relay' | BleDevice,
   const id = idOf(e)
   if (!id || (!e.cloud && (!route || route === 'relay'))) return false
   if (auto && routeMode(id) !== 'auto') return false
+  const mine = currentOpenGeneration()
+  if (stopRunning()) await afterStops(mine)
+  if (auto && routeMode(id) !== 'auto') return false
   if (!route || route === 'relay') {
     if (route === 'relay' && hold) chooseRelay(id)
     leaveBluetoothRoute(id)
@@ -269,6 +285,8 @@ async function openManagedRoute (e: DirectoryEntry, route?: 'relay' | BleDevice,
     // Another try gets a fresh link: the old one can look open while it
     // carries nothing (KAN-2080), and reusing it dead-ended "Try again".
     await releaseBluetoothLink(id)
+    // Pressed while the link was being hung up.
+    if (stopRunning()) await afterStops(mine)
     if (auto && routeMode(id) !== 'auto') return false
     reconnectBluetooth(id)
   }
@@ -279,6 +297,7 @@ async function openManagedRoute (e: DirectoryEntry, route?: 'relay' | BleDevice,
     if (route || error instanceof SwitchSuperseded || requestRefused(error)) throw error
     const nearby = e.nearby ?? await permittedPrinterFor(id)
     if (!nearby) throw error
+    if (stopRunning()) await afterStops(mine)
     if (routeMode(id) !== 'auto') throw new SwitchSuperseded()
     useBluetoothFor(id, nearby.device)
     dropCloudConnection(id)
@@ -843,8 +862,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // The account may not hold it (nobody signed in): it still needs a name for its page.
     if (!cloudState.printers.some(p => p.id === id)) rememberBluetoothOnly(id, heard.display || heard.localName || id.slice(0, 8))
     const opened = await this.run(key, async () => {
+      const mine = currentOpenGeneration()
+      if (stopRunning()) await afterStops(mine)
       useBluetoothFor(id, heard.device)
       await releaseBluetoothLink(id)
+      if (stopRunning()) await afterStops(mine)
       reconnectBluetooth(id)
       dropCloudConnection(id)
       await activateCloudPrinter(id)

@@ -22,6 +22,8 @@ import { forgetPlain, hostName, plainKey, resumePlain } from './plain-choice'
 import { noteNameTry } from './secure-tries'
 import { whyNotSecure } from './why-not-secure'
 import { switchBusy } from './switch-busy'
+import { stopRunning } from '@/services/control/emergency-stop'
+import { stopsOver } from '@/services/control/after-stops'
 import { dialForOpen, openOverWebTransport } from './wt-open'
 import { localSession } from './local-session'
 import type { InstanceConfig } from '@/store/config/types'
@@ -516,13 +518,17 @@ async function detectedNearby (printerId: string): Promise<NearbyPrinter | null>
  * Opens the printer over Bluetooth, as the tile does (pairNearbyPrinter with no held route). A printer that does
  * not know this browser goes into pairing. Returns whether Bluetooth took it; on a failure nothing stays held.
  */
-async function openOverBluetooth (printerId: string, label: string, heard: NearbyPrinter): Promise<'opened' | 'pairing' | 'failed'> {
+async function openOverBluetooth (printerId: string, label: string, heard: NearbyPrinter, isCurrent: () => boolean): Promise<'opened' | 'pairing' | 'failed'> {
+  // A stop may be going out over the connections taken down here. Nothing was touched yet, so nothing is let go of either.
+  if (stopRunning() && !await stopsOver(isCurrent)) return 'failed'
   chooseRouteMode(printerId, 'auto')
   if (!cloudState.printers.some(p => p.id === printerId)) rememberBluetoothOnly(printerId, heard.display || heard.localName || label)
   retryBluetooth(printerId)
   try {
     useBluetoothFor(printerId, heard.device)
     await releaseBluetoothLink(printerId)
+    // Pressed while the link was being hung up.
+    if (stopRunning() && !await stopsOver(isCurrent)) return 'failed'
     reconnectBluetooth(printerId)
     dropCloudConnection(printerId)
     await activateCloudPrinter(printerId)
@@ -595,7 +601,7 @@ async function tryNetworkRoutes (o: Parameters<typeof openOnNetwork>[0], generat
   }
   const heard = await detectedNearby(o.printerId)
   if (heard) {
-    const bt = await openOverBluetooth(o.printerId, o.label, heard)
+    const bt = await openOverBluetooth(o.printerId, o.label, heard, isCurrent)
     if (bt === 'opened') return { opened: true, line: null, ask: false }
     if (bt === 'pairing') return { opened: false, line: null, ask: false }
   }

@@ -73,6 +73,8 @@ import { activationState } from '@/services/muon-cloud/activate'
 import { discoverPrinters } from '@/services/muon-cloud/discovery'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { networkState, onNetworkBack } from '@/services/connection/network'
+import { stopRunning } from '@/services/control/emergency-stop'
+import { stopsOver } from '@/services/control/after-stops'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import {
   remoteRouteKind,
@@ -343,6 +345,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     try {
       for (const wait of REMAKE_AFTER_MS) {
         if (wait) await new Promise(resolve => setTimeout(resolve, wait))
+        // A stop pressed as the link was lost may be going out over the connection a new one would replace.
+        if (stopRunning() && !await stopsOver(() => !!bluetoothDropped(id))) return
         const e = this.entryFor(id)
         const device = bluetoothDeviceFor(id)
         // Back already, or the person chose another way or printer.

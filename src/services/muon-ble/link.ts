@@ -499,6 +499,8 @@ function forgetRouteState (id: string) {
   Vue.delete(routeState.opening, id)
   Vue.delete(routeState.fellBack, id)
   Vue.delete(routeState.dropped, id)
+  // Lost under a hold that is over: it allows nothing under the next one.
+  lostLinks.delete(id)
 }
 
 /** How recent the printer's last packet over the radio must be for the session to count as carried by it (KAN-2531). */
@@ -692,6 +694,7 @@ export function clearBluetoothDropped (printerId: string) {
   const id = printerId.toLowerCase()
   Vue.delete(routeState.dropped, id)
   droppedAt.delete(id)
+  lostLinks.delete(id)
 }
 
 /** When the held Bluetooth route to `printerId` last dropped (ms since the epoch), or 0. */

@@ -103,7 +103,7 @@ test('no session shows “Not connected”, never “Over the cloud”', async (
     await expect(icon).toHaveClass(/app-rail__route-icon--dim/)
     const grey = await icon.evaluate(el => {
       const probe = document.createElement('i')
-      probe.style.color = 'var(--m3d-text-subtle)'
+      probe.style.color = 'var(--m3d-text-subtle, red)'
       el.parentElement!.appendChild(probe)
       const colour = getComputedStyle(probe).color
       probe.remove()
