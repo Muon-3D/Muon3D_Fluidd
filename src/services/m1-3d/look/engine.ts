@@ -703,6 +703,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   function * keep (f: Frame, head: boolean): Generator<number, void, number> {
     const s = scene(f)
     if (!head) s.headBox[3] = 0
+    // The nozzle's light comes and goes with every frame over it.
+    s.heat = 0
+    s.lights.uHeat = [0, 0, 0]
     const n = Math.min(f.done, print.count)
     const [w, h] = [Math.round(f.w * f.ratio), Math.round(f.h * f.ratio)]
     if (f.hose > 0) bend(s.P.head[0], s.P.head[1])
@@ -761,7 +764,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     return over_
   }
   /** The kept picture with its depth, under what comes next. */
-  function putBack (t: Target) {
+  function putBack (t: Target, s: Scene) {
     gl.disable(gl.BLEND)
     gl.enable(gl.DEPTH_TEST)
     gl.depthMask(true)
@@ -770,7 +773,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.bindTexture(gl.TEXTURE_2D, t.pic)
     gl.activeTexture(gl.TEXTURE5)
     gl.bindTexture(gl.TEXTURE_2D, t.deep)
-    kept({})
+    kept({ uBack: invert(s.cam.view), uNoz: s.noz, uInk: s.f.ink, uLit: s.heat * s.f.head * 1.15 })
     quad.draw()
     gl.depthFunc(gl.LEQUAL)
   }
@@ -788,7 +791,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const over = sizeOver(w, h)
     gl.bindFramebuffer(gl.FRAMEBUFFER, over.to)
     gl.viewport(0, 0, w, h)
-    putBack(front)
+    putBack(front, s)
     if (shade && f.head > 0.5) {
       gl.enable(gl.BLEND)
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -875,7 +878,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         small()
         gl.bindFramebuffer(gl.FRAMEBUFFER, over_!.to)
       }
-      yield * run([() => putBack(to), ...things(quick).slice(1), ...over(quick)], many)
+      yield * run([() => putBack(to, s), ...things(quick).slice(1), ...over(quick)], many)
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     drop(to)

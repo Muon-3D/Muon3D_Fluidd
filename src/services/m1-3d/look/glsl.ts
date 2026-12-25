@@ -308,8 +308,19 @@ void main(){float d=length(v);float k=exp(-d*d*uSharp)*(1.-smoothstep(.75,1.,d))
 export const ringF = `${HEAD}
 in vec2 v;out vec4 o;uniform vec4 uTint;uniform float uSharp;
 void main(){float d=length(v),k=(1.-smoothstep(.78,1.,d))*mix(.55,1.,smoothstep(.45,.7,d));o=uTint*k;}`
-/** The kept picture with its depth, put back under what moves. */
+/**
+ * The kept picture with its depth, put back under what moves. The nozzle's light is not in it, since that moves too: it is
+ * laid on here, by how far each point is from the nozzle, most on what hangs above it. uLit: how much, uHigh: the nozzle.
+ */
 export const keptV = `${HEAD}
 layout(location=0) in vec2 q;out vec2 v;void main(){v=q;gl_Position=vec4(q*2.-1.,0.,1.);}`
 export const keptF = `${HEAD}
-in vec2 v;out vec4 o;uniform sampler2D uPic,uDeep;void main(){o=texture(uPic,v);gl_FragDepth=texture(uDeep,v).r;}`
+in vec2 v;out vec4 o;uniform sampler2D uPic,uDeep;uniform mat4 uBack;uniform vec3 uNoz,uInk;uniform float uLit;
+void main(){
+  o=texture(uPic,v);float d=texture(uDeep,v).r;gl_FragDepth=d;
+  if(uLit<=0.||d>=1.)return;
+  vec4 a=uBack*vec4(vec3(v,d)*2.-1.,1.);vec3 T=uNoz-a.xyz/a.w;float q=dot(T,T);if(q>14000.)return;
+  float e=1./(1.+q*.00075),over=-T.y,up=max(44.-over,0.)/44.;
+  vec3 g=over>-3.?mix(uInk*1.4+.06,vec3(.95,.56,.30),smoothstep(.10,.8,e))*e*up*up*.85:vec3(.07)/(1.+q*.0042);
+  o.rgb=1.-(1.-o.rgb)*(1.-grade(WARM*uLit*g));
+}`
