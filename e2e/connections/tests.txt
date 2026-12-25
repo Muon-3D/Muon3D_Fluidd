@@ -8,6 +8,7 @@ e2e/connections/ways.spec.ts :: from the printer menu to live readings
 e2e/connections/ways.spec.ts :: opens to live readings
 e2e/connections/ways.spec.ts :: the printer restarts: the same page is live again by itself
 e2e/connections/ways.spec.ts :: the question comes in time, nothing is sent before the press, and the press connects
+e2e/control/all-printers-stays-13863.spec.ts :: All printers pressed during an open: the open finishes, the page stays on All printers
 e2e/control/ble-chooser.spec.ts :: a chosen device that names no printer is refused, not connected as the printer that was clicked
 e2e/control/ble-chooser.spec.ts :: a device this browser was already allowed is reused: no chooser (KAN-3591)
 e2e/control/ble-chooser.spec.ts :: a different printer picked anyway is refused with its name
@@ -221,6 +222,14 @@ e2e/control/zz-last/route-hold.spec.ts :: a permission refusal never moves the c
 e2e/control/zz-last/route-hold.spec.ts :: plain Connect goes cloud before Bluetooth, fails over to Bluetooth, and returns to cloud, then to the local network
 src/__tests__/page-title-13817.spec.ts :: names the open printer on its own page
 src/__tests__/page-title-13817.spec.ts :: names the page's printer on another printer's page
+src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts :: %s: a stop pressed while the new worker is made ready holds it too
+src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts :: %s: it waits for a stop and its answer, and says that it is there
+src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts :: %s: with no stop it comes at once, as before
+src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts :: a part of the page that could not be fetched waits for the answer: the page offers Reload, and a press loads it
+src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts :: closed by the person, it comes back when the next link does nothing, and only while a load waits
+src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts :: says what is so: a part that is missing is not a new version, and a new version is one
+src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts :: the library, which would load the page by itself, never hears that the new worker has this tab
+src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts :: the toast moves to where it covers nothing, and never while a finger is down or has just landed
 src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts :: KAN-13413: Bluetooth is the first button on "Can't reach", and a press opens the browser's list for this printer
 src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts :: KAN-13413: not in the first seconds, nor for a printer nobody can tell from another; then "Try again" stays the main button
 src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts :: follows the page at once
@@ -259,6 +268,8 @@ src/components/printers/__tests__/NewKeyNote.spec.ts :: the older entry can be o
 src/components/printers/__tests__/SamePrinterQuestion.spec.ts :: names both, and changes nothing before the press
 src/components/printers/__tests__/SamePrinterQuestion.spec.ts :: yes keeps the key with the entry, no keeps that it is another printer
 src/components/printers/__tests__/SamePrinterQuestion.spec.ts :: yes to a nickname keeps it
+src/components/printers/__tests__/open-stays-put-13863.spec.ts :: goes to the printer when the person stayed
+src/components/printers/__tests__/open-stays-put-13863.spec.ts :: stays where the person went, and the open still finishes
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: Auto falls back from LAN to cloud, then Bluetooth if cloud also fails
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: Auto tries cloud first and may fall back to a known Bluetooth printer
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: a click ignored while another open is busy changes nothing
@@ -319,17 +330,30 @@ src/mixins/__tests__/reconnect-secure-name.spec.ts :: keeps a Muon3D refusal (af
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: keeps a refusal from a remote reconnect on screen
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: shows "no access" only when the account route itself refuses
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: tries the account when it holds the printer online, and shows nothing when that opens
+src/plugins/__tests__/socket-page-waits.spec.ts :: %s is not sent
 src/plugins/__tests__/socket-page-waits.spec.ts :: %s is not sent, and is once it is open
 src/plugins/__tests__/socket-page-waits.spec.ts :: %s is sent all the same
+src/plugins/__tests__/socket-page-waits.spec.ts :: %s is sent to a printer open at its own address
 src/plugins/__tests__/socket-page-waits.spec.ts :: a file dropped on the page is not uploaded
 src/plugins/__tests__/socket-page-waits.spec.ts :: a start still being checked when the page changes is not sent
+src/plugins/__tests__/socket-page-waits.spec.ts :: the emergency stop is sent all the same
 src/services/connection/__tests__/route-label.spec.ts :: %s: "Not connected", never "Connected locally"
 src/services/connection/__tests__/route-label.spec.ts :: %s: connected
 src/services/connection/__tests__/route-label.spec.ts :: a page of a printer that is not the connected one
 src/services/connection/__tests__/route-label.spec.ts :: a printer that was open over Bluetooth before the page was loaded again
+src/services/control/__tests__/after-stops.spec.ts :: at once, in the same call, with no stop running
 src/services/control/__tests__/after-stops.spec.ts :: does not wait for ever
 src/services/control/__tests__/after-stops.spec.ts :: ends when the connection is not wanted any more
+src/services/control/__tests__/after-stops.spec.ts :: never once it is not wanted any more
+src/services/control/__tests__/after-stops.spec.ts :: once the stop is over
+src/services/control/__tests__/after-stops.spec.ts :: still waits long after an open would have given up, and lets go when the stop ends
 src/services/control/__tests__/after-stops.spec.ts :: waits as long as a stop runs, then goes on
+src/services/control/__tests__/leave-page.spec.ts :: "%s" on the page: not before it is gone, then once
+src/services/control/__tests__/leave-page.spec.ts :: a card that says "NOT stopped", its notice long closed: that holds it until the printer is confirmed stopped
+src/services/control/__tests__/leave-page.spec.ts :: another printer's stop still being sent, which the notice says nothing of: that holds it too
+src/services/control/__tests__/leave-page.spec.ts :: no longer wanted: the page stays, whatever comes
+src/services/control/__tests__/leave-page.spec.ts :: no stop: in the same call
+src/services/control/__tests__/leave-page.spec.ts :: while a load of the page waits it is counted, for the toast that offers it; what is no such load is not
 src/services/control/__tests__/stop-confirm.spec.ts :: %s that cannot say who it is, after it was known, is not confirmed
 src/services/control/__tests__/stop-confirm.spec.ts :: a new question ends what the socket said before, whatever becomes of it
 src/services/control/__tests__/stop-confirm.spec.ts :: a page with no id: the address answers before the socket does
@@ -342,12 +366,15 @@ src/services/control/__tests__/stop-confirm.spec.ts :: a way that failed waits f
 src/services/control/__tests__/stop-confirm.spec.ts :: an answer that is an error is never "did not reach the printer"
 src/services/control/__tests__/stop-confirm.spec.ts :: asks after every identified connection, and forgets when the socket closes
 src/services/control/__tests__/stop-confirm.spec.ts :: asks again when the question was refused before the sign-in, at the latest when a stop needs it
+src/services/control/__tests__/stop-confirm.spec.ts :: by another printer's own key does not settle a press with %s
 src/services/control/__tests__/stop-confirm.spec.ts :: ends as stopped, with the other one noted, when a way by its own key confirms after the socket named another
 src/services/control/__tests__/stop-confirm.spec.ts :: goes on once nobody could say, and is not held up by the same address again
 src/services/control/__tests__/stop-confirm.spec.ts :: its key names the printer: stopped, also where it cannot say who it is
 src/services/control/__tests__/stop-confirm.spec.ts :: not "stopped" once another printer answers at the address the page was opened at
 src/services/control/__tests__/stop-confirm.spec.ts :: not confirmed when another printer has the address
 src/services/control/__tests__/stop-confirm.spec.ts :: not confirmed when the address %s, and the other ways go on
+src/services/control/__tests__/stop-confirm.spec.ts :: not for a page printer with a learned id, when the connection there is another one
+src/services/control/__tests__/stop-confirm.spec.ts :: not one the person said this entry is not
 src/services/control/__tests__/stop-confirm.spec.ts :: one proof settles every press for the printer, and none of them sends again
 src/services/control/__tests__/stop-confirm.spec.ts :: refused before the sign-in, then asked again after it on the same connection: stopped
 src/services/control/__tests__/stop-confirm.spec.ts :: says it is another printer: told, though the wait was over
@@ -1162,6 +1189,7 @@ src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts :: dials through the re
 src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts :: does not try the relay when an explicit Bluetooth open fails
 src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts :: gives the relay error when no Bluetooth was asked for
 src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts :: holds the Bluetooth route on connectAs too, and leaves other opens on auto
+src/services/muon-cloud/__tests__/iroh-forget-key-under-a-stop.spec.ts :: a stop still dials on the old endpoint; anything else gets a new one, which stays open
 src/services/muon-cloud/__tests__/lan-fetch.spec.ts :: adds nothing for a relative or unparsable URL
 src/services/muon-cloud/__tests__/lan-fetch.spec.ts :: adds nothing for a secure name, which may resolve to a global IPv6 address
 src/services/muon-cloud/__tests__/lan-fetch.spec.ts :: adds nothing on an http page
@@ -1197,6 +1225,7 @@ src/services/muon-cloud/__tests__/local-connect.spec.ts :: a move nobody pressed
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: a network error is "could not connect", not a refusal
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: asks the person to answer the browser's prompt while it is open
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: asks the printer with a local-network declaration from app.muon3d.com
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: closes nothing of the open printer while a stop is running, and opens once it is over
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: connects and reports success when the printer answers
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: does not ask from a plain-HTTP page, where nothing is mixed content
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: has nothing to offer for a printer that reported no address
@@ -1359,6 +1388,8 @@ src/services/muon-cloud/__tests__/reconnect.spec.ts :: pollOne retains cached st
 src/services/muon-cloud/__tests__/reconnect.spec.ts :: restores the dashboard socket and cached status after a simulated 60 second drop
 src/services/muon-cloud/__tests__/reconnect.spec.ts :: retries a 503 grant at 1, 2, 4, 8, then 15 seconds and recovers a 60 second drop without a reload
 src/services/muon-cloud/__tests__/reconnect.spec.ts :: uses one grant and one connection for status polling plus the dashboard
+src/services/muon-cloud/__tests__/refused-then-signout-under-a-stop.spec.ts :: signs in again, which loads another page, only once that is gone
+src/services/muon-cloud/__tests__/refused-then-signout-under-a-stop.spec.ts :: signs in nowhere and loads the signed-out page once
 src/services/muon-cloud/__tests__/relay.spec.ts :: accepts only https on muon3d.com or a subdomain
 src/services/muon-cloud/__tests__/relay.spec.ts :: does not save a bad address
 src/services/muon-cloud/__tests__/relay.spec.ts :: orders cloud, then cached, then built-in, and ignores a bad cloud value
@@ -1428,6 +1459,8 @@ src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: never forgets a
 src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: reads a saved https entry, never an http one, and the printer open now keeps its socket
 src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: reads nothing unless local network access is already granted, so the list never raises the prompt
 src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: reads nothing while the tab is hidden
+src/services/muon-cloud/__tests__/signout-under-a-stop.spec.ts :: clears the session at once; the connection stays and the page is left only after the stop
+src/services/muon-cloud/__tests__/signout-under-a-stop.spec.ts :: shows a Muon3D printer's page signed out at once; the console logout load follows the stop
 src/services/muon-cloud/__tests__/silent-session.spec.ts :: aborts a stalled check after five seconds
 src/services/muon-cloud/__tests__/silent-session.spec.ts :: discards a late check after %s
 src/services/muon-cloud/__tests__/silent-session.spec.ts :: discards tokens that arrive after sign-out during the exchange
@@ -1898,3 +1931,12 @@ src/store/server/__tests__/bluetooth-state-first.spec.ts :: a state that never c
 src/store/server/__tests__/bluetooth-state-first.spec.ts :: first its state, what it has, and what this person may do; the rest once the state is on the page
 src/store/server/__tests__/bluetooth-state-first.spec.ts :: nothing large goes out before the small question has its answer, or 1.5 s have gone
 src/store/server/__tests__/bluetooth-state-first.spec.ts :: on any other connection all of it at once, as before
+src/store/version/__tests__/updated-reload.spec.ts :: %s: at once with no stop, as before
+src/store/version/__tests__/updated-reload.spec.ts :: %s: the page is loaded afresh only once a stop and its answer are over
+src/util/__tests__/reload-waits-for-stop.spec.ts :: a stop pressed again and again, and words nobody closes: it waits as long as that lasts
+src/util/__tests__/reload-waits-for-stop.spec.ts :: a stop that did not get there: the words stay, with "Try again", until they are closed
+src/util/__tests__/reload-waits-for-stop.spec.ts :: a stop under way: no reload until the printer has answered and that has been on the page
+src/util/__tests__/reload-waits-for-stop.spec.ts :: after a wait there is still one reload in 60 seconds, counted from the reload
+src/util/__tests__/reload-waits-for-stop.spec.ts :: no stop: the page is loaded afresh as before, once its worker has had its time
+src/util/__tests__/reload-waits-for-stop.spec.ts :: pressed while the worker is still being asked: the reload already on its way waits too
+src/util/__tests__/reload-waits-for-stop.spec.ts :: the stop never waits: it is sent in the press itself, whatever the reload is doing

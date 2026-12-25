@@ -28,6 +28,10 @@ printer before trusting it. This page says what holds that, and what to do when 
     shows, also while another one is still the connected one (KAN-13817, KAN-13413).
 12. **Looking comes before "not found".** While a printer is still being looked for, the page says "Looking for ...",
     never "No printer called ..." (KAN-13770).
+13. **The page does not leave by itself while a stop is on its way.** A reload or a sign-out that loads the page waits
+    for the stop's answer (KAN-13866, KAN-13825).
+14. **Where the person went, they stay.** "All printers" pressed while a printer is opening is not undone when the
+    opening finishes (KAN-13863).
 
 ## The ways
 

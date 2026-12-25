@@ -9,6 +9,14 @@
       ]
     },
     {
+      "file": "control/all-printers-stays-13863.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
       "file": "control/ble-chooser.spec.ts",
       "browsers": [
         "chromium",
@@ -403,17 +411,20 @@
   ],
   "unit": [
     "src/__tests__/page-title-13817.spec.ts",
+    "src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts",
     "src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts",
     "src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts",
     "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
     "src/components/printers/__tests__/NewKeyNote.spec.ts",
     "src/components/printers/__tests__/SamePrinterQuestion.spec.ts",
+    "src/components/printers/__tests__/open-stays-put-13863.spec.ts",
     "src/mixins/__tests__/printer-entries-bluetooth.spec.ts",
     "src/mixins/__tests__/printer-entries-plain-only.spec.ts",
     "src/mixins/__tests__/reconnect-secure-name.spec.ts",
     "src/plugins/__tests__/socket-page-waits.spec.ts",
     "src/services/connection/__tests__/route-label.spec.ts",
     "src/services/control/__tests__/after-stops.spec.ts",
+    "src/services/control/__tests__/leave-page.spec.ts",
     "src/services/control/__tests__/stop-confirm.spec.ts",
     "src/services/control/__tests__/stop-lan.spec.ts",
     "src/services/control/__tests__/stop-nearby-plain.spec.ts",
@@ -463,6 +474,7 @@
     "src/services/muon-cloud/__tests__/identity-check.spec.ts",
     "src/services/muon-cloud/__tests__/ids.spec.ts",
     "src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts",
+    "src/services/muon-cloud/__tests__/iroh-forget-key-under-a-stop.spec.ts",
     "src/services/muon-cloud/__tests__/lan-fetch.spec.ts",
     "src/services/muon-cloud/__tests__/lan-link-start.spec.ts",
     "src/services/muon-cloud/__tests__/lan-link-status.spec.ts",
@@ -484,6 +496,7 @@
     "src/services/muon-cloud/__tests__/printer-opening.spec.ts",
     "src/services/muon-cloud/__tests__/reachable.spec.ts",
     "src/services/muon-cloud/__tests__/reconnect.spec.ts",
+    "src/services/muon-cloud/__tests__/refused-then-signout-under-a-stop.spec.ts",
     "src/services/muon-cloud/__tests__/relay.spec.ts",
     "src/services/muon-cloud/__tests__/route-choice.spec.ts",
     "src/services/muon-cloud/__tests__/route-label.spec.ts",
@@ -491,6 +504,7 @@
     "src/services/muon-cloud/__tests__/saved-address.spec.ts",
     "src/services/muon-cloud/__tests__/saved-plain-status.spec.ts",
     "src/services/muon-cloud/__tests__/saved-secure-status.spec.ts",
+    "src/services/muon-cloud/__tests__/signout-under-a-stop.spec.ts",
     "src/services/muon-cloud/__tests__/silent-session.spec.ts",
     "src/services/muon-cloud/__tests__/stop-access-offline.spec.ts",
     "src/services/muon-cloud/__tests__/sweep-bound.spec.ts",
@@ -519,7 +533,9 @@
     "src/store/__tests__/init-discovery-13765.spec.ts",
     "src/store/config/__tests__/one-entry-13412.spec.ts",
     "src/store/printer/__tests__/bluetooth-lean-subscribe.spec.ts",
-    "src/store/server/__tests__/bluetooth-state-first.spec.ts"
+    "src/store/server/__tests__/bluetooth-state-first.spec.ts",
+    "src/store/version/__tests__/updated-reload.spec.ts",
+    "src/util/__tests__/reload-waits-for-stop.spec.ts"
   ],
   "unsteady": [
     {

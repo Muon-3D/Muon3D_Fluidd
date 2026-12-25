@@ -132,6 +132,7 @@ const off = []
 const build = read('.github/workflows/build.yml')
 const jobOf = (yaml, name) => new RegExp(`\\n  ${name}:\\n((?:(?:    .*)?\\n)*)`).exec(yaml)?.[1] ?? ''
 const call = jobOf(build, 'connections')
+if (!/^permissions:\n {2}contents: read\n(?! {2})/m.test(build)) off.push('BUILD no longer limits its token to reading the repository')
 if (!call.includes('uses: ./.github/workflows/connections.yml')) off.push('BUILD no longer runs the Connections job')
 if (/^ {4}if:/m.test(call)) off.push('the Connections job in BUILD has a condition')
 if (!/^ {6}browsers: '\[[^\]]*"chromium"/m.test(call)) off.push('BUILD no longer runs the suite in Chromium')

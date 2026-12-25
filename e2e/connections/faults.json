@@ -370,5 +370,47 @@
         "title": "shows the page's printer, and nothing of the open one's print, on another printer's page"
       }
     ]
+  },
+  {
+    "ticket": "KAN-13825",
+    "saw": "A link is let go only once nothing that is being sent still needs it, also when signing out or forgetting a key.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/signout-under-a-stop.spec.ts",
+        "title": "clears the session at once; the connection stays and the page is left only after the stop"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/iroh-forget-key-under-a-stop.spec.ts",
+        "title": "a stop still dials on the old endpoint; anything else gets a new one, which stays open"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13863",
+    "saw": "\"All printers\" pressed while a printer was opening was undone when the opening finished.",
+    "tests": [
+      {
+        "file": "e2e/control/all-printers-stays-13863.spec.ts",
+        "title": "All printers pressed during an open: the open finishes, the page stays on All printers"
+      },
+      {
+        "file": "src/components/printers/__tests__/open-stays-put-13863.spec.ts",
+        "title": "stays where the person went, and the open still finishes"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-13866",
+    "saw": "The page does not load itself afresh, or leave, while what was sent is still waiting for its answer.",
+    "tests": [
+      {
+        "file": "src/util/__tests__/reload-waits-for-stop.spec.ts",
+        "title": "a stop under way: no reload until the printer has answered and that has been on the page"
+      },
+      {
+        "file": "src/services/control/__tests__/leave-page.spec.ts",
+        "title": "another printer's stop still being sent, which the notice says nothing of: that holds it too"
+      }
+    ]
   }
 ]
