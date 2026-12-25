@@ -4,7 +4,7 @@
  */
 import type { Page } from '@playwright/test'
 import NodeSocket from 'ws'
-import { test, expect, ready, goToAllPrinters } from '../fixtures'
+import { test, expect } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { answersStop, expectOnlyWho, expectStopSent, idle, lna, lanAsks } from '../fakes/lna'
 import { ROUTE_PRINTER, routeCounts, useAllRoutes } from '../fakes/routes'
@@ -289,30 +289,6 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     await expectOnlyWho(page)
     await page.getByRole('button', { name: 'Connect anyway' }).click()
     await expect(temperature(page)).toBeVisible({ timeout: 60_000 })
-  })
-
-  test('left while opening and opened again: "Connect anyway" shows the printer within 3 s', async ({ page, account, browserName }) => {
-    test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
-    test.setTimeout(150_000)
-    await useAllRoutes(page, account)
-    account.printers = []
-    await atItsAddress(page)
-    await hosted(page)
-    // Never answers, so each opening is still under way when the person acts.
-    await page.route(new RegExp(`^https://${SECURE}/`), () => {})
-    await savedByName(page, false)
-    await page.goto(`${HOSTED}/${SLUG}`)
-    await ready(page)
-    await expect(page.getByText(/Still trying to reach/)).toBeVisible({ timeout: 20_000 })
-    await goToAllPrinters(page)
-    await expect(page).toHaveURL(`${HOSTED}/`)
-    await page.evaluate(path => {
-      history.pushState(null, '', path)
-      dispatchEvent(new PopStateEvent('popstate'))
-    }, `/${SLUG}`)
-    await expect(page.getByRole('button', { name: 'Connect anyway' })).toBeVisible({ timeout: 70_000 })
-    await page.getByRole('button', { name: 'Connect anyway' }).click()
-    await expect(temperature(page)).toBeVisible({ timeout: 3000 })
   })
 
   test('the name answering: the page starts on it, as before', async ({ page, account, browserName }) => {

@@ -314,16 +314,56 @@ describe('WebSocketClient reconnecting', () => {
     expect(sockets).toHaveLength(6)
   })
 
-  it('automatic retries after such a press still back off', async () => {
+  it('automatic retries back off', async () => {
     const { client } = lanClient()
     await client.connect('ws://printer/websocket')
+    client.close()
+    await client.connect('ws://printer/websocket')
     for (const [i, wait] of [1000, 2000, 4000, 8000].entries()) {
-      sockets[i].emit('close', { code: 1006, reason: '', wasClean: false })
+      sockets[i + 1].emit('close', { code: 1006, reason: '', wasClean: false })
       await vi.advanceTimersByTimeAsync(wait - 1)
-      expect(sockets).toHaveLength(i + 1)
-      await vi.advanceTimersByTimeAsync(1)
       expect(sockets).toHaveLength(i + 2)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(sockets).toHaveLength(i + 3)
     }
+  })
+
+  it('a closed socket that reports it while the next connect waits for its token is not a lost one', async () => {
+    const { client, store } = lanClient()
+    const old = await opened(client)
+    let token!: (value: unknown) => void
+    tokens.get.mockReturnValueOnce(new Promise(resolve => { token = resolve }))
+    client.close()
+    const waiting = client.connect('ws://printer/websocket')
+
+    old.emit('close', { code: 1000, reason: '', wasClean: true })
+    expect(client.retryPending).toBe(false)
+    token({ data: { result: 'token' } })
+    await waiting
+    await vi.advanceTimersByTimeAsync(20_000)
+
+    expect(store.dispatch).not.toHaveBeenCalledWith('socket/onSocketClose', expect.objectContaining({ wasClean: false }))
+    expect(sockets).toHaveLength(2)
+    expect(client.connection).toBe(sockets[1])
+    // The new socket was not closed by the page: losing it is a loss.
+    sockets[1].emit('close', { code: 1006, reason: '', wasClean: false })
+    expect(client.retryPending).toBe(true)
+  })
+
+  it('an open cancels a try that is still waiting', async () => {
+    const { client } = lanClient()
+    let token!: (value: unknown) => void
+    tokens.get.mockReturnValueOnce(new Promise(resolve => { token = resolve }))
+    const waiting = client.connect()
+    client.reconnect()
+    token({ data: { result: 'token' } })
+    await waiting
+
+    sockets[0].emit('open')
+    expect(client.retryPending).toBe(false)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(sockets).toHaveLength(1)
+    expect(client.connection).toBe(sockets[0])
   })
 
   it("drops a connect still waiting for its token once another printer's socket is adopted", async () => {
