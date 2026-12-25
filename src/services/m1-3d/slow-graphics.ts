@@ -294,9 +294,9 @@ export async function buildShaders (jobs: Iterable<() => void>, inBackground: bo
   }
   if (inBackground) {
     for (;;) {
-      // Asked first: a lost context reports its programs as complete.
-      if (lost()) return 'gone'
       if (!await pause()) return 'gone'
+      // Asked before the programs: a lost context reports them as complete.
+      if (lost()) return 'gone'
       let ready = false
       try {
         ready = programs().every(program => program.isReady?.() !== false)
@@ -306,5 +306,5 @@ export async function buildShaders (jobs: Iterable<() => void>, inBackground: bo
       await new Promise(resolve => setTimeout(resolve, pollMs))
     }
   }
-  return await readNew() ? 'ready' : 'gone'
+  return await readNew() && !lost() ? 'ready' : 'gone'
 }

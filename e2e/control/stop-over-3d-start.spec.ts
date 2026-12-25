@@ -48,16 +48,22 @@ test('a press on the header STOP is heard at every moment of the 3D view\'s star
   const heard: number[] = []
   const end = Date.now() + 90_000
   let shownAt = 0
+  let beforeThePicture = 0
   while (Date.now() < end && !(shownAt && Date.now() - shownAt > 3000)) {
     const sent = Date.now()
     await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at })
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at })
     heard.push(Date.now() - sent)
-    if (!shownAt && await marked('m1:first-frame') !== null) shownAt = Date.now()
+    if (!shownAt) {
+      // Still no picture once this press was answered: it fell before the first one.
+      if (await marked('m1:first-frame') === null) beforeThePicture++
+      else shownAt = Date.now()
+    }
     await page.waitForTimeout(20)
   }
   expect(shownAt, 'the view never showed').toBeGreaterThan(0)
-  console.log(`[m1] ${heard.length} presses while the view started; the latest heard after ${Math.max(...heard)} ms`)
+  expect(beforeThePicture, 'presses before the first picture').toBeGreaterThan(5)
+  console.log(`[m1] ${heard.length} presses (${beforeThePicture} before the first picture) while the view started; the latest heard after ${Math.max(...heard)} ms`)
   expect(Math.max(...heard)).toBeLessThan(HEARD_MS)
 
   await page.evaluate(() => { (window as unknown as { __through: boolean }).__through = true })

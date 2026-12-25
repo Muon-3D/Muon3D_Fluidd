@@ -319,6 +319,45 @@ describe('building a model\'s shaders (KAN-13573)', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('a lost context whose programs read as complete is given up, never drawn', async () => {
+    const b = builder(['a'])
+    await expect(buildShaders(b.jobs, true, watch(b.programs, { lost: () => b.built.length > 0 }))).resolves.toBe('gone')
+    expect(b.programs[0].getUniforms).not.toHaveBeenCalled()
+  })
+
+  it('a context lost during the page\'s turn is seen before the programs are asked', async () => {
+    const b = builder(['a'])
+    let lost = false
+    let turns = 0
+    const pause = async () => { if (++turns === 2) lost = true; return true }
+    await expect(buildShaders(b.jobs, true, watch(b.programs, { pause, lost: () => lost }))).resolves.toBe('gone')
+    expect(b.programs[0].isReady).not.toHaveBeenCalled()
+  })
+
+  it('closed during the wait: it ends at the next look and leaves no timer', async () => {
+    vi.useFakeTimers()
+    let wanted = true
+    const b = builder(['a'])
+    const jobs = [() => { b.jobs[0](); b.programs[0].isReady.mockReturnValue(false) }]
+    const settled = vi.fn()
+    buildShaders(jobs, true, watch(b.programs, { pause: async () => wanted })).then(settled)
+    await vi.advanceTimersByTimeAsync(1000)
+    wanted = false
+    await vi.advanceTimersByTimeAsync(SHADER_POLL_MS)
+    expect(settled.mock.calls).toEqual([['gone']])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a program that cannot be asked still ends the wait after the time given', async () => {
+    vi.useFakeTimers()
+    const b = builder(['a'])
+    const jobs = [() => { b.jobs[0](); b.programs[0].isReady.mockImplementation(() => { throw new Error('gone') }) }]
+    const settled = vi.fn()
+    buildShaders(jobs, true, watch(b.programs, { giveUpMs: 1000 })).then(settled)
+    await vi.advanceTimersByTimeAsync(1000 + 2 * SHADER_POLL_MS)
+    expect(settled.mock.calls).toEqual([['slow']])
+  })
+
   it('a mesh whose build throws costs the others nothing', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const b = builder(['a', 'b'])

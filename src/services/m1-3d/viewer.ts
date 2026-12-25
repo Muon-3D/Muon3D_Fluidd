@@ -163,6 +163,9 @@ const FLIGHT_MS = 380
 /** Each frame the lean closes this share of the gap: about 450 ms to settle at 30 frames a second, easing out. */
 const LEAN_EASE = 0.16
 
+/** The studio's and the simple model's shaders get this long; then they are drawn all the same, so the wait always ends. */
+const STUDIO_GIVE_UP_MS = 10_000
+const SIMPLE_GIVE_UP_MS = 60_000
 /** The accurate model gets this long to load before the simple one is shown instead. */
 const ACCURATE_TIMEOUT_MS = 20000
 /** Loading works this long (ms) before it lets the page have a turn. */
@@ -281,8 +284,10 @@ async function studioEnv (renderer: THREE.WebGLRenderer, inSoftware: boolean, pa
   texture.colorSpace = THREE.SRGBColorSpace
   const pmrem = new THREE.PMREMGenerator(renderer)
   // Its shaders first, so that drawing the reflections waits for none.
+  // 'slow' is drawn all the same: there is no other studio to take.
   const built = await buildShaders([() => warmStudio(renderer, pmrem, W)], linksInBackground(renderer, inSoftware), {
     pause,
+    giveUpMs: STUDIO_GIVE_UP_MS,
     programs: () => renderer.info.programs ?? [],
     lost: () => renderer.getContext().isContextLost()
   })
@@ -447,7 +452,9 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       await step()
       return !disposed
     }).then(made => {
-      if (made) scene.environment = env = made
+      // Gone meanwhile: nobody else would free it.
+      if (disposed) made?.dispose()
+      else if (made) scene.environment = env = made
     }).finally(() => { making = null })
     return making
   }
@@ -456,7 +463,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
 
   const key = new THREE.DirectionalLight(0xffffff, 1.85)
   key.position.set(-520, 780, 640)
-  // Settings › G-code preview and 3D › Detail: Low draws without the shadow.
+  // Settings > G-code preview and 3D > Detail: Low draws without the shadow.
   const asked = liveRenderOptions(canvas.clientWidth)
   const detail = bare ? { ...asked, shadows: false, shadowMapSize: 512 } : asked
   key.castShadow = detail.shadows
@@ -1609,13 +1616,13 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       // Not drawn before the programs are ready (a first frame would finish the build in one piece); far too slow, the simple model.
       const built = await buildShaders(warm.jobs, linksInBackground(renderer, software), {
         pause,
-        // The simple model has nothing simpler to give way to: the picture stays until it is ready.
-        giveUpMs: next.kind === 'accurate' ? undefined : Infinity,
+        giveUpMs: next.kind === 'accurate' ? undefined : SIMPLE_GIVE_UP_MS,
         programs: () => renderer.info.programs ?? [],
         lost: () => renderer.getContext().isContextLost()
       })
       if (built === 'gone') return
-      if (built === 'slow') {
+      // The simple model has nothing simpler to give way to: after its longer wait it is drawn as it is.
+      if (built === 'slow' && next.kind === 'accurate') {
         if (!current()) return
         console.warn('[m1] the accurate model\'s shaders were not ready in time; using the simple one')
         markSlow()
@@ -1623,8 +1630,10 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
         adopt(buildSimpleRig())
         return
       }
-    } catch {
-      // The first frame builds whatever is left.
+    } catch (error) {
+      console.warn('[m1] the shaders could not be built ahead; the first frame builds what is left', error)
+      warm?.dispose()
+      warm = null
     }
     if (!current()) return
     performance.mark('m1:compiled')
@@ -1815,7 +1824,8 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     if (disposed) return
     renderer.resetState()
     ready = false
-    ensureEnv().then(() => { if (!disposed) adopt(buildSimpleRig()) }, e => console.warn('[m1] no model could be shown', e))
+    // A studio still being made for the lost context is let end first, and made again if it came to nothing.
+    ;(making ?? Promise.resolve()).then(ensureEnv).then(() => { if (!disposed) adopt(buildSimpleRig()) }, e => console.warn('[m1] no model could be shown', e))
   }
   canvas.addEventListener('webglcontextlost', onContextLost)
   canvas.addEventListener('webglcontextrestored', onContextRestored)

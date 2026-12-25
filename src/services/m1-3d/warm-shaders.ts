@@ -76,12 +76,15 @@ export function warmShaders (renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         const standIn = depth
         jobs.push(() => offScreen(() => {
           const own = mesh.material
+          const ownSide = standIn.side
           mesh.material = standIn
           standIn.side = side
           try {
             renderer.compile(mesh, camera, scene)
           } finally {
             mesh.material = own
+            // A mesh's own depth material is left as it was found.
+            standIn.side = ownSide
           }
         }))
       }
