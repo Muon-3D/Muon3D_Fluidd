@@ -35,6 +35,7 @@
           <h2
             v-else
             class="printers__group-name"
+            :title="block.group.name"
           >
             {{ block.group.name }}
           </h2>
@@ -401,7 +402,13 @@ interface Section { id: string, count: number, group?: TileGroup, last?: boolean
  * frame where a component still has to be resolved, which left a found printer's place empty and moved what follows.
  */
 let homeCard: typeof import('./HomeCard.vue') | null = null
-const loadHomeCard = () => import('./HomeCard.vue').then(loaded => (homeCard = loaded))
+/** Said to every grid, whoever's load brought the code: a load that failed once can succeed later. */
+const homeCardCode = Vue.observable({ here: false })
+const loadHomeCard = () => import('./HomeCard.vue').then(loaded => {
+  homeCard = loaded
+  homeCardCode.here = true
+  return loaded
+})
 
 /**
  * The printer tiles area shared by Control's All printers page (`mode="open"`)
@@ -586,11 +593,17 @@ export default class PrinterTileGrid extends Vue {
   private observedGrid: HTMLElement | null = null
 
   /** Until the card's code is here a found printer stays a row. */
-  homeCardReady = !!homeCard
+  get homeCardReady (): boolean {
+    return homeCardCode.here
+  }
 
-  created () {
-    if (this.homeCardReady) return
-    loadHomeCard().then(() => { this.homeCardReady = true }, () => {})
+  /**
+   * Fetched as soon as there is a grid that may draw these cards, so it is here when the home cards are switched on.
+   * The slicer's picker never draws them.
+   */
+  @Watch('isPick', { immediate: true })
+  onPickMode (pick: boolean) {
+    if (!pick && !homeCard) loadHomeCard().catch(() => {})
   }
 
   mounted () {
@@ -899,9 +912,17 @@ export default class PrinterTileGrid extends Vue {
     box-shadow: 0 0 0 2px var(--m3d-accent), 0 0 0 10px var(--m3d-accent-soft);
   }
 
-  // A heading is one line above cards, so the cards of one row start level (a long name is cut short).
+  // A heading is one line above cards, so the cards of one row start level: the note is cut short first, then a long name.
   .printer-tile-grid:not(.printer-tile-grid--phone) .printers__group ::v-deep > .psec__head {
     flex-wrap: nowrap;
+
+    > .psec__note {
+      flex: 0 1000 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 
   .printer-tile-grid:not(.printer-tile-grid--phone) .printers__group-name {

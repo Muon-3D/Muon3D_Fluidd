@@ -135,6 +135,7 @@ describe('the picture while it reconnects (KAN-12889)', () => {
       },
       stubs: { PrinterAccessRequest: true, RouterLink: true }
     })
+    mounted.push(w)
     expect(w.find('img').attributes('src')).toContain('m1-cutout')
   })
 })

@@ -186,10 +186,10 @@
           Couldn't read who has access.
         </p>
         <p
-          v-else-if="approvalsRead === 'yes' && !people(p.id).length && !pending(p.id).length && !linkOn(p.id) && !asking(p.id).length"
+          v-else-if="!people(p.id).length && !pending(p.id).length && !linkOn(p.id) && !asking(p.id).length"
           class="scentre__note"
         >
-          Only you.
+          {{ approvalsRead === 'yes' ? 'Only you.' : 'Loading…' }}
         </p>
       </template>
     </section>
