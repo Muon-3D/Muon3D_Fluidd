@@ -53,6 +53,14 @@ export function connectionView (f: ConnectionFacts): ConnectionView {
   return { page: false, stale: false, banner: null, screen: f.socketConnecting ? 'connecting' : 'unreachable' }
 }
 
+/**
+ * Whether the open printer's session is not there: its socket is closed, and not because the printer answered and
+ * waits for a login. The same facts the lost-connection line goes by, so nothing calls a way Active without them.
+ */
+export function sessionGone (socket: { open: boolean, apiConnected: boolean } | undefined, authenticated: boolean): boolean {
+  return !!socket && !socket.open && !(socket.apiConnected && !authenticated)
+}
+
 /** "4 s", "1 min 5 s": the wait before the next try. */
 export function retryIn (ms: number): string {
   const s = Math.max(1, Math.ceil(ms / 1000))

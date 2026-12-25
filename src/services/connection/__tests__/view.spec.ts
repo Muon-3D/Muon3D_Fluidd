@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connectionView, retryIn, type ConnectionFacts } from '../view'
+import { connectionView, retryIn, sessionGone, type ConnectionFacts } from '../view'
 
 const up: ConnectionFacts = {
   socketConnected: true,
@@ -59,4 +59,14 @@ it('says the wait before the next try in seconds, then minutes', () => {
   expect(retryIn(0)).toBe('1 s')
   expect(retryIn(65_000)).toBe('1 min 5 s')
   expect(retryIn(120_000)).toBe('2 min')
+})
+
+describe('sessionGone', () => {
+  it('is a closed socket that is not waiting for a login', () => {
+    expect(sessionGone({ open: false, apiConnected: false }, false)).toBe(true)
+    expect(sessionGone({ open: false, apiConnected: true }, true)).toBe(true)
+    expect(sessionGone({ open: false, apiConnected: true }, false)).toBe(false)
+    expect(sessionGone({ open: true, apiConnected: true }, true)).toBe(false)
+    expect(sessionGone(undefined, false)).toBe(false)
+  })
 })
