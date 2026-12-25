@@ -19,7 +19,7 @@ import { WALL_HOLE } from './shapes'
 import type { Frame } from './engine'
 import { serve, type Answer, type Ask } from './serve'
 import { breath, edgeLight, nozzleGlow, plateWarmth, warming } from './warmth'
-import { softChoice } from './choice'
+import { softChoice, workerChoice } from './choice'
 
 /**
  * The live M1 in its new look: the landing page's studio, by night or by day, in step with one printer. The same contract
@@ -82,7 +82,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   const begin = async () => {
     const buffer = await model
     if (disposed) return
-    if ('transferControlToOffscreen' in canvas && typeof OffscreenCanvas !== 'undefined') {
+    if (workerChoice() && 'transferControlToOffscreen' in canvas && typeof OffscreenCanvas !== 'undefined') {
       const { default: LookWorker } = await import('./look.worker.ts?worker')
       if (disposed) return
       worker = new LookWorker()

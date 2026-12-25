@@ -1,6 +1,7 @@
 /** Pictures and measurements of the stage's two looks (feat/stage-look). Not part of the test run. */
 import base from './playwright.config'
 import { VITE_PORT } from './ports'
+const webkit = !!process.env.WEBKIT
 const soft = !!process.env.E2E_SOFTWARE_GL
 export default {
   ...base,
@@ -10,14 +11,14 @@ export default {
   retries: 0,
   outputDir: process.env.PW_OUT || '../test-results',
   globalSetup: undefined,
-  projects: [base.projects![0]],
+  projects: [webkit ? { name: 'webkit' } : base.projects![0]],
   use: {
     ...base.use,
     baseURL: `http://localhost:${VITE_PORT}`,
     screenshot: 'off' as const,
     trace: 'off' as const,
-    channel: 'chromium',
-    launchOptions: { args: soft ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu'] : ['--use-gl=angle', '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }
+    ...(webkit ? { browserName: 'webkit' as const } : { channel: 'chromium' }),
+    launchOptions: webkit ? {} : { args: soft ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu'] : ['--use-gl=angle', '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }
   },
   webServer: undefined
 }

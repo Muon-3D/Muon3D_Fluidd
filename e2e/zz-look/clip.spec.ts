@@ -1,7 +1,7 @@
 /** A short film of the stage: OUT=<file.webm> LOOK=new|today THEME=dark|light [E2E_SOFTWARE_GL=1]. Heating, then a print that runs. */
-import { spawn } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
-import { readdirSync } from 'node:fs'
+import { readdirSync, rmSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { useAppearance } from '../theme'
@@ -34,13 +34,14 @@ function write (frames: Buffer[], out: string) {
   const dir = `${homedir()}/Library/Caches/ms-playwright`
   const at = readdirSync(dir).find(f => f.startsWith('ffmpeg'))!
   const bin = `${dir}/${at}/ffmpeg-mac`
-  return new Promise<void>((resolve, reject) => {
-    const p = spawn(bin, ['-loglevel', 'error', '-f', 'image2pipe', '-avioflags', 'direct', '-fpsprobesize', '0', '-probesize', '32', '-analyzeduration', '0', '-c:v', 'mjpeg', '-r', '30', '-i', '-', '-y', '-an', '-r', '30', '-c:v', 'vp8', '-qmin', '0', '-qmax', '30', '-crf', '6', '-b:v', '9M', '-deadline', 'good', '-cpu-used', '1', '-threads', '4', out], { stdio: ['pipe', 'inherit', 'inherit'] })
-    p.on('error', reject)
-    p.on('exit', code => code ? reject(new Error(`ffmpeg ${code}`)) : resolve())
-    for (const f of frames) p.stdin.write(f)
-    p.stdin.end()
-  })
+  // All the pictures one after the other in a file, which is what this ffmpeg can read.
+  const raw = `${out}.mjpeg`
+  writeFileSync(raw, Buffer.concat(frames))
+  try {
+    execFileSync(bin, ['-loglevel', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '30', '-i', raw, '-y', '-an', '-r', '30', '-c:v', 'libvpx-vp9', '-crf', '20', '-b:v', '0', '-pix_fmt', 'yuv420p', '-row-mt', '1', '-cpu-used', '3', '-threads', '4', out], { stdio: 'inherit' })
+  } finally {
+    rmSync(raw)
+  }
 }
 
 test('clip', async ({ page, open }) => {
@@ -79,5 +80,5 @@ test('clip', async ({ page, open }) => {
       await page.waitForTimeout(250)
     }
   })
-  await write([...warm, ...runs], process.env.OUT!)
+  write([...warm, ...runs], process.env.OUT!)
 })

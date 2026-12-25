@@ -33,6 +33,8 @@ const STALE_PX = 5
 const THIN_SOFT = 20_000
 const THIN_CHIP = 250_000
 
+const worker = typeof document === 'undefined'
+
 export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   let gl: WebGL2RenderingContext | null = null
   let canvas: HTMLCanvasElement | OffscreenCanvas | null = null
@@ -89,7 +91,8 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     const [w, h] = fitCanvas(f)
     if (!soft) {
       engine.draw(f, w, h)
-      engine.settle()
+      // On the page itself nothing waits for the chip.
+      if (worker) engine.settle()
       answer({ t: 'drawn', ms: performance.now() - from, how: 'all', whole: true })
       return
     }
@@ -183,10 +186,12 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
           if (busy) return
           busy = true
           // After whatever else has been told meanwhile, so the newest is what is drawn.
-          setTimeout(() => {
+          const go = () => {
             busy = false
             draw()
-          }, 0)
+          }
+          if (worker && typeof requestAnimationFrame === 'function') requestAnimationFrame(go)
+          else setTimeout(go, 0)
         } else if (ask.t === 'print') {
           const many = (ask.positions?.length ?? 0) / 6 > (soft ? THIN_SOFT : THIN_CHIP)
           const thin = many ? outerLines(ask.positions!) : null
