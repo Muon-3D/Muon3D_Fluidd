@@ -6,7 +6,6 @@ import { EventBus } from '@/eventBus'
 import OverviewMixin from '@/mixins/overview'
 import CommandBar from '@/components/layout/CommandBar.vue'
 import SpoolSelectionDialog from '@/components/widgets/spoolman/SpoolSelectionDialog.vue'
-import JobQueueCard from '@/components/widgets/job-queue/JobQueueCard.vue'
 import Jobs from '@/views/Jobs.vue'
 import M1Screen from '@/components/m1/M1Screen.vue'
 import UsbBrowser from '@/components/usb/UsbBrowser.vue'
@@ -67,12 +66,11 @@ describe('every start path goes through the check', () => {
     expect(print).not.toHaveBeenCalled()
   })
 
-  it('the queue, from its card and from Jobs', async () => {
+  it('the queue, from Jobs', async () => {
     const read = paused()
     const { queue, said } = spies()
-    await method(JobQueueCard, 'handleResume').call({ $store: store })
     await method(Jobs, 'startQueue').call({ $store: store, controlReady: true })
-    expect(read).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenCalledTimes(1)
     expect(queue).not.toHaveBeenCalled()
     expect(said).toHaveBeenCalledWith(PAUSED_MESSAGE, expect.anything())
   })

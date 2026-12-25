@@ -68,8 +68,11 @@ export class WebSocketClient {
   cache: CachedParams | null = null
   private readonly openedConnections = new WeakSet<object>()
   private transportReconnect: (() => Promise<PrinterSocket>) | null = null
-  /** Set while Fluidd closes the socket itself, so that close is not retried. */
-  private closing = false
+  /**
+   * The connections Fluidd closed itself: their close is never retried, whenever it arrives. Kept per connection, not as
+   * one flag: a new connect can be waiting for its token while the old socket, still `connection`, reports its close.
+   */
+  private readonly closedByUs = new WeakSet<object>()
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private retryAction: (() => void) | null = null
   /** When the waiting retry runs (Date.now() ms), or null when none is waiting. */
@@ -193,6 +196,11 @@ export class WebSocketClient {
    */
   private giveUp (connection: PrinterSocket) {
     this.onConnectionClose(connection, { code: 4000, reason: 'no messages', wasClean: false })
+    this.closeOurselves(connection)
+  }
+
+  private closeOurselves (connection: PrinterSocket) {
+    this.closedByUs.add(connection as object)
     connection.close()
   }
 
@@ -211,20 +219,24 @@ export class WebSocketClient {
     clearTimeout(this.pingTimeout)
     clearTimeout(this.deadTimeout)
     if (this.connection) {
-      this.closing = true
       this.cache = null
-      this.connection.close()
+      this.closeOurselves(this.connection)
       this.reconnectCount = 0
     }
   }
 
   async connect (url?: string) {
-    if (url) this.url = url
+    if (url) {
+      this.url = url
+      // Given an address, this is a new open (a person's press, or another printer), not a retry: its backoff starts
+      // over. close() between two tries has no connection to reset it by, so the failed tries of the open before it
+      // would otherwise set the wait here. Automatic retries give no address and keep theirs.
+      this.reconnectCount = 0
+    }
     const attempt = ++this.attempt
     this.purgeRequests()
     const target = this.url
     this.cache = null
-    this.closing = false
     this.cancelRetry()
 
     const plain = plainAddress(target)
@@ -291,7 +303,6 @@ export class WebSocketClient {
   ) {
     this.attempt++
     this.purgeRequests()
-    this.closing = false
     this.cancelRetry()
     // A new route (auto mode failing over, or a chosen route) starts its own backoff:
     // the old route's failed tries say nothing about this one (#370).
@@ -314,7 +325,7 @@ export class WebSocketClient {
     this.reconnectCount = 0
     if (connection) {
       this.openedConnections.delete(connection as object)
-      if (closeConnection) connection.close()
+      if (closeConnection) this.closeOurselves(connection)
     }
   }
 
@@ -338,6 +349,8 @@ export class WebSocketClient {
     if (this.connection !== connection || this.openedConnections.has(connection as object)) return
 
     this.openedConnections.add(connection as object)
+    // A try still waiting would replace this open connection, and leave it open with nothing holding it.
+    this.cancelRetry()
     this.reconnectCount = 0
     this.lastFrameAt = Date.now()
     this.armSilenceTimers()
@@ -365,8 +378,7 @@ export class WebSocketClient {
     clearTimeout(this.pingTimeout)
     clearTimeout(this.deadTimeout)
     this.purgeRequests()
-    const asked = this.closing
-    this.closing = false
+    const asked = this.closedByUs.has(connection as object)
     if (this.store) {
       if (this.store.state.socket.stalled) this.store.commit('socket/setSocketStalled', false)
       this.store.dispatch('socket/onSocketClose', { code: event.code, reason: event.reason, wasClean: asked })
@@ -529,7 +541,7 @@ export class WebSocketClient {
         if (this.transportReconnect === reconnect) {
           this.bindConnection(connection, reconnect)
         } else {
-          connection.close()
+          this.closeOurselves(connection)
         }
       } catch (_error) {
         if (this.transportReconnect === reconnect) this.reconnectTransport(reconnect)

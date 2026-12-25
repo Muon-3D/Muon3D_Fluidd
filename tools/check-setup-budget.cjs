@@ -1,18 +1,22 @@
-// Checks what a phone downloads to show /setup, the first-run setup page
-// (specs/m1-first-run-setup/05-phone-setup-page.md §2 in Muon-3D/OrcaSlicer):
-// the entry, with the shared vendor code it carries, plus the setup chunk and
-// everything that chunk imports statically. Run after `vite build`.
+// Checks what a browser downloads before it can show two pages. Run after `vite build`.
 //
 //   node tools/check-setup-budget.cjs [dist]
 //
-// Fails when the total is over the budget, or when the page pulls in code it
-// must never wait for: Monaco, the 3D printer model, charts, the G-code viewer
-// or the camera player.
+// 1. /setup, the first-run setup page (specs/m1-first-run-setup/05-phone-setup-page.md §2 in Muon-3D/OrcaSlicer): the
+//    entry and the app, plus the setup chunk and everything that chunk imports statically.
+// 2. The list of printers on the hosted Control (KAN-13770): the entry, the app, and the files the page itself names for
+//    the address `/`.
+//
+// Fails when a total is over its budget, or when a page pulls in code it must never wait for: Monaco, the 3D printer
+// model, charts, the G-code viewer or the camera player. The budgets sit just above today's sizes on purpose: what the
+// first page needs should only grow when somebody decides that it does. Load a new part when it is used instead
+// (src/components/layout/late.ts, or a route of its own); if the page really needs it, raise the number in the same change.
 const fs = require('fs')
 const path = require('path')
 const zlib = require('zlib')
 
-const BUDGET_KB = 900
+const SETUP_BUDGET_KB = 670
+const PRINTERS_BUDGET_KB = 740
 const FORBIDDEN = [/monaco/i, /PrinterModel3d/i, /three/i, /echarts/i, /GcodePreview/i, /Hlsstream/i, /muon_link_web/i]
 
 const dist = path.resolve(process.argv[2] || 'dist')
@@ -45,21 +49,36 @@ while (queue.length) {
   queue.push(...staticImports(file))
 }
 
-let total = 0
-const rows = [...files].map(file => {
-  const gz = zlib.gzipSync(fs.readFileSync(path.join(dist, file)), { level: 9 }).length
-  total += gz
-  return { file, kb: Math.round(gz / 1024) }
-})
-rows.sort((a, b) => b.kb - a.kb).forEach(r => console.log(`${String(r.kb).padStart(6)} KB  ${r.file}`))
-console.log(`${String(Math.round(total / 1024)).padStart(6)} KB  total gzipped for /setup (budget ${BUDGET_KB} KB)`)
+let failed = false
+function check (page, needed, budgetKb) {
+  let total = 0
+  const rows = [...needed].map(file => {
+    const gz = zlib.gzipSync(fs.readFileSync(path.join(dist, file)), { level: 9 }).length
+    total += gz
+    return { file, kb: gz / 1024 }
+  })
+  rows.sort((a, b) => b.kb - a.kb).filter(r => r.kb >= 1).forEach(r => console.log(`${r.kb.toFixed(0).padStart(6)} KB  ${r.file}`))
+  console.log(`${(total / 1024).toFixed(0).padStart(6)} KB  total gzipped for ${page} in ${rows.length} files (budget ${budgetKb} KB)\n`)
+  const forbidden = [...needed].filter(f => FORBIDDEN.some(re => re.test(f)))
+  if (forbidden.length) {
+    console.error(`${page} must not load: ${forbidden.join(', ')}`)
+    failed = true
+  }
+  if (total > budgetKb * 1024) {
+    console.error(`${page} is over its ${budgetKb} KB budget`)
+    failed = true
+  }
+}
 
-const forbidden = [...files].filter(f => FORBIDDEN.some(re => re.test(f)))
-if (forbidden.length) {
-  console.error(`/setup must not load: ${forbidden.join(', ')}`)
+check('/setup', files, SETUP_BUDGET_KB)
+
+// What the page's own script fetches for `/` on the hosted Control (vite.config.startup.ts).
+const pages = JSON.parse(/^\s*var PAGES = (\[.*\])$/m.exec(html)?.[1] ?? '[]')
+const printers = pages.find(p => new RegExp(p.path).test('/') && new RegExp(p.host).test('control.muon3d.com'))
+if (!printers) {
+  console.error('The page names no files for / on the hosted Control: is FIRST_PAGES in vite.config.startup.ts gone?')
   process.exit(1)
 }
-if (total > BUDGET_KB * 1024) {
-  console.error(`/setup is over its ${BUDGET_KB} KB budget`)
-  process.exit(1)
-}
+check('the list of printers', new Set([...entry, ...printers.files.map(f => f.replace(/^\//, ''))]), PRINTERS_BUDGET_KB)
+
+if (failed) process.exit(1)

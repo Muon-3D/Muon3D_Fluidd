@@ -110,13 +110,16 @@
       />
 
       <template v-if="!managedConsoleRoute">
-        <keyboard-shortcuts-dialog />
-        <command-bar />
+        <late-keyboard-shortcuts />
+        <late-command-bar />
       </template>
       <template v-if="!managedConsoleRoute && !foreignPrinterRoute">
         <file-system-download-dialog />
         <updating-dialog />
-        <spool-selection-dialog />
+        <spool-selection-dialog
+          v-if="spoolDialogAsked"
+          @input="spoolDialogNotLoaded"
+        />
         <action-command-prompt-dialog />
         <job-ready-dialog />
         <setup-parts-dialog />
@@ -148,14 +151,13 @@ import StateMixin from '@/mixins/state'
 import FilesMixin from '@/mixins/files'
 import BrowserMixin from '@/mixins/browser'
 import type { LinkPropertyHref, MetaPropertyName } from 'vue-meta'
-import FileSystemDownloadDialog from '@/components/widgets/filesystem/FileSystemDownloadDialog.vue'
-import SpoolSelectionDialog from '@/components/widgets/spoolman/SpoolSelectionDialog.vue'
 import type { FlashMessage } from '@/types'
 import { getFilesFromDataTransfer, hasFilesInDataTransfer } from './util/file-system-entry'
 import type { ThemeConfig } from '@/store/config/types'
-import ActionCommandPromptDialog from './components/common/ActionCommandPromptDialog.vue'
 import HomeCommand from './components/control/HomeCommand'
-import KeyboardShortcutsDialog from './components/common/KeyboardShortcutsDialog.vue'
+import FileSystemDownloadDialog from '@/components/widgets/filesystem/FileSystemDownloadDialog.vue'
+import ActionCommandPromptDialog from './components/common/ActionCommandPromptDialog.vue'
+import { calledFor, opened, part } from './components/layout/late'
 import { eventTargetIsContentEditable, keyboardEventToKeyboardShortcut } from './util/event-helpers'
 import { isManagedConsolePath } from '@/router/managedPath'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
@@ -208,7 +210,6 @@ import { ACCOUNT_KEY, ALL_PRINTERS_KEY, PAGE_KEYS, pageLabel, sectionForKey } fr
 import { pageOfRoute, scopedPath } from '@/router/printerPagePaths'
 import { GoKeys } from '@/util/go-keys'
 import { isGcodeFile, isModelFile } from '@/services/jobs/model'
-import JobReadyDialog from './components/jobs/JobReadyDialog.vue'
 import { loaderCanGo, rememberTheme, removeLoader, startupState } from '@/services/startup/loader'
 import { controlHomeV3, firstPaintEnabled } from '@/services/flags'
 import { firstPaintState, reportStartup } from '@/services/startup/first-paint/state'
@@ -222,6 +223,13 @@ import { stopRoutes } from '@/services/control/stop-ways'
 
 useStopRoutes(stopRoutes)
 
+/** The keys that open the command bar and the sheet of shortcuts, while those are still on their way (late.ts). */
+const keysOn = (store: { state: any }): boolean => store.state.config.uiSettings.general.enableKeyboardShortcuts
+const commandBarKey = (event: KeyboardEvent, store: { state: any }) =>
+  keysOn(store) && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k' ? 'command-bar' : null
+const shortcutsKey = (event: KeyboardEvent, store: { state: any }) =>
+  keysOn(store) && ['?', 'Shift+?'].includes(keyboardEventToKeyboardShortcut(event)) && !eventTargetIsContentEditable(event) ? 'keyboard-shortcuts' : null
+
 @Component<App>({
   metaInfo () {
     return {
@@ -233,6 +241,9 @@ useStopRoutes(stopRoutes)
     }
   },
   components: {
+    // A part of components/common, layout or ui that comes later needs a name of its own here (Late...): under its file's
+    // name the build's auto-import takes over and puts it into this file after all. The three banners below are in it for
+    // that reason, and stay: they are about the connection (late-parts.spec.ts).
     DeletionBanner: () => import('@/components/account/DeletionBanner.vue'),
     BluetoothFallbackBanner: () => import('@/components/layout/BluetoothFallbackBanner.vue'),
     SecureAddressBanner: () => import('@/components/layout/SecureAddressBanner.vue'),
@@ -250,13 +261,15 @@ useStopRoutes(stopRoutes)
     BluetoothPairDialog: () => import('@/components/muon-ble/BluetoothPairDialog.vue'),
     ApprovalWaitHost: () => import('@/components/muon-cloud/ApprovalWaitHost.vue'),
     ShareHost: () => import('@/components/share/ShareHost.vue'),
-    JobReadyDialog,
+    JobReadyDialog: calledFor(part('JobReadyDialog'), ['job-ready', 'model-dropped']),
     SetupPartsDialog: () => import('@/components/setup/SetupPartsDialog.vue'),
     HomeCommand,
-    SpoolSelectionDialog,
+    SpoolSelectionDialog: opened(() => import('@/components/widgets/spoolman/SpoolSelectionDialog.vue')),
     FileSystemDownloadDialog,
+    // The printer's own questions, a fan fault among them: never late (KAN-13865).
     ActionCommandPromptDialog,
-    KeyboardShortcutsDialog
+    LateCommandBar: calledFor(part('CommandBar'), ['command-bar'], { key: commandBarKey, keys: true }),
+    LateKeyboardShortcuts: calledFor(part('KeyboardShortcutsDialog'), ['keyboard-shortcuts'], { key: shortcutsKey, keys: true })
   }
 })
 export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, BrowserMixin) {
@@ -266,6 +279,20 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   get deletionCloudView (): boolean {
     return this.deletionPending && deletionBlocksView(this.$route.name)
+  }
+
+  /** The spool picker, with its table and its code reader, comes when it is first opened; then it stays. */
+  spoolDialogAsked = false
+
+  @Watch('$store.state.spoolman.dialog.show', { immediate: true })
+  onSpoolDialog (show?: boolean) {
+    if (show) this.spoolDialogAsked = true
+  }
+
+  /** Its file could not be fetched, or was not waited for: the next one to open it asks again. */
+  spoolDialogNotLoaded () {
+    this.spoolDialogAsked = false
+    this.$store.commit('spoolman/setDialogState', { ...this.$store.state.spoolman.dialog, show: false })
   }
 
   dragState = false

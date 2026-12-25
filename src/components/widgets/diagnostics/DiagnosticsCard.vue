@@ -44,6 +44,7 @@ import { Component, Prop, Mixins } from 'vue-property-decorator'
 import type { DiagnosticsCardConfig } from '@/store/diagnostics/types'
 import type { EChartsOption } from 'echarts'
 import BrowserMixin from '@/mixins/browser'
+import '@/icons/more'
 
 @Component({})
 export default class DiagnosticsCard extends Mixins(BrowserMixin) {

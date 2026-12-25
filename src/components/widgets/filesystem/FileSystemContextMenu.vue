@@ -189,6 +189,7 @@
 
 <script lang="ts">
 import { Component, Mixins, Prop, VModel } from 'vue-property-decorator'
+import '@/icons/more'
 import FilesMixin from '@/mixins/files'
 import StateMixin from '@/mixins/state'
 import type { FileBrowserEntry, RootProperties } from '@/store/files/types'
