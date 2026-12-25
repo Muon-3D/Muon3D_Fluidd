@@ -64,7 +64,8 @@ test.describe('signed in', () => {
     await noSaved(page)
     const ids = ['a1', 'a2', 'a3', 'a4', 'b1', 'b2', 'c1']
     account.printers = ids.map(id => printer(`p-${id}`, `M1 ${id}`)) as never
-    const group = (name: string) => ({ id: name, name, printers: ids.filter(id => id.startsWith(name)).map(id => `p-${id}`) })
+    // One name is far too long for a one-card column: it is cut short, the cards still start level.
+    const group = (name: string) => ({ id: name, name: name === 'c' ? 'The long classroom at the back of the building' : name, printers: ids.filter(id => id.startsWith(name)).map(id => `p-${id}`) })
     await page.route(`${CONSOLE}/v1/fleet/layout`, route => route.request().method() === 'OPTIONS'
       ? route.fulfill({ status: 204, headers: cors })
       : route.fulfill({ headers: cors, json: { layout: { groups: [group('a'), group('b'), group('c')] } } }))

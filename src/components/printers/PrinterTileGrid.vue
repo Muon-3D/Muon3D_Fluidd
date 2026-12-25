@@ -13,6 +13,7 @@
         :style="sectionStyles[block.id]"
         :count="groupTiles[block.group.id].length"
         :note="groupNote(block.group)"
+        class="printers__group"
         :class="{ 'printers__section--drop': !isPick && dropTarget === block.group.id }"
         :data-tid="`group-${block.group.id}`"
         @dragover.native="onGroupDragOver(block.group, $event)"
@@ -243,7 +244,7 @@
       >
         <template #actions>
           <span
-            v-if="searching"
+            v-if="searching && (mobile || variant !== 'card' || foundShown.length > 1)"
             class="printers__looking"
             role="status"
             :title="scanNetwork ? `Looking on ${scanNetwork}` : undefined"
@@ -879,6 +880,10 @@ export default class PrinterTileGrid extends Vue {
   }
 
   // A heading is one line above cards, so the cards of one row start level (a long name is cut short).
+  .printer-tile-grid:not(.printer-tile-grid--phone) .printers__group ::v-deep > .psec__head {
+    flex-wrap: nowrap;
+  }
+
   .printer-tile-grid:not(.printer-tile-grid--phone) .printers__group-name {
     min-width: 0;
     max-width: 100%;
