@@ -1,3 +1,4 @@
+import { leavePageAfterStops } from '@/services/control/leave-page'
 import type { ActionTree } from 'vuex'
 import { consola } from 'consola'
 import type { VersionState } from './types'
@@ -73,7 +74,7 @@ export const actions: ActionTree<VersionState, RootState> = {
 
   async onUpdatedFluidd (_, payload) {
     consola.debug('Finished updating fluidd, reloading', payload)
-    window.location.reload()
+    await leavePageAfterStops(() => window.location.reload()) // KAN-13866
   },
 
   async onUpdatedSystem (_, payload) {
@@ -83,6 +84,6 @@ export const actions: ActionTree<VersionState, RootState> = {
 
   async onUpdatedAll (_, payload) {
     consola.debug('Finished updating all services', payload)
-    window.location.reload()
+    await leavePageAfterStops(() => window.location.reload()) // KAN-13866
   }
 }

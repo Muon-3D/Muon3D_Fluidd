@@ -24,6 +24,8 @@ import { consola } from 'consola'
 import { EventBus } from '@/eventBus'
 import M3Toast from '@/components/ui/M3Toast.vue'
 import { activationState } from '@/services/muon-cloud/activate'
+import { stopsOver } from '@/services/control/after-stops'
+import { leavePageAfterStops, stopOrItsAnswer } from '@/services/control/leave-page'
 import { applyUpdateWhenIdle } from '@/util/service-worker-update'
 import { watchForNewBuild } from '@/util/build-update'
 import { appPainted } from '@/services/startup/idle'
@@ -41,13 +43,18 @@ export default class RegisterServiceWorker extends Vue {
     EventBus.$emit(this.$tc('app.general.msg.offline_ready'), { timeout: 5000 })
   }
 
+  /** A printer switch, and a stop with its answer (KAN-13866), live in this page: a new version waits for them. */
+  busy (): boolean {
+    return activationState.switching !== null || stopOrItsAnswer()
+  }
+
   onNeedRefresh () {
     consola.debug('[PWA] needs refresh')
-    // KAN-1279: apply the new worker unasked, unless a printer is mid-switch;
-    // then the toast stays up and the update lands when the switch is done.
+    // KAN-1279: apply the new worker unasked, unless a printer is mid-switch or
+    // a stop is under way; then the toast stays up and the update lands after it.
     const { immediate } = applyUpdateWhenIdle(
-      () => activationState.switching !== null,
-      () => this.updateServiceWorker()
+      this.busy,
+      () => this.activateNewWorker().then(() => leavePageAfterStops(() => window.location.reload()))
     )
     this.needRefresh = !immediate
   }
@@ -67,8 +74,8 @@ export default class RegisterServiceWorker extends Vue {
   onNewer () {
     consola.debug('[PWA] a newer build is being served')
     const { immediate } = applyUpdateWhenIdle(
-      () => activationState.switching !== null,
-      () => this.updateServiceWorker()
+      this.busy,
+      () => this.activateNewWorker().then(() => leavePageAfterStops(() => window.location.reload()))
     )
     this.needRefresh = !immediate
   }
@@ -82,11 +89,16 @@ export default class RegisterServiceWorker extends Vue {
     consola.error('[PWA] registration error', e)
   }
 
+  /** The toast's Reload: a person's own press waits only for a stop still being sent, which is seconds. */
   updateServiceWorker () {
+    this.activateNewWorker().then(() => stopsOver(undefined, Infinity)).then(() => window.location.reload())
+  }
+
+  activateNewWorker (): Promise<void> {
     // The new worker skips waiting by itself (sw.ts), so there may be none to
     // activate: the reload is what loads the new build.
     const activated = this.updateSW ? this.updateSW(true) : Promise.resolve()
-    Promise.resolve(activated).catch(() => {}).then(() => window.location.reload())
+    return Promise.resolve(activated).catch(() => {})
   }
 
   async mounted () {
@@ -109,6 +121,9 @@ export default class RegisterServiceWorker extends Vue {
       })
       if (this.gone) return
       const { registerSW } = await import('virtual:pwa-register')
+      // It loads the page afresh by itself once a new worker has this tab, which is at once (sw.ts), whatever is under
+      // way. When to load is decided above, so it never hears of it (KAN-13866). Before it registers: the first one wins.
+      navigator.serviceWorker?.addEventListener('controllerchange', event => event.stopImmediatePropagation())
 
       this.updateSW = registerSW({
         immediate: true,

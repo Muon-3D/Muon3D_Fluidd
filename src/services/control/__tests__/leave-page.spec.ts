@@ -1,0 +1,51 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { dismissStop, stopState } from '../emergency-stop'
+import { running } from '../stop-running'
+import { leavePageAfterStops } from '../leave-page'
+
+// KAN-13866: the one step before Control loads its page afresh, or leaves it, by itself.
+const go = vi.fn()
+
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { dismissStop(); vi.clearAllMocks(); vi.useRealTimers() })
+
+describe('the page goes only once no stop runs and its answer is off the page', () => {
+  it('no stop: in the same call', () => {
+    leavePageAfterStops(go)
+    expect(go).toHaveBeenCalledOnce()
+  })
+
+  it.each(['sending', 'failed', 'stopped', 'none'] as const)('"%s" on the page: not before it is gone, then once', async (phase) => {
+    stopState.phase = phase
+    const left = leavePageAfterStops(go)
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(go).not.toHaveBeenCalled()
+    dismissStop()
+    await vi.advanceTimersByTimeAsync(250)
+    expect(go).toHaveBeenCalledOnce()
+    await expect(left).resolves.toBe(true)
+  })
+
+  it('another printer\'s stop still being sent, which the notice says nothing of: that holds it too', async () => {
+    const press = {}
+    running.add(press)
+    leavePageAfterStops(go)
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(go).not.toHaveBeenCalled()
+    running.delete(press)
+    await vi.advanceTimersByTimeAsync(250)
+    expect(go).toHaveBeenCalledOnce()
+  })
+
+  it('no longer wanted: the page stays, whatever comes', async () => {
+    stopState.phase = 'failed'
+    let wanted = true
+    const left = leavePageAfterStops(go, () => wanted)
+    await vi.advanceTimersByTimeAsync(1000)
+    wanted = false
+    await vi.advanceTimersByTimeAsync(250)
+    dismissStop()
+    await expect(left).resolves.toBe(false)
+    expect(go).not.toHaveBeenCalled()
+  })
+})
