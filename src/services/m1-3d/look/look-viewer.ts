@@ -1,0 +1,682 @@
+import type { DrawnState, M1Viewer } from '../viewer'
+import type { LiveSync } from '../live-sync'
+import type { AccessoryFrame } from '../accessory-motion'
+import type { ScreenState, LedStrip, PlateTap } from '../live-state'
+import { middleHeight, tapColour, tapKey } from '../live-state'
+import { PlacementSmoother } from '../smooth-placement'
+import { placeAccurate, plateTopAt } from '../accurate/klipper-map'
+import { placementToNozzle } from '../drag-map'
+import { createFrameLoop } from '../frame-loop'
+import { createRenderGate } from '../render-gate'
+import { liveRenderOptions } from '../device-settings'
+import { LEAN_LIMIT, NO_LEAN, PART_IDS, leanToward, type Lean, type PartId } from '../parts'
+import type { LightMode } from '../part-light'
+import { HOLD_MS, stopUnderWay } from '../slow-graphics'
+import { stopState } from '@/services/control/emergency-stop'
+import { camera, fit, project, sight, type Camera, type Shot } from './camera'
+import { dot, GLASS, hosePath, KNOB, NOZZLE, SCREEN, SPOOL, sub, type V3 } from './rig'
+import { WALL_HOLE } from './shapes'
+import type { Frame } from './engine'
+import { serve, type Answer, type Ask } from './serve'
+import { breath, edgeLight, nozzleGlow, plateWarmth, warming } from './warmth'
+import { softChoice } from './choice'
+
+/**
+ * The live M1 in its new look: the landing page's studio, by night or by day, in step with one printer. The same contract
+ * as viewer.ts, so the page around it doesn't know which one it has. What is drawn is worked out here, a few numbers a
+ * frame; the drawing itself happens in a worker (serve.ts), so the page answers a press whatever the picture costs.
+ *
+ * It shows only what the printer reports: the head and the plate where it says they are, the nozzle's glow by its
+ * temperature, the print as far as the file has got. What isn't known stays where it was, dark.
+ */
+/** Seen from the left of the front, from above; lower while a print hangs from the glass, so that it can be seen. */
+const HOME = { yaw: -0.50, pitch: 0.43 }
+const HOME_PRINT = { yaw: -0.60, pitch: 0.215 }
+const PITCH = [-0.045, 0.86]
+const DIST = 1100
+const FRAME_MS = 1000 / 30
+/** Only breathing: slow enough for fewer frames. */
+const CALM_MS = 1000 / 20
+/** A computer without a graphics chip: this many a second at most. */
+const SOFT_MS = 1000 / 16
+const ENTER_MS = 1300
+const PULSE_MS = 900
+const SCREEN_FILL = 0.62
+
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
+const ease = (t: number) => 1 - (1 - t) ** 3
+/** A share of the way that depends on time, not on how many frames there were. */
+const share = (dt: number, tau: number) => 1 - Math.exp(-dt / tau)
+/** The knob's ridges repeat after this angle, and the model has only the side that shows: it never turns by more. */
+const RIDGE = 10.43 * Math.PI / 180
+const ridge = (a: number) => a - Math.round(a / RIDGE) * RIDGE
+const linear = (hex: number): V3 => [16, 8, 0].map(s => (((hex >> s) & 255) / 255) ** 2.2) as V3
+
+/** What the stage has to show whole: the base, the column, the glass and the head's reach. The hose and the spool may touch the edge. */
+function corners (plate: number, spool: boolean): V3[] {
+  const out: V3[] = []
+  const box = (x: number[], y: number[], z: number[]) => { for (const a of x) for (const b of y) for (const c of z) out.push([a, b, c]) }
+  box([-124, 124], [-157, -104], [-112, 128])
+  box([-34, 34], [108], [-140, -104])
+  box([-GLASS.x, GLASS.x], [plate], [-GLASS.z, GLASS.z])
+  box([-60, 10], [-150], [236])
+  if (spool) box([-SPOOL.flange * 0.72, SPOOL.flange * 0.72], [SPOOL.y + SPOOL.flange * 0.72], [SPOOL.z])
+  return out
+}
+
+let entered = false
+
+export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<ArrayBuffer>): M1Viewer & { alive: () => boolean } {
+  // ---- who draws
+  let send: (a: Ask, give?: Transferable[]) => void
+  let worker: Worker | null = null
+  let lost = false
+  let ready = false
+  let soft = false
+  let disposed = false
+  const early: Array<[Ask, Transferable[]]> = []
+  const tell = (a: Ask, give: Transferable[] = []) => {
+    if (send) send(a, give)
+    else early.push([a, give])
+  }
+  const begin = async () => {
+    const buffer = await model
+    if (disposed) return
+    if ('transferControlToOffscreen' in canvas && typeof OffscreenCanvas !== 'undefined') {
+      const { default: LookWorker } = await import('./look.worker.ts?worker')
+      if (disposed) return
+      worker = new LookWorker()
+      worker.onmessage = (e: MessageEvent<Answer>) => hear(e.data)
+      worker.onerror = e => hear({ t: 'failed', why: e.message })
+      send = (a, give = []) => worker!.postMessage(a, give)
+      const off = canvas.transferControlToOffscreen()
+      const copy = buffer.slice(0)
+      send({ t: 'start', canvas: off, model: copy, soft: softChoice() }, [off, copy])
+    } else {
+      const take = serve(hear)
+      send = a => take(a)
+      send({ t: 'start', canvas, model: buffer, soft: softChoice() })
+    }
+    for (const [a, give] of early.splice(0)) send(a, give)
+  }
+
+  // ---- what is shown
+  let sync: LiveSync | null = null
+  const smoother = new PlacementSmoother()
+  let screen: ScreenState | null = null
+  let leds: V3 = [0, 0, 0]
+  let strips = false
+  let day = false
+  let shift = 0
+  let ink = linear(0xc00a66)
+  let colourShown = 0xc00a66
+  let printCount = 0
+  let traceVersion = -1
+  let traceCount = -1
+  let taps: PlateTap[] = []
+  const tapSeen = new Map<string, number>()
+  /** The nozzle's glow and the plate's warmth as drawn: they follow the temperatures, which come a few times a second. */
+  let heat = 0
+  let warmth = 0
+  let fresh = 0
+  let glassSeen = 1
+  let headSeen = 1
+  let accessories: AccessoryFrame | null = null
+  let hoseLine: V3[] = []
+  let hoseFor = ''
+
+  // ---- the camera
+  let width = 0
+  let height = 0
+  let printing = false
+  let touched = false
+  const home = () => printing ? HOME_PRINT : HOME
+  const view = { yaw: HOME.yaw, pitch: HOME.pitch, toYaw: HOME.yaw, toPitch: HOME.pitch }
+  let free = { yaw: HOME.yaw, pitch: HOME.pitch }
+  let mode: 'free' | 'top' | 'screen' = 'free'
+  /** 0 the whole machine, 1 close to its screen. */
+  let zoom = 0
+  let lean: Lean = { ...NO_LEAN }
+  let leanTo: Lean = { ...NO_LEAN }
+  let focus: { part: PartId, mode: LightMode, lean: boolean } | null = null
+  const lit: Record<PartId, number> = { plate: 0, toolhead: 0, filament: 0, screen: 0 }
+  let orbit = true
+  let drag: { x: number, y: number } | null = null
+  let cam: Camera | null = null
+  let shot: Shot | null = null
+  let plateAt = plateTopAt(0.42)
+  let nozzleAt: V3 = [NOZZLE.x, NOZZLE.y, NOZZLE.z]
+  let nozzleKnown = false
+  let plateGone = false
+  let enter = 1
+  let enterAt = 0
+
+  // ---- the knob, only ever turned and pushed by the page
+  let knob = 0
+  let knobTo = 0
+  let push = 0
+  let pushedAt = -1e9
+  let presses = 0
+  let deepest = 0
+
+  let before = 0
+  let asked = 0
+  let awaiting = false
+  let again = false
+  let shown = false
+  let last: DrawnState | null = null
+  let sharp = 1
+  let slow = 0
+  let calmTimer = 0
+  let holdTimer = 0
+  const animate = () => liveRenderOptions(width || 800).animate
+
+  function aim (): Shot {
+    const e = 1 - ease(enter)
+    const yaw = view.yaw + lean.theta - 0.20 * e
+    const pitch = clamp(view.pitch - lean.phi + 0.06 * e, mode === 'free' ? PITCH[0] : -1, Math.PI / 2 - 0.0015)
+    const look = { at: [0, -30, 0] as V3, yaw, pitch, dist: DIST }
+    const all = fit(corners(clamp(plateAt, -76, 74), mode !== 'top'), look, width, height, 0.93)
+    // On a phone the machine stands a little higher, clear of what is said at the foot of the stage.
+    let { scale, x, y } = all
+    scale *= 1 + LEAN_LIMIT.closer * lean.closer
+    if (focus?.lean && lean.closer > 0) {
+      const p = partPoint(focus.part)
+      const q = project(camera({ ...all, scale, x, y }, width, height), p)
+      x += (width / 2 - q.x) * 0.10 * lean.closer
+      y += (height / 2 - q.y) * 0.10 * lean.closer
+    }
+    x -= shift * width
+    if (zoom > 1e-4) {
+      const z = zoom
+      const near = (SCREEN_FILL * Math.min(width, height)) / (2 * SCREEN.r)
+      const c: V3 = [SCREEN.x, SCREEN.y, SCREEN.z]
+      const q = project(camera({ ...all, scale, x, y }, width, height), c)
+      const to = [width / 2 - shift * width, height / 2]
+      return { ...look, at: c, scale: scale * (near / scale) ** z, x: q.x + (to[0] - q.x) * z, y: q.y + (to[1] - q.y) * z }
+    }
+    return { ...all, scale, x, y }
+  }
+
+  function partPoint (part: PartId): V3 {
+    switch (part) {
+      case 'plate': return [0, plateAt, 0]
+      case 'toolhead': return [nozzleAt[0] + 17, -80, nozzleAt[2] + 30]
+      case 'filament': return accessories?.spool === false ? hoseLine[24] ?? [0, -140, 200] : [SPOOL.x, SPOOL.y + 40, SPOOL.z]
+      default: return [SCREEN.x, SCREEN.y, SCREEN.z]
+    }
+  }
+
+  const stopBusy = () => stopUnderWay(stopState)
+
+  function draw (now: number) {
+    if (disposed || !ready || !width || !height || !sync) return
+    // Nothing moves and nothing is drawn while an emergency stop is on its way.
+    if (stopBusy()) {
+      clearTimeout(holdTimer)
+      holdTimer = window.setTimeout(invalidate, HOLD_MS)
+      return
+    }
+    if (awaiting) {
+      again = true
+      return
+    }
+    const gap = soft ? SOFT_MS : FRAME_MS
+    if (!drag && now - asked < gap - 4) {
+      loop.invalidate()
+      return
+    }
+    const dt = before ? Math.min(80, now - before) : 16
+    before = now
+    asked = now
+    const moves = animate()
+
+    // -- the printer
+    const f = sync.frame(now)
+    accessories = f.accessories
+    const known = { headX: f.pose.x !== null, headZ: f.pose.y !== null, z: f.pose.z !== null }
+    const placed = smoother.step(placeAccurate(f.pose), known, now)
+    const unknown = !(known.headX && known.headZ && known.z)
+    const placeState = unknown ? 'unknown' : 'known'
+    if (canvas.dataset.place !== placeState) canvas.dataset.place = placeState
+    const w = placementToNozzle(placed)
+    nozzleAt = [w.x, w.y, w.z]
+    nozzleKnown = known.headX && known.headZ
+    plateAt = plateTopAt(placed.z)
+    let moving = f.moving || smoother.moving || accessories.animating
+
+    // -- the heat, as reported; it glides between two reports and never leads them
+    const glide = share(dt, 420)
+    const glowTo = nozzleGlow(screen?.connected ? screen.nozzleTemp : 0)
+    const warmTo = plateWarmth(screen?.connected ? screen.bedTemp : 0)
+    const settle = (v: number, to: number, k: number) => Math.abs(to - v) < 0.002 ? to : v + (to - v) * k
+    heat = settle(heat, glowTo, shown ? glide : 1)
+    warmth = settle(warmth, warmTo, shown ? glide : 1)
+    if (heat !== glowTo || warmth !== warmTo) moving = true
+    const plateHeats = !!screen?.connected && warming(screen.bedTemp, screen.bedTarget)
+    const breathes = plateHeats && moves
+    const inOut = breathes ? breath(now) : 0.5
+
+    // -- the print
+    const extruding = !!f.nib && f.moving && heat > 0.3
+    const freshTo = extruding ? 1 : 0
+    fresh = settle(fresh, freshTo, share(dt, freshTo ? 120 : 900))
+    if (fresh !== freshTo) moving = true
+    const trace = sync.trace
+    if (trace.version !== traceVersion || trace.count !== traceCount) {
+      traceVersion = trace.version
+      traceCount = trace.count
+      const copy = trace.positions.slice(0, trace.count * 6)
+      tell({ t: 'loose', positions: copy }, [copy.buffer])
+    }
+
+    // -- the camera
+    const prints = printCount > 0 || screen?.status === 'printing' || screen?.status === 'paused'
+    if (prints !== printing) {
+      printing = prints
+      if (!touched && mode === 'free') {
+        view.toYaw = home().yaw
+        view.toPitch = home().pitch
+        if (!shown || !moves) Object.assign(view, { yaw: view.toYaw, pitch: view.toPitch })
+      }
+      if (!touched) free = { ...home() }
+    }
+    if (enter < 1) {
+      enter = moves ? Math.min(1, (now - enterAt) / ENTER_MS) : 1
+      moving = true
+    }
+    const turnBy = moves ? share(dt, drag ? 45 : 150) : 1
+    const go = (v: number, to: number, k: number, near: number) => Math.abs(to - v) < near ? to : v + (to - v) * k
+    view.yaw = go(view.yaw, view.toYaw, turnBy, 4e-4)
+    view.pitch = go(view.pitch, view.toPitch, turnBy, 4e-4)
+    zoom = go(zoom, mode === 'screen' ? 1 : 0, turnBy, 1e-3)
+    const leanBy = moves ? share(dt, 180) : 1
+    leanTo = focus?.lean && mode === 'free' ? leanToward(vec(partPoint(focus.part)), { x: 0, y: -30, z: 0 }, view.toYaw, Math.PI / 2 - view.toPitch) : { ...NO_LEAN }
+    lean = { theta: go(lean.theta, leanTo.theta, leanBy, 2e-4), phi: go(lean.phi, leanTo.phi, leanBy, 2e-4), closer: go(lean.closer, leanTo.closer, leanBy, 2e-3) }
+    if (view.yaw !== view.toYaw || view.pitch !== view.toPitch || zoom !== (mode === 'screen' ? 1 : 0) || lean.theta !== leanTo.theta || lean.phi !== leanTo.phi || lean.closer !== leanTo.closer) moving = true
+    for (const p of PART_IDS) {
+      const to = focus?.part === p ? (focus.mode === 'active' ? 1 : 0.45) : 0
+      lit[p] = go(lit[p], to, moves ? share(dt, 90) : 1, 0.01)
+      if (lit[p] !== to) moving = true
+    }
+    const headTo = mode === 'screen' ? 0.1 : 1
+    headSeen = go(headSeen, headTo, moves ? share(dt, 90) : 1, 0.01)
+    if (headSeen !== headTo) moving = true
+
+    // -- the plate, the hose, the column
+    const p = accessories.plate
+    const off = p.clip === 'remove' ? p.t : p.clip ? 1 - p.t : p.on ? 0 : 1
+    plateGone = off >= 1 || accessories.column.level >= 1
+    glassSeen = mode !== 'free' ? 0 : off <= 0.6 ? 1 : Math.max(0, 1 - (off - 0.6) / 0.4)
+    const tube = accessories.tube
+    const hoseSeen = tube.clip === 'detach' ? 1 - tube.t : tube.clip === 'attach' ? tube.t : tube.attached ? 1 : 0
+    const fil = accessories.filament
+    const strand = !accessories.spool || accessories.column.level > 0.2 ? 0 : fil.clip === 'load' ? ease(fil.t) : fil.clip === 'unload' ? 1 - ease(fil.t) : fil.loaded ? 1 : 0
+
+    // -- the knob
+    knob = go(knob, knobTo, moves ? share(dt, 60) : 1, 1e-3)
+    const down = clamp(1 - Math.abs((now - pushedAt) / 110 - 1), 0, 1)
+    push = down * 1.4
+    deepest = Math.max(deepest, push)
+    if (knob !== knobTo || now - pushedAt < 230) moving = true
+
+    // -- marks where the printer touched the plate
+    const middle = taps.length ? middleHeight(taps) : 0
+    const marks = taps.map(t => {
+      const age = now - (tapSeen.get(tapKey(t)) ?? 0)
+      const k = moves ? clamp(age / PULSE_MS, 0, 1) : 1
+      if (k < 1) moving = true
+      return { x: t.x - GLASS.x, z: t.y - GLASS.z, size: 2.6 * (1 + 0.9 * Math.sin(k * Math.PI) * (1 - k)), colour: linear(tapColour(t, middle)) }
+    })
+
+    shot = aim()
+    cam = camera(shot, width, height)
+    const still = !moving && !drag
+    const options = liveRenderOptions(width)
+    const led = strips ? leds : f.pose.led ? [0.34, 0.265, 0.177] as V3 : [0, 0, 0] as V3
+    const frame: Frame = {
+      w: width,
+      h: height,
+      ratio: soft ? Math.min(devicePixelRatio || 1, 1.25) : options.pixelRatio * sharp,
+      shot,
+      pose: { plate: plateAt, head: [nozzleAt[0], nozzleAt[2]], off, column: accessories.column.level, turn: ridge(knob), push },
+      day,
+      dim: soft ? 1 : 0.25 + 0.75 * ease(enter),
+      heat: heat * (screen && warming(screen.nozzleTemp, screen.nozzleTarget) && moves ? 0.93 + 0.07 * inOut : 1),
+      edge: edgeLight(warmth, plateHeats, inOut, day),
+      led,
+      done: f.partGone ? 0 : Math.min(f.printDone, printCount),
+      fresh,
+      nib: f.nib,
+      glass: glassSeen,
+      head: headSeen,
+      hose: hoseSeen,
+      spool: accessories.spool && mode === 'free',
+      strand: mode === 'free' ? strand : 0,
+      reel: strand * 2.6,
+      ink,
+      focus: [lit.toolhead, lit.screen, lit.filament, lit.plate],
+      taps: marks
+    }
+    awaiting = true
+    tell({ t: 'frame', f: frame, still })
+    const at = cam && nozzleKnown ? project(cam, nozzleAt) : null
+    const px = (v: V3) => {
+      const q = project(cam!, v)
+      return { x: Math.round(q.x), y: Math.round(q.y) }
+    }
+    const rim = KNOB.x - 24
+    last = {
+      model: 'accurate',
+      accessories,
+      spool: accessories.spool,
+      // Not in the light model yet: the plug in the power socket, and the half of the knob the base hides.
+      plug: false,
+      colour: colourShown,
+      seeThrough: 0.94,
+      headSee: headSeen,
+      phi: Math.PI / 2 - view.pitch,
+      nozzle: at ? { x: Math.round(at.x), y: Math.round(at.y) } : null,
+      knob: { angle: knob, pushed: push > 0.7, ...px([KNOB.x, -118, KNOB.z]), rim: px([rim, -118, KNOB.z]), presses, peak: deepest, arc: 150 },
+      strand: { ...px([WALL_HOLE[0] + 4, WALL_HOLE[1], WALL_HOLE[2] + 4]), hole: px(WALL_HOLE) }
+    }
+    if (moving) {
+      again = true
+    } else if (breathes) {
+      clearTimeout(calmTimer)
+      calmTimer = window.setTimeout(invalidate, soft ? SOFT_MS * 1.5 : CALM_MS)
+    } else {
+      before = 0
+    }
+  }
+
+  function hear (a: Answer) {
+    if (disposed) return
+    if (a.t === 'ready') {
+      ready = true
+      soft = a.soft
+      canvas.dataset.draws = soft ? 'soft' : 'chip'
+      performance.mark(`m1:look-ready:${soft ? 'soft' : 'chip'}`)
+      if (!entered && animate() && !soft) {
+        enter = 0
+        enterAt = performance.now()
+      }
+      entered = true
+      if (soft) canvas.style.imageRendering = 'auto'
+      invalidate()
+    } else if (a.t === 'drawn') {
+      canvas.dataset.how = a.how
+      canvas.dataset.ms = a.ms.toFixed(1)
+      if (a.how === 'over' && !a.whole) {
+        invalidate()
+        return
+      }
+      awaiting = false
+      if (!shown) {
+        shown = true
+        performance.mark('m1:first-frame')
+      }
+      viewer.onFrame?.()
+      if (last) viewer.onDraw?.(last)
+      // A chip that can't keep up draws fewer pixels.
+      if (!soft) {
+        slow = a.ms > 26 ? slow + 1 : Math.max(0, slow - 0.25)
+        if (slow > 6 && sharp > 0.5) {
+          sharp *= 0.8
+          slow = 0
+        }
+      }
+      if (again) {
+        again = false
+        if (soft) window.setTimeout(invalidate, a.ms * 0.6)
+        else invalidate()
+      }
+    } else if (a.t === 'lost') {
+      lost = true
+      ready = false
+    } else {
+      lost = true
+      console.warn('[m1] the new look could not be drawn', a.why)
+    }
+  }
+
+  function invalidate () {
+    loop.invalidate()
+  }
+  const loop = createFrameLoop(draw)
+  const gate = createRenderGate(canvas, open => loop.setOpen(open))
+
+  // ---- its size
+  const measure = () => {
+    const [w, h] = [canvas.clientWidth, canvas.clientHeight]
+    if (!w || !h || (w === width && h === height)) return
+    width = w
+    height = h
+    invalidate()
+  }
+  const watch = new ResizeObserver(measure)
+  watch.observe(canvas)
+
+  function restyle () {
+    const bg = getComputedStyle(canvas).getPropertyValue('--m3d-preview-bg').trim()
+    const m = /^#([0-9a-f]{6})$/i.exec(bg)
+    if (m) day = parseInt(m[1].slice(2, 4), 16) > 127
+  }
+
+  // ---- hands: a mouse drag turns the machine, a double click puts it back; a finger scrolls the page
+  function onDown (e: PointerEvent) {
+    if (!orbit || e.pointerType === 'touch' || e.button !== 0) return
+    drag = { x: e.clientX, y: e.clientY }
+    canvas.setPointerCapture(e.pointerId)
+    canvas.addEventListener('pointermove', onMove)
+    canvas.addEventListener('pointerup', onUp, { once: true })
+    canvas.addEventListener('pointercancel', onUp, { once: true })
+  }
+  function onMove (e: PointerEvent) {
+    if (!drag) return
+    touched = true
+    view.toYaw -= (e.clientX - drag.x) * 0.0062
+    view.toPitch = clamp(view.toPitch + (e.clientY - drag.y) * 0.0056, PITCH[0], PITCH[1])
+    drag = { x: e.clientX, y: e.clientY }
+    invalidate()
+  }
+  function onUp () {
+    drag = null
+    canvas.removeEventListener('pointermove', onMove)
+    invalidate()
+  }
+  function onReset () {
+    if (mode === 'top') return
+    touched = false
+    view.toYaw = home().yaw
+    view.toPitch = home().pitch
+    invalidate()
+  }
+  canvas.addEventListener('pointerdown', onDown)
+  canvas.addEventListener('dblclick', onReset)
+
+  // ---- what is under a point of the page
+  const vec = (p: V3) => ({ x: p[0], y: p[1], z: p[2] })
+  const ray = (x: number, y: number) => {
+    if (!cam) return null
+    const r = canvas.getBoundingClientRect()
+    return sight(cam, ((x - r.left) / r.width) * width, ((y - r.top) / r.height) * height)
+  }
+  /** How far along the ray a box is met, or null. */
+  function box (r: { from: V3, dir: V3 }, lo: V3, hi: V3): number | null {
+    let [a, b] = [0, Infinity]
+    for (let i = 0; i < 3; i++) {
+      const [p, q] = [(lo[i] - r.from[i]) / r.dir[i], (hi[i] - r.from[i]) / r.dir[i]]
+      a = Math.max(a, Math.min(p, q))
+      b = Math.min(b, Math.max(p, q))
+    }
+    return a <= b ? a : null
+  }
+  const level = (r: { from: V3, dir: V3 }, y: number): V3 | null => {
+    const t = (y - r.from[1]) / r.dir[1]
+    return t > 0 ? [r.from[0] + r.dir[0] * t, y, r.from[2] + r.dir[2] * t] : null
+  }
+  function pick (x: number, y: number): PartId | null {
+    const r = ray(x, y)
+    if (!r) return null
+    const hits: Array<[number, PartId]> = []
+    const [hx, , hz] = nozzleAt
+    const head = box(r, [hx - 19, -106, hz - 16], [hx + 53, -70, hz + 88])
+    if (head !== null) hits.push([head, 'toolhead'])
+    if (glassSeen > 0.5) {
+      const g = box(r, [-GLASS.x, plateAt - GLASS.t, -GLASS.z], [GLASS.x, plateAt, GLASS.z])
+      if (g !== null) hits.push([g, 'plate'])
+    }
+    const s = level(r, SCREEN.y)
+    if (s && Math.hypot(s[0] - SCREEN.x, s[2] - SCREEN.z) < SCREEN.r) hits.push([(SCREEN.y - r.from[1]) / r.dir[1], 'screen'])
+    if (mode === 'free') {
+      if (accessories?.spool !== false) {
+        const b = box(r, [-SPOOL.flange, SPOOL.y - SPOOL.flange, SPOOL.z - SPOOL.half], [SPOOL.flange, SPOOL.y + SPOOL.flange, SPOOL.z + SPOOL.half])
+        if (b !== null && Math.hypot(r.from[0] + r.dir[0] * b - SPOOL.x, r.from[1] + r.dir[1] * b - SPOOL.y) < SPOOL.flange + 8) hits.push([b, 'filament'])
+      }
+      const key = `${hx.toFixed(0)},${hz.toFixed(0)}`
+      if (key !== hoseFor) {
+        hoseFor = key
+        hoseLine = hosePath(hx - NOZZLE.x, hz - NOZZLE.z)
+      }
+      const l = dot(r.dir, r.dir)
+      for (const p of hoseLine) {
+        const t = dot(sub(p, r.from), r.dir) / l
+        const q: V3 = [r.from[0] + r.dir[0] * t - p[0], r.from[1] + r.dir[1] * t - p[1], r.from[2] + r.dir[2] * t - p[2]]
+        if (Math.hypot(...q) < 12) hits.push([t, 'filament'])
+      }
+    }
+    // What stands on the base in front of the glass wins over the glass; seen through it, the glass is what is pointed at.
+    hits.sort((a, b) => a[0] - b[0])
+    return hits[0]?.[1] ?? null
+  }
+
+  const viewer: M1Viewer & { alive: () => boolean } = {
+    onFrame: null,
+    onDraw: null,
+    alive: () => !lost && !disposed,
+    follow (next) {
+      sync = next
+      traceVersion = traceCount = -1
+      shown = false
+      invalidate()
+    },
+    wake: invalidate,
+    setPrint (path, colour) {
+      colourShown = colour
+      ink = linear(colour)
+      const count = path?.count ?? 0
+      printCount = count
+      const copy = count ? path!.positions.slice(0, count * 6) : null
+      tell({ t: 'print', positions: copy }, copy ? [copy.buffer] : [])
+      invalidate()
+    },
+    setScreen (next) {
+      screen = { ...next }
+      tell({ t: 'screen', screen })
+      invalidate()
+    },
+    setLeds (left: LedStrip, right: LedStrip) {
+      strips = !!(left || right)
+      const all = [...(left ?? []), ...(right ?? [])]
+      const sum = all.reduce<V3>((s, px) => [s[0] + (px[0] ?? 0) + (px[3] ?? 0), s[1] + (px[1] ?? 0) + (px[3] ?? 0) * 0.86, s[2] + (px[2] ?? 0) + (px[3] ?? 0) * 0.68], [0, 0, 0])
+      leds = all.length ? sum.map(v => Math.min(1, v / all.length) ** 1.6 * 0.5) as V3 : [0, 0, 0]
+      invalidate()
+    },
+    setTaps (next) {
+      const now = performance.now()
+      taps = next.slice(-256)
+      const keys = new Set(taps.map(tapKey))
+      for (const k of [...tapSeen.keys()]) if (!keys.has(k)) tapSeen.delete(k)
+      for (const t of taps) if (!tapSeen.has(tapKey(t))) tapSeen.set(tapKey(t), now)
+      invalidate()
+    },
+    setActive: on => gate.setActive(on),
+    restyle () {
+      restyle()
+      measure()
+      invalidate()
+    },
+    setShift (s) {
+      shift = s
+      invalidate()
+    },
+    pick,
+    setFocus (part, how, leanIn) {
+      focus = part ? { part, mode: how, lean: leanIn } : null
+      invalidate()
+    },
+    anchor (part) {
+      return cam && !(part === 'plate' && plateGone) ? project(cam, partPoint(part)) : null
+    },
+    setView (next) {
+      if (next === mode) return
+      if (mode === 'free') free = { yaw: view.toYaw, pitch: view.toPitch }
+      mode = next
+      const to = next === 'free' ? free : { yaw: 0, pitch: Math.PI / 2 - 0.0015 }
+      // The short way round.
+      view.toYaw = view.yaw + Math.atan2(Math.sin(to.yaw - view.yaw), Math.cos(to.yaw - view.yaw))
+      view.toPitch = to.pitch
+      invalidate()
+    },
+    setOrbit (on) {
+      orbit = on
+    },
+    holdPan () {},
+    screenCircle () {
+      if (!width || !height) return null
+      return { x: width / 2 - shift * width, y: height / 2, r: SCREEN_FILL * Math.min(width, height) / 2 }
+    },
+    knobAt (x, y) {
+      const r = ray(x, y)
+      const p = r && level(r, -118)
+      return !!p && Math.hypot(p[0] - KNOB.x, p[2] - KNOB.z) < 27 && pick(x, y) === null
+    },
+    turnKnob (detents) {
+      knobTo += detents * (Math.PI / 12)
+      invalidate()
+      return true
+    },
+    pressKnob () {
+      pushedAt = performance.now()
+      presses++
+      invalidate()
+      return true
+    },
+    accurate: true,
+    project: p => cam ? project(cam, [p.x, p.y, p.z]) : null,
+    onLevel (x, y, planeY) {
+      const r = ray(x, y)
+      const p = r && level(r, planeY)
+      return p ? vec(p) : null
+    },
+    onUpright (x, y, through) {
+      const r = ray(x, y)
+      if (!r || !cam) return null
+      const n: V3 = [cam.back[0], 0, cam.back[2]]
+      if (Math.hypot(n[0], n[2]) < 1e-3) return null
+      const t = dot(sub([through.x, through.y, through.z], r.from), n) / dot(r.dir, n)
+      return t > 0 ? vec([r.from[0] + r.dir[0] * t, r.from[1] + r.dir[1] * t, r.from[2] + r.dir[2] * t]) : null
+    },
+    dispose () {
+      disposed = true
+      loop.stop()
+      gate.dispose()
+      watch.disconnect()
+      clearTimeout(calmTimer)
+      clearTimeout(holdTimer)
+      canvas.removeEventListener('pointerdown', onDown)
+      canvas.removeEventListener('dblclick', onReset)
+      if (worker) {
+        worker.postMessage({ t: 'stop' })
+        const w = worker
+        setTimeout(() => w.terminate(), 200)
+      } else if (send) {
+        send({ t: 'stop' })
+      }
+    }
+  }
+  restyle()
+  begin().catch(e => hear({ t: 'failed', why: String(e?.message ?? e) }))
+  return viewer
+}

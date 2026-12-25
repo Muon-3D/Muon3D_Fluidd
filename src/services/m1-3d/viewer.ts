@@ -108,6 +108,8 @@ export interface M1Viewer {
   /** Where that ray meets the upright plane through `through`, turned to face the camera, or null. */
   onUpright: (x: number, y: number, through: { x: number, y: number, z: number }) => { x: number, y: number, z: number } | null;
   dispose: () => void;
+  /** Whether it can still draw, for a viewer whose canvas the page can't ask (look/look-viewer.ts). */
+  alive?: () => boolean;
 }
 
 /** What a frame drew: which model, and the plate, hose, column and filament as placed. */

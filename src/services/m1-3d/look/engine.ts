@@ -1,0 +1,840 @@
+import * as G from './glsl'
+import { camera, type Camera, type Shot } from './camera'
+import { cross, dot, GLASS, hosePath, move, PART, place, SPOOL, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'
+import { glassShape, spoolShape, STRAND_ROUND, strandShape, tube, unpack } from './shapes'
+import { faceKey, paintFace } from './face'
+import { WORDMARK } from './wordmark'
+import type { ScreenState } from '../live-state'
+
+/**
+ * Draws the live M1 in its studio: plain WebGL 2, no library, no DOM beyond the canvas it is given, so it runs in a worker.
+ * It draws only when asked, and what it draws depends only on the frame it is given.
+ *
+ * Two ways to the same picture:
+ * - `draw`: all of it, every frame (a graphics chip);
+ * - `keep` and `drawOver`: what stands still is drawn once, finely and a strip at a time, and kept with its depth; a frame
+ *   then only draws the head, the hose and the light over it (a computer without a graphics chip, where the processor
+ *   draws every pixel).
+ */
+export interface Frame {
+  /** The stage, CSS pixels, and the canvas's pixels for each. */
+  w: number;
+  h: number;
+  ratio: number;
+  shot: Shot;
+  pose: Pose;
+  day: boolean;
+  /** How far the lights are up, 0 to 1. */
+  dim: number;
+  /** The nozzle's glow, 0 to 1, from its real temperature. */
+  heat: number;
+  /** The warm light in the glass's edge. */
+  edge: V3;
+  /** The strips' light, linear. */
+  led: V3;
+  /** How many of the print's lines are on the plate, and whether the last is being laid now with a hot nozzle, 0 to 1. */
+  done: number;
+  fresh: number;
+  nib: [V3, V3] | null;
+  /** How much shows of the glass, the head with its rail, and the hose, 0 to 1. */
+  glass: number;
+  head: number;
+  hose: number;
+  spool: boolean;
+  /** How much of the filament from the spool is there, and how far the reel has turned. */
+  strand: number;
+  reel: number;
+  /** The loaded filament's colour, linear. */
+  ink: V3;
+  /** What a person points at: head, screen, filament, plate, 0 to 1. */
+  focus: [number, number, number, number];
+  /** Touches of the plate: x, z on it (model mm), size, colour. */
+  taps: Array<{ x: number, z: number, size: number, colour: V3 }>;
+}
+
+type Values = Record<string, number | ArrayLike<number>>
+type Program = (values: Values) => void
+interface Mesh { draw: (from?: number, count?: number) => void, fill: (verts: ArrayBufferView, index?: Uint32Array) => void }
+interface Path { set: (positions: Float32Array) => void, draw: (from: number, to: number) => void, far: (n: number) => number, readonly count: number, bead: V3 }
+interface Programs { body: Program, hose: Program, thing: Program, room: Program, path: Program, glass: Program }
+
+const RIBS = 46
+const LEG = 5
+const RINGS = RIBS * LEG + 1
+const ROUND = 14
+const by = (c: V3, k: number): V3 => [c[0] * k, c[1] * k, c[2] * k]
+const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+/** The lights' own colours: the house light and the teal strips. */
+const HOUSE: V3 = [1, 1.05, 1.08]
+const COOL: V3 = [0.55, 1.15, 1.3]
+
+function invert (a: Mat): Mat {
+  const s = [a[0] * a[5] - a[1] * a[4], a[0] * a[6] - a[2] * a[4], a[0] * a[7] - a[3] * a[4], a[1] * a[6] - a[2] * a[5], a[1] * a[7] - a[3] * a[5], a[2] * a[7] - a[3] * a[6]]
+  const c = [a[8] * a[13] - a[9] * a[12], a[8] * a[14] - a[10] * a[12], a[8] * a[15] - a[11] * a[12], a[9] * a[14] - a[10] * a[13], a[9] * a[15] - a[11] * a[13], a[10] * a[15] - a[11] * a[14]]
+  const d = 1 / (s[0] * c[5] - s[1] * c[4] + s[2] * c[3] + s[3] * c[2] - s[4] * c[1] + s[5] * c[0])
+  return new Float32Array([
+    a[5] * c[5] - a[6] * c[4] + a[7] * c[3], -a[1] * c[5] + a[2] * c[4] - a[3] * c[3], a[13] * s[5] - a[14] * s[4] + a[15] * s[3], -a[9] * s[5] + a[10] * s[4] - a[11] * s[3],
+    -a[4] * c[5] + a[6] * c[2] - a[7] * c[1], a[0] * c[5] - a[2] * c[2] + a[3] * c[1], -a[12] * s[5] + a[14] * s[2] - a[15] * s[1], a[8] * s[5] - a[10] * s[2] + a[11] * s[1],
+    a[4] * c[4] - a[5] * c[2] + a[7] * c[0], -a[0] * c[4] + a[1] * c[2] - a[3] * c[0], a[12] * s[4] - a[13] * s[2] + a[15] * s[0], -a[8] * s[4] + a[9] * s[2] - a[11] * s[0],
+    -a[4] * c[3] + a[5] * c[1] - a[6] * c[0], a[0] * c[3] - a[1] * c[1] + a[2] * c[0], -a[12] * s[3] + a[13] * s[1] - a[14] * s[0], a[8] * s[3] - a[9] * s[1] + a[10] * s[0]
+  ].map(v => v * d))
+}
+
+export interface EngineOptions { quality: G.Quality, model: ArrayBuffer, pause?: () => Promise<void> }
+export type Engine = Awaited<ReturnType<typeof createEngine>>
+
+export async function createEngine (gl: WebGL2RenderingContext, { quality, model, pause = async () => {} }: EngineOptions) {
+  // ---- programs: asked for all at once, so the browser can build them side by side
+  const pending: Array<() => void> = []
+  const handles: WebGLProgram[] = []
+  const program = (vs: string, fs: string): Program => {
+    const p = gl.createProgram()!
+    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
+      const s = gl.createShader(type)!
+      gl.shaderSource(s, src)
+      gl.compileShader(s)
+      gl.attachShader(p, s)
+    }
+    gl.linkProgram(p)
+    handles.push(p)
+    const where: Record<string, WebGLUniformLocation | null> = {}
+    pending.push(() => {
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        const why = gl.getAttachedShaders(p)?.map(s => gl.getShaderInfoLog(s)).join('\n')
+        throw new Error(`m1 look: ${gl.getProgramInfoLog(p) || ''} ${why || ''}`)
+      }
+      gl.useProgram(p)
+      for (const [k, u] of Object.entries({ uShadow: 0, uDepth: 1, uScreen: 2, uMark: 3, uPic: 4, uDeep: 5 })) {
+        const l = gl.getUniformLocation(p, k)
+        if (l) gl.uniform1i(l, u)
+      }
+    })
+    return values => {
+      gl.useProgram(p)
+      for (const [k, x] of Object.entries(values)) {
+        if (!(k in where)) where[k] = gl.getUniformLocation(p, k)
+        const l = where[k]
+        if (!l) continue
+        if (typeof x === 'number') gl.uniform1f(l, x)
+        else if (x.length % 16 === 0) gl.uniformMatrix4fv(l, false, x as Float32Array)
+        else if (x.length === 2) gl.uniform2fv(l, x as Float32Array)
+        else if (x.length === 3) gl.uniform3fv(l, x as Float32Array)
+        else gl.uniform4fv(l, x as Float32Array)
+      }
+    }
+  }
+  const set = (q: G.Quality): Programs => {
+    const light = G.lightCode(q)
+    return {
+      body: program(G.bodyV, G.bodyF(light)),
+      hose: program(G.hoseV, G.hoseF(light)),
+      thing: program(G.thingV, G.thingF(light)),
+      room: program(G.roomV, G.roomF(light)),
+      path: program(G.pathV, G.pathF(light)),
+      glass: program(G.glassV, G.glassF(light))
+    }
+  }
+  const fine = set(quality)
+  const halo = program(G.pathV, G.haloF)
+  const glow = program(G.glowV, G.glowF)
+  const ring = program(G.glowV, G.ringF)
+  const bodyDepth = program(G.bodyDepthV, G.noneF)
+  const thingDepth = program(G.thingDepthV, G.noneF)
+  const pathDepth = program(G.pathV, G.noneF)
+  const kept = program(G.keptV, G.keptF)
+  /** The plain light, for a camera that moves on a computer without a graphics chip. */
+  const quick = quality === 'fine' ? fine : set('quick')
+  await pause()
+
+  // ---- shapes
+  type Attribute = [size: number, type: number, offset: number, norm?: boolean, int?: boolean]
+  const mesh = (stride: number, attributes: Attribute[], use: number = gl.STATIC_DRAW, mode: number = gl.TRIANGLES): Mesh => {
+    const vao = gl.createVertexArray()
+    const vb = gl.createBuffer()
+    const ib = gl.createBuffer()
+    let count = 0
+    let indexed = false
+    gl.bindVertexArray(vao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, vb)
+    attributes.forEach(([n, type, offset, norm, int], i) => {
+      gl.enableVertexAttribArray(i)
+      if (int) gl.vertexAttribIPointer(i, n, type, stride, offset)
+      else gl.vertexAttribPointer(i, n, type, !!norm, stride, offset)
+    })
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib)
+    gl.bindVertexArray(null)
+    return {
+      fill (verts, index) {
+        gl.bindVertexArray(vao)
+        gl.bindBuffer(gl.ARRAY_BUFFER, vb)
+        gl.bufferData(gl.ARRAY_BUFFER, verts, use)
+        if (index) {
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW)
+          indexed = true
+          count = index.length
+        } else if (!indexed) {
+          count = verts.byteLength / stride
+        }
+      },
+      draw (from = 0, n = count - from) {
+        if (n <= 0) return
+        gl.bindVertexArray(vao)
+        if (indexed) gl.drawElements(mode, n, gl.UNSIGNED_INT, from * 4)
+        else gl.drawArrays(mode, from, n)
+      }
+    }
+  }
+  const F = gl.FLOAT
+  const quad = mesh(8, [[2, F, 0]], gl.STATIC_DRAW, gl.TRIANGLE_STRIP)
+  quad.fill(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]))
+  const shape = unpack(model, p => p === PART.gantry || p === PART.head || p === PART.belt || p === PART.plugA)
+  const m1 = mesh(16, [[3, gl.SHORT, 0], [1, gl.UNSIGNED_BYTE, 6, false, true], [2, gl.BYTE, 8], [4, gl.BYTE, 12]])
+  m1.fill(shape.verts, shape.index)
+  await pause()
+  const glass = mesh(36, [[3, F, 0], [3, F, 12], [3, F, 24]])
+  {
+    const s = glassShape()
+    glass.fill(s.verts, s.index)
+  }
+  const spool = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
+  const strand = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
+  let strandLong = 0
+  {
+    const s = spoolShape()
+    spool.fill(s.verts, s.index)
+    const t = strandShape()
+    strand.fill(t.verts, t.index)
+    strandLong = t.index.length
+  }
+  // The hose is bent again whenever the head has moved.
+  const hoseVerts = new Float32Array(RINGS * (ROUND + 1) * 8)
+  const hoseMesh = mesh(32, [[3, F, 0], [3, F, 12], [2, F, 24]], gl.DYNAMIC_DRAW)
+  let bent = ''
+  let hoseIndexed = false
+  function bend (hx: number, hz: number) {
+    const key = `${hx.toFixed(1)},${hz.toFixed(1)}`
+    if (key === bent) return
+    bent = key
+    const p = hosePath(hx, hz)
+    const points = Array.from({ length: RINGS }, (_, j) => {
+      const f = Math.min(p.length - 1.001, (j / (RINGS - 1)) * (p.length - 1))
+      const i = Math.floor(f)
+      return along(p[i], [p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1], p[i + 1][2] - p[i][2]], f - i)
+    })
+    const s = tube(points, ROUND, 2, (t, j) => {
+      const k = (j % LEG) / LEG
+      const rib = 0.5 - 0.5 * Math.cos(k * Math.PI * 2)
+      return { r: 9.4 + 1.9 * rib, slope: Math.sin(k * Math.PI * 2) * 0.95, extra: [rib, t] }
+    }, hoseVerts)
+    hoseMesh.fill(hoseVerts, hoseIndexed ? undefined : s.index)
+    hoseIndexed = true
+  }
+
+  // ---- what is printed: a line of filament is one instance, two points and how much line there is up to its end
+  /** Software draws each instance as a picture of its own, so there every line gets four corners instead. */
+  const spread = quality !== 'fine'
+  const path = (): Path => {
+    const vao = gl.createVertexArray()
+    const pb = gl.createBuffer()
+    const fb = gl.createBuffer()
+    const ib = gl.createBuffer()
+    let indexed = 0
+    let count = 0
+    let long = new Float32Array(0)
+    const self = {
+      bead: [0.24, 0.1, 0] as V3,
+      get count () { return count },
+      far: (n: number) => n > 0 ? long[Math.min(n, count) - 1] ?? 0 : 0,
+      set (p: Float32Array) {
+        count = p.length / 6
+        long = new Float32Array(count)
+        let sum = 0
+        for (let i = 0; i < count; i++) {
+          const o = i * 6
+          sum += Math.hypot(p[o + 3] - p[o], p[o + 4] - p[o + 1])
+          long[i] = sum
+        }
+        gl.bindVertexArray(null)
+        if (spread) {
+          const all = new Float32Array(count * 28)
+          for (let i = 0; i < count; i++) {
+            const o = i * 28
+            for (let k = 0; k < 6; k++) all[o + k] = p[i * 6 + k]
+            all[o + 6] = long[i]
+            all.copyWithin(o + 7, o, o + 7)
+            all.copyWithin(o + 14, o, o + 14)
+          }
+          gl.bindBuffer(gl.ARRAY_BUFFER, pb)
+          gl.bufferData(gl.ARRAY_BUFFER, all, gl.STATIC_DRAW)
+          if (count > indexed) {
+            const ix = new Uint32Array(count * 6)
+            for (let i = 0; i < count; i++) ix.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3], i * 6)
+            gl.bindVertexArray(vao)
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib)
+            gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW)
+            gl.bindVertexArray(null)
+            indexed = count
+          }
+        } else {
+          gl.bindBuffer(gl.ARRAY_BUFFER, pb)
+          gl.bufferData(gl.ARRAY_BUFFER, p, gl.STATIC_DRAW)
+          gl.bindBuffer(gl.ARRAY_BUFFER, fb)
+          gl.bufferData(gl.ARRAY_BUFFER, long, gl.STATIC_DRAW)
+        }
+        // Half a layer: the commonest step up in the file.
+        const steps = new Map<number, number>()
+        let z = 0
+        for (let i = 0; i < count; i++) {
+          const d = Math.round((p[i * 6 + 5] - z) * 100)
+          if (d > 0) steps.set(d, (steps.get(d) ?? 0) + 1)
+          z = p[i * 6 + 5]
+        }
+        const layer = [...steps.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 20
+        const h = Math.min(60, Math.max(6, layer)) / 200
+        self.bead = [Math.max(0.22, h * 1.1), h, 0]
+      },
+      draw (from: number, to: number) {
+        const n = Math.min(to, count) - from
+        if (n <= 0) return
+        gl.bindVertexArray(vao)
+        gl.bindBuffer(gl.ARRAY_BUFFER, pb)
+        if (spread) {
+          for (const i of [0, 1, 2]) {
+            gl.enableVertexAttribArray(i)
+            gl.vertexAttribPointer(i, i < 2 ? 3 : 1, F, false, 28, i * 12)
+          }
+          gl.drawElements(gl.TRIANGLES, n * 6, gl.UNSIGNED_INT, from * 24)
+          return
+        }
+        for (const i of [0, 1]) {
+          gl.enableVertexAttribArray(i)
+          gl.vertexAttribPointer(i, 3, F, false, 24, from * 24 + i * 12)
+          gl.vertexAttribDivisor(i, 1)
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, fb)
+        gl.enableVertexAttribArray(2)
+        gl.vertexAttribPointer(2, 1, F, false, 4, from * 4)
+        gl.vertexAttribDivisor(2, 1)
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n)
+      }
+    }
+    return self
+  }
+  const print = path()
+  const loose = path()
+  const nib = path()
+
+  // ---- pictures: the wordmark on the glass, the round screen
+  const picture = (unitNo: number, source: TexImageSource) => {
+    const t = gl.createTexture()
+    const put = (s: TexImageSource) => {
+      gl.activeTexture(gl.TEXTURE0 + unitNo)
+      gl.bindTexture(gl.TEXTURE_2D, t)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, s)
+      gl.generateMipmap(gl.TEXTURE_2D)
+    }
+    put(source)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE)
+    const sharp = gl.getExtension('EXT_texture_filter_anisotropic')
+    if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8)
+    return put
+  }
+  const sheet = (size: number) => {
+    const c = typeof OffscreenCanvas === 'undefined' ? Object.assign(document.createElement('canvas'), { width: size, height: size }) : new OffscreenCanvas(size, size)
+    return { canvas: c, ctx: c.getContext('2d') as OffscreenCanvasRenderingContext2D }
+  }
+  {
+    // 78 mm wide, in the back half, as on the machine.
+    const { canvas, ctx } = sheet(1024)
+    ctx.fillStyle = '#000'
+    ctx.fillRect(0, 0, 1024, 1024)
+    ctx.fillStyle = '#fff'
+    const k = (78 / 922) * (1024 / 200)
+    ctx.setTransform(k, 0, 0, (78 / 922) * (1024 / 180), 512 - (39 / 200) * 1024 - 51 * k, 200 - 447.5 * (78 / 922) * (1024 / 180))
+    ctx.fill(new Path2D(WORDMARK))
+    picture(3, canvas)
+  }
+  const face = sheet(512)
+  paintFace(face.ctx, null)
+  const faceTo = picture(2, face.canvas)
+  let faced = ''
+  function setScreen (s: ScreenState | null): boolean {
+    const key = faceKey(s)
+    if (key === faced) return false
+    faced = key
+    paintFace(face.ctx, s)
+    faceTo(face.canvas)
+    return true
+  }
+
+  // ---- the shadow of the light above
+  const SIZE = quality === 'fine' ? 1536 : 1024
+  const texture = (unitNo: number, format: number, w: number, h: number) => {
+    const t = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE0 + unitNo)
+    gl.bindTexture(gl.TEXTURE_2D, t)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h)
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST)
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE)
+    return t
+  }
+  const shadow = texture(0, gl.DEPTH_COMPONENT24, SIZE, SIZE)
+  const shadowTo = gl.createFramebuffer()
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowTo)
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadow, 0)
+  gl.drawBuffers([gl.NONE])
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  for (const [u, compare] of [[0, true], [1, false]] as const) {
+    const s = gl.createSampler()!
+    const f = compare ? gl.LINEAR : gl.NEAREST
+    gl.samplerParameteri(s, gl.TEXTURE_MIN_FILTER, f)
+    gl.samplerParameteri(s, gl.TEXTURE_MAG_FILTER, f)
+    gl.samplerParameteri(s, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.samplerParameteri(s, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    if (compare) {
+      gl.samplerParameteri(s, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
+      gl.samplerParameteri(s, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL)
+    }
+    gl.bindSampler(u, s)
+  }
+  const bindShadow = (t: WebGLTexture | null) => {
+    for (const u of [gl.TEXTURE0, gl.TEXTURE1]) {
+      gl.activeTexture(u)
+      gl.bindTexture(gl.TEXTURE_2D, t)
+    }
+  }
+  // Where the browser builds shaders side by side, wait for them without holding anything up.
+  const side = gl.getExtension('KHR_parallel_shader_compile')
+  if (side) {
+    for (let i = 0; i < 400 && handles.some(p => !gl.getProgramParameter(p, side.COMPLETION_STATUS_KHR)); i++) await new Promise(resolve => setTimeout(resolve, 16))
+  }
+  for (const ready of pending) {
+    ready()
+    await pause()
+  }
+
+  // ---- one picture
+  interface Scene {
+    f: Frame;
+    cam: Camera;
+    P: Placed;
+    /** The glass's underside, where the print hangs. */
+    under: Mat;
+    spoolAt: Mat;
+    lights: Values;
+    noz: V3;
+    sun: Mat;
+    key: V3;
+    headBox: number[];
+    heat: number;
+  }
+  function scene (f: Frame): Scene {
+    const cam = camera(f.shot, f.w, f.h)
+    const P = place(f.pose)
+    const under = times(P.glass, move(0, -GLASS.t, 0))
+    // The studio turns with the camera, but never goes under the table or over the top with it.
+    const a = f.shot.yaw
+    const R = (x: number, y: number, z: number): V3 => [x * Math.cos(a) + z * Math.sin(a), y, -x * Math.sin(a) + z * Math.cos(a)]
+    const key = f.day ? R(-260, 620, 60) : R(-190, 560, -210)
+    const noz: V3 = [P.head[0] + 0.62, -69.6, P.head[1] - 2.08]
+    const heat = f.heat
+    const top = by(HOUSE, f.day ? 1.45 : 0.60)
+    const rim = by(COOL, f.day ? 1.25 : 0.92)
+    const k = 1 / 250
+    const s = unit(key)
+    const r = unit(cross([0, 1, 0], s))
+    const u = cross(s, r)
+    const c: V3 = [0, -40, 20]
+    const sun = new Float32Array([
+      r[0] * k, u[0] * k, -s[0] / 420, 0, r[1] * k, u[1] * k, -s[1] / 420, 0, r[2] * k, u[2] * k, -s[2] / 420, 0,
+      -dot(r, c) * k, -dot(u, c) * k, dot(s, c) / 420, 1
+    ])
+    const lights: Values = {
+      uEye: cam.eye,
+      uKey: key,
+      uFill: R(-760, 180, 620),
+      uRimA: R(500, 60, -380),
+      uRimB: R(-540, 40, -300),
+      uTop: top,
+      uRim: rim,
+      uEnvHi: f.day ? [1.02, 1.08, 1.10] : add(by(top, 0.034), by(rim, 0.014)),
+      uEnvLo: f.day ? [0.09, 0.14, 0.15] : add(by(rim, 0.010), by(top, 0.004)),
+      uAmb: f.day ? [0.52, 0.56, 0.57] : by(top, 0.03),
+      uHeat: [2 * heat, 0.84 * heat, 0.18 * heat],
+      uNoz: noz,
+      uDay: f.day ? 1 : 0,
+      uSun: sun,
+      uStep: shape.steps,
+      uView: cam.view,
+      uDim: f.dim,
+      uFocus: f.focus
+    }
+    return {
+      f,
+      cam,
+      P,
+      under,
+      sun,
+      lights,
+      noz,
+      key,
+      heat,
+      spoolAt: times(P.arm, times(move(SPOOL.x, SPOOL.y, SPOOL.z), new Float32Array([Math.cos(f.reel), Math.sin(f.reel), 0, 0, -Math.sin(f.reel), Math.cos(f.reel), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]))),
+      headBox: [P.head[0] + 17, P.head[1] + 36, 0, f.head]
+    }
+  }
+
+  /** Lines shown of a big print: the mirror and the shadow need fewer. */
+  const pathValues = (s: Scene, of: Path, look: V3, px: number): Values => ({ uAt: s.under, uLook: look, uBead: of.bead, uFat: px, uFlip: 0 })
+
+  const RUN = { all: [0, shape.index.length], still: [0, shape.still], moves: [shape.still, shape.index.length - shape.still] } as const
+  /** `head`: with what the head and the hose throw, which is left out of a picture that is kept while they move. */
+  function shadows (s: Scene, head: boolean, lines: number) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, shadowTo)
+    gl.viewport(0, 0, SIZE, SIZE)
+    gl.disable(gl.BLEND)
+    gl.disable(gl.SCISSOR_TEST)
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthMask(true)
+    gl.clear(gl.DEPTH_BUFFER_BIT)
+    // While the shadow is being drawn, its own texture must not be read.
+    bindShadow(null)
+    bodyDepth({ uSun: s.sun, uStep: shape.steps, uPart: s.P.parts, uShift: s.P.shift, uPlug: s.f.hose })
+    m1.draw(...RUN[head && s.f.head > 0.5 ? 'all' : 'still'])
+    if (head && s.f.hose > 0.5) {
+      thingDepth({ uSun: s.sun, uAt: move(0, 0, 0) })
+      hoseMesh.draw()
+    }
+    if (s.f.spool && s.P.arm[15]) {
+      thingDepth({ uSun: s.sun, uAt: s.spoolAt })
+      spool.draw()
+    }
+    if (lines > 0 && s.f.glass > 0.5) {
+      pathDepth({ ...pathValues(s, print, by(unit(s.key), 4000), 0.35), uView: s.sun })
+      print.draw(0, lines)
+    }
+    bindShadow(shadow)
+  }
+
+  /** The solid things. `run`: all of them, only what stands still, or only what moves with the head. */
+  function solids (s: Scene, g: Programs, run: keyof typeof RUN, flip: number) {
+    const v = { ...s.lights, uFlip: flip }
+    const head = run !== 'still'
+    const rest = run !== 'moves'
+    if (rest || s.f.head > 0) {
+      g.body({ ...v, uPart: s.P.parts, uShift: s.P.shift, uHeadSeen: s.f.head, uPlug: s.f.hose, uHeadBox: s.headBox, uLed: s.f.led })
+      m1.draw(...RUN[run])
+    }
+    if (head && s.f.hose > 0) {
+      g.hose({ ...v, uSeen: s.f.hose })
+      hoseMesh.draw()
+    }
+    // The spool hangs too high to be seen in the table.
+    if (rest && !flip && s.f.spool && s.P.arm[15]) {
+      g.thing({ ...v, uAt: s.spoolAt, uInk: s.f.ink })
+      spool.draw()
+      if (s.f.strand > 0) {
+        g.thing({ uAt: s.P.arm })
+        strand.draw(0, Math.round(strandLong * s.f.strand / (STRAND_ROUND * 6)) * STRAND_ROUND * 6)
+      }
+    }
+  }
+  /** Half a pixel in millimetres at the glass: a line is never drawn thinner. */
+  const fat = (s: Scene, ratio: number) => 0.5 / (s.f.shot.scale * ratio)
+  function lines (s: Scene, g: Programs, from: number, to: number, ratio: number, live: boolean) {
+    if (s.f.glass < 0.5) return
+    const now = print.far(s.f.done)
+    const last = nib.count && s.f.nib ? s.f.nib[1][2] : 0
+    const value = (of: Path, high: number): Values => ({
+      ...s.lights, ...pathValues(s, of, s.cam.eye, fat(s, ratio)), uInk: s.f.ink, uNow: now, uHigh: high, uFresh: s.f.fresh, uLit: s.heat * 1.15
+    })
+    if (to > from) {
+      g.path(value(print, 0))
+      const high = topOf(to)
+      g.path({ uHigh: high })
+      print.draw(from, to)
+    }
+    if (loose.count) {
+      g.path({ ...value(loose, 0), uNow: loose.far(loose.count), uFresh: s.f.nib && !live ? 0 : s.f.fresh })
+      loose.draw(0, loose.count)
+    }
+    if (live && s.f.nib) {
+      g.path({ ...value(nib, last), uNow: nib.far(1), uFresh: s.f.fresh })
+      nib.bead = print.count ? print.bead : loose.bead
+      nib.draw(0, 1)
+    }
+  }
+  /** The nozzle's height at a line, for how near the heat is. */
+  let heights = new Float32Array(0)
+  const topOf = (n: number) => n > 0 ? heights[Math.min(n, heights.length) - 1] ?? 0 : 0
+
+  function room (s: Scene, g: Programs) {
+    const day = s.f.day
+    gl.disable(gl.DEPTH_TEST)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.SRC_ALPHA)
+    g.room({
+      ...s.lights,
+      uBack: invert(s.cam.view),
+      uHeadBox: s.headBox,
+      uWide: Math.max(0.75, (s.f.w / s.f.h) * 0.8),
+      // By day the colours of the paper as they show; by night the dark's own light, before the film.
+      uWall: day ? [0.835, 0.885, 0.885] : [0.0030, 0.0043, 0.0047],
+      uHalo: day ? [0.972, 0.985, 0.984] : [0.0022, 0.0062, 0.0068]
+    })
+    quad.draw()
+    gl.disable(gl.BLEND)
+    gl.enable(gl.DEPTH_TEST)
+  }
+  /** What is seen through or shines: the glass, the light round the nozzle, the line still hot, the marks. */
+  function clear (s: Scene, g: Programs) {
+    const f = s.f
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    gl.depthMask(false)
+    if (f.fresh > 0.01 && f.glass > 0.5) {
+      const of = f.nib && !print.count ? loose : print
+      const to = of === print ? f.done : loose.count
+      if (to > 0) {
+        halo({ ...s.lights, ...pathValues(s, of, s.cam.eye, 3.4), uNow: of.far(to), uFresh: f.fresh })
+        of.draw(Math.max(0, to - 260), to)
+      }
+    }
+    if (f.glass > 0 && f.pose.column < 1) {
+      g.glass({ ...s.lights, uFlip: 0, uAt: s.P.glass, uK: f.glass * f.dim, uWarm: f.edge })
+      glass.draw()
+    }
+    if (f.taps.length && f.glass > 0.5) {
+      const r: V3 = [s.under[0], s.under[1], s.under[2]]
+      const u: V3 = [s.under[8], s.under[9], s.under[10]]
+      for (const t of f.taps) {
+        ring({ uView: s.cam.view, uRight: r, uUpward: u, uAt: at(s.under, [t.x, 0.2, t.z]), uSize: [t.size, t.size], uTint: [...by(t.colour, 0.9), 0.9], uSharp: 0 })
+        quad.draw()
+      }
+    }
+    if (s.heat > 0.01 && f.head > 0.5) {
+      const e = Math.min(1.3, s.heat) * f.dim
+      const over = f.day ? 0.85 : 0
+      const spot = (p: V3, size: number, tint: V3, sharp: number, cover: number) => {
+        glow({ uView: s.cam.view, uRight: s.cam.right, uUpward: s.cam.up, uAt: p, uSize: [size, size], uTint: [...by(tint, e), cover * e], uSharp: sharp })
+        quad.draw()
+      }
+      gl.disable(gl.DEPTH_TEST)
+      spot(s.noz, 58, f.day ? [0.24, 0.10, 0.02] : [0.23, 0.094, 0.019], 6.5, over * 0.26)
+      gl.enable(gl.DEPTH_TEST)
+      const near = along(s.noz, s.cam.back, 4)
+      spot(near, 12, [0.68, 0.32, 0.09], 6, over * 0.6)
+      spot(near, 3.4, [1, 0.86, 0.6], 4, over)
+    }
+    gl.depthMask(true)
+    gl.disable(gl.BLEND)
+  }
+
+  /** The dark table is polished; by day the machine stands on paper. */
+  const mirrored = (s: Scene) => !s.f.day && s.cam.eye[1] > -157
+
+  // ---- all of it, every frame
+  function draw (f: Frame, to: WebGLFramebuffer | null, w: number, h: number, ratio: number, g: Programs = fine) {
+    const s = scene(f)
+    const rough = g === quick && quick !== fine
+    // A camera that moves on a slow computer sees every n-th line of a big print.
+    const n = Math.min(f.done, print.count)
+    if (f.hose > 0) bend(s.P.head[0], s.P.head[1])
+    if (!rough) shadows(s, true, n)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, to)
+    gl.viewport(0, 0, w, h)
+    backdrop(f)
+    if (!rough && mirrored(s)) {
+      solids(s, g, 'all', 1)
+      gl.clear(gl.DEPTH_BUFFER_BIT)
+    }
+    room(s, g)
+    solids(s, g, 'all', 0)
+    lines(s, g, 0, n, ratio, true)
+    clear(s, g)
+  }
+  function backdrop (f: Frame) {
+    const c = f.day ? [0.9, 0.93, 0.93] : [0, 0, 0]
+    gl.clearColor(c[0], c[1], c[2], 1)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    gl.enable(gl.DEPTH_TEST)
+    gl.disable(gl.BLEND)
+    gl.depthMask(true)
+  }
+
+  // ---- the kept picture
+  interface Target { to: WebGLFramebuffer, pic: WebGLTexture, deep: WebGLTexture, w: number, h: number }
+  const target = (w: number, h: number): Target => {
+    const pic = texture(6, gl.RGBA8, w, h)!
+    const deep = texture(6, gl.DEPTH_COMPONENT24, w, h)!
+    gl.bindTexture(gl.TEXTURE_2D, null)
+    const to = gl.createFramebuffer()!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, to)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pic, 0)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, deep, 0)
+    return { to, pic, deep, w, h }
+  }
+  const drop = (t: Target | null) => {
+    if (!t) return
+    gl.deleteFramebuffer(t.to)
+    gl.deleteTexture(t.pic)
+    gl.deleteTexture(t.deep)
+  }
+  const sized = (t: Target | null, w: number, h: number): Target => {
+    if (t && t.w === w && t.h === h) return t
+    drop(t)
+    return target(w, h)
+  }
+  let front: Target | null = null
+  let back: Target | null = null
+  let strip: Target | null = null
+  let small: Target | null = null
+  let flat: Target | null = null
+  let over: { to: WebGLFramebuffer, pic: WebGLRenderbuffer, deep: WebGLRenderbuffer, w: number, h: number } | null = null
+
+  /**
+   * Draws what stands still, strips of `rows` rows from the top, each at four points a pixel. Every `next` is one strip;
+   * true once the picture is whole and in front.
+   */
+  function * keep (f: Frame, head: boolean): Generator<number, void, number> {
+    const s = scene(f)
+    if (!head) s.headBox[3] = 0
+    const n = Math.min(f.done, print.count)
+    const [w, h] = [Math.round(f.w * f.ratio), Math.round(f.h * f.ratio)]
+    if (f.hose > 0) bend(s.P.head[0], s.P.head[1])
+    shadows(s, head, n)
+    yield 0
+    back = sized(back, w, h)
+    let y = 0
+    let rows = 32
+    while (y < h) {
+      rows = Math.min(rows, h - y)
+      strip = sized(strip, w * 2, 256)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, strip.to)
+      gl.viewport(0, -y * 2, w * 2, h * 2)
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(0, 0, w * 2, rows * 2)
+      backdrop(f)
+      if (mirrored(s)) {
+        solids(s, fine, 'still', 1)
+        gl.clear(gl.DEPTH_BUFFER_BIT)
+      }
+      room(s, fine)
+      solids(s, fine, 'still', 0)
+      lines(s, fine, 0, n, f.ratio * 2, false)
+      gl.disable(gl.SCISSOR_TEST)
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, strip.to)
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, back.to)
+      gl.blitFramebuffer(0, 0, w * 2, rows * 2, 0, y, w, y + rows, gl.COLOR_BUFFER_BIT, gl.LINEAR)
+      gl.blitFramebuffer(0, 0, w * 2, rows * 2, 0, y, w, y + rows, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
+      y += rows
+      const want = yield y / h
+      rows = Math.max(4, Math.min(128, Math.round(want || rows)))
+    }
+    const t = front
+    front = back
+    back = t
+  }
+
+  /**
+   * A frame over the kept picture: the head, the hose, the lines laid since, and all that shines. `since`: the lines in the
+   * kept picture; `shade`: that picture has no shadow of the head, so a soft one goes under it.
+   */
+  function drawOver (f: Frame, since: number, shade: boolean) {
+    if (!front) return
+    const s = scene(f)
+    const { w, h } = front
+    if (f.hose > 0) bend(s.P.head[0], s.P.head[1])
+    flat = sized(flat, w, h)
+    // Four points a pixel at the edges of what moves.
+    if (!over || over.w !== w || over.h !== h) {
+      if (over) {
+        gl.deleteFramebuffer(over.to)
+        gl.deleteRenderbuffer(over.pic)
+        gl.deleteRenderbuffer(over.deep)
+      }
+      const buffer = (format: number) => {
+        const b = gl.createRenderbuffer()!
+        gl.bindRenderbuffer(gl.RENDERBUFFER, b)
+        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, format, w, h)
+        return b
+      }
+      over = { to: gl.createFramebuffer()!, pic: buffer(gl.RGBA8), deep: buffer(gl.DEPTH_COMPONENT24), w, h }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, over.to)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, over.pic)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, over.deep)
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, over.to)
+    gl.viewport(0, 0, w, h)
+    gl.disable(gl.BLEND)
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthMask(true)
+    gl.depthFunc(gl.ALWAYS)
+    gl.activeTexture(gl.TEXTURE4)
+    gl.bindTexture(gl.TEXTURE_2D, front.pic)
+    gl.activeTexture(gl.TEXTURE5)
+    gl.bindTexture(gl.TEXTURE_2D, front.deep)
+    kept({})
+    quad.draw()
+    gl.depthFunc(gl.LEQUAL)
+    if (shade && f.head > 0.5) {
+      gl.enable(gl.BLEND)
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+      gl.depthMask(false)
+      glow({ uView: s.cam.view, uRight: [1, 0, 0], uUpward: [0, 0, 1], uAt: [s.headBox[0], -106.4, s.headBox[1]], uSize: [66, 84], uTint: [0, 0, 0, f.day ? 0.5 : 0.75], uSharp: 2.4 })
+      quad.draw()
+      gl.depthMask(true)
+      gl.disable(gl.BLEND)
+    }
+    solids(s, quick, 'moves', 0)
+    lines(s, quick, Math.min(since, f.done), Math.min(f.done, print.count), f.ratio, true)
+    clear(s, quick)
+    // First its four points a pixel into one, then onto the canvas: a canvas without alpha takes only the second kind of copy.
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, over.to)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, flat.to)
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, flat.to)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
+
+  /** All of it with the plain light at a share of the size, put up large: for a camera that moves. */
+  function drawQuick (f: Frame, share: number) {
+    const [w, h] = [Math.round(f.w * f.ratio), Math.round(f.h * f.ratio)]
+    small = sized(small, Math.max(2, Math.round(w * share)), Math.max(2, Math.round(h * share)))
+    draw(f, small.to, small.w, small.h, f.ratio * share, quick)
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, small.to)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
+    gl.blitFramebuffer(0, 0, small.w, small.h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.LINEAR)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
+
+  // A point to ask for that is not the canvas's: reading the canvas between two frames would clear it.
+  const pixel = new Uint8Array(4)
+  const point = target(1, 1)
+  return {
+    draw: (f: Frame, w: number, h: number) => draw(f, null, w, h, f.ratio),
+    drawQuick,
+    drawOver,
+    keep,
+    setScreen,
+    setPrint (positions: Float32Array | null) {
+      const p = positions ?? new Float32Array(0)
+      print.set(p)
+      heights = new Float32Array(p.length / 6)
+      for (let i = 0; i < heights.length; i++) heights[i] = p[i * 6 + 5]
+    },
+    setLoose: (positions: Float32Array) => loose.set(positions),
+    setNib (n: [V3, V3] | null) {
+      nib.set(n ? new Float32Array([...n[0], ...n[1]]) : new Float32Array(0))
+    },
+    /** Waits until everything asked for is drawn: only this tells how long it took. */
+    settle () {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, point.to)
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    }
+  }
+}

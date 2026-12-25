@@ -1,0 +1,308 @@
+/**
+ * The new look's shaders. The light belongs to the camera, like a studio in which the machine stands on a turntable: a
+ * wide soft light above and a little behind, two tall teal strips at the back corners, a weak fill, and the heat at the
+ * nozzle. By night the room is dark; by day it is a bright one, with the same strips.
+ */
+export const HEAD = `#version 300 es
+precision highp float;precision highp int;precision highp sampler2DShadow;
+vec3 grade(vec3 x){x=x*(2.51*x+.03)/(x*(2.43*x+.59)+.14);return pow(clamp(x,0.,1.),vec3(1./2.2));}
+float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
+vec3 mirrored(vec3 c,float y){return c*exp(-(y+157.)*.013);}
+const vec3 HOT=vec3(1.,.42,.075),WARM=vec3(1.,.62,.26),TEAL=vec3(.30,.95,.90);
+`
+/** The lights and what they do to a surface. Every shader that is lit has this in it. TAPS 0: no soft shadow (moving fast on a slow computer). */
+const LIGHT = `
+uniform vec3 uEye,uKey,uFill,uRimA,uRimB,uTop,uRim,uEnvHi,uEnvLo,uAmb,uHeat,uNoz;uniform float uDay;
+uniform mat4 uSun;uniform sampler2DShadow uShadow;uniform sampler2D uDepth;
+// Lobe of a light with a given size on a surface with a given roughness, both as round soft lobes.
+float lobe(float c,float size,float a,float nv){float m=2./(a*a)/(4.*max(nv,.3)),l=2./(size*size),s=m*l/(m+l);return m/(m+l)*exp(s*(c-1.));}
+// A tall strip: the nearest point of it to the reflected ray.
+vec3 strip(vec3 p,vec3 r,vec3 c,float h){vec3 a=c-vec3(0,h,0)-p,d=vec3(0,2.*h,0);float rd=dot(r,d),t=clamp((dot(r,a)*rd-dot(a,d))/(dot(d,d)-rd*rd),0.,1.);return a+d*t;}
+// Soft shadow from the light above: wider the further away what throws it is.
+float sun(vec3 p,vec3 n){
+#if TAPS==0
+  return 1.;
+#else
+  vec4 q=uSun*vec4(p+n*1.1,1.);vec3 s=q.xyz*.5+.5;if(s.x<=0.||s.x>=1.||s.y<=0.||s.y>=1.)return 1.;
+  float a=ign(gl_FragCoord.xy)*6.2831853,b=0.,k=0.;mat2 m=mat2(cos(a),sin(a),-sin(a),cos(a));
+  for(int i=0;i<BLOCK;i++){float f=(float(i)+.5)/float(BLOCK),g=float(i)*2.4;vec2 o=m*vec2(cos(g),sin(g))*sqrt(f)*.075;float d=texture(uDepth,s.xy+o).r;if(d<s.z-.0015){b+=d;k++;}}
+  if(k<.5)return 1.;
+  float w=clamp((s.z-b/k)*.62,.0016,.075),v=0.;
+  for(int i=0;i<TAPS;i++){float f=(float(i)+.5)/float(TAPS),g=float(i)*2.4;v+=texture(uShadow,vec3(s.xy+m*vec2(cos(g),sin(g))*sqrt(f)*w,s.z-.0012-w*.02));}
+  return v/float(TAPS);
+#endif
+}
+struct Mat{vec3 base,f0;float a,metal;};
+/** x: openness at rest, yzw: towards where. */
+float open(vec4 v,vec3 d){return clamp(v.x+dot(v.yzw,d),0.,1.);}
+vec3 lit(vec3 p,vec3 n,vec3 v,Mat m,vec4 vis,float sh){
+  float nv=max(dot(n,v),.02);vec3 r=reflect(-v,n),c=vec3(0);
+  vec3 f=m.f0+(1.-m.f0)*pow(1.-nv,5.)*(1.-m.a*.7);
+  vec3 k=normalize(uKey-p),l=normalize(uFill-p),ra=strip(p,r,uRimA,230.),rb=strip(p,r,uRimB,210.);
+  ra=normalize(ra);rb=normalize(rb);
+  float vr=open(vis,r);vr=mix(vr,vr*vr,.5);
+  // What shines back.
+  c+=f*uTop*3.0*lobe(dot(r,k),.36,m.a,nv)*vr*mix(sh,1.,.35);
+  c+=f*uTop*.55*lobe(dot(r,l),.46,m.a,nv)*vr;
+  c+=f*uRim*(4.6*lobe(dot(r,ra),.13,m.a,nv)*open(vis,ra)+4.0*lobe(dot(r,rb),.13,m.a,nv)*open(vis,rb));
+  // The room itself: a little light from above, less from the table.
+  float av=clamp(vis.x+.5*dot(vis.yzw,n),0.,1.);av=mix(av,sqrt(av),uDay*.6);
+  c+=f*mix(uEnvLo,uEnvHi,smoothstep(-.5,.9,r.y))*mix(av,vr,.5);
+  // What scatters.
+  vec3 ka=normalize(uRimA-p),kb=normalize(uRimB-p);
+  vec3 d=uTop*(max(dot(n,k)*.85+.15,0.)*.95*open(vis,k)*sh+max(dot(n,l)*.7+.3,0.)*.16*open(vis,l))+uAmb*av*(.75+.25*n.y)
+        +uRim*(max(dot(n,ka)*.8+.2,0.)*.42*open(vis,ka)+max(dot(n,kb)*.8+.2,0.)*.36*open(vis,kb));
+  c+=m.base*d;
+  // The nozzle's heat falls on what is near it.
+  vec3 h=uNoz-p;float q=dot(h,h);h/=sqrt(q);float o=open(vis,h),e=1./(1.+q*.0042);
+  c+=uHeat*o*e*(m.base*max(dot(n,h),0.)*1.5+f*lobe(dot(r,h),.10,m.a,nv)*2.2+m.metal*f*max(dot(n,h),0.)*.16);
+  return c;
+}
+`
+export type Quality = 'fine' | 'plain' | 'quick'
+const TAPS: Record<Quality, [number, number]> = { fine: [12, 18], plain: [7, 9], quick: [0, 0] }
+export const lightCode = (q: Quality) => `#define BLOCK ${TAPS[q][0]}\n#define TAPS ${TAPS[q][1]}\n${LIGHT}`
+
+/** The M1: one mesh whose parts move. Shade was worked out once per vertex, and turns with its part. */
+export const bodyV = `${HEAD}
+layout(location=0) in vec3 p;layout(location=1) in uint id;layout(location=2) in vec2 n;layout(location=3) in vec4 s;
+uniform mat4 uView,uPart[10];uniform float uFlip,uShift;uniform vec3 uStep;
+out vec3 vP,vN,vO;out vec4 vS;flat out int vK,vPart;
+void main(){
+  int part=int(id>>4u);vK=int(id&15u);vPart=part;
+  vec3 q=p*uStep.x;vec2 e=n*uStep.y;vec3 m=vec3(e,1.-abs(e.x)-abs(e.y));float t=max(-m.z,0.);m.x+=m.x>=0.?-t:t;m.y+=m.y>=0.?-t:t;m=normalize(m);
+  mat4 M=uPart[part];vO=q;
+  // The belt is held at the back and by the rail, and stretches between them.
+  if(part==6)q.z+=uShift*clamp((q.z+95.)/94.,0.,1.);
+  vec4 w=M*vec4(q,1.);mat3 R=mat3(M);vP=w.xyz;vN=R*m;vS=vec4(s.x,R*s.yzw)*uStep.z;
+  if(uFlip>0.)w.y=-314.-w.y;
+  gl_Position=uView*w;
+}`
+export const bodyF = (light: string) => `${HEAD}${light}
+in vec3 vP,vN,vO;in vec4 vS;flat in int vK,vPart;out vec4 o;
+uniform float uFlip,uDim,uHeadSeen,uPlug;uniform vec4 uHeadBox,uFocus;uniform vec3 uLed;uniform sampler2D uScreen;
+void main(){
+  float seen=vPart==3||vPart==4||vPart==6||vPart==7?uHeadSeen:1.;if(vPart==7||vPart==8)seen*=uPlug;
+  if(seen<1.&&ign(gl_FragCoord.xy)>=seen)discard;
+  if(uFlip>0.&&vP.y<-157.5)discard;
+  vec3 v=normalize(uEye-vP),n=normalize(vN);if(uFlip>0.)v=normalize(vec3(uEye.x,-314.-uEye.y,uEye.z)-vP);
+  if(!gl_FrontFacing)n=-n;
+  vec4 s=vS;Mat m;m.metal=0.;m.f0=vec3(.04);m.a=.3;m.base=vec3(.02);vec3 glow=vec3(0);
+  float grain=noise(vO.xz*2.1+vO.y*1.7)*.5+noise(vO.xy*4.3-vO.z*3.1)*.5;
+  if(vK==0){m.f0=vec3(.56,.585,.60);m.a=.40+grain*.05;m.base=vec3(.055);m.metal=1.;}
+  else if(vK==1){m.f0=vec3(.50,.53,.555);m.a=.30;m.base=vec3(.03);m.metal=1.;}
+  else if(vK==2){m.f0=vec3(.76,.775,.77);m.a=.15;m.base=vec3(.01);m.metal=1.;}
+  else if(vK==3){m.base=vec3(.016);m.a=.30;}
+  else if(vK==4){m.base=vec3(.010);m.a=.46;}
+  else if(vK==5){m.base=vec3(.32,.33,.34);m.a=.3;}
+  else if(vK==6){m.f0=vec3(1.,.72,.32);m.a=.2;m.base=vec3(.05,.03,.01);m.metal=1.;}
+  else if(vK==7){m.base=vec3(.008);m.a=.13;}
+  else if(vK==8){o=vec4(grade(vec3(.0012)),1.);return;}
+  else if(vK==9){m.base=vec3(.42);m.a=.5;}
+  else if(vK==10){m.base=vec3(.55,.24,.03);m.a=.5;}
+  else if(vK==11){m.f0=vec3(.74,.76,.76);m.a=.2;m.metal=1.;
+    // The lead screw's thread, until it is finer than a pixel.
+    float a=atan(vO.z+119.6,vO.x+24.1)/6.2831853,t=(vO.y/4.+a)*6.2831853,w=1.-smoothstep(1.2,2.8,fwidth(vO.y/4.)*6.28);
+    n=normalize(n+vec3(0,1,0)*cos(t)*.8*w);s.x*=.75+.25*sin(t)*w;}
+  // The head hangs close over the deck and keeps light off it.
+  if(vP.y<-104.&&vO.y>-108.5&&vO.y<-106.&&uHeadBox.w>0.){vec2 q=abs(vP.xz-uHeadBox.xy)-vec2(35.,51.)+14.;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-14.;s*=mix(1.,mix(.28,1.,smoothstep(-16.,20.,d)),uHeadBox.w);}
+  vec3 c=lit(vP,n,v,m,s,sun(vP,n));
+  if(vK==5)glow=uLed*(.5+.5*smoothstep(.1,.9,n.y))*(vO.y<-100.?1.:0.);
+  else if(vO.y<-104.&&vP.y<-100.){
+    // Light from the two guides in the trough falls on what is beside them.
+    float dx=max(abs(vP.x)-15.,0.),dz=max(max(-104.-vP.z,vP.z-127.),0.);
+    c+=uLed*(m.base*1.6+m.f0*.10)*clamp(s.x+.2,0.,1.)*exp(-(dx+dz)*.09)*(vO.y<-108.6?1.1:.35);
+  }
+  if(vK==7){
+    // The round screen under its window.
+    vec2 q=(vO.xz-vec2(-97.35,2.95))/26.6;float r=length(q);
+    vec3 t=texture(uScreen,q*.5+.5).rgb;t*=t;
+    c=c*.8+t*smoothstep(1.,.985,r)*1.25;
+  }
+  // The part a person points at: its edges take the accent. x: the head, y: the screen and knob.
+  float far=pow(1.-max(dot(n,v),0.),2.);
+  if(vPart==4||vPart==7)c+=TEAL*uFocus.x*(.05+.55*far);
+  if(vPart==5||vK==7)c+=TEAL*uFocus.y*(.03+.5*far);
+  c=grade((c+glow)*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
+}`
+export const bodyDepthV = `${HEAD}
+layout(location=0) in vec3 p;layout(location=1) in uint id;uniform mat4 uSun,uPart[10];uniform float uShift,uPlug;uniform vec3 uStep;
+void main(){int part=int(id>>4u);vec3 q=p*uStep.x;if(part==6)q.z+=uShift*clamp((q.z+95.)/94.,0.,1.);gl_Position=uSun*uPart[part]*vec4(q,1.);if(part>6&&part<9&&uPlug<.5)gl_Position=vec4(2.,2.,2.,1.);}`
+export const thingDepthV = `${HEAD}
+layout(location=0) in vec3 p;uniform mat4 uSun,uAt;void main(){gl_Position=uSun*uAt*vec4(p,1.);}`
+export const noneF = `${HEAD}void main(){}`
+
+/** The hose: black ribs on a milky tube. */
+export const hoseV = `${HEAD}
+layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec2 g;uniform mat4 uView;uniform float uFlip;out vec3 vP,vN;out vec2 vG;
+void main(){vP=p;vN=n;vG=g;vec4 w=vec4(p,1.);if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
+export const hoseF = (light: string) => `${HEAD}${light}
+in vec3 vP,vN;in vec2 vG;out vec4 o;uniform float uFlip,uDim,uSeen;uniform vec4 uFocus;
+void main(){
+  if(uSeen<1.&&ign(gl_FragCoord.xy)>=uSeen)discard;
+  vec3 v=normalize(uEye-vP),n=normalize(vN);if(uFlip>0.)v=normalize(vec3(uEye.x,-314.-uEye.y,uEye.z)-vP);
+  Mat m;m.metal=0.;m.f0=vec3(.045);m.a=mix(.22,.34,vG.x);m.base=mix(vec3(.10,.105,.11),vec3(.017),smoothstep(.35,.6,vG.x));
+  float low=smoothstep(-157.,-135.,vP.y+n.y*4.);
+  vec4 s=vec4(mix(.62,.96,vG.x)*mix(.5,1.,low),0.,.12,0.);
+  vec3 c=lit(vP,n,v,m,s,sun(vP,n));
+  c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
+}`
+
+/** The spool, the filament off it: c is its colour, and w what it is (0 cardboard, 1 filament, 2 dark). */
+export const thingV = `${HEAD}
+layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec4 c;uniform mat4 uView,uAt;uniform float uFlip;out vec3 vP,vN,vO;out vec4 vC;
+void main(){vec4 w=uAt*vec4(p,1.);vP=w.xyz;vN=mat3(uAt)*n;vC=c;vO=p;if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
+export const thingF = (light: string) => `${HEAD}${light}
+in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim;uniform vec3 uInk;uniform vec4 uFocus;
+void main(){
+  vec3 v=normalize(uEye-vP),n=normalize(vN);if(uFlip>0.)v=normalize(vec3(uEye.x,-314.-uEye.y,uEye.z)-vP);
+  if(dot(n,v)<0.)n=-n;
+  Mat m;m.metal=0.;m.f0=vec3(.04);m.base=vC.rgb;m.a=.62;vec4 s=vec4(.92,0,0,0);
+  if(vC.w>.5&&vC.w<1.5){m.base=uInk;m.a=.26;
+    // The windings, while they are wider than a pixel.
+    float w=1.-smoothstep(.25,.6,fwidth(vO.z/1.75)),t=(fract(vO.z/1.75)-.5)*2.;n=normalize(n+vec3(0,0,1)*t*.8*w);s.x*=mix(1.,1.-.5*t*t,w)*.85;}
+  else if(vC.w<.5)m.base*=(.94+.12*noise(vO.xy*.09))*mix(vec3(.60,.46,.42),vec3(1),uDay);
+  vec3 c=lit(vP,n,v,m,s,sun(vP,n));
+  c+=TEAL*uFocus.z*(.03+.4*pow(1.-max(dot(n,v),0.),2.));
+  c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
+}`
+
+/** The room and its table, behind everything. What stands on the table is drawn mirrored first. */
+export const roomV = `${HEAD}
+layout(location=0) in vec2 q;uniform mat4 uBack;out vec3 vR;out vec2 vQ;void main(){vec2 n=q*2.-1.;vQ=n;vec4 a=uBack*vec4(n,1.,1.);vR=a.xyz/a.w;gl_Position=vec4(n,1.,1.);}`
+export const roomF = (light: string) => `${HEAD}${light}
+in vec3 vR;in vec2 vQ;out vec4 o;uniform vec4 uHeadBox;uniform vec3 uWall,uHalo;uniform float uDim,uWide;
+void main(){
+  vec3 d=normalize(vR-uEye);float mirror=0.,near=exp(-dot(vQ*vec2(uWide,1.),vQ*vec2(uWide,1.))*.85);
+  float t=0.,far=0.,e=0.,ao=1.;vec3 p=vec3(0);bool table=d.y<-.0005&&uEye.y>-157.;
+  if(table){
+    t=max((-157.-uEye.y)/d.y,0.);p=uEye+d*t;float r=length(p.xz-vec2(0.,20.));far=exp(-r*r/300000.);
+    // The base is a square with round corners, stood on its corner: near it the table is dark.
+    vec2 q=vec2(p.x+p.z,p.x-p.z)*.7071;vec2 b=abs(q)-vec2(97.)+31.;e=length(max(b,0.))+min(max(b.x,b.y),0.)-31.;
+    ao=mix(.16,1.,smoothstep(-6.,58.,e))*mix(.55,1.,smoothstep(-10.,8.,e));
+  }
+  if(uDay>.5){
+    // By day: a bright sweep of paper. What falls on it is shadow, and the strips leave a breath of teal beside the machine.
+    vec3 c=mix(uWall,uHalo,near);
+    if(table){float sh=sun(p,vec3(0,1,0)),a=mix(1.,ao,.62),w=mix(1.,sh,.46);
+      c*=mix(vec3(1.),mix(vec3(.44,.57,.60),vec3(1.),a*w),far);}
+    o=vec4(c+(hash(gl_FragCoord.xy)-.5)*.006,0.);return;
+  }
+  // Behind the machine the strips leave light on the wall, and the light above a pool of it.
+  vec3 c=uWall+uHalo*near;
+  c+=(uRim*.012+uTop*.005)*exp(-pow(abs(d.y+.02)*2.6,2.));
+  if(table){
+    vec3 n=normalize(vec3(noise(p.xz*.09)-.5,0.,noise(p.xz*.09+40.)-.5)*.012+vec3(0,1,0));float r=length(p.xz-vec2(0.,20.));
+    Mat m;m.metal=0.;m.f0=vec3(.04);m.a=.26;m.base=vec3(.017,.019,.020);
+    vec3 l=lit(p,n,-d,m,vec4(ao*.8,0.,ao*.2,0.),sun(p,vec3(0,1,0)))*mix(1.,.42,smoothstep(60.,520.,r));
+    c=mix(c,l+uWall*.6+uHalo*near*.5*ao,far);
+    mirror=far*(.05+.62*pow(1.-max(-d.y,0.),4.));
+  }
+  o=vec4(grade(c*uDim)+(hash(gl_FragCoord.xy)-.5)*.012,mirror);
+}`
+
+/**
+ * The print, from the job's own lines: each is a bead between two points of the printer's millimetres, hanging from the
+ * glass. far: how much line there is up to its end, for what is still hot.
+ */
+export const pathV = `${HEAD}
+layout(location=0) in vec3 a;layout(location=1) in vec3 b;layout(location=2) in float far;
+uniform mat4 uView,uAt;uniform vec3 uLook,uBead;uniform float uFat,uFlip;out vec3 vP,vD,vW;out vec2 vS;out float vFar,vZ;
+void main(){
+  int corner=gl_VertexID&3;bool end=corner>1;float s=(corner&1)==0?-1.:1.;
+  // z is the nozzle's height for this line; the bead's middle is half a layer above it.
+  vec3 A=vec3(a.x-100.,-a.z+uBead.y,a.y-90.),B=vec3(b.x-100.,-b.z+uBead.y,b.y-90.);
+  vec3 d=B-A;float l=length(d);d=l>1e-4?d/l:vec3(1,0,0);
+  A=(uAt*vec4(A,1.)).xyz;B=(uAt*vec4(B,1.)).xyz;d=mat3(uAt)*d;
+  vec3 v=normalize(uLook-(A+B)*.5),side=cross(d,v);float k=length(side);side=k>1e-3?side/k:vec3(0,1,0);
+  float r=max(length(vec2(side.y*uBead.y,sqrt(max(1.-side.y*side.y,0.))*uBead.x)),uFat);
+  vP=(end?B+d*uBead.x*.7:A-d*uBead.x*.7)+side*r*s;vD=side*s;
+  vec3 w=cross(d,vec3(0,1,0));w=length(w)>.05?normalize(w):v;if(dot(w,v)<0.)w=-w;
+  // The first layer, seen from above through the glass, faces up.
+  if(a.z<=uBead.y*2.+.02&&v.y>.12)w=normalize(mix(w,vec3(0,1,0),.9));
+  vW=w;vS=vec2(s,uBead.y*2./max(r*2.,1e-3));vFar=far-(end?0.:l);vZ=b.z;
+  vec4 q=vec4(vP,1.);if(uFlip>0.)q.y=-314.-q.y;gl_Position=uView*q;
+}`
+export const pathF = (light: string) => `${HEAD}${light}
+in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uDim,uNow,uHigh,uFresh,uLit,uFat;uniform vec3 uInk,uBead;uniform vec4 uFocus;
+void main(){
+  vec3 v=normalize(uEye-vP),w=normalize(vW),n;float s=clamp(vS.x,-1.,1.);
+  // Beads while they are wider than a pixel, a smooth wall when they are not.
+  float amp=1.-smoothstep(.20,.50,uFat/uBead.y);
+  n=normalize(w*sqrt(max(1.-s*s*.92,.05))+normalize(vD*sign(s+1e-6))*s*.95*amp);
+  // Finer than a pixel the layers would only flicker: then as many of them make one ridge as it takes to be seen.
+  float every=max(ceil(uFat*5.6/(uBead.y*2.)),1.)*uBead.y*2.,g=fract(vZ/every-.25)-.5,far=(1.-amp)*(1.-abs(w.y));
+  n=normalize(n+vec3(0,1,0)*g*1.15*far);
+  if(dot(n,v)<0.)n=normalize(n-v*dot(n,v)*1.02);
+  float bead=mix(1.,1.-.62*pow(abs(s),3.),amp)*(1.-.50*pow(abs(g*2.),3.)*far);
+  Mat m;m.metal=0.;m.f0=vec3(.045);m.a=.26;m.base=uInk*mix(1.,.74,uDay);
+  vec3 c=lit(vP,n,v,m,vec4(.93*bead,0,0,0),sun(vP,w));
+  // The nozzle's light in the plastic: near it the wall glows through.
+  vec3 T=uNoz-vP;float q=dot(T,T);float e=1./(1.+q*.00075),up=max(vZ-uHigh+44.,0.)/44.;
+  c+=uLit*WARM*mix(uInk*1.4+.06,vec3(.95,.56,.30),smoothstep(.10,.8,e))*e*up*up*(.35+.65*bead);
+  // Just laid, it is still hot.
+  float age=max(uNow-vFar,0.);
+  c+=vec3(2.,.84,.18)*HOT*(exp(-age*.045)*1.6+exp(-age*.0045)*.22)*uFresh;
+  c+=TEAL*uFocus.w*.02;
+  o=vec4(grade(c*uDim),1.);
+}`
+/** Light spills from the line while it is hot: a wide soft band along the last of it. */
+export const haloF = `${HEAD}
+in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uNow,uFresh,uDay;
+void main(){float age=max(uNow-vFar,0.),k=exp(-vS.x*vS.x*4.5)*(1.-smoothstep(.8,1.,abs(vS.x)))*exp(-age*.03)*uFresh*.20;
+  o=vec4(vec3(.62,.235,.045)*k*(uDay>.5?1.3:1.),uDay*k*.9);}`
+
+/** The glass: clear on its faces, sea green on its edges. g: 0 a face, 1 an edge; the rest is where on it. */
+export const glassV = `${HEAD}
+layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec3 g;uniform mat4 uView,uAt;uniform float uFlip;out vec3 vP,vN,vG,vO;
+void main(){vec4 w=uAt*vec4(p,1.);vP=w.xyz;vN=mat3(uAt)*n;vG=g;vO=p;if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
+export const glassF = (light: string) => `${HEAD}${light}
+in vec3 vP,vN,vG,vO;out vec4 o;uniform float uK;uniform vec3 uWarm;uniform sampler2D uMark;uniform vec4 uFocus;
+void main(){
+  vec3 v=normalize(uEye-vP),n=normalize(vN);if(dot(n,v)<0.)n=-n;float nv=max(dot(n,v),.02),fr=.04+.96*pow(1.-nv,5.);
+  vec3 r=reflect(-v,n),T=uNoz-vP;float heat=1./(1.+dot(T,T)*.0016);
+  if(vG.x>.5){
+    float e=abs(vG.y*2.-1.),line=smoothstep(.55,1.,e),run=pow(.5+.5*sin(vG.z*4.3+dot(vP,vec3(.021,0,.017))+.4),3.);
+    vec3 c;float a;
+    if(uDay>.5){c=mix(vec3(.018,.17,.155),vec3(.16,.55,.52),line*.65+run*.25);a=.80;c+=vec3(.9,1.,.98)*pow(run,3.)*line*.35;}
+    else{c=vec3(.045,.17,.15)*(uRim*(.24+.46*run)+uTop*.16)+vec3(.62,.96,.9)*line*(uRim*(.16+.80*run)+uTop*.10);a=.72;}
+    // Warmth is an amber line along the lower rim, where the print hangs; above it the glass stays green.
+    float low=smoothstep(.42,.95,vG.y);c=mix(c,uWarm*(.35+1.5*low),clamp(uWarm.r*2.6,0.,1.)*low);
+    c+=uHeat*heat*vec3(.5,.28,.10)+TEAL*uFocus.w*(.10+.35*line);
+    o=vec4(grade(c)*a/.72*.72,a)*uK;
+    if(uDay>.5)o=vec4(grade(c)*a,a)*uK;
+  }else{
+    vec3 k=normalize(uKey-vP),ra=normalize(strip(vP,r,uRimA,230.)),rb=normalize(strip(vP,r,uRimB,210.));
+    float mark=vO.y>-1.?texture(uMark,vec2(vO.x/200.+.5,vO.z/180.+.5)).r:0.;
+    if(uDay>.5){
+      float shine=lobe(dot(r,k),.40,.10,nv)*.5+(lobe(dot(r,ra),.12,.06,nv)+lobe(dot(r,rb),.12,.06,nv))*.8;
+      vec3 c=mix(vec3(.55,.76,.75),vec3(1.),clamp(shine*fr*10.,0.,1.));float a=.085+.5*fr+mark*.34;
+      c=mix(c,vec3(.10,.20,.21),mark*.85);
+      c=mix(c,vec3(1.,.62,.30),clamp(heat*uHeat.r*.10,0.,.4))+uWarm*.05;
+      o=vec4(c*a,a)*uK;return;
+    }
+    vec3 c=fr*(uTop*2.4*lobe(dot(r,k),.40,.10,nv)+uRim*3.*(lobe(dot(r,ra),.12,.06,nv)+lobe(dot(r,rb),.12,.06,nv)));
+    // The clear heater in it leaves the faintest veil, and takes a little colour from what it holds of heat.
+    c+=vec3(.10,.17,.165)*(uTop*.020+uRim*.012)+uHeat*heat*vec3(.030,.013,.004)+uWarm*.005+TEAL*uFocus.w*.004;
+    c+=mark*(uTop*.05+uRim*.035);
+    vec3 g=grade(c);o=vec4(g,max(.055,max(g.r,max(g.g,g.b))*.6))*uK;
+  }
+}`
+/** Round soft light, added on top. */
+export const glowV = `${HEAD}
+layout(location=0) in vec2 q;uniform mat4 uView;uniform vec3 uAt,uRight,uUpward;uniform vec2 uSize;out vec2 v;
+void main(){v=q*2.-1.;gl_Position=uView*vec4(uAt+uRight*v.x*uSize.x+uUpward*v.y*uSize.y,1.);}`
+export const glowF = `${HEAD}
+in vec2 v;out vec4 o;uniform vec4 uTint;uniform float uSharp;
+void main(){float d=length(v);float k=exp(-d*d*uSharp)*(1.-smoothstep(.75,1.,d));o=uTint*k;}`
+/** Marks on the glass: a ring where the printer touched it. */
+export const ringF = `${HEAD}
+in vec2 v;out vec4 o;uniform vec4 uTint;uniform float uSharp;
+void main(){float d=length(v),k=(1.-smoothstep(.78,1.,d))*mix(.55,1.,smoothstep(.45,.7,d));o=uTint*k;}`
+/** The kept picture with its depth, put back under what moves. */
+export const keptV = `${HEAD}
+layout(location=0) in vec2 q;out vec2 v;void main(){v=q;gl_Position=vec4(q*2.-1.,0.,1.);}`
+export const keptF = `${HEAD}
+in vec2 v;out vec4 o;uniform sampler2D uPic,uDeep;void main(){o=texture(uPic,v);gl_FragDepth=texture(uDeep,v).r;}`

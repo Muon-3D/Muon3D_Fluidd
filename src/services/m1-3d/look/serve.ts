@@ -1,0 +1,204 @@
+import { createEngine, type Engine, type Frame } from './engine'
+import type { ScreenState } from '../live-state'
+import { outerLines } from './thin'
+import type { V3 } from './rig'
+
+/**
+ * Who draws: this runs in a worker (or, where a browser has no canvas for workers, on the page itself) and is told what
+ * the printer looks like now. It draws the newest thing it was told, never a queue of them, and answers when it is done,
+ * so the page asks for the next frame only when there is time for one.
+ */
+export type Ask =
+  | { t: 'start', canvas: HTMLCanvasElement | OffscreenCanvas, model: ArrayBuffer, soft: boolean | null }
+  | { t: 'frame', f: Frame, still: boolean }
+  | { t: 'print', positions: Float32Array | null }
+  | { t: 'loose', positions: Float32Array }
+  | { t: 'screen', screen: ScreenState | null }
+  | { t: 'stop' }
+export type Answer =
+  | { t: 'ready', soft: boolean, renderer: string, ms: number }
+  | { t: 'drawn', ms: number, how: How, whole: boolean }
+  | { t: 'failed', why: string }
+  | { t: 'lost' }
+/** How a frame was drawn: all of it, over the kept picture, or quickly while the camera moves. */
+export type How = 'all' | 'over' | 'quick'
+
+const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render/i
+/** A strip of the kept picture should take about this long (ms), so nothing else that needs the processor waits longer. */
+const STRIP_MS = 26
+/** The plate has to move this many pixels before the kept picture is drawn afresh; and this many before it is no longer shown at all. */
+const REDRAW_PX = 0.8
+const STALE_PX = 5
+/** A print with more lines than this is thinned to the ones that can be seen: without a graphics chip, and with one. */
+const THIN_SOFT = 20_000
+const THIN_CHIP = 250_000
+
+export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
+  let gl: WebGL2RenderingContext | null = null
+  let canvas: HTMLCanvasElement | OffscreenCanvas | null = null
+  let engine: Engine | null = null
+  let soft = false
+  let wanted: { f: Frame, still: boolean } | null = null
+  let stopped = false
+  let busy = false
+  let nibKey = ''
+  /** The share of the size a moving camera is drawn at, found by how long frames take. */
+  let share = 0.6
+  /** The kept picture: what it was drawn for, and the one being drawn. */
+  let kept: { key: string, plate: number, done: number, shade: string } | null = null
+  let making: { run: Generator<number, void, number>, key: string, plate: number, done: number, shade: string, rows: number, begun: boolean } | null = null
+  let lastKey = ''
+  let screenNo = 0
+  const waiting: Ask[] = []
+  /** For so many lines of the whole print, how many of the ones drawn. */
+  let upTo = (n: number) => n
+
+  const size = (f: Frame) => [Math.max(2, Math.round(f.w * f.ratio)), Math.max(2, Math.round(f.h * f.ratio))]
+  function fitCanvas (f: Frame) {
+    const [w, h] = size(f)
+    if (canvas!.width !== w || canvas!.height !== h) {
+      canvas!.width = w
+      canvas!.height = h
+    }
+    return [w, h]
+  }
+
+  /** Everything the kept picture depends on, but the height of the plate and how much is printed. */
+  function keyOf (f: Frame): string {
+    const s = f.shot
+    const n = (v: number) => v.toFixed(3)
+    return [f.w, f.h, f.ratio, f.day, n(f.dim), n(s.yaw), n(s.pitch), n(s.scale * 10), n(s.x), n(s.y), ...s.at.map(n), n(f.pose.off), n(f.pose.column), n(f.pose.turn), n(f.pose.push), ...f.led.map(n),
+      f.glass > 0.5, n(f.head) === '1.000', f.hose > 0.5, f.spool, n(f.strand), n(f.reel), ...f.ink.map(n), n(f.focus[1]), n(f.focus[2]), screenNo].join()
+  }
+
+  function tellNib (f: Frame) {
+    const key = f.nib ? f.nib.flat().map(v => v.toFixed(2)).join() : ''
+    if (key !== nibKey) {
+      nibKey = key
+      engine!.setNib(f.nib as [V3, V3] | null)
+    }
+  }
+
+  function draw () {
+    if (!engine || !gl || !wanted || stopped) return
+    if (gl.isContextLost()) return
+    const { f, still } = wanted
+    wanted = null
+    const from = performance.now()
+    tellNib(f)
+    const [w, h] = fitCanvas(f)
+    if (!soft) {
+      engine.draw(f, w, h)
+      engine.settle()
+      answer({ t: 'drawn', ms: performance.now() - from, how: 'all', whole: true })
+      return
+    }
+    const key = keyOf(f)
+    const turning = key !== lastKey
+    lastKey = key
+    const px = (plate: number) => Math.abs(plate - f.pose.plate) * f.shot.scale
+    const usable = kept && kept.key === key && px(kept.plate) < STALE_PX && kept.done <= f.done
+    let how: How
+    if (usable) {
+      engine.drawOver(f, kept!.done, !kept!.shade)
+      how = 'over'
+    } else {
+      engine.drawQuick(f, share)
+      how = 'quick'
+    }
+    engine.settle()
+    const ms = performance.now() - from
+    if (how === 'quick') share = Math.min(1, Math.max(0.3, share * Math.sqrt(Math.min(1.15, Math.max(0.6, 55 / Math.max(ms, 1))))))
+    // A new kept picture: not while the camera is on its way, only once it stands.
+    // The head's shadow is in it only while the head stands still.
+    const shade = still ? f.pose.head.map(v => v.toFixed(1)).join() : ''
+    const fresh = usable && px(kept!.plate) < REDRAW_PX && kept!.shade === shade
+    if (making && (making.key !== key || making.shade !== shade || px(making.plate) >= STALE_PX)) making = null
+    if (!fresh && !making && (still || !turning)) {
+      making = { run: engine.keep({ ...f, fresh: 0, nib: null }, !!shade), key, plate: f.pose.plate, done: f.done, shade, rows: 24, begun: false }
+      setTimeout(strip, 0)
+    }
+    answer({ t: 'drawn', ms, how, whole: how === 'over' })
+  }
+
+  function strip () {
+    const m = making
+    if (!m || stopped || !gl || gl.isContextLost()) return
+    const from = performance.now()
+    const r = m.begun ? m.run.next(m.rows) : m.run.next()
+    m.begun = true
+    engine!.settle()
+    const ms = performance.now() - from
+    if (r.value) m.rows = Math.max(4, Math.min(128, Math.round(m.rows * Math.min(2, STRIP_MS / Math.max(ms, 1)))))
+    if (r.done) {
+      kept = { key: m.key, plate: m.plate, done: m.done, shade: m.shade }
+      making = null
+      // The page draws a frame over it now.
+      answer({ t: 'drawn', ms, how: 'over', whole: false })
+      return
+    }
+    // As long again for everything else.
+    setTimeout(strip, Math.max(4, ms * 0.8))
+  }
+
+  async function start (ask: Extract<Ask, { t: 'start' }>) {
+    const from = performance.now()
+    canvas = ask.canvas
+    const attributes: WebGLContextAttributes = { alpha: false, depth: false, stencil: false, antialias: false, powerPreference: 'default' }
+    // Asked first without edges smoothed: only then is it known who draws. A chip gets a canvas of its own below.
+    const probe = typeof OffscreenCanvas === 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(1, 1)
+    const test = probe.getContext('webgl2') as WebGL2RenderingContext | null
+    if (!test) throw new Error('no WebGL 2')
+    const info = test.getExtension('WEBGL_debug_renderer_info')
+    const renderer = String(test.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : test.RENDERER))
+    test.getExtension('WEBGL_lose_context')?.loseContext()
+    soft = ask.soft ?? SOFTWARE.test(renderer)
+    gl = canvas.getContext('webgl2', soft ? attributes : { ...attributes, depth: true, antialias: true }) as WebGL2RenderingContext | null
+    if (!gl) throw new Error('no WebGL 2')
+    canvas.addEventListener('webglcontextlost', e => {
+      e.preventDefault()
+      answer({ t: 'lost' })
+    })
+    engine = await createEngine(gl, { quality: soft ? 'plain' : 'fine', model: ask.model, pause: () => new Promise(resolve => setTimeout(resolve, 0)) })
+    for (const a of waiting.splice(0)) take(a)
+    answer({ t: 'ready', soft, renderer, ms: performance.now() - from })
+  }
+
+  function take (ask: Ask) {
+    switch (ask.t) {
+      case 'start':
+        start(ask).catch(e => answer({ t: 'failed', why: String(e?.message ?? e) }))
+        break
+      case 'stop':
+        stopped = true
+        gl?.getExtension('WEBGL_lose_context')?.loseContext()
+        break
+      default:
+        if (!engine) {
+          waiting.push(ask)
+          return
+        }
+        if (ask.t === 'frame') {
+          wanted = { f: { ...ask.f, done: upTo(ask.f.done) }, still: ask.still }
+          if (busy) return
+          busy = true
+          // After whatever else has been told meanwhile, so the newest is what is drawn.
+          setTimeout(() => {
+            busy = false
+            draw()
+          }, 0)
+        } else if (ask.t === 'print') {
+          const many = (ask.positions?.length ?? 0) / 6 > (soft ? THIN_SOFT : THIN_CHIP)
+          const thin = many ? outerLines(ask.positions!) : null
+          upTo = thin ? thin.upTo : n => n
+          engine.setPrint(thin ? thin.positions : ask.positions)
+          kept = making = null
+        } else if (ask.t === 'loose') {
+          engine.setLoose(ask.positions)
+        } else if (ask.t === 'screen') {
+          if (engine.setScreen(ask.screen)) screenNo++
+        }
+    }
+  }
+  return take
+}

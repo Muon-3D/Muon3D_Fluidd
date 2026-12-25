@@ -1,0 +1,81 @@
+import { breath, BREATH_MS, edgeLight, nozzleGlow, plateWarmth, warming } from '../warmth'
+import { camera, fit, project, sight } from '../camera'
+import { along, type V3 } from '../rig'
+import { outerLines } from '../thin'
+import { newLook, softChoice } from '../choice'
+
+describe('what the new look shows of heat', () => {
+  it('shows nothing that was not reported', () => {
+    for (const v of [null, undefined, 0, Number.NaN, 21, 44]) expect(nozzleGlow(v)).toBe(0)
+    for (const v of [null, undefined, 0, Number.NaN, 25]) expect(plateWarmth(v)).toBe(0)
+    expect(edgeLight(0, false, 1, false)).toEqual([0, 0, 0])
+  })
+  it('glows more the hotter it is', () => {
+    const glow = [60, 120, 180, 220].map(nozzleGlow)
+    expect([...glow].sort((a, b) => a - b)).toEqual(glow)
+    expect(nozzleGlow(230)).toBe(1)
+  })
+  it('breathes only on the way to a target', () => {
+    expect(warming(41, 60)).toBe(true)
+    expect(warming(59, 60)).toBe(false)
+    expect(warming(41, 0)).toBe(false)
+    expect(breath(0)).toBe(0)
+    expect(breath(BREATH_MS / 2)).toBeCloseTo(1)
+    expect(edgeLight(0.5, false, 0, false)).toEqual(edgeLight(0.5, false, 1, false))
+  })
+})
+
+describe('its camera', () => {
+  const look = { at: [0, -30, 0] as V3, yaw: -0.6, pitch: 0.3, dist: 1100 }
+  const box: V3[] = [[-100, -157, -100], [100, 100, 100], [100, -157, 100], [-100, 100, 0]]
+  it('fits what it is given into the stage', () => {
+    const shot = fit(box, look, 670, 560, 0.9)
+    const cam = camera(shot, 670, 560)
+    for (const p of box) {
+      const q = project(cam, p)
+      expect(q.x).toBeGreaterThan(0)
+      expect(q.x).toBeLessThan(670)
+      expect(q.y).toBeGreaterThan(0)
+      expect(q.y).toBeLessThan(560)
+    }
+  })
+  it('sees through a point of the stage what is drawn there', () => {
+    const cam = camera(fit(box, look, 670, 560, 0.9), 670, 560)
+    const p: V3 = [40, -70, 25]
+    const q = project(cam, p)
+    const { from, dir } = sight(cam, q.x, q.y)
+    const met = along(from, dir, (p[1] - from[1]) / dir[1])
+    met.forEach((v, i) => expect(v).toBeCloseTo(p[i], 2))
+  })
+})
+
+describe('a big print', () => {
+  it('keeps the walls and drops the filling they hide', () => {
+    const lines: number[] = []
+    for (let z = 1; z <= 20; z++) {
+      for (const [a, b, c, d] of [[0, 0, 20, 0], [20, 0, 20, 20], [20, 20, 0, 20], [0, 20, 0, 0]]) lines.push(a, b, z, c, d, z)
+      const solid = z < 3 || z > 18
+      for (let y = 1; y < 20; y += solid ? 0.5 : 5) lines.push(1, y, z, 19, y, z)
+    }
+    const thin = outerLines(new Float32Array(lines))
+    const kept = thin.positions.length / 6
+    expect(kept).toBeLessThan(lines.length / 6)
+    // Every wall is there: four a layer.
+    let walls = 0
+    for (let i = 0; i < kept; i++) if ([0, 20].includes(thin.positions[i * 6]) && [0, 20].includes(thin.positions[i * 6 + 1])) walls++
+    expect(walls).toBe(80)
+    expect(thin.upTo(0)).toBe(0)
+    expect(thin.upTo(lines.length / 6)).toBe(kept)
+    expect(thin.upTo(40)).toBeLessThanOrEqual(40)
+  })
+})
+
+describe('the switch', () => {
+  afterEach(() => localStorage.clear())
+  it('is off unless asked for', () => {
+    expect(newLook()).toBe(false)
+    expect(softChoice()).toBeNull()
+    localStorage.setItem('m1look', 'new')
+    expect(newLook()).toBe(true)
+  })
+})
