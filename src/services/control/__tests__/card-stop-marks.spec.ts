@@ -64,3 +64,13 @@ describe('a card says "NOT stopped" only while that is so (KAN-12733)', () => {
     expect(marked('elm')).toBe(true)
   })
 })
+
+describe('a card with no id, and another printer\'s confirmation at its address (KAN-13850)', () => {
+  it('keeps its "NOT stopped" when that printer confirmed by its own key', async () => {
+    const apiUrl = 'http://shared.local'
+    stopMarks.failed.shared = { id: null, apiUrl, name: 'Garage', store: null }
+    say = async () => 'stopped'
+    await expect(emergencyStop(nothingOpen, { id: 'hazel', apiUrl, name: 'Hazel', store: null })).resolves.toBe('stopped')
+    expect(stopMarks.failed).toHaveProperty('shared')
+  })
+})

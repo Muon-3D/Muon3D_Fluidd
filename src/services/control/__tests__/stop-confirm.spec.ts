@@ -448,3 +448,22 @@ it('an answer that is an error is never "did not reach the printer"', async () =
   await run(FAIL_AFTER_MS)
   expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed' })
 })
+
+describe('another press that was confirmed, at the same address (KAN-13850)', () => {
+  it.each([
+    ['no id', {}],
+    ['an id learned during the press', { lateId: () => 'oak' }]
+  ])('by another printer\'s own key does not settle a press with %s', async (_, more) => {
+    noSocket()
+    atAddress.mockResolvedValue('lost')
+    let answer!: (said: 'stopped') => void
+    byKey.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    const first = sendStop({ id: 'hazel', apiUrl: at, name: 'Hazel', store: null })
+    const second = sendStop({ id: null, apiUrl: at, name: 'Garage', store: null, ...more })
+    answer('stopped')
+    await run(10)
+    await expect(first).resolves.toBe('stopped')
+    await run(CANCEL_AFTER_MS)
+    await expect(second).resolves.toBe('failed')
+  })
+})
