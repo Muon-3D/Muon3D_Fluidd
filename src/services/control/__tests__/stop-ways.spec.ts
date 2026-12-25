@@ -22,7 +22,7 @@ const m = vi.hoisted(() => ({
   known: vi.fn(),
   background: vi.fn(),
   wants: vi.fn(),
-  instances: [] as Array<{ apiUrl: string, endpointId?: string }>
+  instances: [] as Array<{ apiUrl: string, endpointId?: string, mdnsHost?: string }>
 }))
 const route = vi.hoisted(() => ({ params: {} as Record<string, string> }))
 const named = vi.hoisted(() => ({ list: [] as unknown[] }))
@@ -194,6 +194,12 @@ describe('another address the printer is known by', () => {
     expect(m.lanFetch.mock.calls.map(c => c[0])).toEqual([`https://hazel.example${STOP}`, `http://192.168.1.20${STOP}`])
     for (const [, init] of m.lanFetch.mock.calls) expect(init).toMatchObject({ credentials: 'omit' })
     for (const [, init] of m.lanFetch.mock.calls) expect(init.headers).toBeUndefined()
+  })
+
+  it('is also the name kept with an entry saved at a numeric address, beside that address (KAN-13896)', async () => {
+    m.instances = [{ apiUrl: 'http://192.168.1.20', endpointId: 'hazel', mdnsHost: 'muon-hazel-1a2b.local' }]
+    await all(managed())
+    expect(m.lanFetch.mock.calls.map(c => c[0])).toEqual([`http://192.168.1.20${STOP}`, `http://muon-hazel-1a2b.local${STOP}`])
   })
 
   it.each(['mismatch', 'unknown'])('is left alone when the printer there is a %s', async verdict => {

@@ -426,6 +426,18 @@ describe('a slow `.local` name is only for finding the printer (KAN-13896)', () 
     expect(store.state.config.instances.map(i => [i.apiUrl, i.mdnsHost])).toEqual([[`http://${IP}`, NAME]])
   })
 
+  it('after a drop, a printer that is back at its numeric address stays on it', async () => {
+    store.state.config.instances = [{ ...saved(`http://${IP}`)[0], mdnsHost: NAME }]
+    store.state.config.apiUrl = `http://${IP}`
+    let asked = 0
+    at({ [NAME]: after(0, says()), [IP]: () => asked++ ? after(20, says())() : Promise.reject(new TypeError('Failed to fetch')) })
+    expect(await stillTheSamePrinter(`ws://${IP}/websocket`, ID13896, 'Ferret · 80ED')).toBe('silent')
+    await vi.waitFor(() => expect(asked).toBe(2))
+    await new Promise(resolve => setTimeout(resolve, 60))
+    expect(activate).not.toHaveBeenCalled()
+    store.state.config.apiUrl = ''
+  })
+
   it('after a drop, a silent numeric address has the printer looked for by its name', async () => {
     store.state.config.instances = [{ ...saved(`http://${IP}`)[0], mdnsHost: NAME }]
     store.state.config.apiUrl = `http://${IP}`

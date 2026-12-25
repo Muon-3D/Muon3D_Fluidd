@@ -322,9 +322,10 @@ async function findItAgain (at: string | null, id: string, label: string): Promi
     await refreshCloudNearby().catch(() => {})
     const is = (other: string | null | undefined) => other?.toLowerCase() === id.toLowerCase()
     const saved = (store.state.config.instances as InstanceConfig[]).filter(i => is(i.endpointId))
-    const addrs = plainWays({ id, saved, beside: discoveryState.cloud.find(p => is(p.printerId)) }).filter(h => h !== at)
-    const { found } = await askAll(addrs, { ids: [id], names: [] }, false)
-    if (!found || !stillHere()) return
+    const addrs = plainWays({ id, saved, beside: discoveryState.cloud.find(p => is(p.printerId)) })
+    // Asked there once more beside the name: a printer that only restarted is back at its address, and stays on it.
+    const { found } = await askAll([...new Set([at, ...addrs])], { ids: [id], names: [] }, false, NAME_HELD_MS)
+    if (!found || found.host === at || !stillHere()) return
     await connectByAddress({ addrs, label, printerId: id, endpointId: id, temporary: !saved.length, isCurrent: stillHere })
   } finally {
     finding = false
