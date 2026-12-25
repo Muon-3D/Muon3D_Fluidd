@@ -7,8 +7,8 @@ import type { InstanceConfig } from '@/store/config/types'
 const init = vi.hoisted(() => ({ appInit: vi.fn() }))
 vi.mock('@/init', () => init)
 const stop = vi.hoisted(() => ({ running: false }))
-vi.mock('@/services/control/emergency-stop', async original => ({
-  ...await original<typeof import('@/services/control/emergency-stop')>(),
+vi.mock('@/services/control/stop-running', async original => ({
+  ...await original<object>(),
   stopRunning: () => stop.running
 }))
 vi.mock('@/store', () => ({ default: { state: { config: { hostConfig: {} } } } }))

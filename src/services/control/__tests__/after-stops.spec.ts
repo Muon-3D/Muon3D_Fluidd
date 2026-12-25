@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const stop = vi.hoisted(() => ({ stopRunning: vi.fn(() => false) }))
-vi.mock('../emergency-stop', () => stop)
+vi.mock('../stop-running', () => stop)
 
 const { letGoAfterStops, stopsOver } = await import('../after-stops')
 

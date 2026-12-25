@@ -12,7 +12,7 @@
 import type VueRouter from 'vue-router'
 import { cloudState, signOut } from '@/services/muon-cloud/state'
 import { activationState } from '@/services/muon-cloud/activate'
-import { stopRunning } from '@/services/control/emergency-stop'
+import { stopRunning } from '@/services/control/stop-running'
 import { letGoAfterStops } from '@/services/control/after-stops'
 import { accountApi } from './api'
 import { isMissing } from './client'

@@ -7,8 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const stop = vi.hoisted(() => ({ running: true }))
-vi.mock('@/services/control/emergency-stop', async original => ({
-  ...await original<typeof import('@/services/control/emergency-stop')>(),
+vi.mock('@/services/control/stop-running', async original => ({
+  ...await original<object>(),
   stopRunning: () => stop.running
 }))
 vi.mock('../iroh', () => ({ browserEndpoint: vi.fn(), forgetBrowserKey: vi.fn(), IrohPrinter: class {} }))

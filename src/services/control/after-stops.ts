@@ -3,7 +3,7 @@
  * way an emergency stop has, and it needs them for seconds only (KAN-13413). So the new connection waits for the stop.
  * The stop itself never waits for this, or for anything else here.
  */
-import { stopRunning } from './emergency-stop'
+import { stopRunning } from './stop-running'
 
 const LOOK_MS = 250
 /** Far longer than a stop lives (CANCEL_AFTER_MS, ASKS_FOR_MS): only one pressed again and again reaches it. */

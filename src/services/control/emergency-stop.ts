@@ -27,6 +27,7 @@ import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { Globals } from '@/globals'
 import { shownPrinterName } from '@/util/printer-name'
 import { currentPrinterGeneration } from '@/services/printer-pages/generation'
+import { running } from './stop-running'
 
 /** After another way confirmed, how long the socket has to answer before it is let go of. */
 export const SOCKET_GRACE_MS = 1000
@@ -423,18 +424,10 @@ interface Press {
   heard: (connection: object, said: Said | null) => void;
 }
 
-const live = new Set<Press>()
+const live = running as Set<Press>
+export { stopRunning } from './stop-running'
 /** The press the notice is about: the last one. */
 let shown: Press | null = null
-
-/**
- * Whether any press may still be sending, whichever printer the notice is about: after a second printer's stop, `stopState`
- * says nothing of the first one's. Asked before a connection is taken down (switch-busy.ts, bluetooth-way.ts); a stop never
- * asks it. A press ends by itself within CANCEL_AFTER_MS, or ASKS_FOR_MS where it asks first.
- */
-export function stopRunning (): boolean {
-  return live.size > 0
-}
 
 /** The printer Control's own connection is to, whatever page is showing. */
 function connectedPrinter (store: StoreLike): StopTarget | null {
