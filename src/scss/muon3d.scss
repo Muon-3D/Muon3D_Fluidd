@@ -16,12 +16,6 @@
  *    the DOM at opacity 0, and forcing it blacks out the whole app.
  */
 
-@import '@fontsource/ibm-plex-sans/400.css';
-@import '@fontsource/ibm-plex-sans/500.css';
-@import '@fontsource/ibm-plex-sans/600.css';
-@import '@fontsource/ibm-plex-mono/400.css';
-@import '@fontsource/ibm-plex-mono/500.css';
-
 @font-face {
   font-family: 'Krona One';
   font-style: normal;
@@ -31,9 +25,8 @@
 }
 
 :root {
-  --m3d-font-display: 'Krona One', 'IBM Plex Sans', sans-serif;
-  --m3d-font-sans: 'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif;
-  --m3d-font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  --m3d-font-display: 'Krona One', sans-serif;
+  // --m3d-font-sans and --m3d-font-mono are the glass style's (muon3d-glass.scss).
 
   --m3d-radius-sm: 4px;
   --m3d-radius-md: 6px;

@@ -136,6 +136,7 @@
 
 <script lang="ts">
 import { Component, Mixins, Prop } from 'vue-property-decorator'
+import '@/icons/more'
 import StatesMixin from '@/mixins/state'
 import { isAddingToQueue } from '@/services/print-start/queue-add'
 

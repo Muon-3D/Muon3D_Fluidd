@@ -138,7 +138,7 @@ test('with the site unreachable, a visited Control is styled and draws the M1', 
     })
     const name = route || 'overview'
     expect(look.background, `${name} has its theme`).not.toBe('rgba(0, 0, 0, 0)')
-    expect(look.family, `${name} uses the typeface`).toMatch(/IBM Plex Sans|Inter|Krona/)
+    expect(look.family, `${name} uses the typeface`).toMatch(/Inter|Krona/)
     expect(look.loadedFonts.length, `${name} fonts`).toBeGreaterThan(0)
     expect(look.erroredFonts).toEqual([])
   }

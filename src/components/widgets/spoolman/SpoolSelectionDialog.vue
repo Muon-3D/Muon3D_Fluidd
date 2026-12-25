@@ -201,6 +201,7 @@
 
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import '@/icons/more'
 import StateMixin from '@/mixins/state'
 import DevGuardMixin from '@/mixins/dev-guard'
 import { SocketActions } from '@/api/socketActions'
@@ -229,6 +230,8 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
 
   async mounted () {
     this.hasDeviceCamera = await QrScanner.hasCamera()
+    // Made by being opened (App.vue), so there was no change for the watcher below to see.
+    if (this.open) this.onOpen()
   }
 
   @Watch('open')

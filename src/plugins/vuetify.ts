@@ -1,8 +1,11 @@
 import { Icons } from '@/globals'
+import { glassIcons } from '@/util/glass-icons'
+import { useIconTable } from '@/icons/table'
 import { rememberedDark } from '@/services/startup/loader'
 import Vue from 'vue'
 import Vuetify from 'vuetify/lib'
 import { Ripple } from 'vuetify/lib/directives'
+import type { VuetifyIcons } from 'vuetify/types/services/icons'
 
 Vue.use(Vuetify, {
   directives: { Ripple }
@@ -11,13 +14,13 @@ Vue.use(Vuetify, {
 // Surface colours mirror the --m3d-* tokens in src/scss/muon3d.scss. They are
 // also set here because components pass them as `color` props (drawer,
 // appbar, card-heading, btncolor), which Vuetify paints as inline classes.
-export default new Vuetify({
+const vuetify = new Vuetify({
   breakpoint: {
     mobileBreakpoint: 'xs'
   },
   icons: {
     iconfont: 'mdiSvg',
-    values: Icons
+    values: { ...Icons, ...glassIcons } as Partial<VuetifyIcons>
   },
   theme: {
     dark: rememberedDark(),
@@ -56,3 +59,7 @@ export default new Vuetify({
     }
   }
 })
+
+useIconTable(vuetify.framework.icons.values as unknown as Record<string, unknown>)
+
+export default vuetify

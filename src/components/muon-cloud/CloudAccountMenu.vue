@@ -343,7 +343,7 @@ import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 import { initialsOf } from '@/services/account/model'
 import { EventBus } from '@/eventBus'
-import CloudAccountDialog from './CloudAccountDialog.vue'
+import { opened } from '@/components/layout/late'
 import AccountMenuSections from './AccountMenuSections.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 import SignInCard from './SignInCard.vue'
@@ -363,7 +363,7 @@ export function signedOut (store: { getters: Record<string, any> }): boolean {
 }
 
 /** Cloud account actions and the separate Moonraker login on a printer's own page. */
-@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace }, directives: { stopOnLanding, stopPress } })
+@Component({ components: { CloudAccountDialog: opened(() => import('./CloudAccountDialog.vue')), AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace }, directives: { stopOnLanding, stopPress } })
 export default class CloudAccountMenu extends Vue {
   /** Set on a printer's pages: the signed-out menu starts with that printer's emergency stop. */
   @Prop({ type: Function, default: null }) readonly stopNameOf!: (() => string) | null

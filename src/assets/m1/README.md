@@ -146,3 +146,4 @@ Copied byte-for-byte from `Muon-3D/muon3d-design` branch `plan/staff-surface-v3`
 ## The cut-out (reconnect screen)
 
 `m1-cutout.webp` (21,454 B, 560 × 448 RGBA, SHA-256 `46d592e8a1bbb72c7915a85874214d552c25ecc34cae7e4cd2a6cf52a1d590b0`) is `m1-card-empty-dark.webp` with its studio background removed (macOS Vision, foreground instance mask), for light and dark alike.
+
