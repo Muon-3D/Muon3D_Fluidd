@@ -66,7 +66,7 @@
 <script lang="ts">
 import { Component, Vue, Prop } from 'vue-property-decorator'
 import type { DiagnosticsCardConfig } from '@/store/diagnostics/types'
-import { Icons } from '@/globals'
+import '@/icons/more'
 
 @Component({})
 export default class CardConfigStep extends Vue {
@@ -74,7 +74,7 @@ export default class CardConfigStep extends Vue {
   readonly config!: DiagnosticsCardConfig
 
   get icons () {
-    const icons = Object.keys(Icons)
+    const icons = Object.keys(this.$vuetify.icons.values)
     return icons.sort().map(icon => ({ text: icon, value: icon }))
   }
 }

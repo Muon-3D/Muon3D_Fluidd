@@ -4,11 +4,12 @@ import StopNotice from '../StopNotice.vue'
 import { stopState } from '@/services/control/emergency-stop'
 
 const again = vi.hoisted(() => vi.fn())
+const notMine = vi.hoisted(() => vi.fn())
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
-vi.mock('@/services/control/emergency-stop', async original => ({ ...await original<object>(), tryStopAgain: again }))
+vi.mock('@/services/control/emergency-stop', async original => ({ ...await original<object>(), tryStopAgain: again, stopNotMine: notMine }))
 
 const show = (state: Partial<typeof stopState>) => {
-  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false, newIdentity: false, apiUrl: '' }, state)
+  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false, there: '', newIdentity: false, newName: '', newKnown: false, nothingSent: false, apiUrl: '', alsoSent: null, silentOther: false, mayDeny: false }, state)
   return shallowMount(StopNotice)
 }
 const NOTICE = '[data-tid="stop-notice"]'
@@ -75,6 +76,13 @@ describe('KAN-12607 what became of the stop', () => {
     expect(text.includes(SIGN_IN)).toBe(named)
   })
 
+  it('says that nothing could be sent, where the only address it was known at is nobody knows whose (KAN-13412)', () => {
+    const notice = show({ phase: 'failed', why: 'withheld' })
+    expect(notice.get(NOTICE).text()).toContain("Couldn't send the stop to Hazel.")
+    expect(notice.get(NOTICE).text()).toContain("Stop it on the printer's screen, or unplug it.")
+    expect(notice.find('[data-tid="stop-try-again"]').exists()).toBe(true)
+  })
+
   it('says Control is not connected, when it was not and nothing left', () => {
     const text = show({ phase: 'failed', why: 'unreachable', offline: true }).get(NOTICE).text()
     expect(text).toContain("Not connected to Hazel. Stop it on the printer's screen, or unplug it.")
@@ -85,6 +93,42 @@ describe('KAN-12607 what became of the stop', () => {
     expect(text).toContain("NOT confirmed: the printer at Hazel's address has a new identity")
     expect(text).toContain('If Hazel was installed afresh, this is that printer: look at it to be sure.')
     expect(text).not.toMatch(/stopped\./i)
+    expect(text).toContain('It took the stop.')
+    // The name that printer gave, also where it is the same one.
+    for (const newName of ['Wellie', 'Hazel']) {
+      expect(show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Wellie', newIdentity: true, newName }).get(NOTICE).text()).toContain(`It calls itself ${newName} and took the stop.`)
+    }
+  })
+
+  it('a printer known here that the page shows at the address took it: named, not called a new identity', () => {
+    const text = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Walnut', newIdentity: true, newKnown: true, newName: 'Walnut' }).get(NOTICE).text()
+    expect(text).toContain("NOT confirmed: Walnut answers at Hazel's address and took the stop")
+    expect(text).toContain('If Hazel was installed afresh, this is that printer')
+    expect(text).not.toMatch(/new identity|calls itself|stopped\./i)
+  })
+
+  it('says that nothing has been sent yet, as long as nothing has left', () => {
+    const words = (state: object) => show({ phase: 'failed', why: 'unconfirmed', trying: true, ...state }).get(NOTICE).text()
+    expect(words({ nothingSent: true })).toContain('Hazel: nothing sent yet. Still trying.')
+    expect(words({ nothingSent: true, printerName: 'the printer' })).toContain('Nothing sent yet. Still trying.')
+    expect(words({})).toContain('Hazel: not confirmed yet. Still trying.')
+  })
+
+  it('another printer was the last to answer at the address, and nothing was sent: said once, with what to do', () => {
+    const text = show({ phase: 'failed', why: 'taken', trying: true, socketOther: true, there: 'Wellie' }).get(NOTICE).text()
+    expect(text).toContain('NOT stopped: nothing was sent to Hazel')
+    expect(text).toContain("Wellie was the last to answer at Hazel's address, and has its own stop under All printers. Stop Hazel on its own screen, or unplug it.")
+    expect(text).toContain('Control is still asking there for Hazel.')
+    expect(text).not.toMatch(/not confirmed|different printer/i)
+    expect(show({ phase: 'failed', why: 'taken' }).get(NOTICE).text()).toContain("Another printer was the last to answer at Hazel's address")
+  })
+
+  it('a printer the person said it is not has its address: other words than for the last one to answer there (KAN-13412)', () => {
+    const text = show({ phase: 'failed', why: 'denied', printerName: 'Workshop' }).get(NOTICE).text()
+    expect(text).toContain("NOT stopped: another printer has Workshop's address now")
+    expect(text).toContain('Nothing was sent to that one. Treat Workshop as still running: use its own screen, or switch it off.')
+    expect(text).toContain('It will not be sent later.')
+    expect(text).not.toMatch(/last to answer|still asking/)
   })
 
   it('names the printer that took the stop when it was a different one, and what to do about the one that was meant', () => {
@@ -101,6 +145,60 @@ describe('KAN-12607 what became of the stop', () => {
     const text = show({ phase: 'failed', why: 'unproven', printerName, sentTo: '192.0.2.7', trying: true }).get(NOTICE).text()
     expect(text).toContain(`NOT confirmed: sent to 192.0.2.7, which did not say ${what}`)
     expect(text).toContain("Stop it on the printer's screen, or unplug it.")
+  })
+
+  it('does not say an entry stopped because the printer at its address before did (KAN-13412)', () => {
+    const text = show({ phase: 'failed', why: 'unsettled', printerName: 'Workshop' }).get(NOTICE).text()
+    expect(text).toContain('NOT confirmed: nothing says Workshop has stopped')
+    expect(text).toContain("The printer that had Workshop's address before got the stop and stopped. If Workshop is another one, treat it as still running: use its own screen, or switch it off.")
+    expect(text).not.toContain('Stopped Workshop')
+  })
+
+  describe('the printer met at the address before may have been stopped too (KAN-13412)', () => {
+    const ALSO = '[data-tid="stop-also"]'
+    it.each([
+      ['by its name', 'Maple · E5CA', 'Maple · E5CA may have been stopped too.'],
+      ['without one', '', "The printer that had Workshop's address before may have been stopped too."]
+    ])('%s, whether this one is confirmed or not', (_, alsoSent, line) => {
+      for (const phase of ['failed', 'stopped'] as const) {
+        const w = show({ phase, why: phase === 'failed' ? 'unproven' : null, printerName: 'Workshop', sentTo: '192.0.2.7', alsoSent })
+        expect(w.get(ALSO).text()).toBe(line)
+      }
+    })
+
+    it('is not said while the address has named nobody, nor before anything is known', () => {
+      expect(show({ phase: 'failed', why: 'unproven', printerName: 'Workshop' }).find(ALSO).exists()).toBe(false)
+      expect(show({ phase: 'failed', why: 'unsettled', printerName: 'Workshop' }).find(ALSO).exists()).toBe(false)
+      expect(show({ phase: 'sending', printerName: 'Workshop', alsoSent: 'Maple' }).find(ALSO).exists()).toBe(false)
+    })
+  })
+
+  describe('stopped, and another printer saved for the entry has not answered (KAN-13412)', () => {
+    const NOT_MINE = '[data-tid="stop-not-mine"]'
+    it('says both, stays until it is answered, and then goes by itself', async () => {
+      const w = show({ phase: 'stopped', silentOther: true, mayDeny: true })
+      expect(w.get(NOTICE).text()).toContain('Hazel stopped.')
+      expect(w.get('[data-tid="stop-silent"]').text()).toBe("Another printer saved for this entry hasn't answered.")
+      vi.advanceTimersByTime(60_000)
+      await w.vm.$nextTick()
+      expect(w.find(NOTICE).exists()).toBe(true)
+      expect(w.get(NOT_MINE).text()).toBe("The other one isn't my printer")
+      w.get(NOT_MINE).trigger('click')
+      expect(notMine).toHaveBeenCalledOnce()
+      stopState.silentOther = false
+      await w.vm.$nextTick()
+      expect(w.find('[data-tid="stop-silent"]').exists()).toBe(false)
+      expect(w.find(NOT_MINE).exists()).toBe(false)
+      vi.advanceTimersByTime(6000)
+      await w.vm.$nextTick()
+      expect(w.find(NOTICE).exists()).toBe(false)
+    })
+
+    it('offers no answer where there is no saved entry to keep it with', () => {
+      const w = show({ phase: 'stopped', silentOther: true })
+      expect(w.find('[data-tid="stop-silent"]').exists()).toBe(true)
+      expect(w.find(NOT_MINE).exists()).toBe(false)
+    })
   })
 
   it('says when no printer is open, with nothing to try again', () => {
@@ -127,6 +225,8 @@ describe('KAN-12607 what became of the stop', () => {
   it('says a different printer is at the address when the socket had named one', () => {
     const text = show({ phase: 'failed', why: 'unconfirmed', trying: true, socketOther: true }).get(NOTICE).text()
     expect(text).toContain("A different printer is at Hazel's address.")
+    expect(show({ phase: 'failed', why: 'unconfirmed', trying: true, socketOther: true, there: 'Wellie' }).get(NOTICE).text())
+      .toContain("A different printer, Wellie, is at Hazel's address. Its own stop is under All printers.")
   })
 
   it('never says a stop will not be sent while it still may be', () => {

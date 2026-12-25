@@ -356,6 +356,7 @@ describe('Jobs, one list', () => {
   it('bulk Queue sends the files that are not printing', async () => {
     const post = vi.spyOn(SocketActions, 'serverJobQueuePostJob').mockImplementation(vi.fn() as any)
     const w = mountJobs({ busy: true, printing: 'benchy_PLA_0.2mm.gcode' })
+    vi.spyOn(httpClientActions, 'get').mockRejectedValue(new Error('not asked here'))
     ;(w.vm as any).sel = { keys: ['benchy_PLA_0.2mm.gcode', 'cable_clip_x6_PLA_0.2mm.gcode'], anchor: null, cursor: null }
     await (w.vm as any).queueSelected()
     expect(post).toHaveBeenCalledWith(['cable_clip_x6_PLA_0.2mm.gcode'])

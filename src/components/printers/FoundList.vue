@@ -107,6 +107,11 @@
         :name="tile.name"
         :actions="[]"
       />
+      <new-key-note
+        v-if="tile.entry.older"
+        :short="!cards"
+        :entry="tile.entry"
+      />
     </div>
   </div>
   <div
@@ -120,7 +125,8 @@
       class="row row--pick-item"
       :class="{
         'row--selected': isSelected(tile.key),
-        'row--disabled': !pickOf(tile).ok
+        'row--disabled': !pickOf(tile).ok,
+        'row--noted': !!tile.entry.older
       }"
       :data-tid="`found-${tile.key}`"
     >
@@ -231,6 +237,11 @@
         </v-icon>
         {{ primary(tile).label }}
       </button>
+      <new-key-note
+        v-if="tile.entry.older"
+        short
+        :entry="tile.entry"
+      />
     </div>
   </div>
 </template>
@@ -245,6 +256,7 @@ import RouteIcons from './RouteIcons.vue'
 import PrinterStill from './PrinterStill.vue'
 import TonePill from './TonePill.vue'
 import TileActions from './TileActions.vue'
+import NewKeyNote from './NewKeyNote.vue'
 import StopMark from './StopMark.vue'
 
 /**
@@ -252,7 +264,7 @@ import StopMark from './StopMark.vue'
  * the one thing to do with it on the row (Open, Set it up, What is this?),
  * and the rest beside it. The page hides the whole list when nothing is found.
  */
-@Component({ components: { TonePill, PrinterStill, RouteIcons, TileActions, StopMark } })
+@Component({ components: { NewKeyNote, TonePill, PrinterStill, RouteIcons, TileActions, StopMark } })
 export default class FoundList extends Vue {
   @Prop({ type: Array, required: true })
   readonly tiles!: PrinterTile[]

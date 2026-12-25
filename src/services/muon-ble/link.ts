@@ -18,15 +18,20 @@
 import Vue, { shallowRef } from 'vue'
 import { onEndpointReplacing, relaySessionUp, relaySessionUpSince } from '@/services/muon-cloud/endpoint-hooks'
 import { ConnectTiming } from './timing'
+import { GattGaveUp, noteHungUp, overGatt } from './gatt'
+import { noteLinkUp } from './opening'
+import { bluetoothStep, bluetoothTimed } from './trace'
 import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold, saidTaken } from './nearby'
+import { letGoAfterStops } from '@/services/control/after-stops'
 import {
   decodeInfo,
-  displayName,
   gattDroppedMessage,
   MUON_BLE_INFO,
   MUON_BLE_RX,
   MUON_BLE_SERVICE,
   MUON_BLE_TX,
+  shortName,
+  takeConnection,
   type BleDevice,
   type BleInfo,
   type GattCharacteristic
@@ -76,7 +81,10 @@ export interface BleCapableEndpoint {
   routeUnavailable? (printerId: string): boolean;
 }
 
-/** Pins or unpins `id` on `endpoint`, where its muon-link-web can. Never throws. */
+/**
+ * Pins or unpins `id` on `endpoint`, where its muon-link-web can. Never throws. Unpinning need not wait for a running
+ * stop that keeps the radio: the stop's own post names Bluetooth as its route (`postOnce`, stop-ways.ts).
+ */
 function pinOn (endpoint: BleCapableEndpoint | undefined, id: string, pinned: boolean) {
   try {
     if (endpoint?.chooseRoute) endpoint.chooseRoute(id, pinned ? 'ble' : 'auto')
@@ -104,6 +112,10 @@ export interface BleLinkHandle {
   lastTrafficAt (): number;
   /** When the printer last sent a segment (ms since the epoch; 0 for never): writes alone do not show a live path. */
   lastHeardAt? (): number;
+  /** How many bytes the radio has taken from this page since the link came up. */
+  bytesOut? (): number;
+  /** Once closed: the printer said goodbye before the radio went. */
+  saidGoodbye? (): boolean;
 }
 
 export interface OpenLinkOptions {
@@ -114,7 +126,8 @@ export interface OpenLinkOptions {
   log?: (line: string) => void;
 }
 
-const CONNECT_TIMEOUT_MS = 20_000
+/** The most setting up the radio connection takes, every try counted: gatt.ts gives up before this. */
+const CONNECT_TIMEOUT_MS = 45_000
 /** Iroh_BLE's own driver gives `HELLO` 10 s. */
 const HELLO_TIMEOUT_MS = 10_000
 const HELLO_RETRY_MS = 1_000
@@ -122,28 +135,8 @@ const HELLO_RETRY_MS = 1_000
 const DRAIN_MS = 2_000
 /** Failed writes in a row after which the link is given up. */
 const MAX_WRITE_FAILURES = 16
-/**
- * Pauses before each further GATT setup. Chrome can resolve
- * `gatt.connect()` on a connection that is still going down: `readInfo` has
- * just hung up, or the browser is finishing its Pair step. The old connection
- * then ends, and `getPrimaryService` fails with "GATT Server is disconnected.
- * Cannot retrieve services." (Boxwood, 5 Nov 2026). A fresh connect after a
- * pause works. Windows holds the radio link about 3.3 s after the page lets
- * go (btmon on Boxwood: last ATT 17:39:13.87, laptop's 0x13 at 17:39:17.22),
- * so the last pause lands after that; all three fit in CONNECT_TIMEOUT_MS.
- */
-export const GATT_RETRY_MS = [750, 1500, 3000]
-
-/** True when a GATT step failed because the connection went down under it. */
-export function gattWentDown (error: unknown, gatt: { connected?: boolean }): boolean {
-  if (error instanceof GattDropped) return true
-  if (gatt.connected === false) return true
-  const e = error as { name?: string, message?: string } | null
-  return e?.name === 'NetworkError' || /disconnected|\(re\)connect/i.test(e?.message ?? '')
-}
-
 /** The printer by its short name, as its Bluetooth name gives it; for a message. */
-const calledBy = (device: BleDevice): string => displayName(device.name)?.split(' · ')[0] ?? 'the printer'
+const calledBy = (device: BleDevice): string => shortName(device.name) ?? 'the printer'
 
 /**
  * The printer hung up between its `INFO` and its `HELLO`, twice (KAN-12957). It serves one device at a time: it lets a
@@ -189,13 +182,9 @@ class DroppedBeforeHello extends Error {
 
 /**
  * The pause before asking again after that. This computer's own last connection may still hold the place: Windows keeps
- * it about 3.3 s after the page lets go (see {@link GATT_RETRY_MS}).
+ * it about 3.3 s after the page lets go (btmon on Boxwood, 5 Nov 2026; gatt.ts).
  */
 export const TAKEN_RETRY_MS = 3_500
-
-class GattDropped extends Error {
-  constructor () { super('The printer went away while connecting.') }
-}
 
 /** One link per device: two would share its GATT connection and every TX notification. */
 const owners = new WeakMap<BleDevice, BleLinkHandle | 'opening'>()
@@ -240,6 +229,7 @@ export async function openBleLink (
   } catch (error) {
     if (!(error instanceof DroppedBeforeHello)) throw error
     options.log?.('bluetooth: the printer hung up before HELLO; asking once more')
+    bluetoothStep('it hung up before the handshake', `asking once more in ${(options.takenRetryMs ?? TAKEN_RETRY_MS) / 1000} s`)
     await sleep(options.takenRetryMs ?? TAKEN_RETRY_MS)
     try {
       return await openLinkOnce(endpoint, device, options)
@@ -262,6 +252,7 @@ async function openLinkOnce (
     throw new Error('This page is already connected to that printer over Bluetooth.')
   }
   owners.set(device, 'opening')
+  takeConnection(device)
   const timing = ConnectTiming.opening(device)
 
   let link: WasmBleLink | null = null
@@ -282,6 +273,7 @@ async function openLinkOnce (
   const drained = new Promise<void>(resolve => { resolveDrained = resolve })
 
   let lastTraffic = 0
+  let out = 0
   let lastHeard = 0
   const onNotification = (event: Event) => {
     if (!radioUp) return
@@ -302,12 +294,14 @@ async function openLinkOnce (
     link?.onDisconnected()
     if (owners.get(device) === handle || owners.get(device) === 'opening') owners.delete(device)
     log('bluetooth: GATT disconnected')
+    bluetoothStep('radio connection ended', hungUp ? 'by this page' : farewell ? 'by the printer, which said so' : 'by the printer or the radio')
     resolveClosed()
   }
 
   const dropGatt = () => {
     if (!radioUp) return
     hungUp = true
+    noteHungUp(device)
     try {
       gatt.disconnect()
     } catch { /* already gone */ }
@@ -332,62 +326,40 @@ async function openLinkOnce (
     closed,
     isOpen: () => radioUp,
     lastTrafficAt: () => lastTraffic,
-    lastHeardAt: () => lastHeard
+    lastHeardAt: () => lastHeard,
+    bytesOut: () => out,
+    saidGoodbye: () => farewell && !hungUp
   }
 
-  // One GATT setup. A drop during it fails only this attempt (onGone is not
-  // armed yet), so the next attempt starts clean.
+  // Each try looks everything up again on its own connection; a drop during it fails only that try (onGone is not armed yet).
   let abandoned = false
-  const setUpGatt = async () => {
-    let dropped = false
-    const onDrop = () => { dropped = true }
-    // A call, not an inline test: the connection can end at any await.
-    const wentDown = () => dropped || gatt.connected === false
-    device.addEventListener('gattserverdisconnected', onDrop)
-    let phase: 'gatt' | 'discovery' = 'gatt'
-    let txChar: GattCharacteristic | null = null
-    try {
-      timing?.begin()
-      const server = await gatt.connect()
-      timing?.end('gatt')
-      phase = 'discovery'
-      if (wentDown()) throw new GattDropped()
-      const service = await server.getPrimaryService(MUON_BLE_SERVICE)
+  let listening: GattCharacteristic | null = null
+  const setUpWithRetries = () => overGatt({
+    device,
+    timing,
+    name: shortName(device.name),
+    stopped: () => abandoned,
+    undo: () => {
+      listening?.removeEventListener('characteristicvaluechanged', onNotification)
+      listening = null
+      early.splice(0)
+    },
+    use: async (server, step) => {
+      const service = await step('its service', server.getPrimaryService(MUON_BLE_SERVICE))
       // One at a time: some platforms refuse concurrent GATT operations.
-      const infoChar = await service.getCharacteristic(MUON_BLE_INFO)
-      const rxChar = await service.getCharacteristic(MUON_BLE_RX)
-      txChar = await service.getCharacteristic(MUON_BLE_TX)
-      const value = await infoChar.readValue()
+      const infoChar = await step('who it is, looked up', service.getCharacteristic(MUON_BLE_INFO))
+      const rxChar = await step('the way to it', service.getCharacteristic(MUON_BLE_RX))
+      const txChar = await step('the way back', service.getCharacteristic(MUON_BLE_TX))
+      const value = await step('who it is, read', infoChar.readValue())
       const decoded = decodeInfo(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
       if (!decoded) throw new Error('The printer answered with an INFO value this page does not understand.')
       // Listen before subscribing, so no notification is missed.
+      listening = txChar
       txChar.addEventListener('characteristicvaluechanged', onNotification)
-      if (typeof txChar.startNotifications === 'function') await txChar.startNotifications()
-      if (wentDown()) throw new GattDropped()
+      if (typeof txChar.startNotifications === 'function') await step('listening to it', txChar.startNotifications())
       return { info: decoded, rx: rxChar, tx: txChar }
-    } catch (error) {
-      txChar?.removeEventListener('characteristicvaluechanged', onNotification)
-      early.splice(0)
-      throw error
-    } finally {
-      timing?.end(phase)
-      device.removeEventListener('gattserverdisconnected', onDrop)
     }
-  }
-  const setUpWithRetries = async () => {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await setUpGatt()
-      } catch (error) {
-        if (abandoned || !gattWentDown(error, gatt)) throw error
-        if (attempt >= GATT_RETRY_MS.length) throw new Error(gattDroppedMessage(device.name))
-        log(`bluetooth: GATT setup ${attempt + 1} lost the connection (${(error as Error)?.message ?? error}); trying again`)
-        try { gatt.disconnect() } catch { /* already gone */ }
-        await sleep(GATT_RETRY_MS[attempt])
-        if (abandoned) throw error
-      }
-    }
-  }
+  }).catch(error => { throw error instanceof GattGaveUp ? new Error(gattDroppedMessage(device.name)) : error })
 
   try {
     const { info, rx, tx: txChar } = await withTimeout(setUpWithRetries(), options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS, 'Connecting over Bluetooth')
@@ -439,6 +411,7 @@ async function openLinkOnce (
         try {
           await write(rx, segment, withResponse)
           lastTraffic = Date.now()
+          out += segment.length
           failures = 0
         } catch (error) {
           // Never re-send: a failed write may still have arrived. QUIC recovers.
@@ -465,7 +438,7 @@ async function openLinkOnce (
     let printerId: string
     try {
       l.retryHandshake()
-      printerId = await withTimeout(l.connected(), options.helloTimeoutMs ?? HELLO_TIMEOUT_MS, 'The Bluetooth handshake')
+      printerId = await bluetoothTimed('handshake on the radio', withTimeout(l.connected(), options.helloTimeoutMs ?? HELLO_TIMEOUT_MS, 'The Bluetooth handshake'))
     } finally {
       clearInterval(retry)
     }
@@ -530,6 +503,8 @@ function forgetRouteState (id: string) {
   Vue.delete(routeState.opening, id)
   Vue.delete(routeState.fellBack, id)
   Vue.delete(routeState.dropped, id)
+  // Lost under a hold that is over: it allows nothing under the next one.
+  lostLinks.delete(id)
 }
 
 /** How recent the printer's last packet over the radio must be for the session to count as carried by it (KAN-2531). */
@@ -615,6 +590,17 @@ export function anyBluetoothLink (): boolean {
   return [routeState.up, routeState.opening].some(printers => Object.values(printers).includes(true))
 }
 
+/**
+ * Whether what the page asks of `printerId` goes over the radio, as soon as that is decided: Bluetooth was chosen, its link is
+ * up, and nothing says that another way answered. `bluetoothCarrying` is the proof, and comes up to a second later: on Jack's
+ * laptop the page had asked for everything by then, 382 kB of settings among it, and the printer's state waited 7 s behind
+ * them (KAN-13765, 24 Dec 2026). What is asked must be small from the first question on.
+ */
+export function overTheRadio (printerId: string): boolean {
+  return bluetoothCarrying(printerId) ||
+    (wantsBluetoothFor(printerId) && bluetoothLinkUp(printerId) && !bluetoothFellBack(printerId) && !bluetoothDropped(printerId))
+}
+
 /** Route label for a printer reached through a managed session (KAN-1566, KAN-7832, SPEC 21.12). */
 export type RemoteRouteLabel =
   | 'Via Bluetooth'
@@ -678,6 +664,21 @@ export function bluetoothDropped (printerId: string): string | null {
   return routeState.dropped[printerId.toLowerCase()] ?? null
 }
 
+/** The printers that ended their link themselves, and said so: they restart, or have given the place to another device. */
+const saidGoodbye = new Set<string>()
+
+/** Whether the printer itself hung up: it is not called back at once, as that place may be somebody else's by now. */
+export const printerHungUp = (printerId: string): boolean => saidGoodbye.has(printerId.toLowerCase())
+
+/** The printers whose link ended under this page, until there is one again. */
+const lostLinks = new Set<string>()
+
+/**
+ * Whether the link to `printerId` was lost, which is what may be made again with no press (KAN-13413). One that stayed up and
+ * carried nothing is not: this page hung it up, and that is said with the choices, with nothing dialled until the person asks.
+ */
+export const bluetoothLinkLost = (printerId: string): boolean => lostLinks.has(printerId.toLowerCase())
+
 /** Only a deliberate retry clears the held route's drop. */
 export function reconnectBluetooth (printerId: string) {
   Vue.delete(routeState.dropped, printerId.toLowerCase())
@@ -702,6 +703,7 @@ export function clearBluetoothDropped (printerId: string) {
   const id = printerId.toLowerCase()
   Vue.delete(routeState.dropped, id)
   droppedAt.delete(id)
+  lostLinks.delete(id)
 }
 
 /** When the held Bluetooth route to `printerId` last dropped (ms since the epoch), or 0. */
@@ -712,6 +714,12 @@ export function bluetoothDroppedAt (printerId: string): number {
 /** Every printer whose chosen Bluetooth route has dropped: the sheet outlives the open printer. */
 export function droppedBluetoothPrinters (): string[] {
   return Object.keys(routeState.dropped)
+}
+
+/** The bytes the radio has taken for `printerId` on the link that is up, or null with none. */
+export function bluetoothBytesOut (printerId: string): number | null {
+  const link = routes.get(printerId.toLowerCase())?.link
+  return link?.isOpen() ? link.bytesOut?.() ?? null : null
 }
 
 /** The device the person chose for `printerId`, or null. */
@@ -805,15 +813,29 @@ export function leaveBluetoothRoute (printerId: string) {
   })
 }
 
+/** A hang-up still to come, by device, of a link whose choice went off: the next link on that device waits for it. */
+const leaving = new Map<BleDevice, Promise<unknown>>()
+
 export function stopUsingBluetoothFor (printerId: string) {
-  if (backgroundBluetoothFor(printerId)) closeBackgroundBluetooth()
   const id = printerId.toLowerCase()
   const route = routes.get(id)
+  const behind = backgroundBluetoothFor(id) ? background.value : null
+  // The choice is off at once, so nothing connects again meanwhile. Only the radio's close waits for a running stop.
   pinOn(route?.pinnedOn, id, false)
-  route?.link?.disconnect()
-  if (route) dropBluetoothHold(route.device)
   routes.delete(id)
   forgetRouteState(id)
+  const old = route?.link
+  const gone = letGoAfterStops(() => {
+    if (behind && background.value === behind) closeBackgroundBluetooth()
+    if (!route) return
+    // Chosen again meanwhile, on the same device: the old link still goes, and the device stays held for the newer choice.
+    if (routes.get(id)?.device !== route.device) dropBluetoothHold(route.device)
+    return old?.disconnect()
+  }).catch(error => { console.error('The Bluetooth link could not be closed', error) })
+  if (route && old) {
+    leaving.set(route.device, gone)
+    gone.finally(() => { if (leaving.get(route.device) === gone) leaving.delete(route.device) })
+  }
 }
 
 /**
@@ -842,6 +864,8 @@ export async function bluetoothRouteFor (endpoint: unknown, printerId: string, o
     route.pinnedOn = endpoint
   }
   if (route.link?.isOpen()) return route.link
+  const before = leaving.get(route.device)
+  if (before) await before
   Vue.set(routeState.opening, id, true)
   let link: BleLinkHandle
   try {
@@ -860,6 +884,10 @@ export async function bluetoothRouteFor (endpoint: unknown, printerId: string, o
   // Held from here until the link drops (KAN-5974): a connected printer stops advertising, and the Printers page
   // must still say it can be reconnected, with no chooser.
   holdBluetooth(route.device, { endpointId: id })
+  saidGoodbye.delete(id)
+  lostLinks.delete(id)
+  const gone = noteLinkUp(id, () => link.lastHeardAt?.() ?? 0)
+  link.closed.then(gone)
   Vue.set(routeState.up, id, true)
   Vue.delete(routeState.fellBack, id)
   Vue.delete(routeState.dropped, id)
@@ -897,6 +925,8 @@ export async function bluetoothRouteFor (endpoint: unknown, printerId: string, o
       if (replacedLinks.has(link)) {
         route.link = null
       } else if (!routeState.dropped[id]) {
+        if (link.saidGoodbye?.()) saidGoodbye.add(id)
+        lostLinks.add(id)
         noteBluetoothDropped(id, 'The Bluetooth link dropped.')
       }
     }

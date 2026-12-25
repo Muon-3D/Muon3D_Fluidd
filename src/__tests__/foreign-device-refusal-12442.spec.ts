@@ -13,6 +13,7 @@ import type { InstanceConfig } from '@/store/config/types'
 import { activateLocalPrinter, activationState } from '@/services/muon-cloud/activate'
 import { connectByAddress } from '@/services/muon-cloud/direct-address'
 import { localSession } from '@/services/muon-cloud/local-session'
+import { allowPlain } from '@/services/muon-cloud/plain-choice'
 import { appInit, startingPrinter } from '@/init'
 
 vi.mock('@/router', () => ({ default: { currentRoute: { path: '/', params: {} }, replace: vi.fn(async () => {}), push: vi.fn(async () => {}) } }))
@@ -83,6 +84,8 @@ describe.each([401, 403])('a foreign device answers %i at the printer\'s old add
     vi.stubGlobal('location', new URL('https://control.muon3d.com/'))
     vi.stubGlobal('navigator', { userAgent: 'Chrome/159.0.0.0', permissions: { query: async () => ({ state: 'granted' }) } })
     const o = { label: 'Ferret · 80ED', printerId: FERRET, addrs: ['192.168.2.3', '192.168.137.177'] }
+    // "Connect anyway" was pressed for it (KAN-13413).
+    allowPlain(FERRET)
     // Only the foreign device: not found. It is not a refusal, and it is not named as a printer.
     expect(await connectByAddress(o)).toEqual({ ok: false, why: 'unreachable', tried: ['192.168.2.3', '192.168.137.177'] })
     network[NOW] = 'ferret'

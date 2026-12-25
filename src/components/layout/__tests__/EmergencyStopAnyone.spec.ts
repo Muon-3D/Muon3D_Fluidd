@@ -17,7 +17,7 @@ const openConnection = () => { Vue.$socket = { connection: { readyState: 1 } } a
 let bridgeHost: BridgeHost | null = null
 
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: vi.fn().mockResolvedValue({ result: 'ok' }) } }))
-vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'hazel-1234', isForeignSlug: () => false, knownPrinters: () => [], printerHomePath: () => '/hazel-1234' }))
+vi.mock('@/services/printer-pages', () => ({ pageTarget: () => ({ target: null, lost: false }), activeSlug: () => 'hazel-1234', isForeignSlug: () => false, knownPrinters: () => [], printerHomePath: () => '/hazel-1234' }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { activePrinterId: null, printers: [], account: null } }))
 vi.mock('@/services/muon-cloud/directory', () => ({ savedName: () => 'Hazel' }))
 vi.mock('@/services/slicer-bridge/slicerUrl', () => ({ slicerPresence: { state: 'absent' } }))

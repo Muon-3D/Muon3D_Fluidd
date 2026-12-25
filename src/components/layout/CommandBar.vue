@@ -47,11 +47,12 @@
       </div>
 
       <p
-        v-if="commandRefusal"
+        v-if="commandRefusal || waitingFor"
         role="alert"
         class="command-bar__empty"
+        data-tid="command-bar-refusal"
       >
-        {{ commandRefusal }}
+        {{ commandRefusal || noControlReason }}
       </p>
       <div
         :id="listId"
@@ -173,6 +174,7 @@ import { ACCOUNT_KEY, ALL_PRINTERS_KEY, visiblePages, visibleSections } from '@/
 import { accountSections } from '@/services/account/model'
 import { activeSlug, foreignRecordForSlug, knownPrinters, printerHomePath, printerPath, samePageFor } from '@/services/printer-pages'
 import { cloudState } from '@/services/muon-cloud/state'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { savedName } from '@/services/muon-cloud/directory'
 import { jobName } from '@/services/printers-page/model'
@@ -250,7 +252,10 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   get inPrinter (): boolean {
-    return !this.sectionContext.foreign && !!activeSlug() && this.socketConnected && this.authenticated
+    // A printer open over a session that has ended is not one to command; its stop is still offered.
+    const ended = !cloudState.account && !!cloudState.endedPage && cloudState.endedPage === cloudState.activePrinterId &&
+      isManagedApiUrl(this.$store.state.config.apiUrl)
+    return !this.waitingFor && !this.sectionContext.foreign && !ended && !!activeSlug() && this.socketConnected && this.authenticated
   }
 
   /** Commands belong to the selected printer and to the account that selected it. */
@@ -354,18 +359,19 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
 
   get gcodeCommands (): Command[] {
     const gcode = this.gcode ?? ''
-    if (!this.inPrinter || !this.commandControlAvailable) return []
+    // While the page's printer is not open yet the line is still there: a typed stop goes to it, anything else says why not.
+    if (!this.waitingFor && (!this.inPrinter || !this.commandControlAvailable)) return []
     if (!gcode) return []
     return [{
       id: 'send-gcode',
       group: 'Do',
       label: `Send ${gcode}`,
-      hint: this.printerName ?? undefined,
+      hint: this.waitingFor ?? this.printerName ?? undefined,
       icon: 'console',
       verb: 'Send',
       run: () => {
         // A start is checked first, for up to 3 s: the palette closes at the press, so nothing covers the stop.
-        if (typedStartsPrint(gcode)) this.open = false
+        if (!this.waitingFor && typedStartsPrint(gcode)) this.open = false
         return this.sendTypedGcode(gcode)
       }
     }]

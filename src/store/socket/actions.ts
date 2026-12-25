@@ -15,7 +15,7 @@ import { headStatus } from '@/services/control/safe-move'
 import { clearPendingLoadedColour } from '@/services/control/loaded-colour'
 import { noteKlipperRefusal } from '@/services/control/hand-queue'
 import { resetGates } from '@/services/gates/state'
-import { askWhoTheSocketIs, forgetSocket } from '@/services/control/emergency-stop'
+import { askWhoTheSocketIs, forgetSocket, noteKlipperReady, noteKlipperShutdown } from '@/services/control/emergency-stop'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 
 /** Background reads the page makes for itself; Owner-only for a guest, so "not available to you" and no toast. */
@@ -112,6 +112,8 @@ export const actions: ActionTree<SocketState, RootState> = {
     const method: string | undefined = payload.__request__?.method
     // A printer that cannot say who it is: an emergency stop then says it is not confirmed. No news before one.
     if (method === 'server.muon.identity') return
+    // A refresh made in the background (KAN-13309): nobody asked, so nobody is told.
+    if (payload.__request__?.quiet) return
     // muon-link's Owner-only policy refusing a read this person may not make (an Open printer's guest is no owner):
     // the feature is "not available to you", not an error. Nothing to toast, and nothing to ask the printer again.
     if (method && GUEST_UNAVAILABLE_METHODS.includes(method) && policyRefusedText(payload.message)) {
@@ -222,6 +224,7 @@ export const actions: ActionTree<SocketState, RootState> = {
    * This is fired when, for example - an estop is emitted.
    */
   async notifyKlippyShutdown () {
+    noteKlipperShutdown()
     headStatus.fresh = false
     clearPendingLoadedColour()
     SocketActions.serverInfo()
@@ -230,6 +233,7 @@ export const actions: ActionTree<SocketState, RootState> = {
   async notifyKlippyReady () {
     toolheadGrace(true)
     consola.debug('Klippy Ready')
+    noteKlipperReady()
     SocketActions.serverInfo()
   },
 

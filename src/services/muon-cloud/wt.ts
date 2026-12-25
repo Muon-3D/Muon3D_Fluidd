@@ -43,14 +43,17 @@ export function b64ToBytes (b64: string): Uint8Array {
   return out
 }
 
-/** A private IPv4 address (10/8, 172.16/12, 192.168/16), dotted, no leading zeros. The only host a WT session dials. */
+/**
+ * A private IPv4 address (10/8, 172.16/12, 192.168/16) or one of a provider's shared range (100.64/10, KAN-13413), which a
+ * network may hand out and which the printer takes as local too. Dotted, no leading zeros. The only host a WT session dials.
+ */
 export function isPrivateIpv4 (a: unknown): a is string {
   if (typeof a !== 'string') return false
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a)
   if (!m) return false
   if (m.slice(1).some(x => Number(x) > 255 || (x.length > 1 && x.startsWith('0')))) return false
   const [o1, o2] = m.slice(1).map(Number)
-  return o1 === 10 || (o1 === 172 && o2 >= 16 && o2 <= 31) || (o1 === 192 && o2 === 168)
+  return o1 === 10 || (o1 === 172 && o2 >= 16 && o2 <= 31) || (o1 === 192 && o2 === 168) || (o1 === 100 && o2 >= 64 && o2 <= 127)
 }
 
 /** `https://<ip>:<port>/muon/wt/1`, or null for an address that is not a private IPv4. */

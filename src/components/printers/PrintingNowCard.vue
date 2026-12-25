@@ -157,6 +157,11 @@
           </button>
         </template>
       </div>
+
+      <new-key-note
+        v-if="tile.entry.older"
+        :entry="tile.entry"
+      />
     </div>
 
     <div
@@ -180,6 +185,7 @@ import { colourName } from '@/services/control/model'
 import PrinterStage from './PrinterStage.vue'
 import TonePill from './TonePill.vue'
 import TileActions from './TileActions.vue'
+import NewKeyNote from './NewKeyNote.vue'
 import StopMark from './StopMark.vue'
 
 /**
@@ -187,7 +193,7 @@ import StopMark from './StopMark.vue'
  * several are. Pause and Stop are offered for the printer Fluidd is on,
  * whose controls this page holds; any other opens first.
  */
-@Component({ components: { PrinterStage, TonePill, TileActions, StopMark } })
+@Component({ components: { NewKeyNote, PrinterStage, TonePill, TileActions, StopMark } })
 export default class PrintingNowCard extends Vue {
   @Prop({ type: Object, required: true })
   readonly tile!: PrinterTile

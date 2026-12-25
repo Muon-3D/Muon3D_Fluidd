@@ -19,10 +19,16 @@ import {
 } from '@/services/managed-transport'
 import axios from 'axios'
 import { cloudState } from '@/services/muon-cloud/state'
-import { bluetoothCarrying } from '@/services/muon-ble/link'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { overTheRadio } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'
 import { carriesSecret, plainAddress } from '@/services/printer-credentials'
 import { noteSocketRequest } from '@/services/print-start/interrupt'
+import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
+import { EventBus } from '@/eventBus'
+
+/** What starts, heats, moves or restarts a printer, or changes its print. The emergency stop is not among them. A queued job may warm the bed. */
+const ACTS = /^(printer\.(gcode\.script|print\.(start|resume|pause|cancel)|restart|firmware_restart)|server\.job_queue\.(start|post_job)|machine\.(reboot|shutdown|device_power\.(on|off)))$/
 
 /** The longest wait between two tries to reconnect. */
 const MAX_RECONNECT_DELAY_MS = 30_000
@@ -125,7 +131,7 @@ export class WebSocketClient {
     const connection = this.connection
     // Over Bluetooth the radio is slow, not gone: the clocks are longer (KAN-7616).
     const printerId = cloudState.activePrinterId
-    const overBluetooth = !!printerId && bluetoothCarrying(printerId)
+    const overBluetooth = !!printerId && overTheRadio(printerId)
     const pingAfter = overBluetooth ? Globals.SOCKET_PING_INTERVAL_BLUETOOTH : Globals.SOCKET_PING_INTERVAL
     const deadAfter = overBluetooth ? Globals.SOCKET_DEAD_AFTER_BLUETOOTH : Globals.SOCKET_DEAD_AFTER
     this.pingTimeout = setTimeout(() => {
@@ -556,6 +562,21 @@ export class WebSocketClient {
       return
     }
 
+    // A session that ended while a stop holds its connection has no other say over the printer (KAN-13825). Only over that
+    // session's own connection: a printer open at its own address needs none, whatever was opened through Muon3D before.
+    if (method !== 'printer.emergency_stop' && cloudState.endedPage && cloudState.endedPage === cloudState.activePrinterId && !cloudState.account &&
+      isManagedApiUrl(this.store.state.config.apiUrl)) {
+      if (ACTS.test(method)) EventBus.$emit("You're signed out.", { type: 'warning', timeout: 5000 })
+      return Promise.resolve(undefined)
+    }
+
+    // Every such command of the page, the header, a key or a dialog leaves here, for the open printer only.
+    const waiting = ACTS.test(method) ? pageWaitsFor() : null
+    if (waiting) {
+      EventBus.$emit(`Not sent. ${notOpenYet(waiting)}`, { type: 'warning', timeout: 5000 })
+      return Promise.resolve(undefined)
+    }
+
     if (this.plain && (/^access\./.test(method) || carriesSecret(options?.params))) {
       consola.warn(`${this.logPrefix} Not sent without encryption:`, method)
       return Promise.resolve(undefined)
@@ -586,6 +607,7 @@ export class WebSocketClient {
       }
       if (options && options.dispatch) request.dispatch = options.dispatch
       if (options?.handMove) request.handMove = true
+      if (options?.quiet) request.quiet = true
       if (options?.onError) request.onError = options.onError
       if (options?.captureContext && this.store) {
         request.requestContext = {
@@ -651,6 +673,8 @@ export interface NotifyOptions {
   handMove?: boolean;
   /** An emergency stop: goes out whenever the connection itself is open, whatever Control thinks it is doing (KAN-12607). */
   urgent?: boolean;
+  /** A background read: an error answer is not told to the person. */
+  quiet?: boolean;
   /** Told the printer's error answer, before the request settles with `undefined`. */
   onError?: (error: { code?: number, message?: string }) => void;
 }
@@ -663,6 +687,7 @@ interface Request {
   params?: any;
   wait?: string;
   handMove?: boolean;
+  quiet?: boolean;
   resolve?: (result: unknown) => void;
   onError?: NotifyOptions['onError'];
   requestContext?: { apiUrl: string; connectionId: string | null, printerId: string | null, connectionAttempt: number };

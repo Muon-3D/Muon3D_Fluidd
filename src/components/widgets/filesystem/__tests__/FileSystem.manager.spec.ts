@@ -259,11 +259,12 @@ describe('file manager: context menu actions', () => {
     expect(copy).toHaveBeenCalledWith('gcodes/parts/a.gcode', 'gcodes/parts/c.gcode')
   })
 
-  it('puts files in the queue, skipping folders and files the printer cannot print', () => {
+  it('puts files in the queue, skipping folders and files the printer cannot print', async () => {
     const { vm } = mountFiles()
+    vi.spyOn(httpClientActions, 'get').mockRejectedValue(new Error('not asked here'))
     const queue = vi.spyOn(SocketActions, 'serverJobQueuePostJob').mockImplementation(vi.fn() as any)
     vm.handleEnqueue([file('a.gcode', { path: 'gcodes/x' }), dir('parts'), file('notes.txt')])
-    expect(queue).toHaveBeenCalledWith(['gcodes/x/a.gcode'])
+    await vi.waitFor(() => expect(queue).toHaveBeenCalledWith(['gcodes/x/a.gcode']))
   })
 
   it('print asks first, as Jobs does, and starts only on yes', async () => {

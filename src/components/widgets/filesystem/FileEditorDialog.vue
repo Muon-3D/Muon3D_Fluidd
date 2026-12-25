@@ -209,6 +209,7 @@
 
 <script lang="ts">
 import { Component, Mixins, Prop, Ref, VModel, Watch } from 'vue-property-decorator'
+import '@/icons/more'
 import BrowserMixin from '@/mixins/browser'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import MuonGatesMixin from '@/mixins/muon-gates'

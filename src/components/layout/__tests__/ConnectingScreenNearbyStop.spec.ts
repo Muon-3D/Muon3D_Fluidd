@@ -1,6 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { localSession } from '@/services/muon-cloud/local-session'
+import { connectedEndpointId } from '@/services/people-access/identity'
+import { forgetAddresses, seenThere } from '@/services/control/connection-proof'
 import ConnectingScreen from '../ConnectingScreen.vue'
 
 const flushPromises = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -17,6 +19,7 @@ vi.mock('@/services/people-access/identity', () => ({ connectedEndpointId: vi.fn
 vi.mock('@/services/connection/network', () => ({ deviceOffline: () => false, offlineLine: () => '' }))
 vi.mock('@/services/printer-pages', () => ({
   activeSlug: () => 'newt-1234',
+  pageTarget: () => ({ target: null, lost: false }),
   noteOpenStarted: vi.fn(),
   retryOverSecureName: vi.fn(),
   printerPagesState: { reason: null }
@@ -28,8 +31,10 @@ const LAN = 'http://newt.local'
 const ALL = { path: '/', params: {} }
 const OWN_PAGE = { path: '/newt-1234', params: { printer: 'newt-1234' } }
 
-function screen (state: 'connecting' | 'unreachable' = 'unreachable', route: object = ALL) {
-  return mount(ConnectingScreen, {
+/** Closed after each test: one still on the screen answers a later test's refusal, too. */
+const mounted: Array<{ destroy: () => void }> = []
+function screen (state: 'connecting' | 'unreachable' = 'unreachable', route: object = ALL, asksAt = LAN) {
+  const wrapper = mount(ConnectingScreen, {
     propsData: { state },
     mocks: {
       $route: route,
@@ -37,7 +42,8 @@ function screen (state: 'connecting' | 'unreachable' = 'unreachable', route: obj
         getters: { 'config/getCurrentInstance': { apiUrl: LAN }, 'config/getDisplayName': 'Newt' },
         state: { socket: { connecting: false }, config: { uiSettings: { general: { confirmOnEstop: false } } } }
       },
-      $socket: {}
+      $socket: {},
+      $httpClient: { defaults: { baseURL: asksAt } }
     },
     stubs: {
       PrinterAccessRequest: { template: '<p data-tid="no-access-stub">You don\'t have access to this printer</p>' },
@@ -45,6 +51,8 @@ function screen (state: 'connecting' | 'unreachable' = 'unreachable', route: obj
       RouterLink: true
     }
   })
+  mounted.push(wrapper)
+  return wrapper
 }
 
 beforeEach(() => {
@@ -52,6 +60,7 @@ beforeEach(() => {
   svc.nearbyStopOffered.mockResolvedValue(true)
 })
 afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.destroy()
   localSession.refused = null
   vi.clearAllMocks()
 })
@@ -64,6 +73,17 @@ describe('KAN-12442 no-access screen with the nearby stop', () => {
     expect(w.find('[data-tid="no-access-stub"]').exists()).toBe(true)
     expect(svc.nearbyStopOffered).toHaveBeenCalledWith(LAN)
     expect(w.find('[data-tid="nearby-stop-button"]').exists()).toBe(true)
+  })
+
+  it.each([[LAN, true], ['http://oak.local', false]])('the id it gives when asked at %s is a sighting there: %s', async (asksAt, seen) => {
+    forgetAddresses()
+    vi.mocked(connectedEndpointId).mockResolvedValue('newt')
+    localSession.refused = { apiUrl: LAN, printerId: null }
+    screen('unreachable', ALL, asksAt)
+    await flushPromises()
+    expect(localSession.refused).toMatchObject({ reportedId: 'newt' })
+    expect(seenThere('newt', LAN)).toBe(seen)
+    vi.mocked(connectedEndpointId).mockResolvedValue(null)
   })
 
   it('leaves the stop to the top bar where the bar has it: one is enough (KAN-13215, NoAccessStop proves it)', async () => {

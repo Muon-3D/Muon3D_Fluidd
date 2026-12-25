@@ -1,8 +1,8 @@
 import AppGlassIcon from '@/components/ui/AppGlassIcon.vue'
 
-// Fluidd icon names the glass style draws as line icons, and the Lucide
-// drawing for each (src/util/glass-icon-nodes.ts). They are the icons of the
-// chrome, the card headers and the common actions; the rest stay Material.
+// Icon names drawn as line icons, and the Lucide drawing for each
+// (src/util/glass-icon-nodes.ts). They are the icons of the chrome, the card
+// headers and the common actions; the rest are Material (Icons in globals.ts).
 export const glassIconNames: Record<string, string> = {
   dash: 'layout-grid',
   files: 'folder',
@@ -97,18 +97,12 @@ export const glassIconNames: Record<string, string> = {
   'wifi-strength-off': 'wifi-off'
 }
 
-const flatIcons: Record<string, unknown> = {}
+/** Vuetify's icon for each name above: the line icon. The names have no other drawing (globals.ts has the rest). */
+export const glassIcons: Record<string, { component: unknown, props: { name: string } }> = Object.fromEntries(
+  Object.entries(glassIconNames).map(([key, name]) => [key, { component: AppGlassIcon, props: { name } }])
+)
 
-// Swaps Vuetify's icon for each name above between the Material path and the
-// line icon. Vuetify's icon map is reactive, so every icon on screen follows.
-export const applyGlassIcons = (values: Record<string, unknown>, glass: boolean) => {
-  for (const [key, name] of Object.entries(glassIconNames)) {
-    if (!(key in values)) continue
-
-    if (!(key in flatIcons)) flatIcons[key] = values[key]
-
-    values[key] = glass
-      ? { component: AppGlassIcon, props: { name } }
-      : flatIcons[key]
-  }
+/** Puts the line icons into Vuetify's table. They are there from the start (plugins/vuetify.ts); a saved style asks again. */
+export const applyGlassIcons = (values: Record<string, unknown>, glass: boolean): void => {
+  if (glass) Object.assign(values, glassIcons)
 }

@@ -5,6 +5,7 @@ import { guardedStart, PAUSED_MESSAGE, QUEUE_RUNNING_MESSAGE, RUNNING_MESSAGE, S
 import { typedIsResume, typedIsOnlyStop, typedLooksLikeStop } from './typed'
 import { openPrinter, sendStop } from '@/services/control/emergency-stop'
 import { noteEmergencyStop } from '@/services/recovery/estop'
+import { pageWaitsFor } from '@/router/printerSlugSource'
 
 export interface SelectedStartOptions {
   /** The printer selected now (its address): read again after the check, so a switch sends nothing. */
@@ -22,7 +23,7 @@ async function startSelected (send: () => unknown, options: SelectedStartOptions
   const outcome = await guardedStart({
     key,
     running,
-    still: () => options.printer() === key && (options.still?.() ?? true),
+    still: () => options.printer() === key && !pageWaitsFor() && (options.still?.() ?? true),
     start: send
   })
   if (outcome.kind === 'held') EventBus.$emit(outcome.message, { type: 'error', timeout: 5000 })
@@ -60,7 +61,7 @@ export function sayPrintHeld (screen: { printerPrinting: boolean, printerPaused:
 export async function sendTypedStart (script: string, send: () => unknown, options: SelectedStartOptions): Promise<boolean> {
   const resume = typedIsResume(script)
   const key = options.printer()
-  const same = () => options.printer() === key && (options.still?.() ?? true)
+  const same = () => options.printer() === key && !pageWaitsFor() && (options.still?.() ?? true)
   const outcome = await guardedStart({ key, still: same, start: send })
   if (outcome.kind === 'sent') {
     outcome.done.catch(() => {})

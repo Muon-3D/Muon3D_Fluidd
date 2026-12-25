@@ -1,4 +1,5 @@
 import type { Directory, DirectoryEntry } from '@/services/muon-cloud/directory'
+import { keyOf } from '@/services/muon-cloud/new-key'
 import type { PrinterStatus } from '@/services/muon-cloud/state'
 import { printerNameParts } from '@/util/printer-name'
 import { entryRouteLabel } from '@/services/hotspot/model'
@@ -63,6 +64,8 @@ export interface PrinterTile {
   stalled?: boolean;
   /** Who shared it with you, on a printer shared with you (never an address). */
   sharedBy?: string | null;
+  /** Held in its place (places.ts), where it would be another kind of card by now: this decides where and how it is drawn. */
+  as?: PrinterTile;
 }
 
 export interface TileGroup {
@@ -82,6 +85,8 @@ export interface PrintersPage {
   found: PrinterTile[];
   offline: PrinterTile[];
   other: PrinterTile[];
+  /** Found nearby while a menu was open: drawn after all others, until the page takes its new order (places.ts). */
+  late?: PrinterTile[];
   counts: { printers: number, printing: number, ready: number, needsYou: number, offline: number, found: number };
   /** Nothing saved, linked or found: the page welcomes. */
   welcome: boolean;
@@ -225,6 +230,7 @@ function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): T
     const state = e.foreign.status?.state ?? 'connecting'
     return state === 'idle' ? 'ready' : state === 'offline' ? 'offline' : state
   }
+  if (e.elsewhere) return 'unreachable'
   if (e.section === 'found' && e.row?.action === 'set-up') return e.row.checkFirst ? 'nearby' : 'new'
   // Online at the service, but this browser could not reach it: the way in
   // failed, not the printer, so it is not one that needs you.
@@ -376,6 +382,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     detail = src.routeHold ? src.routeHold.line(e.key, line, carrying, src.now ?? Date.now()) : line
   } else if (state === 'here') {
     detail = e.unasked === 'denied' ? 'Your browser blocks local network access' : e.unasked ? 'Open it to connect' : 'Reading its status'
+  } else if (e.elsewhere) {
+    detail = 'Same internet connection, another network'
   } else if (stalled) {
     detail = 'No answer yet. Try again in a moment.'
   } else if (state === 'unreachable') {
@@ -455,11 +463,13 @@ export function printersPage (src: PageSources): PrintersPage {
     return shown
   }
 
-  const cloud = src.directory.cloud
+  const { cloud, local } = src.directory
   const grouped = new Set<string>()
+  // A printer that the person said has a new key takes the place its older entry has in the account's groups.
+  const isNow = (id: string) => [...cloud, ...local].find(e => e.older?.some(o => o.cloud?.id === id && !(e.newKey && keyOf(o) === e.newKey.from)))
   for (const g of src.groups) {
     const members = g.printers
-      .map(id => cloud.find(e => e.cloud?.id === id))
+      .map(id => cloud.find(e => e.cloud?.id === id) ?? isNow(id))
       .filter((e): e is DirectoryEntry => !!e && !grouped.has(e.key))
     members.forEach(e => grouped.add(e.key))
     groups.push(group(g.id, g.name, place(members.map(e => tileFor(e, src, g.name)), true), true))
@@ -479,8 +489,9 @@ export function printersPage (src: PageSources): PrintersPage {
   if (shared.length) {
     groups.push(group('shared', 'Shared with you', place(shared.map(e => tileFor(e, src, null)), true), false))
   }
-  if (src.directory.local.length) {
-    groups.push(group('saved', 'Saved in this browser', place(src.directory.local.map(e => tileFor(e, src, null))), false))
+  const saved = local.filter(e => !grouped.has(e.key))
+  if (saved.length) {
+    groups.push(group('saved', 'Saved in this browser', place(saved.map(e => tileFor(e, src, null))), false))
   }
 
   const found = src.directory.found.map(e => tileFor(e, src, null))
@@ -504,7 +515,7 @@ export function printersPage (src: PageSources): PrintersPage {
       ready: count(t => t.state === 'ready'),
       needsYou: count(t => needsYou(t.state)),
       offline: count(t => t.state === 'offline'),
-      found: found.length
+      found: found.filter(t => !t.entry.elsewhere).length
     },
     welcome: !allKnown.length && !found.length && !src.signedIn
   }

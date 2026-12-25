@@ -128,10 +128,11 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
     if (isWebTransportApiUrl(live)) return
     // On a printer's own http page the other printers' addresses go stale too: who is there is asked first (KAN-12442).
     if (this.activeInstance?.endpointId) {
-      const { verdict } = await verifyLocalIdentity(this.activeInstance.apiUrl, [this.activeInstance.endpointId])
+      const who = await verifyLocalIdentity(this.activeInstance.apiUrl, [this.activeInstance.endpointId])
+      const { verdict } = who
       if (generation !== currentOpenGeneration()) return
       // For the emergency stop: another printer named itself there.
-      if (verdict === 'mismatch') noteAnotherThere(this.activeInstance.apiUrl)
+      if (who.verdict === 'mismatch') noteAnotherThere(this.activeInstance.apiUrl, who.foundId)
       if (verdict === 'mismatch' || verdict === 'refused') {
         printerPagesState.reason = `Another device has ${this.printerName}'s old address now. Looking for ${this.printerName} on this network again.`
         discoverPrinters(true).catch(() => {})

@@ -17,6 +17,8 @@ export interface ConfirmOptions {
   buttonTrueText?: string;
   buttonFalseText?: string;
   danger?: boolean;
+  /** On a phone too, the answer that does nothing comes first (on top). */
+  safeFirst?: boolean;
   persistent?: boolean;
   width?: number;
   /** A print starts: the button stays off until the plate check is ticked. */

@@ -1,5 +1,5 @@
 declare module 'vue-virtual-scroller' {
-  import Vue, { PluginObject } from 'vue'
+  import Vue, { type PluginObject, type VueConstructor } from 'vue'
 
   declare const VueVirtualScroller: PluginObject<any>
 
@@ -7,6 +7,9 @@ declare module 'vue-virtual-scroller' {
     scrollToItem: (index: number) => void,
     scrollToBottom: () => void
   }
+
+  export const DynamicScroller: VueConstructor
+  export const DynamicScrollerItem: VueConstructor
 
   export default VueVirtualScroller
 }

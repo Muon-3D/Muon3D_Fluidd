@@ -264,6 +264,31 @@ export interface InstanceConfig extends ApiConfig {
    */
   mdnsHost?: string;
   /**
+   * For an entry without a key whose printer the person has yet to name (KAN-13412): the key of the printer last met at its
+   * address, for the emergency stop alone, which goes that way as well as to the address. Nothing is opened, named, joined or
+   * called stopped by it, and it goes as soon as another printer is met there.
+   */
+  stopId?: string;
+  /**
+   * `stopId` was only taken over from another entry saved at the same address, or goes by a name somebody may have typed: that
+   * printer was never met at this entry's address, and a stop goes by the key only once the address names it.
+   */
+  stopGuess?: true;
+  /** `stopId` is that printer's by this entry's own network name, which nobody types (`mdnsHost`, or a `.local` address). */
+  stopOwn?: true;
+  /**
+   * Tells this entry, saved without a key, from every other one, whatever its address and name (KAN-13412): given when a stop
+   * for it goes by a key (`stopId`). It says nothing of any printer, and goes with a key of its own or another address.
+   */
+  stopMark?: string;
+  /** Printers (EndpointIds) the person said this entry, saved without a key, is not (KAN-13412). */
+  notSame?: string[];
+  /**
+   * The name the person saved it with, where the printer gave the entry another (KAN-13412). Without a key it is the one that
+   * says which printer was saved. With one, it is the person's nickname for it, and is shown.
+   */
+  ownName?: string;
+  /**
    * When this browser saved the printer (ms since epoch). A reset note only forgets
    * saves older than itself, so a printer saved again afterwards stays. Absent on old saves.
    */

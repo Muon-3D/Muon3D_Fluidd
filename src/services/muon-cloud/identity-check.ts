@@ -14,6 +14,7 @@
  */
 import { lanFetch } from './discovery'
 import { provesItself } from './ways-in'
+import { noteSeen } from '@/services/control/connection-proof'
 
 /** The one line the person reads when the printer behind an address is not the one they picked. */
 export const DIFFERENT_PRINTER_LINE = 'This address now reaches a different printer.'
@@ -58,7 +59,10 @@ export { provesItself }
  */
 export async function refusalIsIts (apiUrl: string, id: string | null | undefined): Promise<boolean> {
   if (!wantedIds([id]).length || provesItself(apiUrl)) return true
-  return (await verifyLocalIdentity(apiUrl, [id])).verdict === 'match'
+  const its = (await verifyLocalIdentity(apiUrl, [id])).verdict === 'match'
+  // It has named itself there, for where its stop may go (KAN-13648).
+  if (its) noteSeen(id, apiUrl)
+  return its
 }
 
 /**

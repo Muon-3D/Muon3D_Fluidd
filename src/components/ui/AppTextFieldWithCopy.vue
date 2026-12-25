@@ -38,6 +38,7 @@
 
 <script lang="ts">
 import { Component, VModel, Vue } from 'vue-property-decorator'
+import '@/icons/more'
 
 @Component({})
 export default class AppTextFieldWithCopy extends Vue {

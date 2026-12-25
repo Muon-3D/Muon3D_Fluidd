@@ -10,6 +10,9 @@ const nearby = (page: Page, linked: boolean) => page.route('**/v1/links/nearby',
   json: { printers: [{ printer_id: ID, name: 'Newt workshop printer', model: 'M1', linked, local_addrs: ['192.168.1.44'] }] }
 }))
 
+/** Its three dots, by their whole name: the simple card the page begins with is one big button, whose name has theirs in it. */
+const dots = (page: Page) => page.getByRole('button', { name: /^(More actions|Options) for Newt workshop printer$/ }).first()
+
 test.beforeEach(async ({ page }) => {
   await page.route(/^http:\/\/(?:192\.168\.|10\.)/, route => route.abort())
 })
@@ -19,14 +22,14 @@ test('a printer just unlinked can be linked again at once, though the nearby lis
   await nearby(page, true)
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: /(More actions|Options) for Newt/ }).first().click()
+  await dots(page).click()
   await page.getByRole('menuitem', { name: /Unlink/ }).click()
   await page.locator('.v-dialog--active').getByRole('button', { name: /Unlink/ }).click()
   // The card moves to "Nearby, not saved": open its menu once it is there.
   await expect(page.getByText('was unlinked from your account')).toBeVisible()
   await expect(page.locator('.v-dialog--active')).toHaveCount(0)
   await page.waitForTimeout(800)
-  await page.getByRole('button', { name: /(More actions|Options) for Newt/ }).first().click()
+  await dots(page).click()
   const asked: string[] = []
   page.on('request', request => { if (/\/(links\/start|server\/muon\/link)/.test(request.url())) asked.push(request.url()) })
   await page.getByRole('menuitem', { name: /Link printer/ }).click()

@@ -164,7 +164,7 @@
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import FrameMixin from '@/mixins/frame'
-import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
+import { remoteRouteIcon } from '@/services/muon-ble/link'
 import { clearHostOff, hostPower } from '@/services/system/restart'
 import BrowserMixin from '@/mixins/browser'
 import { pageMatches, type SectionPage } from '@/router/printerSections'
@@ -185,7 +185,7 @@ import TimelapseActions from '@/components/timelapse/TimelapseActions.vue'
 import PreviewActions from '@/components/gcode-preview/PreviewActions.vue'
 import { timelapseSummary } from '@/services/timelapse/model'
 import { fileSize } from '@/services/jobs/model'
-import { activeSlug, foreignRecordForSlug, isForeignSlug } from '@/services/printer-pages'
+import { activeSlug, foreignRecordForSlug, isActiveSlug, isForeignSlug } from '@/services/printer-pages'
 import type { AppFile, FileBrowserEntry } from '@/store/files/types'
 import ChartsActions from '@/components/charts/ChartsActions.vue'
 import { chartsPage } from '@/services/charts/page-state'
@@ -195,8 +195,8 @@ import TonePill from '@/components/printers/TonePill.vue'
 import { RouteTooltip } from '@/components/printers/RouteIcons.vue'
 import PrinterStatusMixin from '@/mixins/printer-status'
 import { cloudState } from '@/services/muon-cloud/state'
-import { networkRouteIcon, networkRouteLabel } from '@/services/hotspot/model'
-import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
+import { networkRouteIcon } from '@/services/hotspot/model'
+import { routeLabel } from '@/services/connection/route-label'
 import { jobName } from '@/services/printers-page/model'
 import { printerNameParts } from '@/util/printer-name'
 import type { TileTone } from '@/services/printers-page/model'
@@ -365,9 +365,8 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
   }
 
   get subtitleRouteLabel (): string {
-    return cloudState.activePrinterId
-      ? remoteRouteLabel(cloudState.activePrinterId)
-      : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
+    const slug = this.$route.params.printer
+    return routeLabel(this.$store.state, !!cloudState.activePrinterId, !!slug && !isActiveSlug(slug))
   }
 
   get subtitle (): string {

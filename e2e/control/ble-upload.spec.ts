@@ -51,7 +51,7 @@ test('a 2 MB G-code goes over Bluetooth with progress, a time estimate and the h
   await page.evaluate(() => { (window as any).managedBle.upload.pause = true })
   const bytes = Buffer.alloc(2 * 1024 * 1024, 'G')
   await page.getByTestId('jobs-upload-input').setInputFiles({ name: 'bluetooth-real.gcode', mimeType: 'text/x-gcode', buffer: bytes })
-  await expect(page.getByTestId('flash-message')).toContainText("This file is large for Bluetooth (about 7 min). Join the printer's hotspot and upload from there for a faster transfer.")
+  await expect(page.getByTestId('flash-message')).toContainText("This file is large for Bluetooth (about 5 min). Join the printer's hotspot and upload from there for a faster transfer.")
   const panel = page.getByTestId('upload-progress')
   await expect(async () => {
     const value = Number(await panel.getByRole('progressbar').getAttribute('value'))

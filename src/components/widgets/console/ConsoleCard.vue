@@ -137,6 +137,7 @@
 
 <script lang="ts">
 import { Component, Vue, Prop, Ref } from 'vue-property-decorator'
+import '@/icons/more'
 import Console from './Console.vue'
 import type { ConsoleEntry, ConsoleFilter } from '@/store/console/types'
 

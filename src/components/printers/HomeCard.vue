@@ -68,15 +68,16 @@
           @connect="connectIcon"
         />
       </div>
+      <!-- These three set the card's height: they wait with its place (places.ts). -->
       <div
-        v-if="tile.sharedBy"
+        v-if="place.sharedBy"
         class="hcard__shared"
       >
         <span
           aria-hidden="true"
           class="hcard__sharer-avatar"
         >
-          {{ tile.sharedBy.charAt(0).toUpperCase() }}
+          {{ place.sharedBy.charAt(0).toUpperCase() }}
           <span
             v-if="sharerPhoto"
             class="hcard__sharer-photo"
@@ -85,11 +86,11 @@
         </span>
         <span
           data-tid="shared-by"
-          :title="`from ${tile.sharedBy}`"
-        >from {{ tile.sharedBy }}</span>
+          :title="`from ${place.sharedBy}`"
+        >from {{ place.sharedBy }}</span>
       </div>
       <button
-        v-if="menuContext.canSave"
+        v-if="place === tile ? menuContext.canSave : place.entry.row?.action === 'open' && !!place.entry.host"
         type="button"
         class="btn btn--sm hcard__save"
         data-tid="found-save"
@@ -98,8 +99,12 @@
         Save
       </button>
       <shared-with-row
-        :printer-id="tile.entry.cloud?.id"
+        :printer-id="place.entry.cloud?.id"
         :owner="ownsCloudPrinter"
+      />
+      <new-key-note
+        v-if="tile.entry.older"
+        :entry="tile.entry"
       />
     </div>
     <span
@@ -170,12 +175,14 @@ import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
+import NewKeyNote from './NewKeyNote.vue'
 import StopMark from './StopMark.vue'
 import RouteIcons from './RouteIcons.vue'
 import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
-import { pressCardStop } from '@/services/control/card-stop'
+import { forgetCardStop, pressCardStop } from '@/services/control/card-stop'
+import { placed } from '@/services/printers-page/places'
 import { cloudControlBlocked, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
 import { hasLiveLocalEvidence } from '@/services/muon-cloud/local-presence'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
@@ -189,6 +196,8 @@ import { accountApi } from '@/services/account/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
 import { rememberedName } from '@/services/muon-ble/nearby'
 import { releaseBluetoothLink } from '@/services/muon-ble/link'
+import { stopRunning } from '@/services/control/stop-running'
+import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { liveRouteOf, localRouteOf, printerLinkState } from '@/mixins/printer-entries'
 import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
 import { chooseRelay } from '@/services/secure-origin/hosted'
@@ -330,8 +339,11 @@ async function leaveHomePrinter (tile: PrinterTile, confirm: Vue['$confirm']) {
     title: `Leave ${tile.name}?`, buttonTrueText: 'Leave', danger: true
   })
   if (!confirmed) return null
+  // Leaving ends this account's way to the printer: not while a stop may be using it.
+  if (stopRunning() && !await stopsOver()) return STOP_STILL_SENT
   try {
     await accountApi.removeShare(printer.id, shareId)
+    forgetCardStop(tile.entry)
     await refreshPrinters()
     return `You left ${tile.name}`
   } catch (error) {
@@ -365,10 +377,12 @@ async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntr
     view.noticeLink = null
     view.notice = progress
     const result = await unlinkOwnedPrinter(account, printer)
+    if (result === 'unlinked') forgetCardStop(entry)
     if (view.account !== account) return
     switch (result) {
       case 'unlinked': view.notice = `${name} was unlinked from your account. You can link it again.`; break
       case 'storage': view.notice = `${name} was unlinked, but Control couldn't clear this browser's saved entry.`; break
+      case 'stopping': view.notice = STOP_STILL_SENT; break
       case 'refused': view.notice = `Could not unlink ${name}. Check that you still own it and try again.`; break
       case 'changed': view.notice = `The link for ${name} changed. Check your printer list.`
     }
@@ -445,8 +459,13 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
       view.notice = await leaveHomePrinter(tile, view.$confirm.bind(view))
       return
     case 'save': return view.onFoundAction(entry, 'save')
-    case 'ble-disconnect':
-      if (entry.endpointId) return releaseBluetoothLink(entry.endpointId)
+    case 'ble-disconnect': {
+      const id = entry.endpointId
+      if (!id) return
+      if (!stopRunning()) return releaseBluetoothLink(id)
+      // Not awaited: the menu is done, and the link closes once no stop runs.
+      letGoAfterStops(() => releaseBluetoothLink(id)).catch(() => {})
+    }
   }
 }
 
@@ -463,6 +482,7 @@ let nextDescriptionId = 0
 @Component({
   directives: { stopOnLanding },
   components: {
+    NewKeyNote,
     StopMark,
     HomeCardMenu,
     PrinterStill,
@@ -507,6 +527,11 @@ export default class HomeCard extends Vue {
   aimStop () {
     const { entry, name } = this.tile
     return Object.assign(() => pressCardStop(entry, name, this.$store), { printer: name })
+  }
+
+  /** The printer as it was when its place was held, or as it is. */
+  get place (): PrinterTile {
+    return placed(this.tile)
   }
 
   get menuListeners () {

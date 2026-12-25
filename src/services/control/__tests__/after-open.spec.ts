@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrinterSocket } from '@/services/managed-transport'
 import { WebSocketClient } from '@/plugins/socketClient'
 import { askAfterOpen, askBeforeReconnect, type OpenPrinter } from '../after-open'
-import { forgetAddresses, noteSeen, seenThere } from '../connection-proof'
+import { forgetAddresses, keptFor, noteSeen, seenThere } from '../connection-proof'
 import { askWhoTheSocketIs, sendStop, useStopRoutes } from '../emergency-stop'
 
 // KAN-13215: who is at the other end of the socket, asked once it is open and with the page's sign-in.
@@ -133,8 +133,11 @@ describe('the question after opening', () => {
     m.identity.mockResolvedValue({ verdict: 'mismatch', foundId: 'new-one', foundName: 'New' })
     await connect(printer, id => known && id === 'new-one')
     socket.open()
+    const { connection } = (Vue as any).$socket
     await vi.advanceTimersByTimeAsync(60_000)
     expect(socket.closed).toBe(known)
+    // The page that keeps its connection shows that printer from now on.
+    expect(keptFor(connection)).toBe(known ? undefined : 'new-one')
     expect(m.different).toHaveBeenCalledTimes(known ? 1 : 0)
     // Either way a stop there is not called "Stopped" on what was seen before.
     if (!known) expect(seenThere('hazel', HERE)).toBe(false)

@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import { normalInstance } from './services/muon-cloud/ids'
+import { savedList } from './services/muon-cloud/ids'
 import { permissionRefused } from '@/services/managed-transport/refusal'
 import { localSession } from '@/services/muon-cloud/local-session'
 import store from './store'
@@ -26,6 +26,7 @@ import { printerName } from './services/secure-origin'
 import { HEAD_START_MS } from './services/muon-cloud/secure-head-start'
 import { deferred } from './services/muon-cloud/deferred-open'
 import { rememberByAddress } from './services/muon-cloud/direct-address-state'
+import { plainIsOver } from './services/muon-cloud/plain-over'
 
 export { ownEndpoint }
 
@@ -171,7 +172,7 @@ export const getApiConfig = async (hostConfig: HostConfig): Promise<ApiConfig | 
   // Local storage load
   if (Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage) {
     const stored = JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY]) as InstanceConfig[]
-    const saved = Array.isArray(stored) ? stored.map(normalInstance) : stored
+    const saved = Array.isArray(stored) ? savedList(stored) : stored
     const instances = Array.isArray(saved) ? withoutOwnOrigin(saved, ownEndpoint(hostConfig)) : saved
     if (Array.isArray(saved) && instances.length !== saved.length) {
       localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
@@ -446,8 +447,12 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
   // Learn the printer's own slug (its name and serial suffix), and correct an
   // address made before it was known, such as one from a saved IP.
-  // KAN-12763: started on its secure name, so the plain address it once used is no longer a choice that stands.
-  if (apiConnected && isSecureName(apiConfig.apiUrl)) rememberByAddress((apiConfig as InstanceConfig).endpointId, null)
+  // KAN-12763: started on its secure name, so the plain address it once used is no longer a choice that stands, nor is
+  // "Connect anyway" (KAN-13413).
+  if (apiConnected && isSecureName(apiConfig.apiUrl)) {
+    rememberByAddress((apiConfig as InstanceConfig).endpointId, null)
+    plainIsOver((apiConfig as InstanceConfig).endpointId)
+  }
   if (apiConnected && apiAuthenticated) {
     learnActiveIdentity().then(() => correctAddress(router)).catch(() => {})
   }

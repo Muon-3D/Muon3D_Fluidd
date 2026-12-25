@@ -184,16 +184,15 @@ describe('over the living socket', () => {
     await expect(press()).resolves.toBe('stopped')
   })
 
-  it('a socket that said it is another printer gets nothing and is closed, and the other ways go on', async () => {
+  it('a socket that said it is another printer is what the page shows: it gets the stop with every other way, and is never "Stopped"', async () => {
     await connect('oak')
     press()
+    expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
     await run(100)
-    expect(socketActions.printerEmergencyStop).not.toHaveBeenCalled()
-    expect(socket.close).toHaveBeenCalled()
+    expect(socket.close).not.toHaveBeenCalled()
     expect(byKey).toHaveBeenCalled()
     expect(atAddress).toHaveBeenCalled()
-    expect(stopState.socketOther).toBe(true)
-    expect(stopState.phase).not.toBe('stopped')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: true, socketOther: false })
   })
 
   it('ends as stopped, with the other one noted, when a way by its own key confirms after the socket named another', async () => {
@@ -203,7 +202,7 @@ describe('over the living socket', () => {
     await run(100)
     expect(stopState.phase).not.toBe('stopped')
     await run(3000)
-    expect(stopState).toMatchObject({ phase: 'stopped', socketOther: true, printerName: 'Hazel' })
+    expect(stopState).toMatchObject({ phase: 'stopped', otherPrinter: 'oak', newIdentity: false, printerName: 'Hazel' })
   })
 
   it('not "stopped" once another printer answers at the address the page was opened at', async () => {
@@ -448,4 +447,54 @@ it('an answer that is an error is never "did not reach the printer"', async () =
   press()
   await run(FAIL_AFTER_MS)
   expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed' })
+})
+
+describe('another press that was confirmed, at the same address (KAN-13850)', () => {
+  it.each([
+    ['no id', {}],
+    ['an id learned during the press', { lateId: () => 'oak' }]
+  ])('by another printer\'s own key does not settle a press with %s', async (_, more) => {
+    noSocket()
+    atAddress.mockResolvedValue('lost')
+    let answer!: (said: 'stopped') => void
+    byKey.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    const first = sendStop({ id: 'hazel', apiUrl: at, name: 'Hazel', store: null })
+    const second = sendStop({ id: null, apiUrl: at, name: 'Garage', store: null, ...more })
+    answer('stopped')
+    await run(10)
+    await expect(first).resolves.toBe('stopped')
+    await run(CANCEL_AFTER_MS)
+    await expect(second).resolves.toBe('failed')
+  })
+})
+
+describe('an id heard at the address counts only for the press whose printer it can be (KAN-13850)', () => {
+  const took = (ms: number) => () => new Promise<{ result: string }>(resolve => setTimeout(() => resolve({ result: 'ok' }), ms))
+
+  it('not for a page printer with a learned id, when the connection there is another one', async () => {
+    atAddress.mockReturnValue(new Promise(() => {}))
+    whoIsAt.mockResolvedValue({ who: 'other', id: 'oak', name: 'oak' } as Who)
+    await connect('oak')
+    socketActions.printerEmergencyStop.mockImplementation(took(100))
+    const page = sendStop({ id: 'tin', learned: true, apiUrl: at, name: 'Tin', store })
+    const card = sendStop({ id: null, apiUrl: at, name: 'Garage', store })
+    await run(200)
+    await expect(card).resolves.toBe('stopped')
+    await run(CANCEL_AFTER_MS)
+    await expect(page).resolves.toBe('failed')
+  })
+
+  it('not one the person said this entry is not', async () => {
+    id = null
+    atAddress.mockResolvedValue('lost')
+    socketActions.printerEmergencyStop.mockImplementationOnce(took(50)).mockImplementationOnce(took(100))
+    const said = sendStop({ id: null, apiUrl: at, name: 'Garage', notSame: ['oak'], store })
+    const other = sendStop({ id: null, apiUrl: at, name: 'Shed', store })
+    // The connection open at both presses says who it is before either has its answer.
+    await connect('oak', socket.connection as { readyState: number })
+    await run(200)
+    await expect(other).resolves.toBe('stopped')
+    await run(CANCEL_AFTER_MS)
+    await expect(said).resolves.toBe('failed')
+  })
 })

@@ -7,6 +7,7 @@
  */
 import Vue from 'vue'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
+import { idText } from '@/services/muon-cloud/ids'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { plainUrl, provesItself } from '@/services/muon-cloud/ways-in'
 import { secureNameOf } from '@/services/secure-origin/hosted'
@@ -73,6 +74,8 @@ export function holdPointer (event: PointerEvent) {
 }
 
 function addressOf (e: DirectoryEntry): string {
+  // Where it was saved, and not another way to the printer it is only taken for.
+  if (e.unsure) return e.saved.map(s => s.apiUrl).find(url => !!url) ?? ''
   const secure = secureNameOf(e.cloud) ?? secureNameOf({ secure_name: e.beside?.secureName })
   // The https page can only reach a printer's secure name.
   if (secure && window.location.protocol === 'https:') return `https://${secure}`
@@ -91,6 +94,7 @@ function lockedAddressOf (e: DirectoryEntry): string {
   return secure ? `https://${secure}` : ''
 }
 
+/** Its key, as far as a card shows it. */
 function idOf (e: DirectoryEntry): string | null {
   return e.endpointId ?? e.cloud?.id ?? e.beside?.printerId ?? e.lan?.endpointId ?? e.nearby?.endpointId ?? null
 }
@@ -101,17 +105,34 @@ function withAddress (target: StopTarget): StopTarget {
   return { ...target, name: `${target.name} (${target.apiUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '')})` }
 }
 
+type KeptFor = Pick<StopTarget, 'alsoBy' | 'alsoGuess' | 'alsoOwn' | 'entry'>
+
+/** The printer Control has open, for this card: with what is kept for this card's own entry, not for another one saved at that address. */
+function ownOnly (open: StopTarget, e: DirectoryEntry, own: KeptFor): StopTarget {
+  if (!open.entry || e.saved.some(s => s === open.entry)) return open
+  const target = { ...open }
+  for (const kept of ['learned', 'entry', 'alsoBy', 'alsoGuess', 'alsoOwn'] as const) delete target[kept]
+  return target.id ? target : { ...target, ...own }
+}
+
 export function cardStopTarget (e: DirectoryEntry, name: string, store: Store): StopTarget {
-  const id = idOf(e)
-  const apiUrl = addressOf(e) || lockedAddressOf(e)
+  const whose = idOf(e)
+  // A locked printer's address is another way to the printer an unsettled entry is only taken for.
+  const apiUrl = addressOf(e) || (e.unsure ? '' : lockedAddressOf(e))
+  const id = e.unsure ? null : whose
+  // `alsoBy`: the printer at the entry's address, now or when last met there, while the person has yet to say whether it is
+  // that one (KAN-13412). The address gets the stop all the same, at once.
+  const alsoBy = id ? null : whose ?? e.stopId
+  const entry = id ? undefined : e.saved.find(s => !s.endpointId && s.apiUrl === apiUrl) ?? e.saved.find(s => !s.endpointId)
+  const own: KeptFor = { ...(alsoBy ? { alsoBy } : {}), ...(alsoBy && e.stopGuess ? { alsoGuess: true as const } : {}), ...(alsoBy && e.stopOwn ? { alsoOwn: true as const } : {}), ...(entry ? { entry } : {}) }
   // The printer Control is connected to keeps its open socket, the quickest way there is. By id, or without one by
   // the very address that is open: never by name.
   const open = openPrinter(store)
   // Only one with an address: a printer kept for the stop after its open broke off has none, and the card may.
-  if (open?.apiUrl && (id && open.id ? open.id.toLowerCase() === id.toLowerCase() : !id && e.active === 'local' && open.apiUrl === apiUrl)) return withAddress(open)
+  if (open?.apiUrl && (whose && open.id ? idText(open.id) === idText(whose) : !whose && e.active === 'local' && open.apiUrl === apiUrl)) return withAddress(ownOnly(open, e, own))
   // `moved`: a printer at a plain address must say it is this one before the stop goes there (KAN-9809). A secure
   // name, or the address that served this page, is its own proof.
-  return withAddress({ id, apiUrl, name: stopName(name), store: null, ...namesFor(e, id, apiUrl, store), ...(id && apiUrl && !provesItself(apiUrl) ? { moved: true } : {}) })
+  return withAddress({ id, apiUrl, name: stopName(name), store: null, ...namesFor(e, id, apiUrl, store), ...(id && apiUrl && !provesItself(apiUrl) ? { moved: true } : {}), ...own, ...(!id && e.notSame?.length ? { notSame: e.notSame } : {}) })
 }
 
 /**
@@ -136,7 +157,15 @@ function namesFor (e: DirectoryEntry, id: string | null, apiUrl: string, store: 
 const presses: Record<string, number> = {}
 
 export function cardStopKey (e: DirectoryEntry): string {
-  return (idOf(e) ?? e.key).toLowerCase()
+  return idText(idOf(e) ?? e.key)
+}
+
+/** The card is gone (removed, unlinked, left): so is what it said of a stop, which nobody could see or close any more. */
+export function forgetCardStop (e: DirectoryEntry): void {
+  const key = cardStopKey(e)
+  presses[key] = (presses[key] ?? 0) + 1
+  Vue.delete(stopMarks.failed, key)
+  Vue.delete(stopMarks.stopped, key)
 }
 
 /** A press in a card's menu. The notice follows only the last press, so each card keeps its own outcome (`stopMarks`). */

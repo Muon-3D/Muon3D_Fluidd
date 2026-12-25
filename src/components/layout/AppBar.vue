@@ -227,6 +227,7 @@ import HeaderStop from './HeaderStop.vue'
 import StopMenu from './StopMenu.vue'
 import { headerStopMode, type HeaderStopMode } from '@/services/control/header-stop-mode'
 import { emergencyStop, NO_NAME, openPrinter } from '@/services/control/emergency-stop'
+import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
 import PendingChangesDialog from '@/components/settings/PendingChangesDialog.vue'
 import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
 import AppUploadAndPrintBtn from './AppUploadAndPrintBtn.vue'
@@ -238,9 +239,10 @@ import FilesMixin, { uploadErrorText } from '@/mixins/files'
 import consola from 'consola'
 import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
+import { addToSelectedQueue, queueOptions } from '@/services/print-start/queue-add'
 import { EventBus } from '@/eventBus'
 import { isModelFile } from '@/services/jobs/model'
-import { MODEL_ACCEPT } from '@/services/slicer-bridge/handover'
+import { MODEL_ACCEPT } from '@/services/slicer-bridge/model-files'
 import { stopHighlight } from '@/services/control/stop-highlight'
 import type { OutputPin } from '@/store/printer/types'
 import type { Device } from '@/store/power/types'
@@ -292,7 +294,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   /** The one notification icon carries this printer's warnings and notifications too. */
   get printerNotices (): boolean {
-    return !this.sectionContext.foreign && this.authenticated && this.socketConnected
+    // Not on the page of a printer that is not open: the open one's warnings would read as its own (KAN-13817).
+    return !this.sectionContext.foreign && !pageWaitsFor(this.$route) && this.authenticated && this.socketConnected
   }
 
   /** Quick actions are on every printer's bar; each says why it cannot run when it cannot. */
@@ -541,6 +544,11 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       EventBus.bus.$emit('model-dropped', [file])
       return
     }
+    const waiting = pageWaitsFor()
+    if (waiting) {
+      EventBus.$emit(`Not sent. ${notOpenYet(waiting)}`, { type: 'warning', timeout: 5000 })
+      return
+    }
     try {
       await this.uploadAndHandOn(file)
     } catch (error: unknown) {
@@ -561,8 +569,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     const queue = this.uploadQueues
     await this.uploadFile(file, '/', 'gcodes', false)
 
-    if (queue) {
-      await SocketActions.serverJobQueuePostJob([file.name])
+    if (queue && await addToSelectedQueue([file.name], queueOptions(this))) {
       EventBus.$emit(this.$t('app.general.msg.upload_queued', { name: file.name }).toString(), { timeout: 4000 })
     } else {
       EventBus.$emit(this.$t('app.general.msg.upload_saved', { name: file.name }).toString(), { timeout: 4000 })

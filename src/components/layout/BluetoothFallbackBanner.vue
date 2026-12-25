@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="reason || droppedSheet || lostSheet"
+    v-if="reason || remakingSheet || droppedSheet || lostSheet"
     class="ble-fallback"
     role="status"
     aria-live="polite"
@@ -11,7 +11,11 @@
       class="ble-fallback__icon"
     />
     <div class="ble-fallback__text">
-      <template v-if="droppedSheet">
+      <template v-if="remakingSheet">
+        <strong data-tid="bluetooth-remaking">Reconnecting to {{ remakingSheet.name }}…</strong>
+        <span>{{ remakingSheet.line }}</span>
+      </template>
+      <template v-else-if="droppedSheet">
         <strong>Bluetooth dropped</strong>
         <span data-tid="bluetooth-dropped-reason">{{ droppedSheet.reason }} Choose how to connect to {{ droppedSheet.name }}.</span>
         <span
@@ -29,7 +33,7 @@
       </template>
     </div>
     <div
-      v-if="lostSheet && !droppedSheet"
+      v-if="lostSheet && !droppedSheet && !remakingSheet"
       class="ble-fallback__actions"
     >
       <button
@@ -43,7 +47,7 @@
       </button>
     </div>
     <div
-      v-if="droppedSheet"
+      v-if="droppedSheet && !remakingSheet"
       class="ble-fallback__actions"
     >
       <button
@@ -69,6 +73,8 @@ import { activationState } from '@/services/muon-cloud/activate'
 import { discoverPrinters } from '@/services/muon-cloud/discovery'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { networkState, onNetworkBack } from '@/services/connection/network'
+import { stopRunning } from '@/services/control/stop-running'
+import { stopsOver } from '@/services/control/after-stops'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import {
   remoteRouteKind,
@@ -76,9 +82,12 @@ import {
   bluetoothDropped,
   bluetoothDroppedAt,
   bluetoothFellBack,
+  bluetoothLinkLost,
   clearBluetoothDropped,
-  droppedBluetoothPrinters
+  droppedBluetoothPrinters,
+  printerHungUp
 } from '@/services/muon-ble/link'
+import { bluetoothProgressText } from '@/services/muon-ble/progress'
 import { nearbyState } from '@/services/muon-ble/nearby'
 import { webBluetooth } from '@/services/muon-ble/webBluetooth'
 import {
@@ -110,6 +119,8 @@ export const AUTO_LOOK_MS = 1_000
 export const AUTO_DROP_GRACE_MS = 15_000
 /** A failed or ineffective automatic move after a real drop waits at most this long (the next may be sooner). */
 export const AUTO_DROP_RETRY_MAX_MS = 30_000
+/** The waits before each try to make a lost Bluetooth link again. */
+export const REMAKE_AFTER_MS = [0, 2_000, 5_000]
 /** How often auto mode asks whether the printer answers on this network, when it is not on it. */
 export const AUTO_DISCOVER_MS = 30_000
 
@@ -296,6 +307,60 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       this.retrying = false
       endOpen()
       if (automatic) this.noteAutoRetry(id, !!bluetoothDropped(id))
+    }
+  }
+
+  // -- a lost link is made again by itself -----------------------------------
+
+  /** The printer whose lost link is being made again, and what it is called. */
+  remaking: { id: string, name: string } | null = null
+
+  get remakingSheet (): { name: string, line: string } | null {
+    return this.remaking && {
+      name: this.remaking.name,
+      line: bluetoothProgressText(this.remaking.name) ?? 'The Bluetooth connection was lost. The page keeps its last view.'
+    }
+  }
+
+  /**
+   * Whether the link to `id` may be made again with no press: it was lost, the browser still has the device, the radio is on,
+   * it is the printer the person is on, and it did not hang up itself (then the place may be another device's by now).
+   */
+  mayRemake (id: string): boolean {
+    const lower = id.toLowerCase()
+    const here = lower === cloudState.activePrinterId?.toLowerCase() || lower === userOpenTarget()
+    return here && bluetoothLinkLost(id) && !!bluetoothDeviceFor(id) && !this.radioOff && !printerHungUp(id)
+  }
+
+  /**
+   * KAN-13413, Jack, 24 Dec 2026: a link lost while somebody was on the printer left them with "Bluetooth dropped" and a
+   * button to press. It is the same way again, so nobody has to choose it: up to three times, then the choices as before.
+   * Only the connection is made again. What was asked over the lost one is not: a start, heat or a move never repeats itself.
+   */
+  @Watch('droppedId')
+  async onDropped (id: string | null) {
+    if (!id || this.remaking || this.retrying || activationState.switching || !this.mayRemake(id)) return
+    const name = (this.entryFor(id)?.name ?? 'the printer').split(/\s*·\s*/)[0]
+    const mine = this.remaking = { id, name }
+    try {
+      for (const wait of REMAKE_AFTER_MS) {
+        if (wait) await new Promise(resolve => setTimeout(resolve, wait))
+        // A stop pressed as the link was lost may be going out over the connection a new one would replace.
+        if (stopRunning() && !await stopsOver(() => !!bluetoothDropped(id))) return
+        const e = this.entryFor(id)
+        const device = bluetoothDeviceFor(id)
+        // Back already, or the person chose another way or printer.
+        if (!bluetoothDropped(id) || (this as unknown as { _isDestroyed?: boolean })._isDestroyed || !e || !device || !this.mayRemake(id)) return
+        beginOpen()
+        try {
+          await this.connectCloud(e, device, routeMode(id) === 'auto')
+        } finally {
+          endOpen()
+        }
+        if (!bluetoothDropped(id)) return
+      }
+    } finally {
+      if (this.remaking === mine) this.remaking = null
     }
   }
 
