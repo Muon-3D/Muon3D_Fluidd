@@ -913,7 +913,6 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         addressDone = true
         if (done) return
         if (!own && (forMe || kept.some(unheard))) return holdBack(by, forMe, true)
-        if (forMe) return
         otherWays()
         // What this press has sent there is not confirmed by that word, and the notice says so now.
         if (tries.some(t => t.left && t.address === target.apiUrl)) {
@@ -991,7 +990,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const holdBack = (by: string | null | undefined, counts = true, theirs = false) => {
       if (by) for (const k of kept) if (k.sends.length && !sameId(k.id, by)) otherNamed(k)
       // A word that is not this press's own never becomes "Stopped" later either.
-      if (counts) heldWord = { by, theirs }
+      // Another press's word does not take the place of one this press got itself.
+      if (counts && !(theirs && heldWord && !heldWord.theirs)) heldWord = { by, theirs }
       // "Sent to" that address only where something was: one that is asked first may have had nothing (row 21b).
       if (tries.some(t => t.left && t.address === target.apiUrl)) {
         unproven = target.apiUrl
@@ -1339,7 +1339,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       unproven = address
       if (address === target.apiUrl) tookThere()
       const question = whoIsAt(address)
-      // An address that could not be told once holds the other ways up no more.
+      // An address that could not be told once holds the other ways up no more: it gets no entry in `questions`, so
+      // nothing waits for it to answer a second time. Its answer is still judged below when it comes.
       if (!doubted.has(address)) questions.add(question)
       reword()
       const found = await question
