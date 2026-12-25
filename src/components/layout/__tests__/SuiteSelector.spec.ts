@@ -49,7 +49,12 @@ vi.mock('@/services/suite/muon-products.json', async importOriginal => {
 })
 const state = vi.hoisted(() => ({ app: true }))
 
-afterEach(() => {
+/** Sends a test has begun: ended after it, or the page's count of them would reach into the next test. */
+const sends: Array<() => void> = []
+
+afterEach(async () => {
+  for (const end of sends.splice(0)) end()
+  await new Promise(resolve => setTimeout(resolve, 0))
   cloudState.account = null
   stopState.phase = 'idle'
   running.clear()
@@ -150,7 +155,7 @@ describe('SuiteSelector', () => {
     ['one stop still runs though the last press says stopped', () => { running.add({}); stopState.phase = 'stopped' }],
     ['a card says NOT stopped after its notice was closed', () => { Vue.set(stopMarks.failed, 'card', {}) }],
     ['a stop starts after the menu was drawn', () => { running.add({}) }],
-    ['a send to printers is under way', () => { countedSend(() => new Promise(() => {})) }]
+    ['a send to printers is under way', () => { countedSend(() => new Promise<void>(resolve => { sends.push(resolve) })) }]
   ])('opens a new tab at the click when %s', async (_, begin) => {
     const { wrapper, trigger, row } = selector()
     await trigger.trigger('click')
@@ -160,6 +165,13 @@ describe('SuiteSelector', () => {
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     expect(link.getAttribute('target')).toBe('_blank')
     expect(link.getAttribute('rel')).toBe('noopener')
+    wrapper.destroy()
+  })
+
+  it('leaves no way to follow a row without a click: it cannot be dragged to another place', async () => {
+    const { wrapper, trigger, row } = selector()
+    await trigger.trigger('click')
+    expect(row('library').attributes('draggable')).toBe('false')
     wrapper.destroy()
   })
 

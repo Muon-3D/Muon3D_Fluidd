@@ -71,6 +71,7 @@
               :rel="opensNewTab(product) ? 'noopener' : undefined"
               role="menuitem"
               tabindex="-1"
+              draggable="false"
               class="suite-menu__row"
               :data-tid="`suite-item-${product.id}`"
               :aria-current="product.id === activeId ? 'page' : undefined"
@@ -475,6 +476,8 @@ export default class SuiteSelector extends Vue {
   text-align: left;
   text-decoration: none;
   color: var(--m3d-text);
+  // As with draggable: a phone's long press must not leave the page without the click that asks what would be lost.
+  -webkit-touch-callout: none;
 
   &[aria-current='page'] { background: color-mix(in srgb, var(--m3d-text) 5%, var(--m3d-raised)); }
   &:hover, &:focus-visible { background: color-mix(in srgb, var(--m3d-text) 8%, var(--m3d-raised)); }
