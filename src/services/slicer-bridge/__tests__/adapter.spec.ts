@@ -172,10 +172,19 @@ describe('start, queue and cancel', () => {
     expect(http.post).not.toHaveBeenCalled()
   })
 
+  it('adds nothing where the printer is idle and would warm its bed (KAN-13309)', async () => {
+    const http: HttpClient = { get: idle(), post: vi.fn() }
+    const { adapter } = setup({ http })
+    await expect(adapter.queue(WALNUT.key, ['b.gcode'], signal())).rejects.toMatchObject({ kind: 'printer' })
+    expect(http.post).not.toHaveBeenCalled()
+  })
+
   it('posts each once, as JSON, with the start\'s answer limit', async () => {
     const posts: Array<[string, unknown, any]> = []
+    // The queue is only added to behind a print.
+    let state = 'standby'
     const http: HttpClient = {
-      get: idle(),
+      get: vi.fn(async () => ({ status: 200, statusText: '', headers: {}, config: {} as any, data: JSON.stringify(fresh(state).data) })),
       post: vi.fn(async (url, data, config) => {
         posts.push([url, data, config])
         return { status: 200, statusText: '', headers: {}, config: {} as any, data: '{"result":"ok"}' }
@@ -183,6 +192,7 @@ describe('start, queue and cancel', () => {
     }
     const { adapter } = setup({ http })
     await adapter.start(WALNUT.key, 'a.gcode', signal())
+    state = 'printing'
     await adapter.queue(WALNUT.key, ['b.gcode', 'c.gcode'], signal())
     await adapter.cancelPrint(WALNUT.key, signal())
     expect(posts.map(([url, data]) => [url, JSON.parse(data as string)])).toEqual([

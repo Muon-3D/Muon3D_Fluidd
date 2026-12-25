@@ -169,3 +169,34 @@ describe('a G-code script with an M112 from the printer screen', () => {
     expect(emit).not.toHaveBeenCalled()
   })
 })
+
+describe('a queue call from the printer screen (KAN-13309)', () => {
+  function screen (yes: boolean) {
+    const emit = vi.fn(async () => 'ok')
+    const confirm = vi.fn(async () => yes)
+    ;(M1Screen as unknown as { options: { methods: { connect: () => void } } }).options.methods.connect.call({
+      $refs: { frame: {} },
+      $store: { state: { config: { apiUrl: 'http://walnut' }, socket: { connectionId: 1 } }, getters: { 'config/getDisplayName': 'Walnut' }, subscribeAction: () => () => {} },
+      $socket: { emit },
+      $confirm: confirm,
+      rpcRefusal: () => '',
+      say: vi.fn(),
+      awaitHello: () => {}
+    })
+    return { emit, confirm }
+  }
+
+  // No printer answers these reads, so the screen's add is one that may warm the bed.
+  it('asks about the plate, and sends nothing on a no', async () => {
+    const { emit, confirm } = screen(false)
+    await expect(bridge.host.rpc('server.job_queue.post_job', { filenames: ['a.gcode'] })).rejects.toThrow('Nothing was added')
+    expect(confirm).toHaveBeenCalledWith('Walnut warms its bed as soon as a job is added. Is its plate clear?', expect.anything())
+    expect(emit).not.toHaveBeenCalled()
+  })
+
+  it('sends it on a yes', async () => {
+    const { emit } = screen(true)
+    await expect(bridge.host.rpc('server.job_queue.post_job', { filenames: ['a.gcode'] })).resolves.toBe('ok')
+    expect(emit).toHaveBeenCalledTimes(1)
+  })
+})

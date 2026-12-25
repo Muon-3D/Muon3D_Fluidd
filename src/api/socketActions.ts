@@ -554,6 +554,11 @@ export const SocketActions = {
     )
   },
 
+  /** The queue's answer, for a refresh nobody asked for: no spinner, and a refusal is not told. */
+  async serverJobQueueRead () {
+    return baseEmit('server.job_queue.status', { quiet: true })
+  },
+
   async serverJobQueuePostJob (filenames: string[], reset?: boolean) {
     baseEmit(
       'server.job_queue.post_job', {
@@ -561,6 +566,19 @@ export const SocketActions = {
         params: {
           filenames,
           reset
+        },
+        wait: Waits.onJobQueue
+      }
+    )
+  },
+
+  /** Moves a queued job to the front. Adds nothing. */
+  async serverJobQueueJump (jobId: string) {
+    baseEmit(
+      'server.job_queue.jump', {
+        dispatch: 'jobQueue/onJobQueueStatus',
+        params: {
+          job_id: jobId
         },
         wait: Waits.onJobQueue
       }
