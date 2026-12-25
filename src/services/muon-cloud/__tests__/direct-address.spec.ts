@@ -3,18 +3,19 @@
  *
  * KAN-6283 (A): the choice of address, and the checks, behind connecting to a printer by its LAN address.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { activateLocalPrinter, noteDifferentPrinter } from '../activate'
 import { lanFetch, localNetworkPermission } from '../discovery'
 import {
-  connectByAddress, directCandidates, directFailure, directHttp, directInstance, identityMatches, isPrivateAddress, lnaSupported, urlHost
+  connectByAddress, directCandidates, directFailure, directHttp, directInstance, identityMatches, isPrivateAddress, lnaSupported, stillTheSamePrinter, urlHost
 } from '../direct-address'
 import { byAddressLabel, directAddressState } from '../direct-address-state'
+import { knownAddresses, rememberAddresses } from '../known-addresses'
 import { allowPlain, forgetPlainMemory, plainChosen, plainKey } from '../plain-choice'
 import { plainIsOver } from '../plain-over'
 import store from '@/store'
 
-vi.mock('../activate', () => ({ activateLocalPrinter: vi.fn(), noteDifferentPrinter: vi.fn() }))
+vi.mock('../activate', () => ({ activateLocalPrinter: vi.fn(), noteDifferentPrinter: vi.fn(), openUnderWay: () => false }))
 vi.mock('../discovery', async (orig) => ({ ...(await orig<object>()), lanFetch: vi.fn(), localNetworkPermission: vi.fn() }))
 
 const activate = vi.mocked(activateLocalPrinter)
@@ -362,5 +363,93 @@ describe('a saved printer whose address moved (KAN-12442)', () => {
       expect(told('mismatch')?.detail).toContain('add it again')
       expect(told('stale')).toBeNull()
     })
+  })
+})
+
+describe('a slow `.local` name is only for finding the printer (KAN-13896)', () => {
+  const ID13896 = 'cd13'.repeat(16)
+  const NAME = 'muon-ferret-80ed.local'
+  const IP = '192.168.2.3'
+  const o = { label: 'Ferret · 80ED', printerId: ID13896, addrs: [NAME, IP] }
+  const says = (id = ID13896) => identity({ endpoint_id: id, name: 'Ferret', derived_name: 'ferret', suffix: '80ed' })
+  const after = (ms: number, response: Response) => () => new Promise<Response>(resolve => setTimeout(resolve, ms, response))
+  const reports = (address: string) => async () => ({ ok: true, json: async () => ({ result: { system_info: { network: { wlan0: { ip_addresses: [{ family: 'ipv4', address }] } } } } }) }) as unknown as Response
+  /** Each host answers as given, by host and path; anything else is not there. */
+  const at = (answers: Record<string, () => Promise<Response>>) => fetchLan.mockImplementation((url: string) => {
+    const { hostname, pathname } = new URL(url)
+    const answer = answers[pathname === '/machine/system_info' ? `${hostname}${pathname}` : hostname]
+    return answer ? answer() : Promise.reject(new TypeError('Failed to fetch'))
+  })
+  const saved = (apiUrl: string) => [{ name: 'Ferret · 80ED', apiUrl, socketUrl: `${apiUrl.replace(/^http/, 'ws')}/websocket`, active: false, endpointId: ID13896 }]
+
+  let clock = Date.now()
+  let now: { mockRestore: () => void }
+  afterEach(() => now.mockRestore())
+
+  beforeEach(() => {
+    // Past the gap between two searches.
+    now = vi.spyOn(Date, 'now').mockReturnValue(clock += 60_000)
+    localStorage.clear()
+    activate.mockResolvedValue(true)
+    allowPlain(ID13896)
+    store.state.config.instances = []
+  })
+
+  it('a name that hangs holds nothing up while the numeric address answers', async () => {
+    at({ [NAME]: after(6000, says()), [IP]: after(0, says()) })
+    expect(await connectByAddress(o)).toEqual({ ok: true, host: IP })
+  })
+
+  it('the name answering first still opens by the numeric address that proves itself', async () => {
+    at({ [NAME]: after(0, says()), [IP]: after(20, says()) })
+    expect(await connectByAddress(o)).toEqual({ ok: true, host: IP })
+    expect(activate).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: `http://${IP}`, mdnsHost: NAME }), ID13896)
+  })
+
+  it('a numeric address that is another printer is let go, and the name is used', async () => {
+    rememberAddresses(ID13896, [IP])
+    at({ [NAME]: after(20, says()), [IP]: after(0, says('ee'.repeat(32))) })
+    expect(await connectByAddress(o)).toEqual({ ok: true, host: NAME })
+    expect(knownAddresses(ID13896)).toEqual([])
+  })
+
+  it('opens by the name when only that is known, and keeps the address it reports once that has proven itself', async () => {
+    at({ [NAME]: after(0, says()), [`${NAME}/machine/system_info`]: reports(IP), [IP]: after(0, says()) })
+    expect(await connectByAddress({ ...o, addrs: [NAME] })).toEqual({ ok: true, host: NAME })
+    await vi.waitFor(() => expect(knownAddresses(ID13896)).toEqual([IP]))
+  })
+
+  it('with no id nothing is proven, and the first answer is taken as before', async () => {
+    allowPlain(plainKey(null, NAME))
+    at({ [NAME]: after(0, identity({ endpoint_id: '', name: 'Ferret' })), [IP]: after(20, identity({ endpoint_id: '', name: 'Ferret' })) })
+    expect(await connectByAddress({ label: 'Ferret', addrs: [NAME, IP] })).toEqual({ ok: true, host: NAME })
+  })
+
+  it('a saved entry that leaves its name for a numeric address keeps the name, and stays one', async () => {
+    store.state.config.instances = saved(`http://${NAME}`)
+    at({ [IP]: after(0, identity({ endpoint_id: ID13896 })) })
+    await connectByAddress(o)
+    expect(store.state.config.instances.map(i => [i.apiUrl, i.mdnsHost])).toEqual([[`http://${IP}`, NAME]])
+  })
+
+  it('after a drop, a printer that is back at its numeric address stays on it', async () => {
+    store.state.config.instances = [{ ...saved(`http://${IP}`)[0], mdnsHost: NAME }]
+    store.state.config.apiUrl = `http://${IP}`
+    let asked = 0
+    at({ [NAME]: after(0, says()), [IP]: () => asked++ ? after(20, says())() : Promise.reject(new TypeError('Failed to fetch')) })
+    expect(await stillTheSamePrinter(`ws://${IP}/websocket`, ID13896, 'Ferret · 80ED')).toBe('silent')
+    await vi.waitFor(() => expect(asked).toBe(2))
+    await new Promise(resolve => setTimeout(resolve, 60))
+    expect(activate).not.toHaveBeenCalled()
+    store.state.config.apiUrl = ''
+  })
+
+  it('after a drop, a silent numeric address has the printer looked for by its name', async () => {
+    store.state.config.instances = [{ ...saved(`http://${IP}`)[0], mdnsHost: NAME }]
+    store.state.config.apiUrl = `http://${IP}`
+    at({ [NAME]: after(0, says()) })
+    expect(await stillTheSamePrinter(`ws://${IP}/websocket`, ID13896, 'Ferret · 80ED')).toBe('silent')
+    await vi.waitFor(() => expect(activate).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: `http://${NAME}` }), ID13896, expect.any(Function), undefined, true))
+    store.state.config.apiUrl = ''
   })
 })
