@@ -17,7 +17,12 @@ export const stopOrItsAnswer = (): boolean =>
   stopRunning() || stopAnswerShown()
 
 /** How many loads of the page wait now. RegisterServiceWorker.vue then offers Reload: a person need not wait for them. */
-export const pageLoads = Vue.observable({ waiting: 0 })
+export const pageLoads = Vue.observable({ waiting: 0, missed: 0 })
+
+/** Something could not be opened because the page still has to load again: said once more, also if the toast was closed. */
+export function missedWhileWaiting (): void {
+  if (pageLoads.waiting) pageLoads.missed++
+}
 
 /**
  * With no stop `go` runs at once, in this call; otherwise once none runs and its answer is gone, however long that is. It

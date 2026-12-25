@@ -1234,4 +1234,9 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   .muon-shell--tabbed .muon-content {
     padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
   }
+
+  // A toast at the bottom stands clear of it: its words and its button were half behind the tabs.
+  .muon-shell--tabbed .m3-toast--bottom {
+    bottom: calc(80px + env(safe-area-inset-bottom)) !important;
+  }
 </style>

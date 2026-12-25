@@ -7,7 +7,7 @@
  * KAN-13866: it loads the page afresh only once no emergency stop is being sent and its answer is off the page. Files fail
  * on the same weak connection on which a stop needs its later tries, and both the tries and the answer live in the page.
  */
-import { leavePageAfterStops } from '@/services/control/leave-page'
+import { leavePageAfterStops, missedWhileWaiting } from '@/services/control/leave-page'
 
 interface AssetRecoveryWindow {
   /** `leave` gets the reload itself, last of all, and runs it when the page may go. */
@@ -32,6 +32,7 @@ export function recoverStaleAsset (): boolean {
  * True when the failure is handled (a reload is under way, or the fallback reloaded).
  */
 export function handleStaleChunk (fallback: () => boolean): boolean {
+  missedWhileWaiting()
   if (import.meta.env.DEV) return fallback()
   if (recoverStaleAsset()) return true
   if (typeof host().muonAssetRecovery === 'function') return false

@@ -1,16 +1,17 @@
 /**
  * @vitest-environment-options { "url": "https://control.muon3d.com/boxwood-367a" }
  */
-import { shallowMount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dismissStop, stopState } from '@/services/control/emergency-stop'
 import { leavePageAfterStops } from '@/services/control/leave-page'
+import { handleStaleChunk } from '@/util/asset-recovery'
 
 const registerSW = vi.hoisted(() => vi.fn())
 vi.mock('virtual:pwa-register', () => ({ registerSW }))
 vi.mock('@/services/muon-cloud/activate', () => ({ activationState: { switching: null } }))
 vi.mock('@/services/startup/idle', async original => ({ ...await original<object>(), appPainted: async () => {} }))
-vi.mock('@/components/ui/M3Toast.vue', () => ({ default: { render: (h: any) => h('div') } }))
+vi.mock('@/components/ui/M3Toast.vue', () => ({ default: { props: ['value'], render (h: any) { const { value, $slots } = this as any; return value ? h('div', { class: 'toast' }, [$slots.default, $slots.action]) : h() } } }))
 
 const reload = vi.fn()
 const updateSW = vi.fn(async () => {})
@@ -23,13 +24,15 @@ beforeEach(async () => {
   Object.defineProperty(navigator, 'serviceWorker', { value: worker, configurable: true })
   registerSW.mockReturnValue(updateSW)
   const RegisterServiceWorker = (await import('../RegisterServiceWorker.vue')).default
-  page = shallowMount(RegisterServiceWorker as any, { mocks: { $t: (k: string) => k, $tc: (k: string) => k }, stubs: { 'm3-toast': true } })
+  page = mount(RegisterServiceWorker as any, { mocks: { $t: (k: string) => k, $tc: (k: string) => k } })
   // The page asks for its worker only once it has painted and is idle.
   await vi.waitFor(() => { expect(page.vm.updateSW).toBe(updateSW) }, { timeout: 20_000 })
 })
-afterEach(() => {
+afterEach(async () => {
   page.destroy()
   dismissStop()
+  // What still waits goes now, not in the next test.
+  await vi.advanceTimersByTimeAsync(1000)
   Reflect.deleteProperty(navigator, 'serviceWorker')
   vi.unstubAllGlobals()
   vi.clearAllMocks()
@@ -76,6 +79,32 @@ describe('a new version comes unasked', () => {
     page.vm.updateServiceWorker()
     await vi.advanceTimersByTimeAsync(0)
     expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('says what is so: a part that is missing is not a new version, and a new version is one', async () => {
+    stopState.phase = 'failed'
+    leavePageAfterStops(vi.fn())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.find('.toast').text()).toContain('reload_waits')
+    page.vm.onNewer()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.find('.toast').text()).toContain('needs_refresh')
+  })
+
+  it('closed by the person, it comes back when the next link does nothing, and only while a load waits', async () => {
+    const link = () => handleStaleChunk(() => false)
+    link()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.find('.toast').exists()).toBe(false)
+    stopState.phase = 'failed'
+    leavePageAfterStops(vi.fn())
+    await vi.advanceTimersByTimeAsync(0)
+    page.vm.needRefresh = false
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(page.find('.toast').exists()).toBe(false)
+    link()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.find('.toast').text()).toContain('reload_waits')
   })
 
   it('the library, which would load the page by itself, never hears that the new worker has this tab', () => {

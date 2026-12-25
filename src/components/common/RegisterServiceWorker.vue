@@ -4,7 +4,7 @@
     position="bottom"
     data-tid="needs-refresh"
   >
-    {{ $t('app.general.msg.needs_refresh') }}
+    {{ $t(newVersion ? 'app.general.msg.needs_refresh' : 'app.general.msg.reload_waits') }}
     <template #action>
       <button
         type="button"
@@ -35,11 +35,13 @@ import { serviceWorkerAllowed, serviceWorkerMustGo, unregisterServiceWorkers } f
 export default class RegisterServiceWorker extends Vue {
   updateSW: ((reloadPage?: boolean) => Promise<void>) | null = null
   needRefresh = false
+  /** Whether that is for a new version, or for a part of this one that could not be fetched. */
+  newVersion = false
   gone = false
   stopWatching: () => void = () => {}
 
   get loadsWaiting (): number {
-    return pageLoads.waiting
+    return pageLoads.waiting + pageLoads.missed
   }
 
   /** A stop's answer keeps the page (KAN-13866), and a part of it that could not be fetched stays missing: never in silence. */
@@ -62,6 +64,7 @@ export default class RegisterServiceWorker extends Vue {
     consola.debug('[PWA] needs refresh')
     // KAN-1279: apply the new worker unasked, unless a printer is mid-switch or
     // a stop is under way; then the toast stays up and the update lands after it.
+    this.newVersion = true
     const { immediate } = applyUpdateWhenIdle(
       this.busy,
       () => this.activateNewWorker().then(() => leavePageAfterStops(() => window.location.reload()))
@@ -83,6 +86,7 @@ export default class RegisterServiceWorker extends Vue {
 
   onNewer () {
     consola.debug('[PWA] a newer build is being served')
+    this.newVersion = true
     const { immediate } = applyUpdateWhenIdle(
       this.busy,
       () => this.activateNewWorker().then(() => leavePageAfterStops(() => window.location.reload()))
