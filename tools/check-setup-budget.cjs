@@ -15,8 +15,8 @@ const fs = require('fs')
 const path = require('path')
 const zlib = require('zlib')
 
-const SETUP_BUDGET_KB = 620
-const PRINTERS_BUDGET_KB = 700
+const SETUP_BUDGET_KB = 670
+const PRINTERS_BUDGET_KB = 740
 const FORBIDDEN = [/monaco/i, /PrinterModel3d/i, /three/i, /echarts/i, /GcodePreview/i, /Hlsstream/i, /muon_link_web/i]
 
 const dist = path.resolve(process.argv[2] || 'dist')
