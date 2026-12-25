@@ -217,6 +217,7 @@ import StopMenu from './StopMenu.vue'
 import { headerStopMode, type HeaderStopMode } from '@/services/control/header-stop-mode'
 import { emergencyStop, NO_NAME, openPrinter } from '@/services/control/emergency-stop'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
+import PendingChangesDialog from '@/components/settings/PendingChangesDialog.vue'
 import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
 import AppUploadAndPrintBtn from './AppUploadAndPrintBtn.vue'
 import PrinterSwitchButton from './PrinterSwitchButton.vue'
@@ -244,7 +245,7 @@ import type { Device } from '@/store/power/types'
   components: {
     CloudAccountMenu,
     NoticesBell,
-    PendingChangesDialog: () => import('@/components/settings/PendingChangesDialog.vue'),
+    PendingChangesDialog,
     HeaderStop,
     StopMenu,
     AppSaveConfigAndRestartBtn,

@@ -62,6 +62,7 @@
       </template>
       <printer-switcher
         :visible="open"
+        @input="open = false"
         @click="open = false"
       />
     </v-menu>
@@ -117,6 +118,7 @@
         <div class="printer-switch__sheet-body">
           <printer-switcher
             :visible="open"
+            @input="open = false"
             @click="open = false"
           />
         </div>
@@ -140,6 +142,7 @@ import { emptyStatus } from '@/services/foreign-printers/adapters/base'
 import { FOREIGN_STATE_LABELS, FOREIGN_STATE_TONES, type ForeignStatus } from '@/services/foreign-printers/types'
 import type { PrinterStatusTone } from '@/mixins/printer-status'
 import ForeignSilhouette from '@/components/foreign/ForeignSilhouette.vue'
+import { opened } from './late'
 
 /** What the button opens, with the dialogs behind it: a file of its own, fetched as soon as the button is there. */
 const fetchSwitcher = () => import('@/components/muon-cloud/PrinterSwitcher.vue')
@@ -149,7 +152,7 @@ const fetchSwitcher = () => import('@/components/muon-cloud/PrinterSwitcher.vue'
  * on one line. It opens every printer: a menu on a computer, a sheet on a
  * phone. It is never hidden behind three dots, and never near the E-STOP.
  */
-@Component({ components: { ForeignSilhouette, PrinterSwitcher: fetchSwitcher } })
+@Component({ components: { ForeignSilhouette, PrinterSwitcher: opened(fetchSwitcher, { inline: true }) } })
 export default class PrinterSwitchButton extends Mixins(PrinterStatusMixin) {
   @Prop({ type: Boolean })
   readonly phone?: boolean

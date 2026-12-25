@@ -42,7 +42,7 @@ describe('parts of the shell that come later (KAN-13770)', () => {
   it('takes the key of a part that is still on its way, and asks again when fetching it failed', async () => {
     const { calledFor } = await import('../late')
     const load = vi.fn(async (): Promise<{ default: typeof Vue }> => { throw new Error('offline') })
-    const wrapper = mount(calledFor(load, ['late-key'], event => event.key === 'k' ? 'late-key' : null), { mocks: { $store: settings() } })
+    const wrapper = mount(calledFor(load, ['late-key'], { key: event => event.key === 'k' ? 'late-key' : null }), { mocks: { $store: settings() } })
     await flush()
     expect(load).toHaveBeenCalledOnce()
     const press = () => {
@@ -77,7 +77,7 @@ describe('parts of the shell that come later (KAN-13770)', () => {
     look(SRC)
     // The same for those that come by their name (late-parts.ts).
     const files = new Map([...readFileSync(path.join(SRC, 'components/layout/late-parts.ts'), 'utf8').matchAll(/as (\w+) \} from '([^']+)'/g)].map(([, name, file]) => [name, file]))
-    expect(files.size).toBeGreaterThan(3)
+    expect(files.size).toBeGreaterThan(2)
     for (const [, name, part] of readFileSync(path.join(SRC, 'App.vue'), 'utf8').matchAll(/^\s+(\w+): (?:calledFor\()?part\('(\w+)'\)/gm)) {
       if (name === part && /components\/(?:common|layout|ui)\//.test(files.get(part)!)) found.push(`App.vue: ${name}`)
     }

@@ -115,9 +115,12 @@
       </template>
       <template v-if="!managedConsoleRoute && !foreignPrinterRoute">
         <file-system-download-dialog />
-        <late-updating-dialog />
-        <spool-selection-dialog v-if="spoolDialogAsked" />
-        <late-prompt-dialog />
+        <updating-dialog />
+        <spool-selection-dialog
+          v-if="spoolDialogAsked"
+          @input="spoolDialogNotLoaded"
+        />
+        <action-command-prompt-dialog />
         <job-ready-dialog />
         <setup-parts-dialog />
         <home-command />
@@ -152,7 +155,9 @@ import type { FlashMessage } from '@/types'
 import { getFilesFromDataTransfer, hasFilesInDataTransfer } from './util/file-system-entry'
 import type { ThemeConfig } from '@/store/config/types'
 import HomeCommand from './components/control/HomeCommand'
-import { calledFor, part } from './components/layout/late'
+import FileSystemDownloadDialog from '@/components/widgets/filesystem/FileSystemDownloadDialog.vue'
+import ActionCommandPromptDialog from './components/common/ActionCommandPromptDialog.vue'
+import { calledFor, opened, part } from './components/layout/late'
 import { eventTargetIsContentEditable, keyboardEventToKeyboardShortcut } from './util/event-helpers'
 import { isManagedConsolePath } from '@/router/managedPath'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
@@ -259,12 +264,12 @@ const shortcutsKey = (event: KeyboardEvent, store: { state: any }) =>
     JobReadyDialog: calledFor(part('JobReadyDialog'), ['job-ready', 'model-dropped']),
     SetupPartsDialog: () => import('@/components/setup/SetupPartsDialog.vue'),
     HomeCommand,
-    SpoolSelectionDialog: () => import('@/components/widgets/spoolman/SpoolSelectionDialog.vue'),
-    FileSystemDownloadDialog: part('FileSystemDownloadDialog'),
-    LateUpdatingDialog: part('UpdatingDialog'),
-    LatePromptDialog: part('ActionCommandPromptDialog'),
-    LateCommandBar: calledFor(part('CommandBar'), ['command-bar'], commandBarKey),
-    LateKeyboardShortcuts: calledFor(part('KeyboardShortcutsDialog'), ['keyboard-shortcuts'], shortcutsKey)
+    SpoolSelectionDialog: opened(() => import('@/components/widgets/spoolman/SpoolSelectionDialog.vue')),
+    FileSystemDownloadDialog,
+    // The printer's own questions, a fan fault among them: never late (KAN-13865).
+    ActionCommandPromptDialog,
+    LateCommandBar: calledFor(part('CommandBar'), ['command-bar'], { key: commandBarKey, keys: true }),
+    LateKeyboardShortcuts: calledFor(part('KeyboardShortcutsDialog'), ['keyboard-shortcuts'], { key: shortcutsKey, keys: true })
   }
 })
 export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, BrowserMixin) {
@@ -282,6 +287,12 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   @Watch('$store.state.spoolman.dialog.show', { immediate: true })
   onSpoolDialog (show?: boolean) {
     if (show) this.spoolDialogAsked = true
+  }
+
+  /** Its file could not be fetched, or was not waited for: the next one to open it asks again. */
+  spoolDialogNotLoaded () {
+    this.spoolDialogAsked = false
+    this.$store.commit('spoolman/setDialogState', { ...this.$store.state.spoolman.dialog, show: false })
   }
 
   dragState = false
