@@ -6,7 +6,9 @@
  *   npm run test:connections -- --unit | --browsers       one half only
  */
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const args = process.argv.slice(2)
 const only = ['--unit', '--browsers'].find(flag => args.includes(flag))
@@ -20,6 +22,9 @@ const run = (command, commandArgs) => {
 
 if (only !== '--browsers') {
   run('node', ['tools/connections-guard.mjs'])
-  run('npx', ['vitest', '--environment', 'jsdom', '--run', ...suite.unit])
+  const report = join(mkdtempSync(join(tmpdir(), 'connections-')), 'unit.json')
+  run('npx', ['vitest', '-c', 'e2e/connections/vitest.config.ts', '--root', '.', '--environment', 'jsdom', '--run',
+    '--reporter=default', '--reporter=json', `--outputFile.json=${report}`, ...suite.unit])
+  run('node', ['tools/connections-guard.mjs', '--ran-unit', report])
 }
 if (only !== '--unit') run('npx', ['playwright', 'test', '-c', 'e2e/playwright.connections.config.ts', ...rest])

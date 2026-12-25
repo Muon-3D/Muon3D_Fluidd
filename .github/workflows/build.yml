@@ -17,6 +17,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 # The upstream "Publish Docker Image" (GHCR) and "Deploy to Host" (S3 and
 # CloudFront) jobs were removed (KAN-915): this fork has neither the GHCR
 # package permission nor the AWS role, so both failed on every develop push.

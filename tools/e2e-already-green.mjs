@@ -3,7 +3,9 @@
  *
  * A green pull request run records the tree it tested as the artifact e2e-tree-<tree>. This looks for that name, then
  * reads the run behind it: it must be a successful E2E pull request run from this repository, with every shard and the
- * summary job successful. Then, and only then, `skip=true`. Anything else, and any error, leaves the run as it is.
+ * summary job successful, and whose head commit is the head of the pull request this push merged: a run says for
+ * itself which tree it tested, so that alone is not taken. Then, and only then, `skip=true`. Anything else, and any
+ * error, leaves the run as it is.
  *
  * Never asked in a pull request, and no commit message or label is read.
  */
@@ -15,10 +17,14 @@ export const SHARDS = 9
 export const SUMMARY = 'Playwright (desktop + phone)'
 
 /** `get(path)`: the repository's API. Returns { skip, line }. Throws when an answer cannot be read. */
-export async function alreadyGreen ({ event, ref, tree, repository, get, shards = SHARDS }) {
+export async function alreadyGreen ({ event, ref, sha, tree, repository, get, shards = SHARDS }) {
   const no = why => ({ skip: false, line: `E2E runs: ${why}.` })
   if (event !== 'push' || ref !== 'refs/heads/develop') return no('this is not a push to develop')
   if (!/^[0-9a-f]{40}$/.test(tree)) return no('the tree is not known')
+  const pulls = await get(`commits/${sha}/pulls?per_page=30`)
+  const merged = pulls.filter(p => p.merged_at && p.merge_commit_sha === sha && p.base?.ref === 'develop')
+  if (merged.length !== 1) return no('this push is not the merge of one pull request')
+  const head = merged[0].head.sha
   const name = `e2e-tree-${tree}`
   const { artifacts } = await get(`actions/artifacts?name=${name}&per_page=30`)
   for (const artifact of artifacts) {
@@ -27,6 +33,7 @@ export async function alreadyGreen ({ event, ref, tree, repository, get, shards 
     if (run.path?.split('@')[0] !== '.github/workflows/e2e.yml' || run.event !== 'pull_request') continue
     // A fork's pull request can upload any name it likes.
     if (run.head_repository?.full_name !== repository) continue
+    if (run.head_sha !== head) continue
     if (run.status !== 'completed' || run.conclusion !== 'success') continue
     const { jobs } = await get(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`)
     const green = job => jobs.filter(j => j.name === job).length === 1 && jobs.find(j => j.name === job).conclusion === 'success'
@@ -38,7 +45,7 @@ export async function alreadyGreen ({ event, ref, tree, repository, get, shards 
 }
 
 async function main () {
-  const { GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_REPOSITORY, GITHUB_API_URL, GITHUB_TOKEN, GITHUB_OUTPUT } = process.env
+  const { GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA, GITHUB_REPOSITORY, GITHUB_API_URL, GITHUB_TOKEN, GITHUB_OUTPUT } = process.env
   const get = async path => {
     const response = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`, {
       headers: { authorization: `Bearer ${GITHUB_TOKEN}`, accept: 'application/vnd.github+json' },
@@ -50,7 +57,7 @@ async function main () {
   let answer
   try {
     const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim()
-    answer = await alreadyGreen({ event: GITHUB_EVENT_NAME, ref: GITHUB_REF, tree, repository: GITHUB_REPOSITORY, get })
+    answer = await alreadyGreen({ event: GITHUB_EVENT_NAME, ref: GITHUB_REF, sha: GITHUB_SHA, tree, repository: GITHUB_REPOSITORY, get })
   } catch (error) {
     answer = { skip: false, line: `E2E runs: the earlier runs could not be read (${error.message}).` }
   }

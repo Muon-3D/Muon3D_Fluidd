@@ -17,12 +17,17 @@ const run = {
   status: 'completed',
   conclusion: 'success',
   head_repository: { full_name: REPO },
+  head_sha: 'c'.repeat(40),
   html_url: 'https://example.test/runs/7'
 }
 
 /** The API with made-up answers: one record, for TREE. */
-function api (over: { run?: object, jobs?: object[] } = {}) {
+const SHA = 'd'.repeat(40)
+const pull = { merged_at: '2026-12-25T00:00:00Z', merge_commit_sha: SHA, base: { ref: 'develop' }, head: { sha: run.head_sha } }
+
+function api (over: { run?: object, jobs?: object[], pulls?: object[] } = {}) {
   return async (path: string) => {
+    if (path.startsWith(`commits/${SHA}/pulls`)) return over.pulls ?? [pull]
     if (path.startsWith('actions/artifacts')) {
       const name = new URLSearchParams(path.split('?')[1]).get('name')
       return { artifacts: name === `e2e-tree-${TREE}` ? [{ name, workflow_run: { id: 7 } }] : [] }
@@ -33,7 +38,7 @@ function api (over: { run?: object, jobs?: object[] } = {}) {
 }
 
 const ask = (get = api(), over: object = {}) =>
-  alreadyGreen({ event: 'push', ref: 'refs/heads/develop', tree: TREE, repository: REPO, get, ...over })
+  alreadyGreen({ event: 'push', ref: 'refs/heads/develop', sha: SHA, tree: TREE, repository: REPO, get, ...over })
 
 describe('E2E after a merge: was this tree already green?', () => {
   it('the same tree, green: skipped, and the line names the run', async () => {
@@ -50,6 +55,9 @@ describe('E2E after a merge: was this tree already green?', () => {
     ['a shard was skipped', api({ jobs: jobs.map(j => j.name === shards[3].name ? { ...j, conclusion: 'skipped' } : j) })],
     ['the summary job is missing', api({ jobs: shards })],
     ['the run came from a fork', api({ run: { head_repository: { full_name: 'someone/repo' } } })],
+    ['the run was for another head than the one merged', api({ run: { head_sha: 'e'.repeat(40) } })],
+    ['no pull request was merged by this push', api({ pulls: [] })],
+    ['the pull request is not merged', api({ pulls: [{ ...pull, merged_at: null }] })],
     ['the record is from another workflow', api({ run: { path: '.github/workflows/other.yml' } })]
   ])('%s: runs', async (_, get) => {
     expect((await ask(get)).skip).toBe(false)

@@ -31,7 +31,12 @@ export default defineConfig({
   timeout: 60_000,
   retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 3 : 3,
-  reporter: process.env.CI ? [['github'], ['list']] : 'list',
+  reporter: [
+    ...(process.env.CI ? [['github'] as const] : []),
+    ['list'] as const,
+    // What really ran, for the guard (--ran).
+    ...(process.env.CONNECTIONS_REPORT ? [['../tools/connections-reporter.mjs'] as const] : [])
+  ],
   projects: Object.entries(DEVICES).map(([name, device]) => ({
     name,
     grepInvert: [...notIn(name), ...(process.env.CONNECTIONS_UNSTEADY ? [] : unsteady)],

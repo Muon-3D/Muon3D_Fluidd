@@ -102,6 +102,8 @@ jobs:
           fi
 
       - name: Run
+        env:
+          CONNECTIONS_REPORT: ${{ runner.temp }}/ran
         run: npx playwright test -c e2e/playwright.connections.config.ts --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/6
 
       # Named in e2e/connections/suite.json with their ticket. Their result shows as a warning and decides nothing.
@@ -112,6 +114,16 @@ jobs:
         run: |
           npx playwright test -c e2e/playwright.connections.config.ts --project=${{ matrix.browser }} --output=test-results-unsteady \
             || echo "::warning::A test known to be unsteady failed (e2e/connections/suite.json)."
+
+      # What really ran, for the job "Connections" below.
+      - name: Upload what ran
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: connections-ran-${{ matrix.browser }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ran/
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Upload traces
         if: ${{ !cancelled() && failure() }}
@@ -137,3 +149,16 @@ jobs:
           expected=success
           [ "$GUARD_ASKED" = true ] || expected=skipped
           [ "${{ needs.guard.result }}" = "$expected" ] && [ "${{ needs.browsers.result }}" = success ]
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: connections-ran-*
+          path: ${{ runner.temp }}/ran
+
+      # A test that is commented out, or returns before it checks anything, is red here.
+      - name: Every test of the list really ran, and checked something
+        env:
+          BROWSERS: ${{ join(fromJSON(inputs.browsers), ',') }}
+        run: node tools/connections-guard.mjs --ran "$RUNNER_TEMP/ran" --browsers "$BROWSERS"

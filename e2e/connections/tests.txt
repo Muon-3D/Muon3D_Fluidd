@@ -367,7 +367,7 @@ src/services/control/__tests__/stop-lan.spec.ts :: a browser with no local netwo
 src/services/control/__tests__/stop-lan.spec.ts :: a session of its own: only once one is up (the printer %s)
 src/services/control/__tests__/stop-lan.spec.ts :: another printer at the old address gets no stop, and the other ways go as before
 src/services/control/__tests__/stop-lan.spec.ts :: carries the stop when the ordinary places are full
-src/services/control/__tests__/stop-lan.spec.ts :: costs no time where the printer\u2019s answer to it is: %s
+src/services/control/__tests__/stop-lan.spec.ts :: costs no time where the printer’s answer to it is: %s
 src/services/control/__tests__/stop-lan.spec.ts :: does not land when the network comes back, and the person was told it failed
 src/services/control/__tests__/stop-lan.spec.ts :: goes over the session Control holds
 src/services/control/__tests__/stop-lan.spec.ts :: is dialled beside the ordinary one
