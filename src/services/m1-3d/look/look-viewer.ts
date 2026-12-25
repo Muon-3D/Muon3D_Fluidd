@@ -67,6 +67,7 @@ function corners (plate: number, spool: boolean): V3[] {
 let entered = false
 
 export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<ArrayBuffer>): M1Viewer & { alive: () => boolean } {
+  performance.mark('m1:create')
   // ---- who draws
   let send: (a: Ask, give?: Transferable[]) => void
   let worker: Worker | null = null

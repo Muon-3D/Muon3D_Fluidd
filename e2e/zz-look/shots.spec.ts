@@ -23,6 +23,10 @@ for (const theme of list('THEMES', 'dark,light')) {
         const stage = page.getByTestId('m1-live')
         await expect(stage).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
         await page.waitForTimeout(Number(process.env.WAIT || (state === 'printing' ? 6000 : 3500)))
+        // The one-time notice about working offline would cover the stage.
+        for (const close of await page.getByTestId('toast-close').all()) await close.click({ timeout: 1000 }).catch(() => {})
+        await page.mouse.move(width - 5, height - 5)
+        await page.waitForTimeout(700)
         const name = `${process.env.OUT}/${look}-${theme}-${size}-${state}`
         await page.screenshot({ path: `${name}.png` })
         await stage.screenshot({ path: `${name}-stage.png` })

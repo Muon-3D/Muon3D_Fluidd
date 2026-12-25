@@ -50,6 +50,9 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   let kept: { key: string, plate: number, done: number, shade: string } | null = null
   let making: { run: Generator<number, void, number>, key: string, plate: number, done: number, shade: string, rows: number, begun: boolean } | null = null
   let lastKey = ''
+  /** What is still to be built of the shaders: for a moving camera first, then for the kept picture. */
+  let warm: 0 | 1 | 2 = 0
+  let warming = false
   let screenNo = 0
   const waiting: Ask[] = []
   /** For so many lines of the whole print, how many of the ones drawn. */
@@ -96,6 +99,12 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       answer({ t: 'drawn', ms: performance.now() - from, how: 'all', whole: true })
       return
     }
+    if (warm === 0) {
+      // Nothing can be drawn before the first of them are there; the page shows its still picture meanwhile.
+      if (!warming) build(engine.warm(f, true), 1)
+      wanted ??= { f, still }
+      return
+    }
     const key = keyOf(f)
     const turning = key !== lastKey
     lastKey = key
@@ -117,11 +126,33 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     const shade = still ? f.pose.head.map(v => v.toFixed(1)).join() : ''
     const fresh = usable && px(kept!.plate) < REDRAW_PX && kept!.shade === shade
     if (making && (making.key !== key || making.shade !== shade || px(making.plate) >= STALE_PX)) making = null
-    if (!fresh && !making && (still || !turning)) {
+    if (warm === 1 && !warming) build(engine.warm(f, false), 2)
+    if (warm === 2 && !fresh && !making && (still || !turning)) {
       making = { run: engine.keep({ ...f, fresh: 0, nib: null }, !!shade), key, plate: f.pose.plate, done: f.done, shade, rows: 24, begun: false }
       setTimeout(strip, 0)
     }
     answer({ t: 'drawn', ms, how, whole: how === 'over' })
+  }
+
+  /** Builds shaders one at a time, with the page's turn between them, then draws what has been asked for meanwhile. */
+  function build (run: Generator<void, void, void>, then: 1 | 2) {
+    warming = true
+    const next = () => {
+      if (stopped || !gl || gl.isContextLost()) return
+      const from = performance.now()
+      const { done } = run.next()
+      engine!.settle()
+      if (!done) {
+        setTimeout(next, Math.max(8, (performance.now() - from) * 0.5))
+        return
+      }
+      warming = false
+      warm = then
+      if (wanted) draw()
+      // The last picture stands: it can be kept now.
+      else answer({ t: 'drawn', ms: 0, how: 'over', whole: false })
+    }
+    setTimeout(next, 0)
   }
 
   function strip () {
@@ -186,12 +217,10 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
           if (busy) return
           busy = true
           // After whatever else has been told meanwhile, so the newest is what is drawn.
-          const go = () => {
+          setTimeout(() => {
             busy = false
             draw()
-          }
-          if (worker && typeof requestAnimationFrame === 'function') requestAnimationFrame(go)
-          else setTimeout(go, 0)
+          }, 0)
         } else if (ask.t === 'print') {
           const many = (ask.positions?.length ?? 0) / 6 > (soft ? THIN_SOFT : THIN_CHIP)
           const thin = many ? outerLines(ask.positions!) : null

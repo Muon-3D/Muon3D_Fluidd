@@ -70,7 +70,8 @@ test('measure', async ({ page, open }) => {
   const marks = await page.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark').filter(m => m.name.startsWith('m1:')).map(m => [m.name, Math.round(m.startTime)])))
   const painted = await page.evaluate(() => Math.round((performance.getEntriesByName('first-contentful-paint')[0]?.startTime) ?? 0))
   const first = await page.evaluate(() => Math.round((window as any).__frames[0] ?? 0))
-  const start = await stats(Math.max(0, first - 4000), first + 9000)
+  // From when the view begins to be made; what the page does before that is not its doing.
+  const start = await stats(marks['m1:create'] ?? Math.max(0, first - 4000), first + 9000)
   // A print that runs: four reports a second.
   let t = await now()
   for (let k = 0; k < 32; k++) {

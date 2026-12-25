@@ -90,7 +90,11 @@ void main(){
   vec3 v=normalize(uEye-vP),n=normalize(vN);if(uFlip>0.)v=normalize(vec3(uEye.x,-314.-uEye.y,uEye.z)-vP);
   if(!gl_FrontFacing)n=-n;
   vec4 s=vS;Mat m;m.metal=0.;m.f0=vec3(.04);m.a=.3;m.base=vec3(.02);vec3 glow=vec3(0);
+#if TAPS>0
   float grain=noise(vO.xz*2.1+vO.y*1.7)*.5+noise(vO.xy*4.3-vO.z*3.1)*.5;
+#else
+  float grain=.5;
+#endif
   if(vK==0){m.f0=vec3(.56,.585,.60);m.a=.40+grain*.05;m.base=vec3(.055);m.metal=1.;}
   else if(vK==1){m.f0=vec3(.50,.53,.555);m.a=.30;m.base=vec3(.03);m.metal=1.;}
   else if(vK==2){m.f0=vec3(.76,.775,.77);m.a=.15;m.base=vec3(.01);m.metal=1.;}
@@ -103,9 +107,12 @@ void main(){
   else if(vK==9){m.base=vec3(.42);m.a=.5;}
   else if(vK==10){m.base=vec3(.55,.24,.03);m.a=.5;}
   else if(vK==11){m.f0=vec3(.74,.76,.76);m.a=.2;m.metal=1.;
+#if TAPS>0
     // The lead screw's thread, until it is finer than a pixel.
     float a=atan(vO.z+119.6,vO.x+24.1)/6.2831853,t=(vO.y/4.+a)*6.2831853,w=1.-smoothstep(1.2,2.8,fwidth(vO.y/4.)*6.28);
-    n=normalize(n+vec3(0,1,0)*cos(t)*.8*w);s.x*=.75+.25*sin(t)*w;}
+    n=normalize(n+vec3(0,1,0)*cos(t)*.8*w);s.x*=.75+.25*sin(t)*w;
+#endif
+  }
   // The head hangs close over the deck and keeps light off it.
   if(vP.y<-104.&&vO.y>-108.5&&vO.y<-106.&&uHeadBox.w>0.){vec2 q=abs(vP.xz-uHeadBox.xy)-vec2(35.,51.)+14.;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-14.;s*=mix(1.,mix(.28,1.,smoothstep(-16.,20.,d)),uHeadBox.w);}
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));

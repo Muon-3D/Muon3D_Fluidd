@@ -146,6 +146,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   const quick = quality === 'fine' ? fine : set('quick')
   await pause()
 
+  // Set once: without a graphics chip every shader is built anew for each way depth is compared.
+  gl.depthFunc(gl.LEQUAL)
+
   // ---- shapes
   type Attribute = [size: number, type: number, offset: number, norm?: boolean, int?: boolean]
   const mesh = (stride: number, attributes: Attribute[], use: number = gl.STATIC_DRAW, mode: number = gl.TRIANGLES): Mesh => {
@@ -691,7 +694,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   let strip: Target | null = null
   let small: Target | null = null
   let flat: Target | null = null
-  let over: { to: WebGLFramebuffer, pic: WebGLRenderbuffer, deep: WebGLRenderbuffer, w: number, h: number } | null = null
+  let over_: { to: WebGLFramebuffer, pic: WebGLRenderbuffer, deep: WebGLRenderbuffer, w: number, h: number } | null = null
 
   /**
    * Draws what stands still, strips of `rows` rows from the top, each at four points a pixel. Every `next` is one strip;
@@ -737,6 +740,41 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     back = t
   }
 
+  /** Where a frame over the kept picture is drawn: four points a pixel, for the edges of what moves. */
+  function sizeOver (w: number, h: number) {
+    if (over_?.w === w && over_.h === h) return over_
+    if (over_) {
+      gl.deleteFramebuffer(over_.to)
+      gl.deleteRenderbuffer(over_.pic)
+      gl.deleteRenderbuffer(over_.deep)
+    }
+    const buffer = (format: number) => {
+      const b = gl.createRenderbuffer()!
+      gl.bindRenderbuffer(gl.RENDERBUFFER, b)
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, format, w, h)
+      return b
+    }
+    over_ = { to: gl.createFramebuffer()!, pic: buffer(gl.RGBA8), deep: buffer(gl.DEPTH_COMPONENT24), w, h }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, over_.to)
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, over_.pic)
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, over_.deep)
+    return over_
+  }
+  /** The kept picture with its depth, under what comes next. */
+  function putBack (t: Target) {
+    gl.disable(gl.BLEND)
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthMask(true)
+    gl.depthFunc(gl.ALWAYS)
+    gl.activeTexture(gl.TEXTURE4)
+    gl.bindTexture(gl.TEXTURE_2D, t.pic)
+    gl.activeTexture(gl.TEXTURE5)
+    gl.bindTexture(gl.TEXTURE_2D, t.deep)
+    kept({})
+    quad.draw()
+    gl.depthFunc(gl.LEQUAL)
+  }
+
   /**
    * A frame over the kept picture: the head, the hose, the lines laid since, and all that shines. `since`: the lines in the
    * kept picture; `shade`: that picture has no shadow of the head, so a soft one goes under it.
@@ -747,37 +785,10 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const { w, h } = front
     if (f.hose > 0) bend(s.P.head[0], s.P.head[1])
     flat = sized(flat, w, h)
-    // Four points a pixel at the edges of what moves.
-    if (!over || over.w !== w || over.h !== h) {
-      if (over) {
-        gl.deleteFramebuffer(over.to)
-        gl.deleteRenderbuffer(over.pic)
-        gl.deleteRenderbuffer(over.deep)
-      }
-      const buffer = (format: number) => {
-        const b = gl.createRenderbuffer()!
-        gl.bindRenderbuffer(gl.RENDERBUFFER, b)
-        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, format, w, h)
-        return b
-      }
-      over = { to: gl.createFramebuffer()!, pic: buffer(gl.RGBA8), deep: buffer(gl.DEPTH_COMPONENT24), w, h }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, over.to)
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, over.pic)
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, over.deep)
-    }
+    const over = sizeOver(w, h)
     gl.bindFramebuffer(gl.FRAMEBUFFER, over.to)
     gl.viewport(0, 0, w, h)
-    gl.disable(gl.BLEND)
-    gl.enable(gl.DEPTH_TEST)
-    gl.depthMask(true)
-    gl.depthFunc(gl.ALWAYS)
-    gl.activeTexture(gl.TEXTURE4)
-    gl.bindTexture(gl.TEXTURE_2D, front.pic)
-    gl.activeTexture(gl.TEXTURE5)
-    gl.bindTexture(gl.TEXTURE_2D, front.deep)
-    kept({})
-    quad.draw()
-    gl.depthFunc(gl.LEQUAL)
+    putBack(front)
     if (shade && f.head > 0.5) {
       gl.enable(gl.BLEND)
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -811,6 +822,65 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
   }
 
+  /**
+   * Draws each thing once, very small, one `next` each. Without a graphics chip a shader is built when it is first drawn
+   * with, in one piece, and until it is done nothing on the page is put on the screen: so never two in a row.
+   * `plain`: what a camera on its way needs; else what the kept picture and the frames over it need.
+   */
+  function * warm (f: Frame, plain: boolean): Generator<void, void, void> {
+    const s = scene({ ...f, glass: 1, head: 1, hose: 1, spool: true, strand: 1, fresh: 1, taps: [], nib: null })
+    s.heat = 1
+    bend(s.P.head[0], s.P.head[1])
+    const to = target(48, 48)
+    const one = path()
+    one.set(new Float32Array([90, 90, 0.2, 110, 90, 0.2]))
+    const bead = (g: Programs) => {
+      g.path({ ...s.lights, ...pathValues(s, one, s.cam.eye, 0.3), uInk: f.ink, uNow: 0, uHigh: 0, uFresh: 0, uLit: 0 })
+      one.draw(0, 1)
+    }
+    const things = (g: Programs): Array<() => void> => [
+      () => room(s, g),
+      () => { g.body({ ...s.lights, uFlip: 0, uPart: s.P.parts, uShift: 0, uHeadSeen: 1, uPlug: 1, uHeadBox: s.headBox, uLed: f.led }); m1.draw(0, 3000) },
+      () => { g.hose({ ...s.lights, uFlip: 0, uSeen: 1 }); hoseMesh.draw(0, 300) },
+      () => { g.thing({ ...s.lights, uFlip: 0, uAt: s.spoolAt, uInk: f.ink }); spool.draw(0, 300) },
+      () => bead(g)
+    ]
+    const over = (g: Programs): Array<() => void> => [
+      () => { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); g.glass({ ...s.lights, uFlip: 0, uAt: s.P.glass, uK: 1, uWarm: f.edge }); glass.draw() },
+      () => { halo({ ...s.lights, ...pathValues(s, one, s.cam.eye, 3.4), uNow: 0, uFresh: 1 }); one.draw(0, 1); clear(s, g) }
+    ]
+    const run = function * (list: Array<() => void>, into: () => void) {
+      for (const draw of list) {
+        into()
+        draw()
+        gl.disable(gl.BLEND)
+        gl.depthMask(true)
+        yield
+      }
+    }
+    const small = () => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, to.to)
+      gl.viewport(0, 0, 48, 48)
+      gl.enable(gl.DEPTH_TEST)
+    }
+    if (plain) {
+      small()
+      backdrop(f)
+      yield * run([...things(quick), ...over(quick)], small)
+    } else {
+      yield * run([() => shadows(s, false, 0), () => shadows(s, true, 0)], () => {})
+      yield * run(things(fine), small)
+      sizeOver(48, 48)
+      const many = () => {
+        small()
+        gl.bindFramebuffer(gl.FRAMEBUFFER, over_!.to)
+      }
+      yield * run([() => putBack(to), ...things(quick).slice(1), ...over(quick)], many)
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    drop(to)
+  }
+
   // A point to ask for that is not the canvas's: reading the canvas between two frames would clear it.
   const pixel = new Uint8Array(4)
   const point = target(1, 1)
@@ -819,6 +889,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     drawQuick,
     drawOver,
     keep,
+    warm,
     setScreen,
     setPrint (positions: Float32Array | null) {
       const p = positions ?? new Float32Array(0)
