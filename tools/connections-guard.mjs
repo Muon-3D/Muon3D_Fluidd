@@ -21,7 +21,8 @@ const OWN = [
   'tools/connections-guard.mjs',
   'tools/connections.mjs',
   'e2e/playwright.connections.config.ts',
-  '.github/workflows/connections.yml'
+  '.github/workflows/connections.yml',
+  '.github/workflows/connections-engines.yml'
 ]
 
 const args = process.argv.slice(2)
@@ -126,6 +127,7 @@ if (base) {
     for (const path of OWN) if (before(path) && before(path) !== read(path)) weaker.push(`the suite's own file changed: ${path}`)
     if (!read('.github/workflows/build.yml').includes('uses: ./.github/workflows/connections.yml')) weaker.push('BUILD no longer runs the Connections job')
     if (!/needs: \[[^\]]*\bconnections\b/.test(read('.github/workflows/build.yml'))) weaker.push('the summary job no longer requires Connections')
+    if (!/browsers: '\[[^\]]*"chromium"/.test(read('.github/workflows/build.yml'))) weaker.push('BUILD no longer runs the suite in Chromium')
   }
   if (weaker.length && before(DOC) === read(DOC)) {
     problems.push(...weaker, `The suite got weaker and ${DOC} did not change. Say in ${DOC} what changed and why, or put it back.`)

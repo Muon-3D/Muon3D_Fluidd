@@ -1,9 +1,19 @@
-# The connections suite (CONNECTIONS.md). BUILD calls this on every pull request and every push, and its summary job
-# requires it. GitHub's own machines only: they are free for this repository, so never PR_TESTS_RUNS_ON here.
-name: Connections
+# The connections suite (CONNECTIONS.md). BUILD calls this on every pull request and every push for Chromium, with the
+# guard and the unit tests, and its summary job requires it. connections-engines.yml calls it for the other two browsers.
+# GitHub's own machines only: they are free for this repository, so never PR_TESTS_RUNS_ON here.
+name: Connections suite
 
 on:
   workflow_call:
+    inputs:
+      browsers:
+        description: The browsers to run, as a JSON list.
+        type: string
+        required: true
+      guard:
+        description: Also check the guard's rules and run the unit tests.
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -11,6 +21,7 @@ permissions:
 jobs:
   guard:
     name: Connections guard and unit tests
+    if: ${{ inputs.guard }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -50,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, webkit, firefox]
+        browser: ${{ fromJSON(inputs.browsers) }}
         shard: [1, 2, 3, 4, 5, 6]
     env:
       NODE_OPTIONS: --experimental-websocket
@@ -119,6 +130,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Require the guard and every browser
+        env:
+          GUARD_ASKED: ${{ inputs.guard }}
         run: |
           echo "guard: ${{ needs.guard.result }}, browsers: ${{ needs.browsers.result }}"
-          [ "${{ needs.guard.result }}" = success ] && [ "${{ needs.browsers.result }}" = success ]
+          expected=success
+          [ "$GUARD_ASKED" = true ] || expected=skipped
+          [ "${{ needs.guard.result }}" = "$expected" ] && [ "${{ needs.browsers.result }}" = success ]

@@ -64,7 +64,20 @@ suite that are also unsteady are under the same ticket (KAN-13784).
 A single test that one browser does not run is named under `notIn` in `suite.json`, with the reason; adding one counts as
 making the suite weaker.
 
-CI runs it on every pull request as the job **Connections**, in Chromium, WebKit and Firefox. **Build** requires it.
+CI runs it on every pull request:
+
+| Check | What it runs | Part of **Build** |
+|---|---|---|
+| Connections | the guard's rules, the list of tests, the unit tests, and the browser tests in Chromium | yes |
+| Connections in Safari and Firefox (being sorted) | the browser tests in WebKit and Firefox | **not yet** |
+
+**Today only Chromium is held.** The second check is red when something fails, and some tests do fail there: several
+expect a way that only Chromium offers, and in Firefox the hosted page does not appear in many tests, for a reason not
+yet known. So a change can break a way in Safari or Firefox and still pass **Build**. Read that check before a merge.
+
+The rule for the second step (KAN-13772): each test that fails there gets the expectation that is right for that
+browser, or a ticket for the fault. A test is not left out to make the check green. When both browsers are green, they
+move into **Build** and the separate check goes.
 
 After a merge into `develop` the long E2E run is skipped only when a pull request run already tested exactly the same
 tree, all shards, green (`tools/e2e-already-green.mjs`). A merge that gives another tree is always tested. The

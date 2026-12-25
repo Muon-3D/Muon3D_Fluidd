@@ -148,10 +148,14 @@ jobs:
         run: |
           npm run check:setup-budget
 
-  # Every pull request, with no label (CONNECTIONS.md).
+  # Every pull request, with no label (CONNECTIONS.md): the guard, the unit tests and Chromium. The other two browsers
+  # run from connections-engines.yml and are not part of Build yet (KAN-13772).
   connections:
     name: Connections
     uses: ./.github/workflows/connections.yml
+    with:
+      browsers: '["chromium"]'
+      guard: true
 
   # Keeps the original check name "Build" (people and tooling look at it). Fails if any unit
   # shard or the build job failed, was cancelled or was skipped.
