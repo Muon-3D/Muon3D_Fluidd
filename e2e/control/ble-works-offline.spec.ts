@@ -13,7 +13,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { OPEN_PRINTER, pairEvents, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
-import { DEFAULT_RELAY_URL, RELAY_CACHE_KEY } from '../../src/services/muon-cloud/relay'
+import { NO_RELAY, RELAY_CACHE_KEY } from '../../src/services/muon-cloud/relay'
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
 
@@ -45,17 +45,17 @@ async function openOverBluetooth (page: Page) {
 
 const relaysUsed = (page: Page) => page.evaluate(() => (window as any).__e2ePair.relays as string[])
 
-test('offline after a reload, an Open printer opens over Bluetooth on the cached relay', async ({ page }) => {
+test('offline after a reload, signed out: an Open printer opens over Bluetooth, and no relay is asked (KAN-13765)', async ({ page }) => {
   await offlineNearby(page, 'https://relay2.muon3d.com/')
   await openOverBluetooth(page)
-  expect(await relaysUsed(page)).toEqual(['https://relay2.muon3d.com/'])
+  expect(await relaysUsed(page)).toEqual([NO_RELAY])
 })
 
-test('offline on a first load with nothing cached, Bluetooth uses the built-in relay', async ({ page }) => {
+test('offline on a first load with nothing cached, signed out: the same', async ({ page }) => {
   await offlineNearby(page)
   expect(await page.evaluate(key => localStorage.getItem(key), RELAY_CACHE_KEY)).toBeNull()
   await openOverBluetooth(page)
-  expect(await relaysUsed(page)).toEqual([DEFAULT_RELAY_URL])
+  expect(await relaysUsed(page)).toEqual([NO_RELAY])
 })
 
 test('offline, a guest on an Open printer can upload and print over Bluetooth', async ({ page }) => {

@@ -22,7 +22,7 @@ const spellings = (address: string) => [...new Set([address, ...aliasesOf(addres
  * Who was last to show or name itself at an address since this page last changed network. Good enough to send that
  * printer's stop there when it is silent or locked; never enough to call it stopped.
  */
-const last = new Map<string, { id: string | null, turn: number }>()
+const last = new Map<string, { id: string | null, named: string | null, turn: number }>()
 /** Counts what is noted, so the newest of a machine's spellings is the one that counts. */
 let turns = 0
 
@@ -30,23 +30,34 @@ export function noteSeen (id: string | null | undefined, address: string) {
   if (!id || !address) return
   const turn = ++turns
   for (const spelt of spellings(address)) {
-    last.set(spelt, { id: id.toLowerCase(), turn })
+    last.set(spelt, { id: id.toLowerCase(), named: id.toLowerCase(), turn })
   }
 }
 
-export function noteAnotherThere (address: string) {
+/** `id`: the one it named itself as. An answer with none leaves standing who named itself there last. */
+export function noteAnotherThere (address: string, id?: string | null) {
   if (!address) return
+  const named = id?.trim().toLowerCase() || namedLast(address)
   const turn = ++turns
-  for (const spelt of spellings(address)) last.set(spelt, { id: null, turn })
+  for (const spelt of spellings(address)) last.set(spelt, { id: null, named, turn })
 }
+
+const newest = (address: string) => spellings(address).flatMap(spelt => last.get(spelt) ?? []).sort((a, b) => b.turn - a.turn)[0]
+
+/** Who was heard at a connection's address right after it opened, for a page that kept it (after-open.ts). */
+const kept = new WeakMap<object, string>()
+export const noteKept = (connection: object, id: string) => { kept.set(connection, id.toLowerCase()) }
+export const keptFor = (connection: object): string | undefined => kept.get(connection)
+
+/** The id of the last printer that named itself at an address, whichever it was. */
+export const namedLast = (address: string): string | null => newest(address)?.named ?? null
 
 /**
  * Who was last shown or named at an address, under any of its spellings, if anyone was: null too once another printer
  * has named itself there since. The spellings may only be known to be one machine after it was noted.
  */
 export function knownThere (address: string): string | null {
-  const noted = spellings(address).flatMap(spelt => last.get(spelt) ?? [])
-  return noted.sort((a, b) => b.turn - a.turn)[0]?.id ?? null
+  return newest(address)?.id ?? null
 }
 
 export const seenThere = (id: string, address: string): boolean => !!id && knownThere(address) === id.toLowerCase()

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BLUETOOTH_NOT_CONNECTED_MESSAGE, bluetoothUnavailable, pinnedBluetoothError } from '@/services/muon-ble/refusal'
 import { EID, OTHER_EID, fakeEndpoint, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
+import { NO_RELAY } from '../relay'
 
 // The muon-link-web module, mocked: every endpoint it binds writes to one log, in order.
 const wasm = vi.hoisted(() => ({
@@ -21,9 +22,12 @@ vi.mock('../vendor/muon-link-web/2c5e3b1/muon_link_web.js', () => ({
 const others = { pairing: false, setup: false, dropped: [] as string[] }
 
 const RELAY = 'https://relay.example.test'
+const TOKEN_KEY = 'muon.cloud.token'
+const signIn = () => { localStorage.setItem(TOKEN_KEY, 'a-session'); sessionStorage.setItem(TOKEN_KEY, 'a-session') }
 const session = (printerId: string) => ({ relayUrl: RELAY, printerId, tenantId: 't', expiresAt: '' }) as any
 
 beforeEach(() => {
+  signIn()
   others.pairing = false
   others.setup = false
   others.dropped.length = 0
@@ -265,6 +269,37 @@ describe('an explicit Bluetooth connect after a cloud session (KAN-2531)', () =>
     await factory.openRelay(session(EID))
     expect(wasm.made).toHaveLength(2)
     expect(wasm.log[wasm.log.length - 1]).toBe(`connect#2 ${EID.slice(0, 4)}`)
+  })
+})
+
+describe('the relay of a page where nobody is signed in (KAN-13765)', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    sessionStorage.clear()
+  })
+
+  it('is none: the only way to a printer is Bluetooth then', async () => {
+    const iroh = await load()
+    await iroh.browserEndpoint(RELAY)
+    expect(wasm.create.mock.calls.map((c: unknown[]) => c[0])).toEqual([NO_RELAY])
+  })
+
+  it('signing in binds the real one, and nothing goes back to none while a session lasts', async () => {
+    const iroh = await load()
+    await iroh.browserEndpoint(RELAY)
+    signIn()
+    const real = await iroh.browserEndpoint(RELAY)
+    expect(await iroh.browserEndpoint(RELAY)).toBe(real)
+    expect(wasm.create.mock.calls.map((c: unknown[]) => c[0])).toEqual([NO_RELAY, RELAY])
+  })
+
+  it('an endpoint that has a relay serves who needs none', async () => {
+    signIn()
+    const iroh = await load()
+    const real = await iroh.browserEndpoint(RELAY)
+    localStorage.removeItem('muon.cloud.token')
+    sessionStorage.clear()
+    expect(await iroh.browserEndpoint(RELAY)).toBe(real)
   })
 })
 

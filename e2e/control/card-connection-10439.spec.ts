@@ -155,7 +155,7 @@ test('Reconnect offers search when a disconnected device is still permitted but 
   })
   await menu.click()
   await page.getByRole('menuitem', { name: 'Reconnect Bluetooth' }).click()
-  const search = page.getByRole('button', { name: 'Search for Bluetooth printers' })
+  const search = page.getByTestId('route-choice-search-bluetooth')
   await expect(search).toBeVisible({ timeout: 45_000 })
   const asks = () => page.evaluate(() => (window as any).__e2eRoute.chooserAsks)
   expect(await asks()).toBe(before)

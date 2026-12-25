@@ -184,16 +184,15 @@ describe('over the living socket', () => {
     await expect(press()).resolves.toBe('stopped')
   })
 
-  it('a socket that said it is another printer gets nothing and is closed, and the other ways go on', async () => {
+  it('a socket that said it is another printer is what the page shows: it gets the stop with every other way, and is never "Stopped"', async () => {
     await connect('oak')
     press()
+    expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
     await run(100)
-    expect(socketActions.printerEmergencyStop).not.toHaveBeenCalled()
-    expect(socket.close).toHaveBeenCalled()
+    expect(socket.close).not.toHaveBeenCalled()
     expect(byKey).toHaveBeenCalled()
     expect(atAddress).toHaveBeenCalled()
-    expect(stopState.socketOther).toBe(true)
-    expect(stopState.phase).not.toBe('stopped')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: true, socketOther: false })
   })
 
   it('ends as stopped, with the other one noted, when a way by its own key confirms after the socket named another', async () => {
@@ -203,7 +202,7 @@ describe('over the living socket', () => {
     await run(100)
     expect(stopState.phase).not.toBe('stopped')
     await run(3000)
-    expect(stopState).toMatchObject({ phase: 'stopped', socketOther: true, printerName: 'Hazel' })
+    expect(stopState).toMatchObject({ phase: 'stopped', otherPrinter: 'oak', newIdentity: false, printerName: 'Hazel' })
   })
 
   it('not "stopped" once another printer answers at the address the page was opened at', async () => {

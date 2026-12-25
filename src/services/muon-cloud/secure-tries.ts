@@ -11,6 +11,8 @@ interface Tries {
   name?: SecureReach | 'asking';
   /** The way without the name: being tried, up, failed, or not in this page's own client. */
   lan?: 'asking' | 'up' | 'failed' | 'missing';
+  /** Whether it says who it is at any address it is known by here. Only read, never opened (KAN-13413). */
+  here?: 'asking' | 'yes' | 'no';
 }
 
 const tries = Vue.observable({ by: {} as Record<string, Tries> })
@@ -21,6 +23,7 @@ function note (id: string, change: Tries) {
   Vue.set(tries.by, id.toLowerCase(), { ...tries.by[id.toLowerCase()], ...change })
 }
 
+export const noteHere = (id: string, here: NonNullable<Tries['here']>) => note(id, { here })
 export const noteLanTry = (id: string, lan: NonNullable<Tries['lan']>) => note(id, { lan })
 
 export function noteNameTry (id: string, probe: Promise<SecureReach>) {
@@ -50,6 +53,13 @@ export async function nameAnswersFirst (id: string): Promise<boolean> {
 }
 
 export const triesOf = (id: string): Tries => tries.by[id.toLowerCase()] ?? {}
+
+// On another network its silence says nothing any more.
+if (typeof window !== 'undefined') {
+  const forgetHere = () => { for (const id of Object.keys(tries.by)) if (tries.by[id].here) note(id, { here: undefined }) }
+  window.addEventListener('offline', forgetHere)
+  window.addEventListener('online', forgetHere)
+}
 
 /** For tests. */
 export function forgetTries () {

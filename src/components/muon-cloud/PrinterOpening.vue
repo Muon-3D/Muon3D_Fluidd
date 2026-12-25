@@ -3,7 +3,28 @@
     class="printer-opening"
     data-tid="printer-opening"
   >
-    <template v-if="unreadable">
+    <!-- The person's press on "Connect over Bluetooth", from the choice to the open printer: it stands above every other word. -->
+    <template v-if="overBluetooth">
+      <v-progress-circular
+        indeterminate
+        size="40"
+        width="3"
+        color="primary"
+        class="mb-4"
+      />
+      <h2 class="printer-opening__title">
+        Opening {{ short }} over Bluetooth…
+      </h2>
+      <p
+        class="printer-opening__text"
+        role="status"
+        data-tid="printer-opening-bluetooth"
+      >
+        {{ checking ? checkingText : bluetoothLine }}
+      </p>
+    </template>
+
+    <template v-else-if="unreadable">
       <h2 class="printer-opening__title">
         Couldn't read this browser's saved printers
       </h2>
@@ -34,10 +55,13 @@
 
     <template v-else-if="choices">
       <h2 class="printer-opening__title">
-        More than one printer here is called {{ slug }}
+        {{ choices.rows.length === 1 ? 'Is this the printer you want?' : `More than one printer here is called ${slug}` }}
       </h2>
-      <p class="printer-opening__text">
-        Choose the one you want.
+      <p
+        class="printer-opening__text"
+        data-tid="printer-opening-which"
+      >
+        {{ choices.rows.length === 1 ? `${choices.rows[0].label}, number ending in ${choices.rows[0].printerId.slice(-4)}` : 'Choose the one you want.' }}
       </p>
       <div class="printer-opening__actions">
         <v-btn
@@ -47,7 +71,7 @@
           data-tid="printer-opening-choice"
           @click="choose(c.printerId)"
         >
-          {{ c.locked ? `${c.label} (locked)` : c.label }}
+          {{ choices.rows.length === 1 ? (c.locked ? 'Locked' : 'Open') : c.locked ? `${c.label} (locked)` : c.label }}
         </v-btn>
         <v-btn
           text
@@ -72,13 +96,20 @@
         This browser doesn't know that printer. It may be on another network,
         saved in another browser, or linked to another account.
       </p>
-      <v-btn
-        color="primary"
-        to="/"
-        data-tid="printer-opening-all"
-      >
-        All printers
-      </v-btn>
+      <div class="printer-opening__actions">
+        <bluetooth-way
+          v-if="wanted"
+          :want="wanted"
+          @done="onBluetooth"
+        />
+        <v-btn
+          text
+          to="/"
+          data-tid="printer-opening-all"
+        >
+          All printers
+        </v-btn>
+      </div>
     </template>
 
     <template v-else-if="refusal">
@@ -91,116 +122,164 @@
       </v-btn>
     </template>
 
-    <!-- No secure way in (KAN-13413). In the page, never over it: the emergency stop in the bar stays as it is. -->
+    <!--
+      No secure way in (KAN-13413). In the page, never over it: the emergency stop in the bar stays as it is. Jack, 24 Dec
+      2026: at a glance. One line, one button, and the reason only for who asks for it; it was six paragraphs.
+    -->
     <template v-else-if="plain && !noNetwork">
-      <v-icon
-        x-large
-        class="mb-4 printer-opening__icon"
-      >
-        $alertCircle
-      </v-icon>
       <h2
         class="printer-opening__title printer-opening__title--long"
         data-tid="printer-opening-insecure"
       >
-        {{ insecureTitle }}
+        {{ head.title }}
       </h2>
       <p
-        v-if="plain.said"
-        class="printer-opening__text"
-        role="status"
-        data-tid="printer-opening-plain-said"
-      >
-        {{ plain.said.line }}
-      </p>
-      <p
-        v-else-if="plain.reach === 'asking'"
-        class="printer-opening__text"
+        v-if="plain.reach === 'asking'"
+        class="printer-opening__line"
         role="status"
         data-tid="printer-opening-plain-asking"
       >
         {{ askingText }}
       </p>
       <p
-        v-if="canConnectAnyway"
-        class="printer-opening__text"
-        data-tid="printer-opening-risk"
+        v-else-if="head.line"
+        class="printer-opening__line"
+        data-tid="printer-opening-line"
       >
-        {{ riskText }}
+        {{ head.line }}
       </p>
-      <p
-        v-if="!why.pending"
-        class="printer-opening__text"
-        data-tid="printer-opening-fix"
+      <button
+        type="button"
+        class="printer-opening__why"
+        :aria-expanded="whyOpen ? 'true' : 'false'"
+        aria-controls="printer-opening-why"
+        data-tid="printer-opening-why"
+        @click="whyOpen = !whyOpen"
       >
-        {{ why.fix }}
-      </p>
-      <p
-        v-if="stopGoes"
-        class="printer-opening__text"
-        data-tid="printer-opening-stop-goes"
+        Why?
+      </button>
+      <div
+        v-show="whyOpen"
+        id="printer-opening-why"
+        class="printer-opening__reason"
+        data-tid="printer-opening-reason"
       >
-        {{ stopText }}
-      </p>
-      <p
-        v-if="canConnectAnyway"
-        class="printer-opening__text"
-        data-tid="printer-opening-kept"
-      >
-        {{ keptText }}
-      </p>
-      <div class="printer-opening__actions">
+        <p>{{ head.reason }}</p>
+        <p
+          v-if="plain.said && !elsewhere"
+          data-tid="printer-opening-plain-said"
+        >
+          {{ plain.said.line }}
+        </p>
+        <p data-tid="printer-opening-fix">
+          {{ why.fix }}
+        </p>
+        <p
+          v-if="canConnectAnyway"
+          data-tid="printer-opening-kept-long"
+        >
+          {{ keptText }}
+        </p>
+      </div>
+
+      <!-- The secure way that needs no network first, the way without encryption last (Jack, 24 Dec 2026). -->
+      <div class="printer-opening__main">
+        <bluetooth-way
+          v-if="wanted && main === 'bluetooth'"
+          :want="wanted"
+          note="Secure, and needs no network."
+          @done="onBluetooth"
+        />
+        <template v-else>
+          <button
+            type="button"
+            class="cbtn cbtn--primary"
+            :data-tid="main === 'link' ? 'printer-opening-link' : 'printer-opening-retry'"
+            @click="main === 'link' ? linking = true : retry()"
+          >
+            {{ main === 'link' ? 'Link to your account' : 'Try again' }}
+          </button>
+          <bluetooth-way
+            v-if="wanted"
+            :want="wanted"
+          />
+        </template>
+      </div>
+      <div class="printer-opening__quiet">
         <v-btn
-          color="primary"
+          v-if="main !== 'retry'"
+          text
+          small
           data-tid="printer-opening-retry"
           @click="retry"
         >
+          <v-progress-circular
+            v-if="plain.looking"
+            indeterminate
+            size="12"
+            width="2"
+            class="mr-2"
+            aria-hidden="true"
+            data-tid="printer-opening-trying"
+          />
           Try again
         </v-btn>
         <v-btn
-          v-if="canConnectAnyway"
-          outlined
-          data-tid="printer-opening-anyway"
-          @click="connectAnyway"
-        >
-          {{ anywayText }}
-        </v-btn>
-        <v-btn
-          v-if="linkId"
+          v-if="linkId && main !== 'link'"
           text
+          small
           data-tid="printer-opening-link"
           @click="linking = true"
         >
           Link to your account
         </v-btn>
-        <link-printer-dialog
-          v-if="linking"
-          v-model="linking"
-          :initial-printer-id="linkId"
-        />
         <v-btn
           text
+          small
           to="/"
         >
           All printers
         </v-btn>
       </div>
-      <p
+      <link-printer-dialog
+        v-if="linking"
+        v-model="linking"
+        :initial-printer-id="linkId"
+      />
+      <div
+        v-if="canConnectAnyway"
+        class="printer-opening__anyway"
+      >
+        <v-btn
+          outlined
+          small
+          data-tid="printer-opening-anyway"
+          @click="connectAnyway"
+        >
+          {{ anywayText }}
+        </v-btn>
+        <!-- What it risks is read before the press, beside the button: never only behind "Why?". -->
+        <small data-tid="printer-opening-risk">{{ riskText }}</small>
+        <small data-tid="printer-opening-kept">This tab remembers it for an hour.</small>
+      </div>
+      <small
+        v-if="stopGoes"
+        class="printer-opening__stop"
+        data-tid="printer-opening-stop-goes"
+      >{{ stopText }}</small>
+      <!-- The small moving sign at "Try again", for who can't see it. -->
+      <span
         v-if="plain.looking"
-        class="printer-opening__text mt-4"
+        class="printer-opening__said-only"
         role="status"
         data-tid="printer-opening-still"
-      >
-        We keep trying the secure connection. If it answers, {{ plain.label }} opens by itself.
-      </p>
-      <p
+      >We keep trying the secure connection. If it answers, {{ plain.label }} opens by itself.</span>
+      <span
         v-else-if="plain.gaveUp"
-        class="printer-opening__text mt-4"
+        class="printer-opening__said-only"
         role="status"
         data-tid="printer-opening-gave-up"
-      >
-        We've stopped trying the secure connection. "Try again" starts anew.
-      </p>
+      >We've stopped trying the secure connection. "Try again" starts anew.</span>
     </template>
 
     <template v-else-if="error">
@@ -211,7 +290,7 @@
         $alertCircle
       </v-icon>
       <h2 class="printer-opening__title">
-        {{ offline ? offlineText : notOpened && notOpened.trying ? `Opening ${name}…` : notOpened && notOpened.action ? name : presence === 'offline' ? 'Offline' : ask ? `Open ${name}?` : `Couldn't open ${name}` }}
+        {{ errorTitle }}
       </h2>
       <p
         v-if="offline"
@@ -227,16 +306,22 @@
         {{ error }}
       </p>
       <div class="printer-opening__actions">
+        <bluetooth-way
+          v-if="wanted && !pairingOffer && !locked"
+          :want="wanted"
+          :label="chooseAgain ? 'Try again' : undefined"
+          @done="onBluetooth"
+        />
         <v-btn
           v-if="fallbackUrl"
-          color="primary"
+          text
           :href="fallbackUrl"
         >
           Open its own page
         </v-btn>
         <v-btn
           v-if="notOpened && notOpened.link"
-          color="primary"
+          text
           data-tid="printer-opening-link"
           @click="linking = true"
         >
@@ -256,6 +341,7 @@
           Pair this browser
         </v-btn>
         <v-btn
+          v-if="!chooseAgain || !bluetoothHere"
           :text="!ask"
           :color="ask ? 'primary' : undefined"
           data-tid="printer-opening-retry"
@@ -291,6 +377,13 @@
       >
         {{ checkingText }}
       </p>
+      <!-- The search goes on; nobody has to wait for its end to choose the way that needs no network. -->
+      <bluetooth-way
+        v-if="wanted && takesLong && !locked"
+        :want="wanted"
+        data-tid="printer-opening-long"
+        @done="onBluetooth"
+      />
     </template>
   </div>
 </template>
@@ -298,7 +391,9 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
+import BluetoothWay from './BluetoothWay.vue'
 import { deviceOffline, networkState, offlineLine } from '@/services/connection/network'
+import { openingStands } from '@/services/connection/standing'
 import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
@@ -306,9 +401,13 @@ import { startPairing } from '@/services/muon-ble/pairing'
 import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 import { bluetoothLinkUp } from '@/services/muon-ble/link'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
-import { openChosen, openPrinterAt, printerPagesState, resolveSlug, type PlainOffer } from '@/services/printer-pages'
-import { insecureLine, PLAIN_RISK, plainKept, STOP_GOES, whyNotSecure, whyWords } from '@/services/muon-cloud/why-not-secure'
+import { activeSlug, openChosen, openPrinterAt, printerPagesState, printerPath, resolveSlug, unsavedFor, type PlainOffer } from '@/services/printer-pages'
+import { bluetoothWay, keyOf, mayBeKnown, type BluetoothOutcome, type WantedPrinter } from '@/services/muon-cloud/bluetooth-way'
+import { bluetoothProgressText } from '@/services/muon-ble/progress'
+import { bluetoothWhy } from '@/services/muon-ble/unavailable'
+import { pageHead, PLAIN_RISK, plainKept, STOP_GOES, whyNotSecure, whyWords, type PageHead } from '@/services/muon-cloud/why-not-secure'
 import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
+import { PAGE_AFTER_MS } from '@/services/muon-cloud/secure-tries'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 
 /**
@@ -316,12 +415,15 @@ import { discoveryState } from '@/services/muon-cloud/discovery'
  * one the address names, or why it can't. Never the last printer's page under
  * this printer's address.
  */
-@Component({ components: { PrinterAccessRequest, LinkPrinterDialog: () => import('@/components/muon-cloud/LinkPrinterDialog.vue') } })
+@Component({ components: { BluetoothWay, PrinterAccessRequest, LinkPrinterDialog: () => import('@/components/muon-cloud/LinkPrinterDialog.vue') } })
 export default class PrinterOpening extends Vue {
   @Prop({ type: String, required: true })
   readonly slug!: string
 
   linking = false
+  /** The spinner has stood for a few seconds: the Bluetooth way is offered beside it. */
+  takesLong = false
+  longTimer: ReturnType<typeof setTimeout> | null = null
 
   readonly checkingText = CHECKING_RIGHTS
 
@@ -329,6 +431,80 @@ export default class PrinterOpening extends Vue {
   get checking (): boolean {
     const target = resolveSlug(this.slug)
     return target?.kind === 'cloud' && activationState.checking === target.printerId && bluetoothLinkUp(target.printerId)
+  }
+
+  /** The printer this page is for, as the browser's Bluetooth list can tell it. Null where nothing here says which it is. */
+  get wanted (): WantedPrinter | null {
+    const plain = this.notOpened?.plain
+    if (plain) return { id: plain.id, name: plain.label }
+    const target = resolveSlug(this.slug)
+    if (target?.kind === 'cloud') return { id: target.printerId, name: this.name }
+    if (target?.kind === 'local') return { id: target.instance.endpointId ?? null, name: this.name }
+    const listed = target ? null : unsavedFor(this.slug)
+    // Nobody here knows it: its address still says its name, `wellie-c120`.
+    return target ? null : listed ? { id: listed.id, name: listed.name } : { id: null, name: this.slug }
+  }
+
+  get short (): string {
+    return (this.wanted?.name ?? this.name).split(/\s*·\s*/)[0]
+  }
+
+  get overBluetooth (): boolean {
+    return bluetoothWay.phase === 'connecting' && !!this.wanted && bluetoothWay.key === keyOf(this.wanted)
+  }
+
+  get bluetoothLine (): string {
+    return bluetoothProgressText(this.short) ?? 'This can take a few seconds.'
+  }
+
+  /** It was open over Bluetooth, and only the person can choose it for this page again (activate.ts). */
+  get chooseAgain (): boolean {
+    return !!activationState.choose && activationState.choose === this.wanted?.id
+  }
+
+  get bluetoothHere (): boolean {
+    return !bluetoothWhy()
+  }
+
+  /** Its owner lets only certain people in, over Bluetooth too. */
+  get locked (): boolean {
+    const id = this.wanted?.id?.toLowerCase()
+    return !!id && discoveryState.cloud.some(p => p.printerId.toLowerCase() === id && p.access === 'locked')
+  }
+
+  /** After the press: the printer's own page, under the name it is open by now, or what is left to choose from. */
+  onBluetooth (outcome: BluetoothOutcome) {
+    const active = activeSlug()
+    if (outcome === 'opened' && active && active !== this.slug) this.$router?.replace(printerPath(active)).catch(() => {})
+    // The press ended the search over the network, and the page doesn't say that it goes on.
+    const plain = this.notOpened?.plain
+    if (outcome === 'failed' && plain) Object.assign(plain, { looking: false, gaveUp: true })
+  }
+
+  get spinning (): boolean {
+    return !this.overBluetooth && !this.unreadable && !this.looking && !this.choices && !this.missing && !this.refusal && !this.plain && !this.error
+  }
+
+  @Watch('spinning', { immediate: true })
+  @Watch('slug')
+  onSpinning () {
+    if (this.longTimer) clearTimeout(this.longTimer)
+    this.takesLong = false
+    this.longTimer = this.spinning ? setTimeout(() => { this.takesLong = true }, PAGE_AFTER_MS) : null
+  }
+
+  beforeDestroy () {
+    if (this.longTimer) clearTimeout(this.longTimer)
+    openingStands.now = false
+  }
+
+  get errorTitle (): string {
+    if (this.offline) return this.offlineText
+    if (this.notOpened?.trying) return `Opening ${this.name}…`
+    if (this.notOpened?.action) return this.name
+    if (this.chooseAgain) return `${this.short} isn't connected`
+    if (this.presence === 'offline') return 'Offline'
+    return this.ask ? `Open ${this.name}?` : `Couldn't open ${this.name}`
   }
 
   get presence (): CloudPresence {
@@ -408,17 +584,31 @@ export default class PrinterOpening extends Vue {
 
   /** The reason, from what is known at this moment: it changes while the page stands. */
   get why () {
-    return { ...whyWords(this.plain!.id, this.plain!.label), pending: whyNotSecure(this.plain!.id) === 'pending' }
+    return whyWords(this.plain!.id, this.plain!.label.split(/\s*·\s*/)[0])
   }
 
-  /** "Can be opened" only once it has answered there. */
-  get insecureTitle (): string {
-    return insecureLine(this.plain!.id, this.plain!.label, this.plain!.reach === 'yes')
+  get elsewhere (): boolean {
+    return whyNotSecure(this.plain!.id) === 'elsewhere'
+  }
+
+  /** It answers this device nowhere on this network: then there is nothing to connect to anyway, either. */
+  get unreachable (): boolean {
+    return this.plain!.reach !== 'yes' && (this.plain!.reach === 'no' || this.elsewhere)
+  }
+
+  get head (): PageHead {
+    return pageHead(this.plain!.id, this.plain!.label.split(/\s*·\s*/)[0], this.unreachable)
+  }
+
+  /** What helps most here: Bluetooth where this browser has it, else the account, else another try. */
+  get main (): 'bluetooth' | 'link' | 'retry' {
+    if (this.wanted && this.bluetoothHere && mayBeKnown(this.wanted)) return 'bluetooth'
+    return this.linkId ? 'link' : 'retry'
   }
 
   /** Not while the browser's own question is open, nor for a printer that does not answer there. */
   get canConnectAnyway (): boolean {
-    return !!this.plain && !!this.anywayText && !['asking', 'no'].includes(this.plain.reach)
+    return !!this.plain && !!this.anywayText && this.plain.reach !== 'asking' && !this.unreachable
   }
 
   /**
@@ -432,8 +622,9 @@ export default class PrinterOpening extends Vue {
   }
 
   readonly askingText = LNA_PREPROMPT
-  readonly riskText = PLAIN_RISK
   readonly stopText = STOP_GOES
+  readonly riskText = PLAIN_RISK
+  whyOpen = false
 
   get keptText (): string {
     return plainKept(this.plain!.label)
@@ -452,6 +643,17 @@ export default class PrinterOpening extends Vue {
   /** No network on this device: say that, never that the printer could not be opened. */
   get offline (): boolean {
     return deviceOffline()
+  }
+
+  /** Nothing is on its way: the page gives a reason, or asks. The header goes by it (services/connection/standing.ts). */
+  get stands (): boolean {
+    if (this.overBluetooth || this.unreadable || this.looking || this.offline || this.notOpened?.trying) return false
+    return !!(this.choices || this.missing || this.refusal || this.plain || this.error)
+  }
+
+  @Watch('stands', { immediate: true })
+  onStands (stands: boolean) {
+    openingStands.now = stands
   }
 
   /** No network at all. Without the internet alone the printer can still be reached, and its page says so (KAN-13413). */
@@ -533,10 +735,85 @@ export default class PrinterOpening extends Vue {
   margin-bottom: 20px;
 }
 
+.printer-opening__line {
+  max-width: 440px;
+  margin-bottom: 0;
+  opacity: .75;
+}
+
+.printer-opening__why {
+  padding: 6px 12px;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  opacity: .75;
+}
+
+.printer-opening__reason {
+  max-width: 440px;
+  font-size: 14px;
+  opacity: .75;
+
+  p {
+    margin: 6px 0;
+  }
+}
+
+.printer-opening__main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.printer-opening__quiet {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.printer-opening__anyway {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 24px;
+
+  small:first-of-type {
+    margin-top: 4px;
+  }
+}
+
+.printer-opening small {
+  opacity: .75;
+}
+
+.printer-opening__stop {
+  margin-top: 20px;
+}
+
+// Read out, not shown.
+.printer-opening__said-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .printer-opening__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  align-items: center;
   justify-content: center;
+}
+
+// The Bluetooth way has a row to itself: it is the first thing to try.
+.printer-opening__actions > .bluetooth-way {
+  flex: 1 0 100%;
 }
 </style>

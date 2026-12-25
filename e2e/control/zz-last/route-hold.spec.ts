@@ -112,10 +112,13 @@ test('Bluetooth that goes quiet with the radio up says "Bluetooth dropped", move
   await control(page, 'silence', false)
   await page.getByTestId('bluetooth-dropped-ble').click()
   await expect(sheet(page)).toHaveCount(0)
+  // The page has just hung up: on Windows it waits out the 3.4 s for which the computer keeps that link (muon-ble/gatt.ts).
+  await expect.poll(async () => (await routeCounts(page)).dials).toBe(before.dials + 1)
   await expect.poll(() => lastRoute(page)).toBe('ble')
-  expect((await routeCounts(page)).dials).toBe(before.dials + 1)
   await expect.poll(() => where(page), { timeout: REOPEN_MS }).toMatchObject({ socketOpen: true })
   expect((await where(page)).mode).toBe('ble')
+  // One press, one new session.
+  expect((await routeCounts(page)).dials).toBe(before.dials + 1)
 })
 
 test('Try Bluetooth again that fails leaves the sheet and its choices, never a dead end', async ({ page }) => {

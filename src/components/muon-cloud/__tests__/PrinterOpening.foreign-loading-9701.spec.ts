@@ -11,7 +11,8 @@ import { foreignRegistry } from '@/services/foreign-printers/registry'
 vi.mock('@/services/printer-pages', () => ({
   openPrinterAt: vi.fn(() => Promise.resolve()),
   printerPagesState: { missing: 'octo-1a2b' },
-  resolveSlug: () => null
+  resolveSlug: () => null,
+  unsavedFor: () => null
 }))
 vi.mock('@/services/muon-ble/pairing', () => ({ startPairing: vi.fn() }))
 

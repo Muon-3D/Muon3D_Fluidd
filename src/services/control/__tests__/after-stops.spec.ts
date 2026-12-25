@@ -1,0 +1,44 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const stop = vi.hoisted(() => ({ stopRunning: vi.fn(() => false) }))
+vi.mock('../emergency-stop', () => stop)
+
+const { stopsOver } = await import('../after-stops')
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  stop.stopRunning.mockReset().mockReturnValue(true)
+})
+afterEach(() => { vi.useRealTimers() })
+
+describe('a connection is made afresh only once no stop runs (KAN-13413)', () => {
+  const watch = (waiting: Promise<boolean>) => {
+    const seen = { said: null as boolean | null }
+    waiting.then(said => { seen.said = said }).catch(() => {})
+    return seen
+  }
+
+  it('waits as long as a stop runs, then goes on', async () => {
+    const seen = watch(stopsOver())
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(seen.said).toBeNull()
+    stop.stopRunning.mockReturnValue(false)
+    await vi.advanceTimersByTimeAsync(250)
+    expect(seen.said).toBe(true)
+  })
+
+  it('ends when the connection is not wanted any more', async () => {
+    let wanted = true
+    const seen = watch(stopsOver(() => wanted))
+    await vi.advanceTimersByTimeAsync(1_000)
+    wanted = false
+    await vi.advanceTimersByTimeAsync(250)
+    expect(seen.said).toBe(false)
+  })
+
+  it('does not wait for ever', async () => {
+    const seen = watch(stopsOver())
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(seen.said).toBe(false)
+  })
+})

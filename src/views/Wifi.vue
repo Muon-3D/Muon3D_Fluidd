@@ -51,9 +51,9 @@ import FrameIcon from '@/components/ui/FrameIcon.vue'
 import RouteButtons from '@/components/widgets/wifi/RouteButtons.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { bluetoothCarrying, remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
-import { networkRouteIcon, networkRouteLabel } from '@/services/hotspot/model'
-import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
+import { bluetoothCarrying, remoteRouteIcon } from '@/services/muon-ble/link'
+import { networkRouteIcon } from '@/services/hotspot/model'
+import { routeLabel } from '@/services/connection/route-label'
 
 /**
  * Wi-Fi and network (Settings): one Wi-Fi box (the network the printer
@@ -71,7 +71,7 @@ export default class Wifi extends Mixins(BrowserMixin) {
   }
 
   get routeText (): string {
-    return this.remote ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
+    return routeLabel(this.$store.state, this.remote)
   }
 
   /** A local connection wears the LAN glyph; Wi-Fi only through the printer's own hotspot (KAN-9221). */

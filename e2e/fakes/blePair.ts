@@ -22,6 +22,9 @@
  * - `level` (KAN-12957): what Moonraker says of its protection level: a number, `'starting'` while it doesn't know, or
  *   left out for the mock printer's own answer. `sayLevel(n)` changes it and tells every open page, as the printer does;
  * - `taken`: another device holds the printer's one Bluetooth place, so it hangs up on the first write.
+ * - `lose` (KAN-13413): how many new connections are lost 240 ms after they came up, as measured on Windows. The lost link
+ *   is back by itself 210 ms later; a connect() is answered at once with it then, and nothing on it ever answers.
+ *   `connects` counts the new connections and the answers from an old link.
  */
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
@@ -100,6 +103,7 @@ class Socket {
         return
       }
     }
+    if (/"printer\.gcode\.script"/.test(data)) (S().scripts ??= []).push(data)
     // A non-owner on an Open printer: muon-link's policy answers these itself, as a JSON-RPC error.
     if (S().ownerOnly) {
       let request = null
@@ -421,28 +425,55 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
         if (state.radioOff) throw new DOMException('Bluetooth adapter not available.', 'NetworkError')
         // After dropLink the printer is still heard but does not take the link back, so a reconnect cannot race the check.
         if (state.refuseLink) throw new DOMException('Connection attempt failed.', 'NetworkError')
+        if (state.lose === undefined || connected) {
+          connected = true
+          return device.gatt
+        }
+        state.connects ??= { fresh: 0, old: 0 }
+        if (state.oldLink) {
+          state.connects.old++
+          connected = true
+          return device.gatt
+        }
+        state.asking = true
+        await new Promise(resolve => setTimeout(resolve, 60))
+        state.asking = false
+        state.connects.fresh++
         connected = true
+        if (state.lose-- > 0) {
+          setTimeout(() => {
+            connected = false
+            device.dispatchEvent(new Event('gattserverdisconnected'))
+            setTimeout(() => { if (!connected && !state.asking) state.oldLink = true }, 210)
+          }, 240)
+        } else state.lose = 0
         return device.gatt
       },
       disconnect: () => {
+        if (state.oldLink) setTimeout(() => { state.oldLink = false }, 3050)
         if (!connected) return
         connected = false
         device.dispatchEvent(new Event('gattserverdisconnected'))
       },
-      getPrimaryService: async () => ({
+      // What is on a connection takes longer to look up than the 240 ms after which one is lost.
+      getPrimaryService: async () => state.oldLink ? new Promise(() => {}) : state.lose === undefined ? services() : new Promise(resolve => { setTimeout(() => resolve(services()), 600) })
+    }
+    function services () {
+      return {
         getCharacteristic: async (uuid: string) => {
           // MUON_BLE_TX, MUON_BLE_INFO and MUON_BLE_RX end b7fc, b7fa and b7fb.
           if (uuid.endsWith('b7fc')) return tx
           if (uuid.endsWith('b7fa')) return { readValue: async () => info() }
           return rx
         }
-      })
+      }
     }
     // `granted`: this browser was allowed the printer in an earlier visit (getDevices lists it before any chooser).
     // Chrome keeps that permission across a reload: a device chosen once is listed again by getDevices.
     const keptKey = 'e2eChosen:' + device.id
     let chosen = !!granted
-    try { if (sessionStorage.getItem(keptKey)) chosen = true } catch {}
+    // `e2eForgets`: as Chrome is without its new permissions, which gives no device back to a page that has just loaded.
+    try { if (sessionStorage.getItem(keptKey) && !sessionStorage.getItem('e2eForgets')) chosen = true } catch {}
     const bt: any = new EventTarget()
     bt.requestDevice = async (options: unknown) => { asked.push(options); try { sessionStorage.setItem('e2eChooserAsks', String(asked.length)) } catch {}; chosen = true; try { sessionStorage.setItem(keptKey, '1') } catch {} return device }
     bt.getDevices = async () => chosen ? [device] : []
@@ -450,13 +481,16 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     // The link alone drops (the page's GATT link is cut); the radio stays on and the printer is still heard, but it does
     // not take a new link, so the page's own reconnect (BluetoothFallbackBanner) cannot win the race with the check.
     state.dropLink = () => { state.refuseLink = true; device.gatt.disconnect() }
+    state.linkUp = () => connected
+    // The radio loses the link once, and the printer takes the next one.
+    state.cutLink = () => device.gatt.disconnect()
     state.sayLevel = (level: number) => {
       state.level = level
       const message = JSON.stringify({ jsonrpc: '2.0', method: 'notify_muon_protection_changed', params: [{ level, name: level ? 'protected' : 'open' }] })
       for (const socket of state.live ?? []) socket.push(message)
     }
-    // The printer walks off: the link drops and it stops advertising.
-    state.goAway = () => { state.advertising = false; device.gatt.disconnect() }
+    // The printer walks off: the link drops, it stops advertising, and there is nothing to connect to.
+    state.goAway = () => { state.advertising = false; state.refuseLink = true; device.gatt.disconnect() }
     // The radio goes away: the link drops and nothing connects until it is back.
     state.radio = (on: boolean) => {
       state.radioOff = !on

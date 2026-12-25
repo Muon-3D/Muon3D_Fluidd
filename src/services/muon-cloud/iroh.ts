@@ -14,11 +14,14 @@ import type {
   ManagedIrohRelay,
   PrinterSocket
 } from '@/services/managed-transport'
-import { bluetoothHungUp, printerNotReady, backgroundBluetoothFor, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
-import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFileSize, isLongBluetoothUpload, watchBluetoothUpload } from '@/services/muon-ble/upload'
+import { NO_RELAY } from './relay'
+import { bluetoothHungUp, printerNotReady, backgroundBluetoothFor, bluetoothBytesOut, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
+import { settled } from '@/services/muon-ble/opening'
+import { bluetoothMessage, bluetoothTimed, bluetoothWeight } from '@/services/muon-ble/trace'
+import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFileSize, followRadio, isLongBluetoothUpload, watchBluetoothUpload } from '@/services/muon-ble/upload'
 import { EventBus } from '@/eventBus'
 import { pinnedBluetoothError } from '@/services/muon-ble/refusal'
-import { CloudError, INSECURE_ORIGIN_MESSAGE, cloudBaseUrl, cloudSessionAllowed, cloudTokensPersist } from './api'
+import { CloudError, INSECURE_ORIGIN_MESSAGE, cloudBaseUrl, cloudSessionAllowed, cloudTokensPersist, hasSession } from './api'
 import { cloudRouteOpen, endpointBusy, NO_CLOUD_ROUTE, notifyEndpointRebound, notifyEndpointReplacing } from './endpoint-hooks'
 import bundledWasmUrl from './vendor/muon-link-web/2c5e3b1/muon_link_web_bg.wasm?url'
 
@@ -156,13 +159,16 @@ async function createEndpoint (relayUrl: string): Promise<WasmEndpoint> {
   return endpoint
 }
 
-/** The tab's endpoint, bound to `relayUrl`. */
+const relayFor = (relayUrl: string): string => hasSession() ? relayUrl : NO_RELAY
+
+/** The tab's endpoint, bound to `relayUrl`. One that has a relay also serves who needs none. */
 export function browserEndpoint (relayUrl: string): Promise<WasmEndpoint> {
   if (!cloudSessionAllowed()) return Promise.reject(new CloudError(INSECURE_ORIGIN_MESSAGE, 0, 'insecure_origin'))
-  if (!endpointPromise || endpointRelay !== relayUrl) {
-    endpointRelay = relayUrl
+  const relay = relayFor(relayUrl)
+  if (!endpointPromise || (endpointRelay !== relay && relay !== NO_RELAY)) {
+    endpointRelay = relay
     dialed.clear()
-    endpointPromise = createEndpoint(relayUrl)
+    endpointPromise = createEndpoint(relay)
     endpointPromise.catch(() => { endpointPromise = null })
   }
   return endpointPromise
@@ -179,7 +185,8 @@ export function browserEndpoint (relayUrl: string): Promise<WasmEndpoint> {
 export function freshBrowserEndpoint (relayUrl: string): Promise<WasmEndpoint> {
   if (!cloudSessionAllowed()) return Promise.reject(new CloudError(INSECURE_ORIGIN_MESSAGE, 0, 'insecure_origin'))
   const old = endpointPromise
-  endpointRelay = relayUrl
+  const relay = relayFor(relayUrl)
+  endpointRelay = relay
   dialed.clear()
   // Every Bluetooth link on the old endpoint is about to close: that is not a drop (#370).
   notifyEndpointReplacing()
@@ -202,7 +209,7 @@ export function freshBrowserEndpoint (relayUrl: string): Promise<WasmEndpoint> {
         }
       }
     }
-    return createEndpoint(relayUrl)
+    return createEndpoint(relay)
   })()
   endpointPromise = fresh
   fresh.catch(() => { if (endpointPromise === fresh) endpointPromise = null })
@@ -249,13 +256,18 @@ class IrohSocket implements PrinterSocket {
 
   private readonly inner: WasmSocket
 
-  constructor (inner: WasmSocket) {
+  /** On Bluetooth, for the trace. */
+  private readonly radio: () => boolean
+
+  constructor (inner: WasmSocket, radio: () => boolean = () => false) {
     this.inner = inner
+    this.radio = radio
     this.pump()
   }
 
   send (data: string) {
     if (this.readyState !== 1) return
+    if (this.radio()) bluetoothMessage('asked', data)
     this.inner.send(data).catch(error => this.fail(error))
   }
 
@@ -291,6 +303,7 @@ class IrohSocket implements PrinterSocket {
         return
       }
       const data = typeof message === 'string' ? message : new TextDecoder().decode(message)
+      if (this.radio()) bluetoothMessage('heard', data)
       this.emit('message', { data })
     }
   }
@@ -429,13 +442,24 @@ export class IrohPrinter implements ManagedIrohRelay {
       if (isLongBluetoothUpload(size)) EventBus.$emit(bluetoothLargeFileMessage(size), { type: 'warning', timeout: 12000 })
     }
     sending?.()
+    if (this.carryingBluetooth()) bluetoothWeight('asked', `${method} ${path}`, body.length)
     const send = (report?: UploadProgress) => this.printer.fetchWithProgress
       ? this.printer.fetchWithProgress(method, path, headers, body, report)
       : this.printer.fetch(method, path, headers, body)
+    // Over Bluetooth the radio says how far it is, not the connection that has taken the whole file at once.
+    const overRadio = async (report: UploadProgress) => {
+      const end = followRadio(body.length, () => bluetoothBytesOut(this.printer.printerId()), report)
+      try {
+        return await send(end ? undefined : report)
+      } finally {
+        end?.()
+      }
+    }
     const work = overBluetooth
-      ? watchBluetoothUpload(send, progress, () => { this.ended = true; this.printer.close() }, signal)
+      ? watchBluetoothUpload(overRadio, progress, () => { this.ended = true; this.printer.close() }, signal)
       : send(progress)
     const answer = await untilAborted(work, signal)
+    if (this.carryingBluetooth()) bluetoothWeight('answered', `${method} ${path}`, answer.body.length)
     const responseHeaders = new Headers()
     for (let i = 0; i + 1 < answer.headers.length; i += 2) {
       try {
@@ -448,7 +472,7 @@ export class IrohPrinter implements ManagedIrohRelay {
 
   async openWebSocket (path: string): Promise<PrinterSocket> {
     this.assertRoute()
-    return new IrohSocket(await this.printer.openWebSocket(path))
+    return new IrohSocket(await this.printer.openWebSocket(path), () => this.carryingBluetooth())
   }
 
   close () {
@@ -473,7 +497,8 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
     // KAN-12957: a printer that is taken, or still starting, is not out of reach, and is not said to be.
     const known = bluetoothHungUp(error) || printerNotReady(error) ? error.message : null
     noteBluetoothDropped(printerId, known ?? (error as Error).message)
-    throw new Error(known ?? `Couldn't reach the printer over Bluetooth: ${(error as Error).message}`)
+    // The radio has been tried as often as is of use (gatt.ts): an open does not start over for it.
+    throw settled(new Error(known ?? `Couldn't reach the printer over Bluetooth: ${(error as Error).message}`))
   }
   // KAN-7616: no Bluetooth choice and no session or link for Muon3D: there is no route left to dial, and the relay
   // is never tried for it.
@@ -481,7 +506,8 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
   // An explicit Bluetooth choice is held as the route: "auto" includes the relay, which offline stalls.
   // Auto could select the still-live radio again after a cloud switch.
   const route = wantsBluetoothFor(printerId) ? 'bluetooth' : backgroundBluetoothFor(printerId) ? 'cloud' : undefined
-  const printer = await connectWithApproval(endpoint, printerId, 'Muon3D Control', route) ?? await (route ? endpoint.connect(printerId, route) : endpoint.connect(printerId))
+  const dial = async () => await connectWithApproval(endpoint, printerId, 'Muon3D Control', route) ?? await (route ? endpoint.connect(printerId, route) : endpoint.connect(printerId))
+  const printer = await (link ? bluetoothTimed('secure connection to the printer', dial()) : dial())
   if (link) {
     if (!link.isOpen()) {
       printer.close?.()

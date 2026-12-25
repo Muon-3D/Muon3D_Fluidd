@@ -57,7 +57,7 @@
       role="status"
       data-tid="bluetooth-progress"
     >
-      {{ nearby.choosing ? 'Looking for your Bluetooth printer…' : 'Connecting over Bluetooth…' }}
+      {{ bluetoothLine }}
     </p>
     <div
       v-if="homeGrid && waitingForDirectory"
@@ -118,19 +118,6 @@
       />
 
       <p
-        v-if="searching && !page.found.length"
-        role="status"
-        class="printers__looking"
-        data-tid="printers-looking"
-      >
-        <v-progress-circular
-          indeterminate
-          size="11"
-          width="2"
-        />
-        Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }} for printers…
-      </p>
-      <p
         v-if="blockedByPage"
         class="note"
         data-tid="blocked-by-page"
@@ -146,15 +133,6 @@
           Add by name
         </button>
       </p>
-
-      <div
-        v-if="lanAnswers.length"
-        class="printers__looking"
-        role="status"
-        data-tid="mdns-answers"
-      >
-        {{ lanAnswers.join(' · ') }}
-      </div>
 
       <!-- Printing now leads: a printer shows in one place, so groups say which of theirs print above. -->
       <printers-section
@@ -248,7 +226,31 @@
         @drop="onDrop"
       />
 
-      <!-- Under the printers: a hint never comes before one (Jack, 23 December). -->
+      <!-- Under the printers: a hint never comes before one (Jack, 23 December). The search's own line comes and goes by
+           itself, so it keeps its room, too: a page that gets shorter while it is scrolled to its end would move the
+           printers under a finger, and a press would meet the one below (KAN-13648). -->
+      <div class="printers__search-line">
+        <span
+          v-if="searching && !page.found.length"
+          role="status"
+          class="printers__looking"
+          data-tid="printers-looking"
+        >
+          <v-progress-circular
+            indeterminate
+            size="11"
+            width="2"
+          />
+          Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }} for printers…
+        </span>
+        <span
+          v-else-if="lanAnswers.length"
+          class="printers__looking"
+          role="status"
+          data-tid="mdns-answers"
+        >{{ lanAnswers.join(' · ') }}</span>
+      </div>
+
       <nearby-empty-hint
         :secure="pageIsSecure()"
         :checked="nearbyChecked"
@@ -375,6 +377,8 @@
     <p
       v-if="activationError"
       class="note note--error"
+      role="alert"
+      data-tid="activation-error"
     >
       {{ activationError }}
       <template v-if="activationFallback">
@@ -473,6 +477,7 @@ import { jobPicture } from '@/services/printers-page/pictures'
 import { printerLinkState } from '@/mixins/printer-entries'
 import { savedUpdates, type CardAction, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
+import { bluetoothProgressText } from '@/services/muon-ble/progress'
 import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
 import {
@@ -484,12 +489,14 @@ import {
   buildStatusStrip,
   matchesStatusFilter,
   parseViewQuery,
+  everyTile,
   stripCandidateTiles,
   viewToQuery,
   type GridFilter,
   type PrintersViewMode,
   type StatusStripModel
 } from '@/services/printers-page/grid'
+import { placed, whenStill } from '@/services/printers-page/places'
 import { shortDuration } from '@/util/short-duration'
 import { eventTargetIsContentEditable } from '@/util/event-helpers'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
@@ -526,6 +533,12 @@ const HOLD_CARDS_MS = 2000
 const FOUND_OUTLINE_MS = 6000 // SPEC 4.4
 const CLOUD_LIST_GRACE_MS = 1500
 const VIEW_KEY = 'muon3d.printers.view'
+
+/**
+ * The full cards, once this tab has had them: a page opened again begins with them. Waiting again, as after the press that
+ * brought the person here, drew the simple cards first and took them away a moment later (KAN-13413).
+ */
+let loadedHomeCards: typeof import('@/components/printers/HomeCard.vue').homeCardActions | null = null
 
 function readView (): View {
   try {
@@ -588,7 +601,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   /** The tile the details dialog shows, read live from the page so it never outlives the printer or goes stale. */
   get detailsTile (): PrinterTile | null {
     const key = this.detailsKey
-    return key ? stripCandidateTiles(this.page).find(t => t.key === key) ?? null : null
+    return key ? everyTile(this.page).find(t => t.key === key) ?? null : null
   }
 
   set detailsTile (tile: PrinterTile | null) {
@@ -769,7 +782,16 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   @Watch('v3', { immediate: true })
   async loadHomeCards (enabled: boolean) {
-    if (enabled && !this.homeCards) this.homeCards = (await import('@/components/printers/HomeCard.vue')).homeCardActions
+    if (!enabled || this.homeCards) return
+    if (loadedHomeCards) {
+      this.homeCards = loadedHomeCards
+      return
+    }
+    const { homeCardActions } = await import('@/components/printers/HomeCard.vue')
+    loadedHomeCards = homeCardActions
+    // The full cards replace the simple ones the page began with: not under a press or an open menu (KAN-13648).
+    await whenStill()
+    this.homeCards = homeCardActions
   }
 
   get directoryReady () {
@@ -848,7 +870,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   /** Card order also determines which stills load eagerly. */
   get cardTiles () {
-    return [...this.shownGroups.flatMap(group => this.groupTiles[group.id]), ...this.foundCards, ...this.offlineShown]
+    return [...this.shownGroups.flatMap(group => this.groupTiles[group.id]), ...this.foundCards, ...this.offlineShown, ...this.page.late ?? []]
   }
 
   get cardModels () {
@@ -931,7 +953,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   async onTileAction (entry: DirectoryEntry, id: string) {
     if (id === 'details') {
-      this.detailsTile = stripCandidateTiles(this.page).find(t => t.entry.key === entry.key) ?? null
+      this.detailsTile = everyTile(this.page).find(t => t.entry.key === entry.key) ?? null
       return
     }
     if (id !== 'unlink') return this.onAction(entry, id)
@@ -1001,7 +1023,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   matches (tile: PrinterTile): boolean {
-    return matchesStatusFilter(tile, this.statusFilter, this.statusStrip.finishingKeys, this.online)
+    return matchesStatusFilter(placed(tile), this.statusFilter, this.statusStrip.finishingKeys, this.online)
   }
 
   clearFilters () {
@@ -1072,7 +1094,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   get foundCards (): PrinterTile[] {
-    return this.foundShown.filter(tile => tile.entry.row?.action === 'open')
+    return this.foundShown.filter(tile => placed(tile).entry.row?.action === 'open')
   }
 
   get otherShown (): PrinterTile[] {
@@ -1195,6 +1217,21 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   onRouteNotice (notice: string | null) {
     if (notice !== LNA_PREPROMPT) return
     this.$nextTick(() => (this.$refs.routeNotice as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' }))
+  }
+
+  /** How far a press on Connect over Bluetooth is: the browser's list, or the radio connection and which try of it (KAN-13413). */
+  get bluetoothLine (): string {
+    return bluetoothProgressText() ?? (this.nearby.choosing ? 'Looking for your Bluetooth printer…' : 'Connecting over Bluetooth…')
+  }
+
+  /** What stopped a printer from opening. It stands at the foot of the page, and the press was anywhere on it. */
+  get stoppedBy (): string | null {
+    return this.nearby.error ?? this.routeProblem?.line ?? this.activationError
+  }
+
+  @Watch('stoppedBy')
+  onStoppedBy (why: string | null) {
+    if (why) this.$nextTick(() => this.$el.querySelector?.('[data-tid="nearby-error"], [data-tid="route-problem"], [data-tid="activation-error"]')?.scrollIntoView?.({ block: 'nearest' }))
   }
 
   @Watch('instanceDialogOpen')
@@ -1441,6 +1478,19 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   p.printers__looking {
     margin: 0;
+  }
+
+  // Always there, one line high, whatever the search has to say. What has no room is a swipe away.
+  .printers__search-line {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 20px;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar { display: none; }
   }
 
   .printers__looking {

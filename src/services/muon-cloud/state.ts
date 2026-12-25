@@ -7,6 +7,7 @@
 import { justUnlinked, wasJustUnlinked } from './just-unlinked'
 import { normalId } from './ids'
 import { visibleInterval } from '@/util/visible-interval'
+import { modelOnlyName } from '@/util/printer-name'
 import Vue from 'vue'
 import {
   cloudApi,
@@ -1229,8 +1230,14 @@ function loadBluetoothOnly (): Record<string, string> {
   }
 }
 
+/**
+ * On 24 Dec 2026 a person chose Wellie, and the page called it "M1", at the address /m1-c120: its name is cut short in
+ * what the browser's list gives (KAN-13766). A name that is only the model never replaces one that is known.
+ */
 export function rememberBluetoothOnly (id: string, name: string) {
-  Vue.set(bluetoothOnly.names, normalId(id), name)
+  const key = normalId(id)
+  if (modelOnlyName(name) && bluetoothOnly.names[key]) return
+  Vue.set(bluetoothOnly.names, key, name)
   saveBluetoothNames()
 }
 

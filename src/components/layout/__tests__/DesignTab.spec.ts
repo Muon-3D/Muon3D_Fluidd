@@ -5,7 +5,7 @@ import AppRailLink from '../AppRailLink.vue'
 import AppTabBar from '../AppTabBar.vue'
 
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
-vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'maple-e5ca', isForeignSlug: (slug: string) => slug === 'other-make', knownPrinters: () => [] }))
+vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'maple-e5ca', isActiveSlug: () => true, isForeignSlug: (slug: string) => slug === 'other-make', knownPrinters: () => [] }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, activePrinterId: null } }))
 vi.mock('@/services/muon-cloud/directory', () => ({ hostOf: () => 'maple.local' }))
 vi.mock('@/services/slicer-bridge/slicerUrl', () => ({ probeSlicer: () => Promise.resolve(false), slicerPresence: { state: 'absent' } }))

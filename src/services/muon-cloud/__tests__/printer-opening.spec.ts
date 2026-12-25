@@ -6,7 +6,7 @@ const source = vi.hoisted(() => ({
   cloudState: { ready: true, account: { id: 'account' }, printers: [{ id: 'boxwood', name: 'Boxwood', online: false, last_seen: 0 }], status: {} },
   activationState: { switching: 'boxwood' as string | null, error: null as string | null, fallbackUrl: null }
 }))
-vi.mock('../state', () => ({ cloudState: source.cloudState }))
+vi.mock('../state', () => ({ cloudState: source.cloudState, reachablePrinters: () => source.cloudState.printers }))
 vi.mock('../activate', () => ({ activationState: source.activationState }))
 vi.mock('@/services/printer-pages', () => ({ resolveSlug: () => ({ kind: 'cloud', printerId: 'boxwood' }), printerPagesState: { missing: null }, openPrinterAt: vi.fn() }))
 

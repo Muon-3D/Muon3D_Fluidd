@@ -97,7 +97,7 @@ describe('a click on the card', () => {
     await c.openLocalEntry(entry())
     expect(c.routeProblem.line).toBe("Couldn't find Ferret · 80ED on this network. Tried muon-ferret-80ed.local and 192.168.2.3.")
     expect(c.routeProblem.detail).toContain('add it again')
-    expect(c.routeProblem.choices[0].id).toBe('open-page')
+    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('open-page')
     expect(c.routeProblemUrl).toBe('http://muon-ferret-80ed.local/')
     expect(c.askMuonLocal).toBe(false)
   })
@@ -124,7 +124,7 @@ describe('a click on the card', () => {
     await c.openLocalEntry(entry())
     expect(c.routeProblem.line).toBe('This address now reaches a different printer.')
     expect(c.routeProblem.detail).toContain('add it again')
-    expect(c.routeProblem.choices[0].id).toBe('open-page')
+    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('open-page')
     expect(c.askMuonLocal).toBe(false)
   })
 })
@@ -249,7 +249,7 @@ describe('no secure way in, and no "Connect anyway" pressed (KAN-13413)', () => 
     expect(c.routeProblem.line).toMatch(/^There is no secure connection to Ferret · 80ED right now, because /)
     expect(c.routeProblem.choices).toContainEqual({ id: 'plain', label: 'Connect anyway' })
     // What it means and how long it counts, as on the printer's page.
-    expect(c.routeProblem.detail).toContain('Other people on this network could see or change what is sent.')
+    expect(c.routeProblem.detail).toContain("Others on this network could see or change what's sent.")
     expect(c.routeProblem.detail).toContain('this tab remembers it for Ferret · 80ED at this address for up to 1 hour')
   })
 

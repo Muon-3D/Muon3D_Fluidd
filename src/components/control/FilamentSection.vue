@@ -95,7 +95,7 @@
         <span class="crow__name">{{ sensor.prettyName }} · {{ !sensor.enabled ? 'off' : sensor.filament_detected ? 'filament in' : 'no filament' }}<span
           v-if="sensor.role === 'unknown'"
           class="crow__sub"
-        > · settings not loaded</span></span>
+        > · {{ settingsComing ? 'loading its settings' : 'settings not loaded' }}</span></span>
         <toggle-switch
           :value="sensor.enabled"
           :label="`${sensor.prettyName} on`"
@@ -124,6 +124,7 @@ import ToggleSwitch from './ToggleSwitch.vue'
 import { filamentSensorRole, sensorCommand, type FilamentSensorRole } from '@/services/control/model'
 import { filamentView, inkFor, type FilamentView } from '@/services/overview/tiles'
 import { sensorsPath } from '@/services/control/sensors-link'
+import { stillLoading } from '@/services/muon-ble/lean-subscribe'
 import type { RunoutSensor } from '@/store/printer/types'
 
 /**
@@ -166,6 +167,9 @@ export default class FilamentSection extends Mixins(FilamentActionsMixin) {
 
   get hasSensors (): boolean { return this.sensors.length > 0 }
   get loaders (): RunoutSensor[] { return this.sensors.filter(s => s.role === 'loads') }
+  /** Over Bluetooth the printer's settings come last, some 35 s after it opened (KAN-13768). */
+  get settingsComing (): boolean { return stillLoading(this.$store.state) }
+
   get manualSensors (): Array<RunoutSensor & { prettyName: string, role: FilamentSensorRole }> { return this.sensors.filter(s => s.role !== 'loads') }
   get sensorsLink () { return sensorsPath() }
 
