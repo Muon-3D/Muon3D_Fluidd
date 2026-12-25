@@ -73,7 +73,7 @@ import { activationState } from '@/services/muon-cloud/activate'
 import { discoverPrinters } from '@/services/muon-cloud/discovery'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { networkState, onNetworkBack } from '@/services/connection/network'
-import { stopRunning } from '@/services/control/emergency-stop'
+import { stopRunning } from '@/services/control/stop-running'
 import { stopsOver } from '@/services/control/after-stops'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import {

@@ -160,6 +160,14 @@ export function cardStopKey (e: DirectoryEntry): string {
   return idText(idOf(e) ?? e.key)
 }
 
+/** The card is gone (removed, unlinked, left): so is what it said of a stop, which nobody could see or close any more. */
+export function forgetCardStop (e: DirectoryEntry): void {
+  const key = cardStopKey(e)
+  presses[key] = (presses[key] ?? 0) + 1
+  Vue.delete(stopMarks.failed, key)
+  Vue.delete(stopMarks.stopped, key)
+}
+
 /** A press in a card's menu. The notice follows only the last press, so each card keeps its own outcome (`stopMarks`). */
 export async function pressCardStop (e: DirectoryEntry, name: string, store: Store): Promise<void> {
   const key = cardStopKey(e)

@@ -477,7 +477,9 @@ export default class PrinterOpening extends Vue {
   /** After the press: the printer's own page, under the name it is open by now, or what is left to choose from. */
   onBluetooth (outcome: BluetoothOutcome) {
     const active = activeSlug()
-    if (outcome === 'opened' && active && active !== this.slug) this.$router?.replace(printerPath(active)).catch(() => {})
+    // Only from that page still: one who has gone elsewhere meanwhile stays there.
+    const onThatPage = this.$route?.params?.printer === this.slug
+    if (outcome === 'opened' && active && active !== this.slug && onThatPage) this.$router?.replace(printerPath(active)).catch(() => {})
     // The press ended the search over the network, and the page doesn't say that it goes on.
     const plain = this.notOpened?.plain
     if (outcome === 'failed' && plain) Object.assign(plain, { looking: false, gaveUp: true })

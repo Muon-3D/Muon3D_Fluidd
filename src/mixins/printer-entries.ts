@@ -46,9 +46,10 @@ import { forgetKey } from '@/services/muon-cloud/forget-key'
 import { hasSession } from '@/services/muon-cloud/api'
 import { freshNearby, presenceClock } from '@/services/muon-cloud/local-presence'
 import { activeSlug, cancelNearbyRetry, forgetPagePicks, forgetPageTarget, isActiveSlug, noteOpenStarted, openPrinterAt, pageOf, printerPath, slugForInstance } from '@/services/printer-pages'
-import { currentOpenGeneration } from '@/services/printer-pages/generation'
-import { stopRunning } from '@/services/control/emergency-stop'
-import { STOP_STILL_SENT, stopsOver } from '@/services/control/after-stops'
+import { currentOpenGeneration, sinceAllPrinters } from '@/services/printer-pages/generation'
+import { stopRunning } from '@/services/control/stop-running'
+import { forgetCardStop } from '@/services/control/card-stop'
+import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { scopedPath } from '@/router/printerPagePaths'
 import { bluetoothWhy as whyNoBluetooth, type BluetoothWhy } from '@/services/muon-ble/unavailable'
 import { isPrinter, lookNearby, nearbyState, permittedPrinterFor, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -278,6 +279,16 @@ async function afterStops (mine: number): Promise<void> {
 }
 
 /**
+ * Lets go of a connection an open left behind, once no stop runs: never one that a newer open has taken since. Not
+ * awaited: the open is done, and the person is not held up by a stop.
+ */
+function letGoAfterOpen (letGo: () => unknown): void {
+  const at = currentOpenGeneration()
+  letGoAfterStops(letGo, () => at === currentOpenGeneration())
+    .catch(error => { consola.warn('A connection could not be let go of', error) })
+}
+
+/**
  * Opens `e` the way `route` says. `auto` is auto mode's own move (the banner's
  * failover, or Connect locally's fall back to Muon3D): it opens the route but
  * records no choice, so nothing becomes held and later plain Connects behave as
@@ -395,6 +406,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    * routes after them are separate runs, and the row dropped its spinner between them (KAN-6743).
    */
   holdKey: string | null = null
+  /** For an open that goes through several ways: whether the person has gone to All printers since its click. */
+  chainWanted: (() => boolean) | null = null
   notice: string | null = null
   /** A route the person picked failed: what happened and the other routes as buttons (nothing switches by itself). */
   routeProblem: RouteProblem | null = null
@@ -833,6 +846,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       return
     }
     const mine = ++runCounter
+    const wanted = this.chainWanted ?? sinceAllPrinters()
     noteOpenStarted()
     this.refusedKey = null
     if (this.routeProblem?.access) this.routeProblem = null
@@ -847,7 +861,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           timer = setTimeout(() => reject(new RunTimeout()), RUN_TIMEOUT_MS)
         })
       ])
-      if (outcome) this.afterOpen()
+      // The connection may finish after the person has gone to All printers: the page stays where they went.
+      if (outcome && wanted()) this.afterOpen()
       return outcome
     } catch (error) {
       if (error instanceof RunTimeout) {
@@ -883,14 +898,12 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   cancelOpen (e: DirectoryEntry) {
     const id = idOf(e)
     cancelActivation()
-    if (id) {
-      stopUsingBluetoothFor(id)
-      releaseBluetoothLink(id).catch(() => {})
-    }
     ++runCounter
     noteOpenStarted()
     this.busyKey = null
     this.openingRoute = null
+    // The choice goes at once; the link itself closes once no stop runs (link.ts).
+    if (id) stopUsingBluetoothFor(id)
   }
 
   /** Opens any printer the way its group does: the account's, a saved one, or one found here. */
@@ -993,6 +1006,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   /** From the click to the end, the row says it is connecting, whichever route is tried (KAN-6743). */
   async openCloudEntry (e: DirectoryEntry) {
     this.holdKey = e.key
+    this.chainWanted = sinceAllPrinters()
     try {
       // KAN-1279: `active` only says this printer was chosen. With its socket not
       // open and ready the page is empty, and going to it again did nothing.
@@ -1082,6 +1096,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       return opened
     } finally {
       this.holdKey = null
+      this.chainWanted = null
     }
   }
 
@@ -1219,6 +1234,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (id && this.$store.state.server?.system_info?.network && (e.active || bluetoothCarrying(id))) {
       rememberAddresses(id, addressesOfNetwork(this.$store.state.server.system_info.network))
     }
+    const wanted = this.chainWanted ?? sinceAllPrinters()
     await this.run(e.key, async () => {
       const generation = currentOpenGeneration()
       direct = await connectByAddress({
@@ -1236,13 +1252,13 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (direct.ok && id) {
         rememberAddresses(id, [direct.host])
         clearRelayChoice(id)
-        leaveBluetoothRoute(id)
+        letGoAfterOpen(() => leaveBluetoothRoute(id))
       }
       return direct.ok
     }, false, 'lan', id)
     if (this.notice === LNA_PREPROMPT) this.notice = null
     // An automatic move takes nobody anywhere: it only does not happen.
-    if (!direct.ok && direct.why === 'unencrypted' && !auto && this.goToItsPage(e)) return { ok: false, why: 'stale' }
+    if (!direct.ok && direct.why === 'unencrypted' && !auto && wanted() && this.goToItsPage(e)) return { ok: false, why: 'stale' }
     return direct
   }
 
@@ -1280,6 +1296,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    */
   async connectLocalFromHostedPage (e: DirectoryEntry, route: LocalRoute, picked = true, hold = picked): Promise<boolean | undefined> {
     this.holdKey = e.key
+    this.chainWanted = sinceAllPrinters()
     try {
       const id = e.cloud?.id ?? e.endpointId
       let result: InPlaceResult = { ok: false, why: 'unreachable' }
@@ -1305,7 +1322,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           if (!result.ok && result.why === 'stale') wentStale = true
           if (result.ok && id) {
             clearRelayChoice(id)
-            leaveBluetoothRoute(id)
+            letGoAfterOpen(() => leaveBluetoothRoute(id))
           }
           return result.ok
         }, false, 'lan', id)
@@ -1405,6 +1422,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       return opened
     } finally {
       this.holdKey = null
+      this.chainWanted = null
     }
   }
 
@@ -1417,7 +1435,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         .catch((error: unknown): InPlaceResult => refusedHere(e, error))
       if (result.ok && id) {
         clearRelayChoice(id)
-        leaveBluetoothRoute(id)
+        letGoAfterOpen(() => leaveBluetoothRoute(id))
       }
       return result.ok
     }, false, 'lan', id)
@@ -1448,7 +1466,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })
       if (result.ok && id) {
         clearRelayChoice(id)
-        if (routeMode(id) === 'auto') leaveBluetoothRoute(id)
+        if (routeMode(id) === 'auto') letGoAfterOpen(() => leaveBluetoothRoute(id))
       }
       return result.ok
     }, false, 'lan', id)
@@ -1509,8 +1527,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       }
       if (opened) {
         if (e.endpointId && (!auto || routeMode(id) === 'auto')) {
-          leaveBluetoothRoute(e.endpointId)
-          dropCloudConnection(e.endpointId)
+          const printer = e.endpointId
+          letGoAfterOpen(() => {
+            leaveBluetoothRoute(printer)
+            dropCloudConnection(printer)
+          })
         }
         return true
       }
@@ -1627,6 +1648,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    * connects, so asking for another connection first left it for good. The session it holds is dropped, then it goes.
    */
   async remove (e: DirectoryEntry) {
+    // Removing closes its connection, and a stop may be going out over it.
+    if (stopRunning() && !await stopsOver()) {
+      this.notice = STOP_STILL_SENT
+      return
+    }
     noteOpenStarted()
     const live = e.saved.some(s => s.active || s.apiUrl === this.$store.state.config.apiUrl) || (e.active === 'local')
     if (live) {
@@ -1641,6 +1667,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const gone = (e.endpointId ?? e.cloud?.id)?.toLowerCase()
     if (gone && deferred.opening?.id.toLowerCase() === gone) deferred.opening = null
     for (const s of e.saved) await this.$store.dispatch('config/removeInstance', s)
+    if (!e.cloud) forgetCardStop(e)
     if (live) this.$router?.push('/').catch(() => {})
   }
 

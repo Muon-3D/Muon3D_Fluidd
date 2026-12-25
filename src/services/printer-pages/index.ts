@@ -15,7 +15,7 @@
 import { normalId } from '@/services/muon-cloud/ids'
 import Vue from 'vue'
 import { gateRefusal, permissionRefused, requestRefused } from '@/services/managed-transport/refusal'
-import { currentOpenGeneration, noteOpenStarted } from './generation'
+import { currentOpenGeneration, noteOpenStarted, noteAllPrinters, noteBackOnOpen } from './generation'
 import type VueRouter from 'vue-router'
 import { isNavigationFailure, NavigationFailureType, type Route } from 'vue-router'
 import store from '@/store'
@@ -1262,6 +1262,7 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
   if (isActiveSlug(slug)) {
     printerPagesState.missing = null
     backToOpen(slug)
+    noteBackOnOpen()
     return true
   }
   stopListed()
@@ -1864,6 +1865,8 @@ export function installPrinterPages (router: VueRouter, how: PrinterOpeners): vo
 
   router.afterEach((to, from) => {
     const slug = to.params.printer
+    // From another page to All printers, by the rail, the header, the switcher or Back: no open takes the person away again.
+    if (to.path === '/' && from?.path && from.path !== '/') noteAllPrinters()
     landedOn(to, from?.params?.printer)
     if (onPage.slug !== slug) keepOnPage('', null)
     const left = from?.params?.printer

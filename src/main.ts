@@ -36,7 +36,7 @@ import { connectInPlace, openFailureLine, permissionLine } from './services/muon
 import { localSession } from './services/muon-cloud/local-session'
 import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallback'
 import { connectedEndpointId } from './services/people-access/identity'
-import { currentOpenGeneration } from './services/printer-pages/generation'
+import { currentOpenGeneration, sinceAllPrinters } from './services/printer-pages/generation'
 import { answersPlain, connectByAddress, directFailure } from './services/muon-cloud/direct-address'
 import { askAfterOpen, askBeforeReconnect } from './services/control/after-open'
 import {
@@ -244,6 +244,8 @@ function startApp (sessionCheck: Promise<void>) {
         if (home) window.history.replaceState(window.history.state, '', home + window.location.search + window.location.hash)
       }
 
+      // Gone to All printers while the account was restored: nothing below moves the page away from there.
+      const stayed = sinceAllPrinters()
       mountApp()
 
       // Restore the Muon3D account, then open the printer the address names
@@ -256,7 +258,7 @@ function startApp (sessionCheck: Promise<void>) {
       account.then((returnTo) => router.onReady(async () => {
         // Back from the console's /authorize: go on where the sign-in started,
         // before anything below reads the current route.
-        if (returnTo && returnTo !== '/') await router.replace(returnTo).catch(() => {})
+        if (returnTo && returnTo !== '/' && stayed()) await router.replace(returnTo).catch(() => {})
 
         // Setup reached by navigating inside the app keeps its place too:
         // reopening a cloud printer runs appInit, which sends every route but
@@ -279,13 +281,13 @@ function startApp (sessionCheck: Promise<void>) {
         if (wanted) {
           // The account's printers are known now: one of them may be it.
           if (!isActiveSlug(wanted)) openPrinterAt(wanted).catch((e) => consola.debug('Could not open the printer', e))
-        } else if (router.currentRoute.name === 'Printers' && isPrintersOwnPage(store.state.config.apiUrl)) {
+        } else if (stayed() && router.currentRoute.name === 'Printers' && isPrintersOwnPage(store.state.config.apiUrl)) {
           // U2: a printer's own address opens that printer, with Printers a
           // click away. The shared name (muon3d.local) and the console show
           // every printer.
           await learnActiveIdentity()
           const slug = activeSlug()
-          if (slug && router.currentRoute.name === 'Printers') router.replace(`/${slug}`).catch(() => {})
+          if (slug && stayed() && router.currentRoute.name === 'Printers') router.replace(`/${slug}`).catch(() => {})
         }
       }))
     })

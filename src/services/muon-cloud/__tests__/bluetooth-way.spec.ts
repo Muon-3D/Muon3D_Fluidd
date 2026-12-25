@@ -24,7 +24,7 @@ vi.mock('../activate', () => activate)
 const work = vi.hoisted(() => ({ switchBusy: vi.fn(() => false) }))
 vi.mock('../switch-busy', () => work)
 const stop = vi.hoisted(() => ({ stopRunning: vi.fn(() => false) }))
-vi.mock('@/services/control/emergency-stop', () => stop)
+vi.mock('@/services/control/stop-running', async original => ({ ...await original<object>(), ...stop }))
 vi.mock('@/store', () => ({ default: { state: { config: { apiUrl: '' }, socket: { open: false } } } }))
 
 const { bluetoothWay, connectByBluetooth, mayBeKnown } = await import('../bluetooth-way')
