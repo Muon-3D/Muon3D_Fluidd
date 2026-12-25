@@ -60,7 +60,11 @@ export async function signOutNow (scope: SignedOutScope, options: { password?: b
   noteSignedOut({ scope, email: cloudState.account?.email, password: options.password || undefined, reason: options.reason })
   const wasCloud = cloudState.activePrinterId !== null || activationState.switching !== null
   const navigating = await signOut()
-  if (navigating) return
+  if (navigating) {
+    // The logout page load waits for a running stop: a cloud printer's page shows signed out meanwhile.
+    if (wasCloud && options.router && stopRunning()) await options.router.push('/signed-out').catch(() => {})
+    return
+  }
   // A cloud printer that was open goes with the session: load afresh.
   if (wasCloud || !options.router) {
     // The load takes the page away, and with it whatever a stop is going out over: the signed-out page shows meanwhile.

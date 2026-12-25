@@ -45,6 +45,7 @@ import { forgetSharedWith } from '@/services/sharing/shared-with-cache'
 import { forgetOwnAvatar } from '@/services/account/avatar'
 import { bluetoothCarrying, closeBackgroundBluetooth, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { stopRunning } from '@/services/control/stop-running'
+import { accountApi } from '@/services/account/api'
 import { letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
@@ -724,11 +725,14 @@ let refusing: Promise<void> | null = null
 let refusingReason: string | undefined
 let refusingEmail: string | undefined
 let refusingDropped = false
+/** Raised by every sign-out the person asks for: what a refused session put off until after a stop is then not done. */
+let handSignOuts = 0
 function sessionRefused (force = false, reason?: string): Promise<void> {
   if (!refusing) {
     refusingReason = reason
     refusingEmail = cloudState.account?.email
     refusingDropped = false
+    const at = handSignOuts
     refusing = (async () => {
       if (!await dropSession(force, refusingReason)) return
       refusingDropped = true
@@ -739,7 +743,7 @@ function sessionRefused (force = false, reason?: string): Promise<void> {
       }
       // Signing in again loads another page: not while a stop is going out from this one.
       if (!stopRunning()) await signInAgainOnPrinterOrigin().catch(() => {})
-      else letGoAfterStops(() => signInAgainOnPrinterOrigin(), () => !cloudState.account).catch(() => {})
+      else letGoAfterStops(() => signInAgainOnPrinterOrigin(), () => !cloudState.account && handSignOuts === at).catch(() => {})
     })().finally(() => { refusing = null })
   } else if (reason && !refusingReason) {
     // A run already on its way without a reason (the refresh's own hook) is joined by the caller that has it.
@@ -763,8 +767,9 @@ function showSignedOut (reason: string, email: string | undefined) {
     // Already there: the page has read its note, and a new one would greet the next visit to `/` with a stale sign-out.
     if (window.location.pathname === '/signed-out') return
     noteSignedOut({ scope: scopeOfReason(reason), email, reason })
-    // The load takes the page away: not while a stop is going out from it.
-    letGoAfterStops(() => leaveForSignedOut()).catch(() => {})
+    // The load takes the page away: not while a stop is going out from it. A sign-out by hand meanwhile loads its own.
+    const at = handSignOuts
+    letGoAfterStops(() => leaveForSignedOut(), () => handSignOuts === at).catch(() => {})
   } catch { /* no window */ }
 }
 
@@ -1202,8 +1207,16 @@ export async function signUp (email: string, password: string, name: string, dec
   await adoptSession(token, account, true)
 }
 
+/** Ends this browser's own session as Account > Your devices lists it. */
+async function endOwnListedSession () {
+  const { sessions } = await accountApi.sessions()
+  const current = sessions.find(s => s.current)
+  if (current) await accountApi.endSession(current.id)
+}
+
 /** True when the console's logout form is navigating away. */
 export async function signOut (): Promise<boolean> {
+  handSignOuts++
   // Which printer a page of this tab was of (services/printer-pages): not for whoever signs in next.
   try { sessionStorage.removeItem('muon.pagePicks') } catch { /* no storage */ }
   if (centralLoginEnabled()) {
@@ -1214,7 +1227,11 @@ export async function signOut (): Promise<boolean> {
     // (best effort) before the accounts logout below ends the browser session it hangs from.
     if (cookieMode()) {
       announceToOtherTabs('signed-out')
-      await bffLogout()
+      // A running stop holds the logout page load back, so this browser's own listed session is ended at once, not
+      // waited for: a tab closed meanwhile then leaves nobody signed in. The cookie says who asks, so it goes after.
+      // A printer's own page leaves the console's session as it is (KAN-2756).
+      if (stopRunning() && !isPrinterSecureOrigin()) endOwnListedSession().catch(() => {}).finally(bffLogout)
+      else await bffLogout()
     }
     // On a printer's own address the session is this page's (client
     // `printer-local`, a token in memory); the console's browser session is

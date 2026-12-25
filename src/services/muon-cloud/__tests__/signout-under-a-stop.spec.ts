@@ -67,4 +67,23 @@ describe('signing out while an emergency stop is running', () => {
     expect(state.heldConnection('p1')).toBeNull()
     expect(state.cloudState.activePrinterId).toBeNull()
   })
+
+  it('shows a Muon3D printer\'s page signed out at once; the console logout load follows the stop', async () => {
+    vi.resetModules()
+    const api = await import('../api')
+    const state = await import('../state')
+    const { signOutNow } = await import('@/services/account/sign-out')
+    api.storeToken('a-token')
+    state.cloudState.account = { id: 'a1', email: 'a@example.test', name: 'A' } as never
+    state.setActiveCloudPrinter('p1')
+
+    const router = { push: vi.fn(async () => {}) }
+    await signOutNow('browser', { router: router as never })
+    expect(router.push).toHaveBeenCalledWith('/signed-out')
+    expect(signOutCentral).not.toHaveBeenCalled()
+
+    stop.running = false
+    await vi.advanceTimersByTimeAsync(250)
+    expect(signOutCentral).toHaveBeenCalledOnce()
+  })
 })
