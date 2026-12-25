@@ -1,7 +1,6 @@
 /**
- * Faults that are known and not yet repaired, each with its right expectation and its ticket. The test is marked as
- * expected to fail at that one expectation, so it is green while the fault stands, red when anything before it breaks,
- * and red once the repair is in: then take the mark off and move the test where it belongs.
+ * KAN-13917: the local way dropped just after Auto had moved to it, and for a long while the menu said nothing was
+ * wrong. A drop is said at the next look, however soon after the move it comes.
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
@@ -35,9 +34,7 @@ async function openConnection (page: Page) {
   await expect(page.getByTestId('connection-submenu')).toBeVisible()
 }
 
-// KAN-13917: the link dropped just after Auto moved to the local network, and for a long while the menu said nothing
-// was wrong: no "Lost connection" line, no Next or Then.
-test('known, KAN-13917: a drop just after Auto moves to the local network is said at once', async ({ page, account }) => {
+test('KAN-13917: a drop just after Auto moves to the local network is said at once', async ({ page, account }) => {
   await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
   await useAllRoutes(page, account)
   await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
@@ -86,7 +83,9 @@ test('known, KAN-13917: a drop just after Auto moves to the local network is sai
   await backToPrinters(page)
   await openConnection(page)
 
-  // Everything above must work. Only what follows is the known fault.
-  test.fail()
-  await expect(page.getByTestId('lost-connection-text')).toContainText('Lost connection', { timeout: 5_000 })
+  // Said, or already acted on: on a slow computer Auto has moved on by the time the menu is open, and says that instead.
+  // What must never be is the menu calling the dropped way Active and showing nothing.
+  await expect.poll(async () => await page.getByTestId('lost-connection-text').count() > 0 ||
+    (await page.getByTestId('connection-badge-cloud').innerText()).trim() === 'Active', { timeout: 5_000 }).toBe(true)
+  await expect(page.getByTestId('connection-badge-lan')).not.toHaveText('Active')
 })

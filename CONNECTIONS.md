@@ -89,11 +89,11 @@ Connections job is not part of that: it runs on every pull request and on every 
 
 ## Known faults
 
-`e2e/connections/known.spec.ts` holds what is known to be wrong, with its right expectation and its ticket. Such a test
+What is known to be wrong is held by a test with its right expectation and its ticket, named `known, KAN-...`. It
 is marked as expected to fail at that expectation. When the repair goes in, the test passes, CI turns red, and the mark
 comes off. The guard allows the mark only on a test whose name starts `known, KAN-...`.
 
-- KAN-13917: a drop just after Auto moves to the local network is not said for a long while.
+None at the moment.
 
 ## When you change connecting
 

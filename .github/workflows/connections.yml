@@ -98,7 +98,14 @@ jobs:
         run: |
           npx playwright install chromium
           if [ "${{ matrix.browser }}" != chromium ]; then
-            timeout 300 npx playwright install --with-deps ${{ matrix.browser }}
+            # One more try after a hang; both fit in the job's ten minutes beside the tests.
+            install () { timeout --kill-after=15 150 npx playwright install --with-deps ${{ matrix.browser }}; }
+            install || {
+              echo "::warning::The browser install failed or hung. Trying once more."
+              sudo pkill -9 -x apt-get || true
+              sudo dpkg --configure -a || true
+              install
+            }
           fi
 
       - name: Run

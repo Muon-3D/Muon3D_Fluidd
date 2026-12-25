@@ -1,4 +1,4 @@
-e2e/connections/known.spec.ts :: known, KAN-13917: a drop just after Auto moves to the local network is said at once
+e2e/connections/after-a-move.spec.ts :: KAN-13917: a drop just after Auto moves to the local network is said at once
 e2e/connections/ways.spec.ts :: ${is === 'silent' ? 'the address never answers' : 'the name does not resolve'}: the page says so in time, and sends nothing unencrypted by itself
 e2e/connections/ways.spec.ts :: KAN-9809: a printer page asks who is there before it opens a connection to it
 e2e/connections/ways.spec.ts :: a printer connected before opens again with no chooser
@@ -231,6 +231,71 @@ src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts :: closed by 
 src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts :: says what is so: a part that is missing is not a new version, and a new version is one
 src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts :: the library, which would load the page by itself, never hears that the new worker has this tab
 src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts :: the toast moves to where it covers nothing, and never while a finger is down or has just landed
+src/components/connection/__tests__/connection-rows.spec.ts :: 2.16 a shared printer: cloud active through the owner
+src/components/connection/__tests__/connection-rows.spec.ts :: 2.16a Auto, connected locally
+src/components/connection/__tests__/connection-rows.spec.ts :: 2.16b a route that is up but not in use
+src/components/connection/__tests__/connection-rows.spec.ts :: 2.16c signed out: cloud is greyed with Sign in
+src/components/connection/__tests__/connection-rows.spec.ts :: 2.16d not linked: Link
+src/components/connection/__tests__/connection-rows.spec.ts :: 2.16e Bluetooth not paired: Pair
+src/components/connection/__tests__/connection-rows.spec.ts :: 2.16f connecting: the others wait
+src/components/connection/__tests__/connection-rows.spec.ts :: 2.16g link dropped: reconnecting, Next, Then, and a banner
+src/components/connection/__tests__/connection-rows.spec.ts :: 2.16g skips a route that is unavailable
+src/components/connection/__tests__/connection-rows.spec.ts :: 2.16h held: Bluetooth pinned, Auto off, the others not used
+src/components/connection/__tests__/connection-rows.spec.ts :: 2.16j the page says Automatic with a Recommended pill
+src/components/connection/__tests__/connection-rows.spec.ts :: 2.16k pairing: outlined, no action
+src/components/connection/__tests__/connection-rows.spec.ts :: 2.16l connected over Bluetooth, Local network still Active
+src/components/connection/__tests__/connection-rows.spec.ts :: a route held this session wins over the saved default
+src/components/connection/__tests__/connection-rows.spec.ts :: gives way to the loss, with Next and Then, once there is one
+src/components/connection/__tests__/connection-rows.spec.ts :: names the route in use: Bluetooth, then local, then the relay
+src/components/connection/__tests__/connection-rows.spec.ts :: offers Connect once nothing is on its way
+src/components/connection/__tests__/connection-rows.spec.ts :: reads Connecting, with no loss, while the way opened by has no session
+src/components/connection/__tests__/connection-rows.spec.ts :: says it of a way chosen by hand too, which stays the one chosen
+src/components/connection/__tests__/connection-rows.spec.ts :: uses only fallback routes the controller can reach and never promises one on a hold
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: HTTP answers but the socket never opens: the move is not a success, and nothing re-opens in 20 s
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a live local session (no account session) reads as lan and is left alone
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a move is dropped when another open begins while the name is asked (KAN-9748)
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a real drop (the socket gone and not coming back) is recovered within 30 s
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a relay session is not left for a name that answers too slowly (KAN-9748)
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a relay session with the secure name reachable moves to the LAN exactly once, in place, never over the cloud
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a route whose login is pending (HTTP up, not signed in) is never re-opened while the person types
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a stale activePrinterId with a live LAN socket still reads as lan, and nothing is re-activated
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: an auto move to the relay records no held choice and keeps no relay choice (#370 review)
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: an in-place LAN session whose socket blips for 5 s while it reconnects itself is never re-activated
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: backs off automatic retries: 30 s, then longer after each failure, reset by a success
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts a move as worked once its session has lived a while, and starts the waits afresh
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts down to the actual cloud dial after LAN loss (${delay}s including backoff)
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts the shorter settle period when a better route is ready
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: fails a way that dies during a long open, however long it had lived
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: fails a way that is gone when judged late, though the socket never closed
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: forgets a move once it is over, and leaves a newer one in place
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: forgets the dropped routes of other printers when the person opens a different printer
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: keeps Cloud available across the socket gap of a deliberate LAN upgrade
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: keeps looking after a printer in auto mode when its dead session cleared the open printer (KAN-1913)
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: keeps the earlier wait when another open takes the session
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: keeps the sheet when the printer is no longer the open one, so a failed try never dead-ends
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: lets the time a move may take run out while the looks are held off
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: makes one connect probe per backoff step, not one per tick
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: nothing is moved while an open is running elsewhere, and it is once that ends (KAN-12763)
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: offers no cloud for a printer that is not on the account, and keeps Try Bluetooth again (KAN-3592)
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: offers the cloud and another try, and the local network only when it is reachable (KAN-2080)
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: on a page that cannot dial the LAN, auto still moves a Muon3D session to the LAN exactly once
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: pauses entirely while the browser is offline, and starts again from the first step when it is back
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: publishes the remaining LAN grace for this printer and clears it on recovery
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: re-opening the same route backs off, but never past the cap after a real drop
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: resets the backoff when the network returns, even mid-wait
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: retries a dropped route by itself only for the open printer, never one the person left (#370 review)
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: says it too when the new way opened and closed before the open returned
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: says plainly that Muon3D carries the session when Bluetooth did not connect
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: says the chosen Bluetooth route dropped, and offers no silent switch (KAN-1913)
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: says the loss at the next look, and goes on by its usual wait
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: says the loss once the time a move may take is over, and clears it when the way opens late
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: shows no loss in the gap before the new way has opened
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: shows nothing when Bluetooth did connect, or for another printer
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: stops awaiting once Auto is off, but not for the same printer written another way
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: the network coming back holds the route the session was on, so nothing re-opens on top of the socket retry
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: waits for a late fallback to settle even when grace expires first
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: waits longer for a way that keeps opening and dropping, after a first retry as soon as usual
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: waits out the doubled step after a failure
 src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts :: KAN-13413: Bluetooth is the first button on "Can't reach", and a press opens the browser's list for this printer
 src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts :: KAN-13413: not in the first seconds, nor for a printer nobody can tell from another; then "Try again" stays the main button
 src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts :: follows the page at once
@@ -342,6 +407,17 @@ src/services/connection/__tests__/route-label.spec.ts :: %s: "Not connected", ne
 src/services/connection/__tests__/route-label.spec.ts :: %s: connected
 src/services/connection/__tests__/route-label.spec.ts :: a page of a printer that is not the connected one
 src/services/connection/__tests__/route-label.spec.ts :: a printer that was open over Bluetooth before the page was loaded again
+src/services/connection/__tests__/view.spec.ts :: gives a printer never reached a screen of its own: connecting, then unreachable
+src/services/connection/__tests__/view.spec.ts :: is a closed socket that is not waiting for a login
+src/services/connection/__tests__/view.spec.ts :: is the page, with nothing over it, while connected
+src/services/connection/__tests__/view.spec.ts :: keeps cached pages greyed while the console reports a recent drop, even before the socket closes
+src/services/connection/__tests__/view.spec.ts :: keeps the page, out of date, under a trying-again bar after a drop
+src/services/connection/__tests__/view.spec.ts :: labels a prolonged cloud drop Offline while keeping the cached page
+src/services/connection/__tests__/view.spec.ts :: leaves pages that are no printer's, and a printer still opening, alone
+src/services/connection/__tests__/view.spec.ts :: says so quietly when the printer goes silent, without taking the page down
+src/services/connection/__tests__/view.spec.ts :: says the printer is updating, not unreachable, when it went quiet mid-install
+src/services/connection/__tests__/view.spec.ts :: says the wait before the next try in seconds, then minutes
+src/services/connection/__tests__/view.spec.ts :: shows the login page when the printer answers and wants one
 src/services/control/__tests__/after-stops.spec.ts :: at once, in the same call, with no stop running
 src/services/control/__tests__/after-stops.spec.ts :: does not wait for ever
 src/services/control/__tests__/after-stops.spec.ts :: ends when the connection is not wanted any more

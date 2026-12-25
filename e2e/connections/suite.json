@@ -1,7 +1,7 @@
 {
   "browser": [
     {
-      "file": "connections/known.spec.ts",
+      "file": "connections/after-a-move.spec.ts",
       "browsers": [
         "chromium",
         "webkit",
@@ -420,6 +420,8 @@
   "unit": [
     "src/__tests__/page-title-13817.spec.ts",
     "src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts",
+    "src/components/connection/__tests__/connection-rows.spec.ts",
+    "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
     "src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts",
     "src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts",
     "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
@@ -431,6 +433,7 @@
     "src/mixins/__tests__/reconnect-secure-name.spec.ts",
     "src/plugins/__tests__/socket-page-waits.spec.ts",
     "src/services/connection/__tests__/route-label.spec.ts",
+    "src/services/connection/__tests__/view.spec.ts",
     "src/services/control/__tests__/after-stops.spec.ts",
     "src/services/control/__tests__/leave-page.spec.ts",
     "src/services/control/__tests__/stop-confirm.spec.ts",
