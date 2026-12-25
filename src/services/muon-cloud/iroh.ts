@@ -5,6 +5,7 @@
  * so the grants the console issues for it survive a reload. Every printer is
  * reached through the relay the console names; a browser has no other path.
  */
+import { letGoAfterStops } from '@/services/control/after-stops'
 import { ConnectTiming } from '@/services/muon-ble/timing'
 import { connectWithApproval, type ApprovingEndpoint } from './approval'
 import type { UploadProgress } from '@/services/managed-transport/types'
@@ -245,8 +246,12 @@ export function forgetBrowserKey () {
   try {
     localStorage.removeItem(KEY_STORAGE)
   } catch { /* no storage */ }
-  endpointPromise?.then(e => e.close()).catch(() => {})
-  endpointPromise = null
+  // The key is forgotten at once. Closing the endpoint ends its connections, which a running stop may be using.
+  const ended = endpointPromise
+  letGoAfterStops(() => {
+    if (endpointPromise === ended) endpointPromise = null
+    ended?.then(e => e.close()).catch(() => {})
+  }).catch(() => {})
 }
 
 /** A WebSocket-shaped object over a gateway WebSocket, for Fluidd's socket client. */

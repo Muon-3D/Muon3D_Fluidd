@@ -45,7 +45,8 @@ import { forgetSharedWith } from '@/services/sharing/shared-with-cache'
 import { forgetOwnAvatar } from '@/services/account/avatar'
 import { bluetoothCarrying, closeBackgroundBluetooth, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { stopRunning } from '@/services/control/emergency-stop'
-import { stopsOver } from '@/services/control/after-stops'
+import { letGoAfterStops, stopsOver } from '@/services/control/after-stops'
+import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { forgetSecureReach } from '@/services/secure-origin/hosted'
 import { stopAsking } from './secure-head-start'
@@ -478,7 +479,7 @@ async function pollOne (printer: CloudPrinter) {
 
 /** The connection already held to a printer, or null. Never opens one. */
 export function heldConnection (printerId: string): Promise<PrinterTransport> | null {
-  return statusConnections.get(printerId) ?? null
+  return statusConnections.get(printerId) ?? endedConnections.get(printerId) ?? null
 }
 
 /** A connection to a cloud printer for anything besides status, such as file reads. */
@@ -736,7 +737,9 @@ function sessionRefused (force = false, reason?: string): Promise<void> {
         showSignedOut(refusingReason, refusingEmail)
         return
       }
-      await signInAgainOnPrinterOrigin().catch(() => {})
+      // Signing in again loads another page: not while a stop is going out from this one.
+      if (!stopRunning()) await signInAgainOnPrinterOrigin().catch(() => {})
+      else letGoAfterStops(() => signInAgainOnPrinterOrigin(), () => !cloudState.account).catch(() => {})
     })().finally(() => { refusing = null })
   } else if (reason && !refusingReason) {
     // A run already on its way without a reason (the refresh's own hook) is joined by the caller that has it.
@@ -760,14 +763,34 @@ function showSignedOut (reason: string, email: string | undefined) {
     // Already there: the page has read its note, and a new one would greet the next visit to `/` with a stale sign-out.
     if (window.location.pathname === '/signed-out') return
     noteSignedOut({ scope: scopeOfReason(reason), email, reason })
-    leaveForSignedOut()
+    // The load takes the page away: not while a stop is going out from it.
+    letGoAfterStops(() => leaveForSignedOut()).catch(() => {})
   } catch { /* no window */ }
+}
+
+/** Connections of a session that has ended, kept only for a stop that is still going out over them. */
+const endedConnections = new Map<string, Promise<PrinterTransport>>()
+
+function closeConnectionsAfterStops () {
+  const ended = [...statusConnections]
+  statusConnections.clear()
+  for (const [id, connection] of ended) {
+    endedConnections.set(id, connection)
+    letGoAfterStops(() => {
+      if (endedConnections.get(id) === connection) endedConnections.delete(id)
+      connection.then(p => p.close()).catch(() => {})
+    }).catch(() => {})
+  }
+}
+
+/** The page of the open printer is let go of once no stop runs: a stop finds its printer by it. */
+function letGoOfActivePrinter () {
+  const open = cloudState.activePrinterId
+  letGoAfterStops(() => setActiveCloudPrinter(null), () => cloudState.activePrinterId === open).catch(() => {})
 }
 
 /** True when the session was dropped, false when a hold deferred it (`force` drops through a hold). */
 async function dropSession (force = false, reason?: string): Promise<boolean> {
-  // The connections closed here may be what a stop is going out over. A session that has ended is dropped all the same.
-  if (stopRunning()) await stopsOver()
   if (signOutHolds > 0 && !force) {
     dropDeferred = true
     if (reason) deferredReason = reason
@@ -787,7 +810,9 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   forgetSecureReach()
   stopAsking()
   stopPolling()
-  closeBackgroundBluetooth()
+  // Everything that says "signed in" goes at once. Only closing waits for a running stop, which keeps what it holds.
+  const opened = currentOpenGeneration()
+  letGoAfterStops(() => closeBackgroundBluetooth(), () => opened === currentOpenGeneration()).catch(() => {})
   sessionAbort.abort()
   sessionAbort = new AbortController()
   endpointRegistration = null
@@ -797,8 +822,7 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   storeRefreshToken(null)
   // The cookie session has no token to clear: this tab just stops being signed in (a new generation).
   if (cookieMode()) endCookieSession()
-  for (const c of statusConnections.values()) c.then(p => p.close()).catch(() => {})
-  statusConnections.clear()
+  closeConnectionsAfterStops()
   cloudState.account = null
   cloudState.printers = []
   cloudState.printersAsOf = 0
@@ -1185,7 +1209,7 @@ export async function signOut (): Promise<boolean> {
   if (centralLoginEnabled()) {
     await dropSession(true)
     forgetBrowserKey()
-    setActiveCloudPrinter(null)
+    letGoOfActivePrinter()
     // The cookie session: the memory is cleared (above), the other tabs are told, and the console ends the cookie
     // (best effort) before the accounts logout below ends the browser session it hangs from.
     if (cookieMode()) {
@@ -1201,8 +1225,10 @@ export async function signOut (): Promise<boolean> {
       return false
     }
     // The console ends the browser session and every session issued from
-    // it, this one included, and tells the other surfaces.
-    signOutCentral()
+    // it, this one included, and tells the other surfaces. That is a page load: it waits for a running stop, and no
+    // silent sign-in starts meanwhile.
+    holdSilentSignIn()
+    letGoAfterStops(() => signOutCentral(), () => !cloudState.account).catch(() => {})
     return true
   }
   try {
@@ -1210,7 +1236,7 @@ export async function signOut (): Promise<boolean> {
   } catch { /* the session ends here either way; on plain HTTP there is none and the call is refused unsent */ }
   await dropSession(true)
   forgetBrowserKey()
-  setActiveCloudPrinter(null)
+  letGoOfActivePrinter()
   return false
 }
 
