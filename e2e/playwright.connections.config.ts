@@ -30,7 +30,8 @@ export default defineConfig({
   globalTimeout: process.env.CI ? 9 * 60_000 : 0,
   timeout: 60_000,
   retries: process.env.CI ? 1 : 0,
-  workers: process.env.CI ? 3 : 3,
+  // Two in CI, as the whole E2E run has: with three on the same machine, menus were still being redrawn under a press.
+  workers: process.env.CI ? 2 : 3,
   reporter: [
     ...(process.env.CI ? [['github'] as const] : []),
     ['list'] as const,
