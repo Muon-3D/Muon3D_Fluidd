@@ -141,3 +141,9 @@ Copied byte-for-byte from `Muon-3D/muon3d-design` branch `plan/staff-surface-v3`
 |---|---|---|
 | `m1-card-empty-light.webp` | 17,710 B (1000 × 800) | `5e4025c6167bf624d9ac5efe3690e6d97cede0a87407dea18430c27a6cdd2fa2` |
 | `m1-card-empty-dark.webp` | 24,448 B (1000 × 800) | `60c3333c1d138ce7f49010ae8b1ce8321bcf43015f66b9a6c921b950e9ada031` |
+| `first-run.webp` | 56,970 B (1600 × 1067 RGBA) | `6e1ba2ff14b1f8a51880f7443b111c2ade9af0f20dec37075bfdb69a4f4c56fe` |
+
+## The cut-out (reconnect screen)
+
+`m1-cutout.webp` (21,454 B, 560 × 448 RGBA, SHA-256 `46d592e8a1bbb72c7915a85874214d552c25ecc34cae7e4cd2a6cf52a1d590b0`) is `m1-card-empty-dark.webp` with its studio background removed (macOS Vision, foreground instance mask), for light and dark alike.
+

@@ -540,6 +540,14 @@ function hostOf (apiUrl: string): string {
  */
 export const LOCAL_OPEN_TIMEOUT_MS = 45_000
 
+/** Opens on this network still at work, over either route. */
+let localOpens = 0
+
+/** Whether an open of any printer is under way: what nobody pressed for does not start over it (KAN-13896). */
+export function openUnderWay (): boolean {
+  return localOpens > 0 || !!activationState.switching
+}
+
 /**
  * Points Fluidd back at a printer on the local network.
  *
@@ -551,39 +559,57 @@ export const LOCAL_OPEN_TIMEOUT_MS = 45_000
  * browser. False with no reason: another printer was opened meanwhile.
  *
  * `chosenAs`: what "Connect anyway" was kept under (plain-choice.ts), where that is not this printer's id.
+ *
+ * `mayTakeOver`: a move nobody pressed, asked at the last moment; one that gets nowhere leaves the open printer as it is.
+ *
+ * `unasked`: the page's own search after a drop (KAN-13896). It also does not start over another open, is not noted as the
+ * person's choice, and says nothing unless the printer that was open had to be let go of.
  */
-export async function activateLocalPrinter (instance: InstanceConfig, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string): Promise<boolean> {
+export async function activateLocalPrinter (instance: InstanceConfig, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string, unasked = false): Promise<boolean> {
+  if (unasked && (openUnderWay() || mayTakeOver?.() === false)) return false
   const mine = ++generation
-  noteUserOpen(printerId, `address:${instance.apiUrl}`)
   const openingId = printerId ?? instance.endpointId
-  deferred.opening = openingId ? { id: openingId, name: instance.name ?? '' } : null
+  if (!unasked) {
+    noteUserOpen(printerId, `address:${instance.apiUrl}`)
+    deferred.opening = openingId ? { id: openingId, name: instance.name ?? '' } : null
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
   const timedOut = new Promise<false>(resolve => {
     timer = setTimeout(() => {
       if (mine === generation) {
-        activationState.error = `${instance.name || instance.apiUrl} didn't open within ${LOCAL_OPEN_TIMEOUT_MS / 1000} seconds. ` +
-          'The printer may be restarting: wait a moment, then try again.'
+        if (!unasked) {
+          activationState.error = `${instance.name || instance.apiUrl} didn't open within ${LOCAL_OPEN_TIMEOUT_MS / 1000} seconds. ` +
+            'The printer may be restarting: wait a moment, then try again.'
+        }
         // The open still waits on the printer: at its next step it finds it was replaced.
         ++generation
       }
       resolve(false)
     }, LOCAL_OPEN_TIMEOUT_MS)
   })
+  localOpens++
   try {
-    return await Promise.race([openLocalPrinter(instance, mine, printerId, mayTakeOver, chosenAs), timedOut])
+    return await Promise.race([openLocalPrinter(instance, mine, printerId, mayTakeOver, chosenAs, unasked), timedOut])
   } finally {
+    localOpens--
     clearTimeout(timer)
   }
 }
 
-async function openLocalPrinter (instance: InstanceConfig, mine: number, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string): Promise<boolean> {
+async function openLocalPrinter (instance: InstanceConfig, mine: number, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string, unasked = false): Promise<boolean> {
   const superseded = () => mine !== generation
-  // A cloud switch this one replaces no longer says it is opening.
-  activationState.switching = null
-  activationState.error = null
-  activationState.choose = null
-  activationState.fallbackUrl = null
-  activationState.mismatch = null
+  const clearLines = () => {
+    activationState.error = null
+    activationState.choose = null
+    activationState.fallbackUrl = null
+    activationState.mismatch = null
+  }
+  const say = (line: string) => { if (!unasked) activationState.error = line }
+  if (!unasked) {
+    // A cloud switch this one replaces no longer says it is opening.
+    activationState.switching = null
+    clearLines()
+  }
   const name = instance.name || instance.apiUrl
   try {
     // KAN-12770, KAN-13413: not even one `ws://` to any printer while the person has not chosen the plain way for it.
@@ -592,7 +618,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     // A browser that has no plain way at all goes on to the line that says so, and to the printer's own page.
     const reach = barred && lnaSupported() ? 'reached' : await pageReach(instance.apiUrl)
     if (barred && reach === 'reached') {
-      activationState.error = `Could not make a secure connection to ${name}.`
+      say(`Could not make a secure connection to ${name}.`)
       return false
     }
     if (reach !== 'reached') {
@@ -605,13 +631,13 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       // An address that went unanswered, or the printer's own hotspot, would
       // not load there either.
       if (reach === 'silent') {
-        activationState.error = `${name} isn't answering at ${host}. Check that it's on, or search again: it may have a new address.`
+        say(`${name} isn't answering at ${host}. Check that it's on, or search again: it may have a new address.`)
       } else if (isOwnHotspot(host)) {
-        activationState.error = `${host} is ${name}'s own hotspot, which only a device joined to it can reach. Search again to find it on your network.`
+        say(`${host} is ${name}'s own hotspot, which only a device joined to it can reach. Search again to find it on your network.`)
       } else {
-        activationState.error = reach === 'asking'
+        say(reach === 'asking'
           ? `Let ${location.host} look for devices on your local network when the browser asks, then open ${name} again.`
-          : `This browser does not let ${location.host} reach ${name} on your network.`
+          : `This browser does not let ${location.host} reach ${name} on your network.`)
       }
       return false
     }
@@ -622,7 +648,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     if (superseded()) throw new SwitchSuperseded()
     if (verdict.verdict === 'mismatch') {
       // Nothing was torn down: the printer Fluidd is on stays, as it does for a printer that does not answer.
-      noteDifferentPrinter(instance.name || 'the printer', expected[0], hostOf(instance.apiUrl), verdict.foundId, verdict.foundName)
+      noteDifferentPrinter(instance.name || 'the printer', expected[0], hostOf(instance.apiUrl), verdict.foundId, verdict.foundName, unasked)
       return false
     }
     if (verdict.verdict === 'match' && expected.length === 1) noteSeen(expected[0], instance.apiUrl)
@@ -630,7 +656,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     // tells them apart at a plain address, so it is not taken for this printer's "no access" or sign-in (KAN-12442), and
     // the printer is looked for again.
     if (verdict.verdict === 'refused') {
-      activationState.error = `Something at ${hostOf(instance.apiUrl)} answered, but won't say it is ${name}. Another device may have that address now, or ${name} wants a sign-in first. Looking for ${name} on this network again.`
+      say(`Something at ${hostOf(instance.apiUrl)} answered, but won't say it is ${name}. Another device may have that address now, or ${name} wants a sign-in first. Looking for ${name} on this network again.`)
       discoverPrinters(true).catch(() => {})
       return false
     }
@@ -641,7 +667,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       if (stopRunning()) {
         if (!await stopsOver(() => !superseded())) {
           if (superseded()) throw new SwitchSuperseded()
-          activationState.error = STOP_STILL_SENT
+          say(STOP_STILL_SENT)
           return false
         }
         if (mayTakeOver && !mayTakeOver()) throw new SwitchSuperseded()
@@ -670,12 +696,14 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
         // The printer's own 403 carried no session: the caller tries the account before saying "no access" (KAN-12536).
         if (config.localRefusal) {
           localSession.instance = null
+          // Nobody waits for the page's own search, so nobody else would say it.
+          if (unasked) activationState.error = `Could not connect to ${name}.`
           throw new PrinterAccessRefused()
         }
         // A dropped network is not the printer's doing (KAN-9446).
         activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${name}.`
         localSession.instance = null
-      }
+      } else if (unasked) clearLines()
       return connected
     })
   } catch (error) {
@@ -731,6 +759,7 @@ export async function activateWebTransportPrinter (
       resolve(false)
     }, LAN_OPEN_TIMEOUT_MS)
   })
+  localOpens++
   try {
     const opened = await Promise.race([openLanPrinter(o, async () => { const made = await connect(); session = made; return made }, mine), timedOut])
     if (!opened && mine === generation) forgetLanAddress(lastDeferred)
@@ -739,6 +768,7 @@ export async function activateWebTransportPrinter (
     if (mine === generation) forgetLanAddress(lastDeferred)
     throw error
   } finally {
+    localOpens--
     clearTimeout(timer)
   }
 }
@@ -887,12 +917,14 @@ export function webTransportReopen (): (() => Promise<boolean>) | null {
  * (cached addresses follow a printer's identity, not the other way round), give it to the printer that answered, and
  * search again.
  */
-export function noteDifferentPrinter (label: string, wanted: string, address: string, foundId: string, foundName: string | null) {
+export function noteDifferentPrinter (label: string, wanted: string, address: string, foundId: string, foundName: string | null, quiet = false) {
   const host = address.toLowerCase().replace(/^\[|\]$/g, '')
   // For the emergency stop: nothing at this address is called stopped without its own word.
   noteAnotherThere(host, foundId)
-  activationState.error = mismatchLine(label, foundName)
-  activationState.mismatch = { wanted, foundId, foundName, host }
+  if (!quiet) {
+    activationState.error = mismatchLine(label, foundName)
+    activationState.mismatch = { wanted, foundId, foundName, host }
+  }
   try {
     forgetAddress(wanted, host)
     if (connectedByAddress(wanted, host)) rememberByAddress(wanted, null)

@@ -30,6 +30,7 @@
       <span
         v-if="note"
         class="psec__note"
+        :title="note"
       >{{ note }}</span>
       <slot name="actions" />
     </div>
