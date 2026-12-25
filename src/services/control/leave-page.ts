@@ -4,13 +4,17 @@
  * itself never waits for this.
  */
 import { stopsOver } from './after-stops'
-import { stopState } from './emergency-stop'
+import { stopMarks, stopState } from './emergency-stop'
 import { stopRunning } from './stop-running'
 
 const LOOK_MS = 250
 
-/** A stop is still being sent, or its notice is up: "Stopped" goes by itself after seconds, a failure when it is closed. */
-export const stopOrItsAnswer = (): boolean => stopRunning() || stopState.phase !== 'idle'
+/**
+ * A stop is still being sent, or its answer is on the page: its notice ("Stopped" goes by itself after seconds, a failure
+ * when it is closed), or a card that says "NOT stopped", which the next stop that is confirmed takes away.
+ */
+export const stopOrItsAnswer = (): boolean =>
+  stopRunning() || stopState.phase !== 'idle' || Object.keys(stopMarks.failed).length > 0
 
 /**
  * The one step for that. With no stop the page goes at once, in this call; otherwise once none runs and its notice is gone,

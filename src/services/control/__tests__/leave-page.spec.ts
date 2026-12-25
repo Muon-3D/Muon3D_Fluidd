@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { dismissStop, stopState } from '../emergency-stop'
+import { dismissStop, markStopped, stopMarks, stopState, type StopTarget } from '../emergency-stop'
 import { running } from '../stop-running'
 import { leavePageAfterStops } from '../leave-page'
 
@@ -33,6 +33,16 @@ describe('the page goes only once no stop runs and its answer is off the page', 
     await vi.advanceTimersByTimeAsync(5 * 60_000)
     expect(go).not.toHaveBeenCalled()
     running.delete(press)
+    await vi.advanceTimersByTimeAsync(250)
+    expect(go).toHaveBeenCalledOnce()
+  })
+
+  it('a card that says "NOT stopped", its notice long closed: that holds it until the printer is confirmed stopped', async () => {
+    stopMarks.failed = { hazel: { id: 'h1', name: 'Hazel' } as StopTarget }
+    leavePageAfterStops(go)
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(go).not.toHaveBeenCalled()
+    markStopped('hazel')
     await vi.advanceTimersByTimeAsync(250)
     expect(go).toHaveBeenCalledOnce()
   })
