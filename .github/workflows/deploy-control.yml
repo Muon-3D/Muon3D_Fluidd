@@ -101,6 +101,11 @@ jobs:
       - run: npm run build
       - run: npm run check:setup-budget
 
+      # Ready-packed copies (.br, .gz) beside each file, for a server that sends them as they are (KAN-13770). Before the
+      # asset store, so that a file carried to a later deploy keeps its own.
+      - name: Pack the files ahead
+        run: node scripts/precompress.mjs dist
+
       # KAN-9641: a browser still on the previous build asks for its hashed /assets files, which each deploy
       # replaces. The server script is not in this repository, so the recent ones travel inside the tarball:
       # the store saved by the last deploy is restored here, carried into dist/assets without overwriting
