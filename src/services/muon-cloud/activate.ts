@@ -540,7 +540,7 @@ function hostOf (apiUrl: string): string {
  */
 export const LOCAL_OPEN_TIMEOUT_MS = 45_000
 
-/** Opens on this network still at work. */
+/** Opens on this network still at work, over either route. */
 let localOpens = 0
 
 /** Whether an open of any printer is under way: what nobody pressed for does not start over it (KAN-13896). */
@@ -755,6 +755,7 @@ export async function activateWebTransportPrinter (
       resolve(false)
     }, LAN_OPEN_TIMEOUT_MS)
   })
+  localOpens++
   try {
     const opened = await Promise.race([openLanPrinter(o, async () => { const made = await connect(); session = made; return made }, mine), timedOut])
     if (!opened && mine === generation) forgetLanAddress(lastDeferred)
@@ -763,6 +764,7 @@ export async function activateWebTransportPrinter (
     if (mine === generation) forgetLanAddress(lastDeferred)
     throw error
   } finally {
+    localOpens--
     clearTimeout(timer)
   }
 }

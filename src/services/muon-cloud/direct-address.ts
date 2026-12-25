@@ -36,7 +36,6 @@ import { directHttp, firstMatch, lnaSupported, mdnsHostFromName, waysIn } from '
 import store from '@/store'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { stopRunning } from '@/services/control/stop-running'
-import { deferred } from './deferred-open'
 
 export { directHttp, isPrivateAddress, lnaSupported }
 
@@ -330,10 +329,9 @@ async function findItAgain (at: string | null, id: string, label: string): Promi
   if (finding || !at || !isPrivateAddress(at) || !lnaSupported()) return
   const since = currentOpenGeneration()
   const is = (other: string | null | undefined) => other?.toLowerCase() === id.toLowerCase()
-  // Still the page this began on, with no stop under way and nothing else asked for. `deferred.opening` stays after an
-  // open, so only another printer's counts.
-  const stillHere = () => since === currentOpenGeneration() && hostName(store.state.config.apiUrl) === at &&
-    !stopRunning() && (!deferred.opening || is(deferred.opening.id))
+  // Still the page this began on, with no stop under way. Another open still at work is `openUnderWay`: what was last
+  // asked for (deferred.opening) stays after an open has ended, so it cannot say that.
+  const stillHere = () => since === currentOpenGeneration() && hostName(store.state.config.apiUrl) === at && !stopRunning()
   const wanted = () => stillHere() && !openUnderWay()
   const ago = Date.now() - searchedAt
   if (!wanted() || (ago >= 0 && ago < SEARCH_GAP_MS)) return
