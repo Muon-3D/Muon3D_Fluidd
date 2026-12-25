@@ -394,7 +394,7 @@ function otherAddresses (target: StopTarget, id: string): string[] {
     .filter(i => idText(savedText(i.endpointId) ?? savedText(i.stopId)) === idText(id))
   const saved = entries.map(i => i.apiUrl).filter(url => !!savedText(url))
   // An entry saved at a numeric address keeps the printer's own name beside it: it still finds one that moved (KAN-13896).
-  const names = entries.map(i => savedText(i.mdnsHost)).filter((h): h is string => !!h && /\.local$/i.test(h)).map(plainUrl)
+  const names = entries.map(i => savedText(i.mdnsHost)).filter((h): h is string => !!h && /\.local$/i.test(h)).map(h => plainUrl(h.toLowerCase()))
   const known = knownAddresses(id).map(host => `http://${host.includes(':') ? `[${host}]` : host}`)
   const all = [...new Set([...saved, ...known, ...listedAddresses(id), ...pageAddresses(id), ...names])].filter(url => url && url !== target.apiUrl)
   // Its own address, held back above: only once it proves itself.

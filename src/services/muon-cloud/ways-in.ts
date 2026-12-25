@@ -121,7 +121,7 @@ export function firstMatch (hosts: string[], ask: (host: string, signal: AbortSi
     for (const host of hosts) {
       ask(host, controller.signal).then(identity => {
         if (!isIt(identity)) others.push({ host, identity })
-        else if (!holdMs || !host.endsWith('.local')) settle({ host, identity })
+        else if (!holdMs || !host.toLowerCase().endsWith('.local')) settle({ host, identity })
         else if (!byName) {
           byName = { host, identity }
           held = setTimeout(settle, holdMs, byName)

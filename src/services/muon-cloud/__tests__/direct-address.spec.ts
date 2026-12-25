@@ -3,7 +3,7 @@
  *
  * KAN-6283 (A): the choice of address, and the checks, behind connecting to a printer by its LAN address.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { activateLocalPrinter, noteDifferentPrinter } from '../activate'
 import { lanFetch, localNetworkPermission } from '../discovery'
 import {
@@ -15,7 +15,7 @@ import { allowPlain, forgetPlainMemory, plainChosen, plainKey } from '../plain-c
 import { plainIsOver } from '../plain-over'
 import store from '@/store'
 
-vi.mock('../activate', () => ({ activateLocalPrinter: vi.fn(), noteDifferentPrinter: vi.fn() }))
+vi.mock('../activate', () => ({ activateLocalPrinter: vi.fn(), noteDifferentPrinter: vi.fn(), openUnderWay: () => false }))
 vi.mock('../discovery', async (orig) => ({ ...(await orig<object>()), lanFetch: vi.fn(), localNetworkPermission: vi.fn() }))
 
 const activate = vi.mocked(activateLocalPrinter)
@@ -382,7 +382,13 @@ describe('a slow `.local` name is only for finding the printer (KAN-13896)', () 
   })
   const saved = (apiUrl: string) => [{ name: 'Ferret · 80ED', apiUrl, socketUrl: `${apiUrl.replace(/^http/, 'ws')}/websocket`, active: false, endpointId: ID13896 }]
 
+  let clock = Date.now()
+  let now: { mockRestore: () => void }
+  afterEach(() => now.mockRestore())
+
   beforeEach(() => {
+    // Past the gap between two searches.
+    now = vi.spyOn(Date, 'now').mockReturnValue(clock += 60_000)
     localStorage.clear()
     activate.mockResolvedValue(true)
     allowPlain(ID13896)
@@ -443,7 +449,7 @@ describe('a slow `.local` name is only for finding the printer (KAN-13896)', () 
     store.state.config.apiUrl = `http://${IP}`
     at({ [NAME]: after(0, says()) })
     expect(await stillTheSamePrinter(`ws://${IP}/websocket`, ID13896, 'Ferret · 80ED')).toBe('silent')
-    await vi.waitFor(() => expect(activate).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: `http://${NAME}` }), ID13896))
+    await vi.waitFor(() => expect(activate).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: `http://${NAME}` }), ID13896, expect.any(Function)))
     store.state.config.apiUrl = ''
   })
 })

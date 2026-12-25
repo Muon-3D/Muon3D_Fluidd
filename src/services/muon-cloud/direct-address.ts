@@ -22,7 +22,7 @@
  * that proves itself is taken over the name, and the name is what finds the printer again when that address is silent.
  */
 import type { InstanceConfig } from '@/store/config/types'
-import { activateLocalPrinter, noteDifferentPrinter } from './activate'
+import { activateLocalPrinter, noteDifferentPrinter, openUnderWay } from './activate'
 import { secureBeforePlain } from './wt-open'
 import { carryPlain, hostName, notePlainBy, plainKey } from './plain-choice'
 import { insecureDetail, insecureLine, plainMeans } from './why-not-secure'
@@ -35,6 +35,8 @@ import { moveSavedTo } from './saved-address'
 import { directHttp, firstMatch, lnaSupported, mdnsHostFromName, waysIn } from './ways-in'
 import store from '@/store'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
+import { stopRunning } from '@/services/control/stop-running'
+import { deferred } from './deferred-open'
 
 export { directHttp, isPrivateAddress, lnaSupported }
 
@@ -232,6 +234,11 @@ export async function connectByAddress (o: {
    * never kept under the id of whoever answers there. That printer's own card still asks.
    */
   byAddress?: boolean;
+  /**
+   * Nobody pressed (KAN-13896): asked before anything is changed. No secure way is dialled, and the open is a quiet one
+   * (activateLocalPrinter).
+   */
+  mayTakeOver?: () => boolean;
 }): Promise<DirectResult> {
   if (!lnaSupported()) return { ok: false, why: 'unsupported' }
   let candidates = directCandidates(o.addrs)
@@ -240,7 +247,7 @@ export async function connectByAddress (o: {
   // without the person's own choice nothing plain is opened, whichever printer it is (KAN-13413).
   const lanId = o.printerId ?? o.endpointId
   const key = lanId && !o.byAddress ? plainKey(lanId, null) : o.key ?? plainKey(null, candidates[0])
-  const first = await secureBeforePlain({ key, hosts: candidates, printerId: lanId, label: o.label, endpointId: o.endpointId, temporary: o.temporary, isCurrent: o.isCurrent })
+  const first = await secureBeforePlain({ key, hosts: candidates, printerId: lanId, label: o.label, endpointId: o.endpointId, temporary: o.temporary, isCurrent: o.isCurrent, quiet: !!o.mayTakeOver })
   if (first === 'opened') return { ok: true, host: candidates[0] }
   if (first === 'ask') return { ok: false, why: 'unencrypted', tried: candidates, id: lanId }
   if (first === 'unanswered') return { ok: false, why: 'unencrypted', unanswered: true, tried: candidates, id: lanId }
@@ -257,7 +264,8 @@ export async function connectByAddress (o: {
   const want = wantedPrinter(o)
   // With no id nothing can be proven, and whichever answers first is taken, as before.
   const { found, others } = await askAll(candidates, want, asking, wantedIds(want.ids).length ? NAME_HELD_MS : 0)
-  if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
+  // The last look before the saved entry moves: nothing waits between here and there.
+  if ((o.isCurrent && !o.isCurrent()) || (o.mayTakeOver && !o.mayTakeOver())) return { ok: false, why: 'stale' }
   if (!found) {
     // KAN-9809: a printer that names itself as another one at this address is said so, and the address is let go.
     for (const other of others) {
@@ -281,13 +289,14 @@ export async function connectByAddress (o: {
   if (o.temporary) instance.temporary = true
   // Before it opens: opening marks the saved entry at this address as the open one, and would add a second beside a stale one.
   else moveSavedTo(instance, id)
-  if (!(await (o.byAddress ? activateLocalPrinter(instance, id, undefined, there) : activateLocalPrinter(instance, id)))) {
+  const quiet: [mayTakeOver?: () => boolean] = o.mayTakeOver ? [o.mayTakeOver] : []
+  if (!(await (o.byAddress ? activateLocalPrinter(instance, id, o.mayTakeOver, there) : activateLocalPrinter(instance, id, ...quiet)))) {
     return o.isCurrent && !o.isCurrent() ? { ok: false, why: 'stale' } : { ok: false, why: 'failed', tried: [found.host] }
   }
   directAddressState.host = found.host
   rememberByAddress(id, found.host)
   // Not awaited: the printer is open.
-  if (id && found.host.endsWith('.local')) learnAddress(found.host, id).catch(() => {})
+  if (lanId && found.host.endsWith('.local')) learnAddress(found.host, lanId).catch(() => {})
   return { ok: true, host: found.host }
 }
 
@@ -307,7 +316,11 @@ export async function stillTheSamePrinter (socketUrl: string, id: string | null 
   return at.who
 }
 
+/** At most one search in this long, whatever the socket's retries do. */
+const SEARCH_GAP_MS = 10_000
+
 let finding = false
+let searchedAt = 0
 
 /**
  * The numeric address `at` no longer answers as the printer `id` after a drop (KAN-13896): it may have moved. Its name and
@@ -315,18 +328,25 @@ let finding = false
  */
 async function findItAgain (at: string | null, id: string, label: string): Promise<void> {
   if (finding || !at || !isPrivateAddress(at) || !lnaSupported()) return
+  const since = currentOpenGeneration()
+  const is = (other: string | null | undefined) => other?.toLowerCase() === id.toLowerCase()
+  // Still the page this began on, with no stop under way and nothing else asked for. `deferred.opening` stays after an
+  // open, so only another printer's counts.
+  const stillHere = () => since === currentOpenGeneration() && hostName(store.state.config.apiUrl) === at &&
+    !stopRunning() && (!deferred.opening || is(deferred.opening.id))
+  const wanted = () => stillHere() && !openUnderWay()
+  const ago = Date.now() - searchedAt
+  if (!wanted() || (ago >= 0 && ago < SEARCH_GAP_MS)) return
+  searchedAt = Date.now()
   finding = true
   try {
-    const since = currentOpenGeneration()
-    const stillHere = () => since === currentOpenGeneration() && hostName(store.state.config.apiUrl) === at
     await refreshCloudNearby().catch(() => {})
-    const is = (other: string | null | undefined) => other?.toLowerCase() === id.toLowerCase()
     const saved = (store.state.config.instances as InstanceConfig[]).filter(i => is(i.endpointId))
     const addrs = plainWays({ id, saved, beside: discoveryState.cloud.find(p => is(p.printerId)) })
     // Asked there once more beside the name: a printer that only restarted is back at its address, and stays on it.
     const { found } = await askAll([...new Set([at, ...addrs])], { ids: [id], names: [] }, false, NAME_HELD_MS)
-    if (!found || found.host === at || !stillHere()) return
-    await connectByAddress({ addrs, label, printerId: id, endpointId: id, temporary: !saved.length, isCurrent: stillHere })
+    if (!found || found.host === at || !wanted()) return
+    await connectByAddress({ addrs, label, printerId: id, endpointId: id, temporary: !saved.length, isCurrent: wanted, mayTakeOver: stillHere })
   } finally {
     finding = false
   }
