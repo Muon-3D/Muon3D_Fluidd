@@ -39,7 +39,7 @@ import { permittedPrinterFor } from '@/services/muon-ble/nearby'
 import { pairableRefusal, type PairableRefusal } from '@/services/muon-ble/refusal'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { onApprovalWatch, type ApprovalWatch } from './approval'
-import { noteOpenStarted } from '@/services/printer-pages/generation'
+import { isBackOnOpen, noteBackOnOpen, noteOpenStarted } from '@/services/printer-pages/generation'
 import { holdLanSession, plainBarred } from './wt-route'
 import { hostName, plainKey } from './plain-choice'
 import { lnaSupported } from './ways-in'
@@ -263,6 +263,7 @@ export class RemoteOpenTimeout extends Error {
 export function cancelActivation () {
   const cancelled = activationState.switching
   ++generation
+  noteBackOnOpen(false)
   activationState.switching = null
   activationState.checking = null
   // Nothing goes on asking a printer the person has turned away from.
@@ -458,9 +459,10 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       })
     ])
   } catch (error) {
-    // Cancelled after it had bound its printer, and no switch since: nothing else would let go of it. Not under a stop.
+    // Cancelled after it had bound its printer, no switch since, and the person has not come back to its page: nothing
+    // else would let go of it. Not under a stop.
     const own = transport
-    const left = () => !!own && current?.transport === own && !activationState.switching
+    const left = () => !!own && current?.transport === own && !activationState.switching && !isBackOnOpen()
     if (superseded() && left()) {
       letGoAfterStops(() => {
         setActiveCloudPrinter(null)

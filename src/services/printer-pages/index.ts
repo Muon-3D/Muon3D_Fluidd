@@ -15,7 +15,7 @@
 import { normalId } from '@/services/muon-cloud/ids'
 import Vue from 'vue'
 import { gateRefusal, permissionRefused, requestRefused } from '@/services/managed-transport/refusal'
-import { currentOpenGeneration, noteOpenStarted, noteAllPrinters } from './generation'
+import { currentOpenGeneration, noteOpenStarted, noteAllPrinters, noteBackOnOpen } from './generation'
 import type VueRouter from 'vue-router'
 import { isNavigationFailure, NavigationFailureType, type Route } from 'vue-router'
 import store from '@/store'
@@ -1262,6 +1262,7 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
   if (isActiveSlug(slug)) {
     printerPagesState.missing = null
     backToOpen(slug)
+    noteBackOnOpen()
     return true
   }
   stopListed()

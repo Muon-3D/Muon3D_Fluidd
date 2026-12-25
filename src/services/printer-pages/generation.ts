@@ -29,6 +29,18 @@ let toAllPrinters = 0
 
 export function noteAllPrinters (): void {
   toAllPrinters++
+  backOnOpen = false
+}
+
+/** Whether the person has come back to the open printer's page, since they last turned away from an open. */
+let backOnOpen = false
+
+export function noteBackOnOpen (back = true): void {
+  backOnOpen = back
+}
+
+export function isBackOnOpen (): boolean {
+  return backOnOpen
 }
 
 /** Asked right before an open changes the address: false once the person has gone to All printers since this call. */
