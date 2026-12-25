@@ -45,7 +45,6 @@ import { forgetSharedWith } from '@/services/sharing/shared-with-cache'
 import { forgetOwnAvatar } from '@/services/account/avatar'
 import { bluetoothCarrying, closeBackgroundBluetooth, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { stopRunning } from '@/services/control/stop-running'
-import { accountApi } from '@/services/account/api'
 import { letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
@@ -1217,6 +1216,8 @@ export async function signUp (email: string, password: string, name: string, dec
 
 /** Ends this browser's own session as Account > Your devices lists it. */
 async function endOwnListedSession () {
+  // Loaded here: the account pages' client is not needed by everything that loads this module.
+  const { accountApi } = await import('@/services/account/api')
   const { sessions } = await accountApi.sessions()
   const current = sessions.find(s => s.current)
   if (current) await accountApi.endSession(current.id)
