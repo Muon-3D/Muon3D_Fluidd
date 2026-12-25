@@ -42,6 +42,9 @@ import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { connectedEndpointId } from '@/services/people-access/identity'
 import { isActiveSlug } from '@/services/printer-pages'
+import { activationState } from '@/services/muon-cloud/activate'
+import { openUnderWay } from '@/services/muon-cloud/route-choice'
+import { sessionGone } from '@/services/connection/view'
 import { buildConnectionFacts } from '@/services/muon-cloud/connection-facts'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
@@ -96,6 +99,8 @@ export default class PrinterConnection extends Mixins(PrinterEntriesMixin) {
       name: entry.name,
       facts: {
         ...facts,
+        sessionDown: sessionGone(this.$store.state.socket, !!this.$store.getters['auth/getAuthenticated']),
+        underWay: !!this.busyKey || openUnderWay() || !!activationState.switching,
         linkedElsewhere: namesAnotherAccount(entry),
         canPair: identified,
         canPrefer: identified,
