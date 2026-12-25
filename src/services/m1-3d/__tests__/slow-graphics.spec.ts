@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildShaders, FrameBudget, HOLD_MS, SETTLE_MS, SHADER_GIVE_UP_MS, SHADER_POLL_MS, SKIP_FRAMES, VERY_SLOW_MS, isSoftwareRenderer, otherWork, overBudget, probeSoftware, stopUnderWay, untilClear, wantsSimple, type Frame } from '../slow-graphics'
+import { buildShaders, FrameBudget, linksInBackground, HOLD_MS, SETTLE_MS, SHADER_GIVE_UP_MS, SHADER_POLL_MS, SKIP_FRAMES, VERY_SLOW_MS, isSoftwareRenderer, otherWork, overBudget, probeSoftware, stopUnderWay, untilClear, wantsSimple, type Frame } from '../slow-graphics'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -226,94 +226,121 @@ describe('the hold while a stop is being sent', () => {
 })
 
 describe('building a model\'s shaders (KAN-13573)', () => {
-  const builder = (parallel: boolean, compileAsync: () => Promise<unknown> = async () => {}) => ({
-    extensions: { has: (name: string) => parallel && name === 'KHR_parallel_shader_compile' },
-    compile: vi.fn(),
-    compileAsync: vi.fn(compileAsync)
-  })
-  const watch = (more: Partial<Parameters<typeof buildShaders>[5]> = {}) => ({
+  const program = () => ({ isReady: vi.fn(() => true), getUniforms: vi.fn(), getAttributes: vi.fn() })
+  /** A renderer whose jobs each add a program, as renderer.compile does. */
+  const builder = (meshes: string[]) => {
+    const programs: Array<ReturnType<typeof program>> = []
+    const built: string[] = []
+    return { programs, built, jobs: meshes.map(name => () => { built.push(name); programs.push(program()) }) }
+  }
+  const watch = (programs: unknown[], more: Partial<Parameters<typeof buildShaders>[2]> = {}) => ({
     pause: async () => true,
-    allReady: () => false,
+    programs: () => programs as never,
     lost: () => false,
     ...more
   })
-  const never = () => new Promise(() => {})
 
-  it('on a graphics chip that links in the background: only that, no mesh is built in the page\'s turn', async () => {
-    const r = builder(true)
-    await expect(buildShaders(r, ['a', 'b'], 'scene', 'camera', false, watch())).resolves.toBe('ready')
-    expect(r.compile).not.toHaveBeenCalled()
-    expect(r.compileAsync).toHaveBeenCalledTimes(1)
+  it('knows where a link holds the page', () => {
+    const renderer = (parallel: boolean) => ({ extensions: { has: () => parallel } })
+    expect(linksInBackground(renderer(true), false)).toBe(true)
+    expect(linksInBackground(renderer(false), false)).toBe(false)
+    expect(linksInBackground(renderer(true), true)).toBe(false)
   })
 
-  it('without that extension: one mesh at a time, with a pause before each', async () => {
-    const r = builder(false)
-    const pause = vi.fn(async () => true)
-    await buildShaders(r, ['a', 'b'], 'scene', 'camera', false, watch({ pause }))
-    expect(r.compile.mock.calls.map(call => call[0])).toEqual(['a', 'b'])
-    expect(pause).toHaveBeenCalledTimes(3)
+  it('in the background: every build is asked for, and no program is read before all are linked', async () => {
+    vi.useFakeTimers()
+    const b = builder(['a', 'b'])
+    let linked = false
+    const settled = vi.fn()
+    const jobs = b.jobs.map((job, i) => () => { job(); b.programs[i].isReady.mockImplementation(() => linked) })
+    buildShaders(jobs, true, watch(b.programs)).then(settled)
+    await vi.advanceTimersByTimeAsync(10 * SHADER_POLL_MS)
+    expect(b.built).toEqual(['a', 'b'])
+    expect(b.programs.some(p => p.getUniforms.mock.calls.length)).toBe(false)
+    expect(settled).not.toHaveBeenCalled()
+    linked = true
+    await vi.advanceTimersByTimeAsync(SHADER_POLL_MS)
+    expect(settled.mock.calls).toEqual([['ready']])
   })
 
-  it('drawn in software, even where the extension says yes: one mesh at a time', async () => {
-    const r = builder(true)
-    await buildShaders(r, ['a', 'b'], 'scene', 'camera', true, watch())
-    expect(r.compile).toHaveBeenCalledTimes(2)
+  it('in the background: a program not linked is never read', async () => {
+    vi.useFakeTimers()
+    const b = builder(['a'])
+    const jobs = [() => { b.jobs[0](); b.programs[0].isReady.mockReturnValue(false) }]
+    buildShaders(jobs, true, watch(b.programs, { giveUpMs: 1000 }))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(b.programs[0].getUniforms).not.toHaveBeenCalled()
+    expect(b.programs[0].getAttributes).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+  })
+
+  it('where a link holds the page: each program is waited for on its own, with a pause before each build and each wait', async () => {
+    const b = builder(['a', 'b'])
+    const order: string[] = []
+    b.programs.push = function (p: ReturnType<typeof program>) {
+      p.getUniforms.mockImplementation(() => { order.push(`read ${b.built.at(-1)}`) })
+      return Array.prototype.push.call(this, p)
+    }
+    const pause = vi.fn(async () => { order.push('pause'); return true })
+    await expect(buildShaders(b.jobs, false, watch(b.programs, { pause }))).resolves.toBe('ready')
+    expect(order).toEqual(['pause', 'pause', 'read a', 'pause', 'pause', 'read b'])
+    expect(b.programs.every(p => p.isReady.mock.calls.length === 0)).toBe(true)
   })
 
   it('a model given up on the way builds nothing more', async () => {
-    const r = builder(false)
-    await expect(buildShaders(r, ['a', 'b'], 'scene', 'camera', false, watch({ pause: async () => false }))).resolves.toBe('gone')
-    expect(r.compile).not.toHaveBeenCalled()
-    expect(r.compileAsync).not.toHaveBeenCalled()
-  })
-
-  it('a slow build is not drawn: it waits, looking now and then, and is ready once, when every program is', async () => {
-    vi.useFakeTimers()
-    let ready = false
-    const allReady = vi.fn(() => ready)
-    const settled = vi.fn()
-    buildShaders(builder(true, never), ['a'], 'scene', 'camera', false, watch({ allReady })).then(settled)
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(settled).not.toHaveBeenCalled()
-    expect(allReady.mock.calls.length).toBeGreaterThan(10)
-    ready = true
-    await vi.advanceTimersByTimeAsync(SHADER_POLL_MS)
-    expect(settled.mock.calls).toEqual([['ready']])
-    await vi.advanceTimersByTimeAsync(10 * SHADER_POLL_MS)
-    expect(settled).toHaveBeenCalledTimes(1)
+    const b = builder(['a', 'b'])
+    await expect(buildShaders(b.jobs, false, watch(b.programs, { pause: async () => false }))).resolves.toBe('gone')
+    expect(b.built).toEqual([])
   })
 
   it('never ready: after SHADER_GIVE_UP_MS the answer is slow (the simple model), not a draw', async () => {
     vi.useFakeTimers()
+    const b = builder(['a'])
+    const jobs = [() => { b.jobs[0](); b.programs[0].isReady.mockReturnValue(false) }]
     const settled = vi.fn()
-    buildShaders(builder(true, never), ['a'], 'scene', 'camera', false, watch()).then(settled)
+    buildShaders(jobs, true, watch(b.programs)).then(settled)
     await vi.advanceTimersByTimeAsync(SHADER_GIVE_UP_MS - SHADER_POLL_MS)
     expect(settled).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(2 * SHADER_POLL_MS)
     expect(settled.mock.calls).toEqual([['slow']])
   })
 
-  it('the graphics context lost while waiting: it ends, given up', async () => {
+  it('the graphics context lost while waiting: it ends, given up, and leaves no timer', async () => {
     vi.useFakeTimers()
     let lost = false
+    const b = builder(['a'])
+    const jobs = [() => { b.jobs[0](); b.programs[0].isReady.mockReturnValue(false) }]
     const settled = vi.fn()
-    buildShaders(builder(true, never), ['a'], 'scene', 'camera', false, watch({ lost: () => lost })).then(settled)
+    buildShaders(jobs, true, watch(b.programs, { lost: () => lost })).then(settled)
     await vi.advanceTimersByTimeAsync(1000)
     lost = true
     await vi.advanceTimersByTimeAsync(SHADER_POLL_MS)
     expect(settled.mock.calls).toEqual([['gone']])
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('a lost context whose programs read as complete is given up, never drawn', async () => {
-    const r = builder(true)
-    await expect(buildShaders(r, ['a'], 'scene', 'camera', false, watch({ allReady: () => true, lost: () => true }))).resolves.toBe('gone')
+    const b = builder(['a'])
+    await expect(buildShaders(b.jobs, true, watch(b.programs, { lost: () => b.built.length > 0 }))).resolves.toBe('gone')
+    expect(b.programs[0].getUniforms).not.toHaveBeenCalled()
+  })
+
+  it('a context lost during the page\'s turn is seen before the programs are asked', async () => {
+    const b = builder(['a'])
+    let lost = false
+    let turns = 0
+    const pause = async () => { if (++turns === 2) lost = true; return true }
+    await expect(buildShaders(b.jobs, true, watch(b.programs, { pause, lost: () => lost }))).resolves.toBe('gone')
+    expect(b.programs[0].isReady).not.toHaveBeenCalled()
   })
 
   it('closed during the wait: it ends at the next look and leaves no timer', async () => {
     vi.useFakeTimers()
     let wanted = true
+    const b = builder(['a'])
+    const jobs = [() => { b.jobs[0](); b.programs[0].isReady.mockReturnValue(false) }]
     const settled = vi.fn()
-    buildShaders(builder(true, never), ['a'], 'scene', 'camera', false, watch({ pause: async () => wanted })).then(settled)
+    buildShaders(jobs, true, watch(b.programs, { pause: async () => wanted })).then(settled)
     await vi.advanceTimersByTimeAsync(1000)
     wanted = false
     await vi.advanceTimersByTimeAsync(SHADER_POLL_MS)
@@ -321,21 +348,20 @@ describe('building a model\'s shaders (KAN-13573)', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it.each([
-    ['rejects', () => Promise.reject(new Error('refused'))],
-    ['throws', () => { throw new Error('refused') }]
-  ])('a build that %s ends the wait: the first frame builds the rest', async (_how, failing) => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const r = builder(true, failing as () => Promise<unknown>)
-    await expect(buildShaders(r, ['a'], 'scene', 'camera', false, watch())).resolves.toBe('ready')
+  it('a program that cannot be asked still ends the wait after the time given', async () => {
+    vi.useFakeTimers()
+    const b = builder(['a'])
+    const jobs = [() => { b.jobs[0](); b.programs[0].isReady.mockImplementation(() => { throw new Error('gone') }) }]
+    const settled = vi.fn()
+    buildShaders(jobs, true, watch(b.programs, { giveUpMs: 1000 })).then(settled)
+    await vi.advanceTimersByTimeAsync(1000 + 2 * SHADER_POLL_MS)
+    expect(settled.mock.calls).toEqual([['slow']])
   })
 
   it('a mesh whose build throws costs the others nothing', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const r = builder(false)
-    r.compile.mockImplementationOnce(() => { throw new Error('bad shader') })
-    await expect(buildShaders(r, ['a', 'b'], 'scene', 'camera', false, watch())).resolves.toBe('ready')
-    expect(r.compile).toHaveBeenCalledTimes(2)
-    expect(r.compileAsync).toHaveBeenCalledTimes(1)
+    const b = builder(['a', 'b'])
+    await expect(buildShaders([() => { throw new Error('bad shader') }, b.jobs[1]], false, watch(b.programs))).resolves.toBe('ready')
+    expect(b.built).toEqual(['b'])
   })
 })
