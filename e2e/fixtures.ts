@@ -136,7 +136,8 @@ export const test = base.extend<Options & Fixtures>({
     await use()
     if (browserName === 'firefox' && info.status !== info.expectedStatus) {
       console.log([`ENGINE ${info.title.slice(0, 80)}: ${asked} requests, ${open.size} unanswered`,
-        ...[...open].slice(0, 12).map(url => `unanswered: ${url.slice(0, 160)}`), ...lines.slice(0, 40)].map(line => `ENGINE ${line}`).join('\n'))
+        ...[...open].slice(0, 12).map(url => `unanswered: ${url.slice(0, 160)}`), ...lines.slice(0, 40),
+        `document ${page.url()} :: ${(await page.content().catch(e => String(e))).replace(/\s+/g, ' ').slice(0, 300)}`].map(line => `ENGINE ${line}`).join('\n'))
     }
   }, { auto: true }],
   account: [async ({ page, signedIn }, use) => {
