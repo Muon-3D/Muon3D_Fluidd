@@ -996,7 +996,15 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     if (plain) {
       small()
       backdrop(f)
-      const all = [...things(quick), over(quick)[0], () => clear(s, quick)]
+      // The copying up at the end is built as well, and the fans.
+      const up = () => {
+        const large = target(96, 96)
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, to.to)
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, large.to)
+        gl.blitFramebuffer(0, 0, 48, 48, 0, 0, 96, 96, gl.COLOR_BUFFER_BIT, gl.LINEAR)
+        drop(large)
+      }
+      const all = [...things(quick), over(quick)[0], () => clear(s, quick), () => fans(s), up]
       yield * run(print.count || loose.count ? all : all.filter(draw => draw !== all[4]), small)
     } else {
       yield * run([() => shadows(s, false, 0), () => shadows(s, true, 0)], () => {})

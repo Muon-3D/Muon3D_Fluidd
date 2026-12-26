@@ -304,6 +304,8 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
 
   beforeDestroy () {
     this.gone = true
+    // A change of colour while nobody watches has no place in the print that is known.
+    this.sync().unseen()
     this.stopReports?.()
     if (this.reducedMotionListener) {
       if (this.reducedMotionQuery?.removeEventListener) {

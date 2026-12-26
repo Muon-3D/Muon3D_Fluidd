@@ -16,6 +16,7 @@ vi.mock('@/services/m1-3d/live-sync', () => {
   const sync = {
     clips: { reducedMotion: false, words: '' },
     setMachine: vi.fn(),
+    unseen: vi.fn(),
     newPrint: vi.fn(),
     setPose: vi.fn(),
     observe: vi.fn(),
