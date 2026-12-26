@@ -40,6 +40,7 @@ printer before trusting it. This page says what holds that, and what to do when 
 18. **Opening and pressing always find a free connection.** A browser has one total of connections for all its tabs, and an
     address that never answers keeps two of them for a minute or two, whatever the page does. The search therefore holds
     at most 64 for each origin, those left from before a reload included: three printer pages hold 192 of at least 256.
+    An ask is booked before it is sent, and two tabs that book in the same moment look again: the older one stays.
     It ends when an opening or a press begins or the connection is lost, and it says how far it is (KAN-14142,
     `src/services/muon-cloud/ask-budget.ts`).
 

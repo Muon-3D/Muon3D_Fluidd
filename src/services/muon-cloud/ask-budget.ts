@@ -29,27 +29,52 @@ export const KEPT_MS = 135_000
 /** Unanswered asks at one address: the browser opens 6 connections to one address at most, and 2 stay free there. */
 export const MOST_PER_ADDRESS = 2
 
+/**
+ * After this another tab's booking of the same moment is seen. Two tabs of one origin run in processes of their own, and
+ * what one writes to localStorage reaches the other 5 ms later, never at once (300 of 300 rounds, Chromium 158, 26
+ * December 2026). navigator.locks is not there on a printer's own http page.
+ */
+const SEEN_BY_TABS_MS = 100
+
 const PREFIX = 'muon-asks:'
+/** What a page that has gone left behind. Nobody adds to it, so it needs no second look. */
+const LEFT = `${PREFIX}left:`
 const LOOK_AGAIN_MS = 100
+/** How far bookings of one moment may run ahead of the clock, each a millisecond after the other. */
+const AHEAD_MS = 1000
 
 type Row = [host: string, until: number]
 
 const me = `${PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 const mine = new Set<Row>()
+let last = 0
 
-const write = (key: string, rows: Row[]) => {
-  if (rows.length) localStorage.setItem(key, JSON.stringify(rows))
-  else localStorage.removeItem(key)
-}
+/** Also with nothing in it: the other tabs see that this one is there. */
+const save = () => localStorage.setItem(me, JSON.stringify([...mine]))
+const isThere = () => { try { save() } catch { /* booked() says there is no room then */ } }
+isThere()
+window.addEventListener('pageshow', isThere)
+window.addEventListener('pagehide', () => {
+  try {
+    if (mine.size) localStorage.setItem(me.replace(PREFIX, LEFT), JSON.stringify([...mine]))
+    localStorage.removeItem(me)
+  } catch { /* booked() says there is no room then */ }
+})
 
 const isRow = (row: unknown): row is Row => Array.isArray(row) && typeof row[0] === 'string' && Number.isFinite(row[1])
 
+/** A booking and the tab it is of. */
+interface Booked { row: Row, of: string }
+
+/** Its time is up. One that lies further ahead than any booking can is from before the clock was set back. */
+const over = (row: Row, now: number) => row[1] <= now || row[1] > now + KEPT_MS + AHEAD_MS
+
 /** Every ask still counted, of all tabs of this origin. Null when the book cannot be read: then there is no room. */
-function booked (): Row[] | null {
+function booked (): Booked[] | null {
   try {
     const now = Date.now()
-    for (const row of mine) if (row[1] <= now) mine.delete(row)
-    const all = [...mine]
+    for (const row of mine) if (over(row, now)) mine.delete(row)
+    const all = [...mine].map((row): Booked => ({ row, of: me }))
     for (const key of Object.keys(localStorage)) {
       if (!key.startsWith(PREFIX) || key === me) continue
       let rows: unknown
@@ -57,12 +82,12 @@ function booked (): Row[] | null {
       if (!Array.isArray(rows) || !rows.every(isRow)) {
         // Not readable: it counts as full, and is over after the longest time like any other.
         rows = Array.from({ length: MOST_HELD / PER_ASK }, (): Row => ['', now + KEPT_MS])
-        write(key, rows as Row[])
+        localStorage.setItem(key, JSON.stringify(rows))
       }
-      // A clock that was set back must not keep a row for longer than that either.
-      const left = (rows as Row[]).filter(row => row[1] > now).map(([host, until]): Row => [host, Math.min(until, now + KEPT_MS)])
-      if (left.length !== (rows as Row[]).length || left.some((row, i) => row[1] !== (rows as Row[])[i][1])) write(key, left)
-      all.push(...left)
+      const left = (rows as Row[]).filter(row => !over(row, now))
+      // Only what a gone page left is tidied up here: a tab that is there may be booking in this very moment.
+      if (!left.length && key.startsWith(LEFT)) localStorage.removeItem(key)
+      all.push(...left.map((row): Booked => ({ row, of: key })))
     }
     return all
   } catch {
@@ -76,33 +101,77 @@ export function heldConnections (): number {
   return rows ? rows.length * PER_ASK : Infinity
 }
 
-/** Books an ask at `host` before it is sent. Call what it returns once the address, or the system, has answered. */
-export function bookAsk (host: string): () => void {
-  const row: Row = [host, Date.now() + KEPT_MS]
+declare const taken: unique symbol
+
+/**
+ * The permission to ask one address once. It is the booking: from the moment it is handed out it counts, so asks that
+ * start side by side cannot all pass on the same free place. Only this file makes one, and nothing in discovery.ts sends
+ * an ask of the search without it.
+ */
+export interface Ask {
+  readonly host: string
+  /** The address, or the system, has answered, or it was not asked after all: nothing is held any more. */
+  end: () => void
+  readonly [taken]: true
+}
+
+/** Whether another tab of this origin is there. */
+const others = () => Object.keys(localStorage).some(key => key.startsWith(PREFIX) && !key.startsWith(LEFT) && key !== me)
+
+const older = (a: Booked, b: Booked) => a.row[1] !== b.row[1] ? a.row[1] < b.row[1] : a.of < b.of
+
+/** Books an ask whatever is booked already. Null when it cannot be written: other tabs would not know of it. */
+function book (host: string): { ask: Ask, row: Row } | null {
+  // No two of one tab at the same time: which is the older one is then never in doubt.
+  const until = Date.now() + KEPT_MS
+  const row: Row = [host, last = until > last || last > until + AHEAD_MS ? until : last + 1]
   mine.add(row)
-  const save = () => { try { write(me, [...mine]) } catch { /* booked() says there is no room then */ } }
-  save()
-  return () => { if (mine.delete(row)) save() }
+  const end = () => {
+    if (mine.delete(row)) isThere()
+  }
+  try { save() } catch { end(); return null }
+  return { ask: { host, end } as Ask, row }
 }
 
-/** Whether `host` may be asked now, within `most` connections in all. */
-export function mayAsk (host: string, most = MOST_HELD): boolean {
-  const rows = booked()
-  return !!rows && (rows.length + 1) * PER_ASK <= most && rows.filter(row => row[0] === host).length < MOST_PER_ADDRESS
+/** An ended search is over at once, not at its next look. */
+function pause (ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve() }
+    const timer = setTimeout(done, ms)
+    signal?.addEventListener('abort', done, { once: true })
+  })
 }
 
-/** Waits until `host` may be asked. False when the search was ended or `patience` ran out first. */
-export async function untilMayAsk (host: string, { most = MOST_HELD, signal, patience = Infinity }: { most?: number, signal?: AbortSignal, patience?: number } = {}): Promise<boolean> {
+/** Looks and books in one step: asks of this page that start side by side cannot all pass on the same free place. */
+async function takeAsk (host: string, most: number, signal?: AbortSignal): Promise<Ask | null> {
+  const before = booked()
+  if (!before || (before.length + 1) * PER_ASK > most || before.filter(b => b.row[0] === host).length >= MOST_PER_ADDRESS) return null
+  const mineNow = book(host)
+  if (!mineNow) return null
+  // No other tab, or so far from the limit that four tabs could do the same in this moment and it would still hold.
+  if (!others() || (before.length + 1) * PER_ASK * 4 <= most) return mineNow.ask
+  await pause(SEEN_BY_TABS_MS, signal)
+  // Another tab may have booked the same place: both see both now, the older booking stays and the other steps back.
+  const now = booked()
+  const own = { row: mineNow.row, of: me }
+  if (!signal?.aborted && now && now.filter(b => b.row !== mineNow.row && older(b, own)).length * PER_ASK + PER_ASK <= most) return mineNow.ask
+  mineNow.ask.end()
+  return null
+}
+
+/** For an address a person has typed: it counts like any other, but is never held back. */
+export function takeAskAnyway (host: string): Ask {
+  return book(host)?.ask ?? { host, end: () => {} } as Ask
+}
+
+/** Waits until an ask at `host` fits, and books it. Null when the search was ended or `patience` ran out first. */
+export async function untilAsk (host: string, { most = MOST_HELD, signal, patience = Infinity }: { most?: number, signal?: AbortSignal, patience?: number } = {}): Promise<Ask | null> {
   const end = Date.now() + patience
   while (!signal?.aborted) {
-    if (mayAsk(host, most)) return true
-    if (Date.now() >= end) return false
-    await new Promise<void>(resolve => {
-      const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve() }
-      const timer = setTimeout(done, LOOK_AGAIN_MS)
-      // An ended search is over at once, not at its next look.
-      signal?.addEventListener('abort', done, { once: true })
-    })
+    const ask = await takeAsk(host, most, signal)
+    if (ask) return ask
+    if (Date.now() >= end) return null
+    await pause(LOOK_AGAIN_MS, signal)
   }
-  return false
+  return null
 }

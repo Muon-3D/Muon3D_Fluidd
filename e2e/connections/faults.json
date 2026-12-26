@@ -536,12 +536,20 @@
         "title": "KAN-14142: a reload in the middle of a search opens the printer again, and the search keeps to its share of the connections"
       },
       {
+        "file": "e2e/connections/free-connection.spec.ts",
+        "title": "KAN-14142: two tabs that ask in the same moment share what is left"
+      },
+      {
         "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
         "title": "KAN-14142: is never more than 64 in a network where nobody answers, with the printers asked again beside it"
       },
       {
         "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
         "title": "KAN-14142: counts what the page before a reload left, and what another tab holds"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
+        "title": "KAN-14142: sixteen in one go, with room for one, are one"
       }
     ]
   }

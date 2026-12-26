@@ -58,6 +58,7 @@ beforeEach(() => {
   store.listeners.length = 0
   store.state.config.apiUrl = 'http://192.168.1.20'
   store.state.socket.open = true
+  store.saved = [{ name: 'Boxwood', apiUrl: 'http://192.168.1.20' }, { name: 'Alder', apiUrl: 'http://192.168.1.21' }]
   vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit = {}) => {
     const host = new URL(url).hostname
     if (answers.has(host)) return Promise.resolve(Response.json(url.endsWith('/identity') ? answers.get(host) : {}))
@@ -137,6 +138,89 @@ describe('what the search holds of the browser\'s connections', () => {
   })
 })
 
+describe('asks that start side by side', () => {
+  /** What a page before a reload left: `n` asks nobody has answered. */
+  const left = (n: number) => {
+    for (let i = 0; i < n; i++) silent.push({ host: `192.0.2.${i + 1}`, at: Date.now() })
+    localStorage.setItem('muon-asks:left:before', JSON.stringify(silent.map(ask => [ask.host, ask.at + 135_000])))
+  }
+
+  it('KAN-14142: sixteen in one go, with room for one, are one', async () => {
+    left(23)
+    vi.resetModules()
+    const { heldConnections, untilAsk } = await import('../ask-budget')
+    const search = new AbortController()
+    const asks = Array.from({ length: 16 }, (_, i) => untilAsk(`192.0.2.${100 + i}`, { most: 48, signal: search.signal }))
+    await wait(300)
+    search.abort()
+    expect((await Promise.all(asks)).filter(Boolean)).toHaveLength(1)
+    expect(heldConnections()).toBe(48)
+  })
+
+  it('KAN-14142: two different callers in the same moment share what is left', async () => {
+    store.saved = [{ name: 'Alder', apiUrl: 'http://192.168.1.21' }, { name: 'Cedar', apiUrl: 'http://192.168.1.22' }]
+    left(30)
+    const p = await page()
+    p.discoveryState.found = [31, 32, 33].map(n => ({ host: `192.168.1.${n}`, apiUrl: `http://192.168.1.${n}`, name: `P${n}`, endpointId: `${n}`, link: { phase: 'unlinked' } }))
+    p.refreshLanStatus()
+    p.refreshKnownPrinters()
+    p.refreshLinkStates()
+    expect(await most(30_000)).toBeLessThanOrEqual(64)
+    expect(silent.length).toBeGreaterThan(30)
+  })
+
+  it('KAN-14142: a whole search that starts with a nearly full count stays within it', async () => {
+    left(23)
+    const p = await page()
+    p.discoverPrinters(true, { nearby: false, byHand: true })
+    expect(await most(120_000)).toBeLessThanOrEqual(64)
+    expect(silent.filter(ask => ask.host.startsWith('192.168.1.')).length).toBeGreaterThan(0)
+    // Two of them are the known printers', which may use what whole networks may not.
+    expect(silent.filter(ask => !['192.168.1.20', '192.168.1.21'].includes(ask.host)).length * EACH).toBeLessThanOrEqual(48)
+  })
+
+  it('KAN-14142: a permission that was not used is given back', async () => {
+    vi.resetModules()
+    const { heldConnections, untilAsk } = await import('../ask-budget')
+    const ask = await untilAsk('192.0.2.1')
+    expect(heldConnections()).toBe(2)
+    ask!.end()
+    expect(heldConnections()).toBe(0)
+  })
+
+  it.each([
+    ['the older booking stays: the other tab was first', -1, 0],
+    ['the older booking stays: this tab was first', 1, 1]
+  ])('KAN-14142: another tab books the last place in the same moment, and is seen a little later; %s', async (_what, earlier, mine) => {
+    left(23)
+    localStorage.setItem('muon-asks:other', '[]')
+    vi.resetModules()
+    const { heldConnections, untilAsk } = await import('../ask-budget')
+    const at = Date.now()
+    const search = new AbortController()
+    const ask = untilAsk('192.0.2.200', { most: 48, signal: search.signal })
+    await wait(5)
+    localStorage.setItem('muon-asks:other', JSON.stringify([['192.0.2.201', at + earlier + 135_000]]))
+    await wait(500)
+    search.abort()
+    expect(!!(await ask)).toBe(!!mine)
+    // The other tab's own look is not played here: with it, one of the two is left.
+    expect(heldConnections()).toBe(46 + 2 + mine * 2)
+  })
+})
+
+it('KAN-14142: a clock that is set back holds nothing for longer', async () => {
+  vi.resetModules()
+  const { heldConnections, untilAsk } = await import('../ask-budget')
+  await untilAsk('192.0.2.1')
+  vi.setSystemTime(Date.now() - 3_600_000)
+  expect(heldConnections()).toBe(0)
+  await untilAsk('192.0.2.2')
+  expect(heldConnections()).toBe(2)
+  await wait(136_000)
+  expect(heldConnections()).toBe(0)
+})
+
 describe('what the search finds', () => {
   it('KAN-14142: every address of the page\'s own network is asked, a printer near its end is found, and it is said how far it is', async () => {
     store.saved = [{ name: 'Boxwood', apiUrl: 'http://192.168.1.20' }]
@@ -163,6 +247,13 @@ it('KAN-14142: the addresses next to the page\'s own printer are asked first', a
   await wait(20_000)
   const numbers = silent.map(ask => Number(ask.host.split('.')[3])).sort((a, b) => a - b)
   expect(numbers).toEqual([...Array.from({ length: 12 }, (_, i) => 108 + i), ...Array.from({ length: 12 }, (_, i) => 121 + i)])
+})
+
+it('KAN-14142: the page says that it is looking again only where it does', async () => {
+  const p = await page()
+  expect(p.lookingAgain('Alder')).toBe(' Looking for Alder on this network again.')
+  store.state.socket.open = false
+  expect(p.lookingAgain('Alder')).toBe('')
 })
 
 describe('when the search ends, and when it starts', () => {

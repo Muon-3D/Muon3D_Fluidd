@@ -77,3 +77,22 @@ test('KAN-14142: a reload in the middle of a search opens the printer again, and
   await page.waitForTimeout(10_000)
   expect(unanswered.size * PER_ASK).toBeLessThanOrEqual(MOST_HELD)
 })
+
+test('KAN-14142: two tabs that ask in the same moment share what is left', async ({ page, context }) => {
+  const other = await context.newPage()
+  const pages = [page, other]
+  for (const tab of pages) {
+    await tab.goto('/config.json')
+    await tab.evaluate(() => import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'ask-budget.ts'].join('/')))
+  }
+  // Room for one more, as after a reload in the middle of a search.
+  await page.evaluate(() => localStorage.setItem('muon-asks:left:before', JSON.stringify(Array.from({ length: 23 }, (_, i) => [`192.0.2.${i + 1}`, Date.now() + 100_000]))))
+  const start = Date.now() + 1_000
+  const passed = await Promise.all(pages.map((tab, n) => tab.evaluate(async ({ n, start }) => {
+    const { untilAsk } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'ask-budget.ts'].join('/'))
+    while (Date.now() < start) { /* the same moment in both */ }
+    const asks = await Promise.all(Array.from({ length: 16 }, (_, i) => untilAsk(`198.51.100.${n * 100 + i + 1}`, { most: 48, patience: 1_000 })))
+    return asks.filter(Boolean).length
+  }, { n, start })))
+  expect(passed[0] + passed[1]).toBe(1)
+})
