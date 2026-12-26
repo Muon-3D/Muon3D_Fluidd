@@ -167,7 +167,7 @@ describe('a G-code script with an M112 from the printer screen', () => {
     ['the press is still under way', { why: 'unconfirmed' as const, trying: true, nothingSent: true }, 'Hazel: not confirmed yet. Still trying.']
   ])('says on the screen that %s', async (_, state, words) => {
     vi.mocked(sendStop).mockImplementationOnce(async () => {
-      Object.assign(stopState, { phase: 'failed', printerName: 'Hazel', trying: false, nothingSent: false, why: null, ...state })
+      Object.assign(stopState, { phase: 'failed', printerName: 'Hazel', trying: false, nothingSent: false, ...state })
       return 'failed'
     })
     const { emit, say } = screen()

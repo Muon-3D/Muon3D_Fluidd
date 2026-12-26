@@ -105,7 +105,7 @@ describe('a typed line with a stop in it, from the console widget (KAN-14047)', 
   ])('says in the console that %s', async (_, state, words) => {
     vi.spyOn(estop, 'openPrinter').mockReturnValue({ id: 'hazel', apiUrl: '', name: 'Hazel', store: null } as never)
     vi.spyOn(estop, 'sendStop').mockImplementation(async () => {
-      Object.assign(estop.stopState, { phase: 'failed', printerName: 'Hazel', trying: false, nothingSent: false, why: null, ...state })
+      Object.assign(estop.stopState, { phase: 'failed', printerName: 'Hazel', trying: false, nothingSent: false, ...state })
       return 'failed'
     })
     const vm = { $store: {}, addConsoleEntry: vi.fn(), sendGcode: vi.fn(), currentCommand: 'M112' }
