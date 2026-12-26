@@ -1,4 +1,4 @@
-import type { ActionTree } from 'vuex'
+import type { ActionTree, Commit } from 'vuex'
 import { consola } from 'consola'
 import type { SocketState } from './types'
 import type { RootState } from '../types'
@@ -224,10 +224,10 @@ export const actions: ActionTree<SocketState, RootState> = {
   /**
    * This is fired when, for example - the service is stopped.
    */
-  async notifyKlippyDisconnected ({ commit }) {
+  async notifyKlippyDisconnected (context?: { commit: Commit }) {
     // Klipper restarts unhomed; until it's subscribed again the position held is stale.
     headStatus.fresh = false
-    commit('printer/setReadingsStale', true, { root: true })
+    context?.commit('printer/setReadingsStale', true, { root: true })
     clearPendingLoadedColour()
     SocketActions.serverInfo()
   },
@@ -235,10 +235,10 @@ export const actions: ActionTree<SocketState, RootState> = {
   /**
    * This is fired when, for example - an estop is emitted.
    */
-  async notifyKlippyShutdown ({ commit }) {
+  async notifyKlippyShutdown (context?: { commit: Commit }) {
     noteKlipperShutdown()
     headStatus.fresh = false
-    commit('printer/setReadingsStale', true, { root: true })
+    context?.commit('printer/setReadingsStale', true, { root: true })
     clearPendingLoadedColour()
     SocketActions.serverInfo()
   },
