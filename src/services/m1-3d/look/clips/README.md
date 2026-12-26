@@ -70,5 +70,7 @@ Everything in `Look`. Worth knowing:
   When it is let go, the head and the plate glide to where the printer says they are.
 - `baseFan` and `headFan` are angles. The fans are drawn with what moves, so turning them never has the kept picture drawn again. One turn of
   seven blades looks the same every 0.9 radians: at 20 frames a second a step over 0.4 a frame begins to look as if it ran backwards.
-- `strand`, `hoseFilled` and `tail` belong to `filament.ts`, `ink`, `inkBefore` and `inkAt` to whoever shows the colour. `ink` comes in as the colour the page
+- The hose is dark, whatever is in it. `hoseFilled` 1 is a fine line of the filament's colour at both its ends; between 0 and 1, and while `inkAt` runs,
+  a soft light of the colour goes through it once. `strandDoubt` draws the thread's way in grey dashes: nobody can say.
+- `strand`, `strandDoubt`, `hoseFilled` and `tail` belong to `filament.ts`, `ink`, `inkBefore` and `inkAt` to whoever shows the colour. `ink` comes in as the colour the page
   knows (the record, else the print file's), a plain grey if there is none.

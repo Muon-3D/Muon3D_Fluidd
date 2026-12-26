@@ -1,0 +1,99 @@
+/**
+ * KAN-13957: the live printer on the Overview, as a person meets it: a still picture of the same machine stands there at
+ * once and the live one takes its place; after a stop or a lost connection it stays as it was last seen, instead of
+ * vanishing; and if the browser takes the graphics away, it comes back as it was.
+ */
+import type { Page } from '@playwright/test'
+import { test, expect } from '../fixtures'
+import { usePrinter, PRESETS } from './printer'
+
+test.use({ webgl: true })
+test.slow()
+
+const stage = (page: Page) => page.getByTestId('m1-live')
+const still = (page: Page) => stage(page).locator('.stage-still__m1')
+const live = (page: Page) => expect(stage(page)).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
+const canDraw = (page: Page) => page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+
+test('a still picture of the machine stands there until the live one is drawn', async ({ page, open }) => {
+  await usePrinter(page, PRESETS.idleHomed())
+  let letGo = () => {}
+  const held = new Promise<void>(resolve => { letGo = resolve })
+  await page.route(/m1-look[^/]*\.bin/, async route => {
+    await held
+    await route.continue()
+  })
+  await open('/')
+  test.skip(!await canDraw(page), 'no WebGL')
+  await expect(still(page)).toBeVisible()
+  await expect(still(page)).toHaveAttribute('src', /m1-stage-(dark|light)[^/]*\.webp/)
+  expect(await still(page).evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true)
+  await expect(stage(page)).toHaveAttribute('data-live', 'off')
+  letGo()
+  await live(page)
+  await expect(still(page)).toHaveCSS('opacity', '0')
+})
+
+test('after an emergency stop the machine stays as it was, and says so', async ({ page, open }) => {
+  const idle = PRESETS.idleHomed({ position: [60, 120, 40] })
+  const printer = await usePrinter(page, idle)
+  await open('/')
+  test.skip(!await canDraw(page), 'no WebGL')
+  await live(page)
+  await expect(stage(page)).toHaveAttribute('data-nozzle', /\d+,\d+/)
+  await page.waitForTimeout(1500)
+  const nozzle = await stage(page).getAttribute('data-nozzle')
+  printer.report({ ...idle, webhooks: { state: 'shutdown', state_message: 'Emergency stop' } })
+  await expect(stage(page)).toHaveAttribute('data-activity', 'stopped', { timeout: 20_000 })
+  await live(page)
+  expect(await stage(page).getAttribute('data-nozzle')).toBe(nozzle)
+  await expect(page.getByTestId('m1-said')).not.toHaveText('')
+})
+
+test('the graphics taken away and given back: it is drawn again as it was, without anybody doing anything', async ({ page, open }) => {
+  // Drawn by the page itself, as in Safari, so its graphics context is within reach here.
+  await page.addInitScript(() => {
+    localStorage.setItem('m1worker', '0')
+    const w = window as unknown as { __gl: WebGL2RenderingContext | null }
+    const get = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, type: string, ...rest: unknown[]) => unknown
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      const gl = get.call(this, type, ...rest)
+      if (type === 'webgl2' && this.className === 'm1-live__canvas') w.__gl = gl as WebGL2RenderingContext
+      return gl
+    } as typeof HTMLCanvasElement.prototype.getContext
+  })
+  const printer = await usePrinter(page, PRESETS.idleHomed())
+  await open('/')
+  test.skip(!await canDraw(page), 'no WebGL')
+  await live(page)
+  await page.waitForTimeout(3000)
+  const before = await stage(page).screenshot()
+
+  await page.evaluate(async () => {
+    const lose = (window as unknown as { __gl: WebGL2RenderingContext }).__gl.getExtension('WEBGL_lose_context')!
+    lose.loseContext()
+    await new Promise(resolve => setTimeout(resolve, 300))
+    lose.restoreContext()
+  })
+  await page.waitForTimeout(6000)
+  await live(page)
+  const after = await stage(page).screenshot()
+  const apart = await page.evaluate(async shots => {
+    const [a, b] = await Promise.all(shots.map(async s => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${s}`
+      await image.decode()
+      const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')!
+      c.drawImage(image, 0, 0)
+      return c.getImageData(0, 0, image.width, image.height).data
+    }))
+    return a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length / 255
+  }, [before.toString('base64'), after.toString('base64')])
+  expect(apart).toBeLessThan(0.01)
+
+  // Taken away for good: the still picture shows, and a new view starts.
+  await page.evaluate(() => (window as unknown as { __gl: WebGL2RenderingContext }).__gl.getExtension('WEBGL_lose_context')!.loseContext())
+  await expect(stage(page)).toHaveAttribute('data-live', 'off', { timeout: 15_000 })
+  await live(page)
+  expect(printer.gcode).toEqual([])
+})
