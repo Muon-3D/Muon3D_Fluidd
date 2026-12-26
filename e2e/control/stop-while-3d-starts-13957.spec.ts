@@ -47,7 +47,8 @@ test('STOP is sent within half a second at any moment while the 3D view starts',
     showed = false
     const start = new Promise<void>(resolve => { began = resolve })
     const loaded = page.reload()
-    await start
+    const slow = new Promise<'slow'>(resolve => setTimeout(() => resolve('slow'), 60_000))
+    if (await Promise.race([start, slow]) === 'slow') throw new Error(`the 3D view did not begin within a minute; the page says: ${(await page.locator('body').innerText()).slice(0, 400)}`)
     await new Promise(resolve => setTimeout(resolve, moment))
     const before = !showed
     const had = stops()
