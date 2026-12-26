@@ -115,5 +115,8 @@ None at the moment.
 
 Newest first.
 
+- KAN-13772: `.github/workflows/connections.yml` takes the number of parts and of tries from its caller, and
+  `.github/workflows/connections-engines.yml` runs WebKit and Firefox in 12 parts with one try each, so that a run lists
+  every red. Chromium, which `Build` requires, runs as before in 6 parts with one retry.
 - First version. No test is left out of a browser beforehand: what is red in one is listed on its ticket.
 - First version names one test unsteady: the stop on a locked printer's card (KAN-13784), until 2027-01-02.
