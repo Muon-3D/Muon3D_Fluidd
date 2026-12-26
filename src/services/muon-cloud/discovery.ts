@@ -175,6 +175,8 @@ export const discoveryState = Vue.observable({
   found: [] as LanPrinter[],
   /** From the service, which works on an HTTPS page too. */
   cloud: [] as CloudNearbyPrinter[],
+  /** What `cloud` last held, while the service cannot be asked again on this network. For the emergency stop alone (KAN-14048). */
+  cloudBefore: [] as CloudNearbyPrinter[],
   /** When `cloud` was last read from the service, ms; 0 when nothing was read or it was emptied. It lapses (local-presence.ts). */
   cloudAt: 0,
   cloudChecked: false,
@@ -223,6 +225,7 @@ onAccountCleared(() => {
   const account = ++nearbyAccount
   discoveryState.lastContact = {}
   discoveryState.cloud = []
+  discoveryState.cloudBefore = []
   discoveryState.cloudAt = 0
   discoveryState.cloudChecked = false
   // The session installs the next token synchronously after notifying the listeners.
@@ -307,11 +310,13 @@ export async function refreshCloudNearby () {
     if (!current()) return
     rows4 = printers
     discoveryState.cloud = printers.map(toCloudNearby)
+    discoveryState.cloudBefore = []
     discoveryState.cloudAt = Date.now()
     discoveryState.cloudFailed = false
     for (const p of discoveryState.cloud) foundThroughService(p, account).catch(() => {})
   } catch {
     if (current()) {
+      if (discoveryState.cloud.length) discoveryState.cloudBefore = discoveryState.cloud
       discoveryState.cloud = []
       discoveryState.cloudAt = 0
       discoveryState.cloudFailed = true
@@ -1280,6 +1285,7 @@ export function lanLinkAvailability (link: LanLinkStatus, id?: string | null, em
 export function invalidateCloudNearby () {
   nearbyEpoch++
   discoveryState.cloud = []
+  discoveryState.cloudBefore = []
   discoveryState.cloudAt = 0
   discoveryState.cloudFailed = false
 }

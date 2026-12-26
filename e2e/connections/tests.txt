@@ -488,6 +488,7 @@ src/services/control/__tests__/stop-lan.spec.ts :: raises no local network promp
 src/services/control/__tests__/stop-lan.spec.ts :: still knows the printer by the session it holds, with nothing else left to say which
 src/services/control/__tests__/stop-lan.spec.ts :: to a plain address from this HTTPS page, with local network access %s
 src/services/control/__tests__/stop-lan.spec.ts :: where the dial meets another printer, that address is not dialled again (KAN-14048)
+src/services/control/__tests__/stop-lan.spec.ts :: while the nearby list cannot be read, a press dials by its last answer, until the network changes (KAN-14048)
 src/services/control/__tests__/stop-lan.spec.ts :: with %s of pinned certificates, nothing is dialled
 src/services/control/__tests__/stop-lan.spec.ts :: with every dial refused and %i address(es): spaced tries, within the limits
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes as soon as the browser is allowed, when its question is answered during the press
@@ -718,6 +719,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: with no id, a diffe
 src/services/control/__tests__/stop-right-printer.spec.ts :: with no id, a printer that is not saved: sent as before
 src/services/control/__tests__/stop-right-printer.spec.ts :: with no other way: at the end of the retries it did not reach, never that the printer refused
 src/services/control/__tests__/stop-right-printer.spec.ts :: with the nearby list read late: not confirmed yet until the retries are over
+src/services/control/__tests__/stop-right-printer.spec.ts :: with the socket still coming back to an address where another was heard: nothing sent, not confirmed yet, until the press ends
 src/services/control/__tests__/stop-right-printer.spec.ts :: with the socket to it still coming back: not confirmed yet, until the press ends
 src/services/control/__tests__/stop-right-printer.spec.ts :: without a word on who it is not: whom this page's socket named at the address still does not confirm a card
 src/services/control/__tests__/stop-table.spec.ts :: %s

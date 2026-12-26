@@ -13,7 +13,7 @@ import { storeRefreshToken, storeToken } from '@/services/muon-cloud/api'
 import * as link from '@/services/muon-ble/link'
 import { SocketActions } from '@/api/socketActions'
 import Vue from 'vue'
-import { discoveryState } from '@/services/muon-cloud/discovery'
+import { discoveryState, invalidateCloudNearby, refreshCloudNearby } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { WT_API_URL } from '@/services/muon-cloud/origin'
 import store from '@/store'
@@ -31,6 +31,7 @@ beforeEach(() => {
   forgetStopGaps()
   Object.assign(window, { WebTransport: class {} })
   discoveryState.cloud = []
+  discoveryState.cloudBefore = []
   useStopRoutes(stopRoutes)
 })
 afterEach(() => {
@@ -168,7 +169,10 @@ describe('what one press asks of the printer (KAN-12853)', () => {
     }
   })
 
-  /** Presses twice within 10 s, with every dial refused by `error`, and counts the dials on each path. */
+  /**
+   * Presses twice within 10 s, with every dial refused by `error`, and counts the dials on each path, over both presses. The
+   * service answers nobody: the first press's look at the nearby list leaves it empty.
+   */
   const twice = async (error: Error) => {
     vi.useFakeTimers()
     vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
@@ -185,26 +189,59 @@ describe('what one press asks of the printer (KAN-12853)', () => {
     await vi.advanceTimersByTimeAsync(7_000)
     const first = count()
     press()
-    await vi.advanceTimersByTimeAsync(2_000)
+    await vi.advanceTimersByTimeAsync(20)
+    const atOnce = count()
+    await vi.advanceTimersByTimeAsync(1_980)
     const second = count()
     vi.useRealTimers()
-    return { first, second }
+    return { first, atOnce, second }
   }
 
   it('a plain refusal starts no wait: both paths are tried again, and on the next press', async () => {
-    const { first, second } = await twice(new Error('wt: refused'))
+    const { first, atOnce, second } = await twice(new Error('wt: refused'))
     expect(first.stop).toBeGreaterThan(1)
     expect(first.ordinary).toBeGreaterThan(1)
+    // The next press dials at once, and again (KAN-14048).
+    expect(atOnce).toEqual({ stop: first.stop + 1, ordinary: first.ordinary + 1 })
+    expect(second.stop).toBeGreaterThan(atOnce.stop)
     expect(second.stop).toBeGreaterThan(first.stop)
     expect(second.ordinary).toBeGreaterThan(first.ordinary)
   })
 
   it('a refusal that names an unknown key holds only the ordinary path, at that address, for 10 s', async () => {
-    const { first, second } = await twice(Object.assign(new Error('wt: refused'), { kind: 'refused', code: 0x040a }))
+    const { first, atOnce, second } = await twice(Object.assign(new Error('wt: refused'), { kind: 'refused', code: 0x040a }))
     expect(first.ordinary).toBe(1)
     expect(first.stop).toBeGreaterThan(1)
+    expect(atOnce.stop).toBe(first.stop + 1)
+    expect(second.stop).toBeGreaterThan(atOnce.stop)
     expect(second.ordinary).toBe(1)
     expect(second.stop).toBeGreaterThan(first.stop)
+  })
+
+  it('while the nearby list cannot be read, a press dials by its last answer, until the network changes (KAN-14048)', async () => {
+    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    const dial = vi.spyOn(iroh, 'dialWebTransport').mockRejectedValue(new Error('wt: refused'))
+    vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
+    discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
+    // Twice: the second look finds the list empty already.
+    await refreshCloudNearby()
+    await refreshCloudNearby()
+    expect(discoveryState.cloud).toEqual([])
+    vi.useFakeTimers()
+    try {
+      sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
+      await vi.advanceTimersByTimeAsync(20)
+      expect(dial.mock.calls.map(c => c[0]).sort()).toEqual(['https://192.168.1.20:7128/muon/wt/1', 'https://192.168.1.20:7128/muon/wt/1/stop'])
+      await vi.advanceTimersByTimeAsync(7_000)
+      dial.mockClear()
+      invalidateCloudNearby()
+      sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
+      await vi.advanceTimersByTimeAsync(7_000)
+      expect(dial).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a 401 from the service, after its one renewal, ends the Muon3D way for the press', async () => {

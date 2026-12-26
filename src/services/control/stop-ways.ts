@@ -27,7 +27,7 @@ import { deferred } from '@/services/muon-cloud/deferred-open'
 import { cloudRouteOpen } from '@/services/muon-cloud/endpoint-hooks'
 import { compareIdentity, verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { postOnce } from '@/services/muon-cloud/iroh'
-import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById, wtTargetFor } from '@/services/muon-cloud/wt-route'
+import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { compareNames, printerWords } from '@/services/muon-cloud/printer-names'
 import { entryIn, mayBe, notSameAs, savedNames, stopBy, stopIdOf } from '@/services/muon-cloud/same-printer'
 import { knownAddresses } from '@/services/muon-cloud/known-addresses'
@@ -300,11 +300,20 @@ function overNewLan (id: string, press: Press): Send {
   }
 }
 
+/**
+ * Muon3D's nearby entry for it; while the list cannot be read, the entry of its last answer on this network, so that every
+ * press has the same ways (KAN-14048). What goes there still has to prove, or say, that it is this printer.
+ */
+function listedNearby (id: string) {
+  const is = (p: { printerId: string }) => idText(p.printerId) === idText(id)
+  return discoveryState.cloud.find(is) ?? (discoveryState.cloudBefore ?? []).find(is)
+}
+
 /** Where to dial it over WebTransport: as for connecting, or a locked printer's way kept for the stop (KAN-12749). */
 function stopWtTarget (id: string) {
-  const listed = discoveryState.cloud.find(p => idText(p.printerId) === idText(id))
+  const listed = listedNearby(id)
   // With no certificate pinned for it nothing is dialled: there would be nothing to know the printer by.
-  return [wtTargetById(id), wtTargetFor(listed?.stopAt)].find(target => !!target?.wt.cert_hashes?.length) ?? null
+  return [wtTargetFor(listed), wtTargetFor(listed?.stopAt)].find(target => !!target?.wt.cert_hashes?.length) ?? null
 }
 
 /** Whether the list offers that way. Never a reason for the other ways not to be sent. */
@@ -422,7 +431,7 @@ function atLostAddress (target: StopTarget, entry: InstanceConfig): Send {
  */
 function listedAddresses (id: string): string[] {
   try {
-    const listed = discoveryState.cloud.find(p => idText(p.printerId) === idText(id))
+    const listed = listedNearby(id)
     return [listed, listed?.stopAt].flatMap(at => {
       if (!at) return []
       const secure = secureNameOf({ secure_name: at.secureName })
