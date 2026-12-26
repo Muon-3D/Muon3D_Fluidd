@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 import * as G from './glsl'
 import { camera, type Camera, type Shot } from './camera'
 import { cross, dot, GLASS, hosePath, move, PART, place, SPOOL, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'

@@ -1,9 +1,8 @@
 import type { ModelPose } from './pose'
 import { MotionPredictor, drawnAt, pointAt, type MotionPath, type MotionReport, type Vec3 } from './motion'
-import { AccessoryMotion, type AccessoryFrame } from './accessory-motion'
-import type { Accessories } from './accessories'
 import { ClipPlayer } from './look/clips/play'
 import { CLIPS } from './look/clips'
+import type { MachineState } from './look/clips/state'
 
 /**
  * The live M1 kept in step with one printer: where its head and bed are
@@ -87,8 +86,6 @@ export interface SyncFrame {
   nib: [Vec3, Vec3] | null;
   /** Still moving: draw again soon. */
   moving: boolean;
-  /** The plate, umbilical, filament and spool as they are now. */
-  accessories: AccessoryFrame;
   /** The part was taken off the plate; stop drawing it until the next print. */
   partGone: boolean;
 }
@@ -96,10 +93,10 @@ export interface SyncFrame {
 export class LiveSync {
   readonly predictor = new MotionPredictor()
   readonly trace = new PlateTrace()
-  readonly accessories = new AccessoryMotion()
   /** What the printer reports besides its axes, shown moving (look/clips). */
   readonly clips = new ClipPlayer(CLIPS)
   partGone = false
+  private plate: MachineState['plate'] = 'unknown'
   private path: MotionPath | null = null
   private pose: ModelPose = { x: null, y: null, z: null, led: false, progress: 0 }
   /** The segments the file says are done (read ahead of the nozzle); used only until the head is found on the file. */
@@ -131,11 +128,12 @@ export class LiveSync {
     return true
   }
 
-  /** The current accessory signals for this printer. */
-  setAccessories (a: Accessories, now: number, hasPart: boolean): void {
-    const carriesPrint = !this.partGone && (hasPart || this.trace.count > 0)
-    if (this.accessories.last?.plateOn === false && a.plateOn === true) this.partGone = true
-    this.accessories.set(a, now, carriesPrint)
+  /** What the printer says of itself besides its axes, for the clips. The first is simply there; from then on what changes moves. */
+  setMachine (machine: MachineState, now: number): void {
+    // The plate taken off and put back, on a printer that can't say whether it is clear: whatever hung there is taken for gone.
+    if (this.plate === 'off' && machine.plate === 'on' && machine.part === 'unsensed') this.partGone = true
+    if (machine.plate === 'on' || machine.plate === 'off') this.plate = machine.plate
+    this.clips.set(machine, now)
   }
 
   /** A new print puts a part back on the plate. */
@@ -216,7 +214,6 @@ export class LiveSync {
       printDone,
       nib,
       moving: !!predicted?.moving || settling,
-      accessories: this.accessories.frame(now),
       partGone: this.partGone
     }
   }

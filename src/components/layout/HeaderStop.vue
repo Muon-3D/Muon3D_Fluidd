@@ -1,12 +1,12 @@
 <template>
   <button
+    v-stop-on-landing
+    v-stop-press="aim"
     type="button"
     class="header-stop"
     :aria-label="words"
     :title="words"
     data-tid="header-stop"
-    v-stop-on-landing
-    v-stop-press="aim"
     @mousedown.prevent
     @pointerenter="look"
     @focus="look"

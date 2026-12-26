@@ -3,13 +3,13 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * KAN-2048: the shipped M1 model is exterior only. This reads the GLB's JSON
+ * KAN-2048: the M1 model the shipped one is made from is exterior only. This reads the GLB's JSON
  * (the Draco payload keeps its accessor counts) and holds the triangle budget
  * and the node list, so interior parts can't creep back in with a re-export.
- * `tools/m1-exterior-only.mjs` produces the file.
+ * `exterior-only.mjs` produces the file.
  */
 function glbJson (): any {
-  const b = readFileSync(resolve(__dirname, '../../../assets/m1/m1-accurate.glb'))
+  const b = readFileSync(resolve(__dirname, 'm1-accurate.glb'))
   return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'))
 }
 

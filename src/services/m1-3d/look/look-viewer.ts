@@ -1,6 +1,5 @@
 import type { DrawnState, M1Viewer } from '../m1-viewer'
 import type { LiveSync } from '../live-sync'
-import type { AccessoryFrame } from '../accessory-motion'
 import type { ModelPose } from '../pose'
 import type { ScreenState, LedStrip, PlateTap } from '../live-state'
 import { light, plainLook, TEAL, type Look, type Part, type Ring } from './clips/look'
@@ -136,7 +135,6 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let printed: { done: number, nib: Frame['nib'] } = { done: 0, nib: null }
   let clips: Record<string, Playing> = {}
   let headSeen = 1
-  let accessories: AccessoryFrame | null = null
   let hoseLine: V3[] = []
   let hoseFor = ''
 
@@ -218,7 +216,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     switch (part) {
       case 'plate': return [0, plateAt, 0]
       case 'toolhead': return [nozzleAt[0] + 17, -80, nozzleAt[2] + 30]
-      case 'filament': return accessories?.spool === false ? hoseLine[24] ?? [0, -140, 200] : [SPOOL.x, SPOOL.y + 40, SPOOL.z]
+      case 'filament': return [SPOOL.x, SPOOL.y + 40, SPOOL.z]
       default: return [SCREEN.x, SCREEN.y, SCREEN.z]
     }
   }
@@ -294,12 +292,10 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
 
     // -- what is live, then what the clips lay on it
     const f = sync.frame(now)
-    accessories = f.accessories
     const plateHeats = !!screen?.connected && warming(screen.bedTemp, screen.bedTarget)
     const nozzleHeats = !!screen?.connected && warming(screen.nozzleTemp, screen.nozzleTarget)
     const look = plainLook()
-    look.spineOut = accessories.column.level
-    look.spool = accessories.spool && mode === 'free'
+    look.spool = mode === 'free'
     look.ink = look.inkBefore = ink
     look.partSeen = f.partGone ? 0 : 1
     const strips = leds ?? (f.pose.led ? { left: [LAMP], right: [LAMP] } : null)
@@ -327,7 +323,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     // -- where the printer is, and its print
     if (!held) {
       if (place(f.pose, now)) moving = true
-      if (f.moving || accessories.animating) moving = true
+      if (f.moving) moving = true
       const extruding = !!f.nib && f.moving && heat > 0.3
       fresh = settle(fresh, extruding ? 1 : 0, share(dt, extruding ? 120 : 900))
       if (fresh !== (extruding ? 1 : 0)) moving = true
@@ -573,10 +569,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     const s = level(r, SCREEN.y)
     if (s && Math.hypot(s[0] - SCREEN.x, s[2] - SCREEN.z) < SCREEN.r) hits.push([(SCREEN.y - r.from[1]) / r.dir[1], 'screen'])
     if (mode === 'free') {
-      if (accessories?.spool !== false) {
-        const b = box(r, [-SPOOL.flange, SPOOL.y - SPOOL.flange, SPOOL.z - SPOOL.half], [SPOOL.flange, SPOOL.y + SPOOL.flange, SPOOL.z + SPOOL.half])
-        if (b !== null && Math.hypot(r.from[0] + r.dir[0] * b - SPOOL.x, r.from[1] + r.dir[1] * b - SPOOL.y) < SPOOL.flange + 8) hits.push([b, 'filament'])
-      }
+      const b = box(r, [-SPOOL.flange, SPOOL.y - SPOOL.flange, SPOOL.z - SPOOL.half], [SPOOL.flange, SPOOL.y + SPOOL.flange, SPOOL.z + SPOOL.half])
+      if (b !== null && Math.hypot(r.from[0] + r.dir[0] * b - SPOOL.x, r.from[1] + r.dir[1] * b - SPOOL.y) < SPOOL.flange + 8) hits.push([b, 'filament'])
       const key = `${hx.toFixed(0)},${hz.toFixed(0)}`
       if (key !== hoseFor) {
         hoseFor = key

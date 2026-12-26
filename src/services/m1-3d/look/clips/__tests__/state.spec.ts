@@ -27,7 +27,8 @@ describe('the machine’s state, from what the printer reports', () => {
   })
 
   it('never says the plate is empty by itself: only once somebody has confirmed it', () => {
-    expect(machineState(facts({ print_stats: { state: 'complete' } })).part).toBe('unknown')
+    expect(machineState(facts({ print_stats: { state: 'complete' } })).part).toBe('unsensed')
+    expect(said({ plate_cleared: null }).part).toBe('unknown')
     expect(said({ plate_cleared: false }).part).toBe('left')
     expect(said({ plate_cleared: true }).part).toBe('none')
     expect(machineState(facts({ print_stats: { state: 'printing' } })).part).toBe('growing')

@@ -5,9 +5,9 @@
     :state="state"
     data-tid="m1-live"
     :data-live="shown ? 'on' : 'off'"
-    :data-state-source="accessories ? accessories.source : undefined"
-    :data-fan-fault="fanFacts.fault ? 'yes' : 'no'"
-    :data-part-fan="Math.round(fanFacts.partSpeed * 100)"
+    :data-state-source="stateSource"
+    :data-fan-fault="machine.fanFault ? 'yes' : 'no'"
+    :data-part-fan="machine.fan === 'unknown' ? '' : Math.round(machine.fan * 100)"
     :data-show-model="showModel ? 'on' : 'off'"
     :data-detail="viewerSettings.detail"
     :data-glass="viewerSettings.glass"
@@ -46,7 +46,6 @@ import { Waits } from '@/globals'
 import { claimLiveView } from '@/services/m1-3d/live-slot'
 import { built, canDrawWebgl, loadViewer, newCanvas, park, prebuild, takeParked, viewerKey } from '@/services/m1-3d/parked'
 import { liveSyncFor, type LiveSync } from '@/services/m1-3d/live-sync'
-import { fansFrom, liveAccessories, sameAccessories, type Accessories, type FanFacts } from '@/services/m1-3d/accessories'
 import { plateTaps, screenFrom, type LedStrip, type PlateTap, type ScreenState } from '@/services/m1-3d/live-state'
 import { motionPathFrom, type MotionPath } from '@/services/m1-3d/motion'
 import { modelPose, samePose, type ModelPose } from '@/services/m1-3d/pose'
@@ -80,6 +79,8 @@ const AUTO_LOAD_BYTES = 16 * 1024 * 1024
 const PART_ONLY_BYTES = 96 * 1024 * 1024
 /** Past this many moves the head isn't followed along the file (the path would cost a phone too much); the part is still drawn. */
 const MAX_FOLLOWED_MOVES = 2_000_000
+/** The spine's and the lever's moves as those of the column they are in one (data-column). */
+const COLUMN_MOVES: Record<string, string> = { 'spine:remove': 'remove', 'spine:return': 'fit', 'lever:open': 'unlock', 'lever:close': 'lock' }
 /** The graphics gone twice within this long: the picture stays. */
 const LOST_AGAIN_MS = 60_000
 /** Marks of the plate's touches stay this long after the printer stops touching it. */
@@ -133,7 +134,6 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   stopReports: (() => void) | null = null
   reducedMotionQuery: MediaQueryList | null = null
   reducedMotionListener: ((event: MediaQueryListEvent) => void) | null = null
-  lastAccessories: Accessories | null = null
   /** The system's prefers-reduced-motion, the animations' default. */
   reducedMotion = false
   /** What the viewer on the stage was built with (see viewerKey). */
@@ -196,7 +196,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
 
   @Watch('viewerSettings')
   onViewerSettings (settings: { animate: boolean }) {
-    this.sync().accessories.reducedMotion = !settings.animate
+    this.sync().clips.reducedMotion = !settings.animate
     this.viewer?.wake()
   }
 
@@ -219,27 +219,10 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     return (this.$store.state.printer.printer.print_stats?.state as string | undefined) ?? ''
   }
 
-  /**
-   * The fans as the printer reports them. The accurate model has no fan to
-   * turn (the deck fan is part of the base's one mesh, and there is no part
-   * fan), so they are only marked on the stage's element.
-   */
-  get fanFacts (): FanFacts {
-    return fansFrom(this.$store.state.printer.printer)
-  }
-
-  /**
-   * The plate, toolhead, Z column and filament the model shows: from Harry's
-   * printer-state machine (Klipper's m1_machine) when the printer runs it,
-   * else from each sensor (accessories.ts). Null until the printer's first
-   * status has arrived (see liveAccessories).
-   */
-  get accessories (): Accessories | null {
-    return liveAccessories(
-      this.$store.state.printer.printer,
-      this.$store.state.console.promptDialog,
-      this.$store.state.socket.acceptingNotifications === true
-    )
+  /** Where the machine's state is read from: the printer's own state machine, or its sensors one by one. Nothing before its first status. */
+  get stateSource (): string | undefined {
+    if (this.$store.state.socket.acceptingNotifications !== true) return undefined
+    return this.$store.state.printer.printer.m1_machine?.conditions ? 'm1_machine' : 'sensors'
   }
 
   /** The machine as the printer reports it, for the clips (look/clips/state.ts). */
@@ -272,10 +255,10 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
 
   @Watch('machine', { immediate: true })
   onMachine (machine: MachineState) {
-    const { clips } = this.sync()
-    clips.reducedMotion = !this.viewerSettings.animate
-    clips.set(machine, performance.now())
-    this.said = clips.words
+    const sync = this.sync()
+    sync.clips.reducedMotion = !this.viewerSettings.animate
+    sync.setMachine(machine, performance.now())
+    this.said = sync.clips.words
     this.viewer?.wake()
   }
 
@@ -283,7 +266,6 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     this.sync().setPose(this.pose)
     this.reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null
     this.reducedMotion = this.reducedMotionQuery?.matches ?? false
-    this.sync().accessories.reducedMotion = !this.viewerSettings.animate
     this.reducedMotionListener = event => {
       this.reducedMotion = event.matches
       this.viewer?.wake()
@@ -432,55 +414,54 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   }
 
   /**
-   * Marks what the model drew on the stage's element (data-model,
-   * data-plate, data-toolhead, data-column, data-filament, and data-spool and
-   * data-plug, on or off): the state once a clip ends, the clip's name while it plays. data-played lists the last
-   * clips started ("part:clip", newest last), so a test can see a clip ran
-   * even when a slow renderer draws none of its frames. Written straight to
-   * the element, not through Vue, since it runs every frame.
+   * Marks what was drawn on the stage's element, for tests and for whoever looks: each clip under its name (data-plate,
+   * data-toolhead...), its state once it has settled and its move while it runs; data-column is the spine and its lever in
+   * one. data-played lists the last moves started ("plate:remove", newest last), so a test can see a clip ran even when a
+   * slow renderer draws none of its frames. Places are px from the canvas's top left. Written straight to the element, not
+   * through Vue, since it runs every frame.
    */
-  markDrawn ({ model, accessories: a, clips: shown, spool, plug, colour, seeThrough, headSee, phi, nozzle, knob, strand }: DrawnState) {
+  markDrawn ({ clips, look, colour, headSee, phi, nozzle, knob, strand }: DrawnState) {
     const el = this.$el as HTMLElement | undefined
     if (!el?.dataset) return
-    const marks: Record<string, string> = { model, spool: spool ? 'on' : 'off', plug: plug ? 'on' : 'off' }
-    // Where the nozzle is drawn (px from the canvas's top left) and how the knob sits: for tests, written only when they change.
-    marks.filamentColour = colour === null ? '' : `#${colour.toString(16).padStart(6, '0')}`
-    marks.plateSee = seeThrough === null ? '' : seeThrough.toFixed(2)
-    // How solid the toolhead and rail are drawn (1 solid; about 0.1 while the camera looks at the panel).
-    marks.headSee = headSee === null ? '' : headSee.toFixed(2)
-    marks.cameraPhi = phi.toFixed(3)
-    marks.nozzle = nozzle ? `${nozzle.x},${nozzle.y}` : ''
-    marks.knob = knob ? knob.angle.toFixed(2) : ''
-    marks.knobPushed = knob?.pushed ? 'on' : 'off'
-    marks.knobAt = knob ? `${knob.x},${knob.y}` : ''
-    // The knob's rim (the part of it outside the screen's disc), how often it was pressed, the deepest it has gone in (mm) and how much of a turn the drawn wheel covers.
-    marks.knobRim = knob ? `${knob.rim.x},${knob.rim.y}` : ''
-    marks.knobPresses = knob ? String(knob.presses) : ''
-    marks.knobPeak = knob ? knob.peak.toFixed(2) : ''
-    marks.knobArc = knob ? String(knob.arc) : ''
-    // Where the filament's end is drawn and the hole in the wall it goes into.
-    marks.strandEnd = strand ? `${strand.x},${strand.y}` : ''
-    marks.strandHole = strand ? `${strand.hole.x},${strand.hole.y}` : ''
-    if (a) {
-      marks.plate = a.plate.clip ?? (a.plate.on ? 'on' : 'off')
-      marks.toolhead = a.tube.clip ?? (a.tube.attached ? (a.tube.unlocking ? 'unlocking' : 'connected') : 'disconnected')
-      marks.column = a.column.clip ?? a.column.state
-      marks.filament = a.filament.clip ?? (a.filament.loaded ? 'loaded' : 'empty')
+    const at = (p: { x: number, y: number }) => `${p.x},${p.y}`
+    const marks: Record<string, string> = {
+      spool: look.spool ? 'on' : 'off',
+      filamentColour: `#${colour.toString(16).padStart(6, '0')}`,
+      // How solid the toolhead and rail are drawn (1 solid; about 0.1 while the camera looks at the screen).
+      headSee: headSee.toFixed(2),
+      cameraPhi: phi.toFixed(3),
+      nozzle: nozzle ? at(nozzle) : '',
+      // The knob: how far the page has turned it, how far off its rest it is drawn, its rim outside the screen's disc, how often it was pressed and the deepest it went in (mm).
+      knob: knob.angle.toFixed(2),
+      knobDrawn: knob.drawn.toFixed(3),
+      knobPushed: knob.pushed ? 'on' : 'off',
+      knobAt: at(knob),
+      knobRim: at(knob.rim),
+      knobPresses: String(knob.presses),
+      knobPeak: knob.peak.toFixed(2),
+      strandEnd: at(strand),
+      strandHole: at(strand.hole)
     }
-    const clips: Record<string, string | null> = a ? { plate: a.plate.clip, toolhead: a.tube.clip, column: a.column.clip, filament: a.filament.clip } : {}
-    // The new look's own clips: each under its name, the state once it has settled, the move while it runs.
-    for (const [name, { state, move }] of Object.entries(shown ?? {})) {
+    const moves: Record<string, string | null> = {}
+    for (const [name, { state, move }] of Object.entries(clips)) {
       marks[name] = move ?? state
-      clips[name] = move
+      moves[name] = move
     }
-    for (const [part, clip] of Object.entries(clips)) {
-      if (!clip || this.playing[part] === clip) continue
-      this.playing[part] = clip
+    if (clips.spine && clips.lever) {
+      moves.column = COLUMN_MOVES[`spine:${clips.spine.move}`] ?? COLUMN_MOVES[`lever:${clips.lever.move}`] ?? null
+      marks.column = moves.column ?? (clips.spine.state === 'out' ? 'absent' : clips.lever.state === 'open' ? 'unlocked' : 'locked')
+    }
+    for (const [name, move] of Object.entries(moves)) {
+      if (!move) {
+        delete this.playing[name]
+        continue
+      }
+      if (this.playing[name] === move) continue
+      this.playing[name] = move
       const played = (el.dataset.played ?? '').split(' ').filter(Boolean)
-      played.push(`${part}:${clip}`)
+      played.push(`${name}:${move}`)
       el.dataset.played = played.slice(-24).join(' ')
     }
-    for (const [part, clip] of Object.entries(clips)) if (!clip) delete this.playing[part]
     for (const [key, value] of Object.entries(marks)) {
       if (el.dataset[key] !== value) el.dataset[key] = value
     }
@@ -500,15 +481,6 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     if (samePose(this.lastPose, pose)) return
     this.lastPose = pose
     this.sync().setPose(pose)
-    this.viewer?.wake()
-  }
-
-  @Watch('accessories', { immediate: true })
-  onAccessories (a: Accessories | null) {
-    if (!a || sameAccessories(this.lastAccessories, a)) return
-    this.lastAccessories = a
-    this.sync().accessories.reducedMotion = !this.viewerSettings.animate
-    this.sync().setAccessories(a, performance.now(), !!this.printPath)
     this.viewer?.wake()
   }
 

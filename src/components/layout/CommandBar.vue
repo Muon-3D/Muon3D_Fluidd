@@ -72,6 +72,8 @@
           <button
             :id="optionId(i)"
             :key="command.id"
+            v-stop-on-landing="command.id === 'estop'"
+            v-stop-press="command.id === 'estop' ? () => aimAt(command) : null"
             type="button"
             role="option"
             class="command-bar__row"
@@ -79,8 +81,6 @@
             :aria-selected="i === selected ? 'true' : 'false'"
             :data-tid="`command-${command.id}`"
             @mousemove="selected = i"
-            v-stop-on-landing="command.id === 'estop'"
-            v-stop-press="command.id === 'estop' ? () => aimAt(command) : null"
             @click="command.id !== 'estop' && runAt(i)"
           >
             <span class="command-bar__icon">

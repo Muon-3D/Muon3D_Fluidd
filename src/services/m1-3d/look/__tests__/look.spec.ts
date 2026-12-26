@@ -2,7 +2,7 @@ import { breath, BREATH_MS, edgeLight, nozzleGlow, plateWarmth, warming } from '
 import { camera, fit, project, sight } from '../camera'
 import { along, type V3 } from '../rig'
 import { outerLines } from '../thin'
-import { newLook, softChoice } from '../choice'
+import { softChoice, workerDraws } from '../choice'
 
 describe('what the new look shows of heat', () => {
   it('shows nothing that was not reported', () => {
@@ -70,12 +70,39 @@ describe('a big print', () => {
   })
 })
 
-describe('the switch', () => {
-  afterEach(() => localStorage.clear())
-  it('is off unless asked for', () => {
-    expect(newLook()).toBe(false)
+describe('who draws', () => {
+  const transfer = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'transferControlToOffscreen')
+  const browser = (vendor: string, canvas = true) => {
+    vi.stubGlobal('OffscreenCanvas', canvas ? class {} : undefined)
+    if (canvas) Object.defineProperty(HTMLCanvasElement.prototype, 'transferControlToOffscreen', { configurable: true, value: () => ({}) })
+    vi.spyOn(navigator, 'vendor', 'get').mockReturnValue(vendor)
+  }
+  afterEach(() => {
+    localStorage.clear()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    if (transfer) Object.defineProperty(HTMLCanvasElement.prototype, 'transferControlToOffscreen', transfer)
+    else delete (HTMLCanvasElement.prototype as Partial<HTMLCanvasElement>).transferControlToOffscreen
+  })
+
+  it('is a worker, but not in Safari, nor in a browser whose workers have no canvas', () => {
+    browser('Google Inc.')
+    expect(workerDraws()).toBe(true)
+    browser('Apple Computer, Inc.')
+    expect(workerDraws()).toBe(false)
+  })
+
+  it('is the page where workers have no canvas', () => {
+    browser('Google Inc.', false)
+    expect(workerDraws()).toBe(false)
+  })
+
+  it('can be chosen by hand, for measuring', () => {
+    browser('Google Inc.')
+    localStorage.setItem('m1worker', '0')
+    expect(workerDraws()).toBe(false)
     expect(softChoice()).toBeNull()
-    localStorage.setItem('m1look', 'new')
-    expect(newLook()).toBe(true)
+    localStorage.setItem('m1soft', '1')
+    expect(softChoice()).toBe(true)
   })
 })

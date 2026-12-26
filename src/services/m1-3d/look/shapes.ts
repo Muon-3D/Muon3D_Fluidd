@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 import { GLASS, PART, SPOOL, cross, dot, sub, unit, along, type V3 } from './rig'
 
 /** The shapes the new look draws besides the model: the glass, the hose, the spool and the filament off it. */

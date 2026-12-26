@@ -1,3 +1,34 @@
+# Where the live M1 comes from
+
+The Overview's live printer draws `src/assets/m1/m1-look.bin`, a light M1 of 47,000 triangles (346 kB). It is made from
+`m1-accurate.glb` in this folder, which is **exterior only**: it is cut down from the detailed Blender model and contains no source CAD, and
+`exterior-only.spec.ts` keeps it that way. Neither this folder nor the GLB is part of the built app.
+
+| File | What it is |
+|---|---|
+| `m1-accurate.glb` | The accurate M1, 418,000 triangles, Draco-compressed. The one source of the shapes, places and travels Control uses |
+| `exterior-only.mjs` | Strips a printer GLB down to what can be seen from outside (KAN-2048) |
+| `look-patch.mjs` | Two repairs of the look, run after it |
+| `../../src/assets/m1/m1-look.bin` | The light M1: each part simplified to an error of 0.14 mm, how open every point is worked out with 160 rays, packed and deflated |
+| `../../src/assets/m1/m1-stage-*.webp` | The Overview's still pictures, taken from the live view by `../m1-stage-stills.mjs` |
+
+## The light M1's file
+
+Little-endian, deflated (`deflate-raw`). `src/services/m1-3d/look/shapes.ts` (`decode`) reads it.
+
+1. Six 32-bit numbers: vertices, corners (three a triangle), bytes of the index, then the scale of places, normals and openness.
+2. Thirteen planes of one byte a vertex: x, y and z (low byte, high byte each, zigzag), the normal as an octahedron (2), openness and
+   towards where (4), and the part (high four bits) with its material (low four).
+3. The index: for each corner, how far back from the newest vertex it is, seven bits a byte.
+
+Each vertex is guessed from the triangle it is first met in, and only the miss is kept. Parts: 0 base, 1 spine, 2 the plate's carriage,
+3 cross rail, 4 toolhead, 5 knob, 6 belt, 7 and 8 the hose's two connectors, 9 lever. The glass, the hose, the lead screw's thread, the
+spool, the filament, the plug and the fans are drawn by rule (`shapes.ts`, `glsl.ts`), not kept in the file.
+
+Two flaws of the file are put right when it is read (`mend` in `shapes.ts`).
+
+---
+
 # Accurate M1 model: `m1-accurate.glb`
 
 This is the accurate M1 printer for Control's 3D view (I-163 / KAN-1412), **exterior only**. It is cut down from the detailed Blender model and contains no source CAD. Everything a person can't see from outside has been removed, face by face (see "Exterior only" below). The root is turned into Control's frame.
@@ -5,12 +36,11 @@ This is the accurate M1 printer for Control's 3D view (I-163 / KAN-1412), **exte
 | | |
 |---|---|
 | File | `m1-accurate.glb`, 1,798,848 bytes (1.7 MiB) |
-| Compression | Draco (`KHR_draco_mesh_compression`, required). The decoder ships in `public/draco/` (three r185's `examples/jsm/libs/draco/gltf/`, 763 KB), which is where `accurate/gltf-load.ts` points `DRACO_PATH`. |
+| Compression | Draco (`KHR_draco_mesh_compression`, required) |
 | Other extensions | `KHR_materials_transmission` (the glass plate), `KHR_materials_emissive_strength` (LED, screen) |
-| Triangles | 417,713 in total (KAN-2048 cut it from 681,041). The glass is transmissive, so three draws the opaque scene twice. |
-| Load | Fetch and decode took 0.29 s from localhost with three 0.185.1 and the loader setup in `gltf-load.ts` |
+| Triangles | 417,713 in total (KAN-2048 cut it from 681,041) |
 
-**What follows the printer live:** only the toolhead (`M1_X_Carriage` and `M1_Y_Gantry`), the build plate (`M1_Z_Stage`), the hose, which moves with the head, and the cross-rail belt, which moves with the gantry. The arm, the knob and the other belts do **not** move live: they stay at their rest pose. The node list below names their joints for the rig, not for Control.
+**What followed the printer in the view that drew this model (until December 2026):** only the toolhead (`M1_X_Carriage` and `M1_Y_Gantry`), the build plate (`M1_Z_Stage`), the hose, which moves with the head, and the cross-rail belt, which moves with the gantry. The arm, the knob and the other belts do **not** move live: they stay at their rest pose. The node list below names their joints for the rig, not for Control.
 
 ## Frame, units, origin
 
@@ -127,11 +157,10 @@ What's left of any inner part is only the surface that really shows through an o
 - **The hose's bend is interpolated, not simulated.** It's a smooth blend between its rest shape and the moved head, so at the far corners its middle stretches or tightens a little, and it can touch the edge of the base. The cross-rail belt follows the gantry. The other belts (the Z belt on the arm) stay at the rest pose, and the belt's teeth don't run along it.
 - **The glass silkscreen is a recreated stand-in.** The original PNG isn't packed in the source file.
 - **The arm fold isn't bound**, because `M1State.fold` has no binding role yet. `M1_Arm` is the fold node: it turns about its local (0, 0, −1) axis, 0° deployed to about 90° folded. The sign is unverified.
-- **Bug in `accurate/gltf-load.ts`.** It imports `{ default: MeshoptDecoder }`, but three r185's `meshopt_decoder.module.js` only has the named export `MeshoptDecoder`. It would get `undefined`. That's harmless for this Draco file, but it would break a meshopt-compressed one.
 
 ## KAN-2048: no internal geometry
 
-`tools/m1-exterior-only.mjs` then `tools/m1-look-patch.mjs` produced the current file. A face stays when a ray from outside reaches it (orthographic and close-range perspective views, plus rays sent out from both faces of every triangle; the table under the feet is opaque) AND the side that ray reached opens onto outside air, or onto a port, vent or slot no deeper than a few millimetres. That is decided per part group on a voxel solid whose narrow openings are sealed (the base's and the toolhead's open undersides are closed). The inner surface of every shell, its ribs and inner walls, the inside of the hose and every internal part are dropped. A near-black, unlit `M1_Backing` surface sits just behind openings and seams, riding with its part, so a gap shows black. The look patch makes the filament motor indicator black and covers the slot right of the nozzle with a small heating-warning triangle. Node names, materials, skins and UVs of the remaining faces are unchanged.
+`exterior-only.mjs` then `look-patch.mjs` produced the current file. A face stays when a ray from outside reaches it (orthographic and close-range perspective views, plus rays sent out from both faces of every triangle; the table under the feet is opaque) AND the side that ray reached opens onto outside air, or onto a port, vent or slot no deeper than a few millimetres. That is decided per part group on a voxel solid whose narrow openings are sealed (the base's and the toolhead's open undersides are closed). The inner surface of every shell, its ribs and inner walls, the inside of the hose and every internal part are dropped. A near-black, unlit `M1_Backing` surface sits just behind openings and seams, riding with its part, so a gap shows black. The look patch makes the filament motor indicator black and covers the slot right of the nozzle with a small heating-warning triangle. Node names, materials, skins and UVs of the remaining faces are unchanged.
 
 ## Control home v3 stills (E05)
 

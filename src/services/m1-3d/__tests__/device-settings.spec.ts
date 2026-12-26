@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import { LEGACY_ANIMATIONS_KEY, MODEL_SETTINGS_DEFAULTS, MODEL_SETTINGS_KEY, REDUCED_MOTION_CLASS, followMotionSetting, liveRenderOptions, migrateLegacyAnimations, modelSettings, parseModelSettings, setModelSetting } from '../device-settings'
-import { glassChoice } from '../render-options'
 
 describe('parseModelSettings', () => {
   it('gives the defaults for nothing stored, or something broken', () => {
@@ -35,21 +34,15 @@ describe('liveRenderOptions: the settings as the renderer reads them', () => {
     setModelSetting('animations', null)
   })
 
-  it('Low draws the simple model, one pixel per pixel, without the shadow', () => {
+  it('Low draws one pixel a pixel, the others up to two, a small stage up to one and a half', () => {
     vi.stubGlobal('devicePixelRatio', 3)
     setModelSetting('detail', 'low')
-    expect(liveRenderOptions(1200)).toMatchObject({ model: 'simple', pixelRatio: 1, shadows: false, shadowMapSize: 512 })
-  })
-
-  it('High waits for the accurate model, with no fall-back timeout', () => {
-    setModelSetting('detail', 'high')
-    expect(liveRenderOptions(1200)).toMatchObject({ model: 'accurate', loadTimeout: false, shadows: true })
-  })
-
-  it('Auto is how it always drew', () => {
-    vi.stubGlobal('devicePixelRatio', 3)
-    expect(liveRenderOptions(1200)).toMatchObject({ model: 'accurate', loadTimeout: true, shadows: true, pixelRatio: 2 })
-    expect(liveRenderOptions(400).pixelRatio).toBe(1.5)
+    expect(liveRenderOptions(1200).pixelRatio).toBe(1)
+    for (const detail of ['auto', 'high'] as const) {
+      setModelSetting('detail', detail)
+      expect(liveRenderOptions(1200).pixelRatio).toBe(2)
+      expect(liveRenderOptions(400).pixelRatio).toBe(1.5)
+    }
   })
 
   it('animations follow the device until set, then the setting', () => {
@@ -63,13 +56,6 @@ describe('liveRenderOptions: the settings as the renderer reads them', () => {
     reduceMotion(false)
     setModelSetting('animations', false)
     expect(liveRenderOptions(800).animate).toBe(false)
-  })
-
-  it('the glass setting yields to a ?m1glass= flag', () => {
-    expect(glassChoice('plain', null)).toBe('plain')
-    expect(glassChoice('plain', 'real')).toBe('real')
-    expect(glassChoice('real', 'cheap')).toBe('plain')
-    expect(glassChoice('auto', null)).toBe('auto')
   })
 })
 

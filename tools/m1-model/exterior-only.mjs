@@ -2,7 +2,7 @@
 /**
  * KAN-2048: strip a printer GLB down to what can be seen from outside, conservatively.
  *
- *   node tools/m1-exterior-only.mjs <in.glb> <out.glb> [--views 320] [--res 900] [--dirs 160] [--workers 15]
+ *   node tools/m1-model/exterior-only.mjs <in.glb> <out.glb> [--views 320] [--res 900] [--dirs 160] [--workers 15]
  *
  * Needs (not repo dependencies; install them somewhere and point M1_DEPS at it):
  *   npm i @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions

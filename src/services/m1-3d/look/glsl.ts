@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 /**
  * The new look's shaders. The light belongs to the camera, like a studio in which the machine stands on a turntable: a
  * wide soft light above and a little behind, two tall teal strips at the back corners, a weak fill, and the heat at the
@@ -13,6 +15,12 @@ float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
 float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 vec3 mirrored(vec3 c,float y){return c*exp(-(y+157.)*.013);}
+// A part's own light (clips/look.ts), g its colour by its amount, strongest along the outline as seen. By night it shines; by
+// day nothing shines on a white shell, so there the surface takes the colour.
+vec3 glowing(vec3 c,vec3 g,float nv){
+  float a=max(g.r,max(g.g,g.b));if(a<=0.)return c;float rim=pow(1.-clamp(nv,0.,1.),2.);
+  return uDay>.5?mix(c,g/a*.62,clamp(a*(.34+.80*rim),0.,.92)):c+g*(.05+.55*rim);
+}
 const vec3 HOT=vec3(1.,.42,.075),WARM=vec3(1.,.62,.26),TEAL=vec3(.30,.95,.90);
 `
 /** The lights and what they do to a surface. Every shader that is lit has this in it. TAPS 0: no soft shadow (moving fast on a slow computer). */
@@ -140,8 +148,7 @@ void main(){
     vec3 t=texture(uScreen,q*.5+.5).rgb;t*=t;
     c=c*mix(.8,.22,uDay)+t*smoothstep(1.,.985,r)*1.25;
   }
-  // A light of its own on a part (clips/look.ts): along its outline as seen.
-  c+=(vK==7?uGlowScreen:uGlow[vPart])*(.05+.55*pow(1.-max(dot(n,v),0.),2.));
+  c=glowing(c,vK==7?uGlowScreen:uGlow[vPart],dot(n,v));
   c=grade((c+glow)*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`
 export const bodyDepthV = `${HEAD}
@@ -169,7 +176,7 @@ void main(){
   vec4 s=vec4(mix(.62,.96,vG.x)*mix(.5,1.,low),0.,.12,0.);
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
   if(uInkAt>0.&&uInkAt<1.)c+=uInk*full*(1.-smoothstep(.35,.6,vG.x))*exp(-pow((uInkAt-at)*22.,2.))*1.4;
-  c+=uGlowOne*(.03+.4*pow(1.-max(dot(n,v),0.),2.));
+  c=glowing(c,uGlowOne,dot(n,v));
   c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`
 
@@ -188,7 +195,7 @@ void main(){
     float w=1.-smoothstep(.25,.6,fwidth(vO.z/1.75)),t=(fract(vO.z/1.75)-.5)*2.;n=normalize(n+vec3(0,0,1)*t*.8*w);s.x*=mix(1.,1.-.5*t*t,w)*.85;}
   else if(vC.w<.5)m.base*=(.94+.12*noise(vO.xy*.09))*mix(vec3(.60,.46,.42),vec3(1),uDay);
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
-  c+=uGlowOne*(.03+.4*pow(1.-max(dot(n,v),0.),2.));
+  c=glowing(c,uGlowOne,dot(n,v));
   c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`
 

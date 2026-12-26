@@ -1,4 +1,4 @@
-/** The light M1 the new look draws (src/assets/m1/README.md), fetched once and unpacked by the browser as it comes. */
+/** The light M1 (tools/m1-model/README.md), fetched once and unpacked by the browser as it comes. */
 export async function loadModel (): Promise<ArrayBuffer> {
   const { default: url } = await import('@/assets/m1/m1-look.bin?url')
   const answer = await fetch(url)

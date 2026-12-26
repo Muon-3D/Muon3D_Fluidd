@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 /**
  * How the M1 moves, for the new look of the stage: x to the right, y up, z to the front, millimetres, the plate's top at
  * y = 0 where the model rests. The same frame and travels as accurate/klipper-map.ts. No DOM and no WebGL here.

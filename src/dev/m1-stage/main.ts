@@ -59,7 +59,7 @@ function tell (next: MachineState, axes: { x: number, y: number, z: number }) {
   machine = next
   const { homed } = next
   sync.setPose({ x: homed.x ? axes.x : null, y: homed.y ? axes.y : null, z: homed.z ? axes.z : null, led: false, progress: 0 })
-  sync.clips.set(next, performance.now())
+  sync.setMachine(next, performance.now())
   const heat = (h: MachineState['nozzle']) => h === 'unknown' ? { now: 0, target: 0 } : h
   const [nozzle, bed] = [heat(next.nozzle), heat(next.bed)]
   viewer.setScreen({
@@ -147,7 +147,7 @@ tick()
 
 declare global {
   interface Window {
-    m1Stage: { ready: Promise<void>, play: (name: string) => void, set: (part: Partial<MachineState>) => void, names: string[], sync: LiveSync, viewer: typeof viewer, drawn: () => DrawnState | null, look: () => DrawnState['look'], frames: () => number };
+    m1Stage: { ready: Promise<void>, play: (name: string) => void, set: (part: Partial<MachineState>) => void, names: string[], sync: LiveSync, viewer: typeof viewer, drawn: () => DrawnState | null, look: () => DrawnState['look'] | undefined, frames: () => number };
   }
 }
 window.m1Stage = { ready, play, set, names: EXAMPLES.map(e => e.name), sync, viewer, drawn: () => drawn, look: () => drawn?.look, frames: () => frames }

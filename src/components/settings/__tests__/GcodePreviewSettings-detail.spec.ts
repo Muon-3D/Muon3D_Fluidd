@@ -1,6 +1,5 @@
 import { shallowMount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { clearSlow, isSlow, markSlow, slowClears, wantsSimple } from '@/services/m1-3d/slow-graphics'
 import { modelSettings, setModelSetting } from '@/services/m1-3d/device-settings'
 
 const graphics = vi.hoisted(() => ({ software: false }))
@@ -26,55 +25,24 @@ const note = (w: ReturnType<typeof mount>) => w.find('[data-tid="model-detail-no
 
 afterEach(() => {
   graphics.software = false
-  clearSlow()
   setModelSetting('detail', 'auto')
 })
 
 describe('the line under the Detail setting', () => {
-  it('says nothing while nothing overrides the setting', () => {
-    expect(note(mount()).exists()).toBe(false)
-  })
-
-  it('says why after a frame went over budget', async () => {
+  it('says nothing on a computer with a graphics chip, whatever is chosen', async () => {
     const w = mount()
-    markSlow()
-    await w.vm.$nextTick()
-    expect(note(w).text()).toContain('was slowing the page. Choose High to try')
+    for (const detail of ['auto', 'high', 'low'] as const) {
+      choose(w, detail)
+      await w.vm.$nextTick()
+      expect(modelSettings.detail).toBe(detail)
+      expect(note(w).exists()).toBe(false)
+    }
   })
 
-  it('High, also chosen again, clears the mark and the detailed model is chosen; a later slow frame marks it again', async () => {
-    setModelSetting('detail', 'high')
-    markSlow()
-    const w = mount()
-    expect(wantsSimple(null, false, isSlow())).toBe(true)
-    const before = slowClears()
-
-    choose(w, 'high')
-    await w.vm.$nextTick()
-    expect(isSlow()).toBe(false)
-    expect(slowClears()).toBe(before + 1)
-    expect(wantsSimple(null, false, isSlow())).toBe(false)
-    expect(note(w).exists()).toBe(false)
-
-    markSlow()
-    await w.vm.$nextTick()
-    expect(isSlow()).toBe(true)
-    expect(note(w).text()).toContain('Choose High again')
-  })
-
-  it('another choice leaves the mark', () => {
-    markSlow()
-    choose(mount(), 'auto')
-    expect(isSlow()).toBe(true)
-  })
-
-  it('on software graphics High stays simple and says why', async () => {
+  it('says how the view is drawn on one without', async () => {
     graphics.software = true
     const w = mount()
-    choose(w, 'high')
     await w.vm.$nextTick()
-    expect(modelSettings.detail).toBe('high')
-    expect(wantsSimple(null, true, isSlow())).toBe(true)
-    expect(note(w).text()).toBe('This computer has no graphics support, so the simple model is used.')
+    expect(note(w).text()).toContain('no graphics chip')
   })
 })

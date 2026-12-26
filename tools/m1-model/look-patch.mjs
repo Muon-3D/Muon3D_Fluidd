@@ -2,7 +2,7 @@
 /**
  * KAN-2048: small look fixes to the accurate M1 GLB, after m1-exterior-only.mjs.
  *
- *   node tools/m1-look-patch.mjs <in.glb> <out.glb>
+ *   node tools/m1-model/look-patch.mjs <in.glb> <out.glb>
  *
  * Needs the same packages as m1-exterior-only.mjs (M1_DEPS).
  *

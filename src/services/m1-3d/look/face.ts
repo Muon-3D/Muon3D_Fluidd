@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 import type { ScreenState } from '../live-state'
 
 /** The base's round screen: the machine's Home, a ring of six with what the printer is doing in the middle. */

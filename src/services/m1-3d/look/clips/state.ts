@@ -20,8 +20,8 @@ export interface Heat { now: number, target: number }
 export interface MachineState {
   /** The glass plate. */
   plate: 'on' | 'off' | Unknown | Unsensed;
-  /** What hangs from it: a print that grows, one that is finished and still there, nothing. There is no sensor: 'none' only once somebody has confirmed the plate is clear. */
-  part: 'growing' | 'left' | 'none' | Unknown;
+  /** What hangs from it: a print that grows, one that is finished and still there, nothing. No sensor sees it: 'none' only once somebody has confirmed the plate is clear, 'unsensed' on a printer that doesn't ask for that. */
+  part: 'growing' | 'left' | 'none' | Unknown | Unsensed;
   /** The hose's connector on the toolhead; 'unlocking' while its button is held. */
   connector: 'on' | 'unlocking' | 'off' | Unknown | Unsensed;
   /** The lever at the back, and the spine it locks. One sensor for both. */
@@ -139,7 +139,7 @@ export function machineState (f: MachineFacts): MachineState {
 
   return {
     plate: plate && plate !== 'unsensed' ? plate : bed ? (bed.bedRemoved ? 'off' : 'on') : 'unsensed',
-    part: PARTS.includes(print) ? 'growing' : c.plate_cleared === false ? 'left' : c.plate_cleared === true ? 'none' : 'unknown',
+    part: PARTS.includes(print) ? 'growing' : c.plate_cleared === false ? 'left' : c.plate_cleared === true ? 'none' : c.plate_cleared === undefined ? 'unsensed' : 'unknown',
     connector: connector === 'on' && p['gcode_button toolhead_umbilical_unlock_button']?.state === 'PRESSED' ? 'unlocking' : connector,
     lever,
     spine,
