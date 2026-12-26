@@ -56,7 +56,10 @@ const STILL = move(0, 0, 0)
 const BASE_FAN = { at: [-51, -109.4, 3] as V3, r: 11.4 }
 const HEAD_FAN = { at: [-18.9, -87.2, 28] as V3, r: 10.5 }
 /** How strongly the nozzle's light glows through the print's walls: enough to see where it works, no more. */
-const THROUGH = 0.24
+const THROUGH = 0.13
+/** And how much of its heat falls on what is being printed and on the glass over it. */
+const ON_PRINT = 0.09
+const ON_GLASS = 0.25
 const by = (c: V3, k: number): V3 => [c[0] * k, c[1] * k, c[2] * k]
 const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 /** The lights' own colours: the house light and the teal strips. */
@@ -668,7 +671,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const now = print.far(s.f.done)
     const last = nib.count && s.f.nib ? s.f.nib[1][2] : 0
     const value = (of: Path, high: number): Values => ({
-      ...s.lights, ...pathValues(s, of, s.cam.eye, fat(s, ratio)), uNow: now, uHigh: high, uFresh: s.f.fresh, uLit: s.heat * THROUGH
+      ...s.lights, ...pathValues(s, of, s.cam.eye, fat(s, ratio)), uNow: now, uHigh: high, uFresh: s.f.fresh, uLit: s.heat * THROUGH, uHeat: by(s.lights.uHeat as V3, ON_PRINT)
     })
     if (to > from) {
       g.path(value(print, 0))
@@ -743,7 +746,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         heights_({ uView: s.cam.view, uPale: f.look.pale, uRight: across, uUpward: deep, uAt: on((h.x0 + h.x1) / 2, (h.y0 + h.y1) / 2, 0.1), uSize: [(h.x1 - h.x0) / 2, (h.y1 - h.y0) / 2], uTint: [1, 1, 1, h.amount * seen * f.dim] })
         quad.draw()
       }
-      g.glass({ ...s.lights, uFlip: 0, uAt: s.P.glass, uK: seen * f.dim, uWarm: f.look.edge, uGlowOne: glowOf(f.look, 'glass') })
+      g.glass({ ...s.lights, uHeat: by(s.lights.uHeat as V3, ON_GLASS), uFlip: 0, uAt: s.P.glass, uK: seen * f.dim, uWarm: f.look.edge, uGlowOne: glowOf(f.look, 'glass') })
       glass.draw()
       for (const r of f.look.rings) {
         if (r.amount <= 0) continue
@@ -759,10 +762,10 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         quad.draw()
       }
       gl.disable(gl.DEPTH_TEST)
-      spot(s.noz, 58, f.day ? [0.24, 0.10, 0.02] : [0.23, 0.094, 0.019], 6.5, over * 0.26)
+      spot(s.noz, 46, f.day ? [0.09, 0.038, 0.008] : [0.075, 0.031, 0.006], 6.5, over * 0.10)
       gl.enable(gl.DEPTH_TEST)
       const near = along(s.noz, s.cam.back, 4)
-      spot(near, 12, [0.68, 0.32, 0.09], 6, over * 0.6)
+      spot(near, 9, [0.42, 0.20, 0.055], 6, over * 0.4)
       spot(near, 3.4, [1, 0.86, 0.6], 4, over)
     }
     gl.depthMask(true)

@@ -2,11 +2,14 @@
  * KAN-13957: the live printer's clips (src/services/m1-3d/look/clips), in the preview that needs no printer: a state goes
  * in, the engine draws it, and the page is told what is playing. What each clip does in detail is in its unit tests.
  */
+import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 
 test.use({ webgl: true })
 
 const PAGE = '/src/dev/m1-stage/index.html'
+/** The most orange there may be above the nozzle: by night everything warm shows more. */
+const MOST = { dark: 0.55, light: 0.06 }
 type Clips = Record<string, { state: string, move: string | null }>
 
 test('the plate comes off, turns round when it is put back at once, and stands still after that', async ({ page }) => {
@@ -75,32 +78,43 @@ test('every state of the preview plays, and a person who asked for less motion s
   await expect.poll(() => page.evaluate(() => (window.m1Stage.drawn()?.clips ?? {}) as Clips).then(c => c.plate)).toEqual({ state: 'off', move: null })
 })
 
+/** How much of a piece of the picture is orange, 0 to 1. */
+const orange = (page: Page, png: Buffer) => page.evaluate(async png => {
+  const image = new Image()
+  image.src = `data:image/png;base64,${png}`
+  await image.decode()
+  const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')!
+  c.drawImage(image, 0, 0)
+  const d = c.getImageData(0, 0, image.width, image.height).data
+  let n = 0
+  for (let i = 0; i < d.length; i += 4) if (d[i] > d[i + 1] && d[i] > d[i + 2] * 1.25) n++
+  return n / (d.length / 4)
+}, png.toString('base64'))
+
 for (const theme of ['dark', 'light']) {
-  test(`a print keeps its own colour while the nozzle is at it: no orange glow all over it (${theme})`, async ({ page }) => {
+  test(`a print keeps its own colour while it is printed: no orange glow all over it (${theme})`, async ({ page }) => {
     test.setTimeout(120_000)
     await page.setViewportSize({ width: 900, height: 700 })
-    // A teal print, 40 % done, with the nozzle hot under it.
-    await page.goto(`${PAGE}?play=pause&loop=0&bare=1&theme=${theme}`)
+    await page.goto(`${PAGE}?play=printing&loop=0&bare=1&theme=${theme}`)
     await page.evaluate(() => window.m1Stage.ready)
-    await expect.poll(() => page.evaluate(() => window.m1Stage.drawn()?.nozzle ?? null)).not.toBeNull()
-    // The plate cold: what is orange now comes from the nozzle alone.
-    await page.evaluate(() => window.m1Stage.set({ bed: { now: 24, target: 0 } }))
+    const nozzle = () => page.evaluate(() => window.m1Stage.drawn()?.nozzle ?? null)
+    await expect.poll(nozzle).not.toBeNull()
+    // The walls right above the nozzle, where the glow is strongest; not the light at its tip. A teal print, line after line.
+    const seen: number[] = []
+    for (let i = 0; i < 6; i++) {
+      await page.waitForTimeout(500)
+      const { x, y } = (await nozzle())!
+      seen.push(await orange(page, await page.screenshot({ clip: { x: x - 50, y: y - 52, width: 100, height: 34 } })))
+    }
+    const most = Math.max(...seen)
+    console.log(`[m1] orange above the nozzle while printing, ${theme}: ${seen.map(v => (v * 100).toFixed(0)).join(', ')} %`)
+    // The plate's own warm edge is in it.
+    expect(most).toBeLessThan(MOST[theme as 'dark'])
+
+    // Paused with the plate cold: what is orange now comes from the nozzle alone.
+    await page.evaluate(() => window.m1Stage.set({ activity: 'paused', bed: { now: 24, target: 0 } }))
     await page.waitForTimeout(2000)
-    const { x, y } = await page.evaluate(() => window.m1Stage.drawn()!.nozzle!)
-    // The walls right above the nozzle, where the glow is strongest; not the light at its tip.
-    const shot = await page.screenshot({ clip: { x: x - 50, y: y - 52, width: 100, height: 34 } })
-    const warm = await page.evaluate(async png => {
-      const image = new Image()
-      image.src = `data:image/png;base64,${png}`
-      await image.decode()
-      const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')!
-      c.drawImage(image, 0, 0)
-      const d = c.getImageData(0, 0, image.width, image.height).data
-      let orange = 0
-      for (let i = 0; i < d.length; i += 4) if (d[i] > d[i + 1] && d[i] > d[i + 2] * 1.25) orange++
-      return orange / (d.length / 4)
-    }, shot.toString('base64'))
-    console.log(`[m1] orange above the nozzle, ${theme}: ${(warm * 100).toFixed(1)} %`)
-    expect(warm).toBeLessThan(0.06)
+    const { x, y } = (await nozzle())!
+    expect(await orange(page, await page.screenshot({ clip: { x: x - 50, y: y - 52, width: 100, height: 34 } }))).toBeLessThan(0.06)
   })
 }

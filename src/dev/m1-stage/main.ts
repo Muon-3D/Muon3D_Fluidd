@@ -4,6 +4,7 @@ import { loadModel } from '@/services/m1-3d/look/model'
 import { modelSettings } from '@/services/m1-3d/device-settings'
 import type { DrawnState } from '@/services/m1-3d/m1-viewer'
 import { NO_COLOUR, type Toolpath } from '@/services/m1-3d/toolpath'
+import { motionPathFrom } from '@/services/m1-3d/motion'
 import type { MachineState } from '@/services/m1-3d/look/clips/state'
 import { axesAt, EXAMPLES, exampleOf, FITTED, M1_ENDS, stateAt, type Example } from '@/services/m1-3d/look/clips/examples'
 
@@ -49,6 +50,27 @@ if (query.get('reduced') === '1') modelSettings.animations = false
 const sync = new LiveSync()
 const viewer = createLookViewer(canvas, loadModel())
 const path = print()
+/** The same lines as the moves of a file, one a line, at this many millimetres a second. */
+const SPEED = 80
+const motion = motionPathFrom(Array.from({ length: path.count }, (_, i) => {
+  const [x, y, z] = path.positions.subarray(i * 6 + 3, i * 6 + 6)
+  return { x, y, z, e: 1, f: SPEED * 60, filePosition: i + 1 }
+}))
+let reportedAt = -Infinity
+/** What a printer at work reports four times a second: where it is on its file, and how fast. */
+function follow (from: number, ms: number, now: number) {
+  if (now - reportedAt < 250) return
+  reportedAt = now
+  const start = Math.round(from * path.count)
+  const at = motion.t[start] + ms / 1000
+  let i = start
+  while (i < motion.count - 1 && motion.t[i] < at) i++
+  const k = 1 - Math.min(1, (motion.t[i] - at) / Math.max(1e-6, motion.t[i] - motion.t[i - 1]))
+  const place = [motion.x, motion.y, motion.z].map(a => a[i - 1] + (a[i] - a[i - 1]) * k) as [number, number, number]
+  axesNow = { x: place[0], y: place[1], z: place[2] }
+  sync.observe({ at: now, live: place, velocity: SPEED, extruderVelocity: 3, target: [motion.x[i + 4], motion.y[i + 4], motion.z[i + 4]], speedFactor: 1, filePosition: i + 60 })
+}
+let axesNow = { x: 100, y: 90, z: 40 }
 let drawn: DrawnState | null = null
 let frames = 0
 let machine: MachineState = { ...FITTED }
@@ -84,6 +106,7 @@ function play (name: string) {
   const example = exampleOf(name)
   if (!example) throw new Error(`no such state: ${name}; there are ${EXAMPLES.map(e => e.name).join(', ')}`)
   ;(form.elements.namedItem('play') as HTMLSelectElement).value = name
+  sync.setPath(example.prints ? motion : null)
   viewer.setPrint(example.printed ? path : null, typeof FITTED.colour === 'number' ? FITTED.colour : 0)
   sync.setFileDone(Math.round((example.printed ?? 0) * path.count))
   sync.clips.forget()
@@ -98,8 +121,9 @@ function tick () {
     const { example } = story
     const ends = Math.max(1500, ...example.steps.map(s => s.at), ...(example.axes ?? []).map(s => s.at)) + 3000
     if (example.grows && sync.setFileDone(Math.round((example.printed! + example.grows * Math.min(1, at / 8000)) * path.count))) viewer.wake()
-    tell(stateAt(example, at), axesAt(example, at))
-    if (at > ends) {
+    if (example.prints) follow(example.printed!, at, performance.now())
+    tell(stateAt(example, at), example.prints ? axesNow : axesAt(example, at))
+    if (at > ends && !example.prints) {
       if (loops) play(example.name)
       else story = null
     }

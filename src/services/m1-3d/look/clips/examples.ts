@@ -18,6 +18,8 @@ export interface Example {
   printed?: number;
   /** It goes on growing by this share, over the story. */
   grows?: number;
+  /** It is being printed: the head goes along its lines, as reports from a printer would have it. */
+  prints?: boolean;
 }
 
 /** Where an M1 finds the ends of its axes, as its configuration says. */
@@ -94,6 +96,7 @@ export const EXAMPLES: readonly Example[] = [
     ],
     axes: POINTS.map((p, i) => ({ at: i * POINT_MS, x: p.x, y: p.y, z: 2 }))
   },
+  { name: 'printing', title: 'Printing, line after line', before: PRINTING, steps: [], printed: 0.3, prints: true },
   { name: 'plate', title: 'The plate comes off and goes back', steps: [{ at: 300, set: { plate: 'off' } }, { at: 3000, set: { plate: 'on' } }] },
   { name: 'plate-with-print', title: 'The plate with a print on it', before: { part: 'left' }, steps: [{ at: 300, set: { plate: 'off' } }, { at: 3000, set: { plate: 'on' } }], printed: 0.4 },
   { name: 'plate-unknown', title: 'The printer can’t say whether the plate is on', steps: [{ at: 300, set: { plate: 'unknown' } }, { at: 3000, set: { plate: 'on' } }] },
