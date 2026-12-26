@@ -64,6 +64,29 @@ function decode (buf: ArrayBuffer): Model {
   return { bytes, index, scale: steps }
 }
 
+/**
+ * The base's front left wall round the opening for the hose, that opening, and what is behind it: its edge is ragged in the
+ * light model, so all of this is drawn by rule (fittings.ts baseSide).
+ */
+function atOpening (corners: number[][], kind: number): boolean {
+  // Along the wall, up, and out of the base's middle.
+  const wall = corners.map(([x, y, z]) => [(x + z) * Math.SQRT1_2, y, (z - x) * Math.SQRT1_2])
+  const [lo, hi] = [Math.min, Math.max].map(f => [0, 1, 2].map(k => f(...wall.map(p => p[k]))))
+  const near = hi[0] > -23 && lo[0] < 10 && hi[1] > -147.5 && lo[1] < -113
+  if (kind === VOID) {
+    // In the way of the opening itself, which leads in to the back.
+    for (let i = 0; i <= 12; i++) {
+      for (let j = 0; j <= 12 - i; j++) {
+        const [x, y, z] = [0, 1, 2].map(k => corners[0][k] + (corners[1][k] - corners[0][k]) * i / 12 + (corners[2][k] - corners[0][k]) * j / 12)
+        if (x > -87.6 && x < -66 && y > -146 && y < -114.5 && z > 51.5) return true
+      }
+    }
+    return false
+  }
+  if (kind !== 0 || !near) return false
+  return lo[2] > 101.6 || (lo[2] > 84 && lo[0] > -37 && hi[0] < 12 && lo[1] > -147.5 && hi[1] < -113)
+}
+
 /** What the light model has where a real M1 looks different: the part, the box it lies in, and of which materials if not of all. */
 const LEFT_OUT: ReadonlyArray<[part: number, low: V3, high: V3, kinds?: number[]]> = [
   // The nozzle in its silicone, which looked charred.
@@ -124,6 +147,7 @@ function mend ({ bytes, index, scale }: Model): Model {
   const gone = new Uint8Array(all.length / 3)
   for (let t = 0; t < gone.length; t++) {
     const [part, kind] = [more[all[t * 3] * 16 + 6] >> 4, more[all[t * 3] * 16 + 6] & 15]
+    if (part === PART.base && atOpening([0, 1, 2].map(k => place(all[t * 3 + k])), kind)) gone[t] = 1
     if (part === PART.plugA || part === PART.plugB || part === PART.belt || LEFT_OUT.some(([p, lo, hi, kinds]) => p === part && (!kinds || kinds.includes(kind)) && [0, 1, 2].every(k => place(all[t * 3 + k]).every((v, a) => v >= lo[a] && v <= hi[a])))) gone[t] = 1
   }
   return { bytes: more, index: all.filter((_, i) => !gone[(i - i % 3) / 3]), scale }

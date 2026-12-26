@@ -236,7 +236,7 @@ void main(){
 /**
  * The spool, the filament on and off it, and the small things of fittings.ts: c is its colour, and w what it is (0 plastic, 1
  * filament, 2 rubber, from 3 metal and the rougher the more over 3, 4 silicone, 5 finely grained plastic, 6 a lamp, lit by
- * uLamp, 7 the belt with its teeth and 8 its smooth back); of what is wound, c.b is 1.
+ * uLamp, 7 the belt with its teeth and 8 its smooth back, 9 the base's shell); of what is wound, c.b is 1.
  */
 export const thingV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec4 c;uniform mat4 uView,uAt;uniform float uFlip;out vec3 vP,vN,vO;out vec4 vC;
@@ -261,6 +261,10 @@ void main(){
     }
   }
   else if(vC.w<.5){m.f0=vec3(.046);m.a=.36;s.x=.86;}
+  else if(vC.w>8.5){
+    // The base's own shell, as bodyF draws it.
+    float t=clamp((vO.y+157.)/50.,0.,1.);m.f0=vec3(.56,.585,.60);m.base=vec3(.055);m.metal=1.;m.a=.425;s=vec4(mix(.60,.76,t),n.x*.15,mix(.44,.26,t),n.z*.15);
+  }
   else if(vC.w>6.5){
     // The toothed belt (belts.ts): which point of it this is, in mm from the toolhead's hold on it, whatever that does.
     float own=vC.r+vC.g*uRun.y+vC.b*uRun.x,px=fwidth(own),seen=vC.g<=0.?uMarks.x:vC.b>0.?uMarks.y:uMarks.z,teeth=vC.w<7.5?1.:.15;
@@ -269,7 +273,7 @@ void main(){
     // Finer than a pixel its teeth show nothing of how it runs: a faint mark does.
     m.base*=1.+1.05*seen*(1.-smoothstep(4.,9.,px))*smoothstep(.62,.95,cos(own*${(Math.PI * 2 / MARK).toFixed(5)}));
   }
-  else if(vC.w>5.5){m.base*=.25;m.a=.2;}
+  else if(vC.w>5.5){m.base*=.03;m.a=.2;}
   else if(vC.w>4.5){
     m.a=.50;s.x=.84;m.f0=vec3(.032);
 #if TAPS>0

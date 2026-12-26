@@ -140,10 +140,11 @@ export interface Placed { parts: Float32Array, glass: Mat, arm: Mat, head: [numb
 
 /**
  * The hose's two ends as they are plugged in, one on the toolhead (that at 0, 0) and one in the base's front left wall: the
- * middle of the connector's face, where the hose is held in it, and which way that leaves it. The wall runs along `wall`.
+ * middle of the connector's face, where the hose is held in it, and which way that leaves it. The base's one goes in along
+ * the machine's own line from front to back, at a slant to its wall: that is where z less x is `wall`.
  */
 export const HOSE_END = { face: [-0.4, -87.2, 84.4] as V3, at: [-8.6, -87.4, 114.6] as V3, leaves: [0.02, -0.12, 1.05] as V3 }
-export const HOSE_ROOT = { face: [-77.1, -130.4, 67.2] as V3, wall: [Math.SQRT1_2, 0, Math.SQRT1_2] as V3, at: [-79.6, -131.4, 94] as V3, leaves: [-0.09, -0.05, 1] as V3 }
+export const HOSE_ROOT = { face: [-77, -130.4, 52.4] as V3, wall: 144.25, at: [-77.8, -131.3, 99.5] as V3, leaves: [-0.02, -0.04, 1] as V3 }
 /**
  * Unplugged, all of it lies on the table at the machine's left, both ends to the back and the hose in a loop to the front:
  * here, each turned so far. First the end on the toolhead is drawn out, then the one in the base, then both are carried
@@ -151,7 +152,7 @@ export const HOSE_ROOT = { face: [-77.1, -130.4, 67.2] as V3, wall: [Math.SQRT1_
  * round.
  */
 const LAID_END = { at: [-170, TABLE + 12.8, 8] as V3, yaw: 0.10 }
-const LAID_ROOT = { at: [-246, TABLE + 13.9, -6] as V3, yaw: -0.10 }
+const LAID_ROOT = { at: [-246, TABLE + 14.5, -2] as V3, yaw: -0.10 }
 /** How far each is drawn out, and between which parts of the whole way it is drawn and carried. */
 const DRAWN = { end: { by: 46, from: 0, to: 0.24, carried: 0.36 }, root: { by: 42, from: 0.24, to: 0.46, carried: 0.38 } }
 function carriedBy (plugged: V3, leaves: V3, laid: { at: V3, yaw: number }, d: { by: number, from: number, to: number, carried: number }, by: V3[], off: number): Mat {

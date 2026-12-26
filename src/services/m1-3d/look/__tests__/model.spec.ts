@@ -4,7 +4,7 @@ import { inflateRawSync } from 'node:zlib'
 import { headToWorld, plateTopForZ, worldToHead } from '../../drag-map'
 import { ASIDE, at, CLIP, FOOT, GLASS, glassAt, HOOK, HOSE_END, HOSE_ROOT, hosePath, id, KNOB, LETS_GO, NOZZLE, PART, PIN, place, plateTurn, plugAt, rootAt, SEAT, spineAt, SPOOL, spoolAway, spoolTurn, TABLE, TONGUE, WHEEL } from '../rig'
 import { beltPlaces, beltShape } from '../belts'
-import { connectors, FACE, headBits, rootSocket } from '../fittings'
+import { baseSide, connectors, CORNER, headBits, STANDS_IN } from '../fittings'
 import { HOSE, plugShape, spoolShape, STRAND_RINGS, STRAND_ROUND, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
 
 const file = inflateRawSync(readFileSync(resolve(__dirname, '../../../../assets/m1/m1-look.bin')))
@@ -187,7 +187,7 @@ describe('the shapes beside it', () => {
     expect(apart).toBeLessThan(55)
   })
 
-  const shapes: Record<string, () => Shape> = { plug: plugShape, 'on the toolhead': headBits, 'the hose’s connectors': connectors, 'the socket in the base': rootSocket, belt: beltShape, spool: spoolShape, strand: strandShape, 'loose end': tailShape }
+  const shapes: Record<string, () => Shape> = { plug: plugShape, 'on the toolhead': headBits, 'the hose’s connectors': connectors, 'the base’s side with its opening': baseSide, belt: beltShape, spool: spoolShape, strand: strandShape, 'loose end': tailShape }
   it.each(Object.keys(shapes))('%s: whole, with normals of one length', name => {
     const step = 10
     const { verts, index } = shapes[name]()
@@ -454,35 +454,77 @@ describe('the hose', () => {
     }
   })
 
-  it('has in each connector’s face what goes into the openings of its socket, each into its own', () => {
-    // How far into the machine a corner is, and where across and up from the face's middle.
-    const wall = HOSE_ROOT.wall
-    const inside = [
-      ([x, y, z]: Place) => ({ deep: HOSE_END.face[2] - z, across: x - HOSE_END.face[0], up: y - HOSE_END.face[1] }),
-      ([x, y, z]: Place) => {
-        const d = [x - HOSE_ROOT.face[0], z - HOSE_ROOT.face[2]]
-        return { deep: d[0] * wall[2] - d[1] * wall[0], across: d[0] * wall[0] + d[1] * wall[2], up: y - HOSE_ROOT.face[1] }
+  /** All corners of a shape, in its own place. */
+  const all = ({ verts, index }: Shape, from = 0) => [...new Set(index.slice(from))].map(v => Array.from(verts.subarray(v * 10, v * 10 + 3)) as Place)
+
+  it('goes into the base along the machine’s own line, its end cut square to that and all of it inside its opening', () => {
+    const root = ends[1].of
+    const front = Math.min(...root.map(p => p[2]))
+    expect(front).toBeCloseTo(HOSE_ROOT.face[2], 0)
+    // Square: the whole end is at one place on that line, though the wall there runs at 45 degrees to it.
+    const end = root.filter(p => p[2] < front + 0.1)
+    expect(Math.max(...end.map(p => p[0])) - Math.min(...end.map(p => p[0]))).toBeGreaterThan(17)
+    expect(Math.max(...end.map(p => p[1])) - Math.min(...end.map(p => p[1]))).toBeGreaterThan(27)
+    // Behind the wall it lies in the opening, a hair away from its sides all round.
+    const [left, right, low, high] = [-87.1, -66.45, -145.7, -114.8]
+    for (const [x, y, z] of root) {
+      if (z > x + HOSE_ROOT.wall) continue
+      expect(x).toBeGreaterThan(left + 0.1)
+      expect(x).toBeLessThan(right - 0.1)
+      expect(y).toBeGreaterThan(low + 0.1)
+      expect(y).toBeLessThan(high - 0.1)
+    }
+    // At its left the seam is just outside the wall, as on a real one.
+    expect(HOSE_ROOT.face[2] + 11).toBeGreaterThan(left + HOSE_ROOT.wall + 3)
+  })
+
+  it('has a tube and a plug standing in the base’s opening, wholly inside the wall and apart, and only holes for them in the connector', () => {
+    const { tube, plug } = STANDS_IN
+    expect(plug.x - plug.wide / 2 - (tube.x + tube.r)).toBeGreaterThan(-0.05)
+    const inside = all(baseSide(), baseSide().wall)
+    const out = Math.max(...inside.map(([x, , z]) => z - x))
+    expect(out).toBeCloseTo(HOSE_ROOT.wall, 1)
+    // Nothing of the connector comes out further than its end.
+    expect(Math.min(...ends[1].of.map(p => p[2]))).toBeGreaterThan(HOSE_ROOT.face[2] - 0.1)
+    // Drawn straight out, that end is clear of the wall before the connector goes anywhere else.
+    let first = 0
+    for (let off = 0; off <= 1; off += 0.005) if (Math.abs(at(rootAt(off), HOSE_ROOT.face)[0] - HOSE_ROOT.face[0]) < 1.2) first = off
+    expect(at(rootAt(first), HOSE_ROOT.face)[2]).toBeGreaterThan(-66.45 + HOSE_ROOT.wall)
+  })
+
+  it('has the wall whole round that opening, and nothing of the light model’s ragged one left in it', () => {
+    const { verts, index, wall } = baseSide()
+    // As large as its rectangle less the opening.
+    const p = (i: number) => { const [x, y, z] = verts.subarray(index[i] * 10, index[i] * 10 + 3); return [(x + z) / Math.SQRT2, y] }
+    let area = 0
+    for (let t = 0; t < wall; t += 3) {
+      const [a, q, c] = [p(t), p(t + 1), p(t + 2)]
+      area += Math.abs((q[0] - a[0]) * (c[1] - a[1]) - (q[1] - a[1]) * (c[0] - a[0])) / 2
+    }
+    expect(area).toBeGreaterThan(140.2 * 43 - 29.4 * 31)
+    expect(area).toBeLessThan(140.2 * 43 - 29.4 * 31 * 0.8)
+    const file = unpack(buffer, () => false)
+    const pos = new Int16Array(file.verts.buffer)
+    for (let t = 0; t < file.index.length; t += 3) {
+      if (file.verts[file.index[t] * 16 + 6] >> 4 !== PART.base) continue
+      const [x, y, z] = [0, 1, 2].map(k => [0, 1, 2].reduce((sum, c) => sum + pos[file.index[t + c] * 8 + k], 0) / 3 * file.steps[0])
+      const within = x > -86 && x < -67.5 && y > -141 && y < -119 && z > 52.5 && z - x < HOSE_ROOT.wall + 1
+      expect(within, `${x.toFixed(1)} ${y.toFixed(1)} ${z.toFixed(1)}`).toBe(false)
+    }
+  })
+
+  it('covers all four openings in the toolhead’s corner while it is plugged in, but half of the round one', () => {
+    // The collar: from z 73.4 on at the side, and from here up to there.
+    expect(CORNER).toHaveLength(4)
+    for (const [i, line] of CORNER.entries()) {
+      for (const [round, y, half] of line) {
+        expect(y + half).toBeLessThan(-75.25)
+        expect(y - half).toBeGreaterThan(-97.1)
+        if (i < 3) expect(round).toBeGreaterThan(1)
+        // To the front it ends at x 6.9.
+        expect(round).toBeLessThan(18.85 + 7.6 + 6.9)
       }
-    ]
-    const { air, usb, filament } = FACE
-    ends.forEach(({ of }, i) => {
-      // The collar goes round the shell's corner beside the face: that part isn't looked at.
-      const stuck = of.map(inside[i]).filter(p => p.deep > 1 && Math.abs(p.across) < 9)
-      const into = { air: 0, usb: 0, filament: 0 }
-      for (const { across, up } of stuck) {
-        const hole = Math.hypot(across - air.across, up - air.up) <= air.r + 0.05
-          ? 'air'
-          : Math.abs(across - usb.across) <= usb.wide / 2 + 0.05 && Math.abs(up - usb.up) <= usb.high / 2 + 0.05
-            ? 'usb'
-            : Math.hypot(across - filament.across, up - filament.up) <= filament.r + 0.05 ? 'filament' : null
-        expect(hole, `${across.toFixed(1)}, ${up.toFixed(1)}`).not.toBeNull()
-        into[hole!]++
-      }
-      for (const n of Object.values(into)) expect(n).toBeGreaterThan(8)
-    })
-    // And in the sockets the three are apart from each other.
-    expect(air.up - air.r - 0.9).toBeGreaterThan(usb.up + usb.high / 2 + 0.7)
-    expect(usb.up - usb.high / 2 - 0.7).toBeGreaterThan(filament.up + filament.r)
+    }
   })
 })
 

@@ -5,7 +5,7 @@ import { camera, type Camera, type Shot } from './camera'
 import { bodyOf, fallOf, poseAt, type Track } from './fall'
 import { cross, dot, GLASS, hosePath, move, PART, place, spoolAway, spoolTurn, sub, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'
 import { beltPlaces, beltShape, marksSeen } from './belts'
-import { connectors, headBits, rootSocket } from './fittings'
+import { baseSide, connectors, headBits } from './fittings'
 import { glassShape, HOSE, hoseIndex, hoseSkin, plugShape, spoolShape, STRAND_ROUND, strandShape, tailShape, unpack } from './shapes'
 import { faceKey, paintFace } from './face'
 import { paintPlate } from './plate-print'
@@ -232,7 +232,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   const plug = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
   const bits = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
   const bitsAt = { button: 0 }
-  const root = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
+  const wallMesh = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
+  const wallAt = { wall: 0 }
   const ends = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
   const both = connectors()
   const belt = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
@@ -251,8 +252,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const h = headBits()
     bits.fill(h.verts, h.index)
     bitsAt.button = h.button
-    const w = rootSocket()
-    root.fill(w.verts, w.index)
+    const w = baseSide()
+    wallMesh.fill(w.verts, w.index)
+    wallAt.wall = w.wall
     ends.fill(both.verts, both.index)
     belt.fill(strap.verts, strap.index)
   }
@@ -631,6 +633,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     bindShadow(null)
     bodyDepth({ uSun: s.sun, uStep: shape.steps, uPart: s.P.parts })
     m1.draw(...RUN[head && s.f.head > 0.5 ? 'all' : 'still'])
+    thingDepth({ uSun: s.sun, uAt: STILL })
+    wallMesh.draw()
     if (head) {
       thingDepth({ uSun: s.sun, uAt: STILL })
       hoseMesh.draw()
@@ -705,13 +709,15 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       const [, [run, m]] = endsAt(s)
       g.thing({ ...v, uSeen: 1, uAt: m, uLamp: 0, uGlowOne: [0, 0, 0] })
       ends.draw(...run)
+      g.thing({ uAt: STILL })
+      wallMesh.draw(wallAt.wall)
+      g.thing({ uGlowOne: glowOf(s.f.look, 'base') })
+      wallMesh.draw(0, wallAt.wall)
     }
     // The spool hangs too high to be seen in the table.
     if (rest && !flip) {
       g.thing({ ...v, uSeen: 1, uAt: STILL, uGlowOne: glowOf(s.f.look, 'socket') })
       plug.draw()
-      g.thing({ uGlowOne: [0, 0, 0] })
-      root.draw()
     }
     if (head && !flip) fans(s)
     // One that turns is laid over the kept picture instead (reelOver).
