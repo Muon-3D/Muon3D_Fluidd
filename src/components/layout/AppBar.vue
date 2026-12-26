@@ -870,7 +870,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   @media (max-width: 340px) {
     .app-header--suite.app-header--phone.app-header--printer {
-      // Beside the printer's name, the stop and both buttons, the product's name has room to spare (KAN-13411).
+      // Beside the printer's name, the stop and both buttons, the product's name has room to spare (KAN-13411): the
+      // two buttons are 32 px here, 36 px above 340 px; the stop keeps its size and its place.
       :deep(.v-toolbar__content) {
         gap: 0;
       }
@@ -1169,7 +1170,9 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  // Where one name stands alone, it is always drawn whole: it does not give way on a phone (KAN-13411).
+  // Where one name stands alone, it is always drawn whole: it does not give way on a phone (KAN-13411). At these widths
+  // this replaces KAN-12783's "the title gives way first", held by estop-widths-12783 with a long printer's name and
+  // with MUON3D and CONTROL; the stop never gives way.
   @media (max-width: 420px) {
     .app-header--suite.app-header--phone:has(.app-header__stop) {
       :deep(.suite-switcher) {

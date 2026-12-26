@@ -54,7 +54,7 @@ test('narrowed from 1024 to 320 px, the next frame has the phone bar, the name a
 
   await page.setViewportSize({ width: 320, height: 800 })
   // One frame, then everything is read at once: Vuetify's own 200 ms has not passed.
-  const seen = await page.evaluate(() => new Promise<{ phone: boolean, height: number, name: boolean, hits: boolean[] }>(resolve => {
+  const seen = await page.evaluate(() => new Promise<{ phone: boolean, height: number, name: boolean, hits: boolean[], railGone: boolean, contentLeft: number }>(resolve => {
     requestAnimationFrame(() => {
       const bar = document.querySelector('.app-header')!
       const barBox = bar.getBoundingClientRect()
@@ -64,16 +64,23 @@ test('narrowed from 1024 to 320 px, the next frame has the phone bar, the name a
       const s = stop.getBoundingClientRect()
       const x = s.left + s.width / 2
       const y = s.top + s.height / 2
+      // The side rail and the page change in the same frame as the bar.
+      const rail = document.querySelector('.app-rail')
+      const content = document.querySelector('.muon-main .container')!
       resolve({
         phone: bar.classList.contains('app-header--phone'),
         height: barBox.height,
         name: n.width > 0 && n.left >= barBox.left && n.right <= barBox.right && name.scrollWidth <= name.clientWidth,
         hits: [[x, y], [s.left + 1, y], [s.right - 1, y], [x, s.top + 1], [x, s.bottom - 1]]
-          .map(([px, py]) => stop.contains(document.elementFromPoint(px, py)))
+          .map(([px, py]) => stop.contains(document.elementFromPoint(px, py))),
+        railGone: !rail || rail.getBoundingClientRect().width === 0,
+        contentLeft: content.getBoundingClientRect().left
       })
     })
   }))
-  expect(seen).toEqual({ phone: true, height: 56, name: true, hits: [true, true, true, true, true] })
+  const { contentLeft, ...rest } = seen
+  expect(rest).toEqual({ phone: true, height: 56, name: true, hits: [true, true, true, true, true], railGone: true })
+  expect(contentLeft).toBeLessThan(24)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 })
 
