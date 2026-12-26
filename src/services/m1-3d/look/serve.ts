@@ -58,6 +58,8 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   /** What is still to be built of the shaders: for a moving camera first, then for the kept picture. */
   let warm: 0 | 1 | 2 = 0
   let warming = false
+  /** The longest a shader has taken to build here (ms): how slow this computer is. */
+  let slowest = 0
   let screenNo = 0
   const waiting: Ask[] = []
   /** The last print, loose lines and screen, for an engine that has to be made again. */
@@ -157,6 +159,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       if (!done) {
         // On a slow computer as long again for the page; the still picture stands there meanwhile.
         const ms = performance.now() - from
+        slowest = Math.max(slowest, ms)
         setTimeout(next, Math.max(8, ms * (ms > SLOW_MS ? 1 : 0.4)))
         return
       }
@@ -185,8 +188,8 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       answer({ t: 'drawn', ms, how: 'over', whole: false })
       return
     }
-    // As long again for everything else.
-    setTimeout(strip, Math.max(4, ms * 0.8))
+    // As long again for everything else; on a slow computer, longer.
+    setTimeout(strip, Math.max(4, ms * (slowest > SLOW_MS ? 2 : 0.8)))
   }
 
   async function start (ask: Extract<Ask, { t: 'start' }>) {

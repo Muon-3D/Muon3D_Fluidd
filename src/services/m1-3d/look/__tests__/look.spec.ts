@@ -3,6 +3,7 @@ import { camera, fit, project, sight } from '../camera'
 import { along, type V3 } from '../rig'
 import { outerLines } from '../thin'
 import { softChoice, workerDraws } from '../choice'
+import { restAfter } from '../pace'
 
 describe('what is shown of heat', () => {
   it('shows nothing that was not reported', () => {
@@ -104,5 +105,15 @@ describe('who draws', () => {
     expect(softChoice()).toBeNull()
     localStorage.setItem('m1soft', '1')
     expect(softChoice()).toBe(true)
+  })
+})
+
+describe('the rest between two pieces of drawing, without a graphics chip', () => {
+  it('leaves the page more of the time the slower the computer is', () => {
+    const left = (ms: number) => restAfter(ms) / (ms + restAfter(ms))
+    expect(left(10)).toBeCloseTo(0.375)
+    expect(left(60)).toBeCloseTo(0.6)
+    expect(left(300)).toBeCloseTo(2 / 3)
+    for (const ms of [5, 20, 40, 80, 160]) expect(left(ms * 2)).toBeGreaterThanOrEqual(left(ms))
   })
 })

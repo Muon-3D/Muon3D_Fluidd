@@ -24,6 +24,7 @@ import type { Frame } from './engine'
 import { serve, type Answer, type Ask } from './serve'
 import { breath, edgeLight, nozzleGlow, plateWarmth, warming } from './warmth'
 import { softChoice, workerDraws } from './choice'
+import { restAfter } from './pace'
 
 /**
  * The live M1 in its studio, by night or by day, in step with one printer. What is drawn is worked out here, a few numbers a
@@ -487,7 +488,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       }
       if (again) {
         again = false
-        if (soft) window.setTimeout(invalidate, a.ms * 0.6)
+        if (soft) window.setTimeout(invalidate, restAfter(a.ms))
         else invalidate()
       }
     } else if (a.t === 'lost') {
