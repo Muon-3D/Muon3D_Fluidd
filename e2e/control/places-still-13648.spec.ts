@@ -56,7 +56,8 @@ test('a menu opened on the simple cards the page begins with stays open, its sto
   let arrive = () => {}
   const arrived = new Promise<void>(resolve => { arrive = resolve })
   await page.route(/\/components\/printers\/HomeCard\.vue(\?|$)/, async route => { await arrived; await route.continue() })
-  await threeNearby(page, 'cards')
+  // Not until "load": Firefox counts the held module in it, so it would never come (KAN-14111).
+  await threeNearby(page, 'cards', 'domcontentloaded')
   const dots = page.locator(`${DOTS}[aria-label="Options for Boxwood"]`).first()
   await intoView(dots)
   await dots.click()

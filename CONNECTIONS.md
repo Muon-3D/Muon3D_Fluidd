@@ -114,6 +114,15 @@ None at the moment.
 
 Newest first.
 
+- KAN-14111 (Firefox): the specs' stand-ins behave there as in Chrome. No test is left out.
+  `e2e/fixtures.ts`: in Firefox an https page is refused the mock printer on loopback, as in Chrome; let through, the
+  mock stood in as a second printer no spec had set up.
+  `saved-stale-plain-12442.spec.ts`: the other printer's answer at the old address is served over loopback, since Firefox
+  blocks the plain request before a stand-in hears it.
+  `places-still-13648.spec.ts`: the test that holds a module back no longer waits for the page's "load", which Firefox
+  does not give until the module has come.
+  `route-hold.spec.ts`, "a permission refusal never moves the chosen route": the page's own update-status poll may fall
+  among the two requests the test sends; only that name may come more than once. Seen red in Firefox and WebKit.
 - KAN-13772: `e2e/playwright.config.ts` lets the dev server answer to the hosted test names (`.e2e.test`): Firefox kept
   the page's Host header when a spec handed the hosted page on, and was shown the server's "Blocked request" instead.
 - KAN-13965: `.github/workflows/connections.yml` gives the unit tests of connecting 20 minutes, not the job's 10, and

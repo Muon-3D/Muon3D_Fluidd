@@ -38,6 +38,7 @@ interface Fixtures {
   noWebgl: void;
   moduleCache: void;
   drainRoutes: void;
+  loopbackAsChrome: void;
   models: ModelServiceState;
   account: ConsoleState;
   open: (path: string) => Promise<void>;
@@ -126,6 +127,32 @@ export const test = base.extend<Options & Fixtures>({
     await useConsole(page)
     if (signedIn) await signIn(page)
     await use(state)
+  }, { auto: true }],
+  // The mock printer is on loopback. Chrome refuses an https page (the hosted site, as several specs serve it) a request
+  // or a socket to it; Firefox lets it through, and the mock then stands in as a second printer the spec
+  // never set up: its own saved entry, and whoever the spec says answers there (KAN-14111). Firefox refuses it here too.
+  // A spec that answers the mock itself (page routes, e2e/fakes/lna.ts) comes first.
+  loopbackAsChrome: [async ({ context, browserName }, use) => {
+    if (browserName === 'firefox') {
+      await context.route(url => url.protocol === 'http:' && url.port === String(MOCK_PORT), async route => {
+        let from = ''
+        try { from = route.request().frame().url() } catch { /* no page asked: a worker */ }
+        if (from.startsWith('https:')) await route.abort('connectionrefused')
+        else await route.fallback()
+      })
+      // A TLS handshake with the plain mock fails: a socket that never opens.
+      await context.addInitScript(port => {
+        if (location.protocol !== 'https:') return
+        const Native = window.WebSocket
+        const own = new RegExp(`^ws://(localhost|127\\.0\\.0\\.1):${port}/`)
+        window.WebSocket = class extends Native {
+          constructor (url: string | URL, protocols?: string | string[]) {
+            super(own.test(String(url)) ? String(url).replace(/^ws:/, 'wss:') : url, protocols)
+          }
+        }
+      }, MOCK_PORT)
+    }
+    await use()
   }, { auto: true }],
   drainRoutes: [async ({ context }, use) => {
     await use()

@@ -186,7 +186,10 @@ test('a permission refusal never moves the chosen route', async ({ page, isMobil
   })
   expect(answer.http).toBe(403)
   // The page polls update status on its own (refused too); the two this test sent are the new ones.
-  await expect.poll(() => routeCounts(page).then(c => c.refused.slice(before.refused.length))).toEqual(['POST /muon-link/plate/clear', 'RPC machine.update.status'])
+  // That poll can fall between the two, or right after: only its own name may come more than once (KAN-14111).
+  const sent = () => routeCounts(page).then(c => c.refused.slice(before.refused.length))
+  await expect.poll(sent).toEqual(expect.arrayContaining(['POST /muon-link/plate/clear', 'RPC machine.update.status']))
+  expect((await sent()).filter(r => r !== 'RPC machine.update.status')).toEqual(['POST /muon-link/plate/clear'])
   const after = await routeCounts(page)
   expect(after.dials).toBe(before.dials)
   expect(after.closes).toBe(before.closes)
