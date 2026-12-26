@@ -297,6 +297,9 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
 
   goToFileDialogOpen = false
 
+  /** Ends the wait for a preview's picture. */
+  stopPreviewWait: (() => void) | null = null
+
   // The list stays open from folder to folder: the pictures of those left behind are cut back.
   @Watch('currentPath')
   onFolderChange () {
@@ -309,6 +312,8 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
     if (!value && this.filePreviewState.ownsSrc) {
       URL.revokeObjectURL(this.filePreviewState.src)
     }
+    // A picture that never came is waited for no longer.
+    if (!value) this.stopPreviewWait?.()
   }
 
   // Gets available roots.
@@ -855,7 +860,8 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
       }
       // Over a transport the picture may still be on its way: it goes into the preview when it arrives.
       if (!thumb.url) {
-        const stop = this.$watch(() => this.getThumb(file, this.currentRoot, file.path, true, file.modified)?.url, (url?: string) => {
+        this.stopPreviewWait?.()
+        const stop = this.stopPreviewWait = this.$watch(() => this.getThumb(file, this.currentRoot, file.path, true, file.modified)?.url, (url?: string) => {
           if (!url) return
           stop()
           if (this.filePreviewState.open && this.filePreviewState.filename === file.filename) this.filePreviewState.src = url

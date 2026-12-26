@@ -16,7 +16,8 @@ interface ThumbnailMeta {
   relative_path?: string;
 }
 
-const segments = (path: string) => path.split('/').filter(Boolean).map(encodeURIComponent).join('/')
+// `..` comes from a name the printer gave: it would lead the request out of the folder.
+const segments = (path: string) => path.split('/').filter(s => s && s !== '..').map(encodeURIComponent).join('/')
 
 /** The request path of one file under the printer's file roots, each segment encoded. */
 export const printerFilePath = (path: string) => `/server/files/${segments(path)}`
@@ -69,18 +70,52 @@ const baseOf = (key: string) => key.slice(0, key.lastIndexOf('|'))
 const dateOf = (key: string) => Number(key.slice(key.lastIndexOf('|') + 1))
 
 const reading = new Set<string>()
-const waiting: Array<{ key: string, start: () => void }> = []
+const waiting: Array<{ key: string, owner: string, start: () => void }> = []
 /** Keys holding an answer (a URL or null), the one asked for longest ago first. */
 const kept = new Set<string>()
 /** The `listing` in which each was last asked for: the current one is on screen, and is never let go. */
 const askedIn = new Map<string, number>()
 let running = 0
 
+/** The printer a read goes to if it starts now. */
+const owner = () => `${remotePrinterKey()}|${localSession.instance?.endpointId ?? ''}`
+
 function pump () {
   while (running < MAX_READING && waiting.length) {
+    const next = waiting.shift()!
+    // Queued for another printer than the one the connection is to now: it would be asked of that one.
+    if (next.owner !== owner()) {
+      reading.delete(next.key)
+      askedIn.delete(next.key)
+      continue
+    }
     running++
-    waiting.shift()!.start()
+    next.start()
   }
+}
+
+/**
+ * Gives up every read still waiting its turn: over Bluetooth and the relay they share a thin connection with stop,
+ * cancel and pause. What is still shown asks again, as `listing` moves with every call of this.
+ */
+function dropWaiting () {
+  for (const { key } of waiting) {
+    reading.delete(key)
+    askedIn.delete(key)
+  }
+  waiting.length = 0
+}
+
+let watching: Vue | null = null
+
+/** A printer switch gives up the waiting reads; a sign-out or another account also lets every picture go. */
+function watchOwner () {
+  if (watching) return
+  watching = new Vue()
+  watching.$watch(owner, () => trimThumbnails())
+  watching.$watch(() => cloudState.account?.id ?? '', (_: string, before: string) => {
+    if (before) clearRemoteThumbnails()
+  })
 }
 
 /** Lets go of an answer: revokes its object URL and makes the picture ask afresh. */
@@ -89,6 +124,7 @@ function forget (key: string) {
   if (url) URL.revokeObjectURL(url)
   Vue.delete(remoteThumbnails.urls, key)
   Vue.delete(remoteThumbnails.failures, key)
+  askedIn.delete(key)
   // One let go just as its read ended would otherwise count as still being read, and never be asked for again.
   if (kept.delete(key)) reading.delete(key)
 }
@@ -109,7 +145,6 @@ function letGo (limit: number) {
     if (kept.size <= limit) return
     if (askedIn.get(key) === remoteThumbnails.listing) continue
     forget(key)
-    askedIn.delete(key)
   }
 }
 
@@ -118,6 +153,7 @@ function letGo (limit: number) {
  * redraw, so that whatever is still shown has asked again and is kept: a picture on screen is never let go.
  */
 export function trimThumbnails () {
+  dropWaiting()
   remoteThumbnails.listing++
   Vue.nextTick(() => letGo(MAX_CACHED))
 }
@@ -136,6 +172,7 @@ export function cancelQueuedThumbnail (key: string) {
   if (i >= 0) {
     waiting.splice(i, 1)
     reading.delete(key)
+    askedIn.delete(key)
   }
 }
 
@@ -160,6 +197,7 @@ export function remoteJobThumbnail (
   date: number,
   read: (path: string) => Promise<Blob>
 ): string {
+  watchOwner()
   const key = thumbnailKey(printer, path, date)
   // Read reactively, so a new listing wakes the caller to ask again.
   askedIn.set(key, remoteThumbnails.listing)
@@ -174,6 +212,7 @@ export function remoteJobThumbnail (
     reading.add(key)
     waiting.push({
       key,
+      owner: owner(),
       start: () => {
         read(path)
           .then(blob => keep(key, URL.createObjectURL(blob)))

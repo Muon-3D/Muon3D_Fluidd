@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
-import { cancelQueuedThumbnail, clearRemoteThumbnails, jobThumbnailPath, MAX_CACHED, MAX_HELD, MAX_READING, MAX_TRIES, remoteJobThumbnail, remoteThumbnails, retryFailedThumbnails, RETRY_AFTER_MS, thumbnailKey, trimThumbnails } from '../thumbnail'
+import { cloudState } from '@/services/muon-cloud/state'
+import { cancelQueuedThumbnail, clearRemoteThumbnails, jobThumbnailPath, MAX_CACHED, MAX_HELD, MAX_READING, MAX_TRIES, remoteJobThumbnail, remotePrinterKey, remoteThumbnails, retryFailedThumbnails, RETRY_AFTER_MS, thumbnailKey, trimThumbnails } from '../thumbnail'
 
 const meta = {
   thumbnails: [
@@ -254,5 +255,67 @@ describe('a job thumbnail over the remote route', () => {
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1))
     remoteJobThumbnail('p1', '/x.png', 2, read)
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+  })
+})
+
+describe('reads still waiting their turn (KAN-721)', () => {
+  /** Ten asked for: MAX_READING go out, the rest wait until one is done. */
+  function ask (printer = remotePrinterKey()) {
+    const done: Array<() => void> = []
+    const read = vi.fn(() => new Promise<Blob>(resolve => { done.push(() => resolve(new Blob(['png']))) }))
+    const draw = () => { for (let i = 0; i < 10; i++) remoteJobThumbnail(printer, `/p/${i}.png`, 1, read) }
+    draw()
+    const finish = async () => { done.splice(0).forEach(f => f()); await new Promise(resolve => setTimeout(resolve)) }
+    return { read, draw, finish }
+  }
+  beforeEach(() => {
+    let n = 0
+    Object.assign(URL, { createObjectURL: vi.fn(() => `blob:w${++n}`), revokeObjectURL: vi.fn() })
+  })
+  afterEach(async () => {
+    cloudState.account = null
+    cloudState.activePrinterId = null
+    await Vue.nextTick()
+  })
+
+  it('are given up when a list is left, and asked for again only if shown again', async () => {
+    const { read, draw, finish } = ask()
+    trimThumbnails()
+    await finish()
+    expect(read).toHaveBeenCalledTimes(MAX_READING)
+    draw()
+    expect(read).toHaveBeenCalledTimes(MAX_READING * 2)
+    await finish()
+    await finish()
+  })
+
+  it('never go out to the printer switched to', async () => {
+    cloudState.activePrinterId = 'a'
+    await Vue.nextTick()
+    const { read, finish } = ask()
+    cloudState.activePrinterId = 'b'
+    await finish()
+    expect(read).toHaveBeenCalledTimes(MAX_READING)
+  })
+
+  it.each([['signing out', null], ['another account', { id: 'two' }]])('and every picture goes on %s', async (_, next) => {
+    cloudState.account = { id: 'one' } as never
+    await Vue.nextTick()
+    const { read, finish } = ask()
+    await finish()
+    await finish()
+    await finish()
+    expect(Object.keys(remoteThumbnails.urls)).toHaveLength(10)
+    cloudState.account = next as never
+    await Vue.nextTick()
+    expect(Object.keys(remoteThumbnails.urls)).toHaveLength(0)
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(10)
+    expect(read).toHaveBeenCalledTimes(10)
+  })
+})
+
+describe('a name from the printer', () => {
+  it('cannot lead out of its folder', () => {
+    expect(jobThumbnailPath({ thumbnails: [{ relative_path: '../../config/x.png' }] }, 'a/..')).toBe('/server/files/gcodes/a/config/x.png')
   })
 })
