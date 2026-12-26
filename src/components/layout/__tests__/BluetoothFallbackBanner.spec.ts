@@ -578,6 +578,16 @@ describe('a way auto mode moved to that drops before a look saw it (KAN-13917)',
     expect(connectLocal).toHaveBeenCalledTimes(2)
   })
 
+  it('does not take the relay it left itself for lost (KAN-13944)', async () => {
+    const { answer } = await moveToLan()
+    const before = relayLostAt(EID)
+    await answer()
+    await socket(true)
+    await socket(false)
+    await seconds(2)
+    expect(relayLostAt(EID)).toBe(before)
+  })
+
   it('waits longer for a way that keeps opening and dropping, after a first retry as soon as usual', async () => {
     const { vm, untilNextDial, openAndDrop } = await moveToLan()
     const waits: number[] = []

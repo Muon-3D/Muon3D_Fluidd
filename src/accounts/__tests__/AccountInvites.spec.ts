@@ -15,6 +15,8 @@ let answerStatus: number
 let calls: string[]
 const refreshPrinters = vi.fn(async () => {})
 const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)) }
+/** Waits for what the page shows, not for a number of turns: a slow machine needs more of them (KAN-13318). */
+const shown = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 10 })
 
 function mountCard (verified = true) {
   const state = {
@@ -51,24 +53,22 @@ afterEach(() => {
 
 it('shows who shares which printer, and Accept takes it', async () => {
   const w = mountCard()
-  await flush()
-  expect(w.text()).toContain('Studio M1')
+  await shown(() => expect(w.text()).toContain('Studio M1'))
   expect(w.text()).toContain('From Olive · you can print')
   await w.find('[aria-label="Accept Studio M1"]').trigger('click')
-  await flush()
+  await shown(() => expect(w.find('[data-tid="invites"]').exists()).toBe(false))
   expect(calls).toContain('POST /v1/me/invites/inv1/accept')
-  expect(refreshPrinters).toHaveBeenCalled()
-  expect(w.find('[data-tid="invites"]').exists()).toBe(false)
+  await shown(() => expect(refreshPrinters).toHaveBeenCalled())
   w.destroy()
 })
 
 it('Decline takes the invite away and accepts nothing', async () => {
   const w = mountCard()
-  await flush()
+  await shown(() => expect(w.find('[aria-label="Decline Studio M1"]').exists()).toBe(true))
   await w.find('[aria-label="Decline Studio M1"]').trigger('click')
+  await shown(() => expect(w.find('[data-tid="invites"]').exists()).toBe(false))
   await flush()
   expect(calls.filter(c => !c.startsWith('GET'))).toEqual(['DELETE /v1/printers/p1/invites/inv1'])
-  expect(w.find('[data-tid="invites"]').exists()).toBe(false)
   w.destroy()
 })
 
@@ -76,11 +76,11 @@ it('says why the invite from the mail is not here', async () => {
   query = { invite: 'other' }
   list = []
   let w = mountCard()
-  await flush()
+  await shown(() => expect(w.find('[data-tid="invite-not-here"]').exists()).toBe(true))
   expect(w.find('[data-tid="invite-not-here"]').text()).toContain('You are signed in as gil@example.test.')
   w.destroy()
   w = mountCard(false)
-  await flush()
+  await shown(() => expect(w.find('[data-tid="invite-not-here"]').exists()).toBe(true))
   expect(w.find('[data-tid="invite-not-here"]').text()).toContain('Confirm your email address first.')
   w.destroy()
 })
@@ -88,6 +88,7 @@ it('says why the invite from the mail is not here', async () => {
 it('shows nothing on an ordinary visit without invites', async () => {
   list = []
   const w = mountCard()
+  await shown(() => expect(calls.some(c => c.startsWith('GET'))).toBe(true))
   await flush()
   expect(w.find('[data-tid="invites"]').exists()).toBe(false)
   w.destroy()
@@ -96,9 +97,9 @@ it('shows nothing on an ordinary visit without invites', async () => {
 it('keeps the invite when the answer could not be saved', async () => {
   answerStatus = 503
   const w = mountCard()
-  await flush()
+  await shown(() => expect(w.find('[aria-label="Accept Studio M1"]').exists()).toBe(true))
   await w.find('[aria-label="Accept Studio M1"]').trigger('click')
-  await flush()
+  await shown(() => expect(w.find('[role="alert"]').exists()).toBe(true))
   expect(w.find('[role="alert"]').text()).toContain('Try again')
   expect(w.find('[data-tid="invite-row"]').exists()).toBe(true)
   w.destroy()

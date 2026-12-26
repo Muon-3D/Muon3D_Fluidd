@@ -33,6 +33,9 @@ test('All printers pressed during an open: the open finishes, the page stays on 
     dispatchEvent(new PopStateEvent('popstate'))
   })
   await expect(page).toHaveURL(/\/library$/)
+  // The address changes before the page has been fetched and shown, and its arrival closes any open menu: a press on
+  // the menu before that would wait for an entry that has gone.
+  await expect(page.getByTestId('muon-library')).toBeVisible()
   await goToAllPrinters(page)
   await expect(page).toHaveURL(/\/$/)
   // Still under way: what follows is the end of an open the person has turned away from.

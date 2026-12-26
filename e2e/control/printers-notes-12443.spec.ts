@@ -59,20 +59,45 @@ test.describe('signed in', () => {
     await expect(page.getByTestId('strip-offline')).toHaveCount(0)
   })
 
+  test('a group heading is one line with the hint too, and a short name is not cut for it', async ({ page, account, isMobile }) => {
+    test.skip(isMobile, 'a phone has one column and no hint')
+    await noSaved(page)
+    account.printers = [printer('p-ash', 'Ash')] as never
+    const long = 'The long classroom at the back of the building'
+    await page.route(`${CONSOLE}/v1/fleet/layout`, route => route.request().method() === 'OPTIONS'
+      ? route.fulfill({ status: 204, headers: cors })
+      : route.fulfill({ headers: cors, json: { layout: { groups: [{ id: 'f', name: 'Full', printers: ['p-ash'] }, { id: 'e', name: 'Spare room', printers: [] }, { id: 'l', name: long, printers: [] }] } } }))
+    await page.goto('/')
+    await ready(page)
+    for (const id of ['e', 'l']) {
+      const head = page.getByTestId(`group-${id}`).locator('.psec__head')
+      await expect(head).toBeVisible()
+      // One line: as high as the button in it, never two lines of text.
+      await expect.poll(async () => (await head.boundingBox())!.height).toBeLessThanOrEqual(44)
+    }
+    const cut = (tid: string) => page.getByTestId(tid).locator('.printers__group-name').evaluate(el => el.scrollWidth > el.clientWidth)
+    expect(await cut('group-e')).toBe(false)
+    await expect(page.getByTestId('group-l').locator('.printers__group-name')).toHaveAttribute('title', long)
+  })
+
   test('a small group fills the room left in the first row, and Tab follows what is seen', async ({ page, account, isMobile }) => {
     test.skip(isMobile, 'a phone has one column')
     await noSaved(page)
     const ids = ['a1', 'a2', 'a3', 'a4', 'b1', 'b2', 'c1']
     account.printers = ids.map(id => printer(`p-${id}`, `M1 ${id}`)) as never
-    const group = (name: string) => ({ id: name, name, printers: ids.filter(id => id.startsWith(name)).map(id => `p-${id}`) })
+    // One name is far too long for a one-card column: it is cut short, the cards still start level.
+    const group = (name: string) => ({ id: name, name: name === 'c' ? 'The long classroom at the back of the building' : name, printers: ids.filter(id => id.startsWith(name)).map(id => `p-${id}`) })
     await page.route(`${CONSOLE}/v1/fleet/layout`, route => route.request().method() === 'OPTIONS'
       ? route.fulfill({ status: 204, headers: cors })
       : route.fulfill({ headers: cors, json: { layout: { groups: [group('a'), group('b'), group('c')] } } }))
     await page.goto('/')
     await ready(page)
     await expect(page.getByTestId('group-c')).toBeVisible()
+    // The home cards take the place of the first tiles a moment after the page: measure once they stand.
+    await expect(page.locator('article[data-tid^="printer-tile-"]')).toHaveCount(ids.length)
     // Five columns at this width: a (4) and c (1) share the first row, b (2) starts the next.
-    const top = async (id: string) => (await page.getByTestId(`group-${id}`).boundingBox())!.y
+    // NaN while the groups are still moving into place: the poll reads again.
+    const top = async (id: string) => (await page.getByTestId(`group-${id}`).boundingBox())?.y ?? NaN
     await expect.poll(async () => await top('c') - await top('a')).toBe(0)
     // And their cards line up: a one-card group has no hint to wrap under its name.
     const card = async (id: string) => (await page.getByTestId(`group-${id}`).locator('[data-tid^="printer-tile-"]').first().boundingBox())!.y
@@ -158,4 +183,14 @@ test.describe('signed in, a group with no printer', () => {
     await expect(page.getByTestId('group-e')).toBeVisible()
     await expect.poll(() => page.locator('[data-tid^="group-"]').evaluateAll(all => all.map(el => el.getAttribute('data-tid')))).toEqual(['group-f', 'group-e'])
   })
+})
+
+test('cards beside each other start level with the sign-in card, whatever the headings say', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has one column')
+  await nearby(page, FOUND, 'Ferret')
+  await page.goto('/')
+  await ready(page)
+  await expect(page.getByTestId('found')).toContainText('Ferret')
+  const tops = () => page.evaluate(() => [...document.querySelectorAll('article[data-tid^="printer-tile-"], [data-tid="printer-ghost-card"]')].map(el => Math.round(el.getBoundingClientRect().top)))
+  await expect.poll(async () => { const t = await tops(); return t.length === 3 ? Math.max(...t) - Math.min(...t) : Infinity }).toBeLessThanOrEqual(2)
 })

@@ -103,30 +103,32 @@
         <li
           v-for="r in asking(p.id)"
           :key="r.id"
+          class="scentre__ask"
           :data-tid="`centre-request-${r.id}`"
         >
-          <span class="scentre__who">{{ who(r) }} wants to join</span>
-          <span class="scentre__role">{{ labelOf(r.role) }}</span>
-          <button
-            type="button"
-            class="scentre__link"
-            :disabled="busy"
-            :aria-label="`Refuse ${who(r)} on ${p.name}`"
-            :data-tid="`centre-refuse-${r.id}`"
-            @click="answer(p, r, false)"
-          >
-            Refuse
-          </button>
-          <button
-            type="button"
-            class="scentre__link"
-            :disabled="busy"
-            :aria-label="`Let ${who(r)} in to ${p.name}`"
-            :data-tid="`centre-allow-${r.id}`"
-            @click="answer(p, r, true)"
-          >
-            Let in
-          </button>
+          <span class="scentre__who">{{ who(r) }} wants to join · <span class="scentre__role">{{ labelOf(r.role) }}</span></span>
+          <span class="scentre__answers">
+            <button
+              type="button"
+              class="scentre__allow"
+              :disabled="busy"
+              :aria-label="`Let ${who(r)} in to ${p.name}`"
+              :data-tid="`centre-allow-${r.id}`"
+              @click="answer(p, r, true)"
+            >
+              Let in
+            </button>
+            <button
+              type="button"
+              class="scentre__link"
+              :disabled="busy"
+              :aria-label="`Refuse ${who(r)} on ${p.name}`"
+              :data-tid="`centre-refuse-${r.id}`"
+              @click="answer(p, r, false)"
+            >
+              Refuse
+            </button>
+          </span>
         </li>
       </ul>
       <p
@@ -177,7 +179,7 @@
           </li>
         </ul>
         <p
-          v-if="unread(p.id)"
+          v-if="unread(p.id) || approvalsRead === 'failed'"
           class="scentre__problem"
           role="alert"
         >
@@ -187,7 +189,7 @@
           v-else-if="!people(p.id).length && !pending(p.id).length && !linkOn(p.id) && !asking(p.id).length"
           class="scentre__note"
         >
-          Only you.
+          {{ approvalsRead === 'yes' ? 'Only you.' : 'Loading…' }}
         </p>
       </template>
     </section>
@@ -264,8 +266,15 @@ export default class SharingCentre extends Vue {
     return r.requester?.name || r.requester?.email || 'Someone'
   }
 
+  /** Whether who is waiting has been read: "Only you" can't be said before. */
+  approvalsRead: 'no' | 'yes' | 'failed' = 'no'
+
+  readApprovals () {
+    return loadApprovals().then(() => { this.approvalsRead = 'yes' }, () => { this.approvalsRead = 'failed' })
+  }
+
   mounted () {
-    loadApprovals().catch(() => {})
+    this.readApprovals()
     // Removing a row takes the focused button with it: Escape still closes from wherever the focus went.
     document.addEventListener('keydown', this.onKey)
   }
@@ -291,7 +300,7 @@ export default class SharingCentre extends Vue {
       await accountApi.answerApproval(r.id, allow)
       this.message = allow ? `${this.who(r)} can use ${p.name} now.` : 'Refused.'
       forgetSharedWith(p.id)
-      await Promise.all([loadApprovals().catch(() => {}), this.load(p.id)])
+      await Promise.all([this.readApprovals(), this.load(p.id)])
     } catch (error) {
       this.problem = error instanceof Error && error.message ? error.message : 'The Muon3D service did not answer. Try again.'
     }
@@ -417,6 +426,22 @@ export default class SharingCentre extends Vue {
 
 .scentre__who { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
 .scentre__role { color: var(--m3d-text-muted); }
+
+// A request: the sentence on its own line, both answers in one row under it.
+.scentre__ask > .scentre__who { flex: 1 1 100%; }
+.scentre__answers { display: flex; align-items: center; gap: 16px; padding-bottom: 6px; }
+
+.scentre__allow {
+  min-height: 32px;
+  padding: 0 18px;
+  border-radius: var(--m3d-radius-pill);
+  background: var(--m3d-accent);
+  color: var(--m3d-bg);
+  font-size: 13px;
+  font-weight: 600;
+
+  &:disabled { opacity: 0.5; }
+}
 
 .scentre__link {
   min-height: 32px;

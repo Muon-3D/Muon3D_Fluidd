@@ -35,16 +35,17 @@ export function dialForOpen (printerId: string, target: WtTarget, deps: WtDeps =
  * tried to its end first, and the plain one is used only after the person's own choice.
  * `go`: the hosts the choice holds for. 'opened': the secure way opened it. 'named': its secure name answered meanwhile,
  * for the caller to open. 'ask': the person has not chosen the unencrypted way.
+ * `quiet`: nobody pressed (KAN-13896). Only the choice is read: nothing is dialled and no press is used up.
  */
 export async function secureBeforePlain (
-  o: { key: string, hosts: ReadonlyArray<string>, printerId?: string | null, label: string, endpointId?: string | null, temporary?: boolean, isCurrent?: () => boolean }
+  o: { key: string, hosts: ReadonlyArray<string>, printerId?: string | null, label: string, endpointId?: string | null, temporary?: boolean, isCurrent?: () => boolean, quiet?: boolean }
 ): Promise<{ go: string[] } | 'opened' | 'named' | 'ask' | 'unanswered' | 'blocked' | 'stale'> {
   const stale = () => !!o.isCurrent && !o.isCurrent()
   // Just pressed: the secure ways have had their time, and the person has said what they want.
-  const pressed = takePress(o.key)
+  const pressed = !o.quiet && takePress(o.key)
   const id = o.printerId
   const target = wtTargetById(id)
-  if (!pressed && id && target && !lanJustFailed(id) && await realWtDeps.available()) {
+  if (!o.quiet && !pressed && id && target && !lanJustFailed(id) && await realWtDeps.available()) {
     const session = await dialForOpen(id, target)
     if (stale()) {
       session?.close()
@@ -54,7 +55,7 @@ export async function secureBeforePlain (
   }
   if (plainChosen(o.key)) {
     // Chosen earlier: a name that is only slow comes before it.
-    if (!pressed && id && await nameAnswersFirst(id)) return stale() ? 'stale' : 'named'
+    if (!o.quiet && !pressed && id && await nameAnswersFirst(id)) return stale() ? 'stale' : 'named'
     if (stale()) return 'stale'
     const listed = discoveryState.cloudAt ? !!id && discoveryState.cloud.some(p => p.printerId.toLowerCase() === id.toLowerCase()) : null
     const go = plainHosts(o.key, o.hosts, listed)

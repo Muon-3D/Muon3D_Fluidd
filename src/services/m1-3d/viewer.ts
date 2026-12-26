@@ -24,7 +24,9 @@ import { placementToNozzle } from './drag-map'
 import { HEAD_MARGIN, easePan, panNeeded } from './head-follow'
 import { KNOB_PRESS_MM, KNOB_PRESS_MS, knobGoal, knobPressDepth } from './knob'
 import { buildKnobWheelGeometry, knobArcDegrees, knobDrawAngle, measureKnobArc } from './knob-wheel'
-import { buildShaders, FrameBudget, HOLD_MS, isSlow, markSlow, modelOverride, otherWork, softwareGraphics, stopUnderWay, untilClear, wantsSimple, yieldToPage, type LongTask } from './slow-graphics'
+import { buildShaders, FrameBudget, HOLD_MS, isSlow, linksInBackground, markSlow, modelOverride, otherWork, softwareGraphics, stopUnderWay, untilClear, wantsSimple, yieldToPage, type LongTask } from './slow-graphics'
+import { warmShaders, warmStudio, type WarmShaders } from './warm-shaders'
+import { skinnedBounds } from './skinned-bounds'
 import { stopState } from '@/services/control/emergency-stop'
 
 /** Frees a model's GPU resources: geometries, materials, their textures, and a rigged mesh's bone texture. */
@@ -163,6 +165,9 @@ const FLIGHT_MS = 380
 /** Each frame the lean closes this share of the gap: about 450 ms to settle at 30 frames a second, easing out. */
 const LEAN_EASE = 0.16
 
+/** The studio's and the simple model's shaders get this long; then they are drawn all the same, so the wait always ends. */
+const STUDIO_GIVE_UP_MS = 10_000
+const SIMPLE_GIVE_UP_MS = 60_000
 /** The accurate model gets this long to load before the simple one is shown instead. */
 const ACCURATE_TIMEOUT_MS = 20000
 /** Loading works this long (ms) before it lets the page have a turn. */
@@ -173,6 +178,17 @@ const stopBusy = () => stopUnderWay(stopState)
 async function step () {
   await yieldToPage()
   await untilClear(stopBusy)
+}
+
+/** A pause for long work: the page gets its turn once SLICE_MS have gone by; false once `current` says to give up. */
+function pacer (current: () => boolean): () => Promise<boolean> {
+  let since = 0
+  return async () => {
+    if (performance.now() - since < SLICE_MS && !stopBusy()) return current()
+    await step()
+    since = performance.now()
+    return current()
+  }
 }
 
 /**
@@ -216,7 +232,7 @@ function glassOverride (): 'cheap' | 'real' | null {
 }
 
 /** The studio the model is lit by: a soft sky, a grey horizon and a darker floor, with softboxes. */
-function studioEnv (renderer: THREE.WebGLRenderer): THREE.Texture {
+async function studioEnv (renderer: THREE.WebGLRenderer, inSoftware: boolean, pause: () => Promise<boolean>): Promise<THREE.Texture | null> {
   const W = 1024
   const H = 512
   const c = document.createElement('canvas')
@@ -269,7 +285,19 @@ function studioEnv (renderer: THREE.WebGLRenderer): THREE.Texture {
   texture.mapping = THREE.EquirectangularReflectionMapping
   texture.colorSpace = THREE.SRGBColorSpace
   const pmrem = new THREE.PMREMGenerator(renderer)
-  pmrem.compileEquirectangularShader()
+  // Its shaders first, so that drawing the reflections waits for none.
+  // 'slow' is drawn all the same: there is no other studio to take.
+  const built = await buildShaders([() => warmStudio(renderer, pmrem, W)], linksInBackground(renderer, inSoftware), {
+    pause,
+    giveUpMs: STUDIO_GIVE_UP_MS,
+    programs: () => renderer.info.programs ?? [],
+    lost: () => renderer.getContext().isContextLost()
+  })
+  if (built === 'gone') {
+    pmrem.dispose()
+    texture.dispose()
+    return null
+  }
   const env = pmrem.fromEquirectangular(texture).texture
   pmrem.dispose()
   texture.dispose()
@@ -413,19 +441,31 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFShadowMap
+  // Reading a program's log waits for its link, and the log is for whoever writes shaders: not in the built app.
+  renderer.debug.checkShaderErrors = !import.meta.env.PROD
 
   const scene = new THREE.Scene()
   /** The studio's light, made as a step of its own before the first model. */
   let env: THREE.Texture | null = null
+  let making: Promise<void> | null = null
   const ensureEnv = () => {
-    if (!env) scene.environment = env = studioEnv(renderer)
+    if (env) return Promise.resolve()
+    making ??= studioEnv(renderer, software, async () => {
+      await step()
+      return !disposed
+    }).then(made => {
+      // Gone meanwhile: nobody else would free it.
+      if (disposed) made?.dispose()
+      else if (made) scene.environment = env = made
+    }).finally(() => { making = null })
+    return making
   }
   // The studio's reflections held down, so the white shell keeps its shading rather than washing out.
   scene.environmentIntensity = 0.6
 
   const key = new THREE.DirectionalLight(0xffffff, 1.85)
   key.position.set(-520, 780, 640)
-  // Settings › G-code preview and 3D › Detail: Low draws without the shadow.
+  // Settings > G-code preview and 3D > Detail: Low draws without the shadow.
   const asked = liveRenderOptions(canvas.clientWidth)
   const detail = bare ? { ...asked, shadows: false, shadowMapSize: 512 } : asked
   key.castShadow = detail.shadows
@@ -1505,6 +1545,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       canvas.removeEventListener('webglcontextrestored', onContextRestored)
       // The trace's array is the printer's sync's, kept for the next view; only its GPU copy goes.
       disposeTree(scene)
+      warm?.dispose()
       env?.dispose()
       ;(scene.background as THREE.Texture | null)?.dispose()
       renderer.dispose()
@@ -1547,23 +1588,18 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
   /** Counts the models put on the stage, so work for a replaced one stops. */
   let adopted = 0
 
+  /** The stand-ins that hold the model's programs (warm-shaders.ts). */
+  let warm: WarmShaders | null = null
+
   /** Sends a model's textures up and builds its shaders a slice at a time, then lets it be drawn. */
   async function prepare (next: Rig, turn: number) {
     const current = () => !disposed && turn === adopted
-    let since = 0
-    const pause = async () => {
-      if (performance.now() - since < SLICE_MS && !stopBusy()) return current()
-      await step()
-      since = performance.now()
-      return current()
-    }
+    const pause = pacer(current)
     const textures = new Set<THREE.Texture>()
-    const meshes = new Map<THREE.Material, THREE.Mesh>()
     next.root.traverse(o => {
       const mesh = o as THREE.Mesh
       if (!mesh.isMesh) return
       for (const m of ([] as THREE.Material[]).concat(mesh.material)) {
-        meshes.set(m, mesh)
         for (const value of Object.values(m)) {
           if (value instanceof THREE.Texture && !value.isRenderTargetTexture && value.image) textures.add(value)
         }
@@ -1574,20 +1610,21 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
         if (!await pause()) return
         renderer.initTexture(texture)
       }
-      // In the background where the browser can; one mesh at a time where every link holds the page. Not drawn before
-      // the programs are ready (a first frame would finish the build in one piece); far too slow, the simple model.
-      const built = await buildShaders(renderer, new Set(meshes.values()), scene, camera, software, {
+      if (!await pause()) return
+      // The knob is made whole, and marked, before its shaders are asked for.
+      stepKnob(performance.now())
+      warm?.dispose()
+      warm = warmShaders(renderer, scene, camera)
+      // Not drawn before the programs are ready (a first frame would finish the build in one piece); far too slow, the simple model.
+      const built = await buildShaders(warm.jobs, linksInBackground(renderer, software), {
         pause,
-        // The simple model has nothing simpler to give way to: the picture stays until it is ready.
-        giveUpMs: next.kind === 'accurate' ? undefined : Infinity,
-        allReady: () => {
-          const programs = (renderer.info.programs ?? []) as Array<{ isReady?: () => boolean }>
-          return programs.length > 0 && programs.every(program => program.isReady?.() !== false)
-        },
+        giveUpMs: next.kind === 'accurate' ? undefined : SIMPLE_GIVE_UP_MS,
+        programs: () => renderer.info.programs ?? [],
         lost: () => renderer.getContext().isContextLost()
       })
       if (built === 'gone') return
-      if (built === 'slow') {
+      // The simple model has nothing simpler to give way to: after its longer wait it is drawn as it is.
+      if (built === 'slow' && next.kind === 'accurate') {
         if (!current()) return
         console.warn('[m1] the accurate model\'s shaders were not ready in time; using the simple one')
         markSlow()
@@ -1595,8 +1632,10 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
         adopt(buildSimpleRig())
         return
       }
-    } catch {
-      // The first frame builds whatever is left.
+    } catch (error) {
+      console.warn('[m1] the shaders could not be built ahead; the first frame builds what is left', error)
+      warm?.dispose()
+      warm = null
     }
     if (!current()) return
     performance.mark('m1:compiled')
@@ -1684,7 +1723,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     const options = liveRenderOptions(canvas.clientWidth)
     await step()
     if (disposed) return
-    ensureEnv()
+    await ensureEnv()
     await step()
     if (disposed) return
     if (!wantsSimple(override, software, isSlow()) && options.model === 'accurate') {
@@ -1713,6 +1752,11 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
         }
         await step()
         if (disposed) {
+          disposeTree(loaded.scene)
+          return
+        }
+        // The hose's and belt's bounds a piece at a time, before the rig's own boxes ask for them in one go.
+        if (!await skinnedBounds(loaded.scene, pacer(() => !disposed))) {
           disposeTree(loaded.scene)
           return
         }
@@ -1782,8 +1826,8 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     if (disposed) return
     renderer.resetState()
     ready = false
-    ensureEnv()
-    adopt(buildSimpleRig())
+    // A studio still being made for the lost context is let end first, and made again if it came to nothing.
+    ;(making ?? Promise.resolve()).then(ensureEnv).then(() => { if (!disposed) adopt(buildSimpleRig()) }, e => console.warn('[m1] no model could be shown', e))
   }
   canvas.addEventListener('webglcontextlost', onContextLost)
   canvas.addEventListener('webglcontextrestored', onContextRestored)

@@ -666,6 +666,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       // Another open took the session: that says nothing about the way.
       return this.dropTrial()
     }
+    // The way the last look saw is left behind now: a drop before the next look is this way's, not the relay's (KAN-13944).
+    this.lastLook = { id, route: this.currentRoute(id) }
     if (move && this.currentRoute(id) === move.to) Object.assign(move, { liveAt: Date.now(), dropped: false })
     if (this.awaitingLive[key]) this.routeForAuto(id, Date.now())
   }

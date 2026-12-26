@@ -484,7 +484,14 @@ async def _answer(request, handler):
     return resp
 
 
+# The stop over plain HTTP, as Moonraker takes it: Control sends it this way when there is no live socket to the
+# printer, so a stand-in without it fails tests that a real printer would pass.
+async def http_emergency_stop(request):
+    return web.json_response({'result': 'ok'})
+
+
 app = web.Application(middlewares=[cors])
+app.router.add_post('/printer/emergency_stop', http_emergency_stop)
 app.router.add_get('/websocket', ws_handler)
 app.router.add_route('*', '/e2e/uploads/{session}', lan_uploads.control)
 app.router.add_post('/server/files/upload', lan_uploads.upload)

@@ -45,7 +45,7 @@ test('a refused route offers one viewer request and leaves emergency stop usable
   await page.route(`${printer}/access`, route => route.request().method() === 'OPTIONS'
     ? route.fulfill({ status: 204, headers })
     : route.fulfill({ status: 403, headers, json: { error: 'owner_only' } }))
-  await page.getByRole('button', { name: 'Connect Muon3D Cloud' }).click({ timeout: 15000 })
+  await page.getByRole('button', { name: 'Connect Cloud' }).click({ timeout: 15000 })
   const status = page.getByTestId('access-status')
   await expect(status).toHaveText("You don't have access to this printer")
   await expect(page.getByTestId('muon-local-question')).toHaveCount(0)
