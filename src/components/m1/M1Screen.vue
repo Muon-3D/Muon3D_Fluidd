@@ -139,9 +139,9 @@ import { printerTransportBinding } from '@/services/managed-session/httpTranspor
 import { NOTIFY_ACTIONS, PANEL_NAVIGATE_PATH, PANEL_STATE_PATH, gcodeRefusal, refusalNote } from '@/services/panel-embed/allow'
 import { KnobWheel } from '@/services/m1-3d/knob'
 import { highlightStop } from '@/services/control/stop-highlight'
-import { openPrinter, sendStop, stopState } from '@/services/control/emergency-stop'
-import { typedHasStop, typedLooksLikeStop } from '@/services/print-start/typed'
-import { ONLY_STOP_MESSAGE } from '@/services/print-start/selected'
+import { openPrinter, sendStop, stopShown, stopState } from '@/services/control/emergency-stop'
+import { typedIsStop } from '@/services/print-start/typed'
+import { followStopWords } from '@/services/print-start/selected'
 
 /** The zoom in from the model's screen, and back out to it, ms. */
 const FLY_MS = 380
@@ -409,13 +409,20 @@ export default class M1Screen extends Mixins(ControlMixin) {
         // A script with an M112 in it, or a line that looks like one, is the emergency stop: pressed as the button is, never
         // refused, and the script is not passed on.
         const script = method === 'printer.gcode.script' ? String(params?.script ?? '') : ''
-        const lookAlike = typedLooksLikeStop(script)
-        const stops = method === 'printer.emergency_stop' || typedHasStop(script) || lookAlike
+        const stopScript = typedIsStop(script)
+        const stops = method === 'printer.emergency_stop' || stopScript
         const why = stops ? '' : this.rpcRefusal(method, params)
         if (why) { this.say(why); throw new Error(why) }
         if (stops) {
-          if (lookAlike) this.say(ONLY_STOP_MESSAGE)
-          if (await sendStop(openPrinter(this.$store)) !== 'stopped') throw new Error(['unreachable', 'unreached', 'taken'].includes(stopState.why ?? '') ? 'The stop did not reach the printer.' : 'The stop is not confirmed.')
+          const target = openPrinter(this.$store)
+          const sent = sendStop(target)
+          const press = stopShown()
+          if (stopScript) followStopWords(target, words => this.say(words))
+          if (await sent !== 'stopped') {
+            // Another press may have the notice by now: what it says is not this one's outcome.
+            const missed = stopShown() === press && stopState.nothingSent && ['unreachable', 'unreached', 'taken'].includes(stopState.why ?? '')
+            throw new Error(missed ? 'The stop did not reach the printer.' : 'The stop is not confirmed.')
+          }
           return { result: 'ok' }
         }
         let sentence = ''

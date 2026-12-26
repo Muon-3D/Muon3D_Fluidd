@@ -109,7 +109,7 @@ describe('the stop of a page that waits for its printer', () => {
 
 // Every case of KAN-13412's table: what the page showed, what its address names by now, and who answers where it was. A stop
 // goes out without asking only to the address that the page's own entry still holds, or to a silent or locked one whose last
-// word was this printer's.
+// word was this printer's, or that the entry with its key still holds and where nobody was heard.
 describe('where the stop of a waiting page is sent', () => {
   const MOVED = 'http://192.168.1.60'
   const ELSEWHERE = 'http://192.168.1.70'
@@ -155,7 +155,8 @@ describe('where the stop of a waiting page is sent', () => {
   ]
   /** By case: the answers at the old address with which a stop goes there. */
   const goes: Record<'with' | 'without', Record<string, Answer[]>> = {
-    with: { nothing: ['this'], 'the same entry': ['this'], 'another with a key': ['this'], 'another without one': ['this'], 'two others': ['this'] },
+    // KAN-14048: silent or locked, the home address the entry itself still holds gets the stop where nobody was heard yet.
+    with: { nothing: ['this'], 'the same entry': ['this', 'silent', 'locked'], 'another with a key': ['this'], 'another without one': ['this'], 'two others': ['this'] },
     // The entry still holds that address: it always gets the stop. Another entry with this very name and serial is no other
     // printer by that: a stop goes there, though never to that entry's address or by its key.
     without: { nothing: ['this'], 'the same entry': ANSWERS, 'another with a key': ['this'], 'another without one': ['this'], 'two others': ['this'] }

@@ -1,3 +1,4 @@
+import Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { httpClientActions } from '@/api/httpClientActions'
 import { SocketActions } from '@/api/socketActions'
@@ -8,6 +9,7 @@ import StateMixin from '@/mixins/state'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { CHECK_FAILED_MESSAGE, START_CHECK_MS, START_PENDING_MESSAGE } from '../guard'
 import { sendScript } from '../send-script'
+import * as estop from '@/services/control/emergency-stop'
 import { fresh } from './fresh'
 
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerGcodeScript: vi.fn(), printerEmergencyStop: vi.fn() } }))
@@ -16,7 +18,6 @@ const script = vi.mocked(SocketActions.printerGcodeScript)
 const stop = vi.mocked(SocketActions.printerEmergencyStop)
 const paused = () => vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh('paused', true) as never)
 const idle = () => vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh() as never)
-const stopFirst = () => expect(stop.mock.invocationCallOrder[0]).toBeLessThan(script.mock.invocationCallOrder[0])
 
 const store = () => ({
   state: { config: { apiUrl: 'http://hazel.local' } },
@@ -46,12 +47,24 @@ function typed (command: string, state = 'ready') {
   return (TypedCommandsMixin as any).options.methods.sendTypedGcode.call(vm, command) as Promise<boolean>
 }
 
+/** The stop ends as `state` says, with nothing really sent. */
+function stopEnds (state: Partial<typeof estop.stopState>) {
+  vi.spyOn(estop, 'openPrinter').mockReturnValue({ id: 'hazel', apiUrl: '', name: 'Hazel', store: null } as never)
+  return vi.spyOn(estop, 'sendStop').mockImplementation(async () => {
+    Object.assign(estop.stopState, { phase: 'failed', printerName: 'Hazel', trying: false, nothingSent: false, why: null, ...state })
+    return 'failed'
+  })
+}
+
 const settle = () => new Promise(resolve => setTimeout(resolve))
 
-afterEach(() => {
+afterEach(async () => {
   vi.clearAllMocks()
   vi.restoreAllMocks()
   vi.useRealTimers()
+  // Ends any words still being followed, so none of one test's are said in the next.
+  estop.stopState.phase = 'idle'
+  await Vue.nextTick()
 })
 
 describe.each([['a prompt button', press], ['a macro button or quick command', typed]])('%s', (_name, send) => {
@@ -64,11 +77,10 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
     expect(stop).not.toHaveBeenCalled()
   })
 
-  it('presses the stop, then sends a script with an M112 whole', () => {
-    send('M112\nM117 stopped')
+  it.each(['G28\nM112', 'M112\nM117 stopped', 'M112'])('presses the stop once for %j and sends no script (KAN-14047)', command => {
+    send(command)
     expect(stop).toHaveBeenCalledTimes(1)
-    expect(script.mock.calls[0][0]).toBe('M112\nM117 stopped')
-    stopFirst()
+    expect(script).not.toHaveBeenCalled()
   })
 
   it('sends only the stop for a line that just looks like one', () => {
@@ -142,11 +154,10 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
 })
 
 describe('sendScript', () => {
-  it('presses the stop first when the script\'s first line errors and the M112 is never reached', async () => {
-    script.mockResolvedValueOnce(undefined)
-    await sendScript({ store: store() }, 'NOT_A_COMMAND\nM112').answer
+  it('sends only the stop for a script whose M112 comes after other lines (KAN-14047)', () => {
+    expect(sendScript({ store: store() }, 'NOT_A_COMMAND\nM112')).toMatchObject({ stopOnly: true, answer: undefined })
     expect(stop).toHaveBeenCalledTimes(1)
-    stopFirst()
+    expect(script).not.toHaveBeenCalled()
   })
 
   it('says a second start press is already on its way, and sends one start', async () => {
@@ -178,14 +189,51 @@ describe('sendScript', () => {
   })
 
   it('says it when only the stop went', () => {
+    stopEnds({ why: 'unconfirmed' })
     const echo = vi.fn()
     expect(sendScript({ store: store(), echo }, 'M112.5')).toMatchObject({ stopOnly: true, answer: undefined })
     expect(echo).toHaveBeenLastCalledWith('Only the emergency stop was sent.')
   })
 
-  it('still presses the stop when the script cannot be sent', () => {
-    expect(sendScript({ store: store(), canSend: false }, 'M112\nM117 x').stopOnly).toBe(true)
-    expect(stop).toHaveBeenCalledTimes(1)
+  it.each([
+    ['no way sent it', { why: 'unreachable' as const, nothingSent: true }, 'Nothing was sent. Stop it on the printer\'s screen, or unplug it.'],
+    ['it was sent', { why: 'unconfirmed' as const }, 'Only the emergency stop was sent.'],
+    ['the press is still under way', { why: 'unconfirmed' as const, trying: true, nothingSent: true }, 'Hazel: not confirmed yet. Still trying.']
+  ])('says of a stored script that %s', (_, state, words) => {
+    stopEnds(state)
+    const echo = vi.fn()
+    const said = vi.fn()
+    sendScript({ store: store(), echo, said }, 'G28\nM112')
+    expect(said).toHaveBeenLastCalledWith(words)
+    expect(echo).toHaveBeenLastCalledWith(words)
     expect(script).not.toHaveBeenCalled()
+  })
+
+  it('says the last words once every way has ended without a send', async () => {
+    stopEnds({ why: 'unconfirmed', trying: true })
+    const said = vi.fn()
+    sendScript({ store: store(), said }, 'M112')
+    // Said by the count of what left, never by the reason (KAN-14047).
+    Object.assign(estop.stopState, { why: 'unreachable', trying: false, nothingSent: true })
+    await Vue.nextTick()
+    expect(said.mock.calls.map(c => c[0])).toEqual(['Hazel: not confirmed yet. Still trying.', 'Nothing was sent. Stop it on the printer\'s screen, or unplug it.'])
+  })
+
+  it.each([
+    ['the notice is put away', () => { estop.stopState.phase = 'idle' }],
+    ['another press takes the notice', () => {
+      vi.mocked(estop.stopShown).mockReturnValue({} as never)
+      estop.stopState.printerName = 'Oak'
+    }]
+  ])('ends with "not confirmed" when %s, and puts up no toast', async (_, happens) => {
+    stopEnds({ why: 'unconfirmed', trying: true })
+    vi.spyOn(estop, 'stopShown').mockReturnValue({} as never)
+    const toast = vi.spyOn(EventBus, '$emit')
+    const said = vi.fn()
+    sendScript({ store: store(), said }, 'M112')
+    happens()
+    await Vue.nextTick()
+    expect(said).toHaveBeenLastCalledWith('Hazel: not confirmed. Check the printer.')
+    expect(toast).not.toHaveBeenCalled()
   })
 })

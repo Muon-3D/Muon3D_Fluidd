@@ -115,6 +115,15 @@ None at the moment.
 
 Newest first.
 
+- KAN-14048, `page-target.spec.ts`, "${key} a key, its address names ${named} now, and where it was there answers: %s",
+  the two cases with a key, the same entry, silent and locked: a stop now also goes to the printer's own saved home
+  address where nobody was heard yet.
+- KAN-14048, `stop-right-printer.spec.ts`, "with the socket to it still coming back: not confirmed yet, until the press
+  ends": the stop goes to the printer's own saved home address for the same reason, and is never reported as confirmed
+  by it, also at the end of the press. What was expected before is held by "with the socket still coming back to an
+  address where another was heard: nothing sent, not confirmed yet, until the press ends".
+- KAN-14048, `stop-access-offline.spec.ts`, "asks Muon3D all the same: the list may be out of date": the stop's ask for a
+  grant now also carries the option to renew the sign-in at once, so the call expected has that second argument.
 - KAN-13965: `.github/workflows/connections.yml` gives the unit tests of connecting 20 minutes, not the job's 10, and
   says "took too long" when they are stopped by that, so that a slow machine does not look like a failed test.
 - First version. No test is left out of a browser beforehand: what is red in one is listed on its ticket.

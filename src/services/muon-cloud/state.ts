@@ -180,15 +180,16 @@ function deletionRefusal (): CloudError | null {
 }
 
 /** Asks the console for a grant, retrying only temporary (503) failures until `signal` aborts. */
-async function askConsole (printerId: string, signal: AbortSignal, evenIfOffline = false): Promise<AccessHandoff> {
+async function askConsole (printerId: string, signal: AbortSignal, forStop = false): Promise<AccessHandoff> {
   await ensureEndpoint()
   let delay = 1000
   for (;;) {
     signal.throwIfAborted()
     const printer = cloudState.printers.find(p => p.id === printerId)
-    if (!evenIfOffline && printer && consolePresence(printer) === 'offline') throw new CloudError('Printer is offline', 503)
+    if (!forStop && printer && consolePresence(printer) === 'offline') throw new CloudError('Printer is offline', 503)
     try {
-      const grant = await cloudApi.access(printerId)
+      // A stop's renewal of the sign-in does not wait out an earlier failure's backoff.
+      const grant = await (forStop ? cloudApi.access(printerId, { renewNow: true }) : cloudApi.access(printerId))
       signal.throwIfAborted()
       return grant
     } catch (error) {
