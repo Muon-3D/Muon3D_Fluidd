@@ -56,35 +56,24 @@ async function pressed (page: Page) {
   return printer.stops[before].at - at
 }
 
-test('KAN-14142: a press in the middle of a search reaches the printer in time, over the open connection', async ({ page }) => {
+test('KAN-14142: a press in the middle of a search reaches the printer in time, over the open connection and when it needs a new one', async ({ page }) => {
   await searching(page)
   await goTo(page, '/boxwood-367a')
   expect(await pressed(page)).toBeLessThan(BUDGET_MS.pressWhileSearching)
-})
-
-test('KAN-14142: a press in the middle of a search finds a free connection when it needs a new one', async ({ page }) => {
-  await searching(page)
-  await goTo(page, '/boxwood-367a')
-  await expect(headerStop(page)).toBeVisible()
   printer.dropSockets()
   await page.waitForTimeout(3_000)
   expect(await pressed(page)).toBeLessThan(BUDGET_MS.pressWhileSearching)
 })
 
-test('KAN-14142: a search never holds more than its share of the browser\'s connections, a reload in the middle of it included', async ({ page }) => {
-  await searching(page)
-  await page.reload()
-  await ready(page)
-  await goTo(page, '/')
-  await page.waitForTimeout(10_000)
-  expect(unanswered.size * PER_ASK).toBeLessThanOrEqual(MOST_HELD)
-})
-
-test('KAN-14142: a reload in the middle of a search opens the printer again', async ({ page }) => {
+test('KAN-14142: a reload in the middle of a search opens the printer again, and the search keeps to its share of the connections', async ({ page }) => {
   await searching(page)
   await goTo(page, '/boxwood-367a')
   const start = Date.now()
   await page.reload()
   await expect(temperature(page)).toBeVisible({ timeout: 60_000 })
   expect(Date.now() - start).toBeLessThan(BUDGET_MS.printersOwnPage)
+  // The page after the reload searches too. What the one before it asked still counts.
+  await goTo(page, '/')
+  await page.waitForTimeout(10_000)
+  expect(unanswered.size * PER_ASK).toBeLessThanOrEqual(MOST_HELD)
 })

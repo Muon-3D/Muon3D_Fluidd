@@ -519,15 +519,11 @@
     "tests": [
       {
         "file": "e2e/connections/free-connection.spec.ts",
-        "title": "KAN-14142: a press in the middle of a search reaches the printer in time, over the open connection"
+        "title": "KAN-14142: a press in the middle of a search reaches the printer in time, over the open connection and when it needs a new one"
       },
       {
         "file": "e2e/connections/free-connection.spec.ts",
-        "title": "KAN-14142: a press in the middle of a search finds a free connection when it needs a new one"
-      },
-      {
-        "file": "e2e/connections/free-connection.spec.ts",
-        "title": "KAN-14142: a reload in the middle of a search opens the printer again"
+        "title": "KAN-14142: a reload in the middle of a search opens the printer again, and the search keeps to its share of the connections"
       },
       {
         "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
