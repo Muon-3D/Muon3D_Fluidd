@@ -13,6 +13,10 @@ import { cloudApi } from '../api'
 import { activateWebTransportPrinter } from '../activate'
 import { WT_REFRESH_BUDGET_MS } from '@/services/managed-transport/webTransport'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl, MANAGED_API_URL, WT_API_URL } from '../origin'
+import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 vi.mock('../activate', async (orig) => ({ ...(await orig<object>()), activateWebTransportPrinter: vi.fn() }))
 const activate = vi.mocked(activateWebTransportPrinter)

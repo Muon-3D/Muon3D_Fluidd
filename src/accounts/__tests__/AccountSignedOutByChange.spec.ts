@@ -8,10 +8,12 @@ import { signInAfter } from '../services/account-api'
 import AccountProfilePage from '../views/account/AccountProfilePage.vue'
 import AccountSecurityPage from '../views/account/AccountSecurityPage.vue'
 import { ACCOUNT_PAGE_KEY, type AccountPageState } from '../views/account/page-state'
+import { settled } from '../../../tests/unit/settled'
 
 vi.mock('vue-router/composables', () => ({ useRoute: () => ({ path: '/account/security', query: {}, hash: '' }), useRouter: () => ({ replace: vi.fn() }) }))
 
-const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setTimeout(resolve, 0)) }
+/** What the page shows, however long a slow machine takes to show it: no fixed number of rounds (KAN-13965). */
+const shown = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 10 })
 let calls: Array<{ call: string, body: unknown }>
 let assign: ReturnType<typeof vi.fn>
 const refreshMe = vi.fn(async () => {})
@@ -51,14 +53,16 @@ afterEach(() => {
 
 it('keeps the recovery codes on the screen until they are saved, though every session has ended', async () => {
   const w = mountPage(AccountSecurityPage)
-  await flush()
-  await w.findAll('button').wrappers.find(b => b.text() === 'Turn on')!.trigger('click')
-  await flush()
+  const turnOn = () => w.findAll('button').wrappers.find(b => b.text() === 'Turn on')
+  await shown(() => expect(turnOn()).toBeDefined())
+  await turnOn()!.trigger('click')
+  // The box is there at once; the secret it confirms is what the service sends.
+  await shown(() => expect(w.text()).toContain('ABCDEFGH'))
   const code = w.find('#acct-totp-confirm-code')
   await code.setValue('123456')
   await code.trigger('keydown', { key: 'Enter', keyCode: 13 })
-  await flush()
-  expect(w.text()).toContain('aaaa-bbbb')
+  await shown(() => expect(w.text()).toContain('aaaa-bbbb'))
+  await settled(fetch, refreshMe, assign)
   // One more request would answer 401 and send the person to sign-in, without the codes.
   expect(refreshMe).not.toHaveBeenCalled()
   expect(assign).not.toHaveBeenCalled()
@@ -91,14 +95,12 @@ it('asks for a new email address, and shows it as waiting until the link is open
   expect(w.text()).toContain('That is already your address.')
   await w.find('#acct-new-email').setValue('new@example.test')
   await w.find('[data-tid="profile-email-send"]').trigger('click')
-  await flush()
-  expect(calls).toContainEqual({ call: 'PUT /v1/me/email', body: { email: 'new@example.test' } })
+  await shown(() => expect(calls).toContainEqual({ call: 'PUT /v1/me/email', body: { email: 'new@example.test' } }))
   w.destroy()
 
   const waiting = mountPage(AccountProfilePage, { email_pending: { address: 'new@example.test', expires_at: 1 } })
   expect(waiting.text()).toContain('Open the link we sent to new@example.test.')
   await waiting.find('[data-tid="profile-email-cancel"]').trigger('click')
-  await flush()
-  expect(calls.map(c => c.call)).toContain('DELETE /v1/me/email/pending')
+  await shown(() => expect(calls.map(c => c.call)).toContain('DELETE /v1/me/email/pending'))
   waiting.destroy()
 })

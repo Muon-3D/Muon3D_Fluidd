@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import MuonLibrary from '../v2/MuonLibrary.vue'
 import type { ShelfCard } from '@/services/library/shelves'
+import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 const card = (id: string, over: Partial<ShelfCard> = {}): ShelfCard => ({
   key: `pub:${id}`,

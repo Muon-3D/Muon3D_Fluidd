@@ -23,7 +23,10 @@ jobs:
     name: Connections guard and unit tests
     if: ${{ inputs.guard }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The unit tests of connecting run one file at a time and took 494 to 572 s on GitHub's machines (26 Dec): at a limit
+    # of 10 minutes a slow one cut them off and turned Build red with no test failing. The limit for them is 20 minutes,
+    # about twice a slow run (KAN-13965); the job has 5 more for the rest.
+    timeout-minutes: 25
     env:
       NODE_OPTIONS: --experimental-websocket
     steps:
@@ -52,7 +55,15 @@ jobs:
         run: npm ci
 
       - name: Unit tests of connecting
-        run: npm run test:connections -- --unit
+        run: |
+          result=0
+          timeout --kill-after=30 1200 npm run test:connections -- --unit || result=$?
+          # 124: stopped by the limit above (137: it had to be killed). That is not a test that failed.
+          if [ "$result" = 124 ] || [ "$result" = 137 ]; then
+            echo "### Unit tests of connecting took too long: stopped after 20 minutes. No test is known to have failed." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Took too long::The unit tests of connecting were stopped after 20 minutes. Run the job again; if it repeats, they need splitting."
+          fi
+          exit "$result"
 
   browsers:
     name: Connections (${{ matrix.browser }} ${{ matrix.shard }}/6)

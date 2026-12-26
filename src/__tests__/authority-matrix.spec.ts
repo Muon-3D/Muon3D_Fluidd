@@ -16,6 +16,10 @@ import { panelStore, panelStubs, waits } from '@/components/control/__tests__/pa
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { activePrintTile, mountPrintingNow, pressShiftP } from './printers-authority-fixture'
+import { nothingAnswers } from '../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 const socket = vi.hoisted(() => ({
   printerGcodeScript: vi.fn(),

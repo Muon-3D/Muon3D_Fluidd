@@ -15,6 +15,10 @@ import { connectByAddress } from '@/services/muon-cloud/direct-address'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { allowPlain } from '@/services/muon-cloud/plain-choice'
 import { appInit, startingPrinter } from '@/init'
+import { nothingAnswers } from '../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 vi.mock('@/router', () => ({ default: { currentRoute: { path: '/', params: {} }, replace: vi.fn(async () => {}), push: vi.fn(async () => {}) } }))
 vi.mock('@/services/muon-cloud/api', async (orig) => ({ ...(await orig<object>()), cloudApi: { nearby: vi.fn(async () => ({ printers: [] })) } }))
