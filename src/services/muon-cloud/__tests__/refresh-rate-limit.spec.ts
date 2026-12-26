@@ -2,7 +2,7 @@
  * @vitest-environment-options { "url": "https://control.muon3d.com/" }
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { REFRESH_BACKOFF_BASE_MS, REFRESH_RETRY_AFTER_CAP_MS, refreshSession, resetRefreshBackoff, setSessionRecovery, storedRefreshToken, storedToken, storeRefreshToken, storeToken } from '../api'
+import { cloudApi, REFRESH_BACKOFF_BASE_MS, REFRESH_RETRY_AFTER_CAP_MS, refreshSession, resetRefreshBackoff, setSessionRecovery, storedRefreshToken, storedToken, storeRefreshToken, storeToken } from '../api'
 
 vi.mock('../iroh', () => ({ browserEndpoint: vi.fn(), forgetBrowserKey: vi.fn(), IrohPrinter: class {} }))
 
@@ -133,5 +133,84 @@ describe('a refresh the console rate-limits or fails (KAN-1472)', () => {
     vi.stubGlobal('fetch', vi.fn(async () => answer(401, { error: 'invalid_client' })))
     expect(await refreshSession()).toBe(false)
     expect(storedToken()).toBeNull()
+  })
+})
+
+describe('the emergency stop\'s own renewal (KAN-14048)', () => {
+  /** The grant says 401 until the pair is new; the token address answers as `token` says. */
+  const network = (token: () => Response | Promise<Response>) => {
+    const calls = { renew: 0 }
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: RequestInit) => {
+      if (String(url).endsWith('/token')) {
+        calls.renew += 1
+        return token()
+      }
+      const bearer = (init?.headers as Record<string, string> | undefined)?.authorization
+      return bearer === 'Bearer access-1' ? answer(200, { relay_url: 'https://relay.test' }) : answer(401, { error: 'expired' })
+    }))
+    return calls
+  }
+  const forStop = () => cloudApi.access('p1', { renewNow: true }).then(() => 'granted', error => error.body?.renewal_failed ? 'renewal failed' : error.status)
+  /** An ordinary renewal that the console puts off for 600 s. */
+  const putOff = async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => answer(429, {}, { 'retry-after': '600' })))
+    expect(await refreshSession()).toBe(false)
+  }
+
+  it('is made at once, though an ordinary one is waiting', async () => {
+    await putOff()
+    const calls = network(() => answer(200, NEW_PAIR))
+    await expect(cloudApi.access('p1')).rejects.toMatchObject({ status: 0 })
+    expect(calls.renew).toBe(0)
+    await expect(forStop()).resolves.toBe('granted')
+    expect(calls.renew).toBe(1)
+  })
+
+  it('that fails leaves the ordinary wait as it was', async () => {
+    await putOff()
+    await vi.advanceTimersByTimeAsync(100_000)
+    const calls = network(() => answer(503, {}))
+    await expect(forStop()).resolves.toBe('renewal failed')
+    expect(calls.renew).toBe(1)
+    await vi.advanceTimersByTimeAsync(499_000)
+    await refreshSession()
+    expect(calls.renew).toBe(1)
+    await vi.advanceTimersByTimeAsync(1_500)
+    await refreshSession()
+    expect(calls.renew).toBe(2)
+  })
+
+  it('that is told to wait moves the ordinary wait to what the console says', async () => {
+    await putOff()
+    const calls = network(() => answer(429, {}, { 'retry-after': '900' }))
+    await expect(forStop()).resolves.toBe('renewal failed')
+    await vi.advanceTimersByTimeAsync(899_000)
+    await refreshSession()
+    expect(calls.renew).toBe(1)
+    await vi.advanceTimersByTimeAsync(1_500)
+    await refreshSession()
+    expect(calls.renew).toBe(2)
+  })
+
+  it('that fails with no wait named starts the ordinary one where none is running', async () => {
+    const calls = network(() => answer(503, {}))
+    await expect(forStop()).resolves.toBe('renewal failed')
+    await refreshSession()
+    expect(calls.renew).toBe(1)
+    await vi.advanceTimersByTimeAsync(REFRESH_BACKOFF_BASE_MS + 100)
+    await refreshSession()
+    expect(calls.renew).toBe(2)
+  })
+
+  it('is shared by two quick presses', async () => {
+    await putOff()
+    let release!: (response: Response) => void
+    const calls = network(() => new Promise<Response>(resolve => { release = resolve }))
+    const both = [forStop(), forStop()]
+    await vi.advanceTimersByTimeAsync(10)
+    expect(calls.renew).toBe(1)
+    release(answer(200, NEW_PAIR))
+    await expect(Promise.all(both)).resolves.toEqual(['granted', 'granted'])
+    expect(calls.renew).toBe(1)
   })
 })

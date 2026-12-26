@@ -468,19 +468,32 @@ src/services/control/__tests__/stop-confirm.spec.ts :: waits for a socket that h
 src/services/control/__tests__/stop-confirm.spec.ts :: what it says after it was opened again does not explain an answer from before
 src/services/control/__tests__/stop-confirm.spec.ts :: with no id of its own, a cut socket is never "Stopped" by what an earlier one said at the address
 src/services/control/__tests__/stop-confirm.spec.ts :: with no id, known once, %s tried again, open at the press and unable to say who it is: stopped
+src/services/control/__tests__/stop-lan.spec.ts :: KAN-14122: a further press dials at once, as the one before it did, though the nearby list could not be read again
+src/services/control/__tests__/stop-lan.spec.ts :: a 401 from the service, after its one renewal, ends the Muon3D way for the press
 src/services/control/__tests__/stop-lan.spec.ts :: a browser with no local network access blocks it as mixed content: not sent
+src/services/control/__tests__/stop-lan.spec.ts :: a grant that names another printer: the stop is never called stopped by that way, and nothing goes there (KAN-14048)
+src/services/control/__tests__/stop-lan.spec.ts :: a plain refusal starts no wait: both paths are tried again, and on the next press
+src/services/control/__tests__/stop-lan.spec.ts :: a refusal that names an unknown key holds only the ordinary path, at that address, for 10 s
+src/services/control/__tests__/stop-lan.spec.ts :: a renewal that gets no answer is tried once, and the Muon3D way ends
+src/services/control/__tests__/stop-lan.spec.ts :: a renewal that works, and a grant that still says 401: asked once more, and the way ends
 src/services/control/__tests__/stop-lan.spec.ts :: a session of its own: only once one is up (the printer %s)
 src/services/control/__tests__/stop-lan.spec.ts :: another printer at the old address gets no stop, and the other ways go as before
 src/services/control/__tests__/stop-lan.spec.ts :: carries the stop when the ordinary places are full
 src/services/control/__tests__/stop-lan.spec.ts :: costs no time where the printer’s answer to it is: %s
 src/services/control/__tests__/stop-lan.spec.ts :: does not land when the network comes back, and the person was told it failed
+src/services/control/__tests__/stop-lan.spec.ts :: ends the session while the open connection, the address and the key ways go on, and loads no page
+src/services/control/__tests__/stop-lan.spec.ts :: ends with the %s
 src/services/control/__tests__/stop-lan.spec.ts :: goes over the session Control holds
 src/services/control/__tests__/stop-lan.spec.ts :: is dialled beside the ordinary one
+src/services/control/__tests__/stop-lan.spec.ts :: is kept for so many printers, the oldest going first
+src/services/control/__tests__/stop-lan.spec.ts :: is replaced whole by a newer entry
 src/services/control/__tests__/stop-lan.spec.ts :: its own sessions say "refused" only once none of their sends is unanswered
 src/services/control/__tests__/stop-lan.spec.ts :: never has more than two dials pending on an address
 src/services/control/__tests__/stop-lan.spec.ts :: raises no local network prompt: it dials nothing while the browser would ask
+src/services/control/__tests__/stop-lan.spec.ts :: stays a way for each press when a list that was read no longer names it
 src/services/control/__tests__/stop-lan.spec.ts :: still knows the printer by the session it holds, with nothing else left to say which
 src/services/control/__tests__/stop-lan.spec.ts :: to a plain address from this HTTPS page, with local network access %s
+src/services/control/__tests__/stop-lan.spec.ts :: where the dial meets another printer, that address is not dialled again (KAN-14048)
 src/services/control/__tests__/stop-lan.spec.ts :: with %s of pinned certificates, nothing is dialled
 src/services/control/__tests__/stop-lan.spec.ts :: with every dial refused and %i address(es): spaced tries, within the limits
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes as soon as the browser is allowed, when its question is answered during the press
@@ -711,11 +724,32 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: with no id, a diffe
 src/services/control/__tests__/stop-right-printer.spec.ts :: with no id, a printer that is not saved: sent as before
 src/services/control/__tests__/stop-right-printer.spec.ts :: with no other way: at the end of the retries it did not reach, never that the printer refused
 src/services/control/__tests__/stop-right-printer.spec.ts :: with the nearby list read late: not confirmed yet until the retries are over
+src/services/control/__tests__/stop-right-printer.spec.ts :: with the socket still coming back to an address where another was heard: nothing sent, not confirmed yet, until the press ends
 src/services/control/__tests__/stop-right-printer.spec.ts :: with the socket to it still coming back: not confirmed yet, until the press ends
 src/services/control/__tests__/stop-right-printer.spec.ts :: without a word on who it is not: whom this page's socket named at the address still does not confirm a card
 src/services/control/__tests__/stop-table.spec.ts :: %s
+src/services/control/__tests__/stop-ways.spec.ts :: %s from the service does not end the Muon3D way
+src/services/control/__tests__/stop-ways.spec.ts :: %s is a home address: it gets the stop
+src/services/control/__tests__/stop-ways.spec.ts :: %s is no home address: nothing
+src/services/control/__tests__/stop-ways.spec.ts :: %s is outside the home ranges: nothing
+src/services/control/__tests__/stop-ways.spec.ts :: %s, locked: gets the stop at 1.5 s, with nothing of the person, never counted
+src/services/control/__tests__/stop-ways.spec.ts :: %s: no send where nobody was heard
+src/services/control/__tests__/stop-ways.spec.ts :: Bluetooth chosen as the route: a dial of its own, once a press
+src/services/control/__tests__/stop-ways.spec.ts :: a %i from the service ends the Muon3D way though its route was open, and is no refusal of the printer
+src/services/control/__tests__/stop-ways.spec.ts :: a grant from the service that names %s
+src/services/control/__tests__/stop-ways.spec.ts :: a grant that had run out: one new ask, the dial follows on it, and the other ways do not wait for it
 src/services/control/__tests__/stop-ways.spec.ts :: a kept key's own way to that address sends nothing to one that cannot say who it is: its answer would be taken for that key's printer (KAN-13412)
+src/services/control/__tests__/stop-ways.spec.ts :: a key the printer does not know is dialled again only after 10 s, over all presses
+src/services/control/__tests__/stop-ways.spec.ts :: a locked printer that answers the question with the sign-in gets the confirmed send, with it
+src/services/control/__tests__/stop-ways.spec.ts :: a removed key ends the way, as the printer's refusal
+src/services/control/__tests__/stop-ways.spec.ts :: a session taken over is dialled again
 src/services/control/__tests__/stop-ways.spec.ts :: a sign-in that ran out is refreshed and tried again, then the printer is asked as someone nearby
+src/services/control/__tests__/stop-ways.spec.ts :: an entry without an id there is no other printer
+src/services/control/__tests__/stop-ways.spec.ts :: an ok from there is not counted either
+src/services/control/__tests__/stop-ways.spec.ts :: another printer saved at that address under its own id: nothing
+src/services/control/__tests__/stop-ways.spec.ts :: another printer saved there as the name with a trailing dot: nothing
+src/services/control/__tests__/stop-ways.spec.ts :: another printer saved there as the number behind the name: nothing
+src/services/control/__tests__/stop-ways.spec.ts :: another printer was heard there: nothing
 src/services/control/__tests__/stop-ways.spec.ts :: gets a POST from the page's own HTTP client, at once and without signing anyone out
 src/services/control/__tests__/stop-ways.spec.ts :: gets nothing once another printer answered at its number, learnt to be the same machine only later
 src/services/control/__tests__/stop-ways.spec.ts :: gets nothing once another printer has answered there
@@ -734,6 +768,7 @@ src/services/control/__tests__/stop-ways.spec.ts :: only once the printer there 
 src/services/control/__tests__/stop-ways.spec.ts :: refused with and without a sign-in is refused
 src/services/control/__tests__/stop-ways.spec.ts :: refused, and the page %s by then: the second try still goes to this address, with no sign-in
 src/services/control/__tests__/stop-ways.spec.ts :: sends nothing when the connection only comes up after the press was given up on
+src/services/control/__tests__/stop-ways.spec.ts :: signed in: Muon3D is asked for a new grant though the list does not have the printer, and its no ends the way
 src/services/control/__tests__/stop-ways.spec.ts :: still gets the stop, with no sign-in on it or on the question before it
 src/services/control/__tests__/stop-ways.spec.ts :: the address that served this page is its own proof: it is never asked first
 src/services/control/__tests__/stop-ways.spec.ts :: the held connection, Muon3D and Bluetooth leave that to the send itself, after their dials
