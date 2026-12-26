@@ -5,6 +5,8 @@
  * wide soft light above and a little behind, two tall teal strips at the back corners, a weak fill, and the heat at the
  * nozzle. By night the room is dark; by day it is a bright one, with the same strips.
  */
+import { HOSE } from './shapes'
+
 export const HEAD = `#version 300 es
 precision highp float;precision highp int;precision highp sampler2DShadow;
 uniform float uDay,uPale;
@@ -93,7 +95,7 @@ void main(){
 }`
 export const bodyF = (light: string) => `${HEAD}${light}
 in vec3 vP,vN,vO;in vec4 vS;flat in int vK,vPart;out vec4 o;
-uniform float uFlip,uDim,uHeadSeen,uPlateSeen;uniform vec4 uHeadBox;uniform vec3 uGlow[11],uGlowScreen;uniform sampler2D uScreen,uLeds;
+uniform float uFlip,uDim,uHeadSeen,uPlateSeen;uniform vec4 uHeadBox;uniform vec3 uGlow[11],uGlowScreen;uniform sampler2D uScreen,uLeds,uMark;
 // The materials by their number in the model: how much they shine back and how rough they are; their own colour and whether they are metal.
 // A table, not branches: without a graphics chip each branch makes the shader slower to build. 8 is the black behind openings.
 const vec4 F0_A[12]=vec4[12](vec4(.56,.585,.60,.40),vec4(.50,.53,.555,.30),vec4(.76,.775,.77,.15),vec4(.04,.04,.04,.30),vec4(.04,.04,.04,.46),vec4(.04,.04,.04,.30),
@@ -115,8 +117,28 @@ void main(){
   float grain=.5;
 #endif
   if(vK==8){o=vec4(grade(vec3(.0012)),1.);return;}
+  float cut=0.;
+  if(vPart==4&&vK==0&&n.y>.97&&vO.y>-76.){
+    // Cut into the toolhead's top beside the nozzle: the sign for heat, a triangle with round corners, three waves and a line.
+    vec2 q=vec2(vO.x-18.5,-3.6-vO.z);
+    if(abs(q.x)<8.&&abs(q.y)<9.){
+      float px=max(fwidth(vO.x)+fwidth(vO.z),1e-3)*.5;vec2 t=vec2(abs(q.x)-5.05,q.y+5.05/1.7320508);if(t.x+1.7320508*t.y>0.)t=vec2(t.x-1.7320508*t.y,-1.7320508*t.x-t.y)*.5;
+      t.x-=clamp(t.x,-10.1,0.);float d=abs(-length(t)*sign(t.y)-1.2)-.36;
+      float i=clamp(floor(q.x/1.75+.5),-1.,1.),y=clamp(q.y,-1.3,1.9);d=min(d,length(vec2(q.x-i*1.75-.38*sin(y*2.1),q.y-y))-.29);
+      d=min(d,length(vec2(q.x-clamp(q.x,-2.7,2.7),q.y+2.35))-.29);
+      cut=1.-smoothstep(-px,px,d);
+    }
+  }
+#if TAPS>0
+  // The name cut into the plate's clip: the one printed on the plate, small.
+  vec2 word=vec2(.28+(vO.x+10.6)/21.2*.445,.4444+(vO.z+81.6)/2.97*.0694),wx=dFdx(word),wy=dFdy(word);
+  if(vPart==10&&n.y>.9&&vO.y>7.&&abs(vO.x)<10.6&&abs(vO.z+80.1)<1.5)cut=textureGrad(uMark,word,wx,wy).a*.9;
+#endif
   vec4 fa=F0_A[vK],bm=BASE_METAL[vK];m.f0=fa.rgb;m.a=fa.a;m.base=bm.rgb;m.metal=bm.a;
   if(vK==0)m.a+=grain*.05;
+  // The slot by the nozzle: a sunken window of dark grey glass.
+  if(vPart==4&&vK==0&&abs(vO.x-.4)<9.4&&vO.z>8.&&vO.z<16.&&vO.y<-75.5&&vO.y>-84.){m.f0=vec3(.05);m.base=vec3(.085,.10,.11);m.metal=0.;m.a=.13;}
+  if(cut>0.){m.base=mix(m.base,vec3(.012),cut);m.f0=mix(m.f0,vec3(.03),cut);m.metal*=1.-cut;}
 #if TAPS>0
   if(vK==11){
     // The lead screw's thread, until it is finer than a pixel.
@@ -131,6 +153,8 @@ void main(){
     else if(abs(n.y)<.12&&hull>-1.6)s=vec4(mix(.60,.76,t),n.x*.15,mix(.44,.26,t),n.z*.15);
   }
   if(vPart==4&&vK==0&&n.y>.97&&vO.y>-76.){vec2 d=max(abs(vO.xz-vec2(.6,-2.6))-vec2(7.,8.5),0.);s=vec4(mix(.62,.95,smoothstep(0.,9.,length(d))),0.,.1,0.);}
+  // Its corner under the hose's connector: what the file has there was worked out with that on it.
+  if(vPart==4&&vK==0&&vO.x<26.&&vO.z>70.&&n.y<.97)s=mix(s,vec4(.80,0.,.14,.10),smoothstep(70.,73.,vO.z)*(1.-smoothstep(20.,26.,vO.x)));
   // The head hangs close over the deck and keeps light off it.
   if(vP.y<-104.&&vO.y>-108.5&&vO.y<-106.&&uHeadBox.w>0.){vec2 q=abs(vP.xz-uHeadBox.xy)-vec2(35.,51.)+14.;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-14.;s*=mix(1.,mix(.28,1.,smoothstep(-16.,20.,d)),uHeadBox.w);}
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
@@ -159,43 +183,61 @@ layout(location=0) in vec3 p;uniform mat4 uSun,uAt;void main(){gl_Position=uSun*
 export const noneF = `${HEAD}void main(){}`
 
 /**
- * The hose: black ribs on a dark tube, whatever is in it. Loaded filament shows as a fine line of its colour at both ends;
- * only while it moves does a soft light of its colour go through once, with its tip (uFilled) or the new colour (uInkAt).
+ * The hose: milky clear, with a light grey rib that runs round it in one long spiral. Between its turns one sees into it: the
+ * black data cable and beside it the filament in its colour, as far as that has come (uFilled, 0 at the base to 1 at the
+ * head; uInkAt is where a new colour is). Both are worked out here, by where the line of sight meets them inside a tube: no
+ * second clear layer, and the same without a graphics chip.
  */
 export const hoseV = `${HEAD}
-layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec2 g;uniform mat4 uView;uniform float uFlip;out vec3 vP,vN;out vec2 vG;
-void main(){vP=p;vN=n;vG=g;vec4 w=vec4(p,1.);if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
+layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec2 g;layout(location=3) in vec3 d;uniform mat4 uView;uniform float uFlip;out vec3 vP,vN,vD;out vec2 vG;
+void main(){vP=p;vN=n;vG=g;vD=d;vec4 w=vec4(p,1.);if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
 export const hoseF = (light: string) => `${HEAD}${light}
-// Along the hose, 0 at the base and 1 at the head: where the two lines are, and half their width.
-const float HOSE_A=.030,HOSE_B=.972,HOSE_LINE=.0035;
-in vec3 vP,vN;in vec2 vG;out vec4 o;uniform float uFlip,uDim,uInkAt,uFilled;uniform vec3 uGlowOne,uInk,uInkWas;
+const float LONG=${HOSE.long.toFixed(1)},RIBS=${HOSE.ribs.toFixed(1)},WALL=${HOSE.wall.toFixed(2)},TURN=6.2831853;
+in vec3 vP,vN,vD;in vec2 vG;out vec4 o;uniform float uFlip,uDim,uInkAt,uFilled;uniform vec3 uGlowOne,uInk,uInkWas;
+// Mm from the middle of the rib, along the hose: g is the angle round it and how far along.
+float rib(vec2 g){return (fract(g.y*RIBS-g.x/TURN)-.5)*LONG/RIBS;}
 void main(){
-  vec3 v=normalize(uEye-vP),n=normalize(vN);if(uFlip>0.)v=normalize(vec3(uEye.x,-314.-uEye.y,uEye.z)-vP);
-  Mat m;m.metal=0.;m.f0=vec3(.045);m.a=mix(.22,.34,vG.x);
-  float at=.35+.65*vG.y;
-  m.base=mix(vec3(.034,.036,.038),vec3(.017),smoothstep(.35,.6,vG.x));
-  // Where the hose comes out of its two connectors; as far as the filament has come.
-  float px=fwidth(vG.y),wide=max(HOSE_LINE,px*.75);
-  float ends=max(step(.04,uFilled)*(1.-smoothstep(wide-px,wide+px,abs(vG.y-HOSE_A))),step(.96,uFilled)*(1.-smoothstep(wide-px,wide+px,abs(vG.y-HOSE_B))));
-  vec3 ink=mix(uInkWas,uInk,step(at,uInkAt));
-  m.base=mix(m.base,ink*.9+.02,ends);
-  float low=smoothstep(-157.,-135.,vP.y+n.y*4.);
-  vec4 s=vec4(mix(.62,.96,vG.x)*mix(.5,1.,low),0.,.12,0.);
-  vec3 c=lit(vP,n,v,m,s,sun(vP,n));
-  float run=uFilled>.001&&uFilled<.999?exp(-pow((uFilled-vG.y)*13.,2.)):0.;
-  if(uInkAt>.35&&uInkAt<.999)run=max(run,uFilled*exp(-pow((uInkAt-at)*20.,2.)));
-  // Lifted a little, or a black filament's light would be none.
-  c+=(uInk*.85+.05)*(run*mix(.75,.20,smoothstep(.35,.6,vG.x))+ends*.12);
+  vec3 v=normalize(uEye-vP);if(uFlip>0.)v=normalize(vec3(uEye.x,-314.-uEye.y,uEye.z)-vP);
+  vec3 N=normalize(vN),D=normalize(vD-N*dot(vD,N)),S=cross(D,N);float px=max(length(dFdx(vP)),length(dFdy(vP)))*.7+1e-3;
+  float x=rib(vG),wide=1.45,on=1.-smoothstep(wide-px*.5,wide+px*.5,abs(x)),low=smoothstep(-157.,-135.,vP.y+N.y*4.);
+  // Across the hose, the line of sight from here on: e, and how far along it goes for each mm of that.
+  vec2 e=vec2(-dot(v,N),-dot(v,S));e.x=min(e.x,-.03);float l=length(e),up=-dot(v,D)/l;e/=l;vec2 from=vec2(WALL,0.);
+  vec3 b=vec3(.53,.555,.55),k=normalize(uKey-vP);float back=-2.*from.x*e.x;vec2 q=from+e*back;
+  // The rib again on the far side, through both walls.
+  float far=rib(vec2(vG.x+atan(q.y,q.x),vG.y+back*up/LONG));b*=1.-.34*(1.-smoothstep(wide-px,wide+px,abs(far)));
+  b*=mix(1.,.74,pow(1.-max(dot(N,v),0.),3.));
+  float gloss=0.,dark=0.;
+  for(int i=0;i<2;i++){
+    // They lie loose in it, and wander a little.
+    float a=(i==0?1.35:-1.25)+.55*sin(vG.y*17.+float(i)*2.)-vG.x,r=i==0?2.75:1.45;vec2 c=vec2(cos(a),sin(a))*(i==0?2.7:3.9),m=c-from;
+    float w=m.x*e.y-m.y*e.x,h=sqrt(max(r*r-w*w,0.)),t=dot(m,e)-h,at=vG.y+t*up/LONG,seen=clamp((r-abs(w))/px+.5,0.,1.);
+    vec2 f=(from+e*t-c)/r;vec3 n=normalize(N*f.x+S*f.y+v*.02);
+    vec3 ink=i==0?vec3(.006):mix(uInkWas,uInk,step(.35+.65*at,uInkAt))*1.1+.012;
+    if(i==1)seen*=step(at,uFilled)*step(.0005,uFilled);
+    b=mix(b,mix(ink*(.50+.75*max(dot(n,k),0.)),vec3(.60),i==0?.012:.03),seen);
+    dark=max(dark,seen);gloss=mix(gloss,i==0?.55*pow(max(dot(reflect(-v,n),k),0.),18.):0.,seen);
+  }
+  // The rib: a round wire of soft grey plastic.
+  float s=clamp(x/wide,-1.,1.);vec3 n=normalize(N+(N*(sqrt(max(1.-s*s,.0))-1.)+D*s*.9)*on);
+  Mat m;m.metal=0.;m.f0=vec3(.042)*(1.-.55*dark*(1.-on));m.a=mix(.20,.44,on);m.base=mix(b,vec3(.30,.295,.275),on);
+  // The rib keeps some light off the wall beside it.
+  float shade=mix(mix(.72,1.,smoothstep(wide,wide+1.6,abs(x))),1.,on);
+  vec3 c=lit(vP,n,v,m,vec4(.92*shade*mix(.55,1.,low),0.,.12,0.),sun(vP,N));
+  c+=uTop*gloss*(1.-on)*.10;
   c=glowing(c,uGlowOne,dot(n,v));
   c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`
 
-/** The spool, the filament on and off it: c is its colour, and w what it is (0 plastic, 1 filament, 2 rubber); of what is wound, c.b is 1. */
+/**
+ * The spool, the filament on and off it, and the small things of fittings.ts: c is its colour, and w what it is (0 plastic, 1
+ * filament, 2 rubber, from 3 metal and the rougher the more over 3, 4 silicone, 5 finely grained plastic, 6 a lamp, lit by
+ * uLamp); of what is wound, c.b is 1.
+ */
 export const thingV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec4 c;uniform mat4 uView,uAt;uniform float uFlip;out vec3 vP,vN,vO;out vec4 vC;
 void main(){vec4 w=uAt*vec4(p,1.);vP=w.xyz;vN=mat3(uAt)*n;vC=c;vO=p;if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
 export const thingF = (light: string) => `${HEAD}${light}
-in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt,uDoubt,uSeen;uniform vec3 uInk,uInkWas,uGlowOne;uniform vec2 uSpool;
+in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt,uDoubt,uSeen,uLamp;uniform vec3 uInk,uInkWas,uGlowOne;uniform vec2 uSpool;
 void main(){
   if(uSeen<1.&&ign(gl_FragCoord.xy)>=uSeen)discard;
   // A thread nobody can vouch for: grey dashes along its way.
@@ -214,9 +256,21 @@ void main(){
     }
   }
   else if(vC.w<.5){m.f0=vec3(.046);m.a=.36;s.x=.86;}
+  else if(vC.w>5.5){m.base*=.25;m.a=.2;}
+  else if(vC.w>4.5){
+    m.a=.50;s.x=.84;m.f0=vec3(.032);
+#if TAPS>0
+    // Finely grained, until the grain is finer than a pixel.
+    float w=1.-smoothstep(.25,.9,length(fwidth(vO)));vec3 b=abs(vN);vec2 g=(b.y>max(b.x,b.z)?vO.xz:b.x>b.z?vO.yz:vO.xy)*2.7;
+    n=normalize(n+vec3(noise(g)-.5,noise(g+17.)-.5,noise(g.yx+41.)-.5)*.75*w);
+#endif
+  }
+  else if(vC.w>3.5){m.a=.44;s.x=.80;}
+  else if(vC.w>2.5){m.f0=vC.rgb;m.base=vC.rgb*.06;m.a=.17+(vC.w-3.);m.metal=1.;s.x=1.;}
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
   // In the dark a thin cool line along the edge of both sides, so that the spool reads as one round thing.
   if(vC.w<.5)c+=vec3(.034,.10,.11)*(1.-uDay)*smoothstep(97.4,99.,length(vO.xy));
+  if(vC.w>5.5)c+=vC.rgb*uLamp*(uDay>.5?1.6:1.);
   c=glowing(c,uGlowOne,dot(n,v));
   c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`
@@ -278,8 +332,10 @@ void main(){
   vec4 q=vec4(vP,1.);if(uFlip>0.)q.y=-314.-q.y;gl_Position=uView*q;
 }`
 export const pathF = (light: string) => `${HEAD}${light}
-in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uDim,uNow,uHigh,uFresh,uLit,uFat,uSeen;uniform vec3 uInk,uBead;
+in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uDim,uNow,uHigh,uFresh,uLit,uFat,uSeen,uNear;uniform vec3 uInk,uBead;
 void main(){
+  // Over the satin glass once more: what touches it from below stays clear, what hangs further from it is lost in it.
+  float near=uNear>0.?exp(-vZ/uNear):1.;if(near<.04)discard;
   if(uSeen<1.&&ign(gl_FragCoord.xy)>=uSeen)discard;
   vec3 v=normalize(uEye-vP),w=normalize(vW),n;float s=clamp(vS.x,-1.,1.);
   // Beads while they are wider than a pixel, a smooth wall when they are not.
@@ -298,7 +354,7 @@ void main(){
   // Just laid, it is still hot.
   float age=max(uNow-vFar,0.);
   c+=vec3(2.,.84,.18)*HOT*(exp(-age*.045)*.55+exp(-age*.0045)*.07)*uFresh;
-  o=vec4(grade(c*uDim),1.);
+  o=vec4(grade(c*uDim)*near,near);
 }`
 /** Light spills from the line while it is hot: a wide soft band along the last of it. */
 export const haloF = `${HEAD}
@@ -306,12 +362,15 @@ in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uNow,uFres
 void main(){float age=max(uNow-vFar,0.),k=exp(-vS.x*vS.x*4.5)*(1.-smoothstep(.8,1.,abs(vS.x)))*exp(-age*.03)*uFresh*.065;
   o=vec4(vec3(.62,.235,.045)*k*(uDay>.5?1.3:1.),uDay*k*.9);}`
 
-/** The glass: clear on its faces, sea green on its edges. g: 0 a face, 1 an edge; the rest is where on it. */
+/**
+ * The glass: satin on its faces, sea green on its edges. g: 0 a face, 1 an edge; the rest is where on it. With `satin` it
+ * softens the picture behind it (uBehind, with smaller and smaller copies of it); without, it lays a veil over that.
+ */
 export const glassV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec3 g;uniform mat4 uView,uAt;uniform float uFlip;out vec3 vP,vN,vG,vO;
 void main(){vec4 w=uAt*vec4(p,1.);vP=w.xyz;vN=mat3(uAt)*n;vG=g;vO=p;if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
-export const glassF = (light: string) => `${HEAD}${light}
-in vec3 vP,vN,vG,vO;out vec4 o;uniform float uK,uPlain;uniform vec3 uWarm,uGlowOne;uniform sampler2D uMark;
+export const glassF = (light: string, satin: boolean) => `${HEAD}${satin ? '#define SATIN\n' : ''}${light}
+in vec3 vP,vN,vG,vO;out vec4 o;uniform float uK,uPlain,uDim,uPx;uniform vec4 uHeadBox;uniform vec3 uWarm,uGlowOne;uniform sampler2D uMark,uBehind;
 void main(){
   vec3 v=normalize(uEye-vP),n=normalize(vN);if(dot(n,v)<0.)n=-n;float nv=max(dot(n,v),.02),fr=.04+.96*pow(1.-nv,5.);
   vec3 r=reflect(-v,n),T=uNoz-vP;float heat=1./(1.+dot(T,T)*.0016);
@@ -326,21 +385,38 @@ void main(){
     o=vec4(grade(c)*a/.72*.72,a)*uK;
     if(uDay>.5)o=vec4(grade(c)*a,a)*uK;
   }else{
-    float mark=vO.y>-1.?texture(uMark,vec2(vO.x/200.+.5,vO.z/180.+.5)).r:0.;
-    if(uPlain>.5){vec3 c=uDay>.5?vec3(.55,.76,.75):vec3(.20,.30,.31);float a=.10+mark*.30;c=mix(c,uDay>.5?vec3(.10,.20,.21):vec3(.62,.72,.72),mark);o=vec4((c+uWarm*.05+uGlowOne*.1)*a,a)*uK;return;}
-    vec3 k=normalize(uKey-vP),ra=normalize(strip(vP,r,uRimA,230.)),rb=normalize(strip(vP,r,uRimB,210.));
-    if(uDay>.5){
-      float shine=lobe(dot(r,k),.40,.10,nv)*.5+(lobe(dot(r,ra),.12,.06,nv)+lobe(dot(r,rb),.12,.06,nv))*.8;
-      vec3 c=mix(vec3(.55,.76,.75),vec3(1.),clamp(shine*fr*10.,0.,1.));float a=.085+.5*fr+mark*.34;
-      c=mix(c,vec3(.10,.20,.21),mark*.85);
-      c=mix(c,vec3(1.,.62,.30),clamp(heat*uHeat.r*.10,0.,.4))+uWarm*.05;
-      o=vec4(c*a,a)*uK;return;
+    // One face alone, the one that is looked at: what is printed on the plate is read from above, and mirrored from below.
+    if(dot(vN,v)<0.)discard;
+    vec4 mark=texture(uMark,vec2(vO.x/200.+.5,vO.z/180.+.5));
+    vec3 k=normalize(uKey-vP);
+#ifdef SATIN
+    if(uPlain<.5){
+      // The glass is satin: what is behind it is soft, the more so the further away it is. How far, down to the toolhead, the
+      // base or the table.
+      vec3 d=-v;float t=d.y<-.02?(-157.-vP.y)/d.y:260.;
+      if(d.y<-.02){vec3 b=vP+d*((-107.-vP.y)/d.y);if(abs(b.x)+abs(b.z)<137.)t=(-107.-vP.y)/d.y;b=vP+d*((-70.2-vP.y)/d.y);if(uHeadBox.w>.5&&abs(b.x-uHeadBox.x)<37.&&abs(b.z-uHeadBox.y)<51.)t=min(t,(-70.2-vP.y)/d.y);}
+      float rough=clamp(abs(t)*.060+.35,.5,9.)*uPx,turn=ign(gl_FragCoord.xy)*6.2831853,lod=max(log2(rough*.62),0.);vec2 px=1./vec2(textureSize(uBehind,0));vec3 c=vec3(0);
+      vec2 grit=vec2(noise(vO.xz*3.1),noise(vO.xz*3.1+31.))-.5;
+      for(int i=0;i<12;i++){float g=float(i)*2.4+turn;c+=textureLod(uBehind,(gl_FragCoord.xy+(vec2(cos(g),sin(g))*sqrt((float(i)+.5)/12.)+grit*.8)*rough)*px,lod).rgb;}
+      c/=12.;
+      float grain=noise(vO.xz*2.3)*.5+noise(vO.xz*5.9)*.5-.5,shine=lobe(dot(r,k),.40,.34,nv);
+      if(uDay>.5){c=mix(c,vec3(.865,.905,.90),.30)+grain*.030+shine*fr*.9;c=mix(c,vec3(1.,.62,.30),clamp(heat*uHeat.r*.10,0.,.4))+uWarm*.05;}
+      else{
+        vec3 ra=normalize(strip(vP,r,uRimA,230.)),rb=normalize(strip(vP,r,uRimB,210.));
+        vec3 veil=vec3(.60,.74,.74)*(uTop*(.050+.030*grain)+uRim*(.020+.016*grain))+fr*(uTop*.8*lobe(dot(r,k),.40,.34,nv)+uRim*1.1*(lobe(dot(r,ra),.12,.30,nv)+lobe(dot(r,rb),.12,.30,nv)));
+        c=c*.80+grade((veil+uHeat*heat*vec3(.030,.013,.004)+uWarm*.005)*uDim);
+      }
+      c+=uGlowOne*.05;c=c*(1.-mark.a)+mark.rgb*(uDay>.5?1.:.42);
+      o=vec4(c,1.)*uK;return;
     }
-    vec3 c=fr*(uTop*2.4*lobe(dot(r,k),.40,.10,nv)+uRim*3.*(lobe(dot(r,ra),.12,.06,nv)+lobe(dot(r,rb),.12,.06,nv)));
-    // The clear heater in it leaves the faintest veil, and takes a little colour from what it holds of heat.
-    c+=vec3(.10,.17,.165)*(uTop*.020+uRim*.012)+uHeat*heat*vec3(.030,.013,.004)+uWarm*.005+uGlowOne*.004;
-    c+=mark*(uTop*.05+uRim*.035);
-    vec3 g=grade(c);o=vec4(g,max(.055,max(g.r,max(g.g,g.b))*.6))*uK;
+#endif
+    // Simply drawn: a veil over what is behind it, and the same print.
+    float shine=lobe(dot(r,k),.40,.30,nv);vec3 c;float a;
+    if(uDay>.5){c=mix(vec3(.80,.86,.855),vec3(1.),clamp(shine*fr*6.,0.,1.))+uWarm*.05;c=mix(c,vec3(1.,.62,.30),clamp(heat*uHeat.r*.10,0.,.4));a=.40+.4*fr;}
+    else{c=grade((vec3(.60,.74,.74)*(uTop*.20+uRim*.09)+fr*uTop*.8*shine+uHeat*heat*vec3(.030,.013,.004)+uWarm*.005)*uDim);a=.30+.3*fr;}
+    if(uPlain>.5)a*=.5;
+    c+=uGlowOne*.08;
+    o=vec4(c*a*(1.-mark.a)+mark.rgb*(uDay>.5?1.:.42),a*(1.-mark.a)+mark.a)*uK;
   }
 }`
 /** Round soft light, added on top. */
@@ -358,10 +434,13 @@ void main(){float d=length(v),k=(1.-smoothstep(.80,1.,d))*mix(smoothstep(.55,.80
 export const heightsF = `${HEAD}
 in vec2 v;out vec4 o;uniform sampler2D uCells;uniform vec4 uTint;
 void main(){vec4 c=texture(uCells,v*.5+.5);float k=c.a*uTint.a;o=vec4(c.rgb*k,k);}`
-/** A fan under its opening: seven swept blades round a hub. uTurn: radians. */
+/** A fan under its opening: seven swept blades round a hub. uTurn: radians. Or the foam that lies over one. */
 export const fanF = `${HEAD}
-in vec2 v;out vec4 o;uniform float uTurn;uniform vec3 uTint3;
-void main(){float r=length(v);if(r>1.)discard;float a=atan(v.y,v.x)-uTurn+r*1.1,b=abs(fract(a/6.2831853*7.)-.5)*2.;
+in vec2 v;out vec4 o;uniform float uTurn,uFoam;uniform vec3 uTint3;
+void main(){float r=length(v);if(r>1.)discard;
+  // Under black foam nothing of a fan is seen: fine soft grain, darker where the rim of its opening keeps the light off.
+  if(uFoam>.5){float k=noise(v*34.)*.55+noise(v*83.+7.)*.45;o=vec4(grade(uTint3*(.030+.075*k*k)*(1.-.45*smoothstep(.55,.95,r))+vec3(.0006)),1.);return;}
+  float a=atan(v.y,v.x)-uTurn+r*1.1,b=abs(fract(a/6.2831853*7.)-.5)*2.;
   float blade=smoothstep(.30,.42,b)*smoothstep(.34,.38,r)*(1.-smoothstep(.93,.97,r)),hub=1.-smoothstep(.33,.36,r);
   // The light catches the raised edge of each blade.
   float edge=blade*smoothstep(.72,.98,b)*(.35+.65*r);

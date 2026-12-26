@@ -6,6 +6,7 @@ import { ACCURATE_RIG, placeAccurate, plateTopAt } from '../klipper-map'
 import { RESTING } from '../pose'
 import { placementToNozzle } from '../drag-map'
 import { NOZZLE, PART } from '../look/rig'
+import { headBits } from '../look/fittings'
 import { unpack } from '../look/shapes'
 
 const pose = (x: number | null, y: number | null, z: number | null) => ({ x, y, z, led: false, progress: 0 })
@@ -55,7 +56,9 @@ describe('the same places on the light model', () => {
   const file = inflateRawSync(readFileSync(resolve(__dirname, '../../../assets/m1/m1-look.bin')))
   const { verts, index, steps } = unpack(file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer, () => false)
   const pos = new Int16Array(verts.buffer)
-  const points = [...new Set(index)].filter(v => verts[v * 16 + 6] >> 4 === PART.head).map(v => [0, 1, 2].map(k => pos[v * 8 + k] * steps[0]))
+  const bits = headBits().verts
+  const drawn = Array.from({ length: bits.length / 10 }, (_, i) => Array.from(bits.subarray(i * 10, i * 10 + 3)))
+  const points = [...drawn, ...[...new Set(index)].filter(v => verts[v * 16 + 6] >> 4 === PART.head).map(v => [0, 1, 2].map(k => pos[v * 8 + k] * steps[0]))]
   const rest = ACCURATE_RIG
 
   it('has its nozzle tip where the map says it is, and nothing of the head above it', () => {

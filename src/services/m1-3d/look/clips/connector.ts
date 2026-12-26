@@ -3,15 +3,18 @@ import { light, GREY, TEAL } from './look'
 import type { MachineState } from './state'
 
 /**
- * The hose's connector comes off the toolhead and goes back on: drawn out to the front, then laid down on the table at
- * the machine's left, where it stays for as long as the printer says it is off (rig.ts plugAt). While its button is held it has come loose. Not known: it stays where it was, and the connector is lit in grey.
+ * The hose comes off and goes back on, at both its ends: first the connector on the toolhead is drawn out, then the one in
+ * the base's wall, then all of it is laid down on the table at the machine's left, where it stays for as long as the printer
+ * says that it is off (rig.ts plugAt, rootAt). The printer only reports the toolhead's end; the other comes off with it.
+ * While the button beside the connector is held it has come loose. A tiny lamp in the connector is on only while it is
+ * known to be plugged in. Not known: it stays where it was, and the connector is lit in grey.
  */
 type S = MachineState['connector']
 
-export const CONNECTOR_OFF_MS = 1900
-export const CONNECTOR_ON_MS = 1800
+export const CONNECTOR_OFF_MS = 2800
+export const CONNECTOR_ON_MS = 2600
 /** Loose: the button is held, and the end has come this far out. */
-const LOOSE = 0.05
+const LOOSE = 0.045
 
 const WORD: Record<S, string> = { on: 'connected', off: 'disconnected', unlocking: 'unlocking', unknown: 'unknown', unsensed: 'connected' }
 const SAY: Partial<Record<S, string>> = { on: 'The toolhead is connected.', off: 'The toolhead is disconnected.', unlocking: 'The toolhead’s connector is being unlocked.', unknown: 'The printer can’t tell whether the toolhead is connected.' }
@@ -30,9 +33,11 @@ export const connector: Clip<S, { off: number, unsure: number, held: number }> =
     if (to === 'unknown') return { name: 'unsure', ms: 400 }
     return from === 'off' ? { name: 'attach', ms: CONNECTOR_ON_MS } : { name: 'settle', ms: 280 }
   },
-  show: ({ off, unsure, held }, look) => {
+  show: ({ off, unsure, held }, look, now, _, machine) => {
     look.hoseOff = off
-    light(look, 'connector', TEAL, held * 0.45)
+    look.plugged = (now === 'on' || now === 'unsensed') && off <= 0 && machine.activity !== 'offline' ? 1 : 0
+    light(look, 'connector', TEAL, held * 0.25)
+    light(look, 'button', TEAL, held)
     light(look, 'connector', GREY, unsure * 0.5)
   },
   word: s => WORD[s],

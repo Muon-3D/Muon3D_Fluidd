@@ -8,8 +8,8 @@ export type V3 = [number, number, number]
 export type Mat = Float32Array
 
 export const TABLE = -157
-/** The glass: half its width and depth, and how thick it is. */
-export const GLASS = { x: 100, z: 90, t: 4.1 }
+/** The glass: half its width and depth, how thick it is, and how round its corners are. */
+export const GLASS = { x: 100, z: 90, t: 4.1, round: 10 }
 export const NOZZLE = { x: 0.62, y: -70.2, z: -2.08 }
 /**
  * The spine stands in a fork on the base. A pin through its foot runs in a groove in both prongs, from down there up to a
@@ -22,7 +22,7 @@ export const SEAT = { y: -136.4, z: -118.4, lift: 45.4, turn: Math.PI / 2 }
  * it can slide over along the X rail until it lies against the spine's straight edge, between the lever and the carriage
  * (`flush`, the nozzle's x); and how high the plate's carriage is on the spine.
  */
-export const ASIDE = { head: [62, -29] as [number, number], flush: 37.6, plate: 73.7 }
+export const ASIDE = { head: [62, -29] as [number, number], flush: 35, plate: 73.7 }
 /** The cross pin of the plate's clip, y from the plate's top: it lies in two hooks on the carriage, and the plate turns on it. */
 export const PIN = { y: 5.1, z: -101 }
 /** The round screen's middle, its radius and its level; the knob turns about its own axis beside it. */
@@ -129,7 +129,7 @@ export interface Pose {
   /** How far the spine is on its way down: lifted out of its seat, then swung forward, 0 standing to 1 lying on the base; the lever that locks it, 0 closed to 1 open. */
   fold: number;
   lever: number;
-  /** The hose's end: 0 on the head, 1 lying beside it. */
+  /** The hose: 0 plugged in at both its ends, 1 lying beside the machine. */
   unplugged: number;
   /** The knob: how far it is turned (radians) and pushed in (mm). */
   turn: number;
@@ -137,23 +137,40 @@ export interface Pose {
 }
 export interface Placed { parts: Float32Array, glass: Mat, arm: Mat, shift: number, head: [number, number] }
 
-/** Where the hose is held on the connector, and which way it leaves it, for a head at 0, 0. */
-const HELD: V3 = [-8.6, -87.4, 114.6]
-const LEAVES: V3 = [0.02, -0.12, 1.05]
-/** Unplugged, it lies on the table at the machine's left: here, turned so far. */
-const LAID_PLUG = { at: [-200, TABLE + 11.5, -34] as V3, yaw: -0.42 }
-/** The hose's connector on its way: drawn out to the front, round the machine's corner, turned to the left as a hand does it so that the hose swings round, and down onto the table. */
-export function plugAt (hx: number, hz: number, off: number): Mat {
-  const on: V3 = [HELD[0] + hx, HELD[1], HELD[2] + hz]
-  if (off <= 0) return move(hx, 0, hz)
-  const from: V3 = [on[0], on[1], on[2] + 46 * ease(off / 0.34)]
-  const t = ease((off - 0.2) / 0.8)
+/**
+ * The hose's two ends as they are plugged in, one on the toolhead (that at 0, 0) and one in the base's front left wall: the
+ * middle of the connector's face, where the hose is held in it, and which way that leaves it. The wall runs along `wall`.
+ */
+export const HOSE_END = { face: [-0.4, -87.2, 84.4] as V3, at: [-8.6, -87.4, 114.6] as V3, leaves: [0.02, -0.12, 1.05] as V3 }
+export const HOSE_ROOT = { face: [-77.1, -130.4, 67.2] as V3, wall: [Math.SQRT1_2, 0, Math.SQRT1_2] as V3, at: [-79.6, -131.4, 94] as V3, leaves: [-0.09, -0.05, 1] as V3 }
+/**
+ * Unplugged, all of it lies on the table at the machine's left, both ends to the back and the hose in a loop to the front:
+ * here, each turned so far. First the end on the toolhead is drawn out, then the one in the base, then both are carried
+ * round the machine's corner and laid down, the base's on the outside, so that they never cross; on again the other way
+ * round.
+ */
+const LAID_END = { at: [-170, TABLE + 12.8, 8] as V3, yaw: 0.10 }
+const LAID_ROOT = { at: [-246, TABLE + 13.9, -6] as V3, yaw: -0.10 }
+/** How far each is drawn out, and between which parts of the whole way it is drawn and carried. */
+const DRAWN = { end: { by: 46, from: 0, to: 0.24, carried: 0.36 }, root: { by: 42, from: 0.24, to: 0.46, carried: 0.38 } }
+function carriedBy (plugged: V3, leaves: V3, laid: { at: V3, yaw: number }, d: { by: number, from: number, to: number, carried: number }, by: V3[], off: number): Mat {
+  const out = along(plugged, leaves, d.by * ease((off - d.from) / (d.to - d.from)))
+  const t = ease((off - d.carried) / (1 - d.carried))
   const u = 1 - t
-  const line = [from, [from[0] - 60, from[1] + 40, from[2] + 120], [-330, -70, 240], LAID_PLUG.at]
+  const line = [out, along(out, by[0], 1), by[1], laid.at]
   const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
   const to = [0, 1, 2].map(k => line.reduce((s, p, i) => s + p[k] * w[i], 0))
-  return times(move(to[0], to[1], to[2]), times(turned(LAID_PLUG.yaw * t - 1.25 * Math.sin(Math.PI * t) ** 1.5), move(-HELD[0], -HELD[1], -HELD[2])))
+  return times(move(to[0], to[1], to[2]), times(turned(laid.yaw * t), move(-plugged[0], -plugged[1], -plugged[2])))
 }
+/** The connector of the toolhead's end, so far on its way off (0 to 1), for a toolhead that is this far from 0, 0. */
+export function plugAt (hx: number, hz: number, off: number): Mat {
+  if (off <= 0) return move(hx, 0, hz)
+  // What it is drawn out of goes with the toolhead; where it lies doesn't.
+  const on: V3 = [HOSE_END.at[0] + hx, HOSE_END.at[1], HOSE_END.at[2] + hz]
+  return times(carriedBy(on, [0, 0, 1], LAID_END, DRAWN.end, [[-40, 20, 60], [-190, -70, 150]], off), move(hx, 0, hz))
+}
+/** The one of the base's end. */
+export const rootAt = (off: number): Mat => off <= 0 ? id() : carriedBy(HOSE_ROOT.at, HOSE_ROOT.leaves, LAID_ROOT, DRAWN.root, [[-60, 12, 40], [-262, -110, 110]], off)
 
 /**
  * The plate's way off. At the clip it snaps up about its pin and is lifted out of the hooks at that angle, all in the
@@ -165,7 +182,7 @@ export function plugAt (hx: number, hz: number, off: number): Mat {
 export const HOOK = { angle: 0.80, off: 0.26, out: 0.44 }
 /** Beside the machine, clear of it by more than the plate's half: what falls there falls on the table. */
 const BESIDE: V3 = [176, -52, 92]
-const LAID = { x: 192, z: 90, yaw: Math.PI / 4 }
+const LAID = { x: 218, z: 116, yaw: Math.PI / 4 }
 /** Laid down it stands on the glass's far edge and on its clip: how far that comes out below the plate's top, and above. */
 const STANDS = { z: -65.8, below: -8.3, above: 8.2 }
 const TURNS = [0.50, 0.86]
@@ -255,37 +272,33 @@ export function place (p: Pose): Placed {
   // The lever turns on a pin at the foot of the spine.
   const [lc, ls] = [Math.cos(p.lever * Math.PI / 3), Math.sin(p.lever * Math.PI / 3)]
   const lever = new Float32Array([lc, ls, 0, 0, -ls, lc, 0, 0, 0, 0, 1, 0, -106 * ls, -106 + 106 * lc, 0, 1])
-  const list = [id(), arm, bed, move(0, 0, hz), move(hx, 0, hz), knob, id(), plugAt(hx, hz, p.unplugged), id(), times(arm, lever), glass]
+  const list = [id(), arm, bed, move(0, 0, hz), move(hx, 0, hz), knob, id(), plugAt(hx, hz, p.unplugged), rootAt(p.unplugged), times(arm, lever), glass]
   const parts = new Float32Array(PARTS * 16)
   list.forEach((m, i) => parts.set(m, i * 16))
   return { parts, glass, arm, shift: hz, head: [hx, hz] }
 }
 
-/** The hose: a curve of fixed length from the base to the head, lying on the table where it reaches it. */
+/** The hose: a curve of fixed length from the base's connector to the toolhead's, lying on the table where it reaches it. */
 export function hosePath (hx: number, hz: number, n = 48, unplugged = 0): V3[] {
-  const a = [-77.8, -130.9, 90]
-  const plug = plugAt(hx, hz, unplugged)
-  const d = at(plug, HELD)
-  const way = sub(at(plug, along(HELD, LEAVES, 1)), d)
-  const stiff = Math.sin(Math.PI * Math.min(1, Math.max(0, unplugged)))
+  const [plug, root] = [plugAt(hx, hz, unplugged), rootAt(unplugged)]
+  const [a, d] = [at(root, HOSE_ROOT.at), at(plug, HOSE_END.at)]
+  const from = sub(at(root, along(HOSE_ROOT.at, HOSE_ROOT.leaves, 1)), a)
+  const way = sub(at(plug, along(HOSE_END.at, HOSE_END.leaves, 1)), d)
+  // It is stiff, and bends evenly: the nearer its ends are to each other, the more its loop bulges out beside them.
+  const apart = Math.hypot(d[0] - a[0], d[2] - a[2]) || 1
+  const bulge = 0.8 * Math.max(0, 170 - apart)
+  const aside: V3 = [(d[0] - a[0]) / apart * bulge, 0, (d[2] - a[2]) / apart * bulge]
   const curve = (k: number): V3[] => {
-    const b = [a[0] - 0.68 * k, a[1] - 0.16 * k, a[2] + 0.7 * k]
-    const c = along(d, way, k)
-    const line = Array.from({ length: n }, (_, i) => {
+    const points = [a, along(a, from, k * 0.4), along(along(a, from, k), aside, -1), along(along(d, way, k), aside, 1), along(d, way, k * 0.4), d]
+    return Array.from({ length: n }, (_, i) => {
       const t = i / (n - 1)
       const u = 1 - t
-      const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
-      const p = [0, 1, 2].map(j => w[0] * a[j] + w[1] * b[j] + w[2] * c[j] + w[3] * d[j]) as V3
+      const w = [u ** 5, 5 * u ** 4 * t, 10 * u ** 3 * t * t, 10 * u * u * t ** 3, 5 * u * t ** 4, t ** 5]
+      const p = [0, 1, 2].map(j => points.reduce((sum, q, m) => sum + w[m] * q[j], 0)) as V3
       // Gravity pulls the middle down; the table stops it.
       p[1] = Math.max(p[1] - 34 * Math.sin(Math.PI * t) ** 1.5, TABLE + 11.5)
       return p
     })
-    // Carried round the machine its ends come close together: it bends round then, it doesn't fold.
-    for (let pass = stiff > 0 ? 60 : 0; pass > 0; pass--) {
-      const was = line.map(p => [...p])
-      for (let i = 3; i < n - 3; i++) for (let j = 0; j < 3; j++) line[i][j] += ((was[i - 1][j] + was[i + 1][j]) / 2 - was[i][j]) * 0.5 * stiff
-    }
-    return line
   }
   const long = (p: V3[]) => p.reduce((s, q, i) => (i ? s + Math.hypot(...sub(q, p[i - 1])) : 0), 0)
   let [lo, hi] = [20, 420]

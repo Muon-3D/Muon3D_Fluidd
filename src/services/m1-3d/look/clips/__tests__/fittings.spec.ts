@@ -40,10 +40,24 @@ describe('the hose’s connector', () => {
     expect(held.look.hoseOff).toBeGreaterThan(0)
     expect(held.look.hoseOff).toBeLessThan(0.1)
     expect(held.look.lights.connector?.amount).toBeGreaterThan(0.2)
+    // The button itself most of all.
+    expect(held.look.lights.button?.amount).toBe(1)
     c.set({ connector: 'off' }, 1000)
     expect(c.at(1000).look.hoseOff).toBeCloseTo(held.look.hoseOff)
     c.set({ connector: 'on' }, 1200)
-    expect(c.at(5000).look.lights.connector).toBeUndefined()
+    expect(c.at(5000).look.lights).toEqual({})
+  })
+
+  it('has its tiny lamp on only while it is known to be plugged in, and the printer is there', () => {
+    const lamp = (first: Parameters<typeof start>[1], ms = 5000) => start(connector, first).at(ms).look.plugged
+    expect(lamp({ connector: 'on' })).toBe(1)
+    for (const s of ['off', 'unknown', 'unlocking'] as const) expect(lamp({ connector: s }), s).toBe(0)
+    expect(lamp({ connector: 'on', activity: 'offline' })).toBe(0)
+    // It comes on when the connector is in, not on its way there.
+    const c = start(connector, { connector: 'off' })
+    c.set({ connector: 'on' }, 0)
+    expect(c.at(CONNECTOR_ON_MS - 200).look.plugged).toBe(0)
+    expect(c.at(CONNECTOR_ON_MS).look.plugged).toBe(1)
   })
 
   it('stays where it was while the printer can’t say, and is not taken for unplugged without a sensor', () => {

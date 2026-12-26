@@ -17,9 +17,10 @@ import { modelDetail, modelGlass } from '../render-options'
 import { LEAN_LIMIT, NO_LEAN, PART_IDS, leanToward, type Lean, type LightMode, type PartId } from '../parts'
 import { HOLD_MS, stopUnderWay } from '../slow-graphics'
 import { stopState } from '@/services/control/emergency-stop'
+import { corners, HOSE_CARRIED, LYING } from './framing'
 import { camera, fit, project, sight, type Camera, type Shot } from './camera'
 import { FALL_MS } from './fall'
-import { along, ASIDE, at, dot, GLASS, glassAt, hosePath, id, KNOB, NOZZLE, SCREEN, SEAT, SPOOL, sub, type V3 } from './rig'
+import { along, ASIDE, at, dot, GLASS, hosePath, KNOB, NOZZLE, SCREEN, SEAT, SPOOL, sub, type V3 } from './rig'
 import { WALL_HOLE } from './shapes'
 import type { Frame } from './engine'
 import { serve, type Answer, type Ask } from './serve'
@@ -75,26 +76,6 @@ const WHITE: V3 = [1, 0.86, 0.68]
 const LAMP: V3 = [0.34, 0.265, 0.177]
 /** What lights up when a person points at a part. */
 const POINTED: Record<PartId, Part[]> = { plate: ['glass'], toolhead: ['head', 'connector'], filament: ['spool', 'hose'], screen: ['screen', 'knob'] }
-
-/** What the stage has to show whole: the base, the column, the glass and the head's reach. The hose and the spool may touch the edge. */
-interface Shown { plate: number, spool: boolean, /** Beside the machine lie the plate, and the hose. */ laid: boolean, unplugged: boolean, /** The spine is folded: all of it is low, and the machine can come nearer. */ folded: boolean }
-function corners ({ plate, spool, laid, unplugged, folded }: Shown): V3[] {
-  const out: V3[] = []
-  const box = (x: number[], y: number[], z: number[]) => { for (const a of x) for (const b of y) for (const c of z) out.push([a, b, c]) }
-  if (folded) box([-124, 124], [-157, -66], [-124, 128])
-  else {
-    box([-124, 124], [-157, -104], [-112, 128])
-    box([-34, 34], [108], [-140, -104])
-    if (spool) box([-SPOOL.flange * 0.72, SPOOL.flange * 0.72], [SPOOL.y + SPOOL.flange * 0.72], [SPOOL.z])
-  }
-  if (laid) for (const x of [-GLASS.x, GLASS.x]) for (const z of [-GLASS.z, GLASS.z]) out.push(at(LYING, [x, 0, z]))
-  else if (!folded) box([-GLASS.x, GLASS.x], [plate], [-GLASS.z, GLASS.z])
-  if (unplugged) out.push([-218, -148, -70], [-240, -152, 60], [-200, -157, 196], [-110, -157, 206])
-  else box([-60, 10], [-150], [236])
-  return out
-}
-/** The plate as it lies on the table. */
-const LYING = glassAt(id(), 1)
 
 let entered = false
 
@@ -163,6 +144,9 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let glassSeen = 1
   /** How far the spine is folded, as drawn. */
   let foldSeen = 0
+  /** The hose is on its way between the machine and its place beside it. */
+  let carried = 0
+  let hoseOff = 0
   /** How much room the spine needs above itself while it is lifted out of its seat. */
   let lifted = 0
   /** How high the plate is drawn, and how much room it needs above that while it is put on or taken off. */
@@ -260,6 +244,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     // Held at an angle to be hooked in or out, the plate reaches this far above its place.
     if (raised > 0) blend(seen(false, [[-GLASS.x, level + 146, 14], [GLASS.x, level + 146, 14]]), raised)
     if (lifted > 0) blend(seen(false, [[-34, 108 + SEAT.lift, -140], [34, 108 + SEAT.lift, -104]]), lifted)
+    if (carried > 0) blend(seen(false, HOSE_CARRIED), carried)
     if (foldSeen > 0) blend(seen(true), foldSeen)
     if (k > 0 && watch?.keep) {
       blend(seen(false, watch.keep), k)
@@ -507,7 +492,9 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     // Pulled out from under a print, the plate finishes that movement even if it is taken off again meanwhile.
     if (look.partFallen !== undefined) pull = now - look.partFallen
     else if (pull !== null && now - pull > FALL_MS) pull = null
-    hoseLies = smoothly((look.hoseOff - 0.2) / 0.6)
+    hoseOff = look.hoseOff
+    hoseLies = smoothly((hoseOff - 0.35) / 0.6)
+    carried = smoothly((hoseOff - 0.08) / 0.22) * smoothly((1 - hoseOff) / 0.25)
     shot = aim()
     cam = camera(shot, width, height)
     const still = !moving && !drag
@@ -767,10 +754,10 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     if (mode === 'free') {
       const b = box(r, [-SPOOL.flange, SPOOL.y - SPOOL.flange, SPOOL.z - SPOOL.half], [SPOOL.flange, SPOOL.y + SPOOL.flange, SPOOL.z + SPOOL.half])
       if (b !== null && Math.hypot(r.from[0] + r.dir[0] * b - SPOOL.x, r.from[1] + r.dir[1] * b - SPOOL.y) < SPOOL.flange + 8) hits.push([b, 'filament'])
-      const key = `${hx.toFixed(0)},${hz.toFixed(0)},${hoseLies.toFixed(2)}`
+      const key = `${hx.toFixed(0)},${hz.toFixed(0)},${hoseOff.toFixed(2)}`
       if (key !== hoseFor) {
         hoseFor = key
-        hoseLine = hosePath(hx - NOZZLE.x, hz - NOZZLE.z, 48, hoseLies)
+        hoseLine = hosePath(hx - NOZZLE.x, hz - NOZZLE.z, 48, hoseOff)
       }
       const l = dot(r.dir, r.dir)
       for (const p of hoseLine) {

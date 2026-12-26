@@ -3,10 +3,11 @@
 import * as G from './glsl'
 import { camera, type Camera, type Shot } from './camera'
 import { bodyOf, fallOf, poseAt, type Track } from './fall'
-import { cross, dot, GLASS, hosePath, move, PART, place, spoolAway, spoolTurn, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'
-import { glassShape, plugShape, spoolShape, STRAND_ROUND, strandShape, tailShape, tube, unpack } from './shapes'
+import { cross, dot, GLASS, hosePath, move, PART, place, spoolAway, spoolTurn, sub, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'
+import { connectors, headBits, rootSocket } from './fittings'
+import { glassShape, HOSE, hoseIndex, hoseSkin, plugShape, spoolShape, STRAND_ROUND, strandShape, tailShape, unpack } from './shapes'
 import { faceKey, paintFace } from './face'
-import { WORDMARK } from './wordmark'
+import { paintPlate } from './plate-print'
 import type { ScreenState } from '../live-state'
 import type { Heights, Look, Part } from './clips/look'
 
@@ -59,10 +60,8 @@ const smoothly = (t: number) => {
   const k = Math.min(1, Math.max(0, t))
   return k * k * (3 - 2 * k)
 }
-const RIBS = 46
-const LEG = 5
-const RINGS = RIBS * LEG + 1
-const ROUND = 14
+/** Rings of the hose's skin: this many for each turn of its rib. */
+const RINGS = HOSE.ribs * 5 + 1
 const STILL = move(0, 0, 0)
 /** The fans, found on the model: under the round opening in the deck beside the screen, and behind the grille in the head's left wall. */
 const BASE_FAN = { at: [-51, -109.4, 3] as V3, r: 11.4 }
@@ -124,7 +123,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         throw new Error(`m1 look: ${gl.getProgramInfoLog(p) || ''} ${why || ''}`)
       }
       gl.useProgram(p)
-      for (const [k, u] of Object.entries({ uShadow: 0, uDepth: 1, uScreen: 2, uMark: 3, uPic: 4, uDeep: 5, uLeds: 7, uCells: 8 })) {
+      for (const [k, u] of Object.entries({ uShadow: 0, uDepth: 1, uScreen: 2, uMark: 3, uPic: 4, uDeep: 5, uLeds: 7, uCells: 8, uBehind: 9 })) {
         const l = gl.getUniformLocation(p, k)
         if (l) gl.uniform1i(l, u)
       }
@@ -156,7 +155,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       thing: await made(G.thingV, G.thingF(light)),
       room: await made(G.roomV, G.roomF(light)),
       path: await made(G.pathV, G.pathF(light)),
-      glass: await made(G.glassV, G.glassF(light))
+      glass: await made(G.glassV, G.glassF(light, q === 'fine'))
     }
   }
   const fine = await set(quality)
@@ -230,6 +229,11 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   const strand = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
   const tail = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
   const plug = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
+  const bits = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
+  const bitsAt = { button: 0 }
+  const root = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
+  const ends = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
+  const both = connectors()
   let strandLong = 0
   {
     const s = spoolShape()
@@ -241,29 +245,33 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     tail.fill(e.verts, e.index)
     const p = plugShape()
     plug.fill(p.verts, p.index)
+    const h = headBits()
+    bits.fill(h.verts, h.index)
+    bitsAt.button = h.button
+    const w = rootSocket()
+    root.fill(w.verts, w.index)
+    ends.fill(both.verts, both.index)
   }
   // The hose is bent again whenever the head has moved.
-  const hoseVerts = new Float32Array(RINGS * (ROUND + 1) * 8)
-  const hoseMesh = mesh(32, [[3, F, 0], [3, F, 12], [2, F, 24]], gl.DYNAMIC_DRAW)
+  const hoseVerts = hoseSkin(Array.from({ length: RINGS }, (_, i): V3 => [i, 0, 0]))
+  const hoseMesh = mesh(44, [[3, F, 0], [3, F, 12], [2, F, 24], [3, F, 32]], gl.DYNAMIC_DRAW)
+  hoseMesh.fill(hoseVerts, hoseIndex(RINGS))
   let bent = ''
-  let hoseIndexed = false
   function bend (hx: number, hz: number, off: number) {
     const key = `${hx.toFixed(1)},${hz.toFixed(1)},${off.toFixed(3)}`
     if (key === bent) return
     bent = key
     const p = hosePath(hx, hz, 48, off)
+    // Evenly spaced along it, so that its rib is too.
+    const long = p.map(() => 0)
+    for (let i = 1; i < p.length; i++) long[i] = long[i - 1] + Math.hypot(...sub(p[i], p[i - 1]))
+    let i = 1
     const points = Array.from({ length: RINGS }, (_, j) => {
-      const f = Math.min(p.length - 1.001, (j / (RINGS - 1)) * (p.length - 1))
-      const i = Math.floor(f)
-      return along(p[i], [p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1], p[i + 1][2] - p[i][2]], f - i)
+      const to = (j / (RINGS - 1)) * long[p.length - 1]
+      while (i < p.length - 1 && long[i] < to) i++
+      return along(p[i - 1], sub(p[i], p[i - 1]), (to - long[i - 1]) / Math.max(1e-6, long[i] - long[i - 1]))
     })
-    const s = tube(points, ROUND, 2, (t, j) => {
-      const k = (j % LEG) / LEG
-      const rib = 0.5 - 0.5 * Math.cos(k * Math.PI * 2)
-      return { r: 9.4 + 1.9 * rib, slope: Math.sin(k * Math.PI * 2) * 0.95, extra: [rib, t] }
-    }, hoseVerts)
-    hoseMesh.fill(hoseVerts, hoseIndexed ? undefined : s.index)
-    hoseIndexed = true
+    hoseMesh.fill(hoseSkin(points, hoseVerts))
   }
 
   // ---- what is printed: a line of filament is one instance, two points and how much line there is up to its end
@@ -384,42 +392,13 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     return { canvas: c, ctx: c.getContext('2d') as OffscreenCanvasRenderingContext2D }
   }
   {
-    // 78 mm wide, in the back half, as on the machine.
-    const { canvas, ctx } = sheet(1024)
-    ctx.fillStyle = '#000'
-    ctx.fillRect(0, 0, 1024, 1024)
-    ctx.fillStyle = '#fff'
-    // The canvas is 1024 square for a plate of 200 by 180 mm: a millimetre is this many of its points.
-    const [mx, mz] = [1024 / 200, 1024 / 180]
-    const k = 78 / 922
-    ctx.setTransform(k * mx, 0, 0, k * mz, 512 - 39 * mx - 51 * k * mx, 200 - 447.5 * k * mz)
-    ctx.fill(new Path2D(WORDMARK))
-    // The small print, where and as large as it is on the plate; one of the two is printed to be read from below.
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillStyle = ctx.strokeStyle = 'rgba(255,255,255,0.75)'
-    const print = (text: string, x: number, z: number, mirrored: boolean) => {
-      ctx.setTransform(mirrored ? -mx : mx, 0, 0, mz, x * mx, z * mz)
-      ctx.font = '500 3.5px Helvetica, Arial, sans-serif'
-      ctx.fillText(text, 0, 0)
-    }
-    print('SAFETY GLASS', 43, 173.7, false)
-    print('SURFACE HOT', 147, 13, true)
-    // The warning of a hot surface: three waves in a triangle.
-    ctx.setTransform(mx, 0, 0, mz, 92.6 * mx, 160.4 * mz)
-    ctx.lineWidth = 0.8
-    ctx.lineJoin = ctx.lineCap = 'round'
-    ctx.beginPath()
-    ctx.moveTo(0, -4.2)
-    ctx.lineTo(4.9, 4.1)
-    ctx.lineTo(-4.9, 4.1)
-    ctx.closePath()
-    for (const x of [-1.8, 0, 1.8]) {
-      ctx.moveTo(x, 2.3)
-      ctx.bezierCurveTo(x - 0.75, 1.4, x + 0.75, 0.6, x, -0.4)
-    }
-    ctx.stroke()
+    const size = quality === 'fine' ? 2048 : 1024
+    const { canvas, ctx } = sheet(size)
+    paintPlate(ctx, size)
+    // What is clear on it has no colour of its own: smaller copies of it would else have dark brims.
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
     picture(3, canvas)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
   }
   const face = sheet(512)
   paintFace(face.ctx, null)
@@ -578,11 +557,11 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const rim = by(COOL, f.day ? 1.25 : 0.92)
     // What lies on the table beside the machine throws its shadow too: the light reaches as far then.
     const wide = Math.max(smoothly(f.pose.off / 0.6), smoothly(f.pose.unplugged / 0.6))
-    const k = 1 / (250 + 100 * wide)
+    const k = 1 / (268 + 86 * wide)
     const s = unit(key)
     const r = unit(cross([0, 1, 0], s))
     const u = cross(s, r)
-    const c: V3 = [34 * smoothly(f.pose.off / 0.6) - 24 * smoothly(f.pose.unplugged / 0.6), -40, 20]
+    const c: V3 = [34 * smoothly(f.pose.off / 0.6) - 24 * smoothly(f.pose.unplugged / 0.6), -40, 36]
     const sun = new Float32Array([
       r[0] * k, u[0] * k, -s[0] / 420, 0, r[1] * k, u[1] * k, -s[1] / 420, 0, r[2] * k, u[2] * k, -s[2] / 420, 0,
       -dot(r, c) * k, -dot(u, c) * k, dot(s, c) / 420, 1
@@ -648,8 +627,12 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     bodyDepth({ uSun: s.sun, uStep: shape.steps, uPart: s.P.parts, uShift: s.P.shift })
     m1.draw(...RUN[head && s.f.head > 0.5 ? 'all' : 'still'])
     if (head) {
-      thingDepth({ uSun: s.sun, uAt: move(0, 0, 0) })
+      thingDepth({ uSun: s.sun, uAt: STILL })
       hoseMesh.draw()
+      for (const [run, m] of endsAt(s)) {
+        thingDepth({ uAt: m })
+        ends.draw(...run)
+      }
     }
     if (s.f.look.spool && s.f.look.spoolOff < 0.5) {
       thingDepth({ uSun: s.sun, uAt: s.spoolAt })
@@ -662,14 +645,17 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     bindShadow(shadow)
   }
 
+  /** The hose's two connectors, each with where it is. Only the first is one that the printer knows of. */
+  const endsAt = (s: Scene): Array<[[number, number], Mat]> => [[both.head, s.P.parts.slice(PART.plugA * 16, PART.plugA * 16 + 16)], [both.root, s.P.parts.slice(PART.plugB * 16, PART.plugB * 16 + 16)]]
+
   /** The fans turn by themselves, so they are drawn with what moves, never into the kept picture. */
   function fans (s: Scene) {
-    const { baseFan, headFan } = s.f.look
+    const { headFan } = s.f.look
     const v = { uView: s.cam.view, uPale: s.f.look.pale, uDay: s.f.day ? 1 : 0, uTint3: s.f.day ? [0.42, 0.45, 0.46] : [0.075, 0.105, 0.115] }
-    fan({ ...v, uAt: BASE_FAN.at, uRight: [1, 0, 0], uUpward: [0, 0, 1], uSize: [BASE_FAN.r, BASE_FAN.r], uTurn: baseFan })
+    fan({ ...v, uAt: BASE_FAN.at, uRight: [1, 0, 0], uUpward: [0, 0, 1], uSize: [BASE_FAN.r, BASE_FAN.r], uTurn: 0, uFoam: 1 })
     quad.draw()
     if (s.f.head < 1) return
-    fan({ ...v, uAt: [HEAD_FAN.at[0] + s.P.head[0], HEAD_FAN.at[1], HEAD_FAN.at[2] + s.P.head[1]], uRight: [0, 0, 1], uUpward: [0, 1, 0], uSize: [HEAD_FAN.r, HEAD_FAN.r], uTurn: headFan })
+    fan({ ...v, uAt: [HEAD_FAN.at[0] + s.P.head[0], HEAD_FAN.at[1], HEAD_FAN.at[2] + s.P.head[1]], uRight: [0, 0, 1], uUpward: [0, 1, 0], uSize: [HEAD_FAN.r, HEAD_FAN.r], uTurn: headFan, uFoam: 0 })
     quad.draw()
   }
   /** The solid things. `run`: all of them, only what stands still, or only what moves with the head. */
@@ -684,11 +670,24 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     if (head) {
       g.hose({ ...v, uGlowOne: glowOf(s.f.look, 'hose') })
       hoseMesh.draw()
+      if (s.f.head > 0) {
+        g.thing({ ...v, uSeen: s.f.head, uAt: move(s.P.head[0], 0, s.P.head[1]), uGlowOne: glowOf(s.f.look, 'head') })
+        bits.draw(0, bitsAt.button)
+        g.thing({ uGlowOne: glowOf(s.f.look, 'button') })
+        bits.draw(bitsAt.button)
+      }
+      for (const [run, m] of endsAt(s)) {
+        const own = run === both.head
+        g.thing({ ...v, uSeen: own ? s.f.head : 1, uAt: m, uLamp: s.f.look.plugged, uGlowOne: own ? glowOf(s.f.look, 'connector') : [0, 0, 0] })
+        ends.draw(...run)
+      }
     }
     // The spool hangs too high to be seen in the table.
     if (rest && !flip) {
       g.thing({ ...v, uSeen: 1, uAt: STILL, uGlowOne: glowOf(s.f.look, 'socket') })
       plug.draw()
+      g.thing({ uGlowOne: [0, 0, 0] })
+      root.draw()
     }
     if (head && !flip) fans(s)
     // One that turns is laid over the kept picture instead (reelOver).
@@ -710,13 +709,14 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   }
   /** Half a pixel in millimetres at the glass: a line is never drawn thinner. */
   const fat = (s: Scene, ratio: number) => 0.5 / (s.f.shot.scale * ratio)
-  function lines (s: Scene, g: Programs, from: number, to: number, ratio: number, live: boolean) {
+  /** `near`: once more over the glass, so that only what is this near to it is seen, mm. */
+  function lines (s: Scene, g: Programs, from: number, to: number, ratio: number, live: boolean, near = 0) {
     if (s.f.look.partSeen <= 0.01) return
     const now = print.far(s.f.done)
     const last = nib.count && s.f.nib ? s.f.nib[1][2] : 0
     const dark = s.f.day ? 1 : BY_NIGHT
     const value = (of: Path, high: number): Values => ({
-      ...s.lights, ...pathValues(s, of, s.cam.eye, fat(s, ratio)), uNow: now, uHigh: high, uFresh: s.f.fresh * dark, uLit: s.heat * THROUGH * dark, uHeat: by(s.lights.uHeat as V3, ON_PRINT * dark)
+      ...s.lights, ...pathValues(s, of, s.cam.eye, fat(s, ratio)), uNow: now, uHigh: high, uNear: near, uFresh: s.f.fresh * dark, uLit: s.heat * THROUGH * dark, uHeat: by(s.lights.uHeat as V3, ON_PRINT * dark)
     })
     if (to > from) {
       g.path(value(print, 0))
@@ -747,6 +747,16 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   /** The nozzle's height at a line, for how near the heat is. */
   let heights = new Float32Array(0)
   const topOf = (n: number) => n > 0 ? heights[Math.min(n, heights.length) - 1] ?? 0 : 0
+  /** How many of the first `n` lines there are up to this height. A print is laid from below up. */
+  function linesTo (n: number, height: number): number {
+    let [lo, hi] = [0, Math.min(n, heights.length)]
+    while (lo < hi) {
+      const m = (lo + hi) >> 1
+      if (heights[m] <= height) lo = m + 1
+      else hi = m
+    }
+    return lo
+  }
 
   function room (s: Scene, g: Programs) {
     const day = s.f.day
@@ -766,33 +776,57 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.disable(gl.BLEND)
     gl.enable(gl.DEPTH_TEST)
   }
+  /** The picture so far, with smaller and smaller copies of it: what satin glass softens. */
+  let behind: { pic: WebGLTexture, w: number, h: number } | null = null
+  function takeBehind (w: number, h: number) {
+    gl.activeTexture(gl.TEXTURE9)
+    if (behind?.w !== w || behind.h !== h) {
+      if (behind) gl.deleteTexture(behind.pic)
+      behind = { pic: gl.createTexture()!, w, h }
+      gl.bindTexture(gl.TEXTURE_2D, behind.pic)
+      // As the canvas is: without alpha.
+      gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGB8, w, h)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE)
+    } else gl.bindTexture(gl.TEXTURE_2D, behind.pic)
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h)
+    gl.generateMipmap(gl.TEXTURE_2D)
+  }
+  /** What of the print is so near the glass (mm) that it is seen clear through it; and how fast that is lost. */
+  const [NEAR, LOST] = [9, 2.6]
   /** What is seen through or shines: the glass, the light round the nozzle, the line still hot, the marks. */
-  function clear (s: Scene, g: Programs) {
+  function clear (s: Scene, g: Programs, ratio: number) {
     const f = s.f
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.depthMask(false)
-    if (f.fresh > 0.01 && f.look.partSeen > 0.01) {
-      const of = f.nib && !print.count ? loose : print
-      const to = of === print ? f.done : loose.count
-      if (to > 0) {
-        halo({ ...s.lights, ...pathValues(s, of, s.cam.eye, 3.4), uNow: of.far(to), uFresh: f.fresh * (f.day ? 1 : BY_NIGHT) })
-        of.draw(Math.max(0, to - 260), to)
-      }
-    }
     const seen = f.look.plateSeen
     const across: V3 = [s.under[0], s.under[1], s.under[2]]
     const deep: V3 = [s.under[8], s.under[9], s.under[10]]
     // Printer millimetres to the glass's underside.
     const on = (x: number, y: number, down: number) => at(s.under, [x - GLASS.x, -down, y - GLASS.z])
-    if (seen > 0) {
+    const hot = () => {
+      if (f.fresh > 0.01 && f.look.partSeen > 0.01) {
+        const of = f.nib && !print.count ? loose : print
+        const to = of === print ? f.done : loose.count
+        if (to > 0) {
+          halo({ ...s.lights, ...pathValues(s, of, s.cam.eye, 3.4), uNow: of.far(to), uFresh: f.fresh * (f.day ? 1 : BY_NIGHT) })
+          of.draw(Math.max(0, to - 260), to)
+        }
+      }
+    }
+    if (seen <= 0) hot()
+    else {
+      g.glass({ ...s.lights, uHeat: by(s.lights.uHeat as V3, ON_GLASS * (f.day ? 1 : BY_NIGHT)), uFlip: 0, uAt: s.P.glass, uHeadBox: s.headBox, uPx: f.shot.scale * ratio, uK: seen * f.dim, uWarm: f.look.edge, uGlowOne: glowOf(f.look, 'glass') })
+      glass.draw()
+      // Looked at from above, what is printed on its underside is seen through it: the first layers clear, the rest as satin glass shows it.
+      if (dot(sub(s.cam.eye, at(s.P.glass, [0, 0, 0])), [s.P.glass[4], s.P.glass[5], s.P.glass[6]]) > 0) lines(s, g, 0, linesTo(Math.min(f.done, print.count), NEAR), ratio, true, LOST)
+      hot()
       const h = heightsNow
       if (h && h.amount > 0) {
         heights_({ uView: s.cam.view, uPale: f.look.pale, uRight: across, uUpward: deep, uAt: on((h.x0 + h.x1) / 2, (h.y0 + h.y1) / 2, 0.1), uSize: [(h.x1 - h.x0) / 2, (h.y1 - h.y0) / 2], uTint: [1, 1, 1, h.amount * seen * f.dim] })
         quad.draw()
       }
-      g.glass({ ...s.lights, uHeat: by(s.lights.uHeat as V3, ON_GLASS * (f.day ? 1 : BY_NIGHT)), uFlip: 0, uAt: s.P.glass, uK: seen * f.dim, uWarm: f.look.edge, uGlowOne: glowOf(f.look, 'glass') })
-      glass.draw()
       for (const r of f.look.rings) {
         if (r.amount <= 0) continue
         ring({ uView: s.cam.view, uRight: across, uUpward: deep, uAt: on(r.x, r.y, 0.2), uSize: [r.size, r.size], uTint: [...by(r.colour, r.amount), r.amount], uSharp: r.fill })
@@ -854,7 +888,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     room(s, g)
     solids(s, g, 'all', 0)
     lines(s, g, 0, n, ratio, true)
-    clear(s, g)
+    if (g === fine && quality === 'fine' && s.f.look.plateSeen > 0 && !plainGlass) takeBehind(w, h)
+    clear(s, g, ratio)
   }
   function backdrop (f: Frame) {
     const c = f.day ? [0.9, 0.93, 0.93] : [0, 0, 0]
@@ -1033,7 +1068,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     }
     solids(s, quick, 'moves', 0)
     lines(s, quick, Math.min(since, f.done), Math.min(f.done, print.count), f.ratio, true)
-    clear(s, quick)
+    clear(s, quick, f.ratio)
     // First its four points a pixel into one, then onto the canvas: a canvas without alpha takes only the second kind of copy.
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, over.to)
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, flat.to)
@@ -1080,8 +1115,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       ...(print.count || loose.count ? [() => bead(g)] : [])
     ]
     const over = (g: Programs): Array<() => void> => [
-      () => { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); g.glass({ ...s.lights, uFlip: 0, uAt: s.P.glass, uK: 1, uWarm: f.look.edge }); glass.draw() },
-      () => { halo({ ...s.lights, ...pathValues(s, one, s.cam.eye, 3.4), uNow: 0, uFresh: 1 }); one.draw(0, 1); clear(s, g) }
+      () => { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); if (g === fine && quality === 'fine') takeBehind(48, 48); g.glass({ ...s.lights, uFlip: 0, uAt: s.P.glass, uHeadBox: s.headBox, uPx: 1, uK: 1, uWarm: f.look.edge }); glass.draw() },
+      () => { halo({ ...s.lights, ...pathValues(s, one, s.cam.eye, 3.4), uNow: 0, uFresh: 1 }); one.draw(0, 1); clear(s, g, 1) }
     ]
     const run = function * (list: Array<() => void>, into: () => void) {
       for (const draw of list) {
@@ -1117,7 +1152,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         gl.blitFramebuffer(0, 0, 48, 48, 0, 0, 96, 96, gl.COLOR_BUFFER_BIT, gl.LINEAR)
         drop(large)
       }
-      yield * run([...things(quick), over(quick)[0], () => clear(s, quick), () => fans(s), up], small)
+      yield * run([...things(quick), over(quick)[0], () => clear(s, quick, 1), () => fans(s), up], small)
     } else {
       yield * run([() => shadows(s, false, 0), () => shadows(s, true, 0)], () => {})
       yield * run(things(fine), small)

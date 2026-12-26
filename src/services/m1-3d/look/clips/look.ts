@@ -5,7 +5,7 @@ import type { V3 } from '../rig'
  * numbers, sent to whoever draws once a frame. The axes are not in it on purpose: where the head and the plate are comes
  * from the printer's reports, and no clip can move them. (Only a homing is drawn without a reported place: homing-glide.ts.)
  */
-export type Part = 'base' | 'spine' | 'bed' | 'rail' | 'head' | 'knob' | 'belt' | 'connector' | 'socket' | 'lever' | 'hose' | 'spool' | 'glass' | 'screen'
+export type Part = 'base' | 'spine' | 'bed' | 'rail' | 'head' | 'knob' | 'belt' | 'connector' | 'button' | 'socket' | 'lever' | 'hose' | 'spool' | 'glass' | 'screen'
 
 /** A light on one part, strongest along its outline as seen. Linear colour, 0 to 1; more than one clip may light a part. */
 export interface Light { colour: V3, amount: number }
@@ -35,15 +35,17 @@ export interface Look {
   topAside: number;
   /** The lever at the back: 0 closed, 1 open. */
   leverOpen: number;
-  /** The hose's end: 0 on the toolhead, 1 lying beside the machine. */
+  /** The hose: 0 plugged in at both its ends, 1 lying beside the machine. */
   hoseOff: number;
+  /** The tiny lamp in its connector on the toolhead, 0 or 1: on only while that is known to be plugged in. */
+  plugged: number;
   /** The filament: how much there is of the strand from the spool to its hole, how far it has come up the hose, and of the end held in the spool's edge while none is loaded. The reel's turn, radians. */
   strand: number;
   /** How far in it is by its sensor's word alone, 0 to 1: what a change of spool in between comes back to. */
   loaded: number;
   /** Nobody can say whether there is any: the strand's way in grey dashes. */
   strandDoubt: boolean;
-  /** The hose stays dark: 1 is a fine line of the colour at both its ends, and on the way there a soft light goes through it once. */
+  /** How far the filament has come through the clear hose: 0 none in it, 1 up to the toolhead. */
   hoseFilled: number;
   tail: number;
   reel: number;
@@ -62,8 +64,7 @@ export interface Look {
   /** The nozzle's glow and the warm light in the glass's edge: from the temperatures, before any clip. */
   nozzle: number;
   edge: V3;
-  /** The fans' turn, radians: the one in the base, under its round opening beside the screen, and the hot end's, behind the toolhead's grille. */
-  baseFan: number;
+  /** How far the hot end's fan has turned, radians, behind the toolhead's grille. */
   headFan: number;
   /** The strips, pixel by pixel from the back, linear. */
   ledLeft: V3[];
@@ -88,6 +89,7 @@ export const plainLook = (): Look => ({
   topAside: 0,
   leverOpen: 0,
   hoseOff: 0,
+  plugged: 0,
   strand: 0,
   loaded: 0,
   strandDoubt: false,
@@ -105,7 +107,6 @@ export const plainLook = (): Look => ({
   lights: {},
   nozzle: 0,
   edge: [0, 0, 0],
-  baseFan: 0,
   headFan: 0,
   ledLeft: [],
   ledRight: [],

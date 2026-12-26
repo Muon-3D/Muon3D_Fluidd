@@ -105,7 +105,7 @@ export const EXAMPLES: readonly Example[] = [
   { name: 'part', title: 'A finished print, until somebody says the plate is clear', before: PRINTING, steps: [{ at: 600, set: { activity: 'idle', part: 'left', fan: 0, nozzle: { now: 200, target: 0 }, bed: { now: 58, target: 0 } } }, { at: 4000, set: { part: 'none' } }], printed: 1 },
   { name: 'part-unknown', title: 'After a restart: is there still a print?', before: { part: 'unknown' }, steps: [] },
   { name: 'both-off', title: 'A printer whose plate is off and whose toolhead is disconnected, as the page opens', before: { plate: 'off', connector: 'off', laid: true }, steps: [{ at: 3000, set: { connector: 'on' } }, { at: 5600, set: { plate: 'on' } }], printed: 0.25 },
-  { name: 'connector', title: 'The hose’s connector comes off and goes on', steps: [{ at: 300, set: { connector: 'unlocking' } }, { at: 1100, set: { connector: 'off' } }, { at: 3200, set: { connector: 'on' } }] },
+  { name: 'connector', title: 'The hose’s connector comes off and goes on', steps: [{ at: 300, set: { connector: 'unlocking' } }, { at: 1100, set: { connector: 'off' } }, { at: 4700, set: { connector: 'on' } }] },
   { name: 'connector-unknown', title: 'The printer can’t say whether the toolhead is there', steps: [{ at: 300, set: { connector: 'unknown' } }] },
   { name: 'lever', title: 'The lever at the back opens and closes', steps: [{ at: 300, set: { lever: 'open' } }, { at: 2400, set: { lever: 'closed' } }] },
   { name: 'spine', title: 'The spine is folded down, with everything still on it', before: { laid: true }, steps: [{ at: 400, set: { spine: 'folded', lever: 'unknown', plate: 'unknown', homed: { x: false, y: false, z: false } } }], printed: 0.25 },

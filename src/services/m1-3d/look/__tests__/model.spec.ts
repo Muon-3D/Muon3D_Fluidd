@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 import { headToWorld, plateTopForZ, worldToHead } from '../../drag-map'
-import { ASIDE, at, CLIP, FOOT, GLASS, glassAt, HOOK, hosePath, id, KNOB, LETS_GO, NOZZLE, PART, PIN, place, plateTurn, plugAt, SEAT, spineAt, SPOOL, spoolAway, spoolTurn, TABLE, TONGUE, WHEEL } from '../rig'
-import { plugShape, spoolShape, STRAND_RINGS, STRAND_ROUND, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
+import { ASIDE, at, CLIP, FOOT, GLASS, glassAt, HOOK, HOSE_END, HOSE_ROOT, hosePath, id, KNOB, LETS_GO, NOZZLE, PART, PIN, place, plateTurn, plugAt, rootAt, SEAT, spineAt, SPOOL, spoolAway, spoolTurn, TABLE, TONGUE, WHEEL } from '../rig'
+import { connectors, FACE, headBits, rootSocket } from '../fittings'
+import { HOSE, plugShape, spoolShape, STRAND_RINGS, STRAND_ROUND, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
 
 const file = inflateRawSync(readFileSync(resolve(__dirname, '../../../../assets/m1/m1-look.bin')))
 const buffer = file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer
@@ -13,13 +14,13 @@ describe('the light model', () => {
   const pos = new Int16Array(m.verts.buffer)
   const partOf = (v: number) => m.verts[v * 16 + 6] >> 4
 
-  it('has every part, inside the machine’s size', () => {
+  it('has every part but the hose’s connectors, which are drawn by rule, inside the machine’s size', () => {
     const seen = new Set<number>()
     for (const v of m.index) {
       seen.add(partOf(v))
       expect(Math.abs(pos[v * 8] * m.steps[0])).toBeLessThan(140)
     }
-    expect([...seen].sort((a, b) => a - b)).toEqual(Object.values(PART))
+    expect([...seen].sort((a, b) => a - b)).toEqual(Object.values(PART).filter(p => p !== PART.plugA && p !== PART.plugB))
   })
 
   it('keeps what moves with the head in a run of its own', () => {
@@ -28,25 +29,15 @@ describe('the light model', () => {
     expect([...m.index.slice(m.still)].every(v => partOf(v) === PART.head)).toBe(true)
   })
 
-  it('has the hose’s two connectors closed, with nothing black sticking out of them', () => {
-    for (const part of [PART.plugA, PART.plugB]) {
-      const corners = [...m.index].filter(v => partOf(v) === part)
-      expect(corners.length).toBeGreaterThan(1000)
-      expect(corners.filter(v => (m.verts[v * 16 + 6] & 15) === 8)).toEqual([])
-      // Along the hose no slice is empty: there was a gap of 1.6 mm between the halves.
-      const spans = Array.from({ length: corners.length / 3 }, (_, t) => [0, 1, 2].map(k => pos[corners[t * 3 + k] * 8 + 2] * m.steps[0])).map(z => [Math.min(...z), Math.max(...z)])
-      const [from, to] = [Math.min(...spans.map(s => s[0])), Math.max(...spans.map(s => s[1]))]
-      for (let z = from + 0.1; z < to; z += 0.2) expect(spans.some(s => s[0] <= z && s[1] >= z), `${part} at ${z}`).toBe(true)
-    }
-  })
-
   it('has the nozzle and the plate where a hand that drags them thinks they are', () => {
     // The nozzle's tip as it is in the file: the head's highest point round its axis.
     const tip = [0, -Infinity, 0]
-    for (const v of m.index) {
-      const at = [0, 1, 2].map(k => pos[v * 8 + k] * m.steps[0])
-      if (partOf(v) === PART.head && Math.hypot(at[0] - NOZZLE.x, at[2] - NOZZLE.z) < 1 && at[1] > tip[1]) tip.splice(0, 3, ...at)
-    }
+    const { verts: bits } = headBits()
+    const near = (at: number[]) => { if (Math.hypot(at[0] - NOZZLE.x, at[2] - NOZZLE.z) < 0.2 + (at[1] > NOZZLE.y - 0.1 ? 0.8 : 0) && at[1] > tip[1]) tip.splice(0, 3, NOZZLE.x, at[1], NOZZLE.z) }
+    for (let v = 0; v < bits.length; v += 10) near(Array.from(bits.subarray(v, v + 3)))
+    // And nothing of the shell is left there.
+    for (const v of m.index) if (partOf(v) === PART.head) near([0, 1, 2].map(k => pos[v * 8 + k] * m.steps[0]))
+    expect(tip[1]).toBeCloseTo(NOZZLE.y, 5)
     for (const [x, y, z] of [[0, 0, 0], [100, 90, 20], [180, 30, 140]]) {
       const to = headToWorld(x, y)
       const drawn = place({ plate: plateTopForZ(z), head: [to.x, to.z], off: 0, fold: 0, lever: 0, unplugged: 0, turn: 0, push: 0 })
@@ -56,15 +47,6 @@ describe('the light model', () => {
       expect(Math.abs(shown.Y - y)).toBeLessThan(0.3)
       // From the tip to the plate's underside.
       expect(Math.abs(drawn.glass[13] - GLASS.t - (tip[1] + by[1]) - z)).toBeLessThan(0.3)
-    }
-  })
-
-  it('leaves nothing far from the connector to travel with it', () => {
-    for (let t = 0; t < m.index.length; t += 3) {
-      if (partOf(m.index[t]) !== PART.plugA) continue
-      // None of its triangles is stretched between it and the head.
-      expect([0, 1, 2].every(k => partOf(m.index[t + k]) === PART.plugA)).toBe(true)
-      expect(pos[m.index[t] * 8] * m.steps[0]).toBeLessThan(20)
     }
   })
 })
@@ -152,6 +134,24 @@ describe('the shapes beside it', () => {
     const angle = (i: number) => Math.atan2(loose[i + 1], loose[i])
     expect(loose[end]).toBeGreaterThan(0)
     expect(angle(end)).toBeLessThan(angle(0))
+    // Beside the base's wall it hangs in one bow: further and further out to about halfway, then nearer and nearer, never a corner.
+    const past = line.findIndex(([x], j) => j > left && x < -FOOT.x)
+    const bow = line.slice(past, -5).map(([x, , z]) => (-x - z - 137) / Math.SQRT2)
+    const widest = bow.indexOf(Math.max(...bow))
+    expect(bow[widest]).toBeGreaterThan(24)
+    expect(bow[widest]).toBeLessThan(31)
+    expect(widest / bow.length).toBeGreaterThan(0.35)
+    expect(widest / bow.length).toBeLessThan(0.65)
+    bow.slice(1).forEach((d, i) => expect(Math.sign(d - bow[i]) * (i < widest ? 1 : -1), `${i}`).toBeGreaterThanOrEqual(0))
+    for (let j = past + 1; j < line.length - 1; j++) {
+      const [p, q] = [line[j].map((v, k) => v - line[j - 1][k]), line[j + 1].map((v, k) => v - line[j][k])]
+      expect(p.reduce((sum, v, k) => sum + v * q[k], 0) / Math.hypot(...p) / Math.hypot(...q), `${j}`).toBeGreaterThan(0.97)
+      // And it bends one way only, seen from above.
+      if (j < line.length - 6) expect(p[0] * q[2] - p[2] * q[0], `${j}`).toBeLessThan(1e-3)
+    }
+    // It goes in at a slant, more along the wall than through it.
+    const [e, f] = [line[line.length - 1], line[line.length - 4]]
+    expect(Math.abs(e[0] - f[0] + e[2] - f[2])).toBeLessThan(Math.abs(e[0] - f[0] - e[2] + f[2]))
     // Evenly spaced, so that it comes and goes evenly, and its dashes are of one length.
     const steps = line.slice(1).map((p, i) => Math.hypot(...p.map((v, k) => v - line[i][k])))
     expect(Math.max(...steps) / Math.min(...steps)).toBeLessThan(1.4)
@@ -186,7 +186,7 @@ describe('the shapes beside it', () => {
     expect(apart).toBeLessThan(55)
   })
 
-  const shapes: Record<string, () => Shape> = { plug: plugShape, spool: spoolShape, strand: strandShape, 'loose end': tailShape }
+  const shapes: Record<string, () => Shape> = { plug: plugShape, 'on the toolhead': headBits, 'the hose’s connectors': connectors, 'the socket in the base': rootSocket, spool: spoolShape, strand: strandShape, 'loose end': tailShape }
   it.each(Object.keys(shapes))('%s: whole, with normals of one length', name => {
     const step = 10
     const { verts, index } = shapes[name]()
@@ -274,7 +274,8 @@ describe('the machine’s parts', () => {
     expect(lies).toBeGreaterThan(-0.4)
     expect(lies).toBeLessThan(0.5)
     const top = (list: typeof spine) => Math.max(...list.flat().map(p => p[1]))
-    expect(top(spine)).toBeLessThan(top(triangles(1, ASIDE.head, p => p === PART.head)) + 3)
+    // The nozzle's tip is the highest of the toolhead.
+    expect(top(spine)).toBeLessThan(NOZZLE.y + 3)
   })
 
   it('has the toolhead clear of it at the side, all the way down, and touching it when it has slid over', () => {
@@ -350,7 +351,8 @@ describe('the plate on its way', () => {
       expect(Math.sign(m[5])).toBe(over ? -1 : 1)
       expect(Math.abs(m[5])).toBeGreaterThan(0.99)
       // Beside the base, a square on its corner, and clear of where the hose lies.
-      for (const c of [...corners, ...clip]) expect(at(m, c)[0] + at(m, c)[2]).toBeGreaterThan(130)
+      // With a gap everyone sees: the base ends at 128 there, and along this slant that is 40 mm.
+      for (const c of [...corners, ...clip]) expect(at(m, c)[0] + at(m, c)[2]).toBeGreaterThan(128 + 40 * Math.SQRT2)
       for (const [x, , z] of hosePath(0, 0, 48, 1)) expect(x + z).toBeLessThan(130)
     }
   })
@@ -374,34 +376,106 @@ describe('the plate on its way', () => {
   })
 })
 
-describe('the hose, unplugged', () => {
-  const hose = (off: number, head = [0, 0]) => hosePath(head[0], head[1], 48, off)
-  it('lies on the table at the machine’s left, the same wherever the head is, its connector at its end', () => {
+describe('the hose', () => {
+  const both = connectors()
+  type Place = [number, number, number]
+  /** Every corner of one of its two connectors, in the place it is plugged in. */
+  const corners = ([from, count]: [number, number]) => [...new Set(both.index.slice(from, from + count))].map(v => Array.from(both.verts.subarray(v * 10, v * 10 + 3)) as Place)
+  const ends: Array<{ of: Place[], on: (off: number, head?: number[]) => Float32Array, held: { at: Place } }> = [
+    { of: corners(both.head), on: (off: number, head = [0, 0]) => plugAt(head[0], head[1], off), held: HOSE_END },
+    { of: corners(both.root), on: (off: number) => rootAt(off), held: HOSE_ROOT }
+  ]
+  const moved = (m: Float32Array, p: Place) => Math.hypot(...at(m, p).map((v, k) => v - p[k]))
+
+  it('is as long as ever, and held in both its connectors, on its whole way off and wherever the toolhead is', () => {
     for (const head of [[0, 0], [-60, 40], [70, -50]]) {
-      const line = hose(1, head)
-      const end = line[line.length - 1]
-      expect(end[0]).toBeLessThan(-160)
-      // Its last hand's breadth lies on the table, clear of the base.
-      for (const [x, y, z] of line.slice(-22)) {
+      for (let off = 0; off <= 1; off += 0.05) {
+        const line = hosePath(head[0], head[1], 48, off)
+        const long = line.slice(1).reduce((sum, p, i) => sum + Math.hypot(...p.map((v, k) => v - line[i][k])), 0)
+        expect(Math.abs(long - HOSE.long), `${head} ${off}`).toBeLessThan(6)
+        for (const [end, { on, held }] of [[47, ends[0]], [0, ends[1]]] as const) at(on(off, head), held.at).forEach((v, k) => expect(v).toBeCloseTo(line[end][k], 1))
+        for (const [, y] of line) expect(y).toBeGreaterThan(TABLE + 10)
+      }
+    }
+  })
+
+  it('comes off the toolhead first, then out of the base’s wall, and only then is it laid down', () => {
+    const [head, root] = ends.map(({ on, held }) => (off: number) => moved(on(off), held.at))
+    let [free, away] = [0, 0]
+    for (let off = 0; off <= 1; off += 0.01) {
+      if (head(off) < 40) expect(root(off)).toBe(0)
+      else free ||= off
+      // Drawn out straight, by more than what sticks in the wall.
+      if (root(off) > 0 && root(off) < 20) expect(at(rootAt(off), HOSE_ROOT.at)[2]).toBeGreaterThan(HOSE_ROOT.at[2])
+      if (root(off) > 40) away ||= off
+    }
+    expect(free).toBeGreaterThan(0)
+    expect(away).toBeGreaterThan(free)
+    expect(away).toBeLessThan(0.6)
+  })
+
+  it('lies on the table at the machine’s left, the same wherever the head is, both connectors on it and clear of the base', () => {
+    for (const head of [[0, 0], [-60, 40], [70, -50]]) {
+      for (const [x, y, z] of hosePath(head[0], head[1], 48, 1)) {
         expect(y).toBeLessThan(TABLE + 16)
+        expect(x).toBeLessThan(-140)
         expect(Math.abs(x) + Math.abs(z)).toBeGreaterThan(150)
       }
-      const plug = plugAt(head[0], head[1], 1)
-      expect(at(plug, [-8.6, -87.4, 114.6]).map((v, k) => v - end[k]).every(v => Math.abs(v) < 0.01)).toBe(true)
-      // The connector's lowest point is on the table, not in it.
-      expect(at(plug, [-8, -98.4, 100])[1]).toBeCloseTo(TABLE + 0.4, 0)
+      for (const { of, on } of ends) {
+        const lie = of.map(p => at(on(1, head), p))
+        const low = Math.min(...lie.map(p => p[1]))
+        expect(Math.abs(low - TABLE)).toBeLessThan(0.8)
+        for (const [x, , z] of lie) expect(Math.abs(x) + Math.abs(z)).toBeGreaterThan(145)
+      }
     }
   })
 
   it('goes round the machine’s corner, not through it, without a jump', () => {
-    let before = hose(0)
+    let before = hosePath(0, 0, 48, 0)
     for (let off = 0.02; off <= 1; off += 0.02) {
-      const now = hose(off)
-      const plug = at(plugAt(0, 0, off), [-8.6, -87.4, 100])
-      if (plug[1] < -100) expect(Math.abs(plug[0]) + Math.abs(plug[2])).toBeGreaterThan(140)
-      now.forEach((p, i) => expect(Math.hypot(...p.map((v, k) => v - before[i][k]))).toBeLessThan(26))
+      const now = hosePath(0, 0, 48, off)
+      now.forEach((p, i) => expect(Math.hypot(...p.map((v, k) => v - before[i][k])), `${off}`).toBeLessThan(26))
       before = now
+      for (const { of, on } of ends) {
+        const m = on(off)
+        if (moved(m, of[0]) < 25) continue
+        for (const p of of) {
+          const [x, y, z] = at(m, p)
+          if (y < -107) expect(Math.abs(x) + Math.abs(z), `${off}`).toBeGreaterThan(134)
+        }
+      }
     }
+  })
+
+  it('has in each connector’s face what goes into the openings of its socket, each into its own', () => {
+    // How far into the machine a corner is, and where across and up from the face's middle.
+    const wall = HOSE_ROOT.wall
+    const inside = [
+      ([x, y, z]: Place) => ({ deep: HOSE_END.face[2] - z, across: x - HOSE_END.face[0], up: y - HOSE_END.face[1] }),
+      ([x, y, z]: Place) => {
+        const d = [x - HOSE_ROOT.face[0], z - HOSE_ROOT.face[2]]
+        return { deep: d[0] * wall[2] - d[1] * wall[0], across: d[0] * wall[0] + d[1] * wall[2], up: y - HOSE_ROOT.face[1] }
+      }
+    ]
+    const { air, usb, filament } = FACE
+    ends.forEach(({ of }, i) => {
+      // The collar goes round the shell's corner beside the face: that part isn't looked at.
+      const stuck = of.map(inside[i]).filter(p => p.deep > 1 && Math.abs(p.across) < 9)
+      const into = { air: 0, usb: 0, filament: 0 }
+      for (const { across, up } of stuck) {
+        const hole = Math.hypot(across - air.across, up - air.up) <= air.r + 0.05
+          ? 'air'
+          : Math.abs(across - usb.across) <= usb.wide / 2 + 0.05 && Math.abs(up - usb.up) <= usb.high / 2 + 0.05
+            ? 'usb'
+            : Math.hypot(across - filament.across, up - filament.up) <= filament.r + 0.05 ? 'filament' : null
+        expect(hole, `${across.toFixed(1)}, ${up.toFixed(1)}`).not.toBeNull()
+        into[hole!]++
+      }
+      for (const n of Object.values(into)) expect(n).toBeGreaterThan(8)
+    })
+    // And in the sockets the three are apart from each other.
+    expect(air.up - air.r - 0.9).toBeGreaterThan(usb.up + usb.high / 2 + 0.7)
+    expect(usb.up - usb.high / 2 - 0.7).toBeGreaterThan(filament.up + filament.r)
   })
 })
 

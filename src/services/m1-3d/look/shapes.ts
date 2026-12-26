@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
-import { FOOT, GLASS, PART, SPOOL, TONGUE, cross, dot, sub, unit, along, type V3 } from './rig'
+import { GLASS, PART, SPOOL, TONGUE, cross, dot, sub, unit, along, type V3 } from './rig'
 
 /** The shapes drawn besides the model: the glass, the hose, the spool and the filament off it. */
 export interface Shape { verts: Float32Array, index: Uint32Array }
@@ -64,18 +64,27 @@ function decode (buf: ArrayBuffer): Model {
   return { bytes, index, scale: steps }
 }
 
+/** What the light model has where a real M1 looks different: the part, the box it lies in, and of which materials if not of all. */
+const LEFT_OUT: ReadonlyArray<[part: number, low: V3, high: V3, kinds?: number[]]> = [
+  // The nozzle in its silicone, which looked charred.
+  [PART.head, [-9.2, -94.2, -14.75], [10.4, -70, 7.3], [4, 6, 8, 10]],
+  // The filled sign for heat, and what is seen through it.
+  [PART.head, [14, -81.5, -6.5], [46, -75, 9.5], [4, 9, 10]],
+  // The seam of the hose's connector, which comes off with it.
+  [PART.head, [-22.6, -97.4, 85.4], [7, -75, 88]]
+]
 /** The black surface behind openings, by the number the model gives its materials. */
 const VOID = 8
-/** The hose's two connectors are made of two halves with a gap between them: the part, and the z of the front half's edge and of the back half's. */
-const SEAMS = [[PART.plugA, 87.4, 85.7], [PART.plugB, 64.4, 62.7]]
 /** Where the light model's deck has a hair crack, from the spine's foot to the fan's opening: a strip just under it, x and z of its corners. */
 const CRACK = [[-24.9, -98.6], [-22.9, -97.9], [-52, -11.5], [-49.8, -11]]
 
+/** Where the filled sign was cut through the toolhead's top: closed, x and z of the corners. */
+const CLOSED = [[23.5, -8.5], [23.5, 3.5], [38.5, -8.5], [38.5, 3.5]]
+
 /**
- * Three flaws of the light model put right: the crack is closed from below; what closes the head's openings from behind but
- * is counted with the hose's connector stays with the head (a corner both use is made twice, or it would be stretched
- * between the two); and the hose's two connectors are closed at their seam, instead of from behind by a ragged black surface
- * that stuck out of them.
+ * Flaws of the light model put right: the crack is closed from below, and where the filled sign was cut through; what closes
+ * the head's openings from behind but is counted with the hose's connector stays with the head (a corner both use is made
+ * twice, or it would be stretched between the two); and what is drawn better by rule is left out.
  */
 function mend ({ bytes, index, scale }: Model): Model {
   const pos = new Int16Array(bytes.buffer)
@@ -87,30 +96,37 @@ function mend ({ bytes, index, scale }: Model): Model {
   }
   const twins = new Map<number, number>()
   const n = bytes.length / 16
-  for (const t of strays) for (let k = 0; k < 3; k++) if (!twins.has(index[t + k])) twins.set(index[t + k], n + CRACK.length + twins.size)
-  const more = new Uint8Array((n + CRACK.length + twins.size) * 16)
+  for (const t of strays) for (let k = 0; k < 3; k++) if (!twins.has(index[t + k])) twins.set(index[t + k], n + CRACK.length + CLOSED.length + twins.size)
+  const added = CRACK.length + CLOSED.length
+  const more = new Uint8Array((n + added + twins.size) * 16)
   more.set(bytes)
   const at = new Int16Array(more.buffer)
   CRACK.forEach(([x, z], i) => {
     at.set([x, -107.25, z].map(v => Math.round(v * scale[0])), (n + i) * 8)
     more.set([0, scale[1]], (n + i) * 16 + 8)
   })
+  CLOSED.forEach(([x, z], i) => {
+    const v = n + CRACK.length + i
+    at.set([x, -75.1, z].map(p => Math.round(p * scale[0])), v * 8)
+    more.set([0, scale[1]], v * 16 + 8)
+    more[v * 16 + 6] = PART.head << 4
+  })
   for (const [from, to] of twins) {
     more.copyWithin(to * 16, from * 16, from * 16 + 16)
     more[to * 16 + 6] = (PART.head << 4) | VOID
   }
-  const all = new Uint32Array(index.length + 6)
+  const all = new Uint32Array(index.length + 12)
   all.set(index)
   for (const t of strays) for (let k = 0; k < 3; k++) all[t + k] = twins.get(index[t + k])!
-  all.set([0, 2, 1, 1, 2, 3].map(i => n + i), index.length)
-  for (const [part, front, back] of SEAMS) {
-    for (let v = 0; v < n; v++) {
-      const z = at[v * 8 + 2] / scale[0]
-      if (more[v * 16 + 6] >> 4 === part && z > back + 0.2 && z < front + 0.3) at[v * 8 + 2] = Math.round(back * scale[0])
-    }
+  all.set([0, 2, 1, 1, 2, 3].flatMap((i, k, one) => k ? [] : [...one.map(c => n + c), ...[0, 1, 2, 1, 3, 2].map(c => n + CRACK.length + c)]), index.length)
+  const place = (v: number) => [0, 1, 2].map(k => at[v * 8 + k] / scale[0])
+  /** Left out, since it is drawn by rule (fittings.ts) or in the shader: the hose's connectors, and everything of a part that lies in one of these boxes. */
+  const gone = new Uint8Array(all.length / 3)
+  for (let t = 0; t < gone.length; t++) {
+    const [part, kind] = [more[all[t * 3] * 16 + 6] >> 4, more[all[t * 3] * 16 + 6] & 15]
+    if (part === PART.plugA || part === PART.plugB || LEFT_OUT.some(([p, lo, hi, kinds]) => p === part && (!kinds || kinds.includes(kind)) && [0, 1, 2].every(k => place(all[t * 3 + k]).every((v, a) => v >= lo[a] && v <= hi[a])))) gone[t] = 1
   }
-  const ragged = new Set(SEAMS.map(([part]) => (part << 4) | VOID))
-  return { bytes: more, index: all.filter((_, i) => !ragged.has(more[all[i - i % 3] * 16 + 6])), scale }
+  return { bytes: more, index: all.filter((_, i) => !gone[(i - i % 3) / 3]), scale }
 }
 
 /** The machine, its triangles in two runs: the parts that stay while a print runs, then the ones that move with the head. */
@@ -130,27 +146,29 @@ export function unpack (buf: ArrayBuffer, moving: (part: number) => boolean) {
   return { verts: bytes, index: sorted, still, steps: scale.map(v => 1 / v) as V3 }
 }
 
-/** The glass: position, normal, and (edge?, across it, along it). */
+/** The glass with its round corners: position, normal, and (edge?, across it, along it). */
 export function glassShape (): Shape {
   const v: number[] = []
   const ix: number[] = []
-  const { x: X, z: Z, t: T } = GLASS
-  const c = [[-X, -Z], [X, -Z], [X, Z], [-X, Z]]
-  const face = (pts: number[][]) => {
+  const { x: X, z: Z, t: T, round: R } = GLASS
+  const STEPS = 7
+  /** Round it from the back left, with the way each point faces; and which side it belongs to, for the light that runs along. */
+  const rim = [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([sx, sz], c) => Array.from({ length: STEPS + 1 }, (_, i) => {
+    const a = Math.PI * (1 + c / 2 + i / STEPS / 2)
+    return { x: sx * (X - R) + R * Math.cos(a), z: sz * (Z - R) + R * Math.sin(a), nx: Math.cos(a), nz: Math.sin(a), at: c + (i - STEPS / 2) / STEPS * 0.2 }
+  }))
+  for (const y of [-T, 0]) {
     const s = v.length / 9
-    for (const p of pts) v.push(...p)
-    ix.push(s, s + 1, s + 2, s + 2, s + 1, s + 3)
+    v.push(0, y, 0, 0, y ? -1 : 1, 0, 0, 0, 0)
+    for (const p of rim) v.push(p.x, y, p.z, 0, y ? -1 : 1, 0, 0, 0, 0)
+    rim.forEach((_, i) => ix.push(s, s + 1 + i, s + 1 + (i + 1) % rim.length))
   }
-  for (const y of [-T, 0]) face([0, 1, 3, 2].map(i => [c[i][0], y, c[i][1], 0, y ? -1 : 1, 0, 0, 0, 0]))
-  c.forEach((a, i) => {
-    const b = c[(i + 1) % 4]
-    const n = unit([a[0] + b[0], 0, a[1] + b[1]].map(q => (Math.abs(q) < 1 ? 0 : q)) as V3)
-    face([
-      [a[0], 0, a[1], ...n, 1, 0, i],
-      [b[0], 0, b[1], ...n, 1, 0, i + 1],
-      [a[0], -T, a[1], ...n, 1, 1, i],
-      [b[0], -T, b[1], ...n, 1, 1, i + 1]
-    ])
+  rim.forEach((a, i) => {
+    const b = rim[(i + 1) % rim.length]
+    const s = v.length / 9
+    const end = b.at < a.at ? b.at + 4 : b.at
+    for (const [p, u] of [[a, a.at], [b, end]] as const) for (const y of [0, -T]) v.push(p.x, y, p.z, p.nx, 0, p.nz, 1, y ? 1 : 0, u)
+    ix.push(s, s + 1, s + 2, s + 2, s + 1, s + 3)
   })
   return { verts: new Float32Array(v), index: new Uint32Array(ix) }
 }
@@ -193,6 +211,45 @@ function tubeIndex (n: number, round: number): Uint32Array {
   }
   return ix
 }
+
+/** The hose: how long it is between where its two connectors hold it, mm, and how its spiral rib runs round it. */
+export const HOSE = { long: 380, ribs: 50, wall: 8.6, rib: 1.6 }
+const HOSE_ROUND = 14
+const HOSE_STEP = 11
+/**
+ * The hose's skin along evenly spaced points: place, the way out from its middle, the way round (radians) and along it
+ * (0 to 1), and its direction. The rib is one long spiral: what it is made of, and what is in the hose, the shader works out.
+ */
+export function hoseSkin (points: V3[], verts = new Float32Array(points.length * (HOSE_ROUND + 1) * HOSE_STEP)): Float32Array {
+  const n = points.length
+  let u: V3 = [0, 1, 0]
+  let o = 0
+  for (let j = 0; j < n; j++) {
+    const d = unit(sub(points[Math.min(n - 1, j + 1)], points[Math.max(0, j - 1)]))
+    u = unit(along(u, d, -dot(u, d)))
+    const s = cross(d, u)
+    const t = j / (n - 1)
+    for (let i = 0; i <= HOSE_ROUND; i++) {
+      const a = i / HOSE_ROUND
+      const [c, k] = [Math.cos(a * Math.PI * 2), Math.sin(a * Math.PI * 2)]
+      const x = t * HOSE.ribs - a
+      // Mm from the middle of the rib, along the hose.
+      const from = (x - Math.floor(x) - 0.5) * HOSE.long / HOSE.ribs
+      const r = HOSE.wall + HOSE.rib * Math.max(0, 1 - (from / 2.3) ** 2)
+      for (let q = 0; q < 3; q++) {
+        const m = u[q] * c + s[q] * k
+        verts[o + q] = points[j][q] + m * r
+        verts[o + 3 + q] = m
+        verts[o + 8 + q] = d[q]
+      }
+      verts[o + 6] = a * Math.PI * 2
+      verts[o + 7] = t
+      o += HOSE_STEP
+    }
+  }
+  return verts
+}
+export const hoseIndex = (n: number) => tubeIndex(n, HOSE_ROUND)
 
 /** Kinds of the things drawn beside the model (glsl.ts thingF): the spool's plastic, filament, dark rubber. */
 const [PLASTIC, FILAMENT] = [0, 1]
@@ -362,7 +419,6 @@ function smooth (p: V3[], n: number): V3[] {
 }
 /** The hole in the base's back left wall the filament goes into, and the way out of that wall. */
 export const WALL_HOLE: V3 = [-98.8, -137.2, -39.6]
-const OUT = -Math.SQRT1_2
 export const STRAND_RINGS = 144
 export const STRAND_ROUND = 6
 /** Drawn a little thicker than its 1.75 mm, so that it holds together at the stage's size. */
@@ -372,7 +428,15 @@ const STRAND_R = 1.15
  * at its foot to the left, and along the base's wall to its hole.
  */
 export function strandShape (): Shape {
-  const wall = (out: number, y: number): V3 => [WALL_HOLE[0] + OUT * out, y, WALL_HOLE[2] + OUT * out]
+  // Limp, in one bow beside the base's wall: on to the left out of the hook, bending one way only, widest about halfway, and
+  // at a slant into its hole.
+  const slant = unit([-0.04, 0.03, 1])
+  const ends: V3[] = [[-24, TONGUE.spacer.y - 4, TONGUE.z], [-40, WALL_HOLE[1] - 8, TONGUE.z], along(WALL_HOLE, slant, -66), WALL_HOLE]
+  const bow = Array.from({ length: 13 }, (_, i): V3 => {
+    const t = i / 12
+    const w = [(1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3]
+    return [0, 1, 2].map(k => ends.reduce((sum, p, j) => sum + p[k] * w[j], 0)) as V3
+  })
   const { x: X, y: Y, z: Z, wound: W, half } = SPOOL
   // Where a straight line down to the foot leaves the winding.
   const off = 0.76
@@ -393,12 +457,8 @@ export function strandShape (): Shape {
     round(1, 95),
     round(-1, 85),
     round(-1, 105),
-    [-27, spacer.y - 3.4, TONGUE.z - 0.4],
-    [-FOOT.x - 6, spacer.y - 2.6, TONGUE.z + 0.6],
-    wall(38, WALL_HOLE[1] + 2.6),
-    wall(16, WALL_HOLE[1] + 0.8),
-    wall(4, WALL_HOLE[1] + 0.1),
-    wall(-6, WALL_HOLE[1])
+    ...bow,
+    along(WALL_HOLE, slant, 7)
   ], STRAND_RINGS)
   return tube(line, STRAND_ROUND, 4, t => ({ r: STRAND_R, slope: 0, extra: [t, 0, 0, 1] }))
 }

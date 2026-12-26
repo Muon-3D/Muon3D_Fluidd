@@ -38,9 +38,11 @@ describe('the fans', () => {
     expect(p.words).toBe('The part fan is on.')
   })
 
-  it('turns the base’s fan while the printer cools down in a pause', () => {
-    const p = player(fan(0, { cooling: true }))
-    expect(at(p, 1000).look.baseFan).toBeGreaterThan(0)
+  it('says that the printer cools down in a pause, and draws nothing for it: the base’s fan lies under foam', () => {
+    const p = player(fan(0))
+    p.set(fan(0, { cooling: true }), 0)
+    expect(at(p, 1000)).toMatchObject({ looping: false, clips: { fans: { state: 'on' } } })
+    expect(p.words).toBe('The printer is cooling down.')
   })
 
   it('stands, red on the head, when it has failed, and never turns on a stopped printer', () => {
