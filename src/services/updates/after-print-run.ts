@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { klipperShutdowns } from '@/services/control/emergency-stop'
 import { startInstall, type StartResult } from './start'
 import type { QueuedInstall } from './after-print'
 import { ACTIVE_PHASES, sessionOf, type AuxUpdateStatus } from './model'
@@ -63,6 +64,8 @@ export function createAfterPrintRunner (deps: RunnerDeps): AfterPrintRunner {
   let token = 0
   let currentId = ''
   let current: QueuedInstall | null = null
+  /** Klipper shutdowns heard of when this install began: one more, and nothing further is sent. */
+  let shutdowns = 0
 
   const readStatus = () => deps.status().catch(() => null)
 
@@ -122,6 +125,7 @@ export function createAfterPrintRunner (deps: RunnerDeps): AfterPrintRunner {
       deps.started(queued.from, queued.to)
       return
     }
+    if (shutdowns !== klipperShutdowns()) return stop()
     if (result.kind === 'fallback') {
       confirmFallback(queued, mine).catch(() => undefined)
       return
@@ -155,6 +159,8 @@ export function createAfterPrintRunner (deps: RunnerDeps): AfterPrintRunner {
     timer = setTimeout(async () => {
       timer = null
       if (mine !== token) return
+      // Stopped from anywhere since: a later press on the knob installs nothing.
+      if (shutdowns !== klipperShutdowns()) return stop()
       if (now() >= deadline) {
         finish()
         failOrStarted(queued, 'The update after the print was not started: nobody pressed the knob in time. Start it from Software.', 'warning').catch(() => undefined)
@@ -175,6 +181,7 @@ export function createAfterPrintRunner (deps: RunnerDeps): AfterPrintRunner {
       busy = true
       current = queued
       const mine = ++token
+      shutdowns = klipperShutdowns()
       begin(queued, await startInstall(deps.post), mine, null)
     }
   }

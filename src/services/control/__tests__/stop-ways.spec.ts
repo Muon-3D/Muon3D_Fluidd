@@ -6,6 +6,10 @@ import { printerTransportBinding } from '@/services/managed-session/httpTranspor
 import { cloudState } from '@/services/muon-cloud/state'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import store from '@/store'
+import { noSocketOpens } from '../../../../tests/unit/nothing-answers'
+
+// The stop's own connection has its tests in stop-own-connection.spec.ts. Here none opens.
+noSocketOpens(true)
 
 // KAN-12607: every other way to the printer, what each one sends, and that no sign-in goes anywhere new.
 

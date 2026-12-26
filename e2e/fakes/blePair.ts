@@ -72,6 +72,15 @@ const log = line => S().events.push(line)
 const levelAnswer = () => ({ level: S().level, name: S().level ? 'protected' : 'open', protected_surfaces: [], excluded_surfaces: [], caller_has_identity: true, changeable_by_caller: false })
 const nameOf = id => S().printers.find(p => p.id === id)?.advertised ?? id
 
+// A printer whose Moonraker lists these besides what the mock says (server.info).
+const withComponents = data => {
+  if (typeof data !== 'string' || !data.includes('"components"')) return data
+  const message = JSON.parse(data)
+  if (!Array.isArray(message.result?.components)) return data
+  message.result.components = [...message.result.components, ...S().components]
+  return JSON.stringify(message)
+}
+
 export default async function init () {}
 
 class Socket {
@@ -83,7 +92,7 @@ class Socket {
       this.ws.onopen = resolve
       this.ws.onerror = () => reject(new Error('the gateway closed the websocket'))
     })
-    this.ws.onmessage = e => this.push(e.data)
+    this.ws.onmessage = e => this.push(S().components ? withComponents(e.data) : e.data)
     this.ws.onclose = () => { this.closed = true; this.push(null) }
     ;(S().live ??= new Set()).add(this)
   }
@@ -154,6 +163,12 @@ class Printer {
     if (path.startsWith('/muon-link/pairing')) {
       const entry = S().printers.find(p => p.id === this.id)?.entry
       return { status: 200, headers: ['content-type', 'application/json'], body: text(entry ? { accepting: entry === 'open', entry } : { accepting: false }) }
+    }
+    // KAN-13065: { status, body } is the printer's answer; without one this muon-link has no such route.
+    if (path === '/muon-link/restart' || path === '/machine/reboot') {
+      (S().restarts ??= []).push(method + ' ' + path + ' ' + (body?.length ?? 0))
+      const answer = S().restart ?? { status: 404, body: { error: 'not_found' } }
+      return { status: answer.status, headers: ['content-type', 'application/json'], body: text(answer.body) }
     }
     if (path.startsWith('/muon-link/network/')) {
       const net = S().network
@@ -372,7 +387,7 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     // Chooser calls survive a reload (sessionStorage), so a count taken before one is comparable after.
     const asked: unknown[] = []
     try { for (let i = 0; i < Number(sessionStorage.getItem('e2eChooserAsks') ?? 0); i++) asked.push(null) } catch {}
-    ;(window as any).__bluetoothAsks = asked
+    Object.assign(window, { __bluetoothAsks: asked })
     const pickedPrinter = (printers as any[]).find(p => p.id === id)
     const device: any = new EventTarget()
     device.id = 'e2e-' + pickedPrinter.advertised
@@ -481,7 +496,7 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     // `e2eForgets`: as Chrome is without its new permissions, which gives no device back to a page that has just loaded.
     try { if (sessionStorage.getItem(keptKey) && !sessionStorage.getItem('e2eForgets')) chosen = true } catch {}
     const bt: any = new EventTarget()
-    bt.requestDevice = async (options: unknown) => { asked.push(options); try { sessionStorage.setItem('e2eChooserAsks', String(asked.length)) } catch {}; chosen = true; try { sessionStorage.setItem(keptKey, '1') } catch {} return device }
+    bt.requestDevice = async (options: unknown) => { asked.push(options); try { sessionStorage.setItem('e2eChooserAsks', String(asked.length)) } catch {} chosen = true; try { sessionStorage.setItem(keptKey, '1') } catch {} return device }
     bt.getDevices = async () => chosen ? [device] : []
     bt.getAvailability = async () => true
     // The link alone drops (the page's GATT link is cut); the radio stays on and the printer is still heard, but it does

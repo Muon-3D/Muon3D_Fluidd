@@ -29,13 +29,18 @@ const SYSTEM_INFO = {
 
 /** An idle printer whose services are known, so the page can be driven without touching the real one. */
 async function system (page: import('@playwright/test').Page, status: Record<string, unknown> = {}) {
-  const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...status })
+  // The shared stand-in is in the middle of a print, heaters on. A printer a test restarts at once is cold as well as
+  // idle: a restart waits while warm (KAN-13065). A test of a warm one says HOT.
+  const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COLD, ...status })
   printer.state.results['machine.system_info'] = SYSTEM_INFO
   for (const method of ['machine.reboot', 'machine.shutdown', 'machine.services.restart', 'machine.services.stop', 'machine.services.start', 'printer.restart', 'printer.firmware_restart', 'server.restart']) {
     printer.state.answers[method] = 'ok'
   }
   return printer
 }
+
+const COLD = { extruder: { temperature: 24, target: 0 }, heater_bed: { temperature: 24, target: 0 } }
+const HOT = { extruder: { temperature: 210, target: 210 }, heater_bed: { temperature: 60, target: 60 } }
 
 const sent = (printer: Awaited<ReturnType<typeof system>>) =>
   printer.calls.filter(c => /^(machine\.(reboot|shutdown|services\.)|printer\.(firmware_)?restart|server\.restart)/.test(c.method)).map(c => c.method)
@@ -46,20 +51,45 @@ const PRINTING = {
   virtual_sdcard: { is_active: true, progress: 0.44, file_path: 'M1_bracket.gcode' }
 }
 
+/** Since when the printer runs: how the page tells a restart from a connection that dropped (KAN-13065). */
+const runsFor = (page: import('@playwright/test').Page, seconds: () => number) =>
+  page.route('**/machine/proc_stats', route => route.fulfill({ json: { result: { system_uptime: seconds() } } }))
+
+/** The two Klipper restarts are under Advanced (KAN-13065). */
+const advanced = (page: import('@playwright/test').Page) => page.getByTestId('system-restart-advanced').click()
+/** One of them, opened if it has to be. */
+const klipperRow = (page: import('@playwright/test').Page, tid: string) => ({
+  async click () {
+    if (await page.getByTestId(tid).count() === 0) await advanced(page)
+    await page.getByTestId(tid).click()
+  }
+})
+
 const dialog = (page: import('@playwright/test').Page) => page.getByRole('dialog').last()
 const ok = (page: import('@playwright/test').Page) => page.getByRole('dialog').getByTestId('confirm-ok').last().click()
 const cancel = (page: import('@playwright/test').Page) => page.getByRole('dialog').getByTestId('confirm-cancel').last().click()
 
 test.describe('System', () => {
-  test('is tiles: four restart rows mildest first, the host, the load, the boards, programs with a ··· menu, and the logs', async ({ page, open }) => {
+  test('is tiles: Restart and Shut down with the Klipper restarts under Advanced, the host, the load, the boards, programs with a ··· menu, and the logs', async ({ page, open }) => {
     await system(page)
     await open('/system')
     await expect(page.getByTestId('system-page')).toBeVisible()
     await expect(page.getByTestId('system-summary')).toContainText('1 service stopped')
 
     const rows = page.getByTestId('system-restart').locator('[data-row]')
-    await expect(rows).toHaveCount(4)
-    expect(await rows.evaluateAll(els => els.map(e => e.getAttribute('data-row')))).toEqual(['klipper', 'boards', 'computer', 'shutdown'])
+    const ids = () => rows.evaluateAll(els => els.map(e => e.getAttribute('data-row')))
+    await expect(rows).toHaveCount(2)
+    expect(await ids()).toEqual(['computer', 'shutdown'])
+    await expect(page.getByTestId('system-restart-advanced')).toHaveAttribute('aria-expanded', 'false')
+    await advanced(page)
+    await expect(page.getByTestId('system-restart-advanced')).toHaveAttribute('aria-expanded', 'true')
+    expect(await ids()).toEqual(['computer', 'shutdown', 'klipper', 'boards'])
+    // On the screen the Klipper rows come below the row that opened them.
+    const top = async (tid: string) => (await page.getByTestId(tid).boundingBox())!.y
+    expect(await top('system-shutdown')).toBeLessThan(await top('system-restart-advanced'))
+    expect(await top('system-restart-advanced')).toBeLessThan(await top('system-restart-klipper'))
+    // The emergency stop is in the printer's menu, not here.
+    await expect(page.getByTestId('system-page').getByRole('button', { name: /emergency|^stop$/i })).toHaveCount(0)
     // Shut down is the only red one.
     await expect(page.getByTestId('system-shutdown')).toHaveClass(/cbtn--danger/)
     for (const id of ['system-restart-klipper', 'system-firmware-restart', 'system-reboot']) await expect(page.getByTestId(id)).not.toHaveClass(/cbtn--danger/)
@@ -103,10 +133,25 @@ test.describe('System', () => {
     expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height - 1)
   })
 
+  test('idle but hot: Restart waits and says so, and a Klipper restart asks first', async ({ page, open }) => {
+    const printer = await system(page, HOT)
+    await open('/system')
+    await expect(page.getByTestId('system-reboot')).toBeDisabled()
+    await expect(page.getByTestId('system-restart')).toContainText('Not while a heater is on or still hot.')
+    for (const row of ['system-restart-klipper', 'system-firmware-restart']) {
+      await klipperRow(page, row).click()
+      const question = page.getByTestId('confirm').filter({ hasText: 'The printer is busy or heating.' })
+      await expect(question).toBeVisible()
+      await question.getByTestId('confirm-cancel').click()
+      await expect(question).toHaveCount(0)
+    }
+    expect(sent(printer)).toEqual([])
+  })
+
   test('Restart Klipper runs at once when idle: a progress line, then it is back', async ({ page, open }) => {
     const printer = await system(page)
     await open('/system')
-    await page.getByTestId('system-restart-klipper').click()
+    await klipperRow(page, 'system-restart-klipper').click()
     const run = page.getByTestId('system-run-klipper')
     await expect(run).toHaveAttribute('data-phase', 'running')
     await expect(run).toContainText('Restarting Klipper…')
@@ -122,7 +167,7 @@ test.describe('System', () => {
   test('a restart that fails says so, with the reason in Klipper\'s words', async ({ page, open }) => {
     const printer = await system(page)
     await open('/system')
-    await page.getByTestId('system-restart-klipper').click()
+    await klipperRow(page, 'system-restart-klipper').click()
     await expect.poll(() => sent(printer)).toEqual(['printer.restart'])
     printer.state.results['server.info'] = { klippy_state: 'error' }
     printer.state.results['printer.info'] = { state: 'error', state_message: "MCU 'mcu' shutdown: Timer too close" }
@@ -136,18 +181,22 @@ test.describe('System', () => {
   test('Restart Klipper and the boards sends a firmware restart, with its own progress line', async ({ page, open }) => {
     const printer = await system(page)
     await open('/system')
-    await page.getByTestId('system-firmware-restart').click()
+    await klipperRow(page, 'system-firmware-restart').click()
     await expect(page.getByTestId('system-run-boards')).toContainText('Restarting Klipper and the boards…')
     await expect.poll(() => sent(printer)).toEqual(['printer.firmware_restart'])
     printer.notify('notify_klippy_disconnected')
     await expect(page.getByTestId('system-run-boards')).toHaveAttribute('data-phase', 'back', { timeout: 15_000 })
   })
 
-  test('Restart the computer asks, shows progress while the page is cut off, and the page comes back', async ({ page, open }) => {
+  test('Restart asks, says how long and what if not, shows progress while the page is cut off, and the page comes back', async ({ page, open }) => {
     const printer = await system(page)
+    let uptime = 90_000
+    await runsFor(page, () => uptime)
     await open('/system')
     await page.getByTestId('system-reboot').click()
-    await expect(page.getByRole('dialog', { name: /Restart .* computer\?/ })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: /^Restart .+\?$/ })).toBeVisible()
+    await expect(dialog(page)).toContainText('1 to 2 minutes')
+    await expect(dialog(page)).toContainText('switch it off and on at the printer')
     expect(sent(printer)).toEqual([])
     await cancel(page)
     expect(sent(printer)).toEqual([])
@@ -156,15 +205,148 @@ test.describe('System', () => {
     await ok(page)
     await expect.poll(() => sent(printer)).toEqual(['machine.reboot'])
     const run = page.getByTestId('system-run-computer')
-    await expect(run).toContainText('Restarting the computer…')
+    await expect(run).toContainText('Restarting')
+    await expect(run).toContainText('Usually 1 to 2 minutes')
+    // The connection drops and comes back while the printer goes on running: that is not "Back".
+    await printer.offline()
+    await page.waitForTimeout(1500)
+    printer.online()
+    await page.waitForTimeout(6000)
+    await expect(run).toHaveAttribute('data-phase', 'running')
+    uptime = 1
     await printer.offline()
     await page.waitForTimeout(1500)
     printer.online()
     await expect(run).toHaveAttribute('data-phase', 'back', { timeout: 60_000 })
-    await expect(run).toContainText('is back')
+    await expect(run).toContainText('Back')
   })
 
-  test('while printing, Restart the computer and Shut down are refused in plain words', async ({ page, open }) => {
+  test('Restart and Shut down in the command bar open this page, which asks: nothing is sent from there', async ({ page, open }) => {
+    const printer = await system(page)
+    await open('/')
+    for (const [words, name] of [['Restart the printer', /^Restart .+\?$/], ['Shut down the printer', /^Shut down .+\?$/]] as const) {
+      await page.keyboard.press('Control+k')
+      const bar = page.getByTestId('command-bar')
+      await expect(bar).toBeVisible()
+      await bar.getByRole('textbox').fill(words)
+      await bar.getByText(words, { exact: true }).click()
+      await expect(page).toHaveURL(/\/system$/)
+      await expect(page.getByRole('dialog', { name })).toBeVisible()
+      await cancel(page)
+    }
+    // Opened again later, the page asks nothing by itself.
+    await open('/system')
+    await expect(page.getByTestId('system-reboot')).toBeEnabled()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(sent(printer)).toEqual([])
+  })
+
+  test.describe('a printer that checks itself before it restarts (KAN-13065)', () => {
+    const COMPONENTS = ['klippy_connection', 'machine', 'muon_access', 'muon_restart']
+    const COOLING = 'Still cooling, try again in a few minutes.'
+
+    /** Its requests, and the answer to each. */
+    async function checked (page: import('@playwright/test').Page, answer: () => { status: number, json: unknown }) {
+      const printer = await system(page)
+      printer.state.components = COMPONENTS
+      const asked: string[] = []
+      await page.route('**/machine/reboot', route => {
+        asked.push(`${route.request().method()} ${route.request().postData() ?? ''}`.trim())
+        return route.fulfill(answer())
+      })
+      return { printer, asked }
+    }
+
+    test('says why not, in the printer\'s own sentence, and can be asked again', async ({ page, open }) => {
+      let answer: { status: number, json: unknown } = { status: 409, json: { error: { code: 409, message: COOLING }, reason: 'cooling', message: COOLING } }
+      const { printer, asked } = await checked(page, () => answer)
+      await runsFor(page, () => 1)
+      await open('/system')
+      await page.getByTestId('system-reboot').click()
+      await expect(page.getByRole('dialog', { name: /^Restart .+\?$/ })).toBeVisible()
+      expect(asked).toEqual([])
+      await ok(page)
+      const run = page.getByTestId('system-run-computer')
+      await expect(run).toHaveAttribute('data-phase', 'failed')
+      await expect(run).toContainText('Not restarted')
+      await expect(run).toContainText(COOLING)
+      expect(asked).toEqual(['POST'])
+
+      answer = { status: 200, json: { result: 'ok' } }
+      await page.getByTestId('system-reboot').click()
+      await ok(page)
+      await expect(run).toContainText('Restarting')
+      await expect(run).toContainText('Usually 1 to 2 minutes')
+      await expect(page.getByTestId('system-reboot')).toBeDisabled()
+      await printer.offline()
+      await page.waitForTimeout(1500)
+      printer.online()
+      await expect(run).toHaveAttribute('data-phase', 'back', { timeout: 60_000 })
+      await expect(run).toContainText('Back')
+      expect(asked).toEqual(['POST', 'POST'])
+      expect(sent(printer), 'never the unchecked way').toEqual([])
+    })
+
+    test('Shut down is asked for in the same way, waits while the printer still cools, and says why not', async ({ page, open }) => {
+      const printer = await system(page, { extruder: { temperature: 62, target: 0 } })
+      printer.state.components = COMPONENTS
+      const answers = [
+        { status: 409, json: { error: { code: 409, message: COOLING }, reason: 'cooling', message: COOLING } },
+        { status: 409, json: { error: { code: 409, message: 'x' }, reason: 'update_waiting', message: 'An update is ready.' } }
+      ]
+      let asked = 0
+      await page.route('**/machine/shutdown', route => route.fulfill(answers[Math.min(asked++, 1)]))
+      await open('/system')
+      await page.getByTestId('system-shutdown').click()
+      await ok(page)
+      const run = page.getByTestId('system-run-shutdown')
+      await expect(run).toHaveAttribute('data-phase', 'cooling')
+      await expect(page.getByTestId('system-shutdown-now'), 'the printer would refuse it').toHaveCount(0)
+      expect(asked).toBe(0)
+      printer.report({ extruder: { temperature: 45, target: 0 } })
+      await expect.poll(() => asked).toBe(1)
+      await page.waitForTimeout(1500)
+      await expect(run, 'its heat sink is still warm: it goes on waiting').toHaveAttribute('data-phase', 'cooling')
+      await expect(run).toHaveAttribute('data-phase', 'failed', { timeout: 30_000 })
+      await expect(run).toContainText('Not switched off')
+      await expect(run).toContainText('An update is ready.')
+      expect(asked).toBe(2)
+      expect(sent(printer), 'never the unchecked way').toEqual([])
+    })
+
+    test('after five minutes says what to do and still finds it, and says so when it never went away', async ({ page, open }) => {
+      await page.clock.install()
+      const { printer } = await checked(page, () => ({ status: 200, json: { result: 'ok' } }))
+      // Up for a day: it has not restarted, whatever was asked.
+      let uptime = 86_400
+      await runsFor(page, () => uptime)
+      await open('/system')
+      const run = page.getByTestId('system-run-computer')
+      await page.getByTestId('system-reboot').click()
+      await ok(page)
+      await expect(run).toHaveAttribute('data-phase', 'running')
+      await page.clock.runFor(95_000)
+      await expect(run).toContainText("The printer didn't restart")
+      await expect(run).toContainText('It is still on')
+
+      await page.getByTestId('system-reboot').click()
+      await ok(page)
+      await expect(run).toHaveAttribute('data-phase', 'running')
+      await printer.offline()
+      await page.clock.runFor(200_000)
+      await expect(run).toHaveAttribute('data-phase', 'running')
+      await page.clock.runFor(110_000)
+      await expect(run).toContainText('Not back yet')
+      await expect(run).toContainText('switch it off and on at the printer')
+      // Somebody did: it has just started.
+      uptime = 20
+      printer.online()
+      await page.clock.runFor(60_000)
+      await expect(run).toHaveAttribute('data-phase', 'back')
+    })
+  })
+
+  test('while printing, Restart and Shut down are refused in plain words', async ({ page, open }) => {
     const printer = await system(page, PRINTING)
     await open('/system')
     await expect(page.getByTestId('system-reboot')).toBeDisabled()
@@ -178,20 +360,20 @@ test.describe('System', () => {
   test('while printing, Restart Klipper asks "Stop print and restart" and says where the print stops', async ({ page, open }) => {
     const printer = await system(page, PRINTING)
     await open('/system')
-    await page.getByTestId('system-restart-klipper').click()
-    await expect(page.getByRole('dialog', { name: 'Restart Klipper during the print?' })).toBeVisible()
+    await klipperRow(page, 'system-restart-klipper').click()
+    await expect(page.getByRole('dialog', { name: /^Restart Klipper on .+ during the print\?$/ })).toBeVisible()
     await expect(dialog(page)).toContainText("M1_bracket stops at 44% and can't be resumed")
     await expect(dialog(page).getByTestId('confirm-ok')).toHaveText('Stop print and restart')
     await expect(dialog(page).getByTestId('confirm-cancel')).toHaveText('Keep printing')
     await cancel(page)
     expect(sent(printer)).toEqual([])
 
-    await page.getByTestId('system-restart-klipper').click()
+    await klipperRow(page, 'system-restart-klipper').click()
     await ok(page)
     await expect.poll(() => sent(printer)).toEqual(['printer.restart'])
   })
 
-  test('Shut down asks with the hotend\'s temperature, then the page says Off, not Disconnected', async ({ page, open }) => {
+  test('Shut down asks with the hotend\'s temperature, then the page says it was sent, not that it is off', async ({ page, open }) => {
     const printer = await system(page, { extruder: { temperature: 34, target: 0 } })
     await open('/system')
     await page.getByTestId('system-shutdown').click()
@@ -200,9 +382,10 @@ test.describe('System', () => {
     expect(sent(printer)).toEqual([])
     await ok(page)
     await expect.poll(() => sent(printer)).toEqual(['machine.shutdown'])
+    // This older printer gives no answer, so the page doesn't claim it is off.
+    await expect(page.getByTestId('system-run-shutdown')).toContainText('Shut down sent')
     await printer.offline()
-    await expect(page.getByTestId('system-off')).toContainText('is off')
-    await expect(page.getByTestId('system-page')).not.toContainText('Disconnected')
+    await expect(page.getByTestId('system-off')).toHaveCount(0)
   })
 
   test('Shut down with a hot hotend waits for the fan to cool it below 50 °C, then powers off', async ({ page, open }) => {
@@ -257,6 +440,7 @@ test.describe('System', () => {
   test('buttons are v3 pills: 40px on a desktop, 44px tap targets on a phone', async ({ page, open, isMobile }) => {
     await system(page)
     await open('/system')
+    await advanced(page)
     for (const id of ['system-restart-klipper', 'system-shutdown', 'system-svc-menu-klipper']) {
       const box = await page.getByTestId(id).boundingBox()
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(isMobile ? 44 : 32)
@@ -669,7 +853,7 @@ test.describe('Wi-Fi on a printer with MuonOS #492 (KAN-1799): panel-only routes
 
 test.describe('System: power devices, Klipper and activity', () => {
   async function withDevice (page: import('@playwright/test').Page) {
-    const printer = await usePrinter(page, PRESETS.idleHomed(), { components: ['power'] })
+    const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COLD }, { components: ['power'] })
     printer.state.results['machine.system_info'] = SYSTEM_INFO
     printer.state.answers['machine.device_power.devices'] = { devices: [{ device: 'printer_psu', status: 'on', locked_while_printing: false, type: 'gpio' }] }
     for (const method of ['machine.device_power.on', 'machine.device_power.off', 'printer.restart', 'printer.firmware_restart']) printer.state.answers[method] = 'ok'
@@ -687,7 +871,7 @@ test.describe('System: power devices, Klipper and activity', () => {
     const printer = await withDevice(page)
     await open('/system')
     expect(printer.called('printer.restart')).toEqual([])
-    await page.getByTestId('system-restart-klipper').click()
+    await klipperRow(page, 'system-restart-klipper').click()
     await expect.poll(() => printer.called('printer.restart').length).toBe(1)
     expect(printer.called('printer.firmware_restart')).toEqual([])
   })
@@ -695,7 +879,7 @@ test.describe('System: power devices, Klipper and activity', () => {
   test('Restart the firmware sends its one call', async ({ page, open }) => {
     const printer = await withDevice(page)
     await open('/system')
-    await page.getByTestId('system-firmware-restart').click()
+    await klipperRow(page, 'system-firmware-restart').click()
     await expect.poll(() => printer.called('printer.firmware_restart').length).toBe(1)
     expect(printer.called('printer.restart')).toEqual([])
   })

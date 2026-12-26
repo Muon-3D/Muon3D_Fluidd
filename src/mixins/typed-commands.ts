@@ -1,10 +1,12 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
+import { printerAtWork } from '@/services/updates/after-print'
 import { sendScript } from '@/services/print-start/send-script'
 import { typedIsStop, typedStartsPrint } from '@/services/print-start/typed'
 import { inspectTypedGcode, RECOVERY_COMMANDS } from '@/services/console/typed-gcode'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerIdentity } from '@/services/printer-identity'
+import { printerNameParts } from '@/util/printer-name'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { CHECKING_RIGHTS, checkingRightsFor, grantedRoleFor } from '@/services/muon-ble/granted-role'
@@ -102,7 +104,9 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
   get restartRefusal (): string {
     if (!this.commandControlAvailable) return `Not sent. ${this.noControlReason}`
     if (this.klippyHalted) return ''
-    if (this.printerBusy) return 'Not sent. Wait until the printer has finished and is no longer paused or busy.'
+    // The rule updates use: running a script with no print does not always show as busy (after a cancelled print).
+    const printer = this.$store?.state?.printer?.printer
+    if (this.printerBusy || printerAtWork(this.printerState, printer?.print_stats?.state ?? '', printer?.idle_timeout?.state ?? '')) return 'Not sent. Wait until the printer has finished and is no longer paused or busy.'
     // A known Klipper error/shutdown can be recovered even before print status loads.
     if (this.printerState === 'loading' && !['error', 'shutdown'].includes(this.klippyState.toLowerCase())) return 'Not sent. Wait for the printer status before restarting.'
     return ''
@@ -112,8 +116,9 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
     this.commandRefusal = this.restartRefusal
     if (this.commandRefusal) return false
     const target = this.commandTarget
+    const name = printerNameParts(this.$store?.getters?.['config/getDisplayName'] || 'the printer').name
     const ok = await this.$confirm(kind === 'save' ? 'Saving keeps the new results in printer.cfg. Klipper restarts to use them. The printer must be idle.' : 'Klipper reloads its settings. The printer must be idle before it can restart.', {
-      title: kind === 'save' ? 'Save the results?' : 'Restart Klipper?', buttonTrueText: kind === 'save' ? 'Save and restart Klipper' : 'Restart', buttonFalseText: 'Keep running', danger: true
+      title: kind === 'save' ? 'Save the results?' : `Restart Klipper on ${name}?`, buttonTrueText: kind === 'save' ? 'Save and restart Klipper' : 'Restart', buttonFalseText: 'Keep running', danger: true
     })
     if (!ok) return false
     this.commandRefusal = target !== this.commandTarget ? 'Not sent. The selected printer or account changed. Try again.' : this.restartRefusal

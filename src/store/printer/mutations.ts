@@ -13,6 +13,14 @@ export const mutations: MutationTree<PrinterState> = {
     Object.assign(state, defaultState())
   },
 
+  /**
+   * The values held are from before the connection dropped, or before Klipper stopped: true until the first full state
+   * since is there. What reads the heat counts them as not known meanwhile (heatOf).
+   */
+  setReadingsStale (state, stale: boolean) {
+    Vue.set(state.printer, 'readingsStale', stale)
+  },
+
   setPrinterInfo (state, payload) {
     Vue.set(state.printer, 'info', payload)
   },

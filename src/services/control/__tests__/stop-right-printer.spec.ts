@@ -14,6 +14,10 @@ import { pressCardStop } from '../card-stop'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { SocketActions } from '@/api/socketActions'
 import { agreedWords } from '@/components/layout/stop-words'
+import { noSocketOpens } from '../../../../tests/unit/nothing-answers'
+
+// The stop's own connection has its tests in stop-own-connection.spec.ts. Here none opens.
+noSocketOpens()
 
 // KAN-12607 safety review: a stop reaches the printer it was pressed for and no other, and "Stopped <name>" is only ever
 // said of that printer. The stop function and its ways run together here, against a small world that knows which printer

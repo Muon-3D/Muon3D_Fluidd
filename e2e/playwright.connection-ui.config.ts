@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 import { VITE_PORT } from './ports'
+import { closed } from './closed'
 
 /**
  * Only the connection components' harness (e2e/connection-ui): no printer and no app warm-up, so it
@@ -14,6 +15,7 @@ export default defineConfig({
   workers: 2,
   reporter: 'list',
   use: {
+    proxy: closed(),
     testIdAttribute: 'data-tid',
     baseURL: `http://localhost:${VITE_PORT}`,
     colorScheme: 'dark'

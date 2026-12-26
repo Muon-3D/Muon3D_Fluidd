@@ -4,6 +4,10 @@ import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { forgetAddresses, noteAnotherThere, noteSeen } from '@/services/control/connection-proof'
+import { noSocketOpens } from '../../../../tests/unit/nothing-answers'
+
+// The stop's own connection has its tests in stop-own-connection.spec.ts. Here none opens.
+noSocketOpens(true)
 
 // KAN-13412: while a page shows a printer's name, a press on its stop always has a target. The entry of a waiting page can get
 // its key, and with it another page address, or be forgotten: the address then named nobody, and the stop went nowhere.

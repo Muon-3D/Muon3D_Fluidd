@@ -10,6 +10,10 @@ import { stopRoutes } from '../stop-ways'
 import { cloudApi } from '@/services/muon-cloud/api'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import store from '@/store'
+import { noSocketOpens } from '../../../../tests/unit/nothing-answers'
+
+// The stop's own connection has its tests in stop-own-connection.spec.ts. Here none opens.
+noSocketOpens()
 
 const IP = '192.168.2.7'
 const maple = { id: 'maple', apiUrl: '', name: 'Maple', store: null }

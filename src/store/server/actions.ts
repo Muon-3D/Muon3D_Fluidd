@@ -12,6 +12,7 @@ import i18n from '@/plugins/i18n'
 import { gte, valid } from 'semver'
 import { cloudState } from '@/services/muon-cloud/state'
 import { overTheRadio } from '@/services/muon-ble/link'
+import { noteKlipperStopped } from '@/services/control/emergency-stop'
 
 let retryTimeout: number
 
@@ -128,6 +129,8 @@ export const actions: ActionTree<ServerState, RootState> = {
   async onServerInfo ({ commit, dispatch, state, rootState }, payload: ServerInfo) {
     // This payload should return a list of enabled components
     // and root directories that are available.
+    // Once, as it becomes so: this is asked again and again while Klipper is not ready.
+    if (payload.klippy_state === 'shutdown' && state.info?.klippy_state !== 'shutdown') noteKlipperStopped()
     const printerId = cloudState.activePrinterId
     if (payload.klippy_state === 'ready' && printerId && overTheRadio(printerId)) {
       // Bluetooth carries a few kilobytes a second: the state first (KAN-13765).
