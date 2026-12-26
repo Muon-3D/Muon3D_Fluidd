@@ -540,6 +540,10 @@
         "title": "KAN-14142: two tabs that ask in the same moment share what is left"
       },
       {
+        "file": "e2e/connections/free-connection.spec.ts",
+        "title": "KAN-14142: a press reaches the printer in time while two tabs search and its own ways to other addresses are silent"
+      },
+      {
         "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
         "title": "KAN-14142: is never more than 64 in a network where nobody answers, with the printers asked again beside it"
       },
@@ -550,6 +554,10 @@
       {
         "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
         "title": "KAN-14142: sixteen in one go, with room for one, are one"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
+        "title": "KAN-14142: frees nothing at once, and what is booked ends after the full time from then on"
       }
     ]
   }

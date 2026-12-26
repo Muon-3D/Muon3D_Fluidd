@@ -1,3 +1,5 @@
+import { stopRunning } from '@/services/control/stop-running'
+
 /**
  * Opening a printer and pressing always find a free connection (KAN-14142).
  *
@@ -18,14 +20,16 @@
 export const MOST_HELD = 64
 /** The most of them for going through whole networks: the rest is for the printers already known. */
 export const MOST_FOR_RANGES = 48
-/** What an address that does not answer holds. */
-export const PER_ASK = 2
+/** What an address that does not answer holds. A name can stand for several addresses, tried one after the other. */
+const PER_ADDRESS = 2
+const PER_NAME = 4
 /**
  * How long it may be held: the longest known of the systems, not the one this runs on. macOS 75 s (measured on macOS 27,
  * 26 December 2026). Linux 131 s (tcp_syn_retries, https://docs.kernel.org/networking/ip-sysctl.html); Android has that
- * kernel. Neither Android nor Windows was measured, and for Windows 10 and 11 no documented default was found.
+ * kernel. Windows is shorter, about 21 s. A name: 240 s, after which the browser itself gives up.
  */
 export const KEPT_MS = 135_000
+const KEPT_NAME_MS = 240_000
 /** Unanswered asks at one address: the browser opens 6 connections to one address at most, and 2 stay free there. */
 export const MOST_PER_ADDRESS = 2
 
@@ -44,6 +48,11 @@ const LOOK_AGAIN_MS = 100
 const AHEAD_MS = 1000
 
 type Row = [host: string, until: number]
+
+const isAddress = (host: string) => /^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(host)
+const holds = (host: string) => isAddress(host) ? PER_ADDRESS : PER_NAME
+const keptFor = (host: string) => isAddress(host) ? KEPT_MS : KEPT_NAME_MS
+const sum = (rows: Booked[]) => rows.reduce((all, b) => all + holds(b.row[0]), 0)
 
 const me = `${PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 const mine = new Set<Row>()
@@ -66,14 +75,33 @@ const isRow = (row: unknown): row is Row => Array.isArray(row) && typeof row[0] 
 /** A booking and the tab it is of. */
 interface Booked { row: Row, of: string }
 
-/** Its time is up. One that lies further ahead than any booking can is from before the clock was set back. */
-const over = (row: Row, now: number) => row[1] <= now || row[1] > now + KEPT_MS + AHEAD_MS
+/**
+ * Further ahead than any booking can be: from before the clock was set back. How long it is still held is not known any
+ * more, so it counts from now on for the full time, and is written down so. (A clock that jumps ahead ends bookings too
+ * early. That cannot be seen from here, and it takes a jump of minutes in the middle of a search.)
+ */
+const ahead = (row: Row, now: number) => row[1] > now + keptFor(row[0]) + AHEAD_MS
+const fromNow = (rows: Row[], now: number) => {
+  // Each a millisecond after the other, so that which is the older one stays clear.
+  rows.forEach((row, i) => { if (ahead(row, now)) row[1] = now + keptFor(row[0]) + i })
+}
+/**
+ * Such rows in the list of another tab: that tab puts them right itself at its next look. One that has crashed never does,
+ * so after the full time, by this page's own steady clock, they are taken out.
+ */
+const aheadSince = new Map<string, number>()
+
+const isOver = (row: Row, now: number) => row[1] <= now
 
 /** Every ask still counted, of all tabs of this origin. Null when the book cannot be read: then there is no room. */
 function booked (): Booked[] | null {
   try {
     const now = Date.now()
-    for (const row of mine) if (over(row, now)) mine.delete(row)
+    if ([...mine].some(row => ahead(row, now))) {
+      fromNow([...mine], now)
+      save()
+    }
+    for (const row of mine) if (isOver(row, now)) mine.delete(row)
     const all = [...mine].map((row): Booked => ({ row, of: me }))
     for (const key of Object.keys(localStorage)) {
       if (!key.startsWith(PREFIX) || key === me) continue
@@ -81,10 +109,23 @@ function booked (): Booked[] | null {
       try { rows = JSON.parse(localStorage.getItem(key) ?? '[]') } catch { rows = null }
       if (!Array.isArray(rows) || !rows.every(isRow)) {
         // Not readable: it counts as full, and is over after the longest time like any other.
-        rows = Array.from({ length: MOST_HELD / PER_ASK }, (): Row => ['', now + KEPT_MS])
+        rows = Array.from({ length: MOST_HELD / PER_ADDRESS }, (): Row => ['0.0.0.0', now + KEPT_MS])
         localStorage.setItem(key, JSON.stringify(rows))
       }
-      const left = (rows as Row[]).filter(row => !over(row, now))
+      if (!(rows as Row[]).some(row => ahead(row, now))) aheadSince.delete(key)
+      else if (key.startsWith(LEFT)) {
+        // Nobody else will: written once, so that it ends.
+        fromNow(rows as Row[], now)
+        localStorage.setItem(key, JSON.stringify(rows))
+      } else {
+        const since = aheadSince.get(key) ?? performance.now()
+        aheadSince.set(key, since)
+        if (performance.now() - since > KEPT_NAME_MS) {
+          rows = (rows as Row[]).filter(row => !ahead(row, now))
+          localStorage.setItem(key, JSON.stringify(rows))
+        }
+      }
+      const left = (rows as Row[]).filter(row => !isOver(row, now))
       // Only what a gone page left is tidied up here: a tab that is there may be booking in this very moment.
       if (!left.length && key.startsWith(LEFT)) localStorage.removeItem(key)
       all.push(...left.map((row): Booked => ({ row, of: key })))
@@ -98,7 +139,7 @@ function booked (): Booked[] | null {
 /** The connections the asks may hold now. */
 export function heldConnections (): number {
   const rows = booked()
-  return rows ? rows.length * PER_ASK : Infinity
+  return rows ? sum(rows) : Infinity
 }
 
 declare const taken: unique symbol
@@ -118,13 +159,16 @@ export interface Ask {
 /** Whether another tab of this origin is there. */
 const others = () => Object.keys(localStorage).some(key => key.startsWith(PREFIX) && !key.startsWith(LEFT) && key !== me)
 
-const older = (a: Booked, b: Booked) => a.row[1] !== b.row[1] ? a.row[1] < b.row[1] : a.of < b.of
+/** Which was booked first, in the same way for every tab that asks. */
+const bookedAt = ({ row }: Booked) => row[1] - keptFor(row[0])
+const older = (a: Booked, b: Booked) => bookedAt(a) !== bookedAt(b) ? bookedAt(a) < bookedAt(b) : a.of < b.of
 
 /** Books an ask whatever is booked already. Null when it cannot be written: other tabs would not know of it. */
 function book (host: string): { ask: Ask, row: Row } | null {
   // No two of one tab at the same time: which is the older one is then never in doubt.
-  const until = Date.now() + KEPT_MS
-  const row: Row = [host, last = until > last || last > until + AHEAD_MS ? until : last + 1]
+  const now = Date.now()
+  last = now > last || last > now + AHEAD_MS ? now : last + 1
+  const row: Row = [host, last + keptFor(host)]
   mine.add(row)
   const end = () => {
     if (mine.delete(row)) isThere()
@@ -144,17 +188,19 @@ function pause (ms: number, signal?: AbortSignal): Promise<void> {
 
 /** Looks and books in one step: asks of this page that start side by side cannot all pass on the same free place. */
 async function takeAsk (host: string, most: number, signal?: AbortSignal): Promise<Ask | null> {
+  // The stop's own asks come first at every address, the open printer's above all: nothing here starts beside them.
+  if (stopRunning()) return null
   const before = booked()
-  if (!before || (before.length + 1) * PER_ASK > most || before.filter(b => b.row[0] === host).length >= MOST_PER_ADDRESS) return null
+  if (!before || sum(before) + holds(host) > most || before.filter(b => b.row[0] === host).length >= MOST_PER_ADDRESS) return null
   const mineNow = book(host)
   if (!mineNow) return null
   // No other tab, or so far from the limit that four tabs could do the same in this moment and it would still hold.
-  if (!others() || (before.length + 1) * PER_ASK * 4 <= most) return mineNow.ask
+  if (!others() || (sum(before) + holds(host)) * 4 <= most) return mineNow.ask
   await pause(SEEN_BY_TABS_MS, signal)
   // Another tab may have booked the same place: both see both now, the older booking stays and the other steps back.
   const now = booked()
   const own = { row: mineNow.row, of: me }
-  if (!signal?.aborted && now && now.filter(b => b.row !== mineNow.row && older(b, own)).length * PER_ASK + PER_ASK <= most) return mineNow.ask
+  if (!signal?.aborted && !stopRunning() && now && sum(now.filter(b => b.row !== mineNow.row && older(b, own))) + holds(host) <= most) return mineNow.ask
   mineNow.ask.end()
   return null
 }

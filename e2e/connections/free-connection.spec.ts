@@ -6,7 +6,7 @@ import type { Page, Request } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { headerStop } from '../control/stop-press'
 import { BUDGET_MS } from './budgets'
-import { PRINTER_AT, RESOLVER, silentNetwork } from './silent-network'
+import { PRINTER_AT, PRINTER_ID, RESOLVER, silentNetwork } from './silent-network'
 
 test.use({ serviceWorkers: 'block', launchOptions: { args: [RESOLVER] } })
 // Long enough for a search without a limit to use up all there is, and shorter than any system lets go of the first.
@@ -95,4 +95,39 @@ test('KAN-14142: two tabs that ask in the same moment share what is left', async
     return asks.filter(Boolean).length
   }, { n, start })))
   expect(passed[0] + passed[1]).toBe(1)
+})
+
+test('KAN-14142: a press reaches the printer in time while two tabs search and its own ways to other addresses are silent', async ({ page, context }) => {
+  // The service lists the printer at addresses where nobody answers, as after a move to another network.
+  const elsewhere = Array.from({ length: 6 }, (_, i) => `10.20.30.${i + 1}`)
+  for (const tab of [page, await context.newPage()]) {
+    await tab.route('**/v1/links/nearby', route => route.fulfill({
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' },
+      json: { printers: [{ printer_id: PRINTER_ID, name: 'Boxwood 367a', model: 'M1', linked: false, access: 'open', local_addrs: elsewhere }] }
+    }))
+    await tab.addInitScript(([at, id]) => {
+      localStorage.setItem('appInstances', JSON.stringify([{ name: 'Boxwood 367a', apiUrl: `http://${at}`, socketUrl: `ws://${at}/websocket`, active: true, endpointId: id }]))
+    }, [PRINTER_AT, PRINTER_ID])
+  }
+  const other = context.pages()[1]
+  await other.goto('/boxwood-367a')
+  await ready(other)
+  await goTo(other, '/')
+  await page.bringToFront()
+  await searching(page)
+  await goTo(page, '/boxwood-367a')
+  await expect(headerStop(page)).toBeVisible()
+  const dialled = new Set<string>()
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (elsewhere.includes(url.hostname)) dialled.add(url.hostname)
+  })
+  // The first press is lost on the way: its ways to the other addresses are out when the second one comes.
+  printer.dropSockets()
+  printer.deaf = true
+  await page.waitForTimeout(3_000)
+  await headerStop(page).click()
+  await expect.poll(() => dialled.size, { timeout: 8_000 }).toBeGreaterThan(0)
+  printer.deaf = false
+  expect(await pressed(page)).toBeLessThan(BUDGET_MS.pressWhileSearching)
 })

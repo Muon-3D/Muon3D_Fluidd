@@ -438,6 +438,7 @@
     "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
     "src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts",
     "src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts",
+    "src/components/muon-cloud/__tests__/LinkPrinterDialog.unfinished-14142.spec.ts",
     "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
     "src/components/printers/__tests__/NewKeyNote.spec.ts",
     "src/components/printers/__tests__/SamePrinterQuestion.spec.ts",

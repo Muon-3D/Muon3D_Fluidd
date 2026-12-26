@@ -11,6 +11,8 @@ import NodeSocket, { WebSocketServer } from 'ws'
 import { MOCK_PORT } from '../ports'
 
 export const PRINTER_AT = '192.168.1.30'
+export const PRINTER_ID = 'ab'.repeat(32)
+const IDENTITY = { name: 'Boxwood', display: 'Boxwood', derived_name: 'boxwood', suffix: '367a', endpoint_id: PRINTER_ID }
 /** Fixed, because a browser takes its rules when it starts. */
 const PRINTER_PORT = MOCK_PORT + 1
 const SILENT_PORT = MOCK_PORT + 2
@@ -47,6 +49,8 @@ export async function silentNetwork () {
     stops: [] as Array<{ at: number, via: 'http' | 'socket' }>,
     /** Whether it takes a new socket. */
     sockets: true,
+    /** It takes no notice of a stop over HTTP, as when the request is lost on the way. */
+    deaf: false,
     dropSockets () {
       printer.sockets = false
       for (const client of sockets.clients) client.terminate()
@@ -59,6 +63,16 @@ export async function silentNetwork () {
     }
   }
   const server = createServer((req, res) => {
+    if (req.url === '/server/muon/identity') {
+      res.writeHead(200, {
+        'content-type': 'application/json',
+        'access-control-allow-origin': req.headers.origin ?? '*',
+        'access-control-allow-headers': '*, authorization, content-type, x-api-key, x-access-token',
+        'access-control-allow-credentials': 'true'
+      })
+      return res.end(req.method === 'OPTIONS' ? '' : JSON.stringify(IDENTITY))
+    }
+    if (req.url === '/printer/emergency_stop' && printer.deaf) return
     if (req.url === '/printer/emergency_stop' && req.method === 'POST') printer.stops.push({ at: Date.now(), via: 'http' })
     const on = request({ host: '127.0.0.1', port: MOCK_PORT, path: req.url, method: req.method, headers: req.headers }, answer => {
       res.writeHead(answer.statusCode ?? 502, answer.headers)
@@ -80,6 +94,7 @@ export async function silentNetwork () {
       client.on('close', () => mock.close())
       client.on('message', data => {
         const message = String(data)
+        if (message.includes('"server.muon.identity"')) return client.send(JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(message).id, result: IDENTITY }))
         if (message.includes('"printer.emergency_stop"')) printer.stops.push({ at: Date.now(), via: 'socket' })
         if (mock.readyState === NodeSocket.OPEN) mock.send(message); else early.push(message)
       })

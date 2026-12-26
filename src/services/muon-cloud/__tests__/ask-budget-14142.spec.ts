@@ -13,7 +13,7 @@ const store = vi.hoisted(() => ({
 vi.mock('@/store', () => ({
   default: {
     state: store.state,
-    getters: { get 'config/getInstances' () { return store.saved } },
+    getters: { get 'config/getInstances' () { return store.saved }, get 'config/getCurrentInstance' () { return store.saved[0] } },
     subscribe (fn: (mutation: { type: string, payload?: unknown }) => void) { store.listeners.push(fn) }
   }
 }))
@@ -209,16 +209,80 @@ describe('asks that start side by side', () => {
   })
 })
 
-it('KAN-14142: a clock that is set back holds nothing for longer', async () => {
+describe('a clock that is set back by an hour', () => {
+  const HOUR = 3_600_000
+  const book = async () => {
+    vi.resetModules()
+    return import('../ask-budget')
+  }
+
+  it('KAN-14142: frees nothing at once, and what is booked ends after the full time from then on', async () => {
+    const { heldConnections, untilAsk } = await book()
+    await untilAsk('192.0.2.1')
+    await untilAsk('192.0.2.2')
+    vi.setSystemTime(Date.now() - HOUR)
+    expect(heldConnections()).toBe(4)
+    // Looked at again and again: that must not push the end on.
+    for (let i = 0; i < 13; i++) { await wait(10_000); expect(heldConnections()).toBe(4) }
+    await wait(10_000)
+    expect(heldConnections()).toBe(0)
+  })
+
+  it.each([
+    ['what a gone page left', 'muon-asks:left:before', 140_000],
+    ['the list of a tab that has crashed', 'muon-asks:crashed', 260_000]
+  ])('KAN-14142: %s counts on, and ends too', async (_what, key, ms) => {
+    localStorage.setItem(key, JSON.stringify([['192.0.2.1', Date.now() + HOUR]]))
+    const { heldConnections } = await book()
+    for (let t = 0; t < 130_000; t += 10_000) { expect(heldConnections()).toBe(2); await wait(10_000) }
+    for (let t = 130_000; t < ms; t += 10_000) { await wait(10_000); heldConnections() }
+    expect(heldConnections()).toBe(0)
+  })
+})
+
+it('KAN-14142: a name counts for more and for longer than an address, as it can stand for several', async () => {
   vi.resetModules()
   const { heldConnections, untilAsk } = await import('../ask-budget')
-  await untilAsk('192.0.2.1')
-  vi.setSystemTime(Date.now() - 3_600_000)
-  expect(heldConnections()).toBe(0)
-  await untilAsk('192.0.2.2')
-  expect(heldConnections()).toBe(2)
+  await untilAsk('192.0.2.1:7125')
+  await untilAsk('muon-alder-1111.local')
+  expect(heldConnections()).toBe(2 + 4)
   await wait(136_000)
+  expect(heldConnections()).toBe(4)
+  await wait(105_000)
   expect(heldConnections()).toBe(0)
+})
+
+it('KAN-14142: while a stop is on its way none of these asks starts, and afterwards they do', async () => {
+  const p = await page()
+  const { running } = await import('@/services/control/stop-running')
+  p.discoveryState.found = [{ host: '192.168.1.30', apiUrl: 'http://192.168.1.30', name: 'Rowan', endpointId: 'r', link: { phase: 'unlinked' } }]
+  const press = {}
+  running.add(press)
+  p.refreshLanStatus()
+  p.refreshKnownPrinters()
+  p.discoverPrinters(true, { nearby: false, byHand: true })
+  await wait(2_000)
+  expect(silent).toEqual([])
+  running.delete(press)
+  await wait(1_000)
+  expect(silent.length).toBeGreaterThan(0)
+})
+
+it('KAN-14142: what is said where nothing was found is true: waiting, not finished, or through', async () => {
+  const p = await page()
+  expect(p.unfinishedSearch()).toBe('This network has not been searched to the end yet.')
+  store.state.socket.open = false
+  p.discoverPrinters(false, { nearby: false })
+  expect(p.unfinishedSearch()).toBe('The search waits until Boxwood is connected again.')
+  store.state.socket.open = true
+  tell('socket/setSocketOpen', true)
+  expect(p.unfinishedSearch()).toBe('')
+  await wait(5_000)
+  p.noteStopPressed()
+  await wait(100)
+  expect(p.unfinishedSearch()).toBe('This network has not been searched to the end yet.')
+  p.discoveryState.finishedAt = Date.now()
+  expect(p.unfinishedSearch()).toBe('')
 })
 
 describe('what the search finds', () => {

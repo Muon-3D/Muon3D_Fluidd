@@ -195,6 +195,10 @@ export default class FindPrinterPopup extends Vue {
   @Prop({ type: String, default: '' })
   readonly network!: string
 
+  /** Said instead of "nothing found" where the last search was not through. */
+  @Prop({ type: String, default: '' })
+  readonly unfinished!: string
+
   /** Printers found here that can be opened in one tap. */
   @Prop({ type: Array, default: () => [] })
   readonly found!: FindFound[]
@@ -212,7 +216,7 @@ export default class FindPrinterPopup extends Vue {
   }
 
   get status () {
-    return findStatus(this.phase, { network: this.network, found: this.found.length, names: this.found.map(f => f.name) })
+    return findStatus(this.phase, { unfinished: this.unfinished, network: this.network, found: this.found.length, names: this.found.map(f => f.name) })
   }
 
   get bluetooth () {

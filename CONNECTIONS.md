@@ -126,6 +126,10 @@ Newest first.
   16 probes in flight, over a whole range of silent addresses" (more than 200 addresses instead of 400), "aborts a hung
   range probe at 1.5 s, and a hung saved printer at 3 s", "probes every saved printer before the first address of the
   range" and "a second search aborts the first one's probes at once" (the second search is still running, and is ended).
+- KAN-14142, `one-row-per-printer-5989.spec.ts`, "a printer with a new key is one card that asks: ${answer} makes it ${rows},
+  after a reload too": what is expected is the same. The question comes once the network has been searched to its end,
+  because asked earlier it could join two printers that both exist. Over silent addresses that end is now many minutes
+  away, so the test's network refuses at once, from a fake, and no longer depends on the network it runs in.
 - KAN-14048, `page-target.spec.ts`, "${key} a key, its address names ${named} now, and where it was there answers: %s",
   the two cases with a key, the same entry, silent and locked: a stop now also goes to the printer's own saved home
   address where nobody was heard yet.

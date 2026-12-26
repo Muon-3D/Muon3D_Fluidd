@@ -178,6 +178,8 @@ export const discoveryState = Vue.observable({
   /** How far the sweep of the networks is: addresses asked, of how many so far known to be asked. */
   asked: 0,
   toAsk: 0,
+  /** An automatic search was asked for while the open printer was not connected: it runs once it is. */
+  waiting: false,
   found: [] as LanPrinter[],
   /** From the service, which works on an HTTPS page too. */
   cloud: [] as CloudNearbyPrinter[],
@@ -886,9 +888,6 @@ export function knownHosts (blocked = !!discoveryState.blockedByPage): string[] 
 let sweepAbort: AbortController | null = null
 let watching = false
 
-/** An automatic search was asked for while the open printer was not connected: it runs once it is. */
-let wanted = false
-
 /**
  * Ends the sweep running now: no further address is asked. Called when the page
  * leaves and when a new sweep starts. It gives no connection back: what was
@@ -898,12 +897,24 @@ let wanted = false
  * freshness window.
  */
 export function abortSweep () {
-  wanted = false
+  discoveryState.waiting = false
   sweepAbort?.abort()
 }
 
 /** The printer this page has open is not connected: an automatic search waits until it is. */
 const openPrinterAway = () => !!store.state?.config?.apiUrl && store.state.socket?.open === false
+
+/**
+ * What is so where a list has nothing to show and the last search was not finished: "none found" would claim more than was
+ * asked. Empty when it is running, or was through (KAN-14142).
+ */
+export function unfinishedSearch (): string {
+  const { scanning, waiting, startedAt, finishedAt } = discoveryState
+  if (pageIsSecure() || scanning) return ''
+  const name: unknown = store.getters['config/getCurrentInstance']?.name
+  if (waiting) return `The search waits until ${typeof name === 'string' && name ? name : 'the printer'} is connected again.`
+  return finishedAt && finishedAt >= startedAt ? '' : 'This network has not been searched to the end yet.'
+}
 
 /** The words for a search that a lost address starts by itself, only where it really runs now. */
 export function lookingAgain (name: string): string {
@@ -925,7 +936,7 @@ function watchPage () {
     if (mutation.type === 'socket/setReset') sweepAbort?.abort()
     if (mutation.type !== 'socket/setSocketOpen') return
     if (mutation.payload !== true) sweepAbort?.abort()
-    else if (wanted) discoverPrinters(false, { nearby: false }).catch(() => {})
+    else if (discoveryState.waiting) discoverPrinters(false, { nearby: false }).catch(() => {})
   })
 }
 
@@ -1029,7 +1040,7 @@ export function discoverPrinters (force = false, { nearby = true, byHand = false
   watchPage()
   abortSweep()
   if (!byHand && openPrinterAway()) {
-    wanted = true
+    discoveryState.waiting = true
     return Promise.resolve()
   }
   const controller = new AbortController()

@@ -81,7 +81,7 @@
             v-else
             class="muon-cloud-dialog__empty mb-2"
           >
-            {{ searching ? 'Looking for Muon3D printers…' : 'No Muon3D printers found on your network.' }}
+            {{ searching ? 'Looking for Muon3D printers…' : unfinished || 'No Muon3D printers found on your network.' }}
           </div>
           <div
             v-if="shown"
@@ -224,6 +224,7 @@ import {
   lanLinkAvailability,
   refreshCloudNearby,
   refreshLinkStates,
+  unfinishedSearch,
   sameNamedPrinter,
   showLanCode,
   type CloudNearbyPrinter,
@@ -352,6 +353,11 @@ export default class LinkPrinterDialog extends Vue {
     }
     if (!this.expectedPrinterId) return out
     return out.filter(p => (p.cloud?.printerId ?? p.lan?.endpointId)?.toLowerCase() === this.expectedPrinterId.toLowerCase())
+  }
+
+  /** Said instead of "none found" while that would claim more than was asked. */
+  get unfinished () {
+    return unfinishedSearch()
   }
 
   get searching () {

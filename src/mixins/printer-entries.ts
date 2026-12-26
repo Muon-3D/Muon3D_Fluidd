@@ -27,6 +27,7 @@ import {
   isOwnHotspot,
   lanAddresses,
   refreshKnownPrinters,
+  unfinishedSearch,
   localNetworkPermission
 } from '@/services/muon-cloud/discovery'
 import {
@@ -488,6 +489,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   /** Whole networks are being gone through: minutes, not seconds. */
   get slowSearch () {
     return discoveryState.scanning && !!discoveryState.toAsk
+  }
+
+  /** Said instead of "nothing found" while that would claim more than was asked. */
+  get unfinishedSearch () {
+    return unfinishedSearch()
   }
 
   /** Where it is looking, and how far it is: a network where nobody answers takes many minutes (KAN-14142). */
