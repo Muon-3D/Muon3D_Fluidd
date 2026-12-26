@@ -9,6 +9,8 @@ import { BUDGET_MS } from './budgets'
 import { PRINTER_AT, PRINTER_ID, RESOLVER, silentNetwork } from './silent-network'
 
 test.use({ serviceWorkers: 'block', launchOptions: { args: [RESOLVER] } })
+// One after the other: the network stands on fixed ports, which two tests at once would both want.
+test.describe.configure({ mode: 'default' })
 // Long enough for a search without a limit to use up all there is, and shorter than any system lets go of the first.
 const SEARCHED_MS = 45_000
 /** What the search of one origin may hold, and what an address that does not answer holds (ask-budget.ts). */

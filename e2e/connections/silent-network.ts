@@ -42,7 +42,10 @@ export async function silentNetwork () {
   let silent: ChildProcess | null = null
   if (process.platform !== 'darwin') {
     silent = spawn(process.env.PYTHON || 'python', ['-c', FULL_QUEUE, String(SILENT_PORT)], { stdio: ['ignore', 'pipe', 'inherit'] })
-    await once(silent.stdout!, 'data')
+    // Gone before it said a word: the test fails here and now, not after its whole time.
+    const gone = once(silent, 'exit').then(() => { throw new Error(`nothing could be made silent on port ${SILENT_PORT}`) })
+    await Promise.race([once(silent.stdout!, 'data'), gone])
+    gone.catch(() => { /* ended by close() */ })
   }
   const printer = {
     /** When each stop came, and how. */
