@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { actions as socketActions } from '@/store/socket/actions'
+import { mutations as printerMutations } from '@/store/printer/mutations'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { announceAccount } from '@/services/muon-cloud/account-events'
-import { AFTER_PRINT_SOON_MS, accountKey, afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, noteAfterPrint, otaComponent, queueAfterPrint } from '../after-print'
+import { AFTER_PRINT_SOON_MS, accountKey, afterPrint, afterPrintDue, cancelAfterPrint, heatOf, loadAfterPrint, noteAfterPrint, otaComponent, queueAfterPrint } from '../after-print'
 
 const READY = { update_available: true, current_version: '0.9.3', target_version: '0.9.4' }
 const Q = { from: '0.9.3', to: '0.9.4', file: 'M1_bracket.gcode', at: 1000, account: 'signed-out' }
@@ -154,5 +156,25 @@ describe('install after this print', () => {
       expect(afterPrintDue(Q, 'cancelled', READY, 2000, { hot: true })).toBe('wait')
       expect(afterPrintDue(Q, 'printing', READY, 2000, { hot: true })).toBe('wait')
     })
+  })
+})
+
+describe('readings from before the connection dropped', () => {
+  const cold = { heaters: { available_heaters: ['extruder'] }, extruder: { temperature: 24, target: 0 } }
+  it('are not known until the first full state is there again', () => {
+    expect(heatOf(cold)).toBe('cold')
+    expect(heatOf({ ...cold, readingsStale: true })).toBe('unknown')
+  })
+
+  it('are marked by the dropped connection and by Klipper going', async () => {
+    const state = { printer: {} as Record<string, unknown> }
+    for (const name of ['onSocketClose', 'notifyKlippyDisconnected', 'notifyKlippyShutdown'] as const) {
+      state.printer = {}
+      const commit = vi.fn((type: string, payload: boolean) => {
+        if (type === 'printer/setReadingsStale') printerMutations.setReadingsStale(state as never, payload)
+      })
+      await (socketActions[name] as (context: unknown, event?: unknown) => Promise<void>)({ commit, dispatch: vi.fn() }, { wasClean: false })
+      expect(state.printer.readingsStale, name).toBe(true)
+    }
   })
 })

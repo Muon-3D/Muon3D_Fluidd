@@ -33,7 +33,9 @@ export const afterPrint = Vue.observable({
   printer: '',
   queued: null as QueuedInstall | null,
   /** It was read back from this browser's storage (a page was opened or reloaded), not made in this page. */
-  restored: false
+  restored: false,
+  /** Counts the times another tab has sent or removed the queued install this one held. */
+  takenElsewhere: 0
 })
 
 /** Who is signed in now, as a queue records it. */
@@ -44,7 +46,9 @@ const storageKey = (printer: string) => `muon3d.update.after.${printer}`
 // Another tab sent this install, or took it out of the queue: it is no longer this tab's to send.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', event => {
-    if (afterPrint.printer && event.key === storageKey(afterPrint.printer) && event.newValue === null) afterPrint.queued = null
+    if (!afterPrint.printer || !afterPrint.queued || event.key !== storageKey(afterPrint.printer) || event.newValue !== null) return
+    afterPrint.queued = null
+    afterPrint.takenElsewhere++
   })
 }
 
@@ -53,6 +57,8 @@ if (typeof window !== 'undefined') {
  * it without a state, or a temperature or target that is no number.
  */
 export function heatOf (printer: any): 'cold' | 'hot' | 'unknown' {
+  // From before the connection dropped: what it was, not what it is (setReadingsStale).
+  if (printer?.readingsStale) return 'unknown'
   const names: unknown = printer?.heaters?.available_heaters
   if (!Array.isArray(names) || !names.length) return 'unknown'
   let hot = false
@@ -140,6 +146,10 @@ export const printerAtWork = (printerState: string, job = '', idle = ''): boolea
   ['printing', 'paused', 'busy'].includes(printerState.toLowerCase()) || ['printing', 'paused'].includes(job.toLowerCase()) ||
   // Klipper's own word for "running something": after a cancelled print nothing above says so.
   idle.toLowerCase() === 'printing'
+
+/** A heater is on, or still too hot to leave to a restart. */
+export const heatersHot = (heaters: Array<{ temperature?: number, target?: number }>): boolean =>
+  heaters.some(h => (h.target ?? 0) > 0 || needsCooling(typeof h.temperature === 'number' ? h.temperature : null))
 
 /**
  * What to do with a queued install now. It waits until the printer itself

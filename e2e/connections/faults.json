@@ -514,6 +514,16 @@
     ]
   },
   {
+    "ticket": "KAN-13065",
+    "saw": "After the emergency stop, a shut down that waited for the hot end still switched the printer off later.",
+    "tests": [
+      {
+        "file": "src/services/control/__tests__/stop-ends-waits.spec.ts",
+        "title": "by a press %s"
+      }
+    ]
+  },
+  {
     "ticket": "KAN-14119",
     "saw": "After leaving the printers page from a card's menu, or going back with it open, the next press on its three dots did nothing.",
     "tests": [

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
+import { takeAsked } from '@/services/system/restart'
 import CommandBar from '../CommandBar.vue'
 import { SocketActions } from '@/api/socketActions'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -307,16 +308,22 @@ describe('palette command safety', () => {
     wrapper.destroy()
   })
 
-  it.each(['reboot', 'shutdown'] as const)('rechecks a computer %s after confirmation', async what => {
+  it.each([['reboot', 'computer'], ['shutdown', 'shutdown']] as const)('%s opens the System page, which asks: nothing is sent from here', async (id, row) => {
     const wrapper = show()
-    wrapper.vm.$confirm = vi.fn().mockImplementation(async () => {
-      wrapper.vm.$store.getters['printer/getPrinterState'] = 'paused'
-      return true
-    })
-    await (wrapper.vm as CommandBar).hostCommand(what)
-    expect(wrapper.vm.$confirm).toHaveBeenCalledTimes(1)
+    const go = vi.spyOn(wrapper.vm as CommandBar, 'go').mockImplementation(() => {})
+    const command = (wrapper.vm as CommandBar).doCommands.find(c => c.id === id)!
+    expect(await command.run()).toBe(true)
+    expect(go).toHaveBeenCalledTimes(1)
+    expect(go.mock.calls[0][0]).toMatch(/\/system$/)
+    expect(takeAsked()).toBe(row)
+    expect(takeAsked(), 'asked for once').toBeNull()
+    expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
     expect(SocketActions.machineReboot).not.toHaveBeenCalled()
     expect(SocketActions.machineShutdown).not.toHaveBeenCalled()
+    // A print that began since the list was drawn.
+    wrapper.vm.$store.getters['printer/getPrinterState'] = 'printing'
+    expect(await command.run()).toBe(false)
+    expect(takeAsked()).toBeNull()
     wrapper.destroy()
   })
 })

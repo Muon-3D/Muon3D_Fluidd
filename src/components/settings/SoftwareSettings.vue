@@ -469,7 +469,7 @@ import TaskFold from '@/components/control/TaskFold.vue'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import LockedRow from '@/components/settings/gates/LockedRow.vue'
 import MuonGatesMixin from '@/mixins/muon-gates'
-import { afterPrint, cancelAfterPrint, loadAfterPrint, otaComponent, queueAfterPrint, type QueuedInstall } from '@/services/updates/after-print'
+import { afterPrint, cancelAfterPrint, heatOf, loadAfterPrint, otaComponent, queueAfterPrint, type QueuedInstall } from '@/services/updates/after-print'
 import { startInstall, type StartResult } from '@/services/updates/start'
 import { updateHttp } from '@/services/updates/route'
 import { fetchPrinterHistory, historyLine, loadHistory, historyAuditKey, printerHistory, updateHistory, type HistoryEntry } from '@/services/updates/history'
@@ -782,6 +782,11 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     return anyHot((this.$store.getters['printer/getHeaters'] as Heater[]) ?? [])
   }
 
+  /** The printer doesn't say how hot it is: not the same as cool, and the person is told so before a restart. */
+  get heatUnknown (): boolean {
+    return heatOf(this.$store.state.printer?.printer) === 'unknown'
+  }
+
   get restartWhy (): string {
     if (this.waitingForStart) return this.waitingForStart
     return restartBlocked({
@@ -802,8 +807,10 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     const component = this.otaKey
     const fromVersion = this.status?.current_version ?? null
     const toVersion = this.status?.target_version ?? null
+    const unseen = this.heatUnknown
+    const heat = unseen ? " Control can't read its temperature right now. The printer may still be hot. Restart anyway?" : ''
     const ok = await this.$confirm(
-      `${this.printerName} restarts into the new version now, which takes a few minutes. Don't turn it off until it is back.`,
+      `${this.printerName} restarts into the new version now, which takes a few minutes. Don't turn it off until it is back.${heat}`,
       { title: 'Restart now to update?', buttonTrueText: 'Restart', buttonFalseText: 'Not now' }
     )
     if (!ok) return
@@ -811,6 +818,8 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     else if (component !== this.otaKey) this.installRefusal = 'Not sent. The update component changed. Check again.'
     else if (toVersion !== (this.status?.target_version ?? null)) this.installRefusal = 'Not sent. The staged update changed. Check again.'
     else if (!this.restartReady || this.restartWhy) this.installRefusal = `Not sent. ${this.restartWhy || 'The update is no longer staged.'}`
+    // The yes was to a question that did not say this.
+    else if (!unseen && this.heatUnknown) this.installRefusal = 'Not sent. Control can\'t read the temperature right now. Press it again.'
     if (this.installRefusal) return
     // The printer's own install route: it activates the staged slot and
     // restarts, and keeps its presence gate (a knob press) when that is on.

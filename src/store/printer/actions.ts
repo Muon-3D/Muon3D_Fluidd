@@ -188,6 +188,8 @@ export const actions: ActionTree<PrinterState, RootState> = {
     // Accept notifications, and commit the first subscribe.
     commit('socket/setAcceptNotifications', true, { root: true })
     await dispatch('onNotifyStatusUpdate', status)
+    // The readings are this connection's from here (heatOf).
+    commit('setReadingsStale', false)
     // The head position Control holds is now this connection's (safe-move.ts).
     headStatus.fresh = true
     clearPendingLoadedColour()

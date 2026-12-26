@@ -139,7 +139,7 @@
         <app-save-config-and-restart-btn
           v-if="!sectionContext.foreign && socketConnected && klippyReady && authenticated && showSaveConfigAndRestartForPendingChanges"
           :loading="hasWait($waits.onSaveConfig)"
-          :disabled="printerPrinting || printerPaused"
+          :disabled="saveRestartBlocked"
           @click="saveConfigAndRestart"
         />
 
@@ -220,6 +220,7 @@
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { controlHomeV3, searchLabel } from '@/services/flags'
 import { activeSlug } from '@/services/printer-pages'
+import { printerAtWork } from '@/services/updates/after-print'
 import CloudAccountMenu, { signedOut } from '@/components/muon-cloud/CloudAccountMenu.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
 import { Component, Mixins } from 'vue-property-decorator'
@@ -576,7 +577,17 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
+  /** Saving restarts Klipper: not during a print, nor while it runs a script (the rule updates use). */
+  get saveRestartBlocked (): boolean {
+    const printer = this.$store.state.printer?.printer
+    return printerAtWork(this.printerState, printer?.print_stats?.state ?? '', printer?.idle_timeout?.state ?? '')
+  }
+
   saveConfigAndRestart (force = false) {
+    if (this.saveRestartBlocked) {
+      EventBus.bus.$emit('flashMessage', { text: 'Not while the printer is busy. Save when it has finished.', type: 'warning', open: true, timeout: 15000 })
+      return
+    }
     // Save and restart: Always (Settings › Files and editor) restarts without the list.
     if (!force && this.$store.state.config.uiSettings.editor.saveAndRestart !== 'always') {
       const confirmOnSaveConfigAndRestart = this.$store.state.config.uiSettings.general.confirmOnSaveConfigAndRestart

@@ -5,6 +5,7 @@ import { afterPrint, queueAfterPrint } from '@/services/updates/after-print'
 import { createAfterPrintRunner } from '@/services/updates/after-print-run'
 import { dismissStop, sendStop, stopNotSent, useStopRoutes, type StopRoutes } from '@/services/control/emergency-stop'
 import { noteStopPressed, onStopPressed } from '@/services/print-start/interrupt'
+import { noteKlipperShutdown } from '@/services/control/emergency-stop'
 import { openConnectionKey } from '@/services/updates/watched-printer'
 import { updateWatch } from '@/services/updates/watch'
 
@@ -73,7 +74,7 @@ describe('KAN-13070 queued install', () => {
     expect(app.$confirm).not.toHaveBeenCalled()
     vi.advanceTimersByTime(5000)
     vi.useRealTimers()
-    expect(app.$confirm.mock.calls[0][0]).toContain("I can't see whether the printer is busy. Is it idle and cold?")
+    expect(app.$confirm.mock.calls[0][0]).toContain("Control can't read its temperature right now. The printer may still be hot. Restart anyway?")
     expect(app.afterPrintRunner.run).not.toHaveBeenCalled()
     app.answer(true)
     await flush()
@@ -102,6 +103,33 @@ describe('KAN-13070 queued install', () => {
     expect(app.afterPrintRunner.run).not.toHaveBeenCalled()
     expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: "The printer started heating, so the update wasn't installed." }))
     expect(afterPrint.queued).not.toBeNull()
+  })
+
+  it('a yes to a question that was open while Klipper stopped installs nothing, also once it is back and cool', async () => {
+    const said = vi.spyOn(EventBus.bus, '$emit')
+    const app = page()
+    app.printJob = 'standby'
+    methods.onAfterPrint.call(app)
+    noteKlipperShutdown()
+    app.answer(true)
+    await flush()
+    expect(app.afterPrintRunner.run).not.toHaveBeenCalled()
+    expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: "Walnut has stopped, so the update wasn't installed." }))
+    expect(afterPrint.queued).toMatchObject({ ask: true })
+  })
+
+  it('an install waiting for a hot printer only asks after Klipper stopped and was restarted', () => {
+    const app = page()
+    app.heatersHot = true
+    methods.onAfterPrint.call(app)
+    noteKlipperShutdown()
+    // Restarted: the print's end is gone from the printer's state, and it is cool.
+    app.printerState = 'ready'
+    app.printJob = 'standby'
+    app.heatersHot = false
+    methods.onAfterPrint.call(app)
+    expect(app.afterPrintRunner.run).not.toHaveBeenCalled()
+    expect(app.$confirm).toHaveBeenCalledTimes(1)
   })
 
   it('closes the question when a print starts, keeps the install, and asks again after it', async () => {
@@ -236,5 +264,22 @@ describe('KAN-13070 what ends a queued install', () => {
     expect(afterPrint.queued).not.toBeNull()
     window.dispatchEvent(new StorageEvent('storage', { key: 'muon3d.update.after.walnut-0001', newValue: null }))
     expect(afterPrint.queued).toBeNull()
+  })
+})
+
+describe('KAN-13070 the question, once another tab has installed', () => {
+  it('is closed, says why, and sends nothing', async () => {
+    const said = vi.spyOn(EventBus.bus, '$emit')
+    const app = page()
+    app.printJob = 'standby'
+    methods.onAfterPrint.call(app)
+    window.dispatchEvent(new StorageEvent('storage', { key: 'muon3d.update.after.walnut-0001', newValue: null }))
+    const { computed, watch } = (App as any).options
+    expect(computed.takenElsewhere.get.call(app)).toBeGreaterThan(0)
+    expect(watch.takenElsewhere).toBeDefined()
+    methods.onTakenElsewhere.call(app)
+    await flush()
+    expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: 'This update was dealt with in another tab, so nothing was sent from here.' }))
+    expect(app.afterPrintRunner.run).not.toHaveBeenCalled()
   })
 })
