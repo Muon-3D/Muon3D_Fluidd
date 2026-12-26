@@ -188,9 +188,6 @@
     >
       This browser won't let this page reach printers by their IP address, because the page was opened by
       name. Add another printer by its name instead, as shown on its screen, such as muon-walnut-8987.
-      <template v-if="blockedByPage.ownUrl">
-        Or <a :href="blockedByPage.ownUrl">open this printer by its IP address</a>, which can reach them all.
-      </template>
     </div>
 
     <div
@@ -223,10 +220,8 @@
     </div>
     <printer-route-problem
       :problem="routeProblem"
-      :ask="askMuonLocal"
       @sign-in="accountDialog = true"
       @choose="onProblemChoice"
-      @cancel="cancelMuonLocal"
     />
     <div
       v-if="nearby.error"
@@ -245,9 +240,6 @@
         data-tid="pair-offer"
         @click.prevent="pairThisBrowser"
       >Pair this browser</a>
-      <template v-if="activationFallback">
-        <a :href="activationFallback">Open the printer's own page</a> instead.
-      </template>
     </div>
 
     <div class="muon-switcher__foot">

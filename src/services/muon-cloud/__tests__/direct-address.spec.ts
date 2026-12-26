@@ -348,18 +348,19 @@ describe('a saved printer whose address moved (KAN-12442)', () => {
   })
 
   describe('what the person is told', () => {
-    const page = 'http://muon-ferret-80ed.local/'
-    const told = (why: string, tried?: string[]) => directFailure('Ferret', { why, tried }, page)
+    const told = (why: string, tried?: string[]) => directFailure('Ferret', { why, tried })
     it('where it was looked for, and what to do next', () => {
       expect(told('unreachable', o.addrs)).toEqual({
         line: "Couldn't find Ferret on this network. Tried muon-ferret-80ed.local, 192.168.137.177 and 192.168.2.3.",
-        detail: `Check that it's on and on the same network as this device, then try again. Or open its own page (${page}), or remove it here and add it again.`
+        detail: 'Check that it\'s on and on the same network as this device, then try again, or remove it here and add it again.'
       })
     })
     it('the permission by name when that is what stopped it, refused or not yet given', () => {
       expect(told('blocked')?.detail).toContain('Allow "Local network access" for control.muon3d.com')
       expect(told('asking')?.detail).toContain('choose Allow when the browser asks')
-      for (const why of ['blocked', 'asking', 'unsupported']) expect(told(why)?.detail).toContain(page)
+      // KAN-14059: never the printer's own address as the way in.
+      for (const why of ['blocked', 'asking', 'unsupported', 'failed']) expect(JSON.stringify(told(why, o.addrs))).not.toMatch(/own page|http:/)
+      expect(told('unsupported')?.detail).toContain('use the Muon3D app, or open this page in Chrome on a computer')
     })
     it('what to do next when another printer has the old address, and nothing when a newer open took over', () => {
       expect(told('mismatch')?.detail).toContain('add it again')

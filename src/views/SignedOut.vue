@@ -163,9 +163,8 @@
           </div>
           <printer-route-problem
             :problem="refusal"
-            :ask="askLocal"
             @sign-in="accountDialog = true"
-            @cancel="askLocal = false"
+            @choose="asked && openNearby(asked)"
           />
         </section>
       </div>
@@ -194,6 +193,7 @@ import { printerStatusWord } from '@/util/printer-status-word'
 import { describe } from '@/services/account/state'
 import PrinterRouteProblem, { type RouteProblem } from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import { openOnNetwork } from '@/services/muon-cloud/connect-in-place'
+import { cantReachLine, otherWaysLine } from '@/services/muon-cloud/ways-in'
 import { pageOf, printerHomePath, printerPath } from '@/services/printer-pages'
 import { sinceAllPrinters } from '@/services/printer-pages/generation'
 import { finishSignIn, forgotPassword, passkeySignIn } from '@/services/account/sign-in'
@@ -218,12 +218,12 @@ export default class SignedOut extends Vue {
   nearby: Array<{ id: string, name: string, host: string, status: string, secureName: string | null }> = []
   busy = false
   refusal: RouteProblem | null = null
-  askLocal = false
   error = ''
   /** The printer that answered too slowly to open: offered again (KAN-9748). */
   slowPrinter: { id: string, name: string, secureName: string | null } | null = null
   resetSent = false
   accountDialog = false
+  asked: { id: string, name: string, secureName: string | null } | null = null
 
   created () {
     this.note = readSignedOut()
@@ -275,7 +275,7 @@ export default class SignedOut extends Vue {
       this.nearby = printers
         .map(p => ({ id: p.printer_id, name: p.name, host: nearbyHost(p.local_addrs ?? []) ?? '', status: 'Checking…', secureName: secureNameOf(p) }))
       // A printer the service lists is shown whether or not it gave an address or a secure name (KAN-5988): one with
-      // neither is on this network, reachable by Bluetooth or its own page, and says so.
+      // neither is on this network, reachable by Bluetooth, and says so.
       // No http from the https site (I-134): the name stands without a status.
       if (pageIsSecure()) {
         for (const printer of this.nearby) printer.status = printer.secureName || offered.has(printer.id) ? '' : 'On this network, no secure address yet'
@@ -296,19 +296,18 @@ export default class SignedOut extends Vue {
 
   /**
    * Open, for anyone (KAN-5459): the printer's own https name first when the service gave one and it answers, in
-   * this same tab; its `.local` page otherwise (the link's own href).
+   * this same tab. Never its own address (KAN-14059).
    */
   async openNearby (printer: { id: string, name: string, secureName: string | null }) {
     this.error = ''
     this.slowPrinter = null
     this.refusal = null
-    this.askLocal = false
     // KAN-9628: with no secure name, the WebTransport way still opens it securely.
     if ((!printer.secureName && !wtTargetById(printer.id)) || !mayTrySecureName()) {
-      this.askLocal = true
+      this.failed(printer, `${cantReachLine(printer.name)} ${otherWaysLine()}`)
       return
     }
-    // In place (KAN-5459): this tab stays on the console. muon3d.local only when asked and chosen.
+    // In place (KAN-5459): this tab stays on the console.
     const wanted = sinceAllPrinters()
     const r = await openOnNetwork({ name: printer.secureName, label: printer.name, printerId: printer.id, onWaiting: line => { this.slowPrinter = printer; this.error = line } })
     this.error = ''
@@ -319,9 +318,15 @@ export default class SignedOut extends Vue {
       page.take()
       this.$router.push(printerPath(page.slug)).catch(page.missed)
     }
-    if (r.line) this.error = r.line
     this.refusal = r.refusal ?? null
-    this.askLocal = r.ask
+    if (r.ask && r.line) this.failed(printer, r.line)
+    else if (r.line) this.error = r.line
+  }
+
+  /** Nothing opened it: said under the printer, with another try (KAN-14059). */
+  failed (printer: { id: string, name: string, secureName: string | null }, line: string) {
+    this.asked = printer
+    this.refusal = { line, choices: [{ id: 'retry', label: 'Try again' }] }
   }
 
   signIn () {

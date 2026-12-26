@@ -42,7 +42,7 @@ describe('AddInstanceDialog on a page the browser blocks from IP addresses', () 
     await shown
 
     expect(vm.error).toBeNull()
-    expect(vm.note).toBe('app.endpoint.error.blocked_ip_from_name app.endpoint.error.blocked_ip_from_name_way_round')
+    expect(vm.note).toBe('app.endpoint.error.blocked_ip_from_name')
     expect(vm.outcome).toBe('blocked')
     expect(vm.status.html).toBe(vm.note)
   })

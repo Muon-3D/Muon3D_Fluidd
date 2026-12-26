@@ -330,8 +330,8 @@
 
     <p
       v-if="notice"
-      class="note"
       ref="routeNotice"
+      class="note"
       role="status"
       data-tid="route-notice"
     >
@@ -345,10 +345,8 @@
     <same-printer-question :questions="directory.questions" />
     <printer-route-problem
       :problem="routeProblem"
-      :ask="askMuonLocal"
       @sign-in="accountDialog = true"
       @choose="onProblemChoice"
-      @cancel="cancelMuonLocal"
     />
     <div
       v-if="nearby.error"
@@ -382,9 +380,6 @@
       data-tid="activation-error"
     >
       {{ activationError }}
-      <template v-if="activationFallback">
-        <a :href="activationFallback">Open the printer's own page</a> instead.
-      </template>
     </p>
 
     <printer-details-dialog

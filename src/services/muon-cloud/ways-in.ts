@@ -9,6 +9,7 @@
  * Its own module, with nothing from discovery.ts, which uses it.
  */
 import { isOwnHotspot, isPrivateAddress } from './private-address'
+import i18n from '@/plugins/i18n'
 
 /**
  * Whether the https page may ask a printer at its plain `http://` address. On since KAN-12442, for a printer that has
@@ -26,7 +27,7 @@ const LNA_MIN_MAJOR = 142
 /**
  * Whether this browser can reach a private address from an https page at all: it has `targetAddressSpace` on a
  * request, or is Chrome/Edge new enough to have Local Network Access. Safari, older Firefox and iOS browsers have
- * neither, and are not tried (the printer's own page is the way there).
+ * neither, and are not tried.
  */
 export function lnaSupported (): boolean {
   if (typeof location === 'undefined' || location.protocol !== 'https:') return false
@@ -138,7 +139,17 @@ export function firstMatch (hosts: string[], ask: (host: string, signal: AbortSi
  * Firefox), for a printer Muon3D cannot carry, when that name does not answer (KAN-9748).
  */
 export function noWayHereLine (label: string): string {
-  return `${label}'s secure address isn't answering in this browser. Link the printer to your Muon3D account, or open this page in Chrome on a computer.`
+  return i18n.t('app.connect.no_way_here', { name: label }).toString()
+}
+
+/** What else reaches a printer, said wherever this browser has no way left to it: never the printer's own address. */
+export function otherWaysLine (): string {
+  return i18n.t('app.connect.other_ways').toString()
+}
+
+/** Nothing this browser has reached the printer. */
+export function cantReachLine (label: string): string {
+  return i18n.t('app.connect.cant_reach', { name: label }).toString()
 }
 
 /** Safari or Firefox (and every browser on an iPhone or iPad): no way to a printer on this network but its secure name. */

@@ -1,6 +1,6 @@
 /**
  * KAN-12380: a printer that answered and refused this person is not "can't reach". Control says it has no
- * permission, and does not offer muon3d.local or another route, which would be refused the same way.
+ * permission, and does not offer another route, which would be refused the same way.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PrinterEntriesMixin from '../printer-entries'
@@ -41,10 +41,8 @@ const component = () => {
     openingRoute: null as unknown,
     holdKey: null as string | null,
     notice: null as string | null,
-    askMuonLocal: false,
     refusedKey: null as string | null,
     routeProblem: null as { line: string, detail?: string, choices: unknown[] } | null,
-    routeProblemUrl: null as string | null,
     routeProblemEntry: null as unknown,
     $store: { state: { socket: { open: false, ready: false } } },
     $emit: vi.fn(),
@@ -91,12 +89,11 @@ describe('permissionRefused', () => {
 })
 
 describe('a printer that refused this person (KAN-12380)', () => {
-  it('says so, in place of the muon3d.local question, when Auto opened it over the cloud', async () => {
+  it('says so, in place of the other ways, when Auto opened it over the cloud', async () => {
     activate.mockRejectedValue(forbidden())
     const c = component()
     const opened = await methods.openCloudEntry.call(c, entry())
     expect(opened).toBe(false)
-    expect(c.askMuonLocal).toBe(false)
     expect(c.routeProblem).toEqual(noPermissionProblem('newt'))
     expect(c.routeProblem!.line).toBe("You don't have access to this printer")
   })
@@ -167,11 +164,11 @@ describe('a printer that refused this person (KAN-12380)', () => {
     expect(c.routeProblem).toBeNull()
   })
 
-  it('still asks about muon3d.local when the printer did not answer', async () => {
+  it('still offers the other ways when the printer did not answer', async () => {
     activate.mockRejectedValue(new Error('connection closed'))
     const c = component()
     await methods.openCloudEntry.call(c, entry())
-    expect(c.askMuonLocal).toBe(true)
+    expect(c.failRoute).toHaveBeenCalledOnce()
     expect(c.routeProblem).toBeNull()
   })
 
@@ -181,7 +178,7 @@ describe('a printer that refused this person (KAN-12380)', () => {
     await methods.openCloudEntry.call(c, entry())
     c.routeProblem = null
     await methods.openCloudEntry.call(c, entry())
-    expect(c.askMuonLocal).toBe(true)
+    expect(c.failRoute).toHaveBeenCalledOnce()
     expect(c.routeProblem).toBeNull()
   })
 })

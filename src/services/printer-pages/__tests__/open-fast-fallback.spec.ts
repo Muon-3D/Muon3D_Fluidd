@@ -260,7 +260,7 @@ describe('a printer on the account', () => {
 })
 
 describe('Safari, a printer on no account', () => {
-  const line = "Newt ead9's secure address isn't answering in this browser. Link the printer to your Muon3D account, or open this page in Chrome on a computer."
+  const line = "Newt ead9's secure address isn't answering in this browser. Try again, link the printer to your Muon3D account, use the Muon3D app, or open this page in Chrome on a computer."
 
   it('a name that never answers is a slow printer, not the router: asked twice, then the line', async () => {
     safari()
@@ -277,6 +277,18 @@ describe('Safari, a printer on no account', () => {
     expect(printerPagesState.notOpened?.line).toBe(weakLine('Newt ead9'))
     expect(printerPagesState.reason).toBe(weakLine('Newt ead9'))
     expect(activation.local).not.toHaveBeenCalled()
+  })
+
+  it('KAN-14060: an engine that answers "not asked yet" for the local network is told the same of a slow name', async () => {
+    safari()
+    // The name is then waited for to its end, with no head start.
+    permission = 'prompt'
+    router.currentRoute.params = { printer: slugForInstance(saved()) }
+    start = Date.now()
+    const result = openPrinterAt(slugForInstance(saved()), true)
+    await vi.advanceTimersByTimeAsync(27_000)
+    await expect(result).resolves.toBe(false)
+    expect(printerPagesState.notOpened?.line).toBe(weakLine('Newt ead9'))
   })
 
   it('a name that fails at once: the same line at once, also after a click', async () => {

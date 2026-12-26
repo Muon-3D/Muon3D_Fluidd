@@ -50,9 +50,7 @@ function component () {
     ...methods,
     notice: null,
     routeProblem: null,
-    routeProblemUrl: null,
     routeProblemEntry: null,
-    askMuonLocal: false,
     refusedKey: null,
     busyKey: null,
     openingRoute: null,
@@ -226,7 +224,6 @@ describe('a click on the card', () => {
     expect(direct).toHaveBeenCalledWith(expect.objectContaining({ printerId: FERRET, addrs: ['muon-ferret-80ed.local', '192.168.137.177', '192.168.2.3'] }))
     expect(c.afterOpen).toHaveBeenCalledOnce()
     expect(c.routeProblem).toBeNull()
-    expect(c.askMuonLocal).toBe(false)
   })
 
   it('does so when the service does not list it at all', async () => {
@@ -235,27 +232,26 @@ describe('a click on the card', () => {
     expect(direct.mock.calls[0][0].addrs).toEqual(['muon-ferret-80ed.local', '192.168.2.3'])
   })
 
-  it('found nowhere: says where it looked and offers the printer\'s own page, not the shared muon3d.local question', async () => {
+  it('found nowhere: says where it looked and offers another try and the linking, never an address of the printer\'s to open', async () => {
     direct.mockResolvedValue({ ok: false, why: 'unreachable', tried: ['muon-ferret-80ed.local', '192.168.2.3'] })
     const c = component()
     await c.openLocalEntry(entry())
     expect(c.routeProblem.line).toBe("Couldn't find Ferret · 80ED on this network. Tried muon-ferret-80ed.local and 192.168.2.3.")
     expect(c.routeProblem.detail).toContain('add it again')
-    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('open-page')
-    expect(c.routeProblemUrl).toBe('http://muon-ferret-80ed.local/')
-    expect(c.askMuonLocal).toBe(false)
+    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toEqual(expect.arrayContaining(['retry', 'link']))
   })
 
   it.each([
     ['blocked', /set to keep control\.muon3d\.com away from devices on your network/],
     ['asking', /needs your permission/],
     ['unsupported', /This browser can't reach/]
-  ] as const)('%s by the browser: says that, and offers its page where the service lists it', async (why, line) => {
+  ] as const)('%s by the browser: says that, and offers another try', async (why, line) => {
     direct.mockResolvedValue({ ok: false, why })
     const c = component()
     await c.openLocalEntry(entry())
     expect(c.routeProblem.line).toMatch(line)
-    expect(c.routeProblemUrl).toBe('http://192.168.137.177/')
+    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('retry')
+    expect(c.routeProblem.detail).not.toContain('http')
   })
 
   it('another printer has its old address: that is what is said', async () => {
@@ -268,8 +264,7 @@ describe('a click on the card', () => {
     await c.openLocalEntry(entry())
     expect(c.routeProblem.line).toBe('This address now reaches a different printer.')
     expect(c.routeProblem.detail).toContain('add it again')
-    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('open-page')
-    expect(c.askMuonLocal).toBe(false)
+    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('retry')
   })
 })
 
@@ -375,7 +370,6 @@ describe('no secure way in, and no "Connect anyway" pressed (KAN-13413)', () => 
     await c.openLocalEntry(entry())
     expect(c.$router.push).toHaveBeenCalledWith('/ferret-80ed')
     expect(c.routeProblem).toBeNull()
-    expect(c.askMuonLocal).toBe(false)
     expect(c.afterOpen).not.toHaveBeenCalled()
   })
 
@@ -424,7 +418,6 @@ describe('no secure way in, and no "Connect anyway" pressed (KAN-13413)', () => 
     await c.openCloudEntry(entry({ section: 'cloud', key: 'cloud:ferret', linkedTo: 'mine', cloud: { id: FERRET, name: 'Ferret · 80ED', online: true, secure_name: LABEL } } as never))
     expect(c.routeProblem.detail).toContain('up to 1 hour')
     expect(c.routeProblem.choices).toContainEqual(anyway)
-    expect(c.askMuonLocal).toBe(false)
   })
 
   it('no "Connect anyway" under what stopped another route, also after the question', async () => {

@@ -274,19 +274,14 @@
       </p>
       <printer-route-problem
         :problem="routeProblem"
-        :ask="askMuonLocal"
         @sign-in="accountDialog = true"
         @choose="onProblemChoice"
-        @cancel="cancelMuonLocal"
       />
       <p
         v-if="activationError"
         class="note note--error"
       >
         {{ activationError }}
-        <template v-if="activationFallback">
-          <a :href="activationFallback">Open the printer's own page</a> instead.
-        </template>
       </p>
 
       <cloud-account-dialog

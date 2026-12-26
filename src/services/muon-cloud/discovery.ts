@@ -186,7 +186,7 @@ export const discoveryState = Vue.observable({
    * address (`pageBlocksLanIpv4`), with the page's own printer by IP address
    * as the way round it.
    */
-  blockedByPage: null as { ownUrl: string | null } | null,
+  blockedByPage: false,
   /** Saved printers whose last status read failed on the https page (KAN-9445): host (EndpointId for a plain address), and when. A success clears it. */
   unread: {} as Record<string, number>,
   /** The browser's local network access for this page, as last looked at; null before the first look (KAN-12442). */
@@ -434,7 +434,7 @@ export function pageBlocksLanIpv4 (): Promise<boolean> {
       return false
     } catch (error) {
       const blocked = error instanceof TypeError && performance.now() - started < REFUSED_WITHIN_MS
-      if (blocked) discoveryState.blockedByPage = { ownUrl: `http://${ip}/` }
+      if (blocked) discoveryState.blockedByPage = true
       return blocked
     }
   })()
@@ -444,7 +444,7 @@ export function pageBlocksLanIpv4 (): Promise<boolean> {
 /** Forgets the answer, for tests. */
 export function resetPageBlockCheck () {
   blockCheck = null
-  discoveryState.blockedByPage = null
+  discoveryState.blockedByPage = false
 }
 
 let running: Promise<void> | null = null

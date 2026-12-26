@@ -72,11 +72,11 @@ e2e/control/card-connection-10439.spec.ts :: tapping the live ${mode} route keep
 e2e/control/card-connection-10439.spec.ts :: the ${route} icon opens that route directly
 e2e/control/connect-direct-address-6283.spec.ts :: Auto, the name blocked and Muon3D there: Muon3D carries it, and the plain address is never asked (KAN-12442)
 e2e/control/connect-direct-address-6283.spec.ts :: Chrome with Local Network Access: its page says why, explains the browser question, and connects by address after "Connect anyway" (KAN-13413)
-e2e/control/connect-direct-address-6283.spec.ts :: a browser without Local Network Access: Bluetooth is the first button, the printer page on this network is still offered; nothing is dialled
+e2e/control/connect-direct-address-6283.spec.ts :: a browser without Local Network Access: Bluetooth is the first button, another try is offered; nothing is dialled
 e2e/control/connect-direct-address-6283.spec.ts :: already allowed, Auto, the name blocked and Muon3D ${how}: a click on the printer leads to its page, and "Connect anyway" connects by address, last
 e2e/control/connect-direct-address-6283.spec.ts :: an address that is not private is never tried
 e2e/control/connect-direct-address-6283.spec.ts :: another printer answers at that address: it is never shown as this one, and its page says so without offering it
-e2e/control/connect-direct-address-6283.spec.ts :: the person refused the browser question: the permission line, the printer page and Bluetooth; nothing is dialled
+e2e/control/connect-direct-address-6283.spec.ts :: the person refused the browser question: the permission line, another try and Bluetooth; nothing is dialled
 e2e/control/connect-local-fallback-6283.spec.ts :: Auto: the click tries the secure name first, then carries on without leaving the page or signing in
 e2e/control/connect-local-fallback-6283.spec.ts :: another network: "This printer isn't on your network", the other routes, and never the sign-in page
 e2e/control/connect-local-fallback-6283.spec.ts :: beside this browser: says the router blocks the name, offers the routes, and opens the printer page only on a click
@@ -195,7 +195,7 @@ e2e/control/saved-stale-address-9478.spec.ts :: Remove works on the stale entry 
 e2e/control/saved-stale-address-9478.spec.ts :: a slow service (nearby list after 3 s): the deep link still connects over the secure name
 e2e/control/saved-stale-address-9478.spec.ts :: from the list, Open uses the secure name, and Cutter and Bradawl are listed beside it
 e2e/control/saved-stale-address-9478.spec.ts :: its own page address connects in place over the nearby secure name, not "Can't reach"
-e2e/control/saved-stale-plain-12442.spec.ts :: access refused in the browser: that is what is said, with the printer's own page one tap away
+e2e/control/saved-stale-plain-12442.spec.ts :: access refused in the browser: that is what is said, with another try one tap away
 e2e/control/saved-stale-plain-12442.spec.ts :: another printer has its old address and it is off: that one is never opened, and the page says where it looked
 e2e/control/saved-stale-plain-12442.spec.ts :: before the browser's question is answered the card says to open it, and opening it works
 e2e/control/saved-stale-plain-12442.spec.ts :: from the list: its state is read by itself, a click opens it in place, and the entry follows it
@@ -366,7 +366,7 @@ src/mixins/__tests__/printer-entries-plain-only.spec.ts :: another printer has i
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: asks its .local name, where the service lists it, and the saved address, held to its EndpointId, and opens it
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: does nothing once the old key has answered since the card was drawn
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: does so when the service does not list it at all
-src/mixins/__tests__/printer-entries-plain-only.spec.ts :: found nowhere: says where it looked and offers the printer's own page, not the shared muon3d.local question
+src/mixins/__tests__/printer-entries-plain-only.spec.ts :: found nowhere: says where it looked and offers another try and the linking, never an address of the printer's to open
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: goes to the printer’s own page, where the reason, the choice and its emergency stop are; no question here
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: heard over Bluetooth: Bluetooth, and its plain address only if that fails
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: in the print picker, a secure name %s: the question, not another reason with its button
@@ -1055,14 +1055,13 @@ src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: a printer the
 src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: a refused permission is the list page line
 src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: anything else adds nothing
 src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: denied and prompt read as the list page does; granted and unknown say nothing
-src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: is the http address when the name did not resolve, and the secure name only for a refused permission
 src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: moves each older http entry for the printer to the working address, with the id an old entry lacked
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: Bluetooth failing leaves no held route and falls to the question
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a %s answer from Muon3D is not "no access"
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a device this browser may already use counts as detected
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a name that answers connects in place: the socket is wss://<name>/websocket and the address does not change
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a printer beside this browser whose name does not resolve: the router blocks it (KAN-6283), and the question stays
-src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a printer the service does not put on this network: says so, with no muon3d.local question
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a printer the service does not put on this network: says so, with nothing more to try
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a probe that fails opens nothing
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a refusal of the request that carried a session (Muon3D) does say no access
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a refused local-network permission is told apart from an unreachable printer
@@ -1070,7 +1069,6 @@ src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: an anonymous 403 f
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: an anonymous 403 with no other route says nothing about access
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: another open during the probe: nothing is activated
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: connects in place first
-src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: is the only address the tab is sent to, and only when asked for
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: is wss://<name>/websocket and https://<name>, only for a name in our zone
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: keeps a %s refusal on a scan result instead of falling through
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: leaves an old entry saved under no name of its own but for its stop: the person is asked which printer it is (KAN-13412)
@@ -1088,7 +1086,7 @@ src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: the printer refusi
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: the probe does not declare targetAddressSpace, even from an https page (KAN-9628)
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: the probe sends no credentials, no token and no headers, and refuses redirects
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: then Muon3D when the account holds it online
-src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: then asks about muon3d.local, and says the permission line when it was refused
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: then says what else reaches it, and says the permission line when it was refused
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: this network answering never tries Bluetooth
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: this network failing and Muon3D failing, a printer detected nearby opens over Bluetooth, with no question
 src/services/muon-cloud/__tests__/connection-facts.spec.ts :: checks known local routes and ignores unconfirmed address hints
@@ -1675,7 +1673,7 @@ src/services/printer-pages/__tests__/cloud-slug.spec.ts :: a name with no 4-char
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: differs for two printers with the same name
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: is the printer name: "Boxwood · 367A" is boxwood-367a
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: resolves to a printer page, not the not-found page
-src/services/printer-pages/__tests__/open-by-address.spec.ts :: a browser with no way to do it says so, with the printer’s own page, and opens nothing
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: a browser with no way to do it says so, with what else reaches it, and opens nothing
 src/services/printer-pages/__tests__/open-by-address.spec.ts :: a record saved with no .local name is still found at the address its name implies
 src/services/printer-pages/__tests__/open-by-address.spec.ts :: a refusal at the plain address says where it stayed; it is not "no access", and it does not move to Muon3D
 src/services/printer-pages/__tests__/open-by-address.spec.ts :: a refusal at the secure name stops there: no plain http after it, no Muon3D
@@ -1685,7 +1683,7 @@ src/services/printer-pages/__tests__/open-by-address.spec.ts :: a secure name th
 src/services/printer-pages/__tests__/open-by-address.spec.ts :: and says why when it is not here, instead of moving
 src/services/printer-pages/__tests__/open-by-address.spec.ts :: as the saved record (the account not read yet), a refusal at its secure name says where it stayed, not "Opening" for ever
 src/services/printer-pages/__tests__/open-by-address.spec.ts :: chosen a short while ago: opens by itself, wherever it is now, not only at the address it had
-src/services/printer-pages/__tests__/open-by-address.spec.ts :: found nowhere: says where it looked, with its own page
+src/services/printer-pages/__tests__/open-by-address.spec.ts :: found nowhere: says where it looked, and offers no address of the printer’s to open
 src/services/printer-pages/__tests__/open-by-address.spec.ts :: looks for it at every way in, not at the stale address again
 src/services/printer-pages/__tests__/open-by-address.spec.ts :: neither works: the plain address, last
 src/services/printer-pages/__tests__/open-by-address.spec.ts :: never opened from here before: no socket by itself (I-133), and the page asks for the click instead of saying "Opening" for ever
@@ -1711,6 +1709,7 @@ src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 6: the Secure
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 7: says it is still trying from the end of the head start, with a way to link
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 8: no switch under %s
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 9: the asking ends when the printer is %s
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: KAN-14060: an engine that answers "not asked yet" for the local network is told the same of a slow name
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a click on a scan result goes to the page of the printer, where the reason is
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a failure while the tab was out of sight is never the router
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a name slower than its head start still opens the printer when nothing else does

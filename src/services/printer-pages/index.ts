@@ -26,8 +26,8 @@ import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/serv
 import { localSession } from '@/services/muon-cloud/local-session'
 import { connectedByAddress, directAddressState } from '@/services/muon-cloud/direct-address-state'
 import { HEAD_START_MS, type SecureReach } from '@/services/muon-cloud/secure-head-start'
-import { plainPage, plainWays } from '@/services/muon-cloud/known-addresses'
-import { lnaSupported, mdnsHostFromName, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
+import { plainWays } from '@/services/muon-cloud/known-addresses'
+import { lnaSupported, mdnsHostFromName, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine, otherWaysLine } from '@/services/muon-cloud/ways-in'
 import { beginOpen, endOpen, RELAY_HOLD_MS, relayLostAt, routeMode } from '@/services/muon-cloud/route-choice'
 import { hasSession } from '@/services/muon-cloud/api'
 import { sessionUnknown } from '@/services/muon-cloud/centralLogin'
@@ -96,7 +96,7 @@ export interface PlainOffer {
   entry?: string;
 }
 
-export interface NotOpened { slug: string, line: string, page: string | null, ask: boolean, trying?: boolean, link?: string | null, action?: string, plain?: PlainOffer }
+export interface NotOpened { slug: string, line: string, ask: boolean, trying?: boolean, link?: string | null, action?: string, plain?: PlainOffer }
 
 export const printerPagesState = Vue.observable({
   /** Local-printer slugs learned from `/server/muon/identity`, by API address. */
@@ -117,7 +117,7 @@ export const printerPagesState = Vue.observable({
   /** Why the last local open failed or is waiting, in one line, for the connecting screen (KAN-9478). */
   reason: null as string | null,
   /**
-   * The printer an address names was not opened: why, and its own page (KAN-12442). `ask` when nothing is wrong and it
+   * The printer an address names was not opened: why (KAN-12442). `ask` when nothing is wrong and it
    * only waits for the person's click.
    */
   notOpened: null as NotOpened | null,
@@ -672,7 +672,7 @@ export const NEARBY_WAIT_PLAIN_MS = 1500
 /** The page's line for a printer held on "Connect locally" that this network's printer would not open for (no session was carried). */
 function stayedLocal (label: string, slug: string): false {
   printerPagesState.reason = `${label} did not accept this browser on your own network. It stays on this network, as you chose; choose Auto or Cloud to reach it through your account.`
-  printerPagesState.notOpened = { slug, line: printerPagesState.reason, page: null, ask: false }
+  printerPagesState.notOpened = { slug, line: printerPagesState.reason, ask: false }
   return false
 }
 
@@ -746,7 +746,8 @@ async function openByWays (instance: InstanceConfig, isCurrent: () => boolean, p
   const name = besideSecureName(id)
   // No plain way in this browser and not on the account: said at once, while the name is still being asked (KAN-9748).
   const stuck = !!name && secureNameOnlyBrowser() && !lanUntried(id) && !cloudState.printers.some(p => p.id === id)
-  if (stuck && !slow) sayNoWayHere(instance)
+  // A name that answered too late has been said to be slow, with Try again: that stands (KAN-14060).
+  if (stuck && !slow && printerPagesState.reason !== weakLine(instance.name)) sayNoWayHere(instance)
   // Why the plain address did not open it, kept if the name does not either.
   let said: string | null = null
   if (plain && lnaSupported()) {
@@ -796,9 +797,12 @@ function sayStillTrying (label: string, slug: string, id: string | null | undefi
   if (printerPagesState.notOpened?.plain) return
   const line = stillTryingLine(label)
   printerPagesState.reason = line
-  const link = cloudState.printers.some(p => p.id === id) ? null : id ?? null
-  printerPagesState.notOpened = { slug, line, page: null, ask: false, trying: true, link }
+  const link = unlinkedId(id)
+  printerPagesState.notOpened = { slug, line, ask: false, trying: true, link }
 }
+
+/** The printer to offer linking for: null where the account already holds it. */
+const unlinkedId = (id: string | null | undefined): string | null => cloudState.printers.some(p => p.id === id) ? null : id ?? null
 
 /** What the person's "Connect anyway" is kept under for this printer (plain-choice.ts). */
 const choiceKey = (instance: InstanceConfig): string => plainKey(instance.endpointId, hostName(instance.apiUrl))
@@ -830,9 +834,11 @@ async function sayWhy (instance: InstanceConfig, slug: string, isCurrent: () => 
   if (lnaSupported()) return offerPlain(instance, slug, isCurrent)
   if (printerPagesState.notOpened || !isCurrent()) return
   const id = instance.endpointId ?? null
-  const line = `${insecureLine(id, instance.name, false)} This browser can't connect without one from ${location.host}.`
+  const line = `${insecureLine(id, instance.name, false)} This browser can't connect without one from ${location.host}. ${otherWaysLine()}`
   printerPagesState.reason ??= line
-  printerPagesState.notOpened = { slug, line, page: plainPage(plainHostsFor(instance), besideOf(id), false), ask: false }
+  // The stop keeps the addresses read here.
+  plainHostsFor(instance)
+  printerPagesState.notOpened = { slug, line, ask: false, link: unlinkedId(id) }
 }
 
 /** Between two looks at whether a printer is on this network, where the service's list has not named it yet. */
@@ -880,21 +886,21 @@ async function offerPlain (instance: InstanceConfig, slug: string, isCurrent: ()
   if (!hosts.length && trying) return
   const line = insecureLine(id, label, false)
   printerPagesState.reason = line
-  const link = cloudState.printers.some(p => p.id === id) ? null : id
+  const link = unlinkedId(id)
   const held: NotOpened = hosts.length
-    ? { slug, line, page: null, ask: true, action: PLAIN_ACTION, link, trying, plain: { id, label, hosts, reach: 'checking', said: null, looking: !!id, gaveUp: false, ...(entry ? { entry } : {}) } }
-    : { slug, line, page: null, ask: false, link }
+    ? { slug, line, ask: true, action: PLAIN_ACTION, link, trying, plain: { id, label, hosts, reach: 'checking', said: null, looking: !!id, gaveUp: false, ...(entry ? { entry } : {}) } }
+    : { slug, line, ask: false, link }
   printerPagesState.notOpened = held
   if (held.plain) readPlain(held, instance, isCurrent).catch(() => {})
   keepLooking(held, instance, isCurrent).catch(() => {})
 }
 
 function sayBlocked (instance: InstanceConfig, slug: string, reason: string | null) {
-  const page = plainPage(plainHostsFor(instance), besideOf(instance.endpointId), false)
-  const said = openers?.secure?.directFailure?.(instance.name, { why: 'blocked' }, page)
+  plainHostsFor(instance)
+  const said = openers?.secure?.directFailure?.(instance.name, { why: 'blocked' })
   const line = reason ?? (said ? [said.line, said.detail].filter(Boolean).join(' ') : insecureLine(instance.endpointId, instance.name, false))
   printerPagesState.reason = line
-  printerPagesState.notOpened = { slug, line, page: reason ? null : page, ask: false }
+  printerPagesState.notOpened = { slug, line, ask: false }
 }
 
 /** Silence says something of where the printer is; a question put away, or another printer's answer, does not. */
@@ -928,7 +934,7 @@ async function readPlain (held: NotOpened, instance: InstanceConfig, isCurrent: 
     return
   }
   if (read.why === 'blocked') return sayBlocked(instance, held.slug, null)
-  plain.said = openers?.secure?.directFailure?.(plain.label, read, null) ?? null
+  plain.said = openers?.secure?.directFailure?.(plain.label, read) ?? null
   plain.reach = read.why === 'asking' ? 'unanswered' : 'no'
 }
 
@@ -1011,11 +1017,9 @@ async function keepLooking (held: NotOpened, instance: InstanceConfig, isCurrent
 
 function sayNoWayHere (instance: InstanceConfig): void {
   const id = instance.endpointId ?? null
-  const beside = discoveryState.cloud.find(p => !!id && p.printerId.toLowerCase() === id.toLowerCase())
   const line = noWayHereLine(instance.name)
   printerPagesState.reason = line
-  // Its own page stays offered, as a link the person may open.
-  printerPagesState.notOpened = { slug: slugForInstance(instance), line, page: plainPage(plainWays({ id, saved: [instance], beside }), beside, true), ask: false }
+  printerPagesState.notOpened = { slug: slugForInstance(instance), line, ask: false, link: unlinkedId(id) }
 }
 
 /**
@@ -1125,7 +1129,7 @@ async function openOverSecureName (id: string | null | undefined, label: string,
   say(line)
   // A slow printer: the page says so, with Try again (KAN-9748).
   const page = pageRouter?.currentRoute?.params?.printer
-  if (line === weakLine(label) && page && !printerPagesState.notOpened?.plain) printerPagesState.notOpened = { slug: page, line, page: null, ask: false }
+  if (line === weakLine(label) && page && !printerPagesState.notOpened?.plain) printerPagesState.notOpened = { slug: page, line, ask: false }
   return false
 }
 
@@ -1186,11 +1190,10 @@ async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean
     await sayWhy(instance, slug, isCurrent)
     return false
   }
-  const page = plainPage(addrs, beside, result.why === 'unreachable' || result.why === 'mismatch')
-  const said = c.directFailure?.(instance.name, result, page)
+  const said = c.directFailure?.(instance.name, result)
   if (said) {
     printerPagesState.reason = [said.line, said.detail].filter(Boolean).join(' ')
-    const held: NotOpened = { slug, line: printerPagesState.reason, page, ask: false }
+    const held: NotOpened = { slug, line: printerPagesState.reason, ask: false }
     printerPagesState.notOpened = held
     keepLooking(held, instance, isCurrent).catch(() => {})
   }
@@ -1244,7 +1247,7 @@ export interface SecureNameOpener {
   answersPlain?: (o: {
     addrs: ReadonlyArray<unknown>, label: string, printerId?: string | null, endpointId?: string | null, names?: ReadonlyArray<string | null | undefined>, onAsking?: () => void
   }) => Promise<{ ok: true } | { ok: false, why: string, tried?: string[] }>
-  directFailure?: (label: string, result: { why: string, tried?: string[] }, page: string | null) => { line: string, detail?: string } | null
+  directFailure?: (label: string, result: { why: string, tried?: string[] }) => { line: string, detail?: string } | null
 }
 
 // Handed in rather than imported: activate.ts imports init.ts, which imports
@@ -1718,14 +1721,14 @@ async function openUnsaved (slug: string, clicked: boolean, anyway: boolean): Pr
     const opened = await openListed(picked, slug, isCurrent, accepted(picked.printerId))
     // Never "Opening" for ever: where nothing opened and nothing was said, that is said.
     if (!opened && isCurrent() && !printerPagesState.notOpened) {
-      printerPagesState.notOpened = { slug, line: printerPagesState.reason ?? `${picked.name} didn't open`, page: null, ask: false }
+      printerPagesState.notOpened = { slug, line: printerPagesState.reason ?? `${picked.name} didn't open`, ask: false }
     }
     return opened
   } catch (error) {
     if (!isCurrent()) return false
     if (permissionRefused(error)) printerPagesState.refused = { slug, printerId: chosen.get(slug) ?? nearbyNamed(slug)[0]?.printerId ?? null }
     // Anything else that stopped it, a printer that wants a sign-in among them, is said too (KAN-12801).
-    else printerPagesState.notOpened = { slug, line: `${nearbyNamed(slug)[0]?.name ?? slug} didn't open`, page: null, ask: false }
+    else printerPagesState.notOpened = { slug, line: `${nearbyNamed(slug)[0]?.name ?? slug} didn't open`, ask: false }
     return false
   } finally {
     endOpen()
@@ -1741,7 +1744,7 @@ async function openUnsaved (slug: string, clicked: boolean, anyway: boolean): Pr
 /** Opens a listed printer by the shared ways, without saving it: its name, Muon3D, then its address with consent. */
 async function openListed (p: CloudNearbyPrinter, slug: string, isCurrent: () => boolean, accepted: boolean): Promise<boolean> {
   if (p.access === 'locked') {
-    printerPagesState.notOpened = { slug, line: `${p.name} is locked: only people its owner has let in can open it.`, page: null, ask: false }
+    printerPagesState.notOpened = { slug, line: `${p.name} is locked: only people its owner has let in can open it.`, ask: false }
     return false
   }
   const name = secureNameOf({ secure_name: p.secureName })

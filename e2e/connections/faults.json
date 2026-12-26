@@ -482,5 +482,25 @@
         "title": "does not take the relay it left itself for lost (KAN-13944)"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14059",
+    "saw": "On an iPhone or Mac, a printer whose secure name did not answer offered a button to its own address, which left Control.",
+    "tests": [
+      {
+        "file": "src/services/printer-pages/__tests__/open-by-address.spec.ts",
+        "title": "a browser with no way to do it says so, with what else reaches it, and opens nothing"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14060",
+    "saw": "A printer with weak Wi-Fi was not said to answer slowly in Safari's engine: the advice given did not help.",
+    "tests": [
+      {
+        "file": "src/services/printer-pages/__tests__/open-fast-fallback.spec.ts",
+        "title": "KAN-14060: an engine that answers \"not asked yet\" for the local network is told the same of a slow name"
+      }
+    ]
   }
 ]

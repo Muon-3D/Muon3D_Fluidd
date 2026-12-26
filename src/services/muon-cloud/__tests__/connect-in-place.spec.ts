@@ -30,7 +30,7 @@ vi.mock('@/services/muon-ble/link', () => ({
 vi.mock('@/services/muon-ble/pairing', () => ({ startPairing: ble.pair }))
 vi.mock('@/services/muon-ble/retry', () => ({ retryBluetooth: ble.retry }))
 
-const { connectInPlace, moveSavedTo, openOnNetwork, probeSecureApi, secureInstance, openMuonLocal, setLeave, MUON_LOCAL_URL, LOCAL_ACCESS_BLOCKED } =
+const { connectInPlace, moveSavedTo, openOnNetwork, probeSecureApi, secureInstance, LOCAL_ACCESS_BLOCKED } =
   await import('../connect-in-place')
 const { cloudState } = await import('../state')
 const { discoveryState } = await import('../discovery')
@@ -192,7 +192,7 @@ describe('opening from a scan result or the sign-in list (Auto)', () => {
     expect(activate.cloud).toHaveBeenCalledWith('p1')
   })
 
-  it('then asks about muon3d.local, and says the permission line when it was refused', async () => {
+  it('then says what else reaches it, and says the permission line when it was refused', async () => {
     vi.stubGlobal('fetch', refuses())
     permission('denied')
     expect(await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })).toEqual({ opened: false, line: LOCAL_ACCESS_BLOCKED, ask: true })
@@ -209,7 +209,7 @@ describe('opening from a scan result or the sign-in list (Auto)', () => {
     discoveryState.cloud = []
   })
 
-  it('a printer the service does not put on this network: says so, with no muon3d.local question', async () => {
+  it('a printer the service does not put on this network: says so, with nothing more to try', async () => {
     vi.stubGlobal('fetch', refuses())
     permission('granted')
     discoveryState.cloud = []
@@ -249,7 +249,7 @@ describe('Bluetooth between the relay and the question (KAN-5715)', () => {
   it('not detected nearby: asks, as before, and the chooser is never opened', async () => {
     vi.stubGlobal('fetch', refuses())
     ble.heard = [{ ...heard, heardAt: Date.now() - 60_000 }]
-    expect(await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })).toEqual({ opened: false, line: null, ask: true })
+    expect(await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })).toEqual({ opened: false, line: expect.stringContaining('use the Muon3D app'), ask: true })
     expect(ble.use).not.toHaveBeenCalled()
     expect(activate.cloud).not.toHaveBeenCalled()
   })
@@ -258,7 +258,7 @@ describe('Bluetooth between the relay and the question (KAN-5715)', () => {
     vi.stubGlobal('fetch', refuses())
     ble.heard = [heard]
     activate.cloud.mockRejectedValue(new Error('no link'))
-    expect(await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })).toEqual({ opened: false, line: null, ask: true })
+    expect(await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })).toEqual({ opened: false, line: expect.stringContaining('use the Muon3D app'), ask: true })
     expect(ble.stop).toHaveBeenCalledWith('p1')
   })
 
@@ -276,18 +276,6 @@ describe('Bluetooth between the relay and the question (KAN-5715)', () => {
     const before = window.location.href
     await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
     expect(window.location.href).toBe(before)
-  })
-})
-
-describe('muon3d.local', () => {
-  it('is the only address the tab is sent to, and only when asked for', () => {
-    const go = vi.fn()
-    setLeave(go)
-    expect(go).not.toHaveBeenCalled()
-    openMuonLocal()
-    expect(go).toHaveBeenCalledTimes(1)
-    expect(go).toHaveBeenCalledWith(MUON_LOCAL_URL)
-    expect(MUON_LOCAL_URL).toBe('http://muon3d.local/')
   })
 })
 

@@ -313,13 +313,6 @@
           @done="onBluetooth"
         />
         <v-btn
-          v-if="fallbackUrl"
-          text
-          :href="fallbackUrl"
-        >
-          Open its own page
-        </v-btn>
-        <v-btn
           v-if="notOpened && notOpened.link"
           text
           data-tid="printer-opening-link"
@@ -664,10 +657,6 @@ export default class PrinterOpening extends Vue {
 
   get offlineText (): string {
     return offlineLine()
-  }
-
-  get fallbackUrl (): string | null {
-    return activationState.fallbackUrl ?? (activationState.error ? null : this.notOpened?.page ?? null)
   }
 
   /** The printer that refused this browser over Bluetooth, when it is the one this page opens. */
