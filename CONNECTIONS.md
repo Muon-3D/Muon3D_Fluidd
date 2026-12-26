@@ -185,6 +185,10 @@ Newest first.
   connection is made again during the press, is "Stopped" only by the very name it is saved under. The old connection may have
   been gone for hours, and another printer have the address by now. Both tests hold that name, and the other case beside it.
 - KAN-14154: every browser test config has the proxy of `e2e/closed.ts`, so no test reaches anything but this computer.
+- KAN-14154, KAN-13784: in every browser test the addresses of home networks say nothing by default (`homeNetwork` in
+  `e2e/fixtures.ts`), as where nobody holds them. The proxy refuses them at once, and the page takes a refusal for an
+  answer: it searched every home network in seconds, over the addresses of the tests' own printers. That is why
+  `stop-locked-12749.spec.ts` and `stop-menu-12956.spec.ts` were red. A test with a network of its own says `own`.
 - KAN-14154, `new-identity-13215.spec.ts`, "installed afresh, from its card on the printers page: the stop goes out, and the
   words are the same": the printer found at the saved one's address has a card of the same name, and the test pressed whichever
   came first. It is two tests now, one for each card, named by its section, and the saved one's holds what was expected.

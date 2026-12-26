@@ -36,6 +36,7 @@ const RESOLVER = '--host-resolver-rules=' + [
 
 // These names are on this computer for this browser. Everything else goes to the proxy that refuses it.
 test.use({
+  homeNetwork: 'own',
   serviceWorkers: 'block',
   ignoreHTTPSErrors: true,
   launchOptions: { args: [RESOLVER] },
