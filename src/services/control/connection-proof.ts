@@ -62,6 +62,9 @@ export function knownThere (address: string): string | null {
   return newest(address)?.id ?? null
 }
 
+/** Whether anything was heard at an address since this page last changed network: a name, or only that another was there. */
+export const heardThere = (address: string): boolean => !!newest(address)
+
 export const seenThere = (id: string, address: string): boolean => !!id && knownThere(address) === idText(id)
 
 /** Counts the networks this page has been on: what was learned on one says nothing on the next. */

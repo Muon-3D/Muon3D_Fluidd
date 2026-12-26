@@ -135,6 +135,29 @@ describe('what one press asks of the printer (KAN-12853)', () => {
     expect(total).toBeLessThanOrEqual(16)
   })
 
+  it('where the dial meets another printer, that address is not dialled again (KAN-14048)', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    const dial = vi.spyOn(iroh, 'dialWebTransport').mockRejectedValue(new Error('wt: wrong printer'))
+    vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
+    discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
+    const saved = store.state.config.instances
+    store.state.config.instances = [{ apiUrl: 'http://192.168.1.20', endpointId: 'p1', name: 'Elm' }] as never
+    try {
+      const outcome = sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
+      await vi.advanceTimersByTimeAsync(10_000)
+      await outcome
+      // Once on each of the two paths.
+      expect(dial).toHaveBeenCalledTimes(2)
+      // Nobody was heard there, but the printer's own key met another one: no plain stop goes to it.
+      expect(vi.mocked(fetch).mock.calls.filter(call => String(call[0]) === 'http://192.168.1.20/printer/emergency_stop')).toEqual([])
+    } finally {
+      store.state.config.instances = saved
+      vi.useRealTimers()
+    }
+  })
+
   it('never has more than two dials pending on an address', async () => {
     expect((await press(['192.168.1.20'], 'hang')).most).toBe(2)
   })

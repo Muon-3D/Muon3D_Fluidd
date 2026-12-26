@@ -379,3 +379,132 @@ describe('a silent or locked address the printer was seen at (KAN-13215)', () =>
     expect(stops()).toEqual([])
   })
 })
+
+describe('a saved address where nobody was heard yet (KAN-14048)', () => {
+  const config = store.state.config as unknown as { instances: unknown[] }
+  const save = (...entries: Array<{ apiUrl: string, endpointId?: string }>) => {
+    m.instances = entries
+    config.instances = entries
+  }
+  const press = () => {
+    const report = { sent: vi.fn(), refused: vi.fn(), unsure: vi.fn(), shut: vi.fn() }
+    const answers: unknown[] = []
+    for (const way of stopRoutes.ways(target({ apiUrl: '' }))) way.send(signal(), report).then(a => answers.push(a), () => {})
+    return { report, answers }
+  }
+  const stops = () => m.lanFetch.mock.calls.filter(c => String(c[0]).endsWith(STOP))
+  const says = (verdict: string) => async () => ({ verdict })
+
+  beforeEach(() => { forgetAddresses(); vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers(); config.instances = [] })
+
+  it.each(['http://hazel.local', 'http://192.168.1.20', 'http://10.1.2.3', 'http://169.254.3.4', 'http://[fd00::2]', 'http://127.0.0.1:7125'])('%s, locked: gets the stop at 1.5 s, with nothing of the person, never counted', async apiUrl => {
+    save({ apiUrl, endpointId: 'hazel' })
+    // The page has a sign-in for this very address: none of it goes.
+    m.defaults.baseURL = apiUrl
+    m.defaults.headers.common.Authorization = 'Bearer hazel'
+    m.identity.mockImplementation(says('refused'))
+    m.lanFetch.mockImplementation(async () => new Response('{}', { status: 401 }))
+    const { report, answers } = press()
+    await vi.advanceTimersByTimeAsync(1499)
+    expect(stops()).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(stops().map(c => c[0])).toEqual([`${apiUrl}${STOP}`])
+    expect(m.identity.mock.calls[0][3]).toBeUndefined()
+    const init = stops()[0][1]
+    expect(init).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error' })
+    expect(init.headers).toBeUndefined()
+    expect(report.unsure).toHaveBeenCalledWith(apiUrl)
+    expect(report.shut).not.toHaveBeenCalled()
+    expect(answers).not.toContain('refused')
+    expect(answers).not.toContain('stopped')
+  })
+
+  it('an ok from there is not counted either', async () => {
+    save({ apiUrl: 'http://hazel.local', endpointId: 'hazel' })
+    m.identity.mockImplementation(says('unknown'))
+    const { report, answers } = press()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(report.unsure).toHaveBeenCalledWith('http://hazel.local')
+    expect(answers).not.toContain('stopped')
+  })
+
+  it.each(['http://203.0.113.5', 'http://hazel.example.net', 'http://hazel.tail1234.ts.net', 'http://100.64.1.2'])('%s is no home address: nothing', async apiUrl => {
+    save({ apiUrl, endpointId: 'hazel' })
+    m.identity.mockImplementation(says('unknown'))
+    press()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stops()).toEqual([])
+  })
+
+  it('another printer saved at that address under its own id: nothing', async () => {
+    save({ apiUrl: 'http://hazel.local', endpointId: 'hazel' }, { apiUrl: 'http://hazel.local', endpointId: 'oak' })
+    m.identity.mockImplementation(says('unknown'))
+    press()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stops()).toEqual([])
+  })
+
+  it('an entry without an id there is no other printer', async () => {
+    save({ apiUrl: 'http://hazel.local', endpointId: 'hazel' }, { apiUrl: 'http://hazel.local' })
+    m.identity.mockImplementation(says('unknown'))
+    press()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(stops()).toHaveLength(1)
+  })
+})
+
+describe('each press dials anew (KAN-14048)', () => {
+  const refusal = (code: number) => Object.assign(new Error('refused'), { kind: 'refused', code })
+  const over = (id: string) => stopRoutes.ways(target({ id, apiUrl: '' }))
+  const send = async (id: string, report?: unknown) => Promise.all(over(id).map(way => way.send(signal(), report as never).catch(() => 'lost')))
+
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers(); cloudState.account = null as never })
+
+  it('Bluetooth chosen as the route: a dial of its own, once a press', async () => {
+    m.wants.mockReturnValue(true)
+    m.postOnce.mockImplementation(async () => ok())
+    await send('bt-once')
+    expect(m.postOnce).toHaveBeenCalledOnce()
+    expect(m.postOnce.mock.calls[0].slice(1, 3)).toEqual(['bt-once', 'bluetooth'])
+    await send('bt-once')
+    expect(m.postOnce).toHaveBeenCalledTimes(2)
+  })
+
+  it('a key the printer does not know is dialled again only after 10 s, over all presses', async () => {
+    m.wants.mockReturnValue(true)
+    m.postOnce.mockRejectedValue(refusal(0x040a))
+    await send('bt-unknown')
+    await vi.advanceTimersByTimeAsync(9999)
+    await send('bt-unknown')
+    expect(m.postOnce).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(1)
+    await send('bt-unknown')
+    expect(m.postOnce).toHaveBeenCalledTimes(2)
+  })
+
+  it('a removed key ends the way, as the printer\'s refusal', async () => {
+    m.wants.mockReturnValue(true)
+    m.postOnce.mockRejectedValue(refusal(0x0403))
+    await expect(send('bt-revoked')).resolves.toContain('refused')
+  })
+
+  it('a session taken over is dialled again', async () => {
+    m.wants.mockReturnValue(true)
+    m.postOnce.mockRejectedValue(new Error('superseded'))
+    await send('bt-superseded')
+    await send('bt-superseded')
+    expect(m.postOnce).toHaveBeenCalledTimes(2)
+  })
+
+  it('signed in: Muon3D is asked for a new grant though the list does not have the printer, and its no ends the way', async () => {
+    cloudState.account = { id: 'me' } as never
+    m.access.mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }))
+    const report = { sent: vi.fn(), refused: vi.fn(), absent: vi.fn(), over: vi.fn() }
+    await send('not-listed', report)
+    expect(m.access).toHaveBeenCalledOnce()
+    expect(report.over).toHaveBeenCalledOnce()
+    expect(report.refused).not.toHaveBeenCalled()
+  })
+})

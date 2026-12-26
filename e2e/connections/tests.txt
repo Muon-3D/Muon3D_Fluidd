@@ -481,6 +481,7 @@ src/services/control/__tests__/stop-lan.spec.ts :: never has more than two dials
 src/services/control/__tests__/stop-lan.spec.ts :: raises no local network prompt: it dials nothing while the browser would ask
 src/services/control/__tests__/stop-lan.spec.ts :: still knows the printer by the session it holds, with nothing else left to say which
 src/services/control/__tests__/stop-lan.spec.ts :: to a plain address from this HTTPS page, with local network access %s
+src/services/control/__tests__/stop-lan.spec.ts :: where the dial meets another printer, that address is not dialled again (KAN-14048)
 src/services/control/__tests__/stop-lan.spec.ts :: with %s of pinned certificates, nothing is dialled
 src/services/control/__tests__/stop-lan.spec.ts :: with every dial refused and %i address(es): spaced tries, within the limits
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes as soon as the browser is allowed, when its question is answered during the press
@@ -714,8 +715,17 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: with the nearby lis
 src/services/control/__tests__/stop-right-printer.spec.ts :: with the socket to it still coming back: not confirmed yet, until the press ends
 src/services/control/__tests__/stop-right-printer.spec.ts :: without a word on who it is not: whom this page's socket named at the address still does not confirm a card
 src/services/control/__tests__/stop-table.spec.ts :: %s
+src/services/control/__tests__/stop-ways.spec.ts :: %s is no home address: nothing
+src/services/control/__tests__/stop-ways.spec.ts :: %s, locked: gets the stop at 1.5 s, with nothing of the person, never counted
+src/services/control/__tests__/stop-ways.spec.ts :: Bluetooth chosen as the route: a dial of its own, once a press
 src/services/control/__tests__/stop-ways.spec.ts :: a kept key's own way to that address sends nothing to one that cannot say who it is: its answer would be taken for that key's printer (KAN-13412)
+src/services/control/__tests__/stop-ways.spec.ts :: a key the printer does not know is dialled again only after 10 s, over all presses
+src/services/control/__tests__/stop-ways.spec.ts :: a removed key ends the way, as the printer's refusal
+src/services/control/__tests__/stop-ways.spec.ts :: a session taken over is dialled again
 src/services/control/__tests__/stop-ways.spec.ts :: a sign-in that ran out is refreshed and tried again, then the printer is asked as someone nearby
+src/services/control/__tests__/stop-ways.spec.ts :: an entry without an id there is no other printer
+src/services/control/__tests__/stop-ways.spec.ts :: an ok from there is not counted either
+src/services/control/__tests__/stop-ways.spec.ts :: another printer saved at that address under its own id: nothing
 src/services/control/__tests__/stop-ways.spec.ts :: gets a POST from the page's own HTTP client, at once and without signing anyone out
 src/services/control/__tests__/stop-ways.spec.ts :: gets nothing once another printer answered at its number, learnt to be the same machine only later
 src/services/control/__tests__/stop-ways.spec.ts :: gets nothing once another printer has answered there
@@ -734,6 +744,7 @@ src/services/control/__tests__/stop-ways.spec.ts :: only once the printer there 
 src/services/control/__tests__/stop-ways.spec.ts :: refused with and without a sign-in is refused
 src/services/control/__tests__/stop-ways.spec.ts :: refused, and the page %s by then: the second try still goes to this address, with no sign-in
 src/services/control/__tests__/stop-ways.spec.ts :: sends nothing when the connection only comes up after the press was given up on
+src/services/control/__tests__/stop-ways.spec.ts :: signed in: Muon3D is asked for a new grant though the list does not have the printer, and its no ends the way
 src/services/control/__tests__/stop-ways.spec.ts :: still gets the stop, with no sign-in on it or on the question before it
 src/services/control/__tests__/stop-ways.spec.ts :: the address that served this page is its own proof: it is never asked first
 src/services/control/__tests__/stop-ways.spec.ts :: the held connection, Muon3D and Bluetooth leave that to the send itself, after their dials

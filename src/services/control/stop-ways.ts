@@ -6,8 +6,11 @@
  *
  * No sign-in goes anywhere new. The address Control has open gets what its own HTTP client already sends there (sign-in.ts); any other
  * address gets a bare request, which the printer takes from someone nearby (LAN_GATE_CONTRACT section 11) or refuses.
+ *
+ * Every press dials the printer's own way anew, whatever was refused before it (KAN-14048): the ways over a held connection
+ * send on it, and the ways beside them make their own.
  */
-import { knownThere, namedLast, noteAnotherThere, noteSeen, seenThere, useAliases } from './connection-proof'
+import { heardThere, knownThere, namedLast, noteAnotherThere, noteSeen, seenThere, useAliases } from './connection-proof'
 import { signInFor } from './sign-in'
 import { idText, idTexts, normalId } from '@/services/muon-cloud/ids'
 import { wtStopUrl } from '@/services/muon-cloud/wt'
@@ -28,6 +31,8 @@ import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById, wt
 import { compareNames, printerWords } from '@/services/muon-cloud/printer-names'
 import { entryIn, mayBe, notSameAs, savedNames, stopBy, stopIdOf } from '@/services/muon-cloud/same-printer'
 import { knownAddresses } from '@/services/muon-cloud/known-addresses'
+import { isPrivateAddress } from '@/services/muon-cloud/private-address'
+import { pairableRefusal } from '@/services/muon-ble/refusal'
 import { lnaSupported, plainUrl, provesItself } from '@/services/muon-cloud/ways-in'
 import { mayTakeKey } from '@/services/muon-cloud/saved-address'
 import { secureNameOf } from '@/services/secure-origin/hosted'
@@ -117,11 +122,40 @@ function overHeld (id: string): Send {
   }
 }
 
+/** After a printer did not know this browser's key, the least wait before that way dials it again: it lets few such in. */
+export const UNKNOWN_KEY_GAP_MS = 10_000
+const notKnown = new Map<string, number>()
+
+/**
+ * One dial of this press's own. What it says decides: a key that was removed ends the way, one not known waits
+ * UNKNOWN_KEY_GAP_MS over all presses, and anything else is tried again while the press lives.
+ */
+async function freshDial (way: string, dial: () => Promise<Response>): Promise<StopAnswer> {
+  if (Date.now() - (notKnown.get(way) ?? -Infinity) < UNKNOWN_KEY_GAP_MS) return 'lost'
+  try {
+    return await readResponse(await dial())
+  } catch (error) {
+    const why = pairableRefusal(error)
+    if (why === 'revoked') return 'refused'
+    if (why === 'unknown') notKnown.set(way, Date.now())
+    throw error
+  }
+}
+
 /** A connection of its own through Muon3D: the held one may be on Bluetooth, dead, or waiting out its backoff. */
 function overMuon3d (id: string): Send {
   return async (signal, report) => {
-    const grant = await accessForStop(id, signal)
-    return readResponse(await postOnce(grant.relay_url, id, 'cloud', STOP_PATH, signal, report?.sent, report?.needless))
+    try {
+      return await freshDial(`cloud:${id}`, async () => {
+        const grant = await accessForStop(id, signal)
+        return postOnce(grant.relay_url, id, 'cloud', STOP_PATH, signal, report?.sent, report?.needless)
+      })
+    } catch (error) {
+      // Signed in, and the printer is not on the account: the service's no is final, and no printer's refusal.
+      const status = (error as { status?: number } | null)?.status
+      if ((status === 403 || status === 404) && !cloudRouteOpen(id)) report?.over?.()
+      throw error
+    }
   }
 }
 
@@ -147,7 +181,7 @@ const STOP_DIAL_GAPS_MS = [500, 1000, 2000]
  * place left on it, loses no time. A printer limits how often and how many at once it is dialled, so the tries here are
  * few and spaced, one at a time on each path of each address, and counted: the stop's path first.
  */
-function overNewLan (id: string): Send {
+function overNewLan (id: string, press: Press): Send {
   return async (signal, report) => {
     const target = stopWtTarget(id)
     // A stop raises no browser question: the other ways go at once all the same.
@@ -165,11 +199,28 @@ function overNewLan (id: string): Send {
     let finish!: (answer: StopAnswer) => void
     const answered = new Promise<StopAnswer>(resolve => { finish = resolve })
 
+    /** The addresses of this way where its dial met another printer: not dialled again. */
+    const another = new Set<string>()
+    const depsFor = (addr: string) => ({
+      ...realWtDeps,
+      dial: async (...args: Parameters<typeof realWtDeps.dial>) => {
+        try {
+          return await realWtDeps.dial(...args)
+        } catch (error) {
+          if (/^wt: wrong printer/.test((error as Error | null)?.message ?? '')) {
+            another.add(addr)
+            press.metAnother.add(hostOfUrl(plainUrl(addr)))
+          }
+          throw error
+        }
+      }
+    })
+
     const once = async (addr: string, urlFor?: typeof wtStopUrl): Promise<StopAnswer> => {
       // Each fresh session is bound to this printer before any request: the browser accepts only the certificate pinned for
       // this printer id, and the session then checks the printer's own id. A different printer at the same address never
       // receives the stop. No pinned certificate means no dial.
-      const session = await dialLanPrinter(id, { ...target, addrs: [addr] }, realWtDeps, { probe: false, urlFor })
+      const session = await dialLanPrinter(id, { ...target, addrs: [addr] }, depsFor(addr), { probe: false, urlFor })
       if (!session) return 'lost'
       // Shown by its own key to be at this address.
       noteSeen(id, plainUrl(addr))
@@ -200,7 +251,7 @@ function overNewLan (id: string): Send {
     const path = async (addr: string, count: number, urlFor?: typeof wtStopUrl) => {
       for (let n = 0; n < count && !done && !signal.aborted; n++) {
         if (n) await new Promise(resolve => setTimeout(resolve, STOP_DIAL_GAPS_MS[n - 1]))
-        if (done || signal.aborted) return
+        if (done || signal.aborted || another.has(addr)) return
         // The held session is dialling the ordinary path already.
         if (!urlFor && (heldLanSession(id) as { pending?: boolean } | null)?.pending) continue
         if (left <= 0) return
@@ -249,14 +300,18 @@ function offersLan (id: string): boolean {
   }
 }
 
-/** The Bluetooth link that stays up beside another route (KAN-10442). The link is kept by, and dialled to, this id's key. */
-function overBackgroundBluetooth (id: string): Send {
+/**
+ * A dial of its own over Bluetooth: chosen as the route, or the link that stays up beside another one (KAN-10442). The link is
+ * kept by, and dialled to, this id's key.
+ */
+function overBluetooth (id: string): Send {
   return async (signal, report) => {
-    if (!backgroundBluetoothFor(id) || !cloudState.config) {
+    if (!backgroundBluetoothFor(id) && !wantsBluetoothFor(id)) {
       report?.absent?.()
       return 'lost'
     }
-    return readResponse(await postOnce(cloudState.config.relay_url, id, 'bluetooth', STOP_PATH, signal, report?.sent, report?.needless))
+    // The relay's address is only for a browser with no endpoint yet, which holds no Bluetooth link either.
+    return freshDial(`bluetooth:${id}`, () => postOnce(cloudState.config?.relay_url ?? '', id, 'bluetooth', STOP_PATH, signal, report?.sent, report?.needless))
   }
 }
 
@@ -266,14 +321,17 @@ function overBackgroundBluetooth (id: string): Send {
  * On purpose, with a known id: no stop goes to such an address before it has said who is there, and none once another way
  * has confirmed exactly this printer, because an address that has not said may be another printer's. "The first stop
  * always goes out" is about the open connection and an entry without an id, not about this way.
+ * With `press` (a known id), a saved address of this printer where nobody has been heard yet gets the stop too, WHO_MS
+ * after the press, carrying no sign-in, and whatever it answers is not confirmed (`mayGoUnheard`, KAN-14048).
  * One exception, at the `own` address of a printer saved there that nothing shows alive: an id nobody here knows may be
  * this printer, installed afresh. It gets the stop, as on the printer's own page, and is never called stopped
  * (emergency-stop.ts).
  */
-function atOtherAddress (id: string, apiUrl: string, own = false): Send {
+function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press): Send {
   return async (signal, report) => {
     if (location.protocol === 'https:' && !/^https:/i.test(apiUrl) && await localNetworkPermission() !== 'granted') return 'lost'
-    const signIn = signInFor(apiUrl)
+    const unheard = () => !!press && mayGoUnheard(id, apiUrl, press)
+    const signIn = unheard() ? undefined : signInFor(apiUrl)
     const who = await verifyLocalIdentity(apiUrl, [id], WHO_MS, signIn)
     // At the printer's own address, one that answers that it can't say who it is gets the stop all the same: it is then
     // reported as not confirmed. Silence, or another printer's answer, does not.
@@ -284,12 +342,19 @@ function atOtherAddress (id: string, apiUrl: string, own = false): Send {
     // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
     // time (WHO_MS), and never counted as stopped.
     const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && (seenThere(id, apiUrl) || (own && afreshLastAt(id, apiUrl) && !await shownAlive(id)))
+    let nobody = !cannot && !blind && (who.verdict === 'unknown' || who.verdict === 'refused') && unheard()
+    if (nobody) {
+      // Time for a dial by this printer's key to meet another printer at this address first.
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, press!.at + WHO_MS - Date.now())))
+      nobody = unheard()
+    }
     // Refused at its door by an address that has not proved itself: nothing is sent, and it is not the printer's refusal.
-    if (own && who.verdict === 'refused' && !blind && !signal.aborted) report?.shut?.()
-    if ((who.verdict !== 'match' && !cannot && !blind && !afresh) || signal.aborted || report?.needless?.()) return 'lost'
+    if (own && who.verdict === 'refused' && !blind && !nobody && !signal.aborted) report?.shut?.()
+    if ((who.verdict !== 'match' && !cannot && !blind && !nobody && !afresh) || signal.aborted || report?.needless?.()) return 'lost'
     report?.sent()
-    const answer = await bare(apiUrl, signal, signIn)
-    if (!blind || answer !== 'stopped') return answer
+    const answer = await bare(apiUrl, signal, nobody ? undefined : signIn)
+    // Where nobody was heard, neither a yes nor a no is this printer's word.
+    if (!nobody && (!blind || answer !== 'stopped')) return answer
     report?.unsure?.(apiUrl)
     return 'lost'
   }
@@ -425,6 +490,43 @@ function isSavedAt (id: string, apiUrl: string): boolean {
   try {
     const { host } = new URL(apiUrl)
     return savedPlaces().some(p => p.id === idText(id) && p.at.host === host)
+  } catch {
+    return false
+  }
+}
+
+/** What a press knows of itself, for the ways it makes. */
+interface Press {
+  /** When they were made: at the press. */
+  at: number;
+  /** The machines where a dial by this printer's key, made to that address, met another printer. */
+  metAnother: Set<string>;
+}
+
+const hostOfUrl = (url: string): string => {
+  try { return new URL(url).hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase() } catch { return '' }
+}
+
+/**
+ * An address that can only be on a network of one's own: a literal private or link-local one, this machine, or a .local
+ * name. Not a provider's shared range (100.64/10), nor any other name: those may lead anywhere.
+ */
+function isHomeAddress (apiUrl: string): boolean {
+  const host = hostOfUrl(apiUrl)
+  if (host === 'localhost' || host === '::1' || /^127(\.\d+){3}$/.test(host) || host.endsWith('.local')) return true
+  return isPrivateAddress(host) && !host.startsWith('100.')
+}
+
+/**
+ * Whether a stop for `id` may go to `apiUrl` with nobody heard there (KAN-14048): a home address this printer is saved at,
+ * where nothing was heard since this page last changed network, no printer saved under another id is, and no dial of this
+ * press met another one. In doubt, not.
+ */
+function mayGoUnheard (id: string, apiUrl: string, press: Press): boolean {
+  try {
+    const { host } = new URL(apiUrl)
+    return isHomeAddress(apiUrl) && isSavedAt(id, apiUrl) && !heardThere(apiUrl) && !press.metAnother.has(hostOfUrl(apiUrl)) &&
+      !savedPlaces().some(p => !!p.id && p.id !== idText(id) && p.at.host === host)
   } catch {
     return false
   }
@@ -747,11 +849,15 @@ export const stopRoutes: StopRoutes = {
     let id = key
     try { id = cloudState.printers.find(p => idText(p.id) === idText(key))?.id ?? key } catch { /* as the press has it */ }
     const first = ways.length
+    const press: Press = { at: Date.now(), metAnother: new Set() }
     add(() => ({ send: overHeld(id), maybe: !heldConnection(id) }))
     add(() => heldLanSession(id) ? { send: overHeldLan(id) } : null)
-    add(() => offersLan(id) ? { send: overNewLan(id) } : null)
-    add(() => cloudRouteOpen(id) ? { send: overMuon3d(id) } : null)
-    add(() => backgroundBluetoothFor(id) && !wantsBluetoothFor(id) ? { send: overBackgroundBluetooth(id) } : null)
+    add(() => offersLan(id) ? { send: overNewLan(id, press) } : null)
+    // Signed in, it is asked even where the list of printers does not have this one: the list may be old.
+    add(() => cloudState.account || cloudRouteOpen(id) ? { send: overMuon3d(id), ...(cloudRouteOpen(id) ? {} : { maybe: true }) } : null)
+    add(() => backgroundBluetoothFor(id) || wantsBluetoothFor(id)
+      ? { send: overBluetooth(id), ...(backgroundBluetoothFor(id) ? {} : { maybe: true }) }
+      : null)
     let others: string[] = []
     try { others = otherAddresses(target, id) } catch (error) {
       console.error('Emergency stop: other addresses could not be read', error)
@@ -763,7 +869,8 @@ export const stopRoutes: StopRoutes = {
       // Its answer at its own address counts only once it is known who gave it.
       // One that can't say who it is, or is perhaps this one installed afresh, gets the stop at the address its entry holds,
       // not where it only once was; and never for a kept key, whose printer has stopped only by its own word (KAN-13412).
-      add(() => ({ send: atOtherAddress(id, apiUrl, own && !!target.id && !target.lost), maybe: anotherLastAt(id, apiUrl), ...(own ? { address: apiUrl } : {}) }))
+      const known = target.id && !target.lost ? press : undefined
+      add(() => ({ send: atOtherAddress(id, apiUrl, own && !!target.id && !target.lost, known), maybe: anotherLastAt(id, apiUrl), ...(own ? { address: apiUrl } : {}) }))
     }
     add(() => ({ send: atNewlyListed(id, [...others, target.apiUrl]), maybe: true }))
     return target.id ? ways : ways.map((way, i) => i < first ? way : { ...way, also: true })
