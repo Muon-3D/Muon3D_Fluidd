@@ -67,7 +67,8 @@ test('the filament ends in the small hole in the wall round from the knob', asyn
   // And the hole is round the base from the knob, near it on the model and not on top of it.
   const box = await canvasBox(page)
   const apart = Math.hypot(hole.x - knob.x, hole.y - knob.y)
-  expect(apart).toBeGreaterThan(8)
+  // How far apart they are on the model is in look/__tests__/model.spec.ts; here, that they are two places at any size.
+  expect(apart).toBeGreaterThan(Math.min(box.width, box.height) * 0.01)
   expect(apart).toBeLessThan(box.width * 0.45)
   expect(printer.gcode).toEqual([])
 })

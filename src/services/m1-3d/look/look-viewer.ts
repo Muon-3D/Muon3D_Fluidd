@@ -186,7 +186,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let knob = 0
   let knobTo = 0
   let push = 0
-  let pushedAt = -1e9
+  /** How far into its press the knob is, ms. */
+  let pressed = Infinity
   let presses = 0
   let deepest = 0
 
@@ -441,9 +442,11 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
 
     // -- the knob
     knob = go(knob, knobTo, moves ? share(dt, 60) : 1, 1e-3)
-    push = moves ? knobPressDepth(now - pushedAt) * KNOB_PRESS_MM : 0
+    // In steps no longer than `dt` allows, not by the clock: a computer that draws few pictures a second would show no press at all.
+    pressed += dt
+    push = moves ? knobPressDepth(pressed) * KNOB_PRESS_MM : 0
     deepest = Math.max(deepest, push)
-    if (knob !== knobTo || now - pushedAt < KNOB_PRESS_MS) moving = true
+    if (knob !== knobTo || pressed < KNOB_PRESS_MS) moving = true
 
     // A view somebody holds, a part being pointed at or a wish for less motion comes before a clip's wish.
     const heeds = moves && mode === 'free' && !touched && !drag && !focus
@@ -814,7 +817,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       return true
     },
     pressKnob () {
-      pushedAt = performance.now()
+      pressed = 0
       presses++
       invalidate()
       return true

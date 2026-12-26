@@ -24,6 +24,7 @@ const { createLookViewer } = await import('../look-viewer')
 const { LiveSync } = await import('../../live-sync')
 const { FITTED } = await import('../clips/examples')
 const { NOTHING_KNOWN } = await import('../clips/state')
+const { modelSettings } = await import('../../device-settings')
 
 describe('the live view, while whoever draws is silent', () => {
   let view: ReturnType<typeof createLookViewer>
@@ -61,6 +62,7 @@ describe('the live view, while whoever draws is silent', () => {
     await pass(20)
   })
   afterEach(() => {
+    modelSettings.animations = null
     view.dispose()
     vi.useRealTimers()
     vi.unstubAllGlobals()
@@ -184,6 +186,20 @@ describe('the live view, while whoever draws is silent', () => {
     expect(heard.gone).not.toHaveBeenCalled()
     await pass(30_000)
     expect(heard.gone).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the knob going in when it is pressed, however few pictures a second there are', async () => {
+    modelSettings.animations = true
+    await begin()
+    let peak = 0
+    view.onDraw = state => { peak = Math.max(peak, state.knob!.peak) }
+    view.pressKnob()
+    // One picture takes longer than the whole press.
+    for (let i = 0; i < 8; i++) {
+      await pass(400)
+      drawn()
+    }
+    expect(peak).toBeGreaterThan(1.5)
   })
 
   it('says when another would fare no better', () => {

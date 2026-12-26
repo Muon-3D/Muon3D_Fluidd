@@ -103,10 +103,10 @@ function tick () {
   requestAnimationFrame(tick)
 }
 
-/** One state by hand, without a story: set({ plate: 'off' }). */
+/** One state by hand, without a story: set({ plate: 'off' }). A printer that says something has been heard. */
 function set (part: Partial<MachineState>) {
   story = null
-  tell({ ...machine, ...part }, { x: 100, y: 90, z: 40 })
+  tell({ ...machine, heard: true, ...part }, { x: 100, y: 90, z: 40 })
 }
 
 const select = form.elements.namedItem('play') as HTMLSelectElement

@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 import { headToWorld, plateTopForZ, worldToHead } from '../../drag-map'
-import { GLASS, hosePath, NOZZLE, PART, place, TABLE } from '../rig'
-import { plugShape, spoolShape, strandShape, tailShape, unpack, type Shape } from '../shapes'
+import { GLASS, hosePath, KNOB, NOZZLE, PART, place, TABLE } from '../rig'
+import { plugShape, spoolShape, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
 
 const file = inflateRawSync(readFileSync(resolve(__dirname, '../../../../assets/m1/m1-look.bin')))
 const buffer = file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer
@@ -70,6 +70,16 @@ describe('the light model', () => {
 })
 
 describe('the shapes beside it', () => {
+  it('the filament ends in its hole, round the corner from the knob', () => {
+    const { verts } = strandShape()
+    // Its last ring, inside the wall.
+    const end = [0, 1, 2].map(k => { let sum = 0; for (let i = 1; i <= 6; i++) sum += verts[verts.length - i * 10 + k]; return sum / 6 })
+    expect(Math.hypot(...WALL_HOLE.map((v, k) => v - end[k]))).toBeLessThan(8)
+    const apart = Math.hypot(WALL_HOLE[0] - KNOB.x, WALL_HOLE[2] - KNOB.z)
+    expect(apart).toBeGreaterThan(35)
+    expect(apart).toBeLessThan(55)
+  })
+
   const shapes: Record<string, () => Shape> = { plug: plugShape, spool: spoolShape, strand: strandShape, 'loose end': tailShape }
   it.each(Object.keys(shapes))('%s: whole, with normals of one length', name => {
     const step = 10
