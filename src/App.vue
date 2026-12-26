@@ -189,7 +189,7 @@ import { refusedHere } from '@/services/wifi/panel-only'
 import { settingsPrinter } from '@/services/settings/printer'
 import { installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { updateHttp } from '@/services/updates/route'
-import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, markAfterPrintAsk, noteAfterPrint, printerAtWork, heatersHot, otaComponent, type QueuedInstall } from '@/services/updates/after-print'
+import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, markAfterPrintAsk, noteAfterPrint, printerAtWork, otaComponent, heatOf, type QueuedInstall } from '@/services/updates/after-print'
 import { afterPrintWait, createAfterPrintRunner } from '@/services/updates/after-print-run'
 import { onlyWhileOpen, openConnectionKey } from '@/services/updates/watched-printer'
 import { SocketActions } from '@/api/socketActions'
@@ -218,7 +218,7 @@ import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
 import StopNotice from '@/components/layout/StopNotice.vue'
-import { useStopRoutes } from '@/services/control/emergency-stop'
+import { stopState, useStopRoutes } from '@/services/control/emergency-stop'
 import { stopRoutes } from '@/services/control/stop-ways'
 
 useStopRoutes(stopRoutes)
@@ -521,10 +521,24 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return [updateWatch.printer, this.printerState, updateWatch.status?.target_version ?? '', afterPrint.printer, afterPrint.queued?.at ?? '', this.heatersHot, this.printJob, this.idleState, this.heatersOn, this.klippyConnected, this.openConnection].join('|')
   }
 
-  /** A heater is on, or still too hot to leave to a restart. */
+  /** A heater is on or still too hot to leave to a restart, or the printer doesn't say: not cold is not installed on. */
   get heatersHot (): boolean {
-    const heaters = (this.$store.getters['printer/getHeaters'] as Array<{ temperature?: number, target?: number }>) || []
-    return heatersHot(heaters)
+    return heatOf(this.$store.state.printer?.printer) !== 'cold'
+  }
+
+  get heatUnknown (): boolean {
+    return heatOf(this.$store.state.printer?.printer) === 'unknown'
+  }
+
+  /** An emergency stop is on its way. */
+  get stopSending (): boolean {
+    return stopState.phase === 'sending'
+  }
+
+  /** It also ends an install that is waiting for the knob: a later press on the knob installs nothing. */
+  @Watch('stopSending')
+  onStopSending (sending: boolean) {
+    if (sending) this.afterPrintRunner.stop()
   }
 
   /** print_stats' own word for the job: getPrinterState does not carry "complete" or "error". */
@@ -627,7 +641,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       if (afterPrintDue(queued, this.printerState, updateWatch.status, Date.now()) === 'drop') return
       // While the printer can be seen, what it says outranks the yes.
       if (this.klippyConnected && printerAtWork(this.printerState, this.printJob, this.idleState)) return say('The printer is busy, so the update wasn\'t installed.')
-      if (this.klippyConnected && this.heatersHot) return say('The printer started heating, so the update wasn\'t installed.')
+      if (this.klippyConnected && this.heatersHot) return say(this.heatUnknown ? 'Control can\'t see how hot the printer is, so the update wasn\'t installed.' : 'The printer started heating, so the update wasn\'t installed.')
       if (updateWatch.status?.target_version !== version) return say('Another version is on offer now, so nothing was installed.')
       cancelAfterPrint()
       this.afterPrintRunner.run({ ...queued, to: version ?? queued.to }).catch(() => undefined)

@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App.vue'
 import { EventBus } from '@/eventBus'
 import { afterPrint, queueAfterPrint } from '@/services/updates/after-print'
+import { createAfterPrintRunner } from '@/services/updates/after-print-run'
+import { stopState } from '@/services/control/emergency-stop'
 import { openConnectionKey } from '@/services/updates/watched-printer'
 import { updateWatch } from '@/services/updates/watch'
 
@@ -141,5 +143,61 @@ describe('KAN-13070 queued install', () => {
     vi.advanceTimersByTime(10_000)
     vi.useRealTimers()
     expect(app.$confirm).not.toHaveBeenCalled()
+  })
+})
+
+describe('KAN-13070 not known is never cold', () => {
+  const { computed } = (App as any).options
+  /** The page with the printer's own state, the real heat check, and the heaters as the store's getter would give them. */
+  function reading (printer: Record<string, unknown>, heaters: unknown[]) {
+    const app = page()
+    app.$store.state.printer = { printer }
+    app.$store.getters = { 'printer/getHeaters': heaters }
+    for (const name of ['heatersHot', 'heatUnknown']) Object.defineProperty(app, name, { get: () => computed[name]?.get.call(app) })
+    return app
+  }
+  const list = { available_heaters: ['extruder'] }
+
+  it('installs when every heater is known to be off and cool', () => {
+    const app = reading({ heaters: list, extruder: { temperature: 24, target: 0 } }, [{ temperature: 24, target: 0 }])
+    methods.onAfterPrint.call(app)
+    expect(app.afterPrintRunner.run).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['no list of heaters', {}, []],
+    ['a heater without a state', { heaters: list, extruder: {} }, []],
+    ['a temperature that is not a number', { heaters: list, extruder: { temperature: null, target: 0 } }, [{ temperature: null, target: 0 }]]
+  ])('waits, and sends nothing, with %s', (_, printer, heaters) => {
+    const app = reading(printer, heaters)
+    methods.onAfterPrint.call(app)
+    expect(app.afterPrintRunner.run).not.toHaveBeenCalled()
+    expect(app.$confirm).not.toHaveBeenCalled()
+    expect(afterPrint.queued).not.toBeNull()
+  })
+})
+
+describe('KAN-13070 what ends a queued install', () => {
+  it('an emergency stop ends the one waiting for the knob', async () => {
+    vi.useFakeTimers()
+    const post = vi.fn(async () => ({ status: 202, data: { consent_required: true, challenge_id: 'c1' } }))
+    const runner = createAfterPrintRunner({ post, status: async () => null, fallback: vi.fn(), started: vi.fn(), notify: vi.fn() })
+    await runner.run({ from: '1', to: '2', file: null, at: Date.now() })
+    const app = { afterPrintRunner: runner }
+    stopState.phase = 'sending'
+    const { computed, watch } = (App as any).options
+    expect(computed.stopSending.get.call(app)).toBe(true)
+    expect(watch.stopSending).toBeDefined()
+    methods.onStopSending.call(app, true)
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+    expect(post).toHaveBeenCalledTimes(1)
+    stopState.phase = 'idle'
+    vi.useRealTimers()
+  })
+
+  it('another tab that has sent it: this one sends nothing', () => {
+    expect(afterPrint.queued).not.toBeNull()
+    window.dispatchEvent(new StorageEvent('storage', { key: 'muon3d.update.after.walnut-0001', newValue: null }))
+    expect(afterPrint.queued).toBeNull()
   })
 })

@@ -156,6 +156,7 @@ export const RESTART_WORDS = {
   connectedAgain: 'Connected again',
   connectedAgainLine: "This page can't tell whether it restarted. Look at the printer.",
   busy: 'Not while the printer is busy. Wait until it has finished.',
+  unknown: "Not now: Control can't see how hot the printer is or what it is doing. If Klipper shows an error, restart Klipper first, under Advanced.",
   hot: 'Not while a heater is on or still hot. Turn the heaters off and wait for it to cool.',
   busyKlipper: 'The printer is busy or heating. A Klipper restart stops what it is doing and turns the heaters off.',
   otherPrint: 'Another print is on the printer now, so nothing was sent.',

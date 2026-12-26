@@ -767,3 +767,38 @@ describe('asking a printer to switch off while it cools', () => {
     expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('not known is never at rest', () => {
+  const { computed } = (System as unknown as { options: { computed: Record<string, { get: () => unknown }> } }).options
+  const list = { available_heaters: ['extruder'] }
+  const at = (printer: Record<string, unknown>, klippyReady = true) => {
+    const ctx: any = { klippyReady, $store: { state: { printer: { printer: { print_stats: { state: 'standby' }, ...printer } } } } }
+    Object.defineProperty(ctx, 'heatUnknown', { get: () => computed.heatUnknown.get.call(ctx) })
+    return ctx
+  }
+  const known = { heaters: list, extruder: { temperature: 24, target: 0 } }
+
+  it.each([
+    ['there is no list of heaters', {}, true],
+    ['a heater has no state', { heaters: list, extruder: {} }, true],
+    ['a temperature is not a number', { heaters: list, extruder: { temperature: null, target: 0 } }, true],
+    ['the print state is missing', { ...known, print_stats: {} }, true],
+    ['Klipper is not ready', known, false]
+  ])('no restart is offered when %s', (_, printer, ready) => {
+    const ctx = at(printer, ready)
+    Object.assign(ctx, { unknownNow: computed.unknownNow.get.call(ctx), hostBlocked: () => null, atWork: false, updateHeld: null, hotNow: false })
+    expect(methods.refusal.call(ctx, 'computer')).toBe(RESTART_WORDS.unknown)
+  })
+
+  it('it is offered when temperature and state are known and fine', () => {
+    const ctx = at(known)
+    Object.assign(ctx, { unknownNow: computed.unknownNow.get.call(ctx), hostBlocked: () => null, atWork: false, updateHeld: null, hotNow: false })
+    expect(methods.refusal.call(ctx, 'computer')).toBeNull()
+  })
+
+  it('a shut down reads no heat from a printer that does not say it', () => {
+    const ctx = at({ heaters: list, extruder: {} })
+    Object.assign(ctx, { socketConnected: true, hotendTemp: 24 })
+    expect(methods.heatNow.call(ctx)).toBeNull()
+  })
+})

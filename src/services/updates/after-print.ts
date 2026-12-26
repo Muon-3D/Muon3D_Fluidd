@@ -41,6 +41,29 @@ export const accountKey = (): string => currentAccount().id ?? 'signed-out'
 
 const storageKey = (printer: string) => `muon3d.update.after.${printer}`
 
+// Another tab sent this install, or took it out of the queue: it is no longer this tab's to send.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', event => {
+    if (afterPrint.printer && event.key === storageKey(afterPrint.printer) && event.newValue === null) afterPrint.queued = null
+  })
+}
+
+/**
+ * What the printer's own state says of its heaters. Not known is never cold (KAN-13070): no list of heaters, a heater in
+ * it without a state, or a temperature or target that is no number.
+ */
+export function heatOf (printer: any): 'cold' | 'hot' | 'unknown' {
+  const names: unknown = printer?.heaters?.available_heaters
+  if (!Array.isArray(names) || !names.length) return 'unknown'
+  let hot = false
+  for (const name of names) {
+    const heater = printer[name]
+    if (!heater || !Number.isFinite(heater.temperature) || !Number.isFinite(heater.target)) return 'unknown'
+    if (heater.target > 0 || needsCooling(heater.temperature)) hot = true
+  }
+  return hot ? 'hot' : 'cold'
+}
+
 function save () {
   try {
     const key = storageKey(afterPrint.printer)

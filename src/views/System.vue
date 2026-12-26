@@ -657,7 +657,7 @@ import {
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { updateWayOf } from '@/services/updates/route'
 import { HOT_C } from '@/services/updates/policy'
-import { heatersHot, printerAtWork } from '@/services/updates/after-print'
+import { heatOf, heatersHot, printerAtWork } from '@/services/updates/after-print'
 import { updateHold } from '@/services/updates/watch'
 
 /** An icon and a line for the services people know; any other has neither. */
@@ -911,6 +911,16 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return this.klippyReady && heatersHot((this.$store.getters['printer/getHeaters'] as Heater[]) ?? [])
   }
 
+  /** The printer doesn't say how hot it is. */
+  get heatUnknown (): boolean {
+    return heatOf(this.$store.state.printer?.printer) === 'unknown'
+  }
+
+  /** Its temperature or what it is doing isn't known. Not known is never "at rest" (KAN-13065). */
+  get unknownNow (): boolean {
+    return !this.klippyReady || !this.$store.state.printer?.printer?.print_stats?.state || this.heatUnknown
+  }
+
   /** For a printer that doesn't check this itself: what the update watch already knows. */
   get updateHeld (): 'installing' | 'trial' | null {
     return this.hostWay === 'tell' ? updateHold(this.openSlug ?? '') : null
@@ -930,6 +940,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (this.atWork) return RESTART_WORDS.busy
     if (id !== 'computer') return null
     if (this.updateHeld === 'installing') return RESTART_WORDS.updating
+    if (this.unknownNow) return RESTART_WORDS.unknown
     return this.hotNow ? RESTART_WORDS.hot : null
   }
 
@@ -1071,7 +1082,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** The hot end and the heaters as the printer reports them now; null when that can't be read. */
   heatNow (): { hot: boolean, heating: boolean } | null {
     const temp = this.hotendTemp
-    if (!this.socketConnected || !this.klippyReady || temp === null) return null
+    if (!this.socketConnected || !this.klippyReady || temp === null || this.heatUnknown) return null
     const heaters = (this.$store.getters['printer/getHeaters'] as Heater[]) ?? []
     return { hot: needsCooling(temp), heating: heaters.some(h => (h.target ?? 0) > 0) }
   }
