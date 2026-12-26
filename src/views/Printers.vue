@@ -1512,6 +1512,18 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     scrollbar-width: none;
 
     &::-webkit-scrollbar { display: none; }
+
+    // Three lines on a phone, always: the longest it says fits, and nothing moves when it comes or goes.
+    @media (max-width: 599px) {
+      align-items: flex-start;
+      height: 60px;
+      line-height: 20px;
+      white-space: normal;
+
+      .printers__looking {
+        display: block;
+      }
+    }
   }
 
   .printers__looking {
