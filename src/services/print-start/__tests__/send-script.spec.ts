@@ -10,7 +10,7 @@ import TypedCommandsMixin from '@/mixins/typed-commands'
 import { CHECK_FAILED_MESSAGE, START_CHECK_MS, START_PENDING_MESSAGE } from '../guard'
 import { sendScript } from '../send-script'
 import * as estop from '@/services/control/emergency-stop'
-import { fresh } from './fresh'
+import { checks, fresh } from './fresh'
 
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerGcodeScript: vi.fn(), printerEmergencyStop: vi.fn() } }))
 
@@ -93,7 +93,7 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
     const read = paused()
     send(command)
     await settle()
-    expect(read).toHaveBeenCalledTimes(1)
+    expect(checks(read)).toHaveLength(1)
     expect(script).not.toHaveBeenCalled()
   })
 
@@ -103,7 +103,7 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
     send('M24', 'Paused')
     expect(script).not.toHaveBeenCalled()
     await settle()
-    expect(read).toHaveBeenCalledTimes(1)
+    expect(checks(read)).toHaveLength(1)
     expect(script.mock.calls.map(call => call[0])).toEqual(['M24'])
   })
 
@@ -111,7 +111,7 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
     const read = vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh(state) as never)
     send('M24', 'Paused')
     await settle()
-    expect(read).toHaveBeenCalledTimes(1)
+    expect(checks(read)).toHaveLength(1)
     expect(script.mock.calls.map(call => call[0])).toEqual(['M24'])
   })
 
@@ -131,7 +131,7 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
     const say = vi.spyOn(EventBus, '$emit')
     send('G28\nM24')
     await settle()
-    expect(read).toHaveBeenCalledTimes(1)
+    expect(checks(read)).toHaveLength(1)
     expect(script).toHaveBeenCalledTimes(1)
     expect(script.mock.calls[0][0]).toBe('G28\nM24')
     expect(say).not.toHaveBeenCalled()

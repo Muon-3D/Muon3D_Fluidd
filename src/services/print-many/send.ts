@@ -14,10 +14,10 @@ import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { buildUploadBody, type UploadBody } from '@/services/slicer-bridge/vendor/printer-client/multipart/build'
 import { isPrinterError, type PrinterError } from '@/services/slicer-bridge/vendor/printer-client/errors/kinds'
 import { answerText, parsePrinterAnswer, parseUploadAnswer } from '@/services/slicer-bridge/vendor/printer-client/errors/parse'
-import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
+import { guardedStart, PAUSED_MESSAGE, QUEUE_STATUS_PATH, RUNNING_MESSAGE, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
 import { printAccess } from './access'
 import { interruptMark } from '@/services/print-start/interrupt'
-import { QUEUE_READ_MS, queueMayHeat } from '@/services/print-start/queue-add'
+import { QUEUE_INTERRUPTED_MESSAGE, QUEUE_READ_MS, queueMayHeat } from '@/services/print-start/queue-add'
 import { countedSend } from './sends-running'
 import { resolveRoute, RouteError, type PrintRoute, type PrintRouteKind, type ResolveRouteDeps } from './route'
 
@@ -34,9 +34,6 @@ const PRINT_STATS_QUERY = '/printer/objects/query?print_stats=state,filename'
 const UPLOAD_PATH = '/server/files/upload'
 const START_PATH = '/printer/print/start'
 const QUEUE_PATH = '/server/job_queue/job'
-const QUEUE_STATUS_PATH = '/server/job_queue/status'
-/** How long the read of a printer's own queue may take. */
-export const QUEUE_STATUS_MS = 5000
 
 const FORBIDDEN_MESSAGE = "You don't have access to print on it any more"
 const BLUETOOTH_LOST_MESSAGE = 'Bluetooth link lost'
@@ -128,24 +125,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 function isBusyState (state: string): boolean {
   return state === 'printing' || state === 'paused'
-}
-
-/** Why the printer's own queue keeps a print from being started; null when it does not (none at all counts). */
-async function queueStartsByItself (route: PrintRoute, name: string, signal?: AbortSignal): Promise<string | null> {
-  const unread = `${name}'s queue could not be read.`
-  try {
-    const res = await raceWithTimeout(
-      raceWithAbort(route.request('GET', QUEUE_STATUS_PATH, undefined, undefined, QUEUE_STATUS_MS, signal), signal),
-      QUEUE_STATUS_MS
-    )
-    if (res.status === 404) return null
-    const body = isRecord(res.json) && isRecord(res.json.result) ? res.json.result : res.json
-    if (res.status >= 300 || !isRecord(body) || !Array.isArray(body.queued_jobs) || typeof body.queue_state !== 'string') return unread
-    if (!body.queued_jobs.length || body.queue_state === 'paused') return null
-    return `${name}'s queue starts prints by itself. Pause the queue first, or add this to it.`
-  } catch {
-    return unread
-  }
 }
 
 function extractPrintStats (json: unknown): { state: string, filename: string } | null {
@@ -516,6 +495,9 @@ async function sendOneInternal (
       if (signal?.aborted) {
         return fail(makeSendError('cancelled', 'Cancelled'), { route: route.kind, path: uploadedPath })
       }
+      // A stop for the open printer, pressed any time since Send (or since Retry asked), adds nothing to it.
+      const aboutThis = !deps.isOpenPrinter || deps.isOpenPrinter(target.entry)
+      if (aboutThis && internal.since !== undefined && interruptMark() !== internal.since) return notStarted(QUEUE_INTERRUPTED_MESSAGE)
       onUpdate(target.key, { phase: 'queuing' })
       try {
         const queueRes = await raceWithTimeout(
@@ -550,10 +532,6 @@ async function sendOneInternal (
     }
     onUpdate(target.key, { phase: 'starting' })
     if (!target.plateClear) return notStarted(plateUnconfirmed)
-    const queueHolds = await queueStartsByItself(route, target.name, signal)
-    if (signal?.aborted) {
-      return fail(makeSendError('cancelled', 'Cancelled'), { route: route.kind, path: uploadedPath })
-    }
 
     // Once start is sent, do NOT pass `signal`: an already-started print is never cancelled by aborting `signal`.
     // A stop for the open printer, pressed any time since Send, ends its start. Other printers are not its business.
@@ -569,8 +547,15 @@ async function sendOneInternal (
         if (parsedError) throw parsedError
         return res.json
       },
-      // A queue that runs by itself starts nothing of ours; a busy printer is still told as busy.
-      still: () => !signal?.aborted && !queueHolds,
+      readQueue: async () => {
+        const res = await raceWithAbort(
+          route.request('GET', QUEUE_STATUS_PATH, undefined, undefined, START_CHECK_MS, signal),
+          signal
+        )
+        return { status: res.status, body: res.json }
+      },
+      name: target.name,
+      still: () => !signal?.aborted,
       start: () => raceWithTimeout(
         route.request(
           'POST',
@@ -588,13 +573,12 @@ async function sendOneInternal (
     }
     if (outcome.kind === 'pending') return notStarted('a start is already on its way')
     if (outcome.kind === 'held') {
-      if (outcome.why === 'changed' && queueHolds) return notStarted(queueHolds)
       // Access taken away is its own answer, as before the upload.
       if (outcome.why === 'unchecked' && isPrinterError(outcome.cause)) {
         const error = mapPrinterError(outcome.cause)
         if (error.kind === 'forbidden') return fail(error, { route: route.kind, path: uploadedPath })
       }
-      return notStarted(outcome.message)
+      return notStarted(outcome.why === 'queue' ? outcome.reason : outcome.message)
     }
 
     try {
@@ -638,9 +622,10 @@ export async function sendOne (
   target: SendTarget,
   deps: SendDeps,
   onUpdate: (key: string, step: SendStep) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  /** interruptMark() from before the person was asked about the plate. */
+  since: number = interruptMark()
 ): Promise<SendResult> {
-  const since = interruptMark()
   return countedSend(async () => (await sendOneInternal(job, target, deps, onUpdate, signal, { since })) as SendResult)
 }
 

@@ -529,3 +529,30 @@ describe('foreign adapters against local HTTP and WebSocket printers', () => {
     })).toThrow('requires an M1 bridge')
   })
 })
+
+describe('a start on a Moonraker printer of another make (KAN-13890)', () => {
+  const answering = (queue: () => Response) => vi.fn(async (input: unknown, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/server/job_queue/status')) return queue()
+    return new Response(JSON.stringify({ result: init?.method === 'POST' ? 'ok' : { status: { print_stats: { state: 'standby' } } } }))
+  })
+  const print = async (queue: () => Response, host: string) => {
+    const request = answering(queue)
+    const adapter = createAdapter(recordFor('moonraker', host), null, { fetch: request as never, WebSocket: class {} as never })
+    const outcome = adapter.printFile!('a.gcode')
+    await outcome.catch(() => {})
+    return { outcome, posted: request.mock.calls.filter(call => call[1]?.method === 'POST') }
+  }
+
+  it('sends no start while its queue starts jobs by itself', async () => {
+    const { outcome, posted } = await print(() => new Response(JSON.stringify({ result: { queue_state: 'ready', queued_jobs: [{ job_id: '1' }] } })), 'queued.local')
+    await expect(outcome).rejects.toThrow('queue starts prints by itself')
+    expect(posted).toEqual([])
+  })
+
+  it('starts on a printer that has no queue', async () => {
+    const { outcome, posted } = await print(() => new Response('', { status: 404 }), 'plain.local')
+    await expect(outcome).resolves.toBeUndefined()
+    expect(posted).toHaveLength(1)
+  })
+})

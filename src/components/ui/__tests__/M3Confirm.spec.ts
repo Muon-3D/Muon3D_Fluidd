@@ -44,8 +44,8 @@ describe('M3Confirm', () => {
     expect(tid(without, 'plate-clear-notice').exists()).toBe(false)
     without.destroy()
     const wrapper = ask({ title: 'Print Benchy?', buttonTrueText: 'Print now', plateNotice: { managed: false } })
-    expect(tid(wrapper, 'plate-clear-notice').text()).toContain('Clear the plate before the next print.')
-    expect(tid(wrapper, 'plate-clear-btn').text()).toBe('The plate is clear')
+    expect(tid(wrapper, 'plate-clear-notice').text()).toContain('Empty the plate before the next print.')
+    expect(tid(wrapper, 'plate-clear-btn').text()).toBe('The plate is empty')
     wrapper.destroy()
   })
 

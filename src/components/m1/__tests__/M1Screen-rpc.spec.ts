@@ -221,7 +221,7 @@ describe('a queue call from the printer screen (KAN-13309)', () => {
   it('asks about the plate, and sends nothing on a no', async () => {
     const { emit, confirm } = screen(false)
     await expect(bridge.host.rpc('server.job_queue.post_job', { filenames: ['a.gcode'] })).rejects.toThrow('Nothing was added')
-    expect(confirm).toHaveBeenCalledWith('Walnut warms its bed as soon as a job is added. Is its plate clear?', expect.anything())
+    expect(confirm).toHaveBeenCalledWith('Walnut warms its bed as soon as a job is added. Is its plate empty?', expect.anything())
     expect(emit).not.toHaveBeenCalled()
   })
 

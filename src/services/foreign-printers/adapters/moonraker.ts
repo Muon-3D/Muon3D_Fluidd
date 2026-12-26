@@ -2,7 +2,7 @@ import type { AdapterDeps, ForeignCapabilities, ForeignCredentials, ForeignFile,
 import { clampProgress, fetchJson, httpUrl, SocketAdapter, temp } from './base'
 import { localCameraUrl } from '../address'
 import { uploadChecksum } from '@/utils/uploadChecksum'
-import { guardedStart, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
+import { guardedStart, QUEUE_STATUS_PATH, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
 import { notePrintInterrupted } from '@/services/print-start/interrupt'
 
 export const MOONRAKER_CAPABILITIES: ForeignCapabilities = {
@@ -139,6 +139,14 @@ export default class MoonrakerAdapter extends SocketAdapter {
     const outcome = await guardedStart({
       key: `direct:${this.record.host}`,
       read: () => fetchJson(this.deps, httpUrl(this.record.host, START_CHECK_QUERY), {}, this.credentials?.apiKey, START_CHECK_MS),
+      // fetchJson throws on a refusal: a 404 is a printer without a queue, which is an answer.
+      readQueue: () => fetchJson(this.deps, httpUrl(this.record.host, QUEUE_STATUS_PATH), {}, this.credentials?.apiKey, START_CHECK_MS).then(
+        body => ({ status: 200, body }),
+        error => {
+          if (error instanceof Error && error.message === 'HTTP 404') return { status: 404, body: null }
+          throw error
+        }
+      ),
       start: () => this.commandWithBody('/printer/print/start', { filename: path })
     })
     if (outcome.kind === 'held') throw new Error(outcome.message)
