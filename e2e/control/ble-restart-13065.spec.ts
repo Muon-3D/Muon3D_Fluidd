@@ -7,15 +7,22 @@
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { MAPLE, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
+import { usePrinter, PRESETS } from './printer'
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
 
 type Fake = Record<string, any>
+
+const heat = (nozzle: number, bed: number) => ({ extruder: { temperature: nozzle || 24, target: nozzle }, heater_bed: { temperature: bed || 24, target: bed } })
+const COLD = heat(0, 0)
+const HOT = heat(210, 60)
 const fake = (page: Page, set: (s: Fake) => void) => page.evaluate(`(${set})(window.__e2ePair)`)
 const restarts = (page: Page) => page.evaluate(() => (window as any).__e2ePair.restarts ?? [])
 
 /** `owner`: this device is the printer's owner's, so muon-link refuses it nothing. */
-async function openSystem (page: Page, before: Fake, owner = false) {
+async function openSystem (page: Page, before: Fake, owner = false, heaters = COLD) {
+  // The shared stand-in is mid-print. A restart is offered only of an idle, cold printer (KAN-13065).
+  await usePrinter(page, { ...PRESETS.idleHomed(), ...heaters }, { ticks: false })
   await useNearbyPrinters(page, MAPLE, { advertise: true, ...(owner ? {} : { ownerOnly: 'after-160' as const }) })
   await page.addInitScript(before => { Object.assign((window as any).__e2ePair, before) }, before)
   await page.goto('/')
@@ -64,4 +71,11 @@ test("on such a printer its owner's device keeps both, because the printer names
   await expect(page.getByTestId('system-shutdown')).toBeEnabled()
   await expect(page.getByTestId('system-refused-computer')).toHaveCount(0)
   expect(await restarts(page), 'nothing is sent before it is asked for').toEqual([])
+})
+
+test('a hot printer is not restarted over Bluetooth, and the page says why', async ({ page }) => {
+  await openSystem(page, { level: 0, components: ['muon_restart'] }, true, HOT)
+  await expect(page.getByTestId('system-reboot')).toBeDisabled()
+  await expect(page.getByTestId('system-restart')).toContainText('Not while a heater is on or still hot.')
+  expect(await restarts(page)).toEqual([])
 })

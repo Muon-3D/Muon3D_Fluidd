@@ -53,7 +53,9 @@ async function printerAnswers (page: Page) {
 }
 
 async function overBluetooth (page: Page, open: (path: string) => Promise<void>, options: { updates: 'old' | 'new', refuseHost?: boolean }) {
-  await usePrinter(page, { ...PRESETS.idleHomed() }, { ticks: false }).then(printer => {
+  // Idle and cold, as these tests mean it: the shared stand-in is mid-print, and a restart waits while warm (KAN-13065).
+  const cold = { extruder: { temperature: 24, target: 0 }, heater_bed: { temperature: 24, target: 0 } }
+  await usePrinter(page, { ...PRESETS.idleHomed(), ...cold }, { ticks: false }).then(printer => {
     printer.state.results['machine.system_info'] = SYSTEM_INFO
     return printer
   })
@@ -101,6 +103,8 @@ test('System shows what the printer gives; a restart it refuses over Bluetooth s
     await router.push(`${prefix}/system`)
   }, PRINTER)
   await expect(page.getByTestId('system-page')).toBeVisible()
+  // Klipper's restarts are under Advanced (KAN-13065).
+  await page.getByTestId('system-restart-advanced').click()
   await expect(page.getByTestId('system-restart')).toContainText('Restart Klipper')
   await expect(page.getByTestId('system-page')).toContainText('MuonOS')
   await page.getByTestId('system-reboot').click()

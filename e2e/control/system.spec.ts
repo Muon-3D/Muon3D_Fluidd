@@ -29,13 +29,18 @@ const SYSTEM_INFO = {
 
 /** An idle printer whose services are known, so the page can be driven without touching the real one. */
 async function system (page: import('@playwright/test').Page, status: Record<string, unknown> = {}) {
-  const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...status })
+  // The shared stand-in is in the middle of a print, heaters on. A printer a test restarts at once is cold as well as
+  // idle: a restart waits while warm (KAN-13065). A test of a warm one says HOT.
+  const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COLD, ...status })
   printer.state.results['machine.system_info'] = SYSTEM_INFO
   for (const method of ['machine.reboot', 'machine.shutdown', 'machine.services.restart', 'machine.services.stop', 'machine.services.start', 'printer.restart', 'printer.firmware_restart', 'server.restart']) {
     printer.state.answers[method] = 'ok'
   }
   return printer
 }
+
+const COLD = { extruder: { temperature: 24, target: 0 }, heater_bed: { temperature: 24, target: 0 } }
+const HOT = { extruder: { temperature: 210, target: 210 }, heater_bed: { temperature: 60, target: 60 } }
 
 const sent = (printer: Awaited<ReturnType<typeof system>>) =>
   printer.calls.filter(c => /^(machine\.(reboot|shutdown|services\.)|printer\.(firmware_)?restart|server\.restart)/.test(c.method)).map(c => c.method)
@@ -126,6 +131,21 @@ test.describe('System', () => {
     const second = await hostRows.nth(1).boundingBox()
     expect(first && second).toBeTruthy()
     expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height - 1)
+  })
+
+  test('idle but hot: Restart waits and says so, and a Klipper restart asks first', async ({ page, open }) => {
+    const printer = await system(page, HOT)
+    await open('/system')
+    await expect(page.getByTestId('system-reboot')).toBeDisabled()
+    await expect(page.getByTestId('system-restart')).toContainText('Not while a heater is on or still hot.')
+    for (const row of ['system-restart-klipper', 'system-firmware-restart']) {
+      await klipperRow(page, row).click()
+      const question = page.getByRole('dialog').filter({ hasText: 'The printer is busy or heating.' })
+      await expect(question).toBeVisible()
+      await question.getByTestId('confirm-cancel').click()
+      await expect(question).toHaveCount(0)
+    }
+    expect(sent(printer)).toEqual([])
   })
 
   test('Restart Klipper runs at once when idle: a progress line, then it is back', async ({ page, open }) => {
@@ -297,7 +317,9 @@ test.describe('System', () => {
     test('after five minutes says what to do and still finds it, and says so when it never went away', async ({ page, open }) => {
       await page.clock.install()
       const { printer } = await checked(page, () => ({ status: 200, json: { result: 'ok' } }))
-      await runsFor(page, () => 20)
+      // Up for a day: it has not restarted, whatever was asked.
+      let uptime = 86_400
+      await runsFor(page, () => uptime)
       await open('/system')
       const run = page.getByTestId('system-run-computer')
       await page.getByTestId('system-reboot').click()
@@ -316,6 +338,8 @@ test.describe('System', () => {
       await page.clock.runFor(110_000)
       await expect(run).toContainText('Not back yet')
       await expect(run).toContainText('switch it off and on at the printer')
+      // Somebody did: it has just started.
+      uptime = 20
       printer.online()
       await page.clock.runFor(60_000)
       await expect(run).toHaveAttribute('data-phase', 'back')
@@ -829,7 +853,7 @@ test.describe('Wi-Fi on a printer with MuonOS #492 (KAN-1799): panel-only routes
 
 test.describe('System: power devices, Klipper and activity', () => {
   async function withDevice (page: import('@playwright/test').Page) {
-    const printer = await usePrinter(page, PRESETS.idleHomed(), { components: ['power'] })
+    const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COLD }, { components: ['power'] })
     printer.state.results['machine.system_info'] = SYSTEM_INFO
     printer.state.answers['machine.device_power.devices'] = { devices: [{ device: 'printer_psu', status: 'on', locked_while_printing: false, type: 'gpio' }] }
     for (const method of ['machine.device_power.on', 'machine.device_power.off', 'printer.restart', 'printer.firmware_restart']) printer.state.answers[method] = 'ok'
