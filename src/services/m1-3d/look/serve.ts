@@ -27,6 +27,8 @@ export type How = 'all' | 'over' | 'quick'
 
 /** A strip of the kept picture should take about this long (ms), so nothing else that needs the processor waits longer. */
 const STRIP_MS = 26
+/** A shader that takes longer than this to build means a slow computer. */
+const SLOW_MS = 180
 /** The plate has to move this many pixels before the kept picture is drawn afresh; and this many before it is no longer shown at all. */
 const REDRAW_PX = 0.8
 const STALE_PX = 5
@@ -95,7 +97,9 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   function draw () {
     if (!engine || !gl || !wanted || stopped) return
     if (gl.isContextLost()) return
-    const { f, still } = wanted
+    const { still } = wanted
+    // The line still hot has a light of its own, whose shader is built with the second set.
+    const f = soft && warm < 2 ? { ...wanted.f, fresh: 0 } : wanted.f
     wanted = null
     const from = performance.now()
     tellNib(f)
@@ -151,7 +155,9 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       const { done } = run.next()
       engine!.settle()
       if (!done) {
-        setTimeout(next, Math.max(8, (performance.now() - from) * 0.5))
+        // On a slow computer as long again for the page; the still picture stands there meanwhile.
+        const ms = performance.now() - from
+        setTimeout(next, Math.max(8, ms * (ms > SLOW_MS ? 1 : 0.4)))
         return
       }
       warming = false

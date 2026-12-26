@@ -94,6 +94,12 @@ void main(){
 export const bodyF = (light: string) => `${HEAD}${light}
 in vec3 vP,vN,vO;in vec4 vS;flat in int vK,vPart;out vec4 o;
 uniform float uFlip,uDim,uHeadSeen;uniform vec4 uHeadBox;uniform vec3 uGlow[10],uGlowScreen;uniform sampler2D uScreen,uLeds;
+// The materials by their number in the model: how much they shine back and how rough they are; their own colour and whether they are metal.
+// A table, not branches: without a graphics chip each branch makes the shader slower to build. 8 is the black behind openings.
+const vec4 F0_A[12]=vec4[12](vec4(.56,.585,.60,.40),vec4(.50,.53,.555,.30),vec4(.76,.775,.77,.15),vec4(.04,.04,.04,.30),vec4(.04,.04,.04,.46),vec4(.04,.04,.04,.30),
+  vec4(1.,.72,.32,.20),vec4(.04,.04,.04,.13),vec4(0),vec4(.04,.04,.04,.50),vec4(.04,.04,.04,.50),vec4(.74,.76,.76,.20));
+const vec4 BASE_METAL[12]=vec4[12](vec4(.055,.055,.055,1.),vec4(.03,.03,.03,1.),vec4(.01,.01,.01,1.),vec4(.016,.016,.016,0.),vec4(.010,.010,.010,0.),vec4(.32,.33,.34,0.),
+  vec4(.05,.03,.01,1.),vec4(.008,.008,.008,0.),vec4(0),vec4(.42,.42,.42,0.),vec4(.55,.24,.03,0.),vec4(.02,.02,.02,1.));
 // The strips under the deck, pixel by pixel along the trough; x below 0 is the left one.
 vec3 led(vec3 p){vec3 c=texture(uLeds,vec2((p.z+104.)/231.,p.x<0.?.25:.75)).rgb;return c*c;}
 void main(){
@@ -102,30 +108,22 @@ void main(){
   if(uFlip>0.&&vP.y<-157.5)discard;
   vec3 v=normalize(uEye-vP),n=normalize(vN);if(uFlip>0.)v=normalize(vec3(uEye.x,-314.-uEye.y,uEye.z)-vP);
   if(!gl_FrontFacing)n=-n;
-  vec4 s=vS;Mat m;m.metal=0.;m.f0=vec3(.04);m.a=.3;m.base=vec3(.02);vec3 glow=vec3(0);
+  vec4 s=vS;Mat m;vec3 glow=vec3(0);
 #if TAPS>0
   float grain=noise(vO.xz*2.1+vO.y*1.7)*.5+noise(vO.xy*4.3-vO.z*3.1)*.5;
 #else
   float grain=.5;
 #endif
-  if(vK==0){m.f0=vec3(.56,.585,.60);m.a=.40+grain*.05;m.base=vec3(.055);m.metal=1.;}
-  else if(vK==1){m.f0=vec3(.50,.53,.555);m.a=.30;m.base=vec3(.03);m.metal=1.;}
-  else if(vK==2){m.f0=vec3(.76,.775,.77);m.a=.15;m.base=vec3(.01);m.metal=1.;}
-  else if(vK==3){m.base=vec3(.016);m.a=.30;}
-  else if(vK==4){m.base=vec3(.010);m.a=.46;}
-  else if(vK==5){m.base=vec3(.32,.33,.34);m.a=.3;}
-  else if(vK==6){m.f0=vec3(1.,.72,.32);m.a=.2;m.base=vec3(.05,.03,.01);m.metal=1.;}
-  else if(vK==7){m.base=vec3(.008);m.a=.13;}
-  else if(vK==8){o=vec4(grade(vec3(.0012)),1.);return;}
-  else if(vK==9){m.base=vec3(.42);m.a=.5;}
-  else if(vK==10){m.base=vec3(.55,.24,.03);m.a=.5;}
-  else if(vK==11){m.f0=vec3(.74,.76,.76);m.a=.2;m.metal=1.;
+  if(vK==8){o=vec4(grade(vec3(.0012)),1.);return;}
+  vec4 fa=F0_A[vK],bm=BASE_METAL[vK];m.f0=fa.rgb;m.a=fa.a;m.base=bm.rgb;m.metal=bm.a;
+  if(vK==0)m.a+=grain*.05;
 #if TAPS>0
+  if(vK==11){
     // The lead screw's thread, until it is finer than a pixel.
     float a=atan(vO.z+119.6,vO.x+24.1)/6.2831853,t=(vO.y/4.+a)*6.2831853,w=1.-smoothstep(1.2,2.8,fwidth(vO.y/4.)*6.28);
     n=normalize(n+vec3(0,1,0)*cos(t)*.8*w);s.x*=.75+.25*sin(t)*w;
-#endif
   }
+#endif
   // The shell's large flat faces: their shade is worked out here. Kept in their few far corners it would show as streaks.
   if(vPart==0&&vK==0){
     vec2 h=abs(vec2(vO.x+vO.z,vO.x-vO.z)*.7071)-vec2(97.)+31.;float hull=length(max(h,0.))+min(max(h.x,h.y),0.)-31.,t=clamp((vO.y+157.)/50.,0.,1.);

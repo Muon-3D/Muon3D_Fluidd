@@ -942,7 +942,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   /**
    * Draws each thing once, very small, one `next` each. Without a graphics chip a shader is built when it is first drawn
    * with, in one piece, and until it is done nothing on the page is put on the screen: so never two in a row.
-   * `plain`: what a camera on its way needs; else what the kept picture and the frames over it need.
+   * `plain`: what the first picture and a camera on its way need, the filament's shader only if there is any laid; else what
+   * the kept picture and the frames over it need.
    */
   function * warm (f: Frame, plain: boolean): Generator<void, void, void> {
     const s = scene({ ...f, head: 1, fresh: 1, nib: null, look: { ...f.look, plateSeen: 1, partSeen: 1, spool: true, strand: 1, rings: [], heights: null } })
@@ -983,7 +984,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     if (plain) {
       small()
       backdrop(f)
-      yield * run([...things(quick), ...over(quick)], small)
+      const all = [...things(quick), over(quick)[0], () => clear(s, quick)]
+      yield * run(print.count || loose.count ? all : all.filter(draw => draw !== all[4]), small)
     } else {
       yield * run([() => shadows(s, false, 0), () => shadows(s, true, 0)], () => {})
       yield * run(things(fine), small)
