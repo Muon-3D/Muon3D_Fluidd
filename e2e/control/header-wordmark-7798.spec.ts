@@ -85,9 +85,16 @@ for (const origin of ['printer-served', 'hosted'] as const) {
         test(`the wordmark uses the expected colour and size with no tracking (glass ${glass ? 'on' : 'off'})`, async ({ page, isMobile }) => {
           if (!glass) await page.evaluate(() => document.documentElement.removeAttribute('data-m3d-style'))
           else await expect(page.locator('html')).toHaveAttribute('data-m3d-style', 'glass')
-          const { text, wordmark } = await look(page, hosted)
+          const { text, wordmark, product } = await look(page, hosted)
+          if (isMobile) {
+            // At 390 px, signed out, there is room for one half only: the product's name (KAN-13411).
+            expect(wordmark.hidden).toBe(true)
+            expect(product.size).toBe(hosted ? '13px' : '16px')
+            expect(['normal', '0px']).toContain(product.spacing)
+            return
+          }
           expect(wordmark.color).toBe(text)
-          expect(wordmark.size).toBe(hosted && isMobile ? '15px' : '18px')
+          expect(wordmark.size).toBe('18px')
           expect(['normal', '0px']).toContain(wordmark.spacing)
         })
       }
@@ -118,22 +125,26 @@ for (const origin of ['printer-served', 'hosted'] as const) {
       if (hosted) {
         test('MUON3D and Control use the suite lock-up', async ({ page, isMobile }) => {
           const { product } = await look(page, true)
-          await expect(page.getByTestId('suite-selector')).toHaveText(/MUON3D\s*Control/)
+          await expect(page.getByTestId('suite-selector')).toHaveText(/MUON3D\s+Control/)
           await expect(page.getByTestId('header-brand')).toHaveCount(0)
-          // KAN-9262: on a phone (390 px) CONTROL is hidden so the bar fits; MUON3D stands alone.
-          if (isMobile) await expect(page.locator('.suite__product')).toBeHidden()
-          else expect(product.size).toBe('16px')
+          // On a phone (390 px, signed out) only one fits: CONTROL stands alone (KAN-13411).
+          await expect(page.locator('.suite__product')).toBeVisible()
+          await expect(page.locator('.suite__mark')).toBeVisible({ visible: !isMobile })
+          expect(product.size).toBe(isMobile ? '13px' : '16px')
         })
       } else {
         test('MUON3D and Control share a baseline', async ({ page, isMobile }) => {
           const { wordmark, product } = await look(page, false)
           if (isMobile) {
-            // No room beside the phone bar's icons: MUON3D stands alone there.
-            await expect(page.getByTestId('header-product')).toBeHidden()
+            // No room for both beside the phone bar's icons: CONTROL stands alone there (KAN-13411).
+            await expect(page.getByTestId('header-product')).toBeVisible()
+            await expect(page.getByTestId('header-wordmark')).toBeHidden()
           } else {
             await expect(page.getByTestId('header-product')).toHaveText('Control')
-            // KAN-9443: CONTROL is a little smaller than MUON3D (15 vs 18 px), in the same face, on the same baseline.
-            expect(product.size).toBe('15px')
+            // KAN-9443: CONTROL is a little smaller than MUON3D, in the same face, on the same baseline; 16 px as in the
+            // hosted lock-up, with its line between them (KAN-13411).
+            expect(product.size).toBe('16px')
+            await expect(page.locator('.app-header__brand-rule')).toBeVisible()
             expect(product.family).toBe(wordmark.family)
             expect(Math.abs(product.bottom - wordmark.bottom)).toBeLessThanOrEqual(1)
           }

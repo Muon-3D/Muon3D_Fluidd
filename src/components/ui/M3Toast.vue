@@ -127,7 +127,14 @@ export default class M3Toast extends Vue {
   }
 
   .m3-toast--top {
-    top: calc(env(safe-area-inset-top, 0px) + 72px);
+    top: calc(var(--muon-bar-height, 64px) + 8px);
+  }
+
+  // A phone's bar is 8px lower, and the toast keeps its place.
+  @media (width < 600px) {
+    .m3-toast--top {
+      top: calc(var(--muon-bar-height, 56px) + 16px);
+    }
   }
 
   .m3-toast--bottom {

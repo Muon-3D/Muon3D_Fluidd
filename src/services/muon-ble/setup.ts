@@ -23,6 +23,7 @@ import { SETUP_PATH, type SetupTransport } from '@/services/muon-setup/client'
 import { PENDING_TIMEOUT_MS, SETTLE_TIMEOUT_MS, isPendingState, isUndecidedState, settleIntervalFor } from '@/services/muon-setup/types'
 import type { SetupState } from '@/services/muon-setup/types'
 import { bluetoothHungUp, openBleLink, printerNotReady, takesBleLinks, type BleCapableEndpoint, type BleLinkHandle } from './link'
+import { setupLinks } from './setup-running'
 import { ConnectTiming } from './timing'
 import type { NearbyPrinter } from './nearby'
 
@@ -110,9 +111,8 @@ export function groupedCode (code: string): string {
 }
 
 /** Bluetooth setups open on the tab's endpoint: replacing it would end them (KAN-2531). */
-let openSetups = 0
 export function bluetoothSetupOpen (): boolean {
-  return openSetups > 0
+  return setupLinks.open > 0
 }
 registerEndpointBusy(bluetoothSetupOpen)
 
@@ -134,6 +134,15 @@ export function abortableSleep (ms: number, signal?: AbortSignal): Promise<void>
 }
 
 export async function connectForSetup (printer: NearbyPrinter, options: ConnectForSetupOptions = {}): Promise<BleSetupResult> {
+  setupLinks.connecting++
+  try {
+    return await openForSetup(printer, options)
+  } finally {
+    setupLinks.connecting--
+  }
+}
+
+async function openForSetup (printer: NearbyPrinter, options: ConnectForSetupOptions): Promise<BleSetupResult> {
   const log = options.log ?? (() => {})
   const name = printer.display || printer.localName || 'The printer'
   let endpoint: unknown
@@ -167,12 +176,12 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
   }
 
   let session: SessionPrinter | null = null
-  openSetups++
+  setupLinks.open++
   let counted = true
   // The radio going ends the setup whoever hung up.
-  link.closed.then(() => { if (counted) { counted = false; openSetups-- } })
+  link.closed.then(() => { if (counted) { counted = false; setupLinks.open-- } })
   const hangUp = async () => {
-    if (counted) { counted = false; openSetups-- }
+    if (counted) { counted = false; setupLinks.open-- }
     try {
       session?.close()
     } catch { /* already closed */ }

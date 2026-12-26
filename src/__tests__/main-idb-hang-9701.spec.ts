@@ -77,10 +77,14 @@ it('mounts the app while the browser-only printers database has not answered, an
   // KAN-9666: the cookie-mode question is asked before the start, and mounting never waits on more than it.
   expect(boot.start).toHaveBeenCalledOnce()
   expect(boot.navigate).not.toHaveBeenCalled()
-  const { foreignRegistry, mergeForeignRecords } = await import('@/services/foreign-printers/registry')
+  const { foreignRegistry, mergeForeignRecords, setForeignRecords } = await import('@/services/foreign-printers/registry')
   const { readForeign } = await import('@/services/foreign-printers/store')
   // Not read: loading (not empty), and the late read is merged in, not set over.
   await vi.waitFor(() => expect(mergeForeignRecords).toHaveBeenCalledWith([]))
   expect(readForeign).toHaveBeenCalledTimes(2)
   expect(foreignRegistry.loading).toBe(false)
+  // The read started at the top of start-up is the one the loader waits for, so its wait is not added to the mount
+  // (KAN-13416). Were it not handed over, the loader would read again itself, get the second answer and set it.
+  // The loader is not watched by a mock: a second import() while the first one's factory still runs gets the real module.
+  expect(setForeignRecords).not.toHaveBeenCalled()
 })
