@@ -17,9 +17,8 @@ vi.mock('@/services/account/webauthn', () => ({
 // longer than any fixed number of ticks on a slow runner.
 beforeAll(async () => { await import('../services/oauth') })
 
-async function flush () {
-  for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0))
-}
+/** What the page shows, however long a slow machine takes to show it: no fixed number of rounds (KAN-13965). */
+const shown = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 10 })
 
 function stubReauthFetch () {
   const calls: string[] = []
@@ -57,9 +56,8 @@ describe('AccountReauthDialog', () => {
     })
     expect(w.find('#acct-reauth-password').exists()).toBe(false)
     await w.find('[data-tid="reauth-passkey"]').trigger('click')
-    await flush()
+    await shown(() => expect(w.emitted('submit')).toEqual([[{}]]))
     expect(calls).toEqual(['/v1/me/reauth/passkey/options', '/v1/me/reauth/passkey'])
-    expect(w.emitted('submit')).toEqual([[{}]])
     w.destroy()
   })
 
@@ -70,10 +68,9 @@ describe('AccountReauthDialog', () => {
       propsData: { open: true, hasPassword: false, hasPasskey: true, reason: 'Confirm to continue.' }
     })
     await w.find('[data-tid="reauth-passkey"]').trigger('click')
-    await flush()
+    await shown(() => expect(w.text()).toContain('Passkey confirmation cancelled. No action was sent.'))
     expect(calls).toEqual(['/v1/me/reauth/passkey/options'])
     expect(w.emitted('submit')).toBeUndefined()
-    expect(w.text()).toContain('Passkey confirmation cancelled. No action was sent.')
     w.destroy()
   })
 

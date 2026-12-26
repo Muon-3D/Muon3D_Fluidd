@@ -5,6 +5,10 @@ import Vue from 'vue'
 import VueRouter from 'vue-router'
 import type { ForeignPrinterRecord } from '@/services/foreign-printers/types'
 import store from '@/store'
+import { nothingAnswers } from '../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 const live = vi.hoisted(() => ({
   liveForeign: { records: [], status: {} },

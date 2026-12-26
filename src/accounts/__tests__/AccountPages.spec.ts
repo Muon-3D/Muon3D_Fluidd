@@ -152,9 +152,8 @@ function stubFetch () {
 // longer than any fixed number of ticks on a slow runner.
 beforeAll(async () => { await import('../services/oauth') })
 
-async function flush () {
-  for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0))
-}
+/** What the page shows, however long a slow machine takes to show it: no fixed number of rounds (KAN-13965). */
+const shown = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 10 })
 
 // The account pages' own bearer (KAN-9877), so no sign-in round trip comes first.
 beforeEach(() => localStorage.setItem('muon.accounts.token', 'account-token'))
@@ -182,8 +181,13 @@ describe('accounts.muon3d.com Account pages', () => {
   it('renders Overview with printers, security check-up, spool, and NO Muon3D apps card', async () => {
     stubFetch()
     const w = mountInShell(AccountOverviewPage, createMockContext())
-    await flush()
-    expect(w.text()).toContain('Studio M1')
+    await shown(() => {
+      expect(w.text()).toContain('Studio M1')
+      expect(w.text()).toContain('Security check-up')
+      expect(w.text()).toContain('Recent sign-ins')
+      expect(w.text()).toContain('Printing activity')
+      expect(w.find('[data-tid="spool-announce"]').exists()).toBe(true)
+    })
     // Never a false state: no live word, no connection badge, a labelled link to Control.
     expect(w.text()).toContain('Status in Control')
     expect(w.text()).not.toMatch(/Ready|Offline|Printing\b(?! activity)|Cloud|Wi-Fi|Bluetooth/)
@@ -213,12 +217,14 @@ describe('accounts.muon3d.com Account pages', () => {
       return new Response('{}', { status: 404 })
     }))
     const w = mountInShell(AccountOverviewPage, createMockContext())
-    await flush()
-    expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(5)
+    await shown(() => {
+      expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(5)
+      expect(w.text()).toContain('No sign-ins yet.')
+    })
     expect(w.text()).toContain('Changed your password')
     expect(w.text()).toContain('No sign-ins yet.')
     await w.find('[data-tid="activity-toggle"]').trigger('click')
-    await flush()
+    await shown(() => expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(25))
     expect(calls.some(u => u.includes('limit=20') && u.includes('cursor=c1'))).toBe(true)
     expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(25)
     expect(w.find('[data-tid="activity-more"]').exists()).toBe(false)
@@ -235,9 +241,11 @@ describe('accounts.muon3d.com Account pages', () => {
       return new Response('{}', { status: 404 })
     }))
     const w = mountInShell(AccountOverviewPage, createMockContext())
-    await flush()
-    expect(w.text()).toContain("Couldn't load your recent sign-ins.")
-    expect(w.text()).toContain("Couldn't load your recent activity.")
+    await shown(() => {
+      expect(w.text()).toContain("Couldn't load your recent sign-ins.")
+      expect(w.text()).toContain("Couldn't load your recent activity.")
+      expect(w.text()).toContain('Studio M1')
+    })
     expect(w.text()).toContain('Activity appears as your printers report it')
     expect(w.text()).toContain('Studio M1')
     w.destroy()
@@ -248,7 +256,8 @@ describe('accounts.muon3d.com Account pages', () => {
     const ctx = createMockContext()
     ctx.me.value = null as never
     const w = mountInShell(AccountOverviewPage, ctx)
-    await flush()
+    // The rest of the page has loaded, and the check-up still waits for the account.
+    await shown(() => expect(w.text()).toContain('Studio M1'))
     expect(w.find('[data-tid="checkup-loading"]').exists()).toBe(true)
     expect(w.text()).not.toContain('All done')
     w.destroy()
@@ -264,39 +273,41 @@ describe('accounts.muon3d.com Account pages', () => {
     profile.destroy()
 
     const security = mountInShell(AccountSecurityPage, ctx)
-    await flush()
-    expect(security.text()).toContain('MacBook Pro')
-    expect(security.text()).toContain('Two-step verification')
-    expect(security.text()).toContain('Signed in with')
+    await shown(() => {
+      expect(security.text()).toContain('MacBook Pro')
+      expect(security.text()).toContain('Two-step verification')
+      expect(security.text()).toContain('Signed in with')
+    })
     security.destroy()
 
     const sessions = mountInShell(AccountSessionsPage, ctx)
-    await flush()
-    expect(sessions.text()).toContain('This device')
-    expect(sessions.text()).toContain('Mac')
+    await shown(() => {
+      expect(sessions.text()).toContain('This device')
+      expect(sessions.text()).toContain('Mac')
+    })
     sessions.destroy()
 
     const apps = mountInShell(AccountAppsPage, ctx)
-    await flush()
-    expect(apps.text()).toContain('PrintMetrics')
+    await shown(() => expect(apps.text()).toContain('PrintMetrics'))
     expect(apps.text()).not.toContain('Muon3D Control')
     apps.destroy()
 
     const printers = mountInShell(AccountPrintersPage, ctx)
-    await flush()
-    expect(printers.text()).toContain('Studio M1')
+    await shown(() => expect(printers.text()).toContain('Studio M1'))
     printers.destroy()
 
     const privacy = mountInShell(AccountPrivacyPage, ctx)
-    await flush()
-    expect(privacy.text()).toContain('Download your data')
-    expect(privacy.text()).toContain('Delete account')
+    await shown(() => {
+      expect(privacy.text()).toContain('Download your data')
+      expect(privacy.text()).toContain('Delete account')
+    })
     privacy.destroy()
 
     const notifications = mountInShell(AccountNotificationsPage, ctx)
-    await flush()
-    expect(notifications.text()).toContain('Sign-in alerts')
-    expect(notifications.text()).toContain('Always on')
+    await shown(() => {
+      expect(notifications.text()).toContain('Sign-in alerts')
+      expect(notifications.text()).toContain('Always on')
+    })
     notifications.destroy()
   })
 
@@ -305,14 +316,17 @@ describe('accounts.muon3d.com Account pages', () => {
     sessionStorage.setItem('muon.accounts.signin-trip', String(Date.now()))
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'ended' }), { status: 401 })))
     const w = mountInShell(AccountNotificationsPage, createMockContext())
-    await flush()
-    expect(w.find('[data-tid="notifications-load-error"]').exists()).toBe(true)
-    expect(w.text()).toContain('Sign in again')
+    await shown(() => {
+      expect(w.find('[data-tid="notifications-load-error"]').exists()).toBe(true)
+      expect(w.text()).toContain('Sign in again')
+    })
     w.destroy()
     sessionStorage.clear()
   })
 
   it('signOut clears stored cloud tokens and posts a form once to /logout', async () => {
+    // The first step of a sign-out ends this client's own session with the service (KAN-13965).
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')))
     localStorage.setItem('muon.accounts.token', 'tok')
     localStorage.setItem('muon.accounts.refresh', 'ref')
     const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
@@ -332,6 +346,8 @@ describe('accounts.muon3d.com Account pages', () => {
   })
 
   it('signOut resets its leaving flag when the form post fails, so a second click works', async () => {
+    // The first step of a sign-out ends this client's own session with the service (KAN-13965).
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')))
     const submit = vi.spyOn(HTMLFormElement.prototype, 'submit')
       .mockImplementationOnce(() => { throw new Error('navigation failed') })
       .mockImplementation(() => {})

@@ -27,8 +27,21 @@ const localVue = createLocalVue()
 localVue.use(VueRouter)
 localVue.use(Vuex)
 
+/**
+ * Until what a gate asked has answered and the page is drawn from the answer. Most of these check that nothing is shown,
+ * which the page shows before the answer too: so the wait is for the answers themselves, not for a number of rounds
+ * (KAN-13965). A question that never answers is left out.
+ */
 const settle = async () => {
-  for (let i = 0; i < 4; i++) await new Promise(resolve => setTimeout(resolve))
+  const pending = Symbol('pending')
+  for (let asked = -1; asked !== caps.mock.results.length + dev.refresh.mock.results.length;) {
+    asked = caps.mock.results.length + dev.refresh.mock.results.length
+    const answers = [...caps.mock.results, ...dev.refresh.mock.results].map(r => r.value)
+    for (const answer of answers) await Promise.race([Promise.resolve(answer).catch(() => {}), new Promise(resolve => setTimeout(() => resolve(pending)))])
+    // What waits on an answer runs after it, and may ask again.
+    await new Promise(resolve => setTimeout(resolve))
+    await Vue.nextTick()
+  }
 }
 
 // Mounted gates watch the shared state, so each test removes its own.

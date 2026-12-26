@@ -24,8 +24,10 @@ let rights: FollowedRights | null = null
 /** What the printer has said once it has answered; null for a no. */
 const readRights = async (fetchPath: (path: string) => Promise<Response>) => {
   rights?.stop()
-  rights = followGrantedRole(ID, fetchPath)
-  for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0))
+  let failed = false
+  rights = followGrantedRole(ID, path => fetchPath(path).catch(error => { failed = true; throw error }))
+  // Until the printer's word is taken (no longer checking), or the read has failed and is to be asked again (KAN-13965).
+  await vi.waitFor(() => expect(failed || !checkingRightsFor(ID)).toBe(true), { timeout: 10_000, interval: 10 })
   return grantedRoleFor(ID)
 }
 
@@ -103,14 +105,14 @@ describe('commandControlAvailable', () => {
   // KAN-12957: not known yet is not a no.
   it('says it is checking until the printer has answered, then why not, or nothing', async () => {
     let answer!: (r: Response) => void
-    const asked = readRights(() => new Promise<Response>(resolve => { answer = resolve }))
-    await asked
+    // No answer yet, so there is nothing to wait for.
+    rights?.stop()
+    rights = followGrantedRole(ID, () => new Promise<Response>(resolve => { answer = resolve }))
     expect(checkingRightsFor(ID)).toBe(true)
     expect(available.call(ctx())).toBe(false)
     expect(reason.call(ctx())).toBe(CHECKING_RIGHTS)
     answer(new Response(JSON.stringify({ entry: 'open' })))
-    await new Promise(resolve => setTimeout(resolve, 5))
-    expect(available.call(ctx())).toBe(true)
+    await vi.waitFor(() => expect(available.call(ctx())).toBe(true), { timeout: 10_000, interval: 10 })
 
     await readRights(reply({ entry: 'protected' }))
     expect(available.call(ctx())).toBe(false)
