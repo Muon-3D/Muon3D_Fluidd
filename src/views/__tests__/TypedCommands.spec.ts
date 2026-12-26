@@ -1,8 +1,10 @@
+import Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import Console from '../Console.vue'
 import { SocketActions } from '@/api/socketActions'
 import * as estop from '@/services/control/emergency-stop'
+import { EventBus } from '@/eventBus'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 
@@ -37,10 +39,12 @@ function show (component: typeof Console, connected = true) {
   })
 }
 
-afterEach(() => {
+afterEach(async () => {
   vi.clearAllMocks()
   vi.restoreAllMocks()
+  // Ends any words still being followed, so none of one test's are said in the next.
   estop.stopState.phase = 'idle'
+  await Vue.nextTick()
   cloudState.account = null
   cloudState.activePrinterId = null
   cloudState.printers = []
@@ -331,6 +335,22 @@ describe('after Klipper shuts down or errors (KAN-2040)', () => {
     await (w.vm as Console).send()
     expect(w.find('[role="alert"]').text()).toContain(words)
     expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    w.destroy()
+  })
+
+  it('ends the command line\'s words with "not confirmed" when the notice is put away, with no toast before that', async () => {
+    stopEnds({ why: 'unconfirmed', trying: true })
+    const toast = vi.spyOn(EventBus, '$emit')
+    const w = showHalted('Shutdown')
+    await w.setData({ command: 'M112' })
+    await (w.vm as Console).send()
+    expect(w.find('[role="alert"]').text()).toContain('Hazel: not confirmed yet. Still trying.')
+    expect(toast).not.toHaveBeenCalled()
+    estop.stopState.phase = 'idle'
+    await Vue.nextTick()
+    await Vue.nextTick()
+    expect(w.find('[role="alert"]').text()).toContain('Hazel: not confirmed. Check the printer.')
+    expect(toast.mock.calls.map(c => c[0])).toEqual(['Hazel: not confirmed. Check the printer.'])
     w.destroy()
   })
 

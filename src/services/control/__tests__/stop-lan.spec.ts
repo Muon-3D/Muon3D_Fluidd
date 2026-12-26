@@ -8,6 +8,7 @@ import { sendStop, useStopRoutes } from '../emergency-stop'
 import { forgetStopGaps, stopRoutes } from '../stop-ways'
 import { forgetLanMemory, holdLanSession, lanJustFailed } from '@/services/muon-cloud/wt-route'
 import * as iroh from '@/services/muon-cloud/iroh'
+import * as muon from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { WT_API_URL } from '@/services/muon-cloud/origin'
@@ -159,26 +160,64 @@ describe('what one press asks of the printer (KAN-12853)', () => {
     }
   })
 
-  it('a printer that turns this key away is dialled again only after 10 s, over all presses (KAN-14048)', async () => {
+  /** Presses twice within 10 s, with every dial refused by `error`, and counts the dials on each path. */
+  const twice = async (error: Error) => {
     vi.useFakeTimers()
     vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
-    const dial = vi.spyOn(iroh, 'dialWebTransport').mockRejectedValue(new Error('wt: refused'))
+    const dial = vi.spyOn(iroh, 'dialWebTransport').mockRejectedValue(error)
     vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
     discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
+    const count = () => {
+      const stop = dial.mock.calls.filter(c => String(c[0]).endsWith('/stop')).length
+      return { stop, ordinary: dial.mock.calls.length - stop }
+    }
     const press = () => sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
     press()
     await vi.advanceTimersByTimeAsync(7_000)
-    // Once on each of the two paths, and no retry.
-    expect(dial).toHaveBeenCalledTimes(2)
+    const first = count()
     press()
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(dial).toHaveBeenCalledTimes(2)
-    await vi.advanceTimersByTimeAsync(2_000)
-    press()
-    await vi.advanceTimersByTimeAsync(7_000)
-    expect(dial).toHaveBeenCalledTimes(4)
+    const second = count()
     vi.useRealTimers()
+    return { first, second }
+  }
+
+  it('a plain refusal starts no wait: both paths are tried again, and on the next press', async () => {
+    const { first, second } = await twice(new Error('wt: refused'))
+    expect(first.stop).toBeGreaterThan(1)
+    expect(first.ordinary).toBeGreaterThan(1)
+    expect(second.stop).toBeGreaterThan(first.stop)
+    expect(second.ordinary).toBeGreaterThan(first.ordinary)
+  })
+
+  it('a refusal that names an unknown key holds only the ordinary path, at that address, for 10 s', async () => {
+    const { first, second } = await twice(Object.assign(new Error('wt: refused'), { kind: 'refused', code: 0x040a }))
+    expect(first.ordinary).toBe(1)
+    expect(first.stop).toBeGreaterThan(1)
+    expect(second.ordinary).toBe(1)
+    expect(second.stop).toBeGreaterThan(first.stop)
+  })
+
+  it('a 401 from the service, after its one renewal, ends the Muon3D way for the press', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    const renew = vi.fn()
+    // As the client does: it renews once, asks again, and only then gives the 401 out.
+    const access = vi.spyOn(muon, 'accessForStop').mockImplementation(async () => {
+      renew()
+      throw Object.assign(new Error('unauthorised'), { status: 401 })
+    })
+    muon.cloudState.account = { id: 'me' } as never
+    try {
+      sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
+      await vi.advanceTimersByTimeAsync(7_000)
+      expect(access).toHaveBeenCalledTimes(1)
+      expect(renew).toHaveBeenCalledTimes(1)
+    } finally {
+      muon.cloudState.account = null as never
+      vi.useRealTimers()
+    }
   })
 
   it('never has more than two dials pending on an address', async () => {

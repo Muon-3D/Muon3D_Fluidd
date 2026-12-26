@@ -1466,6 +1466,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       // Nothing is left to try: the press is over, and these words are said once.
       end()
       show('failed', press.target, null, why, false, sentTo())
+      // `show` cleared it: a stop may have left to an address another printer holds, though the reason reads "did not reach".
+      stopState.nothingSent = nothingLeft()
       resolve('failed')
     }
     const noteRefused = (attempt: typeof tries[number]) => {

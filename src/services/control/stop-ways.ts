@@ -159,10 +159,11 @@ function overMuon3d (id: string): Send {
         return postOnce(grant.relay_url, id, 'cloud', STOP_PATH, signal, report?.sent, report?.needless)
       })
     } catch (error) {
-      // The service's own no (403, 404) ends this way for this press, and is no printer's refusal. Anything else is tried
-      // again: a 401 has the sign-in renewed by the next ask.
+      // The service's own no (401, 403, 404) ends this way for this press, and is no printer's refusal. A 401 reaches here
+      // only after the client has renewed the sign-in once and asked again (muon-cloud/api.ts): no second renewal.
+      // Anything else is tried again.
       const status = (error as { status?: number } | null)?.status
-      if (status === 403 || status === 404) report?.over?.()
+      if (status === 401 || status === 403 || status === 404) report?.over?.()
       throw error
     }
   }
@@ -198,9 +199,6 @@ function overNewLan (id: string, press: Press): Send {
       report?.absent?.()
       return 'lost'
     }
-    // The printer turned this key away a moment ago: not dialled (UNKNOWN_KEY_GAP_MS).
-    const way = `wt:${id}`
-    if (gapHolds(way)) return 'lost'
     // A session Control holds spends tries of its own when it redials: they come out of the ordinary path's share.
     const tries = STOP_DIAL_GAPS_MS.length + (heldLanSession(id) ? 0 : 1)
     let left = STOP_DIALS_IN_ALL
@@ -213,15 +211,17 @@ function overNewLan (id: string, press: Press): Send {
 
     /** The addresses of this way where its dial met another printer: not dialled again. */
     const another = new Set<string>()
-    const depsFor = (addr: string) => ({
+    /** The ordinary path's wait at one address after a refusal that names an unknown key. The stop's own path has none. */
+    const gapKey = (addr: string) => `wt:${id}:${addr}`
+    const depsFor = (addr: string, ordinary: boolean) => ({
       ...realWtDeps,
       dial: async (...args: Parameters<typeof realWtDeps.dial>) => {
         try {
           return await realWtDeps.dial(...args)
         } catch (error) {
           const message = (error as Error | null)?.message ?? ''
-          // Turned away: the one word this route has for a key the printer does not know.
-          if (/^wt: refused/.test(message)) notKnown.set(way, Date.now())
+          // A plain 'wt: refused' only says this client was turned away (no place left, say): it starts no wait.
+          if (ordinary && pairableRefusal(error) === 'unknown') notKnown.set(gapKey(addr), Date.now())
           if (/^wt: wrong printer/.test(message)) {
             another.add(addr)
             press.metAnother.add(hostOfUrl(plainUrl(addr)))
@@ -235,7 +235,7 @@ function overNewLan (id: string, press: Press): Send {
       // Each fresh session is bound to this printer before any request: the browser accepts only the certificate pinned for
       // this printer id, and the session then checks the printer's own id. A different printer at the same address never
       // receives the stop. No pinned certificate means no dial.
-      const session = await dialLanPrinter(id, { ...target, addrs: [addr] }, depsFor(addr), { probe: false, urlFor })
+      const session = await dialLanPrinter(id, { ...target, addrs: [addr] }, depsFor(addr, !urlFor), { probe: false, urlFor })
       if (!session) return 'lost'
       // Shown by its own key to be at this address.
       noteSeen(id, plainUrl(addr))
@@ -266,7 +266,7 @@ function overNewLan (id: string, press: Press): Send {
     const path = async (addr: string, count: number, urlFor?: typeof wtStopUrl) => {
       for (let n = 0; n < count && !done && !signal.aborted; n++) {
         if (n) await new Promise(resolve => setTimeout(resolve, STOP_DIAL_GAPS_MS[n - 1]))
-        if (done || signal.aborted || another.has(addr) || gapHolds(way)) return
+        if (done || signal.aborted || another.has(addr) || (!urlFor && gapHolds(gapKey(addr)))) return
         // The held session is dialling the ordinary path already.
         if (!urlFor && (heldLanSession(id) as { pending?: boolean } | null)?.pending) continue
         if (left <= 0) return

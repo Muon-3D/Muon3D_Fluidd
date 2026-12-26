@@ -7,6 +7,7 @@ import {
   dismissStop, emergencyStop, openPrinter, stopName, stopRunning, sendStop, stopState, tryStopAgain, useStopRoutes,
   type StopAnswer, type StopTarget, type StopWay
 } from '../emergency-stop'
+import { followStopWords, NOTHING_SENT_MESSAGE, ONLY_STOP_MESSAGE } from '@/services/print-start/selected'
 
 // KAN-12607: a pressed stop ends as "stopped" on the printer's own word, or as a loud failure. Never in silence.
 
@@ -76,6 +77,34 @@ describe('a way that says it is over (KAN-14048)', () => {
     sendStop(openPrinter(store()))
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
     expect(send).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the words for a script, where the stop left to an address another printer holds (KAN-14047)', () => {
+  it('are never "Nothing was sent", though no other way reaches the printer', async () => {
+    drop()
+    const there = vi.fn(async (_signal: AbortSignal, report?: { sent?: () => void }): Promise<StopAnswer> => {
+      report?.sent?.()
+      return 'lost'
+    })
+    const none = vi.fn(async (_signal: AbortSignal, report?: { over?: () => void }): Promise<StopAnswer> => {
+      report?.over?.()
+      return 'lost'
+    })
+    useStopRoutes({
+      ...stopRoutes(),
+      knows: () => true,
+      whoIsAt: async () => ({ who: 'other' as const, name: 'Oak', id: 'oak' }),
+      ways: () => [{ send: there, address: 'http://192.168.1.20' }, { send: none }]
+    } as never)
+    const target = openPrinter(store())
+    const say = vi.fn()
+    sendStop(target)
+    followStopWords(target, say)
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(['unreached', 'unreachable']).toContain(stopState.why)
+    expect(say.mock.calls.map(c => c[0])).not.toContain(NOTHING_SENT_MESSAGE)
+    expect(say).toHaveBeenLastCalledWith(ONLY_STOP_MESSAGE, true)
   })
 })
 

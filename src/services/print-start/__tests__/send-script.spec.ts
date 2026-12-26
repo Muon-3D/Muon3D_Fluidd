@@ -58,10 +58,13 @@ function stopEnds (state: Partial<typeof estop.stopState>) {
 
 const settle = () => new Promise(resolve => setTimeout(resolve))
 
-afterEach(() => {
+afterEach(async () => {
   vi.clearAllMocks()
   vi.restoreAllMocks()
   vi.useRealTimers()
+  // Ends any words still being followed, so none of one test's are said in the next.
+  estop.stopState.phase = 'idle'
+  await Vue.nextTick()
 })
 
 describe.each([['a prompt button', press], ['a macro button or quick command', typed]])('%s', (_name, send) => {
@@ -213,5 +216,24 @@ describe('sendScript', () => {
     Object.assign(estop.stopState, { why: 'unreachable', trying: false })
     await Vue.nextTick()
     expect(said.mock.calls.map(c => c[0])).toEqual(['Hazel: not confirmed yet. Still trying.', 'Nothing was sent. Stop it on the printer\'s screen, or unplug it.'])
+  })
+
+  it.each([
+    ['the notice is put away', () => { estop.stopState.phase = 'idle' }],
+    ['another press takes the notice', () => {
+      vi.mocked(estop.stopShown).mockReturnValue({} as never)
+      estop.stopState.printerName = 'Oak'
+    }]
+  ])('ends with "not confirmed" when %s, and only those last words are a toast', async (_, happens) => {
+    stopEnds({ why: 'unconfirmed', trying: true })
+    vi.spyOn(estop, 'stopShown').mockReturnValue({} as never)
+    const toast = vi.spyOn(EventBus, '$emit')
+    const said = vi.fn()
+    sendScript({ store: store(), said }, 'M112')
+    expect(toast).not.toHaveBeenCalled()
+    happens()
+    await Vue.nextTick()
+    expect(said).toHaveBeenLastCalledWith('Hazel: not confirmed. Check the printer.')
+    expect(toast.mock.calls.map(c => c[0])).toEqual(['Hazel: not confirmed. Check the printer.'])
   })
 })

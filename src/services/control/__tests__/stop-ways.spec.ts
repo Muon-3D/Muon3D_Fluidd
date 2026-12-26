@@ -576,7 +576,7 @@ describe('each press dials anew (KAN-14048)', () => {
 
   const reports = () => ({ sent: vi.fn(), refused: vi.fn(), absent: vi.fn(), over: vi.fn() })
 
-  it.each([403, 404])('a %i from the service ends the Muon3D way though its route was open, and is no refusal of the printer', async status => {
+  it.each([401, 403, 404])('a %i from the service ends the Muon3D way though its route was open, and is no refusal of the printer', async status => {
     cloudState.account = { id: 'me' } as never
     m.open.mockReturnValue(true)
     m.access.mockRejectedValue(Object.assign(new Error('no'), { status }))
@@ -586,7 +586,7 @@ describe('each press dials anew (KAN-14048)', () => {
     expect(report.refused).not.toHaveBeenCalled()
   })
 
-  it.each([['a 401', 401], ['a 500', 500], ['a network error', undefined]])('%s from the service does not end the Muon3D way', async (_, status) => {
+  it.each([['a 500', 500], ['a network error', undefined]])('%s from the service does not end the Muon3D way', async (_, status) => {
     cloudState.account = { id: 'me' } as never
     m.open.mockReturnValue(true)
     m.access.mockRejectedValue(Object.assign(new Error('no'), { status }))

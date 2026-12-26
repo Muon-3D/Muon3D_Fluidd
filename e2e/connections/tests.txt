@@ -468,8 +468,10 @@ src/services/control/__tests__/stop-confirm.spec.ts :: waits for a socket that h
 src/services/control/__tests__/stop-confirm.spec.ts :: what it says after it was opened again does not explain an answer from before
 src/services/control/__tests__/stop-confirm.spec.ts :: with no id of its own, a cut socket is never "Stopped" by what an earlier one said at the address
 src/services/control/__tests__/stop-confirm.spec.ts :: with no id, known once, %s tried again, open at the press and unable to say who it is: stopped
+src/services/control/__tests__/stop-lan.spec.ts :: a 401 from the service, after its one renewal, ends the Muon3D way for the press
 src/services/control/__tests__/stop-lan.spec.ts :: a browser with no local network access blocks it as mixed content: not sent
-src/services/control/__tests__/stop-lan.spec.ts :: a printer that turns this key away is dialled again only after 10 s, over all presses (KAN-14048)
+src/services/control/__tests__/stop-lan.spec.ts :: a plain refusal starts no wait: both paths are tried again, and on the next press
+src/services/control/__tests__/stop-lan.spec.ts :: a refusal that names an unknown key holds only the ordinary path, at that address, for 10 s
 src/services/control/__tests__/stop-lan.spec.ts :: a session of its own: only once one is up (the printer %s)
 src/services/control/__tests__/stop-lan.spec.ts :: another printer at the old address gets no stop, and the other ways go as before
 src/services/control/__tests__/stop-lan.spec.ts :: carries the stop when the ordinary places are full
