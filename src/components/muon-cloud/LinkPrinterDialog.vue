@@ -390,7 +390,7 @@ export default class LinkPrinterDialog extends Vue {
   rescan () {
     if (this.deleting) return
     discoveryState.cloudChecked = false
-    discoverPrinters(true).catch(() => {})
+    discoverPrinters(true, { byHand: true }).catch(() => {})
   }
 
   /** Makes a printer show its link code, so that the person can read it and type it here. */

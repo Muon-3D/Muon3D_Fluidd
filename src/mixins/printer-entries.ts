@@ -485,8 +485,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     return discoveryState.blockedByPage
   }
 
+  /** Where it is looking, and how far it is: a network where nobody answers takes many minutes (KAN-14142). */
   get scanNetwork () {
-    return discoveryState.network
+    const { network, asked, toAsk } = discoveryState
+    return network && toAsk ? `${network} (${asked} of ${toAsk} addresses asked)` : network
   }
 
   /** The row to show as connecting: the one a run is on, else the one a local connect holds. */
@@ -649,7 +651,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   rescan () {
     this.notice = null
     discoveryState.cloudChecked = false
-    discoverPrinters(true).catch(() => {})
+    discoverPrinters(true, { byHand: true }).catch(() => {})
   }
 
   async onLookNearby () {

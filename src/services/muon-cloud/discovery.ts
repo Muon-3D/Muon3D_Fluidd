@@ -5,18 +5,18 @@
  * answers `GET /server/muon/identity` on port 80. The search goes in order:
  * the printers Fluidd already knows, then the /24 networks those printers sit
  * on, then the common home networks whose gateway (.1 or .254) answers
- * quickly, then the Windows hotspot network.
+ * quickly, then the Windows hotspot network. A network where nobody answers
+ * takes its time: only so many unanswered asks are out at once (ask-budget.ts).
  *
  * An address nobody holds and an address on a network the browser has no route
  * to both just time out, so only a gateway that answers says that a network is
  * there. On a Windows hotspot the gateway is this machine, and its firewall
  * drops the probe, so that network is swept without the check.
  *
- * The sweep is paced. Chromium slows down when it cancels many pending
- * connections at once. Above about 25 a second, later probes wait in its queue
- * past their own timeout, and a printer that answers in 60 ms is missed.
- * Measured on 2026-09-23: 64 probes at a time with a 3 s timeout found the
- * printer every time. At 0.8 s or 1.5 s it was missed.
+ * The sweep is bounded by what it leaves behind, not by its pace: an address
+ * that does not answer keeps its connections long after the probe was given up,
+ * and once the browser's total is used up later probes are never sent, so a
+ * printer that answers in 60 ms is missed (seen 2026-09-23, measured KAN-14142).
  *
  * A page served over HTTPS may use plain HTTP and WebSockets on the LAN only
  * in Chromium, and only after the person allows "look for devices on your
@@ -46,6 +46,9 @@ import { plainWays } from './known-addresses'
 import { isOwnHotspot } from './private-address'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 import { noteReading } from '@/services/control/restarts'
+import { onOpenStarted } from '@/services/printer-pages/generation'
+import { onStopPressed } from '@/services/print-start/interrupt'
+import { bookAsk, MOST_FOR_RANGES, untilMayAsk } from './ask-budget'
 import { firstMatch, lnaSupported, plainUrl, type FirstMatch } from './ways-in'
 
 export { isOwnHotspot }
@@ -151,10 +154,10 @@ const ADDRESS_TIMEOUT_MS = 8000
 const GATEWAY_TIMEOUT_MS = 1500
 const GATEWAY_ANSWERS_WITHIN_MS = 900
 /**
- * At most this many probes are in flight at once. A silent address (packet
- * dropped, no refusal) holds its socket until the timeout, and the browser
- * has about 256 sockets for the whole page: 64 silent probes at a time, over
- * 280 addresses, starved the page's own requests to the printer (KAN-2724).
+ * At most this many probes are waited for at once (KAN-2724). That alone does
+ * not bound the connections: a silent address keeps its two long after the
+ * probe's time is up, whatever the page does (KAN-14142). What bounds them is
+ * the book of unanswered asks (ask-budget.ts).
  */
 const CONCURRENCY = 16
 /**
@@ -172,6 +175,9 @@ export const discoveryState = Vue.observable({
   lastContact: {} as Record<string, number>,
   /** The network being swept now, for the progress line. */
   network: '' as string,
+  /** How far the sweep of the networks is: addresses asked, of how many so far known to be asked. */
+  asked: 0,
+  toAsk: 0,
   found: [] as LanPrinter[],
   /** From the service, which works on an HTTPS page too. */
   cloud: [] as CloudNearbyPrinter[],
@@ -352,6 +358,7 @@ export async function refreshCloudNearby () {
  */
 async function reachableFirst (printer: CloudNearbyPrinter, account: number): Promise<string | null> {
   const answers = await Promise.all(printer.localAddrs.map(async host => {
+    if (!await untilMayAsk(host, { patience: 2500 })) return false
     try {
       await getJson(`${apiUrlFor(host)}/server/muon/identity`, {}, 2500)
       return true
@@ -381,6 +388,7 @@ async function foundThroughService (printer: CloudNearbyPrinter, account: number
   if (discoveryState.found.some(l => l.endpointId === printer.printerId)) return
   const host = printer.localAddrs.length > 1 ? await reachableFirst(printer, account) : printer.localAddrs[0]
   if (account !== nearbyAccount || !host || discoveryState.found.some(l => l.endpointId === printer.printerId)) return
+  if (!await untilMayAsk(host, { patience: PROBE_TIMEOUT_MS })) return
   const found = await probe(host)
   if (found && account === nearbyAccount) remember(found)
 }
@@ -521,8 +529,14 @@ async function getJson (url: string, init: RequestInit = {}, timeout = PROBE_TIM
   const stop = () => controller.abort()
   if (signal?.aborted) controller.abort()
   else signal?.addEventListener('abort', stop, { once: true })
+  const answered = bookAsk(hostOf(url) ?? url)
   try {
-    const response = await lanFetch(url, { ...init, signal: controller.signal, cache: 'no-store' })
+    const response = await lanFetch(url, { ...init, signal: controller.signal, cache: 'no-store' }).catch(error => {
+      // An error that is not ours is the network's own answer: its connections are gone. After our abort they are not.
+      if (!controller.signal.aborted) answered()
+      throw error
+    })
+    answered()
     if (!response.ok) {
       // Keep the worker and its deadline until the body ends. Chromium can
       // keep draining a cancelled response after the worker moves on.
@@ -763,12 +777,15 @@ async function answersQuickly (host: string, signal?: AbortSignal): Promise<bool
   const stop = () => controller.abort()
   if (signal?.aborted) controller.abort()
   else signal?.addEventListener('abort', stop, { once: true })
+  const answered = bookAsk(host)
   try {
     await lanFetch(`http://${host}/`, { mode: 'no-cors', signal: controller.signal, cache: 'no-store' })
+    answered()
     // We only need the headers. An opaque response exposes no body to cancel.
     controller.abort()
     return true
   } catch {
+    if (!controller.signal.aborted) answered()
     return !signal?.aborted && performance.now() - started < GATEWAY_ANSWERS_WITHIN_MS
   } finally {
     window.clearTimeout(timer)
@@ -844,26 +861,46 @@ export function knownHosts (blocked = !!discoveryState.blockedByPage): string[] 
 let sweepAbort: AbortController | null = null
 let watching = false
 
+/** An automatic search was asked for while the open printer was not connected: it runs once it is. */
+let wanted = false
+
 /**
- * Stops the sweep running now: its probes are aborted, so their sockets are
- * released at once. Called when the page leaves, when a new sweep starts and
- * when a printer connection opens, so a probe never holds up the page's own
- * requests (KAN-2724). A stopped sweep did not finish, so it does not make
- * the next look wait out the freshness window.
+ * Ends the sweep running now: no further address is asked. Called when the page
+ * leaves and when a new sweep starts. It gives no connection back: what was
+ * asked and did not answer stays with the browser for a while (KAN-14142), which
+ * is why the sweep never holds more than its share (ask-budget.ts). A stopped
+ * sweep did not finish, so it does not make the next look wait out the
+ * freshness window.
  */
 export function abortSweep () {
+  wanted = false
   sweepAbort?.abort()
 }
 
+/** The printer this page has open is not connected: an automatic search waits until it is. */
+const openPrinterAway = () => !!store.state?.config?.apiUrl && store.state.socket?.open === false
+
+/**
+ * What ends a search for good (KAN-14142): the page leaves, an opening starts, a connection to a printer is made or
+ * lost, the stop is pressed. It goes on only with a new look, or by a person's own press.
+ */
 function watchPage () {
   if (watching) return
   watching = true
   window.addEventListener('pagehide', abortSweep)
-  // A printer connection opening is the page's own traffic: it goes first.
+  onOpenStarted(() => sweepAbort?.abort())
+  onStopPressed(abortSweep)
   store.subscribe?.((mutation: { type: string, payload: unknown }) => {
-    if (mutation.type === 'socket/setSocketConnecting' && mutation.payload === true) abortSweep()
+    if (mutation.type === 'socket/setSocketConnecting' && mutation.payload === true) sweepAbort?.abort()
+    if (mutation.type === 'socket/setReset') sweepAbort?.abort()
+    if (mutation.type !== 'socket/setSocketOpen') return
+    if (mutation.payload !== true) sweepAbort?.abort()
+    else if (wanted) discoverPrinters(false, { nearby: false }).catch(() => {})
   })
 }
+
+/** The sweep running now has asked the printers already known: from then on they are kept fresh beside it. */
+let knownAsked = false
 
 async function sweep (controller: AbortController) {
   const { signal } = controller
@@ -871,6 +908,8 @@ async function sweep (controller: AbortController) {
   for (const printer of discoveryState.found) printer.answerMs = undefined
   discoveryState.startedAt = Date.now()
   discoveryState.scanning = true
+  discoveryState.asked = discoveryState.toAsk = 0
+  knownAsked = false
   try {
     const blocked = await pageBlocksLanIpv4()
     if (signal.aborted) return
@@ -880,41 +919,44 @@ async function sweep (controller: AbortController) {
     const targets = [...new Set([...known, ...cached])]
     discoveryState.network = 'printers you have added'
     await pool(targets, async host => {
+      if (!await untilMayAsk(hostOf(apiUrlFor(host)) ?? host, { signal, patience: PROBE_TIMEOUT_MS })) return
       const printer = await probe(host, PROBE_TIMEOUT_MS, signal)
       if (printer && !signal.aborted) remember(printer, controller)
     }, signal)
+    knownAsked = true
     // Every probe of an IPv4 address would be refused before it was sent, and
     // each refusal would read as a gateway answering.
     if (blocked || signal.aborted) return
 
     const knownNames = known.map(host => hostOf(apiUrlFor(host)))
     const own = [...new Set(knownNames.filter((h): h is string => !!h && isIpv4(h)).map(h => h.split('.').slice(0, 3).join('.')))]
+    const seen = new Set(targets)
+    const range = async (networks: string[]) => {
+      const hosts = networks.flatMap(network => Array.from({ length: 254 }, (_, i) => `${network}.${i + 1}`)).filter(host => !seen.has(host))
+      for (const host of hosts) seen.add(host)
+      discoveryState.toAsk += hosts.length
+      await pool(hosts, async host => {
+        if (!await untilMayAsk(host, { most: MOST_FOR_RANGES, signal })) return
+        discoveryState.network = `${host.slice(0, host.lastIndexOf('.'))}.x`
+        const printer = await probe(host, RANGE_PROBE_TIMEOUT_MS, signal)
+        if (signal.aborted) return
+        discoveryState.asked++
+        if (printer) remember(printer, controller)
+      }, signal)
+    }
+    // The page's own network first: what is asked first is asked at once, the rest as the browser lets go of the others.
+    await range(own)
+    if (signal.aborted) return
     discoveryState.network = 'this network'
     const answering = new Set<string>()
     // One address per slot, so the pool's bound holds for the two asked of each network too.
     const gateways = COMMON_NETWORKS.filter(n => !own.includes(n)).flatMap(n => [`${n}.1`, `${n}.254`])
     await pool(gateways, async host => {
+      if (!await untilMayAsk(host, { most: MOST_FOR_RANGES, signal })) return
       if (await answersQuickly(host, signal)) answering.add(host.slice(0, host.lastIndexOf('.')))
     }, signal)
     if (signal.aborted) return
-    const networks = [...new Set([
-      ...own,
-      ...COMMON_NETWORKS.filter(n => answering.has(n)),
-      WINDOWS_HOTSPOT_NETWORK
-    ])]
-    const seen = new Set(targets)
-    const hosts: string[] = []
-    for (const network of networks) {
-      for (let i = 1; i < 255; i++) {
-        const host = `${network}.${i}`
-        if (!seen.has(host)) hosts.push(host)
-      }
-    }
-    await pool(hosts, async host => {
-      discoveryState.network = `${host.slice(0, host.lastIndexOf('.'))}.x`
-      const printer = await probe(host, RANGE_PROBE_TIMEOUT_MS, signal)
-      if (printer && !signal.aborted) remember(printer, controller)
-    }, signal)
+    await range([...new Set([...COMMON_NETWORKS.filter(n => answering.has(n)), WINDOWS_HOTSPOT_NETWORK])].filter(n => !own.includes(n)))
   } finally {
     // A sweep that was replaced leaves the state to the one that replaced it.
     if (sweepAbort === controller) {
@@ -930,8 +972,10 @@ async function sweep (controller: AbortController) {
  * Searches the network, or returns the search already running. A search that
  * finished in the last minute is reused unless `force` is set. `nearby:
  * false` leaves out the console's list, for a caller that asked it already.
+ * `byHand`: a person pressed Search. Any other start waits while the open
+ * printer is not connected, and runs once it is (KAN-14142).
  */
-export function discoverPrinters (force = false, { nearby = true }: { nearby?: boolean } = {}): Promise<void> {
+export function discoverPrinters (force = false, { nearby = true, byHand = false }: { nearby?: boolean, byHand?: boolean } = {}): Promise<void> {
   if (pageIsSecure()) {
     // No http from an https page. The service's list is all there is to ask;
     // an explicit search asks it again.
@@ -946,6 +990,10 @@ export function discoverPrinters (force = false, { nearby = true }: { nearby?: b
   if (!force && Date.now() - discoveryState.finishedAt < FRESH_FOR_MS) return Promise.resolve()
   watchPage()
   abortSweep()
+  if (!byHand && openPrinterAway()) {
+    wanted = true
+    return Promise.resolve()
+  }
   const controller = new AbortController()
   sweepAbort = controller
   const mine: Promise<void> = sweep(controller).finally(() => { if (running === mine) running = null })
@@ -963,9 +1011,11 @@ let refreshing: Promise<void> | null = null
 export async function refreshKnownPrinters () {
   if (pageIsSecure()) return refreshSavedSecure()
   if (refreshing) return refreshing
-  if (running) return
+  if (running && !knownAsked) return
   const hosts = [...new Set([...discoveryState.found.flatMap(lanAddresses), ...knownHosts()])]
   refreshing = pool(hosts, async host => {
+    // Unanswered twice and still counted there, or no room at all: nothing new is known of it.
+    if (!await untilMayAsk(hostOf(apiUrlFor(host)) ?? host, { patience: PROBE_TIMEOUT_MS })) return
     const printer = await probe(host)
     if (printer) remember(printer)
     else forget(host)
@@ -1107,6 +1157,7 @@ export async function refreshSavedSecure (): Promise<void> {
       continue
     }
     const read = (async () => {
+      if (!await untilMayAsk(hostOf(origin) ?? host, { patience: PROBE_TIMEOUT_MS })) return
       const health = await printerHealth(origin)
       // Removed (or opened) while the read was out: its answer is of no use now.
       if (!savedSecure().has(host)) return
@@ -1169,6 +1220,7 @@ export function refreshLanStatus (): Promise<void> {
   if (pageIsSecure()) return Promise.resolve()
   if (readingStatus) return readingStatus
   readingStatus = Promise.all(discoveryState.found.map(async p => {
+    if (!await untilMayAsk(hostOf(p.apiUrl) ?? p.host, { patience: PROBE_TIMEOUT_MS })) return
     const health = await printerHealth(p.apiUrl)
     if (!health) return
     Vue.set(discoveryState.lastContact, p.endpointId || p.apiUrl, health.checkedAt)
