@@ -76,6 +76,10 @@ export interface Pose {
 export interface Placed { parts: Float32Array, glass: Mat, arm: Mat, shift: number, head: [number, number] }
 
 const GONE = new Float32Array(16)
+const ease = (t: number) => {
+  const k = Math.min(1, Math.max(0, t))
+  return k * k * (3 - 2 * k)
+}
 /** Where the hose's end goes when it is taken off the head: out to the front, then down onto the table. */
 export const hoseEnd = (off: number): V3 => {
   const [out, down] = [Math.min(1, off / 0.55), Math.max(0, (off - 0.3) / 0.7)]
@@ -88,9 +92,11 @@ export function place (p: Pose): Placed {
   const bed = p.column >= 1 ? GONE : times(arm, move(0, p.plate, 0))
   const [hx, hz] = [p.head[0] - NOZZLE.x, p.head[1] - NOZZLE.z]
   const [c, s] = [Math.cos(p.turn), Math.sin(p.turn)]
-  const knob = new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, KNOB.x - c * KNOB.x - s * KNOB.z, -p.push, KNOB.z + s * KNOB.x - c * KNOB.z, 1])
-  // Off its dock the glass tips up at the clip, then rises clear.
-  const glass = times(times(move(0, p.plate + 175 * p.column, 0), move(0, 150 * Math.max(0, p.off - 0.35), 60 * Math.max(0, p.off - 0.35))), tip(-Math.min(1, p.off / 0.5) * (Math.PI / 5), DOCK.y, DOCK.z))
+  const knob = new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, KNOB.x - c * KNOB.x - s * KNOB.z + p.push, 0, KNOB.z + s * KNOB.x - c * KNOB.z, 1])
+  // The plate's clip lets go when it is tipped up; then it is lifted out of its dock, forward and away, and levels out.
+  const up = ease(p.off / 0.45)
+  const away = ease((p.off - 0.32) / 0.68)
+  const glass = times(times(move(0, p.plate + 175 * p.column, 0), move(26 * away, 88 * away, 96 * away)), tip(-up * (1 - 0.72 * away) * (Math.PI / 4.4), DOCK.y, DOCK.z))
   // The lever turns on a pin at the foot of the spine.
   const [lc, ls] = [Math.cos(p.lever * Math.PI / 3), Math.sin(p.lever * Math.PI / 3)]
   const lever = new Float32Array([lc, ls, 0, 0, -ls, lc, 0, 0, 0, 0, 1, 0, -106 * ls, -106 + 106 * lc, 0, 1])

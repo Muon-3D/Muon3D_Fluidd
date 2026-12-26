@@ -3,7 +3,7 @@ import { createLookViewer } from '@/services/m1-3d/look/look-viewer'
 import { loadModel } from '@/services/m1-3d/look/model'
 import { modelSettings } from '@/services/m1-3d/device-settings'
 import type { DrawnState } from '@/services/m1-3d/viewer'
-import type { Toolpath } from '@/services/m1-3d/toolpath'
+import { NO_COLOUR, type Toolpath } from '@/services/m1-3d/toolpath'
 import type { MachineState } from '@/services/m1-3d/look/clips/state'
 import { axesAt, EXAMPLES, exampleOf, FITTED, stateAt, type Example } from '@/services/m1-3d/look/clips/examples'
 
@@ -13,6 +13,7 @@ import { axesAt, EXAMPLES, exampleOf, FITTED, stateAt, type Example } from '@/se
  *   ?play=plate    this state (clips/examples.ts), again and again; loop=0 once
  *   ?theme=light   by day; ?reduced=1 as for a person who asked for less motion; ?bare=1 the picture alone
  *   ?m1soft=1      as on a computer without a graphics chip
+ *   ?still=idle    the machine as the page's still picture shows it, or still=printing from lower down (tools/m1-stage-stills.mjs)
  * window.m1Stage is there for tests: play(name), set({ plate: 'off' }), and what was drawn last.
  */
 const query = new URLSearchParams(location.search)
@@ -132,8 +133,16 @@ const ready = new Promise<void>(resolve => {
     resolve()
   }
 })
-tell(machine, { x: 100, y: 90, z: 40 })
-play(query.get('play') ?? 'plate')
+const still = query.get('still')
+if (still) {
+  // Nothing is claimed: no axis has a place, no filament a colour, and the screen is dark.
+  sync.clips.set({ ...FITTED, filament: 'unsensed', colour: 'unknown', homed: { x: false, y: false, z: false }, nozzle: 'unknown', bed: 'unknown' }, 0)
+  viewer.setPrint(null, NO_COLOUR)
+  viewer.setScreen({ status: still === 'printing' ? 'printing' : 'idle', progress: 0, nozzleTemp: 0, nozzleTarget: 0, bedTemp: 0, bedTarget: 0, jobName: '', connected: false })
+} else {
+  tell(machine, { x: 100, y: 90, z: 40 })
+  play(query.get('play') ?? 'plate')
+}
 tick()
 
 declare global {

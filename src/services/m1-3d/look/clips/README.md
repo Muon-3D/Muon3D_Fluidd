@@ -62,7 +62,13 @@ Something that goes on while a state lasts, like a turning fan, is `loop: (state
   nozzle costs nothing extra. One that lights a standing part (spine, lever, base, bed, knob, screen, spool) has the whole picture drawn again
   for each step, so give such a loop few steps, or none.
 
-## What is drawn already
+## What is drawn
 
-Everything in `Look` except `tail`, `baseFan` and `headFan`, which are still to come in the engine. The connector and the filament are still moved
-by `accessory-motion.ts` and become clips next, so leave `connector.ts` and `filament.ts` to that.
+Everything in `Look`. Worth knowing:
+
+- `hold` stops the axes and the print where they were drawn, and the breath of the heat; clips that are on their way still end, `loop`s don't go on.
+  When it is let go, the head and the plate glide to where the printer says they are.
+- `baseFan` and `headFan` are angles. The fans are drawn with what moves, so turning them never has the kept picture drawn again. One turn of
+  seven blades looks the same every 0.9 radians: at 20 frames a second a step over 0.4 a frame begins to look as if it ran backwards.
+- `strand`, `hoseFilled` and `tail` belong to `filament.ts`, `ink`, `inkBefore` and `inkAt` to whoever shows the colour. `ink` comes in as the colour the page
+  knows (the record, else the print file's), a plain grey if there is none.

@@ -1,16 +1,20 @@
 import type { DrawnState, M1Viewer } from '../viewer'
 import type { LiveSync } from '../live-sync'
 import type { AccessoryFrame } from '../accessory-motion'
+import type { ModelPose } from '../pose'
 import type { ScreenState, LedStrip, PlateTap } from '../live-state'
-import { light, plainLook, TEAL, type Part, type Ring } from './clips/look'
+import { light, plainLook, TEAL, type Look, type Part, type Ring } from './clips/look'
 import type { Playing } from './clips/play'
 import { middleHeight, tapColour, tapKey } from '../live-state'
 import { PlacementSmoother } from '../smooth-placement'
 import { placeAccurate, plateTopAt } from '../accurate/klipper-map'
 import { placementToNozzle } from '../drag-map'
+import { NO_COLOUR } from '../toolpath'
+import { KNOB_PRESS_MM, KNOB_PRESS_MS, knobGoal, knobPressDepth } from '../knob'
 import { createFrameLoop } from '../frame-loop'
 import { createRenderGate } from '../render-gate'
-import { liveRenderOptions } from '../device-settings'
+import { liveRenderOptions, modelSettings } from '../device-settings'
+import { modelDetail, modelGlass } from '../render-options'
 import { LEAN_LIMIT, NO_LEAN, PART_IDS, leanToward, type Lean, type PartId } from '../parts'
 import type { LightMode } from '../part-light'
 import { HOLD_MS, stopUnderWay } from '../slow-graphics'
@@ -43,6 +47,8 @@ const CALM_MS = 1000 / 20
 const SOFT_MS = 1000 / 16
 const ENTER_MS = 1300
 const PULSE_MS = 900
+/** A lost graphics context gets this long to come back. */
+const GIVE_UP_MS = 4000
 const SCREEN_FILL = 0.62
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
@@ -90,6 +96,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   }
   const begin = async () => {
     const buffer = await model
+    const look = { low: modelDetail(modelSettings.detail) === 'low', plainGlass: modelGlass(modelSettings.glass) === 'plain' }
     if (disposed) return
     if (workerChoice() && 'transferControlToOffscreen' in canvas && typeof OffscreenCanvas !== 'undefined') {
       const { default: LookWorker } = await import('./look.worker.ts?worker')
@@ -100,11 +107,11 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       send = (a, give = []) => worker!.postMessage(a, give)
       const off = canvas.transferControlToOffscreen()
       const copy = buffer.slice(0)
-      send({ t: 'start', canvas: off, model: copy, soft: softChoice() }, [off, copy])
+      send({ t: 'start', canvas: off, model: copy, soft: softChoice(), ...look }, [off, copy])
     } else {
       const take = serve(hear)
       send = a => take(a)
-      send({ t: 'start', canvas, model: buffer, soft: softChoice() })
+      send({ t: 'start', canvas, model: buffer, soft: softChoice(), ...look })
     }
     for (const [a, give] of early.splice(0)) send(a, give)
   }
@@ -116,8 +123,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let leds: { left: V3[], right: V3[] } | null = null
   let day = false
   let shift = 0
-  let ink = linear(0xc00a66)
-  let colourShown = 0xc00a66
+  let ink = linear(NO_COLOUR)
+  let colourShown = NO_COLOUR
   let printCount = 0
   let traceVersion = -1
   let traceCount = -1
@@ -128,6 +135,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let warmth = 0
   let fresh = 0
   let glassSeen = 1
+  let printed: { done: number, nib: Frame['nib'] } = { done: 0, nib: null }
   let clips: Record<string, Playing> = {}
   let headSeen = 1
   let accessories: AccessoryFrame | null = null
@@ -177,6 +185,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let slow = 0
   let calmTimer = 0
   let holdTimer = 0
+  let goneTimer = 0
   const animate = () => liveRenderOptions(width || 800).animate
 
   function aim (): Shot {
@@ -215,6 +224,41 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     }
   }
 
+  /** Where the head and the plate are drawn: they glide to where the printer says, and stay while it doesn't know. True while they do. */
+  function place (pose: ModelPose, now: number): boolean {
+    const known = { headX: pose.x !== null, headZ: pose.y !== null, z: pose.z !== null }
+    const placed = smoother.step(placeAccurate(pose), known, now)
+    const state = known.headX && known.headZ && known.z ? 'known' : 'unknown'
+    if (canvas.dataset.place !== state) canvas.dataset.place = state
+    const w = placementToNozzle(placed)
+    nozzleAt = [w.x, w.y, w.z]
+    nozzleKnown = known.headX && known.headZ
+    plateAt = plateTopAt(placed.z)
+    return smoother.moving
+  }
+
+  /** The lines the printer laid that no file drew, when there are new ones. */
+  function sendLoose () {
+    const { trace } = sync!
+    if (trace.version === traceVersion && trace.count === traceCount) return
+    traceVersion = trace.version
+    traceCount = trace.count
+    const copy = trace.positions.slice(0, trace.count * 6)
+    tell({ t: 'loose', positions: copy }, [copy.buffer])
+  }
+
+  /** Marks where the printer touched the plate, a new one swelling for a moment. True while one does. */
+  function marks (look: Look, now: number, moves: boolean): boolean {
+    const middle = taps.length ? middleHeight(taps) : 0
+    let swelling = false
+    look.rings = taps.map((t): Ring => {
+      const k = moves ? clamp((now - (tapSeen.get(tapKey(t)) ?? 0)) / PULSE_MS, 0, 1) : 1
+      if (k < 1) swelling = true
+      return { x: t.x, y: t.y, size: 2.6 * (1 + 0.9 * Math.sin(k * Math.PI) * (1 - k)), colour: linear(tapColour(t, middle)), amount: 0.9, fill: 1 }
+    })
+    return swelling
+  }
+
   const stopBusy = () => stopUnderWay(stopState)
 
   function draw (now: number) {
@@ -239,43 +283,57 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     asked = now
     const moves = animate()
 
-    // -- the printer
-    const f = sync.frame(now)
-    accessories = f.accessories
-    const known = { headX: f.pose.x !== null, headZ: f.pose.y !== null, z: f.pose.z !== null }
-    const placed = smoother.step(placeAccurate(f.pose), known, now)
-    const unknown = !(known.headX && known.headZ && known.z)
-    const placeState = unknown ? 'unknown' : 'known'
-    if (canvas.dataset.place !== placeState) canvas.dataset.place = placeState
-    const w = placementToNozzle(placed)
-    nozzleAt = [w.x, w.y, w.z]
-    nozzleKnown = known.headX && known.headZ
-    plateAt = plateTopAt(placed.z)
-    let moving = f.moving || smoother.moving || accessories.animating
-
     // -- the heat, as reported; it glides between two reports and never leads them
-    const glide = share(dt, 420)
+    let moving = false
+    const settle = (v: number, to: number, k: number) => Math.abs(to - v) < 0.002 ? to : v + (to - v) * k
+    const glide = shown ? share(dt, 420) : 1
     const glowTo = nozzleGlow(screen?.connected ? screen.nozzleTemp : 0)
     const warmTo = plateWarmth(screen?.connected ? screen.bedTemp : 0)
-    const settle = (v: number, to: number, k: number) => Math.abs(to - v) < 0.002 ? to : v + (to - v) * k
-    heat = settle(heat, glowTo, shown ? glide : 1)
-    warmth = settle(warmth, warmTo, shown ? glide : 1)
+    heat = settle(heat, glowTo, glide)
+    warmth = settle(warmth, warmTo, glide)
     if (heat !== glowTo || warmth !== warmTo) moving = true
-    const plateHeats = !!screen?.connected && warming(screen.bedTemp, screen.bedTarget)
-    const breathes = plateHeats && moves
-    const inOut = breathes ? breath(now) : 0.5
 
-    // -- the print
-    const extruding = !!f.nib && f.moving && heat > 0.3
-    const freshTo = extruding ? 1 : 0
-    fresh = settle(fresh, freshTo, share(dt, freshTo ? 120 : 900))
-    if (fresh !== freshTo) moving = true
-    const trace = sync.trace
-    if (trace.version !== traceVersion || trace.count !== traceCount) {
-      traceVersion = trace.version
-      traceCount = trace.count
-      const copy = trace.positions.slice(0, trace.count * 6)
-      tell({ t: 'loose', positions: copy }, [copy.buffer])
+    // -- what is live, then what the clips lay on it
+    const f = sync.frame(now)
+    accessories = f.accessories
+    const plateHeats = !!screen?.connected && warming(screen.bedTemp, screen.bedTarget)
+    const nozzleHeats = !!screen?.connected && warming(screen.nozzleTemp, screen.nozzleTarget)
+    const look = plainLook()
+    look.spineOut = accessories.column.level
+    look.spool = accessories.spool && mode === 'free'
+    look.ink = look.inkBefore = ink
+    look.partSeen = f.partGone ? 0 : 1
+    const strips = leds ?? (f.pose.led ? { left: [LAMP], right: [LAMP] } : null)
+    if (strips) {
+      look.ledLeft = strips.left
+      look.ledRight = strips.right
+    }
+    if (marks(look, now, moves)) moving = true
+    const heatInto = (breathing: number) => {
+      look.nozzle = heat * (nozzleHeats && moves ? 0.93 + 0.07 * breathing : 1)
+      look.edge = edgeLight(warmth, plateHeats, breathing, day)
+    }
+    heatInto(plateHeats && moves ? breath(now) : 0.5)
+    sync.clips.reducedMotion = !moves
+    const played = sync.clips.frame(now, look)
+    clips = played.clips
+    if (played.moving) moving = true
+    // Held (a stop, no connection): nothing goes on by itself, whatever still comes in.
+    const held = look.hold && shown
+    const breathes = plateHeats && moves && !held
+    if (mode !== 'free') look.plateSeen = look.partSeen = 0
+    glassSeen = look.plateSeen
+    for (const [part, lights] of Object.entries(POINTED) as Array<[PartId, Part[]]>) for (const p of lights) light(look, p, TEAL, lit[part])
+
+    // -- where the printer is, and its print
+    if (!held) {
+      if (place(f.pose, now)) moving = true
+      if (f.moving || accessories.animating) moving = true
+      const extruding = !!f.nib && f.moving && heat > 0.3
+      fresh = settle(fresh, extruding ? 1 : 0, share(dt, extruding ? 120 : 900))
+      if (fresh !== (extruding ? 1 : 0)) moving = true
+      printed = { done: f.printDone, nib: f.nib }
+      sendLoose()
     }
 
     // -- the camera
@@ -311,49 +369,11 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     headSeen = go(headSeen, headTo, moves ? share(dt, 90) : 1, 0.01)
     if (headSeen !== headTo) moving = true
 
-    // -- what is live, then what the clips lay on it
-    const look = plainLook()
-    const tube = accessories.tube
-    look.hoseOff = tube.clip === 'detach' ? tube.t : tube.clip === 'attach' ? 1 - tube.t : tube.attached ? 0 : 1
-    const fil = accessories.filament
-    look.spineOut = accessories.column.level
-    look.spool = accessories.spool && mode === 'free'
-    look.strand = !look.spool || accessories.column.level > 0.2 ? 0 : fil.clip === 'load' ? ease(fil.t) : fil.clip === 'unload' ? 1 - ease(fil.t) : fil.loaded ? 1 : 0
-    look.reel = look.strand * 2.6
-    look.ink = look.inkBefore = ink
-    look.partSeen = f.partGone ? 0 : 1
-
     // -- the knob
     knob = go(knob, knobTo, moves ? share(dt, 60) : 1, 1e-3)
-    const down = clamp(1 - Math.abs((now - pushedAt) / 110 - 1), 0, 1)
-    push = down * 1.4
+    push = moves ? knobPressDepth(now - pushedAt) * KNOB_PRESS_MM : 0
     deepest = Math.max(deepest, push)
-    if (knob !== knobTo || now - pushedAt < 230) moving = true
-
-    // -- marks where the printer touched the plate
-    const middle = taps.length ? middleHeight(taps) : 0
-    look.rings = taps.map((t): Ring => {
-      const age = now - (tapSeen.get(tapKey(t)) ?? 0)
-      const k = moves ? clamp(age / PULSE_MS, 0, 1) : 1
-      if (k < 1) moving = true
-      return { x: t.x, y: t.y, size: 2.6 * (1 + 0.9 * Math.sin(k * Math.PI) * (1 - k)), colour: linear(tapColour(t, middle)), amount: 0.9, fill: 1 }
-    })
-    const strips = leds ?? (f.pose.led ? { left: [LAMP], right: [LAMP] } : null)
-    if (strips) {
-      look.ledLeft = strips.left
-      look.ledRight = strips.right
-    }
-    look.nozzle = heat * (screen && warming(screen.nozzleTemp, screen.nozzleTarget) && moves ? 0.93 + 0.07 * inOut : 1)
-    look.edge = edgeLight(warmth, plateHeats, inOut, day)
-
-    // -- the clips
-    sync.clips.reducedMotion = !moves
-    const played = sync.clips.frame(now, look)
-    clips = played.clips
-    if (played.moving) moving = true
-    if (mode !== 'free') look.plateSeen = look.partSeen = 0
-    glassSeen = look.plateSeen
-    for (const [part, lights] of Object.entries(POINTED) as Array<[PartId, Part[]]>) for (const p of lights) light(look, p, TEAL, lit[part])
+    if (knob !== knobTo || now - pushedAt < KNOB_PRESS_MS) moving = true
 
     shot = aim()
     cam = camera(shot, width, height)
@@ -367,9 +387,9 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       pose: { plate: plateAt, head: [nozzleAt[0], nozzleAt[2]], off: look.plateOff, column: look.spineOut, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
       day,
       dim: soft ? 1 : 0.25 + 0.75 * ease(enter),
-      done: Math.min(f.printDone, printCount),
+      done: Math.min(printed.done, printCount),
       fresh,
-      nib: f.nib,
+      nib: printed.nib,
       head: headSeen,
       look
     }
@@ -387,19 +407,18 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       clips,
       look,
       spool: accessories.spool,
-      // Not in the light model yet: the plug in the power socket, and the half of the knob the base hides.
-      plug: false,
+      plug: true,
       colour: colourShown,
       seeThrough: 0.94,
       headSee: headSeen,
       phi: Math.PI / 2 - view.pitch,
       nozzle: at ? { x: Math.round(at.x), y: Math.round(at.y) } : null,
-      knob: { angle: knob, pushed: push > 0.7, ...px([KNOB.x, -118, KNOB.z]), rim: px([rim, -118, KNOB.z]), presses, peak: deepest, arc: 150 },
+      knob: { angle: knob, pushed: push > KNOB_PRESS_MM / 2, ...px([KNOB.x, -118, KNOB.z]), rim: px([rim, -118, KNOB.z]), presses, peak: deepest, arc: 150 },
       strand: { ...px([WALL_HOLE[0] + 4, WALL_HOLE[1], WALL_HOLE[2] + 4]), hole: px(WALL_HOLE) }
     }
     if (moving) {
       again = true
-    } else if (breathes || played.looping) {
+    } else if (breathes || (played.looping && !held)) {
       clearTimeout(calmTimer)
       calmTimer = window.setTimeout(invalidate, soft ? SOFT_MS * 1.5 : CALM_MS)
     } else {
@@ -407,10 +426,19 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     }
   }
 
+  /** It can't draw any more: whoever shows it puts the picture back, and may start another. */
+  function gone () {
+    if (lost || disposed) return
+    lost = true
+    ready = false
+    viewer.onGone?.()
+  }
+
   function hear (a: Answer) {
     if (disposed) return
     if (a.t === 'ready') {
       ready = true
+      clearTimeout(goneTimer)
       soft = a.soft
       canvas.dataset.draws = soft ? 'soft' : 'chip'
       performance.mark(`m1:look-ready:${soft ? 'soft' : 'chip'}`)
@@ -435,8 +463,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       }
       viewer.onFrame?.()
       if (last) viewer.onDraw?.(last)
-      // A chip that can't keep up draws fewer pixels.
-      if (!soft) {
+      // A chip that can't keep up draws fewer pixels, unless the person has asked for all of them.
+      if (!soft && modelDetail(modelSettings.detail) !== 'high') {
         slow = a.ms > 26 ? slow + 1 : Math.max(0, slow - 0.25)
         if (slow > 6 && sharp > 0.5) {
           sharp *= 0.8
@@ -449,11 +477,15 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
         else invalidate()
       }
     } else if (a.t === 'lost') {
-      lost = true
+      // The graphics chip was reset, or the browser took the context for another page. It usually comes back, and is drawn
+      // again as it was (serve.ts); if not, the view starts anew.
       ready = false
+      awaiting = false
+      clearTimeout(goneTimer)
+      goneTimer = window.setTimeout(gone, GIVE_UP_MS)
     } else {
-      lost = true
-      console.warn('[m1] the new look could not be drawn', a.why)
+      console.warn('[m1] the live printer could not be drawn', a.why)
+      gone()
     }
   }
 
@@ -571,6 +603,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   const viewer: M1Viewer & { alive: () => boolean } = {
     onFrame: null,
     onDraw: null,
+    onGone: null,
     alive: () => !lost && !disposed,
     follow (next) {
       sync = next
@@ -649,7 +682,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       return !!p && Math.hypot(p[0] - KNOB.x, p[2] - KNOB.z) < 27 && pick(x, y) === null
     },
     turnKnob (detents) {
-      knobTo += detents * (Math.PI / 12)
+      knobTo = knobGoal(knobTo, detents)
       invalidate()
       return true
     },
@@ -681,6 +714,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       watch.disconnect()
       clearTimeout(calmTimer)
       clearTimeout(holdTimer)
+      clearTimeout(goneTimer)
       canvas.removeEventListener('pointerdown', onDown)
       canvas.removeEventListener('dblclick', onReset)
       if (worker) {

@@ -76,6 +76,8 @@ export interface M1Viewer {
   onFrame: (() => void) | null;
   /** Called after every frame drawn with the model shown and the accessories as drawn (for the page's data attributes and tests). */
   onDraw: ((drawn: DrawnState) => void) | null;
+  /** Called once it can draw no more (its graphics context is gone for good): show the picture again, and start another. */
+  onGone?: (() => void) | null;
   /** The part under this point of the page (clientX, clientY), if any. */
   pick: (x: number, y: number) => PartId | null;
   /** Lights a part (or none) and, with `lean`, leans the camera toward it; with none, the camera eases back. */

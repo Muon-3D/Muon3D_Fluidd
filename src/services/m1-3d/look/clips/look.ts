@@ -26,8 +26,9 @@ export interface Look {
   leverOpen: number;
   /** The hose's end: 0 on the toolhead, 1 lying beside it. */
   hoseOff: number;
-  /** The filament from the spool to its hole, and the end held at the reel while none is loaded: how much of each is there. The reel, radians. */
+  /** The filament: how much there is of the strand from the spool to its hole, how far it has come up the hose, and of the end held in the spool's edge while none is loaded. The reel's turn, radians. */
   strand: number;
+  hoseFilled: number;
   tail: number;
   reel: number;
   spool: boolean;
@@ -41,7 +42,7 @@ export interface Look {
   /** The nozzle's glow and the warm light in the glass's edge: from the temperatures, before any clip. */
   nozzle: number;
   edge: V3;
-  /** The fans in the base and in the head, radians; they are drawn turning only if this changes. */
+  /** The fans' turn, radians: the one in the base, under its round opening beside the screen, and the hot end's, behind the toolhead's grille. */
   baseFan: number;
   headFan: number;
   /** The strips, pixel by pixel from the back, linear. */
@@ -49,7 +50,7 @@ export interface Look {
   ledRight: V3[];
   /** The whole picture pale, 0 to 1: nothing in it is known any more. */
   pale: number;
-  /** Nothing moves: the axes stay where they were drawn last. */
+  /** Nothing moves by itself: the axes and the print stay as they were drawn last, whatever is still reported. */
   hold: boolean;
 }
 
@@ -61,8 +62,9 @@ export const plainLook = (): Look => ({
   spineOut: 0,
   leverOpen: 0,
   hoseOff: 0,
-  strand: 1,
-  tail: 0,
+  strand: 0,
+  hoseFilled: 0,
+  tail: 1,
   reel: 0,
   spool: true,
   ink: [0.53, 0, 0.13],

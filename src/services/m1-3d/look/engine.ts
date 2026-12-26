@@ -1,7 +1,7 @@
 import * as G from './glsl'
 import { camera, type Camera, type Shot } from './camera'
 import { cross, dot, GLASS, hosePath, move, PART, place, SPOOL, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'
-import { glassShape, spoolShape, STRAND_ROUND, strandShape, tube, unpack } from './shapes'
+import { glassShape, plugShape, spoolShape, STRAND_ROUND, strandShape, tailShape, tube, unpack } from './shapes'
 import { faceKey, paintFace } from './face'
 import { WORDMARK } from './wordmark'
 import type { ScreenState } from '../live-state'
@@ -47,6 +47,10 @@ const RIBS = 46
 const LEG = 5
 const RINGS = RIBS * LEG + 1
 const ROUND = 14
+const STILL = move(0, 0, 0)
+/** The fans, found on the model: under the round opening in the deck beside the screen, and behind the grille in the head's left wall. */
+const BASE_FAN = { at: [-51, -109.4, 3] as V3, r: 11.4 }
+const HEAD_FAN = { at: [-18.9, -87.2, 28] as V3, r: 10.5 }
 const by = (c: V3, k: number): V3 => [c[0] * k, c[1] * k, c[2] * k]
 const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 /** The lights' own colours: the house light and the teal strips. */
@@ -65,10 +69,16 @@ function invert (a: Mat): Mat {
   ].map(v => v * d))
 }
 
-export interface EngineOptions { quality: G.Quality, model: ArrayBuffer, pause?: () => Promise<void> }
+export interface EngineOptions {
+  quality: G.Quality;
+  model: ArrayBuffer;
+  /** The glass as a plain pane, without what shines in it. */
+  plainGlass?: boolean;
+  pause?: () => Promise<void>;
+}
 export type Engine = Awaited<ReturnType<typeof createEngine>>
 
-export async function createEngine (gl: WebGL2RenderingContext, { quality, model, pause = async () => {} }: EngineOptions) {
+export async function createEngine (gl: WebGL2RenderingContext, { quality, model, plainGlass = false, pause = async () => {} }: EngineOptions) {
   // ---- programs: asked for all at once, so the browser can build them side by side
   const pending: Array<() => void> = []
   const handles: WebGLProgram[] = []
@@ -128,6 +138,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   const thingDepth = program(G.thingDepthV, G.noneF)
   const pathDepth = program(G.pathV, G.noneF)
   const kept = program(G.keptV, G.keptF)
+  const fan = program(G.glowV, G.fanF)
   /** The plain light, for a camera that moves on a computer without a graphics chip. */
   const quick = quality === 'fine' ? fine : set('quick')
   await pause()
@@ -187,6 +198,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   }
   const spool = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
   const strand = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
+  const tail = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
+  const plug = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
   let strandLong = 0
   {
     const s = spoolShape()
@@ -194,6 +207,10 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const t = strandShape()
     strand.fill(t.verts, t.index)
     strandLong = t.index.length
+    const e = tailShape()
+    tail.fill(e.verts, e.index)
+    const p = plugShape()
+    plug.fill(p.verts, p.index)
   }
   // The hose is bent again whenever the head has moved.
   const hoseVerts = new Float32Array(RINGS * (ROUND + 1) * 8)
@@ -339,9 +356,36 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     ctx.fillStyle = '#000'
     ctx.fillRect(0, 0, 1024, 1024)
     ctx.fillStyle = '#fff'
-    const k = (78 / 922) * (1024 / 200)
-    ctx.setTransform(k, 0, 0, (78 / 922) * (1024 / 180), 512 - (39 / 200) * 1024 - 51 * k, 200 - 447.5 * (78 / 922) * (1024 / 180))
+    // The canvas is 1024 square for a plate of 200 by 180 mm: a millimetre is this many of its points.
+    const [mx, mz] = [1024 / 200, 1024 / 180]
+    const k = 78 / 922
+    ctx.setTransform(k * mx, 0, 0, k * mz, 512 - 39 * mx - 51 * k * mx, 200 - 447.5 * k * mz)
     ctx.fill(new Path2D(WORDMARK))
+    // The small print, where and as large as it is on the plate; one of the two is printed to be read from below.
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = ctx.strokeStyle = 'rgba(255,255,255,0.75)'
+    const print = (text: string, x: number, z: number, mirrored: boolean) => {
+      ctx.setTransform(mirrored ? -mx : mx, 0, 0, mz, x * mx, z * mz)
+      ctx.font = '500 3.5px Helvetica, Arial, sans-serif'
+      ctx.fillText(text, 0, 0)
+    }
+    print('SAFETY GLASS', 43, 173.7, false)
+    print('SURFACE HOT', 147, 13, true)
+    // The warning of a hot surface: three waves in a triangle.
+    ctx.setTransform(mx, 0, 0, mz, 92.6 * mx, 160.4 * mz)
+    ctx.lineWidth = 0.8
+    ctx.lineJoin = ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(0, -4.2)
+    ctx.lineTo(4.9, 4.1)
+    ctx.lineTo(-4.9, 4.1)
+    ctx.closePath()
+    for (const x of [-1.8, 0, 1.8]) {
+      ctx.moveTo(x, 2.3)
+      ctx.bezierCurveTo(x - 0.75, 1.4, x + 0.75, 0.6, x, -0.4)
+    }
+    ctx.stroke()
     picture(3, canvas)
   }
   const face = sheet(512)
@@ -512,7 +556,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       uInk: f.look.ink,
       uInkWas: f.look.inkBefore,
       uInkAt: f.look.inkAt,
-      uFilled: f.look.strand >= 1 ? 1 : 0,
+      uFilled: f.look.hoseFilled,
+      uPlain: plainGlass ? 1 : 0,
       uGlow: LIT.flatMap(p => glowOf(f.look, p)),
       uGlowScreen: glowOf(f.look, 'screen')
     }
@@ -563,6 +608,16 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     bindShadow(shadow)
   }
 
+  /** The fans turn by themselves, so they are drawn with what moves, never into the kept picture. */
+  function fans (s: Scene) {
+    const { baseFan, headFan } = s.f.look
+    const v = { uView: s.cam.view, uPale: s.f.look.pale, uDay: s.f.day ? 1 : 0, uTint3: s.f.day ? [0.42, 0.45, 0.46] : [0.075, 0.105, 0.115] }
+    fan({ ...v, uAt: BASE_FAN.at, uRight: [1, 0, 0], uUpward: [0, 0, 1], uSize: [BASE_FAN.r, BASE_FAN.r], uTurn: baseFan })
+    quad.draw()
+    if (s.f.head < 1) return
+    fan({ ...v, uAt: [HEAD_FAN.at[0] + s.P.head[0], HEAD_FAN.at[1], HEAD_FAN.at[2] + s.P.head[1]], uRight: [0, 0, 1], uUpward: [0, 1, 0], uSize: [HEAD_FAN.r, HEAD_FAN.r], uTurn: headFan })
+    quad.draw()
+  }
   /** The solid things. `run`: all of them, only what stands still, or only what moves with the head. */
   function solids (s: Scene, g: Programs, run: keyof typeof RUN, flip: number) {
     const v = { ...s.lights, uFlip: flip }
@@ -577,9 +632,15 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       hoseMesh.draw()
     }
     // The spool hangs too high to be seen in the table.
+    if (rest && !flip) {
+      g.thing({ ...v, uAt: STILL, uGlowOne: glowOf(s.f.look, 'socket') })
+      plug.draw()
+    }
+    if (head && !flip) fans(s)
     if (rest && !flip && s.f.look.spool && s.P.arm[15]) {
       g.thing({ ...v, uAt: s.spoolAt, uGlowOne: glowOf(s.f.look, 'spool') })
       spool.draw()
+      if (s.f.look.tail > 0) tail.draw()
       if (s.f.look.strand > 0) {
         g.thing({ uAt: s.P.arm })
         strand.draw(0, Math.round(strandLong * Math.min(1, s.f.look.strand) / (STRAND_ROUND * 6)) * STRAND_ROUND * 6)
