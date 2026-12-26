@@ -9,6 +9,7 @@ import { clearRelayChoice, relayChosen } from '@/services/secure-origin/hosted'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { EID, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
+import { awaitPrinter, awaitPrinterOver, hostPower, printerAwaited } from '@/services/system/restart'
 import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
 
 // Nothing on a network answers here unless a test says so (KAN-13965).
@@ -727,5 +728,96 @@ describe('a way auto mode moved to that drops before a look saw it (KAN-13917)',
     await socket(true)
     await seconds(1)
     expect(autoRetry.current).toBeNull()
+  })
+})
+
+describe('after a loss the open printer is opened anew only where it has been heard since (KAN-14142)', () => {
+  const AT = 'http://192.168.1.20'
+  /** Where the printer was heard last, and when. */
+  let lan: { host: string, aliases: string[], endpointId: string, health: { state: string, checkedAt: number } }
+  const heard = (host: string) => { lan = { host, aliases: [host], endpointId: EID, health: { state: 'ready', checkedAt: Date.now() } } }
+  const socket = { retryPending: true, retryNow: vi.fn() }
+  const real = (Vue as any).$socket
+
+  const setup = async () => {
+    vi.useFakeTimers()
+    store.state.socket.open = true
+    store.state.config.apiUrl = AT
+    cloudState.activePrinterId = EID
+    ;(Vue as any).$socket = socket
+    heard('192.168.1.20')
+    const vm = mount(BluetoothFallbackBanner).vm as any
+    vm.entryFor = () => ({ key: 'k', name: 'Newt', endpointId: EID, host: lan.host, lan })
+    vm.localRouteFor = () => ({ kind: 'lan' })
+    vm.connectLocal = vi.fn(() => Promise.resolve(true))
+    await vi.advanceTimersByTimeAsync(3_000)
+    // A last sighting while it is still open, and then the loss.
+    heard('192.168.1.20')
+    await vi.advanceTimersByTimeAsync(1_000)
+    store.state.socket.open = false
+    return vm
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+    ;(Vue as any).$socket = real
+    socket.retryPending = true
+    socket.retryNow.mockReset()
+    store.state.socket.open = false
+    store.state.config.apiUrl = ''
+    hostPower.awaited = null
+  })
+
+  it('KAN-14142: one that is away and was last seen before the loss is not opened', async () => {
+    const vm = await setup()
+    await vi.advanceTimersByTimeAsync(200_000)
+    expect(vm.connectLocal).not.toHaveBeenCalled()
+    expect(socket.retryNow).not.toHaveBeenCalled()
+  })
+
+  it('KAN-14142: back at the address the page still tries, the page is kept: its own reconnecting goes on at once', async () => {
+    const vm = await setup()
+    await vi.advanceTimersByTimeAsync(60_000)
+    heard('192.168.1.20')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(socket.retryNow).toHaveBeenCalledTimes(1)
+    expect(vm.connectLocal).not.toHaveBeenCalled()
+  })
+
+  it('KAN-14142: back at a new address, it is opened there', async () => {
+    const vm = await setup()
+    await vi.advanceTimersByTimeAsync(60_000)
+    heard('192.168.1.99')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(vm.connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('KAN-14142: nothing opens it anew while its restart is waited for, and it is opened once that is over', async () => {
+    const vm = await setup()
+    awaitPrinter(AT, Date.now() + 300_000)
+    await vi.advanceTimersByTimeAsync(60_000)
+    heard('192.168.1.99')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(vm.connectLocal).not.toHaveBeenCalled()
+    awaitPrinterOver()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(vm.connectLocal).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a restart that is waited for (KAN-14142)', () => {
+  afterEach(() => { hostPower.awaited = null })
+
+  it('lasts while the printer goes away and comes back, for that printer alone', () => {
+    awaitPrinter('http://a', 1_000)
+    expect(printerAwaited('http://a', true, 0)).toBe(true)
+    expect(printerAwaited('http://b', false, 0)).toBe(false)
+    expect(printerAwaited('http://a', false, 10)).toBe(true)
+    expect(printerAwaited('http://a', true, 20)).toBe(false)
+    expect(printerAwaited('http://a', false, 30)).toBe(false)
+  })
+
+  it('is over after its time', () => {
+    awaitPrinter('http://a', 1_000)
+    expect(printerAwaited('http://a', false, 1_001)).toBe(false)
   })
 })

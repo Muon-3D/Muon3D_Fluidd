@@ -1112,8 +1112,9 @@ async function sweep (controller: AbortController, whole: boolean) {
  * `byHand`: a person pressed Search: whole networks are gone through. Any other
  * start waits while the open printer is not connected, and runs once it is
  * (KAN-14142); where the printer keeps a list it asks only those (KAN-14152).
+ * `open`: the id of the printer whose session was lost, where the caller knows it.
  */
-export function discoverPrinters (force = false, { nearby = true, byHand = false }: { nearby?: boolean, byHand?: boolean } = {}): Promise<void> {
+export function discoverPrinters (force = false, { nearby = true, byHand = false, open }: { nearby?: boolean, byHand?: boolean, open?: string | null } = {}): Promise<void> {
   if (pageIsSecure()) {
     // No http from an https page. The service's list is all there is to ask;
     // an explicit search asks it again.
@@ -1123,6 +1124,14 @@ export function discoverPrinters (force = false, { nearby = true, byHand = false
     return saved
   }
   if (nearby) refreshCloudNearby().catch(() => {})
+  // Whole networks and listed strangers wait while the open printer is away. It is asked for itself, and so are the others
+  // a person has saved: a page that lost its printer goes by this (BluetoothFallbackBanner, CONNECTIONS.md).
+  if (!byHand && openPrinterAway() && !(running && wholeRunning && !sweepAbort?.signal.aborted)) {
+    watchPage()
+    abortSweep()
+    discoveryState.waiting = true
+    return askWhileAway(open)
+  }
   // An explicit search starts over: the one running is stopped, not joined.
   if (running && !force && !sweepAbort?.signal.aborted) return running
   if (!force && Date.now() - discoveryState.finishedAt < FRESH_FOR_MS) return Promise.resolve()
@@ -1133,16 +1142,62 @@ export function discoverPrinters (force = false, { nearby = true, byHand = false
   }
   watchPage()
   abortSweep()
-  if (!byHand && openPrinterAway()) {
-    discoveryState.waiting = true
-    return Promise.resolve()
-  }
   const controller = new AbortController()
   sweepAbort = controller
   wholeRunning = byHand
   const mine: Promise<void> = sweep(controller, byHand).finally(() => { if (running === mine) running = null })
   running = mine
   return mine
+}
+
+/**
+ * Where the open printer `id` may be: the address its page still tries, then its own names and the addresses it is known by,
+ * saved, seen, remembered, told by the service, or listed by the serving printer under the machine name it has.
+ */
+function openPrinterWays (id: string): string[] {
+  const its = (other: unknown) => typeof other === 'string' && other.toLowerCase() === id
+  const instances: InstanceConfig[] = store.getters['config/getInstances'] ?? []
+  const saved = instances.filter(i => !i.discovered && its(i.endpointId))
+  const seen = discoveryState.found.filter(l => its(l.endpointId))
+  const names = [...saved, ...seen].map(p => p.mdnsHost?.toLowerCase()).filter(Boolean)
+  const listed = instances.filter(i => i.discovered && names.includes(i.authKey?.toLowerCase()))
+  const live = store.state?.config?.apiUrl ?? ''
+  return [...new Set([
+    ...saved.filter(i => i.apiUrl === live && /^http:/i.test(live)).map(i => addressOf(i.apiUrl)),
+    ...seen.flatMap(lanAddresses),
+    ...plainWays({
+      id,
+      saved,
+      beside: discoveryState.cloud.find(c => its(c.printerId)),
+      hosts: [...seen.map(l => l.mdnsHost), ...listed.map(i => addressOf(i.apiUrl))]
+    })
+  ])]
+}
+
+let askingAway: Promise<void> | null = null
+
+/**
+ * The open printer is away: it is looked for where it is known to be, one address at a time, and only its own id counts. So
+ * `found` holds what has been heard of it since, and nothing from before; the other saved printers are asked as ever.
+ */
+function askWhileAway (openId?: string | null): Promise<void> {
+  askingAway ??= (async () => {
+    await readHeard()
+    const id = (openId ?? store.getters['config/getCurrentInstance']?.endpointId ?? '').toLowerCase()
+    const ways = id ? openPrinterWays(id) : []
+    for (const host of ways) {
+      const ask = await untilAsk(host, { patience: PROBE_TIMEOUT_MS })
+      if (!ask) continue
+      const printer = await probe(ask)
+      if (printer && printer.endpointId?.toLowerCase() === id) {
+        remember(printer)
+        break
+      }
+      forget(host)
+    }
+    await refreshKnownPrinters(ways)
+  })().finally(() => { askingAway = null })
+  return askingAway
 }
 
 let refreshing: Promise<void> | null = null
@@ -1152,13 +1207,15 @@ let refreshing: Promise<void> | null = null
  * sweep. A printer that stops answering leaves the list: the list says what
  * is on this network now, not what was once.
  */
-export async function refreshKnownPrinters () {
+export async function refreshKnownPrinters (askedJustNow: string[] = []) {
   if (pageIsSecure()) return refreshSavedSecure()
   if (refreshing) return refreshing
   if (running && !knownAsked) return
   const onlyListed = listedOnly()
   const hanging = hangingHosts()
-  const hosts = inTurn([...new Set([...discoveryState.found.flatMap(lanAddresses), ...knownHosts()])], onlyListed)
+  // Those another printer only lists wait while the open one is away.
+  const known = openPrinterAway() ? knownHosts().filter(host => !onlyListed.has(host)) : knownHosts()
+  const hosts = inTurn([...new Set([...discoveryState.found.flatMap(lanAddresses), ...known])].filter(host => !askedJustNow.includes(host)), onlyListed)
   refreshing = pool(hosts, async host => {
     // Unanswered twice and still counted there, or no room at all: nothing new is known of it.
     const ask = await untilAsk(host, { most: onlyListed.has(host) ? MOST_FOR_RANGES : MOST_HELD, patience: PROBE_TIMEOUT_MS })

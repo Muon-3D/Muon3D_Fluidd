@@ -547,6 +547,7 @@
     "src/services/muon-cloud/__tests__/no-lan-sweep-https.spec.ts",
     "src/services/muon-cloud/__tests__/offline-detection.spec.ts",
     "src/services/muon-cloud/__tests__/one-entry-13412.spec.ts",
+    "src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts",
     "src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts",
     "src/services/muon-cloud/__tests__/presence-watch.spec.ts",
     "src/services/muon-cloud/__tests__/printer-opening.spec.ts",

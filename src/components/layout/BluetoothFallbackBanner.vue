@@ -70,7 +70,11 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activationState } from '@/services/muon-cloud/activate'
-import { discoverPrinters } from '@/services/muon-cloud/discovery'
+import { discoverPrinters, lanAddresses } from '@/services/muon-cloud/discovery'
+import { activeSlug } from '@/services/printer-pages'
+import { printerAwaited } from '@/services/system/restart'
+import { offlineScreen } from '@/services/updates/model'
+import { updateWatch } from '@/services/updates/watch'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { networkState, onNetworkBack } from '@/services/connection/network'
 import { stopRunning } from '@/services/control/stop-running'
@@ -474,6 +478,33 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     }
   }
 
+  /**
+   * Whether the printer `id` was heard on the local network since its session was lost. That it was seen there before says
+   * nothing: it may be restarting, off, or somewhere else (KAN-14142). A secure name is asked as it is opened.
+   */
+  heardSince (id: string): boolean {
+    const lost = this.lastLive
+    const e = this.entryFor(id)
+    if (!e || !lost || lost.id.toLowerCase() !== id.toLowerCase() || this.localRouteFor(e).kind !== 'lan') return true
+    return e.lan?.endpointId?.toLowerCase() === id.toLowerCase() && (e.lan?.health?.checkedAt ?? 0) > lost.at
+  }
+
+  /** The socket goes on trying the very address at which the printer was heard. */
+  stillTrying (e: DirectoryEntry): boolean {
+    try {
+      const at = new URL(this.$store.state.config?.apiUrl ?? '').host
+      return !!Vue.$socket?.retryPending && !!e.lan && lanAddresses(e.lan).includes(at)
+    } catch {
+      return false
+    }
+  }
+
+  /** The printer is away because a restart, a shut down or an install was asked for: nothing opens it anew meanwhile. */
+  awaited (route: Route | null): boolean {
+    const planned = printerAwaited(this.$store.state.config?.apiUrl ?? '', !!route)
+    return planned || (!route && updateWatch.printer === (activeSlug() ?? '') && offlineScreen(updateWatch.remembered, updateWatch.now, updateWatch.answered) === 'updating')
+  }
+
   /** The printer auto mode looks after: the open one, when it was opened with plain Connect. */
   get autoId (): string | null {
     const active = cloudState.activePrinterId
@@ -739,11 +770,16 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const current = this.routeForAuto(id, now)
     this.expireMoves(now)
     this.judgeTrial(id, now)
-    if (current !== 'lan' && now - this.lastDiscover > AUTO_DISCOVER_MS) {
+    // This is what tells the page where its printer is now, and that it is gone: at once after a loss, then every 30 s. While
+    // the printer is away the search asks for that one and the saved ones; nothing else may be left to wait there.
+    const justLost = !route && !!this.lastLive && this.lastLive.at > this.lastDiscover
+    if ((current !== 'lan' || !route) && (justLost || now - this.lastDiscover > AUTO_DISCOVER_MS)) {
       this.lastDiscover = now
-      discoverPrinters(false, { nearby: false }).catch(() => {})
+      discoverPrinters(false, { nearby: false, open: id }).catch(() => {})
     }
+    const awaited = this.awaited(route)
     const available = this.availability(id)
+    if (!route && !this.heardSince(id)) available.lan = false
     const key = id.toLowerCase()
     // Let a fallback settle during socket grace. Only an upgrade may dial early.
     const upgrade = autoMove(current, available)
@@ -765,10 +801,17 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
         fallback: AUTO_ORDER.filter(r => r !== lost.route && available[r])
       }
     }
-    if (!to || now < until || (!upgrade && current)) return
+    if (awaited || !to || now < until || (!upgrade && current)) return
     this.pendingMove = null
     const e = this.entryFor(id)
     if (!e) return
+    // It answers where the page is still trying: the page's own reconnecting is enough, and keeps what is on it. Opening the
+    // printer anew would not.
+    if (to === 'lan' && !route && this.stillTrying(e)) {
+      Vue.set(this.moveNotBefore, key, now + AUTO_DROP_GRACE_MS)
+      Vue.$socket.retryNow()
+      return
+    }
     // A different target than the last one is a fresh start; only the same one repeated backs off.
     if (this.lastMoveTo[key] !== to) Vue.delete(this.moveFailures, key)
     this.lastMoveTo[key] = to

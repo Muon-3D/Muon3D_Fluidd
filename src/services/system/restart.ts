@@ -118,8 +118,31 @@ export const hostPower = Vue.observable({
   /** Asked for outside the System page (KAN-13065); see `askOnSystemPage`. */
   asked: null as { id: 'computer' | 'shutdown', at: number } | null,
   /** The connection this printer refused a restart or shut down over (the way and the printer), or null. */
-  refusedOn: null as string | null
+  refusedOn: null as string | null,
+  /** A restart or shut down of the printer at this address is being waited for, until then at the latest; see `printerAwaited`. */
+  awaited: null as { apiUrl: string, until: number, wentAway: boolean } | null
 })
+
+/** A restart asked for from a page is waited for: the printer goes away and comes back by itself. */
+export function awaitPrinter (apiUrl: string, until: number) {
+  hostPower.awaited = { apiUrl, until, wentAway: hostPower.awaited?.apiUrl === apiUrl && hostPower.awaited.wentAway }
+}
+
+export function awaitPrinterOver () {
+  hostPower.awaited = null
+}
+
+/**
+ * Whether the printer at `apiUrl` is away because somebody asked for it. The page then waits with its own reconnecting:
+ * opening the printer anew would take the notice and what has been typed from it (KAN-14142). Over once it is back.
+ */
+export function printerAwaited (apiUrl: string, connected: boolean, now = Date.now()): boolean {
+  const plan = hostPower.awaited
+  if (!plan || plan.apiUrl !== apiUrl) return false
+  if (!connected) plan.wentAway = true
+  if (now > plan.until || (connected && plan.wentAway)) hostPower.awaited = null
+  return !!hostPower.awaited
+}
 
 /** The System page opens and asks: there is one place that restarts a printer or shuts it down, with one rule. */
 export function askOnSystemPage (id: 'computer' | 'shutdown', at = Date.now()) {

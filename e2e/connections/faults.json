@@ -557,7 +557,7 @@
   },
   {
     "ticket": "KAN-14142",
-    "saw": "A printer page reloaded while the network was being searched stayed at \"Can't reach\" for up to a minute, although the printer answered.",
+    "saw": "A printer page reloaded while the network was being searched stayed at \"Can't reach\" for up to a minute, although the printer answered. After a loss, a printer that was restarting was opened anew, and what had been typed was gone.",
     "tests": [
       {
         "file": "e2e/connections/free-connection.spec.ts",
@@ -594,6 +594,18 @@
       {
         "file": "src/mixins/__tests__/printer-entries-search-14142.spec.ts",
         "title": "KAN-14142: a saved printer that does not answer, when the search %s"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14142: one that is away and was last seen before the loss is not opened"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14142: back at the address the page still tries, the page is kept: its own reconnecting goes on at once"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts",
+        "title": "KAN-14142: back at a new address, it is found: %s"
       }
     ]
   },

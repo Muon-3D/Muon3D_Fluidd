@@ -646,7 +646,7 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug, isActiveSlug } from '@/services/printer-pages'
 import {
-  restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took,
+  awaitPrinter, awaitPrinterOver, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took,
   type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import {
@@ -980,6 +980,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.untrack(id)
     this.$delete(this.runs, id)
     clearHostOff()
+    awaitPrinterOver()
   }
 
   svcKey (name: string): string {
@@ -1351,6 +1352,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (answer.kind === 'silent') return this.sayShutdown('failed', RESTART_WORDS.noAnswer, RESTART_WORDS.noAnswerLine)
     this.sayShutdown('running', RESTART_WORDS.goingOff, RESTART_WORDS.goingOffLine)
     markHostOff()
+    this.awaitBack()
     const since = Date.now()
     this.timers.shutdown = window.setInterval(() => {
       if (this.socketConnected && Date.now() - since < NOT_STARTED_AFTER_S * 1000) return
@@ -1358,8 +1360,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       // Gone: the page says "Off" now. Still here: it was called off at the last look.
       if (!this.socketConnected) return this.$delete(this.runs, 'shutdown')
       clearHostOff()
+      awaitPrinterOver()
       this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.notOffLine)
     }, 500)
+  }
+
+  /** The printer is away because it was asked to restart or go off: nothing opens it anew meanwhile (KAN-14142). */
+  awaitBack () {
+    awaitPrinter(this.$store.state?.config?.apiUrl ?? '', Date.now() + NOT_BACK_AFTER_S * 1000)
   }
 
   untrack (key: string) {
@@ -1390,12 +1398,15 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       else if (Date.now() - upSince > PROOF_WITHIN_MS) finish('failed', RESTART_WORDS.connectedAgain, RESTART_WORDS.connectedAgainLine)
     }
     this.$set(this.runs, key, { phase: 'running', title: run.running, line: run.runningLine ?? runningLine(run.eta), startedAt })
+    const awaits = key === 'computer'
     const finish = (phase: 'back' | 'failed', title: string, line: string) => {
       this.untrack(key)
+      if (awaits) awaitPrinterOver()
       this.$set(this.runs, key, { phase, title, line, startedAt })
     }
     const tick = () => {
       const elapsed = Date.now() - startedAt
+      if (awaits) this.awaitBack()
       const up = run.isUp()
       if (!up) sawDown = true
       if (!up || !upSince) upSince = Date.now()
@@ -1413,6 +1424,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       // Says what to do and keeps looking: a printer switched off and on comes back too.
       if (this.runs[key]?.phase === 'running') this.$set(this.runs, key, { phase: 'failed', title: run.failed, line: run.failedLine, startedAt })
     }
+    if (awaits) this.awaitBack()
     this.timers[key] = window.setInterval(tick, 500)
   }
 

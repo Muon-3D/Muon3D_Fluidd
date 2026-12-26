@@ -269,6 +269,10 @@ src/components/connection/__tests__/connection-rows.spec.ts :: reads Connecting,
 src/components/connection/__tests__/connection-rows.spec.ts :: says it of a way chosen by hand too, which stays the one chosen
 src/components/connection/__tests__/connection-rows.spec.ts :: uses only fallback routes the controller can reach and never promises one on a hold
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: HTTP answers but the socket never opens: the move is not a success, and nothing re-opens in 20 s
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: back at a new address, it is opened there
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: back at the address the page still tries, the page is kept: its own reconnecting goes on at once
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: nothing opens it anew while its restart is waited for, and it is opened once that is over
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: one that is away and was last seen before the loss is not opened
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a live local session (no account session) reads as lan and is left alone
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a move is dropped when another open begins while the name is asked (KAN-9748)
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a real drop (the socket gone and not coming back) is recovered within 30 s
@@ -287,10 +291,12 @@ src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: fails a way t
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: fails a way that is gone when judged late, though the socket never closed
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: forgets a move once it is over, and leaves a newer one in place
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: forgets the dropped routes of other printers when the person opens a different printer
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: is over after its time
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: keeps Cloud available across the socket gap of a deliberate LAN upgrade
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: keeps looking after a printer in auto mode when its dead session cleared the open printer (KAN-1913)
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: keeps the earlier wait when another open takes the session
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: keeps the sheet when the printer is no longer the open one, so a failed try never dead-ends
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: lasts while the printer goes away and comes back, for that printer alone
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: lets the time a move may take run out while the looks are held off
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: makes one connect probe per backoff step, not one per tick
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: nothing is moved while an open is running elsewhere, and it is once that ends (KAN-12763)
@@ -1606,6 +1612,10 @@ src/services/muon-cloud/__tests__/one-entry-13412.spec.ts :: two printers of one
 src/services/muon-cloud/__tests__/one-entry-13412.spec.ts :: unanswered: the key is kept for the stop alone, and the stop goes by it on another network after a reload
 src/services/muon-cloud/__tests__/one-entry-13412.spec.ts :: until the answer it is one entry, and its stop goes by the key and to the address, as before
 src/services/muon-cloud/__tests__/one-entry-13412.spec.ts :: yes: one entry, under the name the person gave it, also in the account and on another network
+src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: a silent one is no longer said to be here, and nobody else on the network is asked
+src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: another printer at the new address is not taken for it
+src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: back at a new address, it is found: %s
+src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: heard again at its address, it is there again, since now
 src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: asks a printer saved by IP at its .local name when the page may not reach IPs
 src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: asks once per page
 src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: asks saved printers at the address they were saved at

@@ -67,6 +67,13 @@ printer before trusting it. This page says what holds that, and what to do when 
     an empty list is no proof that there are no others: the page says "Not found here" and what was asked, with "Search the
     whole network" beside it. The printers a person has saved are asked before the listed ones, which have a share of their
     own, so a wrong list keeps nobody from their own printer (KAN-14152).
+20. **A page that lost its printer goes by what the search has heard since.** `BluetoothFallbackBanner` asks
+    `discoverPrinters` at the loss and then every 30 s, and opens the printer anew only where it has answered, under its own
+    id, after the loss. That it was seen there before says nothing: it may be restarting. So while the open printer is away
+    only strangers may wait (whole networks, printers another one lists). The open printer is still asked for, at every
+    address and name it is known by, and leaves `discoveryState.found` when it is silent. Whoever makes a search wait, or
+    keeps what it found, looks at that banner first. At the address the page still tries, its own reconnecting is enough:
+    opening anew would take what has been typed. The same while a restart or an install is waited for (KAN-14142).
 
     Known, on a printer's own page: where that printer keeps no list (an image from before 21 September 2026), or a person
     presses for the whole network, a search over silent addresses takes many minutes. These are not new faults. Until it
@@ -155,6 +162,9 @@ None at the moment.
 
 Newest first.
 
+- KAN-14142, `ask-budget-14142.spec.ts`, "KAN-14142: one that starts by itself waits until the open printer is connected; a
+  person's own press does not": while that printer is away the printers a person has saved are asked now, the open one
+  among them, and nobody else. The test expected that nobody is asked at all, and that was the fault.
 - KAN-14152, `ask-budget-14142.spec.ts`: the share of one origin goes from 64 to 48, as nobody waits for a search of whole
   networks any more. "KAN-14142: is never more than 64 in a network where nobody answers, with the printers asked again
   beside it" is now "... never more than its share ..." and holds the lower number, and so do

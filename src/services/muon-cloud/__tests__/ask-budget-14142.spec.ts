@@ -396,7 +396,9 @@ describe('when the search ends, and when it starts', () => {
     p.discoverPrinters(false, { nearby: false })
     p.discoverPrinters(true, { nearby: false })
     await wait(60_000)
-    expect(silent).toEqual([])
+    // The printers a person has saved are asked, the open one among them. The network waits.
+    expect([...new Set(silent.map(ask => ask.host))].sort()).toEqual(['192.168.1.20', '192.168.1.21'])
+    silent = []
     store.state.socket.open = true
     tell('socket/setSocketOpen', true)
     await wait(1_000)
@@ -407,7 +409,7 @@ describe('when the search ends, and when it starts', () => {
     store.state.socket.open = false
     const before = silent.length
     p.discoverPrinters(true, { nearby: false, byHand: true })
-    await wait(1_000)
+    await wait(5_000)
     expect(silent.length).toBeGreaterThan(before)
   })
 })
