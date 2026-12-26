@@ -5,6 +5,7 @@
  * wide soft light above and a little behind, two tall teal strips at the back corners, a weak fill, and the heat at the
  * nozzle. By night the room is dark; by day it is a bright one, with the same strips.
  */
+import { MARK, TOOTH } from './belts'
 import { HOSE } from './shapes'
 
 export const HEAD = `#version 300 es
@@ -81,21 +82,19 @@ export const lightCode = (q: Quality) => `#define BLOCK ${TAPS[q][0]}\n#define T
 /** The M1: one mesh whose parts move. Shade was worked out once per vertex, and turns with its part. */
 export const bodyV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in uint id;layout(location=2) in vec2 n;layout(location=3) in vec4 s;
-uniform mat4 uView,uPart[11];uniform float uFlip,uShift;uniform vec3 uStep;
+uniform mat4 uView,uPart[11];uniform float uFlip;uniform vec3 uStep;
 out vec3 vP,vN,vO;out vec4 vS;flat out int vK,vPart;
 void main(){
   int part=int(id>>4u);vK=int(id&15u);vPart=part;
   vec3 q=p*uStep.x;vec2 e=n*uStep.y;vec3 m=vec3(e,1.-abs(e.x)-abs(e.y));float t=max(-m.z,0.);m.x+=m.x>=0.?-t:t;m.y+=m.y>=0.?-t:t;m=normalize(m);
   mat4 M=uPart[part];vO=q;
-  // The belt is held at the back and by the rail, and stretches between them.
-  if(part==6)q.z+=uShift*clamp((q.z+95.)/94.,0.,1.);
   vec4 w=M*vec4(q,1.);mat3 R=mat3(M);vP=w.xyz;vN=R*m;vS=vec4(s.x,R*s.yzw)*uStep.z;
   if(uFlip>0.)w.y=-314.-w.y;
   gl_Position=uView*w;
 }`
 export const bodyF = (light: string) => `${HEAD}${light}
 in vec3 vP,vN,vO;in vec4 vS;flat in int vK,vPart;out vec4 o;
-uniform float uFlip,uDim,uHeadSeen,uPlateSeen;uniform vec4 uHeadBox;uniform vec3 uGlow[11],uGlowScreen;uniform sampler2D uScreen,uLeds,uMark;
+uniform float uFlip,uDim,uHeadSeen,uPlateSeen,uAcross;uniform vec4 uHeadBox;uniform vec3 uGlow[11],uGlowScreen;uniform sampler2D uScreen,uLeds,uMark;
 // The materials by their number in the model: how much they shine back and how rough they are; their own colour and whether they are metal.
 // A table, not branches: without a graphics chip each branch makes the shader slower to build. 8 is the black behind openings.
 const vec4 F0_A[12]=vec4[12](vec4(.56,.585,.60,.40),vec4(.50,.53,.555,.30),vec4(.76,.775,.77,.15),vec4(.04,.04,.04,.30),vec4(.04,.04,.04,.46),vec4(.04,.04,.04,.30),
@@ -105,7 +104,7 @@ const vec4 BASE_METAL[12]=vec4[12](vec4(.055,.055,.055,1.),vec4(.03,.03,.03,1.),
 // The strips under the deck, pixel by pixel along the trough; x below 0 is the left one.
 vec3 led(vec3 p){vec3 c=texture(uLeds,vec2((p.z+104.)/231.,p.x<0.?.25:.75)).rgb;return c*c;}
 void main(){
-  float seen=vPart==3||vPart==4||vPart==6||vPart==7?uHeadSeen:vPart==10?uPlateSeen:1.;
+  float seen=vPart==3||vPart==4?uHeadSeen:vPart==10?uPlateSeen:1.;
   if(seen<1.&&ign(gl_FragCoord.xy)>=seen)discard;
   if(uFlip>0.&&vP.y<-157.5)discard;
   vec3 v=normalize(uEye-vP),n=normalize(vN);if(uFlip>0.)v=normalize(vec3(uEye.x,-314.-uEye.y,uEye.z)-vP);
@@ -129,16 +128,18 @@ void main(){
       cut=1.-smoothstep(-px,px,d);
     }
   }
-#if TAPS>0
-  // The name cut into the plate's clip: the one printed on the plate, small.
-  vec2 word=vec2(.28+(vO.x+10.6)/21.2*.445,.4444+(vO.z+81.6)/2.97*.0694),wx=dFdx(word),wy=dFdy(word);
-  if(vPart==10&&n.y>.9&&vO.y>7.&&abs(vO.x)<10.6&&abs(vO.z+80.1)<1.5)cut=textureGrad(uMark,word,wx,wy).a*.9;
-#endif
+  // The name, as it is printed on the plate: cut into its clip, small, and large into the base's deck, right of the channel.
+  if(n.y>.9&&(vPart==10||vPart==0)){
+    vec2 word=vPart==0?vec2((vO.x-32.5)/80.,(vO.z+5.2)/11.2):vec2((vO.x+10.6)/21.2,(vO.z+81.6)/2.97),wx=dFdx(vO.xz)*(vPart==0?1./80.:1./21.2),wy=dFdy(vO.xz)*(vPart==0?1./80.:1./21.2);
+    if(word==clamp(word,0.,1.)&&(vPart==0?vK==0&&vO.y>-108.3:vO.y>7.)){vec2 k=vec2(.445,.0694),g=vec2(1.,922./129.);cut=textureGrad(uMark,vec2(.28,.4444)+word*k,wx*k*g,wy*k*g).a;}
+  }
   vec4 fa=F0_A[vK],bm=BASE_METAL[vK];m.f0=fa.rgb;m.a=fa.a;m.base=bm.rgb;m.metal=bm.a;
   if(vK==0)m.a+=grain*.05;
   // The slot by the nozzle: a sunken window of dark grey glass.
   if(vPart==4&&vK==0&&abs(vO.x-.4)<9.4&&vO.z>8.&&vO.z<16.&&vO.y<-75.5&&vO.y>-84.){m.f0=vec3(.05);m.base=vec3(.085,.10,.11);m.metal=0.;m.a=.13;}
-  if(cut>0.){m.base=mix(m.base,vec3(.012),cut);m.f0=mix(m.f0,vec3(.03),cut);m.metal*=1.-cut;}
+  // The pulleys on the rail turn with the belt: three faint spokes on each show it.
+  if(vPart==3&&vK==3){vec2 q=abs(vO.x)>110.?vec2(abs(vO.x)-118.9,vO.y+98.85):vec2(abs(vO.x)-10.2,6.6-vO.z);float d=length(q);if(d<7.&&d>2.2)m.base+=.020*smoothstep(.55,.95,cos((atan(q.y,q.x)*sign(vO.x)+uAcross/5.5)*3.));}
+  if(cut>0.){m.base=mix(m.base,vec3(.010),cut);m.f0=mix(m.f0,vec3(.022),cut);m.metal*=1.-cut;}
 #if TAPS>0
   if(vK==11){
     // The lead screw's thread, until it is finer than a pixel.
@@ -176,8 +177,8 @@ void main(){
   c=grade((c+glow)*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`
 export const bodyDepthV = `${HEAD}
-layout(location=0) in vec3 p;layout(location=1) in uint id;uniform mat4 uSun,uPart[11];uniform float uShift;uniform vec3 uStep;
-void main(){int part=int(id>>4u);vec3 q=p*uStep.x;if(part==6)q.z+=uShift*clamp((q.z+95.)/94.,0.,1.);gl_Position=uSun*uPart[part]*vec4(q,1.);}`
+layout(location=0) in vec3 p;layout(location=1) in uint id;uniform mat4 uSun,uPart[11];uniform vec3 uStep;
+void main(){int part=int(id>>4u);vec3 q=p*uStep.x;gl_Position=uSun*uPart[part]*vec4(q,1.);}`
 export const thingDepthV = `${HEAD}
 layout(location=0) in vec3 p;uniform mat4 uSun,uAt;void main(){gl_Position=uSun*uAt*vec4(p,1.);}`
 export const noneF = `${HEAD}void main(){}`
@@ -231,13 +232,13 @@ void main(){
 /**
  * The spool, the filament on and off it, and the small things of fittings.ts: c is its colour, and w what it is (0 plastic, 1
  * filament, 2 rubber, from 3 metal and the rougher the more over 3, 4 silicone, 5 finely grained plastic, 6 a lamp, lit by
- * uLamp); of what is wound, c.b is 1.
+ * uLamp, 7 the belt with its teeth and 8 its smooth back); of what is wound, c.b is 1.
  */
 export const thingV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec4 c;uniform mat4 uView,uAt;uniform float uFlip;out vec3 vP,vN,vO;out vec4 vC;
 void main(){vec4 w=uAt*vec4(p,1.);vP=w.xyz;vN=mat3(uAt)*n;vC=c;vO=p;if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
 export const thingF = (light: string) => `${HEAD}${light}
-in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt,uDoubt,uSeen,uLamp;uniform vec3 uInk,uInkWas,uGlowOne;uniform vec2 uSpool;
+in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt,uDoubt,uSeen,uLamp;uniform vec3 uInk,uInkWas,uGlowOne,uMarks;uniform vec2 uSpool,uRun;
 void main(){
   if(uSeen<1.&&ign(gl_FragCoord.xy)>=uSeen)discard;
   // A thread nobody can vouch for: grey dashes along its way.
@@ -256,6 +257,14 @@ void main(){
     }
   }
   else if(vC.w<.5){m.f0=vec3(.046);m.a=.36;s.x=.86;}
+  else if(vC.w>6.5){
+    // The toothed belt (belts.ts): which point of it this is, in mm from the toolhead's hold on it, whatever that does.
+    float own=vC.r+vC.g*uRun.y+vC.b*uRun.x,px=fwidth(own),seen=vC.g<=0.?uMarks.x:vC.b>0.?uMarks.y:uMarks.z,teeth=vC.w<7.5?1.:.15;
+    m.base=vec3(.050,.018,.015);m.f0=vec3(.030);m.a=.55;s.x=.86;
+    m.base*=mix(.92,mix(.30,1.35,smoothstep(.25,.75,.5+.5*cos(own*${(Math.PI * 2 / TOOTH).toFixed(5)}))),teeth*(1.-smoothstep(.45,1.1,px)));
+    // Finer than a pixel its teeth show nothing of how it runs: a faint mark does.
+    m.base*=1.+1.05*seen*(1.-smoothstep(4.,9.,px))*smoothstep(.62,.95,cos(own*${(Math.PI * 2 / MARK).toFixed(5)}));
+  }
   else if(vC.w>5.5){m.base*=.25;m.a=.2;}
   else if(vC.w>4.5){
     m.a=.50;s.x=.84;m.f0=vec3(.032);
@@ -270,7 +279,7 @@ void main(){
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
   // In the dark a thin cool line along the edge of both sides, so that the spool reads as one round thing.
   if(vC.w<.5)c+=vec3(.034,.10,.11)*(1.-uDay)*smoothstep(97.4,99.,length(vO.xy));
-  if(vC.w>5.5)c+=vC.rgb*uLamp*(uDay>.5?1.6:1.);
+  if(vC.w>5.5&&vC.w<6.5)c+=vC.rgb*uLamp*(uDay>.5?1.6:1.);
   c=glowing(c,uGlowOne,dot(n,v));
   c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`

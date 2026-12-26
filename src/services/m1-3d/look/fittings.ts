@@ -67,10 +67,11 @@ function heap () {
     ring.forEach(p => put(p, n, colour, kind))
     ring.forEach((_, i) => ix.push(s, s + 1 + i, s + 1 + (i + 1) % ring.length))
   }
-  /** Turned about a line: `profile` is (radius, how far along it), each step with an edge of its own. */
-  const turned = (on: Point, profile: number[][], colour: number[], kind: number, n = 24) => {
+  /** Turned about a line: `profile` is (radius, how far along it), each step with an edge of its own, or `soft` all of it. */
+  const turned = (on: Point, profile: number[][], colour: number[], kind: number, n = 24, soft = false) => {
     const rings = profile.map(([r, h]) => Array.from({ length: n }, (_, i) => on(r * Math.cos(i / n * Math.PI * 2), h, r * Math.sin(i / n * Math.PI * 2))))
-    for (let k = 0; k + 1 < rings.length; k++) skin([rings[k], rings[k + 1]], colour, kind)
+    if (soft) skin(rings, colour, kind)
+    else for (let k = 0; k + 1 < rings.length; k++) skin([rings[k], rings[k + 1]], colour, kind)
   }
   return { skin, cap, turned, count: () => ix.length, shape: (): Shape => ({ verts: new Float32Array(v), index: new Uint32Array(ix) }) }
 }
@@ -83,8 +84,8 @@ function rounded (w: number, h: number, r: number, each = 5): Array<[number, num
 }
 
 /**
- * On the toolhead itself, in its own place, its shell's top at -75.2: the black silicone square round the nozzle with a soft
- * ring in it, the bright tip that stands out of that; the socket for the hose; and, from `button` on, the small round button.
+ * On the toolhead itself, in its own place, its shell's top at -75.2: the black silicone square that rises
+ * softly to the nozzle, the low bright ring that looks out of it; the socket for the hose; and, from `button` on, the small round button.
  */
 export function headBits (): Shape & { button: number } {
   const { skin, cap, turned, count, shape } = heap()
@@ -103,14 +104,15 @@ export function headBits (): Shape & { button: number } {
   const brink = outline(0.7, top)
   skin([outline(0, top - 0.7), brink], BLACK, SILICONE)
   const at: Point = (x, y, z) => [NOZZLE.x + x, y, NOZZLE.z + z]
-  // The top, from its brink to the soft ring round the tip.
+  // The top, from its brink to where it rises softly to the tip.
   skin([brink, brink.map(([x, , z]) => {
     const a = Math.atan2(z - NOZZLE.z, x - NOZZLE.x)
-    return at(6.2 * Math.cos(a), top, 6.2 * Math.sin(a))
+    return at(7.6 * Math.cos(a), top, 7.6 * Math.sin(a))
   })], BLACK, SILICONE)
-  turned(at, [[6.3, top - 0.02], [5.7, top + 0.55], [4.9, top + 0.75], [4.1, top + 0.45], [3.6, top - 0.3], [2.2, top - 0.6]], BLACK, SILICONE, 28)
-  turned(at, [[3.3, top - 0.6], [3.3, top + 2.1], [3.05, top + 2.9], [2.5, NOZZLE.y - 0.45], [1.75, NOZZLE.y - 0.06], [1.3, NOZZLE.y], [0.55, NOZZLE.y]], STEEL, METAL, 28)
-  turned(at, [[0.55, NOZZLE.y], [0.45, NOZZLE.y - 0.9], [0, NOZZLE.y - 0.9]], SOOT, SILICONE, 16)
+  turned(at, [[7.7, top], [6.9, top + 0.12], [6, top + 0.65], [5.2, top + 1.6], [4.6, top + 2.4], [4, top + 2.85], [3.5, top + 2.95], [3.1, top + 2.75], [2.9, top + 2.3]], BLACK, SILICONE, 32, true)
+  // Of the tip itself only a low bright ring looks out, with its hole in the middle.
+  turned(at, [[2.85, top + 2.2], [2.85, NOZZLE.y - 0.85], [2.6, NOZZLE.y - 0.4], [2.1, NOZZLE.y - 0.1], [1.5, NOZZLE.y], [0.95, NOZZLE.y]], STEEL, METAL, 32)
+  turned(at, [[0.95, NOZZLE.y], [0.55, NOZZLE.y - 0.5], [0, NOZZLE.y - 0.6]], SOOT, SILICONE, 16)
   // Where the hose's connector goes round it the shell's corner has a gap under its upper edge: closed.
   skin([-76.3, -75.35].map(y => corner(12.02).map(([x, z]): V3 => [x, y, z])), SHELL, SATIN, false)
   // The hose's socket, in the flat front beside the corner.

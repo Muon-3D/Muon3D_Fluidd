@@ -20,9 +20,10 @@ export const SEAT = { y: -136.4, z: -118.4, lift: 45.4, turn: Math.PI / 2 }
 /**
  * Where the toolhead stands beside the folded spine (the nozzle, world x and z), clear of it on its way up and down too; how far
  * it can slide over along the X rail until it lies against the spine's straight edge, between the lever and the carriage
- * (`flush`, the nozzle's x); and how high the plate's carriage is on the spine.
+ * (`flush`, the nozzle's x); and how high the plate's carriage is on the spine. The rail stands there so that the folded spine
+ * lies on its belt, and the carriage's two low screws beside that.
  */
-export const ASIDE = { head: [62, -29] as [number, number], flush: 35, plate: 73.7 }
+export const ASIDE = { head: [62, -25] as [number, number], flush: 35, plate: 73.7 }
 /** The cross pin of the plate's clip, y from the plate's top: it lies in two hooks on the carriage, and the plate turns on it. */
 export const PIN = { y: 5.1, z: -101 }
 /** The round screen's middle, its radius and its level; the knob turns about its own axis beside it. */
@@ -135,7 +136,7 @@ export interface Pose {
   turn: number;
   push: number;
 }
-export interface Placed { parts: Float32Array, glass: Mat, arm: Mat, shift: number, head: [number, number] }
+export interface Placed { parts: Float32Array, glass: Mat, arm: Mat, head: [number, number] }
 
 /**
  * The hose's two ends as they are plugged in, one on the toolhead (that at 0, 0) and one in the base's front left wall: the
@@ -275,7 +276,7 @@ export function place (p: Pose): Placed {
   const list = [id(), arm, bed, move(0, 0, hz), move(hx, 0, hz), knob, id(), plugAt(hx, hz, p.unplugged), rootAt(p.unplugged), times(arm, lever), glass]
   const parts = new Float32Array(PARTS * 16)
   list.forEach((m, i) => parts.set(m, i * 16))
-  return { parts, glass, arm, shift: hz, head: [hx, hz] }
+  return { parts, glass, arm, head: [hx, hz] }
 }
 
 /** The hose: a curve of fixed length from the base's connector to the toolhead's, lying on the table where it reaches it. */

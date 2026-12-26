@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 import { headToWorld, plateTopForZ, worldToHead } from '../../drag-map'
 import { ASIDE, at, CLIP, FOOT, GLASS, glassAt, HOOK, HOSE_END, HOSE_ROOT, hosePath, id, KNOB, LETS_GO, NOZZLE, PART, PIN, place, plateTurn, plugAt, rootAt, SEAT, spineAt, SPOOL, spoolAway, spoolTurn, TABLE, TONGUE, WHEEL } from '../rig'
+import { beltPlaces, beltShape } from '../belts'
 import { connectors, FACE, headBits, rootSocket } from '../fittings'
 import { HOSE, plugShape, spoolShape, STRAND_RINGS, STRAND_ROUND, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
 
@@ -14,13 +15,13 @@ describe('the light model', () => {
   const pos = new Int16Array(m.verts.buffer)
   const partOf = (v: number) => m.verts[v * 16 + 6] >> 4
 
-  it('has every part but the hose’s connectors, which are drawn by rule, inside the machine’s size', () => {
+  it('has every part but the belt and the hose’s connectors, which are drawn by rule, inside the machine’s size', () => {
     const seen = new Set<number>()
     for (const v of m.index) {
       seen.add(partOf(v))
       expect(Math.abs(pos[v * 8] * m.steps[0])).toBeLessThan(140)
     }
-    expect([...seen].sort((a, b) => a - b)).toEqual(Object.values(PART).filter(p => p !== PART.plugA && p !== PART.plugB))
+    expect([...seen].sort((a, b) => a - b)).toEqual(Object.values(PART).filter(p => p !== PART.plugA && p !== PART.plugB && p !== PART.belt))
   })
 
   it('keeps what moves with the head in a run of its own', () => {
@@ -186,7 +187,7 @@ describe('the shapes beside it', () => {
     expect(apart).toBeLessThan(55)
   })
 
-  const shapes: Record<string, () => Shape> = { plug: plugShape, 'on the toolhead': headBits, 'the hose’s connectors': connectors, 'the socket in the base': rootSocket, spool: spoolShape, strand: strandShape, 'loose end': tailShape }
+  const shapes: Record<string, () => Shape> = { plug: plugShape, 'on the toolhead': headBits, 'the hose’s connectors': connectors, 'the socket in the base': rootSocket, belt: beltShape, spool: spoolShape, strand: strandShape, 'loose end': tailShape }
   it.each(Object.keys(shapes))('%s: whole, with normals of one length', name => {
     const step = 10
     const { verts, index } = shapes[name]()
@@ -222,6 +223,11 @@ describe('the machine’s parts', () => {
       out.push([0, 1, 2].map(k => at(parts.subarray(part * 16, part * 16 + 16), [0, 1, 2].map(a => verts[file.index[t + k] * 8 + a] * file.steps[0]) as [number, number, number])))
     }
     return out
+  }
+  /** The belt over the rail, which is the highest thing on it. */
+  function belt (hz: number) {
+    const { verts, index, runs: { rail: [from, count] } } = beltShape()
+    return Array.from({ length: count / 3 }, (_, t) => [0, 1, 2].map(k => at(beltPlaces(hz).rail, Array.from(verts.subarray(index[from + t * 3 + k] * 10, index[from + t * 3 + k] * 10 + 3)) as [number, number, number])))
   }
   /** Looking along one axis: for each millimetre of what is seen, the furthest that these triangles come to one side. */
   function reach (list: ReturnType<typeof triangles>, axis: 0 | 1, most: boolean) {
@@ -268,10 +274,11 @@ describe('the machine’s parts', () => {
 
   it('lays it on the X rail, touching that and nothing else, no higher than the toolhead beside it', () => {
     const spine = triangles(1, ASIDE.head, p => SPINE.includes(p))
-    const under = reach(triangles(1, ASIDE.head, p => !SPINE.includes(p) && p !== PART.head && p !== PART.clip && p !== PART.plugA), 1, true)
+    const under = reach(triangles(1, ASIDE.head, p => !SPINE.includes(p) && p !== PART.head && p !== PART.clip && p !== PART.plugA).concat(belt(ASIDE.head[1] - NOZZLE.z)), 1, true)
     // The seat holds the pin itself: what lies round that isn't looked at.
     const lies = gap(reach(spine, 1, false), under, (_, z) => z > -106)
-    expect(lies).toBeGreaterThan(-0.4)
+    // On the belt, which gives a little.
+    expect(lies).toBeGreaterThan(-0.6)
     expect(lies).toBeLessThan(0.5)
     const top = (list: typeof spine) => Math.max(...list.flat().map(p => p[1]))
     // The nozzle's tip is the highest of the toolhead.

@@ -4,6 +4,7 @@ import * as G from './glsl'
 import { camera, type Camera, type Shot } from './camera'
 import { bodyOf, fallOf, poseAt, type Track } from './fall'
 import { cross, dot, GLASS, hosePath, move, PART, place, spoolAway, spoolTurn, sub, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'
+import { beltPlaces, beltShape, marksSeen } from './belts'
 import { connectors, headBits, rootSocket } from './fittings'
 import { glassShape, HOSE, hoseIndex, hoseSkin, plugShape, spoolShape, STRAND_ROUND, strandShape, tailShape, unpack } from './shapes'
 import { faceKey, paintFace } from './face'
@@ -37,6 +38,8 @@ export interface Frame {
   nib: [V3, V3] | null;
   /** How much shows of the head with its rail: less while the camera looks at the screen under it. */
   head: number;
+  /** How far each run of the belt has gone since the picture before (belts.ts beltRuns), mm. */
+  ran?: V3;
   /** The spool may turn with every frame: on a kept picture it is drawn over it then, not into it. */
   reeling?: boolean;
   /** How far it has turned by printing, radians: that much of look.reel. */
@@ -216,7 +219,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   const F = gl.FLOAT
   const quad = mesh(8, [[2, F, 0]], gl.STATIC_DRAW, gl.TRIANGLE_STRIP)
   quad.fill(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]))
-  const shape = unpack(model, p => p === PART.gantry || p === PART.head || p === PART.belt || p === PART.plugA)
+  const shape = unpack(model, p => p === PART.gantry || p === PART.head)
   const m1 = mesh(16, [[3, gl.SHORT, 0], [1, gl.UNSIGNED_BYTE, 6, false, true], [2, gl.BYTE, 8], [4, gl.BYTE, 12]])
   m1.fill(shape.verts, shape.index)
   await pause()
@@ -234,6 +237,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   const root = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
   const ends = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
   const both = connectors()
+  const belt = mesh(40, [[3, F, 0], [3, F, 12], [4, F, 24]])
+  const strap = beltShape()
   let strandLong = 0
   {
     const s = spoolShape()
@@ -251,6 +256,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const w = rootSocket()
     root.fill(w.verts, w.index)
     ends.fill(both.verts, both.index)
+    belt.fill(strap.verts, strap.index)
   }
   // The hose is bent again whenever the head has moved.
   const hoseVerts = hoseSkin(Array.from({ length: RINGS }, (_, i): V3 => [i, 0, 0]))
@@ -624,7 +630,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.clear(gl.DEPTH_BUFFER_BIT)
     // While the shadow is being drawn, its own texture must not be read.
     bindShadow(null)
-    bodyDepth({ uSun: s.sun, uStep: shape.steps, uPart: s.P.parts, uShift: s.P.shift })
+    bodyDepth({ uSun: s.sun, uStep: shape.steps, uPart: s.P.parts })
     m1.draw(...RUN[head && s.f.head > 0.5 ? 'all' : 'still'])
     if (head) {
       thingDepth({ uSun: s.sun, uAt: STILL })
@@ -632,6 +638,10 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       for (const [run, m] of endsAt(s)) {
         thingDepth({ uAt: m })
         ends.draw(...run)
+      }
+      for (const [run, m] of beltsAt(s)) {
+        thingDepth({ uAt: m })
+        belt.draw(...run)
       }
     }
     if (s.f.look.spool && s.f.look.spoolOff < 0.5) {
@@ -647,6 +657,12 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
 
   /** The hose's two connectors, each with where it is. Only the first is one that the printer knows of. */
   const endsAt = (s: Scene): Array<[[number, number], Mat]> => [[both.head, s.P.parts.slice(PART.plugA * 16, PART.plugA * 16 + 16)], [both.root, s.P.parts.slice(PART.plugB * 16, PART.plugB * 16 + 16)]]
+
+  /** The belt's three runs, each with where it is. */
+  const beltsAt = (s: Scene): Array<[[number, number], Mat]> => {
+    const at = beltPlaces(s.P.head[1])
+    return (['rail', 'channel', 'back'] as const).map(run => [strap.runs[run], at[run]])
+  }
 
   /** The fans turn by themselves, so they are drawn with what moves, never into the kept picture. */
   function fans (s: Scene) {
@@ -664,7 +680,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const head = run !== 'still'
     const rest = run !== 'moves'
     if (rest || s.f.head > 0) {
-      g.body({ ...v, uPart: s.P.parts, uShift: s.P.shift, uHeadSeen: s.f.head, uPlateSeen: s.f.look.plateSeen, uHeadBox: s.headBox })
+      g.body({ ...v, uPart: s.P.parts, uAcross: s.P.head[0], uHeadSeen: s.f.head, uPlateSeen: s.f.look.plateSeen, uHeadBox: s.headBox })
       m1.draw(...RUN[run])
     }
     if (head) {
@@ -675,6 +691,11 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         bits.draw(0, bitsAt.button)
         g.thing({ uGlowOne: glowOf(s.f.look, 'button') })
         bits.draw(bitsAt.button)
+        g.thing({ uRun: s.P.head, uMarks: marksSeen(s.f.ran ?? [0, 0, 0]), uGlowOne: glowOf(s.f.look, 'belt') })
+        for (const [run, m] of beltsAt(s)) {
+          g.thing({ uAt: m })
+          belt.draw(...run)
+        }
       }
       for (const [run, m] of endsAt(s)) {
         const own = run === both.head
@@ -1109,7 +1130,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     }
     const things = (g: Programs): Array<() => void> => [
       () => room(s, g),
-      () => { g.body({ ...s.lights, uFlip: 0, uPart: s.P.parts, uShift: 0, uHeadSeen: 1, uPlateSeen: 1, uHeadBox: s.headBox }); m1.draw(0, 3000) },
+      () => { g.body({ ...s.lights, uFlip: 0, uPart: s.P.parts, uAcross: 0, uHeadSeen: 1, uPlateSeen: 1, uHeadBox: s.headBox }); m1.draw(0, 3000) },
       () => { g.hose({ ...s.lights, uFlip: 0 }); hoseMesh.draw(0, 300) },
       () => { g.thing({ ...s.lights, uFlip: 0, uSeen: 1, uAt: s.spoolAt }); spool.draw(0, 300) },
       ...(print.count || loose.count ? [() => bead(g)] : [])

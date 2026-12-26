@@ -2,6 +2,7 @@ import { createEngine, type Engine, type Frame } from './engine'
 import type { ScreenState } from '../live-state'
 import type { ModelGlass } from '../render-options'
 import { isSoftwareRenderer, rendererName } from '../slow-graphics'
+import { beltRuns } from './belts'
 import { SpoolRest } from './spool-rest'
 import { upTo } from './thin'
 import type { Part } from './clips/look'
@@ -76,6 +77,8 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   /** The longest a shader has taken to build here (ms): how slow this computer is. */
   let slowest = 0
   let screenNo = 0
+  /** Where the toolhead was in the picture before this one. */
+  let headAt: [number, number] | null = null
   const waiting: Ask[] = []
   /** The last print, loose lines and screen, for an engine that has to be made again. */
   const told = new Map<Ask['t'], Ask>()
@@ -131,6 +134,9 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     const { still } = wanted
     // The line still hot has a light of its own, whose shader is built with the second set.
     const f = rest.of(soft && warm < 2 ? { ...wanted.f, fresh: 0 } : wanted.f)
+    const [x, z] = f.pose.head
+    f.ran = beltRuns(x - (headAt?.[0] ?? x), z - (headAt?.[1] ?? z))
+    headAt = [x, z]
     wanted = null
     const from = performance.now()
     tellNib(f)

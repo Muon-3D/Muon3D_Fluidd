@@ -120,11 +120,11 @@ function mend ({ bytes, index, scale }: Model): Model {
   for (const t of strays) for (let k = 0; k < 3; k++) all[t + k] = twins.get(index[t + k])!
   all.set([0, 2, 1, 1, 2, 3].flatMap((i, k, one) => k ? [] : [...one.map(c => n + c), ...[0, 1, 2, 1, 3, 2].map(c => n + CRACK.length + c)]), index.length)
   const place = (v: number) => [0, 1, 2].map(k => at[v * 8 + k] / scale[0])
-  /** Left out, since it is drawn by rule (fittings.ts) or in the shader: the hose's connectors, and everything of a part that lies in one of these boxes. */
+  /** Left out, since it is drawn by rule (fittings.ts, belts.ts) or in the shader: the hose's connectors, the belt, and everything of a part that lies in one of these boxes. */
   const gone = new Uint8Array(all.length / 3)
   for (let t = 0; t < gone.length; t++) {
     const [part, kind] = [more[all[t * 3] * 16 + 6] >> 4, more[all[t * 3] * 16 + 6] & 15]
-    if (part === PART.plugA || part === PART.plugB || LEFT_OUT.some(([p, lo, hi, kinds]) => p === part && (!kinds || kinds.includes(kind)) && [0, 1, 2].every(k => place(all[t * 3 + k]).every((v, a) => v >= lo[a] && v <= hi[a])))) gone[t] = 1
+    if (part === PART.plugA || part === PART.plugB || part === PART.belt || LEFT_OUT.some(([p, lo, hi, kinds]) => p === part && (!kinds || kinds.includes(kind)) && [0, 1, 2].every(k => place(all[t * 3 + k]).every((v, a) => v >= lo[a] && v <= hi[a])))) gone[t] = 1
   }
   return { bytes: more, index: all.filter((_, i) => !gone[(i - i % 3) / 3]), scale }
 }

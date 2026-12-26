@@ -20,7 +20,7 @@ function canvas (renderer: string) {
   const c = Object.assign(document.createElement('canvas'), { getContext: () => gl })
   return { c, state }
 }
-const frame = { w: 10, h: 10, ratio: 1, done: 0, fresh: 0, nib: null } as unknown as Extract<Ask, { t: 'frame' }>['f']
+const frame = { w: 10, h: 10, ratio: 1, done: 0, fresh: 0, nib: null, pose: { head: [0, 0] } } as unknown as Extract<Ask, { t: 'frame' }>['f']
 
 describe('whoever draws', () => {
   let said: Answer[]
@@ -54,6 +54,16 @@ describe('whoever draws', () => {
     await vi.advanceTimersByTimeAsync(50)
     expect(kinds().slice(-1)).toEqual(['drawn'])
     expect(engine.draw).toHaveBeenCalledTimes(2)
+  })
+
+  it('tells the drawing how far the belts have run since the picture before', async () => {
+    await start()
+    for (const head of [[0, 0], [3, 0], [3, 5], [1, 9]]) {
+      take({ t: 'frame', f: { ...frame, pose: { ...frame.pose, head: head as [number, number] } }, still: false })
+      await vi.advanceTimersByTimeAsync(500)
+    }
+    const ran = engine.draw.mock.calls.map(([f]) => f.ran)
+    expect(ran.slice(-4)).toEqual([[0, 0, 0], [3, 3, -3], [0, 5, 5], [-2, 2, 6]])
   })
 
   it('says it has failed when drawing goes wrong, instead of saying nothing', async () => {
