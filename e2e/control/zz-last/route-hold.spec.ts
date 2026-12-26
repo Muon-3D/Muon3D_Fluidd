@@ -117,8 +117,9 @@ test('Bluetooth that goes quiet with the radio up says "Bluetooth dropped", move
   await expect.poll(() => lastRoute(page)).toBe('ble')
   await expect.poll(() => where(page), { timeout: REOPEN_MS }).toMatchObject({ socketOpen: true })
   expect((await where(page)).mode).toBe('ble')
-  // One press, one new session.
-  expect((await routeCounts(page)).dials).toBe(before.dials + 1)
+  // One press, one new session. A red one says which sessions there were: seen once in Firefox, cause not yet known.
+  const after = await routeCounts(page)
+  expect(after.dials, JSON.stringify({ routes: after.routes, sessions: after.sessionEvents.slice(-10), links: after.linkEvents.slice(-6) })).toBe(before.dials + 1)
 })
 
 test('Try Bluetooth again that fails leaves the sheet and its choices, never a dead end', async ({ page }) => {
