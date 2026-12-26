@@ -17,14 +17,14 @@ import { touch } from './touch'
 
 /** Every clip, in the order they are laid on the picture: a later one may change what an earlier one did. */
 export const CLIPS: readonly Clip[] = [
-  // The toolhead first, which clears the way for the spine; then the spine: what comes back with it waits until it is up.
+  // The toolhead first, which clears the way for the spine; then the spine and its lever: what comes back with them waits until it is up and locked.
   flush,
   spine,
+  lever,
   plate,
   connector,
   part,
   aside,
-  lever,
   filament,
   colour,
   heat,

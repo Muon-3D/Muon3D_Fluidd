@@ -164,8 +164,20 @@ describe('putting it up again', () => {
     p.set(up({ plate: 'on' }), 1500)
     expect(at(p, locked - 1).look).toMatchObject({ spoolOff: 1, plateOff: 1 })
     p.set(up({ plate: 'on', lever: 'closed' }), locked)
-    expect(at(p, locked + 900).look.spoolOff).toBeLessThan(1)
-    expect(at(p, locked + 900).look.plateOff).toBeLessThan(1)
+    for (let ms = locked; ms < locked + 9000; ms += 25) {
+      const l = at(p, ms).look
+      if (l.spoolOff < 1 || l.plateOff < 1) expect(l.leverOpen, `${ms}`).toBe(0)
+    }
+    expect(at(p, locked + 3200).look.spoolOff).toBeLessThan(1)
+    expect(at(p, locked + 3200).look.plateOff).toBeLessThan(1)
+    // Also when it is said to be up and locked at once.
+    const q = player(folded())
+    q.set(machine({ homed: none }), 0)
+    for (let ms = 0; ms < 12_000; ms += 25) {
+      const l = at(q, ms).look
+      if (l.spoolOff < 1 || l.plateOff < 1) expect(l.leverOpen + l.spineFold, `${ms}`).toBe(0)
+    }
+    expect(at(q, 14_000)).toMatchObject({ moving: false, look: { spoolOff: 0, plateOff: 0 } })
   })
 
   it('but doesn’t hold a report back for more than about three seconds', () => {

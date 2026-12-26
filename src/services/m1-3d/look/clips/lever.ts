@@ -2,7 +2,7 @@ import { light, AMBER, GREY, TEAL } from './look'
 import type { V3 } from '../rig'
 import type { Clip } from './play'
 import type { MachineState } from './state'
-import { foldPlan, LEVER_MS } from './fold'
+import { foldPlan, LEVER_CLOSE_MS, LEVER_MS } from './fold'
 
 /**
  * The lever at the back, which locks the spine. It swings as the sensor says. While it is open it keeps a soft amber light
@@ -14,7 +14,6 @@ type LeverState = MachineState['lever'] | 'folded'
 type Drawn = { open: number, amber: number, doubt: number, way: number }
 
 export const LEVER_OPEN_MS = 3200
-export const LEVER_CLOSE_MS = 3000
 /** Where the camera goes to see it: round to the foot of the spine, from a little lower, and closer. */
 const VIEW = { yaw: 0.45, pitch: 0.24, at: [8, -100, -105] as V3, closer: 1.55 }
 const smooth = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k) }

@@ -19,6 +19,8 @@ export interface Move<V extends Values> {
   /** And after that it waits for this to be so, but no longer than `most` ms in all. */
   until?: (machine: MachineState) => boolean;
   most?: number;
+  /** Once it is so, it begins this much later, ms: that has to be seen first. */
+  after?: number;
   /** Values that start here instead of where they are drawn: for something that happens anew each time, like a touch. */
   from?: Partial<V>;
 }
@@ -77,6 +79,7 @@ interface Track {
   name: string | null;
   /** What it still waits for, and the soonest it may begin. */
   until?: Move<Values>['until'];
+  after: number;
   soonest: number;
 }
 
@@ -105,7 +108,7 @@ export class ClipPlayer {
   private stoppedAt: number | null = null
 
   constructor (clips: readonly Clip[]) {
-    this.tracks = clips.map(clip => ({ clip, now: undefined, was: null, since: 0, from: {}, to: {}, start: 0, ms: 0, name: null, soonest: 0 }))
+    this.tracks = clips.map(clip => ({ clip, now: undefined, was: null, since: 0, from: {}, to: {}, start: 0, ms: 0, name: null, after: 0, soonest: 0 }))
   }
 
   /** The state it shows, or null before the first: what was heard last, while nothing is heard (`heard` is false then). */
@@ -134,7 +137,10 @@ export class ClipPlayer {
     this.machine = machine
     for (const t of this.tracks) {
       const { clip } = t
-      if (now < t.start && t.until?.(machine)) t.start = Math.max(now, t.soonest)
+      if (now < t.start && t.until?.(machine)) {
+        t.start = Math.max(now + t.after, t.soonest)
+        t.until = undefined
+      }
       const next = clip.of(machine)
       if (!first && (clip.same ? clip.same(t.now, next) : t.now === next)) continue
       const drawn = first ? null : this.valuesOf(t, now)
@@ -158,7 +164,8 @@ export class ClipPlayer {
         from,
         to,
         start: left > 0 && move ? now + (move.until && !move.until(machine) ? Math.max(move.most ?? 0, move.wait ?? 0) : move.wait ?? 0) : now,
-        until: move?.until,
+        until: move?.until?.(machine) ? undefined : move?.until,
+        after: move?.after ?? 0,
         soonest: now + (move?.wait ?? 0),
         ms: move && left > 0 ? Math.max(Math.min(LEAST_MS, move.ms), move.ms * left) : 0,
         name: move && left > 0 ? move.name : null

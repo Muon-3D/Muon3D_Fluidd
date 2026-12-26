@@ -19,6 +19,9 @@ export const PRINT_AWAY_MS = 3100
 export const ASIDE_MS = 900
 /** With the camera coming round to see it. */
 export const LEVER_MS = 1900
+export const LEVER_CLOSE_MS = 3000
+/** So long before the end of that it is down. */
+const LEVER_SEEN_MS = 900
 export const FOLD_MS = 2900
 export const UNFOLD_MS = 2700
 export const FLUSH_MS = 800
@@ -43,9 +46,10 @@ export function foldPlan (was: MachineState): Plan {
  * When something goes back onto the spine: not before that is up, and, right after it has come up, once it is locked, as a
  * person does it. It isn't held back for long: what the printer reports is shown.
  */
-export function ontoSpine ({ was, busy, since }: Around): Pick<Move<any>, 'wait' | 'until' | 'most'> {
-  // The spine's own clip comes before these (index.ts), so its way up is known, with what it waits for itself.
-  const wait = busy('spine')
+export function ontoSpine ({ was, busy, since }: Around): Pick<Move<any>, 'wait' | 'until' | 'most' | 'after'> {
+  // The clips of the spine and its lever come before these (index.ts), so their ways are known, with what they wait for
+  // themselves. The camera goes to the lever and back; on its way back the next thing may begin.
+  const wait = Math.max(busy('spine'), busy('lever') - LEVER_SEEN_MS)
   const left = was.spine === 'folded' ? wait + LOCK_MS : was.spine === 'up' ? Math.max(wait, UNFOLD_MS - since('spine')) + LOCK_MS - Math.max(0, since('spine') - UNFOLD_MS) : 0
-  return left > 0 ? { wait, until: m => m.lever === 'closed' || m.lever === 'unsensed', most: left } : { wait }
+  return left > 0 ? { wait, until: m => m.lever === 'closed' || m.lever === 'unsensed', most: left, after: LEVER_CLOSE_MS - LEVER_SEEN_MS } : { wait }
 }
