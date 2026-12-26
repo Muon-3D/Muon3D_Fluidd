@@ -606,6 +606,10 @@
       {
         "file": "src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts",
         "title": "KAN-14142: back at a new address, it is found: %s"
+      },
+      {
+        "file": "e2e/connections/back-elsewhere.spec.ts",
+        "title": "KAN-14142: a printer that comes back at another address is found by its name and opened there"
       }
     ]
   },

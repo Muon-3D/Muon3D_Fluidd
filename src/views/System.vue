@@ -1365,7 +1365,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     }, 500)
   }
 
-  /** The printer is away because it was asked to restart or go off: nothing opens it anew meanwhile (KAN-14142). */
+  /**
+   * The printer is away because it was asked to restart or go off: nothing opens it anew meanwhile (KAN-14142). Until "Not
+   * back yet" at the longest: from then on it may be somewhere else.
+   */
   awaitBack () {
     awaitPrinter(this.$store.state?.config?.apiUrl ?? '', Date.now() + NOT_BACK_AFTER_S * 1000)
   }
@@ -1406,7 +1409,6 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     }
     const tick = () => {
       const elapsed = Date.now() - startedAt
-      if (awaits) this.awaitBack()
       const up = run.isUp()
       if (!up) sawDown = true
       if (!up || !upSince) upSince = Date.now()

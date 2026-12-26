@@ -53,7 +53,7 @@ import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 import { noteReading } from '@/services/control/restarts'
 import { onOpenStarted } from '@/services/printer-pages/generation'
 import { onStopPressed } from '@/services/print-start/interrupt'
-import { hangingHosts, MOST_FOR_RANGES, MOST_HELD, takeAskAnyway, untilAsk, type Ask } from './ask-budget'
+import { evenly, hangingHosts, MOST_FOR_RANGES, MOST_HELD, takeAskAnyway, untilAsk, type Ask } from './ask-budget'
 import { firstMatch, lnaSupported, plainUrl, type FirstMatch } from './ways-in'
 
 export { isOwnHotspot }
@@ -959,15 +959,17 @@ export function lookingAgain (name: string): string {
 function watchPage () {
   if (watching) return
   watching = true
-  window.addEventListener('pagehide', abortSweep)
-  onOpenStarted(() => sweepAbort?.abort())
-  onStopPressed(abortSweep)
+  window.addEventListener('pagehide', () => { abortSweep(); awayAbort?.abort() })
+  onOpenStarted(() => { sweepAbort?.abort(); awayAbort?.abort() })
+  onStopPressed(() => { abortSweep(); awayAbort?.abort() })
   store.subscribe?.((mutation: { type: string, payload: unknown }) => {
     if (mutation.type === 'socket/setSocketConnecting' && mutation.payload === true) sweepAbort?.abort()
     if (mutation.type === 'socket/setReset') sweepAbort?.abort()
     if (mutation.type !== 'socket/setSocketOpen') return
-    if (mutation.payload !== true) sweepAbort?.abort()
-    else if (discoveryState.waiting) discoverPrinters(false, { nearby: false }).catch(() => {})
+    if (mutation.payload !== true) return sweepAbort?.abort()
+    awayAbort?.abort()
+    away = null
+    if (discoveryState.waiting) discoverPrinters(false, { nearby: false }).catch(() => {})
   })
 }
 
@@ -1150,19 +1152,24 @@ export function discoverPrinters (force = false, { nearby = true, byHand = false
   return mine
 }
 
+/** The open printer that is away: where it may be, and when it was last asked for there. */
+let away: { id: string, ways: Map<string, number> } | null = null
+
 /**
  * Where the open printer `id` may be: the address its page still tries, then its own names and the addresses it is known by,
- * saved, seen, remembered, told by the service, or listed by the serving printer under the machine name it has.
+ * saved, seen, remembered, told by the service, or listed by the serving printer under the machine name it has. What was known
+ * at the loss stays known: `found` lets go of a silent printer, and often nothing else holds its name.
  */
 function openPrinterWays (id: string): string[] {
   const its = (other: unknown) => typeof other === 'string' && other.toLowerCase() === id
   const instances: InstanceConfig[] = store.getters['config/getInstances'] ?? []
   const saved = instances.filter(i => !i.discovered && its(i.endpointId))
   const seen = discoveryState.found.filter(l => its(l.endpointId))
-  const names = [...saved, ...seen].map(p => p.mdnsHost?.toLowerCase()).filter(Boolean)
+  const before = away?.id === id ? [...away.ways.keys()] : []
+  const names = [...[...saved, ...seen].map(p => p.mdnsHost), ...before].map(name => name?.toLowerCase()).filter(Boolean)
   const listed = instances.filter(i => i.discovered && names.includes(i.authKey?.toLowerCase()))
   const live = store.state?.config?.apiUrl ?? ''
-  return [...new Set([
+  const ways = [...new Set([
     ...saved.filter(i => i.apiUrl === live && /^http:/i.test(live)).map(i => addressOf(i.apiUrl)),
     ...seen.flatMap(lanAddresses),
     ...plainWays({
@@ -1170,25 +1177,38 @@ function openPrinterWays (id: string): string[] {
       saved,
       beside: discoveryState.cloud.find(c => its(c.printerId)),
       hosts: [...seen.map(l => l.mdnsHost), ...listed.map(i => addressOf(i.apiUrl))]
-    })
+    }),
+    ...before
   ])]
+  away = { id, ways: new Map(ways.map(host => [host, away?.id === id ? away.ways.get(host) ?? 0 : 0])) }
+  return ways
 }
 
 let askingAway: Promise<void> | null = null
+let awayAbort: AbortController | null = null
 
 /**
  * The open printer is away: it is looked for where it is known to be, one address at a time, and only its own id counts. So
  * `found` holds what has been heard of it since, and nothing from before; the other saved printers are asked as ever.
+ * A stop, an opening and the printer's return end it: what was not answered by then says nothing.
  */
 function askWhileAway (openId?: string | null): Promise<void> {
-  askingAway ??= (async () => {
+  if (askingAway) return askingAway
+  const { signal } = awayAbort = new AbortController()
+  askingAway = (async () => {
     await readHeard()
     const id = (openId ?? store.getters['config/getCurrentInstance']?.endpointId ?? '').toLowerCase()
     const ways = id ? openPrinterWays(id) : []
+    const hanging = hangingHosts()
     for (const host of ways) {
-      const ask = await untilAsk(host, { patience: PROBE_TIMEOUT_MS })
+      // Two unanswered asks count at one address, for minutes: spread over that time, one of them is never far away.
+      if (hanging.has(host) && Date.now() - (away?.ways.get(host) ?? 0) < evenly(host)) continue
+      const ask = await untilAsk(host, { signal, patience: PROBE_TIMEOUT_MS })
+      if (signal.aborted) return ask?.end()
       if (!ask) continue
-      const printer = await probe(ask)
+      away?.ways.set(host, Date.now())
+      const printer = await probe(ask, PROBE_TIMEOUT_MS, signal)
+      if (signal.aborted) return
       if (printer && printer.endpointId?.toLowerCase() === id) {
         remember(printer)
         break

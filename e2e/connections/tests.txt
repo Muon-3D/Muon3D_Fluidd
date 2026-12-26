@@ -2,6 +2,7 @@ e2e/connections/after-a-move.spec.ts :: KAN-13917: a drop just after Auto moves 
 e2e/connections/ask-the-printer.spec.ts :: KAN-14152: a listed printer is found, and no other address is asked
 e2e/connections/ask-the-printer.spec.ts :: KAN-14152: a printer that keeps no list is searched around as before
 e2e/connections/ask-the-printer.spec.ts :: KAN-14152: an empty list is said as what it is, and a press goes through the whole network
+e2e/connections/back-elsewhere.spec.ts :: KAN-14142: a printer that comes back at another address is found by its name and opened there
 e2e/connections/closed.spec.ts :: no address outside this computer is reached, by a request or a WebSocket: refused at once
 e2e/connections/free-connection.spec.ts :: KAN-14142: a press in the middle of a search reaches the printer in time, over the open connection and when it needs a new one
 e2e/connections/free-connection.spec.ts :: KAN-14142: a press reaches the printer in time while pages of three origins search
@@ -269,8 +270,11 @@ src/components/connection/__tests__/connection-rows.spec.ts :: reads Connecting,
 src/components/connection/__tests__/connection-rows.spec.ts :: says it of a way chosen by hand too, which stays the one chosen
 src/components/connection/__tests__/connection-rows.spec.ts :: uses only fallback routes the controller can reach and never promises one on a hold
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: HTTP answers but the socket never opens: the move is not a success, and nothing re-opens in 20 s
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: a page that no longer tries by itself is opened anew at that address
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: back at a new address, it is opened there
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: back at the address the page still tries, the page is kept: its own reconnecting goes on at once
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: heard there, but its socket never opens: another way is taken, not the same one anew
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: it is still looked for when the search has let go of it and no entry is left that has its id
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: nothing opens it anew while its restart is waited for, and it is opened once that is over
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: one that is away and was last seen before the loss is not opened
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a live local session (no account session) reads as lan and is left alone
@@ -1616,6 +1620,8 @@ src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: 
 src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: another printer at the new address is not taken for it
 src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: back at a new address, it is found: %s
 src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: heard again at its address, it is there again, since now
+src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: the question that is out ends when %s, and says nothing of the printer
+src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: where nothing but the search knew its name, it is still asked for by that name after `found` let go of it
 src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: asks a printer saved by IP at its .local name when the page may not reach IPs
 src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: asks once per page
 src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: asks saved printers at the address they were saved at

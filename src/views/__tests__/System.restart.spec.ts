@@ -3,7 +3,7 @@ import Vue from 'vue'
 import VueRouter from 'vue-router'
 import System from '@/views/System.vue'
 import { EventBus } from '@/eventBus'
-import { clearHostOff, hostPower } from '@/services/system/restart'
+import { clearHostOff, hostPower, printerAwaited } from '@/services/system/restart'
 import { activeSlug } from '@/services/printer-pages'
 import { dismissStop, sendStop, stopNotSent, useStopRoutes, type StopRoutes } from '@/services/control/emergency-stop'
 import { updateWatch } from '@/services/updates/watch'
@@ -87,6 +87,7 @@ const openBoxwood = (ctx: any) => {
   ctx.onOpenPrinter('boxwood')
 }
 
+const AT = 'http://192.168.1.20'
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
 beforeEach(() => { open.slug = 'walnut'; vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-23T18:00:00Z')) })
@@ -464,6 +465,26 @@ describe('Restart', () => {
     const ctx = page({ answer: no('cooling', 'Still cooling, try again in a few minutes.') })
     await ctx.restartPrinter()
     expect(ctx.runs.computer).toMatchObject({ phase: 'failed', title: 'Not restarted', line: 'Still cooling, try again in a few minutes.' })
+  })
+
+  it('KAN-14142: is waited for until the printer is back, or until "Not back yet"', async () => {
+    const waitedFor = (ctx: any) => printerAwaited(AT, ctx.socketConnected)
+    for (const comesBack of [true, false]) {
+      const ctx = page({ uptime: () => 20 })
+      ctx.$store.state = { config: { apiUrl: AT } }
+      await ctx.restartPrinter()
+      await wait(3000)
+      expect(waitedFor(ctx)).toBe(true)
+      ctx.socketConnected = false
+      await wait(200_000)
+      expect(waitedFor(ctx)).toBe(true)
+      if (comesBack) ctx.socketConnected = true
+      else await wait(100_000)
+      await wait(1000)
+      expect(ctx.runs.computer.title).toBe(comesBack ? 'Back' : RESTART_WORDS.notBack)
+      expect(waitedFor(ctx)).toBe(false)
+      ctx.untrack('computer')
+    }
   })
 
   it('is "Back" when the printer has started since', async () => {

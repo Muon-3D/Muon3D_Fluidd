@@ -17,6 +17,14 @@
       ]
     },
     {
+      "file": "connections/back-elsewhere.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
       "file": "connections/closed.spec.ts",
       "browsers": [
         "chromium",

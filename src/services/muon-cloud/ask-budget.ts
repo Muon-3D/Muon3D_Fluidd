@@ -54,6 +54,8 @@ type Row = [host: string, until: number]
 const isAddress = (host: string) => /^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(host)
 const holds = (host: string) => isAddress(host) ? PER_ADDRESS : PER_NAME
 const keptFor = (host: string) => isAddress(host) ? KEPT_MS : KEPT_NAME_MS
+/** Asked no more often than this, a silent address always has a place for the next ask. */
+export const evenly = (host: string) => keptFor(host) / MOST_PER_ADDRESS
 const sum = (rows: Booked[]) => rows.reduce((all, b) => all + holds(b.row[0]), 0)
 
 const me = `${PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
