@@ -115,6 +115,26 @@ None at the moment.
 
 Newest first.
 
+- KAN-13772: WebKit does not run these, and `connections/no-plain-way.spec.ts` holds what a person sees there instead.
+  They all go by an address without encryption, which Safari cannot ask from the hosted page; the `bluetooth-on-its-page`
+  ones also need a Bluetooth that Safari does not have. `e2e/playwright.connections.config.ts` now matches a title
+  written with a placeholder.
+  "KAN-13413: Bluetooth stands first, the unencrypted way last, and one press opens the printer"
+  "KAN-13413: all of it fits a small phone, and the emergency stop and what the press risks stay in sight with "Why?" open"
+  "KAN-13413: a browser without Bluetooth offers the next best way first, and one line says what to use"
+  "KAN-13413: after a reload the page says what to do, "Try again" opens the list, and nothing claims to be connected"
+  "Chrome with Local Network Access: its page says why, explains the browser question, and connects by address after "Connect anyway" (KAN-13413)"
+  "already allowed, Auto, the name blocked and Muon3D ${how}: a click on the printer leads to its page, and "Connect anyway" connects by address, last"
+  "another printer answers at that address: it is never shown as this one, and its page says so without offering it"
+  "an address that is not private is never tried"
+  "by address: its page says it is opening while the printer is slow to answer, then the tile says Ready"
+  "the service lists no nearby row, but a known 192.168.137.x address (a Windows hotspot): the secure name fails, its page asks, then it connects by address"
+  "from the list: its state is read by itself, a click opens it in place, and the entry follows it"
+  "not on the service's list: found by its own .local name"
+  "another printer has its old address and it is off: that one is never opened, and the page says where it looked"
+  "before the browser's question is answered the card says to open it, and opening it works"
+  "its own page address: asks for the click, then opens; a reload comes back to it"
+  "still connects when the secure name does not resolve and Muon3D is out of reach, and alone says "without encryption""
 - KAN-13772: `.github/workflows/connections.yml` takes the number of parts and of tries from its caller, and
   `.github/workflows/connections-engines.yml` runs WebKit and Firefox in 12 parts with one try each, so that a run lists
   every red. Chromium, which `Build` requires, runs as before in 6 parts with one retry.
