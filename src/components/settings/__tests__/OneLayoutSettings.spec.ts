@@ -80,7 +80,7 @@ function softwareInstall (state: InstallState, confirm: () => Promise<boolean>, 
       $store: {
         dispatch: vi.fn(),
         getters: { 'version/hasUpdate': () => false },
-        state: { version: { busy: false, version_info: {} } }
+        state: { version: { busy: false, version_info: {} }, config: { apiUrl: 'http://hazel.local' } }
       }
     },
     computed: {

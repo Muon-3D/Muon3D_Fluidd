@@ -27,7 +27,7 @@ export type PlateClearResult =
   | { kind: 'unavailable', message: string }
   | { kind: 'failed', message: string }
 
-export const FAILED_MESSAGE = "Couldn't confirm the plate is clear. Try again, or confirm it at the printer."
+export const FAILED_MESSAGE = "Couldn't confirm the plate is empty. Try again, or confirm it at the printer."
 
 type Json = Record<string, unknown>
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -64,7 +64,7 @@ export function plateClearOutcome (status: number, data: unknown): PlateClearRes
   const detail = isObject(body.detail) ? body.detail : isObject(body.error) ? body.error : {}
   const message = text(detail.message)
   if (status === 403 && detail.code === 'permission_restricted') {
-    return { kind: 'refused', code: 'permission_restricted', message: message || "This printer doesn't let you confirm that the plate is clear." }
+    return { kind: 'refused', code: 'permission_restricted', message: message || "This printer doesn't let you confirm that the plate is empty." }
   }
   if (status === 503 && detail.code === 'plate_clear_unavailable') {
     return { kind: 'unavailable', message: message || "This printer can't take that confirmation yet. Confirm it at the printer." }

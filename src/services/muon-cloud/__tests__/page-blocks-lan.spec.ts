@@ -102,13 +102,13 @@ describe('pageBlocksLanIpv4', () => {
     stubPage(async () => { throw new TypeError('Failed to fetch') })
     await expect(pageBlocksLanIpv4()).resolves.toBe(true)
     // The way round it is the same printer by its LAN address, not its hotspot's.
-    expect(discoveryState.blockedByPage).toEqual({ ownUrl: 'http://192.168.1.20/' })
+    expect(discoveryState.blockedByPage).toBe(true)
   })
 
   it('is not blocked when the printer answers by IP', async () => {
     stubPage(async () => json({ result: { name: 'boxwood' } }))
     await expect(pageBlocksLanIpv4()).resolves.toBe(false)
-    expect(discoveryState.blockedByPage).toBeNull()
+    expect(discoveryState.blockedByPage).toBe(false)
   })
 
   it('is not blocked by a failure that took the network\'s time, which was sent', async () => {
@@ -116,7 +116,7 @@ describe('pageBlocksLanIpv4', () => {
     vi.spyOn(performance, 'now').mockImplementation(() => now)
     stubPage(async () => { now += 2000; throw new TypeError('Failed to fetch') })
     await expect(pageBlocksLanIpv4()).resolves.toBe(false)
-    expect(discoveryState.blockedByPage).toBeNull()
+    expect(discoveryState.blockedByPage).toBe(false)
   })
 
   it('asks once per page', async () => {

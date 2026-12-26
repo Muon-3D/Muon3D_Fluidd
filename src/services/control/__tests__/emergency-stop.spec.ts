@@ -4,9 +4,10 @@ import { RequestExpired } from '@/services/managed-transport/types'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import {
   CANCEL_AFTER_MS, FAIL_AFTER_MS, SOCKET_GRACE_MS,
-  dismissStop, emergencyStop, openPrinter, stopName, stopRunning, sendStop, stopState, tryStopAgain, useStopRoutes,
+  dismissStop, emergencyStop, openPrinter, stopName, stopRunning, stopShown, sendStop, stopState, tryStopAgain, useStopRoutes,
   type StopAnswer, type StopTarget, type StopWay
 } from '../emergency-stop'
+import { followStopWords, NOTHING_SENT_MESSAGE, ONLY_STOP_MESSAGE } from '@/services/print-start/selected'
 
 // KAN-12607: a pressed stop ends as "stopped" on the printer's own word, or as a loud failure. Never in silence.
 
@@ -64,6 +65,85 @@ function drop () {
   socket.connection = null
   socketActions.printerEmergencyStop.mockResolvedValue(undefined)
 }
+
+describe('a way that says it is over (KAN-14048)', () => {
+  it('is not tried again, though the press lives', async () => {
+    drop()
+    const send = vi.fn(async (_signal: AbortSignal, report?: { over?: () => void }): Promise<StopAnswer> => {
+      report?.over?.()
+      return 'lost'
+    })
+    ways.mockReturnValue([send as never])
+    sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the words for a script, where the stop left to an address another printer holds (KAN-14047)', () => {
+  it('are never "Nothing was sent", though no other way reaches the printer', async () => {
+    drop()
+    const there = vi.fn(async (_signal: AbortSignal, report?: { sent?: () => void }): Promise<StopAnswer> => {
+      report?.sent?.()
+      return 'lost'
+    })
+    const none = vi.fn(async (_signal: AbortSignal, report?: { over?: () => void }): Promise<StopAnswer> => {
+      report?.over?.()
+      return 'lost'
+    })
+    useStopRoutes({
+      ...stopRoutes(),
+      knows: () => true,
+      whoIsAt: async () => ({ who: 'other' as const, name: 'Oak', id: 'oak' }),
+      ways: () => [{ send: there, address: 'http://192.168.1.20' }, { send: none }]
+    } as never)
+    const target = openPrinter(store())
+    const say = vi.fn()
+    sendStop(target)
+    followStopWords(target, say)
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(['unreached', 'unreachable']).toContain(stopState.why)
+    expect(say.mock.calls.map(c => c[0])).not.toContain(NOTHING_SENT_MESSAGE)
+    expect(say).toHaveBeenLastCalledWith(ONLY_STOP_MESSAGE)
+  })
+})
+
+describe('what counts as sent, for the words after a script (KAN-14047)', () => {
+  const pressed = async (target: StopTarget | null) => {
+    const say = vi.fn()
+    sendStop(target)
+    followStopWords(target, say)
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState.nothingSent).toBe(false)
+    expect(say.mock.calls.map(c => c[0])).not.toContain(NOTHING_SENT_MESSAGE)
+    expect(say).toHaveBeenLastCalledWith(ONLY_STOP_MESSAGE)
+  }
+
+  it('a send by a kept key alone', async () => {
+    drop()
+    const byKey = vi.fn((_signal: AbortSignal, report?: { sent?: () => void }) => {
+      report?.sent?.()
+      return never()
+    })
+    // Only a target with a key beside its own has a way.
+    useStopRoutes({ ...stopRoutes(), ways: (t: StopTarget) => t.alsoBy ? [{ send: byKey, also: true }] : [] } as never)
+    // A press whose key never answers: it is kept for the next.
+    sendStop({ id: null, apiUrl: '', name: 'Hazel', alsoBy: 'oak', store: null })
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    const kept = stopShown()!
+    byKey.mockClear()
+    // The next has nothing of its own: the kept key's try is the only one that can leave.
+    await pressed({ ...kept, alsoBy: undefined })
+    expect(byKey).toHaveBeenCalledTimes(1)
+  })
+
+  it('the open connection\'s send alone', async () => {
+    socketActions.printerEmergencyStop.mockImplementation(never)
+    ways.mockReturnValue([])
+    await pressed(openPrinter(store()))
+    expect(socketActions.printerEmergencyStop).toHaveBeenCalled()
+  })
+})
 
 describe('the name a stop is said of', () => {
   it('is never the product\'s own: the address\'s name, or none', () => {

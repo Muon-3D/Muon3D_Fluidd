@@ -49,18 +49,21 @@ export const SocketActions = {
     )
   },
 
-  async machineReboot () {
+  /** `onError`: told when the printer refuses it (a printer reached over Bluetooth or Muon3D may). */
+  async machineReboot (onError?: (error: { code?: number, message?: string }) => void) {
     baseEmit(
       'machine.reboot', {
-        dispatch: 'void'
+        dispatch: 'void',
+        onError
       }
     )
   },
 
-  async machineShutdown () {
+  async machineShutdown (onError?: (error: { code?: number, message?: string }) => void) {
     baseEmit(
       'machine.shutdown', {
-        dispatch: 'void'
+        dispatch: 'void',
+        onError
       }
     )
   },

@@ -19,6 +19,12 @@ function page (http: { get: any, post: any }) {
     $store: { state: { config: { apiUrl: A } } },
     $httpClient: http,
     printerState: 'complete',
+    // What onAfterPrint reads of the printer since KAN-13070: the print that was waited for is over, nothing runs or heats.
+    printJob: 'complete',
+    printJobFile: 'part.gcode',
+    idleState: 'Ready',
+    heatersOn: false,
+    heatersHot: false,
     socketConnected: true,
     klippyConnected: true,
     get openConnection () { return openConnectionKey(this.$store.state.config.apiUrl) }
@@ -93,4 +99,54 @@ it('is still the same printer when a reconnect fills in its id later', () => {
   const before = openConnectionKey(A)
   localSession.instance = { name: 'Walnut', apiUrl: A, socketUrl: '', active: true, endpointId: 'aaaa' }
   expect(openConnectionKey(`${A}/`)).toBe(before)
+})
+
+/**
+ * Over Muon3D and Bluetooth every printer is at the same address, so only the printer's id tells them apart. An update
+ * meant for printer A must never reach printer B through it.
+ */
+function managedPage (http: { get: any, post: any }) {
+  cloudState.activePrinterId = 'aaaa'
+  const app = page(http)
+  app.$store.state.config.apiUrl = MANAGED_API_URL
+  app.watchedConnection = app.openConnection
+  app.watchedHttp = onlyWhileOpen(() => app.$httpClient, () => app.watchedIsOpen())
+  app.displayName = 'Walnut'
+  // The page's own route to the update calls, which the watch and the queued install both use.
+  const updates = () => (App as any).options.computed.updates.get.call(app)
+  app.afterPrintRunner = createAfterPrintRunner({
+    post: (url, body, config) => updates().post(url, body, config),
+    status: async () => (await updates().get('/server/aux/update/status')).data,
+    fallback: vi.fn(),
+    started: vi.fn(),
+    notify: vi.fn()
+  })
+  return { app, updates }
+}
+
+it('sends nothing to printer B over the managed address: neither the watch’s read nor an install', async () => {
+  const http = { get: vi.fn().mockResolvedValue({ status: 200, data: READY }), post: vi.fn().mockResolvedValue({ status: 200, data: {} }) }
+  const { app, updates } = managedPage(http)
+  cloudState.activePrinterId = 'bbbb'
+  await expect(updates().get('/server/aux/update/status')).rejects.toThrow('Another printer is connected')
+  await expect(updates().post('/server/aux/update/install', {})).rejects.toThrow('Another printer is connected')
+  methods.onAfterPrint.call(app)
+  await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+  expect(http.get).not.toHaveBeenCalled()
+  expect(http.post).not.toHaveBeenCalled()
+  expect(afterPrint.queued).toMatchObject({ to: '2' })
+})
+
+it('sends nothing more to printer B when it takes the managed address during the wait for the knob', async () => {
+  const http = { get: vi.fn().mockResolvedValue({ status: 200, data: READY }), post: vi.fn().mockResolvedValue({ status: 202, data: { consent_required: true, challenge_id: 'c1' } }) }
+  const { app } = managedPage(http)
+  methods.onAfterPrint.call(app)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(http.post).toHaveBeenCalledTimes(1)
+  expect(http.post.mock.calls[0][0]).toBe('/muon-link/update/install')
+  http.get.mockClear()
+  cloudState.activePrinterId = 'bbbb'
+  await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+  expect(http.post).toHaveBeenCalledTimes(1)
+  expect(http.get).not.toHaveBeenCalled()
 })

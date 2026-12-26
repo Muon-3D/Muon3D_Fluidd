@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import M1Screen from '../M1Screen.vue'
-import { sendStop } from '@/services/control/emergency-stop'
+import { sendStop, stopShown, stopState } from '@/services/control/emergency-stop'
 
 const bridge = vi.hoisted(() => ({ host: null as any }))
 vi.mock('@/services/panel-embed/bridge', () => ({
   PanelBridge: class { constructor (_frame: unknown, host: unknown) { bridge.host = host } }
 }))
 vi.mock('@/services/control/emergency-stop', async original => ({
-  ...(await original() as object), openPrinter: vi.fn(() => null), sendStop: vi.fn(async () => 'stopped')
+  ...(await original() as object), openPrinter: vi.fn(() => ({ id: 'hazel', apiUrl: '', name: 'Hazel', store: null })), sendStop: vi.fn(async () => 'stopped'), stopShown: vi.fn()
 }))
 
 /** The gate a print call from the framed screen passes before Control sends it. */
@@ -143,7 +143,7 @@ describe('a G-code script with an M112 from the printer screen', () => {
     await expect(bridge.host.rpc('printer.gcode.script', { script })).resolves.toEqual({ result: 'ok' })
     expect(sendStop).toHaveBeenCalledTimes(1)
     expect(emit).not.toHaveBeenCalled()
-    expect(say).not.toHaveBeenCalled()
+    expect(say).toHaveBeenCalledWith('Only the emergency stop was sent.')
   })
 
   it.each(['M 112', 'M112.5', 'M112 # x', '\ufeffM112', 'M\u200b112', 'M 112\nM24'])('presses the real stop alone for %j, which only looks like one', async script => {
@@ -159,6 +159,37 @@ describe('a G-code script with an M112 from the printer screen', () => {
     vi.mocked(sendStop).mockResolvedValueOnce('failed')
     screen()
     await expect(bridge.host.rpc('printer.gcode.script', { script: 'M112' })).rejects.toThrow('The stop is not confirmed.')
+  })
+
+  it.each([
+    ['no way sent it', { why: 'unreachable' as const, nothingSent: true }, 'Nothing was sent. Stop it on the printer\'s screen, or unplug it.'],
+    ['it was sent', { why: 'unconfirmed' as const }, 'Only the emergency stop was sent.'],
+    ['the press is still under way', { why: 'unconfirmed' as const, trying: true, nothingSent: true }, 'Hazel: not confirmed yet. Still trying.']
+  ])('says on the screen that %s', async (_, state, words) => {
+    vi.mocked(sendStop).mockImplementationOnce(async () => {
+      Object.assign(stopState, { phase: 'failed', printerName: 'Hazel', trying: false, nothingSent: false, ...state })
+      return 'failed'
+    })
+    const { emit, say } = screen()
+    await expect(bridge.host.rpc('printer.gcode.script', { script: 'M112' })).rejects.toThrow()
+    expect(say).toHaveBeenLastCalledWith(words)
+    expect(emit).not.toHaveBeenCalled()
+    stopState.phase = 'idle'
+  })
+
+  it.each([
+    ['this press', false, 'The stop did not reach the printer.'],
+    ['another press, which has the notice by now', true, 'The stop is not confirmed.']
+  ])('takes its error from %s', async (_, taken, message) => {
+    const mine = {} as never
+    vi.mocked(stopShown).mockReturnValueOnce(mine).mockReturnValueOnce(taken ? {} as never : mine)
+    vi.mocked(sendStop).mockImplementationOnce(async () => {
+      Object.assign(stopState, { phase: 'failed', trying: false, nothingSent: true, why: 'unreachable' })
+      return 'failed'
+    })
+    screen()
+    await expect(bridge.host.rpc('printer.emergency_stop', {})).rejects.toThrow(message)
+    stopState.phase = 'idle'
   })
 
   it('still refuses a start word', async () => {
@@ -190,7 +221,7 @@ describe('a queue call from the printer screen (KAN-13309)', () => {
   it('asks about the plate, and sends nothing on a no', async () => {
     const { emit, confirm } = screen(false)
     await expect(bridge.host.rpc('server.job_queue.post_job', { filenames: ['a.gcode'] })).rejects.toThrow('Nothing was added')
-    expect(confirm).toHaveBeenCalledWith('Walnut warms its bed as soon as a job is added. Is its plate clear?', expect.anything())
+    expect(confirm).toHaveBeenCalledWith('Walnut warms its bed as soon as a job is added. Is its plate empty?', expect.anything())
     expect(emit).not.toHaveBeenCalled()
   })
 

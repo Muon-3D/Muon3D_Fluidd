@@ -50,4 +50,33 @@ describe('startInstall (KAN-9228)', () => {
     const p = vi.fn(async () => { throw new Error('offline') })
     expect((await startInstall(p)).kind).toBe('refused')
   })
+  it('a printer version or way with no install route says so, and never falls back to the socket', async () => {
+    const p = vi.fn(async () => ({ status: 404, data: {}, notOffered: { line: 'Installing from here needs a newer version on Hazel.' } }))
+    expect(await startInstall(p)).toEqual({ kind: 'refused', message: 'Installing from here needs a newer version on Hazel.', status: 404 })
+  })
+  it('never shows a raw code: each known one is a sentence, an unknown one a general sentence', async () => {
+    const forms = (code: string) => [
+      { error: code }, { error: { code } }, { error: { code, message: code } }, { detail: { code } }, { error: { message: code } }
+    ]
+    const GENERAL = "The printer couldn't start the update. Nothing was changed. Try again."
+    for (const code of ['aux_unavailable', 'aux_timeout', 'password_required', 'forbidden', 'viewer_read_only', 'path_disabled', 'reauth_required', 'some_new_code']) {
+      for (const body of forms(code)) {
+        for (const status of [200, 403, 500]) {
+          const r = await startInstall(post(status, status === 200 ? { result: { state: 'failed', ...body } } : body))
+          expect(r.kind).toBe('refused')
+          const message = (r as { message: string }).message
+          expect(message, `${code} ${JSON.stringify(body)} ${status}`).not.toMatch(/[a-z]+_[a-z]+/)
+          expect(message).toMatch(/[ ]/)
+          if (code === 'some_new_code') expect(message).toBe(GENERAL)
+        }
+      }
+    }
+    expect((await startInstall(post(500, { error: 'aux_timeout' }))).kind).toBe('refused')
+    expect(await startInstall(post(500, { error: 'aux_timeout' }))).toMatchObject({ message: 'The printer took too long to answer. Nothing was changed. Try again.' })
+    expect(await startInstall(post(503, { error: 'aux_unavailable' }))).toMatchObject({ message: "The printer's update service isn't available just now. Nothing was changed. Try again in a minute." })
+    expect(await startInstall(post(403, { error: 'password_required' }))).toMatchObject({ message: 'The printer asks for its connection password first. Enter it, then try again.' })
+  })
+  it('a message that is already a sentence is kept', async () => {
+    expect(await startInstall(post(409, { error: { message: 'The confirmation has not been given' } }))).toMatchObject({ message: 'The confirmation has not been given' })
+  })
 })

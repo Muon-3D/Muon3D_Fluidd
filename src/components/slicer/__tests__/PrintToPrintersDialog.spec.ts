@@ -42,6 +42,8 @@ const { default: PrintToPrintersDialog } = await import('../PrintToPrintersDialo
 Vue.use(VueI18n)
 const i18n = new VueI18n({ locale: 'en', messages: { en: messages } })
 
+const { notePrintInterrupted } = await import('@/services/print-start/interrupt')
+
 const CHECKSUM = 'a'.repeat(64)
 const GCODE_BYTES = new TextEncoder().encode('G28\nM84\n')
 
@@ -454,8 +456,8 @@ describe('PrintToPrintersDialog', () => {
   })
 
   it.each([
-    ['print', 'It\'s clear, print'],
-    ['queue', 'It\'s clear, add']
+    ['print', 'It\'s empty, print'],
+    ['queue', 'It\'s empty, add']
   ])('asks again before a Retry, so a yes for one attempt (%s) starts no later one (KAN-13309)', async (intent, button) => {
     const t1 = makeTile('1', 'Boxwood')
     // Refused the first time; by the Retry another print has run and finished.
@@ -494,6 +496,87 @@ describe('PrintToPrintersDialog', () => {
     expect(sent).toEqual(['/server/files/upload', intent === 'print' ? '/printer/print/start' : '/server/job_queue/job'])
     // No tick outlives the send it was for.
     expect(vm.plates).toEqual([])
+    wrapper.destroy()
+  })
+
+  it.each(['print', 'queue'])('a stop pressed while a Retry is asking (%s) starts and adds nothing (KAN-13897)', async intent => {
+    const t1 = makeTile('1', 'Boxwood')
+    const sent: string[] = []
+    let refuse = true
+    const plain = makeRoute({ onUpload: () => refuse ? { status: 507, json: { error: { message: 'Disk full' } } } : { status: 201, json: { item: { path: 'benchy.gcode', root: 'gcodes', size: GCODE_BYTES.byteLength }, print_started: false, print_queued: false } } })
+    const route: PrintRoute = {
+      kind: 'lan',
+      async request (method, path, ...rest) {
+        if (method === 'POST') sent.push(path)
+        return plain.request(method, path, ...rest)
+      }
+    }
+    const wrapper = mountDialog({ sendDeps: { resolveRoute: () => route }, pageState: { page: makePage([t1]) } })
+    const vm = wrapper.vm as any
+    vm.setIntent(intent)
+    vm.toggleKey(t1.key)
+    vm.setPlate(t1.key, true)
+    await vm.startSend()
+    refuse = false
+    sent.length = 0
+    vm.$confirm = async () => { notePrintInterrupted(); return true }
+    await vm.retryRow(vm.rows[0])
+    expect(sent).toEqual(['/server/files/upload'])
+    expect(vm.rows[0].result?.outcome).toBe('uploaded')
+    wrapper.destroy()
+  })
+
+  it.each([
+    ['print', 'A printer without a tick only gets the file: nothing starts on it.'],
+    ['queue', 'A printer without a tick gets the file, and is added to its queue only if that can\'t warm its bed.']
+  ])('says before Send what a printer without a tick gets (%s, KAN-13897)', async (intent, words) => {
+    const t1 = makeTile('1', 'Boxwood')
+    const wrapper = mountDialog({ sendDeps: { resolveRoute: () => makeRoute() }, pageState: { page: makePage([t1]) } })
+    const vm = wrapper.vm as any
+    vm.setIntent(intent)
+    vm.toggleKey(t1.key)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-tid="print-many-untick"]').text()).toBe(words)
+    wrapper.destroy()
+  })
+
+  it('offers Retry on a row that says Uploaded, not started, and asks about the plate again (KAN-13897)', async () => {
+    const t1 = makeTile('1', 'Boxwood')
+    const sent: string[] = []
+    const plain = makeRoute()
+    const route: PrintRoute = {
+      kind: 'lan',
+      async request (method, path, ...rest) {
+        if (method === 'POST') sent.push(path)
+        return plain.request(method, path, ...rest)
+      }
+    }
+    const wrapper = mountDialog({ sendDeps: { resolveRoute: () => route }, pageState: { page: makePage([t1]) } })
+    const vm = wrapper.vm as any
+    vm.toggleKey(t1.key)
+    await vm.startSend()
+    await wrapper.vm.$nextTick()
+    // Said once, not 'Uploaded · Uploaded, not started'.
+    expect(wrapper.find('[data-tid="result-row-status"]').text()).toBe('Uploaded, not started: the plate of Boxwood isn\'t confirmed.')
+    const confirm = vi.fn(async () => true)
+    vm.$confirm = confirm
+    sent.length = 0
+    await wrapper.find('[data-tid="result-retry"]').trigger('click')
+    await vi.waitFor(() => expect(vm.rows[0].result?.outcome).toBe('started'))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(sent).toEqual(['/server/files/upload', '/printer/print/start'])
+    wrapper.destroy()
+  })
+
+  it('offers no Retry on a file that was only meant to be uploaded', async () => {
+    const t1 = makeTile('1', 'Boxwood')
+    const wrapper = mountDialog({ sendDeps: { resolveRoute: () => makeRoute() }, pageState: { page: makePage([t1]) } })
+    const vm = wrapper.vm as any
+    vm.setIntent('upload')
+    vm.toggleKey(t1.key)
+    await vm.startSend()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-tid="result-retry"]').exists()).toBe(false)
     wrapper.destroy()
   })
 

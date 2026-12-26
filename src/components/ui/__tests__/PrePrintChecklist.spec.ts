@@ -22,7 +22,7 @@ describe('PrePrintChecklist', () => {
     const rows = wrapper.findAll('.pp-row')
     expect(rows.length).toBe(3)
     expect(rows.at(0).attributes('data-tid')).toBe('preprint-plate')
-    expect(rows.at(0).text()).toContain('Plate clear')
+    expect(rows.at(0).text()).toContain('Plate empty')
     expect(rows.at(0).text()).toContain('Nothing from the last print is left on the plate.')
 
     expect(rows.at(1).attributes('data-tid')).toBe('preprint-material')

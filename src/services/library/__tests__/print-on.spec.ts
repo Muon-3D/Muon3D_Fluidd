@@ -11,6 +11,7 @@ import { resetLibrary, setLibraryClient } from '../store'
 import { fakeService } from './fakeService'
 import { fresh } from '@/services/print-start/__tests__/fresh'
 import { START_PENDING_MESSAGE } from '@/services/print-start/guard'
+import { notePrintInterrupted } from '@/services/print-start/interrupt'
 import { EventBus } from '@/eventBus'
 
 const mocks = vi.hoisted(() => ({
@@ -185,12 +186,31 @@ describe('Print on…', () => {
     expect(mocks.start).not.toHaveBeenCalled()
   })
 
+  it('starts nothing while the printer\'s queue starts jobs by itself (KAN-13890)', async () => {
+    mocks.read.mockImplementation(async (url: string) => url === '/server/job_queue/status'
+      ? { status: 200, data: { result: { queue_state: 'ready', queued_jobs: [{ job_id: '1' }] } } }
+      : fresh())
+    const { sent } = await send('print')
+    await expect(sent).rejects.toThrow('Hazel\'s queue starts prints by itself')
+    expect(mocks.start).not.toHaveBeenCalled()
+  })
+
   it('counts nothing when the printer refuses the start', async () => {
     mocks.start.mockRejectedValueOnce(new Error('Printer is busy'))
     const { service, sent } = await send('print')
     await expect(sent).rejects.toThrow('Printer is busy')
     await settle()
     expect(service.events).toEqual([])
+  })
+
+  it('adds nothing to the queue after a stop pressed while the file was going up (KAN-13897)', async () => {
+    const store = fakeStore()
+    store.state.printer.printer.print_stats = { state: 'printing', filename: 'other.gcode' }
+    mocks.read.mockResolvedValue(fresh('printing'))
+    mocks.upload.mockImplementation(async (file: File) => { notePrintInterrupted(); return { data: { item: { path: file.name } } } })
+    const { sent } = await send('queue', store)
+    await sent
+    expect(mocks.queue).not.toHaveBeenCalled()
   })
 
   it('counts a queued print once the printer prints that file, and only once', async () => {

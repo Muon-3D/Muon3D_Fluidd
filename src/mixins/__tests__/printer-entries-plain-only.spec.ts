@@ -50,7 +50,6 @@ function component () {
     ...methods,
     notice: null,
     routeProblem: null,
-    routeProblemUrl: null,
     routeProblemEntry: null,
     askMuonLocal: false,
     refusedKey: null,
@@ -235,14 +234,13 @@ describe('a click on the card', () => {
     expect(direct.mock.calls[0][0].addrs).toEqual(['muon-ferret-80ed.local', '192.168.2.3'])
   })
 
-  it('found nowhere: says where it looked and offers the printer\'s own page, not the shared muon3d.local question', async () => {
+  it('found nowhere: says where it looked and offers another try and the linking, not the shared muon3d.local question', async () => {
     direct.mockResolvedValue({ ok: false, why: 'unreachable', tried: ['muon-ferret-80ed.local', '192.168.2.3'] })
     const c = component()
     await c.openLocalEntry(entry())
     expect(c.routeProblem.line).toBe("Couldn't find Ferret · 80ED on this network. Tried muon-ferret-80ed.local and 192.168.2.3.")
     expect(c.routeProblem.detail).toContain('add it again')
-    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('open-page')
-    expect(c.routeProblemUrl).toBe('http://muon-ferret-80ed.local/')
+    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toEqual(expect.arrayContaining(['retry', 'link']))
     expect(c.askMuonLocal).toBe(false)
   })
 
@@ -250,12 +248,13 @@ describe('a click on the card', () => {
     ['blocked', /set to keep control\.muon3d\.com away from devices on your network/],
     ['asking', /needs your permission/],
     ['unsupported', /This browser can't reach/]
-  ] as const)('%s by the browser: says that, and offers its page where the service lists it', async (why, line) => {
+  ] as const)('%s by the browser: says that, and offers another try', async (why, line) => {
     direct.mockResolvedValue({ ok: false, why })
     const c = component()
     await c.openLocalEntry(entry())
     expect(c.routeProblem.line).toMatch(line)
-    expect(c.routeProblemUrl).toBe('http://192.168.137.177/')
+    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('retry')
+    expect(c.routeProblem.detail).not.toContain('http')
   })
 
   it('another printer has its old address: that is what is said', async () => {
@@ -268,7 +267,7 @@ describe('a click on the card', () => {
     await c.openLocalEntry(entry())
     expect(c.routeProblem.line).toBe('This address now reaches a different printer.')
     expect(c.routeProblem.detail).toContain('add it again')
-    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('open-page')
+    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('retry')
     expect(c.askMuonLocal).toBe(false)
   })
 })

@@ -37,6 +37,30 @@ app:
       not_loaded: No mesh loaded
     tooltip:
       copy_image: Copy bed mesh image
+  connect:
+    weak: >-
+      {name} is on this network but answers slowly, or this network keeps devices
+      apart. If its Wi-Fi signal is weak, move it nearer the router, then try
+      again.
+    other_ways_unknown: >-
+      Check that it's on and on the same network as this device, and that its
+      address is right.
+    cant_reach: >-
+      Couldn't reach {name} from this browser.
+    other_ways: >-
+      Link it to your Muon3D account, use the Muon3D app, or open this page in
+      Chrome on a computer.
+    other_ways_linked: Use the Muon3D app, or open this page in Chrome on a computer.
+    other_ways_computer: >-
+      Check that it's on and on the same network as this device, then try
+      again. You can also link it to your Muon3D account or use the Muon3D app.
+    other_ways_computer_linked: >-
+      Check that it's on and on the same network as this device, then try
+      again. You can also use the Muon3D app.
+    no_way_here: >-
+      {name}'s secure address isn't answering in this browser. Try again, link
+      the printer to your Muon3D account, use the Muon3D app, or open this page
+      in Chrome on a computer.
   console:
     label:
       auto_scroll: Auto scroll
@@ -49,16 +73,12 @@ app:
   endpoint:
     error:
       blocked_by_page: >-
-        This browser does not let %{host} reach printers on your network, so it
-        cannot check this address. <a href="%{url}">Open the printer's own page</a>
-        instead.
+        This browser does not let %{host} reach printers on your network at this
+        address. %{ways}
       blocked_ip_from_name: >-
         This browser won't let %{host} reach printers by their IP address, because
         the page was opened by name. Enter the printer's name instead, as shown on
         its screen, such as muon-walnut-8987.
-      blocked_ip_from_name_way_round: >-
-        Or <a href="%{url}">open this printer by its IP address</a>, which can
-        reach printers by IP.
       cors_error: blocked by CORS policy
       cors_note: >-
         The printer may need its Moonraker configuration changed to allow this
@@ -782,8 +802,10 @@ app:
       btn_print: 'Print on {n} printer | Print on {n} printers'
       btn_queue: 'Queue on {n} printer | Queue on {n} printers'
       btn_upload: 'Upload to {n} printer | Upload to {n} printers'
-      plate_clear_print: "{name}'s plate is clear, print"
-      plate_clear_add: "{name}'s plate is clear, add"
+      plate_clear_print: "{name}'s plate is empty, print"
+      plate_untick_add: A printer without a tick gets the file, and is added to its queue only if that can't warm its bed.
+      plate_untick_print: 'A printer without a tick only gets the file: nothing starts on it.'
+      plate_clear_add: "{name}'s plate is empty, add"
       empty_title: No printers yet
       empty_body: Add a printer to start printing from the slicer.
       add_printer: Add a printer
@@ -811,11 +833,11 @@ app:
     msg:
       no_slicer: The Muon3D Slicer is not available here yet.
   plate_check:
-    title: Is the plate clear?
+    title: Is the plate empty?
     why: >-
       The M1 prints upside down onto its plate. Anything left on it, like the
       last print, is in the nozzle's way, and the print crashes into it.
-    clear: The plate is clear
+    clear: The plate is empty
   muon:
     new_printer:
       serial: "M1 \u00b7 serial \u2026{id}"

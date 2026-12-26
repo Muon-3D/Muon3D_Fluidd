@@ -7,7 +7,7 @@ import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
 import { pressStopOnTop, stopBox, stopOnTop } from './stop-press'
 
-const QUESTION = 'Boxwood warms its bed as soon as a job is added. Is its plate clear?'
+const QUESTION = 'Boxwood warms its bed as soon as a job is added. Is its plate empty?'
 
 /** The two reads before an add: an idle printer that warms its bed for a queued job. */
 async function idleAndPreheating (page: Page) {
@@ -39,7 +39,7 @@ for (const size of [undefined, { width: 375, height: 667 }, { width: 375, height
     const dialog = page.getByTestId('confirm')
     await expect(page.getByTestId('confirm-message')).toHaveText(QUESTION)
     // The answer that adds nothing comes first.
-    await expect(dialog.locator('[data-tid="confirm-cancel"], [data-tid="confirm-ok"]')).toHaveText(['Not now', 'It\'s clear, add'])
+    await expect(dialog.locator('[data-tid="confirm-cancel"], [data-tid="confirm-ok"]')).toHaveText(['Not now', 'It\'s empty, add'])
     // Also as drawn: to the left, or on top where a phone stacks them.
     await expect.poll(async () => {
       const no = (await page.getByTestId('confirm-cancel').boundingBox())!

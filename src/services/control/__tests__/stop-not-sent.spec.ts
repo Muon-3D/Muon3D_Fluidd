@@ -32,7 +32,7 @@ function startBeingChecked (key: string) {
   let answer!: () => void
   const read = () => new Promise<unknown>(resolve => { answer = () => resolve(fresh('standby').data) })
   const start = vi.fn(async () => 'ok')
-  const outcome = guardedStart({ key, start, read })
+  const outcome = guardedStart({ key, start, read, readQueue: async () => ({ status: 404, body: null }) })
   return { start, outcome, answer: () => answer() }
 }
 
