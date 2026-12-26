@@ -10,9 +10,9 @@ import { pressStopOnTop, stopOnTop } from './stop-press'
 test.use({ webgl: true })
 
 /** The page must answer within this, in every phase. */
-const ANSWER_MS = 5000
+const ANSWER_MS = 1000
 /** No single task while loading may be longer (ms). The 3D printer is drawn in a worker: what this measures is the rest of the page. */
-const LOADING_MS = 5_000
+const LOADING_MS = 1_000
 
 /** What the page was asked, if it answers within ANSWER_MS; else the test fails. */
 async function answered<T> (asked: Promise<T>): Promise<T> {

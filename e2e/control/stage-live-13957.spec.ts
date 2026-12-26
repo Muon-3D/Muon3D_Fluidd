@@ -48,6 +48,9 @@ test('after an emergency stop the machine stays as it was, and says so', async (
   await live(page)
   expect(await stage(page).getAttribute('data-nozzle')).toBe(nozzle)
   await expect(page.getByTestId('m1-said')).not.toHaveText('')
+  // It says that it is old, and not "Live".
+  await expect(page.getByTestId('m1-old')).toHaveText('Stopped · as last seen')
+  await expect(page.getByTestId('overview-stage')).not.toContainText('Live')
 })
 
 test('without a graphics chip the fine picture stays while the printer heats up', async ({ page, open }) => {

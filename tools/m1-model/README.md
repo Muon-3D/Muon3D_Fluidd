@@ -9,7 +9,8 @@ The Overview's live printer draws `src/assets/m1/m1-look.bin`, a light M1 of 47,
 | `m1-accurate.glb` | The accurate M1, 418,000 triangles, Draco-compressed. The one source of the shapes, places and travels Control uses |
 | `exterior-only.mjs` | Strips a printer GLB down to what can be seen from outside (KAN-2048) |
 | `look-patch.mjs` | Two repairs of the look, run after it |
-| `../../src/assets/m1/m1-look.bin` | The light M1: each part simplified to an error of 0.14 mm, how open every point is worked out with 160 rays, packed and deflated |
+| `light.mjs` | Makes the light M1 from it |
+| `../../src/assets/m1/m1-look.bin` | The light M1, made with `light.mjs`: each part simplified to an error of 0.14 mm, how open every point is worked out with 160 rays, packed and deflated |
 | `../../src/assets/m1/m1-stage-*.webp` | The Overview's still pictures, taken from the live view by `../m1-stage-stills.mjs` |
 
 ## The light M1's file

@@ -148,5 +148,15 @@ test('with the site unreachable, a visited Control is styled and draws the M1', 
   await expect(stage).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
   expect(models.length).toBeGreaterThan(0)
   expect(models.every(m => m === '200 true')).toBe(true)
+  // And it is painted: a picture with light and dark in it, not an empty canvas.
+  const painted = await page.evaluate(() => {
+    const small = Object.assign(document.createElement('canvas'), { width: 48, height: 40 }).getContext('2d')!
+    small.drawImage(document.querySelector('.m1-live__canvas') as HTMLCanvasElement, 0, 0, 48, 40)
+    const px = small.getImageData(0, 0, 48, 40).data
+    const bright = Array.from({ length: px.length / 4 }, (_, i) => (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3)
+    return { from: Math.min(...bright), to: Math.max(...bright), solid: px.filter((_, i) => i % 4 === 3).every(a => a === 255) }
+  })
+  expect(painted.solid).toBe(true)
+  expect(painted.to - painted.from).toBeGreaterThan(40)
   expect(failed, 'same-origin requests that failed offline').toEqual([])
 })
