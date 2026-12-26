@@ -471,6 +471,7 @@ src/services/control/__tests__/stop-confirm.spec.ts :: with no id, known once, %
 src/services/control/__tests__/stop-lan.spec.ts :: KAN-14122: a further press dials at once, as the one before it did, though the nearby list could not be read again
 src/services/control/__tests__/stop-lan.spec.ts :: a 401 from the service, after its one renewal, ends the Muon3D way for the press
 src/services/control/__tests__/stop-lan.spec.ts :: a browser with no local network access blocks it as mixed content: not sent
+src/services/control/__tests__/stop-lan.spec.ts :: a grant that names another printer: the stop is never called stopped by that way, and nothing goes there (KAN-14048)
 src/services/control/__tests__/stop-lan.spec.ts :: a plain refusal starts no wait: both paths are tried again, and on the next press
 src/services/control/__tests__/stop-lan.spec.ts :: a refusal that names an unknown key holds only the ordinary path, at that address, for 10 s
 src/services/control/__tests__/stop-lan.spec.ts :: a renewal that gets no answer is tried once, and the Muon3D way ends
@@ -735,6 +736,7 @@ src/services/control/__tests__/stop-ways.spec.ts :: %s, locked: gets the stop at
 src/services/control/__tests__/stop-ways.spec.ts :: %s: no send where nobody was heard
 src/services/control/__tests__/stop-ways.spec.ts :: Bluetooth chosen as the route: a dial of its own, once a press
 src/services/control/__tests__/stop-ways.spec.ts :: a %i from the service ends the Muon3D way though its route was open, and is no refusal of the printer
+src/services/control/__tests__/stop-ways.spec.ts :: a grant from the service that names %s
 src/services/control/__tests__/stop-ways.spec.ts :: a grant that had run out: one new ask, the dial follows on it, and the other ways do not wait for it
 src/services/control/__tests__/stop-ways.spec.ts :: a kept key's own way to that address sends nothing to one that cannot say who it is: its answer would be taken for that key's printer (KAN-13412)
 src/services/control/__tests__/stop-ways.spec.ts :: a key the printer does not know is dialled again only after 10 s, over all presses

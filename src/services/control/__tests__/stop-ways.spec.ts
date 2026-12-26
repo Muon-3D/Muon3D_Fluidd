@@ -595,6 +595,21 @@ describe('each press dials anew (KAN-14048)', () => {
     expect(report.over).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['another printer: nothing is dialled, and the way ends', 'oak', 0],
+    ['this one, spelt otherwise: it is dialled', 'GRANT-FOR', 1]
+  ])('a grant from the service that names %s', async (_, named, times) => {
+    cloudState.account = { id: 'me' } as never
+    m.access.mockResolvedValue({ relay_url: 'https://relay.test', printer_id: named })
+    m.postOnce.mockImplementation(async () => ok())
+    const report = reports()
+    const answers = await send('grant-for', report)
+    expect(m.postOnce).toHaveBeenCalledTimes(times)
+    expect(answers.includes('stopped')).toBe(times === 1)
+    expect(report.over).toHaveBeenCalledTimes(1 - times)
+    expect(report.refused).not.toHaveBeenCalled()
+  })
+
   it('a grant that had run out: one new ask, the dial follows on it, and the other ways do not wait for it', async () => {
     cloudState.account = { id: 'me' } as never
     const fetch = vi.fn(async () => ok())

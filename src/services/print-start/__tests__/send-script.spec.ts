@@ -213,7 +213,8 @@ describe('sendScript', () => {
     stopEnds({ why: 'unconfirmed', trying: true })
     const said = vi.fn()
     sendScript({ store: store(), said }, 'M112')
-    Object.assign(estop.stopState, { why: 'unreachable', trying: false })
+    // Said by the count of what left, never by the reason (KAN-14047).
+    Object.assign(estop.stopState, { why: 'unreachable', trying: false, nothingSent: true })
     await Vue.nextTick()
     expect(said.mock.calls.map(c => c[0])).toEqual(['Hazel: not confirmed yet. Still trying.', 'Nothing was sent. Stop it on the printer\'s screen, or unplug it.'])
   })

@@ -4,7 +4,7 @@
  * KAN-9628: the emergency stop on the WebTransport route.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { dismissStop, sendStop, useStopRoutes } from '../emergency-stop'
+import { dismissStop, sendStop, stopState, useStopRoutes } from '../emergency-stop'
 import { forgetStopGaps, stopRoutes } from '../stop-ways'
 import { forgetLanMemory, holdLanSession, lanJustFailed } from '@/services/muon-cloud/wt-route'
 import * as iroh from '@/services/muon-cloud/iroh'
@@ -318,6 +318,25 @@ describe('what one press asks of the printer (KAN-12853)', () => {
       await vi.advanceTimersByTimeAsync(7_000)
       expect(access).toHaveBeenCalledTimes(1)
       expect(renew).toHaveBeenCalledTimes(1)
+    } finally {
+      muon.cloudState.account = null as never
+      vi.useRealTimers()
+    }
+  })
+
+  it('a grant that names another printer: the stop is never called stopped by that way, and nothing goes there (KAN-14048)', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    vi.spyOn(muon, 'accessForStop').mockResolvedValue({ relay_url: 'https://relay.test', printer_id: 'oak' } as never)
+    // Whoever is dialled takes the stop.
+    const post = vi.spyOn(iroh, 'postOnce').mockImplementation(async () => stopped())
+    muon.cloudState.account = { id: 'me' } as never
+    try {
+      const outcome = sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
+      await vi.advanceTimersByTimeAsync(7_000)
+      expect(await outcome).toBe('failed')
+      expect(stopState).toMatchObject({ phase: 'failed', trying: false, nothingSent: true })
+      expect(post).not.toHaveBeenCalled()
     } finally {
       muon.cloudState.account = null as never
       vi.useRealTimers()
