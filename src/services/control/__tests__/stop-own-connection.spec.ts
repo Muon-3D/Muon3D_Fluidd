@@ -9,7 +9,7 @@ import Vue from 'vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import { CANCEL_AFTER_MS, FAIL_AFTER_MS, dismissStop, sendStop, stopState, tryStopAgain, useStopRoutes, type StopTarget } from '../emergency-stop'
 import { noteAnotherThere } from '../connection-proof'
-import { BESIDE_AT_ONCE, HANGS_AFTER_MS, SAYS_WITHIN_MS } from '../stop-socket'
+import { BESIDE_AT_ONCE, HANGS_AFTER_MS, SAYS_WITHIN_MS, openLine } from '../stop-socket'
 import { stopRoutes } from '../stop-ways'
 import { FakeSocket, names, useFakeSockets } from './own-connection'
 
@@ -200,6 +200,28 @@ describe('the stop opens a connection of its own', () => {
     await past(FAIL_AFTER_MS)
     expect(outcome.is).toBe('failed')
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
+  })
+})
+
+describe('over http nothing secret leaves', () => {
+  const SIGN_IN = { Authorization: 'Bearer word' }
+  it.each([
+    ['refuses to say who it is', (): ReturnType<ReturnType<typeof names>> => ({ error: { code: -32602, message: 'Unauthorized' } }), 'refused'],
+    ['says it is this one', names('hazel'), 'stopped']
+  ])('to a printer that %s, though there is a sign-in for it', async (_, says, answer) => {
+    at(SOCKET, says)
+    const ends = new AbortController()
+    const opening = openLine(HERE, ends.signal, true, SIGN_IN)
+    await past(5)
+    const line = await opening
+    const who = line!.who(['hazel'])
+    await past(5)
+    const stop = line!.stop(undefined, (await who).verdict === 'match')
+    await past(5)
+    expect(await stop).toBe(answer)
+    expect(FakeSocket.all[0].sent.map(c => c.method)).toEqual(['server.muon.identity', 'printer.emergency_stop'])
+    expect(JSON.stringify(FakeSocket.all[0].sent)).not.toContain('word')
+    ends.abort()
   })
 })
 

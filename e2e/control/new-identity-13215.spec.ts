@@ -23,6 +23,8 @@ const HAZEL_ID = 'a7'.repeat(32)
 async function saved (page: Page, others: Array<Record<string, unknown>> = [], identity = () => NEW_ID) {
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   printer.state.answers['printer.emergency_stop'] = 'ok'
+  // One printer: it says the same over its socket as to a request.
+  printer.state.answers['server.muon.identity'] = () => ({ endpoint_id: identity(), name: 'Wellie', display: 'Wellie' })
   const posts: string[] = []
   await page.route(`${HERE}/server/muon/identity`, route => route.fulfill({ json: { result: { endpoint_id: identity(), name: 'Wellie', display: 'Wellie' } }, headers: CORS }))
   await page.route(`${HERE}/printer/emergency_stop`, route => {

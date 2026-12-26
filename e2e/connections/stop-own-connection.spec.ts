@@ -43,7 +43,7 @@ const notice = (page: Page) => page.getByTestId('stop-notice')
 /** The printer over http and at its secure name, the hosted page, and addresses that take a request and never answer. */
 async function network () {
   const stops: Array<{ at: number, via: 'request' | 'socket' }> = []
-  const state = { sockets: true }
+  const state = { sockets: true, unanswered: 0 }
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
   const identity = { name: PRINTER.name, display: PRINTER.name, endpoint_id: PRINTER.id }
   const answer = (req: IncomingMessage, res: ServerResponse) => {
@@ -90,7 +90,7 @@ async function network () {
   const servers: Array<[Server, number]> = [
     [createServer(answer).on('upgrade', upgrade), PLAIN_PORT],
     [createSecureServer(tls, answer).on('upgrade', upgrade), SECURE_PORT],
-    [createServer(() => {}), QUIET_PORT]
+    [createServer(() => { state.unanswered++ }), QUIET_PORT]
   ]
   for (const [server, port] of servers) {
     server.listen(port, '127.0.0.1')
@@ -98,6 +98,8 @@ async function network () {
   }
   return {
     stops,
+    /** How many requests came to the addresses that never answer. */
+    unanswered: () => state.unanswered,
     /** Every socket is cut, and none is taken until `takeSockets`. */
     dropSockets () {
       state.sockets = false
@@ -114,21 +116,27 @@ async function network () {
   }
 }
 
+let printer: Awaited<ReturnType<typeof network>>
 /** Another tab asks addresses that never answer, until this page's requests wait too. */
-async function noRequestAnswered (page: Page, context: BrowserContext, printer: string) {
+async function noRequestAnswered (page: Page, context: BrowserContext, apiUrl: string) {
   const tab = await context.newPage()
   await tab.goto(`http://${AT}/server/info`)
-  await tab.evaluate(() => {
-    for (let i = 0; i < 400; i++) fetch(`http://10.9.${Math.floor(i / 250)}.${1 + i % 250}/`).catch(() => {})
-  })
-  await page.bringToFront()
-  await expect.poll(() => page.evaluate(url => Promise.race([
-    fetch(url, { cache: 'no-store' }).then(() => 'answered', () => 'failed'),
-    new Promise(resolve => setTimeout(resolve, 1_000, 'waits'))
-  ]), `${printer}/server/info?${Date.now()}`), { timeout: 30_000 }).toBe('waits')
+  // A browser holds back what a tab behind another one asks: in front each time, and more until it is enough.
+  let batch = 0
+  await expect.poll(async () => {
+    await tab.bringToFront()
+    await tab.evaluate(batch => {
+      for (let i = 0; i < 250; i++) fetch(`http://10.9.${batch}.${1 + i}/`).catch(() => {})
+    }, batch++)
+    await page.waitForTimeout(500)
+    await page.bringToFront()
+    return page.evaluate(url => Promise.race([
+      fetch(url, { cache: 'no-store' }).then(() => 'answered', () => 'failed'),
+      new Promise(resolve => setTimeout(resolve, 1_000, 'waits'))
+    ]), `${apiUrl}/server/info?${Date.now()}`)
+  }, { timeout: 40_000 }).toBe('waits')
 }
 
-let printer: Awaited<ReturnType<typeof network>>
 test.beforeEach(async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'Only Chromium can be given a network of its own')
   test.setTimeout(120_000)

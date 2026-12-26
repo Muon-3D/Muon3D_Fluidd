@@ -3,6 +3,11 @@
  * way. No other request stands before it. It asks on this very connection who is there, and what may be sent then is
  * decided where it is for every other way (stop-ways.ts, emergency-stop.ts).
  *
+ * The page's sign-in goes out only once this printer has said here that it is this one, right before the stop. A printer
+ * that says nobody without a sign-in may ask gets it earlier in one case: at its own secure name, whose certificate has
+ * shown which printer it is, and then it has to say so still. Never over `ws://`, and never to one that stays silent: that
+ * one gets the stop alone.
+ *
  * It subscribes to nothing, and nothing is tried a second time on it. It is closed when the press ends, answered or not,
  * so what it carries does not arrive at a printer that has been started again. From an https page only to an https
  * address: no `ws://` there, which takes the tab's lock away.
@@ -15,6 +20,7 @@ import Vue from 'vue'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN } from '@/services/managed-transport/types'
 import { compareIdentity, provesItself, type IdentityVerdict } from '@/services/muon-cloud/identity-check'
+import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import type { StopAnswer, StopSaid } from './emergency-stop'
 
 /** How long the printer may take to say who it is, from the opening on. */
@@ -58,6 +64,8 @@ interface Wire {
   isOpen: () => boolean;
   /** Null when no answer came. */
   call: (method: string, params?: object) => Promise<Answer | null>;
+  /** Sends the page's sign-in for this address, if there is one: once, and not waited for. */
+  signIn: () => void;
   join: (press: object) => void;
   /** The last one to leave closes it. */
   leave: (press: object) => void;
@@ -93,6 +101,21 @@ function wireTo (url: string, signIn?: Record<string, string>): Wire {
     waiting.set(id, resolve)
     socket.send(JSON.stringify({ jsonrpc: '2.0', method, ...(params ? { params } : {}), id }))
   })
+  let signedIn = false
+  const giveSignIn = () => {
+    if (!signIn || signedIn) return
+    signedIn = true
+    call('server.connection.identify', identifyAs(signIn))
+  }
+  /** Asked again once signed in, where the printer's own secure name refuses it before. All of it within one limit. */
+  const askWho = async (): Promise<Answer | null> => {
+    const late = new Promise<null>(resolve => setTimeout(resolve, SAYS_WITHIN_MS, null))
+    const ask = () => Promise.race([call('server.muon.identity'), late])
+    const answer = await ask()
+    if (!signIn || !refused(answer?.error) || !isOwnSecureName(url)) return answer
+    giveSignIn()
+    return ask()
+  }
   const ended = () => {
     if (making.get(url)?.wire === wire) making.delete(url)
     settle(false)
@@ -108,8 +131,7 @@ function wireTo (url: string, signIn?: Record<string, string>): Wire {
       if (making.get(url)?.wire === wire) making.delete(url)
       // Every press it was for is over: it carries nothing.
       if (!presses.size) return mine.close()
-      if (signIn) call('server.connection.identify', identifyAs(signIn))
-      who = Promise.race([call('server.muon.identity'), new Promise<null>(resolve => setTimeout(resolve, SAYS_WITHIN_MS, null))])
+      who = askWho()
       settle(true)
     }
     mine.onmessage = event => {
@@ -129,6 +151,7 @@ function wireTo (url: string, signIn?: Record<string, string>): Wire {
     who: () => who,
     isOpen,
     call,
+    signIn: giveSignIn,
     join: press => { presses.add(press) },
     leave: press => {
       if (!presses.delete(press) || presses.size) return
@@ -158,6 +181,9 @@ function identifyAs (signIn: Record<string, string>) {
     ...(token ? { access_token: token } : signIn['X-Api-Key'] ? { api_key: signIn['X-Api-Key'] } : {})
   }
 }
+
+/** Whether `url` is a printer's secure name, so that its certificate says which printer answers there. */
+const isOwnSecureName = (url: string) => /^wss:/i.test(url) && isPrinterSecureOrigin({ protocol: 'https:', hostname: new URL(url).hostname })
 
 /** A printer's no. Moonraker says 401 over its socket as "Invalid params", with these words. */
 const refused = (error: Answer['error']) => requestRefused(error) || /\bunauthorized\b|authentication required/i.test(error?.message ?? '')
@@ -197,8 +223,11 @@ export interface StopLine {
   /** What it called itself on this connection, null where it did not say. */
   said: () => Promise<StopSaid | null>;
   isOpen: () => boolean;
-  /** Sends the stop now, or nothing where the press is over or the connection has gone. `sending`: it is leaving. */
-  stop: (sending?: () => void) => Promise<StopAnswer>;
+  /**
+   * Sends the stop now, or nothing where the press is over or the connection has gone. `sending`: it is leaving. `known`:
+   * the printer has said here that it is the one the stop is for, by an id of its own. Then the sign-in goes before it.
+   */
+  stop: (sending?: () => void, known?: boolean) => Promise<StopAnswer>;
   close: () => void;
 }
 
@@ -216,7 +245,8 @@ export async function openLine (apiUrl: string, signal: AbortSignal, own: boolea
   const press = {}
   let wire: Wire
   try {
-    wire = wireTo(url, signIn)
+    // Nothing secret where anyone on the network can read it.
+    wire = wireTo(url, /^wss:/i.test(url) ? signIn : undefined)
   } catch {
     // The browser opens nothing to this address.
     giveBack?.()
@@ -248,8 +278,9 @@ export async function openLine (apiUrl: string, signal: AbortSignal, own: boolea
       return found.verdict === 'mismatch' ? { id: found.foundId, name: found.foundName } : null
     },
     isOpen: wire.isOpen,
-    async stop (sending) {
+    async stop (sending, known) {
       if (signal.aborted || !wire.isOpen()) return 'lost'
+      if (known) wire.signIn()
       sending?.()
       const answer = await wire.call('printer.emergency_stop')
       if (!answer) return 'lost'

@@ -17,7 +17,13 @@ printer before trusting it. This page says what holds that, and what to do when 
    WebSocket, beside every other way and with no other request before it. It asks there who it is. This printer gets the
    stop at once, another one nothing, and one that does not say within 1.5 s gets it but is never called stopped. It is made
    once a press, subscribes to nothing, and is closed when the press ends. A browser makes one connection at a time to one
-   address, so the page's own attempt that has hung there for over a second makes room.
+   address, so the page's own attempt that has hung there for over a second makes room. To other addresses the whole page
+   has at most four of them being made at once, however many presses there are; each has 1.5 s to open, so a press of 6 s
+   can make about 16, one after the other. They take no room from the page's requests.
+   A sign-in goes over it only once this printer has said there who it is, right before the stop. At the printer's own
+   secure name it also goes to one that refuses to say so without: then it is asked again. So a protected printer that
+   refuses everything without a sign-in is reached this way from control.muon3d.com, and not from its own page over plain
+   http; the other ways stay as they are there.
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does

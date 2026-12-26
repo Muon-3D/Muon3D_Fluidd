@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import { httpClientActions } from '@/api/httpClientActions'
+import { cloudState } from '@/services/muon-cloud/state'
 import { CANCEL_AFTER_MS, dismissStop, sendStop, stopState, useStopRoutes, type StopTarget } from '../emergency-stop'
 import { stopRoutes } from '../stop-ways'
 import { socketOf } from '../stop-socket'
@@ -88,26 +89,85 @@ describe('from the hosted page', () => {
     expect(socketOf('http://192.168.1.20')).toBeNull()
   })
 
-  it('carries the page\'s sign-in where the page already sends it, and tells no other address', async () => {
-    const OTHER = 'https://zyxwvutsrqponmlkjihg.muonlan.net'
-    Object.assign(httpClientActions.defaults, { baseURL: SECURE, headers: { common: { Authorization: 'Bearer word' } } })
-    page.config.instances = [{ name: 'Hazel', apiUrl: OTHER, endpointId: 'hazel' }]
-    // It takes the stop only from someone signed in.
-    FakeSocket.at = () => {
-      let signedIn = false
-      return (method, params) => {
-        if (method === 'server.connection.identify') {
-          signedIn = params?.access_token === 'word'
-          return { result: {} }
+  describe('the page\'s sign-in', () => {
+    const REFUSED = { error: { code: -32602, message: 'Unauthorized' } }
+    /** What went to the printer's own address, by its names. */
+    const frames = (url = SOCKET) => FakeSocket.all.filter(s => s.url === url).flatMap(s => s.sent)
+    const methods = () => frames().map(c => c.method)
+    const secrets = () => FakeSocket.all.flatMap(s => s.sent).filter(c => JSON.stringify(c).includes('word'))
+    const signedInAt = (apiUrl: string) => Object.assign(httpClientActions.defaults, { baseURL: apiUrl, headers: { common: { Authorization: 'Bearer word' } } })
+    beforeEach(() => signedInAt(SECURE))
+
+    it('goes once the printer has said it is this one, and the stop right behind it, not waiting for an answer', async () => {
+      FakeSocket.at = () => method => method === 'server.connection.identify' ? undefined : names('hazel')(method)
+      sendStop(target())
+      await past(20)
+      expect(methods()).toEqual(['server.muon.identity', 'server.connection.identify', 'printer.emergency_stop'])
+      expect(frames()[1].params).toMatchObject({ access_token: 'word' })
+      expect(stopState.phase).toBe('stopped')
+    })
+
+    it.each([
+      ['another printer answers', names('oak', 'Oak')],
+      ['an id nobody knows answers', names('new-id')],
+      ['it stays silent', (method: string) => method === 'server.muon.identity' ? undefined : { result: 'ok' }],
+      ['it cannot say', (method: string) => method === 'server.muon.identity' ? { error: { code: -32601, message: 'Method not found' } } : { result: 'ok' }]
+    ])('never leaves where %s', async (_, says) => {
+      FakeSocket.at = () => says
+      sendStop(target())
+      await past(CANCEL_AFTER_MS)
+      expect(methods()).toContain('server.muon.identity')
+      expect(secrets()).toEqual([])
+      expect(stopState.phase).toBe('failed')
+    })
+
+    it('goes to a printer that refuses to say who it is at its own secure name: then it is asked again, and gets the stop', async () => {
+      FakeSocket.at = () => {
+        let signedIn = false
+        return (method, params) => {
+          if (method === 'server.connection.identify') signedIn = params?.access_token === 'word'
+          return signedIn ? names('hazel')(method) : REFUSED
         }
-        return method === 'server.muon.identity' || signedIn ? names('hazel')(method) : { error: { code: -32602, message: 'Unauthorized' } }
       }
-    }
-    sendStop(target())
-    await past(50)
-    expect(stopState.phase).toBe('stopped')
-    const said = (url: string) => FakeSocket.all.filter(s => s.url === url).flatMap(s => s.sent)
-    expect(said(SOCKET).map(c => c.method)).toContain('server.connection.identify')
-    expect(JSON.stringify(said(`${OTHER.replace('https', 'wss')}/websocket`))).not.toContain('word')
+      sendStop(target())
+      await past(20)
+      expect(methods()).toEqual(['server.muon.identity', 'server.connection.identify', 'server.muon.identity', 'printer.emergency_stop'])
+      expect(stopState.phase).toBe('stopped')
+    })
+
+    it('goes there, and another printer says it is there after all: no stop', async () => {
+      cloudState.printers = [{ id: 'oak', name: 'Oak' }] as never
+      FakeSocket.at = () => {
+        let signedIn = false
+        return method => {
+          if (method === 'server.connection.identify') signedIn = true
+          return signedIn ? names('oak', 'Oak')(method) : REFUSED
+        }
+      }
+      sendStop(target())
+      await past(CANCEL_AFTER_MS)
+      expect(FakeSocket.stops).toEqual([])
+      cloudState.printers = []
+    })
+
+    it('does not go to one that refuses at an address that is no printer\'s secure name: it gets the stop alone', async () => {
+      const ELSEWHERE = 'https://printer.example.net'
+      signedInAt(ELSEWHERE)
+      FakeSocket.at = () => () => REFUSED
+      sendStop(target({ apiUrl: ELSEWHERE }))
+      await past(20)
+      expect(frames('wss://printer.example.net/websocket').map(c => c.method)).toEqual(['server.muon.identity', 'printer.emergency_stop'])
+      expect(secrets()).toEqual([])
+    })
+
+    it('does not go to another address of the printer', async () => {
+      const OTHER = 'https://zyxwvutsrqponmlkjihg.muonlan.net'
+      page.config.instances = [{ name: 'Hazel', apiUrl: OTHER, endpointId: 'hazel' }]
+      FakeSocket.at = url => url === SOCKET ? undefined : names('hazel')
+      sendStop(target())
+      await past(20)
+      expect(FakeSocket.stops).toEqual([`${OTHER.replace('https', 'wss')}/websocket`])
+      expect(secrets()).toEqual([])
+    })
   })
 })

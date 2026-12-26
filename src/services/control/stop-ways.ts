@@ -142,9 +142,12 @@ function onLine (apiUrl: string, own: boolean, send: (line: StopLine, signal: Ab
  * Beside `atItsAddress`, by the rule for every connection made during a press: who is there is asked on this very connection.
  * This printer gets the stop at once, another one nothing. One that does not say in its time (SAYS_WITHIN_MS) gets it too.
  */
-function onItsOwnLine ({ apiUrl }: StopTarget): Send {
-  return onLine(apiUrl, true, async (line, _signal, report, other) =>
-    (other ?? report?.gone?.()) || report?.needless?.() ? 'lost' : line.stop(report?.sent))
+function onItsOwnLine ({ apiUrl, id, lateId }: StopTarget): Send {
+  return onLine(apiUrl, true, async (line, _signal, report, other) => {
+    const meant = id || lateId?.()
+    const known = !!meant && idText((await line.said())?.id) === idText(meant)
+    return (other ?? report?.gone?.()) || report?.needless?.() ? 'lost' : line.stop(report?.sent, known)
+  })
 }
 
 /** The managed connection Control already holds to it, over Bluetooth or Muon3D, whichever it is on. */
@@ -420,7 +423,7 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press,
     if ((who.verdict !== 'match' && !cannot && !blind && !nobody && !afresh) || signal.aborted || report?.needless?.()) return 'lost'
     if (!line) report?.sent()
     // Only the send where nobody was heard goes without the sign-in. It repeats on every retry while the press lives.
-    const answer = line ? await line.stop(report?.sent) : await bare(apiUrl, signal, nobody ? undefined : signIn)
+    const answer = line ? await line.stop(report?.sent, who.verdict === 'match' && !!press) : await bare(apiUrl, signal, nobody ? undefined : signIn)
     // Where nobody was heard, neither a yes nor a no is this printer's word.
     if (answer === 'lost' || (!nobody && (!blind || answer !== 'stopped'))) return answer
     report?.unsure?.(apiUrl)

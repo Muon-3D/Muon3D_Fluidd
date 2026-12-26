@@ -38,16 +38,20 @@ export class FakeSocket {
     this.onopen?.()
   }
 
+  /** Answers the last call of `method`. */
   answer (method: string, answer: ReturnType<Says>) {
-    const call = this.sent.find(c => c.method === method)
-    if (call && answer && this.readyState === 1) this.onmessage?.({ data: JSON.stringify({ jsonrpc: '2.0', id: call.id, ...answer }) })
+    this.reply([...this.sent].reverse().find(c => c.method === method)?.id, answer)
+  }
+
+  private reply (id: number | undefined, answer: ReturnType<Says>) {
+    if (id && answer && this.readyState === 1) this.onmessage?.({ data: JSON.stringify({ jsonrpc: '2.0', id, ...answer }) })
   }
 
   send (text: string) {
     if (this.readyState !== 1) throw new Error('InvalidStateError')
     const call = JSON.parse(text)
     this.sent.push(call)
-    setTimeout(() => this.answer(call.method, this.says(call.method, call.params)), 1)
+    setTimeout(() => this.reply(call.id, this.says(call.method, call.params)), 1)
   }
 
   close () {
