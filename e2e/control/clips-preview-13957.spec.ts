@@ -28,12 +28,18 @@ test('the plate comes off, turns round when it is put back at once, and stands s
   await expect.poll(async () => (await clips()).plate.move).toBe('remove')
   await expect.poll(off).toBeGreaterThan(0.3)
   // Put back while it is still on its way: it turns round, it doesn't jump.
-  const [before, after] = await page.evaluate(() => {
-    const was = window.m1Stage.look()!
+  const { before, after, seconds } = await page.evaluate(() => {
+    // Where it is now, not in the picture drawn last: that may be a while old without a graphics chip.
+    const now = (at: number) => window.m1Stage.sync.clips.frame(at, { ...window.m1Stage.look()! }).look.plateOff
+    const from = performance.now()
+    const before = now(from)
     window.m1Stage.set({ plate: 'on' })
-    return [was.plateOff, window.m1Stage.sync.clips.frame(performance.now(), { ...was }).look.plateOff]
+    const to = performance.now()
+    return { before, after: now(to), seconds: (to - from) / 1000 }
   })
-  expect(Math.abs(after - before)).toBeLessThan(0.12)
+  expect(before).toBeGreaterThan(0.25)
+  // At its fastest it goes the whole way in a second; a busy computer may take its time between the two.
+  expect(Math.abs(after - before)).toBeLessThan(0.02 + seconds)
   await expect.poll(async () => (await clips()).plate).toEqual({ state: 'on', move: null })
   expect(await off()).toBe(0)
 
@@ -44,10 +50,10 @@ test('the plate comes off, turns round when it is put back at once, and stands s
 
   // Nothing changes any more, so nothing is drawn.
   const frames = () => page.evaluate(() => window.m1Stage.frames())
-  // Without a graphics chip the fine picture is still being finished for a moment.
+  // Without a graphics chip the fine picture is still being finished for a moment, on a busy computer for longer than one.
   await expect.poll(async () => {
     const before = await frames()
-    await page.waitForTimeout(800)
+    await page.waitForTimeout(3000)
     return await frames() - before
   }, { timeout: 30_000 }).toBe(0)
   const n = await frames()
