@@ -994,7 +994,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     box-shadow: none;
 
     &.command-bar__dialog--v3 {
-      margin-top: 70px;
+      margin-top: calc(var(--muon-safe-top, 0px) + 70px);
     }
   }
 </style>

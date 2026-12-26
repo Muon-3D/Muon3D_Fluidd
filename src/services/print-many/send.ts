@@ -18,6 +18,7 @@ import { guardedStart, PAUSED_MESSAGE, QUEUE_STATUS_MS, QUEUE_STATUS_PATH, RUNNI
 import { printAccess } from './access'
 import { interruptMark } from '@/services/print-start/interrupt'
 import { QUEUE_INTERRUPTED_MESSAGE, QUEUE_READ_MS, queueMayHeat } from '@/services/print-start/queue-add'
+import { countedSend } from './sends-running'
 import { resolveRoute, RouteError, type PrintRoute, type PrintRouteKind, type ResolveRouteDeps } from './route'
 
 /** Maximum printers uploading/starting concurrently in `sendMany`. */
@@ -625,7 +626,7 @@ export async function sendOne (
   /** interruptMark() from before the person was asked about the plate. */
   since: number = interruptMark()
 ): Promise<SendResult> {
-  return (await sendOneInternal(job, target, deps, onUpdate, signal, { since })) as SendResult
+  return countedSend(async () => (await sendOneInternal(job, target, deps, onUpdate, signal, { since })) as SendResult)
 }
 
 /**
@@ -635,6 +636,16 @@ export async function sendOne (
  * never holds one of the general concurrency slots.
  */
 export async function sendMany (
+  job: SendJob,
+  targets: SendTarget[],
+  deps: SendDeps,
+  onUpdate: (key: string, step: SendStep) => void,
+  signal?: AbortSignal
+): Promise<SendResult[]> {
+  return countedSend(() => sendToAll(job, targets, deps, onUpdate, signal))
+}
+
+async function sendToAll (
   job: SendJob,
   targets: SendTarget[],
   deps: SendDeps,

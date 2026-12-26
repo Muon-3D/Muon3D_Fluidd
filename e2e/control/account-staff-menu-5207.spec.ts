@@ -21,7 +21,7 @@ const openMenu = async (page: Page) => {
   await expect(page.getByTestId('suite-menu')).toBeVisible()
 }
 
-test('an admin account sees Admin and Fleet; Fleet opens fleet.muon3d.com in a new tab', async ({ page, account, context }) => {
+test('an admin account sees Admin and Fleet; Fleet opens fleet.muon3d.com in this tab', async ({ page, account, context }) => {
   account.staffRole = 'admin'
   await context.route('https://fleet.muon3d.com/', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Fleet</title><p>Fleet</p>' }))
   await openMenu(page)
@@ -30,27 +30,19 @@ test('an admin account sees Admin and Fleet; Fleet opens fleet.muon3d.com in a n
   // Observability has no address yet: not offered.
   await expect(page.getByTestId('suite-item-observability')).toHaveCount(0)
   await expect(page.getByText('Grafana')).toHaveCount(0)
-  const [tab] = await Promise.all([
-    context.waitForEvent('page'),
-    page.getByTestId('suite-item-fleet').click()
-  ])
-  await expect(tab).toHaveURL('https://fleet.muon3d.com/')
-  await expect(tab).toHaveTitle('Fleet')
-  await tab.close()
-  expect(new URL(page.url()).pathname).toBe('/settings/appearance')
+  await page.getByTestId('suite-item-fleet').click()
+  await expect(page).toHaveURL('https://fleet.muon3d.com/')
+  await expect(page).toHaveTitle('Fleet')
+  expect(context.pages()).toHaveLength(1)
 })
 
-test('Admin opens admin.muon3d.com in a new tab', async ({ page, account, context }) => {
+test('Admin opens admin.muon3d.com in this tab', async ({ page, account, context }) => {
   account.staffRole = 'admin'
   await context.route('https://admin.muon3d.com/today', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Admin</title><p>Admin</p>' }))
   await openMenu(page)
-  const [tab] = await Promise.all([
-    context.waitForEvent('page'),
-    page.getByTestId('suite-item-admin').click()
-  ])
-  await expect(tab).toHaveURL('https://admin.muon3d.com/today')
-  await tab.close()
-  expect(new URL(page.url()).pathname).toBe('/settings/appearance')
+  await page.getByTestId('suite-item-admin').click()
+  await expect(page).toHaveURL('https://admin.muon3d.com/today')
+  expect(context.pages()).toHaveLength(1)
 })
 
 test('a moderator sees the group with Admin only: no Fleet, no Grafana', async ({ page, account }) => {
