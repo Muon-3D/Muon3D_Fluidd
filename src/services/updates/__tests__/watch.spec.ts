@@ -11,25 +11,51 @@ const idle = () => Promise.resolve({ status: 200, data: { result: { phase: 'idle
 const settle = () => vi.advanceTimersByTimeAsync(0)
 
 describe('updateWatch polling', () => {
-  it('never polls Aux over a managed route, including after a LAN switch or install', async () => {
-    const direct = vi.fn(idle)
-    watchUpdates('boxwood', direct)
+  it('a refusal stops the polling and says so, not "asking" for ever', async () => {
+    const get = vi.fn(refused)
+    watchUpdates('boxwood', get)
     await settle()
-    const remote = vi.fn(refused)
-    watchUpdates('boxwood', remote, true)
+    await vi.advanceTimersByTimeAsync(11_000)
     await vi.advanceTimersByTimeAsync(120_000)
-    installStarted('1.0', '1.1')
-    await settle()
-    expect(remote).not.toHaveBeenCalled()
-    expect(direct).toHaveBeenCalledOnce()
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(updateWatch.problem).toEqual({ kind: 'refused' })
     expect(updateWatch.status).toBeNull()
     expect(updateWatch.answered).toBe(false)
   })
 
-  it('ignores an in-flight LAN response after switching to managed', async () => {
+  it('a route this printer version or way does not have is said in the version\'s own line, and not asked again', async () => {
+    const get = vi.fn(async () => ({ status: 404, data: {}, notOffered: { line: 'Update details need a newer version on Hazel.' } }))
+    watchUpdates('boxwood', get)
+    await settle()
+    await vi.advanceTimersByTimeAsync(180_000)
+    expect(get).toHaveBeenCalledOnce()
+    expect(updateWatch.problem).toEqual({ kind: 'not-offered', line: 'Update details need a newer version on Hazel.' })
+  })
+
+  it('a printer that does not answer is told apart, tried again, and the line goes once it answers', async () => {
+    const get = vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValue({ status: 200, data: { result: { phase: 'idle', session: null } } })
+    watchUpdates('boxwood', get)
+    await settle()
+    expect(updateWatch.problem).toEqual({ kind: 'no-answer' })
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(updateWatch.problem).toBeNull()
+    expect(updateWatch.answered).toBe(true)
+  })
+
+  it('a server error is "not answering", a 404 on the printer\'s own address is "not offered"', async () => {
+    watchUpdates('boxwood', async () => ({ status: 502 }))
+    await settle()
+    expect(updateWatch.problem).toEqual({ kind: 'no-answer' })
+    watchUpdates('boxwood', async () => ({ status: 404 }))
+    await settle()
+    expect(updateWatch.problem).toEqual({ kind: 'not-offered' })
+  })
+
+  it('ignores an in-flight response after the watch is started again', async () => {
     let answer!: (value: { status: number, data: unknown }) => void
     watchUpdates('boxwood', () => new Promise(resolve => { answer = resolve }))
-    watchUpdates('boxwood', vi.fn(refused), true)
+    watchUpdates('boxwood', vi.fn(refused))
+    await settle()
     answer({ status: 200, data: { state: 'idle' } })
     await settle()
     expect(updateWatch.status).toBeNull()

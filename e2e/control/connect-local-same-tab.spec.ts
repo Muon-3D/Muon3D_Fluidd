@@ -86,7 +86,7 @@ async function printerPages (page: Page, hosts: string[]) {
 }
 
 async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], nearbyList: Parameters<typeof nearby>[1], saved: boolean, renamedTo?: string) {
-  // No Local Network Access here: these specs are about the secure name and the printer's own page (KAN-6283 A is in connect-direct-address-6283).
+  // No Local Network Access here: these specs are about the secure name and the ways offered when it fails (KAN-6283 A is in connect-direct-address-6283).
   await lna(page, 'unsupported')
   await useAllRoutes(page, account)
   if (renamedTo) account.printers[0].name = renamedTo
@@ -137,8 +137,8 @@ test.describe('Connect locally from the hosted page', () => {
     await item(page, 'Connect locally').click()
     await expect(page.getByTestId('route-problem-line')).toContainText('DNS rebinding protection')
     await expect(page.getByTestId('route-choice-cloud')).toBeVisible()
-    // The muon3d.local choice is now the printer's own page, opened only by a click (KAN-6283): nothing left yet.
-    await expect(page.getByTestId('route-choice-open-page')).toBeVisible()
+    // Another try, never the printer's own address (KAN-14059): nothing left yet.
+    await expect(page.getByTestId('route-choice-retry')).toBeVisible()
     await expect(page).toHaveURL(`${HOSTED}/?view=list`)
     expect(asked).toEqual([])
     expect(pages).toEqual([])

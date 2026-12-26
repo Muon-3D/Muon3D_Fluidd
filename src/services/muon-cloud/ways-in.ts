@@ -9,6 +9,8 @@
  * Its own module, with nothing from discovery.ts, which uses it.
  */
 import { isOwnHotspot, isPrivateAddress } from './private-address'
+import i18n from '@/plugins/i18n'
+import { isPrinterSecureOrigin } from '@/services/secure-origin'
 
 /**
  * Whether the https page may ask a printer at its plain `http://` address. On since KAN-12442, for a printer that has
@@ -26,7 +28,7 @@ const LNA_MIN_MAJOR = 142
 /**
  * Whether this browser can reach a private address from an https page at all: it has `targetAddressSpace` on a
  * request, or is Chrome/Edge new enough to have Local Network Access. Safari, older Firefox and iOS browsers have
- * neither, and are not tried (the printer's own page is the way there).
+ * neither, and are not tried.
  */
 export function lnaSupported (): boolean {
   if (typeof location === 'undefined' || location.protocol !== 'https:') return false
@@ -138,7 +140,29 @@ export function firstMatch (hosts: string[], ask: (host: string, signal: AbortSi
  * Firefox), for a printer Muon3D cannot carry, when that name does not answer (KAN-9748).
  */
 export function noWayHereLine (label: string): string {
-  return `${label}'s secure address isn't answering in this browser. Link the printer to your Muon3D account, or open this page in Chrome on a computer.`
+  return i18n.t('app.connect.no_way_here', { name: label }).toString()
+}
+
+/**
+ * What else reaches a printer, said wherever this browser has no way left to it: never the printer's own address.
+ * `linked`: the account holds it already, so linking it is not advice; null for a printer with no Muon3D identity (added
+ * by its address), which neither the account nor the app can take. In Chrome or Edge on a computer, and in a page the
+ * printer serves itself, the likelier reason is said instead of being sent to Chrome.
+ */
+export function otherWaysLine (linked: boolean | null): string {
+  if (linked === null) return i18n.t('app.connect.other_ways_unknown').toString()
+  const key = `app.connect.other_ways${desktopChromium() || servedByPrinter() ? '_computer' : ''}${linked ? '_linked' : ''}`
+  return i18n.t(key).toString()
+}
+
+/** Control served by a printer itself: over plain http, or at its secure name. */
+function servedByPrinter (): boolean {
+  return typeof location !== 'undefined' && (location.protocol !== 'https:' || isPrinterSecureOrigin(location))
+}
+
+/** Nothing this browser has reached the printer. */
+export function cantReachLine (label: string): string {
+  return i18n.t('app.connect.cant_reach', { name: label }).toString()
 }
 
 /** Safari or Firefox (and every browser on an iPhone or iPad): no way to a printer on this network but its secure name. */
@@ -155,7 +179,7 @@ export const FAILS_AT_ONCE_MS = 1000
 
 /** The line for a printer on this network whose answer did not come in time. Never the router's doing. */
 export function weakLine (label: string): string {
-  return `${label} is on this network but answers slowly. Its Wi-Fi signal may be weak: move it nearer the router, then try again.`
+  return i18n.t('app.connect.weak', { name: label }).toString()
 }
 
 /** Said from the end of the name's head start while nothing has opened the printer yet (KAN-9748). */

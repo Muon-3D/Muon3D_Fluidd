@@ -52,7 +52,7 @@
             class="apps-ex__ic"
           />
           <b>Plan prints across your printers</b>
-          <span>A print-farm planner could queue jobs on your printers and start the next one when a plate is clear.</span>
+          <span>A print-farm planner could queue jobs on your printers and start the next one when a plate is empty.</span>
         </div>
         <div class="apps-ex">
           <AIcon

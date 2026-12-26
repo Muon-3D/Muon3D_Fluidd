@@ -78,21 +78,23 @@ describe('its page address', () => {
     expect(openers.activateLocalPrinter).not.toHaveBeenCalled()
   })
 
-  it('found nowhere: says where it looked, with its own page', async () => {
+  it('found nowhere: says where it looked, and offers no address of the printer’s to open', async () => {
     byAddress.mockResolvedValue({ ok: false, why: 'unreachable', tried: ['muon-ferret-80ed.local', '192.168.2.3'] })
     // The page offers it first: only that button is consent (KAN-12763).
     await openPrinterAt(SLUG)
     expect(await openPrinterAt(SLUG, true, true)).toBe(false)
-    expect(printerPagesState.notOpened).toMatchObject({ ask: false, page: 'http://muon-ferret-80ed.local/' })
+    expect(printerPagesState.notOpened).toMatchObject({ ask: false })
+    expect(printerPagesState.notOpened).not.toHaveProperty('page')
     expect(printerPagesState.notOpened?.line).toContain('Tried muon-ferret-80ed.local and 192.168.2.3.')
   })
 
-  it('a browser with no way to do it says so, with the printer’s own page, and opens nothing', async () => {
+  it('a browser with no way to do it says so, with what else reaches it, and opens nothing', async () => {
     support.lna = false
     await openPrinterAt(SLUG)
     expect(openers.activateLocalPrinter).not.toHaveBeenCalled()
     expect(byAddress).not.toHaveBeenCalled()
-    expect(printerPagesState.notOpened).toMatchObject({ slug: SLUG, ask: false, page: 'http://192.168.137.177/' })
+    expect(printerPagesState.notOpened).toMatchObject({ slug: SLUG, ask: false, link: expect.any(String) })
+    expect(printerPagesState.notOpened?.line).toContain('Link it to your Muon3D account, use the Muon3D app, or open this page in Chrome on a computer.')
     expect(printerPagesState.notOpened?.line).toContain("can't connect without one")
   })
 })

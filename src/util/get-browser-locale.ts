@@ -3,8 +3,10 @@ const getBrowserLocale = (options = {}) => {
 
   const opt = { ...defaultOptions, ...options }
 
-  const navigatorLocale =
-    navigator.languages !== undefined
+  // A unit test without a browser loads this too, through the texts of the ways in.
+  const navigatorLocale = typeof navigator === 'undefined'
+    ? undefined
+    : navigator.languages !== undefined
       ? navigator.languages[0]
       : navigator.language
 

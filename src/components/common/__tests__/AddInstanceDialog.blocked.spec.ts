@@ -42,9 +42,24 @@ describe('AddInstanceDialog on a page the browser blocks from IP addresses', () 
     await shown
 
     expect(vm.error).toBeNull()
-    expect(vm.note).toBe('app.endpoint.error.blocked_ip_from_name app.endpoint.error.blocked_ip_from_name_way_round')
+    expect(vm.note).toBe('app.endpoint.error.blocked_ip_from_name')
     expect(vm.outcome).toBe('blocked')
     expect(vm.status.html).toBe(vm.note)
+  })
+
+  it('tells nobody to link a printer it has not seen: it may be another maker’s (KAN-14059)', async () => {
+    const said = vi.fn((key: string) => key)
+    const wrapper = shallowMount(AddInstanceDialog, { mocks: { ...mocks, $t: said }, propsData: { value: true } })
+    const vm = wrapper.vm as any
+    vm.url = 'muon-walnut-8987.local'
+
+    // Only an https page is kept from a plain address.
+    vi.stubGlobal('location', { protocol: 'https:', host: 'control.muon3d.com', hostname: 'control.muon3d.com' })
+    await vm.onUnreachable('http://muon-walnut-8987.local', 'Network Error')
+    vi.unstubAllGlobals()
+
+    const ways = (said.mock.calls as any[]).find(([key]: any[]) => key === 'app.endpoint.error.blocked_by_page')?.[1]?.ways
+    expect(ways).toBe("Check that it's on and on the same network as this device, and that its address is right.")
   })
 
   it('drops the answer when the address changed while the check ran', async () => {

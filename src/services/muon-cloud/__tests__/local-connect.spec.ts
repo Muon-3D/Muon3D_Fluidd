@@ -80,7 +80,6 @@ beforeEach(() => {
   vi.clearAllMocks()
   ;(Vue as any).$socket = socket
   activationState.error = null
-  activationState.fallbackUrl = null
 })
 
 afterEach(() => {
@@ -155,7 +154,6 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
     expect(init.appInit).not.toHaveBeenCalled()
     expect(socket.close).not.toHaveBeenCalled()
     expect(activationState.error).toContain('Muon-boxwood-367a')
-    expect(activationState.fallbackUrl).toBeNull()
   })
 
   it('closes nothing of the open printer while a stop is running, and opens once it is over', async () => {
@@ -189,7 +187,6 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
     expect(init.appInit).toHaveBeenCalledOnce()
     expect(socket.connect).toHaveBeenCalledWith(printer.socketUrl)
     expect(activationState.error).toBeNull()
-    expect(activationState.fallbackUrl).toBeNull()
   })
 
   it('reports success for a printer that wants a password, so its login page shows', async () => {
@@ -211,7 +208,6 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
     expect(await activateLocalPrinter(printer)).toBe(false)
     expect(activationState.error).toContain("isn't answering at 192.168.1.153")
     expect(activationState.error).not.toContain('does not let')
-    expect(activationState.fallbackUrl).toBeNull()
   })
 
   it('asks the person to answer the browser\'s prompt while it is open', async () => {
@@ -221,7 +217,6 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
 
     expect(await activateLocalPrinter(printer)).toBe(false)
     expect(activationState.error).toContain('when the browser asks')
-    expect(activationState.fallbackUrl).toBeNull()
   })
 
   it('offers no page for the printer\'s own hotspot address, which nobody on the home network reaches', async () => {
@@ -230,7 +225,6 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
 
     expect(await activateLocalPrinter({ ...printer, apiUrl: 'http://10.42.0.1' })).toBe(false)
     expect(activationState.error).toContain('own hotspot')
-    expect(activationState.fallbackUrl).toBeNull()
   })
 
   it('reports failure, with no printer page to offer, when Moonraker never answers', async () => {
@@ -240,7 +234,6 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
 
     expect(await activateLocalPrinter(printer)).toBe(false)
     expect(activationState.error).toBe('Could not connect to Muon-boxwood-367a.')
-    expect(activationState.fallbackUrl).toBeNull()
   })
 
   it('throws a refusal for an anonymous 403 so the caller tries the account, and shows no "no access" itself', async () => {
@@ -320,7 +313,6 @@ describe('activateLocalPrinter with no choice made (KAN-13413)', () => {
 
     expect(await activateLocalPrinter(printer)).toBe(false)
     expect(activationState.error).toBe('Could not make a secure connection to Muon-boxwood-367a.')
-    expect(activationState.fallbackUrl).toBeNull()
     expect(fetch).not.toHaveBeenCalled()
     nothingOpened()
   })

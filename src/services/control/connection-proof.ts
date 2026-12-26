@@ -18,7 +18,7 @@ let aliasesOf: (address: string) => string[] = () => []
 export function useAliases (known: (address: string) => string[]) {
   aliasesOf = known
 }
-const spellings = (address: string) => [...new Set([address, ...aliasesOf(address)].map(plain))]
+export const spellings = (address: string) => [...new Set([address, ...aliasesOf(address)].map(plain))]
 
 /**
  * Who was last to show or name itself at an address since this page last changed network. Good enough to send that
@@ -61,6 +61,9 @@ export const namedLast = (address: string): string | null => newest(address)?.na
 export function knownThere (address: string): string | null {
   return newest(address)?.id ?? null
 }
+
+/** Whether anything was heard at an address since this page last changed network: a name, or only that another was there. */
+export const heardThere = (address: string): boolean => !!newest(address)
 
 export const seenThere = (id: string, address: string): boolean => !!id && knownThere(address) === idText(id)
 

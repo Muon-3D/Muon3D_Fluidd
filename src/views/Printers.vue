@@ -330,8 +330,8 @@
 
     <p
       v-if="notice"
-      class="note"
       ref="routeNotice"
+      class="note"
       role="status"
       data-tid="route-notice"
     >
@@ -382,9 +382,6 @@
       data-tid="activation-error"
     >
       {{ activationError }}
-      <template v-if="activationFallback">
-        <a :href="activationFallback">Open the printer's own page</a> instead.
-      </template>
     </p>
 
     <printer-details-dialog

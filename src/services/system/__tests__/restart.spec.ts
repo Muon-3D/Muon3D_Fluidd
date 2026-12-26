@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  RESTART_ROWS, canStopService, clearHostOff, hostPower, hostRefusal, markHostOff, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took
+  RESTART_ROWS, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took
 } from '../restart'
 
 describe('System restart rows', () => {
@@ -54,5 +54,42 @@ describe('System restart rows', () => {
     expect(hostPower.offAt).toBe(1000)
     clearHostOff()
     expect(hostPower.offAt).toBeNull()
+  })
+})
+
+describe('a restart the printer refuses over this connection (KAN-13070)', () => {
+  it('says where it can be done, in the words the page agreed', () => {
+    expect(atPrinterLine('managed')).toBe('At the printer or on its Wi-Fi')
+    // Over WebTransport the person is on that Wi-Fi already: what works is the printer or its own address.
+    expect(atPrinterLine('wt')).toBe('At the printer, or open Control at its own address')
+    expect(atPrinterLine('wt')).not.toContain('Wi-Fi')
+  })
+  it('only a 401 or 403 is a refusal: a printer that does not answer is not one', () => {
+    expect(isRefusal({ code: 403 })).toBe(true)
+    expect(isRefusal({ code: 401 })).toBe(true)
+    expect(isRefusal({ code: 500 })).toBe(false)
+    expect(isRefusal({ code: -32601 })).toBe(false)
+    expect(isRefusal(undefined)).toBe(false)
+    expect(isRefusal({ message: 'muon-link policy refused this request: not on the remote allowlist' })).toBe(true)
+  })
+  it('is kept for that connection only', () => {
+    markHostRefused('https://a.invalid|printer-a')
+    expect(hostPower.refusedOn).toBe('https://a.invalid|printer-a')
+    expect(hostPower.refusedOn === 'https://a.invalid|printer-b').toBe(false)
+    hostPower.refusedOn = null
+  })
+  it('Bluetooth and Muon3D share an address but not a refusal', () => {
+    const bluetooth = hostConnectionKey('https://muon-cloud.invalid', 'p1', 'Via Bluetooth')
+    const muon3d = hostConnectionKey('https://muon-cloud.invalid', 'p1', 'Through Muon3D')
+    expect(bluetooth).not.toBe(muon3d)
+    markHostRefused(bluetooth)
+    expect(hostPower.refusedOn === muon3d).toBe(false)
+    syncHostRefusal(bluetooth)
+    expect(hostPower.refusedOn).toBe(bluetooth)
+    // The route changes: what the old one refused is forgotten, and does not come back with it.
+    syncHostRefusal(muon3d)
+    expect(hostPower.refusedOn).toBeNull()
+    syncHostRefusal(bluetooth)
+    expect(hostPower.refusedOn).toBeNull()
   })
 })

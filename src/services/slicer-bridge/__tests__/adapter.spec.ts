@@ -172,6 +172,17 @@ describe('start, queue and cancel', () => {
     expect(http.post).not.toHaveBeenCalled()
   })
 
+  it('starts nothing while the printer\'s own queue starts jobs by itself (KAN-13890)', async () => {
+    const answer = (data: unknown) => ({ status: 200, statusText: '', headers: {}, config: {} as any, data: JSON.stringify(data) })
+    const http: HttpClient = {
+      get: vi.fn(async url => answer(url === '/server/job_queue/status' ? { result: { queue_state: 'ready', queued_jobs: [{ job_id: '1' }] } } : fresh().data)),
+      post: vi.fn()
+    }
+    const { adapter } = setup({ http })
+    await expect(adapter.start(WALNUT.key, 'a.gcode', signal())).rejects.toMatchObject({ detail: expect.stringContaining('queue starts prints by itself') })
+    expect(http.post).not.toHaveBeenCalled()
+  })
+
   it('adds nothing where the printer is idle and would warm its bed (KAN-13309)', async () => {
     const http: HttpClient = { get: idle(), post: vi.fn() }
     const { adapter } = setup({ http })

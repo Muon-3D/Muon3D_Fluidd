@@ -80,6 +80,16 @@ export interface CloudPrinter extends Partial<PrinterOrgFields> {
   discovery?: DiscoveryLevel | null;
   /** The printer's own HTTPS name while its certificate lasts, else null (muon-link-cloud #133). */
   secure_name?: string | null;
+  /**
+   * Where the printer's certificate stands (muon-link-cloud #324). Null for a shared printer; absent
+   * from an older console.
+   */
+  cert?: PrinterCert | null;
+}
+
+export interface PrinterCert {
+  state: 'none' | 'valid' | 'due' | 'expired' | 'waiting';
+  not_after: string | null;
 }
 
 export interface Sharer {
@@ -802,13 +812,16 @@ async function channelLock<T> (work: () => Promise<T>): Promise<T> {
  * refused token is still the stored one (a sign-out or a new sign-in since
  * leaves storage alone). A console that cannot be reached, or is too slow,
  * leaves the session as it is: `'unreachable'`.
+ *
+ * `renewNow` is for the emergency stop alone (KAN-14048): it asks though an earlier failure's wait is still running,
+ * and its failure moves that wait only where the console names one (`Retry-After`). A renewal under way is shared.
  */
-export function refreshOutcome (): Promise<RefreshOutcome> {
+export function refreshOutcome (renewNow = false): Promise<RefreshOutcome> {
   if (cookieMode()) return cookieRefreshOutcome()
   const refreshToken = storedRefreshToken()
   if (!refreshToken) return Promise.resolve('refused')
   // Backing off after a 429 or a 5xx: the session stands, ask again later.
-  if (!refreshing && Date.now() < refreshNotBefore) return Promise.resolve('unreachable')
+  if (!refreshing && !renewNow && Date.now() < refreshNotBefore) return Promise.resolve('unreachable')
   if (!refreshing) {
     refreshing = withRefreshLock(async (): Promise<RefreshOutcome> => {
       const current = storedRefreshToken()
@@ -832,7 +845,7 @@ export function refreshOutcome (): Promise<RefreshOutcome> {
         // a rate limit or a console error: only a refusal ends it (KAN-1472).
         if (error instanceof CloudError && error.status === 0) return 'unreachable'
         if (isTransientRefusal(error)) {
-          backOffRefresh(error)
+          if (!renewNow || error.retryAfterMs !== undefined || Date.now() >= refreshNotBefore) backOffRefresh(error)
           return 'unreachable'
         }
         try {
@@ -927,7 +940,7 @@ const CLOUD_REQUEST_TIMEOUT_MS = 12_000
 
 async function request<T> (
   method: string, path: string, body?: unknown, token: string | null = sessionStamp(),
-  retry = true, stillMine?: () => boolean, timeoutMs: number = CLOUD_REQUEST_TIMEOUT_MS
+  retry = true, stillMine?: () => boolean, timeoutMs: number = CLOUD_REQUEST_TIMEOUT_MS, renewNow = false
 ): Promise<T> {
   // KAN-2192: no bearer and no password leaves a plain-HTTP page, whoever asks.
   if (!cloudSessionAllowed() && (token || !INSECURE_ORIGIN_CALLS.includes(`${method} ${path}`))) refuseOnInsecureOrigin()
@@ -968,11 +981,12 @@ async function request<T> (
       return request<T>(method, path, body, sessionStamp(), false, undefined, timeoutMs)
     }
     if (currentToken) {
-      const outcome = await refreshOutcome()
+      const outcome = await refreshOutcome(renewNow)
       // Asked again: the account can change while the refresh is on its way.
       if (outcome === 'ok' && (!stillMine || stillMine())) return request<T>(method, path, body, sessionStamp(), false, undefined, timeoutMs)
       // The console did not answer: that is not a sign-out, so do not look like one.
-      if (outcome === 'unreachable') throw new CloudError('The Muon3D service could not be reached.', 0)
+      // `renewal_failed`: the emergency stop tries a renewal once a press.
+      if (outcome === 'unreachable') throw new CloudError('The Muon3D service could not be reached.', 0, undefined, { renewal_failed: true })
     }
   }
   const text = await response.text()
@@ -1076,7 +1090,9 @@ export const cloudApi = {
     request<{ notice: Notice }>('POST', `/v1/me/notices/${encodeURIComponent(id)}/read`),
   unlinkPrinter: (id: string, stillMine?: () => boolean) =>
     request<{ ok: boolean }>('DELETE', `/v1/printers/${encodeURIComponent(id)}`, undefined, sessionStamp(), true, stillMine),
-  access: (id: string) => request<AccessHandoff>('POST', `/v1/printers/${id}/access`),
+  /** `renewNow`: for the emergency stop alone, see `refreshOutcome`. */
+  access: (id: string, how?: { renewNow?: boolean }) => request<AccessHandoff>(
+    'POST', `/v1/printers/${id}/access`, undefined, sessionStamp(), true, undefined, CLOUD_REQUEST_TIMEOUT_MS, how?.renewNow),
   /** Claims the printer showing `code` on its screen. The code is the only way to link. */
   claim: (code: string, printerId?: string) =>
     request<{ printer_id: string, name: string, state: LinkState, expires_at: number }>('POST', '/v1/links/claim', { code, printer_id: printerId || undefined }),

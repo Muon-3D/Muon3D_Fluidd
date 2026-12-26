@@ -18,6 +18,7 @@ describe('a stop and the list saying "offline" (KAN-12733)', () => {
     cloudState.printers = [{ id: 'p1', name: 'Hazel', online: false, last_seen: 0 } as never]
     const access = vi.spyOn(cloudApi, 'access').mockResolvedValue({ relay_url: 'https://relay.test' } as never)
     await expect(accessForStop('p1', new AbortController().signal)).resolves.toMatchObject({ relay_url: 'https://relay.test' })
-    expect(access).toHaveBeenCalledWith('p1')
+    // KAN-14048: the stop's ask also says to renew the sign-in at once.
+    expect(access).toHaveBeenCalledWith('p1', { renewNow: true })
   })
 })

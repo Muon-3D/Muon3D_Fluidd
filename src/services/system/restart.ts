@@ -3,8 +3,10 @@
  * first, what each says while it runs, and when one is refused. Pure, so
  * the page and its tests share the words.
  */
+import { currentAccount } from '@/services/muon-cloud/account-events'
 import Vue from 'vue'
 import { HOT_C } from '@/services/updates/policy'
+import { policyRefusedText } from '@/services/managed-transport/refusal'
 
 export type RestartRowId = 'klipper' | 'boards' | 'computer' | 'shutdown'
 
@@ -98,7 +100,40 @@ export function serviceLog (name: string): string | null {
  * The computer was shut down from here: until it answers again, the page
  * and the printer chip say "Off", not "Offline" or "Disconnected".
  */
-export const hostPower = Vue.observable({ offAt: null as number | null })
+export const hostPower = Vue.observable({
+  offAt: null as number | null,
+  /** The connection this printer refused a restart or shut down over (the way and the printer), or null. */
+  refusedOn: null as string | null
+})
+
+/**
+ * Said instead of Restart and Shut down when the printer does not take them over this connection.
+ * Over Bluetooth or Muon3D the person is not on the printer's network, so its Wi-Fi is a way that works. Over
+ * WebTransport they are on it already: what works there is the printer itself, or Control opened at its own address.
+ */
+export const atPrinterLine = (way: 'plain' | 'managed' | 'wt'): string =>
+  way === 'wt' ? 'At the printer, or open Control at its own address' : 'At the printer or on its Wi-Fi'
+
+/** The printer refused a restart or shut down over `connection`: it is not offered there again. */
+export function markHostRefused (connection: string) {
+  hostPower.refusedOn = connection
+}
+
+/**
+ * The key a refusal is kept under: the address placeholder, the printer and the route really in use. Bluetooth and
+ * Muon3D share one placeholder, so a refusal on one must not stand for the other.
+ */
+export const hostConnectionKey = (apiUrl: unknown, printerId: string | null | undefined, route: string): string =>
+  `${apiUrl}|${printerId ?? ''}|${route}|${currentAccount().id ?? ''}`
+
+/** The route changed: what one route refused is forgotten. */
+export function syncHostRefusal (key: string) {
+  if (hostPower.refusedOn !== null && hostPower.refusedOn !== key) hostPower.refusedOn = null
+}
+
+/** True for a refusal that is the printer saying no (not a printer that did not answer). */
+export const isRefusal = (error: { code?: number, message?: string } | undefined): boolean =>
+  error?.code === 401 || error?.code === 403 || policyRefusedText(error?.message)
 
 export function markHostOff (at = Date.now()) {
   hostPower.offAt = at

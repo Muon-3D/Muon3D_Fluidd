@@ -14,7 +14,7 @@ import {
   type SendTarget
 } from '../send'
 import { INTERRUPTED_MESSAGE } from '@/services/print-start/guard'
-import { noteSocketRequest } from '@/services/print-start/interrupt'
+import { interruptMark, notePrintInterrupted, noteSocketRequest } from '@/services/print-start/interrupt'
 
 const CHECKSUM = 'a'.repeat(64)
 const GCODE_BYTES = new TextEncoder().encode('G28\nG1 X10 Y10 F3000\n')
@@ -914,6 +914,18 @@ describe('a printer\'s plate and its own queue (KAN-13309)', () => {
     const { result, posted } = await run({ queueStatus })
     expect(result.outcome).toBe('started')
     expect(posted).toEqual(['/printer/print/start'])
+  })
+
+  it.each([
+    ['the printer Control is on', true, 'uploaded', []],
+    ['another printer', false, 'queued', ['/server/job_queue/job']]
+  ])('a stop pressed after Retry asked, for %s (KAN-13897)', async (_, open, outcome, added) => {
+    const printer = makeFakeRoute({})
+    const since = interruptMark()
+    notePrintInterrupted()
+    const result = await sendOne(makeJob({ intent: 'queue' }), { ...makeTarget('1', 'Walnut'), plateClear: true }, { resolveRoute: () => printer.route, isOpenPrinter: () => open }, () => {}, undefined, since)
+    expect(result.outcome).toBe(outcome)
+    expect(printer.calls.filter(c => c.method === 'POST' && c.path !== '/server/files/upload').map(c => c.path)).toEqual(added)
   })
 
   it('still says busy for a printer that started meanwhile', async () => {
