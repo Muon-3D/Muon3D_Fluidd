@@ -17,19 +17,25 @@
  * KAN-12442: it is also the only way in to a printer that holds no certificate, so has no secure name. KAN-9478 left
  * that printer with none: it moves a stale saved address to the nearby SECURE name, and turned this route off. All the
  * printer's known ways are asked at once, and the saved entry moves to the one it answered at.
+ *
+ * KAN-13896: Chrome on Windows can wait 6 s for a `.local` name, so where the printer's id is known a numeric address
+ * that proves itself is taken over the name, and the name is what finds the printer again when that address is silent.
  */
 import type { InstanceConfig } from '@/store/config/types'
-import { activateLocalPrinter, noteDifferentPrinter } from './activate'
+import { activateLocalPrinter, noteDifferentPrinter, openUnderWay } from './activate'
 import { secureBeforePlain } from './wt-open'
-import { carryPlain, notePlainBy, plainKey } from './plain-choice'
+import { carryPlain, hostName, notePlainBy, plainKey } from './plain-choice'
 import { insecureDetail, insecureLine, plainMeans } from './why-not-secure'
 import { compareIdentity, wantedIds, whoIsAt } from './identity-check'
 import { directAddressState, rememberByAddress } from './direct-address-state'
-import { lanFetch, localNetworkPermission, mdnsHostFor } from './discovery'
-import { forgetAddress } from './known-addresses'
+import { discoveryState, lanFetch, localNetworkPermission, mdnsHostFor, refreshCloudNearby } from './discovery'
+import { addressesOfNetwork, forgetAddress, plainWays, rememberAddresses } from './known-addresses'
 import { isPrivateAddress } from './private-address'
 import { moveSavedTo } from './saved-address'
 import { directHttp, firstMatch, lnaSupported, mdnsHostFromName, waysIn } from './ways-in'
+import store from '@/store'
+import { currentOpenGeneration } from '@/services/printer-pages/generation'
+import { stopRunning } from '@/services/control/stop-running'
 
 export { directHttp, isPrivateAddress, lnaSupported }
 
@@ -164,8 +170,24 @@ export function directInstance (addr: string, label: string, endpointId?: string
 const wantedPrinter = (o: { label: string, printerId?: string | null, endpointId?: string | null, names?: ReadonlyArray<string | null | undefined> }): ExpectedPrinter =>
   ({ ids: [o.printerId, o.endpointId], names: [o.label, ...(o.names ?? [])] })
 
-const askAll = (hosts: string[], want: ExpectedPrinter, asking: boolean) =>
-  firstMatch(hosts, (host, stop) => identityAt(host, asking ? ASKING_MS : PROBE_MS, stop), identity => identityMatches(identity, want))
+/** How long an answer by the `.local` name waits for a numeric address, which was asked at the same moment. */
+export const NAME_HELD_MS = 300
+
+const askAll = (hosts: string[], want: ExpectedPrinter, asking: boolean, holdMs = 0) =>
+  firstMatch(hosts, (host, stop) => identityAt(host, asking ? ASKING_MS : PROBE_MS, stop), identity => identityMatches(identity, want), holdMs)
+
+/**
+ * The numeric addresses the printer at `name` reports, asked who is there. One that proves to be the printer `id` is kept
+ * for the next open. It is not moved to now: "Connect anyway" was not given for an address it did not have (plain-choice.ts).
+ */
+async function learnAddress (name: string, id: string): Promise<void> {
+  const response = await lanFetch(`http://${name}/machine/system_info`, { mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store' })
+  if (!response.ok) return
+  const body = await response.json()
+  const hosts = directCandidates(addressesOfNetwork((body?.result ?? body)?.system_info?.network))
+  const { found } = await askAll(hosts, { ids: [id], names: [] }, false)
+  if (found) rememberAddresses(id, [found.host])
+}
 
 /**
  * Whether the printer answers at one of `addrs` (KAN-13413), so its page can say that it can be connected to, and so the
@@ -211,6 +233,11 @@ export async function connectByAddress (o: {
    * never kept under the id of whoever answers there. That printer's own card still asks.
    */
   byAddress?: boolean;
+  /**
+   * Nobody pressed (KAN-13896): asked before anything is changed. No secure way is dialled, and the open is a quiet one
+   * (activateLocalPrinter).
+   */
+  mayTakeOver?: () => boolean;
 }): Promise<DirectResult> {
   if (!lnaSupported()) return { ok: false, why: 'unsupported' }
   let candidates = directCandidates(o.addrs)
@@ -219,7 +246,7 @@ export async function connectByAddress (o: {
   // without the person's own choice nothing plain is opened, whichever printer it is (KAN-13413).
   const lanId = o.printerId ?? o.endpointId
   const key = lanId && !o.byAddress ? plainKey(lanId, null) : o.key ?? plainKey(null, candidates[0])
-  const first = await secureBeforePlain({ key, hosts: candidates, printerId: lanId, label: o.label, endpointId: o.endpointId, temporary: o.temporary, isCurrent: o.isCurrent })
+  const first = await secureBeforePlain({ key, hosts: candidates, printerId: lanId, label: o.label, endpointId: o.endpointId, temporary: o.temporary, isCurrent: o.isCurrent, quiet: !!o.mayTakeOver })
   if (first === 'opened') return { ok: true, host: candidates[0] }
   if (first === 'ask') return { ok: false, why: 'unencrypted', tried: candidates, id: lanId }
   if (first === 'unanswered') return { ok: false, why: 'unencrypted', unanswered: true, tried: candidates, id: lanId }
@@ -234,8 +261,10 @@ export async function connectByAddress (o: {
     await new Promise(resolve => setTimeout(resolve, 0))
   }
   const want = wantedPrinter(o)
-  const { found, others } = await askAll(candidates, want, asking)
-  if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
+  // With no id nothing can be proven, and whichever answers first is taken, as before.
+  const { found, others } = await askAll(candidates, want, asking, wantedIds(want.ids).length ? NAME_HELD_MS : 0)
+  // The last look before the saved entry moves: nothing waits between here and there.
+  if ((o.isCurrent && !o.isCurrent()) || (o.mayTakeOver && !o.mayTakeOver())) return { ok: false, why: 'stale' }
   if (!found) {
     // KAN-9809: a printer that names itself as another one at this address is said so, and the address is let go.
     for (const other of others) {
@@ -259,11 +288,16 @@ export async function connectByAddress (o: {
   if (o.temporary) instance.temporary = true
   // Before it opens: opening marks the saved entry at this address as the open one, and would add a second beside a stale one.
   else moveSavedTo(instance, id)
-  if (!(await (o.byAddress ? activateLocalPrinter(instance, id, undefined, there) : activateLocalPrinter(instance, id)))) {
+  const chosenAs = o.byAddress ? there : undefined
+  const how: [mayTakeOver?: () => boolean, chosenAs?: string, unasked?: boolean] =
+    o.mayTakeOver ? [o.mayTakeOver, chosenAs, true] : chosenAs ? [undefined, chosenAs] : []
+  if (!(await activateLocalPrinter(instance, id, ...how))) {
     return o.isCurrent && !o.isCurrent() ? { ok: false, why: 'stale' } : { ok: false, why: 'failed', tried: [found.host] }
   }
   directAddressState.host = found.host
   rememberByAddress(id, found.host)
+  // Not awaited: the printer is open.
+  if (lanId && found.host.endsWith('.local')) learnAddress(found.host, lanId).catch(() => {})
   return { ok: true, host: found.host }
 }
 
@@ -278,5 +312,42 @@ export async function stillTheSamePrinter (socketUrl: string, id: string | null 
     const other = found.verdict === 'mismatch' ? found : { foundId: '', foundName: null }
     noteDifferentPrinter(label, wantedIds([id])[0], new URL(socketUrl).hostname, other.foundId, other.foundName)
   }
+  // Not awaited: the socket's own retries go on meanwhile.
+  if (at.who !== 'same' && id) findItAgain(hostName(socketUrl), id, label).catch(() => {})
   return at.who
+}
+
+/** At most one search in this long, whatever the socket's retries do. */
+const SEARCH_GAP_MS = 10_000
+
+let finding = false
+let searchedAt = 0
+
+/**
+ * The numeric address `at` no longer answers as the printer `id` after a drop (KAN-13896): it may have moved. Its name and
+ * the service's list are asked, and it is opened where it proves to be, by the same rules as any open by address.
+ */
+async function findItAgain (at: string | null, id: string, label: string): Promise<void> {
+  if (finding || !at || !isPrivateAddress(at) || !lnaSupported()) return
+  const since = currentOpenGeneration()
+  const is = (other: string | null | undefined) => other?.toLowerCase() === id.toLowerCase()
+  // Still the page this began on, with no stop under way. Another open still at work is `openUnderWay`: what was last
+  // asked for (deferred.opening) stays after an open has ended, so it cannot say that.
+  const stillHere = () => since === currentOpenGeneration() && hostName(store.state.config.apiUrl) === at && !stopRunning()
+  const wanted = () => stillHere() && !openUnderWay()
+  const ago = Date.now() - searchedAt
+  if (!wanted() || (ago >= 0 && ago < SEARCH_GAP_MS)) return
+  searchedAt = Date.now()
+  finding = true
+  try {
+    await refreshCloudNearby().catch(() => {})
+    const saved = (store.state.config.instances as InstanceConfig[]).filter(i => is(i.endpointId))
+    const addrs = plainWays({ id, saved, beside: discoveryState.cloud.find(p => is(p.printerId)) })
+    // Asked there once more beside the name: a printer that only restarted is back at its address, and stays on it.
+    const { found } = await askAll([...new Set([at, ...addrs])], { ids: [id], names: [] }, false, NAME_HELD_MS)
+    if (!found || found.host === at || !wanted()) return
+    await connectByAddress({ addrs, label, printerId: id, endpointId: id, temporary: !saved.length, isCurrent: wanted, mayTakeOver: stillHere })
+  } finally {
+    finding = false
+  }
 }

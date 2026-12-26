@@ -60,7 +60,6 @@ afterEach(async () => {
   running.clear()
   Vue.delete(stopMarks.failed, 'card')
   radio.link!.up = false
-  vi.unstubAllEnvs()
 })
 
 describe('SuiteSelector', () => {
