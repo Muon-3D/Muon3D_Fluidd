@@ -27,6 +27,7 @@ const component = () => ({
   $store: { state: { socket: { open: false, ready: false } } },
   run,
   notice: '',
+  askMuonLocal: false,
   routeProblem: null as { choices: Array<{ id: string }> } | null,
   routeProblemEntry: null as unknown,
   failRoute: methods.failRoute,
@@ -51,6 +52,7 @@ describe('Connect locally for a nearby printer that is not on the account', () =
     expect(route).toEqual({ kind: 'secure', name: NAME })
     expect(await methods.connectLocalFromHostedPage.call(c, found, route, false)).toBe(true)
     expect(inPlace).toHaveBeenCalledWith(expect.objectContaining({ name: NAME, label: 'Sloe b26d' }))
+    expect(c.askMuonLocal).toBe(false)
   })
 
   it('explains the browser\u2019s local network question before the dial raises it (KAN-12812)', async () => {
@@ -65,7 +67,7 @@ describe('Connect locally for a nearby printer that is not on the account', () =
     vi.unstubAllGlobals()
   })
 
-  it('with nothing else to try, offers another try and the linking, never the printer\'s own address', async () => {
+  it('with nothing else to try, asks about muon3d.local with another try and the linking, never the printer\'s own address', async () => {
     nearby(NAME)
     inPlace.mockResolvedValue({ ok: false, why: 'unreachable' })
     const c = component()

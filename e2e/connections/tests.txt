@@ -366,7 +366,7 @@ src/mixins/__tests__/printer-entries-plain-only.spec.ts :: another printer has i
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: asks its .local name, where the service lists it, and the saved address, held to its EndpointId, and opens it
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: does nothing once the old key has answered since the card was drawn
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: does so when the service does not list it at all
-src/mixins/__tests__/printer-entries-plain-only.spec.ts :: found nowhere: says where it looked and offers another try and the linking, never an address of the printer's to open
+src/mixins/__tests__/printer-entries-plain-only.spec.ts :: found nowhere: says where it looked and offers another try and the linking, not the shared muon3d.local question
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: goes to the printer’s own page, where the reason, the choice and its emergency stop are; no question here
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: heard over Bluetooth: Bluetooth, and its plain address only if that fails
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: in the print picker, a secure name %s: the question, not another reason with its button
@@ -1061,7 +1061,7 @@ src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a %s answer from M
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a device this browser may already use counts as detected
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a name that answers connects in place: the socket is wss://<name>/websocket and the address does not change
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a printer beside this browser whose name does not resolve: the router blocks it (KAN-6283), and the question stays
-src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a printer the service does not put on this network: says so, with nothing more to try
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a printer the service does not put on this network: says so, with no muon3d.local question
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a probe that fails opens nothing
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a refusal of the request that carried a session (Muon3D) does say no access
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a refused local-network permission is told apart from an unreachable printer
@@ -1069,6 +1069,7 @@ src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: an anonymous 403 f
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: an anonymous 403 with no other route says nothing about access
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: another open during the probe: nothing is activated
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: connects in place first
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: is the only address the tab is sent to, and only when asked for
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: is wss://<name>/websocket and https://<name>, only for a name in our zone
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: keeps a %s refusal on a scan result instead of falling through
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: leaves an old entry saved under no name of its own but for its stop: the person is asked which printer it is (KAN-13412)
@@ -1086,7 +1087,7 @@ src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: the printer refusi
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: the probe does not declare targetAddressSpace, even from an https page (KAN-9628)
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: the probe sends no credentials, no token and no headers, and refuses redirects
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: then Muon3D when the account holds it online
-src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: then says what else reaches it, and says the permission line when it was refused
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: then asks about muon3d.local, and says the permission line when it was refused
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: this network answering never tries Bluetooth
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: this network failing and Muon3D failing, a printer detected nearby opens over Bluetooth, with no question
 src/services/muon-cloud/__tests__/connection-facts.spec.ts :: checks known local routes and ignores unconfirmed address hints

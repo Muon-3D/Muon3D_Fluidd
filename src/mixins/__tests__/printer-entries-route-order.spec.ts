@@ -2,7 +2,7 @@
  * @vitest-environment-options { "url": "https://control.muon3d.com/" }
  *
  * KAN-5459 (Jack, 23 Nov): from control.muon3d.com, Auto tries this network, then Muon3D, then Bluetooth, then asks
- * what else reaches it, all in the same tab. A route the person PICKED is held strictly: when it fails it says so and
+ * about muon3d.local, all in the same tab. A route the person PICKED is held strictly: when it fails it says so and
  * offers the others as buttons; nothing switches by itself.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -37,6 +37,7 @@ const entry = (extra: Record<string, unknown> = {}): DirectoryEntry => ({
 const component = (outcome: boolean | undefined = true, exec = true) => ({
   $store: { state: { socket: { open: false, ready: false } } },
   notice: null as string | null,
+  askMuonLocal: false,
   routeProblem: null as { line: string, choices: Array<{ id: string }> } | null,
   routeProblemEntry: null as unknown,
   failRoute: methods.failRoute,
@@ -60,6 +61,7 @@ describe('Auto order on the hosted page', () => {
     const c = component()
     expect(await methods.openCloudEntry.call(c, entry())).toBe(true)
     expect(c.connectCloud).not.toHaveBeenCalled()
+    expect(c.askMuonLocal).toBe(false)
   })
 
   it('(b) then Muon3D, as a plain dial with no route named, so Bluetooth (c) follows by itself when it is heard', async () => {
@@ -69,20 +71,25 @@ describe('Auto order on the hosted page', () => {
     expect(inPlace).toHaveBeenCalledTimes(1)
     expect(c.connectCloud).toHaveBeenCalledTimes(1)
     expect(c.connectCloud).toHaveBeenCalledWith(expect.anything())
+    expect(c.askMuonLocal).toBe(false)
   })
 
-  it('(d) when none of them opens it, says so with another try and goes nowhere', async () => {
+  it('(d) when none of them opens it, asks about muon3d.local and goes nowhere', async () => {
     inPlace.mockResolvedValue({ ok: false, why: 'unreachable' })
     const c = component(false)
     await methods.openCloudEntry.call(c, entry())
-    expect(c.routeProblem?.line).toBe("Couldn't reach Sloe from this browser.")
+    expect(c.askMuonLocal).toBe(true)
+    // Said with another try; the question comes last, so no button repeats it (KAN-14059).
+    expect(c.routeProblem?.line).toContain("Couldn't reach")
     expect(c.routeProblem?.choices.map(x => x.id)).toContain('retry')
+    expect(c.routeProblem?.choices.map(x => x.id)).not.toContain('muon-local')
   })
 
   it('a click that another open took over asks nothing', async () => {
     inPlace.mockResolvedValue({ ok: false, why: 'unreachable' })
     const c = component(undefined)
     await methods.openCloudEntry.call(c, entry())
+    expect(c.askMuonLocal).toBe(false)
   })
 })
 
@@ -92,8 +99,9 @@ describe('a picked route is held strictly', () => {
     await methods.connectCloud.call(c, entry({ nearby: { device: {} } }), { id: 'dev' })
     expect(routeMode('p1')).toBe('ble')
     expect(c.routeProblem?.line).toBe("Couldn't connect over Bluetooth.")
-    expect(c.routeProblem?.choices.map(x => x.id)).toEqual(['search-bluetooth', 'cloud', 'local'])
+    expect(c.routeProblem?.choices.map(x => x.id)).toEqual(['search-bluetooth', 'cloud', 'local', 'muon-local'])
     expect(inPlace).not.toHaveBeenCalled()
+    expect(c.askMuonLocal).toBe(false)
   })
 
   it('picked Muon3D that fails: still Muon3D, told plainly, Bluetooth and this network offered', async () => {
@@ -101,7 +109,7 @@ describe('a picked route is held strictly', () => {
     await methods.connectCloud.call(c, entry(), 'relay')
     expect(routeMode('p1')).toBe('cloud')
     expect(c.routeProblem?.line).toBe("Couldn't connect over the cloud.")
-    expect(c.routeProblem?.choices.map(x => x.id)).toEqual(['bluetooth', 'local'])
+    expect(c.routeProblem?.choices.map(x => x.id)).toEqual(['bluetooth', 'local', 'muon-local'])
     expect(inPlace).not.toHaveBeenCalled()
   })
 
@@ -110,5 +118,11 @@ describe('a picked route is held strictly', () => {
     await methods.onProblemChoice.call(c, 'cloud')
     expect(c.connectCloud).toHaveBeenCalledWith(expect.anything(), 'relay')
     expect(c.routeProblem).toBeNull()
+  })
+
+  it('the muon3d.local button only asks; it does not leave', async () => {
+    const c = { ...component(true), routeProblemEntry: entry(), routeProblem: { line: 'x', choices: [] } }
+    await methods.onProblemChoice.call(c, 'muon-local')
+    expect(c.askMuonLocal).toBe(true)
   })
 })

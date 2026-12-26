@@ -76,16 +76,17 @@ describe('route hold on the hosted page', () => {
     expect(tab).not.toHaveBeenCalled()
     expect(routeMode('p1')).toBe('lan')
     expect(c.routeProblem?.line).toMatch(/This browser can't reach Boxwood/)
-    expect(c.routeProblem?.choices.map(x => x.id)).toEqual(expect.arrayContaining(['cloud', 'retry']))
+    expect(c.routeProblem?.choices.map(x => x.id)).toEqual(expect.arrayContaining(['cloud', 'bluetooth', 'muon-local']))
     expect(c.connectCloud).not.toHaveBeenCalled()
     expect(c.connectOverBluetooth).not.toHaveBeenCalled()
   })
 
   it('an unpicked click that cannot connect locally goes over the cloud, with no tab', async () => {
-    const c = component()
+    const c = { ...component(), askMuonLocal: false }
     c.connectCloud.mockResolvedValue(true)
     await methods.connectLocal.call(c, entry(), false, false)
     expect(c.connectCloud).toHaveBeenCalledWith(expect.anything(), undefined, true)
+    expect(c.askMuonLocal).toBe(false)
     expect(routeMode('p1')).toBe('auto')
     expect(tab).not.toHaveBeenCalled()
   })

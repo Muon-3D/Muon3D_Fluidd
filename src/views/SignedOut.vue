@@ -163,8 +163,10 @@
           </div>
           <printer-route-problem
             :problem="refusal"
+            :ask="askLocal"
             @sign-in="accountDialog = true"
             @choose="asked && openNearby(asked)"
+            @cancel="askLocal = false"
           />
         </section>
       </div>
@@ -223,6 +225,7 @@ export default class SignedOut extends Vue {
   slowPrinter: { id: string, name: string, secureName: string | null } | null = null
   resetSent = false
   accountDialog = false
+  askLocal = false
   asked: { id: string, name: string, secureName: string | null } | null = null
 
   created () {
@@ -302,12 +305,14 @@ export default class SignedOut extends Vue {
     this.error = ''
     this.slowPrinter = null
     this.refusal = null
+    this.askLocal = false
     // KAN-9628: with no secure name, the WebTransport way still opens it securely.
     if ((!printer.secureName && !wtTargetById(printer.id)) || !mayTrySecureName()) {
       this.failed(printer, `${cantReachLine(printer.name)} ${otherWaysLine()}`)
+      this.askLocal = true
       return
     }
-    // In place (KAN-5459): this tab stays on the console.
+    // In place (KAN-5459): this tab stays on the console. muon3d.local only when asked and chosen.
     const wanted = sinceAllPrinters()
     const r = await openOnNetwork({ name: printer.secureName, label: printer.name, printerId: printer.id, onWaiting: line => { this.slowPrinter = printer; this.error = line } })
     this.error = ''
@@ -321,6 +326,7 @@ export default class SignedOut extends Vue {
     this.refusal = r.refusal ?? null
     if (r.ask && r.line) this.failed(printer, r.line)
     else if (r.line) this.error = r.line
+    this.askLocal = r.ask
   }
 
   /** Nothing opened it: said under the printer, with another try (KAN-14059). */

@@ -250,8 +250,10 @@ const choiceKeyOf = (e: DirectoryEntry): string => byAddressOnly(e)
 interface RouteWords { detail?: string, asks?: boolean, nothingLeft?: boolean }
 
 /** Nothing this browser has reached it: said, with what else does (KAN-14059). */
-function failNothing (vm: { notice: string | null, failRoute: (e: DirectoryEntry, picked: 'local', line: string, why: LocalFailure, own?: RouteWords) => void }, e: DirectoryEntry, line = cantReachLine(e.name), why: LocalFailure = 'other') {
+function failNothing (vm: { notice: string | null, askMuonLocal: boolean, failRoute: (e: DirectoryEntry, picked: 'local', line: string, why: LocalFailure, own?: RouteWords) => void }, e: DirectoryEntry, line = cantReachLine(e.name), why: LocalFailure = 'other') {
   vm.notice = null
+  // muon3d.local, the page for every printer on this network, is asked about last (Jack, 23 Nov).
+  vm.askMuonLocal = true
   vm.failRoute(e, 'local', line, why, { nothingLeft: true, ...(e.cloud ? {} : { detail: otherWaysLine() }) })
 }
 
@@ -417,6 +419,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   notice: string | null = null
   /** A route the person picked failed: what happened and the other routes as buttons (nothing switches by itself). */
   routeProblem: RouteProblem | null = null
+  /** Auto found no way in: ask whether to open muon3d.local. */
+  askMuonLocal = false
   routeProblemEntry: DirectoryEntry | null = null
   /** The row whose last open the printer refused (KAN-12380): it answered, so it is not "can't reach". */
   refusedKey: string | null = null
@@ -749,6 +753,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     this.notice = null
     this.noticeLink = null
     this.routeProblem = null
+    this.askMuonLocal = false
     switch (id) {
       case 'connect-auto': {
         const printerId = idOf(e)
@@ -872,6 +877,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (mine !== runCounter) return
       if (permissionRefused(error) && !(printerId && activationState.pairing === printerId)) {
         this.refusedKey = key
+        this.askMuonLocal = false
         this.notice = null
         this.routeProblemEntry = null
         this.routeProblem = noPermissionProblem(printerId)
@@ -1128,7 +1134,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       choices.push({ id: 'bluetooth', label: onNetwork ? 'Connect over Bluetooth' : 'Over Bluetooth' })
     }
     if (picked !== 'cloud' && e.cloud?.online) choices.push({ id: 'cloud', label: 'Over the cloud' })
-    if (!onNetwork && picked !== 'local' && localRouteOf(e).kind === 'secure') choices.push({ id: 'local', label: 'On this network' })
+    if (!onNetwork) {
+      if (picked !== 'local' && localRouteOf(e).kind === 'secure') choices.push({ id: 'local', label: 'On this network' })
+      // A printer on another network has no muon3d.local to open from here. Where nothing is left, it is asked below.
+      if (why !== 'elsewhere' && !own?.nothingLeft) choices.push({ id: 'muon-local', label: 'muon3d.local' })
+    }
     // Linked, it works from anywhere: offered where the account does not hold it yet.
     const linkId = e.cloud ? null : idOf(e)
     if (linkId) choices.push({ id: 'link', label: 'Link to your account' })
@@ -1144,6 +1154,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   onProblemChoice (id: string) {
     const e = this.routeProblemEntry
     this.routeProblem = null
+    if (id === 'muon-local') {
+      this.askMuonLocal = true
+      return
+    }
     // The browser's own list of printers, straight from this press.
     if (id === 'bluetooth-list') return this.onConnectOverBluetooth()
     if (!e) return
@@ -1158,6 +1172,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (id === 'search-bluetooth') return this.onAction(e, 'pair-ble-once')
     if (id === 'bluetooth') return this.connectOverBluetooth(e)
     if (id === 'local') return this.connectLocal(e)
+  }
+
+  cancelMuonLocal () {
+    this.askMuonLocal = false
   }
 
   /**

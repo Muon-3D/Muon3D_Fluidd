@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="problem"
+    v-if="problem || ask"
     class="route-problem"
     role="alert"
     data-tid="route-problem"
@@ -42,12 +42,39 @@
       v-model="linking"
       :initial-printer-id="problem?.linkId"
     />
+    <template v-if="ask && !problem?.access">
+      <p
+        class="route-problem__line"
+        data-tid="muon-local-question"
+      >
+        {{ question }}
+      </p>
+      <div class="route-problem__buttons">
+        <button
+          type="button"
+          class="route-problem__btn"
+          data-tid="muon-local-open"
+          @click="open"
+        >
+          Open muon3d.local
+        </button>
+        <button
+          type="button"
+          class="route-problem__btn"
+          data-tid="muon-local-cancel"
+          @click="$emit('cancel')"
+        >
+          Cancel
+        </button>
+      </div>
+    </template>
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
+import { MUON_LOCAL_QUESTION, openMuonLocal } from '@/services/muon-cloud/muon-local'
 
 export interface RouteProblem {
   line: string;
@@ -59,17 +86,26 @@ export interface RouteProblem {
 }
 
 /**
- * Said when a printer would not open: what failed, and the other ways as buttons (nothing switches by itself).
+ * Said when a printer would not open: for a route the person picked, what failed and the other routes as buttons
+ * (nothing switches by itself); for Auto with nothing left, the question about muon3d.local, which only the
+ * "Open" button follows.
  */
 @Component({ components: { PrinterAccessRequest, LinkPrinterDialog: () => import('@/components/muon-cloud/LinkPrinterDialog.vue') } })
 export default class PrinterRouteProblem extends Vue {
   @Prop({ default: null }) readonly problem!: RouteProblem | null
+  @Prop({ default: false }) readonly ask!: boolean
+
+  question = MUON_LOCAL_QUESTION
 
   linking = false
 
   choose (id: string) {
     if (id === 'link') this.linking = true
     else this.$emit('choose', id)
+  }
+
+  open () {
+    openMuonLocal()
   }
 }
 </script>

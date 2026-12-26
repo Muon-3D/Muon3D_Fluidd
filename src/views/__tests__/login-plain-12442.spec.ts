@@ -25,8 +25,7 @@ it('says so plainly, and offers only the ways in that need no password here', ()
   expect(page.text()).toContain('without encryption, so it does not ask for a password here')
   expect(page.find('printer-access-request-stub').attributes('printerid')).toBe('fe44')
   expect(page.find('[data-tid="login-plain-link"]').exists()).toBe(true)
-  // KAN-14059: never a button to the printer's own address.
-  expect(page.find('[data-tid="login-plain-muon-local"]').exists()).toBe(false)
+  expect(page.find('[data-tid="login-plain-muon-local"]').exists()).toBe(true)
 })
 
 it('a printer at its secure name still has its form', () => {

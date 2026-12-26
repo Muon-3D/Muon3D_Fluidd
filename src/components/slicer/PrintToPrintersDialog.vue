@@ -274,8 +274,10 @@
       </p>
       <printer-route-problem
         :problem="routeProblem"
+        :ask="askMuonLocal"
         @sign-in="accountDialog = true"
         @choose="onProblemChoice"
+        @cancel="cancelMuonLocal"
       />
       <p
         v-if="activationError"

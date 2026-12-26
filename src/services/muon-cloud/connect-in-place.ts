@@ -30,6 +30,7 @@ import { localSession } from './local-session'
 import type { InstanceConfig } from '@/store/config/types'
 import { printerName } from '@/services/secure-origin'
 import { clearRelayChoice } from '@/services/secure-origin/hosted'
+import { MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave } from './muon-local'
 import { activateCloudPrinter, activateLocalPrinter, activationState, webTransportReopen } from './activate'
 import { beginOpen, chooseRouteMode, endOpen, openInFlight, routeMode } from './route-choice'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from './state'
@@ -476,7 +477,7 @@ export interface OpenOnNetwork {
   opened: boolean;
   /** The one plain line to show, when there is one. */
   line: string | null;
-  /** Nothing opened it: the caller offers another try. */
+  /** Nothing opened it: ask whether to open muon3d.local. */
   ask: boolean;
   /** The printer answered too slowly: offer Try again. */
   again?: boolean;
@@ -528,8 +529,8 @@ async function openOverBluetooth (printerId: string, label: string, heard: Nearb
 /**
  * What a click on a printer found on this network does from the hosted page when no route was picked (a scan result,
  * the sign-in page's list): connect in place over its secure name, else Muon3D's relay where the account holds the
- * printer online, else Bluetooth where the printer is detected nearby, else say what else reaches it. Signed out there
- * is no relay: this network, Bluetooth, the line. Never an address of the printer itself.
+ * printer online, else Bluetooth where the printer is detected nearby, else say what else reaches it and ask about muon3d.local.
+ * Signed out there is no relay: this network, Bluetooth, the line and the question. Never an address of the printer itself.
  */
 export async function openOnNetwork (o: {
   name: string | null, label: string, printerId: string,
@@ -626,4 +627,4 @@ async function tryNetworkRoutes (o: Parameters<typeof openOnNetwork>[0], generat
   return { opened: false, line: reason() ?? `${cantReachLine(o.label)} ${otherWaysLine()}`, ask: true }
 }
 
-export { moveSavedTo }
+export { moveSavedTo, MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave }

@@ -33,6 +33,14 @@
           >
             Link it to my account
           </app-btn>
+          <app-btn
+            block
+            class="mt-3"
+            data-tid="login-plain-muon-local"
+            @click="openMuonLocal"
+          >
+            Open muon3d.local
+          </app-btn>
           <cloud-account-dialog
             v-if="accountDialog"
             v-model="accountDialog"
@@ -150,6 +158,7 @@ import { appInit } from '@/init'
 import { consola } from 'consola'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { localSession } from '@/services/muon-cloud/local-session'
+import { openMuonLocal } from '@/services/muon-cloud/muon-local'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerNameParts } from '@/util/printer-name'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
@@ -164,10 +173,11 @@ import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 export default class Login extends Vue {
   accountDialog = false
   linkDialog = false
+  openMuonLocal = openMuonLocal
 
   /**
    * The printer is at a plain address (KAN-12442). Anything on the network can pose as it and ask for a password, and a
-   * browser may fill one in, so there is no form here at all: only the ways in that are encrypted.
+   * browser may fill one in, so there is no form here at all: only the ways in that are encrypted, or its own page.
    */
   get plain (): boolean {
     return plainAddress(this.$store.state.config.apiUrl)

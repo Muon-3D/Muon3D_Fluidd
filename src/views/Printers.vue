@@ -345,8 +345,10 @@
     <same-printer-question :questions="directory.questions" />
     <printer-route-problem
       :problem="routeProblem"
+      :ask="askMuonLocal"
       @sign-in="accountDialog = true"
       @choose="onProblemChoice"
+      @cancel="cancelMuonLocal"
     />
     <div
       v-if="nearby.error"

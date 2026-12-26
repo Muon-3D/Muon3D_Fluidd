@@ -115,31 +115,27 @@ None at the moment.
 
 Newest first.
 
-- KAN-14059: Control no longer sends a person to a printer's own address (Jack's standing rule): the "Open its own page"
-  and "open this printer by its IP address" links, the muon3d.local question and button, and the words about them are
-  gone, in every browser. Instead: another try, linking the printer, the app, Chrome on a computer, and Bluetooth where
-  the browser has it. These tests held what was removed; each now expects what a person gets instead, or is gone with
-  the thing it held.
+- KAN-14059: Control no longer sends a person to one printer's own address: the "Open its own page" and "open this
+  printer by its IP address" links and the words about them are gone, in every browser. Instead: another try, linking the
+  printer, the app, Chrome on a computer, and Bluetooth where the browser has it. The question about muon3d.local, the page
+  for every printer on the network, stays where it was, as the last way. These tests held what was removed; each now
+  expects what a person gets instead, or is gone with the thing it held.
+  "e2e/control/connect-direct-address-6283.spec.ts" (the helper for what is left after every way failed)
   "a browser with no way to do it says so, with the printer’s own page, and opens nothing"
   "a browser without Local Network Access: Bluetooth is the first button, the printer page on this network is still offered; nothing is dialled"
   "a picked Connect locally whose secure name does not answer stays local: the message and the other routes, nothing opened"
-  "a printer the service does not put on this network: says so, with no muon3d.local question"
   "access refused in the browser: that is what is said, with the printer's own page one tap away"
   "an address that is not private is never tried"
-  "asks its .local name, where the service lists it, and the saved address, held to its EndpointId, and opens it"
   "beside this browser: says the router blocks the name, offers the routes, and opens the printer page only on a click"
-  "e2e/control/connect-direct-address-6283.spec.ts"
   "found nowhere: says where it looked and offers the printer's own page, not the shared muon3d.local question"
   "found nowhere: says where it looked, with its own page"
   "is blocked when the browser refuses the page's own printer by IP at once"
   "is not blocked when the printer answers by IP"
   "is the http address when the name did not resolve, and the secure name only for a refused permission"
-  "is the only address the tab is sent to, and only when asked for"
   "leaves Fluidd where it was, and offers no printer address, when the browser blocks it"
   "not detected nearby: asks, as before, and the chooser is never opened"
   "the permission by name when that is what stopped it, refused or not yet given"
   "the person refused the browser question: the permission line, the printer page and Bluetooth; nothing is dialled"
-  "then asks about muon3d.local, and says the permission line when it was refused"
   "with the question put away says that, and keeps the choice to go without (KAN-12812)"
 - KAN-13965: `.github/workflows/connections.yml` gives the unit tests of connecting 20 minutes, not the job's 10, and
   says "took too long" when they are stopped by that, so that a slow machine does not look like a failed test.
