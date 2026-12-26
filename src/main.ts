@@ -193,7 +193,7 @@ function startApp (sessionCheck: Promise<void>) {
           const { loadForeign } = await import('./services/foreign-printers/live')
           await loadForeign()
         } else {
-          // KAN-9701: an IndexedDB that never answers must not hold up the mount. The first read waits about 1 s;
+          // KAN-9701: an IndexedDB that never answers must not hold up the mount. The first read waits 0.3 s;
           // then the app mounts with the saved browser-only printers marked as loading (not as none), and they
           // are merged in when the database answers.
           const { loadForeignRecords } = await import('./services/foreign-printers/load')

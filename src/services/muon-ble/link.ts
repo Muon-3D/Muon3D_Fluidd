@@ -585,6 +585,11 @@ export function bluetoothLinkUp (printerId: string): boolean {
   return routeState.up[printerId.toLowerCase()] === true
 }
 
+/** True while this page holds, or is bringing up, a Bluetooth link to any printer: leaving the page would end it. */
+export function anyBluetoothLink (): boolean {
+  return [routeState.up, routeState.opening].some(printers => Object.values(printers).includes(true))
+}
+
 /**
  * Whether what the page asks of `printerId` goes over the radio, as soon as that is decided: Bluetooth was chosen, its link is
  * up, and nothing says that another way answered. `bluetoothCarrying` is the proof, and comes up to a second later: on Jack's

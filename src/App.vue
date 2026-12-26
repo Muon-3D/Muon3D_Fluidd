@@ -34,7 +34,7 @@
     >
       <control-banner
         v-if="showBanner"
-        :style="{ '--muon-banner-overlap': `${headerHeight}px` }"
+        :style="{ '--muon-banner-overlap': 'var(--muon-bar-height)' }"
       />
       <!-- <pre>authenticated {{ authenticated }}, socketConnected {{ socketConnected }}, apiConnected {{ apiConnected }}</pre> -->
       <v-container
@@ -45,7 +45,6 @@
           'muon-content--full': fullPage,
           [['single', 'double', 'triple', 'quad'][columnCount - 1]]: true
         }"
-        :style="fullPage ? { '--muon-header-height': `${headerHeight}px` } : undefined"
         class="muon-content"
       >
         <deletion-banner v-if="deletionPending" />
@@ -698,11 +697,6 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return !this.managedConsoleRoute && this.$route.meta?.fullPage === true
   }
 
-  /** The bar's height (AppBar.vue), which a full page fills the rest under. */
-  get headerHeight (): number {
-    return this.isMobileViewport ? this.$globals.HEADER_HEIGHT_PHONE : this.$globals.HEADER_HEIGHT
-  }
-
   // Each printer page is named above its content, with its section's pages
   // as tabs. Not the slicer, which fills the page with its own bar; on a
   // phone the console and G-code preview keep that height for the tool.
@@ -1225,8 +1219,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     display: flex;
     flex-direction: column;
     max-width: none;
-    height: calc(100vh - var(--muon-header-height, 64px) - var(--muon-banner-height, 0px));
-    height: calc(100dvh - var(--muon-header-height, 64px) - var(--muon-banner-height, 0px));
+    height: calc(100vh - var(--muon-bar-height, 64px) - var(--muon-banner-height, 0px));
+    height: calc(100dvh - var(--muon-bar-height, 64px) - var(--muon-banner-height, 0px));
     padding: 0;
   }
 
