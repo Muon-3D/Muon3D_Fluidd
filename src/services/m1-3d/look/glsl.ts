@@ -158,24 +158,34 @@ export const thingDepthV = `${HEAD}
 layout(location=0) in vec3 p;uniform mat4 uSun,uAt;void main(){gl_Position=uSun*uAt*vec4(p,1.);}`
 export const noneF = `${HEAD}void main(){}`
 
-/** The hose: black ribs on a milky tube. */
+/**
+ * The hose: black ribs on a dark tube, whatever is in it. Loaded filament shows as a fine line of its colour at both ends;
+ * only while it moves does a soft light of its colour go through once, with its tip (uFilled) or the new colour (uInkAt).
+ */
 export const hoseV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec2 g;uniform mat4 uView;uniform float uFlip;out vec3 vP,vN;out vec2 vG;
 void main(){vP=p;vN=n;vG=g;vec4 w=vec4(p,1.);if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
 export const hoseF = (light: string) => `${HEAD}${light}
+// Along the hose, 0 at the base and 1 at the head: where the two lines are, and half their width.
+const float HOSE_A=.030,HOSE_B=.972,HOSE_LINE=.0035;
 in vec3 vP,vN;in vec2 vG;out vec4 o;uniform float uFlip,uDim,uInkAt,uFilled;uniform vec3 uGlowOne,uInk,uInkWas;
 void main(){
   vec3 v=normalize(uEye-vP),n=normalize(vN);if(uFlip>0.)v=normalize(vec3(uEye.x,-314.-uEye.y,uEye.z)-vP);
   Mat m;m.metal=0.;m.f0=vec3(.045);m.a=mix(.22,.34,vG.x);
-  // Between the ribs the tube is milky, and what runs in it shines through: a new colour comes along behind the old one.
-  float at=.35+.65*vG.y,front=smoothstep(-.012,.012,uInkAt-at);
-  float full=1.-smoothstep(uFilled*1.03-.03,uFilled*1.03,vG.y+.0001);
-  vec3 milk=mix(vec3(.10,.105,.11),mix(uInkWas,uInk,front)*.85+.02,full*.75);
-  m.base=mix(milk,vec3(.017),smoothstep(.35,.6,vG.x));
+  float at=.35+.65*vG.y;
+  m.base=mix(vec3(.034,.036,.038),vec3(.017),smoothstep(.35,.6,vG.x));
+  // Where the hose comes out of its two connectors; as far as the filament has come.
+  float px=fwidth(vG.y),wide=max(HOSE_LINE,px*.75);
+  float ends=max(step(.04,uFilled)*(1.-smoothstep(wide-px,wide+px,abs(vG.y-HOSE_A))),step(.96,uFilled)*(1.-smoothstep(wide-px,wide+px,abs(vG.y-HOSE_B))));
+  vec3 ink=mix(uInkWas,uInk,step(at,uInkAt));
+  m.base=mix(m.base,ink*.9+.02,ends);
   float low=smoothstep(-157.,-135.,vP.y+n.y*4.);
   vec4 s=vec4(mix(.62,.96,vG.x)*mix(.5,1.,low),0.,.12,0.);
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
-  if(uInkAt>0.&&uInkAt<1.)c+=uInk*full*(1.-smoothstep(.35,.6,vG.x))*exp(-pow((uInkAt-at)*22.,2.))*1.4;
+  float run=uFilled>.001&&uFilled<.999?exp(-pow((uFilled-vG.y)*13.,2.)):0.;
+  if(uInkAt>.35&&uInkAt<.999)run=max(run,uFilled*exp(-pow((uInkAt-at)*20.,2.)));
+  // Lifted a little, or a black filament's light would be none.
+  c+=(uInk*.85+.05)*(run*mix(.75,.20,smoothstep(.35,.6,vG.x))+ends*.12);
   c=glowing(c,uGlowOne,dot(n,v));
   c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`
@@ -185,12 +195,15 @@ export const thingV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec4 c;uniform mat4 uView,uAt;uniform float uFlip;out vec3 vP,vN,vO;out vec4 vC;
 void main(){vec4 w=uAt*vec4(p,1.);vP=w.xyz;vN=mat3(uAt)*n;vC=c;vO=p;if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
 export const thingF = (light: string) => `${HEAD}${light}
-in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt;uniform vec3 uInk,uInkWas,uGlowOne;
+in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt,uDoubt;uniform vec3 uInk,uInkWas,uGlowOne;
 void main(){
+  // A thread nobody can vouch for: grey dashes along its way.
+  if(uDoubt>.5&&fract(vC.r*13.)>.5)discard;
   vec3 v=normalize(uEye-vP),n=normalize(vN);if(uFlip>0.)v=normalize(vec3(uEye.x,-314.-uEye.y,uEye.z)-vP);
   if(dot(n,v)<0.)n=-n;
   Mat m;m.metal=0.;m.f0=vec3(.04);m.base=vC.rgb;m.a=.62;vec4 s=vec4(.92,0,0,0);
   if(vC.w>.5&&vC.w<1.5){m.base=mix(uInkWas,uInk,step(vC.r*.35,uInkAt));m.a=.26;
+    if(uDoubt>.5)m.base=vec3(.30,.35,.36);
     // The windings, while they are wider than a pixel.
     float w=1.-smoothstep(.25,.6,fwidth(vO.z/1.75)),t=(fract(vO.z/1.75)-.5)*2.;n=normalize(n+vec3(0,0,1)*t*.8*w);s.x*=mix(1.,1.-.5*t*t,w)*.85;}
   else if(vC.w<.5)m.base*=(.94+.12*noise(vO.xy*.09))*mix(vec3(.60,.46,.42),vec3(1),uDay);

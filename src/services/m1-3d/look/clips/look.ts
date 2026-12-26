@@ -28,6 +28,9 @@ export interface Look {
   hoseOff: number;
   /** The filament: how much there is of the strand from the spool to its hole, how far it has come up the hose, and of the end held in the spool's edge while none is loaded. The reel's turn, radians. */
   strand: number;
+  /** Nobody can say whether there is any: the strand's way in grey dashes. */
+  strandDoubt: boolean;
+  /** The hose stays dark: 1 is a fine line of the colour at both its ends, and on the way there a soft light goes through it once. */
   hoseFilled: number;
   tail: number;
   reel: number;
@@ -63,6 +66,7 @@ export const plainLook = (): Look => ({
   leverOpen: 0,
   hoseOff: 0,
   strand: 0,
+  strandDoubt: false,
   hoseFilled: 0,
   tail: 1,
   reel: 0,

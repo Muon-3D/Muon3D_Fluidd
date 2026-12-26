@@ -66,13 +66,16 @@ function decode (buf: ArrayBuffer): Model {
 
 /** The black surface behind openings, by the number the model gives its materials. */
 const VOID = 8
+/** The hose's two connectors are made of two halves with a gap between them: the part, and the z of the front half's edge and of the back half's. */
+const SEAMS = [[PART.plugA, 87.4, 85.7], [PART.plugB, 64.4, 62.7]]
 /** Where the light model's deck has a hair crack, from the spine's foot to the fan's opening: a strip just under it, x and z of its corners. */
 const CRACK = [[-24.9, -98.6], [-22.9, -97.9], [-52, -11.5], [-49.8, -11]]
 
 /**
- * Two flaws of the light model put right: the crack is closed from below, and what closes the head's openings from behind
- * but is counted with the hose's connector stays with the head. A corner both use is made twice, or it would be stretched
- * between the two.
+ * Three flaws of the light model put right: the crack is closed from below; what closes the head's openings from behind but
+ * is counted with the hose's connector stays with the head (a corner both use is made twice, or it would be stretched
+ * between the two); and the hose's two connectors are closed at their seam, instead of from behind by a ragged black surface
+ * that stuck out of them.
  */
 function mend ({ bytes, index, scale }: Model): Model {
   const pos = new Int16Array(bytes.buffer)
@@ -100,7 +103,14 @@ function mend ({ bytes, index, scale }: Model): Model {
   all.set(index)
   for (const t of strays) for (let k = 0; k < 3; k++) all[t + k] = twins.get(index[t + k])!
   all.set([0, 2, 1, 1, 2, 3].map(i => n + i), index.length)
-  return { bytes: more, index: all, scale }
+  for (const [part, front, back] of SEAMS) {
+    for (let v = 0; v < n; v++) {
+      const z = at[v * 8 + 2] / scale[0]
+      if (more[v * 16 + 6] >> 4 === part && z > back + 0.2 && z < front + 0.3) at[v * 8 + 2] = Math.round(back * scale[0])
+    }
+  }
+  const ragged = new Set(SEAMS.map(([part]) => (part << 4) | VOID))
+  return { bytes: more, index: all.filter((_, i) => !ragged.has(more[all[i - i % 3] * 16 + 6])), scale }
 }
 
 /** The machine, its triangles in two runs: the parts that stay while a print runs, then the ones that move with the head. */
