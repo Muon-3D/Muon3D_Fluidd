@@ -10,7 +10,7 @@ import { BUDGET_MS } from './budgets'
 import { ANOTHER_PRINTER_AT, PRINTER_AT, PRINTER_ID, RESOLVER, silentNetwork } from './silent-network'
 
 // For this browser the home networks' addresses are on this computer (RESOLVER). Everything else goes to the proxy that refuses it.
-test.use({ serviceWorkers: 'block', launchOptions: { args: [RESOLVER] }, proxy: closed('192.168.*', '10.*', '172.*') })
+test.use({ serviceWorkers: 'block', launchOptions: { args: [RESOLVER] }, proxy: closed('192.168.*', '10.*', '172.*'), homeNetwork: 'own' })
 // One after the other: the network stands on fixed ports, which two tests at once would both want.
 test.describe.configure({ mode: 'default' })
 // Long enough for a search without a limit to use up all there is, and shorter than any system lets go of the first.
