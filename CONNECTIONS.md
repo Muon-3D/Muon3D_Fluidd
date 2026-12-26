@@ -44,6 +44,13 @@ printer before trusting it. This page says what holds that, and what to do when 
     It ends when an opening or a press begins or the connection is lost, and it says how far it is (KAN-14142,
     `src/services/muon-cloud/ask-budget.ts`).
 
+    Known, on a printer's own page, where addresses stay silent, until KAN-14152 shortens the search. These are not new
+    faults. Until the network has been searched to its end, which takes many minutes: the question about a printer with a
+    new key comes later, and so does joining an old entry with a new one; a saved printer that does not answer says "Looking
+    for it on this network…"; "Search again" waits; "Don't see your printer?" stays at searching; the Wi-Fi name in the
+    header is not read again. A search that was ended is not taken up by itself. A printer saved by its name that was off
+    can take about four minutes to show as there. Opening it waits for none of this.
+
 ## The ways
 
 | Way | When | In the browser suite |

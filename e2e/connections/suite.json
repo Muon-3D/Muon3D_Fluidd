@@ -445,6 +445,7 @@
     "src/components/printers/__tests__/open-stays-put-13863.spec.ts",
     "src/mixins/__tests__/printer-entries-bluetooth.spec.ts",
     "src/mixins/__tests__/printer-entries-plain-only.spec.ts",
+    "src/mixins/__tests__/printer-entries-search-14142.spec.ts",
     "src/mixins/__tests__/reconnect-secure-name.spec.ts",
     "src/plugins/__tests__/socket-page-waits.spec.ts",
     "src/services/connection/__tests__/route-label.spec.ts",

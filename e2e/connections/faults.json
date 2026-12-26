@@ -558,6 +558,10 @@
       {
         "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
         "title": "KAN-14142: frees nothing at once, and what is booked ends after the full time from then on"
+      },
+      {
+        "file": "src/mixins/__tests__/printer-entries-search-14142.spec.ts",
+        "title": "KAN-14142: a saved printer that does not answer, when the search %s"
       }
     ]
   }

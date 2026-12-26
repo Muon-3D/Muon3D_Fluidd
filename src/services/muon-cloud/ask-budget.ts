@@ -136,6 +136,11 @@ function booked (): Booked[] | null {
   }
 }
 
+/** Whether an ask at `host` is out, or stayed without an answer and still counts. */
+export function hangsAt (host: string): boolean {
+  return !!booked()?.some(b => b.row[0] === host)
+}
+
 /** The connections the asks may hold now. */
 export function heldConnections (): number {
   const rows = booked()

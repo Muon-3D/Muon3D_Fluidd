@@ -27,6 +27,7 @@ import {
   isOwnHotspot,
   lanAddresses,
   refreshKnownPrinters,
+  searchedThrough,
   unfinishedSearch,
   localNetworkPermission
 } from '@/services/muon-cloud/discovery'
@@ -563,12 +564,12 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       viaBluetooth: bluetoothCarrying,
       elsewhere: id => whyNotSecure(id) === 'elsewhere',
       local: this.localLive,
-      searching: discoveryState.scanning || !discoveryState.finishedAt,
+      searching: !searchedThrough(),
       newKeys: newKeys.answers,
       heardKeys: newKeys.heard,
       // Not while it is looked again: nothing is put together and taken apart by a search. On an https page the service's list is
       // all there is to look in.
-      looked: !this.deletionPending && (!!discoveryState.finishedAt || location.protocol === 'https:') && (!!discoveryState.cloudAt || discoveryState.cloudChecked) &&
+      looked: !this.deletionPending && (searchedThrough() || location.protocol === 'https:') && (!!discoveryState.cloudAt || discoveryState.cloudChecked) &&
         (cloudState.printersAsOf > 0 || (!!cloudState.ready && !hasSession())),
       lanAccess: discoveryState.lanAccess
     })

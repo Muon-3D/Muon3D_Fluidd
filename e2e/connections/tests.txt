@@ -392,6 +392,7 @@ src/mixins/__tests__/printer-entries-plain-only.spec.ts :: the nearby secure nam
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: the secure name blocked and Muon3D failing too: only then its plain address (KAN-6283)
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: the secure name blocked: Muon3D carries it, and its plain address is never asked (no downgrade)
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: where a page cannot be gone to (the print picker), the same sentence and "Connect anyway" there
+src/mixins/__tests__/printer-entries-search-14142.spec.ts :: KAN-14142: a saved printer that does not answer, when the search %s
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: a Remove during the probe: the stale result also stops tryNow
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: a list open during its wait: no socket retry and no reconnect (nothing falls through)
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: a network error (no local refusal) does not touch the account route
@@ -1052,8 +1053,10 @@ src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: when opening
 src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: while another printer is being opened over the cloud
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: %s counts on, and ends too
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: %s ends it, and it asks no further address
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: a known printer that got no place to be asked is the first the next time
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: a name counts for more and for longer than an address, as it can stand for several
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: a permission that was not used is given back
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: a search that could not ask a known printer was not through
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: a whole search that starts with a nearly full count stays within it
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: another tab books the last place in the same moment, and is seen a little later; %s
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: counts what the page before a reload left, and what another tab holds
@@ -1067,6 +1070,7 @@ src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: searche
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: sixteen in one go, with room for one, are one
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: takes a count that makes no sense for a full one, and is over it after the longest time
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: the addresses next to the page's own printer are asked first
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: the network changed: the search of the one before is none for this one
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: the page says that it is looking again only where it does
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: two different callers in the same moment share what is left
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: what is said where nothing was found is true: waiting, not finished, or through

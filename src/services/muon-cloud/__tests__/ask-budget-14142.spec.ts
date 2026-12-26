@@ -268,6 +268,54 @@ it('KAN-14142: while a stop is on its way none of these asks starts, and afterwa
   expect(silent.length).toBeGreaterThan(0)
 })
 
+it('KAN-14142: a known printer that got no place to be asked is the first the next time', async () => {
+  // Five that are off are saved before the one that is on, and there is room for five.
+  const off = [31, 32, 33, 34, 35].map(n => `192.168.1.${n}`)
+  store.saved = [...off, '192.168.1.240'].map(host => ({ name: host, apiUrl: `http://${host}` }))
+  answers.set('192.168.1.240', { name: 'Walnut', endpoint_id: 'w' })
+  const until = (n: number) => Date.now() + (n ? 134_000 : 60_000)
+  localStorage.setItem('muon-asks:left:before', JSON.stringify(Array.from({ length: 27 }, (_, i) => [`192.0.2.${i + 1}`, until(i)])))
+  const p = await page()
+  p.discoverPrinters(true, { nearby: false, byHand: true })
+  await wait(10_000)
+  expect(p.discoveryState.found).toEqual([])
+  // One place comes free.
+  await wait(51_000)
+  p.refreshKnownPrinters()
+  await wait(5_000)
+  expect(p.discoveryState.found.map(l => l.name)).toEqual(['Walnut'])
+})
+
+it('KAN-14142: a search that could not ask a known printer was not through', async () => {
+  store.saved = [{ name: 'Boxwood', apiUrl: 'http://muon-boxwood-367a.local' }]
+  // No room for the length of the whole search; nobody is asked, and that is no result.
+  localStorage.setItem('muon-asks:left:before', JSON.stringify(Array.from({ length: 31 }, (_, i) => [`192.0.2.${i + 1}`, Date.now() + 4_000])))
+  vi.mocked(fetch).mockImplementation(async () => { throw new TypeError('refused') })
+  const p = await page()
+  p.discoverPrinters(true, { nearby: false, byHand: true })
+  await wait(120_000)
+  expect(p.discoveryState.scanning).toBe(false)
+  expect(p.unfinishedSearch()).toBe('This network has not been searched to the end yet.')
+  p.discoverPrinters(true, { nearby: false, byHand: true })
+  await wait(120_000)
+  expect(p.unfinishedSearch()).toBe('')
+})
+
+it('KAN-14142: the network changed: the search of the one before is none for this one', async () => {
+  const p = await page()
+  vi.mocked(fetch).mockImplementation(async () => { throw new TypeError('refused') })
+  p.discoverPrinters(true, { nearby: false, byHand: true })
+  await wait(120_000)
+  expect(p.unfinishedSearch()).toBe('')
+  p.invalidateCloudNearby()
+  expect(p.unfinishedSearch()).toBe('This network has not been searched to the end yet.')
+  p.discoverPrinters(true, { nearby: false, byHand: true })
+  await wait(50)
+  p.invalidateCloudNearby()
+  await wait(120_000)
+  expect(p.unfinishedSearch()).toBe('This network has not been searched to the end yet.')
+})
+
 it('KAN-14142: what is said where nothing was found is true: waiting, not finished, or through', async () => {
   const p = await page()
   expect(p.unfinishedSearch()).toBe('This network has not been searched to the end yet.')

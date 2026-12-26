@@ -48,7 +48,7 @@ import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 import { noteReading } from '@/services/control/restarts'
 import { onOpenStarted } from '@/services/printer-pages/generation'
 import { onStopPressed } from '@/services/print-start/interrupt'
-import { MOST_FOR_RANGES, takeAskAnyway, untilAsk, type Ask } from './ask-budget'
+import { hangsAt, MOST_FOR_RANGES, takeAskAnyway, untilAsk, type Ask } from './ask-budget'
 import { firstMatch, lnaSupported, plainUrl, type FirstMatch } from './ways-in'
 
 export { isOwnHotspot }
@@ -905,15 +905,24 @@ export function abortSweep () {
 const openPrinterAway = () => !!store.state?.config?.apiUrl && store.state.socket?.open === false
 
 /**
+ * Whether the last search was through: not one that still runs, waits, or was ended early. Only then may the page say of a
+ * saved printer that it was not found (KAN-14142).
+ */
+export function searchedThrough (): boolean {
+  const { scanning, waiting, startedAt, finishedAt } = discoveryState
+  return !scanning && !waiting && finishedAt > 0 && finishedAt >= startedAt
+}
+
+/**
  * What is so where a list has nothing to show and the last search was not finished: "none found" would claim more than was
  * asked. Empty when it is running, or was through (KAN-14142).
  */
 export function unfinishedSearch (): string {
-  const { scanning, waiting, startedAt, finishedAt } = discoveryState
+  const { scanning, waiting } = discoveryState
   if (pageIsSecure() || scanning) return ''
   const name: unknown = store.getters['config/getCurrentInstance']?.name
   if (waiting) return `The search waits until ${typeof name === 'string' && name ? name : 'the printer'} is connected again.`
-  return finishedAt && finishedAt >= startedAt ? '' : 'This network has not been searched to the end yet.'
+  return searchedThrough() ? '' : 'This network has not been searched to the end yet.'
 }
 
 /** The words for a search that a lost address starts by itself, only where it really runs now. */
@@ -943,7 +952,18 @@ function watchPage () {
 /** The sweep running now has asked the printers already known: from then on they are kept fresh beside it. */
 let knownAsked = false
 
+/**
+ * Known printers that got no place to be asked, as unanswered asks held them all. Nothing is known of them then: the search
+ * was not through, and they are the first to be asked the next time.
+ */
+const notAsked = new Set<string>()
+const missedFirst = (hosts: string[]) => [...hosts].sort((a, b) => Number(notAsked.has(b)) - Number(notAsked.has(a)))
+/** One whose earlier asks are still out has been asked. */
+const noteAsked = (host: string, asked: boolean) => asked || hangsAt(host) ? notAsked.delete(host) : notAsked.add(host)
+
 async function sweep (controller: AbortController) {
+  // What is found out on another network than the one it began on says nothing of this one.
+  const epoch = nearbyEpoch
   const { signal } = controller
   if (signal.aborted) return
   for (const printer of discoveryState.found) printer.answerMs = undefined
@@ -951,16 +971,19 @@ async function sweep (controller: AbortController) {
   discoveryState.scanning = true
   discoveryState.asked = discoveryState.toAsk = 0
   knownAsked = false
+  let missed = false
   try {
     const blocked = await pageBlocksLanIpv4()
     if (signal.aborted) return
     // Range scans skip cached addresses. Recheck them in the bounded first pass.
     const cached = blocked ? [] : discoveryState.found.flatMap(lanAddresses)
     const known = knownHosts(blocked)
-    const targets = [...new Set([...known, ...cached])]
+    const targets = missedFirst([...new Set([...known, ...cached])])
     discoveryState.network = 'printers you have added'
     await pool(targets, async host => {
       const ask = await untilAsk(host, { signal, patience: PROBE_TIMEOUT_MS })
+      noteAsked(host, !!ask)
+      missed ||= notAsked.has(host)
       const printer = ask && await probe(ask, PROBE_TIMEOUT_MS, signal)
       if (printer && !signal.aborted) remember(printer, controller)
     }, signal)
@@ -1012,7 +1035,7 @@ async function sweep (controller: AbortController) {
       sweepAbort = null
       discoveryState.scanning = false
       discoveryState.network = ''
-      if (!signal.aborted) discoveryState.finishedAt = Date.now()
+      if (!signal.aborted && !missed && epoch === nearbyEpoch) discoveryState.finishedAt = Date.now()
     }
   }
 }
@@ -1061,10 +1084,11 @@ export async function refreshKnownPrinters () {
   if (pageIsSecure()) return refreshSavedSecure()
   if (refreshing) return refreshing
   if (running && !knownAsked) return
-  const hosts = [...new Set([...discoveryState.found.flatMap(lanAddresses), ...knownHosts()])]
+  const hosts = missedFirst([...new Set([...discoveryState.found.flatMap(lanAddresses), ...knownHosts()])])
   refreshing = pool(hosts, async host => {
     // Unanswered twice and still counted there, or no room at all: nothing new is known of it.
     const ask = await untilAsk(host, { patience: PROBE_TIMEOUT_MS })
+    noteAsked(host, !!ask)
     if (!ask) return
     const printer = await probe(ask)
     if (printer) remember(printer)
@@ -1407,4 +1431,6 @@ export function invalidateCloudNearby () {
   discoveryState.lastListed = []
   discoveryState.cloudAt = 0
   discoveryState.cloudFailed = false
+  // Another network's search is none for this one. (An https page searches none, and would never set it again.)
+  if (!pageIsSecure()) discoveryState.finishedAt = 0
 }

@@ -13,6 +13,7 @@ const discovery = vi.hoisted(() => ({
   lanFetch: vi.fn(),
   pageIsSecure: vi.fn(() => false),
   unfinishedSearch: vi.fn(() => ''),
+  searchedThrough: () => false,
   discoveryState: { scanning: false, network: '', found: [], cloud: [], cloudChecked: false, finishedAt: 0, blockedByPage: false }
 }))
 vi.mock('@/services/muon-cloud/discovery', () => discovery)
