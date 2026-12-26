@@ -8,6 +8,10 @@ import { deferred } from '@/services/muon-cloud/deferred-open'
 import { CANCEL_AFTER_MS, askWhoTheSocketIs, sendStop, emergencyStop, useStopRoutes, type StopTarget } from '../emergency-stop'
 import { noteAnotherThere } from '../connection-proof'
 import { stopRoutes } from '../stop-ways'
+import { noSocketOpens } from '../../../../tests/unit/nothing-answers'
+
+// The stop's own connection has its tests in stop-own-connection.spec.ts. Here none opens.
+noSocketOpens()
 
 // KAN-13215: over every way there is, a press sends at least what develop sent, case by case. "Stopped" is the only word
 // that may be held back.

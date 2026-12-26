@@ -8,12 +8,14 @@ import { chromium, type FullConfig } from '@playwright/test'
 import { serveModels, modelService } from './fakes/models'
 import { serveConsole, consoleState, useConsole } from './fakes/console'
 import { MOCK_PORT } from './ports'
+import { closed } from './closed'
 
 const WARMUP_TIMEOUT_MS = 240_000
 
 export default async function globalSetup (config: FullConfig) {
   const baseURL = config.projects[0].use.baseURL as string
-  const browser = await chromium.launch()
+  // Started by hand, so it has nothing from the config.
+  const browser = await chromium.launch({ proxy: closed() })
   const page = await browser.newPage()
   try {
     // Vite does not scan the service worker or the registration module with the

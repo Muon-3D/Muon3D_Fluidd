@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 import { E2E_HELP_MOCK_PORT, E2E_HELP_PORT } from './ports'
+import { closed } from './closed'
 
 const HELP_ORIGIN = `http://localhost:${E2E_HELP_PORT}`
 
@@ -14,6 +15,7 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
+    proxy: closed(),
     baseURL: HELP_ORIGIN,
     testIdAttribute: 'data-tid',
     trace: 'on-first-retry',
