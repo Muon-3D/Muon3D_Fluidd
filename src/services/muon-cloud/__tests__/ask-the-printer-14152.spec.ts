@@ -2,22 +2,26 @@
  * KAN-14152: the printer that serves the page hears the others announce themselves and keeps a list of them. A search that
  * starts by itself asks the known and the listed printers and nobody else. Counted here by what is really sent.
  */
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const at = (host: string, name = host) => ({ name, apiUrl: `http://${host}`, socketUrl: `ws://${host}/websocket`, active: false, discovered: true })
 const store = vi.hoisted(() => ({
   /** What the printer's list says at the next read; null: it keeps none. */
   list: null as unknown[] | null,
   reads: 0,
+  /** Reading it fails, while an older one is still held. */
+  fails: false,
+  saved: [{ name: 'Boxwood', apiUrl: 'http://192.168.1.20' }],
   state: { config: { apiUrl: 'http://192.168.1.20', lanInstances: [] as unknown[] }, socket: { open: true } }
 }))
 vi.mock('@/store', () => ({
   default: {
     state: store.state,
-    getters: { get 'config/getInstances' () { return [{ name: 'Boxwood', apiUrl: 'http://192.168.1.20' }, ...store.state.config.lanInstances] } },
+    getters: { get 'config/getInstances' () { return [...store.saved, ...store.state.config.lanInstances] } },
     subscribe: () => {},
     dispatch: async () => {
       store.reads++
+      if (store.fails) throw new Error('no answer')
       if (store.list) store.state.config.lanInstances = store.list
       return !!store.list
     }
@@ -25,9 +29,11 @@ vi.mock('@/store', () => ({
 }))
 vi.mock('../api', () => ({ cloudApi: { nearby: vi.fn(async () => ({ printers: [] })) } }))
 
-const { discoverPrinters, discoveryState, unfinishedSearch } = await import('../discovery')
+const { discoverPrinters, discoveryState, invalidateCloudNearby, searchedThrough, unfinishedSearch } = await import('../discovery')
 const ids: Record<string, string> = { '192.168.1.20': 'Boxwood', '192.168.1.240': 'Walnut' }
 let asked: string[]
+/** Nobody refuses either: an address that is not a printer's never answers. */
+let silent = false
 let hour = Date.now()
 
 beforeEach(() => {
@@ -36,11 +42,18 @@ beforeEach(() => {
   asked = []
   store.list = null
   store.reads = 0
+  store.fails = false
+  store.saved = [{ name: 'Boxwood', apiUrl: 'http://192.168.1.20' }]
+  silent = false
   store.state.config.lanInstances = []
   Object.assign(discoveryState, { found: [], finishedAt: 0, startedAt: 0, heard: null, whole: false, waiting: false })
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  localStorage.clear()
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const { hostname, pathname } = new URL(url)
     asked.push(hostname)
+    if (!ids[hostname] && silent) {
+      return new Promise((_resolve, reject) => { init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true }) })
+    }
     if (!ids[hostname]) throw new TypeError('nobody there')
     return Response.json(pathname.endsWith('/identity') ? { name: ids[hostname], endpoint_id: ids[hostname] } : {})
   }))
@@ -109,7 +122,7 @@ it('KAN-14152: an empty list is never called "none there"; only a whole search m
   expect(unfinishedSearch()).toBe('This printer hears no others nearby.')
   store.list = [at('192.168.1.241')]
   await search(true, { nearby: false })
-  expect(unfinishedSearch()).toBe('None of the printers this one hears nearby has answered.')
+  expect(unfinishedSearch()).toBe('Only the printers this one hears nearby were asked.')
   await search(true, { nearby: false, byHand: true })
   expect(unfinishedSearch()).toBe('')
 })
@@ -122,4 +135,88 @@ it('KAN-14152: a search a person started is not cut short by one that starts by 
   await vi.advanceTimersByTimeAsync(300_000)
   await whole
   expect(new Set(asked.filter(h => h.startsWith('192.168.1.'))).size).toBe(254)
+})
+
+describe('a search is through with the list alone only where that list was read in this very search', () => {
+  /** One that was through with its list, and then the next one, over a network where nobody answers. */
+  async function after (change: () => void) {
+    store.list = [at('192.168.1.240')]
+    await search(false, { nearby: false })
+    expect(searchedThrough()).toBe(true)
+    silent = true
+    change()
+    discoverPrinters(true, { nearby: false })
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(discoveryState.scanning).toBe(true)
+    expect(searchedThrough()).toBe(false)
+    window.dispatchEvent(new Event('pagehide'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(searchedThrough()).toBe(false)
+    expect(unfinishedSearch()).toBe('This network has not been searched to the end yet.')
+  }
+
+  it('KAN-14152: an old list, whose printers are still known, does not make the next search one that was through', async () => {
+    await after(() => { store.fails = true })
+    expect(store.state.config.lanInstances).toHaveLength(1)
+  })
+
+  it('KAN-14152: nor does a list that cannot be read, or is none', async () => {
+    await after(() => { store.list = null })
+  })
+
+  it('KAN-14152: nor does the list of another network', async () => {
+    store.list = [at('192.168.1.240')]
+    await search(false, { nearby: false })
+    invalidateCloudNearby()
+    expect(searchedThrough()).toBe(false)
+  })
+})
+
+describe('a wrong list', () => {
+  const many = Array.from({ length: 64 }, (_, i) => at(`10.0.${i}.9`, `A ${i}`))
+
+  it('KAN-14152: never takes the place of a saved printer: that one is asked first, however many silent ones are listed', async () => {
+    store.saved = [{ name: 'Zinnia', apiUrl: 'http://192.168.1.240' }]
+    // As the page has them, by name.
+    store.list = many
+    silent = true
+    discoverPrinters(false, { nearby: false })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(asked[0]).toBe('192.168.1.240')
+    expect(names()).toEqual(['Walnut'])
+    // The listed ones have their share, and the search is not through while some of them could not be asked.
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(new Set(asked).size - 1).toBeLessThanOrEqual(16)
+    expect(searchedThrough()).toBe(false)
+    expect(unfinishedSearch()).toMatch(/^\d+ printers known here could not be asked yet\.$/)
+  })
+
+  it('KAN-14152: does not send a press through a network for each of its entries', async () => {
+    store.list = many
+    discoverPrinters(true, { nearby: false, byHand: true })
+    await vi.advanceTimersByTimeAsync(300_000)
+    const ranges = new Set(asked.filter(h => h.startsWith('10.0.') && !h.endsWith('.9') && !/\.(1|254)$/.test(h)).map(h => h.split('.')[2]))
+    // Two from the list. 10.0.0 and 10.0.1 are common home networks, asked anyway.
+    expect(ranges.size).toBeLessThanOrEqual(2)
+  })
+})
+
+it('KAN-14152: a printer whose ask was cut short is not taken for one that did not answer', async () => {
+  store.saved = [{ name: 'Alder', apiUrl: 'http://muon-alder-1111.local' }]
+  store.list = []
+  silent = true
+  discoverPrinters(false, { nearby: false })
+  await vi.advanceTimersByTimeAsync(200)
+  window.dispatchEvent(new Event('pagehide'))
+  await vi.advanceTimersByTimeAsync(0)
+  // Two asks are out there now, so the next search gets no place at it.
+  discoverPrinters(true, { nearby: false })
+  await vi.advanceTimersByTimeAsync(200)
+  window.dispatchEvent(new Event('pagehide'))
+  await vi.advanceTimersByTimeAsync(0)
+  discoverPrinters(true, { nearby: false })
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(discoveryState.scanning).toBe(false)
+  expect(searchedThrough()).toBe(false)
+  expect(unfinishedSearch()).toBe('One printer known here could not be asked yet.')
 })

@@ -62,8 +62,10 @@ printer before trusting it. This page says what holds that, and what to do when 
     `src/services/muon-cloud/ask-budget.ts`).
 19. **A page a printer serves asks that printer who else is there.** It hears the others announce themselves. Where it keeps
     a list, a search that starts by itself asks the known and the listed printers and nobody else; whole networks are gone
-    through only when a person presses for it. An entry of the list is a place to ask, never a proof of who is there, and
-    an empty list is no proof that there are no others (KAN-14152).
+    through only when a person presses for it. Such a search counts as through only with a list read in that very search. An entry of the list is a place to ask, never a proof of who is there, and
+    an empty list is no proof that there are no others: the page says "Not found here" and what was asked, with "Search the
+    whole network" beside it. The printers a person has saved are asked before the listed ones, which have a share of their
+    own, so a wrong list keeps nobody from their own printer (KAN-14152).
 
     Known, on a printer's own page: where that printer keeps no list (an image from before 21 September 2026), or a person
     presses for the whole network, a search over silent addresses takes many minutes. These are not new faults. Until it
@@ -161,6 +163,8 @@ Newest first.
   "KAN-14142: a whole search that starts with a nearly full count stays within it" (32 for whole networks, not 48). They
   start with fewer asks left over, so that there is still room to test. In
   "KAN-14142: the addresses next to the page's own printer are asked first" the first turn is 16 addresses, not 24.
+- KAN-14152, `ask-budget-14142.spec.ts`, "KAN-14142: a search that could not ask a known printer was not through": what is
+  said then is more exact now, "One printer known here could not be asked yet."
   `sweep-bound.spec.ts` looks a second earlier into the first range, while its probes are still out.
 - KAN-14154, `stop-proof.spec.ts`, "the stop goes at once, and is confirmed once the address says it is the printer whose id
   came": an id that is only learned during the press may have come from that very address, so it proves nothing any more. The

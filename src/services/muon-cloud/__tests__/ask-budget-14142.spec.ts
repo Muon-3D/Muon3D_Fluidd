@@ -298,7 +298,7 @@ it('KAN-14142: a search that could not ask a known printer was not through', asy
   p.discoverPrinters(true, { nearby: false, byHand: true })
   await wait(120_000)
   expect(p.discoveryState.scanning).toBe(false)
-  expect(p.unfinishedSearch()).toBe('This network has not been searched to the end yet.')
+  expect(p.unfinishedSearch()).toBe('One printer known here could not be asked yet.')
   p.discoverPrinters(true, { nearby: false, byHand: true })
   await wait(120_000)
   expect(p.unfinishedSearch()).toBe('')

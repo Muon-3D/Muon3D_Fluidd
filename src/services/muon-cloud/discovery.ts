@@ -53,7 +53,7 @@ import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 import { noteReading } from '@/services/control/restarts'
 import { onOpenStarted } from '@/services/printer-pages/generation'
 import { onStopPressed } from '@/services/print-start/interrupt'
-import { hangsAt, MOST_FOR_RANGES, takeAskAnyway, untilAsk, type Ask } from './ask-budget'
+import { hangingHosts, MOST_FOR_RANGES, MOST_HELD, takeAskAnyway, untilAsk, type Ask } from './ask-budget'
 import { firstMatch, lnaSupported, plainUrl, type FirstMatch } from './ways-in'
 
 export { isOwnHotspot }
@@ -189,6 +189,8 @@ export const discoveryState = Vue.observable({
   heard: null as number | null,
   /** The last search that was through had gone through whole networks, not only through the printers known and listed. */
   whole: false,
+  /** How many known printers the last search could not ask, for want of a place. */
+  missed: 0,
   found: [] as LanPrinter[],
   /** From the service, which works on an HTTPS page too. */
   cloud: [] as CloudNearbyPrinter[],
@@ -924,19 +926,25 @@ export function searchedThrough (): boolean {
   return !scanning && !waiting && finishedAt > 0 && finishedAt >= startedAt
 }
 
+/** The last search was through, and had asked the printers known and listed, not whole networks (KAN-14152). */
+export function askedOnlyListed (): boolean {
+  return searchedThrough() && discoveryState.heard !== null && !discoveryState.whole
+}
+
 /**
  * What is so where a list has nothing to show and the last search was not finished: "none found" would claim more than was
  * asked. Empty when it is running, or was through (KAN-14142). Where only the printers known and listed were asked, that is
- * what is said: an empty list is no proof that there are no others (KAN-14152).
+ * what is said, never that there are no others: the list is no proof of that (KAN-14152).
  */
 export function unfinishedSearch (): string {
-  const { scanning, waiting, heard, whole } = discoveryState
+  const { scanning, waiting, heard, missed } = discoveryState
   if (pageIsSecure() || scanning) return ''
   const name: unknown = store.getters['config/getCurrentInstance']?.name
   if (waiting) return `The search waits until ${typeof name === 'string' && name ? name : 'the printer'} is connected again.`
+  if (missed) return missed === 1 ? 'One printer known here could not be asked yet.' : `${missed} printers known here could not be asked yet.`
   if (!searchedThrough()) return 'This network has not been searched to the end yet.'
-  if (heard === null || whole) return ''
-  return heard ? 'None of the printers this one hears nearby has answered.' : 'This printer hears no others nearby.'
+  if (!askedOnlyListed()) return ''
+  return heard ? 'Only the printers this one hears nearby were asked.' : 'This printer hears no others nearby.'
 }
 
 /** The words for a search that a lost address starts by itself, only where it really runs now. */
@@ -971,9 +979,17 @@ let knownAsked = false
  * was not through, and they are the first to be asked the next time.
  */
 const notAsked = new Set<string>()
-const missedFirst = (hosts: string[]) => [...hosts].sort((a, b) => Number(notAsked.has(b)) - Number(notAsked.has(a)))
-/** One whose earlier asks are still out has been asked. */
-const noteAsked = (host: string, asked: boolean) => asked || hangsAt(host) ? notAsked.delete(host) : notAsked.add(host)
+/** Printers a person has saved come before those another printer only lists: a wrong list must not take their places. */
+const listedOnly = (): Set<string> => new Set(((store.getters['config/getInstances'] ?? []) as InstanceConfig[]).filter(i => i.discovered).map(i => addressOf(i.apiUrl)))
+const inTurn = (hosts: string[], listed: Set<string>) => {
+  const turn = (host: string) => (listed.has(host) ? 2 : 0) + (notAsked.has(host) ? 0 : 1)
+  return [...hosts].sort((a, b) => turn(a) - turn(b))
+}
+/** One whose earlier asks are still out has been asked, unless the last of them was cut short. */
+const noteAsked = (host: string, asked: boolean, hanging: Set<string>) => {
+  if (asked) notAsked.delete(host)
+  else if (!hanging.has(host)) notAsked.add(host)
+}
 
 /** Reads the serving printer's list again. Its printers are asked with the known ones: they are among the instances then. */
 async function readHeard (): Promise<boolean> {
@@ -993,8 +1009,9 @@ async function sweep (controller: AbortController, whole: boolean) {
   discoveryState.startedAt = Date.now()
   discoveryState.scanning = true
   discoveryState.asked = discoveryState.toAsk = 0
+  discoveryState.missed = 0
   knownAsked = false
-  let missed = false
+  const missed = new Set<string>()
   let through = false
   try {
     const [blocked, listed] = await Promise.all([pageBlocksLanIpv4(), readHeard()])
@@ -1002,13 +1019,17 @@ async function sweep (controller: AbortController, whole: boolean) {
     // Range scans skip cached addresses. Recheck them in the bounded first pass.
     const cached = blocked ? [] : discoveryState.found.flatMap(lanAddresses)
     const known = knownHosts(blocked)
-    const targets = missedFirst([...new Set([...known, ...cached])])
+    const onlyListed = listedOnly()
+    const hanging = hangingHosts()
+    const targets = inTurn([...new Set([...known, ...cached])], onlyListed)
     discoveryState.network = 'printers you have added'
     await pool(targets, async host => {
-      const ask = await untilAsk(host, { signal, patience: PROBE_TIMEOUT_MS })
-      noteAsked(host, !!ask)
-      missed ||= notAsked.has(host)
+      const ask = await untilAsk(host, { most: onlyListed.has(host) ? MOST_FOR_RANGES : MOST_HELD, signal, patience: PROBE_TIMEOUT_MS })
+      noteAsked(host, !!ask, hanging)
+      if (notAsked.has(host)) missed.add(host)
       const printer = ask && await probe(ask, PROBE_TIMEOUT_MS, signal)
+      // Cut short by a press or an opening: that says nothing of the printer.
+      if (!printer && signal.aborted) notAsked.add(host)
       if (printer && !signal.aborted) remember(printer, controller)
     }, signal)
     knownAsked = true
@@ -1020,7 +1041,10 @@ async function sweep (controller: AbortController, whole: boolean) {
     through = true
 
     const knownNames = known.map(host => hostOf(apiUrlFor(host)))
-    const own = [...new Set(knownNames.filter((h): h is string => !!h && isIpv4(h)).map(h => h.split('.').slice(0, 3).join('.')))]
+    const networksOf = (hosts: Array<string | null>) => [...new Set(hosts.filter((h): h is string => !!h && isIpv4(h)).map(h => h.split('.').slice(0, 3).join('.')))]
+    const saved = networksOf(known.filter(host => !onlyListed.has(host)).map(host => hostOf(apiUrlFor(host))))
+    // The list may name addresses anywhere: it adds two networks at most, not one for each entry.
+    const own = [...saved, ...networksOf(knownNames).filter(n => !saved.includes(n)).slice(0, 2)]
     const seen = new Set(targets)
     const range = async (networks: string[]) => {
       const hosts = networks.flatMap(network => {
@@ -1062,7 +1086,8 @@ async function sweep (controller: AbortController, whole: boolean) {
       sweepAbort = null
       discoveryState.scanning = false
       discoveryState.network = ''
-      if (!signal.aborted && !missed && epoch === nearbyEpoch) {
+      if (!signal.aborted) discoveryState.missed = missed.size
+      if (!signal.aborted && !missed.size && epoch === nearbyEpoch) {
         discoveryState.finishedAt = Date.now()
         discoveryState.whole = through
       }
@@ -1121,11 +1146,13 @@ export async function refreshKnownPrinters () {
   if (pageIsSecure()) return refreshSavedSecure()
   if (refreshing) return refreshing
   if (running && !knownAsked) return
-  const hosts = missedFirst([...new Set([...discoveryState.found.flatMap(lanAddresses), ...knownHosts()])])
+  const onlyListed = listedOnly()
+  const hanging = hangingHosts()
+  const hosts = inTurn([...new Set([...discoveryState.found.flatMap(lanAddresses), ...knownHosts()])], onlyListed)
   refreshing = pool(hosts, async host => {
     // Unanswered twice and still counted there, or no room at all: nothing new is known of it.
-    const ask = await untilAsk(host, { patience: PROBE_TIMEOUT_MS })
-    noteAsked(host, !!ask)
+    const ask = await untilAsk(host, { most: onlyListed.has(host) ? MOST_FOR_RANGES : MOST_HELD, patience: PROBE_TIMEOUT_MS })
+    noteAsked(host, !!ask, hanging)
     if (!ask) return
     const printer = await probe(ask)
     if (printer) remember(printer)
@@ -1470,4 +1497,5 @@ export function invalidateCloudNearby () {
   discoveryState.cloudFailed = false
   // Another network's search is none for this one. (An https page searches none, and would never set it again.)
   if (!pageIsSecure()) discoveryState.finishedAt = 0
+  discoveryState.missed = 0
 }

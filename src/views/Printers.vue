@@ -251,6 +251,21 @@
           role="status"
           data-tid="mdns-answers"
         >{{ lanAnswers.join(' · ') }}</span>
+        <span
+          v-else-if="searchLeft"
+          class="printers__looking"
+          data-tid="printers-search-left"
+        >
+          {{ searchLeft }}
+          <button
+            type="button"
+            class="printers__search-whole"
+            data-tid="search-whole"
+            @click="rescan"
+          >
+            Search the whole network
+          </button>
+        </span>
       </div>
 
       <nearby-empty-hint
@@ -1505,6 +1520,11 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     gap: 6px;
     color: var(--m3d-text-muted);
     font-size: 13px;
+  }
+
+  .printers__search-whole {
+    color: var(--m3d-accent);
+    text-decoration: underline;
   }
 
   .printers__secure {

@@ -27,6 +27,7 @@ import {
   isOwnHotspot,
   lanAddresses,
   pageIsSecure,
+  askedOnlyListed,
   refreshKnownPrinters,
   searchedThrough,
   unfinishedSearch,
@@ -493,6 +494,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     return discoveryState.scanning && !!discoveryState.toAsk
   }
 
+  /** What the search left undone, beside the press that does it: whole networks, or a printer that could not be asked. */
+  get searchLeft (): string {
+    return !this.searching && (askedOnlyListed() || discoveryState.missed) ? unfinishedSearch() : ''
+  }
+
   /** Said instead of "nothing found" while that would claim more than was asked. */
   get unfinishedSearch () {
     return unfinishedSearch()
@@ -571,6 +577,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       elsewhere: id => whyNotSecure(id) === 'elsewhere',
       local: this.localLive,
       searching: !searchedThrough(),
+      askedOnlyListed: askedOnlyListed(),
       newKeys: newKeys.answers,
       heardKeys: newKeys.heard,
       // Not while it is looked again: nothing is put together and taken apart by a search. On an https page the service's list is

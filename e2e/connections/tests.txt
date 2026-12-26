@@ -1154,8 +1154,14 @@ src/services/muon-cloud/__tests__/ask-old-key.spec.ts :: no, where every way of 
 src/services/muon-cloud/__tests__/ask-old-key.spec.ts :: waits three seconds at most
 src/services/muon-cloud/__tests__/ask-old-key.spec.ts :: yes, %s
 src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: a person's own press goes through the whole network, list or not
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: a printer whose ask was cut short is not taken for one that did not answer
 src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: a search a person started is not cut short by one that starts by itself
 src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: an empty list is never called "none there"; only a whole search may say that it found none
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: an old list, whose printers are still known, does not make the next search one that was through
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: does not send a press through a network for each of its entries
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: never takes the place of a saved printer: that one is asked first, however many silent ones are listed
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: nor does a list that cannot be read, or is none
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: nor does the list of another network
 src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: the list is read again at every search
 src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: the name in the list is not taken for the printer that answers
 src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: the serving printer itself, in its own list, is not another one

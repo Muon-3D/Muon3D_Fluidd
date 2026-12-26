@@ -17,6 +17,7 @@ afterEach(() => { Object.assign(discoveryState, before) })
 
 it.each([
   ['was through', { startedAt: 10, finishedAt: 20 }, 'Not found on this network', true],
+  ['was through, and asked only the known and the listed printers (KAN-14152)', { startedAt: 10, finishedAt: 20, heard: 0, whole: false }, 'Not found here', true],
   ['was ended after an earlier one was through', { startedAt: 30, finishedAt: 20 }, 'Looking for it on this network…', false],
   ['waits for the open printer', { startedAt: 10, finishedAt: 20, waiting: true }, 'Looking for it on this network…', false]
 ])('KAN-14142: a saved printer that does not answer, when the search %s', (_what, state, says, looked) => {

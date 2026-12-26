@@ -46,6 +46,10 @@ test('KAN-14152: a listed printer is found, and no other address is asked', asyn
 
 test('KAN-14152: an empty list is said as what it is, and a press goes through the whole network', async ({ page }) => {
   const asked = await network(page, [])
+  // On the page itself, with the press beside it, and in the ways to add one.
+  const left = page.getByTestId('printers-search-left')
+  await expect(left).toContainText('This printer hears no others nearby.', { timeout: 30_000 })
+  await expect(left.getByTestId('search-whole')).toHaveText('Search the whole network')
   const sheet = await addPrinter(page)
   await expect(sheet).toContainText('This printer hears no others nearby.', { timeout: 30_000 })
   expect([...asked]).toEqual([])
