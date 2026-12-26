@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { plainWays, rememberAddresses } from '../known-addresses'
-import { firstMatch, mdnsHostFromName, otherWaysLine, waysIn } from '../ways-in'
+import { firstMatch, mdnsHostFromName, otherWaysLine, waysIn, weakLine } from '../ways-in'
 
 const FERRET = 'fe44'.repeat(16)
 const isFerret = (i: unknown) => (i as { endpoint_id?: string } | null)?.endpoint_id === FERRET
@@ -98,5 +98,22 @@ describe('the other ways, by browser (KAN-14059)', () => {
     on(IPHONE)
     expect(otherWaysLine(true)).toBe('Use the Muon3D app, or open this page in Chrome on a computer.')
     vi.unstubAllGlobals()
+  })
+
+  it('for a printer with no Muon3D identity: neither the account nor the app can take it', () => {
+    on(IPHONE)
+    expect(otherWaysLine(null)).toBe("Check that it's on and on the same network as this device, and that its address is right.")
+    vi.unstubAllGlobals()
+  })
+
+  it('in a page the printer serves itself: nobody is sent to Chrome', () => {
+    on(IPHONE)
+    vi.stubGlobal('location', { protocol: 'http:', hostname: '192.168.1.20' })
+    expect(otherWaysLine(false)).not.toContain('Chrome')
+    vi.unstubAllGlobals()
+  })
+
+  it('a printer that only answers late is said to be slow, or kept apart by the network', () => {
+    expect(weakLine('Ferret')).toContain('answers slowly, or this network keeps devices apart')
   })
 })

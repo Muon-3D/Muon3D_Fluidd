@@ -38,6 +38,13 @@ app:
     tooltip:
       copy_image: Copy bed mesh image
   connect:
+    weak: >-
+      {name} is on this network but answers slowly, or this network keeps devices
+      apart. If its Wi-Fi signal is weak, move it nearer the router, then try
+      again.
+    other_ways_unknown: >-
+      Check that it's on and on the same network as this device, and that its
+      address is right.
     cant_reach: >-
       Couldn't reach {name} from this browser.
     other_ways: >-

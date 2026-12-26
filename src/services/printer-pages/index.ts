@@ -39,7 +39,7 @@ import { addedNow, byNetworkName, mayBe, noteAnswered, savedBefore } from '@/ser
 import { wantsBluetoothFor } from '@/services/muon-ble/link'
 import { lanUntried, wtTargetById } from '@/services/muon-cloud/wt-route'
 import { allowPlain, forgetPlain, hostName, plainChosen, plainKey, resumePlain } from '@/services/muon-cloud/plain-choice'
-import { insecureLine } from '@/services/muon-cloud/why-not-secure'
+import { insecureLine, whyNotSecure } from '@/services/muon-cloud/why-not-secure'
 import { noteHere, PAGE_AFTER_MS, triesOf } from '@/services/muon-cloud/secure-tries'
 import { switchBusy } from '@/services/muon-cloud/switch-busy'
 import { setActiveSlugSource, setForeignSlugSource, setPageWaitsSource } from '@/router/printerSlugSource'
@@ -96,7 +96,7 @@ export interface PlainOffer {
   entry?: string;
 }
 
-export interface NotOpened { slug: string, line: string, ask: boolean, trying?: boolean, link?: string | null, action?: string, plain?: PlainOffer }
+export interface NotOpened { slug: string, line: string, ask: boolean, trying?: boolean, link?: string | null, muonLocal?: boolean, action?: string, plain?: PlainOffer }
 
 export const printerPagesState = Vue.observable({
   /** Local-printer slugs learned from `/server/muon/identity`, by API address. */
@@ -804,6 +804,22 @@ function sayStillTrying (label: string, slug: string, id: string | null | undefi
 /** The printer to offer linking for: null where the account already holds it. */
 const unlinkedId = (id: string | null | undefined): string | null => cloudState.printers.some(p => p.id === id) ? null : id ?? null
 
+/** As otherWaysLine takes it: null for a printer with no identity, which neither the account nor the app can take. */
+const linkedAs = (id: string | null | undefined): boolean | null => id ? !unlinkedId(id) : null
+
+/**
+ * The page's last way where the browser has none left to a printer on this network that the account does not hold:
+ * whether to open muon3d.local, always asked and never gone to (Jack, 23 Nov).
+ */
+const asksMuonLocal = (id: string | null | undefined): boolean =>
+  secureNameOnlyBrowser() && !!unlinkedId(id) && whyNotSecure(id) !== 'elsewhere'
+
+/**
+ * The stop from a page that could not open its printer goes to the addresses read here (plainHostsOnPage). Not dead
+ * code: nothing else on such a page reads them, and without it that stop has no plain address to try.
+ */
+const keepStopAddresses = (instance: InstanceConfig): void => { plainHostsFor(instance) }
+
 /** What the person's "Connect anyway" is kept under for this printer (plain-choice.ts). */
 const choiceKey = (instance: InstanceConfig): string => plainKey(instance.endpointId, hostName(instance.apiUrl))
 
@@ -834,11 +850,10 @@ async function sayWhy (instance: InstanceConfig, slug: string, isCurrent: () => 
   if (lnaSupported()) return offerPlain(instance, slug, isCurrent)
   if (printerPagesState.notOpened || !isCurrent()) return
   const id = instance.endpointId ?? null
-  const line = `${insecureLine(id, instance.name, false)} This browser can't connect without one from ${location.host}. ${otherWaysLine(!unlinkedId(id))}`
+  const line = `${insecureLine(id, instance.name, false)} This browser can't connect without one from ${location.host}. ${otherWaysLine(linkedAs(id))}`
   printerPagesState.reason ??= line
-  // The stop keeps the addresses read here.
-  plainHostsFor(instance)
-  printerPagesState.notOpened = { slug, line, ask: false, link: unlinkedId(id) }
+  keepStopAddresses(instance)
+  printerPagesState.notOpened = { slug, line, ask: false, link: unlinkedId(id), muonLocal: asksMuonLocal(id) }
 }
 
 /** Between two looks at whether a printer is on this network, where the service's list has not named it yet. */
@@ -896,7 +911,7 @@ async function offerPlain (instance: InstanceConfig, slug: string, isCurrent: ()
 }
 
 function sayBlocked (instance: InstanceConfig, slug: string, reason: string | null) {
-  plainHostsFor(instance)
+  keepStopAddresses(instance)
   const said = openers?.secure?.directFailure?.(instance.name, { why: 'blocked' })
   const line = reason ?? (said ? [said.line, said.detail].filter(Boolean).join(' ') : insecureLine(instance.endpointId, instance.name, false))
   printerPagesState.reason = line
@@ -1019,7 +1034,7 @@ function sayNoWayHere (instance: InstanceConfig): void {
   const id = instance.endpointId ?? null
   const line = noWayHereLine(instance.name)
   printerPagesState.reason = line
-  printerPagesState.notOpened = { slug: slugForInstance(instance), line, ask: false, link: unlinkedId(id) }
+  printerPagesState.notOpened = { slug: slugForInstance(instance), line, ask: false, link: unlinkedId(id), muonLocal: asksMuonLocal(id) }
 }
 
 /**
@@ -1129,7 +1144,9 @@ async function openOverSecureName (id: string | null | undefined, label: string,
   say(line)
   // A slow printer: the page says so, with Try again (KAN-9748).
   const page = pageRouter?.currentRoute?.params?.printer
-  if (line === weakLine(label) && page && !printerPagesState.notOpened?.plain) printerPagesState.notOpened = { slug: page, line, ask: false }
+  if (line === weakLine(label) && page && !printerPagesState.notOpened?.plain) {
+    printerPagesState.notOpened = { slug: page, line: `${line} ${otherWaysLine(linkedAs(id))}`, ask: false, link: unlinkedId(id), muonLocal: asksMuonLocal(id) }
+  }
   return false
 }
 
@@ -1190,7 +1207,7 @@ async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean
     await sayWhy(instance, slug, isCurrent)
     return false
   }
-  const said = c.directFailure?.(instance.name, result, !unlinkedId(id))
+  const said = c.directFailure?.(instance.name, result, linkedAs(id))
   if (said) {
     printerPagesState.reason = [said.line, said.detail].filter(Boolean).join(' ')
     const held: NotOpened = { slug, line: printerPagesState.reason, ask: false }
@@ -1247,7 +1264,7 @@ export interface SecureNameOpener {
   answersPlain?: (o: {
     addrs: ReadonlyArray<unknown>, label: string, printerId?: string | null, endpointId?: string | null, names?: ReadonlyArray<string | null | undefined>, onAsking?: () => void
   }) => Promise<{ ok: true } | { ok: false, why: string, tried?: string[] }>
-  directFailure?: (label: string, result: { why: string, tried?: string[] }, linked?: boolean) => { line: string, detail?: string } | null
+  directFailure?: (label: string, result: { why: string, tried?: string[] }, linked?: boolean | null) => { line: string, detail?: string } | null
 }
 
 // Handed in rather than imported: activate.ts imports init.ts, which imports

@@ -49,10 +49,10 @@ export function directCandidates (addrs: ReadonlyArray<unknown>): string[] {
 
 /**
  * What to tell the person when no way in on this network worked (KAN-12442): what stopped it, or where the printer was
- * looked for, and what to do next (`linked`: the account holds it). Never the printer's own address as a way in (KAN-14059). Where another
+ * looked for, and what to do next (`linked`: the account holds it; null: not a Muon3D printer). Never the printer's own address as a way in (KAN-14059). Where another
  * printer answered, noteDifferentPrinter's own words name it and stand in for the line. Null when a newer open took over.
  */
-export function directFailure (label: string, result: { why: string, tried?: string[], unanswered?: boolean, id?: string | null }, linked = false): { line: string, detail?: string } | null {
+export function directFailure (label: string, result: { why: string, tried?: string[], unanswered?: boolean, id?: string | null }, linked: boolean | null = false): { line: string, detail?: string } | null {
   const site = typeof location === 'undefined' ? 'this page' : location.host
   switch (result.why) {
     case 'blocked':

@@ -120,6 +120,8 @@ Newest first.
   printer, the app, Chrome on a computer, and Bluetooth where the browser has it. The question about muon3d.local, the page
   for every printer on the network, stays where it was, as the last way. These tests held what was removed; each now
   expects what a person gets instead, or is gone with the thing it held.
+  "a name that never answers is a slow printer, not the router: asked twice, then the line" (the slow line is now followed
+  by the other ways: a network that keeps devices apart looks the same)
   "e2e/control/connect-direct-address-6283.spec.ts" (the helper for what is left after every way failed)
   "a browser with no way to do it says so, with the printer’s own page, and opens nothing"
   "a browser without Local Network Access: Bluetooth is the first button, the printer page on this network is still offered; nothing is dialled"

@@ -165,7 +165,7 @@
             :problem="refusal"
             :ask="askLocal"
             @sign-in="accountDialog = true"
-            @choose="asked && openNearby(asked)"
+            @choose="onChoice"
             @cancel="askLocal = false"
           />
         </section>
@@ -308,7 +308,8 @@ export default class SignedOut extends Vue {
     this.askLocal = false
     // KAN-9628: with no secure name, the WebTransport way still opens it securely.
     if ((!printer.secureName && !wtTargetById(printer.id)) || !mayTrySecureName()) {
-      this.failed(printer, `${cantReachLine(printer.name)} ${otherWaysLine(false)}`)
+      // Nothing here can be tried again: no button that would only say this once more.
+      this.refusal = { line: `${cantReachLine(printer.name)} ${otherWaysLine(false)}`, choices: [] }
       this.askLocal = true
       return
     }
@@ -333,6 +334,10 @@ export default class SignedOut extends Vue {
   failed (printer: { id: string, name: string, secureName: string | null }, line: string) {
     this.asked = printer
     this.refusal = { line, choices: [{ id: 'retry', label: 'Try again' }] }
+  }
+
+  onChoice (id: string) {
+    if (id === 'retry' && this.asked) return this.openNearby(this.asked)
   }
 
   signIn () {

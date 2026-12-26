@@ -72,7 +72,7 @@ async function connectLocally (page: Page) {
 }
 
 test.describe('Connect locally when the secure name does not answer', () => {
-  test('beside this browser: says the router blocks the name, offers the routes, and opens the printer page only on a click', async ({ page, context, account }) => {
+  test('beside this browser: says the router blocks the name, offers the routes, and leads to no page of the printer’s own', async ({ page, context, account }) => {
     const pages: string[] = []
     context.on('page', p => pages.push(p.url()))
     await context.route(new RegExp(`^http://${IP.replace(/\./g, '\\.')}/`), route =>

@@ -28,11 +28,13 @@ async function noWayToItsOwnAddress (page: Page) {
   expect(page.context().pages()).toHaveLength(1)
 }
 
-test('KAN-14059: the printer’s page that could not open it leads to no address of the printer’s own', async ({ page }) => {
+test('KAN-14059: the printer’s page that could not open it leads to no address of the printer’s own', async ({ page, browserName }) => {
   await unreachable(page)
   await page.goto(`${HOSTED}/${PRINTER.slug}`)
   await ready(page)
   await expect(page.getByRole('button', { name: /Try again|Connect anyway/ }).first()).toBeVisible({ timeout: 40_000 })
+  // Safari and Firefox have nothing left here: the question about muon3d.local, the page for every printer, comes last.
+  await expect(page.getByTestId('muon-local-question')).toHaveCount(browserName === 'chromium' ? 0 : 1)
   await noWayToItsOwnAddress(page)
 })
 

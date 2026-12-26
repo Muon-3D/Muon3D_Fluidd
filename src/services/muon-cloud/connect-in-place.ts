@@ -620,7 +620,7 @@ async function tryNetworkRoutes (o: Parameters<typeof openOnNetwork>[0], generat
     if (late.why === 'stale') return { opened: false, line: null, ask: false }
     if (why !== 'blocked') why = localFailure(o.printerId, late.why)
   }
-  if (why === 'weak') return { opened: false, line: weakLine(o.label), ask: false, again: true }
+  if (why === 'weak') return { opened: false, line: `${weakLine(o.label)} ${otherWaysLine(cloudState.printers.some(p => p.id === o.printerId))}`, ask: false, again: true }
   if (why === 'rebinding' && noWayHere(o.printerId)) return { opened: false, line: noWayHereLine(o.label), ask: true }
   if (slow && why === 'rebinding') return { opened: false, line: `${REBINDING_LINE} ${REBINDING_FIX}`, ask: true }
   if (why === 'elsewhere') return { opened: false, line: NOT_ON_YOUR_NETWORK, ask: false }

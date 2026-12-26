@@ -349,6 +349,12 @@
           All printers
         </v-btn>
       </div>
+      <!-- The last way, under all the others, and only ever a question. -->
+      <printer-route-problem
+        v-if="notOpened && notOpened.muonLocal && muonLocalAsked"
+        :ask="true"
+        @cancel="muonLocalAsked = false"
+      />
     </template>
 
     <template v-else>
@@ -385,6 +391,7 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import BluetoothWay from './BluetoothWay.vue'
+import PrinterRouteProblem from './PrinterRouteProblem.vue'
 import { deviceOffline, networkState, offlineLine } from '@/services/connection/network'
 import { openingStands } from '@/services/connection/standing'
 import { activationState } from '@/services/muon-cloud/activate'
@@ -408,12 +415,14 @@ import { discoveryState } from '@/services/muon-cloud/discovery'
  * one the address names, or why it can't. Never the last printer's page under
  * this printer's address.
  */
-@Component({ components: { BluetoothWay, PrinterAccessRequest, LinkPrinterDialog: () => import('@/components/muon-cloud/LinkPrinterDialog.vue') } })
+@Component({ components: { BluetoothWay, PrinterAccessRequest, PrinterRouteProblem, LinkPrinterDialog: () => import('@/components/muon-cloud/LinkPrinterDialog.vue') } })
 export default class PrinterOpening extends Vue {
   @Prop({ type: String, required: true })
   readonly slug!: string
 
   linking = false
+  /** Not after "Cancel". */
+  muonLocalAsked = true
   /** The spinner has stood for a few seconds: the Bluetooth way is offered beside it. */
   takesLong = false
   longTimer: ReturnType<typeof setTimeout> | null = null

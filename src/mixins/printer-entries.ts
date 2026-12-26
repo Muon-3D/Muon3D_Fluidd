@@ -247,14 +247,15 @@ const choiceKeyOf = (e: DirectoryEntry): string => byAddressOnly(e)
   : plainKey(idOf(e), plainWaysOf(e)[0])
 
 /** What a failed route says of its own. `asks`: it is the question itself, the one place for "Connect anyway". */
-interface RouteWords { detail?: string, asks?: boolean, nothingLeft?: boolean }
+/** `auto`: nobody picked a route, so "Try again" opens the printer as the click did and keeps no choice. */
+interface RouteWords { detail?: string, asks?: boolean, nothingLeft?: boolean, auto?: boolean }
 
 /** Nothing this browser has reached it: said, with what else does (KAN-14059). */
 function failNothing (vm: { notice: string | null, askMuonLocal: boolean, failRoute: (e: DirectoryEntry, picked: 'local', line: string, why: LocalFailure, own?: RouteWords) => void }, e: DirectoryEntry, line = cantReachLine(e.name), why: LocalFailure = 'other') {
   vm.notice = null
   // muon3d.local, the page for every printer on this network, is asked about last (Jack, 23 Nov).
   vm.askMuonLocal = true
-  vm.failRoute(e, 'local', line, why, { nothingLeft: true, detail: otherWaysLine(!!e.cloud) })
+  vm.failRoute(e, 'local', line, why, { nothingLeft: true, auto: true, detail: otherWaysLine(e.cloud ? true : idOf(e) ? false : null) })
 }
 
 const BLUETOOTH_FAILED = "Couldn't connect over Bluetooth."
@@ -1086,13 +1087,13 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         const last = await this.connectSlowName(e, name, idOf(e), slow)
         if (last.ok) return true
         if (!asked && localFailure(idOf(e), last.why === 'slow' ? 'late' : last.why) === 'weak') {
-          this.failRoute(e, 'local', weakLine(e.name), 'weak')
+          this.failRoute(e, 'local', weakLine(e.name), 'weak', { auto: true })
           return opened
         }
       }
       // The unencrypted way is the person's to choose (KAN-12770). Asked here only for the printer that is open by another
       // way, and in the print picker; any other printer's page asks (`goToItsPage`).
-      if (asked) this.failRoute(e, 'local', insecureLine(idOf(e), e.name, false), 'other', { detail: insecureDetail(idOf(e), e.name), asks: true })
+      if (asked) this.failRoute(e, 'local', insecureLine(idOf(e), e.name, false), 'other', { detail: insecureDetail(idOf(e), e.name), asks: true, auto: true })
       else failNothing(this, e)
       return opened
     } finally {
@@ -1145,14 +1146,16 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // As on the printer's page: the secure way that needs no network first, the one without encryption last (KAN-13413).
     const rank = (id: string) => id === 'bluetooth' ? 0 : id === 'plain' ? 2 : 1
     choices.sort((a, b) => rank(a.id) - rank(b.id))
-    const detail = stuck ? undefined : why === 'rebinding' ? REBINDING_FIX : own?.detail
-    this.routeProblem = { line, ...(detail ? { detail } : {}), ...(linkId ? { linkId } : {}), choices }
+    // A name that only answers late may be a network that keeps devices apart: the other ways are said too.
+    const detail = stuck ? undefined : why === 'rebinding' ? REBINDING_FIX : why === 'weak' ? otherWaysLine(!!e.cloud) : own?.detail
+    this.routeProblem = { line, ...(detail ? { detail } : {}), ...(linkId ? { linkId } : {}), ...(own?.auto ? { auto: true } : {}), choices }
     this.routeProblemEntry = e
   }
 
   /** A button under "Couldn't connect": the person's choice of the next route. */
   onProblemChoice (id: string) {
     const e = this.routeProblemEntry
+    const auto = !!this.routeProblem?.auto
     this.routeProblem = null
     if (id === 'muon-local') {
       this.askMuonLocal = true
@@ -1165,7 +1168,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       allowPlain(choiceKeyOf(e))
       return this.connectByAddressFor(e, idOf(e))
     }
-    if (id === 'retry') return this.connectLocal(e)
+    // After Auto, again as Auto: "Connect locally" would be kept as a choice the person never made (KAN-14059).
+    if (id === 'retry') return auto ? this.openEntry(e) : this.connectLocal(e)
     if (id === 'cloud') return this.connectCloud(e, 'relay')
     // A remembered device can still be permitted after leaving range. Ask again
     // on this click, checking the chosen printer against the original identity.
@@ -1355,7 +1359,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         // "Connect anyway" is asked with its own reason, whatever became of the name (KAN-13413).
         const asks = direct.why === 'unencrypted'
         if (asks || (why !== 'rebinding' && why !== 'weak' && (route.kind !== 'secure' || direct.tried))) {
-          const words = () => directFailure(e.name, direct, !!e.cloud)
+          const words = () => directFailure(e.name, direct, e.cloud ? true : id ? false : null)
           const said = words()
           if (said) own = { ...said, asks }
           if (asks) ask = words
@@ -1409,8 +1413,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // Never the sign-in page from here (KAN-6283): another network gets its own line and the routes that are there.
       if (own && (own.asks || why !== 'weak')) {
         this.notice = null
-        this.failRoute(e, 'local', lineNow(), why, own)
-      } else if (why === 'elsewhere' || why === 'rebinding' || why === 'weak' || (why === 'blocked' && besideAddrs(id).length)) this.failRoute(e, 'local', lineNow(), why)
+        this.failRoute(e, 'local', lineNow(), why, { ...own, auto: true })
+      } else if (why === 'elsewhere' || why === 'rebinding' || why === 'weak' || (why === 'blocked' && besideAddrs(id).length)) this.failRoute(e, 'local', lineNow(), why, { auto: true })
       else failNothing(this, e, lineNow(), why)
       return opened
     } finally {
