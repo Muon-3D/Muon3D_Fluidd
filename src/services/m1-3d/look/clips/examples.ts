@@ -15,6 +15,8 @@ export interface Example {
   axes?: ReadonlyArray<{ at: number, x?: number, y?: number, z?: number }>;
   /** A part hangs from the glass: this share of the preview's print. */
   printed?: number;
+  /** It goes on growing by this share, over the story. */
+  grows?: number;
 }
 
 /** A machine at rest with everything fitted and nothing on. */
@@ -98,7 +100,7 @@ export const EXAMPLES: readonly Example[] = [
   { name: 'filament', title: 'Filament loaded, then taken out', before: { filament: 'empty', colour: 'unknown', material: 'unknown' }, steps: [{ at: 300, set: { feed: 'loading' } }, { at: 900, set: { filament: 'loaded', colour: 0x0f9a8e, material: 'PLA' } }, { at: 3600, set: { feed: 'still' } }, { at: 4600, set: { feed: 'unloading' } }, { at: 5000, set: { filament: 'empty' } }, { at: 7200, set: { feed: 'still' } }] },
   { name: 'grab', title: 'The toolhead takes hold of the filament, or doesn’t', before: { filament: 'empty' }, steps: [{ at: 300, set: { feed: 'loading' } }, { at: 1500, set: { feed: 'failed' } }, { at: 3200, set: { feed: 'loading' } }, { at: 4400, set: { feed: 'grabbed', filament: 'loaded' } }] },
   { name: 'run-out', title: 'The filament has run out', before: PRINTING, steps: [{ at: 800, set: { runOut: true, filament: 'empty', activity: 'paused', pauseReason: 'filament_out' } }], printed: 0.4 },
-  { name: 'colour', title: 'Another colour, in the middle of a print', before: PRINTING, steps: [{ at: 600, set: { colour: 0xe8622c, material: 'PETG' } }, { at: 4600, set: { colour: 0x3b6fe0 } }], printed: 0.4 },
+  { name: 'colour', title: 'Another colour, in the middle of a print', before: PRINTING, steps: [{ at: 600, set: { colour: 0xe8622c, material: 'PETG' } }, { at: 4600, set: { colour: 0x3b6fe0 } }], printed: 0.15, grows: 0.55 },
   { name: 'heating', title: 'Heating up, then cooling down', steps: [...[24, 60, 110, 160, 200, 219].map((now, i) => ({ at: 300 + i * 600, set: { nozzle: { now, target: 220 }, bed: { now: 23 + i * 7, target: 60 } } })), { at: 4200, set: { ...HOT } }, { at: 5600, set: { nozzle: { now: 190, target: 0 }, bed: { now: 55, target: 0 } } }, { at: 7000, set: { nozzle: { now: 60, target: 0 }, bed: { now: 35, target: 0 } } }] },
   { name: 'fans', title: 'The fans, and one that fails', before: { ...HOT, activity: 'printing', part: 'growing' }, steps: [{ at: 300, set: { fan: 0.4 } }, { at: 1500, set: { fan: 1 } }, { at: 3600, set: { fan: 0, fanFault: true, faults: ['fan_fault'], activity: 'paused', pauseReason: 'fan_fault' } }], printed: 0.2 },
   { name: 'pause', title: 'Paused, then going on', before: PRINTING, steps: [{ at: 600, set: { activity: 'paused', pauseReason: 'user', cooling: true, nozzle: { now: 180, target: 0 } } }, { at: 3600, set: { ...PRINTING, pauseReason: null, cooling: false } }], printed: 0.4 },

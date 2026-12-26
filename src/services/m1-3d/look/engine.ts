@@ -37,6 +37,8 @@ export interface Frame {
   head: number;
   /** Everything a clip may change (clips/look.ts). */
   look: Look;
+  /** The print's colours by the line each holds from; empty: all in `look.ink`. */
+  inks?: Array<[number, V3]>;
 }
 
 type Values = Record<string, number | ArrayLike<number>>
@@ -663,7 +665,17 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       g.path(value(print, 0))
       const high = topOf(to)
       g.path({ uHigh: high })
-      print.draw(from, to)
+      const inks = s.f.inks
+      if (!inks?.length) print.draw(from, to)
+      // What was laid before a change keeps its colour: a stretch of the same lines for each.
+      else {
+        inks.forEach(([start, ink], i) => {
+          const [a, b] = [Math.max(from, i ? start : 0), Math.min(to, inks[i + 1]?.[0] ?? to)]
+          if (b <= a) return
+          g.path({ uInk: ink })
+          print.draw(a, b)
+        })
+      }
     }
     if (loose.count) {
       g.path({ ...value(loose, 0), uNow: loose.far(loose.count), uFresh: s.f.nib && !live ? 0 : s.f.fresh })

@@ -14,6 +14,9 @@ export interface Ring { x: number, y: number, size: number, colour: V3, amount: 
 /** Colours over the glass, in rows from the back left: `rgba` has four bytes a cell, stretched smoothly from (x0, y0) to (x1, y1). */
 export interface Heights { across: number, deep: number, rgba: Uint8Array, x0: number, y0: number, x1: number, y1: number, amount: number }
 
+/** `amount` 0 to 1 of the way to it. `yaw`, `pitch`: the view to turn to; `at`, `closer`: what to come nearer to, and by how much; `keep`: a point to ease back for. */
+export interface Watch { amount: number, yaw?: number, pitch?: number, at?: V3, closer?: number, keep?: V3 }
+
 export interface Look {
   /** The glass: how far it is on its way off its dock (0 on, 1 gone) and how much of it is seen. */
   plateOff: number;
@@ -53,6 +56,8 @@ export interface Look {
   ledRight: V3[];
   /** The whole picture pale, 0 to 1: nothing in it is known any more. */
   pale: number;
+  /** Where a clip asks the camera to look while something moves; the viewer heeds it only while nobody else holds the view. */
+  watch: Watch | null;
   /** Nothing moves by itself: the axes and the print stay as they were drawn last, whatever is still reported. */
   hold: boolean;
 }
@@ -84,6 +89,7 @@ export const plainLook = (): Look => ({
   ledLeft: [],
   ledRight: [],
   pale: 0,
+  watch: null,
   hold: false
 })
 

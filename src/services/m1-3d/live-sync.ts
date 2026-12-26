@@ -88,7 +88,14 @@ export interface SyncFrame {
   moving: boolean;
   /** The part was taken off the plate; stop drawing it until the next print. */
   partGone: boolean;
+  /** Which lines of the print were laid in which colour. */
+  inks: readonly Ink[];
 }
+
+/** From this line of the file on, the print was laid in this colour (0xRRGGBB). */
+export interface Ink { from: number, colour: number }
+/** A head followed longer ago than this says nothing about how far the print is now. */
+const FOLLOWED_MS = 2000
 
 export class LiveSync {
   readonly predictor = new MotionPredictor()
@@ -103,6 +110,14 @@ export class LiveSync {
   private fileDone = 0
   /** The segments done as far as the head has got along the file; it never goes back within a print. */
   private placeDone: number | null = null
+  private placedAt = -Infinity
+  /**
+   * The colours of the print as far as they were seen to change; empty: all of it in the present colour. Where a change
+   * happened that nobody saw (the page opened later, the connection lost) is never guessed.
+   */
+  private inks: Ink[] = []
+  private ink: number | null = null
+  private inkUnseen = false
   private shown: Vec3 | null = null
   private offset: Vec3 = [0, 0, 0]
   private offsetAt = 0
@@ -133,12 +148,40 @@ export class LiveSync {
     // The plate taken off and put back, on a printer that can't say whether it is clear: whatever hung there is taken for gone.
     if (this.plate === 'off' && machine.plate === 'on' && machine.part === 'unsensed') this.partGone = true
     if (machine.plate === 'on' || machine.plate === 'off') this.plate = machine.plate
+    this.setInk(machine, now)
     this.clips.set(machine, now)
+  }
+
+  /** Nobody is watching from here on: a change of colour found later has no known place in the print. */
+  unseen (): void {
+    this.inkUnseen = true
+  }
+
+  /** What is laid keeps its colour: a change holds from the line the print has got to. */
+  private setInk ({ colour, activity }: MachineState, now: number): void {
+    if (activity === 'offline') return this.unseen()
+    const done = this.placeDone !== null && now - this.placedAt < FOLLOWED_MS ? this.placeDone : this.fileDone
+    if (colour !== 'unknown') {
+      if (colour !== this.ink) {
+        if (this.ink === null || this.inkUnseen || done <= 0) {
+          this.inks = []
+        } else {
+          const inks = this.inks.length ? this.inks.filter(i => i.from < done) : [{ from: 0, colour: this.ink }]
+          if (inks[inks.length - 1]?.colour !== colour) inks.push({ from: inks.length ? done : 0, colour })
+          this.inks = inks
+        }
+        this.ink = colour
+      }
+      this.inkUnseen = false
+    }
+    // Also held once the record goes: taking the filament out doesn't repaint the print.
+    if (!this.inks.length && done > 0 && this.ink !== null && !this.inkUnseen) this.inks = [{ from: 0, colour: this.ink }]
   }
 
   /** A new print puts a part back on the plate. */
   newPrint (): void {
     this.partGone = false
+    this.inks = []
   }
 
   private homed (): boolean {
@@ -196,6 +239,7 @@ export class LiveSync {
         const drawn = drawnAt(this.path, place)
         if (this.placeDone === null || drawn.segments >= this.placeDone) {
           this.placeDone = drawn.segments
+          this.placedAt = now
           if (drawn.partial > 0) {
             const z = this.path.z[place.i]
             const from = pointAt(this.path, { i: place.i, f: 0 })
@@ -214,7 +258,8 @@ export class LiveSync {
       printDone,
       nib,
       moving: !!predicted?.moving || settling,
-      partGone: this.partGone
+      partGone: this.partGone,
+      inks: this.inks
     }
   }
 }

@@ -2,7 +2,7 @@ import type { DrawnState, M1Viewer } from '../m1-viewer'
 import type { LiveSync } from '../live-sync'
 import type { ModelPose } from '../pose'
 import type { ScreenState, LedStrip, PlateTap } from '../live-state'
-import { light, plainLook, TEAL, type Look, type Part, type Ring } from './clips/look'
+import { light, plainLook, TEAL, type Look, type Part, type Ring, type Watch } from './clips/look'
 import type { Playing } from './clips/play'
 import { middleHeight, tapColour, tapKey } from '../live-state'
 import { PlacementSmoother } from '../smooth-placement'
@@ -155,6 +155,9 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   const lit: Record<PartId, number> = { plate: 0, toolhead: 0, filament: 0, screen: 0 }
   let orbit = true
   let drag: { x: number, y: number } | null = null
+  /** The last view a clip asked for, and how far the camera has gone to it: followed smoothly, so that nothing jumps. */
+  let wished: Watch | null = null
+  let heed = 0
   let cam: Camera | null = null
   let shot: Shot | null = null
   let plateAt = plateTopAt(0.42)
@@ -185,12 +188,26 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let goneTimer = 0
   const animate = () => liveRenderOptions(width || 800).animate
 
+  /** Looks where a clip has asked to while something moves (`wished`), as far as `k`. */
   function aim (): Shot {
     const e = 1 - ease(enter)
-    const yaw = view.yaw + lean.theta - 0.20 * e
-    const pitch = clamp(view.pitch - lean.phi + 0.06 * e, mode === 'free' ? PITCH[0] : -1, Math.PI / 2 - 0.0015)
+    const [watch, k] = [wished, wished ? heed : 0]
+    const towards = (from: number, to: number | undefined) => to === undefined ? from : from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k
+    const yaw = towards(view.yaw + lean.theta - 0.20 * e, watch?.yaw)
+    const pitch = clamp(towards(view.pitch - lean.phi + 0.06 * e, watch?.pitch), mode === 'free' ? PITCH[0] : -1, Math.PI / 2 - 0.0015)
     const look = { at: [0, -30, 0] as V3, yaw, pitch, dist: DIST }
-    const all = fit(corners(clamp(plateAt, -76, 74), mode !== 'top'), look, width, height, 0.93)
+    const points = corners(clamp(plateAt, -76, 74), mode !== 'top')
+    const all = fit(points, look, width, height, 0.93)
+    if (k > 0 && watch?.keep) {
+      const wide = fit([...points, watch.keep], look, width, height, 0.93)
+      for (const key of ['scale', 'x', 'y'] as const) all[key] += (wide[key] - all[key]) * k
+    }
+    if (k > 0 && watch?.at) {
+      all.scale *= 1 + ((watch.closer ?? 1) - 1) * k
+      const q = project(camera(all, width, height), watch.at)
+      all.x += (width / 2 - q.x) * 0.7 * k
+      all.y += (height / 2 - q.y) * 0.7 * k
+    }
     // On a phone the machine stands a little higher, clear of what is said at the foot of the stage.
     let { scale, x, y } = all
     scale *= 1 + LEAN_LIMIT.closer * lean.closer
@@ -370,6 +387,12 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     deepest = Math.max(deepest, push)
     if (knob !== knobTo || now - pushedAt < KNOB_PRESS_MS) moving = true
 
+    // A view somebody holds, a part being pointed at or a wish for less motion comes before a clip's wish.
+    const heeds = moves && mode === 'free' && !touched && !drag && !focus
+    wished = look.watch ?? wished
+    const heedTo = heeds ? look.watch?.amount ?? 0 : 0
+    heed = go(heed, heedTo, moves ? share(dt, 150) : 1, 0.004)
+    if (heed !== heedTo) moving = true
     shot = aim()
     cam = camera(shot, width, height)
     const still = !moving && !drag
@@ -383,6 +406,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       day,
       dim: soft ? 1 : 0.25 + 0.75 * ease(enter),
       done: Math.min(printed.done, printCount),
+      inks: f.inks.map(i => [i.from, linear(i.colour)]),
       fresh,
       nib: printed.nib,
       head: headSeen,

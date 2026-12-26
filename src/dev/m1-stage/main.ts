@@ -83,6 +83,8 @@ function play (name: string) {
   viewer.setPrint(example.printed ? path : null, typeof FITTED.colour === 'number' ? FITTED.colour : 0)
   sync.setFileDone(Math.round((example.printed ?? 0) * path.count))
   sync.clips.forget()
+  sync.newPrint()
+  sync.unseen()
   story = { example, from: performance.now() }
 }
 
@@ -91,6 +93,7 @@ function tick () {
     const at = performance.now() - story.from
     const { example } = story
     const ends = Math.max(1500, ...example.steps.map(s => s.at), ...(example.axes ?? []).map(s => s.at)) + 3000
+    if (example.grows && sync.setFileDone(Math.round((example.printed! + example.grows * Math.min(1, at / 8000)) * path.count))) viewer.wake()
     tell(stateAt(example, at), axesAt(example, at))
     if (at > ends) {
       if (loops) play(example.name)
