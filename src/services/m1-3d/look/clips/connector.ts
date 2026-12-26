@@ -35,7 +35,7 @@ export const connector: Clip<S, { off: number, unsure: number, held: number }> =
   },
   show: ({ off, unsure, held }, look, now, _, machine) => {
     look.hoseOff = off
-    look.plugged = (now === 'on' || now === 'unsensed') && off <= 0 && machine.activity !== 'offline' ? 1 : 0
+    look.plugged = now === 'on' && off <= 0 && machine.activity !== 'offline' ? 1 : 0
     light(look, 'connector', TEAL, held * 0.25)
     light(look, 'button', TEAL, held)
     light(look, 'connector', GREY, unsure * 0.5)

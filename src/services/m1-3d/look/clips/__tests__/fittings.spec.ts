@@ -51,7 +51,7 @@ describe('the hose’s connector', () => {
   it('has its tiny lamp on only while it is known to be plugged in, and the printer is there', () => {
     const lamp = (first: Parameters<typeof start>[1], ms = 5000) => start(connector, first).at(ms).look.plugged
     expect(lamp({ connector: 'on' })).toBe(1)
-    for (const s of ['off', 'unknown', 'unlocking'] as const) expect(lamp({ connector: s }), s).toBe(0)
+    for (const s of ['off', 'unknown', 'unsensed', 'unlocking'] as const) expect(lamp({ connector: s }), s).toBe(0)
     expect(lamp({ connector: 'on', activity: 'offline' })).toBe(0)
     // It comes on when the connector is in, not on its way there.
     const c = start(connector, { connector: 'off' })

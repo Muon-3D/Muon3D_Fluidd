@@ -210,7 +210,7 @@ void main(){
   float gloss=0.,dark=0.;
   for(int i=0;i<2;i++){
     // They lie loose in it, and wander a little.
-    float a=(i==0?1.35:-1.25)+.55*sin(vG.y*17.+float(i)*2.)-vG.x,r=i==0?2.75:1.45;vec2 c=vec2(cos(a),sin(a))*(i==0?2.7:3.9),m=c-from;
+    float a=(i==0?1.35:-1.25)+.55*sin(vG.y*17.+float(i)*2.)-vG.x,r=i==0?2.75:1.6;vec2 c=vec2(cos(a),sin(a))*(i==0?2.7:3.9),m=c-from;
     float w=m.x*e.y-m.y*e.x,h=sqrt(max(r*r-w*w,0.)),t=dot(m,e)-h,at=vG.y+t*up/LONG,seen=clamp((r-abs(w))/px+.5,0.,1.);
     vec2 f=(from+e*t-c)/r;vec3 n=normalize(N*f.x+S*f.y+v*.02);
     vec3 ink=i==0?vec3(.006):mix(uInkWas,uInk,step(.35+.65*at,uInkAt))*1.1+.012;
