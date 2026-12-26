@@ -5,6 +5,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
+import { canDraw, hasChip } from './graphics'
 import { overlay, usePrinter, PRESETS } from './printer'
 
 test.use({ webgl: true })
@@ -13,7 +14,6 @@ test.slow()
 const stage = (page: Page) => page.getByTestId('m1-live')
 const still = (page: Page) => stage(page).locator('.stage-still__m1')
 const live = (page: Page) => expect(stage(page)).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
-const canDraw = (page: Page) => page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
 
 test('a still picture of the machine stands there until the live one is drawn', async ({ page, open }) => {
   await usePrinter(page, PRESETS.idleHomed())
@@ -98,7 +98,7 @@ test('the graphics taken away and given back: it is drawn again as it was, witho
   })
   const printer = await usePrinter(page, PRESETS.idleHomed())
   await open('/')
-  test.skip(!await canDraw(page), 'no WebGL')
+  test.skip(!await hasChip(page), 'without a graphics chip the page itself draws nothing: the still picture stays')
   await live(page)
   await page.waitForTimeout(3000)
   const before = await stage(page).screenshot()

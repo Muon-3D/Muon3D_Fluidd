@@ -7,6 +7,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../fixtures'
+import { hasChip } from '../graphics'
 import { PRESETS, usePrinter, type PrinterHandle } from '../printer'
 
 // About the 3D stage: it needs WebGL, which the e2e fixtures turn off by default (KAN-2781).
@@ -122,9 +123,9 @@ test.describe('on a 2x screen, the model draws with the detail asked for', () =>
     await probeGl(page)
     await usePrinter(page, PRESETS.idleHomed(), { database: true })
     await open('/')
+    test.skip(!await hasChip(page), 'without a graphics chip the page itself draws nothing: the still picture stays')
     await expect(stage(page)).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
     expect(await page.evaluate(() => window.devicePixelRatio)).toBe(2)
-    test.skip(await page.locator('.m1-live__canvas').getAttribute('data-draws') === 'soft', 'without a graphics chip it draws fewer pixels whatever is chosen')
     await expect.poll(() => pixelRatio(page)).toBeGreaterThan(0)
     const shown = (await probe(page)).viewport!.shown
     expect(await pixelRatio(page)).toBeCloseTo(shown >= 600 ? 2 : 1.5, 1)

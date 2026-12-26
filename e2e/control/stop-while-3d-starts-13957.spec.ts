@@ -6,6 +6,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
+import { canDraw } from './graphics'
 import { overlay, usePrinter, PRESETS, type PrinterHandle } from './printer'
 import { stopBox, stopOnTop } from './stop-press'
 
@@ -107,7 +108,6 @@ async function press (page: Page, printer: PrinterHandle, at: { x: number, y: nu
 }
 
 const within = <T>(what: Promise<T>, ms: number): Promise<T | null> => Promise.race([what, new Promise<null>(resolve => setTimeout(() => resolve(null), ms))])
-const canDraw = (page: Page) => page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
 
 for (const { name, set, presses } of WAYS) {
   test(`STOP is sent within half a second at any moment while the 3D view starts: ${name}`, async ({ page, open, isMobile }) => {
