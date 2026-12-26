@@ -783,6 +783,8 @@ app:
       btn_queue: 'Queue on {n} printer | Queue on {n} printers'
       btn_upload: 'Upload to {n} printer | Upload to {n} printers'
       plate_clear_print: "{name}'s plate is clear, print"
+      plate_untick_add: A printer without a tick gets the file, and is added to its queue only if that can't warm its bed.
+      plate_untick_print: 'A printer without a tick only gets the file: nothing starts on it.'
       plate_clear_add: "{name}'s plate is clear, add"
       empty_title: No printers yet
       empty_body: Add a printer to start printing from the slicer.

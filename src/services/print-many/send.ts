@@ -17,7 +17,7 @@ import { answerText, parsePrinterAnswer, parseUploadAnswer } from '@/services/sl
 import { guardedStart, PAUSED_MESSAGE, QUEUE_STATUS_MS, QUEUE_STATUS_PATH, RUNNING_MESSAGE, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
 import { printAccess } from './access'
 import { interruptMark } from '@/services/print-start/interrupt'
-import { QUEUE_READ_MS, queueMayHeat } from '@/services/print-start/queue-add'
+import { QUEUE_INTERRUPTED_MESSAGE, QUEUE_READ_MS, queueMayHeat } from '@/services/print-start/queue-add'
 import { resolveRoute, RouteError, type PrintRoute, type PrintRouteKind, type ResolveRouteDeps } from './route'
 
 /** Maximum printers uploading/starting concurrently in `sendMany`. */
@@ -494,6 +494,9 @@ async function sendOneInternal (
       if (signal?.aborted) {
         return fail(makeSendError('cancelled', 'Cancelled'), { route: route.kind, path: uploadedPath })
       }
+      // A stop for the open printer, pressed any time since Send (or since Retry asked), adds nothing to it.
+      const aboutThis = !deps.isOpenPrinter || deps.isOpenPrinter(target.entry)
+      if (aboutThis && internal.since !== undefined && interruptMark() !== internal.since) return notStarted(QUEUE_INTERRUPTED_MESSAGE)
       onUpdate(target.key, { phase: 'queuing' })
       try {
         const queueRes = await raceWithTimeout(
@@ -618,9 +621,11 @@ export async function sendOne (
   target: SendTarget,
   deps: SendDeps,
   onUpdate: (key: string, step: SendStep) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  /** interruptMark() from before the person was asked about the plate. */
+  since: number = interruptMark()
 ): Promise<SendResult> {
-  return (await sendOneInternal(job, target, deps, onUpdate, signal, { since: interruptMark() })) as SendResult
+  return (await sendOneInternal(job, target, deps, onUpdate, signal, { since })) as SendResult
 }
 
 /**

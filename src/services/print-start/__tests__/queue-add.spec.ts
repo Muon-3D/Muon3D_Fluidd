@@ -6,8 +6,9 @@ import { httpClientActions } from '@/api/httpClientActions'
 import { SocketActions } from '@/api/socketActions'
 import { setPageWaitsSource } from '@/router/printerSlugSource'
 import { EventBus } from '@/eventBus'
+import { noteHttpRequest, noteSocketRequest } from '../interrupt'
 import {
-  addToSelectedQueue, isAddingToQueue, queueConfirm, queueMayHeat, queuePlateQuestion, reorderSelectedQueue, QUEUE_CONFIG_QUERY, QUEUE_READ_MS,
+  addToSelectedQueue, isAddingToQueue, queueConfirm, queueMayHeat, queuePlateQuestion, reorderSelectedQueue, QUEUE_CONFIG_QUERY, QUEUE_INTERRUPTED_MESSAGE, QUEUE_READ_MS,
   type QueueAddOptions
 } from '../queue-add'
 
@@ -148,5 +149,21 @@ describe('reordering the queue', () => {
     expect(sent).not.toHaveBeenCalled()
     await reorderSelectedQueue(jobs('a', 'b'), jobs('b', 'a'), options(), false)
     expect(sent).toHaveBeenCalledWith(['b.gcode', 'a.gcode'])
+  })
+})
+
+describe('a stop, cancel or pause while the question is open (KAN-13897)', () => {
+  it.each([
+    ['the emergency stop', () => noteHttpRequest('/printer/emergency_stop')],
+    ['a cancel', () => noteSocketRequest('printer.print.cancel')],
+    ['a pause', () => noteSocketRequest('printer.print.pause')]
+  ])('%s: a yes after it adds nothing, and says why', async (_, press) => {
+    answer('standby', ON)
+    const sent = vi.spyOn(SocketActions, 'serverJobQueuePostJob').mockImplementation(vi.fn() as never)
+    const said = vi.spyOn(EventBus, '$emit')
+    const confirm = vi.fn(async () => { press(); return true })
+    expect(await addToSelectedQueue(['a.gcode'], options(true, { confirm }))).toBe(false)
+    expect(sent).not.toHaveBeenCalled()
+    expect(said).toHaveBeenCalledWith(QUEUE_INTERRUPTED_MESSAGE, expect.anything())
   })
 })

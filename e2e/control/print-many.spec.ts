@@ -467,6 +467,44 @@ test('b. pick two ready printers, tick plate clear, Print on 2 printers -> both 
   ])
 })
 
+test('a printer without a tick only gets the file, is told so before Send, and can be tried again (KAN-13897)', async ({ page, open }, testInfo) => {
+  await serveFakeSlicer(page)
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await recordSelectedPrinter(page)
+  const walnut = await serveLanPrinter(page, { apiUrl: WALNUT_URL, name: 'Walnut', endpointId: WALNUT_ID })
+  await seedSavedPrinters(page, [{ name: 'Walnut', apiUrl: WALNUT_URL, endpointId: WALNUT_ID }])
+  const frame = await openFakeSlicer(page, open)
+  await frame.locator('#send-print').click()
+
+  const dialog = page.getByTestId('print-many-dialog')
+  const walnutTile = dialog.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Walnut' })
+  await expect(walnutTile).toContainText('Ready', { timeout: 15_000 })
+  await dialog.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' }).getByTestId('tile-checkbox').click()
+  await walnutTile.getByTestId('tile-checkbox').click()
+  await dialog.getByTestId('print-many-plates').locator('label').filter({ hasText: 'Boxwood' }).locator('input').check()
+  const note = dialog.getByTestId('print-many-untick')
+  await expect(note).toHaveText('A printer without a tick only gets the file: nothing starts on it.')
+  const shot = async (name: string) => {
+    const size = page.viewportSize()!
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${size.width}x${size.height}.png` })
+  }
+  await note.scrollIntoViewIfNeeded()
+  await shot('print-many-pick')
+  await dialog.getByTestId('print-many-send').click()
+
+  const row = dialog.getByTestId('print-many-results').locator('[data-tid^="result-row-"]').filter({ hasText: 'Walnut' })
+  await expect(row.getByTestId('result-row-status')).toContainText('Uploaded, not started', { timeout: 15_000 })
+  await expect(row.getByTestId('result-retry')).toBeEnabled()
+  await shot('print-many-results')
+  expect(walnut.starts).toEqual([])
+  await row.getByTestId('result-retry').click()
+  await expect(page.getByTestId('confirm-message')).toContainText('Walnut')
+  await page.getByTestId('confirm-ok').click()
+  await expect(row.getByTestId('result-row-status')).toHaveText('Printing ✓', { timeout: 15_000 })
+  expect(walnut.starts).toEqual(['benchy.gcode'])
+  testInfo.annotations.push({ type: 'walnut', description: `${walnut.uploads.length} uploads` })
+})
+
 test('c. Queue intent: printing printer becomes pickable, no plate tick asked, queue request sent', async ({ page, open }) => {
   await serveFakeSlicer(page)
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })

@@ -172,6 +172,10 @@
           >
             <b>{{ $t('app.plate_check.title') }}</b>
             <span class="pm__plates-why">{{ $t('app.plate_check.why') }}</span>
+            <span
+              class="pm__plates-why"
+              data-tid="print-many-untick"
+            >{{ $t(intent === 'queue' ? 'app.slicer.many.plate_untick_add' : 'app.slicer.many.plate_untick_print') }}</span>
             <label
               v-for="tile in plateTiles"
               :key="tile.key"
@@ -394,6 +398,7 @@ import {
 } from '@/services/slicer-bridge/vendor/printer-client/bridge/protocol'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import { queuePlateQuestion } from '@/services/print-start/queue-add'
+import { interruptMark } from '@/services/print-start/interrupt'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
@@ -872,6 +877,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     if (this.stage !== 'results' || !this.current || !this.sendDeps || row.retrying || row.asking) return
     const session = this.sessionId
     let plateClear = false
+    // Taken before the question: a stop or cancel while it is open ends this Retry's start or add.
+    const since = interruptMark()
     if (this.retryAsks(row)) {
       row.asking = true
       try {
@@ -913,7 +920,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
         target,
         this.sendDeps,
         (key, step) => this.updateRowFromStep(key, step, session),
-        controller.signal
+        controller.signal,
+        since
       )
       if (session !== this.sessionId) return
       row.phase = 'done'
@@ -1011,7 +1019,9 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   }
 
   canRetry (row: SendRow): boolean {
-    return row.phase === 'done' && (row.result?.outcome === 'failed' || row.result?.outcome === 'skipped')
+    if (row.phase !== 'done') return false
+    // 'Uploaded, not started' has a reason; a file that was only meant to be uploaded has none.
+    return row.result?.outcome === 'failed' || row.result?.outcome === 'skipped' || (row.result?.outcome === 'uploaded' && !!row.result.reason)
   }
 
   rowIconClass (row: SendRow): string {
