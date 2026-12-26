@@ -18,6 +18,7 @@ import { LEAN_LIMIT, NO_LEAN, PART_IDS, leanToward, type Lean, type LightMode, t
 import { HOLD_MS, stopUnderWay } from '../slow-graphics'
 import { stopState } from '@/services/control/emergency-stop'
 import { camera, fit, project, sight, type Camera, type Shot } from './camera'
+import { FALL_MS } from './fall'
 import { along, ASIDE, at, dot, GLASS, glassAt, hosePath, id, KNOB, NOZZLE, SCREEN, SPOOL, sub, type V3 } from './rig'
 import { WALL_HOLE } from './shapes'
 import type { Frame } from './engine'
@@ -167,6 +168,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let raised = 0
   /** How far the plate, and the hose, are on their way to where they lie. */
   let plateLies = 0
+  /** When the print last let go of the plate, by the page's clock. */
+  let pull: number | null = null
   let hoseLies = 0
   let printed: { done: number, nib: Frame['nib'] } = { done: 0, nib: null }
   let clips: Record<string, Playing> = {}
@@ -497,6 +500,9 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     plateDrawn = plateAt + (ASIDE.plate - plateAt) * look.topAside
     raised = smoothly(look.plateOff / 0.14) * smoothly((0.8 - look.plateOff) / 0.3)
     plateLies = smoothly((look.plateOff - 0.3) / 0.5)
+    // Pulled out from under a print, the plate finishes that movement even if it is taken off again meanwhile.
+    if (look.partFallen !== undefined) pull = now - look.partFallen
+    else if (pull !== null && now - pull > FALL_MS) pull = null
     hoseLies = smoothly((look.hoseOff - 0.2) / 0.6)
     shot = aim()
     cam = camera(shot, width, height)
@@ -507,7 +513,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       h: height,
       ratio: soft ? Math.min(options.pixelRatio, 1.25) : options.pixelRatio * sharp,
       shot,
-      pose: { plate: plateDrawn, head: [0, 1].map(i => nozzleAt[i * 2] + (ASIDE.head[i] - nozzleAt[i * 2]) * look.headAside) as [number, number], off: look.plateOff, over: look.plateOver, since: look.partFallen, fold: look.spineFold, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
+      pose: { plate: plateDrawn, head: [0, 1].map(i => nozzleAt[i * 2] + (ASIDE.head[i] - nozzleAt[i * 2]) * look.headAside) as [number, number], off: look.plateOff, over: look.plateOver, since: pull === null ? undefined : now - pull, fold: look.spineFold, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
       day,
       dim: soft ? 1 : 0.25 + 0.75 * ease(enter),
       done: Math.min(printed.done, printCount),
