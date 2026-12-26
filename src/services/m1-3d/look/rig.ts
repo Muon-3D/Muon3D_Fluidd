@@ -279,6 +279,20 @@ export function place (p: Pose): Placed {
   return { parts, glass, arm, head: [hx, hz] }
 }
 
+/** How much each of the hose's six points of control has to say at each of `n` places along it, and how far it sags there. Kept: it is asked for with every picture. */
+const shares = new Map<number, Array<{ w: number[], sag: number }>>()
+function hoseShares (n: number) {
+  let all = shares.get(n)
+  if (!all) {
+    all = Array.from({ length: n }, (_, i) => {
+      const t = i / (n - 1)
+      const u = 1 - t
+      return { w: [u ** 5, 5 * u ** 4 * t, 10 * u ** 3 * t * t, 10 * u * u * t ** 3, 5 * u * t ** 4, t ** 5], sag: 34 * Math.max(0, Math.sin(Math.PI * t)) ** 1.5 }
+    })
+    shares.set(n, all)
+  }
+  return all
+}
 /** The hose: a curve of fixed length from the base's connector to the toolhead's, lying on the table where it reaches it. */
 export function hosePath (hx: number, hz: number, n = 48, unplugged = 0): V3[] {
   const [plug, root] = [plugAt(hx, hz, unplugged), rootAt(unplugged)]
@@ -289,15 +303,14 @@ export function hosePath (hx: number, hz: number, n = 48, unplugged = 0): V3[] {
   const apart = Math.hypot(d[0] - a[0], d[2] - a[2]) || 1
   const bulge = 0.8 * Math.max(0, 170 - apart)
   const aside: V3 = [(d[0] - a[0]) / apart * bulge, 0, (d[2] - a[2]) / apart * bulge]
+  const share = hoseShares(n)
   const curve = (k: number): V3[] => {
     const points = [a, along(a, from, k * 0.4), along(along(a, from, k), aside, -1), along(along(d, way, k), aside, 1), along(d, way, k * 0.4), d]
-    return Array.from({ length: n }, (_, i) => {
-      const t = i / (n - 1)
-      const u = 1 - t
-      const w = [u ** 5, 5 * u ** 4 * t, 10 * u ** 3 * t * t, 10 * u * u * t ** 3, 5 * u * t ** 4, t ** 5]
-      const p = [0, 1, 2].map(j => points.reduce((sum, q, m) => sum + w[m] * q[j], 0)) as V3
+    return share.map(({ w, sag }) => {
+      const p: V3 = [0, 0, 0]
+      for (let m = 0; m < 6; m++) for (let j = 0; j < 3; j++) p[j] += w[m] * points[m][j]
       // Gravity pulls the middle down; the table stops it.
-      p[1] = Math.max(p[1] - 34 * Math.sin(Math.PI * t) ** 1.5, TABLE + 11.5)
+      p[1] = Math.max(p[1] - sag, TABLE + 11.5)
       return p
     })
   }

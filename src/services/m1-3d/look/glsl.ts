@@ -203,9 +203,13 @@ void main(){
   float x=rib(vG),wide=1.45,on=1.-smoothstep(wide-px*.5,wide+px*.5,abs(x)),low=smoothstep(-157.,-135.,vP.y+N.y*4.);
   // Across the hose, the line of sight from here on: e, and how far along it goes for each mm of that.
   vec2 e=vec2(-dot(v,N),-dot(v,S));e.x=min(e.x,-.03);float l=length(e),up=-dot(v,D)/l;e/=l;vec2 from=vec2(WALL,0.);
-  vec3 b=vec3(.53,.555,.55),k=normalize(uKey-vP);float back=-2.*from.x*e.x;vec2 q=from+e*back;
+  vec3 b=vec3(.53,.555,.55),k=normalize(uKey-vP);
+#if TAPS>0
   // The rib again on the far side, through both walls.
-  float far=rib(vec2(vG.x+atan(q.y,q.x),vG.y+back*up/LONG));b*=1.-.34*(1.-smoothstep(wide-px,wide+px,abs(far)));
+  float back=-2.*from.x*e.x;vec2 q=from+e*back;float far=rib(vec2(vG.x+atan(q.y,q.x),vG.y+back*up/LONG));b*=1.-.34*(1.-smoothstep(wide-px,wide+px,abs(far)));
+#else
+  b*=.90;
+#endif
   b*=mix(1.,.74,pow(1.-max(dot(N,v),0.),3.));
   float gloss=0.,dark=0.;
   for(int i=0;i<2;i++){

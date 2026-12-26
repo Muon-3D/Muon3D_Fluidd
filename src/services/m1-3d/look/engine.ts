@@ -63,8 +63,6 @@ const smoothly = (t: number) => {
   const k = Math.min(1, Math.max(0, t))
   return k * k * (3 - 2 * k)
 }
-/** Rings of the hose's skin: this many for each turn of its rib. */
-const RINGS = HOSE.ribs * 5 + 1
 const STILL = move(0, 0, 0)
 /** The fans, found on the model: under the round opening in the deck beside the screen, and behind the grille in the head's left wall. */
 const BASE_FAN = { at: [-51, -109.4, 3] as V3, r: 11.4 }
@@ -258,7 +256,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     ends.fill(both.verts, both.index)
     belt.fill(strap.verts, strap.index)
   }
-  // The hose is bent again whenever the head has moved.
+  // The hose is bent again whenever the head has moved. So many rings for each turn of its rib, which the shader draws finer.
+  const RINGS = HOSE.ribs * (quality === 'fine' ? 5 : 3) + 1
   const hoseVerts = hoseSkin(Array.from({ length: RINGS }, (_, i): V3 => [i, 0, 0]))
   const hoseMesh = mesh(44, [[3, F, 0], [3, F, 12], [2, F, 24], [3, F, 32]], gl.DYNAMIC_DRAW)
   hoseMesh.fill(hoseVerts, hoseIndex(RINGS))
@@ -697,11 +696,15 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
           belt.draw(...run)
         }
       }
-      for (const [run, m] of endsAt(s)) {
-        const own = run === both.head
-        g.thing({ ...v, uSeen: own ? s.f.head : 1, uAt: m, uLamp: s.f.look.plugged, uGlowOne: own ? glowOf(s.f.look, 'connector') : [0, 0, 0] })
-        ends.draw(...run)
-      }
+      const [[run, m]] = endsAt(s)
+      g.thing({ ...v, uSeen: s.f.head, uAt: m, uLamp: s.f.look.plugged, uGlowOne: glowOf(s.f.look, 'connector') })
+      ends.draw(...run)
+    }
+    if (rest) {
+      // The base's end stands still, or the whole picture is drawn anew anyway while it is on its way (serve.ts keyOf).
+      const [, [run, m]] = endsAt(s)
+      g.thing({ ...v, uSeen: 1, uAt: m, uLamp: 0, uGlowOne: [0, 0, 0] })
+      ends.draw(...run)
     }
     // The spool hangs too high to be seen in the table.
     if (rest && !flip) {
@@ -813,8 +816,11 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h)
     gl.generateMipmap(gl.TEXTURE_2D)
   }
-  /** What of the print is so near the glass (mm) that it is seen clear through it; and how fast that is lost. */
-  const [NEAR, LOST] = [9, 2.6]
+  /**
+   * What of the print is so near the glass (mm) that it is seen clear through it; and how fast that is lost. Drawn once more
+   * with every frame: without a graphics chip only what touches it.
+   */
+  const [NEAR, LOST] = quality === 'fine' ? [9, 2.6] : [1, 0.4]
   /** What is seen through or shines: the glass, the light round the nozzle, the line still hot, the marks. */
   function clear (s: Scene, g: Programs, ratio: number) {
     const f = s.f
