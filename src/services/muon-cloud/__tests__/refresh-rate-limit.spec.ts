@@ -192,9 +192,12 @@ describe('the emergency stop\'s own renewal (KAN-14048)', () => {
     expect(calls.renew).toBe(2)
   })
 
-  it('that fails with no wait named starts none', async () => {
+  it('that fails with no wait named starts the ordinary one where none is running', async () => {
     const calls = network(() => answer(503, {}))
     await expect(forStop()).resolves.toBe('renewal failed')
+    await refreshSession()
+    expect(calls.renew).toBe(1)
+    await vi.advanceTimersByTimeAsync(REFRESH_BACKOFF_BASE_MS + 100)
     await refreshSession()
     expect(calls.renew).toBe(2)
   })

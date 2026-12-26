@@ -835,7 +835,7 @@ export function refreshOutcome (renewNow = false): Promise<RefreshOutcome> {
         // a rate limit or a console error: only a refusal ends it (KAN-1472).
         if (error instanceof CloudError && error.status === 0) return 'unreachable'
         if (isTransientRefusal(error)) {
-          if (!renewNow || error.retryAfterMs !== undefined) backOffRefresh(error)
+          if (!renewNow || error.retryAfterMs !== undefined || Date.now() >= refreshNotBefore) backOffRefresh(error)
           return 'unreachable'
         }
         try {
