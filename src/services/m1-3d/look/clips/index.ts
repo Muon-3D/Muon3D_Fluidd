@@ -4,6 +4,7 @@ import { colour } from './colour'
 import { connector } from './connector'
 import { fans } from './fans'
 import { filament } from './filament'
+import { flush } from './flush'
 import { heat } from './heat'
 import { homing } from './homing'
 import { lever } from './lever'
@@ -16,7 +17,8 @@ import { touch } from './touch'
 
 /** Every clip, in the order they are laid on the picture: a later one may change what an earlier one did. */
 export const CLIPS: readonly Clip[] = [
-  // The spine first: what comes back with it waits until it is up.
+  // The toolhead first, which clears the way for the spine; then the spine: what comes back with it waits until it is up.
+  flush,
   spine,
   plate,
   connector,

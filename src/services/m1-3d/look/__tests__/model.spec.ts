@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 import { headToWorld, plateTopForZ, worldToHead } from '../../drag-map'
-import { ASIDE, at, CLIP, FOOT, GLASS, glassAt, HOOK, hosePath, id, KNOB, LETS_GO, NOZZLE, PART, PIN, place, plateTurn, plugAt, SPOOL, spoolAway, spoolTurn, TABLE, TONGUE, WHEEL } from '../rig'
+import { ASIDE, at, CLIP, FOOT, GLASS, glassAt, HOOK, hosePath, id, KNOB, LETS_GO, NOZZLE, PART, PIN, place, plateTurn, plugAt, SEAT, spineAt, SPOOL, spoolAway, spoolTurn, TABLE, TONGUE, WHEEL } from '../rig'
 import { plugShape, spoolShape, STRAND_RINGS, STRAND_ROUND, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
 
 const file = inflateRawSync(readFileSync(resolve(__dirname, '../../../../assets/m1/m1-look.bin')))
@@ -210,27 +210,85 @@ describe('the machine’s parts', () => {
     }
   })
 
-  it('folds the spine onto the base, flat, clear of the toolhead at its side, and takes lever and carriage along', () => {
-    const file = unpack(buffer, p => p === PART.head)
+  /** The machine with its spine so far on its way down: every triangle of these parts, as three points. */
+  function triangles (fold: number, head: [number, number], of: (part: number) => boolean) {
+    const file = unpack(buffer, () => false)
     const verts = new Int16Array(file.verts.buffer)
-    const folded = place({ ...rest, plate: ASIDE.plate, head: ASIDE.head, fold: 1, lever: 1 })
-    const span = (of: number[], axis: number) => {
-      let [lo, hi] = [Infinity, -Infinity]
-      for (const v of new Set(file.index)) {
-        const part = file.verts[v * 16 + 6] >> 4
-        if (!of.includes(part)) continue
-        const p = at(folded.parts.subarray(part * 16, part * 16 + 16), [0, 1, 2].map(k => verts[v * 8 + k] * file.steps[0]) as [number, number, number])
-        lo = Math.min(lo, p[axis])
-        hi = Math.max(hi, p[axis])
-      }
-      return [lo, hi]
+    const { parts } = place({ ...rest, plate: ASIDE.plate, head, off: 1, fold, lever: 1, unplugged: 1 })
+    const out: Array<Array<[number, number, number]>> = []
+    for (let t = 0; t < file.index.length; t += 3) {
+      const part = file.verts[file.index[t] * 16 + 6] >> 4
+      if (!of(part)) continue
+      out.push([0, 1, 2].map(k => at(parts.subarray(part * 16, part * 16 + 16), [0, 1, 2].map(a => verts[file.index[t + k] * 8 + a] * file.steps[0]) as [number, number, number])))
     }
-    const lying = [PART.arm, PART.bed]
-    // Standing it is 218 mm high; lying it is no higher than the toolhead beside it is wide, and within the base's length.
-    expect(span(lying, 1)[1]).toBeLessThan(-20)
-    expect(span(lying, 2)[1]).toBeLessThan(128)
-    expect(span([PART.head], 0)[0]).toBeGreaterThan(span(lying, 0)[1])
+    return out
+  }
+  /** Looking along one axis: for each millimetre of what is seen, the furthest that these triangles come to one side. */
+  function reach (list: ReturnType<typeof triangles>, axis: 0 | 1, most: boolean) {
+    const [u, v] = axis ? [0, 2] : [2, 1]
+    const far = new Map<number, number>()
+    for (const [a, b, c] of list) {
+      const area = (b[u] - a[u]) * (c[v] - a[v]) - (c[u] - a[u]) * (b[v] - a[v])
+      if (Math.abs(area) < 1e-6) continue
+      for (let y = Math.ceil(Math.min(a[v], b[v], c[v]) - 0.5); y + 0.5 <= Math.max(a[v], b[v], c[v]); y++) {
+        for (let x = Math.ceil(Math.min(a[u], b[u], c[u]) - 0.5); x + 0.5 <= Math.max(a[u], b[u], c[u]); x++) {
+          const m = ((x + 0.5 - a[u]) * (c[v] - a[v]) - (c[u] - a[u]) * (y + 0.5 - a[v])) / area
+          const n = ((b[u] - a[u]) * (y + 0.5 - a[v]) - (x + 0.5 - a[u]) * (b[v] - a[v])) / area
+          if (m < 0 || n < 0 || m + n > 1) continue
+          const d = a[axis] + (b[axis] - a[axis]) * m + (c[axis] - a[axis]) * n
+          const key = (y + 400) * 1000 + x + 400
+          const was = far.get(key)
+          if (was === undefined || (most ? d > was : d < was)) far.set(key, d)
+        }
+      }
+    }
+    return far
+  }
+  /** How near two of these come, where both are seen; `keep` says which of the cells count. */
+  const gap = (upper: Map<number, number>, lower: Map<number, number>, keep: (u: number, v: number) => boolean = () => true) =>
+    Math.min(...[...upper].filter(([k]) => lower.has(k) && keep(k % 1000 - 400, Math.floor(k / 1000) - 400)).map(([k, d]) => d - lower.get(k)!))
+  const SPINE: number[] = [PART.arm, PART.bed, PART.lever]
+
+  it('lifts the spine straight out of its seat, its pin in the groove, and only then swings it', () => {
+    let before = -1
+    for (let step = 0; step <= 100; step++) {
+      const fold = step / 100
+      const m = spineAt(fold)
+      const [, y, z] = at(m, [0, SEAT.y, SEAT.z])
+      expect(z).toBeCloseTo(SEAT.z, 3)
+      expect(y).toBeGreaterThanOrEqual(SEAT.y - 1e-3)
+      expect(y).toBeLessThanOrEqual(SEAT.y + SEAT.lift + 1e-3)
+      const turned = Math.atan2(m[6], m[5])
+      if (y < SEAT.y + SEAT.lift - 0.01) expect(turned, `${fold}`).toBeCloseTo(0, 5)
+      expect(turned).toBeGreaterThanOrEqual(before)
+      before = turned - 1e-6
+    }
+    expect(before).toBeCloseTo(Math.PI / 2, 3)
+  })
+
+  it('lays it on the X rail, touching that and nothing else, no higher than the toolhead beside it', () => {
+    const spine = triangles(1, ASIDE.head, p => SPINE.includes(p))
+    const under = reach(triangles(1, ASIDE.head, p => !SPINE.includes(p) && p !== PART.head && p !== PART.clip && p !== PART.plugA), 1, true)
+    // The seat holds the pin itself: what lies round that isn't looked at.
+    const lies = gap(reach(spine, 1, false), under, (_, z) => z > -106)
+    expect(lies).toBeGreaterThan(-0.4)
+    expect(lies).toBeLessThan(0.5)
+    const top = (list: typeof spine) => Math.max(...list.flat().map(p => p[1]))
+    expect(top(spine)).toBeLessThan(top(triangles(1, ASIDE.head, p => p === PART.head)) + 3)
+  })
+
+  it('has the toolhead clear of it at the side, all the way down, and touching it when it has slid over', () => {
+    const across = (fold: number, x: number) => gap(reach(triangles(fold, [x, ASIDE.head[1]], p => p === PART.head), 0, false), reach(triangles(fold, [x, ASIDE.head[1]], p => SPINE.includes(p)), 0, true))
+    for (const fold of [0.6, 0.75, 0.9, 1]) expect(across(fold, ASIDE.head[0]), `${fold}`).toBeGreaterThan(8)
+    const near = across(1, ASIDE.flush)
+    expect(near).toBeGreaterThan(0)
+    expect(near).toBeLessThan(0.8)
+  })
+
+  it('takes lever and carriage along with the spine', () => {
     expect(place({ ...rest, fold: 0.5 }).parts[PART.lever * 16 + 14]).not.toBeCloseTo(place(rest).parts[PART.lever * 16 + 14], 0)
+    const { parts } = place({ ...rest, plate: ASIDE.plate, fold: 1 })
+    expect(at(parts.subarray(PART.bed * 16, PART.bed * 16 + 16), [0, 0, SEAT.z])[1]).toBeCloseTo(SEAT.y + SEAT.lift, 1)
   })
 })
 

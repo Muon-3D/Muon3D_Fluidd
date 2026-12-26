@@ -19,7 +19,7 @@ import { HOLD_MS, stopUnderWay } from '../slow-graphics'
 import { stopState } from '@/services/control/emergency-stop'
 import { camera, fit, project, sight, type Camera, type Shot } from './camera'
 import { FALL_MS } from './fall'
-import { along, ASIDE, at, dot, GLASS, glassAt, hosePath, id, KNOB, NOZZLE, SCREEN, SPOOL, sub, type V3 } from './rig'
+import { along, ASIDE, at, dot, GLASS, glassAt, hosePath, id, KNOB, NOZZLE, SCREEN, SEAT, SPOOL, sub, type V3 } from './rig'
 import { WALL_HOLE } from './shapes'
 import type { Frame } from './engine'
 import { serve, type Answer, type Ask } from './serve'
@@ -163,6 +163,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let glassSeen = 1
   /** How far the spine is folded, as drawn. */
   let foldSeen = 0
+  /** How much room the spine needs above itself while it is lifted out of its seat. */
+  let lifted = 0
   /** How high the plate is drawn, and how much room it needs above that while it is put on or taken off. */
   let plateDrawn = 0
   let raised = 0
@@ -257,6 +259,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     const blend = (to: Shot, by: number) => { for (const key of ['scale', 'x', 'y'] as const) all[key] += (to[key] - all[key]) * by }
     // Held at an angle to be hooked in or out, the plate reaches this far above its place.
     if (raised > 0) blend(seen(false, [[-GLASS.x, level + 146, 14], [GLASS.x, level + 146, 14]]), raised)
+    if (lifted > 0) blend(seen(false, [[-34, 108 + SEAT.lift, -140], [34, 108 + SEAT.lift, -104]]), lifted)
     if (foldSeen > 0) blend(seen(true), foldSeen)
     if (k > 0 && watch?.keep) {
       blend(seen(false, watch.keep), k)
@@ -437,6 +440,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     glassSeen = look.plateSeen
     // Nearer only once its end has come down.
     foldSeen = smoothly((look.spineFold - 0.55) / 0.45)
+    lifted = smoothly(look.spineFold / 0.3) * smoothly((0.75 - look.spineFold) / 0.3)
     for (const [part, lights] of Object.entries(POINTED) as Array<[PartId, Part[]]>) for (const p of lights) light(look, p, TEAL, lit[part])
 
     // -- where the printer is, and its print
@@ -513,7 +517,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       h: height,
       ratio: soft ? Math.min(options.pixelRatio, 1.25) : options.pixelRatio * sharp,
       shot,
-      pose: { plate: plateDrawn, head: [0, 1].map(i => nozzleAt[i * 2] + (ASIDE.head[i] - nozzleAt[i * 2]) * look.headAside) as [number, number], off: look.plateOff, over: look.plateOver, since: pull === null ? undefined : now - pull, fold: look.spineFold, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
+      pose: { plate: plateDrawn, head: [0, 1].map(i => nozzleAt[i * 2] + ((i ? ASIDE.head[1] : ASIDE.head[0] + (ASIDE.flush - ASIDE.head[0]) * look.headFlush) - nozzleAt[i * 2]) * look.headAside) as [number, number], off: look.plateOff, over: look.plateOver, since: pull === null ? undefined : now - pull, fold: look.spineFold, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
       day,
       dim: soft ? 1 : 0.25 + 0.75 * ease(enter),
       done: Math.min(printed.done, printCount),

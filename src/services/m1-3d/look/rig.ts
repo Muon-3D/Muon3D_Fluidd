@@ -11,10 +11,18 @@ export const TABLE = -157
 /** The glass: half its width and depth, and how thick it is. */
 export const GLASS = { x: 100, z: 90, t: 4.1 }
 export const NOZZLE = { x: 0.62, y: -70.2, z: -2.08 }
-/** The spine folds forward about this line, a little less than a right angle; its pin drops by `slot` meanwhile, so that it lies flat. */
-export const HINGE = { y: -86, z: -111.4, turn: Math.PI / 2 - 0.05, slot: 28.8 }
-/** Where the toolhead stands beside the folded spine (the nozzle, world x and z), and how high the plate's carriage is on it. */
-export const ASIDE = { head: [62, -10] as [number, number], plate: 73.7 }
+/**
+ * The spine stands in a fork on the base. A pin through its foot runs in a groove in both prongs, from down there up to a
+ * round end. To fold it is lifted straight up until the pin is at the top of the groove, and only there can it be swung
+ * forward, by a right angle: then its rail lies on the X rail. `y`, `z`: the pin while the spine stands.
+ */
+export const SEAT = { y: -136.4, z: -118.4, lift: 45.4, turn: Math.PI / 2 }
+/**
+ * Where the toolhead stands beside the folded spine (the nozzle, world x and z), clear of it on its way up and down too; how far
+ * it can slide over along the X rail until it lies against the spine's straight edge, between the lever and the carriage
+ * (`flush`, the nozzle's x); and how high the plate's carriage is on the spine.
+ */
+export const ASIDE = { head: [62, -29] as [number, number], flush: 37.6, plate: 73.7 }
 /** The cross pin of the plate's clip, y from the plate's top: it lies in two hooks on the carriage, and the plate turns on it. */
 export const PIN = { y: 5.1, z: -101 }
 /** The round screen's middle, its radius and its level; the knob turns about its own axis beside it. */
@@ -118,7 +126,7 @@ export interface Pose {
   over?: boolean;
   /** Coming back turned over: how long ago the print on it has let go, ms. */
   since?: number;
-  /** How far the spine is folded forward, 0 up to 1 lying on the base; the lever that locks it, 0 closed to 1 open. */
+  /** How far the spine is on its way down: lifted out of its seat, then swung forward, 0 standing to 1 lying on the base; the lever that locks it, 0 closed to 1 open. */
   fold: number;
   lever: number;
   /** The hose's end: 0 on the head, 1 lying beside it. */
@@ -134,17 +142,17 @@ const HELD: V3 = [-8.6, -87.4, 114.6]
 const LEAVES: V3 = [0.02, -0.12, 1.05]
 /** Unplugged, it lies on the table at the machine's left: here, turned so far. */
 const LAID_PLUG = { at: [-200, TABLE + 11.5, -34] as V3, yaw: -0.42 }
-/** The hose's connector on its way: drawn out to the front, round the machine's corner and down onto the table. */
+/** The hose's connector on its way: drawn out to the front, round the machine's corner, turned to the left as a hand does it so that the hose swings round, and down onto the table. */
 export function plugAt (hx: number, hz: number, off: number): Mat {
   const on: V3 = [HELD[0] + hx, HELD[1], HELD[2] + hz]
   if (off <= 0) return move(hx, 0, hz)
   const from: V3 = [on[0], on[1], on[2] + 46 * ease(off / 0.34)]
   const t = ease((off - 0.2) / 0.8)
   const u = 1 - t
-  const line = [from, [from[0] - 50, from[1] + 24, from[2] + 60], [-236, -96, 130], LAID_PLUG.at]
+  const line = [from, [from[0] - 60, from[1] + 40, from[2] + 120], [-330, -70, 240], LAID_PLUG.at]
   const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
   const to = [0, 1, 2].map(k => line.reduce((s, p, i) => s + p[k] * w[i], 0))
-  return times(move(to[0], to[1], to[2]), times(turned(LAID_PLUG.yaw * t), move(-HELD[0], -HELD[1], -HELD[2])))
+  return times(move(to[0], to[1], to[2]), times(turned(LAID_PLUG.yaw * t - 1.25 * Math.sin(Math.PI * t) ** 1.5), move(-HELD[0], -HELD[1], -HELD[2])))
 }
 
 /**
@@ -230,9 +238,15 @@ export function glassAt (bed: Mat, off: number, over = false, since?: number): M
   })
 }
 
+/** The spine on its way: the first part of it straight up, a moment's rest, then forward and down. Coming up, backwards. */
+export function spineAt (fold: number): Mat {
+  if (fold <= 0) return id()
+  return times(move(0, SEAT.lift * ease(fold / 0.3), 0), tip(SEAT.turn * ease((fold - 0.34) / 0.66), SEAT.y, SEAT.z))
+}
+
 /** Where every part is. */
 export function place (p: Pose): Placed {
-  const arm = p.fold > 0 ? times(move(0, -HINGE.slot * p.fold ** 6, 0), tip(p.fold * HINGE.turn, HINGE.y, HINGE.z)) : id()
+  const arm = spineAt(p.fold)
   const bed = times(arm, move(0, p.plate, 0))
   const [hx, hz] = [p.head[0] - NOZZLE.x, p.head[1] - NOZZLE.z]
   const [c, s] = [Math.cos(p.turn), Math.sin(p.turn)]
@@ -253,10 +267,11 @@ export function hosePath (hx: number, hz: number, n = 48, unplugged = 0): V3[] {
   const plug = plugAt(hx, hz, unplugged)
   const d = at(plug, HELD)
   const way = sub(at(plug, along(HELD, LEAVES, 1)), d)
+  const stiff = Math.sin(Math.PI * Math.min(1, Math.max(0, unplugged)))
   const curve = (k: number): V3[] => {
     const b = [a[0] - 0.68 * k, a[1] - 0.16 * k, a[2] + 0.7 * k]
     const c = along(d, way, k)
-    return Array.from({ length: n }, (_, i) => {
+    const line = Array.from({ length: n }, (_, i) => {
       const t = i / (n - 1)
       const u = 1 - t
       const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
@@ -265,6 +280,12 @@ export function hosePath (hx: number, hz: number, n = 48, unplugged = 0): V3[] {
       p[1] = Math.max(p[1] - 34 * Math.sin(Math.PI * t) ** 1.5, TABLE + 11.5)
       return p
     })
+    // Carried round the machine its ends come close together: it bends round then, it doesn't fold.
+    for (let pass = stiff > 0 ? 60 : 0; pass > 0; pass--) {
+      const was = line.map(p => [...p])
+      for (let i = 3; i < n - 3; i++) for (let j = 0; j < 3; j++) line[i][j] += ((was[i - 1][j] + was[i + 1][j]) / 2 - was[i][j]) * 0.5 * stiff
+    }
+    return line
   }
   const long = (p: V3[]) => p.reduce((s, q, i) => (i ? s + Math.hypot(...sub(q, p[i - 1])) : 0), 0)
   let [lo, hi] = [20, 420]

@@ -19,9 +19,9 @@ export const aside: Clip<Aside, { head: number, top: number }> = {
     head: folded ? 1 : head ? 0 : (drawn?.head ?? 0) > 0.5 ? 1 : 0,
     top: folded ? 1 : top ? 0 : (drawn?.top ?? 0) > 0.5 ? 1 : 0
   }),
-  move: (from, to, { was, busy }) => to.folded
+  move: (_, to, { was, busy }) => to.folded
     ? { name: 'aside', ms: ASIDE_MS, wait: foldPlan(was).aside }
-    : { name: 'back', ms: ASIDE_MS, wait: from.folded ? 1700 : busy('spine') },
+    : { name: 'back', ms: ASIDE_MS, wait: busy('spine') },
   show: ({ head, top }, look) => {
     look.headAside = head
     look.topAside = top

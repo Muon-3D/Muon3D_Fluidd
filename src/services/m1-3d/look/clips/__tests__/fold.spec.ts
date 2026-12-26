@@ -1,5 +1,5 @@
 import { at, machine, player, reported } from './helpers'
-import { FOLD_MS, foldPlan, LEVER_MS, LOCK_MS, UNFOLD_MS } from '../fold'
+import { FLUSH_MS, FOLD_MS, foldPlan, LEVER_MS, LOCK_MS, UNFOLD_MS } from '../fold'
 import type { Look } from '../look'
 import type { MachineState } from '../state'
 
@@ -7,7 +7,7 @@ const none = { x: false, y: false, z: false }
 /** Folded: as the printer has it then. Its connector has let go, the lever and the plate can't be read, nothing is homed. */
 const folded = (more: Partial<MachineState> = {}) => machine({ spine: 'folded', lever: 'unknown', plate: 'unknown', homed: none, ...more })
 /** When each thing begins, and when it has ended, ms; Infinity: never. */
-function watch (from: Partial<MachineState>, to: MachineState, until = 14_000) {
+function watch (from: Partial<MachineState>, to: MachineState, until = 18_000) {
   const p = player(machine(from))
   p.set(to, 0)
   const seen = Array.from({ length: until / 25 }, (_, i) => at(p, i * 25).look)
@@ -40,14 +40,24 @@ describe('folding the spine down', () => {
     expect(s.p.words).toBe('The spine is folded down.')
   })
 
+  it('has the lever up before anything of the spine moves', () => {
+    const p = player()
+    p.set(folded(), 0)
+    for (let ms = 0; ms < 18_000; ms += 25) {
+      const l = at(p, ms).look
+      if (l.spineFold > 0) expect(l.leverOpen, `${ms}`).toBe(1)
+    }
+  })
+
   it('doesn’t take off twice what the printer had said to be gone', () => {
     const s = watch({ plate: 'off', filament: 'empty', lever: 'open' }, folded({ filament: 'empty' }))
     expect([s.filament, s.plate, s.lever]).toEqual([[Infinity, Infinity], [Infinity, Infinity], [Infinity, Infinity]])
     expect(s.spine[0]).toBeLessThan(watch({}, folded()).spine[0] - 3000)
     const plan = foldPlan(machine({ plate: 'off', filament: 'empty', lever: 'open' }))
     expect(plan.aside).toBe(plan.plate)
-    expect(plan.spine).toBe(plan.lever)
-    expect(foldPlan(machine()).spine - foldPlan(machine({ lever: 'open' })).spine).toBeCloseTo(LEVER_MS * 0.88)
+    // The toolhead is at the side before it begins; a lever that has yet to go up takes its time.
+    expect(plan.spine).toBeGreaterThanOrEqual(plan.aside + 900)
+    expect(foldPlan(machine()).spine - foldPlan(machine({ lever: 'open' })).spine).toBeGreaterThan(LEVER_MS - 200)
   })
 
   it('is simply there on a page that opens on a folded printer', () => {
@@ -71,6 +81,54 @@ it('a stop in the middle of folding: nothing goes on, above all not the toolhead
     p.set(folded(), stop + 20_000)
     expect(at(p, stop + 45_000)).toMatchObject({ moving: false, look: { spineFold: 1, headAside: 1, spoolOff: 1, plateOff: 1 } })
   }
+})
+
+describe('the toolhead beside the folded spine', () => {
+  const flush = (p: ReturnType<typeof player>, ms: number) => at(p, ms).look.headFlush
+
+  it('stays at the side while the hose is on it, and lies against the spine once that is unplugged, only after the spine lies', () => {
+    const on = player()
+    on.set(folded(), 0)
+    expect(flush(on, 30_000)).toBe(0)
+    const p = player(machine({ connector: 'off' }))
+    p.set(folded({ connector: 'off' }), 0)
+    for (let ms = 0; ms < 30_000; ms += 50) {
+      const l = at(p, ms).look
+      if (l.spineFold < 1) expect(l.headFlush, `${ms}`).toBe(0)
+    }
+    expect(at(p, 30_000)).toMatchObject({ moving: false, look: { spineFold: 1, headAside: 1, headFlush: 1 } })
+    expect(at(p, 30_000).clips.flush.state).toBe('flush')
+  })
+
+  it('goes over and back as the hose is unplugged and plugged in', () => {
+    const p = player(folded())
+    p.set(folded({ connector: 'off' }), 0)
+    expect(flush(p, FLUSH_MS / 2)).toBeCloseTo(0.5)
+    expect(flush(p, FLUSH_MS)).toBe(1)
+    p.set(folded({ connector: 'on' }), 5000)
+    expect(flush(p, 5000 + FLUSH_MS)).toBe(0)
+  })
+
+  it('never goes there from a guess, and stays there while the printer looks again', () => {
+    expect(flush(player(folded({ connector: 'unknown' })), 0)).toBe(0)
+    const p = player(folded())
+    p.set(folded({ connector: 'unknown' }), 0)
+    expect(flush(p, 5000)).toBe(0)
+    p.set(folded({ connector: 'off' }), 5000)
+    p.set(folded({ connector: 'unknown' }), 9000)
+    expect(flush(p, 15_000)).toBe(1)
+  })
+
+  it('is back at the side before the spine comes up', () => {
+    const p = player(folded({ connector: 'off' }))
+    expect(flush(p, 0)).toBe(1)
+    p.set(machine({ connector: 'off', lever: 'open', homed: none }), 0)
+    for (let ms = 0; ms < 8000; ms += 25) {
+      const l = at(p, ms).look
+      if (l.spineFold < 1) expect(l.headFlush, `${ms}`).toBe(0)
+    }
+    expect(at(p, 8000).look).toMatchObject({ spineFold: 0, headAside: 1, headFlush: 0 })
+  })
 })
 
 describe('putting it up again', () => {
@@ -120,6 +178,16 @@ describe('putting it up again', () => {
     p.set(up({ plate: 'off' }), 20_000)
     p.set(up({ plate: 'on' }), 30_000)
     expect(at(p, 30_500).look.plateOff).toBeLessThan(1)
+  })
+
+  it('puts the lever down only once the spine has sunk into its seat, whatever is said first', () => {
+    const p = player(folded())
+    p.set(up({ lever: 'closed' }), 0)
+    for (let ms = 0; ms < 12_000; ms += 25) {
+      const l = at(p, ms).look
+      if (l.spineFold > 0) expect(l.leverOpen, `${ms}`).toBe(1)
+    }
+    expect(at(p, 12_000).look.leverOpen).toBe(0)
   })
 
   it('leaves the spool away while no filament is reported', () => {

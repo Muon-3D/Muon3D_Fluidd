@@ -80,7 +80,7 @@ Something that goes on while a state lasts, like a turning fan, is `loop: (state
   says how long ago that was (`partFallen`). The plate is pulled out from under it, in the picture and in the sum alike (`pulled`).
 - **The spool stands still on a slow computer** (`../spool-rest.ts`): where drawing it anew takes too long, the head and the print come first.
 - **And one for the folded spine** (`aside.ts`): it lies where the toolhead and the plate's carriage else are, so they are at the side and at its end
-  then. After it is up again they stay there until the printer knows where they are, or homes them.
+  then; with the hose unplugged the toolhead lies against the spine (`flush.ts`), and is back at the side before that moves. After it is up again they stay there until the printer knows where they are, or homes them.
 - `light(look, part, colour, amount)`: 0.2 to 0.5 is a glow along the part's outline, 1 drowns it. Red only for what needs a hand.
 - Don't bounce, flash or cover the print. A move starts and ends softly by itself.
 - `show` runs every frame: no reading of the page, no new objects by the hundred.

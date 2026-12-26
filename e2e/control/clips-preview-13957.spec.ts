@@ -55,6 +55,37 @@ test('the plate comes off, turns round when it is put back at once, and stands s
   expect(await frames()).toBe(n)
 })
 
+test('a stop in the middle of a movement: the picture stands still, and goes on from there afterwards', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto(`${PAGE}?play=nothing&loop=0`)
+  await page.evaluate(() => window.m1Stage.ready)
+  const clips = () => page.evaluate(() => (window.m1Stage.drawn()?.clips ?? {}) as Clips)
+  const off = () => page.evaluate(() => window.m1Stage.look()!.plateOff)
+  const stage = page.locator('.stage')
+  await page.evaluate(() => window.m1Stage.set({ plate: 'on' }))
+  await expect.poll(async () => (await clips()).plate).toEqual({ state: 'on', move: null })
+
+  await page.evaluate(() => window.m1Stage.set({ plate: 'off' }))
+  await expect.poll(off).toBeGreaterThan(0.2)
+  await page.evaluate(() => window.m1Stage.set({ plate: 'off', activity: 'stopped' }))
+  // It turns paler for a moment, and without a graphics chip the fine picture is still being finished; then nothing is drawn.
+  const frames = () => page.evaluate(() => window.m1Stage.frames())
+  await expect.poll(async () => {
+    const before = await frames()
+    await page.waitForTimeout(700)
+    return await frames() - before
+  }, { timeout: 30_000 }).toBe(0)
+  const [there, picture] = [await off(), await stage.screenshot()]
+  expect(there).toBeLessThan(0.98)
+  await page.waitForTimeout(2500)
+  expect(await off()).toBe(there)
+  expect((await stage.screenshot()).equals(picture), 'the same picture 2.5 s later').toBe(true)
+
+  await page.evaluate(() => window.m1Stage.set({ plate: 'off', activity: 'idle' }))
+  await expect.poll(async () => (await clips()).plate).toEqual({ state: 'off', move: null })
+  expect(await off()).toBe(1)
+})
+
 test('every state of the preview plays, and a person who asked for less motion sees no move', async ({ page }) => {
   test.setTimeout(180_000)
   const wrong: string[] = []

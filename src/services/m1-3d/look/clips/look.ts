@@ -26,10 +26,12 @@ export interface Look {
   /** How much is seen of the print that hangs from it; and once it has let go, how long ago that was, ms (fall.ts). */
   partSeen: number;
   partFallen?: number;
-  /** The spine with its rail and screw: 0 up, 1 folded forward onto the middle of the base. */
+  /** The spine with its rail and screw: 0 up, 1 folded forward onto the middle of the base; on the way it is lifted first (rig.ts spineAt). */
   spineFold: number;
   /** The toolhead is out of the spine's way at the side, and the plate's carriage at the top, 0 to 1 each. The one place where a clip moves them: README.md. */
   headAside: number;
+  /** From there it has slid over, 0 to 1 lying against the folded spine. */
+  headFlush: number;
   topAside: number;
   /** The lever at the back: 0 closed, 1 open. */
   leverOpen: number;
@@ -82,6 +84,7 @@ export const plainLook = (): Look => ({
   partSeen: 1,
   spineFold: 0,
   headAside: 0,
+  headFlush: 0,
   topAside: 0,
   leverOpen: 0,
   hoseOff: 0,

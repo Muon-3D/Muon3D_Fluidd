@@ -30,11 +30,12 @@ export const lever: Clip<LeverState, Drawn> = {
         ? { open: drawn?.open ?? 0, amber: 0, doubt: 1, way: 1 }
         : { open: now === 'open' ? 1 : 0, amber: now === 'open' ? 1 : 0, doubt: 0, way: 1 },
   // The camera comes only for a lever seen to go from one end to the other, not for one merely read again.
-  move: (from, to, { was }) => to === 'folded'
-    ? { name: 'open', ms: LEVER_MS, wait: foldPlan(was).lever }
+  move: (from, to, { was, busy, drawn }) => to === 'folded'
+    ? drawn.open > 0.5 ? { name: 'settle', ms: 500 } : { name: 'open', ms: LEVER_MS, from: { way: 0 }, wait: foldPlan(was).lever }
     : from === 'closed' && to === 'open'
       ? { name: 'open', ms: LEVER_OPEN_MS, from: { way: 0 } }
-      : from === 'open' && to === 'closed' ? { name: 'close', ms: LEVER_CLOSE_MS, from: { way: 0 } } : { name: 'settle', ms: 500 },
+      // Never down before the spine has sunk into its seat.
+      : (from === 'open' || from === 'folded') && to === 'closed' ? { name: 'close', ms: LEVER_CLOSE_MS, from: { way: 0 }, wait: busy('spine') } : { name: 'settle', ms: 500 },
   show: ({ open, amber, doubt, way }, look, now, was) => {
     if (now === 'unsensed') return
     // The camera arrives, then the lever swings, then the camera goes back.
@@ -44,10 +45,10 @@ export const lever: Clip<LeverState, Drawn> = {
     light(look, 'spine', AMBER, amber * 0.35)
     light(look, 'lever', GREY, doubt * 0.6)
     // Closing, it answers once as it comes home.
-    if (now === 'closed' && was === 'open' && open > 0.001) light(look, 'lever', TEAL, Math.sin(Math.PI * (1 - open)) * 0.8)
+    if (now === 'closed' && (was === 'open' || was === 'folded') && open > 0.001) light(look, 'lever', TEAL, Math.sin(Math.PI * (1 - open)) * 0.8)
     const near = smooth(way / 0.3) * smooth((1 - way) / 0.3)
     if (near > 0) {
-      light(look, 'lever', now === 'open' ? AMBER : TEAL, near * 0.8)
+      light(look, 'lever', now === 'closed' ? TEAL : AMBER, near * 0.8)
       look.watch = { ...VIEW, amount: near }
     }
   },
