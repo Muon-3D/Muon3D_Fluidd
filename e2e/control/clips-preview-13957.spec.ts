@@ -40,8 +40,13 @@ test('the plate comes off, turns round when it is put back at once, and stands s
   expect(gone.equals(fitted), 'the picture without the plate').toBe(false)
 
   // Nothing changes any more, so nothing is drawn.
-  await page.waitForTimeout(600)
   const frames = () => page.evaluate(() => window.m1Stage.frames())
+  // Without a graphics chip the fine picture is still being finished for a moment.
+  await expect.poll(async () => {
+    const before = await frames()
+    await page.waitForTimeout(800)
+    return await frames() - before
+  }, { timeout: 30_000 }).toBe(0)
   const n = await frames()
   await page.waitForTimeout(1200)
   expect(await frames()).toBe(n)

@@ -401,7 +401,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     const frame: Frame = {
       w: width,
       h: height,
-      ratio: soft ? Math.min(devicePixelRatio || 1, 1.25) : options.pixelRatio * sharp,
+      ratio: soft ? Math.min(options.pixelRatio, 1.25) : options.pixelRatio * sharp,
       shot,
       pose: { plate: plateAt, head: [nozzleAt[0], nozzleAt[2]], off: look.plateOff, column: look.spineOut, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
       day,
