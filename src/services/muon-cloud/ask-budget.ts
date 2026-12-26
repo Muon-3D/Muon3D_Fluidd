@@ -96,7 +96,12 @@ export async function untilMayAsk (host: string, { most = MOST_HELD, signal, pat
   while (!signal?.aborted) {
     if (mayAsk(host, most)) return true
     if (Date.now() >= end) return false
-    await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS))
+    await new Promise<void>(resolve => {
+      const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve() }
+      const timer = setTimeout(done, LOOK_AGAIN_MS)
+      // An ended search is over at once, not at its next look.
+      signal?.addEventListener('abort', done, { once: true })
+    })
   }
   return false
 }

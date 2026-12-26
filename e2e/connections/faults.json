@@ -512,5 +512,31 @@
         "title": "KAN-14060: an engine that answers \"not asked yet\" for the local network is told the same of a slow name"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14142",
+    "saw": "A printer page reloaded while the network was being searched stayed at \"Can't reach\" for up to a minute, although the printer answered.",
+    "tests": [
+      {
+        "file": "e2e/connections/free-connection.spec.ts",
+        "title": "KAN-14142: a press in the middle of a search reaches the printer in time, over the open connection"
+      },
+      {
+        "file": "e2e/connections/free-connection.spec.ts",
+        "title": "KAN-14142: a press in the middle of a search finds a free connection when it needs a new one"
+      },
+      {
+        "file": "e2e/connections/free-connection.spec.ts",
+        "title": "KAN-14142: a reload in the middle of a search opens the printer again"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
+        "title": "KAN-14142: is never more than 64 in a network where nobody answers, with the printers asked again beside it"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
+        "title": "KAN-14142: counts what the page before a reload left, and what another tab holds"
+      }
+    ]
   }
 ]
