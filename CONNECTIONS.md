@@ -13,6 +13,11 @@ printer before trusting it. This page says what holds that, and what to do when 
 3. **Who answers at an address proves who it is before anything is sent.** A printer that answers at a saved or listed
    address under another identity is not opened.
 4. **The stop never waits.** Not for a question, a probe, a sign-in, another way, or the page's own loading.
+   Each press also opens a connection of its own to the printer (KAN-14154, `src/services/control/stop-socket.ts`): a new
+   WebSocket, beside every other way and with no other request before it. It asks there who it is. This printer gets the
+   stop at once, another one nothing, and one that does not say within 1.5 s gets it but is never called stopped. It is made
+   once a press, subscribes to nothing, and is closed when the press ends. A browser makes one connection at a time to one
+   address, so the page's own attempt that has hung there for over a second makes room.
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does

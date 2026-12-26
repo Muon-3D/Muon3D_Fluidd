@@ -12,6 +12,7 @@
  */
 import { heardThere, knownThere, namedLast, noteAnotherThere, noteSeen, seenThere, spellings, useAliases } from './connection-proof'
 import { signInFor } from './sign-in'
+import { openLine, socketOf, type StopLine } from './stop-socket'
 import { idText, idTexts, normalId } from '@/services/muon-cloud/ids'
 import { wtStopUrl } from '@/services/muon-cloud/wt'
 import store from '@/store'
@@ -41,7 +42,7 @@ import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/l
 import { savedName } from '@/services/muon-cloud/directory'
 import { printerNameParts } from '@/util/printer-name'
 import { anotherHere, isActiveSlug, isForeignSlug, pageTarget, plainHostsOnPage, resolveSlug, unsavedFor } from '@/services/printer-pages'
-import { namesDiffer, NO_NAME, stopName, type StopAnswer, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
+import { namesDiffer, NO_NAME, stopName, type StopAnswer, type StopReport, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
 
 const STOP_PATH = '/printer/emergency_stop'
 /** How long a printer at an address may take to say who it is: less than the 2 s in which a press must be answered. */
@@ -110,6 +111,40 @@ function atItsAddress (target: StopTarget): Send {
     }
     return bare(target.apiUrl, signal)
   }
+}
+
+/**
+ * A way over a connection of the stop's own (stop-socket.ts, KAN-14154): one a press, with no second try. Closed once it has
+ * its answer, or when the press ends. "Stopped" only where who is there was said on this very connection. `other`: that is
+ * another printer; undefined where it did not say.
+ */
+function onLine (apiUrl: string, own: boolean, send: (line: StopLine, signal: AbortSignal, report?: StopReport, other?: boolean) => Promise<StopAnswer>): Send {
+  return async (signal, report) => {
+    const line = await openLine(apiUrl, signal, own, signInFor(apiUrl))
+    if (!line) {
+      report?.over?.()
+      return 'lost'
+    }
+    try {
+      const said = await line.said()
+      const answer = await send(line, signal, report, said ? !!report?.heard?.(said) : undefined)
+      if (said || answer !== 'stopped') return answer
+      report?.unsure?.(apiUrl)
+      return 'lost'
+    } finally {
+      line.close()
+      report?.over?.()
+    }
+  }
+}
+
+/**
+ * Beside `atItsAddress`, by the rule for every connection made during a press: who is there is asked on this very connection.
+ * This printer gets the stop at once, another one nothing. One that does not say in its time (SAYS_WITHIN_MS) gets it too.
+ */
+function onItsOwnLine ({ apiUrl }: StopTarget): Send {
+  return onLine(apiUrl, true, async (line, _signal, report, other) =>
+    (other ?? report?.gone?.()) || report?.needless?.() ? 'lost' : line.stop(report?.sent))
 }
 
 /** The managed connection Control already holds to it, over Bluetooth or Muon3D, whichever it is on. */
@@ -357,13 +392,14 @@ function overBluetooth (id: string): Send {
  * One exception, at the `own` address of a printer saved there that nothing shows alive: an id nobody here knows may be
  * this printer, installed afresh. It gets the stop, as on the printer's own page, and is never called stopped
  * (emergency-stop.ts).
+ * `line`: who is there is asked, and the stop sent, on this one connection instead of by requests (KAN-14154).
  */
-function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press): Send {
+function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press, line?: StopLine): Send {
   return async (signal, report) => {
     if (location.protocol === 'https:' && !/^https:/i.test(apiUrl) && await localNetworkPermission() !== 'granted') return 'lost'
     const unheard = () => !!press && mayGoUnheard(id, apiUrl, press)
     const signIn = signInFor(apiUrl)
-    const who = await verifyLocalIdentity(apiUrl, [id], WHO_MS, signIn)
+    const who = line ? await line.who([id]) : await verifyLocalIdentity(apiUrl, [id], WHO_MS, signIn)
     // At the printer's own address, one that answers that it can't say who it is gets the stop all the same: it is then
     // reported as not confirmed. Silence, or another printer's answer, does not.
     const cannot = own && who.verdict === 'unknown' && !!who.cannot
@@ -382,11 +418,11 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press)
     // Refused at its door by an address that has not proved itself: nothing is sent, and it is not the printer's refusal.
     if (own && who.verdict === 'refused' && !blind && !nobody && !signal.aborted) report?.shut?.()
     if ((who.verdict !== 'match' && !cannot && !blind && !nobody && !afresh) || signal.aborted || report?.needless?.()) return 'lost'
-    report?.sent()
+    if (!line) report?.sent()
     // Only the send where nobody was heard goes without the sign-in. It repeats on every retry while the press lives.
-    const answer = await bare(apiUrl, signal, nobody ? undefined : signIn)
+    const answer = line ? await line.stop(report?.sent) : await bare(apiUrl, signal, nobody ? undefined : signIn)
     // Where nobody was heard, neither a yes nor a no is this printer's word.
-    if (!nobody && (!blind || answer !== 'stopped')) return answer
+    if (answer === 'lost' || (!nobody && (!blind || answer !== 'stopped'))) return answer
     report?.unsure?.(apiUrl)
     return 'lost'
   }
@@ -410,14 +446,14 @@ function isForgotten (entry: InstanceConfig, id: string, name: string | null | u
  * Where a forgotten entry without a key was (KAN-13412): only a printer that says it is that one is stopped there. As
  * `atOtherAddress`, for one that is known by its name alone; a name never says that it has stopped.
  */
-function atLostAddress (target: StopTarget, entry: InstanceConfig): Send {
+function atLostAddress (target: StopTarget, entry: InstanceConfig, line?: StopLine): Send {
   const { apiUrl } = target
   const isIt = (id: string, name: string | null | undefined) => (id === idText(target.alsoBy) && !target.alsoGuess) || isForgotten(entry, id, name)
   return async (signal, report) => {
     if (location.protocol === 'https:' && !/^https:/i.test(apiUrl) && await localNetworkPermission() !== 'granted') return 'lost'
     const signIn = signInFor(apiUrl)
     // Held to no printer's key, so whoever is there is named.
-    const who = await verifyLocalIdentity(apiUrl, ['none'], WHO_MS, signIn)
+    const who = line ? await line.who(['none']) : await verifyLocalIdentity(apiUrl, ['none'], WHO_MS, signIn)
     const last = knownThere(apiUrl)
     const goes = who.verdict === 'mismatch'
       ? isIt(who.foundId, who.foundName)
@@ -426,6 +462,7 @@ function atLostAddress (target: StopTarget, entry: InstanceConfig): Send {
     if (goes && who.verdict === 'mismatch') noteSeen(who.foundId, apiUrl)
     else if (who.verdict === 'mismatch') noteAnotherThere(apiUrl, who.foundId)
     if (!goes || signal.aborted || report?.needless?.()) return 'lost'
+    if (line) return line.stop(report?.sent)
     report?.sent()
     return bare(apiUrl, signal, signIn)
   }
@@ -886,6 +923,13 @@ export const stopRoutes: StopRoutes = {
     add(() => target.apiUrl && target.lost && !target.id && !isTransportApiUrl(target.apiUrl)
       ? { send: atLostAddress(target, target.lost as InstanceConfig), address: target.apiUrl }
       : null)
+    // Beside each of those two, a connection of the stop's own to the same address, by the same rules.
+    add(() => {
+      const { apiUrl, moved, lost } = target
+      if (!apiUrl || !socketOf(apiUrl) || isTransportApiUrl(apiUrl) || (moved && (!lost || target.id))) return null
+      const send = moved ? onLine(apiUrl, true, (line, signal, report) => atLostAddress(target, lost as InstanceConfig, line)(signal, report)) : onItsOwnLine(target)
+      return { send, address: apiUrl, maybe: true, line: true }
+    })
     // As text from here on: every way looks its printer up by it.
     const key = String(target.id || target.alsoBy || '')
     if (!key) return ways
@@ -914,7 +958,16 @@ export const stopRoutes: StopRoutes = {
       // One that can't say who it is, or is perhaps this one installed afresh, gets the stop at the address its entry holds,
       // not where it only once was; and never for a kept key, whose printer has stopped only by its own word (KAN-13412).
       const known = target.id && !target.lost ? press : undefined
-      add(() => ({ send: atOtherAddress(id, apiUrl, own && !!target.id && !target.lost, known), maybe: anotherLastAt(id, apiUrl), ...(own ? { address: apiUrl } : {}) }))
+      const proves = own && !!target.id && !target.lost
+      add(() => ({ send: atOtherAddress(id, apiUrl, proves, known), maybe: anotherLastAt(id, apiUrl), ...(own ? { address: apiUrl } : {}) }))
+      add(() => socketOf(apiUrl)
+        ? {
+            send: onLine(apiUrl, own, (line, signal, report) => atOtherAddress(id, apiUrl, proves, known, line)(signal, report)),
+            maybe: true,
+            line: true,
+            ...(own ? { address: apiUrl } : {})
+          }
+        : null)
     }
     add(() => ({ send: atNewlyListed(id, [...others, target.apiUrl]), maybe: true }))
     return target.id ? ways : ways.map((way, i) => i < first ? way : { ...way, also: true })

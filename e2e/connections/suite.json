@@ -17,6 +17,12 @@
       ]
     },
     {
+      "file": "connections/stop-own-connection.spec.ts",
+      "browsers": [
+        "chromium"
+      ]
+    },
+    {
       "file": "connections/ways.spec.ts",
       "browsers": [
         "chromium",
@@ -439,6 +445,7 @@
     "src/mixins/__tests__/printer-entries-bluetooth.spec.ts",
     "src/mixins/__tests__/printer-entries-plain-only.spec.ts",
     "src/mixins/__tests__/reconnect-secure-name.spec.ts",
+    "src/plugins/__tests__/socket-make-way.spec.ts",
     "src/plugins/__tests__/socket-page-waits.spec.ts",
     "src/services/connection/__tests__/route-label.spec.ts",
     "src/services/connection/__tests__/view.spec.ts",
@@ -448,6 +455,8 @@
     "src/services/control/__tests__/stop-lan.spec.ts",
     "src/services/control/__tests__/stop-nearby-plain.spec.ts",
     "src/services/control/__tests__/stop-not-sent.spec.ts",
+    "src/services/control/__tests__/stop-own-connection-hosted.spec.ts",
+    "src/services/control/__tests__/stop-own-connection.spec.ts",
     "src/services/control/__tests__/stop-proof.spec.ts",
     "src/services/control/__tests__/stop-right-printer.spec.ts",
     "src/services/control/__tests__/stop-table.spec.ts",

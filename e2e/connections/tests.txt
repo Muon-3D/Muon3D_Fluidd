@@ -2,6 +2,8 @@ e2e/connections/after-a-move.spec.ts :: KAN-13917: a drop just after Auto moves 
 e2e/connections/no-own-address.spec.ts :: KAN-14059: a press on its card that fails leads to no address of the printer’s own
 e2e/connections/no-own-address.spec.ts :: KAN-14059: the printer’s page that could not open it leads to no address of the printer’s own
 e2e/connections/no-own-address.spec.ts :: KAN-14059: the signed-out page that could not open it leads to no address of the printer’s own
+e2e/connections/stop-own-connection.spec.ts :: KAN-14154: on a page over http a press reaches the printer and is confirmed, though no request is answered and the page has lost its connection
+e2e/connections/stop-own-connection.spec.ts :: KAN-14154: on the hosted page a press reaches the printer at its secure name and is confirmed, though no request is answered and the page has lost its connection
 e2e/connections/ways.spec.ts :: ${is === 'silent' ? 'the address never answers' : 'the name does not resolve'}: the page says so in time, and sends nothing unencrypted by itself
 e2e/connections/ways.spec.ts :: KAN-9809: a printer page asks who is there before it opens a connection to it
 e2e/connections/ways.spec.ts :: a printer connected before opens again with no chooser
@@ -400,6 +402,16 @@ src/mixins/__tests__/reconnect-secure-name.spec.ts :: keeps a Muon3D refusal (af
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: keeps a refusal from a remote reconnect on screen
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: shows "no access" only when the account route itself refuses
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: tries the account when it holds the printer online, and shows nothing when that opens
+src/plugins/__tests__/socket-make-way.spec.ts :: a page that has moved on meanwhile opens nothing there afterwards
+src/plugins/__tests__/socket-make-way.spec.ts :: a younger one stays until it has hung for that long
+src/plugins/__tests__/socket-make-way.spec.ts :: a younger one that opens is the page's connection as ever
+src/plugins/__tests__/socket-make-way.spec.ts :: an attempt due meanwhile waits, and goes with a token of its own afterwards
+src/plugins/__tests__/socket-make-way.spec.ts :: an open one is never closed for it
+src/plugins/__tests__/socket-make-way.spec.ts :: goes again without waiting for its next turn, once the stop's own has opened
+src/plugins/__tests__/socket-make-way.spec.ts :: lets go of an attempt there that hangs, at once, and tries again right after the stop's own
+src/plugins/__tests__/socket-make-way.spec.ts :: nor is one to another address, or any where closing it gains nothing
+src/plugins/__tests__/socket-make-way.spec.ts :: one that hangs though the page has started another since is let go of too
+src/plugins/__tests__/socket-make-way.spec.ts :: one to another address does not wait
 src/plugins/__tests__/socket-page-waits.spec.ts :: %s is not sent
 src/plugins/__tests__/socket-page-waits.spec.ts :: %s is not sent, and is once it is open
 src/plugins/__tests__/socket-page-waits.spec.ts :: %s is sent all the same
@@ -509,6 +521,42 @@ src/services/control/__tests__/stop-not-sent.spec.ts :: ending the start throws:
 src/services/control/__tests__/stop-not-sent.spec.ts :: nothing found out about an earlier press's printer is said of it
 src/services/control/__tests__/stop-not-sent.spec.ts :: the notice names the printer whose send %s
 src/services/control/__tests__/stop-not-sent.spec.ts :: without a press, the same start check sends: the printer's answer alone does not hold it
+src/services/control/__tests__/stop-own-connection-hosted.spec.ts :: KAN-14154: a press reaches the printer at its secure name and is confirmed while no request is answered
+src/services/control/__tests__/stop-own-connection-hosted.spec.ts :: carries the page's sign-in where the page already sends it, and tells no other address
+src/services/control/__tests__/stop-own-connection-hosted.spec.ts :: goes to the secure name the nearby list has, where the printer is only known by its id
+src/services/control/__tests__/stop-own-connection-hosted.spec.ts :: opens none to a plain address, whatever is known or listed
+src/services/control/__tests__/stop-own-connection.spec.ts :: KAN-14154: a press reaches the printer and is confirmed while no request is answered
+src/services/control/__tests__/stop-own-connection.spec.ts :: a printer that will not take it from this page: no word of its own, the other ways decide
+src/services/control/__tests__/stop-own-connection.spec.ts :: a printer the person said this one is not gets nothing over it
+src/services/control/__tests__/stop-own-connection.spec.ts :: a silent one that was another printer's gets nothing
+src/services/control/__tests__/stop-own-connection.spec.ts :: a stop that left over it and was not answered is still owed an answer: Try again goes to that printer again
+src/services/control/__tests__/stop-own-connection.spec.ts :: an id nobody knows may be this printer installed afresh: it gets the stop, and is never called stopped
+src/services/control/__tests__/stop-own-connection.spec.ts :: another printer that already took it by a request is said once
+src/services/control/__tests__/stop-own-connection.spec.ts :: another printer that is known here gets nothing over it, and it is said
+src/services/control/__tests__/stop-own-connection.spec.ts :: another printer there gets nothing
+src/services/control/__tests__/stop-own-connection.spec.ts :: confirmed by another way while it is still being made: closed, and nothing goes out
+src/services/control/__tests__/stop-own-connection.spec.ts :: does not start a young one over: both stops go on it once it opens
+src/services/control/__tests__/stop-own-connection.spec.ts :: get it on the same connection on which the printer said it is this one
+src/services/control/__tests__/stop-own-connection.spec.ts :: goes out in the same tick as the press
+src/services/control/__tests__/stop-own-connection.spec.ts :: is asked to make room, for as long as this one is being made
+src/services/control/__tests__/stop-own-connection.spec.ts :: it fails: not tried again in this press, while the requests are
+src/services/control/__tests__/stop-own-connection.spec.ts :: its own address, where another printer named itself last, is asked first on it
+src/services/control/__tests__/stop-own-connection.spec.ts :: its silence is made up for by no other answer: a request says who is there, and this stop is still not called stopped
+src/services/control/__tests__/stop-own-connection.spec.ts :: leaves a hanging one alone where closing it does not let the next one go
+src/services/control/__tests__/stop-own-connection.spec.ts :: never opens: the same words at the same times, and closed at the end
+src/services/control/__tests__/stop-own-connection.spec.ts :: no more than four are being made beside the printer's own, which goes first
+src/services/control/__tests__/stop-own-connection.spec.ts :: one press ends and the other goes on: the connection they share stays for the other
+src/services/control/__tests__/stop-own-connection.spec.ts :: one that answers that it can't say gets it at once, and is never called stopped
+src/services/control/__tests__/stop-own-connection.spec.ts :: one that does not say who it is gets the stop 1.5 s after the opening, and is never called stopped, also when it says so later
+src/services/control/__tests__/stop-own-connection.spec.ts :: opens a new one, and the stop goes again
+src/services/control/__tests__/stop-own-connection.spec.ts :: opens after the press has ended: nothing goes out
+src/services/control/__tests__/stop-own-connection.spec.ts :: sent and not answered: closed when the press ends, and never sent again
+src/services/control/__tests__/stop-own-connection.spec.ts :: silent, and the address has meanwhile named another printer by request: nothing goes over it
+src/services/control/__tests__/stop-own-connection.spec.ts :: starts one over that has hung for a second, and there is never a moment with none
+src/services/control/__tests__/stop-own-connection.spec.ts :: that cannot be asked costs no stop
+src/services/control/__tests__/stop-own-connection.spec.ts :: the browser opens none: the others go as ever
+src/services/control/__tests__/stop-own-connection.spec.ts :: where the person said so of one printer, any other one there gets it without waiting for a request
+src/services/control/__tests__/stop-own-connection.spec.ts :: with no id for it the stop goes, and its answer alone is not called stopped
 src/services/control/__tests__/stop-proof.spec.ts :: Try again still goes to its address, the only way there is
 src/services/control/__tests__/stop-proof.spec.ts :: a record of another printer at an address takes no stop away: with no id it is sent, said to be not confirmed
 src/services/control/__tests__/stop-proof.spec.ts :: an answer from an address whose printer says it is this one

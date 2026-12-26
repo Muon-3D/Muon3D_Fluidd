@@ -9,6 +9,10 @@ import AppBar from '../AppBar.vue'
 import HeaderStop from '../HeaderStop.vue'
 import StopMenu from '../StopMenu.vue'
 import ConnectingScreen from '../ConnectingScreen.vue'
+import { noSocketOpens } from '../../../../tests/unit/nothing-answers'
+
+// The stop's own connection has its tests in stop-own-connection.spec.ts. Here none opens.
+noSocketOpens()
 
 // KAN-13215: the no-access screen under the real top bar. Exactly one stop, and a press on it goes to that printer's
 // address at once, with the sign-in the page has for it.
