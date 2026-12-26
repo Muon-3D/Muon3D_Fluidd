@@ -26,8 +26,9 @@ printer before trusting it. This page says what holds that, and what to do when 
    http; the other ways stay as they are there.
    "Stopped" by an address's word holds only while one printer names itself there: where two do so in one press, over
    whichever connections and in whichever order, it is not confirmed, and is taken back if it was said. The word of a printer's
-   own key or of its secure name stays, and the other printer is named beside it. An id that is learned during the press
-   proves nothing.
+   own key or of its secure name stays, before or after that, and the other printer is named beside it. An id that is learned
+   during the press proves nothing. A printer saved without one, whose connection is made again during the press, is "Stopped"
+   only by the very name it is saved under (KAN-14192).
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does
@@ -163,12 +164,16 @@ Newest first.
   "KAN-14142: a whole search that starts with a nearly full count stays within it" (32 for whole networks, not 48). They
   start with fewer asks left over, so that there is still room to test. In
   "KAN-14142: the addresses next to the page's own printer are asked first" the first turn is 16 addresses, not 24.
+  `sweep-bound.spec.ts` looks a second earlier into the first range, while its probes are still out.
 - KAN-14152, `ask-budget-14142.spec.ts`, "KAN-14142: a search that could not ask a known printer was not through": what is
   said then is more exact now, "One printer known here could not be asked yet."
-  `sweep-bound.spec.ts` looks a second earlier into the first range, while its probes are still out.
 - KAN-14154, `stop-proof.spec.ts`, "the stop goes at once, and is confirmed once the address says it is the printer whose id
   came": an id that is only learned during the press may have come from that very address, so it proves nothing any more. The
   test now expects "not confirmed", and one beside it holds that an id known at the press still proves.
+- KAN-14192, `stop-right-printer.spec.ts`, "and stopped once it says who it is within the press" and "the connection comes back
+  and Hazel stops on it: Workshop is not called stopped until Oak has stopped too": a printer saved without an identity, whose
+  connection is made again during the press, is "Stopped" only by the very name it is saved under. The old connection may have
+  been gone for hours, and another printer have the address by now. Both tests hold that name, and the other case beside it.
 - KAN-14154: every browser test config has the proxy of `e2e/closed.ts`, so no test reaches anything but this computer.
 - KAN-14154, `new-identity-13215.spec.ts`, "installed afresh, from its card on the printers page: the stop goes out, and the
   words are the same": the printer found at the saved one's address has a card of the same name, and the test pressed whichever

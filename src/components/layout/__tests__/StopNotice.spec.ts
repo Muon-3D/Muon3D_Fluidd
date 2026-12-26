@@ -141,6 +141,12 @@ describe('KAN-12607 what became of the stop', () => {
     expect(both).toContain('Another printer, now at its old address, took the stop too.')
   })
 
+  it('not confirmed, for a printer saved without an identity: what the one that answered calls itself (KAN-14192)', () => {
+    const text = (answersAs: string) => show({ phase: 'failed', why: 'unproven', printerName: 'Hazel', sentTo: '192.0.2.7', answersAs }).get(NOTICE).text()
+    expect(text('Oak')).toContain("Oak answers there. Stop it on the printer's screen, or unplug it.")
+    expect(text('')).not.toContain('answers there')
+  })
+
   it.each([['Hazel', "it's Hazel"], ['the printer', 'which printer it is']])('names the address when nobody could say which printer took it (%s)', (printerName, what) => {
     const text = show({ phase: 'failed', why: 'unproven', printerName, sentTo: '192.0.2.7', trying: true }).get(NOTICE).text()
     expect(text).toContain(`NOT confirmed: sent to 192.0.2.7, which did not say ${what}`)

@@ -62,6 +62,8 @@ const w = vi.hoisted(() => ({
   marks: 0,
   /** Whoever is asked who is at an address says nothing at all. */
   silent: false,
+  /** What the open connection calls the printer, null for its id. */
+  calls: null as string | null,
   /** An address still says who it is, and a stop sent there is lost. */
   deaf: false,
   /** How many of the next stops through Muon3D leave and are lost on the way. */
@@ -119,7 +121,7 @@ vi.mock('@/services/printer-pages', () => ({
   unsavedFor: () => null
 }))
 vi.mock('@/api/socketActions', () => ({
-  SocketActions: { serverMuonIdentity: vi.fn(async () => w.socketOf && !w.mute ? { endpoint_id: w.socketOf, name: w.socketOf } : undefined), printerEmergencyStop: vi.fn(async () => { const taken = w.socketOf ? await reach('socket', w.socketOf) : undefined; return taken ? { result: 'ok' } : undefined }) }
+  SocketActions: { serverMuonIdentity: vi.fn(async () => w.socketOf && !w.mute ? { endpoint_id: w.socketOf, name: w.calls ?? w.socketOf } : undefined), printerEmergencyStop: vi.fn(async () => { const taken = w.socketOf ? await reach('socket', w.socketOf) : undefined; return taken ? { result: 'ok' } : undefined }) }
 }))
 vi.mock('@/api/httpClientActions', () => ({
   httpClientActions: {
@@ -228,7 +230,7 @@ beforeEach(() => {
   // Nothing an earlier test's socket said at an address carries over.
   noteOpenStarted()
   Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null, listing: null, mute: false, noticeBroken: false, interruptBroken: false, brokenBuilder: false })
-  Object.assign(w, { lost: false, silent: false, deaf: false, losing: 0, refuses: '', refusals: 0 })
+  Object.assign(w, { calls: null, lost: false, silent: false, deaf: false, losing: 0, refuses: '', refusals: 0 })
   Object.assign(w.lists, { found: [], cloud: [], cloudAt: 0 })
   w.refusing.clear()
   Object.assign(w.config, { apiUrl: '', instances: [] })
@@ -885,13 +887,46 @@ describe('the connection that counts is the one open at the press', () => {
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
   })
 
-  it('and stopped once it says who it is within the press', async () => {
+  /** The entry's name, and what the connection made again calls itself once it says who it is. */
+  const namedAgain = async (entry: string, calls: string) => {
     const at = await cutAndReopened(null)
+    w.config.instances[0].name = entry
     expect(stopState.phase).not.toBe('stopped')
-    w.mute = false
+    Object.assign(w, { mute: false, calls })
     askWhoTheSocketIs(at)
     await run(0)
+  }
+
+  it('and stopped once it says who it is within the press, by the very name the entry is saved under', async () => {
+    await namedAgain('Hazel', ' hazel ')
     expect(stopState.phase).toBe('stopped')
+  })
+
+  it.each([
+    ['another name', 'Hazel', 'Oak', 'Oak'],
+    ['a name nobody gave it', 'Hazel', 'Muon M1', 'Muon M1'],
+    ['the name nobody gave either', 'Muon M1', 'Muon M1', 'Muon M1'],
+    ['no name', 'Hazel', '', '']
+  ])('not where it says %s: not confirmed, and what answers there is named (KAN-14192)', async (_, entry, calls, answersAs) => {
+    await namedAgain(entry, calls)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', answersAs })
+    await run(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', answersAs })
+  })
+
+  it('the same where it has said so before its answer comes', async () => {
+    const at = `http://fresh-${n++}.local`
+    onLocal(null, at, 'hazel')
+    w.config.instances[0].name = 'Hazel'
+    socket.connection = null
+    overSocket().mockResolvedValueOnce(undefined)
+    press()
+    await run(50)
+    w.calls = 'Oak'
+    socket.connection = { readyState: 1 }
+    askWhoTheSocketIs(at)
+    await run(1000)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', answersAs: 'Oak' })
   })
 
   it('with an id: as before, by what the address says', async () => {
@@ -2580,20 +2615,23 @@ describe('an entry saved without a key (KAN-13412)', () => {
       expect(w.stops).toContain('oak')
     })
 
-    it('the connection comes back and Hazel stops on it: Workshop is not called stopped until Oak has stopped too', async () => {
+    it.each([
+      ['calls itself Workshop: called stopped once Oak has stopped too', 'Workshop', 'stopped'],
+      ['calls itself Hazel: Workshop is never called stopped (KAN-14192)', 'Hazel', 'failed']
+    ])('the connection comes back, and the printer that stops on it %s', async (_, calls, phase) => {
       back()
       w.losing = Infinity
       press()
       await run(100)
       socket.connection = { readyState: 1 }
-      w.socketOf = 'hazel'
+      Object.assign(w, { socketOf: 'hazel', calls })
       await run(1000)
       expect(w.stops).toContain('hazel')
       expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', alsoSent: 'oak' })
       w.losing = 0
       await run(1300)
       expect(w.stops).toContain('oak')
-      expect(stopState).toMatchObject({ phase: 'stopped', alsoSent: 'oak' })
+      expect(stopState).toMatchObject({ phase, alsoSent: 'oak' })
     })
 
     it('the address names Hazel only when it is asked again: said from then on', async () => {

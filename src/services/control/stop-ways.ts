@@ -129,7 +129,10 @@ function onLine (apiUrl: string, own: boolean, send: (line: StopLine, signal: Ab
       const said = await line.said()
       if (said) report?.named?.(apiUrl, said.id, said.name)
       const answer = await send(line, signal, report, said ? !!report?.heard?.(said) : undefined)
-      if (said || answer !== 'stopped') return answer
+      if (said || answer !== 'stopped') {
+        report?.from?.(apiUrl)
+        return answer
+      }
       report?.unsure?.(apiUrl)
       return 'lost'
     } finally {
@@ -427,7 +430,10 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press,
     // Only the send where nobody was heard goes without the sign-in. It repeats on every retry while the press lives.
     const answer = line ? await line.stop(report?.sent, who.verdict === 'match' && !!press) : await bare(apiUrl, signal, nobody ? undefined : signIn)
     // Where nobody was heard, neither a yes nor a no is this printer's word.
-    if (answer === 'lost' || (!nobody && (!blind || answer !== 'stopped'))) return answer
+    if (answer === 'lost' || (!nobody && (!blind || answer !== 'stopped'))) {
+      report?.from?.(apiUrl)
+      return answer
+    }
     report?.unsure?.(apiUrl)
     return 'lost'
   }
@@ -503,12 +509,25 @@ function pageAddresses (id: string): string[] {
   }
 }
 
-/** The answer of whichever stops it, at once; else the last to come in. */
-function firstStopped (sends: Array<Promise<StopAnswer>>): Promise<StopAnswer> {
+/**
+ * The answer of whichever address stops it, at once; else the last to come in. One where two printers have named themselves
+ * waits for the others. The report says whose answer it is.
+ */
+function firstStopped (sends: Array<{ url: string, answer: Promise<StopAnswer> }>, report?: StopReport): Promise<StopAnswer> {
   return new Promise(resolve => {
     let left = sends.length
+    let settled = false
     if (!left) resolve('lost')
-    for (const send of sends) send.then(answer => { if (answer === 'stopped' || !--left) resolve(answer) })
+    for (const { url, answer: asked } of sends) {
+      asked.then(answer => {
+        left -= 1
+        const stops = answer === 'stopped' && !report?.doubted?.(url)
+        if (settled || (!stops && left)) return
+        settled = true
+        report?.from?.(url)
+        resolve(answer)
+      })
+    }
   })
 }
 
@@ -524,7 +543,9 @@ function atNewlyListed (id: string, tried: string[]): Send {
     if (signal.aborted) return 'lost'
     const fresh = listedAddresses(id).filter(url => !tried.includes(url))
     if (!fresh.length) report?.absent?.()
-    return firstStopped(fresh.map(url => atOtherAddress(id, url)(signal, report).catch((): StopAnswer => 'lost')))
+    // They share the report, so none of them says by itself whose answer this way gives.
+    const each = report && { ...report, from: undefined }
+    return firstStopped(fresh.map(url => ({ url, answer: atOtherAddress(id, url)(signal, each).catch((): StopAnswer => 'lost') })), report)
   }
 }
 

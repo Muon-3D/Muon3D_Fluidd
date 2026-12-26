@@ -554,6 +554,7 @@ src/services/control/__tests__/stop-own-connection.spec.ts :: a request says ano
 src/services/control/__tests__/stop-own-connection.spec.ts :: a silent one that was another printer's gets nothing
 src/services/control/__tests__/stop-own-connection.spec.ts :: a stop that left over it and was not answered is still owed an answer: Try again goes to that printer again
 src/services/control/__tests__/stop-own-connection.spec.ts :: a way by the printer's own key is its own proof: still "Stopped"
+src/services/control/__tests__/stop-own-connection.spec.ts :: an address the list has only now, where two printers name themselves: its answer alone is not "Stopped"
 src/services/control/__tests__/stop-own-connection.spec.ts :: an id nobody knows may be this printer installed afresh: it gets the stop, and is never called stopped
 src/services/control/__tests__/stop-own-connection.spec.ts :: another one on that connection first, then a request says this one and stops: never "Stopped"
 src/services/control/__tests__/stop-own-connection.spec.ts :: another printer that already took it by a request is said once
@@ -567,6 +568,7 @@ src/services/control/__tests__/stop-own-connection.spec.ts :: is asked to make r
 src/services/control/__tests__/stop-own-connection.spec.ts :: it fails: not tried again in this press, while the requests are
 src/services/control/__tests__/stop-own-connection.spec.ts :: it is taken back also where the person has put "Stopped" away by then
 src/services/control/__tests__/stop-own-connection.spec.ts :: its own address, where another printer named itself last, is asked first on it
+src/services/control/__tests__/stop-own-connection.spec.ts :: its own key has said so, in the order %s: "Stopped", with the stranger named beside it
 src/services/control/__tests__/stop-own-connection.spec.ts :: its own key proves it %s another printer at the address has taken the stop: "Stopped" stays, and the other one is named beside it
 src/services/control/__tests__/stop-own-connection.spec.ts :: its silence is made up for by no other answer: a request says who is there, and this stop is still not called stopped
 src/services/control/__tests__/stop-own-connection.spec.ts :: leaves a hanging one alone where closing it does not let the next one go
@@ -586,6 +588,7 @@ src/services/control/__tests__/stop-own-connection.spec.ts :: the browser opens 
 src/services/control/__tests__/stop-own-connection.spec.ts :: the same at another address it is known by, %s
 src/services/control/__tests__/stop-own-connection.spec.ts :: this one on that connection first, and the request says another one after it: "Stopped" is taken back at once, on the card too
 src/services/control/__tests__/stop-own-connection.spec.ts :: to a printer that %s, though there is a sign-in for it
+src/services/control/__tests__/stop-own-connection.spec.ts :: two addresses the list has only now: one with two printers %s, and the other one's word counts
 src/services/control/__tests__/stop-own-connection.spec.ts :: where the person said so of one printer, any other one there gets it without waiting for a request
 src/services/control/__tests__/stop-own-connection.spec.ts :: with no id for it the stop goes, and its answer alone is not called stopped
 src/services/control/__tests__/stop-proof.spec.ts :: Try again still goes to its address, the only way there is
@@ -691,7 +694,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: an id that is no te
 src/services/control/__tests__/stop-right-printer.spec.ts :: an unsaved printer named ${when}: not confirmed, and nothing is held back
 src/services/control/__tests__/stop-right-printer.spec.ts :: and every repeat goes out on its time to the end, over each connection and to the address; Try again sends afresh
 src/services/control/__tests__/stop-right-printer.spec.ts :: and so on the printer's own page while it is not open
-src/services/control/__tests__/stop-right-printer.spec.ts :: and stopped once it says who it is within the press
+src/services/control/__tests__/stop-right-printer.spec.ts :: and stopped once it says who it is within the press, by the very name the entry is saved under
 src/services/control/__tests__/stop-right-printer.spec.ts :: and the address the moment it says it is Hazel again
 src/services/control/__tests__/stop-right-printer.spec.ts :: another printer at another address: Oak gets nothing
 src/services/control/__tests__/stop-right-printer.spec.ts :: another printer that is known here was the last to name itself there: said at once, the address is asked for ten seconds, and nothing goes there
@@ -730,6 +733,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: nor, on the no-acce
 src/services/control/__tests__/stop-right-printer.spec.ts :: not confirmed, and %s leaves Oak alone
 src/services/control/__tests__/stop-right-printer.spec.ts :: not once the person has said it is not that printer
 src/services/control/__tests__/stop-right-printer.spec.ts :: not where %s
+src/services/control/__tests__/stop-right-printer.spec.ts :: not where it says %s: not confirmed, and what answers there is named (KAN-14192)
 src/services/control/__tests__/stop-right-printer.spec.ts :: on the no-access screen, the refusal naming Hazel: Oak gets it too, and it is not called stopped before Oak has
 src/services/control/__tests__/stop-right-printer.spec.ts :: on the page of a printer that is still opening, the stop is for that printer, not the one Control is still on
 src/services/control/__tests__/stop-right-printer.spec.ts :: one that has said nothing yet gets the stop at once
@@ -756,7 +760,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: the address is sile
 src/services/control/__tests__/stop-right-printer.spec.ts :: the address names Hazel only when it is asked again: said from then on
 src/services/control/__tests__/stop-right-printer.spec.ts :: the card of the first entry keeps its "NOT stopped" when only the second one is confirmed
 src/services/control/__tests__/stop-right-printer.spec.ts :: the check of a key throws, %s, and the address gets its own at once
-src/services/control/__tests__/stop-right-printer.spec.ts :: the connection comes back and Hazel stops on it: Workshop is not called stopped until Oak has stopped too
+src/services/control/__tests__/stop-right-printer.spec.ts :: the connection comes back, and the printer that stops on it %s
 src/services/control/__tests__/stop-right-printer.spec.ts :: the connection open at the press proves by its answer, though it cannot say who it is
 src/services/control/__tests__/stop-right-printer.spec.ts :: the entry has a key of its own: nothing else is added
 src/services/control/__tests__/stop-right-printer.spec.ts :: the entry keeps Hazel by now, and the address says it is Hazel: a kept key proves nothing, though both have stopped
@@ -782,6 +786,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: the person said it 
 src/services/control/__tests__/stop-right-printer.spec.ts :: the person said the entry is not Hazel, who is there: the page is on Hazel, and the stop still goes
 src/services/control/__tests__/stop-right-printer.spec.ts :: the printer at its address %s: the stop still goes there, and is not called stopped
 src/services/control/__tests__/stop-right-printer.spec.ts :: the printer meant confirming over its own key is still "Stopped", with nothing said of a new identity
+src/services/control/__tests__/stop-right-printer.spec.ts :: the same where it has said so before its answer comes
 src/services/control/__tests__/stop-right-printer.spec.ts :: the same where only the address itself says it is Hazel, within the 2 s of a press
 src/services/control/__tests__/stop-right-printer.spec.ts :: the socket saying it is Hazel counts, though the address gives no id
 src/services/control/__tests__/stop-right-printer.spec.ts :: the stop goes out at once, over its open connection too, which stays open, and is never called "Stopped"
