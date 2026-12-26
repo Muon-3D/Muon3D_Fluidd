@@ -1,22 +1,27 @@
 import { activity, fault } from './activity'
 import { colour } from './colour'
+import { connector } from './connector'
 import { fans } from './fans'
+import { filament } from './filament'
 import { heat } from './heat'
 import { homing } from './homing'
 import { lever } from './lever'
 import { mesh } from './mesh'
 import { part } from './part'
-import type { Clip } from './play'
 import { plate } from './plate'
+import type { Clip } from './play'
 import { spine } from './spine'
 import { touch } from './touch'
 
 /** Every clip, in the order they are laid on the picture: a later one may change what an earlier one did. */
 export const CLIPS: readonly Clip[] = [
   plate,
+  connector,
   part,
   lever,
+  // Before the filament, which is drawn only while the spine with its spool is there.
   spine,
+  filament,
   colour,
   heat,
   fans,

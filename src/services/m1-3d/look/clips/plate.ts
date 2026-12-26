@@ -27,7 +27,7 @@ export const plate: Clip<PlateState, { off: number, seen: number }> = {
   show: ({ off, seen }, look) => {
     look.plateOff = off
     // It leaves the picture only on the last part of its way.
-    const there = off <= 0.6 ? 1 : 1 - (off - 0.6) / 0.4
+    const there = off <= 0.7 ? 1 : 1 - (off - 0.7) / 0.3
     look.plateSeen *= seen * there
     look.partSeen *= there
   },

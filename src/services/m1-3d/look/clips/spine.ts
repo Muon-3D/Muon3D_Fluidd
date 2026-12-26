@@ -30,7 +30,6 @@ export const spine: Clip<SpineState, Drawn> = {
     // The lever can't stay closed while the spine is on its way; otherwise it is the lever's own to show.
     look.leverOpen = Math.max(look.leverOpen, lever)
     // Nothing hangs where the spine was.
-    if (look.spineOut > 0.2) look.strand = 0
     if (look.spineOut > 0.5) look.partSeen = 0
     // Its socket in the base is where it belongs again.
     light(look, 'socket', AMBER, look.spineOut * 0.6)

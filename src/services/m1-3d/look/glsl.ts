@@ -118,6 +118,13 @@ void main(){
     n=normalize(n+vec3(0,1,0)*cos(t)*.8*w);s.x*=.75+.25*sin(t)*w;
 #endif
   }
+  // The shell's large flat faces: their shade is worked out here. Kept in their few far corners it would show as streaks.
+  if(vPart==0&&vK==0){
+    vec2 h=abs(vec2(vO.x+vO.z,vO.x-vO.z)*.7071)-vec2(97.)+31.;float hull=length(max(h,0.))+min(max(h.x,h.y),0.)-31.,t=clamp((vO.y+157.)/50.,0.,1.);
+    if(n.y>.97&&vO.y>-108.3){vec2 d=max(abs(vO.xz-vec2(0.,-108.))-vec2(17.,10.),0.);s=vec4(mix(.52,.95,smoothstep(0.,34.,length(d))),0.,.12,.04);}
+    else if(abs(n.y)<.12&&hull>-1.6)s=vec4(mix(.60,.76,t),n.x*.15,mix(.44,.26,t),n.z*.15);
+  }
+  if(vPart==4&&vK==0&&n.y>.97&&vO.y>-76.){vec2 d=max(abs(vO.xz-vec2(.6,-2.6))-vec2(7.,8.5),0.);s=vec4(mix(.62,.95,smoothstep(0.,9.,length(d))),0.,.1,0.);}
   // The head hangs close over the deck and keeps light off it.
   if(vP.y<-104.&&vO.y>-108.5&&vO.y<-106.&&uHeadBox.w>0.){vec2 q=abs(vP.xz-uHeadBox.xy)-vec2(35.,51.)+14.;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-14.;s*=mix(1.,mix(.28,1.,smoothstep(-16.,20.,d)),uHeadBox.w);}
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
@@ -131,7 +138,7 @@ void main(){
     // The round screen under its window.
     vec2 q=(vO.xz-vec2(-97.35,2.95))/26.6;float r=length(q);
     vec3 t=texture(uScreen,q*.5+.5).rgb;t*=t;
-    c=c*.8+t*smoothstep(1.,.985,r)*1.25;
+    c=c*mix(.8,.22,uDay)+t*smoothstep(1.,.985,r)*1.25;
   }
   // A light of its own on a part (clips/look.ts): along its outline as seen.
   c+=(vK==7?uGlowScreen:uGlow[vPart])*(.05+.55*pow(1.-max(dot(n,v),0.),2.));
@@ -155,12 +162,13 @@ void main(){
   Mat m;m.metal=0.;m.f0=vec3(.045);m.a=mix(.22,.34,vG.x);
   // Between the ribs the tube is milky, and what runs in it shines through: a new colour comes along behind the old one.
   float at=.35+.65*vG.y,front=smoothstep(-.012,.012,uInkAt-at);
-  vec3 milk=mix(vec3(.10,.105,.11),mix(uInkWas,uInk,front)*.85+.02,uFilled*.75);
+  float full=1.-smoothstep(uFilled*1.03-.03,uFilled*1.03,vG.y+.0001);
+  vec3 milk=mix(vec3(.10,.105,.11),mix(uInkWas,uInk,front)*.85+.02,full*.75);
   m.base=mix(milk,vec3(.017),smoothstep(.35,.6,vG.x));
   float low=smoothstep(-157.,-135.,vP.y+n.y*4.);
   vec4 s=vec4(mix(.62,.96,vG.x)*mix(.5,1.,low),0.,.12,0.);
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
-  if(uInkAt>0.&&uInkAt<1.)c+=uInk*uFilled*(1.-smoothstep(.35,.6,vG.x))*exp(-pow((uInkAt-at)*22.,2.))*1.4;
+  if(uInkAt>0.&&uInkAt<1.)c+=uInk*full*(1.-smoothstep(.35,.6,vG.x))*exp(-pow((uInkAt-at)*22.,2.))*1.4;
   c+=uGlowOne*(.03+.4*pow(1.-max(dot(n,v),0.),2.));
   c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`
@@ -273,7 +281,7 @@ export const glassV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec3 g;uniform mat4 uView,uAt;uniform float uFlip;out vec3 vP,vN,vG,vO;
 void main(){vec4 w=uAt*vec4(p,1.);vP=w.xyz;vN=mat3(uAt)*n;vG=g;vO=p;if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
 export const glassF = (light: string) => `${HEAD}${light}
-in vec3 vP,vN,vG,vO;out vec4 o;uniform float uK;uniform vec3 uWarm,uGlowOne;uniform sampler2D uMark;
+in vec3 vP,vN,vG,vO;out vec4 o;uniform float uK,uPlain;uniform vec3 uWarm,uGlowOne;uniform sampler2D uMark;
 void main(){
   vec3 v=normalize(uEye-vP),n=normalize(vN);if(dot(n,v)<0.)n=-n;float nv=max(dot(n,v),.02),fr=.04+.96*pow(1.-nv,5.);
   vec3 r=reflect(-v,n),T=uNoz-vP;float heat=1./(1.+dot(T,T)*.0016);
@@ -288,8 +296,9 @@ void main(){
     o=vec4(grade(c)*a/.72*.72,a)*uK;
     if(uDay>.5)o=vec4(grade(c)*a,a)*uK;
   }else{
-    vec3 k=normalize(uKey-vP),ra=normalize(strip(vP,r,uRimA,230.)),rb=normalize(strip(vP,r,uRimB,210.));
     float mark=vO.y>-1.?texture(uMark,vec2(vO.x/200.+.5,vO.z/180.+.5)).r:0.;
+    if(uPlain>.5){vec3 c=uDay>.5?vec3(.55,.76,.75):vec3(.20,.30,.31);float a=.10+mark*.30;c=mix(c,uDay>.5?vec3(.10,.20,.21):vec3(.62,.72,.72),mark);o=vec4((c+uWarm*.05+uGlowOne*.1)*a,a)*uK;return;}
+    vec3 k=normalize(uKey-vP),ra=normalize(strip(vP,r,uRimA,230.)),rb=normalize(strip(vP,r,uRimB,210.));
     if(uDay>.5){
       float shine=lobe(dot(r,k),.40,.10,nv)*.5+(lobe(dot(r,ra),.12,.06,nv)+lobe(dot(r,rb),.12,.06,nv))*.8;
       vec3 c=mix(vec3(.55,.76,.75),vec3(1.),clamp(shine*fr*10.,0.,1.));float a=.085+.5*fr+mark*.34;
@@ -319,6 +328,15 @@ void main(){float d=length(v),k=(1.-smoothstep(.80,1.,d))*mix(smoothstep(.55,.80
 export const heightsF = `${HEAD}
 in vec2 v;out vec4 o;uniform sampler2D uCells;uniform vec4 uTint;
 void main(){vec4 c=texture(uCells,v*.5+.5);float k=c.a*uTint.a;o=vec4(c.rgb*k,k);}`
+/** A fan under its opening: seven swept blades round a hub. uTurn: radians. */
+export const fanF = `${HEAD}
+in vec2 v;out vec4 o;uniform float uTurn;uniform vec3 uTint3;
+void main(){float r=length(v);if(r>1.)discard;float a=atan(v.y,v.x)-uTurn+r*1.1,b=abs(fract(a/6.2831853*7.)-.5)*2.;
+  float blade=smoothstep(.30,.42,b)*smoothstep(.34,.38,r)*(1.-smoothstep(.93,.97,r)),hub=1.-smoothstep(.33,.36,r);
+  // The light catches the raised edge of each blade.
+  float edge=blade*smoothstep(.72,.98,b)*(.35+.65*r);
+  vec3 c=uTint3*(blade*(.22+.18*b)+hub*(.34-.22*r)+edge*.9)+vec3(.0008);
+  o=vec4(grade(c),1.);}`
 /**
  * The kept picture with its depth, put back under what moves. The nozzle's light is not in it, since that moves too: it is
  * laid on here, by how far each point is from the nozzle, most on what hangs above it. uLit: how much, uHigh: the nozzle.

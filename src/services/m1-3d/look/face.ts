@@ -20,8 +20,8 @@ export function paintFace (c: OffscreenCanvasRenderingContext2D | CanvasRenderin
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.fillStyle = '#04090a'
   c.fillRect(0, 0, 512, 512)
-  // Nothing known yet: a dark screen.
-  if (!s) return
+  // Nothing known, or nobody there to say it: a dark screen.
+  if (!s?.connected) return
   c.translate(256, 256)
   c.lineCap = c.lineJoin = 'round'
   const [on, word] = WORDS[s.status] ?? WORDS.idle

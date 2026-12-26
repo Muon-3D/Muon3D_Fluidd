@@ -78,6 +78,8 @@ const AUTO_LOAD_BYTES = 16 * 1024 * 1024
 const PART_ONLY_BYTES = 96 * 1024 * 1024
 /** Past this many moves the head isn't followed along the file (the path would cost a phone too much); the part is still drawn. */
 const MAX_FOLLOWED_MOVES = 2_000_000
+/** The graphics gone twice within this long: the picture stays. */
+const LOST_AGAIN_MS = 60_000
 /** Marks of the plate's touches stay this long after the printer stops touching it. */
 const TAP_LINGER_MS = 60_000
 /** A print's part stays drawn in these states too: it is still on the plate. */
@@ -156,6 +158,8 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
 
   /** Set on destroy so an idle callback still owed does nothing (KAN-525). */
   gone = false
+  /** When the graphics were last lost for good. */
+  lostAt = -Infinity
   /** Set once the view has been seen and the app has painted; nothing loads the viewer before. */
   armed = false
 
@@ -373,6 +377,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       }
       viewer.setShift(this.shift)
       viewer.onDraw = drawn => this.markDrawn(drawn)
+      viewer.onGone = () => this.lost()
       this.viewer = viewer
       this.sync().setPose(this.pose)
       this.lastReport = ''
@@ -388,11 +393,19 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     }
   }
 
+  /** The live M1 can draw no more: its picture shows again, and another is started, once in a while and not over and over. */
+  lost () {
+    this.stop()
+    if (performance.now() - this.lostAt < LOST_AGAIN_MS) return
+    this.lostAt = performance.now()
+    this.wake()
+  }
+
   /** Lets the live M1 go, parking it for the next view. */
   stop () {
     const viewer = this.viewer
     const canvas = this.canvas
-    if (viewer) viewer.onDraw = null
+    if (viewer) viewer.onDraw = viewer.onGone = null
     this.viewer = null
     this.canvas = null
     this.live = false

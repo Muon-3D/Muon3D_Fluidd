@@ -58,9 +58,9 @@
               role="none"
             >
               <button
-                type="button"
                 v-stop-on-landing="row.id === 'estop'"
                 v-stop-press="row.id === 'estop' ? aim : null"
+                type="button"
                 role="menuitem"
                 :tabindex="index === 0 ? 0 : -1"
                 class="v-list-item home-card-menu__item"

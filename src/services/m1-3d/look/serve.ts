@@ -10,7 +10,7 @@ import type { V3 } from './rig'
  * so the page asks for the next frame only when there is time for one.
  */
 export type Ask =
-  | { t: 'start', canvas: HTMLCanvasElement | OffscreenCanvas, model: ArrayBuffer, soft: boolean | null }
+  | { t: 'start', canvas: HTMLCanvasElement | OffscreenCanvas, model: ArrayBuffer, soft: boolean | null, low: boolean, plainGlass: boolean }
   | { t: 'frame', f: Frame, still: boolean }
   | { t: 'print', positions: Float32Array | null }
   | { t: 'loose', positions: Float32Array }
@@ -58,6 +58,8 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   let warming = false
   let screenNo = 0
   const waiting: Ask[] = []
+  /** The last print, loose lines and screen, for an engine that has to be made again. */
+  const told = new Map<Ask['t'], Ask>()
   /** For so many lines of the whole print, how many of the ones drawn. */
   let upTo = (n: number) => n
 
@@ -107,7 +109,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     }
     if (warm === 0) {
       // Nothing can be drawn before the first of them are there; the page shows its still picture meanwhile.
-      if (!warming) build(engine.warm(f, true), 1)
+      if (!warming) warmUp(engine.warm(f, true), 1)
       wanted ??= { f, still }
       return
     }
@@ -132,7 +134,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     const shade = still ? f.pose.head.map(v => v.toFixed(1)).join() : ''
     const fresh = usable && px(kept!.plate) < REDRAW_PX && kept!.shade === shade
     if (making && (making.key !== key || making.shade !== shade || px(making.plate) >= STALE_PX)) making = null
-    if (warm === 1 && !warming) build(engine.warm(f, false), 2)
+    if (warm === 1 && !warming) warmUp(engine.warm(f, false), 2)
     if (warm === 2 && !fresh && !making && (still || !turning)) {
       making = { run: engine.keep({ ...f, fresh: 0, nib: null }, !!shade), key, plate: f.pose.plate, done: f.done, shade, rows: 24, begun: false }
       setTimeout(strip, 0)
@@ -141,7 +143,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   }
 
   /** Builds shaders one at a time, with the page's turn between them, then draws what has been asked for meanwhile. */
-  function build (run: Generator<void, void, void>, then: 1 | 2) {
+  function warmUp (run: Generator<void, void, void>, then: 1 | 2) {
     warming = true
     const next = () => {
       if (stopped || !gl || gl.isContextLost()) return
@@ -197,25 +199,41 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     if (!gl) throw new Error('no WebGL 2')
     canvas.addEventListener('webglcontextlost', e => {
       e.preventDefault()
+      engine = null
+      wanted = kept = making = null
+      warm = 0
+      warming = false
       answer({ t: 'lost' })
     })
-    engine = await createEngine(gl, { quality: soft ? 'plain' : 'fine', model: ask.model, pause: () => new Promise(resolve => setTimeout(resolve, 0)) })
-    for (const a of waiting.splice(0)) take(a)
-    answer({ t: 'ready', soft, renderer, ms: performance.now() - from })
+    canvas.addEventListener('webglcontextrestored', () => { build(performance.now()).catch(failed) })
+    const build = async (from: number) => {
+      engine = null
+      const made = await createEngine(gl!, { quality: soft || ask.low ? 'plain' : 'fine', plainGlass: ask.plainGlass, model: ask.model, pause: () => new Promise(resolve => setTimeout(resolve, 0)) })
+      if (stopped || gl!.isContextLost()) return
+      engine = made
+      // What it was told before, when it is made a second time; then whatever came meanwhile.
+      for (const a of [...told.values(), ...waiting.splice(0)]) take(a)
+      answer({ t: 'ready', soft, renderer, ms: performance.now() - from })
+    }
+    await build(from)
   }
+
+  const failed = (e: any) => answer({ t: 'failed', why: String(e?.message ?? e) })
 
   function take (ask: Ask) {
     switch (ask.t) {
       case 'start':
-        start(ask).catch(e => answer({ t: 'failed', why: String(e?.message ?? e) }))
+        start(ask).catch(failed)
         break
       case 'stop':
         stopped = true
         gl?.getExtension('WEBGL_lose_context')?.loseContext()
         break
       default:
+        if (ask.t !== 'frame') told.set(ask.t, ask)
         if (!engine) {
-          waiting.push(ask)
+          // The newest frame is enough; of the rest, only the last of each kind counts, and `told` has it.
+          if (ask.t === 'frame') waiting.splice(0, waiting.length, ask)
           return
         }
         if (ask.t === 'frame') {
