@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
-import { allowDirectHttp, lna } from '../fakes/lna'
+import { allowDirectHttp, expectOnlyWho, lna } from '../fakes/lna'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
 
@@ -68,6 +68,11 @@ async function connectByAddress (page: Page, account: Parameters<typeof useAllRo
   await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).first().click()
   await page.locator('.v-list-item').getByText('Connect locally', { exact: true }).click()
+  // Its page asks first (KAN-13413).
+  await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
+  await expectOnlyWho(page)
+  await page.getByTestId('printer-opening-anyway').click()
+  await expect(page.getByTestId('printer-opening')).toHaveCount(0, { timeout: 30_000 })
   await expect(page).toHaveURL(new RegExp(`^${HOSTED}/boxwood-367a`), { timeout: 30_000 })
 }
 

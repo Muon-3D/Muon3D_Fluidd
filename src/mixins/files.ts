@@ -9,6 +9,7 @@ import { EventBus } from '@/eventBus'
 import { plainAddress } from '@/services/printer-credentials'
 import { printerIdentity } from '@/services/printer-identity'
 import { isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
+import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
 import { printerFilePath, remoteJobThumbnail, remotePrinterKey } from '@/services/jobs/thumbnail'
 
 /**
@@ -409,6 +410,12 @@ export default class FilesMixin extends Vue {
 
   // Upload some files.
   async uploadFiles (files: FileList | File[] | FileWithPath[], path: string, root: string, andPrint: boolean, canContinue: () => boolean = () => true): Promise<string[] | false> {
+    // The file would go to the printer that is still open, not to the one whose page is shown.
+    const waiting = pageWaitsFor()
+    if (waiting) {
+      EventBus.$emit(`Not sent. ${notOpenYet(waiting)}`, { type: 'warning', timeout: 5000 })
+      return false
+    }
     const pendingFiles = Array.from(files as ArrayLike<File | FileWithPath>)
     // For each file, adds the associated state.
     for (const file of pendingFiles) {

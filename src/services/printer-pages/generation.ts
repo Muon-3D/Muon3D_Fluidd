@@ -4,12 +4,47 @@
  * Kept apart so activate-side callers can bump it without importing the page service.
  */
 let openGeneration = 0
+/** Counts only the opens that may be of another printer: Try again on the one that is open is not one. */
+let printerGeneration = 0
 
-/** An open is starting: whatever was waiting to open a printer is stale. Returns the new generation. */
-export function noteOpenStarted (): number {
+/**
+ * An open is starting: whatever was waiting to open a printer is stale. Returns the new generation.
+ * `again`: it goes back to the printer that is open, so what that one said about itself still holds.
+ */
+export function noteOpenStarted (again = false): number {
+  if (!again) printerGeneration++
   return ++openGeneration
+}
+
+export function currentPrinterGeneration (): number {
+  return printerGeneration
 }
 
 export function currentOpenGeneration (): number {
   return openGeneration
+}
+
+/** How often the person has gone to All printers. An open still on its way then leaves the page where they are. */
+let toAllPrinters = 0
+
+export function noteAllPrinters (): void {
+  toAllPrinters++
+  backOnOpen = false
+}
+
+/** Whether the person has come back to the open printer's page, since they last turned away from an open. */
+let backOnOpen = false
+
+export function noteBackOnOpen (back = true): void {
+  backOnOpen = back
+}
+
+export function isBackOnOpen (): boolean {
+  return backOnOpen
+}
+
+/** Asked right before an open changes the address: false once the person has gone to All printers since this call. */
+export function sinceAllPrinters (): () => boolean {
+  const at = toAllPrinters
+  return () => at === toAllPrinters
 }

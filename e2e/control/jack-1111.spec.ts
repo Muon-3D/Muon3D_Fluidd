@@ -24,16 +24,16 @@ test.describe('KAN-2076: Quick commands', () => {
   })
 
   test('takes the full width under the Trackpad, Jog and Lighting, and each button has an icon over its name', async ({ page, isMobile }) => {
-    const grid = await box(page.locator('.overview__grid'))
-    const macros = await pageBox(page, 'macros')
-    // I-542: edge to edge, both sides, under everything above it.
-    expect(Math.abs(macros.x + macros.width - (grid.x + grid.width))).toBeLessThan(2)
-    expect(Math.abs(macros.x - grid.x)).toBeLessThan(2)
-    if (!isMobile) {
+    // I-542: edge to edge, both sides, under everything above it. Read again until the tiles above have settled; the
+    // limits are the same as ever.
+    await expect.poll(async () => {
+      const grid = await box(page.locator('.overview__grid'))
+      const macros = await pageBox(page, 'macros')
+      const edges = Math.abs(macros.x + macros.width - (grid.x + grid.width)) < 2 && Math.abs(macros.x - grid.x) < 2
+      if (isMobile) return edges
       const [lighting, trackpad] = [await pageBox(page, 'lighting'), await pageBox(page, 'trackpad')]
-      expect(macros.y).toBeGreaterThan(lighting.y + lighting.height - 2)
-      expect(macros.y).toBeGreaterThan(trackpad.y + trackpad.height - 2)
-    }
+      return edges && macros.y > lighting.y + lighting.height - 2 && macros.y > trackpad.y + trackpad.height - 2
+    }, { message: 'Quick commands edge to edge, under the Trackpad and Lighting' }).toBe(true)
 
     const chips = page.locator('[data-tile="macros"] [data-tid="macro-chip"]')
     expect(await chips.count()).toBeGreaterThan(0)

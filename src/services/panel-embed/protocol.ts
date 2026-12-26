@@ -46,6 +46,11 @@ export const SUPPORTED_VERSIONS: readonly number[] = [1, 2]
 export interface PanelHello {
   type: typeof HELLO_TYPE
   version: 1 | typeof PROTOCOL_VERSION
+  /**
+   * The screen acts on a press only where it was aimed, never on whatever is selected. Control passes pointer, wheel
+   * and keys to a screen only when this is exactly true; without it the screen is view only (KAN-13515).
+   */
+  pressNeedsTarget?: boolean
 }
 
 /** parent -> embed, once. The MessagePort travels in `event.ports[0]`. */

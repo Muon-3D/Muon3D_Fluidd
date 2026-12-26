@@ -1,0 +1,191 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { httpClientActions } from '@/api/httpClientActions'
+import { SocketActions } from '@/api/socketActions'
+import ActionCommandPromptDialog from '@/components/common/ActionCommandPromptDialog.vue'
+import ControlMove from '@/components/control/ControlMove.vue'
+import { EventBus } from '@/eventBus'
+import StateMixin from '@/mixins/state'
+import TypedCommandsMixin from '@/mixins/typed-commands'
+import { CHECK_FAILED_MESSAGE, START_CHECK_MS, START_PENDING_MESSAGE } from '../guard'
+import { sendScript } from '../send-script'
+import { fresh } from './fresh'
+
+vi.mock('@/api/socketActions', () => ({ SocketActions: { printerGcodeScript: vi.fn(), printerEmergencyStop: vi.fn() } }))
+
+const script = vi.mocked(SocketActions.printerGcodeScript)
+const stop = vi.mocked(SocketActions.printerEmergencyStop)
+const paused = () => vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh('paused', true) as never)
+const idle = () => vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh() as never)
+const stopFirst = () => expect(stop.mock.invocationCallOrder[0]).toBeLessThan(script.mock.invocationCallOrder[0])
+
+const store = () => ({
+  state: { config: { apiUrl: 'http://hazel.local' } },
+  getters: { 'printer/getPrinterState': 'ready' },
+  dispatch: vi.fn()
+})
+
+/** A component as far as the send goes: the store and the console. */
+function screen (more: Record<string, unknown> = {}) {
+  const vm: any = { $store: store(), addConsoleEntry: vi.fn(), ...more }
+  vm.sendGcode = (StateMixin as any).options.methods.sendGcode.bind(vm)
+  return vm
+}
+
+/** A prompt's button: its words come from the printer. */
+const press = (command: string, state = 'ready') => {
+  const vm = screen()
+  vm.$store.getters['printer/getPrinterState'] = state
+  return (ActionCommandPromptDialog as any).options.methods.handleClick.call(vm, { text: 'Go', command })
+}
+
+/** A macro button and a quick command both end in sendTypedGcode (macro-run, ControlQuickCommands). */
+function typed (command: string, state = 'ready') {
+  const vm = screen({ commandControlAvailable: true, klippyConnected: true, klippyReady: true, klippyHalted: false, printerPaused: state === 'Paused', commandTarget: 'hazel', commandRefusal: '' })
+  vm.$store.state.printer = { printer: { configfile: { settings: {} } } }
+  vm.$store.getters['printer/getPrinterState'] = state
+  return (TypedCommandsMixin as any).options.methods.sendTypedGcode.call(vm, command) as Promise<boolean>
+}
+
+const settle = () => new Promise(resolve => setTimeout(resolve))
+
+afterEach(() => {
+  vi.clearAllMocks()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+describe.each([['a prompt button', press], ['a macro button or quick command', typed]])('%s', (_name, send) => {
+  it('sends an ordinary script at once, in the same tick, with nothing asked', () => {
+    const read = vi.spyOn(httpClientActions, 'get')
+    send('G28\nM104 S200')
+    expect(script).toHaveBeenCalledTimes(1)
+    expect(script.mock.calls[0][0]).toBe('G28\nM104 S200')
+    expect(read).not.toHaveBeenCalled()
+    expect(stop).not.toHaveBeenCalled()
+  })
+
+  it('presses the stop, then sends a script with an M112 whole', () => {
+    send('M112\nM117 stopped')
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(script.mock.calls[0][0]).toBe('M112\nM117 stopped')
+    stopFirst()
+  })
+
+  it('sends only the stop for a line that just looks like one', () => {
+    send('M 112\nM23 a.gcode')
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(script).not.toHaveBeenCalled()
+  })
+
+  it.each(['SDCARD_PRINT_FILE FILENAME=a.gcode', 'M23 20mm_cube.gcode', 'G28\nM23 a.gcode\nM24'])('asks the printer before %j and sends nothing to a paused one', async command => {
+    const read = paused()
+    send(command)
+    await settle()
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(script).not.toHaveBeenCalled()
+  })
+
+  // The screen shows paused in all three: the printer's own answer decides.
+  it('asks first, then sends M24 whole to a printer that says paused', async () => {
+    const read = paused()
+    send('M24', 'Paused')
+    expect(script).not.toHaveBeenCalled()
+    await settle()
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(script.mock.calls.map(call => call[0])).toEqual(['M24'])
+  })
+
+  it.each(['cancelled', 'standby'])('takes M24 for a start when the printer says %s, whatever the screen shows', async state => {
+    const read = vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh(state) as never)
+    send('M24', 'Paused')
+    await settle()
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(script.mock.calls.map(call => call[0])).toEqual(['M24'])
+  })
+
+  it('sends nothing for M24 when the printer does not answer in 3 s', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(httpClientActions, 'get').mockReturnValue(new Promise(() => {}) as never)
+    const say = vi.spyOn(EventBus, '$emit')
+    send('M24', 'Paused')
+    await vi.advanceTimersByTimeAsync(START_CHECK_MS + 100)
+    expect(script).not.toHaveBeenCalled()
+    expect(say).toHaveBeenCalledWith(CHECK_FAILED_MESSAGE, expect.anything())
+    vi.useRealTimers()
+  })
+
+  it('takes M24 with no file named for a resume when only the printer says paused yet: whole, and nothing said', async () => {
+    const read = paused()
+    const say = vi.spyOn(EventBus, '$emit')
+    send('G28\nM24')
+    await settle()
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(script).toHaveBeenCalledTimes(1)
+    expect(script.mock.calls[0][0]).toBe('G28\nM24')
+    expect(say).not.toHaveBeenCalled()
+  })
+
+  it('refuses that M24 on a printer that says it is printing', async () => {
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh('printing') as never)
+    send('G28\nM24')
+    await settle()
+    expect(script).not.toHaveBeenCalled()
+  })
+
+  it('sends a start whole to an idle printer', async () => {
+    idle()
+    send('SDCARD_PRINT_FILE FILENAME=a.gcode\nM117 go')
+    await settle()
+    expect(script).toHaveBeenCalledTimes(1)
+    expect(script.mock.calls[0][0]).toBe('SDCARD_PRINT_FILE FILENAME=a.gcode\nM117 go')
+  })
+})
+
+describe('sendScript', () => {
+  it('presses the stop first when the script\'s first line errors and the M112 is never reached', async () => {
+    script.mockResolvedValueOnce(undefined)
+    await sendScript({ store: store() }, 'NOT_A_COMMAND\nM112').answer
+    expect(stop).toHaveBeenCalledTimes(1)
+    stopFirst()
+  })
+
+  it('says a second start press is already on its way, and sends one start', async () => {
+    let reply: (value: unknown) => void = () => {}
+    vi.spyOn(httpClientActions, 'get').mockReturnValue(new Promise(resolve => { reply = resolve }) as never)
+    const say = vi.spyOn(EventBus, '$emit')
+    const first = sendScript({ store: store() }, 'M24').sent
+    const second = sendScript({ store: store() }, 'M24').sent
+    await expect(second).resolves.toBe(false)
+    expect(say).toHaveBeenCalledWith(START_PENDING_MESSAGE, expect.anything())
+    reply(fresh())
+    await expect(first).resolves.toBe(true)
+    expect(script).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the jog stream in the same tick', () => {
+    const read = vi.spyOn(httpClientActions, 'get')
+    const vm: any = { $store: store(), jogPrinter: 'hazel', panelTarget: 'hazel', addConsoleEntry: vi.fn() }
+    for (const line of ['MUON_JOG X=1 F=3000', 'MUON_JOG STOP=1']) (ControlMove as any).options.methods.sendJog.call(vm, line)
+    expect(script.mock.calls).toEqual([['MUON_JOG X=1 F=3000'], ['MUON_JOG STOP=1']])
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('passes on what it was given, and echoes what left', () => {
+    const echo = vi.fn()
+    sendScript({ store: store(), echo }, 'G28', 'home', true)
+    expect(script).toHaveBeenCalledWith('G28', 'home', true)
+    expect(echo).toHaveBeenCalledWith('G28')
+  })
+
+  it('says it when only the stop went', () => {
+    const echo = vi.fn()
+    expect(sendScript({ store: store(), echo }, 'M112.5')).toMatchObject({ stopOnly: true, answer: undefined })
+    expect(echo).toHaveBeenLastCalledWith('Only the emergency stop was sent.')
+  })
+
+  it('still presses the stop when the script cannot be sent', () => {
+    expect(sendScript({ store: store(), canSend: false }, 'M112\nM117 x').stopOnly).toBe(true)
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(script).not.toHaveBeenCalled()
+  })
+})

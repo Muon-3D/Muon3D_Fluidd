@@ -2,7 +2,7 @@
   <div
     v-if="state.phase !== 'idle'"
     class="stop-notice"
-    :class="`stop-notice--${state.phase}`"
+    :class="[`stop-notice--${state.phase}`, { 'stop-notice--beside': beside }]"
     :role="failed ? 'alert' : 'status'"
     :aria-live="failed ? 'assertive' : 'polite'"
     data-tid="stop-notice"
@@ -13,22 +13,41 @@
     />
     <frame-icon
       v-else
-      :name="state.phase === 'stopped' ? 'check' : 'alert'"
+      :name="state.phase === 'stopped' && !beside ? 'check' : 'alert'"
       class="stop-notice__icon"
     />
     <div class="stop-notice__text">
-      <strong>{{ title }}</strong>
-      <span v-if="detail">{{ detail }}</span>
+      <strong>{{ said.title }}</strong>
+      <span
+        v-if="beside"
+        data-tid="stop-silent"
+      >Another printer saved for this entry hasn't answered.</span>
+      <span v-if="said.detail">{{ said.detail }}</span>
+      <span v-if="state.socketOther && state.why !== 'taken'">{{ otherThere }}</span>
+      <span
+        v-if="also"
+        data-tid="stop-also"
+      >{{ also }}</span>
       <span v-if="after">{{ after }}</span>
     </div>
     <button
-      v-if="failed"
+      v-if="failed && state.why !== 'unsent'"
+      v-stop-on-landing
+      v-stop-press="aim"
       type="button"
       class="cbtn cbtn--danger"
       data-tid="stop-try-again"
-      @click="again"
     >
       Try again
+    </button>
+    <button
+      v-if="beside && state.mayDeny"
+      type="button"
+      class="cbtn"
+      data-tid="stop-not-mine"
+      @click="notMine"
+    >
+      The other one isn't my printer
     </button>
     <button
       v-if="state.phase !== 'sending'"
@@ -47,17 +66,22 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
+import stopPress from '@/directives/stop-press'
 import { Component, Vue, Watch } from 'vue-property-decorator'
-import { dismissStop, stopState, tryStopAgain } from '@/services/control/emergency-stop'
+import { dismissStop, stopNotMine, stopShown, stopState, tryStopAgain } from '@/services/control/emergency-stop'
+import { agreedWords, notConfirmedYet, otherAtAddress } from './stop-words'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { allowsCredentialsTo } from '@/services/printer-credentials'
 
-/** "Stopped" and "No printer is open" go by themselves; a failure stays until it is read. */
+/** "Stopped" and "No printer is open" go by themselves; a failure, or another printer that has not answered, stays until it is read. */
 const SHOWS_MS = 6000
 
 /**
  * What became of an emergency stop, over everything else on every page (KAN-12607): on its way, stopped on the printer's
  * own word, or, loudly, not stopped and what to do now. One at a time, for the last press.
  */
-@Component({})
+@Component({ directives: { stopOnLanding, stopPress } })
 export default class StopNotice extends Vue {
   state = stopState
   timer: number | null = null
@@ -66,17 +90,41 @@ export default class StopNotice extends Vue {
     return this.state.phase === 'failed'
   }
 
+  /** This one has stopped, and another one its entry was once taken for has not answered (KAN-13412). */
+  get beside (): boolean {
+    return this.state.phase === 'stopped' && this.state.silentOther
+  }
+
   get title (): string {
     const name = this.state.printerName
     if (this.state.phase === 'sending') return `Sending the stop to ${name}…`
     if (this.state.phase === 'stopped') return `Stopped ${name}`
     if (this.state.phase === 'none') return 'No printer is open'
     switch (this.state.why) {
-      case 'elsewhere': return `NOT stopped: the stop reached a different printer, not ${name}`
-      case 'refused': return `NOT stopped: ${name} did not take the stop`
+      case 'unsent': return name && name !== 'the printer' ? `Couldn't send the stop to ${name}.` : "Couldn't send the stop."
+      case 'unproven': return `NOT confirmed: sent to ${this.state.sentTo}, which did not say ${name === 'the printer' ? 'which printer it is' : `it's ${name}`}`
+      case 'elsewhere': return this.state.newKnown
+        ? `NOT confirmed: ${this.state.newName || 'another printer'} answers at ${name}'s address and took the stop`
+        : this.state.newIdentity
+          ? `NOT confirmed: the printer at ${name}'s address has a new identity`
+          : `NOT stopped: the stop reached a different printer, not ${name}`
+      case 'denied': return `NOT stopped: another printer has ${name}'s address now`
+      case 'unsettled': return `NOT confirmed: nothing says ${name} has stopped`
       case 'unconfirmed': return `NOT confirmed: ${name} has not answered the stop`
       default: return `The stop did NOT reach ${name}`
     }
+  }
+
+  /**
+   * Whether this page offers a sign-in for the printer the stop was for, and has none: it is the printer the page is
+   * on, at an address that has proved to be that printer, it asked for its own login, and this page may send a
+   * password there.
+   */
+  get signInOffered (): boolean {
+    const store = this.$store
+    const url = this.state.apiUrl
+    if (!this.state.proven || !store || !url || url !== store.state.config.apiUrl || isManagedApiUrl(url)) return false
+    return store.state.socket.apiConnected && !store.getters['auth/getAuthenticated'] && allowsCredentialsTo(url)
   }
 
   get detail (): string {
@@ -87,21 +135,49 @@ export default class StopNotice extends Vue {
     if (this.state.phase === 'stopped') {
       return `It has to restart before it can do anything else.${Other ? ` ${Other}, now at its old address, took the stop too.` : ''}`
     }
+    const took = this.state.newKnown ? '' : `It ${this.state.newName ? `calls itself ${this.state.newName} and ` : ''}took the stop. `
+    if (why === 'elsewhere' && this.state.newIdentity) return `${took}If ${name} was installed afresh, this is that printer: look at it to be sure. If not, treat ${name} as still running: use its own screen, or switch it off.`
+    if (why === 'elsewhere' && this.state.sentTo) return `${this.state.sentTo} answered as ${other}, not ${name}, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
+    if (why === 'denied') return `Nothing was sent to that one. Treat ${name} as still running: use its own screen, or switch it off.`
+    if (why === 'unsettled') return `The printer that had ${name}'s address before got the stop and stopped. If ${name} is another one, treat it as still running: use its own screen, or switch it off.`
+    if (why === 'unproven' || why === 'unsent') return "Stop it on the printer's screen, or unplug it."
     // It may have arrived: what to do, nearest first.
     if (why === 'unconfirmed') return 'Treat it as still running. Look at the printer, press stop again, or unplug it.'
     return "Treat it as still running. Use the printer's own screen, or switch it off."
   }
 
+  /** The printer met at this address before got the stop too, before the one that is there now said who it is (KAN-13412). */
+  get also (): string {
+    const { phase, alsoSent, printerName } = this.state
+    if (alsoSent === null || !['stopped', 'failed'].includes(phase)) return ''
+    return `${alsoSent || `The printer that had ${printerName}'s address before`} may have been stopped too.`
+  }
+
+  /** What is shown: the words agreed with the phone app where there are some (stop-words.ts). */
+  get said (): { title: string, detail: string } {
+    return agreedWords({ ...this.state, signIn: this.signInOffered }) ?? { title: this.title, detail: this.detail }
+  }
+
+  get otherThere (): string {
+    return otherAtAddress(this.state.printerName, this.state.there)
+  }
+
   /** Whether the failed press can still get there: never left to wonder about. */
   get after (): string {
-    if (!this.failed) return ''
-    return this.state.trying ? 'Still trying for a few seconds.' : 'Control has given up on this stop. It will not be sent later.'
+    if (!this.failed || this.state.why === 'unsent') return ''
+    if (!this.state.trying) return 'Control has given up on this stop. It will not be sent later.'
+    if (this.state.why === 'taken') return `Control is still asking there for ${this.state.printerName}.`
+    // Already said in the headline where that is all there is to say.
+    return this.state.why === 'unconfirmed' ? '' : notConfirmedYet(this.state.printerName, this.state.nothingSent)
   }
 
   @Watch('state.phase', { immediate: true })
+  @Watch('state.silentOther')
   onPhase () {
     this.clear()
+    // Something may still be running: that stays until it is read.
+    if (this.beside) return
     if (this.state.phase === 'stopped' || this.state.phase === 'none') this.timer = window.setTimeout(dismissStop, SHOWS_MS)
   }
 
@@ -114,8 +190,14 @@ export default class StopNotice extends Vue {
     this.timer = null
   }
 
-  again () {
-    tryStopAgain()
+  /** The printer of the press shown as the button goes down. */
+  aim () {
+    const target = stopShown()
+    return Object.assign(() => tryStopAgain(target), { printer: target?.name })
+  }
+
+  notMine () {
+    stopNotMine()
   }
 
   close () {
@@ -166,7 +248,8 @@ export default class StopNotice extends Vue {
     color: var(--m3d-success);
   }
 
-  .stop-notice--none .stop-notice__icon {
+  .stop-notice--none .stop-notice__icon,
+  .stop-notice--beside .stop-notice__icon {
     color: var(--m3d-warning);
   }
 

@@ -5,6 +5,8 @@ import { SocketActions } from '@/api/socketActions'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 
+// The real module pulls in the app's UI library, which would replace these tests' own stand-in.
+vi.mock('@/services/dev-mode/state', () => ({ knowDevMode: vi.fn(), showsErrorDetail: () => false }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerGcodeScript: vi.fn(), printerEmergencyStop: vi.fn() } }))
 vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'hazel-1234' }))
 vi.mock('@/services/muon-cloud/state', async () => {
@@ -281,6 +283,28 @@ describe('after Klipper shuts down or errors (KAN-2040)', () => {
     await w.setData({ command: 'M112' })
     await (w.vm as Console).send()
     expect(SocketActions.printerEmergencyStop).toHaveBeenCalledTimes(1)
+    w.destroy()
+  })
+
+  it.each(['M112\nM24', 'SDCARD_PRINT_FILE FILENAME=a.gcode\nm112 ; stop'])('presses the stop, then sends %j whole, as typed: nothing holds or splits a stop', async command => {
+    const w = showHalted('Shutdown')
+    await w.setData({ command })
+    await (w.vm as Console).send()
+    expect(SocketActions.printerGcodeScript).toHaveBeenCalledTimes(1)
+    expect(SocketActions.printerGcodeScript).toHaveBeenCalledWith(command, undefined)
+    expect(SocketActions.printerEmergencyStop).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(SocketActions.printerEmergencyStop).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(SocketActions.printerGcodeScript).mock.invocationCallOrder[0])
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    w.destroy()
+  })
+
+  it.each(['M 112\nM24', 'M112.5\nSDCARD_PRINT_FILE FILENAME=a.gcode'])('sends only the emergency stop for %j, which the printer would not read as one', async command => {
+    const w = showHalted('Shutdown')
+    await w.setData({ command })
+    await (w.vm as Console).send()
+    expect(SocketActions.printerEmergencyStop).toHaveBeenCalledTimes(1)
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    expect(w.find('[role="alert"]').text()).toContain('Only the emergency stop was sent.')
     w.destroy()
   })
 

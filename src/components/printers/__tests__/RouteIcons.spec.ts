@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoDestroy, mount } from '@vue/test-utils'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import RouteIcons from '../RouteIcons.vue'
-import ConnectionBadge from '../ConnectionBadge.vue'
 import type { ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 
 enableAutoDestroy(afterEach)
@@ -67,7 +66,7 @@ describe('RouteIcons', () => {
     })
     expect(wrapper.attributes('data-tid')).toBe('route-icons-workshop')
     expect(wrapper.findAll('button').wrappers.map(button => button.attributes('aria-label')))
-      .toEqual(['Local network, in use', 'Muon3D cloud, available', 'Bluetooth, available'])
+      .toEqual(['Local network, in use', 'Cloud, available', 'Bluetooth, available'])
   })
 
   it.each([
@@ -84,7 +83,7 @@ describe('RouteIcons', () => {
   it('keeps both alternatives without claiming a connection when only Bluetooth is up', () => {
     const wrapper = routes({ signedIn: true, linkedMine: true, bluetoothCarrying: true })
     expect(wrapper.findAll('button').wrappers.map(button => button.attributes('aria-label')))
-      .toEqual(['Local network, unavailable', 'Muon3D cloud, unavailable', 'Bluetooth, connected'])
+      .toEqual(['Local network, unavailable', 'Cloud, unavailable', 'Bluetooth, connected'])
   })
 
   it('tooltip text on focus', async () => {
@@ -101,8 +100,8 @@ describe('RouteIcons', () => {
   })
 
   it.each([
-    [false, 'Muon3D cloud · available'],
-    [true, 'Muon3D cloud · in use']
+    [false, 'Cloud · available'],
+    [true, 'Cloud · in use']
   ] as const)('21.5 cloud tooltip with relay in use=%s reads "%s"', async (relaySessionUp, tooltipText) => {
     const wrapper = routes({
       active: relaySessionUp ? 'cloud' : 'local',
@@ -117,7 +116,7 @@ describe('RouteIcons', () => {
 
   it.each([
     ['lan', 'Local network · available'],
-    ['cloud', 'Muon3D cloud · available']
+    ['cloud', 'Cloud · available']
   ] as const)('waits 400 ms on hover and toggles on touch for %s', async (route, tooltipText) => {
     vi.useFakeTimers()
     const wrapper = route === 'lan'
@@ -172,14 +171,5 @@ describe('RouteIcons', () => {
     expect(button.classes('route-ic--in-use')).toBe(inUse)
     await button.trigger('focus')
     expect(wrapper.get('[role="tooltip"] strong').text()).toBe(`Bluetooth · ${word}`)
-  })
-})
-
-describe('ConnectionBadge', () => {
-  it('renders the static kind with exact label and what-works copy', async () => {
-    const wrapper = mount(ConnectionBadge, { attachTo: document.body, propsData: { kind: 'shared' } })
-    expect(wrapper.get('button').text()).toBe(legendCopy[3][0])
-    await wrapper.get('button').trigger('focus')
-    expect(wrapper.get('[role="tooltip"]').text()).toContain(legendCopy[3][1])
   })
 })

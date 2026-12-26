@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FileSystem from '../FileSystem.vue'
 import FileSystemBrowser from '../FileSystemBrowser.vue'
 import { SocketActions } from '@/api/socketActions'
+import { httpClientActions } from '@/api/httpClientActions'
+import { fresh } from '@/services/print-start/__tests__/fresh'
 import { EventBus } from '@/eventBus'
 import { Filters as filters } from '@/plugins/filters'
 import { Globals } from '@/globals'
@@ -75,6 +77,17 @@ describe('file manager: pictures from folder to folder (KAN-721)', () => {
     URL.createObjectURL = createObjectURL
     URL.revokeObjectURL = revokeObjectURL
     vi.restoreAllMocks()
+  })
+
+  it('leaves the picture the cache holds alone when its preview closes', async () => {
+    URL.revokeObjectURL = vi.fn()
+    const { vm } = mountFiles()
+    vm.getThumb = () => ({ url: 'blob:cached', width: 300 })
+    await vm.handleViewThumbnail(file('a.gcode'))
+    await Vue.nextTick()
+    vm.filePreviewState.open = false
+    await Vue.nextTick()
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
   })
 
   it('cuts the cache back on a folder change, and it never passes the fixed limit', async () => {
@@ -297,15 +310,17 @@ describe('file manager: context menu actions', () => {
     expect(copy).toHaveBeenCalledWith('gcodes/parts/a.gcode', 'gcodes/parts/c.gcode')
   })
 
-  it('puts files in the queue, skipping folders and files the printer cannot print', () => {
+  it('puts files in the queue, skipping folders and files the printer cannot print', async () => {
     const { vm } = mountFiles()
+    vi.spyOn(httpClientActions, 'get').mockRejectedValue(new Error('not asked here'))
     const queue = vi.spyOn(SocketActions, 'serverJobQueuePostJob').mockImplementation(vi.fn() as any)
     vm.handleEnqueue([file('a.gcode', { path: 'gcodes/x' }), dir('parts'), file('notes.txt')])
-    expect(queue).toHaveBeenCalledWith(['gcodes/x/a.gcode'])
+    await vi.waitFor(() => expect(queue).toHaveBeenCalledWith(['gcodes/x/a.gcode']))
   })
 
   it('print asks first, as Jobs does, and starts only on yes', async () => {
     const yes = mountFiles()
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh() as never)
     const start = vi.spyOn(SocketActions, 'printerPrintStart').mockImplementation(vi.fn() as any)
     await yes.vm.handlePrint(file('a.gcode', { path: 'parts' }))
     expect(yes.$confirm).toHaveBeenCalledTimes(1)

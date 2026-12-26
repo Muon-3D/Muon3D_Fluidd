@@ -12,6 +12,7 @@ import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { activeSlug, noteOpenStarted, printerPagesState, retryOverSecureName } from '@/services/printer-pages'
 import { discoverPrinters } from '@/services/muon-cloud/discovery'
 import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
+import { noteAnotherThere } from '@/services/control/connection-proof'
 import { connectInPlace } from '@/services/muon-cloud/connect-in-place'
 import { wtTargetById } from '@/services/muon-cloud/wt-route'
 import { printerName as zonedName } from '@/services/secure-origin'
@@ -79,7 +80,8 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
   }
 
   async tryNow () {
-    noteOpenStarted()
+    // The same printer again: a stop still holds the address to what was there before.
+    noteOpenStarted(true)
     // KAN-9478: a saved printer held at an old http address on the https page: its nearby secure name first.
     // Stop on success, refusal or an intervening open or removal. Falling
     // through would bump the open generation and reconnect a printer the person has left.
@@ -92,7 +94,7 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
   }
 
   async reconnect () {
-    const generation = noteOpenStarted()
+    const generation = noteOpenStarted(true)
     const printerId = cloudState.activePrinterId
     if (printerId && this.viaCloud) {
       const apiUrl = this.activeInstance?.apiUrl
@@ -126,8 +128,11 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
     if (isWebTransportApiUrl(live)) return
     // On a printer's own http page the other printers' addresses go stale too: who is there is asked first (KAN-12442).
     if (this.activeInstance?.endpointId) {
-      const { verdict } = await verifyLocalIdentity(this.activeInstance.apiUrl, [this.activeInstance.endpointId])
+      const who = await verifyLocalIdentity(this.activeInstance.apiUrl, [this.activeInstance.endpointId])
+      const { verdict } = who
       if (generation !== currentOpenGeneration()) return
+      // For the emergency stop: another printer named itself there.
+      if (who.verdict === 'mismatch') noteAnotherThere(this.activeInstance.apiUrl, who.foundId)
       if (verdict === 'mismatch' || verdict === 'refused') {
         printerPagesState.reason = `Another device has ${this.printerName}'s old address now. Looking for ${this.printerName} on this network again.`
         discoverPrinters(true).catch(() => {})

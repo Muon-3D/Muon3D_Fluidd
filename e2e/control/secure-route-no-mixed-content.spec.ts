@@ -13,7 +13,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { cacheModules, isModule } from '../module-cache'
 import { CONSOLE } from '../fakes/console'
-import { allowDirectHttp, lna, lanAsks } from '../fakes/lna'
+import { allowDirectHttp, expectOnlyWho, lna, lanAsks } from '../fakes/lna'
 import { securePrinter } from '../fakes/secure-printer'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
@@ -240,6 +240,10 @@ test.describe('The by-address route', () => {
     await ready(page)
     await allowDirectHttp(page)
     await page.locator('.tile').filter({ hasText: ROUTE_PRINTER.name }).first().click()
+    // Its page asks first (KAN-13413).
+    await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
+    await expectOnlyWho(page)
+    await page.getByTestId('printer-opening-anyway').click()
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`)), { timeout: 30_000 }).toBe(true)
     await goToAllPrinters(page)
     await page.getByTestId('view-list').click()

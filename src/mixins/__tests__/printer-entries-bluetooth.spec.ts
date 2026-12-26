@@ -69,7 +69,7 @@ describe('choosing the way in (KAN-1253)', () => {
     run: async (_key: string, work: () => Promise<boolean>) => { if (!busy) await work() }
   })
 
-  it('keeps hearing BLE heartbeat ticks after connecting through Muon3D (KAN-10442)', async () => {
+  it('keeps hearing BLE heartbeat ticks after connecting over the cloud (KAN-10442)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const printer = fakePrinter()
@@ -184,9 +184,9 @@ describe('pairing with a printer that is set up and not on this account (signed 
     expect(c.notice).toBeNull()
   })
 
-  it('a found printer that is set up pairs from its tile instead of only saying what it is', async () => {
+  it.each(['nearby-info', 'open-bluetooth'])('a found printer that is set up pairs from its tile instead of only saying what it is: %s (KAN-13413)', async action => {
     const pairNearbyPrinter = vi.fn()
-    const e = { key: 'ble:dev-1', row: { action: 'nearby-info', name: 'Walnut', nearby: heard } } as unknown as DirectoryEntry
+    const e = { key: 'ble:dev-1', row: { action, name: 'Walnut', nearby: heard } } as unknown as DirectoryEntry
     await methods.openFoundEntry.call({ pairNearby: methods.pairNearby, pairNearbyPrinter }, e)
     expect(pairNearbyPrinter).toHaveBeenCalledWith(heard, 'ble:dev-1', false)
   })

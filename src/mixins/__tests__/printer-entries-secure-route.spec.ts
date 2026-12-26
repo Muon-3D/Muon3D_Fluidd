@@ -88,7 +88,7 @@ describe('opening an account printer on the hosted page', () => {
     await methods.openCloudEntry.call(c, e)
     expect(nav).not.toHaveBeenCalled()
     expect(c.connectCloud).toHaveBeenCalledOnce()
-    expect(c.notice).toBe("Opened Boxwood through Muon3D. This browser can't reach its secure address on this network.")
+    expect(c.notice).toBe("Opened Boxwood over the cloud. This browser can't reach its secure address on this network.")
     c.notice = null
     await methods.openCloudEntry.call(c, e)
     expect(c.connectCloud).toHaveBeenCalledTimes(2)
@@ -123,7 +123,7 @@ describe('opening an account printer on the hosted page', () => {
     expect(c.connectCloud).toHaveBeenCalledOnce()
   })
 
-  it('"Through Muon3D" holds the choice', async () => {
+  it('"Over the cloud" holds the choice', async () => {
     const e = entry()
     expect(relayChosen(e.cloud!.id)).toBe(false)
     await Promise.resolve(methods.connectCloud.call({ run }, e, 'relay')).catch(() => {})

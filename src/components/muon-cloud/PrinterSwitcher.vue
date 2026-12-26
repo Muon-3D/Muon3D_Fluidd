@@ -93,15 +93,24 @@
             class="muon-switcher__hint"
           >{{ account.email }}</span>
         </div>
-        <printer-card
-          v-for="e in g.entries"
-          :key="e.key"
-          :entry="e"
-          :actions="cloudActions(e)"
-          :busy="openingKey === e.key"
-          @open="openCloudEntry(e)"
-          @action="onAction(e, $event)"
-        />
+        <template v-for="e in g.entries">
+          <printer-card
+            :key="e.key"
+            :entry="e"
+            :actions="cloudActions(e)"
+            :busy="openingKey === e.key"
+            @open="openCloudEntry(e)"
+            @action="onAction(e, $event)"
+          />
+          <new-key-note
+            v-if="e.older"
+            :key="`${e.key}-older`"
+            short
+            plain
+            class="muon-switcher__older"
+            :entry="e"
+          />
+        </template>
       </section>
     </template>
 
@@ -113,15 +122,24 @@
       <div class="muon-switcher__heading">
         <span class="muon-switcher__caps">Saved in this browser</span>
       </div>
-      <printer-card
-        v-for="e in localEntries"
-        :key="e.key"
-        :entry="e"
-        :actions="localActions(e)"
-        :busy="openingKey === e.key"
-        @open="openLocalEntry(e)"
-        @action="onAction(e, $event)"
-      />
+      <template v-for="e in localEntries">
+        <printer-card
+          :key="e.key"
+          :entry="e"
+          :actions="localActions(e)"
+          :busy="openingKey === e.key"
+          @open="openLocalEntry(e)"
+          @action="onAction(e, $event)"
+        />
+        <new-key-note
+          v-if="e.older"
+          :key="`${e.key}-older`"
+          short
+          plain
+          class="muon-switcher__older"
+          :entry="e"
+        />
+      </template>
     </section>
 
     <section
@@ -143,15 +161,24 @@
           {{ scanNetwork || 'searching' }}
         </span>
       </div>
-      <printer-card
-        v-for="e in foundEntries"
-        :key="e.key"
-        :entry="e"
-        :actions="foundActions(e)"
-        :busy="openingKey === e.key"
-        @open="openFoundEntry(e)"
-        @action="onAction(e, $event)"
-      />
+      <template v-for="e in foundEntries">
+        <printer-card
+          :key="e.key"
+          :entry="e"
+          :actions="foundActions(e)"
+          :busy="openingKey === e.key"
+          @open="openFoundEntry(e)"
+          @action="onAction(e, $event)"
+        />
+        <new-key-note
+          v-if="e.older"
+          :key="`${e.key}-older`"
+          short
+          plain
+          class="muon-switcher__older"
+          :entry="e"
+        />
+      </template>
     </section>
 
     <div
@@ -293,11 +320,12 @@ import { visibleInterval } from '@/util/visible-interval'
 import { watchPresence } from '@/services/muon-cloud/presence-watch'
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
-import { discoverPrinters, discoveryState, lanAddresses, refreshKnownPrinters } from '@/services/muon-cloud/discovery'
-import { savedUpdates, type DirectoryEntry } from '@/services/muon-cloud/directory'
+import { discoverPrinters, discoveryState, refreshKnownPrinters } from '@/services/muon-cloud/discovery'
+import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
 import CloudAccountDialog from './CloudAccountDialog.vue'
 import LinkPrinterDialog from './LinkPrinterDialog.vue'
+import NewKeyNote from '@/components/printers/NewKeyNote.vue'
 import PrinterCard from './PrinterCard.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import { switcherGroups, switcherSectionShown, type SwitcherGroup } from '@/services/muon-cloud/switcher-groups'
@@ -313,7 +341,7 @@ const HEALTH_EVERY_MS = 15_000
  * decides which group a printer is in, so a printer seen through the
  * account, a saved address and this network lists once.
  */
-@Component({ components: { PrinterRouteProblem, CloudAccountDialog, LinkPrinterDialog, PrinterCard, BluetoothSetupDialog: () => import('@/components/muon-ble/BluetoothSetupDialog.vue'), AccessRequestDialog, DeletionNotice: () => import('@/components/account/DeletionNotice.vue') } })
+@Component({ components: { PrinterRouteProblem, CloudAccountDialog, LinkPrinterDialog, NewKeyNote, PrinterCard, BluetoothSetupDialog: () => import('@/components/muon-ble/BluetoothSetupDialog.vue'), AccessRequestDialog, DeletionNotice: () => import('@/components/account/DeletionNotice.vue') } })
 export default class PrinterSwitcher extends Mixins(PrinterEntriesMixin) {
   /** Whether the switcher is open. The health checks run only while it is. */
   @Prop({ type: Boolean, default: true })
@@ -387,16 +415,14 @@ export default class PrinterSwitcher extends Mixins(PrinterEntriesMixin) {
     this.stopPresence = null
   }
 
-  /** A saved printer said who it is, or moved: keep the saved entry up to date. */
   @Watch('savedFound', { immediate: true })
   onFound () {
-    for (const update of savedUpdates(this.savedInstances, discoveryState.found, !!discoveryState.blockedByPage)) {
-      this.$store.dispatch('config/relocateInstance', update)
-    }
+    if (this.visible) this.keepSavedCurrent()
   }
 
+  /** Nothing while it is closed: the whole list is worked out for it. */
   get savedFound () {
-    return discoveryState.found.map(l => `${l.endpointId}@${lanAddresses(l).join(',')}`).join(';')
+    return this.visible ? this.savedNews() : ''
   }
 }
 </script>
@@ -406,6 +432,9 @@ export default class PrinterSwitcher extends Mixins(PrinterEntriesMixin) {
   display: flex;
   flex-direction: column;
   color: var(--m3d-text);
+
+  // Under the printer's card, in line with its name.
+  &__older { padding: 0 12px 10px 62px; }
 
   &__find {
     display: flex;

@@ -3,6 +3,7 @@ import VueRouter from 'vue-router'
 import { shallowMount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import PrintHandoff from '../PrintHandoff.vue'
+import { fresh } from '@/services/print-start/__tests__/fresh'
 
 const mocks = vi.hoisted(() => ({
   rows: [] as any[],
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   publication: vi.fn(),
   remember: vi.fn(),
   start: vi.fn(async () => {}),
+  read: vi.fn(),
   confirm: vi.fn(async () => true)
 }))
 vi.mock('@/services/jobs/preprint', () => ({
@@ -37,7 +39,7 @@ vi.mock('@/services/library/print-on', () => ({
   printingNow: () => null,
   START_ANSWER_MS: 150000
 }))
-vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { post: mocks.start } }))
+vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { post: mocks.start, get: mocks.read } }))
 vi.mock('@/services/library/runs', () => ({ rememberLibraryFile: mocks.remember }))
 vi.mock('@/services/library/store', () => ({ libraryClient: () => ({ item: mocks.item, versions: mocks.versions, publicPublication: mocks.publication }) }))
 
@@ -64,6 +66,7 @@ beforeEach(() => {
   mocks.rows = [row('active', true), row('other', false)]
   mocks.upload.mockClear(); mocks.fetchOwn.mockClear(); mocks.downloadShared.mockClear(); mocks.start.mockClear()
   mocks.remember.mockClear(); mocks.confirm.mockReset().mockResolvedValue(true)
+  mocks.read.mockReset().mockResolvedValue(fresh())
   mocks.item.mockReset().mockResolvedValue({ id: 'item', name: 'Owner part' })
   mocks.versions.mockReset().mockResolvedValue({ versions: [{ number: 3, files: [{ id: 'file', role: 'gcode', setup, size_bytes: 3, format: 'gcode', encoding: 'identity', sha256: 'a'.repeat(64) }] }] })
   mocks.publication.mockReset().mockResolvedValue({ title: 'Community part', version: 3, files: [{ id: 'public-file', role: 'gcode', setup, size_bytes: 3, format: 'gcode', encoding: 'identity', sha256: 'b'.repeat(64) }] })
@@ -192,6 +195,15 @@ describe('Print hand-off target safety', () => {
     vm.chosen = 'other'
     await vm.openSelected()
     expect(router.push).toHaveBeenCalledWith({ path: '/other-slug/print', query: { library: 'item', file: 'file', version: '3', printer: 'other' } })
+  })
+
+  it('starts nothing when the printer, read right before, has a paused print', async () => {
+    const { vm } = mount()
+    vm.chosen = 'active'; await Vue.nextTick(); await vm.upload()
+    mocks.read.mockResolvedValue(fresh('standby', true))
+    await vm.start()
+    expect(mocks.start).not.toHaveBeenCalled()
+    expect(vm.actionError).toBe('A print is paused. Resume or cancel it first.')
   })
 
   it('asks the shared pre-print checklist before the start, and sends it only after Start', async () => {

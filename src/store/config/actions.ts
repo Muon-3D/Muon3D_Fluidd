@@ -213,7 +213,7 @@ export const actions: ActionTree<ConfigState, RootState> = {
   },
 
   /** Records a saved printer's new address or its EndpointId. */
-  async relocateInstance ({ commit }, payload: { apiUrl: string, changes: Partial<InstanceConfig>, sameAs?: string }) {
+  async relocateInstance ({ commit }, payload: { apiUrl: string, changes: Partial<InstanceConfig>, sameAs?: string, entry?: InstanceConfig }) {
     commit('setRelocateInstance', payload)
   },
 
@@ -229,7 +229,9 @@ export const actions: ActionTree<ConfigState, RootState> = {
     })
 
     // Now, find the instance in our instance list and update there.
-    let instance = getters.getCurrentInstance
+    // The entry as it is saved: the getter lends it the open printer's key.
+    const open = getters.getCurrentInstance as InstanceConfig | undefined
+    let instance = open && (state.instances.includes(open) ? open : state.instances.find(i => i.apiUrl === open.apiUrl && !i.endpointId))
     if (instance) {
       instance = {
         ...instance,

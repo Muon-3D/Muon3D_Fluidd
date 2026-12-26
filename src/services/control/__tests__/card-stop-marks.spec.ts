@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
-import { cardStopKey, pressCardStop } from '../card-stop'
+import { cardStopKey, forgetCardStop, pressCardStop } from '../card-stop'
 import { CANCEL_AFTER_MS, dismissStop, emergencyStop, FAIL_AFTER_MS, stopMarks, tryStopAgain, useStopRoutes, type StopAnswer } from '../emergency-stop'
 
 const socketStop = vi.hoisted(() => vi.fn())
@@ -54,6 +54,17 @@ describe('a card says "NOT stopped" only while that is so (KAN-12733)', () => {
     expect(marked('birch')).toBe(false)
   })
 
+  it('it goes with its card, also where the press has not been answered yet', async () => {
+    await failedPress('fir')
+    forgetCardStop(entry('fir'))
+    expect(marked('fir')).toBe(false)
+    const press = pressCardStop(entry('gum'), 'gum', nothingOpen)
+    forgetCardStop(entry('gum'))
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    await press
+    expect(marked('gum')).toBe(false)
+  })
+
   it('the toolbar STOP takes it away for its own printer, and leaves another printer\'s', async () => {
     await failedPress('cedar')
     await failedPress('elm')
@@ -62,5 +73,15 @@ describe('a card says "NOT stopped" only while that is so (KAN-12733)', () => {
     await emergencyStop({ $store: { state: { config: { apiUrl: 'http://cedar.local' } }, getters: {} } })
     expect(marked('cedar')).toBe(false)
     expect(marked('elm')).toBe(true)
+  })
+})
+
+describe('a card with no id, and another printer\'s confirmation at its address (KAN-13850)', () => {
+  it('keeps its "NOT stopped" when that printer confirmed by its own key', async () => {
+    const apiUrl = 'http://shared.local'
+    stopMarks.failed.shared = { id: null, apiUrl, name: 'Garage', store: null }
+    say = async () => 'stopped'
+    await expect(emergencyStop({ $store: nothingOpen }, { id: 'hazel', apiUrl, name: 'Hazel', store: null })).resolves.toBe('stopped')
+    expect(stopMarks.failed).toHaveProperty('shared')
   })
 })

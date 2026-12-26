@@ -7,6 +7,7 @@
 import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SecureAddressBanner from '../SecureAddressBanner.vue'
+import { dismissStop, stopState } from '@/services/control/emergency-stop'
 import { AUTO_SWITCH_WITHIN_MS, PROBE_MARKER, setSwitchesAutomatically } from '@/services/secure-origin'
 
 const NAME = 'abcdefghijklmnopqrst.muonlan.net'
@@ -51,6 +52,18 @@ afterEach(() => {
 })
 
 describe('SecureAddressBanner', () => {
+  it.each(['sending', 'failed'] as const)('a stop %s: this tab stays, and the move is only offered (KAN-13866)', async (phase) => {
+    network(true)
+    stopState.phase = phase
+    const wrapper = await mountBanner()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(replace).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-tid="secure-address"]').exists()).toBe(true)
+    dismissStop()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(replace).not.toHaveBeenCalled()
+  })
+
   it('moves this tab to a proven address for a browser that never chose', async () => {
     network(true)
     const wrapper = await mountBanner()

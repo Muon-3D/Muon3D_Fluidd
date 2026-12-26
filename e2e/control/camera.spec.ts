@@ -69,16 +69,16 @@ test('no camera: the page says so and offers to add one, with nothing to snapsho
   await expect(page.getByTestId('camera-types')).toBeVisible()
 })
 
-test('no camera, the owner: Camera is in the rail and lands on the empty state with Add a camera', async ({ page, open, isMobile }) => {
+test('no camera: Camera is not in the rail, and Settings leads to adding one (KAN-13414)', async ({ page, open, isMobile }) => {
   test.skip(isMobile, 'the rail is the desktop\'s list of pages')
-  // The default fixture has no muon_protection, so every browser is the owner.
   await withCameras(page, [])
-  await open('/control')
-  const item = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: /^Camera/ })
-  await expect(item).toBeVisible()
-  await item.click()
-  await expect(page).toHaveURL(/\/boxwood-367a\/camera$/)
-  await expect(page.getByTestId('camera-empty').getByRole('link', { name: 'Add a camera' })).toBeVisible()
+  await open('/settings#gcodePreview')
+  const pages = page.getByRole('navigation', { name: 'Pages' })
+  await expect(pages.getByRole('link', { name: /^Settings/ })).toBeVisible()
+  await expect(pages.getByRole('link', { name: /^Camera/ })).toHaveCount(0)
+  await page.getByTestId('cameras-link').click()
+  await expect(page).toHaveURL(/\/boxwood-367a\/camera\?manage=1$/)
+  await expect(page.getByTestId('camera-manage')).toBeVisible()
 })
 
 test('no camera, a locked browser: Camera is not in the rail, and ?manage=add does not open the add flow', async ({ page, open, isMobile }) => {

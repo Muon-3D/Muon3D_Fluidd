@@ -666,7 +666,7 @@
     >
       <template v-if="askState === 'idle' || askState === 'expired'">
         <span v-if="askState === 'expired'">Nobody answered in a day. </span>
-        <span>{{ printerName }} isn't shared with you. You can ask its owner for access over Muon3D.</span>
+        <span>{{ printerName }} isn't shared with you. You can ask its owner for access over the cloud.</span>
         <button
           type="button"
           class="lib-btn lib-btn--sm lib-btn--pri"
@@ -690,7 +690,7 @@
         </button>
       </template>
       <template v-else-if="askState === 'allowed'">
-        <span data-tid="pa-ask-allowed">Allowed. {{ printerName }} is now on your printers over Muon3D.</span>
+        <span data-tid="pa-ask-allowed">Allowed. {{ printerName }} is now on your printers over the cloud.</span>
       </template>
       <template v-else-if="askState === 'refused'">
         <span data-tid="pa-ask-refused">The owner didn't allow it.</span>
@@ -996,9 +996,9 @@ import { cloudApi, type CloudPrinter } from '@/services/muon-cloud/api'
 import { accountsSignInEnabled } from '@/services/muon-cloud/accounts'
 import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
-import { networkRouteIcon, networkRouteLabel } from '@/services/hotspot/model'
-import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
+import { remoteRouteIcon } from '@/services/muon-ble/link'
+import { networkRouteIcon } from '@/services/hotspot/model'
+import { routeLabel } from '@/services/connection/route-label'
 import { accountApi, type InviteLink, type JoinApproval, type PrinterInvite, type PrinterShare } from '@/services/account/api'
 import { accountState, describe, loadApprovals } from '@/services/account/state'
 import { isMissing } from '@/services/account/client'
@@ -1276,7 +1276,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
 
   /** How this browser reached the printer, as the rest of Control words it. */
   get routeText (): string {
-    return this.remote ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
+    return routeLabel(this.$store.state, this.remote)
   }
 
   /** A local connection wears the LAN glyph; Wi-Fi only through the printer's own hotspot (KAN-9221). */

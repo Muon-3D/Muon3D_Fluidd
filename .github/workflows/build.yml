@@ -17,6 +17,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 # The upstream "Publish Docker Image" (GHCR) and "Deploy to Host" (S3 and
 # CloudFront) jobs were removed (KAN-915): this fork has neither the GHCR
 # package permission nor the AWS role, so both failed on every develop push.
@@ -27,7 +30,9 @@ jobs:
   # spec files; together they run every test exactly once. The "build-result" job below aggregates the result.
   unit:
     name: Unit tests (shard ${{ matrix.shard }}/3)
-    runs-on: ubuntu-latest
+    # Pull requests from this repository run on PR_TESTS_RUNS_ON while that variable is set (paid machines on a busy day).
+    # Pushes to develop, pull requests from forks and an unset variable stay on GitHub's own machines. KAN-11890
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +60,7 @@ jobs:
   # Lint, type check, circular check and builds (everything in the old Build job except the unit tests).
   build:
     name: Lint, type check and build
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || 'ubuntu-latest' }}
     env:
       NODE_OPTIONS: --experimental-websocket
     steps:
@@ -146,15 +151,24 @@ jobs:
         run: |
           npm run check:setup-budget
 
+  # Every pull request, with no label (CONNECTIONS.md): the guard, the unit tests and Chromium. The other two browsers
+  # run from connections-engines.yml and are not part of Build yet (KAN-13772).
+  connections:
+    name: Connections
+    uses: ./.github/workflows/connections.yml
+    with:
+      browsers: '["chromium"]'
+      guard: true
+
   # Keeps the original check name "Build" (people and tooling look at it). Fails if any unit
   # shard or the build job failed, was cancelled or was skipped.
   build-result:
     name: Build
-    needs: [unit, build]
+    needs: [unit, build, connections]
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || 'ubuntu-latest' }}
     steps:
       - name: Require every unit shard and the build job to pass
         run: |
-          echo "unit: ${{ needs.unit.result }}, build: ${{ needs.build.result }}"
-          [ "${{ needs.unit.result }}" = success ] && [ "${{ needs.build.result }}" = success ]
+          echo "unit: ${{ needs.unit.result }}, build: ${{ needs.build.result }}, connections: ${{ needs.connections.result }}"
+          [ "${{ needs.unit.result }}" = success ] && [ "${{ needs.build.result }}" = success ] && [ "${{ needs.connections.result }}" = success ]

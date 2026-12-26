@@ -44,6 +44,15 @@ describe('the primary Bluetooth action', () => {
     expect(c.openFoundEntry).not.toHaveBeenCalled()
   })
 
+  // On 24 Dec 2026: the first try met another device's connection, the row became one this browser knows, and choosing the
+  // printer again did nothing, with no word.
+  it.each(['open-bluetooth', 'nearby-info', 'open-cloud'])('KAN-13413: a printer chosen in the list opens, whatever kind its row is by then: %s', async action => {
+    const c = component()
+    c.directory.found = [{ key: 'found:a', nearby: heard, row: { action } }]
+    await connect.call(c)
+    expect(c.pairNearbyPrinter).toHaveBeenCalledWith(heard, 'found:a', true)
+  })
+
   it('still opens account printers using their chosen Bluetooth device', async () => {
     const c = component()
     nearby.isPrinter.mockReturnValueOnce(true)

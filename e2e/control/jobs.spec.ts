@@ -9,6 +9,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
+import { answerStartCheck } from '../start-check'
 
 /** Every JSON-RPC the page sends to the printer, in order. */
 function recordRpc (page: Page) {
@@ -78,6 +79,7 @@ test('the order: the Name column puts the files A to Z under the one that is pri
 })
 
 test('desktop: the picked file has its tile, and Print asks before it starts the print', async ({ page, open, isMobile }) => {
+  await answerStartCheck(page)
   test.skip(isMobile, 'The tile is the desktop layout; the phone has the Print bar')
   const printer = await usePrinter(page, PRESETS.idleHomed())
   const rpc = recordRpc(page)
@@ -99,6 +101,7 @@ test('desktop: the picked file has its tile, and Print asks before it starts the
 })
 
 test('phone: a tap picks a file and opens the Print bar; a second tap closes it', async ({ page, open, isMobile }) => {
+  await answerStartCheck(page)
   test.skip(!isMobile, 'The Print bar is the phone layout')
   await usePrinter(page, PRESETS.idleHomed())
   const rpc = recordRpc(page)
@@ -270,12 +273,14 @@ test('Up next: move a job later, and take one out', async ({ page, open }) => {
     { job_id: 'q2', filename: 'fan_duct_v3.gcode', time_added: 2, time_in_queue: 0 }
   ]
   const status = () => ({ queued_jobs: queued, queue_state: 'ready' })
-  for (const method of ['server.job_queue.status', 'server.job_queue.post_job', 'server.job_queue.delete_job']) printer.state.answers[method] = status
+  for (const method of ['server.job_queue.status', 'server.job_queue.post_job', 'server.job_queue.jump', 'server.job_queue.delete_job']) printer.state.answers[method] = status
   await open('/jobs')
   const next = page.getByTestId('jobs-up-next')
   await expect(next).toContainText('Cable clip x12')
   await next.getByRole('button', { name: 'Move Cable clip x12 later' }).click()
-  await expect.poll(() => printer.called('server.job_queue.post_job')).toEqual([{ filenames: ['fan_duct_v3.gcode', 'cable_clip_x12.gcode'], reset: true }])
+  // Jobs are moved to the front, the last first; nothing is added again, so nothing warms the bed (KAN-13309).
+  await expect.poll(() => printer.called('server.job_queue.jump')).toEqual([{ job_id: 'q1' }, { job_id: 'q2' }])
+  expect(printer.called('server.job_queue.post_job')).toEqual([])
   await next.getByRole('button', { name: 'Take Cable clip x12 out of the queue' }).click()
   await expect.poll(() => printer.called('server.job_queue.delete_job')).toEqual([{ job_ids: ['q1'] }])
 })

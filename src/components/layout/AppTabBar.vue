@@ -47,6 +47,22 @@
           More
         </div>
         <div class="app-more__list">
+          <a
+            v-if="designTo"
+            :href="designTo"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="app-more__row"
+            data-tid="more-design"
+          >
+            <frame-icon name="design" />
+            <span class="app-more__label">Design</span>
+            <frame-icon
+              name="chevronRight"
+              small
+              class="app-more__chevron"
+            />
+          </a>
           <router-link
             v-for="section in moreSections"
             :key="section.id"

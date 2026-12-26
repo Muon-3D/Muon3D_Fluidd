@@ -121,7 +121,7 @@ function getDotted (root: Json, key: string): unknown {
 export async function usePrinter (page: Page, status: Json = {}, options: { components?: string[], database?: boolean, ticks?: boolean, apiUrl?: string, onSocketEvent?: (event: 'open' | 'close' | 'send', method?: string) => void } = {}): Promise<PrinterHandle> {
   let held: { pattern: RegExp, until: Promise<void> } | null = null
   const handle: PrinterHandle = {
-    state: { status, failOn: {}, results: {}, answers: {}, answer: {}, dropOn: {}, components: options.components, refuse: [] },
+    state: { status, failOn: {}, results: {}, answers: { 'server.muon.identity': { endpoint_id: 'mockendpointboxwood367a', name: 'Boxwood', display: 'Boxwood' } }, answer: {}, dropOn: {}, components: options.components, refuse: [] },
     gcode: [],
     calls: [],
     called: (method: string) => handle.calls.filter(c => c.method === method).map(c => c.params),

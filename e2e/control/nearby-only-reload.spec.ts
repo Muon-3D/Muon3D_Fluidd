@@ -6,9 +6,10 @@ import type { Page } from '@playwright/test'
 import NodeSocket from 'ws'
 import { test, expect } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
-import { idle, lna, lanAsks } from '../fakes/lna'
+import { answersStop, expectOnlyWho, expectStopSent, idle, lna } from '../fakes/lna'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
+import { headerStop, pressStop, stopOnTop } from './stop-press'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -169,10 +170,67 @@ test.describe('the list of this network', () => {
     await atItsAddress(page)
     await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
     await page.goto(`${HOSTED}/${SLUG}`)
-    const button = page.getByRole('button', { name: 'Connect without encryption' })
+    const button = page.getByRole('button', { name: 'Connect anyway' })
     await expect(button).toBeVisible({ timeout: 20_000 })
-    expect(await lanAsks(page)).toEqual([])
+    await expect(page.getByTestId('printer-opening-reason')).toContainText('has no certificate for a secure connection')
+    await expectOnlyWho(page)
     await button.click()
     await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+  })
+
+  test('not open in this browser: the page that asks has the emergency stop, and a press reaches the printer and leaves the question as it is (KAN-13413)', async ({ page, account, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
+    account.printers = []
+    await atItsAddress(page)
+    const arrived = await answersStop(page)
+    await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(page.getByTestId('printer-opening-stop-goes')).toHaveText('The emergency stop works either way.', { timeout: 20_000 })
+    await expect(headerStop(page)).toBeVisible()
+    expect(await stopOnTop(page)).toBe(true)
+    await pressStop(page)
+    // Sent, and taken there; then the words for confirmed.
+    await expectStopSent(page, arrived, IP)
+    await expect(page.getByTestId('stop-notice')).toContainText(/Boxwood( 367a)? stopped\./)
+    await expect(page.getByTestId('printer-opening-anyway')).toBeVisible()
+    await expectOnlyWho(page, { stop: true })
+    expect(await page.evaluate(() => sessionStorage.getItem('muon.plainChoice') ?? '{}')).toBe('{}')
+  })
+
+  test('not open in this browser: a printer that answers the stop with an error got it, and is never said to have stopped (KAN-13413)', async ({ page, account, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
+    account.printers = []
+    await atItsAddress(page)
+    const arrived = await answersStop(page, 500)
+    await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 20_000 })
+    await pressStop(page)
+    await expectStopSent(page, arrived, IP)
+    // While it still tries, and once it has given up: "stopped" is said at neither.
+    const notice = page.getByTestId('stop-notice')
+    await expect(notice).toContainText('not confirmed yet')
+    await expect(notice).not.toContainText(/stopped/i)
+    await expect(notice).toContainText("'s stop is not confirmed.", { timeout: 10_000 })
+    await expect(notice).toContainText('It will not be sent later.')
+    await expect(notice).not.toContainText(/stopped/i)
+    await expect(page.getByTestId('printer-opening-anyway')).toBeVisible()
+    await expectOnlyWho(page, { stop: true })
+  })
+
+  test("not open in this browser: the emergency stop in its card's menu reaches it, with nothing opened (KAN-13413)", async ({ page, account, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
+    account.printers = []
+    await atItsAddress(page)
+    const arrived = await answersStop(page)
+    await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+    await page.goto(`${HOSTED}/?view=list`)
+    await page.getByRole('button', { name: /^Options for Boxwood/ }).first().click({ timeout: 30_000 })
+    await page.locator('.menuable__content__active [data-action="estop"]').click()
+    // Sent, and taken there; then the words for confirmed.
+    await expectStopSent(page, arrived, IP)
+    await expect(page.getByTestId('stop-notice')).toContainText(/Boxwood( 367a)? stopped\./)
+    await expectOnlyWho(page, { stop: true })
+    expect(new URL(page.url()).pathname).toBe('/')
   })
 })

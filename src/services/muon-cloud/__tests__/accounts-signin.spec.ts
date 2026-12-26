@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accountsOrigin, accountsSignInEnabled } from '../accounts'
-import { captureCallbackEarly, centralLoginEnabled, prepareAuthorize, RESIGNIN_GAP_MS, shouldRedirectToAccounts, signOutCentral, startCentralSignIn, takeCallback, takeCallbackOnce } from '../centralLogin'
+import { captureCallbackEarly, centralLoginEnabled, prepareAuthorize, RESIGNIN_GAP_MS, shouldAskAccounts, signOutCentral, startCentralSignIn, takeCallback, takeCallbackOnce } from '../centralLogin'
 import { cloudApi, authServerUrl, storeRefreshToken, storeToken } from '../api'
 
 const CONTROL = 'https://control.muon3d.com'
@@ -67,7 +67,7 @@ describe('the flag and the origin gate', () => {
     vi.stubGlobal('location', { ...window.location, origin: 'https://abcdefghijklmnopqrst.muonlan.net', protocol: 'https:', hostname: 'abcdefghijklmnopqrst.muonlan.net', pathname: '/', search: '', href: 'https://abcdefghijklmnopqrst.muonlan.net/' })
     expect(authServerUrl()).toBe('https://abcdefghijklmnopqrst.muonlan.net')
     expect(authServerUrl()).not.toContain('accounts')
-    expect(shouldRedirectToAccounts(at('https://abcdefghijklmnopqrst.muonlan.net'))).toBe(false)
+    expect(shouldAskAccounts(at('https://abcdefghijklmnopqrst.muonlan.net'))).toBe(false)
     expect(centralLoginEnabled(at('http://192.168.1.37'))).toBe(false)
   })
 
@@ -179,10 +179,10 @@ describe('the return from accounts', () => {
     captureCallbackEarly()
     expect(window.location.search).toBe('?sort=recent')
     expect(sessionStorage.getItem(PENDING)).toBeNull()
-    const shouldRedirect = shouldRedirectToAccounts()
+    const shouldRedirect = shouldAskAccounts()
     expect(takeCallbackOnce()).toMatchObject({ outcome: 'code', code: 'abc' })
     expect(shouldRedirect).toBe(false)
-    expect(shouldRedirectToAccounts()).toBe(false)
+    expect(shouldAskAccounts()).toBe(false)
   })
 
   it('allows silent sign-in after tokens are cleared and the return cooldown expires', async () => {
@@ -198,10 +198,10 @@ describe('the return from accounts', () => {
     now.mockReturnValue(returnedAt + RESIGNIN_GAP_MS - 1)
     storeToken(null)
     storeRefreshToken(null)
-    expect(shouldRedirectToAccounts()).toBe(false)
+    expect(shouldAskAccounts()).toBe(false)
 
     now.mockReturnValue(returnedAt + RESIGNIN_GAP_MS)
-    expect(shouldRedirectToAccounts()).toBe(true)
+    expect(shouldAskAccounts()).toBe(true)
     const go = vi.fn()
     await startCentralSignIn({ silent: true }, go)
     expect(go).toHaveBeenCalledTimes(1)
@@ -213,10 +213,10 @@ describe('the return from accounts', () => {
     back(`error=access_denied&state=${state}&iss=${encodeURIComponent(ACCOUNTS)}`)
     captureCallbackEarly()
     expect(window.location.search).toBe('?sort=recent')
-    const shouldRedirect = shouldRedirectToAccounts()
+    const shouldRedirect = shouldAskAccounts()
     expect(takeCallbackOnce()).toMatchObject({ outcome: 'error' })
     expect(shouldRedirect).toBe(false)
-    expect(shouldRedirectToAccounts()).toBe(true)
+    expect(shouldAskAccounts()).toBe(true)
   })
 
   it('refuses a replay: the second return finds nothing pending', async () => {
@@ -247,27 +247,27 @@ describe('the return from accounts', () => {
 
 describe('when this load goes to accounts', () => {
   it('goes with no token of any kind, once, and not from the pages that sign in or out themselves', async () => {
-    expect(shouldRedirectToAccounts(at(CONTROL))).toBe(true)
-    expect(shouldRedirectToAccounts(at(CONTROL, '', '/sign-in'))).toBe(false)
-    expect(shouldRedirectToAccounts(at(CONTROL, '', '/signed-out'))).toBe(false)
-    expect(shouldRedirectToAccounts(at(CONTROL, '?code=x&state=y&iss=z'))).toBe(false)
+    expect(shouldAskAccounts(at(CONTROL))).toBe(true)
+    expect(shouldAskAccounts(at(CONTROL, '', '/sign-in'))).toBe(false)
+    expect(shouldAskAccounts(at(CONTROL, '', '/signed-out'))).toBe(false)
+    expect(shouldAskAccounts(at(CONTROL, '?code=x&state=y&iss=z'))).toBe(false)
     const go = vi.fn()
     await startCentralSignIn({ silent: true }, go)
-    expect(shouldRedirectToAccounts(at(CONTROL))).toBe(false) // a trip is pending
+    expect(shouldAskAccounts(at(CONTROL))).toBe(false) // a trip is pending
     sessionStorage.clear()
     storeToken('t')
-    expect(shouldRedirectToAccounts(at(CONTROL))).toBe(false)
+    expect(shouldAskAccounts(at(CONTROL))).toBe(false)
     storeToken(null)
     storeRefreshToken('r') // a refresh token keeps the session alive on its own
-    expect(shouldRedirectToAccounts(at(CONTROL))).toBe(false)
+    expect(shouldAskAccounts(at(CONTROL))).toBe(false)
     storeRefreshToken(null)
     sessionStorage.setItem('muon.cloud.silent', '1') // this tab already asked
-    expect(shouldRedirectToAccounts(at(CONTROL))).toBe(false)
+    expect(shouldAskAccounts(at(CONTROL))).toBe(false)
   })
 
   it('never, with the flag off', () => {
     vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
-    expect(shouldRedirectToAccounts(at(CONTROL))).toBe(false)
+    expect(shouldAskAccounts(at(CONTROL))).toBe(false)
   })
 })
 

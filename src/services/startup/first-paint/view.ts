@@ -20,7 +20,7 @@ const CSS = `
 .muon-first-paint__label {
   position: absolute; left: 0; right: 0; top: 60.8%; margin: 0; transform: translateY(-50%);
   text-align: center; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.14em;
-  font: 500 12px/1 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 500 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--muon-loader-muted);
 }
 .muon-first-paint__label[data-state=ready] { color: inherit; }

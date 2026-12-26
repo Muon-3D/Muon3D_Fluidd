@@ -15,6 +15,8 @@ export function pickable (tile: PrinterTile, intent: PickIntent = 'print'): Pick
   if (tile.entry?.cloud?.role === 'viewer') {
     return { ok: false, reason: 'View only: ask the owner for print access' }
   }
+  // Nobody has said yet whose printer it is (KAN-13412): the question stands on the tile.
+  if (tile.entry?.newKey) return { ok: false, reason: 'Answer the question first' }
   if (tile.entry?.section === 'found') {
     const action = tile.entry.row?.action
     if (action === 'nearby-info' || (action === 'open-bluetooth' && tile.entry.route !== 'bluetooth')) {

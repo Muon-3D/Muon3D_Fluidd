@@ -307,6 +307,7 @@
 
 <script lang="ts">
 import { Component, Prop, Mixins, VModel, PropSync } from 'vue-property-decorator'
+import '@/icons/more'
 import type Vue from 'vue'
 import type { FileBrowserEntry, RootProperties } from '@/store/files/types'
 import type { AppTableHeader } from '@/types'

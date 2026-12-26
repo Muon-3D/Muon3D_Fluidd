@@ -16,6 +16,9 @@ export interface ContoursModule {
 }
 
 const HIDDEN = [0, 0, 0, 0]
+/** How far off the arc (in arcs) a dot waits before it enters, and runs after it leaves. */
+export const LEAD_IN = 0.08
+export const RUN_OUT = 0.22
 
 /**
  * Keep the scene's own geometry, theme, clock and reduced-motion handling. In
@@ -42,12 +45,11 @@ export function useBannerTraces ({ default: scene, debug }: ContoursModule) {
       const fan = count - 1 - index
       if (fan < 0 || fan >= 3) return HIDDEN
 
-      // Extend beyond both ends so even the dot's radius clears the edge
-      // before the modulo wraps. Narrower fans need more of a turn to clear it.
-      const overrun = 24 / Math.max(340, frame.width)
+      // Run on past both ends, off the top of the page, before wrapping: far enough before the start for the dot's
+      // glow to be gone, and further past the end, where the trail behind the dot has to leave too (KAN-12452).
       const time = frame.reducedMotion ? 0 : frame.t
       const phase = (time / 10 + fan / 3) % 1
-      const progress = phase * (1 + 2 * overrun) - overrun
+      const progress = phase * (1 + LEAD_IN + RUN_OUT) - LEAD_IN
       // Ring + tail start, head position, inverse tail length, draw tail and dot.
       return [debug.OUTER_RING, progress, 12, 2]
     }

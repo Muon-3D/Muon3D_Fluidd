@@ -123,11 +123,11 @@ describe('openPrinterAt on the https page', () => {
     inPlace.connect.mockResolvedValue({ ok: false, why: 'unreachable' })
     await expect(openPrinterAt(slugForInstance(stale()))).resolves.toBe(false)
     // KAN-12763: a printer never opened here without encryption is offered it, under one line.
-    expect(printerPagesState.reason).toBe("Newt ead9's secure address isn't answering on this network.")
-    expect(printerPagesState.notOpened).toMatchObject({ ask: true, action: 'Connect without encryption' })
+    expect(printerPagesState.reason).toContain('There is no secure connection to Newt ead9 right now, because ')
+    expect(printerPagesState.notOpened).toMatchObject({ ask: true, action: 'Connect anyway' })
   })
 
-  it('opens an account printer over its secure name first, and through Muon3D only when that fails', async () => {
+  it('opens an account printer over its secure name first, and over the cloud only when that fails', async () => {
     beside(NAME)
     store.state.config.instances = []
     cloudState.printers = [{ id: NEWT, name: 'Newt ead9', model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: true, online_since: null }] as never
@@ -140,7 +140,7 @@ describe('openPrinterAt on the https page', () => {
     inPlace.connect.mockResolvedValue({ ok: false, why: 'unreachable' })
     await openPrinterAt(slug + '')
     // Not active yet either way: the relay is the fall-back.
-    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT, expect.any(Function))
   })
 })
 
@@ -157,7 +157,7 @@ describe('a refusal on the printer\'s own network is not "no access" (KAN-12490)
     held()
     inPlace.connect.mockRejectedValueOnce({ status: 403 })
     await expect(openPrinterAt(saved())).resolves.toBe(true)
-    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT, expect.any(Function))
     expect(printerPagesState.refused).toBeNull()
   })
 
@@ -175,17 +175,17 @@ describe('a refusal on the printer\'s own network is not "no access" (KAN-12490)
     account('Brown')
     openers.activateLocalPrinter.mockRejectedValueOnce({ status: 403 })
     await expect(openPrinterAt(saved())).resolves.toBe(true)
-    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT, expect.any(Function))
     expect(printerPagesState.refused).toBeNull()
   })
 
-  it('an account printer whose secure name refuses is opened through Muon3D, with no refusal', async () => {
+  it('an account printer whose secure name refuses is opened over the cloud, with no refusal', async () => {
     beside(NAME)
     store.state.config.instances = []
     account()
     inPlace.connect.mockRejectedValueOnce({ status: 403 })
     await expect(openPrinterAt(await cloudSlug())).resolves.toBe(true)
-    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT, expect.any(Function))
     expect(printerPagesState.refused).toBeNull()
   })
 
@@ -214,7 +214,7 @@ describe('a refusal on the printer\'s own network is not "no access" (KAN-12490)
     held()
     inPlace.connect.mockRejectedValueOnce(failure)
     await expect(openPrinterAt(saved())).resolves.toBe(true)
-    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT, expect.any(Function))
     expect(printerPagesState.refused).toBeNull()
   })
 
@@ -232,7 +232,7 @@ describe('a refusal on the printer\'s own network is not "no access" (KAN-12490)
     account()
     inPlace.connect.mockRejectedValueOnce({ status: 403 })
     await expect(retryOverSecureName(stale())).resolves.toBe(true)
-    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT, expect.any(Function))
     expect(localSession.refused).toBeNull()
 
     inPlace.connect.mockRejectedValueOnce({ status: 403 })

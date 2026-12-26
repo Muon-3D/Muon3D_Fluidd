@@ -8,7 +8,9 @@ function privateV4 (a: string): boolean {
   // No leading zeros ('010.0.0.1' is read as octal by some parsers) and no octet above 255.
   if (m.slice(1).some(x => Number(x) > 255 || (x.length > 1 && x.startsWith('0')))) return false
   const [o1, o2] = m.slice(1).map(Number)
-  return o1 === 10 || (o1 === 172 && o2 >= 16 && o2 <= 31) || (o1 === 192 && o2 === 168) || (o1 === 169 && o2 === 254)
+  return o1 === 10 || (o1 === 172 && o2 >= 16 && o2 <= 31) || (o1 === 192 && o2 === 168) || (o1 === 169 && o2 === 254) ||
+    // A provider's shared range (RFC 6598), which some networks hand out: local to the printer and to Chrome (KAN-13413).
+    (o1 === 100 && o2 >= 64 && o2 <= 127)
 }
 
 function privateV6 (a: string): boolean {
@@ -25,10 +27,13 @@ export function isPrivateAddress (a: unknown): a is string {
   return typeof a === 'string' && (privateV4(a) || privateV6(a))
 }
 
-/** The subnet an M1's own hotspot hands out (NetworkManager's shared mode). */
-const OWN_HOTSPOT = /^10\.42\.0\.\d+$/
+/**
+ * An M1's own address on its own hotspot (NetworkManager's shared mode: the one that shares is always .1). A Linux laptop
+ * shares the same way, and a printer that joined it has another number there: that one is on this network (KAN-13413).
+ */
+const OWN_HOTSPOT = '10.42.0.1'
 
 /** Whether `host` is an address on an M1's own hotspot. */
 export function isOwnHotspot (host: string | null | undefined): boolean {
-  return !!host && OWN_HOTSPOT.test(host)
+  return host === OWN_HOTSPOT
 }

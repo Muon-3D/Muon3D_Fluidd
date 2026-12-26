@@ -50,6 +50,8 @@ describe('addresses', () => {
     expect(wtUrl('192.168.1.20', 7128)).toBe('https://192.168.1.20:7128/muon/wt/1')
     expect(wtUrl('8.8.8.8', 7128)).toBeNull()
     expect(wtUrl('192.168.1.20.evil.com', 7128)).toBeNull()
+    expect(isPrivateIpv4('100.64.3.9')).toBe(true)
+    expect(isPrivateIpv4('100.128.0.1')).toBe(false)
     expect(isPrivateIpv4('172.32.0.1')).toBe(false)
     expect(isPrivateIpv4('010.0.0.1')).toBe(false)
   })

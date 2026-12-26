@@ -23,6 +23,8 @@ on:
       - 'e2e/playwright.accounts.config.ts'
       - 'e2e/playwright.year.config.ts'
       - 'e2e/playwright.first-paint.config.ts'
+      - 'e2e/engines/**'
+      - 'e2e/playwright.engines.config.ts'
       - 'e2e/global-setup.ts'
       - 'e2e/fixtures.ts'
       - 'e2e/ports.ts'
@@ -33,6 +35,8 @@ on:
       - 'src/views/History.vue'
       - 'src/store/history/**'
       - 'src/main.ts'
+      - 'src/start.ts'
+      - 'src/services/startup/**'
       - 'index.html'
       - 'accounts.html'
       - 'vite.config.accounts.ts'
@@ -70,7 +74,9 @@ jobs:
   accounts-shard:
     name: Playwright flag-on accounts shard ${{ matrix.shard }}/2
     if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e')))) }}
-    runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
+    # Pull requests from this repository run on PR_TESTS_RUNS_ON while that variable is set (paid machines on a busy day).
+    # Runs by hand, pull requests from forks and an unset variable use LINUX_RUNS_ON (GitHub's own machines). KAN-11890
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -149,7 +155,7 @@ jobs:
   flag-on-other:
     name: Playwright flag-on help, year, first paint
     if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e')))) }}
-    runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 45
     env:
       NODE_OPTIONS: --experimental-websocket
@@ -216,6 +222,21 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run test:e2e:first-paint
 
+      # Signing in beside the page is up to the browser, so it runs in all three, on the built Control (KAN-13770).
+      - name: Sign-in beside the page, in Chromium, WebKit and Firefox
+        if: ${{ !cancelled() }}
+        run: |
+          # The system packages' mirror hangs now and then: a second try instead of one long wait.
+          install () { timeout --kill-after=15 300 npx playwright install --with-deps webkit firefox; }
+          install || {
+            echo "::warning::The browser install failed or hung. Trying once more."
+            sudo pkill -9 -x apt-get || true
+            sudo dpkg --configure -a || true
+            install
+          }
+          npm run build
+          npm run test:e2e:engines
+
       - name: Upload traces
         if: ${{ !cancelled() && failure() }}
         continue-on-error: true
@@ -226,6 +247,7 @@ jobs:
             test-results-year/
             test-results-first-paint/
             test-results/help/
+            test-results-engines/
           retention-days: 1
           if-no-files-found: ignore
 
@@ -235,7 +257,7 @@ jobs:
     name: Playwright flag-on (accounts, year, first paint)
     needs: [accounts-shard, flag-on-other]
     if: ${{ always() && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Fail if any part failed or was cancelled
@@ -248,7 +270,7 @@ jobs:
   accounts-evidence:
     name: Accounts build evidence
     if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e')))) }}
-    runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PR_TESTS_RUNS_ON || vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 20
     env:
       NODE_OPTIONS: --experimental-websocket

@@ -8,6 +8,7 @@ import type { HistoryItem } from '@/store/history/types'
 import type { QueuedJob } from '@/store/jobQueue/types'
 import { jobName } from '@/services/printers-page/model'
 import { preprintFor } from '@/services/jobs/preprint'
+import { sayPrintHeld, startPrintOnSelected } from '@/services/print-start/selected'
 import { plateNoticeFor } from '@/services/plate/ask'
 import { filamentFact, heaterTile, longDuration, spoolFact, type HeaterTile } from '@/services/overview/model'
 import { activeSlug, printerHomePath } from '@/services/printer-pages'
@@ -135,11 +136,11 @@ export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
   }
 
   get nozzleTile (): HeaterTile | null {
-    return this.nozzle ? heaterTile(this.nozzle.temperature, this.nozzle.target) : null
+    return this.nozzle ? heaterTile(this.nozzle.temperature, this.nozzle.target, undefined, this.$store.state.printer.printer.print_stats?.state === 'printing') : null
   }
 
   get bedTile (): HeaterTile | null {
-    return this.bed ? heaterTile(this.bed.temperature, this.bed.target) : null
+    return this.bed ? heaterTile(this.bed.temperature, this.bed.target, undefined, this.$store.state.printer.printer.print_stats?.state === 'printing') : null
   }
 
   get queue (): QueuedJob[] {
@@ -187,10 +188,10 @@ export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
   }
 
   async printAgain (filename: string) {
-    if (!this.controlReady || this.busy) return
+    if (!this.controlReady || this.busy) return sayPrintHeld(this)
     const target = this.panelTarget
     const preprint = await preprintFor(this, filename)
-    if (target !== this.panelTarget || !this.controlReady || this.busy) return
+    if (target !== this.panelTarget || !this.controlReady || this.busy) return sayPrintHeld(this)
     const ok = await this.$confirm('', {
       buttonTrueText: 'Start print',
       width: 620,
@@ -198,13 +199,18 @@ export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
       plateNotice: plateNoticeFor(this.$store.state),
       film: this.filmChoice
     })
-    if (!ok || target !== this.panelTarget || !this.controlReady || this.busy) return
+    if (!ok) return
+    if (target !== this.panelTarget || !this.controlReady || this.busy) return sayPrintHeld(this)
     const spoolman = this.$store.getters['spoolman/getAvailable'] && this.$store.state.config.uiSettings.spoolman.autoSpoolSelectionDialog
     if (spoolman) {
       this.$store.commit('spoolman/setDialogState', { show: true, filename })
       return
     }
-    SocketActions.printerPrintStart(filename)
+    const sent = await startPrintOnSelected(filename, {
+      printer: () => this.$store.state.config.apiUrl,
+      still: () => target === this.panelTarget && this.controlReady && !this.busy
+    })
+    if (!sent) return
     if (this.$route.path !== printerHomePath()) this.$router.push(printerHomePath()).catch(() => {})
   }
 }

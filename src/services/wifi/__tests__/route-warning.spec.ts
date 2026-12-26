@@ -13,12 +13,12 @@ const ID = '3fa9c0de'.repeat(8)
 
 const EXPECTED: Record<RemoteRouteLabel, 'ble' | 'cloud' | null> = {
   'Via Bluetooth': 'ble',
-  'Through Muon3D': 'cloud',
+  'Over the cloud': 'cloud',
   'Bluetooth dropped': null,
   'Not connected': null,
   'Bluetooth not connected': null,
   'Bluetooth, waiting for the printer…': 'ble',
-  'Through Muon3D, Bluetooth not answering': 'cloud'
+  'Over the cloud, Bluetooth not answering': 'cloud'
 }
 
 beforeEach(() => {
@@ -32,7 +32,7 @@ afterEach(() => {
 
 describe('remoteWarningKind (SPEC 21.12)', () => {
   it('returns null when not on a remote session', () => {
-    route.label = 'Through Muon3D'
+    route.label = 'Over the cloud'
     expect(remoteWarningKind(false)).toBeNull()
   })
 

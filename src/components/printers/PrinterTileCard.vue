@@ -8,7 +8,8 @@
         'tile--needs': needs,
         'tile--printing': tile.state === 'printing',
         'tile--busy': busy,
-        'tile--offline': tile.state === 'offline'
+        'tile--offline': tile.state === 'offline',
+        'tile--noted': !!tile.entry.older
       }
     ]"
     role="button"
@@ -147,25 +148,20 @@
       </button>
     </div>
 
-    <printer-stop
-      class="tile__stop"
-      :printing="tile.state === 'printing' || tile.state === 'paused'"
+    <stop-mark
       :entry="tile.entry"
-      :name="tile.name"
       :printer-key="tile.key"
     />
-
     <tile-actions
-      v-if="actions.length"
+      :entry="tile.entry"
       :actions="actions"
       :name="tile.name"
       @action="$emit('action', $event)"
     />
-    <frame-icon
-      v-else-if="variant === 'row'"
-      name="chevronRight"
-      small
-      class="tile__chevron"
+    <new-key-note
+      v-if="tile.entry.older"
+      :short="variant !== 'card'"
+      :entry="tile.entry"
     />
   </div>
   <div
@@ -180,7 +176,8 @@
         'tile--offline': tile.state === 'offline',
         'tile--selected': selected,
         'tile--disabled': isDisabled,
-        'tile--has-action': !!pickAction
+        'tile--has-action': !!pickAction,
+        'tile--noted': !!tile.entry.older
       }
     ]"
     :data-tid="`printer-tile-${tile.key}`"
@@ -273,6 +270,11 @@
     >
       {{ pickAction.label }}
     </button>
+    <new-key-note
+      v-if="tile.entry.older"
+      short
+      :entry="tile.entry"
+    />
   </div>
 </template>
 
@@ -292,7 +294,8 @@ import { cloudControlBlocked } from './home-card-menu'
 import PrinterStage from './PrinterStage.vue'
 import PrinterStill from './PrinterStill.vue'
 import TonePill from './TonePill.vue'
-import PrinterStop from './PrinterStop.vue'
+import NewKeyNote from './NewKeyNote.vue'
+import StopMark from './StopMark.vue'
 
 const FINISH_RING_CIRCUMFERENCE = 2 * Math.PI * 20
 
@@ -301,7 +304,7 @@ const FINISH_RING_CIRCUMFERENCE = 2 * Math.PI * 20
  * and hover quick actions,
  * or a row in List view, or a selectable checkbox card in pick mode.
  */
-@Component({ components: { TileActions, PrinterStage, PrinterStill, TonePill, PrinterStop } })
+@Component({ components: { NewKeyNote, TileActions, PrinterStage, PrinterStill, TonePill, StopMark } })
 export default class PrinterTileCard extends Vue {
   @Prop({ type: Object, required: true })
   readonly tile!: PrinterTile
@@ -498,6 +501,11 @@ export default class PrinterTileCard extends Vue {
     cursor: default;
   }
 
+  // The question about a new key stands under everything else, and in no checkbox.
+  .tile--noted { flex-wrap: wrap; align-content: flex-start; }
+  .tile--noted.tile--card { flex-wrap: nowrap; overflow: visible; }
+  .tile--noted > .new-key { padding: 0 12px 10px; }
+
   .tile__pick {
     display: flex;
     flex: 1 1 auto;
@@ -563,14 +571,6 @@ export default class PrinterTileCard extends Vue {
 
     .tile__stage {
       margin: 8px 8px 0;
-    }
-
-    // Pinned top left, above the Open bar that slides up on hover and focus.
-    .tile__stop {
-      position: absolute;
-      top: 10px;
-      left: 10px;
-      z-index: 5;
     }
 
     .tile__stage-v3 {

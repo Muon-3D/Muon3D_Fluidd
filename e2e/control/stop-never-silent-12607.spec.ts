@@ -7,6 +7,7 @@ import { test, expect, ready } from '../fixtures'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT } from '../ports'
 import { usePrinter, PRESETS, type PrinterHandle } from './printer'
+import { pressStop, headerStop } from './stop-press'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -26,10 +27,23 @@ async function httpStop (page: Page, answer: (route: Route) => Promise<void>) {
 
 const taken = (route: Route) => route.fulfill({ json: { result: 'ok' }, headers: CORS })
 
-async function openStored (page: Page, open: (path: string) => Promise<void>): Promise<PrinterHandle> {
+/** The mock says who it is, over the socket and at its address. `says: false` is an older printer, which has no way to. */
+async function openStored (page: Page, open: (path: string) => Promise<void>, says = true): Promise<PrinterHandle> {
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   printer.state.answers['printer.emergency_stop'] = 'ok'
+  if (!says) {
+    printer.state.failOn['server.muon.identity'] = 'Method not found'
+    await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({ status: 404, json: {}, headers: CORS }))
+  }
   await open('/')
+  if (!says) {
+    // With no name of its own, its page is the one named after its address.
+    const slug = () => page.evaluate(async () => (await import(/* @vite-ignore */ ['', 'src', 'services', 'printer-pages', 'index.ts'].join('/'))).activeSlug() as string | null)
+    await expect.poll(slug).toMatch(/^localhost/)
+    await page.goto(`/${await slug()}`)
+    await ready(page)
+  }
+  await expect(headerStop(page)).toBeEnabled()
   await page.evaluate(async () => {
     const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
     // A value an older Control saved: the stop must not ask because of it.
@@ -38,7 +52,6 @@ async function openStored (page: Page, open: (path: string) => Promise<void>): P
   return printer
 }
 
-const stopButton = (page: Page) => page.locator('[data-tid="estop"]:visible').first()
 const notice = (page: Page) => page.getByTestId('stop-notice')
 
 test('the socket is cut: one press stops the printer over HTTP, with no question', async ({ page, open }) => {
@@ -47,12 +60,32 @@ test('the socket is cut: one press stops the printer over HTTP, with no question
   await printer.offline()
   await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
 
-  await stopButton(page).click()
+  await pressStop(page)
   await expect.poll(() => stops.length, { timeout: 4000 }).toBeGreaterThan(0)
-  await expect(notice(page)).toContainText('Stopped')
+  await expect(notice(page)).toContainText('stopped.')
   expect(printer.called('printer.emergency_stop')).toHaveLength(0)
   // The mock's address is plain http and never got a sign-in: it gets none now.
   for (const headers of stops) expect(headers.authorization).toBeUndefined()
+})
+
+test('an older printer that cannot say who it is: the stop goes, and is not called confirmed', async ({ page, open }) => {
+  const printer = await openStored(page, open, false)
+  const stops = await httpStop(page, taken)
+  await printer.offline()
+  await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
+
+  await pressStop(page)
+  await expect.poll(() => stops.length, { timeout: 4000 }).toBeGreaterThan(0)
+  await expect(notice(page)).toContainText('NOT confirmed: sent to', { timeout: 5000 })
+  await expect(notice(page)).toContainText("Stop it on the printer's screen, or unplug it.")
+})
+
+test('an older printer that cannot say who it is, on its open socket: its own answer is the proof', async ({ page, open }) => {
+  const printer = await openStored(page, open, false)
+  await httpStop(page, taken)
+  await pressStop(page)
+  await expect(notice(page)).toContainText('stopped.')
+  expect(printer.called('printer.emergency_stop')).toHaveLength(1)
 })
 
 test('nothing answers: Control says the stop is not confirmed, and Try again works', async ({ page, open }) => {
@@ -62,11 +95,13 @@ test('nothing answers: Control says the stop is not confirmed, and Try again wor
   await printer.offline()
   await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
 
-  await stopButton(page).click()
+  await pressStop(page)
   // It was sent towards the printer and nothing came back: nobody can say it did not arrive.
-  await expect(notice(page)).toContainText('NOT confirmed', { timeout: 4000 })
+  // While the press lasts (KAN-13527), then the final words as it is given up.
+  await expect(notice(page)).toContainText('Boxwood: not confirmed yet. Still trying.', { timeout: 4000 })
+  await expect(notice(page)).toContainText("Boxwood's stop is not confirmed.", { timeout: 10_000 })
   await expect(notice(page)).toHaveAttribute('role', 'alert')
-  await expect(notice(page)).toContainText('Look at the printer')
+  await expect(notice(page)).toContainText("Stop it on the printer's screen, or unplug it.")
   await expect(notice(page)).toContainText('unplug')
   // Given up, and said so: it is never sent later, though the printer comes back.
   await expect(notice(page)).toContainText('will not be sent later', { timeout: 10_000 })
@@ -80,7 +115,7 @@ test('nothing answers: Control says the stop is not confirmed, and Try again wor
 
   await notice(page).getByRole('button', { name: 'Try again' }).click()
   await expect.poll(() => printer.called('printer.emergency_stop').length + stops.length - tried).toBeGreaterThan(0)
-  await expect(notice(page)).toContainText('Stopped')
+  await expect(notice(page)).toContainText('stopped.')
 })
 
 test('the button and the key still stop the printer while Control is reconnecting', async ({ page, open, isMobile }) => {
@@ -88,10 +123,10 @@ test('the button and the key still stop the printer while Control is reconnectin
   const stops = await httpStop(page, taken)
   await printer.offline()
   await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
-  await expect(stopButton(page)).toBeEnabled()
-  await stopButton(page).click()
+  await expect(headerStop(page)).toBeEnabled()
+  await pressStop(page)
   await expect.poll(() => stops.length).toBeGreaterThan(0)
-  await expect(notice(page)).toContainText('Stopped')
+  await expect(notice(page)).toContainText('stopped.')
   if (isMobile) return
   const before = stops.length
   await page.keyboard.press('Control+Shift+E')
@@ -102,10 +137,10 @@ test('a socket that took the stop and went quiet is not trusted: the stop goes o
   const printer = await openStored(page, open)
   const stops = await httpStop(page, taken)
   printer.state.dropOn['printer.emergency_stop'] = true
-  await stopButton(page).click()
+  await pressStop(page)
   await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
   await expect.poll(() => stops.length).toBeGreaterThan(0)
-  await expect(notice(page)).toContainText('Stopped')
+  await expect(notice(page)).toContainText('stopped.')
 })
 
 test.describe('two printers: only the one it was pressed for', () => {
@@ -135,12 +170,29 @@ test.describe('two printers: only the one it was pressed for', () => {
     return throughMuon3d
   }
 
-  /** Boxwood's page, on its own address, with Oak still the id left in storage. No question first: an account's settings load late. */
-  async function onBoxwood (page: Page, open: (path: string) => Promise<void>) {
+  const identityOf = (name: string, endpoint_id: string) => ({ name, display: name, derived_name: name.toLowerCase(), suffix: '367a', endpoint_id })
+  const WALNUT = identityOf('Walnut', 'c0de'.repeat(16))
+  /** Walnut is a printer this browser has: known to be another one (one it does not have: new-identity-13215.spec.ts). */
+  const walnutIsSaved = (page: Page) => page.addInitScript(id => {
+    const saved = JSON.parse(localStorage.getItem('appInstances') ?? '[]')
+    localStorage.setItem('appInstances', JSON.stringify([...saved, { active: false, name: 'Walnut', endpointId: id, apiUrl: 'http://192.0.2.9', socketUrl: 'ws://192.0.2.9/websocket' }]))
+  }, WALNUT.endpoint_id)
+
+  /**
+   * Boxwood's page, on its own address, with Oak still the id left in storage. No question first: an account's settings
+   * load late. `socketSays`: who answers on the open socket; null for a printer that cannot say.
+   */
+  async function onBoxwood (page: Page, open: (path: string) => Promise<void>, socketSays: ReturnType<typeof identityOf> | null = identityOf('Boxwood', LOCAL_ID)) {
     const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     printer.state.answers['printer.emergency_stop'] = 'ok'
+    if (socketSays) printer.state.answers['server.muon.identity'] = socketSays
+    else {
+      // The mock's own identity answer comes before `failOn`, so it is taken away for this to be a printer that cannot say.
+      delete printer.state.answers['server.muon.identity']
+      printer.state.failOn['server.muon.identity'] = 'Method not found'
+    }
     await open('/')
-    await expect(stopButton(page)).toBeEnabled()
+    await expect(headerStop(page)).toBeEnabled()
     expect(await page.evaluate(async () => {
       const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
       const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
@@ -155,25 +207,69 @@ test.describe('two printers: only the one it was pressed for', () => {
     // Boxwood takes the stop and says nothing, over the socket and over HTTP, so every other way is tried.
     printer.state.dropOn['printer.emergency_stop'] = true
     const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))
-    await stopButton(page).click()
+    await pressStop(page)
     await expect.poll(() => stops.length).toBeGreaterThan(0)
-    await expect(notice(page)).toContainText('NOT confirmed: Boxwood has not answered the stop', { timeout: 5000 })
+    await expect(notice(page)).toContainText('Boxwood: not confirmed yet. Still trying.', { timeout: 5000 })
     await expect(notice(page)).toContainText('will not be sent later', { timeout: 10_000 })
     expect(oakStops).toEqual([])
   })
 
   test('another printer now has the address: it is not called stopped, and the notice says what to do', async ({ page, account, open }) => {
     await lastActiveIsOak(page, account, { endpoint_id: LOCAL_ID, display: 'Boxwood' })
-    await onBoxwood(page, open)
-    await page.route(`${HERE}/server/muon/identity`, route => {
-      const identity = { name: 'Walnut', display: 'Walnut', derived_name: 'walnut', suffix: 'aaaa', endpoint_id: 'c0de'.repeat(16) }
-      return route.fulfill({ json: { ...identity, result: identity }, headers: CORS })
-    })
-    await stopButton(page).click()
+    await walnutIsSaved(page)
+    // The one that answers on the socket cannot say who it is; the address can.
+    await onBoxwood(page, open, null)
+    await page.route(`${HERE}/server/muon/identity`, route => route.fulfill({ json: { ...WALNUT, result: WALNUT }, headers: CORS }))
+    await pressStop(page)
     await expect(notice(page)).toContainText('NOT stopped: the stop reached a different printer, not Boxwood', { timeout: 5000 })
     await expect(notice(page)).toContainText("Walnut is at Boxwood's address now")
     await expect(notice(page)).toHaveAttribute('role', 'alert')
   })
+
+  /** The stops the open socket was given. */
+  const overSocket = (printer: Awaited<ReturnType<typeof usePrinter>>) => printer.called('printer.emergency_stop').length
+
+  test('the open socket has named another printer: that is what the page shows, so the stop goes to it at once, over it and at the address', async ({ page, account, open }) => {
+    await lastActiveIsOak(page, account, { endpoint_id: LOCAL_ID, display: 'Boxwood' })
+    await walnutIsSaved(page)
+    const printer = await onBoxwood(page, open, WALNUT)
+    // Nothing comes back from the address: the press is not confirmed, whatever the socket is.
+    const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))
+    await pressStop(page)
+    await expect.poll(() => stops.length).toBeGreaterThan(0)
+    expect(overSocket(printer)).toBe(1)
+    await expect(notice(page)).toContainText("NOT confirmed: Walnut answers at Boxwood's address and took the stop", { timeout: 5000 })
+    await expect(notice(page)).not.toContainText(/stopped\./i)
+  })
+
+  /** Boxwood's entry at this address, saved without an id, and the other printers that are saved. */
+  const savedWithoutId = (page: Page, others: Array<{ name: string, endpointId: string }>) => page.addInitScript(({ here, others }) => {
+    localStorage.setItem('appInstances', JSON.stringify([
+      { active: true, name: 'Boxwood', apiUrl: here, socketUrl: here.replace(/^http/, 'ws') + '/websocket' },
+      ...others.map((o, i) => ({ ...o, active: false, apiUrl: `http://192.0.2.${i + 1}`, socketUrl: `ws://192.0.2.${i + 1}/websocket` }))
+    ]))
+  }, { here: HERE, others })
+
+  for (const [name, others, sent] of [
+    ['a different saved printer', [{ name: 'Walnut', endpointId: WALNUT.endpoint_id }], 0],
+    ['a printer that is not saved', [], 1]
+  ] as const) {
+    test(`no id, and the socket named ${name}: ${sent ? 'it is sent as before' : 'nothing goes over it'}`, async ({ page }) => {
+      const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+      printer.state.answers['printer.emergency_stop'] = 'ok'
+      printer.state.answers['server.muon.identity'] = WALNUT
+      await page.route(`${HERE}/server/muon/identity`, route => route.fulfill({ status: 404, json: {}, headers: CORS }))
+      await savedWithoutId(page, [...others])
+      const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))
+      await page.goto('/wifi')
+      await ready(page)
+      await expect.poll(() => printer.called('server.muon.identity').length).toBeGreaterThan(0)
+      await pressStop(page)
+      await expect.poll(() => stops.length).toBeGreaterThan(0)
+      await expect(notice(page)).toBeVisible()
+      expect(overSocket(printer)).toBe(sent)
+    })
+  }
 })
 
 test('with no printer open, the key stops nothing and says so', async ({ page, isMobile }) => {

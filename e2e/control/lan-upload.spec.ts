@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
+import { answerStartCheck } from '../start-check'
 
 const MOCK = `http://localhost:${MOCK_PORT}`
 const CODE = Buffer.from('G28\nG1 X10\n')
@@ -136,6 +137,7 @@ for (const how of ['button', 'drop'] as const) {
 }
 
 test('Jobs: upload then Print starts that exact LAN file including its folder', async ({ page, open }) => {
+  await answerStartCheck(page)
   const backend = await lan(page)
   await open('/jobs')
   await folder(page, 'Jobs')

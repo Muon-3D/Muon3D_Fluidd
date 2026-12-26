@@ -92,7 +92,7 @@ export default class PermissionRefusalNotice extends Mixins(MuonGatesMixin) {
     const atPrinterOnly = !!r && (r.required === 'owner_at_printer' || (!r.required && r.allowed.length === 1 && r.allowed[0] === 'owner_at_printer'))
     return atPrinterOnly
       ? "Instead: at the printer's screen."
-      : "Instead: at the printer's screen, over Bluetooth (Connect over Bluetooth), or signed in, through Muon3D."
+      : "Instead: at the printer's screen, over Bluetooth (Connect over Bluetooth), or signed in, over the cloud."
   }
 
   get text (): string {
