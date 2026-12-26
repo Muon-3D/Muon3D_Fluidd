@@ -5,11 +5,12 @@ const touched = (no: number) => machine({ touch: { x: 100, y: 90, z: 0.01, no, h
 
 describe('a touch of the plate', () => {
   it('runs a ring out from where the printer says it touched', () => {
-    const p = player()
-    p.set(reported({ m1_machine: { conditions: { plate_cleared: true } } }, { touches: [{ x: 40, y: 60, z: 0.02, homing: true }] }), 100)
+    const printer = { m1_machine: { conditions: { plate_cleared: true } } }
+    const p = player(reported(printer))
+    p.set(reported(printer, { touches: [{ x: 40, y: 60, z: 0.02, homing: true }] }), 100)
     const early = at(p, 100 + TOUCH_MS * 0.3).look.rings
     const late = at(p, 100 + TOUCH_MS * 0.7).look.rings
-    expect(early[0]).toMatchObject({ x: 40, y: 60, fill: 0 })
+    expect(early[0]).toMatchObject({ x: 40, y: 60, fill: 0.3 })
     expect(late[0].size).toBeGreaterThan(early[0].size)
     expect(late[0].amount).toBeLessThan(early[0].amount)
     expect(at(p, 100 + TOUCH_MS)).toMatchObject({ moving: false, look: { rings: [] } })

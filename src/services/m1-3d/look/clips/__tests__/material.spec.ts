@@ -2,14 +2,14 @@ import { at, machine, player, reported } from './helpers'
 import { LEFT_MS, CLEARED_MS } from '../part'
 import { RUN_MS } from '../colour'
 
-const clear = (plate_cleared?: boolean) => reported({ print_stats: { state: 'complete' }, m1_machine: { conditions: { plate_cleared } } })
+const clear = (plate_cleared: boolean | null) => reported({ print_stats: { state: 'complete' }, m1_machine: { conditions: { plate_cleared } } })
 
 describe('a print left on the plate', () => {
   it('keeps the plate’s edge lit from the end of a print until it is confirmed clear', () => {
     const p = player(reported({ print_stats: { state: 'printing' } }))
     expect(at(p, 0).look.lights.glass).toBeUndefined()
     p.set(clear(false), 0)
-    expect(at(p, LEFT_MS).look.lights.glass!.amount).toBeCloseTo(0.45)
+    expect(at(p, LEFT_MS).look.lights.glass!.amount).toBeCloseTo(0.85)
     expect(p.words).toBe('A finished print is still on the plate.')
     p.set(clear(true), 5000)
     expect(at(p, 5000 + CLEARED_MS / 2).look.partSeen).toBeCloseTo(0.5)
@@ -19,11 +19,15 @@ describe('a print left on the plate', () => {
 
   it('says it isn’t known after a restart, with a broken ring, never "empty"', () => {
     const p = player(clear(false))
-    p.set(clear(undefined), 0)
+    p.set(clear(null), 0)
     const look = at(p, 2000).look
     expect(look.rings).toHaveLength(20)
     expect(look.partSeen).toBe(1)
     expect(p.words).toBe('The printer can’t say whether a print is still on the plate.')
+  })
+
+  it('asks nothing on a printer that has no such confirmation', () => {
+    expect(at(player(reported({ m1_machine: { conditions: {} } })), 0).look.rings).toEqual([])
   })
 
   it('asks nothing while nobody has been heard from', () => {

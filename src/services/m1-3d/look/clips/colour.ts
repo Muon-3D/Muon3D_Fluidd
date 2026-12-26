@@ -26,7 +26,7 @@ export const colour: Clip<Loaded, { run: number }> = {
     const running = run < 1 && !!was && was.colour !== 'unknown'
     look.inkBefore = running ? linear(was.colour as number) : look.ink
     look.inkAt = running ? run : 1
-    if (running) light(look, 'spool', TEAL, Math.sin(Math.PI * run) * 0.45)
+    if (running) light(look, 'spool', TEAL, Math.sin(Math.PI * run) * 0.18)
   },
   word: ({ colour, material }) => `${colour === 'unknown' ? 'unknown' : `#${colour.toString(16).padStart(6, '0')}`} ${material}`,
   say: (now, was) => {

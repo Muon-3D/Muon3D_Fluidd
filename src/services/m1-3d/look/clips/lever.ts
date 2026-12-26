@@ -27,7 +27,9 @@ export const lever: Clip<LeverState, Drawn> = {
   show: ({ open, amber, doubt }, look, now, was) => {
     if (now === 'unsensed') return
     look.leverOpen = open
-    light(look, 'lever', AMBER, amber * 0.55)
+    light(look, 'lever', AMBER, amber)
+    // The lever is small and behind the glass: the spine it has let go of says it too, faintly.
+    light(look, 'spine', AMBER, amber * 0.35)
     light(look, 'lever', GREY, doubt * 0.6)
     // Closing, it answers once as it comes home.
     if (now === 'closed' && was === 'open' && open > 0.001) light(look, 'lever', TEAL, Math.sin(Math.PI * (1 - open)) * 0.8)

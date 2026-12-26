@@ -11,7 +11,7 @@ describe('the lever and the spine', () => {
     const half = at(p, LEVER_OPEN_MS / 2).look
     expect(half.leverOpen).toBeGreaterThan(0.2)
     expect(half.leverOpen).toBeLessThan(0.8)
-    expect(at(p, LEVER_OPEN_MS).look).toMatchObject({ leverOpen: 1, lights: { lever: { amount: 0.55 } } })
+    expect(at(p, LEVER_OPEN_MS).look).toMatchObject({ leverOpen: 1, lights: { lever: { amount: 1 } } })
     expect(p.words).toBe('The lever at the back is open.')
     p.set(band('locked'), 2000)
     expect(at(p, 4000).look.leverOpen).toBe(0)

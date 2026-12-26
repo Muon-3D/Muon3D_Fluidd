@@ -30,7 +30,7 @@ export const part: Clip<PartState, Drawn> = {
   },
   show: ({ left, gone, doubt }, look, { part }, was) => {
     // It swells once as it is left, then stays.
-    const edge = left * 0.45 + Math.sin(Math.PI * left) * 0.35
+    const edge = left * 0.85 + Math.sin(Math.PI * left) * 0.15
     light(look, 'glass', TEAL, edge)
     // Only a print that was there is seen to go; a plate that was simply clear is left to the live picture.
     if (part === 'none' && was?.part === 'left') look.partSeen *= 1 - gone
@@ -38,7 +38,7 @@ export const part: Clip<PartState, Drawn> = {
     if (doubt > 0.001 && look.plateOff < 0.5) {
       for (let i = 0; i < DOTS; i++) {
         const a = (i / DOTS) * Math.PI * 2
-        look.rings.push({ x: 100 + 46 * Math.cos(a), y: 90 + 46 * Math.sin(a), size: 2.2, colour: GREY, amount: 0.75 * doubt, fill: 1 })
+        look.rings.push({ x: 100 + 46 * Math.cos(a), y: 90 + 46 * Math.sin(a), size: 3, colour: GREY, amount: doubt, fill: 1 })
       }
     }
   },

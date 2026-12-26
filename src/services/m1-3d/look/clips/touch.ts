@@ -9,8 +9,10 @@ import type { MachineState } from './state'
  */
 type TouchState = MachineState['touch']
 
-export const TOUCH_MS = 900
+export const TOUCH_MS = 1300
 const INK: V3 = [0.10, 0.78, 0.72]
+const BRIGHT: V3 = [0.45, 1, 0.92]
+const GLOW = [13, 21, 29, 37]
 
 export const touch: Clip<TouchState, { t: number }> = {
   name: 'touch',
@@ -18,13 +20,18 @@ export const touch: Clip<TouchState, { t: number }> = {
   same: (a, b) => a?.no === b?.no,
   rest: () => ({ t: 1 }),
   move: (_, to) => to ? { name: 'touch', ms: TOUCH_MS, from: { t: 0 } } : { name: 'fade', ms: 300 },
-  show: ({ t }, look, now, was) => {
+  show: ({ t }, look, now, was, machine) => {
     const at = now ?? was
-    if (!at || t >= 1) return
-    const left = 1 - t
-    // The player eases `t`, so the ring starts softly, runs, and comes to a stop as it goes out.
-    look.rings.push({ x: at.x, y: at.y, size: 4 + 20 * t, colour: INK, amount: 0.95 * left, fill: 0 })
-    look.rings.push({ x: at.x, y: at.y, size: 4.6 - 1.6 * t, colour: INK, amount: Math.min(1, 1.6 * left), fill: 1 })
+    // While the plate is measured, the measurement shows each touch itself.
+    if (!at || t >= 1 || (machine.mesh && !machine.mesh.over)) return
+    // The player eases `t`: the ring leaves the nozzle softly, runs out to a quarter of the plate's width and stops.
+    const fade = 1 - t * t * t
+    const come = Math.min(1, t * 8)
+    look.rings.push({ x: at.x, y: at.y, size: 8 + 32 * t, colour: BRIGHT, amount: fade * come, fill: 0.3 })
+    look.rings.push({ x: at.x, y: at.y, size: 8 - 3 * t, colour: BRIGHT, amount: fade * come, fill: 1 })
+    // The glass lights up where it was touched: soft, from discs laid over each other, and gone with the ring.
+    for (const size of GLOW) look.rings.push({ x: at.x, y: at.y, size, colour: INK, amount: 0.17 * Math.sin(Math.PI * Math.min(1, t * 1.15)) * come, fill: 1 })
+    light(look, 'glass', INK, 0.8 * Math.sin(Math.PI * t))
     // The nozzle's end of the head answers with it, faintly.
     light(look, 'head', INK, 0.25 * Math.sin(Math.PI * t))
   },

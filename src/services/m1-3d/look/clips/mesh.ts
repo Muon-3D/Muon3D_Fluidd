@@ -17,6 +17,10 @@ export const POINT_IN_MS = 320
 export const MAP_MS = 1400
 
 const PLAN_INK: V3 = [0.10, 0.60, 0.56]
+/** The place being measured. */
+const NOW_INK: V3 = [0.45, 1, 0.92]
+/** How much of the surface shows while points are still coming. */
+const GROWING = 0.75
 /** The glass in printer millimetres, and how far the colour reaches past the outer points. */
 const [WIDE, DEEP, PAST] = [200, 180, 14]
 const [ACROSS, ROWS] = [28, 24]
@@ -46,16 +50,34 @@ function among (at: number[], v: number): [number, number] {
 }
 const soft = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k) }
 
-const surfaces = new WeakMap<Mesh, Heights | null>()
-/** The heights as a picture over the measured part of the plate, its edges fading out. Null with too few lines to span one. */
-export function surfaceOf (m: Mesh): Heights | null {
+/** The plan's place nearest to the last one found: the one the printer goes to next, row by row in either direction. */
+function nextOf (m: Mesh): [number, number] | null {
+  const open = (m.planned ?? []).filter(([x, y]) => !m.points.some(p => near(p, x, y)))
+  const last = m.points[m.points.length - 1]
+  const far = ([x, y]: [number, number]) => last ? Math.hypot(x - last.x, y - last.y) : 0
+  return open.reduce<[number, number] | null>((best, at) => !best || far(at) < far(best) - 0.5 ? at : best, null)
+}
+
+const surfaces = new WeakMap<Mesh, { n: number, surface: Heights | null }>()
+/**
+ * The heights as a picture over the plate, its edges fading out: it grows around each point as that is found, `n` of them
+ * so far. Null while there are too few lines to span one.
+ */
+export function surfaceOf (m: Mesh, n = m.points.length): Heights | null {
+  const step = Math.round(n * 8) / 8
   const known = surfaces.get(m)
-  if (known !== undefined) return known
-  const xs = lines(m.points.map(p => p.x))
-  const ys = lines(m.points.map(p => p.y))
+  if (known?.n === step) return known.surface
+  const places = [...m.points, ...(m.planned ?? []).map(([x, y]) => ({ x, y }))]
+  const xs = lines(places.map(p => p.x))
+  const ys = lines(places.map(p => p.y))
   let out: Heights | null = null
-  if (xs.length > 1 && ys.length > 1) {
-    const grid = ys.map(y => xs.map(x => m.points.find(p => near(p, x, y))?.z))
+  if (m.points.length && xs.length > 1 && ys.length > 1) {
+    // What each corner of the grid holds: its height, and how far it has come in.
+    const grid = ys.map(y => xs.map(x => {
+      const i = m.points.findIndex(p => near(p, x, y))
+      const come = i < 0 ? 0 : Math.min(1, Math.max(0, step - i))
+      return come ? { z: m.points[i].z, come } : null
+    }))
     const middle = middleHeight(marks(m))
     const [x0, x1] = [Math.max(0, xs[0] - PAST), Math.min(WIDE, xs[xs.length - 1] + PAST)]
     const [y0, y1] = [Math.max(0, ys[0] - PAST), Math.min(DEEP, ys[ys.length - 1] + PAST)]
@@ -70,19 +92,19 @@ export function surfaceOf (m: Mesh): Heights | null {
         let sum = 0
         let weight = 0
         for (const [di, dj, w] of [[0, 0, (1 - u) * (1 - v)], [1, 0, u * (1 - v)], [0, 1, (1 - u) * v], [1, 1, u * v]]) {
-          const z = grid[j + dj][i + di]
-          if (z === undefined) continue
-          sum += z * w
-          weight += w
+          const corner = grid[j + dj][i + di]
+          if (!corner) continue
+          sum += corner.z * w * corner.come
+          weight += w * corner.come
         }
         const hex = tapColour({ x, y, z: weight ? sum / weight : middle, homing: false }, middle)
         const edge = soft(Math.min(x - x0, x1 - x, y - y0, y1 - y) / PAST)
-        rgba.set([hex >> 16, (hex >> 8) & 255, hex & 255, Math.round(255 * edge * soft(weight * 2))], (r * ACROSS + c) * 4)
+        rgba.set([hex >> 16, (hex >> 8) & 255, hex & 255, Math.round(255 * edge * soft(weight * 1.6))], (r * ACROSS + c) * 4)
       }
     }
     out = { across: ACROSS, deep: ROWS, rgba, x0, y0, x1, y1, amount: 0 }
   }
-  surfaces.set(m, out)
+  surfaces.set(m, { n: step, surface: out })
   return out
 }
 
@@ -91,7 +113,7 @@ export const mesh: Clip<MeshState, Drawn> = {
   of: m => m.mesh,
   same: (a, b) => a === b || (!!a && !!b && a.over === b.over && a.points.length === b.points.length && !!a.planned === !!b.planned),
   rest: (now, drawn) => now
-    ? { n: now.points.length, seen: 1, map: now.over ? 1 : 0 }
+    ? { n: now.points.length, seen: 1, map: now.over ? 1 : now.points.length ? GROWING : 0 }
     // Gone: what is there fades as it is, it doesn't run backwards.
     : { n: drawn?.n ?? 0, seen: 0, map: 0 },
   move: (from, to) => {
@@ -108,19 +130,24 @@ export const mesh: Clip<MeshState, Drawn> = {
     // The page's own marks of the same places make way.
     const rings: Ring[] = look.rings.filter(r => !m.points.some(p => near(p, r.x, r.y)) && !m.planned?.some(([x, y]) => near({ x, y }, r.x, r.y)))
     if (!m.over) {
+      const next = nextOf(m)
       for (const [x, y] of m.planned ?? []) {
-        if (!m.points.some(p => near(p, x, y))) rings.push({ x, y, size: 4.2, colour: PLAN_INK, amount: 0.85 * seen, fill: 0 })
+        if (!(next && next[0] === x && next[1] === y) && !m.points.some(p => near(p, x, y))) rings.push({ x, y, size: 5.6, colour: PLAN_INK, amount: 0.85 * seen, fill: 0 })
+      }
+      if (next) {
+        rings.push({ x: next[0], y: next[1], size: 10, colour: NOW_INK, amount: 0.9 * seen, fill: 0 })
+        rings.push({ x: next[0], y: next[1], size: 5, colour: NOW_INK, amount: 0.95 * seen, fill: 1 })
       }
     }
     m.points.forEach((p, i) => {
       const k = Math.min(1, n - i)
       if (k <= 0) return
       // Over, the spots step back behind the surface that was made of them.
-      rings.push({ x: p.x, y: p.y, size: (4.2 - 0.8 * map) * (0.5 + 0.5 * k), colour: colour[i], amount: 0.95 * seen * k, fill: 1 })
-      if (k < 1) rings.push({ x: p.x, y: p.y, size: 4 + 11 * k, colour: colour[i], amount: 0.9 * (1 - k) * seen, fill: 0 })
+      rings.push({ x: p.x, y: p.y, size: (m.over ? 4.6 : 5.6) * (0.5 + 0.5 * k), colour: colour[i], amount: 0.95 * seen * k, fill: 1 })
+      if (k < 1) rings.push({ x: p.x, y: p.y, size: 6 + 15 * k, colour: colour[i], amount: 0.9 * (1 - k) * seen, fill: 0 })
     })
     look.rings = rings
-    const surface = map > 0.001 ? surfaceOf(m) : null
+    const surface = map > 0.001 ? surfaceOf(m, n) : null
     if (surface) look.heights = { ...surface, amount: 0.62 * map * seen }
   },
   word: now => !now ? 'none' : now.over ? 'over' : 'measuring',
