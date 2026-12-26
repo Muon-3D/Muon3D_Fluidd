@@ -564,5 +564,19 @@
         "title": "KAN-14142: a saved printer that does not answer, when the search %s"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14152",
+    "saw": "On a printer's own page the search for other printers took many minutes, although that printer hears them.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts",
+        "title": "KAN-14152: with a list, a search that starts by itself asks nobody but the known and the listed printers"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts",
+        "title": "KAN-14152: a person's own press goes through the whole network, list or not"
+      }
+    ]
   }
 ]

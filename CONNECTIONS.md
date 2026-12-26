@@ -43,6 +43,10 @@ printer before trusting it. This page says what holds that, and what to do when 
     An ask is booked before it is sent, and two tabs that book in the same moment look again: the older one stays.
     It ends when an opening or a press begins or the connection is lost, and it says how far it is (KAN-14142,
     `src/services/muon-cloud/ask-budget.ts`).
+19. **A page a printer serves asks that printer who else is there.** It hears the others announce themselves. Where it keeps
+    a list, a search that starts by itself asks the known and the listed printers and nobody else; whole networks are gone
+    through only when a person presses for it. An entry of the list is a place to ask, never a proof of who is there, and
+    an empty list is no proof that there are no others (KAN-14152).
 
     Known, on a printer's own page, where addresses stay silent, until KAN-14152 shortens the search. These are not new
     faults. Until the network has been searched to its end, which takes many minutes: the question about a printer with a

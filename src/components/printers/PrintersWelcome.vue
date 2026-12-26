@@ -86,7 +86,7 @@
         data-tid="search-again"
         @click="$emit('rescan')"
       >
-        Search again
+        {{ whole ? 'Search the whole network' : 'Search again' }}
       </button>
     </div>
 
@@ -237,6 +237,10 @@ export default class PrintersWelcome extends Vue {
   /** Said instead of "nothing found" where the last search was not through. */
   @Prop({ type: String, default: '' })
   readonly unfinished!: string
+
+  /** Pressing goes through the whole network (a page a printer serves), not only the service's list. */
+  @Prop({ type: Boolean })
+  readonly whole?: boolean
 
   @Prop({ type: Boolean })
   readonly bluetoothSearch?: boolean

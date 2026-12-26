@@ -26,6 +26,7 @@ import {
   instanceForHost,
   isOwnHotspot,
   lanAddresses,
+  pageIsSecure,
   refreshKnownPrinters,
   searchedThrough,
   unfinishedSearch,
@@ -495,6 +496,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   /** Said instead of "nothing found" while that would claim more than was asked. */
   get unfinishedSearch () {
     return unfinishedSearch()
+  }
+
+  /** Pressing Search goes through whole networks: only on a page a printer serves. */
+  get searchesWhole () {
+    return !pageIsSecure()
   }
 
   /** Where it is looking, and how far it is: a network where nobody answers takes many minutes (KAN-14142). */

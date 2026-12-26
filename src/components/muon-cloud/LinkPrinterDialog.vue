@@ -46,7 +46,7 @@
               text
               @click="rescan"
             >
-              Search again
+              {{ searchesWhole ? 'Search the whole network' : 'Search again' }}
             </v-btn>
           </div>
           <v-list
@@ -223,6 +223,7 @@ import {
   lanCodeOutcome,
   lanLinkAvailability,
   refreshCloudNearby,
+  pageIsSecure,
   refreshLinkStates,
   unfinishedSearch,
   sameNamedPrinter,
@@ -353,6 +354,11 @@ export default class LinkPrinterDialog extends Vue {
     }
     if (!this.expectedPrinterId) return out
     return out.filter(p => (p.cloud?.printerId ?? p.lan?.endpointId)?.toLowerCase() === this.expectedPrinterId.toLowerCase())
+  }
+
+  /** On a page a printer serves, pressing goes through the whole network (KAN-14152). */
+  get searchesWhole () {
+    return !pageIsSecure()
   }
 
   /** Said instead of "none found" while that would claim more than was asked. */

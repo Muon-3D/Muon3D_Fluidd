@@ -8,6 +8,11 @@
  * quickly, then the Windows hotspot network. A network where nobody answers
  * takes its time: only so many unanswered asks are out at once (ask-budget.ts).
  *
+ * The printer that serves the page hears the others announce themselves, and
+ * keeps a list of them. Where it has one, a search that starts by itself asks
+ * the printers known and listed and ends there; the networks are gone through
+ * only when a person presses for it (KAN-14152).
+ *
  * An address nobody holds and an address on a network the browser has no route
  * to both just time out, so only a gateway that answers says that a network is
  * there. On a Windows hotspot the gateway is this machine, and its firewall
@@ -180,6 +185,10 @@ export const discoveryState = Vue.observable({
   toAsk: 0,
   /** An automatic search was asked for while the open printer was not connected: it runs once it is. */
   waiting: false,
+  /** How many other printers the serving printer says it hears; null when it keeps no list (an older one). */
+  heard: null as number | null,
+  /** The last search that was through had gone through whole networks, not only through the printers known and listed. */
+  whole: false,
   found: [] as LanPrinter[],
   /** From the service, which works on an HTTPS page too. */
   cloud: [] as CloudNearbyPrinter[],
@@ -479,6 +488,8 @@ export function resetPageBlockCheck () {
 }
 
 let running: Promise<void> | null = null
+/** The search running now is a person's own, over whole networks. */
+let wholeRunning = false
 
 /**
  * Whether this page was served over https (the hosted site). Such a page must
@@ -915,14 +926,17 @@ export function searchedThrough (): boolean {
 
 /**
  * What is so where a list has nothing to show and the last search was not finished: "none found" would claim more than was
- * asked. Empty when it is running, or was through (KAN-14142).
+ * asked. Empty when it is running, or was through (KAN-14142). Where only the printers known and listed were asked, that is
+ * what is said: an empty list is no proof that there are no others (KAN-14152).
  */
 export function unfinishedSearch (): string {
-  const { scanning, waiting } = discoveryState
+  const { scanning, waiting, heard, whole } = discoveryState
   if (pageIsSecure() || scanning) return ''
   const name: unknown = store.getters['config/getCurrentInstance']?.name
   if (waiting) return `The search waits until ${typeof name === 'string' && name ? name : 'the printer'} is connected again.`
-  return searchedThrough() ? '' : 'This network has not been searched to the end yet.'
+  if (!searchedThrough()) return 'This network has not been searched to the end yet.'
+  if (heard === null || whole) return ''
+  return heard ? 'None of the printers this one hears nearby has answered.' : 'This printer hears no others nearby.'
 }
 
 /** The words for a search that a lost address starts by itself, only where it really runs now. */
@@ -961,7 +975,16 @@ const missedFirst = (hosts: string[]) => [...hosts].sort((a, b) => Number(notAsk
 /** One whose earlier asks are still out has been asked. */
 const noteAsked = (host: string, asked: boolean) => asked || hangsAt(host) ? notAsked.delete(host) : notAsked.add(host)
 
-async function sweep (controller: AbortController) {
+/** Reads the serving printer's list again. Its printers are asked with the known ones: they are among the instances then. */
+async function readHeard (): Promise<boolean> {
+  const there: unknown = await store.dispatch?.('config/discoverLanInstances')?.catch(() => false)
+  const listed: InstanceConfig[] = store.state?.config?.lanInstances ?? []
+  const own = [location.host, addressOf(store.state?.config?.apiUrl ?? '')]
+  discoveryState.heard = there === true ? listed.filter(i => !own.includes(addressOf(i.apiUrl))).length : null
+  return there === true
+}
+
+async function sweep (controller: AbortController, whole: boolean) {
   // What is found out on another network than the one it began on says nothing of this one.
   const epoch = nearbyEpoch
   const { signal } = controller
@@ -972,8 +995,9 @@ async function sweep (controller: AbortController) {
   discoveryState.asked = discoveryState.toAsk = 0
   knownAsked = false
   let missed = false
+  let through = false
   try {
-    const blocked = await pageBlocksLanIpv4()
+    const [blocked, listed] = await Promise.all([pageBlocksLanIpv4(), readHeard()])
     if (signal.aborted) return
     // Range scans skip cached addresses. Recheck them in the bounded first pass.
     const cached = blocked ? [] : discoveryState.found.flatMap(lanAddresses)
@@ -988,9 +1012,12 @@ async function sweep (controller: AbortController) {
       if (printer && !signal.aborted) remember(printer, controller)
     }, signal)
     knownAsked = true
+    // The list says who is there. Going through whole networks as well would find little more and take long.
+    if (listed && !whole) return
     // Every probe of an IPv4 address would be refused before it was sent, and
     // each refusal would read as a gateway answering.
     if (blocked || signal.aborted) return
+    through = true
 
     const knownNames = known.map(host => hostOf(apiUrlFor(host)))
     const own = [...new Set(knownNames.filter((h): h is string => !!h && isIpv4(h)).map(h => h.split('.').slice(0, 3).join('.')))]
@@ -1035,7 +1062,10 @@ async function sweep (controller: AbortController) {
       sweepAbort = null
       discoveryState.scanning = false
       discoveryState.network = ''
-      if (!signal.aborted && !missed && epoch === nearbyEpoch) discoveryState.finishedAt = Date.now()
+      if (!signal.aborted && !missed && epoch === nearbyEpoch) {
+        discoveryState.finishedAt = Date.now()
+        discoveryState.whole = through
+      }
     }
   }
 }
@@ -1044,8 +1074,9 @@ async function sweep (controller: AbortController) {
  * Searches the network, or returns the search already running. A search that
  * finished in the last minute is reused unless `force` is set. `nearby:
  * false` leaves out the console's list, for a caller that asked it already.
- * `byHand`: a person pressed Search. Any other start waits while the open
- * printer is not connected, and runs once it is (KAN-14142).
+ * `byHand`: a person pressed Search: whole networks are gone through. Any other
+ * start waits while the open printer is not connected, and runs once it is
+ * (KAN-14142); where the printer keeps a list it asks only those (KAN-14152).
  */
 export function discoverPrinters (force = false, { nearby = true, byHand = false }: { nearby?: boolean, byHand?: boolean } = {}): Promise<void> {
   if (pageIsSecure()) {
@@ -1060,6 +1091,11 @@ export function discoverPrinters (force = false, { nearby = true, byHand = false
   // An explicit search starts over: the one running is stopped, not joined.
   if (running && !force && !sweepAbort?.signal.aborted) return running
   if (!force && Date.now() - discoveryState.finishedAt < FRESH_FOR_MS) return Promise.resolve()
+  // A search a person started is not cut short by one that starts by itself.
+  if (running && !byHand && wholeRunning && !sweepAbort?.signal.aborted) {
+    refreshKnownPrinters().catch(() => {})
+    return running
+  }
   watchPage()
   abortSweep()
   if (!byHand && openPrinterAway()) {
@@ -1068,7 +1104,8 @@ export function discoverPrinters (force = false, { nearby = true, byHand = false
   }
   const controller = new AbortController()
   sweepAbort = controller
-  const mine: Promise<void> = sweep(controller).finally(() => { if (running === mine) running = null })
+  wholeRunning = byHand
+  const mine: Promise<void> = sweep(controller, byHand).finally(() => { if (running === mine) running = null })
   running = mine
   return mine
 }
