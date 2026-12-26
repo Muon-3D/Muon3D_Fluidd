@@ -158,7 +158,7 @@ export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
       return {
         filename: job.filename,
         name: jobName(job.filename) ?? job.filename,
-        thumbnail: meta ? this.getThumbUrl(meta, 'gcodes', getFilePaths(job.filename, 'gcodes').path, false, (meta as { modified?: number }).modified) : '',
+        thumbnail: meta && job.exists ? this.getThumbUrl(meta, 'gcodes', getFilePaths(job.filename, 'gcodes').path, false, (meta as { modified?: number }).modified) : '',
         facts: facts.join(' · ')
       }
     })

@@ -66,6 +66,8 @@
 
         <secure-address-banner />
 
+        <cert-expired-banner />
+
         <link-offer-banner />
 
         <update-banner v-if="showUpdateBanner" />
@@ -246,6 +248,7 @@ const shortcutsKey = (event: KeyboardEvent, store: { state: any }) =>
     DeletionBanner: () => import('@/components/account/DeletionBanner.vue'),
     BluetoothFallbackBanner: () => import('@/components/layout/BluetoothFallbackBanner.vue'),
     SecureAddressBanner: () => import('@/components/layout/SecureAddressBanner.vue'),
+    CertExpiredBanner: () => import('@/components/connection/CertExpiredBanner.vue'),
     LinkOfferBanner: () => import('@/components/layout/LinkOfferBanner.vue'),
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
     ConnectionBanner,

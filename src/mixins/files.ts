@@ -10,6 +10,7 @@ import { plainAddress } from '@/services/printer-credentials'
 import { printerIdentity } from '@/services/printer-identity'
 import { isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
+import { printerFilePath, remoteJobThumbnail, remotePrinterKey } from '@/services/jobs/thumbnail'
 
 /**
  * The words a failed upload is reported with: Moonraker's or muon-link's own
@@ -80,8 +81,7 @@ export default class FilesMixin extends Vue {
   }
 
   getThumb (meta: KlipperFileMeta, root: string, path: string, large = true, date?: number): AppFileThumbnail | undefined {
-    // Over a managed connection there is no address a picture could be loaded from: it is not asked for (KAN-13765).
-    if (meta.thumbnails?.length && !isTransportApiUrl(this.apiUrl)) {
+    if (meta.thumbnails?.length) {
       const thumb = meta.thumbnails.reduce((a, b) => (a.size > b.size) === large ? a : b)
 
       if (thumb.relative_path) {
@@ -89,10 +89,25 @@ export default class FilesMixin extends Vue {
 
         return {
           ...thumb,
-          url: this.createFileUrl(thumb.relative_path, filepath, date)
+          url: this.getPictureUrl(thumb.relative_path, filepath, date)
         }
       }
     }
+  }
+
+  /**
+   * A picture's address. Over Muon3D, Bluetooth or WebTransport there is none
+   * to link (KAN-721): it is read through the connection and shown from an
+   * object URL, '' until it has arrived.
+   */
+  getPictureUrl (filename: string, path: string, date?: number): string {
+    if (!isTransportApiUrl(this.apiUrl)) return this.createFileUrl(filename, path, date)
+    return remoteJobThumbnail(
+      remotePrinterKey(),
+      printerFilePath(`${path}/${filename}`),
+      date ?? 0,
+      async p => (await this.$httpClient.get(p, { responseType: 'blob' })).data as Blob
+    )
   }
 
   /**

@@ -1,3 +1,4 @@
+import { Blob as NodeBlob } from 'node:buffer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiOffline, ApiProblem, apiFetch } from '@/accounts/services/api'
 
@@ -33,6 +34,8 @@ describe('accounts apiFetch', () => {
   })
 
   it('keeps ZIP bytes intact and rejects a successful HTML fallback', async () => {
+    // Node's Response.blob() can use the global Blob. jsdom's lacks arrayBuffer().
+    vi.stubGlobal('Blob', NodeBlob)
     const bytes = new Uint8Array([80, 75, 3, 4, 255, 0])
     fetchMock.mockResolvedValueOnce(new Response(bytes, { headers: { 'Content-Type': 'application/zip' } }))
     const options = { method: 'POST', responseType: 'zip' } as const
