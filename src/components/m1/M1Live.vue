@@ -701,7 +701,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       nozzle: printer.extruder ?? null,
       bed: printer.heater_bed ?? null,
       filename: (printer.print_stats?.filename as string | undefined) ?? '',
-      // A printer that hasn't reported yet, or whose firmware has stopped, isn't "Ready", nor at 0°: its screen is dark.
+      // A printer that hasn't reported yet, or whose firmware has stopped, isn't "Ready", nor at 0°: its screen is empty.
       connected: !!this.$store.state.socket.open && (bannerVisible(remembered, updateWatch.now, !!updateWatch.answered) || (this.$store.state.socket.acceptingNotifications === true && this.klippyReady))
     })
   }

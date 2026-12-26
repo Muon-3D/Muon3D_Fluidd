@@ -138,7 +138,7 @@ const ready = new Promise<void>(resolve => {
 })
 const still = query.get('still')
 if (still) {
-  // Nothing is claimed: no axis has a place, no filament a colour, and the screen is dark.
+  // Nothing is claimed: no axis has a place, no filament a colour, and the screen is empty.
   sync.clips.set({ ...FITTED, filament: 'unsensed', colour: 'unknown', homed: { x: false, y: false, z: false }, nozzle: 'unknown', bed: 'unknown' }, 0)
   viewer.setPrint(null, NO_COLOUR)
   viewer.setScreen({ status: still === 'printing' ? 'printing' : 'idle', progress: 0, nozzleTemp: 0, nozzleTarget: 0, bedTemp: 0, bedTarget: 0, jobName: '', connected: false })

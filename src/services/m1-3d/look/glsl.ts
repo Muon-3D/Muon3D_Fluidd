@@ -146,7 +146,9 @@ void main(){
     vec3 t=texture(uScreen,q*.5+.5).rgb;t*=t;
     c=c*mix(.8,.22,uDay)+t*smoothstep(1.,.985,r)*1.25;
   }
-  c=glowing(c,vK==7?uGlowScreen:uGlow[vPart],dot(n,v));
+  // A light on the round screen tints its paper; what is written on it stays dark.
+  if(vK==7){float a=max(uGlowScreen.r,max(uGlowScreen.g,uGlowScreen.b));if(a>0.)c*=mix(vec3(1.),uGlowScreen/a,min(a,1.)*.16);}
+  else c=glowing(c,uGlow[vPart],dot(n,v));
   c=grade((c+glow)*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`
 export const bodyDepthV = `${HEAD}
