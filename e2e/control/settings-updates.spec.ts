@@ -401,7 +401,7 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     const ask = page.getByTestId('confirm').filter({ hasText: /Install the update on .+ now\?/ })
     await expect(ask).toBeVisible()
     await expect(ask.getByTestId('confirm-ok')).toHaveText('Install')
-    await expect(ask.getByTestId('confirm-cancel')).toHaveText('Not now')
+    await expect(ask.getByTestId('confirm-cancel')).toHaveText("Don't install")
     if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/install-after-print-ask-${test.info().project.name}.png` })
     await page.waitForTimeout(1500)
     expect(printer.called('machine.update.client')).toEqual([])
@@ -410,7 +410,7 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     await expect(page.getByTestId('software-queued')).toHaveCount(0)
   })
 
-  test('Install after this print, found again after a reload: "Not now" removes it and nothing is sent', async ({ page, open }) => {
+  test('Install after this print, found again after a reload: "Don\'t install" removes it and nothing is sent', async ({ page, open }) => {
     const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL, ...PRINTING })
     await printerChoices(page, READY)
     await open('/settings#versions')
