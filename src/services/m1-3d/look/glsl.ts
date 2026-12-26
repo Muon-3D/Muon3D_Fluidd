@@ -1,7 +1,7 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 /**
- * The new look's shaders. The light belongs to the camera, like a studio in which the machine stands on a turntable: a
+ * The live printer's shaders. The light belongs to the camera, like a studio in which the machine stands on a turntable: a
  * wide soft light above and a little behind, two tall teal strips at the back corners, a weak fill, and the heat at the
  * nozzle. By night the room is dark; by day it is a bright one, with the same strips.
  */

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 /** The MUON3D wordmark's outline, for the glass. Its own box is 922 by 129 from (51, 447.5). */
 export const WORDMARK =
