@@ -160,10 +160,10 @@ function overMuon3d (id: string): Send {
       })
     } catch (error) {
       // The service's own no (401, 403, 404) ends this way for this press, and is no printer's refusal. A 401 reaches here
-      // only after the client has renewed the sign-in once and asked again (muon-cloud/api.ts): no second renewal.
-      // Anything else is tried again.
-      const status = (error as { status?: number } | null)?.status
-      if (status === 401 || status === 403 || status === 404) report?.over?.()
+      // only after the client has renewed the sign-in once and asked again, and a renewal that got no answer says so
+      // (muon-cloud/api.ts): one try at it a press. Anything else is tried again.
+      const { status, body } = (error ?? {}) as { status?: number, body?: { renewal_failed?: boolean } }
+      if (status === 401 || status === 403 || status === 404 || body?.renewal_failed) report?.over?.()
       throw error
     }
   }
@@ -221,6 +221,7 @@ function overNewLan (id: string, press: Press): Send {
         } catch (error) {
           const message = (error as Error | null)?.message ?? ''
           // A plain 'wt: refused' only says this client was turned away (no place left, say): it starts no wait.
+          // What bounds these dials is the press's own limits (STOP_DIALS_PER_ADDRESS, STOP_DIALS_IN_ALL).
           if (ordinary && pairableRefusal(error) === 'unknown') notKnown.set(gapKey(addr), Date.now())
           if (/^wt: wrong printer/.test(message)) {
             another.add(addr)

@@ -9,6 +9,7 @@ import { forgetStopGaps, stopRoutes } from '../stop-ways'
 import { forgetLanMemory, holdLanSession, lanJustFailed } from '@/services/muon-cloud/wt-route'
 import * as iroh from '@/services/muon-cloud/iroh'
 import * as muon from '@/services/muon-cloud/state'
+import { storeRefreshToken, storeToken } from '@/services/muon-cloud/api'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { WT_API_URL } from '@/services/muon-cloud/origin'
@@ -353,5 +354,54 @@ describe('which printer a fresh session is (KAN-13215)', () => {
     await new Promise(resolve => setTimeout(resolve, 50))
     abort.abort()
     expect(dial).not.toHaveBeenCalled()
+  })
+})
+
+describe('one renewal of the sign-in a press, through the real client (KAN-14048)', () => {
+  /** One signed-in press where the grant says 401, with only the network stood in for. */
+  const press = async (renewal: 'unreachable' | 'accepted') => {
+    vi.useFakeTimers()
+    // The lock between tabs would wait on a real channel.
+    vi.stubGlobal('BroadcastChannel', undefined)
+    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+    const calls = { grant: 0, renew: 0 }
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) => {
+      if (String(url).endsWith('/token')) {
+        calls.renew += 1
+        if (renewal === 'unreachable') throw new TypeError('Failed to fetch')
+        return new Response(JSON.stringify({ access_token: `access-${calls.renew}`, refresh_token: `refresh-${calls.renew}` }))
+      }
+      if (String(url).endsWith('/v1/printers/p1/access')) {
+        calls.grant += 1
+        return new Response('{"error":"expired"}', { status: 401 })
+      }
+      throw new TypeError('Failed to fetch')
+    }))
+    vi.spyOn(iroh, 'browserEndpoint').mockResolvedValue({ endpointId: () => 'this-browser' } as never)
+    storeToken('access-0')
+    storeRefreshToken('refresh-0')
+    muon.cloudState.account = { id: 'me' } as never
+    muon.cloudState.endpointId = 'this-browser'
+    muon.cloudState.config = { relay_url: 'https://relay.test' } as never
+    try {
+      sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
+      await vi.advanceTimersByTimeAsync(7_000)
+    } finally {
+      storeToken(null)
+      storeRefreshToken(null)
+      muon.cloudState.account = null as never
+      muon.cloudState.endpointId = null
+      muon.cloudState.config = null
+      vi.useRealTimers()
+    }
+    return calls
+  }
+
+  it('a renewal that gets no answer is tried once, and the Muon3D way ends', async () => {
+    expect(await press('unreachable')).toEqual({ grant: 1, renew: 1 })
+  })
+
+  it('a renewal that works, and a grant that still says 401: asked once more, and the way ends', async () => {
+    expect(await press('accepted')).toEqual({ grant: 2, renew: 1 })
   })
 })

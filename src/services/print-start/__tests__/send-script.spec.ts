@@ -224,16 +224,15 @@ describe('sendScript', () => {
       vi.mocked(estop.stopShown).mockReturnValue({} as never)
       estop.stopState.printerName = 'Oak'
     }]
-  ])('ends with "not confirmed" when %s, and only those last words are a toast', async (_, happens) => {
+  ])('ends with "not confirmed" when %s, and puts up no toast', async (_, happens) => {
     stopEnds({ why: 'unconfirmed', trying: true })
     vi.spyOn(estop, 'stopShown').mockReturnValue({} as never)
     const toast = vi.spyOn(EventBus, '$emit')
     const said = vi.fn()
     sendScript({ store: store(), said }, 'M112')
-    expect(toast).not.toHaveBeenCalled()
     happens()
     await Vue.nextTick()
     expect(said).toHaveBeenLastCalledWith('Hazel: not confirmed. Check the printer.')
-    expect(toast.mock.calls.map(c => c[0])).toEqual(['Hazel: not confirmed. Check the printer.'])
+    expect(toast).not.toHaveBeenCalled()
   })
 })

@@ -93,19 +93,18 @@ function stopOnlyWords (): string {
 
 /**
  * Says what became of the stop just pressed for `target`, and again each time that changes, until the press is over.
- * `last` is true of the words nothing follows. Call it in the same step as `sendStop`. Only StopNotice ever says that a
- * printer stopped.
+ * Call it in the same step as `sendStop`. Only StopNotice ever says that a printer stopped.
  */
-export function followStopWords (target: StopTarget | null, say: (words: string, last: boolean) => void) {
+export function followStopWords (target: StopTarget | null, say: (words: string) => void) {
   // No printer to send to: nothing leaves, and the stop's state may still be another press's.
-  if (!target) return say(NOTHING_SENT_MESSAGE, true)
+  if (!target) return say(NOTHING_SENT_MESSAGE)
   const press = stopShown()
   const name = stopState.printerName
   const over = () => stopState.phase !== 'sending' && !(stopState.phase === 'failed' && stopState.trying)
   let said = ''
   const tell = () => {
     const words = stopOnlyWords()
-    if (words !== said) say(said = words, over())
+    if (words !== said) say(said = words)
   }
   tell()
   if (over()) return
@@ -114,7 +113,7 @@ export function followStopWords (target: StopTarget | null, say: (words: string,
     // Another press has the notice, or it was put away: nothing more is known of this one, and "still trying" must not
     // be what stays.
     const gone = stopShown() !== press || stopState.phase === 'idle'
-    if (gone) say(notConfirmedLast(name), true)
+    if (gone) say(notConfirmedLast(name))
     else tell()
     if (gone || over()) {
       unwatch()
@@ -136,10 +135,9 @@ export function sendTypedStop (script: string, how: { store: Parameters<typeof o
   // Auto-recovery must not restart what a person stopped (KAN-9069).
   noteEmergencyStop()
   how.entry(script)
-  followStopWords(target, (words, last) => {
+  // No toast: nothing may lie over a stop. The words stand where the person pressed.
+  followStopWords(target, words => {
     how.entry(words)
     how.said?.(words)
-    // While the press lasts the stop's own notice says it: only the last words are a toast.
-    if (last) EventBus.$emit(words, { type: 'warning', timeout: 0 })
   })
 }

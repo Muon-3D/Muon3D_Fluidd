@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import M1Screen from '../M1Screen.vue'
-import { sendStop, stopState } from '@/services/control/emergency-stop'
+import { sendStop, stopShown, stopState } from '@/services/control/emergency-stop'
 
 const bridge = vi.hoisted(() => ({ host: null as any }))
 vi.mock('@/services/panel-embed/bridge', () => ({
   PanelBridge: class { constructor (_frame: unknown, host: unknown) { bridge.host = host } }
 }))
 vi.mock('@/services/control/emergency-stop', async original => ({
-  ...(await original() as object), openPrinter: vi.fn(() => ({ id: 'hazel', apiUrl: '', name: 'Hazel', store: null })), sendStop: vi.fn(async () => 'stopped')
+  ...(await original() as object), openPrinter: vi.fn(() => ({ id: 'hazel', apiUrl: '', name: 'Hazel', store: null })), sendStop: vi.fn(async () => 'stopped'), stopShown: vi.fn()
 }))
 
 /** The gate a print call from the framed screen passes before Control sends it. */
@@ -174,6 +174,21 @@ describe('a G-code script with an M112 from the printer screen', () => {
     await expect(bridge.host.rpc('printer.gcode.script', { script: 'M112' })).rejects.toThrow()
     expect(say).toHaveBeenLastCalledWith(words)
     expect(emit).not.toHaveBeenCalled()
+    stopState.phase = 'idle'
+  })
+
+  it.each([
+    ['this press', false, 'The stop did not reach the printer.'],
+    ['another press, which has the notice by now', true, 'The stop is not confirmed.']
+  ])('takes its error from %s', async (_, taken, message) => {
+    const mine = {} as never
+    vi.mocked(stopShown).mockReturnValueOnce(mine).mockReturnValueOnce(taken ? {} as never : mine)
+    vi.mocked(sendStop).mockImplementationOnce(async () => {
+      Object.assign(stopState, { phase: 'failed', trying: false, nothingSent: true, why: 'unreachable' })
+      return 'failed'
+    })
+    screen()
+    await expect(bridge.host.rpc('printer.emergency_stop', {})).rejects.toThrow(message)
     stopState.phase = 'idle'
   })
 

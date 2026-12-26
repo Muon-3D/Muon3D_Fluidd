@@ -338,19 +338,18 @@ describe('after Klipper shuts down or errors (KAN-2040)', () => {
     w.destroy()
   })
 
-  it('ends the command line\'s words with "not confirmed" when the notice is put away, with no toast before that', async () => {
+  it('ends the command line\'s words with "not confirmed" when the notice is put away, with no toast', async () => {
     stopEnds({ why: 'unconfirmed', trying: true })
     const toast = vi.spyOn(EventBus, '$emit')
     const w = showHalted('Shutdown')
     await w.setData({ command: 'M112' })
     await (w.vm as Console).send()
     expect(w.find('[role="alert"]').text()).toContain('Hazel: not confirmed yet. Still trying.')
-    expect(toast).not.toHaveBeenCalled()
     estop.stopState.phase = 'idle'
     await Vue.nextTick()
     await Vue.nextTick()
     expect(w.find('[role="alert"]').text()).toContain('Hazel: not confirmed. Check the printer.')
-    expect(toast.mock.calls.map(c => c[0])).toEqual(['Hazel: not confirmed. Check the printer.'])
+    expect(toast).not.toHaveBeenCalled()
     w.destroy()
   })
 

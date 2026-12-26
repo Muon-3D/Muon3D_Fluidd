@@ -104,7 +104,37 @@ describe('the words for a script, where the stop left to an address another prin
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
     expect(['unreached', 'unreachable']).toContain(stopState.why)
     expect(say.mock.calls.map(c => c[0])).not.toContain(NOTHING_SENT_MESSAGE)
-    expect(say).toHaveBeenLastCalledWith(ONLY_STOP_MESSAGE, true)
+    expect(say).toHaveBeenLastCalledWith(ONLY_STOP_MESSAGE)
+  })
+})
+
+describe('what counts as sent, for the words after a script (KAN-14047)', () => {
+  const pressed = async (target: StopTarget | null) => {
+    const say = vi.fn()
+    sendStop(target)
+    followStopWords(target, say)
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState.nothingSent).toBe(false)
+    expect(say.mock.calls.map(c => c[0])).not.toContain(NOTHING_SENT_MESSAGE)
+    expect(say).toHaveBeenLastCalledWith(ONLY_STOP_MESSAGE)
+  }
+
+  it('a send by a kept key alone', async () => {
+    drop()
+    const byKey = vi.fn((_signal: AbortSignal, report?: { sent?: () => void }) => {
+      report?.sent?.()
+      return never()
+    })
+    useStopRoutes({ ...stopRoutes(), ways: () => [{ send: byKey, also: true }] } as never)
+    await pressed({ id: null, apiUrl: '', name: 'Hazel', alsoBy: 'oak', store: null })
+    expect(byKey).toHaveBeenCalled()
+  })
+
+  it('the open connection\'s send alone', async () => {
+    socketActions.printerEmergencyStop.mockImplementation(never)
+    ways.mockReturnValue([])
+    await pressed(openPrinter(store()))
+    expect(socketActions.printerEmergencyStop).toHaveBeenCalled()
   })
 })
 
