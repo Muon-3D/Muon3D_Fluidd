@@ -12,6 +12,10 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { currentOpenGeneration, currentPrinterGeneration } from '@/services/printer-pages/generation'
+import { nothingAnswers } from '../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 const identity = vi.hoisted(() => ({ verifyLocalIdentity: vi.fn() }))
 vi.mock('@/services/muon-cloud/identity-check', async orig => {

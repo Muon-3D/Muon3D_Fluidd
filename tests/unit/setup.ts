@@ -1,6 +1,8 @@
 /// <reference types="vitest/jsdom" />
 import { beforeEach, vi } from 'vitest'
 import { resetNmcliQueue } from '@/services/wifi/nmcli-queue'
+// KAN-13965: no unit test reaches the network.
+import './no-network'
 
 // Vitest 1 keeps Node's Web Storage globals when present. Use the same
 // window as Storage.prototype, including when tests spy on the getters.

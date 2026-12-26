@@ -12,6 +12,10 @@ import Vue from 'vue'
 import Vuetify from 'vuetify'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 import i18n from '@/plugins/i18n'
+import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 const opened = vi.hoisted(() => ({ lan: vi.fn(), sockets: [] as string[] }))
 vi.mock('@/services/muon-cloud/activate', async (orig) => {
