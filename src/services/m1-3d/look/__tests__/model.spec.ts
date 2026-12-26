@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 import { headToWorld, plateTopForZ, worldToHead } from '../../drag-map'
-import { ASIDE, at, GLASS, HOOK, hosePath, KNOB, LETS_GO, NOZZLE, PART, PIN, place, platePlace, plateTurn, SPOOL, TABLE, TONGUE } from '../rig'
+import { ASIDE, at, GLASS, HOOK, hosePath, KNOB, LETS_GO, NOZZLE, PART, PIN, place, platePlace, plateTurn, SPOOL, spoolTurn, TABLE, TONGUE, FOOT } from '../rig'
 import { plugShape, spoolShape, STRAND_RINGS, STRAND_ROUND, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
 
 const file = inflateRawSync(readFileSync(resolve(__dirname, '../../../../assets/m1/m1-look.bin')))
@@ -70,7 +70,42 @@ describe('the light model', () => {
 })
 
 describe('the shapes beside it', () => {
-  it('leads the filament from the spool through the tongue at the spine’s foot, touching nothing on its way', () => {
+  /** How near a line comes to the machine's surfaces, mm; anything further than 3 counts as 3. */
+  function nearest (line: number[][], lever: number): number {
+    const file = unpack(buffer, () => false)
+    const verts = new Int16Array(file.verts.buffer)
+    const { parts } = place({ plate: 0, head: [0, 0], off: 0, fold: 0, unplugged: 0, turn: 0, push: 0, lever })
+    const point = (v: number) => {
+      const part = file.verts[v * 16 + 6] >> 4
+      return at(parts.subarray(part * 16, part * 16 + 16), [0, 1, 2].map(k => verts[v * 8 + k] * file.steps[0]) as [number, number, number])
+    }
+    const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    const minus = (a: number[], b: number[]) => a.map((v, k) => v - b[k])
+    let best = 3
+    for (let t = 0; t < file.index.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map(k => point(file.index[t + k]))
+      const [lo, hi] = [Math.min, Math.max].map((f, s) => [0, 1, 2].map(k => f(a[k], b[k], c[k]) + (s ? 3 : -3)))
+      for (const p of line) {
+        if (p.some((v, k) => v < lo[k] || v > hi[k])) continue
+        // The nearest point of the triangle: inside it, or on one of its edges.
+        const [u, w, q] = [minus(b, a), minus(c, a), minus(p, a)]
+        const [uu, uw, ww, qu, qw] = [dot(u, u), dot(u, w), dot(w, w), dot(q, u), dot(q, w)]
+        const d = uu * ww - uw * uw
+        const [m, n] = d > 1e-9 ? [(ww * qu - uw * qw) / d, (uu * qw - uw * qu) / d] : [-1, -1]
+        const near = m >= 0 && n >= 0 && m + n <= 1
+          ? [a.map((v, k) => v + u[k] * m + w[k] * n)]
+          : [[a, b], [b, c], [c, a]].map(([f, g]) => {
+              const e = minus(g, f)
+              const k = Math.min(1, Math.max(0, dot(minus(p, f), e) / (dot(e, e) || 1)))
+              return f.map((v, i) => v + e[i] * k)
+            })
+        for (const o of near) best = Math.min(best, Math.hypot(...minus(p, o)))
+      }
+    }
+    return best
+  }
+
+  it('leads the filament from the spool’s right side under the hook at the spine’s foot, touching nothing on its way', () => {
     const { verts } = strandShape()
     const ring = STRAND_ROUND + 1
     const line = Array.from({ length: STRAND_RINGS }, (_, j) => [0, 1, 2].map(k => {
@@ -79,23 +114,44 @@ describe('the shapes beside it', () => {
       return sum / STRAND_ROUND
     }))
     const front = SPOOL.z + SPOOL.half
-    let hooked = 0
+    const { spacer } = TONGUE
     line.forEach(([x, y, z], j) => {
       const r = Math.hypot(x - SPOOL.x, y - SPOOL.y)
       // Outside the spool's near side, and outside what is wound.
       if (z > front - 5 && z < front + 1.2) expect(r).toBeGreaterThan(SPOOL.flange + 1)
       if (z <= front - 5) expect(r).toBeGreaterThan(SPOOL.wound - 1.5)
-      // Between the spine's back and the tongue behind it, and above its floor.
+      // In the hook it runs in the gap, and goes through neither spacer.
       if (Math.abs(x) < TONGUE.x && y < TONGUE.top) {
-        hooked++
-        expect(z).toBeGreaterThan(-137.2)
-        expect(z).toBeLessThan(-132.9)
-        expect(y).toBeGreaterThan(TONGUE.floor + 1)
+        expect(z).toBeGreaterThan(TONGUE.back + 0.9)
+        expect(z).toBeLessThan(TONGUE.front - 0.9)
+        for (const side of [-1, 1]) expect(Math.hypot(x + side * spacer.x, y - spacer.y)).toBeGreaterThan(spacer.r + 0.9)
       }
+      // Behind the spine's foot, not through it.
+      if (Math.abs(x) < FOOT.x && y < FOOT.top) expect(z).toBeLessThan(FOOT.back - 0.9)
       // Along the base's wall, until it goes in.
-      if (y < -107 && j < STRAND_RINGS - 6) expect(Math.abs(x) + Math.abs(z)).toBeGreaterThan(137)
+      if (y < -107 && Math.abs(x) > FOOT.x && j < STRAND_RINGS - 6) expect(Math.abs(x) + Math.abs(z)).toBeGreaterThan(137)
     })
-    expect(hooked).toBeGreaterThan(4)
+    // And against every surface of the machine itself, the lever closed and open: nowhere nearer than the thread is thick.
+    for (const lever of [0, 0.5, 1]) expect(nearest(line.slice(0, -5), lever)).toBeGreaterThan(0.87)
+    // Off the winding's right side, down on the hook's right, under both its spacers, and off to the left.
+    expect(line[0][0]).toBeGreaterThan(SPOOL.wound / 2)
+    const beside = line.findIndex(([x, y]) => y < TONGUE.top && x > spacer.x + spacer.r)
+    const [right, left] = [1, -1].map(side => line.findIndex(([x, y]) => Math.abs(x - side * spacer.x) < 1.2 && y < spacer.y - spacer.r))
+    const away = line.findIndex(([x], j) => j > left && x < -TONGUE.x)
+    expect(beside).toBeGreaterThan(0)
+    expect(right).toBeGreaterThan(beside)
+    expect(left).toBeGreaterThan(right)
+    expect(away).toBeGreaterThan(left)
+    // Pulled at both ends it stays there: the straight way from the spool to the hole passes above both.
+    const [[ax, ay], [bx, by]] = [line[0], line[line.length - 1]]
+    for (const x of [-spacer.x, spacer.x]) expect(ay + (by - ay) * (x - ax) / (bx - ax)).toBeGreaterThan(spacer.y + spacer.r)
+    // The side it comes off goes down as filament is used, and the loose end hangs on that side, ahead of the winding.
+    expect(at(spoolTurn(0.1), [SPOOL.wound, 0, 0])[1]).toBeLessThan(0)
+    const { verts: loose } = tailShape()
+    const end = loose.length - 10
+    const angle = (i: number) => Math.atan2(loose[i + 1], loose[i])
+    expect(loose[end]).toBeGreaterThan(0)
+    expect(angle(end)).toBeLessThan(angle(0))
     // Evenly spaced, so that it comes and goes evenly, and its dashes are of one length.
     const steps = line.slice(1).map((p, i) => Math.hypot(...p.map((v, k) => v - line[i][k])))
     expect(Math.max(...steps) / Math.min(...steps)).toBeLessThan(1.4)

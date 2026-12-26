@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
-import { GLASS, PART, SPOOL, TONGUE, cross, dot, sub, unit, along, type V3 } from './rig'
+import { FOOT, GLASS, PART, SPOOL, TONGUE, cross, dot, sub, unit, along, type V3 } from './rig'
 
 /** The shapes drawn besides the model: the glass, the hose, the spool and the filament off it. */
 export interface Shape { verts: Float32Array, index: Uint32Array }
@@ -321,8 +321,8 @@ export function plugShape (): Shape {
 export function tailShape (): Shape {
   const on = (r: number, a: number, z: number): V3 => [r * Math.cos(a), r * Math.sin(a), z]
   const { wound: W, half: Z } = SPOOL
-  const a = -Math.PI * 0.62
-  return tube(smooth([on(W + 0.6, a - 0.5, 18 - Z), on(W + 3, a - 0.2, 10 - Z), on(88, a, 6 - Z), on(88, a, -Z - 3.5)], 20), STRAND_ROUND, 4, () => ({ r: 1.15, slope: 0, extra: [0, 0, 0, 1] }))
+  const a = -Math.PI * 0.38
+  return tube(smooth([on(W + 0.6, a + 0.5, 18 - Z), on(W + 3, a + 0.2, 10 - Z), on(88, a, 6 - Z), on(88, a, -Z - 3.5)], 20), STRAND_ROUND, 4, () => ({ r: 1.15, slope: 0, extra: [0, 0, 0, 1] }))
 }
 
 /** A smooth line through points that lie near and far apart, without swinging out beside them; its rings are evenly spaced. */
@@ -366,34 +366,43 @@ function smooth (p: V3[], n: number): V3[] {
 /** The hole in the base's back left wall the filament goes into, and the way out of that wall. */
 export const WALL_HOLE: V3 = [-98.8, -137.2, -39.6]
 const OUT = -Math.SQRT1_2
-export const STRAND_RINGS = 120
+export const STRAND_RINGS = 144
 export const STRAND_ROUND = 6
+/** Drawn a little thicker than its 1.75 mm, so that it holds together at the stage's size. */
+const STRAND_R = 1.15
 /**
- * The filament from the spool to its hole: off the winding on its left, down behind the spine, over the spool's edge into
- * the tongue at the spine's foot, round there to the left, and along the base's wall to its hole.
+ * The filament from the spool to its hole: off the winding on its right, down behind the spine, under the little hook
+ * at its foot to the left, and along the base's wall to its hole.
  */
 export function strandShape (): Shape {
   const wall = (out: number, y: number): V3 => [WALL_HOLE[0] + OUT * out, y, WALL_HOLE[2] + OUT * out]
   const { x: X, y: Y, z: Z, wound: W, half } = SPOOL
   // Where a straight line down to the foot leaves the winding.
-  const off = -0.76
+  const off = 0.76
   const leaves = (z: number, on: number): V3 => [X + W * Math.sin(off) * on, Y - W * Math.cos(off) * on, Z + z]
+  // Round under a spacer (side 1 the right one), degrees from its right side.
+  const { spacer } = TONGUE
+  const round = (side: number, deg: number): V3 => [side * spacer.x + (spacer.r + STRAND_R) * Math.cos(deg * Math.PI / 180), spacer.y - (spacer.r + STRAND_R) * Math.sin(deg * Math.PI / 180), TONGUE.z]
   const line = thread([
     leaves(4, 0.985),
     leaves(7, 1.0),
-    [-33, -86, Z + half - 14],
-    [-15, -106.5, Z + half - 7],
-    [-7.5, TONGUE.top + 5, TONGUE.z - 4],
-    [-5.6, TONGUE.top - 0.5, TONGUE.z],
-    [-6, TONGUE.top - 6, TONGUE.z + 0.2],
-    [-9, TONGUE.floor + 4, TONGUE.z + 0.2],
-    [-TONGUE.x - 1.5, TONGUE.floor + 2.4, TONGUE.z],
-    [-27, TONGUE.floor + 2.2, TONGUE.z - 0.6],
-    wall(38, WALL_HOLE[1] + 5.5),
-    wall(16, WALL_HOLE[1] + 1.6),
-    wall(4, WALL_HOLE[1] + 0.2),
+    [34, -86, Z + half - 14],
+    [20.5, -106.8, Z + half - 6.5],
+    [17.2, -114, TONGUE.z - 6],
+    [15.3, -122, TONGUE.z - 0.6],
+    [14.5, -130, TONGUE.z],
+    round(1, 0),
+    round(1, 35),
+    round(1, 70),
+    round(1, 95),
+    round(-1, 85),
+    round(-1, 105),
+    [-27, spacer.y - 3.4, TONGUE.z - 0.4],
+    [-FOOT.x - 6, spacer.y - 2.6, TONGUE.z + 0.6],
+    wall(38, WALL_HOLE[1] + 2.6),
+    wall(16, WALL_HOLE[1] + 0.8),
+    wall(4, WALL_HOLE[1] + 0.1),
     wall(-6, WALL_HOLE[1])
   ], STRAND_RINGS)
-  // Drawn a little thicker than its 1.75 mm, so that it holds together at the stage's size.
-  return tube(line, STRAND_ROUND, 4, t => ({ r: 1.15, slope: 0, extra: [t, 0, 0, 1] }))
+  return tube(line, STRAND_ROUND, 4, t => ({ r: STRAND_R, slope: 0, extra: [t, 0, 0, 1] }))
 }

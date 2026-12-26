@@ -203,7 +203,7 @@ void main(){
   vec3 v=normalize(uEye-vP),n=normalize(vN);if(uFlip>0.)v=normalize(vec3(uEye.x,-314.-uEye.y,uEye.z)-vP);
   if(dot(n,v)<0.)n=-n;
   Mat m;m.metal=0.;m.f0=vec3(.04);m.base=vC.rgb;m.a=.62;vec4 s=vec4(.92,0,0,0);
-  if(vC.w>.5&&vC.w<1.5){m.base=mix(uInkWas,uInk,step(vC.r*.35,uInkAt));m.a=.26;
+  if(vC.w>.5&&vC.w<1.5){m.base=mix(uInkWas,uInk,vC.b>.5?smoothstep(0.,.16,uInkAt):step(vC.r*.35,uInkAt));m.a=.26;
     if(uDoubt>.5)m.base=vec3(.30,.35,.36);
     if(vC.b>.5){
       // Strand by strand: side by side round the outside, over each other as its sides show them. Each has a shade of its own, so
@@ -215,6 +215,8 @@ void main(){
   }
   else if(vC.w<.5){m.f0=vec3(.046);m.a=.36;s.x=.86;}
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
+  // In the dark a thin cool line along the edge of both sides, so that the spool reads as one round thing.
+  if(vC.w<.5)c+=vec3(.034,.10,.11)*(1.-uDay)*smoothstep(97.4,99.,length(vO.xy));
   c=glowing(c,uGlowOne,dot(n,v));
   c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`

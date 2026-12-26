@@ -2,7 +2,7 @@
 // Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 import * as G from './glsl'
 import { camera, type Camera, type Shot } from './camera'
-import { cross, dot, GLASS, hosePath, move, PART, place, spoolAway, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'
+import { cross, dot, GLASS, hosePath, move, PART, place, spoolAway, spoolTurn, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'
 import { glassShape, plugShape, spoolShape, STRAND_ROUND, strandShape, tailShape, tube, unpack } from './shapes'
 import { faceKey, paintFace } from './face'
 import { WORDMARK } from './wordmark'
@@ -597,7 +597,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       noz,
       key,
       heat,
-      spoolAt: times(P.arm, times(spoolAway(f.look.spoolOff), new Float32Array([Math.cos(f.look.reel), Math.sin(f.look.reel), 0, 0, -Math.sin(f.look.reel), Math.cos(f.look.reel), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]))),
+      spoolAt: times(P.arm, times(spoolAway(f.look.spoolOff), spoolTurn(f.look.reel))),
       headBox: [P.head[0] + 17, P.head[1] + 36, 0, f.head]
     }
   }
@@ -954,6 +954,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   let spun: Target | null = null
   let spunOn: Target | null = null
   let spunUntil = 0
+  let reelMs = 0
   /**
    * While it prints the spool turns, a few degrees a second. Drawn with every frame it would cost as much as everything else
    * that moves; so it is drawn a few times a second, more rarely the longer it takes here, and kept in between.
@@ -972,8 +973,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.blitFramebuffer(0, 0, t.w, t.h, 0, 0, t.w, t.h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST)
     settle()
     const now = performance.now()
+    reelMs = now - from
     spunOn = t
-    spunUntil = now + Math.max(180, (now - from) * REEL_REST)
+    spunUntil = now + Math.max(180, reelMs * REEL_REST)
     return spun
   }
 

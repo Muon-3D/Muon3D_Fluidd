@@ -22,12 +22,23 @@ export const SCREEN = { x: -97.35, y: -107.6, z: 2.95, r: 26.6 }
 export const KNOB = { x: -111, z: 3.1 }
 /** The spool on its rod behind the spine: 200 mm across and 67 wide, like the reusable ones with a lattice in their sides. `wound`: how far out the filament reaches. */
 export const SPOOL = { x: 0, y: -6.9, z: -177.4, flange: 100, wound: 80, hub: 27, half: 33.5 }
-/** Behind the spine's foot, open at the top: here the filament is led round to its hole. */
-export const TONGUE = { x: 14.6, top: -118.4, floor: -133, z: -135.2 }
+/**
+ * The little hook at the spine's foot: a plate that two round spacers hold behind it, open at the top and at the sides. The
+ * filament comes down on its right and is led under both spacers to the left: its own pull holds it there.
+ * `front`, `back`: the gap it runs in; `spacer`: how far to each side of the middle they are, how high, and their radius.
+ */
+export const TONGUE = { x: 14.6, top: -118.4, z: -135.1, front: -132, back: -138.1, spacer: { x: 10.2, y: -135.95, r: 3 } }
+/** The foot itself, in front of it: this wide to both sides, down to the table's side of the base. */
+export const FOOT = { x: 31, back: -132, top: -117.6 }
 
 const ease = (t: number) => {
   const k = Math.min(1, Math.max(0, t))
   return k * k * (3 - 2 * k)
+}
+/** The spool turned by so much filament having gone off it, radians: its right side goes down, seen from the front. */
+export function spoolTurn (reel: number): Mat {
+  const [c, q] = [Math.cos(reel), -Math.sin(reel)]
+  return new Float32Array([c, q, 0, 0, -q, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
 }
 /** The spool on its way off: straight back off its holder, clear of the spine, then away to the side. */
 export function spoolAway (off: number): Mat {
