@@ -9,6 +9,14 @@
       ]
     },
     {
+      "file": "connections/no-own-address.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
       "file": "connections/no-plain-way.spec.ts",
       "browsers": [
         "webkit",

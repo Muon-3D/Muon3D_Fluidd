@@ -18,7 +18,7 @@
 import Vue from 'vue'
 import { forgetAddresses, keptFor, knownThere, networkNow, noteAnotherThere, noteSeen, seenThere } from './connection-proof'
 import { forgetRestarts, noteRestarted, restartedSince } from './restarts'
-import { notePrintInterrupted } from '@/services/print-start/interrupt'
+import { notePrintInterrupted, noteStopPressed } from '@/services/print-start/interrupt'
 import { SocketActions } from '@/api/socketActions'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
@@ -73,6 +73,8 @@ export interface StopReport {
   shut?: () => void;
   /** There is no such way to the printer now: nothing was tried. */
   absent?: () => void;
+  /** This way cannot reach the printer at all, and no printer said so: it is not tried again (KAN-14048). */
+  over?: () => void;
 }
 
 /** One way to the printer besides the open socket. */
@@ -105,6 +107,8 @@ interface StopAttempt {
   /** An answer came back, whatever it said. */
   came?: boolean;
   absent?: boolean;
+  /** Its way said it is not to be tried again. */
+  last?: boolean;
   /** Its way has been refused, with this try or a later one: it is no longer open. */
   closed?: boolean;
 }
@@ -619,6 +623,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
   // Every press of a stop ends a start still being checked, by whichever way the stop itself goes. It must never cost
   // the stop itself.
   try { notePrintInterrupted() } catch (error) { console.error('Emergency stop: a pending start could not be ended', error) }
+  try { noteStopPressed() } catch (error) { console.error('Emergency stop: a waiting install could not be ended', error) }
   if (!pressed) {
     // A stop still under way keeps the notice: what became of it matters more.
     if (!live.size) {
@@ -1462,6 +1467,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       // Nothing is left to try: the press is over, and these words are said once.
       end()
       show('failed', press.target, null, why, false, sentTo())
+      // `show` cleared it: a stop may have left to an address another printer holds, though the reason reads "did not reach".
+      stopState.nothingSent = nothingLeft()
       resolve('failed')
     }
     const noteRefused = (attempt: typeof tries[number]) => {
@@ -1686,6 +1693,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           needless: () => over || (done && !tried()) || (!!key && (finished(key) || !stillHolds(key))),
           shut: () => { shut = true },
           absent: () => { attempt.absent = true },
+          over: () => { attempt.absent = true; attempt.last = true },
           refused: () => key ? refusedBy(key, attempt) : noteRefused(attempt),
           unanswered: () => { attempt.unanswered = true; reword() },
           unsure: at => {
@@ -1706,6 +1714,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         }
         const answer = await sending
         if (answer !== 'lost') attempt.came = true
+        if (attempt.last) return ended()
         if (key && (answer === 'stopped' || answer === 'refused')) {
           // That printer's word, about itself: this one has stopped only if it is the one at the address. It is not sent again.
           if (answer === 'refused') {
@@ -1869,6 +1878,7 @@ export function stopNotSent (printer = '') {
   } catch (error) {
     console.error('Emergency stop: a start being checked could not be ended', error)
   }
+  try { noteStopPressed() } catch (error) { console.error('Emergency stop: a waiting install could not be ended', error) }
   shown = null
   stopState.printerName = printer || NO_NAME
   stopState.trying = false

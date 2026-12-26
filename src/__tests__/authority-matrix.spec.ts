@@ -70,6 +70,8 @@ interface MatrixRow {
   control?: string
   needsKlipper?: boolean
   confirm?: boolean
+  /** The command is an HTTP call to this path, not a socket method. */
+  http?: string
 }
 
 function base (component: any, options: Record<string, any> = {}): Fixture {
@@ -89,8 +91,8 @@ function base (component: any, options: Record<string, any> = {}): Fixture {
       $store: store,
       $waits: waits,
       $confirm: confirm,
-      // 404 = a printer without /update/install: the install falls back to the socket call this matrix counts.
-      $httpClient: { get: vi.fn().mockResolvedValue({ status: 404 }), post: vi.fn().mockResolvedValue({ status: 404 }) },
+      // The printer has muon-link's install route (this matrix runs over Muon3D), which the install row counts; nothing else is there.
+      $httpClient: { get: vi.fn().mockResolvedValue({ status: 404 }), post: vi.fn(async (url: string) => ({ status: url === '/muon-link/update/install' ? 200 : 404 })) },
       $route: Vue.observable({ params: { printer: 'hazel' }, fullPath: '/hazel', meta: {} }),
       $router: { push: vi.fn().mockResolvedValue(undefined) },
       $vuetify: { breakpoint: { mdAndDown: false } }
@@ -176,7 +178,7 @@ const rows: MatrixRow[] = [
   { name: 'Maintenance / input-shaper calibration', command: 'printerGcodeScript', mount: maintenance, confirm: true, invoke: f => (f.wrapper.vm as any).runCheck((f.wrapper.vm as any).checks[0]) },
   { name: 'Jobs / start queue', command: 'serverJobQueueStart', mount: jobs, control: '[data-tid="jobs-queue-start"]', invoke: f => (f.wrapper.vm as any).startQueue() },
   { name: 'Camera / case light', command: 'printerGcodeScript', mount: () => { const f = base(Camera, { computed: { cameras: () => [], lightsPin: () => ({ name: 'caselight', value: 0, pwm: true }), hasLights: () => true }, stubs: { 'camera-item': true, 'camera-actions': true, 'router-link': true } }); return f }, invoke: f => (f.wrapper.vm as any).setLights(true) },
-  { name: 'Settings / install MuonOS update', command: 'machineUpdateClient', mount: software, control: '[data-tid="software-install"]', confirm: true, needsKlipper: true, invoke: f => (f.wrapper.vm as any).install() },
+  { name: 'Settings / install MuonOS update', command: 'machineUpdateClient', http: '/muon-link/update/install', mount: software, control: '[data-tid="software-install"]', confirm: true, needsKlipper: true, invoke: f => (f.wrapper.vm as any).install() },
   { name: 'Ctrl K / typed G-code', command: 'printerGcodeScript', mount: palette, invoke: async f => { await f.wrapper.setData({ open: true, query: '> M105' }); await (f.wrapper.vm as any).runAt(0) } }
 ]
 
@@ -190,6 +192,12 @@ function setCase (fixture: Fixture, name: CaseName) {
   if (name === 'klipper-not-ready') { store.getters['printer/getKlippyReady'] = false; store.getters['printer/getKlippyConnected'] = false }
 }
 
+/** How many times the row's command went out: the socket method, or the HTTP call it is. */
+function sent (row: MatrixRow, fixture: Fixture): number {
+  if (row.http) return ((fixture.wrapper.vm as any).$httpClient.post.mock.calls as Array<[string]>).filter(c => c[0] === row.http).length
+  return socket[row.command].mock.calls.length
+}
+
 async function runCase (row: MatrixRow, name: CaseName) {
   const fixture = row.mount()
   try {
@@ -201,7 +209,7 @@ async function runCase (row: MatrixRow, name: CaseName) {
       expect(button.attributes('disabled'), `${row.name} [viewer]: control is visibly enabled`).toBeDefined()
     }
     await row.invoke(fixture)
-    const calls = socket[row.command].mock.calls.length
+    const calls = sent(row, fixture)
     const expected = name === 'operator' ? 1 : 0
     expect(calls, `${row.name} [${name}]: expected ${String(row.command)} ${expected} time(s), got ${calls}`).toBe(expected)
   } finally { fixture.wrapper.destroy() }
@@ -229,7 +237,7 @@ describe('Control authority matrix', () => {
           })
           try {
             await row.invoke(fixture)
-            expect(socket[row.command], `${row.name} [confirmation/${change}]: command escaped stale confirmation`).not.toHaveBeenCalled()
+            expect(sent(row, fixture), `${row.name} [confirmation/${change}]: command escaped stale confirmation`).toBe(0)
           } finally { fixture.wrapper.destroy() }
         })
       }

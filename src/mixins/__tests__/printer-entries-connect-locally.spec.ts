@@ -3,6 +3,7 @@
  *
  * KAN-2529: Connect locally from the hosted page.
  */
+import { chooseRouteMode, routeMode } from '@/services/muon-cloud/route-choice'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import PrinterEntriesMixin from '../printer-entries'
 import { connectInPlace } from '@/services/muon-cloud/connect-in-place'
@@ -44,7 +45,6 @@ const component = () => ({
   routeProblemEntry: null as unknown,
   askMuonLocal: false,
   accountDialog: false,
-  routeProblemUrl: null as string | null,
   routeProblem: null as { line: string, detail?: string, choices: Array<{ id: string, label?: string }> } | null,
   failRoute: methods.failRoute,
   $store: { state: { socket: { open: false, ready: false } } },
@@ -92,7 +92,7 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
     await methods.connectLocal.call(c, entry(NAME))
     expect(nav).not.toHaveBeenCalled()
     expect(c.routeProblem?.line).toBe("This printer isn't on your network.")
-    expect(c.routeProblem?.choices.map(x => x.id)).toEqual(['cloud'])
+    expect(c.routeProblem?.choices.map(x => x.id)).toEqual(['retry', 'cloud'])
     expect(c.connectCloud).not.toHaveBeenCalled()
     expect(c.accountDialog).toBe(false)
   })
@@ -103,20 +103,17 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
     await methods.connectLocal.call(c, entry(NAME))
     expect(c.routeProblem?.line).toBe("Your network's router may be blocking the printer's secure address (DNS rebinding protection).")
     expect(c.routeProblem?.detail).toMatch(/allow muonlan\.net in the router's DNS rebind exceptions/)
-    // KAN-6283 (B): the printer's own page first; Bluetooth only where the browser has it.
-    expect(c.routeProblem?.choices).toEqual([{ id: 'open-page', label: 'Open Boxwood on this network' }, { id: 'cloud', label: 'Over the cloud' }])
-    expect(c.routeProblemUrl).toBe('http://192.168.1.20/')
+    // KAN-14059: another try, never the printer's own address; Bluetooth only where the browser has it.
+    expect(c.routeProblem?.choices).toEqual([{ id: 'retry', label: 'Try again' }, { id: 'cloud', label: 'Over the cloud' }])
     expect(c.connectCloud).not.toHaveBeenCalled()
   })
 
-  it('picked, the name blocked, in a browser with Web Bluetooth: Open on this network, then Connect over Bluetooth', async () => {
+  it('picked, the name blocked, in a browser with Web Bluetooth: Bluetooth first, then another try', async () => {
     withBluetooth()
     discoveryState.cloud = [{ printerId: 'p1', name: 'Sloe b26d', model: 'M1', linked: true, localAddrs: ['192.168.1.20'] }]
     const c = component()
     await methods.connectLocal.call(c, entry(NAME))
-    expect(c.routeProblem?.choices.map(x => x.label)).toEqual(['Connect over Bluetooth', 'Open Boxwood on this network', 'Over the cloud'])
-    // the printer's own route, from its name
-    expect(c.routeProblemUrl).toBe('http://192.168.1.20/sloe-b26d')
+    expect(c.routeProblem?.choices.map(x => x.label)).toEqual(['Connect over Bluetooth', 'Try again', 'Over the cloud'])
   })
 
   it('the name blocked: the printer address is tried in place, with the browser question explained first (KAN-6283)', async () => {
@@ -148,16 +145,16 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
     await methods.connectLocal.call(c, entry(NAME))
     expect(said).toBe(LNA_PREPROMPT)
     expect(c.notice).toBeNull()
-    expect(c.routeProblem?.choices[0].id).toBe('open-page')
+    expect(c.routeProblem?.choices[0].id).toBe('retry')
   })
 
-  it('the person refuses the address attempt: the permission line, and the printer page is still offered', async () => {
+  it('the person refuses the address attempt: the permission line, and another try is offered', async () => {
     discoveryState.cloud = [{ printerId: 'p1', name: 'Boxwood', model: 'M1', linked: true, localAddrs: ['192.168.1.20'] }]
     direct.mockResolvedValue({ ok: false, why: 'blocked' })
     const c = component()
     await methods.connectLocal.call(c, entry(NAME))
     expect(c.routeProblem?.line).toMatch(/blocked access to printers on your network/)
-    expect(c.routeProblem?.choices[0]).toMatchObject({ id: 'open-page' })
+    expect(c.routeProblem?.choices[0]).toMatchObject({ id: 'retry' })
   })
 
   it('Auto, the name blocked: Muon3D carries it, and the plain address only when Muon3D does not (KAN-12442)', async () => {
@@ -256,5 +253,52 @@ describe('By-address dialling while connected (secure-route review fix)', () => 
     const c = connected('https://relay.muon3d.com/p/p1')
     await methods.connectByAddressFor.call(c, active(), 'p1')
     expect(direct).toHaveBeenCalled()
+  })
+})
+
+describe('"Try again" keeps what the person chose, and chooses nothing for them (KAN-14059)', () => {
+  const BESIDE = { printerId: 'p1', name: 'Boxwood', model: 'M1', linked: true, localAddrs: ['192.168.1.20'] }
+
+  it.each([
+    ['on another network', () => {}],
+    ['the router dropping the name', () => { discoveryState.cloud = [BESIDE] }],
+    ['its plain address refused by the browser', () => { discoveryState.cloud = [BESIDE]; direct.mockResolvedValue({ ok: false, why: 'blocked' }) }],
+    ['nothing at its plain address', () => { discoveryState.cloud = [BESIDE]; direct.mockResolvedValue({ ok: false, why: 'unreachable', tried: ['192.168.1.20'] }) }]
+  ] as const)('picked "Connect locally", %s: still "lan", and nothing over the cloud', async (_when, world) => {
+    world()
+    const openEntry = vi.fn()
+    const c = { ...component(), openEntry, connectLocal: methods.connectLocal }
+    await c.connectLocal(entry(NAME))
+    expect(c.routeProblem?.choices.map(x => x.id)).toContain('retry')
+    await methods.onProblemChoice.call(c, 'retry')
+    await vi.waitFor(() => expect(inPlace).toHaveBeenCalledTimes(2))
+    expect(openEntry).not.toHaveBeenCalled()
+    expect(c.connectCloud).not.toHaveBeenCalled()
+    expect(routeMode('p1')).toBe('lan')
+  })
+
+  it('picked "just this once": "Try again" is this network again, and nothing is remembered', async () => {
+    chooseRouteMode('p1', 'auto')
+    const openEntry = vi.fn()
+    const c = { ...component(), openEntry, connectLocal: methods.connectLocal }
+    await c.connectLocal(entry(NAME), false, true, false)
+    await methods.onProblemChoice.call(c, 'retry')
+    await vi.waitFor(() => expect(inPlace).toHaveBeenCalledTimes(2))
+    expect(openEntry).not.toHaveBeenCalled()
+    expect(c.connectCloud).not.toHaveBeenCalled()
+    expect(routeMode('p1')).toBe('auto')
+  })
+
+  it('nobody picked: "Try again" opens as the click did, and no choice is kept', async () => {
+    chooseRouteMode('p1', 'auto')
+    discoveryState.cloud = [BESIDE]
+    const openEntry = vi.fn()
+    const c = { ...component(), openEntry, connectLocal: methods.connectLocal }
+    c.connectCloud.mockResolvedValue(false)
+    await c.connectLocal(entry(NAME), false, false)
+    expect(c.routeProblem?.choices.map(x => x.id)).toContain('retry')
+    await methods.onProblemChoice.call(c, 'retry')
+    expect(openEntry).toHaveBeenCalledOnce()
+    expect(routeMode('p1')).toBe('auto')
   })
 })

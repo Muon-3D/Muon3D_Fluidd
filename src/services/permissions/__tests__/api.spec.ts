@@ -55,7 +55,7 @@ describe('security permissions', () => {
     expect(knobs?.map(k => [k.id, k.label, k.value, k.readOnly])).toEqual([
       ['lockdown', 'Lockdown', 'owner', false],
       ['usb_print', 'Print from a USB stick', 'anyone', false],
-      ['plate_clear', 'Confirm the plate is clear', 'anyone', false],
+      ['plate_clear', 'Confirm the plate is empty', 'anyone', false],
       ['remote_print', 'remote_print', 'owner_or_admin', true]
     ])
     expect(knobs?.map(k => k.generic)).toEqual([false, false, false, true])

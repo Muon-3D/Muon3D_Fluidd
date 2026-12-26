@@ -57,7 +57,7 @@ export function targetRow (target: PrintTarget, setups: ItemSetup[], facts: Prin
         ? `Sliced for ${setupLine(fit.setup)}. It didn't say what it has loaded.`
         : loaded ? `${loaded}. Sliced for exactly this.` : `Sliced for ${setupLine(fit.setup)}.`
       if (state.busy) {
-        return { ...base, fit, status: 'Queue', detail: `Printing ${state.busy} now`, note: 'Queued prints start once the plate has been cleared.', action: 'queue', tone: 'run' }
+        return { ...base, fit, status: 'Queue', detail: `Printing ${state.busy} now`, note: 'Queued prints start once the plate has been emptied.', action: 'queue', tone: 'run' }
       }
       return { ...base, fit, status: 'Ready', detail, note: printFacts(fit.setup), action: 'print', tone: 'ok' }
     }

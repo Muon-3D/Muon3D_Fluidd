@@ -151,12 +151,12 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
     await openAt(page, FERRET.ip)
   })
 
-  test('access refused in the browser: that is what is said, with the printer\'s own page one tap away', async ({ page, account }) => {
+  test('access refused in the browser: that is what is said, with another try one tap away', async ({ page, account }) => {
     await start(page, account, { mode: 'denied' })
     await goToAllPrinters(page)
     await card(page).click()
     await expect(page.getByTestId('route-problem-line')).toContainText('keep control.e2e.test away from devices on your network')
-    await expect(page.getByTestId('route-choice-open-page')).toBeVisible()
+    await expect(page.getByTestId('route-choice-retry')).toBeVisible()
   })
 
   test('its own page address: asks for the click, then opens; a reload comes back to it', async ({ page, account }) => {

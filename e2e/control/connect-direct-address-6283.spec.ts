@@ -136,9 +136,9 @@ async function expectBadge (page: Page, seen: string[]) {
   }, { timeout: 20000 }).toBe('badge')
 }
 
-/** What the person is left with when no way in place worked: the printer's own page first, Bluetooth beside it. */
+/** What the person is left with when no way in place worked: Bluetooth where the browser has it, and another try. */
 async function expectFallbackButtons (page: Page) {
-  await expect(page.getByTestId('route-choice-open-page')).toHaveText(`Open ${ROUTE_PRINTER.name} on this network`)
+  await expect(page.getByTestId('route-choice-retry')).toHaveText('Try again')
   await expect(page.getByTestId('route-choice-bluetooth')).toHaveText('Connect over Bluetooth')
   await expect(page).toHaveURL(`${HOSTED}/?view=list`)
 }
@@ -208,27 +208,21 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     await expect(page.locator('.tile').filter({ hasText: /Boxwood/i })).not.toContainText('without encryption')
   })
 
-  test('a browser without Local Network Access: Bluetooth is the first button, the printer page on this network is still offered; nothing is dialled', async ({ page, context, account }) => {
-    await context.route(new RegExp(`^http://${IP.replace(/\./g, '\\.')}/`), route =>
-      route.fulfill({ status: 200, contentType: 'text/html', body: '<title>printer</title>' }))
+  test('a browser without Local Network Access: Bluetooth is the first button, another try is offered; nothing is dialled', async ({ page, context, account }) => {
     await start(page, account, 'unsupported', [IP])
     await connectLocally(page)
     await expect(page.getByTestId('route-problem-line')).toContainText('DNS rebinding protection')
     await expect(page.getByTestId('route-problem-detail')).toContainText("allow muonlan.net in the router's DNS rebind exceptions")
     await expectFallbackButtons(page)
-    // Bluetooth first where the browser has it, the secure way that needs no network; then the printer's own page (KAN-13413).
+    // Bluetooth first where the browser has it, the secure way that needs no network; then another try (KAN-13413, KAN-14059).
     const buttons = page.getByTestId('route-problem').locator('button')
     await expect(buttons.nth(0)).toHaveAttribute('data-tid', 'route-choice-bluetooth')
-    await expect(buttons.nth(1)).toHaveAttribute('data-tid', 'route-choice-open-page')
+    await expect(buttons.nth(1)).toHaveAttribute('data-tid', 'route-choice-retry')
     expect(await lanAsks(page)).toEqual([])
-    const opened = context.waitForEvent('page')
-    await page.getByTestId('route-choice-open-page').click()
-    const popup = await opened
-    await popup.waitForURL(`http://${IP}/boxwood-367a`)
-    await expect(page).toHaveURL(`${HOSTED}/?view=list`)
+    expect(context.pages()).toHaveLength(1)
   })
 
-  test('the person refused the browser question: the permission line, the printer page and Bluetooth; nothing is dialled', async ({ page, account }) => {
+  test('the person refused the browser question: the permission line, another try and Bluetooth; nothing is dialled', async ({ page, account }) => {
     await start(page, account, 'denied', [IP])
     await connectLocally(page)
     await expect(page.getByTestId('route-problem-line')).toHaveText(`Your browser is set to keep control.e2e.test away from devices on your network, so it can't reach ${ROUTE_PRINTER.name}.`)
@@ -243,7 +237,7 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     await connectLocally(page)
     // Its own .local name is still a way in, so the list asks before that one is used.
     await expect(page.getByTestId('route-problem-line')).toContainText('There is no secure connection to')
-    await expect(page.getByTestId('route-choice-open-page')).toBeVisible()
+    await expect(page.getByTestId('route-choice-retry')).toBeVisible()
     expect(await lanAsks(page)).toEqual([])
   })
 })

@@ -29,19 +29,17 @@ import { dialForOpen, openOverWebTransport } from './wt-open'
 import { localSession } from './local-session'
 import type { InstanceConfig } from '@/store/config/types'
 import { printerName } from '@/services/secure-origin'
-import { clearRelayChoice, secureNameOf } from '@/services/secure-origin/hosted'
+import { clearRelayChoice } from '@/services/secure-origin/hosted'
 import { MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave } from './muon-local'
 import { activateCloudPrinter, activateLocalPrinter, activationState, webTransportReopen } from './activate'
 import { beginOpen, chooseRouteMode, endOpen, openInFlight, routeMode } from './route-choice'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from './state'
 import { discoveryState, lanFetch, localNetworkPermission } from './discovery'
-import { mdnsHostFromName, openableAddr } from './local-route'
-import { desktopChromium, FAILS_AT_ONCE_MS, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from './ways-in'
+import { cantReachLine, desktopChromium, FAILS_AT_ONCE_MS, noWayHereLine, otherWaysLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from './ways-in'
 import { moveSavedTo } from './saved-address'
 import { connectByAddress, directCandidates, LNA_PREPROMPT } from './direct-address'
 import { asking, forgetSlowName, headStartFor, networkOf, noteSlowName, within, type SecureReach } from './secure-head-start'
 import { rememberByAddress } from './direct-address-state'
-import { slugForMdnsHost } from '@/services/printer-pages/slug'
 import { currentOpenGeneration, noteOpenStarted } from '@/services/printer-pages/generation'
 import { isPrinter, nearbyState, permittedPrinterFor, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { heardRecently } from '@/services/muon-ble/heard'
@@ -116,8 +114,7 @@ export type LocalFailure = 'blocked' | 'weak' | 'rebinding' | 'elsewhere' | 'oth
  * network. Local-network permission denied is its own case (LOCAL_ACCESS_BLOCKED).
  *
  * Only a browser with Local Network Access can fall back to the printer's IP in place (direct-address.ts); elsewhere
- * http://<ip> is mixed content and https://<ip> has no certificate, so the ways round are another route or the person
- * opening the printer's own page themselves.
+ * http://<ip> is mixed content and https://<ip> has no certificate, so the way round is another route.
  */
 export function localFailure (printerId: string | null | undefined, why: string, probed = true): LocalFailure {
   if (why === 'blocked') return 'blocked'
@@ -128,22 +125,6 @@ export function localFailure (printerId: string | null | undefined, why: string,
   // Only a failure that came at once can be the name: after a timeout the router is never blamed (KAN-9748).
   if (beside) return !probed ? 'other' : whyNotSecure(printerId) === 'elsewhere' ? 'elsewhere' : why === 'late' ? 'weak' : 'rebinding'
   return discoveryState.cloudChecked ? 'elsewhere' : 'other'
-}
-
-/**
- * Where the person can open the printer's own page themselves: its address on this network and the printer's own
- * route (`/<slug>`, KAN-5313), else muon3d.local. Only an address the service lists beside this browser is used.
- */
-export function ownPageUrl (printerId: string | null | undefined, viaSecureName = false): string {
-  const want = printerId?.toLowerCase()
-  const beside = want ? discoveryState.cloud.find(c => c.printerId.toLowerCase() === want) : undefined
-  const addr = openableAddr(beside, window.location.hostname)
-  const slug = slugForMdnsHost(mdnsHostFromName(beside?.name))
-  // KAN-3935: offered after the name did not resolve, the http address is the way: a new-tab navigation, not a fetch. The secure
-  // name is for a refusal of the local-network permission, where the name itself resolves.
-  const secure = viaSecureName ? secureNameOf({ secure_name: beside?.secureName }) : null
-  if (secure) return `https://${secure}/${slug ?? ''}`
-  return `http://${addr ?? 'muon3d.local'}/${addr && slug ? slug : ''}`
 }
 
 /** The addresses of a printer the service lists beside this browser, for a direct connect. */
@@ -550,8 +531,8 @@ async function openOverBluetooth (printerId: string, label: string, heard: Nearb
 /**
  * What a click on a printer found on this network does from the hosted page when no route was picked (a scan result,
  * the sign-in page's list): connect in place over its secure name, else Muon3D's relay where the account holds the
- * printer online, else Bluetooth where the printer is detected nearby, else ask about muon3d.local. Signed out there
- * is no relay: this network, Bluetooth, the question. Never an address of the printer itself.
+ * printer online, else Bluetooth where the printer is detected nearby, else say what else reaches it and ask about muon3d.local.
+ * Signed out there is no relay: this network, Bluetooth, the line and the question. Never an address of the printer itself.
  */
 export async function openOnNetwork (o: {
   name: string | null, label: string, printerId: string,
@@ -641,11 +622,11 @@ async function tryNetworkRoutes (o: Parameters<typeof openOnNetwork>[0], generat
     if (late.why === 'stale') return { opened: false, line: null, ask: false }
     if (why !== 'blocked') why = localFailure(o.printerId, late.why)
   }
-  if (why === 'weak') return { opened: false, line: weakLine(o.label), ask: false, again: true }
+  if (why === 'weak') return { opened: false, line: `${weakLine(o.label)} ${otherWaysLine(cloudState.printers.some(p => p.id === o.printerId))}`, ask: false, again: true }
   if (why === 'rebinding' && noWayHere(o.printerId)) return { opened: false, line: noWayHereLine(o.label), ask: true }
   if (slow && why === 'rebinding') return { opened: false, line: `${REBINDING_LINE} ${REBINDING_FIX}`, ask: true }
   if (why === 'elsewhere') return { opened: false, line: NOT_ON_YOUR_NETWORK, ask: false }
-  return { opened: false, line: reason(), ask: true }
+  return { opened: false, line: reason() ?? `${cantReachLine(o.label)} ${otherWaysLine(cloudState.printers.some(p => p.id === o.printerId))}`, ask: true }
 }
 
 export { moveSavedTo, MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave }

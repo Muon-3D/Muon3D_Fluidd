@@ -29,7 +29,6 @@ const component = () => ({
   notice: '',
   askMuonLocal: false,
   routeProblem: null as { choices: Array<{ id: string }> } | null,
-  routeProblemUrl: null as string | null,
   routeProblemEntry: null as unknown,
   failRoute: methods.failRoute,
   localRouteFor: methods.localRouteFor,
@@ -79,14 +78,14 @@ describe('Connect locally for a nearby printer that is not on the account', () =
     vi.unstubAllGlobals()
   })
 
-  it('with nothing else to try, asks about muon3d.local instead of opening the printer\'s address', async () => {
+  it('with nothing else to try, offers another try and the linking, never the printer\'s own address', async () => {
     nearby(NAME)
     inPlace.mockResolvedValue({ ok: false, why: 'unreachable' })
     const c = component()
     await methods.connectLocalFromHostedPage.call(c, found, (methods.localRouteFor as Fn).call(c, found), false)
+    expect(c.routeProblem?.choices.map(x => x.id)).toEqual(expect.arrayContaining(['retry', 'link']))
+    // A router that drops the name is not the muon3d.local question's case (as before KAN-14059).
     expect(c.askMuonLocal).toBe(false)
-    expect(c.routeProblem?.choices[0]).toMatchObject({ id: 'open-page' })
-    expect(c.routeProblemUrl).toBe('http://192.168.1.20/sloe-b26d')
   })
 
   it('without a secure name from the console there is no local route from this page', () => {

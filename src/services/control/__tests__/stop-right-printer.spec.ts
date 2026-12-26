@@ -1379,6 +1379,7 @@ describe('another printer now has the open address', () => {
   })
 
   it('Try again while nobody answers at the address: nothing goes there until Hazel says it is there', async () => {
+    // KAN-14048: the first press heard another printer at HAZEL, so no stop goes there blind.
     unheard()
     w.frozen = new Set(['held', 'muon3d'])
     press()
@@ -1648,16 +1649,34 @@ describe('a printer at a plain address that refuses to say who it is, and was ne
     expect(stopState).toMatchObject({ why: 'unreached', trying: false })
   })
 
-  it('with the socket to it still coming back: not confirmed yet, until the press ends', async () => {
-    onLocal('hazel', HAZEL)
+  /** The socket is at the address Hazel is saved at, and coming back. The press is for another one. */
+  const comingBack = (savedAt: string) => {
+    onLocal('hazel', savedAt)
     socket.connection = { readyState: 3 }
     w.socketOf = null
     sendStop({ id: 'hazel', apiUrl: OAK, name: 'hazel', store: store as never, moved: true })
-    w.at[OAK] = 'hazel'
+  }
+
+  it('with the socket to it still coming back: not confirmed yet, until the press ends', async () => {
+    // KAN-14048: nobody was heard at the home address Hazel is saved at, so the stop goes there, and is never confirmed by it.
+    comingBack(HAZEL)
+    await run(1400)
+    expect(w.stops).toEqual([])
+    await run(FAIL_AFTER_MS - 1300)
+    expect(new Set(w.stops)).toEqual(new Set(['hazel']))
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', trying: true, sentTo: 'hazel.local', nothingSent: false })
+    await run(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', trying: false, sentTo: 'hazel.local', nothingSent: false })
+  })
+
+  it('with the socket still coming back to an address where another was heard: nothing sent, not confirmed yet, until the press ends', async () => {
+    noteAnotherThere('http://fir.local')
+    comingBack('http://fir.local')
     await run(FAIL_AFTER_MS + 100)
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
     await run(CANCEL_AFTER_MS)
     expect(stopState).toMatchObject({ why: 'unreached', trying: false })
+    expect(w.stops).toEqual([])
   })
 
   it('with another way still open: not confirmed yet, and nothing sent to the address', async () => {

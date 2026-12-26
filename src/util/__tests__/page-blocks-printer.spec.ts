@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { escapeHtml, pageBlocksPrinter, printerPageUrl } from '../page-blocks-printer'
+import { escapeHtml, pageBlocksPrinter } from '../page-blocks-printer'
 
 describe('pageBlocksPrinter', () => {
   it('is the browser when an HTTPS page asks a plain-HTTP printer', () => {
@@ -12,13 +12,6 @@ describe('pageBlocksPrinter', () => {
 
   it('is not the browser for a printer that serves HTTPS itself', () => {
     expect(pageBlocksPrinter('https://printer.example', 'https:')).toBe(false)
-  })
-})
-
-describe('printerPageUrl', () => {
-  it('is the root of the API address, with one trailing slash', () => {
-    expect(printerPageUrl('http://192.168.1.153')).toBe('http://192.168.1.153/')
-    expect(printerPageUrl('http://192.168.1.153//')).toBe('http://192.168.1.153/')
   })
 })
 

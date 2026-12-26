@@ -1,9 +1,11 @@
 /** Starts on the printer Control is on, over its own connection, through the one check (guard.ts). */
 import { SocketActions } from '@/api/socketActions'
+import Vue from 'vue'
 import { EventBus } from '@/eventBus'
 import { guardedStart, PAUSED_MESSAGE, QUEUE_RUNNING_MESSAGE, RUNNING_MESSAGE, START_PENDING_MESSAGE } from './guard'
-import { typedIsResume, typedIsOnlyStop, typedLooksLikeStop } from './typed'
-import { openPrinter, sendStop } from '@/services/control/emergency-stop'
+import { typedIsResume } from './typed'
+import { openPrinter, sendStop, stopShown, stopState, type StopTarget } from '@/services/control/emergency-stop'
+import { notConfirmedLast, notConfirmedYet, OR_ELSE } from '@/components/layout/stop-words'
 import { noteEmergencyStop } from '@/services/recovery/estop'
 import { pageWaitsFor } from '@/router/printerSlugSource'
 
@@ -18,11 +20,11 @@ export interface SelectedStartOptions {
 const sayStartPending = () => { EventBus.$emit(START_PENDING_MESSAGE, { type: 'warning', timeout: 5000 }) }
 
 /** Makes the start call if the printer allows it, else says why. True when the call was made. */
-async function startSelected (send: () => unknown, options: SelectedStartOptions, running?: string): Promise<boolean> {
+async function startSelected (send: () => unknown, options: SelectedStartOptions, queue: { startsQueue?: boolean, running?: string } = {}): Promise<boolean> {
   const key = options.printer()
   const outcome = await guardedStart({
     key,
-    running,
+    ...queue,
     still: () => options.printer() === key && !pageWaitsFor() && (options.still?.() ?? true),
     start: send
   })
@@ -43,7 +45,7 @@ export function startPrintOnSelected (filename: string, options: SelectedStartOp
 }
 
 export function startQueueOnSelected (options: SelectedStartOptions): Promise<boolean> {
-  return startSelected(() => SocketActions.serverJobQueueStart(), options, QUEUE_RUNNING_MESSAGE)
+  return startSelected(() => SocketActions.serverJobQueueStart(), options, { startsQueue: true, running: QUEUE_RUNNING_MESSAGE })
 }
 
 /** For a path that refuses on what the screen shows, before anything is read: says why, in the same words. */
@@ -79,27 +81,63 @@ export async function sendTypedStart (script: string, send: () => unknown, optio
 }
 
 export const ONLY_STOP_MESSAGE = 'Only the emergency stop was sent.'
+export const NOTHING_SENT_MESSAGE = `Nothing was sent. ${OR_ELSE}`
+
+/** What is said where a script was replaced by the stop, from what has become of the stop so far. */
+function stopOnlyWords (): string {
+  const { phase, trying, nothingSent, printerName } = stopState
+  if (phase === 'sending' || (phase === 'failed' && trying)) return notConfirmedYet(printerName)
+  if (phase === 'none' || (phase === 'failed' && nothingSent)) return NOTHING_SENT_MESSAGE
+  return ONLY_STOP_MESSAGE
+}
 
 /**
- * A typed submission with an emergency stop in it. The real stop goes first,
- * every way, as the button is pressed: the printer runs one script at a time,
- * so an M112 inside a script can wait minutes behind heating or homing. A
- * script the printer reads an M112 in then follows, whole and unchanged, with
- * no start check. One it would not read, or one that cannot be sent, stays
- * unsent. False when the text was left unsent for that reason.
+ * Says what became of the stop just pressed for `target`, and again each time that changes, until the press is over.
+ * Call it in the same step as `sendStop`. Only StopNotice ever says that a printer stopped.
  */
-export function sendTypedStop (script: string, how: { canSend: boolean, send: () => unknown, store: Parameters<typeof openPrinter>[0], entry: (message: string) => void }): boolean {
-  const alone = typedIsOnlyStop(script)
-  sendStop(openPrinter(how.store))
-  if (!alone && how.canSend && !typedLooksLikeStop(script)) {
-    // Auto-recovery must not restart what a person stopped (KAN-9069).
-    noteEmergencyStop()
-    how.send()
-    return true
+export function followStopWords (target: StopTarget | null, say: (words: string) => void) {
+  // No printer to send to: nothing leaves, and the stop's state may still be another press's.
+  if (!target) return say(NOTHING_SENT_MESSAGE)
+  const press = stopShown()
+  const name = stopState.printerName
+  const over = () => stopState.phase !== 'sending' && !(stopState.phase === 'failed' && stopState.trying)
+  let said = ''
+  const tell = () => {
+    const words = stopOnlyWords()
+    if (words !== said) say(said = words)
   }
+  tell()
+  if (over()) return
+  const watcher = new Vue()
+  const unwatch = watcher.$watch(() => [stopState.phase, stopState.trying, stopState.why, stopState.nothingSent, stopState.printerName].join('|'), () => {
+    // Another press has the notice, or it was put away: nothing more is known of this one, and "still trying" must not
+    // be what stays.
+    const gone = stopShown() !== press || stopState.phase === 'idle'
+    if (gone) say(notConfirmedLast(name))
+    else tell()
+    if (gone || over()) {
+      unwatch()
+      watcher.$destroy()
+    }
+  })
+}
+
+/**
+ * A typed or stored submission with an emergency stop in it, or a line that
+ * looks like one (`typedIsStop`): the real stop is pressed, every way, and
+ * nothing of the text is sent, not even a bare M112 (KAN-14047). A script once
+ * written can still arrive much later, when a lost connection comes back; if
+ * the stop did not get through, its other lines would then run.
+ */
+export function sendTypedStop (script: string, how: { store: Parameters<typeof openPrinter>[0], entry: (message: string) => void, said?: (words: string) => void }) {
+  const target = openPrinter(how.store)
+  sendStop(target)
+  // Auto-recovery must not restart what a person stopped (KAN-9069).
+  noteEmergencyStop()
   how.entry(script)
-  if (alone) return true
-  how.entry(ONLY_STOP_MESSAGE)
-  EventBus.$emit(ONLY_STOP_MESSAGE, { type: 'warning', timeout: 0 })
-  return false
+  // No toast: nothing may lie over a stop. The words stand where the person pressed.
+  followStopWords(target, words => {
+    how.entry(words)
+    how.said?.(words)
+  })
 }

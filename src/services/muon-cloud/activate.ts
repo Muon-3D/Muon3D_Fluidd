@@ -50,8 +50,6 @@ export { MANAGED_API_URL, MANAGED_SOCKET_URL }
 export const activationState = Vue.observable({
   switching: null as string | null,
   error: null as string | null,
-  /** The printer's own page, when this page may not reach the printer itself. */
-  fallbackUrl: null as string | null,
   /**
    * The printer that refused this browser's key over Bluetooth as a stranger
    * (KAN-1253). Set only by that refusal, never by the console, so the offer
@@ -331,7 +329,6 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
   if (!o.answerFirst) forgetLocalUnlessHeld()
   activationState.switching = printerId
   activationState.error = null
-  activationState.fallbackUrl = null
   activationState.pairing = null
   activationState.choose = null
   activationState.checking = null
@@ -554,9 +551,7 @@ export function openUnderWay (): boolean {
  * Resolves true once Moonraker answered, including when it wants a password,
  * so the caller can show the dashboard. False leaves the reason in
  * `activationState.error`. Where this page may not reach the printer at all,
- * Fluidd stays on the printer it had, nothing is saved, and
- * `activationState.fallbackUrl` is the printer's own page, which works in any
- * browser. False with no reason: another printer was opened meanwhile.
+ * Fluidd stays on the printer it had and nothing is saved. False with no reason: another printer was opened meanwhile.
  *
  * `chosenAs`: what "Connect anyway" was kept under (plain-choice.ts), where that is not this printer's id.
  *
@@ -601,7 +596,6 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
   const clearLines = () => {
     activationState.error = null
     activationState.choose = null
-    activationState.fallbackUrl = null
     activationState.mismatch = null
   }
   const say = (line: string) => { if (!unasked) activationState.error = line }
@@ -615,7 +609,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     // KAN-12770, KAN-13413: not even one `ws://` to any printer while the person has not chosen the plain way for it.
     const plain = location.protocol === 'https:' && /^http:/i.test(instance.apiUrl)
     const barred = plain && await plainBarred(chosenAs ?? plainKey(printerId ?? instance.endpointId, hostName(instance.apiUrl)), hostName(instance.apiUrl))
-    // A browser that has no plain way at all goes on to the line that says so, and to the printer's own page.
+    // A browser that has no plain way at all goes on to the line that says so.
     const reach = barred && lnaSupported() ? 'reached' : await pageReach(instance.apiUrl)
     if (barred && reach === 'reached') {
       say(`Could not make a secure connection to ${name}.`)
@@ -783,7 +777,6 @@ async function openLanPrinter (
   deferred.opening = { id: o.printerId, name: o.label }
   activationState.switching = null
   activationState.error = null
-  activationState.fallbackUrl = null
   activationState.mismatch = null
   let transport: PrinterTransport | null = null
   try {

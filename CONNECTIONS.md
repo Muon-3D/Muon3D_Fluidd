@@ -114,6 +114,15 @@ None at the moment.
 
 Newest first.
 
+- KAN-13772, what WebKit on a test machine cannot say, so that nobody digs again: 16 tests of the stop
+  (`stop-on-landing-13510`, `places-13615`) drive fingers and a slow processor through Chrome's DevTools, which WebKit
+  has not. Two-finger cases therefore stay untested in Safari's engine (tried once by hand: one tap on iPhone WebKit on
+  the header's stop and on a card's stop sent one stop each). Safari's Tab skips buttons by default: Option+Tab reaches
+  the stop, so `header-stop-13215` and `header-menus-13215` are red there with plain Tab. None of these is in the suite.
+- KAN-14148, `route-hold.spec.ts`,
+  "Bluetooth that goes quiet with the radio up says "Bluetooth dropped", moves nowhere, and Try Bluetooth again reconnects"
+  counted two sessions for one press, once, in Firefox. Not explained. Its last assertion now prints the sessions; what
+  it expects is unchanged.
 - KAN-14111 (Firefox): the specs' stand-ins behave there as in Chrome. No test is left out.
   `e2e/fixtures.ts`: in Firefox an https page is refused the mock printer on loopback, as in Chrome; let through, the
   mock stood in as a second printer no spec had set up.
@@ -125,6 +134,39 @@ Newest first.
   among the two requests the test sends; only that name may come more than once. Seen red in Firefox and WebKit.
 - KAN-13772: `e2e/playwright.config.ts` lets the dev server answer to the hosted test names (`.e2e.test`): Firefox kept
   the page's Host header when a spec handed the hosted page on, and was shown the server's "Blocked request" instead.
+- KAN-14048, `page-target.spec.ts`, "${key} a key, its address names ${named} now, and where it was there answers: %s",
+  the two cases with a key, the same entry, silent and locked: a stop now also goes to the printer's own saved home
+  address where nobody was heard yet.
+- KAN-14048, `stop-right-printer.spec.ts`, "with the socket to it still coming back: not confirmed yet, until the press
+  ends": the stop goes to the printer's own saved home address for the same reason, and is never reported as confirmed
+  by it, also at the end of the press. What was expected before is held by "with the socket still coming back to an
+  address where another was heard: nothing sent, not confirmed yet, until the press ends".
+- KAN-14048, `stop-access-offline.spec.ts`, "asks Muon3D all the same: the list may be out of date": the stop's ask for a
+  grant now also carries the option to renew the sign-in at once, so the call expected has that second argument.
+- KAN-14059: Control no longer sends a person to one printer's own address: the "Open its own page" and "open this
+  printer by its IP address" links and the words about them are gone, in every browser. Instead: another try, linking the
+  printer, the app, Chrome on a computer, and Bluetooth where the browser has it. The question about muon3d.local, the page
+  for every printer on the network, stays where it was, as the last way. These tests held what was removed; each now
+  expects what a person gets instead, or is gone with the thing it held.
+  "a name that never answers is a slow printer, not the router: asked twice, then the line" (the slow line is now followed
+  by the other ways: a network that keeps devices apart looks the same)
+  "e2e/control/connect-direct-address-6283.spec.ts" (the helper for what is left after every way failed)
+  "a browser with no way to do it says so, with the printer’s own page, and opens nothing"
+  "a browser without Local Network Access: Bluetooth is the first button, the printer page on this network is still offered; nothing is dialled"
+  "a picked Connect locally whose secure name does not answer stays local: the message and the other routes, nothing opened"
+  "access refused in the browser: that is what is said, with the printer's own page one tap away"
+  "an address that is not private is never tried"
+  "beside this browser: says the router blocks the name, offers the routes, and opens the printer page only on a click"
+  "found nowhere: says where it looked and offers the printer's own page, not the shared muon3d.local question"
+  "found nowhere: says where it looked, with its own page"
+  "is blocked when the browser refuses the page's own printer by IP at once"
+  "is not blocked when the printer answers by IP"
+  "is the http address when the name did not resolve, and the secure name only for a refused permission"
+  "leaves Fluidd where it was, and offers no printer address, when the browser blocks it"
+  "not detected nearby: asks, as before, and the chooser is never opened"
+  "the permission by name when that is what stopped it, refused or not yet given"
+  "the person refused the browser question: the permission line, the printer page and Bluetooth; nothing is dialled"
+  "with the question put away says that, and keeps the choice to go without (KAN-12812)"
 - KAN-13965: `.github/workflows/connections.yml` gives the unit tests of connecting 20 minutes, not the job's 10, and
   says "took too long" when they are stopped by that, so that a slow machine does not look like a failed test.
 - KAN-13772: WebKit does not run these, and `connections/no-plain-way.spec.ts` holds what a person sees there instead.
