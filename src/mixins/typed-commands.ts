@@ -1,6 +1,5 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
-import { ONLY_STOP_MESSAGE } from '@/services/print-start/selected'
 import { sendScript } from '@/services/print-start/send-script'
 import { typedIsStop, typedStartsPrint } from '@/services/print-start/typed'
 import { inspectTypedGcode, RECOVERY_COMMANDS } from '@/services/console/typed-gcode'
@@ -125,8 +124,7 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
     this.commandRefusal = ''
     // A typed M112 is an emergency stop, so none of the checks below apply to it: they are about commands (KAN-12607).
     if (typedIsStop(gcode)) {
-      sendScript({ store: this.$store, echo: line => this.addConsoleEntry(line) }, gcode, undefined)
-      this.commandRefusal = ONLY_STOP_MESSAGE
+      sendScript({ store: this.$store, echo: line => this.addConsoleEntry(line), said: words => { this.commandRefusal = words } }, gcode, undefined)
       return true
     }
     if (!gcode.trim()) return false

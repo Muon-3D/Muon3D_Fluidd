@@ -14,6 +14,8 @@ export interface ScriptHow {
   echo?: (line: string) => void;
   /** The caller's own gates, asked again after a start has been checked. */
   still?: () => boolean;
+  /** Where only the stop went: what became of it, and again when that changes. */
+  said?: (words: string) => void;
 }
 
 export interface ScriptSent {
@@ -41,7 +43,7 @@ export function sendScript (how: ScriptHow, ...args: Parameters<typeof SocketAct
   }
 
   if (typedIsStop(script)) {
-    sendTypedStop(script, { store: how.store, entry: line => how.echo?.(line) })
+    sendTypedStop(script, { store: how.store, entry: line => how.echo?.(line), said: how.said })
     return { sent: true, stopOnly: true, answer }
   }
 

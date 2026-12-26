@@ -65,6 +65,20 @@ function drop () {
   socketActions.printerEmergencyStop.mockResolvedValue(undefined)
 }
 
+describe('a way that says it is over (KAN-14048)', () => {
+  it('is not tried again, though the press lives', async () => {
+    drop()
+    const send = vi.fn(async (_signal: AbortSignal, report?: { over?: () => void }): Promise<StopAnswer> => {
+      report?.over?.()
+      return 'lost'
+    })
+    ways.mockReturnValue([send as never])
+    sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('the name a stop is said of', () => {
   it('is never the product\'s own: the address\'s name, or none', () => {
     expect(stopName('Muon3D')).toBe('the printer')

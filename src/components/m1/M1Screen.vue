@@ -141,7 +141,7 @@ import { KnobWheel } from '@/services/m1-3d/knob'
 import { highlightStop } from '@/services/control/stop-highlight'
 import { openPrinter, sendStop, stopState } from '@/services/control/emergency-stop'
 import { typedIsStop } from '@/services/print-start/typed'
-import { ONLY_STOP_MESSAGE } from '@/services/print-start/selected'
+import { followStopWords } from '@/services/print-start/selected'
 
 /** The zoom in from the model's screen, and back out to it, ms. */
 const FLY_MS = 380
@@ -414,8 +414,10 @@ export default class M1Screen extends Mixins(ControlMixin) {
         const why = stops ? '' : this.rpcRefusal(method, params)
         if (why) { this.say(why); throw new Error(why) }
         if (stops) {
-          if (stopScript) this.say(ONLY_STOP_MESSAGE)
-          if (await sendStop(openPrinter(this.$store)) !== 'stopped') throw new Error(['unreachable', 'unreached', 'taken'].includes(stopState.why ?? '') ? 'The stop did not reach the printer.' : 'The stop is not confirmed.')
+          const target = openPrinter(this.$store)
+          const sent = sendStop(target)
+          if (stopScript) followStopWords(target, words => this.say(words))
+          if (await sent !== 'stopped') throw new Error(['unreachable', 'unreached', 'taken'].includes(stopState.why ?? '') ? 'The stop did not reach the printer.' : 'The stop is not confirmed.')
           return { result: 'ok' }
         }
         let sentence = ''

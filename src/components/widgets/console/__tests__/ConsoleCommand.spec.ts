@@ -1,7 +1,8 @@
 import { shallowMount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import ConsoleCommand from '../ConsoleCommand.vue'
 import Console from '../Console.vue'
+import * as estop from '@/services/control/emergency-stop'
 
 function mountCommand (console: Record<string, unknown> | undefined) {
   return shallowMount(ConsoleCommand, {
@@ -88,5 +89,28 @@ describe('the console widget\'s output, with the Console settings', () => {
     const vm = readonly.vm as unknown as { shown: unknown[], textSize: string }
     expect(vm.shown).toHaveLength(300)
     expect(vm.textSize).toBe('md')
+  })
+})
+
+describe('a typed line with a stop in it, from the console widget (KAN-14047)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    estop.stopState.phase = 'idle'
+  })
+
+  it.each([
+    ['no way sent it', { why: 'unreachable' as const, nothingSent: true }, 'Nothing was sent. Stop it on the printer\'s screen, or unplug it.'],
+    ['it was sent', { why: 'unconfirmed' as const }, 'Only the emergency stop was sent.'],
+    ['the press is still under way', { why: 'unconfirmed' as const, trying: true, nothingSent: true }, 'Hazel: not confirmed yet. Still trying.']
+  ])('says in the console that %s', async (_, state, words) => {
+    vi.spyOn(estop, 'openPrinter').mockReturnValue({ id: 'hazel', apiUrl: '', name: 'Hazel', store: null } as never)
+    vi.spyOn(estop, 'sendStop').mockImplementation(async () => {
+      Object.assign(estop.stopState, { phase: 'failed', printerName: 'Hazel', trying: false, nothingSent: false, why: null, ...state })
+      return 'failed'
+    })
+    const vm = { $store: {}, addConsoleEntry: vi.fn(), sendGcode: vi.fn(), currentCommand: 'M112' }
+    await (Console as any).options.methods.sendCommand.call(vm, 'M112')
+    expect(vm.addConsoleEntry).toHaveBeenLastCalledWith(words)
+    expect(vm.sendGcode).not.toHaveBeenCalled()
   })
 })

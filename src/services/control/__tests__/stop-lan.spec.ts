@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sendStop, useStopRoutes } from '../emergency-stop'
-import { stopRoutes } from '../stop-ways'
+import { forgetStopGaps, stopRoutes } from '../stop-ways'
 import { forgetLanMemory, holdLanSession, lanJustFailed } from '@/services/muon-cloud/wt-route'
 import * as iroh from '@/services/muon-cloud/iroh'
 import { discoveryState } from '@/services/muon-cloud/discovery'
@@ -19,6 +19,7 @@ const session = () => ({ closed: false, close: vi.fn(), openWebSocket: vi.fn(), 
 
 beforeEach(() => {
   forgetLanMemory()
+  forgetStopGaps()
   Object.assign(window, { WebTransport: class {} })
   discoveryState.cloud = []
   useStopRoutes(stopRoutes)
@@ -156,6 +157,28 @@ describe('what one press asks of the printer (KAN-12853)', () => {
       store.state.config.instances = saved
       vi.useRealTimers()
     }
+  })
+
+  it('a printer that turns this key away is dialled again only after 10 s, over all presses (KAN-14048)', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    const dial = vi.spyOn(iroh, 'dialWebTransport').mockRejectedValue(new Error('wt: refused'))
+    vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
+    discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
+    const press = () => sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
+    press()
+    await vi.advanceTimersByTimeAsync(7_000)
+    // Once on each of the two paths, and no retry.
+    expect(dial).toHaveBeenCalledTimes(2)
+    press()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(dial).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(2_000)
+    press()
+    await vi.advanceTimersByTimeAsync(7_000)
+    expect(dial).toHaveBeenCalledTimes(4)
+    vi.useRealTimers()
   })
 
   it('never has more than two dials pending on an address', async () => {

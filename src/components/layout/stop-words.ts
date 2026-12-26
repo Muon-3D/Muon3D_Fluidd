@@ -19,7 +19,7 @@ interface Said {
   signIn?: boolean
 }
 
-const OR_ELSE = 'Stop it on the printer\'s screen, or unplug it.'
+export const OR_ELSE = 'Stop it on the printer\'s screen, or unplug it.'
 
 /** From 2 s, while the press lasts: one wording in Control and both apps. Where nothing has left the device, it says so. */
 export function notConfirmedYet (name: string, nothingSent = false): string {

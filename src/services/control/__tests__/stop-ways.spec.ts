@@ -410,7 +410,8 @@ describe('a saved address where nobody was heard yet (KAN-14048)', () => {
     expect(stops()).toEqual([])
     await vi.advanceTimersByTimeAsync(1)
     expect(stops().map(c => c[0])).toEqual([`${apiUrl}${STOP}`])
-    expect(m.identity.mock.calls[0][3]).toBeUndefined()
+    // The question carries the page's sign-in; the blind stop does not.
+    expect(m.identity.mock.calls[0][3]).toEqual({ Authorization: 'Bearer hazel' })
     const init = stops()[0][1]
     expect(init).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error' })
     expect(init.headers).toBeUndefined()
@@ -441,6 +442,71 @@ describe('a saved address where nobody was heard yet (KAN-14048)', () => {
     save({ apiUrl: 'http://hazel.local', endpointId: 'hazel' }, { apiUrl: 'http://hazel.local', endpointId: 'oak' })
     m.identity.mockImplementation(says('unknown'))
     press()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stops()).toEqual([])
+  })
+
+  it('a locked printer that answers the question with the sign-in gets the confirmed send, with it', async () => {
+    save({ apiUrl: 'http://hazel.local', endpointId: 'hazel' })
+    m.defaults.headers.common.Authorization = 'Bearer hazel'
+    m.identity.mockImplementation(async (...args: unknown[]) => ({ verdict: args[3] ? 'match' : 'refused' }))
+    const { report } = press()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(stops()).toHaveLength(1)
+    expect(stops()[0][1].headers).toEqual({ Authorization: 'Bearer hazel' })
+    expect(report.unsure).not.toHaveBeenCalled()
+  })
+
+  it('another printer saved there as the name with a trailing dot: nothing', async () => {
+    save({ apiUrl: 'http://hazel.local', endpointId: 'hazel' }, { apiUrl: 'http://hazel.local.', endpointId: 'oak' })
+    m.identity.mockImplementation(says('unknown'))
+    press()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stops()).toEqual([])
+  })
+
+  it('another printer saved there as the number behind the name: nothing', async () => {
+    save({ apiUrl: 'http://hazel.local', endpointId: 'hazel' }, { apiUrl: 'http://192.168.1.20:7125', endpointId: 'oak' })
+    useAliases(address => address === 'http://hazel.local' ? ['http://192.168.1.20'] : [])
+    m.identity.mockImplementation(says('unknown'))
+    press()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stops()).toEqual([])
+    useAliases(() => [])
+  })
+
+  it('another printer was heard there: nothing', async () => {
+    save({ apiUrl: 'http://hazel.local', endpointId: 'hazel' })
+    noteAnotherThere('http://hazel.local', 'oak')
+    m.identity.mockImplementation(says('unknown'))
+    press()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stops()).toEqual([])
+  })
+
+  it.each(['http://172.16.0.1', 'http://172.31.255.255', 'http://[fe80::1]', 'http://[::1]', 'http://HAZEL.LOCAL', 'http://hazel.local.'])('%s is a home address: it gets the stop', async apiUrl => {
+    save({ apiUrl, endpointId: 'hazel' })
+    m.identity.mockImplementation(says('unknown'))
+    press()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(stops()).toHaveLength(1)
+  })
+
+  it.each(['http://172.15.0.1', 'http://172.32.0.1', 'http://100.64.0.1', 'http://hazel.ddns.net'])('%s is outside the home ranges: nothing', async apiUrl => {
+    save({ apiUrl, endpointId: 'hazel' })
+    m.identity.mockImplementation(says('unknown'))
+    press()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stops()).toEqual([])
+  })
+
+  it.each([
+    ['an entry that has been forgotten', { apiUrl: 'http://hazel.local', moved: true, lost: { apiUrl: 'http://hazel.local' } as never }],
+    ['an entry without an id of its own', { id: null, alsoBy: 'hazel', apiUrl: '' }]
+  ])('%s: no send where nobody was heard', async (_, over) => {
+    save({ apiUrl: 'http://hazel.local', endpointId: 'hazel' })
+    m.identity.mockImplementation(says('unknown'))
+    for (const way of stopRoutes.ways(target(over))) way.send(signal(), { sent: vi.fn(), refused: vi.fn() }).catch(() => {})
     await vi.advanceTimersByTimeAsync(10_000)
     expect(stops()).toEqual([])
   })
@@ -506,5 +572,44 @@ describe('each press dials anew (KAN-14048)', () => {
     expect(m.access).toHaveBeenCalledOnce()
     expect(report.over).toHaveBeenCalledOnce()
     expect(report.refused).not.toHaveBeenCalled()
+  })
+
+  const reports = () => ({ sent: vi.fn(), refused: vi.fn(), absent: vi.fn(), over: vi.fn() })
+
+  it.each([403, 404])('a %i from the service ends the Muon3D way though its route was open, and is no refusal of the printer', async status => {
+    cloudState.account = { id: 'me' } as never
+    m.open.mockReturnValue(true)
+    m.access.mockRejectedValue(Object.assign(new Error('no'), { status }))
+    const report = reports()
+    await send(`service-${status}`, report)
+    expect(report.over).toHaveBeenCalledOnce()
+    expect(report.refused).not.toHaveBeenCalled()
+  })
+
+  it.each([['a 401', 401], ['a 500', 500], ['a network error', undefined]])('%s from the service does not end the Muon3D way', async (_, status) => {
+    cloudState.account = { id: 'me' } as never
+    m.open.mockReturnValue(true)
+    m.access.mockRejectedValue(Object.assign(new Error('no'), { status }))
+    const report = reports()
+    await send(`again-${status}`, report)
+    expect(report.over).not.toHaveBeenCalled()
+  })
+
+  it('a grant that had run out: one new ask, the dial follows on it, and the other ways do not wait for it', async () => {
+    cloudState.account = { id: 'me' } as never
+    const fetch = vi.fn(async () => ok())
+    m.held.mockResolvedValue({ fetch })
+    m.wants.mockReturnValue(true)
+    m.postOnce.mockImplementation(async () => ok())
+    let grant!: (value: unknown) => void
+    m.access.mockReturnValue(new Promise(resolve => { grant = resolve }))
+    const sending = send('late-grant')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(fetch).toHaveBeenCalled()
+    expect(m.postOnce.mock.calls.map(c => c[2])).toEqual(['bluetooth'])
+    grant({ relay_url: 'https://relay.test' })
+    await sending
+    expect(m.access).toHaveBeenCalledOnce()
+    expect(m.postOnce.mock.calls.map(c => c[2])).toEqual(['bluetooth', 'cloud'])
   })
 })

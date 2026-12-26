@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import Console from '../Console.vue'
 import { SocketActions } from '@/api/socketActions'
+import * as estop from '@/services/control/emergency-stop'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 
@@ -38,11 +39,22 @@ function show (component: typeof Console, connected = true) {
 
 afterEach(() => {
   vi.clearAllMocks()
+  vi.restoreAllMocks()
+  estop.stopState.phase = 'idle'
   cloudState.account = null
   cloudState.activePrinterId = null
   cloudState.printers = []
   printerTransportBinding.remote = false
 })
+
+/** The stop ends as `state` says, with nothing really sent. */
+function stopEnds (state: Partial<typeof estop.stopState>) {
+  vi.spyOn(estop, 'openPrinter').mockReturnValue({ id: 'hazel', apiUrl: '', name: 'Hazel', store: null } as never)
+  return vi.spyOn(estop, 'sendStop').mockImplementation(async () => {
+    Object.assign(estop.stopState, { phase: 'failed', printerName: 'Hazel', trying: false, nothingSent: false, why: null, ...state })
+    return 'failed'
+  })
+}
 
 describe.each([Console])('typed batch submission', component => {
   it.each([
@@ -287,22 +299,38 @@ describe('after Klipper shuts down or errors (KAN-2040)', () => {
   })
 
   it.each(['G28\nM112', 'M112\nM24', 'SDCARD_PRINT_FILE FILENAME=a.gcode\nm112 ; stop'])('sends only the emergency stop for %j (KAN-14047)', async command => {
+    const stop = stopEnds({ phase: 'stopped' })
     const w = showHalted('Shutdown')
     await w.setData({ command })
     await (w.vm as Console).send()
-    expect(SocketActions.printerEmergencyStop).toHaveBeenCalledTimes(1)
+    expect(stop).toHaveBeenCalledTimes(1)
     expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
     expect(w.find('[role="alert"]').text()).toContain('Only the emergency stop was sent.')
     w.destroy()
   })
 
   it.each(['M 112\nM24', 'M112.5\nSDCARD_PRINT_FILE FILENAME=a.gcode'])('sends only the emergency stop for %j, which the printer would not read as one', async command => {
+    const stop = stopEnds({ phase: 'stopped' })
     const w = showHalted('Shutdown')
     await w.setData({ command })
     await (w.vm as Console).send()
-    expect(SocketActions.printerEmergencyStop).toHaveBeenCalledTimes(1)
+    expect(stop).toHaveBeenCalledTimes(1)
     expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
     expect(w.find('[role="alert"]').text()).toContain('Only the emergency stop was sent.')
+    w.destroy()
+  })
+
+  it.each([
+    ['no way sent it', { why: 'unreachable' as const, nothingSent: true }, 'Nothing was sent. Stop it on the printer\'s screen, or unplug it.'],
+    ['it was sent', { why: 'unconfirmed' as const }, 'Only the emergency stop was sent.'],
+    ['the press is still under way', { why: 'unconfirmed' as const, trying: true, nothingSent: true }, 'Hazel: not confirmed yet. Still trying.']
+  ])('says on the command line that %s', async (_, state, words) => {
+    stopEnds(state)
+    const w = showHalted('Shutdown')
+    await w.setData({ command: 'M112' })
+    await (w.vm as Console).send()
+    expect(w.find('[role="alert"]').text()).toContain(words)
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
     w.destroy()
   })
 

@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import M1Screen from '../M1Screen.vue'
-import { sendStop } from '@/services/control/emergency-stop'
+import { sendStop, stopState } from '@/services/control/emergency-stop'
 
 const bridge = vi.hoisted(() => ({ host: null as any }))
 vi.mock('@/services/panel-embed/bridge', () => ({
   PanelBridge: class { constructor (_frame: unknown, host: unknown) { bridge.host = host } }
 }))
 vi.mock('@/services/control/emergency-stop', async original => ({
-  ...(await original() as object), openPrinter: vi.fn(() => null), sendStop: vi.fn(async () => 'stopped')
+  ...(await original() as object), openPrinter: vi.fn(() => ({ id: 'hazel', apiUrl: '', name: 'Hazel', store: null })), sendStop: vi.fn(async () => 'stopped')
 }))
 
 /** The gate a print call from the framed screen passes before Control sends it. */
@@ -159,6 +159,22 @@ describe('a G-code script with an M112 from the printer screen', () => {
     vi.mocked(sendStop).mockResolvedValueOnce('failed')
     screen()
     await expect(bridge.host.rpc('printer.gcode.script', { script: 'M112' })).rejects.toThrow('The stop is not confirmed.')
+  })
+
+  it.each([
+    ['no way sent it', { why: 'unreachable' as const, nothingSent: true }, 'Nothing was sent. Stop it on the printer\'s screen, or unplug it.'],
+    ['it was sent', { why: 'unconfirmed' as const }, 'Only the emergency stop was sent.'],
+    ['the press is still under way', { why: 'unconfirmed' as const, trying: true, nothingSent: true }, 'Hazel: not confirmed yet. Still trying.']
+  ])('says on the screen that %s', async (_, state, words) => {
+    vi.mocked(sendStop).mockImplementationOnce(async () => {
+      Object.assign(stopState, { phase: 'failed', printerName: 'Hazel', trying: false, nothingSent: false, why: null, ...state })
+      return 'failed'
+    })
+    const { emit, say } = screen()
+    await expect(bridge.host.rpc('printer.gcode.script', { script: 'M112' })).rejects.toThrow()
+    expect(say).toHaveBeenLastCalledWith(words)
+    expect(emit).not.toHaveBeenCalled()
+    stopState.phase = 'idle'
   })
 
   it('still refuses a start word', async () => {

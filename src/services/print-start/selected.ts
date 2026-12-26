@@ -79,6 +79,46 @@ export async function sendTypedStart (script: string, send: () => unknown, optio
 }
 
 export const ONLY_STOP_MESSAGE = 'Only the emergency stop was sent.'
+export const NOTHING_SENT_MESSAGE = `Nothing was sent. ${OR_ELSE}`
+
+/** The reasons of a failed stop under which nothing of it left this device. */
+const NOTHING_LEFT: Array<typeof stopState.why> = ['unreachable', 'unreached', 'taken', 'denied', 'withheld', 'unsent']
+
+/** What is said where a script was replaced by the stop, from what has become of the stop so far. */
+function stopOnlyWords (): string {
+  const { phase, why, trying, nothingSent, printerName } = stopState
+  if (phase === 'sending' || (phase === 'failed' && trying)) return notConfirmedYet(printerName)
+  if (phase === 'none' || (phase === 'failed' && (nothingSent || NOTHING_LEFT.includes(why)))) return NOTHING_SENT_MESSAGE
+  return ONLY_STOP_MESSAGE
+}
+
+/**
+ * Says what became of the stop just pressed for `target`, and again each time that changes, until the press is over.
+ * Call it in the same step as `sendStop`. Only StopNotice ever says that a printer stopped.
+ */
+export function followStopWords (target: StopTarget | null, say: (words: string) => void) {
+  // No printer to send to: nothing leaves, and the stop's state may still be another press's.
+  if (!target) return say(NOTHING_SENT_MESSAGE)
+  const press = stopShown()
+  let said = ''
+  const tell = () => {
+    const words = stopOnlyWords()
+    if (words !== said) say(said = words)
+  }
+  const over = () => stopState.phase !== 'sending' && !(stopState.phase === 'failed' && stopState.trying)
+  tell()
+  if (over()) return
+  const watcher = new Vue()
+  const unwatch = watcher.$watch(() => [stopState.phase, stopState.trying, stopState.why, stopState.nothingSent, stopState.printerName].join('|'), () => {
+    // Another press has the notice, or it was put away: nothing more is known of this one.
+    const gone = stopShown() !== press || stopState.phase === 'idle'
+    if (!gone) tell()
+    if (gone || over()) {
+      unwatch()
+      watcher.$destroy()
+    }
+  })
+}
 
 /**
  * A typed or stored submission with an emergency stop in it, or a line that
@@ -87,11 +127,15 @@ export const ONLY_STOP_MESSAGE = 'Only the emergency stop was sent.'
  * written can still arrive much later, when a lost connection comes back; if
  * the stop did not get through, its other lines would then run.
  */
-export function sendTypedStop (script: string, how: { store: Parameters<typeof openPrinter>[0], entry: (message: string) => void }) {
-  sendStop(openPrinter(how.store))
+export function sendTypedStop (script: string, how: { store: Parameters<typeof openPrinter>[0], entry: (message: string) => void, said?: (words: string) => void }) {
+  const target = openPrinter(how.store)
+  sendStop(target)
   // Auto-recovery must not restart what a person stopped (KAN-9069).
   noteEmergencyStop()
   how.entry(script)
-  how.entry(ONLY_STOP_MESSAGE)
-  EventBus.$emit(ONLY_STOP_MESSAGE, { type: 'warning', timeout: 0 })
+  followStopWords(target, words => {
+    how.entry(words)
+    how.said?.(words)
+    EventBus.$emit(words, { type: 'warning', timeout: 0 })
+  })
 }

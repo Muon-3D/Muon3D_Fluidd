@@ -10,6 +10,7 @@ import { sendTypedStart, sendTypedStop, startPrintOnSelected, startQueueOnSelect
 import { typedHasStop, typedIsStop, typedLooksLikeStop, typedStartsPrint } from '../typed'
 import { commandOf } from '@/services/console/typed-gcode'
 import { interruptMark, noteHttpRequest, noteSocketRequest } from '../interrupt'
+import * as estop from '@/services/control/emergency-stop'
 import { sendStop } from '@/services/control/emergency-stop'
 import { WebSocketClient } from '@/plugins/socketClient'
 import { fresh } from './fresh'
@@ -290,6 +291,11 @@ describe('typed G-code with an emergency stop in it', () => {
   ])('%j is only the stop, with no read of the printer (KAN-14047)', script => {
     const read = answer('paused')
     const entry = vi.fn()
+    vi.spyOn(estop, 'openPrinter').mockReturnValue({ id: 'hazel', apiUrl: '', name: 'Hazel', store: null } as never)
+    vi.spyOn(estop, 'sendStop').mockImplementation(async () => {
+      Object.assign(estop.stopState, { phase: 'stopped', printerName: 'Hazel' })
+      return 'stopped'
+    })
     expect(typedIsStop(script)).toBe(true)
     sendTypedStop(script, { store, entry })
     expect(entry).toHaveBeenCalledWith('Only the emergency stop was sent.')

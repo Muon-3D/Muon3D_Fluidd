@@ -1379,6 +1379,7 @@ describe('another printer now has the open address', () => {
   })
 
   it('Try again while nobody answers at the address: nothing goes there until Hazel says it is there', async () => {
+    // KAN-14048: the first press heard another printer at HAZEL, so no stop goes there blind.
     unheard()
     w.frozen = new Set(['held', 'muon3d'])
     press()

@@ -10,7 +10,7 @@
  * Every press dials the printer's own way anew, whatever was refused before it (KAN-14048): the ways over a held connection
  * send on it, and the ways beside them make their own.
  */
-import { heardThere, knownThere, namedLast, noteAnotherThere, noteSeen, seenThere, useAliases } from './connection-proof'
+import { heardThere, knownThere, namedLast, noteAnotherThere, noteSeen, seenThere, spellings, useAliases } from './connection-proof'
 import { signInFor } from './sign-in'
 import { idText, idTexts, normalId } from '@/services/muon-cloud/ids'
 import { wtStopUrl } from '@/services/muon-cloud/wt'
@@ -126,12 +126,20 @@ function overHeld (id: string): Send {
 export const UNKNOWN_KEY_GAP_MS = 10_000
 const notKnown = new Map<string, number>()
 
+/** Whether `way` is waiting out UNKNOWN_KEY_GAP_MS. */
+const gapHolds = (way: string): boolean => Date.now() - (notKnown.get(way) ?? -Infinity) < UNKNOWN_KEY_GAP_MS
+
+/** For tests: forgets which ways' keys a printer did not know. */
+export function forgetStopGaps () {
+  notKnown.clear()
+}
+
 /**
  * One dial of this press's own. What it says decides: a key that was removed ends the way, one not known waits
  * UNKNOWN_KEY_GAP_MS over all presses, and anything else is tried again while the press lives.
  */
 async function freshDial (way: string, dial: () => Promise<Response>): Promise<StopAnswer> {
-  if (Date.now() - (notKnown.get(way) ?? -Infinity) < UNKNOWN_KEY_GAP_MS) return 'lost'
+  if (gapHolds(way)) return 'lost'
   try {
     return await readResponse(await dial())
   } catch (error) {
@@ -151,9 +159,10 @@ function overMuon3d (id: string): Send {
         return postOnce(grant.relay_url, id, 'cloud', STOP_PATH, signal, report?.sent, report?.needless)
       })
     } catch (error) {
-      // Signed in, and the printer is not on the account: the service's no is final, and no printer's refusal.
+      // The service's own no (403, 404) ends this way for this press, and is no printer's refusal. Anything else is tried
+      // again: a 401 has the sign-in renewed by the next ask.
       const status = (error as { status?: number } | null)?.status
-      if ((status === 403 || status === 404) && !cloudRouteOpen(id)) report?.over?.()
+      if (status === 403 || status === 404) report?.over?.()
       throw error
     }
   }
@@ -189,6 +198,9 @@ function overNewLan (id: string, press: Press): Send {
       report?.absent?.()
       return 'lost'
     }
+    // The printer turned this key away a moment ago: not dialled (UNKNOWN_KEY_GAP_MS).
+    const way = `wt:${id}`
+    if (gapHolds(way)) return 'lost'
     // A session Control holds spends tries of its own when it redials: they come out of the ordinary path's share.
     const tries = STOP_DIAL_GAPS_MS.length + (heldLanSession(id) ? 0 : 1)
     let left = STOP_DIALS_IN_ALL
@@ -207,7 +219,10 @@ function overNewLan (id: string, press: Press): Send {
         try {
           return await realWtDeps.dial(...args)
         } catch (error) {
-          if (/^wt: wrong printer/.test((error as Error | null)?.message ?? '')) {
+          const message = (error as Error | null)?.message ?? ''
+          // Turned away: the one word this route has for a key the printer does not know.
+          if (/^wt: refused/.test(message)) notKnown.set(way, Date.now())
+          if (/^wt: wrong printer/.test(message)) {
             another.add(addr)
             press.metAnother.add(hostOfUrl(plainUrl(addr)))
           }
@@ -251,7 +266,7 @@ function overNewLan (id: string, press: Press): Send {
     const path = async (addr: string, count: number, urlFor?: typeof wtStopUrl) => {
       for (let n = 0; n < count && !done && !signal.aborted; n++) {
         if (n) await new Promise(resolve => setTimeout(resolve, STOP_DIAL_GAPS_MS[n - 1]))
-        if (done || signal.aborted || another.has(addr)) return
+        if (done || signal.aborted || another.has(addr) || gapHolds(way)) return
         // The held session is dialling the ordinary path already.
         if (!urlFor && (heldLanSession(id) as { pending?: boolean } | null)?.pending) continue
         if (left <= 0) return
@@ -331,7 +346,7 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press)
   return async (signal, report) => {
     if (location.protocol === 'https:' && !/^https:/i.test(apiUrl) && await localNetworkPermission() !== 'granted') return 'lost'
     const unheard = () => !!press && mayGoUnheard(id, apiUrl, press)
-    const signIn = unheard() ? undefined : signInFor(apiUrl)
+    const signIn = signInFor(apiUrl)
     const who = await verifyLocalIdentity(apiUrl, [id], WHO_MS, signIn)
     // At the printer's own address, one that answers that it can't say who it is gets the stop all the same: it is then
     // reported as not confirmed. Silence, or another printer's answer, does not.
@@ -352,6 +367,7 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press)
     if (own && who.verdict === 'refused' && !blind && !nobody && !signal.aborted) report?.shut?.()
     if ((who.verdict !== 'match' && !cannot && !blind && !nobody && !afresh) || signal.aborted || report?.needless?.()) return 'lost'
     report?.sent()
+    // Only the send where nobody was heard goes without the sign-in. It repeats on every retry while the press lives.
     const answer = await bare(apiUrl, signal, nobody ? undefined : signIn)
     // Where nobody was heard, neither a yes nor a no is this printer's word.
     if (!nobody && (!blind || answer !== 'stopped')) return answer
@@ -477,11 +493,15 @@ export function knownPrinter (id: string): boolean {
   return (Array.isArray(saved) && saved.some(i => same(i?.endpointId))) || cloudState.printers.some(p => same(p?.id))
 }
 
-/** Each saved entry's id and address. A damaged list has none. */
-function savedPlaces (): Array<{ id: string | undefined, at: URL }> {
+/** Each saved entry's id, address, and the machine names it is saved under. A damaged list has none. */
+function savedPlaces (): Array<{ id: string | undefined, at: URL, names: string[] }> {
   const saved: unknown = store.state.config.instances
   return (Array.isArray(saved) ? saved : []).flatMap(i => {
-    try { return [{ id: savedText(i.endpointId)?.toLowerCase(), at: new URL(i.apiUrl) }] } catch { return [] }
+    try {
+      const mdns = savedText(i.mdnsHost)
+      const names = [hostOfUrl(i.apiUrl), ...(mdns ? [bareHost(mdns)] : [])]
+      return [{ id: savedText(i.endpointId)?.toLowerCase(), at: new URL(i.apiUrl), names }]
+    } catch { return [] }
   })
 }
 
@@ -503,8 +523,11 @@ interface Press {
   metAnother: Set<string>;
 }
 
+/** A host however it is written: lower case, no brackets, no trailing dot. */
+const bareHost = (host: string): string => host.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase()
+
 const hostOfUrl = (url: string): string => {
-  try { return new URL(url).hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase() } catch { return '' }
+  try { return bareHost(new URL(url).hostname) } catch { return '' }
 }
 
 /**
@@ -524,9 +547,14 @@ function isHomeAddress (apiUrl: string): boolean {
  */
 function mayGoUnheard (id: string, apiUrl: string, press: Press): boolean {
   try {
-    const { host } = new URL(apiUrl)
-    return isHomeAddress(apiUrl) && isSavedAt(id, apiUrl) && !heardThere(apiUrl) && !press.metAnother.has(hostOfUrl(apiUrl)) &&
-      !savedPlaces().some(p => !!p.id && p.id !== idText(id) && p.at.host === host)
+    if (!isHomeAddress(apiUrl) || !isSavedAt(id, apiUrl) || heardThere(apiUrl)) return false
+    const places = savedPlaces()
+    // Every name and number of this machine: the address, what Control heard it also is, and what this printer's own
+    // entries there keep beside it. The port does not count.
+    const machine = new Set(spellings(apiUrl).map(bareHost))
+    for (const p of places) if (p.id === idText(id) && p.names.some(n => machine.has(n))) for (const n of p.names) machine.add(n)
+    return ![...machine].some(n => press.metAnother.has(n)) &&
+      !places.some(p => !!p.id && p.id !== idText(id) && p.names.some(n => machine.has(n)))
   } catch {
     return false
   }
