@@ -659,6 +659,7 @@ import { updateWayOf } from '@/services/updates/route'
 import { HOT_C } from '@/services/updates/policy'
 import { heatOf, heatersHot, printerAtWork } from '@/services/updates/after-print'
 import { onStopPressed } from '@/services/print-start/interrupt'
+import { klipperShutdowns } from '@/services/control/emergency-stop'
 import { updateHold } from '@/services/updates/watch'
 
 /** An icon and a line for the services people know; any other has neither. */
@@ -822,8 +823,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   coolingFor: { target: string, name: string } | null = null
 
   /** Why that wait can't go on: it goes only to that printer, by that way, while it answers. Null when it can. */
-  coolingEnds (bound: { target: string, name: string }): string | null {
+  coolingEnds (bound: { target: string, name: string, shutdowns: number }): string | null {
     if (bound.target !== this.target) return RESTART_WORDS.wayChanged(bound.name)
+    // Klipper stopped, whoever or whatever stopped it: nothing goes off later without being asked for again. A stop pressed
+    // in another tab that never reached the printer is not heard here; that tab says itself that it isn't confirmed.
+    if (bound.shutdowns !== klipperShutdowns()) return this.shutdownAsking ? RESTART_WORDS.askedAlready(bound.name) : RESTART_WORDS.hasStoppedNotOff(bound.name)
     return this.socketConnected ? null : RESTART_WORDS.unreachable(bound.name)
   }
 
@@ -1055,9 +1059,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     // A printer that checks itself answers for itself. An older one can't: where its heat is not seen, the person is told.
     const unseen = this.unknownNow && this.hostWay !== 'ask'
     const heat = unseen ? ` ${RESTART_WORDS.unseen} Restart anyway?` : ''
+    const shutdowns = klipperShutdowns()
     if (!(await (trial
       ? this.ask(RESTART_WORDS.onTrial(this.printerName) + heat, title, 'Restart', true, 'Not now')
       : this.ask(RESTART_WORDS.confirm + heat, title, 'Restart')))) return
+    // Klipper stopped while the question was open: that yes was given before it.
+    if (shutdowns !== klipperShutdowns()) return this.warn(RESTART_WORDS.hasStoppedNotRestarted(this.printerName))
     if (this.refusal('computer') || this.rowBusy('computer')) return
     if (!unseen && this.hostWay !== 'ask' && this.unknownNow) return this.warn(RESTART_WORDS.unseenNow)
     // It went on trial under the question: that is asked first.
@@ -1104,7 +1111,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const temp = !this.klippyReady || this.$store.state?.printer?.printer?.readingsStale ? null : this.hotendTemp
     const unseen = this.unknownNow && this.hostWay !== 'ask'
     const text = ['It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.', shutdownHeatLine(temp), unseen ? `${RESTART_WORDS.unseen} Shut down anyway?` : ''].filter(Boolean).join(' ')
+    const shutdowns = klipperShutdowns()
     if (!(await this.ask(text, `Shut down ${this.printerName}?`, 'Shut down'))) return
+    if (shutdowns !== klipperShutdowns()) return this.warn(RESTART_WORDS.hasStoppedNotOff(this.printerName))
     if (this.refusal('shutdown')) return
     // Read again after the yes: it may have been heated while the question was open.
     const heat = this.heatNow()
@@ -1119,7 +1128,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     // Hot: heaters off, the hotend fan cools it, then the computer powers off.
     if (heat.heating) this.sendGcode('TURN_OFF_HEATERS')
     const startedAt = Date.now()
-    const bound = { target: this.target, name: this.printerName }
+    const bound = { target: this.target, name: this.printerName, shutdowns: klipperShutdowns() }
     const cooling = () => {
       if (this.endIfAsleep()) return
       this.lastLookAt = Date.now()
@@ -1142,10 +1151,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       }
       const read = this.heatNow()
       const hot = !!read?.hot
-      if (this.hostBlocked()) {
+      const blocked = this.hostBlocked()
+      if (blocked) {
         this.untrack('shutdown')
         this.coolingFor = null
-        this.$delete(this.runs, 'shutdown')
+        this.sayShutdown('failed', RESTART_WORDS.notOff, this.shutdownAsking ? RESTART_WORDS.askedAlready(bound.name) : blocked)
         return
       }
       // Cool, but running something: it waits. Turning the heaters off can itself show as that for a moment.

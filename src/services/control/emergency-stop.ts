@@ -550,7 +550,18 @@ function printerStopped (id: string, reason: unknown, from: Press, turn = ++even
 
 /** The connections on which Klipper was heard to shut down, since they opened. */
 const shutDown = new WeakSet<object>()
+
+/** How many times this page has heard that Klipper stopped. What waits to send takes it at its start and ends when it has moved. */
+let shutdowns = 0
+export const klipperShutdowns = () => shutdowns
+
+/** A fresh state says 'shutdown': the notice can be missed with a lost connection. Counted only, so no restart is read from it. */
+export function noteKlipperStopped () {
+  shutdowns++
+}
+
 export function noteKlipperShutdown () {
+  noteKlipperStopped()
   const connection = Vue.$socket?.connection
   if (connection) shutDown.add(connection)
 }

@@ -8,6 +8,8 @@ import { activeSlug } from '@/services/printer-pages'
 import { dismissStop, sendStop, stopNotSent, useStopRoutes, type StopRoutes } from '@/services/control/emergency-stop'
 import { updateWatch } from '@/services/updates/watch'
 import { NOT_STARTED_AFTER_S, PROOF_WITHIN_MS, RESTART_WORDS } from '@/services/system/printer-restart'
+import { actions as socketNotices } from '@/store/socket/actions'
+import { actions as serverActions } from '@/store/server/actions'
 
 // Restart and Shut down on the System page (KAN-13065): the printer that was asked about, and never "done" without an answer.
 const { methods } = (System as unknown as { options: { methods: Record<string, (...args: any[]) => any> } }).options
@@ -22,6 +24,8 @@ vi.mock('@/services/printer-pages', async original => {
   }
 })
 const { open } = await import('@/services/printer-pages') as unknown as { open: { slug: string | null } }
+// What the notices and a fresh state ask the printer afterwards is not under test here.
+vi.mock('@/api/socketActions', () => ({ SocketActions: new Proxy({}, { get: () => () => {} }) }))
 
 type Answer = { status: number, data: unknown } | Error
 const YES: Answer = { status: 202, data: { restarting: true } }
@@ -870,5 +874,83 @@ describe('a press on the stop ends what waits', () => {
     expect(ctx.hostShutdown).not.toHaveBeenCalled()
     ctx.stopPressOff()
     dismissStop()
+  })
+})
+
+/** The notice every page gets when Klipper shuts down, whoever or whatever stopped it. */
+const hearsShutdown = () => (socketNotices as any).notifyKlippyShutdown()
+/** The first state after a connection: what server.info says, and what the page held before it. */
+const freshState = (held: string, says: string) => (serverActions as any).onServerInfo(
+  { commit: vi.fn(), dispatch: vi.fn(), state: { klippy_retries: 1, info: { klippy_state: held } }, rootState: { config: { apiUrl: '' } } },
+  { klippy_state: says, components: [] }
+)
+
+describe('Klipper stopping ends what waits, wherever the stop was pressed', () => {
+  const heard: Array<[string, (ctx: any) => Promise<unknown>]> = [
+    ['by the notice', async () => hearsShutdown()],
+    ['with the notice missed, by the state after a lost connection', async ctx => {
+      ctx.socketConnected = false
+      ctx.socketConnected = true
+      await freshState('ready', 'shutdown')
+    }]
+  ]
+
+  describe.each(heard)('heard %s', (_, shutdown) => {
+    it.each([true, false])('a shut down waiting for the hot end is not sent once Klipper is back and all is cool (checks itself: %s)', async checksItself => {
+      const ctx = page({ checksItself })
+      ctx.hotendTemp = 200
+      await ctx.shutDown()
+      ctx.klippyReady = false
+      await shutdown(ctx)
+      // Restarted: ready again, and everything reads cool.
+      ctx.klippyReady = true
+      ctx.hotendTemp = 24
+      await wait(10 * 60_000)
+      expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+      expect(ctx.hostShutdown).not.toHaveBeenCalled()
+      expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: RESTART_WORDS.hasStoppedNotOff('Walnut') })
+    })
+
+    it.each([
+      ['restartPrinter', 'hasStoppedNotRestarted'],
+      ['shutDown', 'hasStoppedNotOff']
+    ] as const)('%s: a yes to a question that was open then sends nothing', async (method, words) => {
+      for (const checksItself of [true, false]) {
+        const said = vi.spyOn(EventBus.bus, '$emit')
+        const ctx = page({ checksItself })
+        ctx.$confirm = vi.fn(async () => { await shutdown(ctx); return true })
+        await ctx[method]()
+        expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+        expect(ctx.hostReboot).not.toHaveBeenCalled()
+        expect(ctx.hostShutdown).not.toHaveBeenCalled()
+        expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: RESTART_WORDS[words]('Walnut') }))
+        said.mockRestore()
+      }
+    })
+  })
+
+  it('Shut down now sends nothing when Klipper stopped since the last look', async () => {
+    const ctx = page({ checksItself: false })
+    ctx.hotendTemp = 200
+    await ctx.shutDown()
+    await hearsShutdown()
+    await ctx.shutdownNow()
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+  })
+
+  it('a printer that was already shut down can still be restarted', async () => {
+    const ctx = page()
+    ctx.$confirm = vi.fn(async () => { await freshState('shutdown', 'shutdown'); return true })
+    await ctx.restartPrinter()
+    expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
+  })
+
+  it('a print that starts while it cools ends the wait, and the row says why', async () => {
+    const ctx = page()
+    ctx.hotendTemp = 200
+    await ctx.shutDown()
+    ctx.printerPrinting = true
+    await wait(1_000)
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: expect.stringContaining('Not while printing') })
   })
 })

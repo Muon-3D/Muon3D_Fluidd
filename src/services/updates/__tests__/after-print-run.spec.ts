@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { afterPrintWait, createAfterPrintRunner, DEFAULT_WAIT_MS, FALLBACK_CHECK_MS, FALLBACK_CHECKS, installRunning, MAX_WAIT_MS, POLL_MS } from '../after-print-run'
 import type { AuxUpdateStatus } from '../model'
+import { noteKlipperShutdown } from '@/services/control/emergency-stop'
 
 const Q = { from: '0.9.3', to: '0.9.4', file: 'a.gcode', at: 1 }
 const knob = (id = 'c1', expires?: number) => ({ status: 200, data: { result: { consent_required: true, challenge_id: id, ...(expires ? { expires_at: expires } : {}) } } })
@@ -248,5 +249,38 @@ describe('after-print install (KAN-9342)', () => {
     expect(installRunning({ state: 'idle', current_version: '0.9.4' }, Q)).toBe(true)
     expect(installRunning({ state: 'idle', current_version: '0.9.3' }, Q)).toBe(false)
     expect(installRunning(null, Q)).toBe(false)
+  })
+})
+
+describe('an install waiting for the knob, when Klipper stops', () => {
+  beforeEach(() => { vi.useFakeTimers(); afterPrintWait.text = '' })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('is not sent again: a later press on the knob installs nothing', async () => {
+    const t = setup([knob()])
+    await t.runner.run(Q)
+    noteKlipperShutdown()
+    await vi.advanceTimersByTimeAsync(MAX_WAIT_MS)
+    expect(t.post).toHaveBeenCalledTimes(1)
+    expect(t.runner.active).toBe(false)
+    expect(afterPrintWait.text).toBe('')
+    expect(t.notify).toHaveBeenCalledWith(expect.stringContaining('will not install'), 'warning')
+  })
+
+  it('does not begin to wait when Klipper stopped while the first ask was on its way', async () => {
+    const t = setup([])
+    t.post.mockImplementationOnce(async () => { noteKlipperShutdown(); return knob() })
+    await t.runner.run(Q)
+    await vi.advanceTimersByTimeAsync(MAX_WAIT_MS)
+    expect(t.post).toHaveBeenCalledTimes(1)
+    expect(t.runner.active).toBe(false)
+  })
+
+  it('an earlier stop does not end the next install', async () => {
+    noteKlipperShutdown()
+    const t = setup([knob(), { status: 200, data: { result: { ok: true } } }])
+    await t.runner.run(Q)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(t.started).toHaveBeenCalledTimes(1)
   })
 })

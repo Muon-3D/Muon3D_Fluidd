@@ -160,6 +160,8 @@ export const RESTART_WORDS = {
   unseenNow: 'Control can no longer see how hot it is, so nothing was sent. Press it again.',
   stopped: (name: string) => `You pressed stop, so ${name} was not shut down.`,
   stoppedNotSent: 'You pressed stop, so nothing was sent.',
+  hasStoppedNotOff: (name: string) => `${name} has stopped, so it wasn't switched off. Press Shut down again if you still want to.`,
+  hasStoppedNotRestarted: (name: string) => `${name} has stopped, so it wasn't restarted. Press Restart again if you still want to.`,
   hot: 'Not while a heater is on or still hot. Turn the heaters off and wait for it to cool.',
   busyKlipper: 'The printer is busy or heating. A Klipper restart stops what it is doing and turns the heaters off.',
   otherPrint: 'Another print is on the printer now, so nothing was sent.',
