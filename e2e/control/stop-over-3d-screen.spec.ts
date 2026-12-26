@@ -132,3 +132,34 @@ test('whoever draws the 3D printer stands still for seconds: STOP sends at once'
   await expect.poll(() => printer.calls.some(c => c.method === 'printer.emergency_stop'), { timeout: 1500 }).toBe(true)
   expect(Date.now() - before).toBeLessThan(2500)
 })
+
+test('while the browser is still building the 3D printer\'s shaders on the page itself, it is not shown and STOP sends', async ({ page, open }) => {
+  // The browser is made to say "still linking" (COMPLETION_STATUS_KHR) until the test lets go.
+  await page.addInitScript(() => {
+    localStorage.setItem('m1worker', '0')
+    const w = window as unknown as { __hold: boolean, __asked: number }
+    w.__hold = true
+    w.__asked = 0
+    const real = WebGL2RenderingContext.prototype.getProgramParameter
+    WebGL2RenderingContext.prototype.getProgramParameter = function (program: WebGLProgram, name: number) {
+      if (name !== 0x91B1 || !w.__hold) return real.call(this, program, name)
+      w.__asked++
+      return false
+    }
+  })
+  const printer = await usePrinter(page, PRESETS.idleHomed())
+  await open('/')
+  const canLink = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2')?.getExtension('KHR_parallel_shader_compile'))
+  test.skip(!canLink, 'this browser cannot say whether shaders are still linking')
+  const stage = page.getByTestId('m1-live')
+  const asked = await expect.poll(() => page.evaluate(() => (window as unknown as { __asked: number }).__asked), { timeout: 15_000 }).toBeGreaterThan(0).then(() => true, () => false)
+  test.skip(!asked, 'the page draws nothing itself without a graphics chip: the still picture stays')
+  const before = Date.now()
+  await answered(pressStopOnTop(page))
+  await expect.poll(() => printer.calls.some(c => c.method === 'printer.emergency_stop'), { timeout: ANSWER_MS, intervals: [10] }).toBe(true)
+  console.log(`[m1] STOP sent ${Date.now() - before} ms after the press, while shaders were still linking`)
+  await expect(stage).toHaveAttribute('data-live', 'off')
+  await expect(stage.locator('.stage-still__m1')).toBeVisible()
+  await page.evaluate(() => { (window as unknown as { __hold: boolean }).__hold = false })
+  await expect(stage).toHaveAttribute('data-live', 'on', { timeout: 30_000 })
+})

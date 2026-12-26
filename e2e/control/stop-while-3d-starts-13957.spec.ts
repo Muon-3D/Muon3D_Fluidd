@@ -149,6 +149,8 @@ for (const { name, set, presses } of WAYS) {
       still = Math.max(still, await page.evaluate(() => (window as any).__still))
     }
     const canvas = page.locator('.m1-live__canvas')
+    // The last start says who draws, once it has got that far; where nobody does, there is nothing to wait for.
+    await expect(canvas).toHaveAttribute('data-draws', /.+/, { timeout: 8000 }).catch(() => {})
     const draws = await canvas.count() ? await canvas.getAttribute('data-draws') : null
     console.log(`[m1] ${name}: STOP sent after ${took.map(t => `${t.ms} ms ${t.at}`).join(', ')}; drawn by ${draws === 'soft' ? 'the processor' : draws === 'chip' ? 'a graphics chip' : 'nobody: the still picture stays'}; the page's longest piece ${Math.round(still)} ms`)
     expect(took.length).toBeGreaterThan(4)
@@ -211,14 +213,24 @@ test.describe('the 3D view never begins after a reload', () => {
       test.setTimeout(120_000)
       const rest = atRest(page)
       const printer = await usePrinter(page, PRESETS.idleHomed())
+      let asked = 0
+      let hold = false
+      await page.route(file, async route => {
+        // Never answered from then on, until the test is over.
+        if (hold) {
+          asked++
+          return
+        }
+        // Not kept by the browser, or the reload would not ask for it.
+        const answer = await route.fetch()
+        await route.fulfill({ response: answer, headers: { ...answer.headers(), 'cache-control': 'no-store' } })
+      })
       await open('/')
       test.skip(!await canDraw(page), 'no WebGL')
       const at = await stopAt(page)
       await rest()
 
-      let asked = 0
-      // Never answered, until the test is over.
-      await page.route(file, () => { asked++ })
+      hold = true
       await page.reload({ waitUntil: 'commit' })
       await expect.poll(() => asked, { timeout: 60_000, intervals: [50] }).toBeGreaterThan(0)
       await expect(page.getByTestId('overview-stage')).toBeVisible({ timeout: 60_000 })
