@@ -6,12 +6,12 @@
       class="suite app-header__control-radius"
       data-tid="suite-selector"
       aria-haspopup="menu"
-      :aria-expanded="open"
+      :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="open ? 'suite-products' : undefined"
       aria-label="Muon3D Control: switch product"
       @click="open ? close() : show(0)"
       @keydown.down.prevent.stop="show(0)"
-      @keydown.up.prevent.stop="show(products.length - 1)"
+      @keydown.up.prevent.stop="show(rows.length - 1)"
     >
       <span class="suite__lockup">
         <span class="suite__mark">MUON3D</span>
@@ -38,60 +38,73 @@
         data-tid="suite-menu"
         @keydown="onMenuKey"
       >
-        <div
-          class="suite-menu__heading"
-          role="presentation"
-        >
-          Muon3D
+        <div class="suite-menu__items">
+          <div
+            class="suite-menu__heading"
+            role="presentation"
+          >
+            Muon3D
+          </div>
+          <template v-for="(product, index) in rows">
+            <div
+              v-if="index === products.length"
+              :key="'divider-' + product.id"
+              class="suite-menu__divider"
+              role="separator"
+            />
+            <component
+              :is="isLink(product) ? 'a' : 'button'"
+              :key="product.id"
+              :type="isLink(product) ? undefined : 'button'"
+              :href="isLink(product) ? product.href : undefined"
+              :target="isLink(product) ? '_blank' : undefined"
+              :rel="isLink(product) ? 'noopener' : undefined"
+              role="menuitem"
+              tabindex="-1"
+              class="suite-menu__row"
+              :data-tid="`suite-item-${product.id}`"
+              :aria-current="product.id === activeId ? 'page' : undefined"
+              :aria-label="isLink(product) ? product.name + ', opens in a new tab' : product.name"
+              :aria-describedby="`suite-description-${product.id}`"
+              @click="select(product)"
+              @mouseenter="product.id === 'app' && (hoveredApp = product.href)"
+              @mouseleave="hoveredApp = ''"
+              @focus="product.id === 'app' && (focusedApp = product.href)"
+              @blur="focusedApp = ''"
+            >
+              <span class="suite-menu__tile">
+                <frame-icon :name="product.icon" />
+              </span>
+              <span class="suite-menu__copy">
+                <span class="suite-menu__name">{{ product.name }}</span>
+                <span
+                  :id="`suite-description-${product.id}`"
+                  class="suite-menu__description"
+                >{{ product.description }}</span>
+              </span>
+              <frame-icon
+                v-if="product.id === activeId"
+                name="check"
+                small
+                class="suite-menu__check"
+              />
+              <span
+                v-if="isLink(product)"
+                class="suite-menu__external"
+                aria-hidden="true"
+              >↗</span>
+            </component>
+          </template>
         </div>
-        <button
-          v-for="product in products"
-          :key="product.id"
-          ref="items"
-          type="button"
-          role="menuitem"
-          tabindex="-1"
-          class="suite-menu__row"
-          :data-tid="`suite-item-${product.id}`"
-          :aria-current="isCurrent(product) ? 'page' : undefined"
-          :aria-label="product.kind === 'external' ? product.name + ', opens in a new tab' : product.name"
-          :aria-describedby="`suite-description-${product.id}`"
-          @click="select(product)"
-          @mouseenter="product.kind === 'app' && prepareQr($event)"
-          @focus="product.kind === 'app' && prepareQr($event)"
-        >
-          <span class="suite-menu__tile">
-            <!-- FrameIcon calls the existing slicer glyph "slice". -->
-            <frame-icon :name="product.icon === 'slicer' ? 'slice' : product.icon" />
-          </span>
-          <span class="suite-menu__copy">
-            <span class="suite-menu__name">{{ product.name }}</span>
-            <span
-              :id="`suite-description-${product.id}`"
-              class="suite-menu__description"
-            >{{ product.description }}</span>
-          </span>
-          <frame-icon
-            v-if="isCurrent(product)"
-            name="check"
-            small
-            class="suite-menu__check"
-          />
-          <frame-icon
-            v-if="product.kind === 'external'"
-            name="external"
-            class="suite-menu__external"
-          />
-        </button>
         <div
-          v-if="qrReady"
+          v-if="hoveredApp || focusedApp || pinnedApp"
           class="suite-menu__qr v-menu__content menuable__content__active"
-          :class="{ 'suite-menu__qr--left': qrOnLeft }"
+          data-tid="suite-app-qr"
           role="presentation"
           aria-hidden="true"
         >
           <suite-qr-code
-            :value="appUrl"
+            :value="hoveredApp || focusedApp || pinnedApp"
             :size="110"
           />
           Scan to get the Muon app
@@ -104,21 +117,53 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { isNavigationFailure } from 'vue-router'
-import { appLinkFor, MUON_APP_URL, SUITE_PRODUCTS, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
+import { cloudState } from '@/services/muon-cloud/state'
+import { staffRole } from '@/services/admin/membership'
+import { suiteProducts, suiteStaffProducts, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
 
 @Component({
   components: { SuiteQrCode: () => import('@/components/ui/AppQrCode.vue') }
 })
 export default class SuiteSelector extends Vue {
   open = false
-  qrReady = false
-  qrOnLeft = false
-  readonly products = SUITE_PRODUCTS
-  readonly appUrl = MUON_APP_URL
+  hoveredApp = ''
+  focusedApp = ''
+  /** A click on Phone app on a computer keeps the code up: a link would leave it for a page. */
+  pinnedApp = ''
+
+  get products () {
+    return suiteProducts(navigator.userAgent)
+  }
+
+  /** Everybody's products, then the staff ones under the divider. */
+  get rows () {
+    return [...this.products, ...suiteStaffProducts(staffRole(cloudState.account))]
+  }
+
+  /** On a phone the app row goes to the store; elsewhere it shows the code to scan. */
+  get onPhone (): boolean {
+    return /android|iphone|ipad|ipod/i.test(navigator.userAgent)
+  }
+
+  isLink (product: SuiteProduct): boolean {
+    return product.kind === 'external' && (product.id !== 'app' || this.onPhone)
+  }
+
+  get activeId (): SuiteProductId {
+    const name = this.$route?.name
+    const path = this.$route?.path ?? '/'
+    const slicing = name ? name.startsWith('Slice') : (path === '/slice' || path.startsWith('/slice/'))
+    return slicing ? 'slicer' : 'control'
+  }
+
+  // Read the live order after a role change or a menu reopen.
+  items (): HTMLElement[] {
+    return Array.from(this.$el.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+  }
 
   show (index: number) {
     if (this.open) {
-      this.items[index]?.focus()
+      this.items()[index]?.focus()
       return
     }
 
@@ -129,7 +174,7 @@ export default class SuiteSelector extends Vue {
     this.open = true
     this.$nextTick(() => {
       if (!this.open) return
-      this.items[index]?.focus()
+      this.items()[index]?.focus()
       const menu = this.$refs.menu as HTMLElement
 
       // The enter transition inserts the menu with zero opacity.
@@ -146,22 +191,6 @@ export default class SuiteSelector extends Vue {
     })
   }
 
-  // Library is a separate app (opens library.muon3d.com), so it is never the current product here.
-  get activeProductId (): SuiteProductId {
-    const name = this.$route?.name
-    const path = this.$route?.path ?? '/'
-    if (name ? name.startsWith('Slice') : (path === '/slice' || path.startsWith('/slice/'))) return 'slicer'
-    return 'control'
-  }
-
-  isCurrent (product: SuiteProduct): boolean {
-    return product.id === this.activeProductId
-  }
-
-  get items (): HTMLButtonElement[] {
-    return this.$refs.items as HTMLButtonElement[]
-  }
-
   @Watch('$route')
   onRouteChange () {
     this.close()
@@ -169,7 +198,9 @@ export default class SuiteSelector extends Vue {
 
   close (restoreFocus = false) {
     this.open = false
-    this.qrReady = false
+    this.hoveredApp = ''
+    this.focusedApp = ''
+    this.pinnedApp = ''
     if (restoreFocus) (this.$refs.trigger as HTMLButtonElement).focus()
   }
 
@@ -185,24 +216,16 @@ export default class SuiteSelector extends Vue {
     if (this.open && !event.composedPath().includes(this.$el)) this.close()
   }
 
-  prepareQr (event: Event) {
-    if (!window.matchMedia('(pointer: fine)').matches) return
-    const menu = (event.currentTarget as HTMLElement).parentElement!
-    // Keep the QR in view when the selector is flush with the left edge.
-    this.qrOnLeft = menu.getBoundingClientRect().left >= 156
-    this.qrReady = true
-  }
-
   async select (product: SuiteProduct) {
+    if (product.id === 'app' && !this.onPhone) {
+      this.pinnedApp = product.href
+      return
+    }
     this.close(true)
-    if (product.kind === 'external' || product.kind === 'app') {
-      const href = product.kind === 'app' ? appLinkFor(navigator.userAgent) : product.href
-      window.open(href, '_blank', 'noopener')
-    } else if (this.$route.path !== product.href) {
+    if (product.kind === 'route' && this.$route.path !== product.href) {
       try {
         await this.$router.push(product.href)
       } catch (error) {
-        // /slice can redirect to the selected printer, and route guards may cancel a switch.
         if (!isNavigationFailure(error)) throw error
       }
     }
@@ -217,8 +240,8 @@ export default class SuiteSelector extends Vue {
       return
     }
 
-    const items = this.items
-    const current = items.indexOf(document.activeElement as HTMLButtonElement)
+    const items = this.items()
+    const current = items.indexOf(document.activeElement as HTMLElement)
     let next: number
     switch (key) {
       case 'ArrowDown': next = (current + 1) % items.length; break
@@ -229,7 +252,7 @@ export default class SuiteSelector extends Vue {
         if (!/^[a-z]$/i.test(key) || event.altKey || event.ctrlKey || event.metaKey) return
         for (let offset = 1; offset <= items.length; offset++) {
           const index = (current + offset) % items.length
-          if (this.products[index].name[0].toLowerCase() !== key.toLowerCase()) continue
+          if (this.rows[index].name[0].toLowerCase() !== key.toLowerCase()) continue
           event.preventDefault()
           event.stopPropagation()
           items[index].focus()
@@ -348,19 +371,30 @@ export default class SuiteSelector extends Vue {
   width: max-content;
   min-width: min(280px, calc(100vw - 16px));
   max-width: min(360px, calc(100vw - 16px));
-  padding: 6px;
   transform-origin: top left;
   color: var(--m3d-text);
   font-family: var(--m3d-font-sans);
 }
 
+.suite-menu__items {
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  padding: 6px;
+}
+
 .suite-menu__heading {
   margin: 6px 10px 4px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 14px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--m3d-text-muted);
+}
+
+.suite-menu__divider {
+  margin: 6px 10px;
+  border-top: 1px solid var(--m3d-border);
 }
 
 .suite-menu__row {
@@ -371,6 +405,8 @@ export default class SuiteSelector extends Vue {
   padding: 9px 10px;
   border-radius: var(--m3d-radius-sm);
   text-align: left;
+  text-decoration: none;
+  color: var(--m3d-text);
 
   &[aria-current='page'] { background: var(--m3d-fill-2); }
   &:hover, &:focus-visible { background: var(--m3d-fill); }
@@ -400,6 +436,7 @@ export default class SuiteSelector extends Vue {
 
 .suite-menu__name {
   font-size: 14px;
+  line-height: 18px;
   font-weight: 600;
 }
 
@@ -407,19 +444,19 @@ export default class SuiteSelector extends Vue {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 17px;
   color: var(--m3d-text-muted);
 }
 
 .suite-menu__check { color: var(--m3d-accent); }
 .suite-menu__external {
-  width: 13px;
-  height: 13px;
+  font-size: 13px;
   color: var(--m3d-text-muted);
 }
 
 .suite-menu__qr {
-  display: none;
+  display: grid;
   left: calc(100% + 6px);
   bottom: 0;
   width: 150px;
@@ -430,15 +467,10 @@ export default class SuiteSelector extends Vue {
   color: var(--m3d-text-muted);
   pointer-events: none;
 
-  &--left {
+  @media (max-width: 539px) {
     left: auto;
-    right: calc(100% + 6px);
-  }
-}
-
-@media (pointer: fine) and (min-width: 520px) {
-  [data-tid='suite-item-app']:is(:hover, :focus) + .suite-menu__qr {
-    display: grid;
+    right: 6px;
+    bottom: 60px;
   }
 }
 

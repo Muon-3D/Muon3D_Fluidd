@@ -58,7 +58,7 @@ const control = (page: Page, what: 'silence' | 'radio' | 'cloud', on: boolean) =
   page.evaluate(([what, on]) => (window as any).__e2eRoute[what](on), [what, on] as const)
 
 /** All printers, then the printer's own menu: the way a person picks a route. */
-async function choose (page: Page, action: 'Connect over Bluetooth' | 'Connect through Muon3D') {
+async function choose (page: Page, action: 'Connect over Bluetooth' | 'Connect over the cloud') {
   await page.goto('/')
   await ready(page)
   // Signed in, the app opens the last printer: go to All printers, as a person does.
@@ -107,15 +107,18 @@ test('Bluetooth that goes quiet with the radio up says "Bluetooth dropped", move
   const dropped = await routeCounts(page)
   expect(dropped.dials).toBe(before.dials)
   expect(dropped.closes).toBeGreaterThan(before.closes)
-  if (!isMobile) await expect(page.getByText('Through Muon3D', { exact: true })).toHaveCount(0)
+  if (!isMobile) await expect(page.getByText('Over the cloud', { exact: true })).toHaveCount(0)
 
   await control(page, 'silence', false)
   await page.getByTestId('bluetooth-dropped-ble').click()
   await expect(sheet(page)).toHaveCount(0)
+  // The page has just hung up: on Windows it waits out the 3.4 s for which the computer keeps that link (muon-ble/gatt.ts).
+  await expect.poll(async () => (await routeCounts(page)).dials).toBe(before.dials + 1)
   await expect.poll(() => lastRoute(page)).toBe('ble')
-  expect((await routeCounts(page)).dials).toBe(before.dials + 1)
   await expect.poll(() => where(page), { timeout: REOPEN_MS }).toMatchObject({ socketOpen: true })
   expect((await where(page)).mode).toBe('ble')
+  // One press, one new session.
+  expect((await routeCounts(page)).dials).toBe(before.dials + 1)
 })
 
 test('Try Bluetooth again that fails leaves the sheet and its choices, never a dead end', async ({ page }) => {
@@ -142,7 +145,7 @@ test('Connect via cloud from the sheet moves the session to the relay, because t
   await expect.poll(() => lastRoute(page)).toBe('cloud')
   await expect.poll(() => where(page), { timeout: REOPEN_MS }).toMatchObject({ socketOpen: true })
   expect((await where(page)).mode).toBe('cloud')
-  if (!isMobile) await expect(page.getByText('Through Muon3D', { exact: true }).first()).toBeVisible()
+  if (!isMobile) await expect(page.getByText('Over the cloud', { exact: true }).first()).toBeVisible()
 })
 
 test('Connect on local network shows only when the printer answers here, and opens it there', async ({ page }, testInfo) => {

@@ -7,10 +7,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { localSession } from '@/services/muon-cloud/local-session'
+import { noteSeen, seenThere } from '@/services/control/connection-proof'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { discoveryState } from '@/services/muon-cloud/discovery'
+import { currentOpenGeneration, currentPrinterGeneration } from '@/services/printer-pages/generation'
+import { nothingAnswers } from '../../../tests/unit/nothing-answers'
 
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
+
+const identity = vi.hoisted(() => ({ verifyLocalIdentity: vi.fn() }))
+vi.mock('@/services/muon-cloud/identity-check', async orig => {
+  const real = await orig<typeof import('@/services/muon-cloud/identity-check')>()
+  identity.verifyLocalIdentity.mockImplementation(real.verifyLocalIdentity)
+  return { ...real, ...identity }
+})
+vi.mock('@/services/muon-cloud/discovery', async orig => ({ ...(await orig<object>()), discoverPrinters: vi.fn(async () => {}) }))
 vi.mock('@/services/muon-cloud/activate', async orig => ({ ...(await orig<object>()), activateCloudPrinter: vi.fn() }))
 
 const init = vi.hoisted(() => ({ appInit: vi.fn() }))
@@ -58,6 +71,15 @@ beforeEach(() => {
   store.state.config.instances = [saved]
 })
 
+describe('a manual reconnect that finds another printer at the address', () => {
+  it.each([['mismatch', false], ['refused', true]] as const)('is noted for the stop only when that printer names itself (%s)', async (verdict, stillSeen) => {
+    identity.verifyLocalIdentity.mockResolvedValueOnce({ verdict })
+    noteSeen(NEWT, saved.apiUrl)
+    await methods.reconnect.call({ activeInstance: saved, $store: store, viaCloud: false, printerName: 'Newt' })
+    expect(seenThere(NEWT, saved.apiUrl)).toBe(stillSeen)
+  })
+})
+
 describe('Try again (tryNow)', () => {
   it('goes over the secure name first when the nearby list has one, and does not touch the socket', async () => {
     discoveryState.cloud = [{ printerId: NEWT, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: ['192.168.137.44'], secureName: NAME }]
@@ -81,7 +103,7 @@ describe('Try again (tryNow)', () => {
     await methods.tryNow.call(c)
     // The anonymous local 403 sets nothing: the account route is tried first, and only its refusal is shown.
     expect(refusedBeforeCloud).toBeNull()
-    expect(relay).toHaveBeenCalledWith(NEWT)
+    expect(relay).toHaveBeenCalledWith(NEWT, expect.any(Function))
     expect(localSession.refused).toEqual({ apiUrl: saved.apiUrl, printerId: NEWT })
     expect(retryNow).not.toHaveBeenCalled()
     expect(reconnect).not.toHaveBeenCalled()
@@ -147,6 +169,15 @@ describe('Try again (tryNow)', () => {
       expect(activateCloudPrinter).not.toHaveBeenCalled()
       expect(localSession.refused).toBeNull()
     })
+  })
+
+  it('cancels an open that waits, and does not count as another printer', async () => {
+    const [opens, printers] = [currentOpenGeneration(), currentPrinterGeneration()]
+    await methods.tryNow.call({ ...context().c, activeInstance: { ...saved, endpointId: undefined } })
+    expect(currentOpenGeneration()).toBeGreaterThan(opens)
+    expect(currentPrinterGeneration()).toBe(printers)
+    noteOpenStarted()
+    expect(currentPrinterGeneration()).toBe(printers + 1)
   })
 
   it('falls back to the socket retry when the list has no secure name for it', async () => {

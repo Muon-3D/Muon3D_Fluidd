@@ -11,6 +11,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { hiddenName } from '@/init'
 import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
+import { allowPlain, forgetPlainMemory, takePress } from '@/services/muon-cloud/plain-choice'
 
 const { installPrinterPages, openPrinterAt, printerPagesState, slugForInstance } = await import('..')
 
@@ -33,7 +34,9 @@ const router = { afterEach: vi.fn(), currentRoute: { params: {} as Record<string
 
 const saved = (): InstanceConfig =>
   ({ name: 'Newt ead9', apiUrl: `https://${NAME}`, socketUrl: `wss://${NAME}/websocket`, active: true, endpointId: ID })
-const open = (clicked = false) => openPrinterAt(slugForInstance(saved()), clicked)
+const open = (clicked = false, anyway = false) => openPrinterAt(slugForInstance(saved()), clicked, anyway)
+/** The person pressed "Connect anyway" for it a short while ago, in this tab (KAN-13413). */
+const chosenBefore = () => { allowPlain(ID); takePress(ID) }
 
 beforeEach(() => {
   Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (X11) Chrome/150.0.0.0 Safari/537.36' })
@@ -55,6 +58,8 @@ afterEach(() => {
   discoveryState.cloud = []
   store.state.config.instances = []
   localStorage.clear()
+  forgetPlainMemory()
+  sessionStorage.clear()
 })
 
 describe('a printer saved by its secure name (KAN-12763)', () => {
@@ -69,18 +74,18 @@ describe('a printer saved by its secure name (KAN-12763)', () => {
     await expect(open()).resolves.toBe(false)
     expect(openers.secure.connectByAddress).not.toHaveBeenCalled()
     expect(printerPagesState.notOpened).toMatchObject({
-      line: "Newt ead9's secure address isn't answering on this network.", ask: true, action: 'Connect without encryption', link: ID
+      line: expect.stringContaining('There is no secure connection to Newt ead9 right now, because '), ask: true, action: 'Connect anyway', link: ID
     })
   })
 
   it('the button opens it at its address', async () => {
     await open()
-    await expect(open(true)).resolves.toBe(true)
+    await expect(open(true, true)).resolves.toBe(true)
     expect(openers.secure.connectByAddress).toHaveBeenCalledWith(expect.objectContaining({ addrs: expect.arrayContaining([IP]), printerId: ID }))
   })
 
-  it('opened that way before: the address, with no click', async () => {
-    localStorage.setItem('muonByAddress', JSON.stringify({ [ID]: IP }))
+  it('chosen a short while ago: the address, with no click', async () => {
+    chosenBefore()
     await expect(open()).resolves.toBe(true)
     expect(openers.secure.connectByAddress).toHaveBeenCalled()
   })
@@ -91,7 +96,7 @@ describe('consent is only the button that says so (KAN-12763)', () => {
     await expect(open(true)).resolves.toBe(false)
     expect(openers.secure.connectByAddress).not.toHaveBeenCalled()
     // And the offer is made again, not remembered as taken.
-    expect(printerPagesState.notOpened?.action).toBe('Connect without encryption')
+    expect(printerPagesState.notOpened?.action).toBe('Connect anyway')
   })
 
   it('a name that hangs: nothing plain until the button, then the address', async () => {
@@ -100,7 +105,7 @@ describe('consent is only the button that says so (KAN-12763)', () => {
     await expect(open()).resolves.toBe(false)
     expect(openers.secure.connectByAddress).not.toHaveBeenCalled()
     expect(printerPagesState.notOpened?.ask).toBe(true)
-    await expect(open(true)).resolves.toBe(true)
+    await expect(open(true, true)).resolves.toBe(true)
   })
 
   it('the browser keeping the page off the network: its own reason, and no button', async () => {
@@ -129,7 +134,7 @@ describe('consent is only the button that says so (KAN-12763)', () => {
   })
 
   it('going to the same printer’s page while it is opening from "/" changes nothing', async () => {
-    localStorage.setItem('muonByAddress', JSON.stringify({ [ID]: IP }))
+    chosenBefore()
     router.currentRoute.params = {}
     openers.secure.connectInPlace.mockImplementation(async () => {
       router.currentRoute.params = { printer: slugForInstance(saved()) }
@@ -146,7 +151,7 @@ describe('an account printer whose Muon3D route fails while the name is hidden (
     cloudState.printers = [{ id: ID, name: 'Newt ead9', online: true, secure_name: NAME }] as never
     openers.activateCloudPrinter.mockRejectedValue(new Error('No path to the printer: the relay is unreachable'))
   })
-  const before = () => localStorage.setItem('muonByAddress', JSON.stringify({ [ID]: IP }))
+  const before = chosenBefore
 
   it('opened by its address before: it falls through to it', async () => {
     before()
@@ -158,8 +163,8 @@ describe('an account printer whose Muon3D route fails while the name is hidden (
   it('never before: the offer and nothing plain; the button then opens the address', async () => {
     await expect(open()).resolves.toBe(false)
     expect(openers.secure.connectByAddress).not.toHaveBeenCalled()
-    expect(printerPagesState.notOpened).toMatchObject({ action: 'Connect without encryption', link: null })
-    await expect(open(true)).resolves.toBe(true)
+    expect(printerPagesState.notOpened).toMatchObject({ action: 'Connect anyway', link: null })
+    await expect(open(true, true)).resolves.toBe(true)
     expect(openers.secure.connectByAddress).toHaveBeenCalled()
   })
 
@@ -217,28 +222,28 @@ describe('the second round of review (KAN-12763)', () => {
     store.state.config.instances = [plainEntry()]
     const slug = slugForInstance(plainEntry())
     await openPrinterAt(slug)
-    expect(printerPagesState.notOpened?.action).toBe('Connect without encryption')
+    expect(printerPagesState.notOpened?.action).toBe('Connect anyway')
     expect(openers.secure.connectByAddress).not.toHaveBeenCalled()
-    await expect(openPrinterAt(slug, true)).resolves.toBe(true)
+    await expect(openPrinterAt(slug, true, true)).resolves.toBe(true)
     expect(openers.secure.connectByAddress).toHaveBeenCalled()
   })
 
   it('an offer left on the screen for another printer is no consent for this one', async () => {
-    printerPagesState.notOpened = { slug: 'other-1234', line: 'x', page: null, ask: true, action: 'Connect without encryption' }
-    await open(true)
+    printerPagesState.notOpened = { slug: 'other-1234', line: 'x', page: null, ask: true, action: 'Connect anyway' }
+    await open(true, true)
     expect(openers.secure.connectByAddress).not.toHaveBeenCalled()
   })
 
   it('a press on anything without the offer’s own action is no consent', async () => {
     printerPagesState.notOpened = { slug: slugForInstance(saved()), line: 'x', page: null, ask: true }
-    await open(true)
+    await open(true, true)
     expect(openers.secure.connectByAddress).not.toHaveBeenCalled()
   })
 
-  it('the older offer carries the same action', async () => {
+  it('a printer saved by its address alone gets the same offer', async () => {
     store.state.config.instances = [{ ...plainEntry(), endpointId: undefined }]
     discoveryState.cloud = []
     await openPrinterAt(slugForInstance({ ...plainEntry(), endpointId: undefined }))
-    expect(printerPagesState.notOpened).toMatchObject({ ask: true, action: 'Connect without encryption' })
+    expect(printerPagesState.notOpened).toMatchObject({ ask: true, action: 'Connect anyway' })
   })
 })

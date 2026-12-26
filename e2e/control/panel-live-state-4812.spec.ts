@@ -35,7 +35,7 @@ const stub = (version: number) => `<!doctype html><html><body><script>
       port.onmessage = m => { window.results.push(m.data); window.parent.postMessage({ type: 'stub-results', results: window.results }, '*') }
     } else if (e.data.type === 'stub-do' && window.port) window.port.postMessage(e.data.msg)
   })
-  window.parent.postMessage({ type: 'muon-panel-hello', version: ${version} }, '*')
+  window.parent.postMessage({ type: 'muon-panel-hello', version: ${version}, pressNeedsTarget: true }, '*')
 </script></body></html>`
 
 type Panel = { seq: number, screen: string, params: Record<string, unknown>, modal: { id: string, step?: number } | null, busy: boolean, updated_at: number }
@@ -237,6 +237,9 @@ test('real panel follows focus, draws Finish setup and sends wheel focus back wh
   await expect(canvas).toHaveAttribute('data-focus', 'System')
   panel.set({ params: { cursor: 1, setup: false, usb: false } })
   await expect(canvas).toHaveAttribute('data-focus', 'Heat')
+  // A build that does not yet say it takes presses only where aimed is view only in Control: no wheel reaches it (KAN-13515).
+  const takesInput = body.includes('pressNeedsTarget')
+  const focusNow = takesInput ? 'Move' : 'Heat'
   // Wheel over Control's strip so the event must cross the port to reach the embed.
   const exit = page.getByTestId('m1-screen-done')
   if (isMobile) {
@@ -246,8 +249,9 @@ test('real panel follows focus, draws Finish setup and sends wheel focus back wh
     await exit.hover()
     await page.mouse.wheel(0, 100)
   }
-  await expect.poll(() => panel.posts).toEqual([{ screen: 'home', params: { cursor: 2 }, if_seq: 6 }])
-  await expect(canvas).toHaveAttribute('data-focus', 'Move')
+  if (takesInput) await expect.poll(() => panel.posts).toEqual([{ screen: 'home', params: { cursor: 2 }, if_seq: 6 }])
+  else expect(panel.posts).toEqual([])
+  await expect(canvas).toHaveAttribute('data-focus', focusNow)
   printer.report({ extruder: { temperature: 40, target: 200 }, idle_timeout: { state: 'Printing' } })
   await expect(page.locator('[data-tile="hotend"]')).toHaveClass(/ht--heating/)
   await aligned()
@@ -256,6 +260,6 @@ test('real panel follows focus, draws Finish setup and sends wheel focus back wh
   await page.setViewportSize({ width: 1050, height: 780 })
   await expect.poll(stageWidth).not.toBe(before)
   await aligned()
-  await expect(canvas).toHaveAttribute('data-focus', 'Move')
+  await expect(canvas).toHaveAttribute('data-focus', focusNow)
   expect(panel.gets).toBe(1)
 })

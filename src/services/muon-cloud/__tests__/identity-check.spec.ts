@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import type { InstanceConfig } from '@/store/config/types'
+import { forgetAddresses, seenThere } from '@/services/control/connection-proof'
 
 // KAN-9809: an address is never proof of which printer answers. Two Windows hotspots both hand out 192.168.137.x, so
 // "Newt" at that address can be Smew. Whatever route opens a printer, the printer's own identity must be the one the
@@ -9,6 +10,7 @@ const init = vi.hoisted(() => ({ appInit: vi.fn() }))
 vi.mock('@/init', () => init)
 vi.mock('@/store', () => ({ default: { state: { config: { hostConfig: {} } } } }))
 vi.mock('../api', () => ({ cloudApi: {} }))
+vi.mock('../centralLogin', () => ({ sessionUnknown: () => false }))
 vi.mock('../iroh', () => ({ managedEndpointFactory: vi.fn() }))
 vi.mock('../state', () => ({
   cloudState: { account: null },
@@ -23,6 +25,7 @@ const check = await import('../identity-check')
 const { activateLocalPrinter, activationState } = await import('../activate')
 const { discoveryState } = await import('../discovery')
 const { knownAddresses, rememberAddresses } = await import('../known-addresses')
+const { allowPlain } = await import('../plain-choice')
 
 const NEWT = '1b2c3d4e'.repeat(8)
 const SMEW = '9f8e7d6c'.repeat(8)
@@ -90,9 +93,20 @@ describe('verifyLocalIdentity', () => {
     expect(await check.verifyLocalIdentity('http://192.168.137.5', [NEWT])).toMatchObject({ verdict: 'mismatch', foundId: SMEW })
   })
 
+  it('a refusal held to the printer\'s own id is that printer seen at the address, for its stop (KAN-13648)', async () => {
+    const at = 'http://192.168.137.5'
+    forgetAddresses()
+    answers({ result: { endpoint_id: SMEW } })
+    expect(await check.refusalIsIts(at, NEWT)).toBe(false)
+    expect(seenThere(NEWT, at)).toBe(false)
+    answers({ result: { endpoint_id: NEWT } })
+    expect(await check.refusalIsIts(at, NEWT)).toBe(true)
+    expect(seenThere(NEWT, at)).toBe(true)
+  })
+
   it('is unknown, never a mismatch, when the printer does not answer the question', async () => {
     answers({}, false)
-    expect(await check.verifyLocalIdentity('http://192.168.137.5', [NEWT])).toEqual({ verdict: 'unknown' })
+    expect(await check.verifyLocalIdentity('http://192.168.137.5', [NEWT])).toEqual({ verdict: 'unknown', cannot: true })
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
     expect(await check.verifyLocalIdentity('http://192.168.137.5', [NEWT])).toEqual({ verdict: 'unknown' })
   })
@@ -137,6 +151,9 @@ describe('activateLocalPrinter on a printer that is not the one asked for', () =
     activationState.error = null
     activationState.mismatch = null
     discoveryState.cloud = []
+    // "Connect anyway" was pressed for it (KAN-13413): this is about who answers there.
+    allowPlain(NEWT)
+    allowPlain('host 192.168.137.5')
   })
   afterEach(() => { vi.unstubAllGlobals() })
 
@@ -157,8 +174,11 @@ describe('activateLocalPrinter on a printer that is not the one asked for', () =
   it('opens it when the printer at the address is the one asked for', async () => {
     init.appInit.mockResolvedValue({ apiConfig: { apiUrl: 'http://192.168.137.5', socketUrl: 'ws://192.168.137.5/websocket' }, apiConnected: true, apiAuthenticated: true })
     addressBelongsTo({ endpoint_id: NEWT, display: 'Newt 1b2c' })
+    forgetAddresses()
     expect(await activateLocalPrinter(newtAt('192.168.137.5'), NEWT)).toBe(true)
     expect(activationState.mismatch).toBeNull()
+    // It has named itself there, for where its stop may go.
+    expect(seenThere(NEWT, 'http://192.168.137.5')).toBe(true)
   })
 
   it('holds a printer to the id the caller names even when the saved entry has none', async () => {

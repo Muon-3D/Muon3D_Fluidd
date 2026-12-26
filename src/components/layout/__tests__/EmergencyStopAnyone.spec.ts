@@ -7,13 +7,17 @@ import type { BridgeHost } from '@/services/panel-embed/bridge'
 import { SocketActions } from '@/api/socketActions'
 import { useStopRoutes } from '@/services/control/emergency-stop'
 
+const before = Vue.$socket
+/** The app's own open connection, as at any press on a connected page. */
+const openConnection = () => { Vue.$socket = { connection: { readyState: 1 } } as never }
+
 // KAN-12440: anyone with access may emergency-stop from anywhere. Control no longer reads the
 // printer's route or its nearby_estop setting, so nothing here may fetch network settings.
 
 let bridgeHost: BridgeHost | null = null
 
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: vi.fn().mockResolvedValue({ result: 'ok' }) } }))
-vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'hazel-1234', isForeignSlug: () => false, knownPrinters: () => [], printerHomePath: () => '/hazel-1234' }))
+vi.mock('@/services/printer-pages', () => ({ pageTarget: () => ({ target: null, lost: false }), activeSlug: () => 'hazel-1234', isForeignSlug: () => false, knownPrinters: () => [], printerHomePath: () => '/hazel-1234' }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { activePrinterId: null, printers: [], account: null } }))
 vi.mock('@/services/muon-cloud/directory', () => ({ savedName: () => 'Hazel' }))
 vi.mock('@/services/slicer-bridge/slicerUrl', () => ({ slicerPresence: { state: 'absent' } }))
@@ -35,10 +39,34 @@ vi.mock('@/services/panel-embed/bridge', () => ({
 }))
 
 afterEach(() => {
+  Vue.$socket = before
   vi.clearAllMocks()
   bridgeHost = null
   cloudState.activePrinterId = null
   cloudState.printers = []
+})
+
+const mountScreen = (emit: unknown) => shallowMount(M1Screen, {
+  mocks: {
+    $store: {
+      state: {
+        config: { apiUrl: 'http://hazel.local', hostConfig: { hosted: false } },
+        socket: { connectionId: 1, open: true, stalled: false },
+        printer: { printer: { webhooks: { state: 'ready' } } }
+      },
+      getters: {
+        'auth/getAuthenticated': true,
+        'socket/getConnectionState': true,
+        'socket/getApiConnected': true,
+        'printer/getKlippyReady': true,
+        'printer/getKlippyConnected': true,
+        'printer/getPrinterState': 'ready',
+        'config/getDisplayName': 'Hazel'
+      },
+      subscribeAction: vi.fn(() => vi.fn())
+    },
+    $socket: { emit }
+  }
 })
 
 describe('KAN-12440 embedded screen Emergency stop for anyone with access', () => {
@@ -51,28 +79,8 @@ describe('KAN-12440 embedded screen Emergency stop for anyone with access', () =
         cloudState.activePrinterId = 'hazel'
         cloudState.printers = [{ id: 'hazel', role }] as never
         const emit = vi.fn().mockResolvedValue('ok')
-        const screen = shallowMount(M1Screen, {
-          mocks: {
-            $store: {
-              state: {
-                config: { apiUrl: 'http://hazel.local', hostConfig: { hosted: false } },
-                socket: { connectionId: 1, open: true, stalled: false },
-                printer: { printer: { webhooks: { state: 'ready' } } }
-              },
-              getters: {
-                'auth/getAuthenticated': true,
-                'socket/getConnectionState': true,
-                'socket/getApiConnected': true,
-                'printer/getKlippyReady': true,
-                'printer/getKlippyConnected': true,
-                'printer/getPrinterState': 'ready',
-                'config/getDisplayName': 'Hazel'
-              },
-              subscribeAction: vi.fn(() => vi.fn())
-            },
-            $socket: { emit }
-          }
-        })
+        openConnection()
+        const screen = mountScreen(emit)
         try {
           await new Promise(resolve => setTimeout(resolve, 0))
           await screen.vm.$nextTick()
@@ -97,4 +105,17 @@ describe('KAN-12440 embedded screen Emergency stop for anyone with access', () =
       })
     }
   }
+
+  it('with no connection at all: sent, and not called confirmed', async () => {
+    Vue.$socket = undefined as never
+    const screen = mountScreen(vi.fn())
+    try {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      await screen.vm.$nextTick()
+      await expect(bridgeHost!.rpc('printer.emergency_stop')).rejects.toThrow('The stop is not confirmed.')
+      expect(SocketActions.printerEmergencyStop).toHaveBeenCalledOnce()
+    } finally {
+      screen.destroy()
+    }
+  })
 })

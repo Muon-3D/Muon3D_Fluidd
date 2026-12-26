@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
+import { allowPlain, notePlainBy, plainChosen } from '@/services/muon-cloud/plain-choice'
 
 // init.ts imports the store and the router, which are slow to load and not
 // under test here. The store records what appInit tells it.
@@ -109,7 +110,7 @@ describe('appInit and the printer\'s own login', () => {
     expect(localSession.refused).toBeNull()
   })
 
-  it('a 403 through Muon3D (the account route) is not a local refusal either, and does not touch the connecting screen', async () => {
+  it('a 403 over the cloud (the account route) is not a local refusal either, and does not touch the connecting screen', async () => {
     http.serverDatabaseItemGet.mockRejectedValueOnce(refusedWith(403))
     const config = await appInit(cloud, HOST as never)
     expect(config.localRefusal).toBe(false)
@@ -131,7 +132,7 @@ describe('appInit and the printer\'s own login', () => {
     expect(fake.state.auth.authenticated).toBe(false)
   })
 
-  it('never asks for Moonraker\'s login through Muon3D, even on a 401', async () => {
+  it('never asks for Moonraker\'s login over the cloud, even on a 401', async () => {
     http.serverDatabaseItemGet.mockRejectedValue(refusedWith(401))
     const config = await appInit(cloud, HOST as never)
 
@@ -155,10 +156,15 @@ describe('appInit after a secure name did not answer', () => {
 
   it('a start on the name ends the choice of the plain address, also where the printer asks for a password', async () => {
     localStorage.setItem('muonByAddress', JSON.stringify({ ead9ead9: '192.168.1.20' }))
+    allowPlain('ead9ead9')
+    allowPlain('host 192.168.1.20')
+    notePlainBy('host 192.168.1.20', 'ead9ead9')
     http.serverDatabaseItemGet.mockRejectedValueOnce(refusedWith(401))
     const config = await appInit(entry, HOST as never)
     expect(config.apiAuthenticated).toBe(false)
     expect(localStorage.getItem('muonByAddress')).toBe('{}')
+    expect(plainChosen('ead9ead9')).toBe(false)
+    expect(plainChosen('host 192.168.1.20')).toBe(false)
     localStorage.clear()
   })
 })

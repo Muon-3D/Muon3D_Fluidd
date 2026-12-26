@@ -23,12 +23,6 @@ app:
     owner: "the owner"
     owner_only: "Only {owner} can rename or share it."
 
-  remote_access:
-    label: Távoli hozzáférés
-    reachable: Elérhető
-    unreachable: Jelenleg nem érhető el
-    not_available: Nem hozzáférhető
-    owner_share: Kérje meg a tulajdonost a megosztásra.
   bedmesh:
     label:
       base: alap

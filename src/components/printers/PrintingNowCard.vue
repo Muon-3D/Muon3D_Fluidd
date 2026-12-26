@@ -101,11 +101,16 @@
       </div>
 
       <div class="now__actions">
-        <printer-stop
-          :printing="true"
+        <stop-mark
+          :entry="tile.entry"
+          :printer-key="`now-${tile.key}`"
+        />
+        <tile-actions
+          button-class="now__btn now__btn--square now__menu"
           :entry="tile.entry"
           :name="tile.name"
-          :printer-key="`now-${tile.key}`"
+          :label="`Printing options for ${tile.name}`"
+          :actions="[]"
         />
         <button
           type="button"
@@ -152,6 +157,11 @@
           </button>
         </template>
       </div>
+
+      <new-key-note
+        v-if="tile.entry.older"
+        :entry="tile.entry"
+      />
     </div>
 
     <div
@@ -174,14 +184,16 @@ import { shortDuration } from '@/util/short-duration'
 import { colourName } from '@/services/control/model'
 import PrinterStage from './PrinterStage.vue'
 import TonePill from './TonePill.vue'
-import PrinterStop from './PrinterStop.vue'
+import TileActions from './TileActions.vue'
+import NewKeyNote from './NewKeyNote.vue'
+import StopMark from './StopMark.vue'
 
 /**
  * A printer printing now: wide when it is the only one, side by side when
  * several are. Pause and Stop are offered for the printer Fluidd is on,
  * whose controls this page holds; any other opens first.
  */
-@Component({ components: { PrinterStage, TonePill, PrinterStop } })
+@Component({ components: { NewKeyNote, PrinterStage, TonePill, TileActions, StopMark } })
 export default class PrintingNowCard extends Vue {
   @Prop({ type: Object, required: true })
   readonly tile!: PrinterTile

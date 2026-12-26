@@ -13,5 +13,6 @@ export const localSession = Vue.observable({
     learnedId?: string
   }) | null,
   /** A direct load of a printer's own page has no directory entry or open handler. */
-  refused: null as { apiUrl: string, printerId: string | null } | null
+  /** `reportedId`: what the refusing printer said it is, where the refusal itself names none. */
+  refused: null as { apiUrl: string, printerId: string | null, reportedId?: string | null } | null
 })

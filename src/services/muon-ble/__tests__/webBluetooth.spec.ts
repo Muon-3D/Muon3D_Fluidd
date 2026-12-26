@@ -15,6 +15,7 @@ import {
   MUON_BLE_SERVICE,
   rememberedDevices
 } from '../webBluetooth'
+import { GATT_GIVE_UP_MS, GATT_TRIES } from '../gatt'
 import { advert, EID, fakeBluetooth, fakePrinter, info, OTHER_EID, removeBluetooth } from './fakes'
 
 afterEach(removeBluetooth)
@@ -76,7 +77,7 @@ describe('displayName', () => {
 })
 
 describe('choosePrinter', () => {
-  it('asks the chooser for the Muon service and its manufacturer data, reads INFO once and hangs up', async () => {
+  it('asks the chooser for the Muon service and its manufacturer data, reads INFO once, and keeps the connection for the opening that follows', async () => {
     const printer = fakePrinter()
     const { requests } = fakeBluetooth({ chosen: printer.device })
     const chosen = await choosePrinter()
@@ -86,7 +87,7 @@ describe('choosePrinter', () => {
       filters: [{ services: [MUON_BLE_SERVICE] }],
       optionalManufacturerData: [MUON_BLE_COMPANY_ID]
     }])
-    expect(printer.calls).toEqual(['connect', `service ${MUON_BLE_SERVICE}`, 'read INFO', 'disconnect'])
+    expect(printer.calls).toEqual(['connect', `service ${MUON_BLE_SERVICE}`, 'read INFO'])
   })
 
   it('hangs up even when INFO cannot be decoded', async () => {
@@ -225,15 +226,19 @@ describe('readInfo when the GATT server drops between connect and the service lo
 
   it('connects again and reads INFO after one drop', async () => {
     const p = dropOnce(1)
-    expect((await readInfo(p.device, [0, 0, 0])).endpointId).toBe(EID)
+    expect((await readInfo(p.device)).endpointId).toBe(EID)
     expect(p.calls.filter(c => c === 'connect')).toHaveLength(2)
   })
 
   it('after every attempt fails, says it in plain words, never the DOMException', async () => {
-    const p = dropOnce(9)
-    const error = await readInfo(p.device, [0, 0, 0]).catch(e => e)
+    const p = dropOnce(99)
+    vi.useFakeTimers()
+    const failed = readInfo(p.device).catch(e => e)
+    await vi.advanceTimersByTimeAsync(GATT_GIVE_UP_MS)
+    const error = await failed
+    vi.useRealTimers()
     expect(error.message).toBe(gattDroppedMessage('muon-sloe-5522'))
     expect(error.message).toBe("Sloe's Bluetooth connection dropped. Move closer and try again; if it keeps happening, turn this computer's Bluetooth off and on.")
-    expect(p.calls.filter(c => c === 'connect')).toHaveLength(4)
+    expect(p.calls.filter(c => c === 'connect')).toHaveLength(GATT_TRIES)
   })
 })

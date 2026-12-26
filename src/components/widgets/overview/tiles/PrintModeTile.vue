@@ -36,8 +36,8 @@
       class="pm__none"
       data-tid="mode-unavailable"
     >
-      <b>Not available on this printer</b>
-      <span>{{ size === 'S' ? 'No print modes set up.' : 'Quiet, Normal and Turbo need [fan_modes] in the printer config.' }}</span>
+      <b>{{ loading ? 'Loading from the printer…' : 'Not available on this printer' }}</b>
+      <span v-if="!loading">{{ size === 'S' ? 'No print modes set up.' : 'Quiet, Normal and Turbo need [fan_modes] in the printer config.' }}</span>
     </div>
   </tile-shell>
 </template>
@@ -47,6 +47,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
 import TileShell from './TileShell.vue'
 import { printModeCommand, readPrintModes, type PrintModes } from '@/services/control/print-mode'
+import { stillLoading } from '@/services/muon-ble/lean-subscribe'
 
 /**
  * Quiet, Normal or Turbo, as on Control's Print mode card (ControlPrintMode):
@@ -58,6 +59,11 @@ export default class PrintModeTile extends Mixins(OverviewMixin) {
   get modes (): PrintModes | null {
     const commands = this.$store.getters['printer/getAvailableCommands'] as Record<string, unknown> | undefined
     return readPrintModes(this.$store.state.printer.printer.fan_modes, commands)
+  }
+
+  /** Nothing is missing before everything has come. */
+  get loading (): boolean {
+    return stillLoading(this.$store.state)
   }
 
   setMode (mode: string) {

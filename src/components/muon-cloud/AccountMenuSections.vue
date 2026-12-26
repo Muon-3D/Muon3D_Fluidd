@@ -3,15 +3,13 @@
     class="ams"
     data-tid="account-menu-sections"
   >
-    <account-menu-theme />
-    <div class="acct-menu__rule" />
-    <span class="acct-menu__caps">Printers</span>
     <button
+      v-if="canShare"
       type="button"
       class="acct-menu__item"
       role="menuitem"
       data-tid="menu-share"
-      @click="share"
+      @click="$emit('share')"
     >
       <frame-icon
         name="userPlus"
@@ -20,165 +18,98 @@
         v-if="waiting"
         class="acct-menu__badge"
         :aria-label="`${waiting} waiting`"
+        data-tid="menu-share-waiting"
       >{{ waiting }}</span>
     </button>
-    <account-menu-remote-access
-      :access="remoteAccess"
-      :to="remoteTo"
-      @close="$emit('close')"
-    />
-
-    <div class="acct-menu__rule" />
-    <span class="acct-menu__caps">Apps</span>
-    <a
-      :href="libraryUrl"
-      target="_blank"
-      rel="noopener"
-      class="acct-menu__item"
-      role="menuitem"
-      data-tid="menu-library"
-      @click="$emit('close')"
-    >
-      <frame-icon
-        name="library"
-        small
-      />Library<frame-icon
-        name="external"
-        small
-        class="acct-menu__out"
-      />
-    </a>
-    <div
-      class="ams__app"
-      @mouseenter="showQr"
-      @mouseleave="qr = false"
-      @focusin="showQr"
-      @focusout="qr = false"
-    >
-      <a
-        :href="appUrl"
-        target="_blank"
-        rel="noopener"
-        class="acct-menu__item"
-        role="menuitem"
-        data-tid="menu-app"
-        @click="$emit('close')"
-      >
-        <frame-icon
-          name="phone"
-          small
-        />Muon app<span class="acct-menu__key">QR</span>
-      </a>
-      <div
-        v-if="qr"
-        class="ams__qr"
-        :style="qrStyle"
-        role="presentation"
-        data-tid="menu-app-qr"
-      >
-        <qr-code
-          :value="appUrl"
-          :size="110"
-        />
-        Scan to get the Muon app
-      </div>
-    </div>
-
-    <div class="acct-menu__rule" />
-    <span class="acct-menu__caps">Help</span>
-    <a
-      :href="helpUrl"
-      target="_blank"
-      rel="noopener"
-      class="acct-menu__item"
-      role="menuitem"
-      data-tid="menu-help"
-      @click="$emit('close')"
-    >
-      <frame-icon
-        name="help"
-        small
-      />Help centre<frame-icon
-        name="external"
-        small
-        class="acct-menu__out"
-      />
-    </a>
     <button
       type="button"
       class="acct-menu__item"
       role="menuitem"
-      data-tid="account-keys"
-      @click="$emit('keys')"
+      data-tid="account-settings"
+      :aria-expanded="expanded ? 'true' : 'false'"
+      @click="expanded = !expanded"
     >
       <frame-icon
-        name="keyboard"
+        name="settings"
         small
-      />Keyboard shortcuts<span class="acct-menu__key">?</span>
+      />Settings<frame-icon
+        :name="expanded ? 'chevronDown' : 'chevronRight'"
+        small
+        class="acct-menu__out"
+      />
     </button>
+    <div
+      v-if="expanded"
+      role="group"
+      aria-label="Settings"
+    >
+      <account-menu-theme />
+      <a
+        :href="helpUrl"
+        target="_blank"
+        rel="noopener"
+        class="acct-menu__item"
+        role="menuitem"
+        data-tid="menu-help"
+        @click="$emit('close')"
+      >
+        <frame-icon
+          name="help"
+          small
+        />Help centre<frame-icon
+          name="external"
+          small
+          class="acct-menu__out"
+        />
+      </a>
+      <button
+        type="button"
+        class="acct-menu__item"
+        role="menuitem"
+        data-tid="account-keys"
+        @click="$emit('keys')"
+      >
+        <frame-icon
+          name="keyboard"
+          small
+        />Keyboard shortcuts<span class="acct-menu__key">?</span>
+      </button>
+      <button
+        v-if="signedIn"
+        type="button"
+        class="acct-menu__item"
+        role="menuitem"
+        data-tid="account-forget-device"
+        @click="$emit('forget')"
+      >
+        <frame-icon
+          name="logout"
+          small
+        />Sign out and forget this device
+      </button>
+    </div>
   </div>
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue } from 'vue-property-decorator'
-import type { Location } from 'vue-router'
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { Globals } from '@/globals'
-import { LIBRARY_URL, MUON_APP_URL, appLinkFor } from '@/services/suite/products'
-import AccountMenuRemoteAccess, { type RemoteAccess } from './AccountMenuRemoteAccess.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 
-/**
- * The shared middle of the account menu, signed out (frame 2.8) and signed in (frame 2.9):
- * Theme, then the Printers, Apps and Help groups. The header card, the
- * staff group and the sign-out rows belong to the menu itself.
- */
-@Component({ components: { AccountMenuTheme, AccountMenuRemoteAccess, QrCode: () => import('@/components/ui/AppQrCode.vue') } })
+@Component({ components: { AccountMenuTheme } })
 export default class AccountMenuSections extends Vue {
-  /** Requests waiting on the Share printers row (Account › Printers and access). */
+  @Prop({ type: Boolean }) readonly open!: boolean
+  @Prop({ type: Boolean }) readonly signedIn!: boolean
+  @Prop({ type: Boolean }) readonly canShare!: boolean
+  /** People waiting to be let in to one of your printers. */
   @Prop({ type: Number, default: 0 }) readonly waiting!: number
-  @Prop({ type: Object, default: null }) readonly remoteAccess!: RemoteAccess | null
-  @Prop({ type: Object, default: null }) readonly remoteTo!: Location | null
 
-  qr = false
-  qrStyle: Record<string, string> = {}
-  libraryUrl = LIBRARY_URL
-  helpUrl = Globals.DOCS_ROOT
+  expanded = false
+  readonly helpUrl = Globals.DOCS_ROOT
 
-  get appUrl (): string {
-    return typeof navigator === 'undefined' ? MUON_APP_URL : appLinkFor(navigator.userAgent)
-  }
-
-  /** Share printers: the menu closes and the page opens the sheet (the account-needed sheet signed out, the share sheet signed in). */
-  share () {
-    this.$emit('share')
-  }
-
-  /** The menu scrolls, so the QR card is fixed beside the row; on a narrow screen it sits above the row instead. */
-  showQr (event: Event) {
-    const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    const width = 150
-    let top: number
-    let left: number
-    let transform: string
-    if (box.left - 8 - width >= 8) {
-      top = box.top + box.height / 2
-      left = box.left - 8 - width
-      transform = 'translateY(-50%)'
-    } else {
-      top = Math.max(8, box.top - 4)
-      left = Math.min(Math.max(8, box.left + (box.width - width) / 2), window.innerWidth - width - 8)
-      transform = 'translateY(-100%)'
-    }
-    // A filtered or transformed ancestor (the menu panel) makes `fixed` relative to itself, not the
-    // viewport: draw once at 0,0, read where that lands, and take it off the viewport coordinates.
-    this.qrStyle = { top: '0px', left: '0px' }
-    this.qr = true
-    this.$nextTick(() => {
-      const card = this.$el.querySelector('.ams__qr') as HTMLElement | null
-      if (!card) return
-      const origin = card.getBoundingClientRect()
-      this.qrStyle = { top: `${top - origin.top}px`, left: `${left - origin.left}px`, transform }
-    })
+  @Watch('open')
+  onOpen (open: boolean) {
+    if (!open) this.expanded = false
   }
 }
 </script>
@@ -190,6 +121,21 @@ export default class AccountMenuSections extends Vue {
     flex-direction: column;
     padding-top: 3px;
     border-top: 1px solid var(--m3d-border);
+  }
+
+  .acct-menu__badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    margin-left: auto;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--m3d-warning) 14%, transparent);
+    color: var(--m3d-warning);
+    font-size: 11.5px;
+    font-weight: 600;
   }
 
   .ams__row {
@@ -248,26 +194,5 @@ export default class AccountMenuSections extends Vue {
   .ams__pill-btn--on {
     background: var(--m3d-text);
     color: var(--m3d-surface);
-  }
-
-  .ams__app {
-    position: relative;
-  }
-
-  .ams__qr {
-    position: fixed;
-    z-index: 300;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    width: 150px;
-    padding: 8px;
-    border-radius: 12px;
-    background: var(--m3d-surface);
-    box-shadow: var(--m3d-shadow-float, 0 8px 24px rgb(0 0 0 / 45%)), 0 0 0 1px var(--m3d-border-strong);
-    color: var(--m3d-text-muted);
-    font-size: 12px;
-    text-align: center;
   }
 </style>

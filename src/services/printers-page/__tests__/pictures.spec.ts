@@ -13,10 +13,12 @@ const METADATA = {
 }
 
 const createObjectURL = URL.createObjectURL
+const revokeObjectURL = URL.revokeObjectURL
 
 afterEach(() => {
   jobPictures.urls = {}
   URL.createObjectURL = createObjectURL
+  URL.revokeObjectURL = revokeObjectURL
 })
 
 describe("the part's picture on a card", () => {
@@ -47,6 +49,41 @@ describe("the part's picture on a card", () => {
     const refused = vi.fn(async () => new Response('{}', { status: 403 }))
     jobPicture('cloud:boxwood', 'other.gcode', refused)
     await vi.waitFor(() => expect(jobPictures.urls).toHaveProperty(['cloud:boxwood|other.gcode'], null))
+  })
+
+  it("lets a printer's earlier picture go when it starts another file", async () => {
+    let made = 0
+    URL.createObjectURL = vi.fn(() => `blob:picture-${++made}`)
+    URL.revokeObjectURL = vi.fn()
+    const read = vi.fn(async (path: string) => path.startsWith('/server/files/metadata')
+      ? new Response(JSON.stringify(METADATA))
+      : new Response(new Blob(['png'])))
+
+    jobPicture('cloud:ferret', 'first.gcode', read)
+    await vi.waitFor(() => expect(jobPictures.urls['cloud:ferret|first.gcode']).toBe('blob:picture-1'))
+    jobPicture('cloud:newt', 'other.gcode', read)
+    await vi.waitFor(() => expect(jobPictures.urls['cloud:newt|other.gcode']).toBe('blob:picture-2'))
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+
+    jobPicture('cloud:ferret', 'second.gcode', read)
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:picture-1')
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(jobPictures.urls['cloud:ferret|second.gcode']).toBe('blob:picture-3'))
+    expect(Object.keys(jobPictures.urls).sort()).toEqual(['cloud:ferret|second.gcode', 'cloud:newt|other.gcode'])
+  })
+
+  it('keeps nothing of a picture that arrives after the printer moved on', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:late')
+    let answer: (response: Response) => void = () => {}
+    const slow = () => new Promise<Response>(resolve => { answer = resolve })
+    const none = async () => new Response(JSON.stringify({ result: { thumbnails: [] } }))
+
+    jobPicture('cloud:maple', 'old.gcode', slow)
+    jobPicture('cloud:maple', 'new.gcode', none)
+    await vi.waitFor(() => expect(jobPictures.urls).toHaveProperty(['cloud:maple|new.gcode'], null))
+    answer(new Response(JSON.stringify({ result: { thumbnails: [] } })))
+    await new Promise(resolve => setTimeout(resolve))
+    expect(Object.keys(jobPictures.urls)).toEqual(['cloud:maple|new.gcode'])
   })
 
   it('picks the largest up to 400 px, and finds it beside the job', () => {

@@ -13,6 +13,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { overlay, usePrinter, PRESETS } from './printer'
+import { UPDATED_SCREEN } from './updated-screen'
 
 // About the 3D stage: it needs WebGL, which the e2e fixtures turn off by default (KAN-2781).
 test.use({ webgl: true })
@@ -169,7 +170,7 @@ test('the bed is see-through', async ({ page, open }) => {
 
 test('a click on the screen flies the camera straight down onto it, and a scroll turns the model knob', async ({ page, open, isMobile }) => {
   const printer = await usePrinter(page, PRESETS.idleHomed())
-  await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><body style="background:#111">screen</body>' }))
+  await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: UPDATED_SCREEN }))
   await open('/')
   const { parts, stage } = await partsReady(page)
   await needAccurate(stage)

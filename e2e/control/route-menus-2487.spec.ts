@@ -121,18 +121,18 @@ test('the printer menu lists the routes it is not on, and follows the route it i
 
   // On Bluetooth: Muon3D and Locally, never Bluetooth (Jack: "it still has connect over bluetooth").
   await pageMenu(page, isMobile)
-  await expect(item(page, 'Connect through Muon3D')).toBeVisible()
+  await expect(item(page, 'Connect over the cloud')).toBeVisible()
   await expect(route(page, ID.local)).toBeVisible()
   await expect(item(page, 'Connect over Bluetooth')).toHaveCount(0)
 
   // Pick Muon3D: the menu now offers Bluetooth and Locally, never Muon3D.
-  await item(page, 'Connect through Muon3D').click()
+  await item(page, 'Connect over the cloud').click()
   await expect.poll(() => lastRoute(page)).toBe('cloud')
   await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'cloud' })
   await pageMenu(page, isMobile)
   await expect(item(page, 'Connect over Bluetooth')).toBeVisible()
   await expect(route(page, ID.local)).toBeVisible()
-  await expect(item(page, 'Connect through Muon3D')).toHaveCount(0)
+  await expect(item(page, 'Connect over the cloud')).toHaveCount(0)
 })
 
 test('Connect locally is open on Bluetooth when the printer answers on the network, and holds the local route', async ({ page, isMobile }) => {
@@ -223,8 +223,8 @@ test.describe('another account, or none, changes only the Muon3D route', () => {
     await foundOnLan(page, ROUTE_PRINTER.id, ROUTE_PRINTER.name)
     const found = page.getByTestId('found')
     await found.getByRole('button', { name: /More actions/ }).click()
-    await found.getByTestId('card-menu-connection').click()
-    await found.getByTestId('connection-prefer-ble').click()
+    await page.getByTestId('card-menu-connection').click()
+    await page.getByTestId('connection-prefer-ble').click()
     await expect.poll(() => lastRoute(page)).toBe('ble')
     await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'ble' })
   })

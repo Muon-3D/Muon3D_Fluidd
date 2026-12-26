@@ -40,19 +40,32 @@
           </tr>
         </thead>
         <tbody>
-          <home-list-row
-            v-for="tile in tiles"
-            :key="tile.key"
-            v-bind="cardPropsFor(tile)"
-            :actions="actionsFor(tile.entry)"
-            :draggable="canDrag && !!tile.entry.cloud"
-            @mousedown.native="$emit('press', tile)"
-            @mouseup.native="$emit('press-end')"
-            @dragstart.native="$emit('drag-start', tile)"
-            @dragend.native="$emit('drag-end')"
-            @option="$emit('option', tile.entry, $event)"
-            @action="$emit('card-action', tile, $event)"
-          />
+          <template v-for="tile in tiles">
+            <home-list-row
+              :key="tile.key"
+              v-bind="cardPropsFor(tile)"
+              :actions="actionsFor(tile.entry)"
+              :draggable="canDrag && !!tile.entry.cloud"
+              @mousedown.native="$emit('press', tile)"
+              @mouseup.native="$emit('press-end')"
+              @dragstart.native="$emit('drag-start', tile)"
+              @dragend.native="$emit('drag-end')"
+              @option="$emit('option', tile.entry, $event)"
+              @action="$emit('card-action', tile, $event)"
+            />
+            <!-- A row of its own: the buttons of the printer's row stay where they are. -->
+            <tr
+              v-if="tile.entry.older"
+              :key="`${tile.key}-older`"
+            >
+              <td colspan="100">
+                <new-key-note
+                  short
+                  :entry="tile.entry"
+                />
+              </td>
+            </tr>
+          </template>
         </tbody>
       </table>
     </div>
@@ -62,11 +75,12 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeListRow from './HomeListRow.vue'
+import NewKeyNote from './NewKeyNote.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile } from '@/services/printers-page/model'
 
 /** Frame 2.10, one accessible table per visible printer group. */
-@Component({ components: { HomeListRow } })
+@Component({ components: { HomeListRow, NewKeyNote } })
 export default class HomeList extends Vue {
   @Prop({ type: Array, required: true }) readonly tiles!: PrinterTile[]
   @Prop({ type: Function, required: true }) readonly cardPropsFor!: (tile: PrinterTile) => Record<string, unknown> | null
@@ -99,7 +113,7 @@ export default class HomeList extends Vue {
     .hlist__table :deep(td:nth-child(n+4):not(:last-child)) { display: none; }
   }
 
-  @media (max-width: 599px) {
+  @media (max-width: 1099px) {
     .hlist__table :deep(th:nth-child(3)) { display: none; }
     .hlist__table th { padding: 8px 4px; }
   }

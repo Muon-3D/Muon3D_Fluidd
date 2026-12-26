@@ -13,6 +13,10 @@ import { localSession } from '@/services/muon-cloud/local-session'
 import { WT_API_URL } from '@/services/muon-cloud/origin'
 import store from '@/store'
 import { WebTransportPrinterTransport } from '@/services/managed-transport/webTransport'
+import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 const stopped = () => new Response('{"result":"ok"}', { status: 200 })
 const session = () => ({ closed: false, close: vi.fn(), openWebSocket: vi.fn(), fetch: vi.fn(async () => stopped()) })
@@ -235,5 +239,38 @@ describe('what the stop says it has sent (KAN-12607)', () => {
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(report.refused).not.toHaveBeenCalled()
     abort.abort()
+  })
+})
+
+describe('which printer a fresh session is (KAN-13215)', () => {
+  const HASH = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='
+  const listed = (wt: object) => {
+    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+    vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
+    discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt }] as never
+  }
+
+  it('another printer at the old address gets no stop, and the other ways go as before', async () => {
+    listed({ port: 7128, cert_hashes: [HASH] })
+    // Not the pinned certificate, or not this printer's id: the dial itself fails.
+    const dial = vi.spyOn(iroh, 'dialWebTransport').mockRejectedValue(new Error('wt: handshake'))
+    // The open address says it is this printer when asked; everything else answers as a stop would.
+    const fetched = vi.fn(async (...args: unknown[]) => String(args[0]) === 'https://elm.example/server/muon/identity' ? new Response('{"result":{"endpoint_id":"p1"}}') : stopped())
+    vi.stubGlobal('fetch', fetched)
+    expect(await sendStop({ id: 'p1', apiUrl: 'https://elm.example', name: 'Elm', store: null })).toBe('stopped')
+    await vi.waitFor(() => expect(dial).toHaveBeenCalled())
+    expect(dial.mock.calls.every(c => c[1][0] === HASH && c[2] === 'p1')).toBe(true)
+    // The listed address is asked who it is and, unanswered, gets no stop either.
+    expect((fetched.mock.calls as unknown[][]).map(c => String(c[0])).filter(u => u.endsWith('/emergency_stop'))).toEqual(['https://elm.example/printer/emergency_stop'])
+  }, 20000)
+
+  it.each([['an empty list', { port: 7128, cert_hashes: [] }], ['none at all', { port: 7128 }]])('with %s of pinned certificates, nothing is dialled', async (_name, wt) => {
+    listed(wt)
+    const dial = vi.spyOn(iroh, 'dialWebTransport').mockResolvedValue(session() as never)
+    const abort = new AbortController()
+    for (const way of stopRoutes.ways({ id: 'p1', apiUrl: '', name: 'Elm', store: null })) way.send(abort.signal).catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, 50))
+    abort.abort()
+    expect(dial).not.toHaveBeenCalled()
   })
 })

@@ -12,6 +12,13 @@
 export const DEFAULT_RELAY_URL = 'https://relay.muon3d.com/'
 export const RELAY_CACHE_KEY = 'muon.cloud.relay-url'
 
+/**
+ * An address nobody has: what the endpoint is bound to while nobody is signed in (KAN-13765). Its only way to a printer is
+ * then Bluetooth. The relay turns away a browser that no account has registered, and the client, which cannot be made
+ * without one, asked again every few seconds for as long as the page was open.
+ */
+export const NO_RELAY = 'https://relay.invalid/'
+
 export function isMuonRelay (url: unknown): url is string {
   if (typeof url !== 'string') return false
   try {

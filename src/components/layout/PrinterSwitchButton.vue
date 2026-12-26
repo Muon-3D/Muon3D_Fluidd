@@ -62,6 +62,7 @@
       </template>
       <printer-switcher
         :visible="open"
+        @input="open = false"
         @click="open = false"
       />
     </v-menu>
@@ -117,6 +118,7 @@
         <div class="printer-switch__sheet-body">
           <printer-switcher
             :visible="open"
+            @input="open = false"
             @click="open = false"
           />
         </div>
@@ -129,29 +131,37 @@
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import PrinterStatusMixin from '@/mixins/printer-status'
 import { printModeLabel } from '@/services/control/print-mode'
-import PrinterSwitcher from '@/components/muon-cloud/PrinterSwitcher.vue'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
 import type { TimeEstimates } from '@/store/printer/types'
 import { shortDuration } from '@/util/short-duration'
 import { faultCodes, faultSummary } from '@/services/machine-faults/faults'
 import { foreignRecordForSlug, isForeignSlug } from '@/services/printer-pages'
+import { pageIsOpening, waitingPageName } from '@/services/printer-pages/page-name'
 import { liveForeign } from '@/services/foreign-printers/live'
 import { emptyStatus } from '@/services/foreign-printers/adapters/base'
 import { FOREIGN_STATE_LABELS, FOREIGN_STATE_TONES, type ForeignStatus } from '@/services/foreign-printers/types'
 import type { PrinterStatusTone } from '@/mixins/printer-status'
 import ForeignSilhouette from '@/components/foreign/ForeignSilhouette.vue'
+import { opened } from './late'
+
+/** What the button opens, with the dialogs behind it: a file of its own, fetched as soon as the button is there. */
+const fetchSwitcher = () => import('@/components/muon-cloud/PrinterSwitcher.vue')
 
 /**
  * The printer you're on, top left: its picture, name and what it's doing,
  * on one line. It opens every printer: a menu on a computer, a sheet on a
  * phone. It is never hidden behind three dots, and never near the E-STOP.
  */
-@Component({ components: { ForeignSilhouette, PrinterSwitcher } })
+@Component({ components: { ForeignSilhouette, PrinterSwitcher: opened(fetchSwitcher, { inline: true }) } })
 export default class PrinterSwitchButton extends Mixins(PrinterStatusMixin) {
   @Prop({ type: Boolean })
   readonly phone?: boolean
 
   open = false
+
+  created () {
+    fetchSwitcher().catch(() => {}) // asked again when it opens
+  }
 
   get foreignRecord () {
     const slug = this.$route.params.printer
@@ -164,8 +174,16 @@ export default class PrinterSwitchButton extends Mixins(PrinterStatusMixin) {
       : null
   }
 
+  /**
+   * The page's printer while another one, or none, is the open one. Everything below then speaks of it alone: the open
+   * printer's name or state beside the stop would be read as the printer the stop goes to (KAN-13817).
+   */
+  get waitingName (): string | null {
+    return waitingPageName(this.$store, this.$route)
+  }
+
   get name (): string {
-    return this.foreignRecord?.name ?? this.shownName
+    return this.foreignRecord?.name ?? this.waitingName ?? this.shownName
   }
 
   /**
@@ -173,27 +191,29 @@ export default class PrinterSwitchButton extends Mixins(PrinterStatusMixin) {
    * its place instead of the product name standing in for it (KAN-2257).
    */
   get namePending (): boolean {
-    return !this.foreignRecord && this.nameWaiting
+    return !this.foreignRecord && !this.waitingName && this.nameWaiting
   }
 
   /** Machine faults (m1_machine.faults), as short words: the dot goes red and the line says so. */
   get faultWords (): string | null {
+    if (this.waitingName) return null
     return faultSummary(faultCodes(this.$store.state.printer.printer))
   }
 
   get switcherTone (): PrinterStatusTone {
+    if (this.waitingName) return 'off'
     if (!this.foreignStatus) return this.faultWords ? 'fault' : this.statusTone
     const tone = FOREIGN_STATE_TONES[this.foreignStatus.state]
     return ({ ok: 'ok', run: 'active', warn: 'warn', err: 'fault', off: 'off' } as const)[tone]
   }
 
   get thumbState (): ThumbState {
-    if (!this.socketConnected) return 'offline'
+    if (this.waitingName || !this.socketConnected) return 'offline'
     return this.printerPrinting || this.printerPaused ? 'printing' : 'idle'
   }
 
   get timeLeft (): string | null {
-    if (!this.printerPrinting) return null
+    if (this.waitingName || !this.printerPrinting) return null
     const estimates = this.$store.getters['printer/getTimeEstimates'] as TimeEstimates
     const seconds = (estimates.eta - Date.now()) / 1000
     return seconds > 0 ? `${shortDuration(seconds)} left` : null
@@ -205,12 +225,14 @@ export default class PrinterSwitchButton extends Mixins(PrinterStatusMixin) {
    * yet; Klipper starts in Normal).
    */
   get printModeChip (): string {
+    if (this.waitingName) return ''
     const mode = this.$store.state.printer.printer.fan_modes?.mode
     return typeof mode === 'string' && mode && mode.toLowerCase() !== 'normal' ? printModeLabel(mode) : ''
   }
 
   get statusLine (): string {
     if (this.foreignStatus) return FOREIGN_STATE_LABELS[this.foreignStatus.state]
+    if (this.waitingName) return pageIsOpening(this.$route.params.printer) ? 'Opening…' : 'Not connected'
     if (this.faultWords) return this.faultWords
     const line = this.timeLeft ? `${this.statusText} · ${this.timeLeft}` : this.statusText
     return this.printModeChip ? `${line} · ${this.printModeChip}` : line

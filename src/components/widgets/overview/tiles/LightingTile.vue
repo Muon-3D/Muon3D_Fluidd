@@ -260,8 +260,8 @@
       class="lt__none"
       data-tid="lighting-unavailable"
     >
-      <b>Not available on this printer</b>
-      <span>{{ size === 'S' ? 'No lights to set.' : 'The M1 light strips are set through its LED_MODE command, which this printer has not reported.' }}</span>
+      <b>{{ loading ? 'Loading from the printer…' : 'Not available on this printer' }}</b>
+      <span v-if="!loading">{{ size === 'S' ? 'No lights to set.' : 'The M1 light strips are set through its LED_MODE command, which this printer has not reported.' }}</span>
     </div>
   </tile-shell>
 </template>
@@ -272,6 +272,7 @@ import OverviewMixin from '@/mixins/overview'
 import LightsMixin from '@/components/lighting/lights-mixin'
 import LightsStrip from '@/components/lighting/LightsStrip.vue'
 import TileShell from './TileShell.vue'
+import { stillLoading } from '@/services/muon-ble/lean-subscribe'
 import { desaturate, hueToHex, previewStrip, type EffectId, type LightPreset } from '@/services/control/lights'
 
 /**
@@ -284,6 +285,11 @@ import { desaturate, hueToHex, previewStrip, type EffectId, type LightPreset } f
 @Component({ components: { TileShell, LightsStrip } })
 export default class LightingTile extends Mixins(OverviewMixin, LightsMixin) {
   pickerOpen = false
+
+  /** Nothing is missing before everything has come. */
+  get loading (): boolean {
+    return stillLoading(this.$store.state)
+  }
 
   /** Ten hues round the orb (the canvas's ring), 76 px from the middle of a 196 px circle. */
   get ring () {

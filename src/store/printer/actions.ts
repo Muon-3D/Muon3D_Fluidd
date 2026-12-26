@@ -14,8 +14,9 @@ import { clearPendingLoadedColour, pendingLoadedColour } from '@/services/contro
 import { savedMaterialColour } from '@/services/control/model'
 import { httpClientActions } from '@/api/httpClientActions'
 import { cloudState } from '@/services/muon-cloud/state'
-import { bluetoothCarrying } from '@/services/muon-ble/link'
-import { subscribeLean, fetchHeavyFields, bluetoothSettings } from '@/services/muon-ble/lean-subscribe'
+import { bluetoothCarrying, overTheRadio } from '@/services/muon-ble/link'
+import { subscribeLean, fetchHeavyFields, bluetoothSettings, COMMANDS_QUERY } from '@/services/muon-ble/lean-subscribe'
+import { takeFirstState } from '@/services/muon-ble/first-state'
 
 /**
  * Over Bluetooth: the printer whose held-back heavy fields are still to fetch once its subscribe
@@ -118,6 +119,19 @@ export const actions: ActionTree<PrinterState, RootState> = {
    */
 
   /**
+   * Over Bluetooth, the few values asked for ahead of the full state (first-state.ts), shown until that is there. They are
+   * no live updates: nothing is accepted because of them, and the head's position stays unknown.
+   */
+  async onFirstState ({ rootState, commit }) {
+    const printerId = cloudState.activePrinterId
+    const first = printerId ? await takeFirstState(printerId) : null
+    // The full state came first, or the page has moved on.
+    if (!first || rootState.socket.acceptingNotifications || cloudState.activePrinterId !== printerId) return
+    handleCurrentFileChange(first, rootState, commit)
+    for (const key in first) commit('setSocketNotify', { key, payload: first[key] })
+  },
+
+  /**
    * Stores the printers object list.
    */
   async onPrinterObjectsList ({ commit }, payload) {
@@ -137,7 +151,7 @@ export const actions: ActionTree<PrinterState, RootState> = {
     // Moonraker's ping past its timeout, and the socket would close before it was through (KAN-9668).
     const current = ++subscription
     const printerId = cloudState.activePrinterId
-    if (printerId && bluetoothCarrying(printerId)) {
+    if (printerId && overTheRadio(printerId)) {
       heavyFieldsFor = { printerId, subscription: current }
       bluetoothSettings.pending = true
       await subscribeLean(Object.keys(intendedSubscriptions), {
@@ -177,6 +191,8 @@ export const actions: ActionTree<PrinterState, RootState> = {
     // The head position Control holds is now this connection's (safe-move.ts).
     headStatus.fresh = true
     clearPendingLoadedColour()
+    // What waited behind the state on a slow connection.
+    dispatch('server/onStateShown', undefined, { root: true })
 
     SocketActions.serverGcodeStore()
     const lean = heavyFieldsFor
@@ -185,7 +201,7 @@ export const actions: ActionTree<PrinterState, RootState> = {
     if (!lean) {
       // Never the large answers on a Bluetooth socket, even for an answer this page can't place.
       const printerId = cloudState.activePrinterId
-      if (printerId && bluetoothCarrying(printerId)) {
+      if (printerId && overTheRadio(printerId)) {
         await dispatch('charts/initTempStore', {}, { root: true })
         return
       }
@@ -204,6 +220,9 @@ export const actions: ActionTree<PrinterState, RootState> = {
     heavyFieldsFor = null
     await dispatch('charts/initTempStore', {}, { root: true })
     const stillHere = () => subscription === lean.subscription && cloudState.activePrinterId === lean.printerId
+    const commands = await fetchHeavyFields({ query: queryStatus }, undefined, undefined, COMMANDS_QUERY)
+    if (commands && stillHere()) await dispatch('onNotifyStatusUpdate', commands)
+    if (!stillHere()) return
     const heavy = await fetchHeavyFields({ query: queryStatus })
     if (heavy && stillHere()) {
       await dispatch('onNotifyStatusUpdate', heavy)

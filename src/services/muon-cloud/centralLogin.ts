@@ -10,6 +10,8 @@
  *    once per tab, alongside app initialization. Its final URL carries a
  *    code or `login_required`; the fetched HTML is never executed. The
  *    current document stays visible. Explicit sign-in still navigates.
+ *    Through accounts, which is another origin, a hidden frame without
+ *    scripts asks instead (`checkAccountsSession`, KAN-13770).
  * 2. Back at the redirect URI, the `code` is exchanged at `POST /token` with
  *    the verifier. `state` must be the one this tab sent, and `iss` (RFC 9207)
  *    an accepted issuer: either console name for legacy sign-in (KAN-414), plus the accounts issuer when
@@ -154,7 +156,7 @@ export function isAuthCallback (search: string): boolean {
 /** Whether to try a background `prompt=none` check on this load. */
 export function shouldTrySilentSignIn (location: Pick<Location, 'origin' | 'protocol' | 'hostname' | 'search' | 'pathname'> = window.location): boolean {
   if (!centralLoginEnabled(location)) return false
-  // Through accounts there is no hidden fetch: the cookie is on another origin. The entry point handles that navigation before mounting.
+  // Through accounts there is no hidden fetch: the cookie is on another origin. `checkAccountsSession` asks in a frame.
   if (accountsSignInEnabled(location)) return false
   // The silent check is a same-origin fetch of the console's `/authorize`; a
   // printer's address is another origin, so it signs in with a top-level trip.
@@ -178,9 +180,139 @@ export function shouldTrySilentSignIn (location: Pick<Location, 'origin' | 'prot
  * A failed/unsupported check leaves the app usable and never navigates.
  */
 export async function checkCentralSession (): Promise<void> {
+  if (accountsSignInEnabled()) return checkAccountsSession()
   if (!shouldTrySilentSignIn() || session()?.getItem(PENDING_KEY)) return
   session()?.setItem(SILENT_KEY, '1')
-  await silentSignIn(null)
+  asked = 'asking'
+  try {
+    await silentSignIn(null)
+  } finally {
+    asked = 'settled'
+  }
+}
+
+/**
+ * KAN-13799: whether somebody is signed in is not always yes or no. The app runs while accounts is still being asked in
+ * the background, and accounts may not answer at all: then it is not known, which is not the same as signed out.
+ */
+let asked: 'settled' | 'asking' | 'unanswered' = 'settled'
+
+/**
+ * Not known yet, or not to be found out: one of this person's own printers may be the one an address names, so nothing
+ * is opened by its name alone. Whoever wants to wait waits for `accountKnown` (state.ts), which has a time limit.
+ */
+export function sessionUnknown (): boolean {
+  return asked !== 'settled' && !hasSession()
+}
+
+/** Accounts was asked in the background and gave no answer. */
+export function accountsUnanswered (): boolean {
+  return asked === 'unanswered'
+}
+
+/** What a tab may ask accounts for in the background before it gives up and stays signed out. */
+const FRAME_TIMEOUT_MS = 5000
+
+/**
+ * KAN-13770: whether the person is signed in at accounts (on another of our sites), asked beside the page instead of
+ * with a trip of the whole page: Control loads once and the list stands while this is asked.
+ *
+ * The question is the one the trip asked, `/authorize?prompt=none` with a fresh state and PKCE verifier, and the rules
+ * for asking are the same (`shouldAskAccounts`: once per tab, not after signing out, not on a return). It goes in
+ * a hidden frame because accounts is another origin: a fetch may not read its answer, a frame may carry its cookie.
+ * accounts and Control are one site, so the cookie (Lax) goes along in Safari and Firefox too, where another site's
+ * would be held back.
+ *
+ * - The frame may not run scripts, open windows, post forms or move this page (`sandbox`): with `prompt=none` accounts
+ *   only answers with a redirect, and the page it comes back to, Control's own root, is never started inside it.
+ * - Only an answer at exactly our redirect address counts, with our state once and accounts' name as issuer. Its code is
+ *   worth nothing without the verifier, which is kept in memory here and nowhere else.
+ * - "Nobody is signed in", no answer in time, or an accounts that cannot be reached: the tab stays signed out, and
+ *   signing in is the person's click. Control never leaves the page by itself, so it works while accounts does not.
+ * - Only an answer settles it for this tab. Without one the next load asks again, and so does this one, once, when the
+ *   page is seen again (`askAgainWhenSeen` in services/startup/session-start.ts).
+ *
+ * For whoever sets Control's headers: its own root must stay framable by itself (`X-Frame-Options: SAMEORIGIN` at most),
+ * and a `frame-src` must name accounts and 'self'. Otherwise this check finds nobody and only the button signs in.
+ */
+async function checkAccountsSession (): Promise<void> {
+  if (!shouldAskAccounts()) return
+  session()?.setItem(SILENT_KEY, '1')
+  asked = 'asking'
+  let answered = false
+  const revision = ++signInRevision
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), FRAME_TIMEOUT_MS)
+  // A sign-in, a sign-out or another tab's session in the meantime stands, and this answer is dropped.
+  const current = () => revision === signInRevision && !controller.signal.aborted && !hasSession() && !storedRefreshToken()
+  try {
+    const verifier = newVerifier()
+    const state = newState()
+    const callback = redirectUri()
+    const url = authorizeUrl(authServerUrl(), { redirectUri: callback, challenge: await challengeFor(verifier), state, silent: true })
+    const answer = await answerInFrame(url, callback, controller.signal)
+    if (!answer || !current()) return
+    // Settled is only "nobody is signed in there", to this very question, or a session: any other error says nothing about
+    // the person, and a code nothing until it has been exchanged.
+    answered = answer.searchParams.get('error') === 'login_required' && answer.searchParams.get('state') === state
+    if (await redeemSilent(answer, { state, verifier, callback, base: cloudBaseUrl(), issuerOk: accountsIssuerOk, current, signal: controller.signal })) {
+      // As after a return from accounts: the tab may ask again once this session has ended, but not within a minute.
+      noteReturned()
+      clearSilentAttempt()
+    }
+  } catch {
+    // offline, timeout or refused at the exchange: signed out for now, and the app is usable
+  } finally {
+    window.clearTimeout(timeout)
+    // The mark is this check's own only while nobody has signed in or out here since.
+    const mine = revision === signInRevision
+    if (!answered && mine) session()?.removeItem(SILENT_KEY)
+    asked = !answered && mine ? 'unanswered' : 'settled'
+  }
+}
+
+/**
+ * Loads `url` in a hidden frame without scripts and answers the address it comes back to, once that is `callback`; null
+ * when it ended anywhere else or was aborted. The frame is gone in every case.
+ */
+function answerInFrame (url: string, callback: string, signal: AbortSignal): Promise<URL | null> {
+  return new Promise(resolve => {
+    const frame = document.createElement('iframe')
+    // Same origin only so that the address it comes back to can be read. Never `allow-scripts` beside it.
+    frame.setAttribute('sandbox', 'allow-same-origin')
+    frame.setAttribute('aria-hidden', 'true')
+    frame.referrerPolicy = 'no-referrer'
+    frame.tabIndex = -1
+    // Out of reach of anything else on the page that goes through its frames.
+    const host = document.createElement('div')
+    host.style.display = 'none'
+    host.attachShadow({ mode: 'closed' }).appendChild(frame)
+    let done = false
+    const end = (answer: URL | null) => {
+      if (done) return
+      done = true
+      window.clearInterval(look)
+      host.remove()
+      resolve(answer)
+    }
+    const read = (): URL | null => {
+      try {
+        const at = new URL(frame.contentWindow!.location.href)
+        return `${at.origin}${at.pathname}` === callback && !at.hash ? at : null
+      } catch {
+        return null // still at accounts, or nowhere yet
+      }
+    }
+    // The address is there well before the page behind it has loaded, and only the address matters.
+    const look = window.setInterval(() => {
+      const at = read()
+      if (at) end(at)
+    }, 20)
+    frame.addEventListener('load', () => end(read()))
+    signal.addEventListener('abort', () => end(null))
+    frame.src = url
+    document.body.appendChild(host)
+  })
 }
 
 /**
@@ -197,6 +329,48 @@ export async function checkCentralSession (): Promise<void> {
  */
 function legacyIssuerOk (iss: string, consoleUrl: string): boolean {
   return sameConsole(iss, consoleUrl) || (iss === ACCOUNTS_ORIGIN && CONSOLE_ORIGINS.includes(consoleUrl.replace(/\/$/, '')))
+}
+
+/** The issuers a sign-in through accounts may name. accountsOrigin() only differs from ACCOUNTS_ORIGIN in the flag-on e2e harness. */
+function accountsIssuerOk (iss: string, consoleUrl: string): boolean {
+  return iss === ACCOUNTS_ORIGIN || iss === consoleUrl || iss === accountsOrigin()
+}
+
+interface SilentAsk {
+  state: string;
+  verifier: string;
+  callback: string;
+  /** The console this was asked for: an answer for another one is dropped. */
+  base: string;
+  issuerOk: (iss: string, consoleUrl: string) => boolean;
+  current: () => boolean;
+  signal: AbortSignal;
+}
+
+/**
+ * The answer to a silent `/authorize`, read off the address it came back to: a code is exchanged for a session, and
+ * anything that is not exactly what was asked for leaves the tab as it is. True when a session was stored.
+ */
+async function redeemSilent (url: URL, ask: SilentAsk): Promise<boolean> {
+  const { state, verifier, callback, base, issuerOk, current, signal } = ask
+  if (`${url.origin}${url.pathname}` !== callback || url.hash) return false
+  const query = url.searchParams
+  if (query.getAll('state').length !== 1 || query.get('state') !== state) return false
+  if (query.getAll('iss').length !== 1 || !issuerOk(query.get('iss')!, base)) return false
+  // login_required and every other OAuth error leave sign-in to the user.
+  if (query.has('error') || query.getAll('code').length !== 1 || !query.get('code')) return false
+  if (cookieMode()) {
+    // The cookie session: the console sets the cookie, and no token comes back (KAN-9666).
+    const made = await bffSession(query.get('code')!, verifier, callback, signal)
+    if (!current() || cloudBaseUrl() !== base) return false
+    adoptCookieSession(made.account)
+    return true
+  }
+  const tokens = await cloudApi.exchangeCode(query.get('code')!, callback, verifier, signal)
+  if (!current() || cloudBaseUrl() !== base) return false
+  storeToken(tokens.access_token)
+  storeRefreshToken(tokens.refresh_token)
+  return true
 }
 
 async function silentSignIn (failedRefresh: string | null, renewCookie = false): Promise<boolean> {
@@ -229,25 +403,7 @@ async function silentSignIn (failedRefresh: string | null, renewCookie = false):
     // Only headers and the URL matter. Do not download/parse another app.
     await response.body?.cancel()
     if (!current() || cloudBaseUrl() !== base || !response.ok || !response.redirected) return false
-    const url = new URL(response.url)
-    if (`${url.origin}${url.pathname}` !== callback || url.hash) return false
-    const query = url.searchParams
-    if (query.getAll('state').length !== 1 || query.get('state') !== state) return false
-    if (query.getAll('iss').length !== 1 || !legacyIssuerOk(query.get('iss')!, base)) return false
-    // login_required and every other OAuth error leave sign-in to the user.
-    if (query.has('error') || query.getAll('code').length !== 1 || !query.get('code')) return false
-    if (cookieMode()) {
-      // The cookie session: the console sets the cookie, and no token comes back (KAN-9666).
-      const made = await bffSession(query.get('code')!, verifier, callback, controller.signal)
-      if (!current() || cloudBaseUrl() !== base) return false
-      adoptCookieSession(made.account)
-      return true
-    }
-    const tokens = await cloudApi.exchangeCode(query.get('code')!, callback, verifier, controller.signal)
-    if (!current() || cloudBaseUrl() !== base) return false
-    storeToken(tokens.access_token)
-    storeRefreshToken(tokens.refresh_token)
-    return true
+    return await redeemSilent(new URL(response.url), { state, verifier, callback, base, issuerOk: legacyIssuerOk, current, signal: controller.signal })
   } catch {
     // offline, timeout, denied or unsupported: keep the app usable
     return false
@@ -256,15 +412,15 @@ async function silentSignIn (failedRefresh: string | null, renewCookie = false):
   }
 }
 
-/** Pages that sign a person in or out themselves: no automatic trip to accounts from them. */
+/** Pages that sign a person in or out themselves: accounts is not asked from them. */
 const NO_AUTO_TRIP = /^\/(?:sign-in|sign-out|signed-out|setup)(?:\/|$)/
 
 /**
- * Through accounts: whether this load should go to `/authorize?prompt=none` now. Only with no token of any kind
+ * Through accounts: whether this load should ask `/authorize?prompt=none` now (in a hidden frame, `checkAccountsSession`). Only with no token of any kind
  * (a refresh token keeps a session alive on its own), no trip pending or already made by this tab, no sign-out
  * in the last quarter hour, and no current callback or successful return in the last minute.
  */
-export function shouldRedirectToAccounts (location: Pick<Location, 'origin' | 'protocol' | 'hostname' | 'search' | 'pathname'> = window.location): boolean {
+export function shouldAskAccounts (location: Pick<Location, 'origin' | 'protocol' | 'hostname' | 'search' | 'pathname'> = window.location): boolean {
   if (!accountsSignInEnabled(location) || !cloudSessionAllowed(location)) return false
   if (hasSession() || storedRefreshToken()) return false
   // Early capture scrubs the callback URL and clears the pending request before startup.
@@ -288,7 +444,7 @@ let lastRecovery = 0
  * serves this page.
  */
 export async function recoverCentralSession (failedRefresh: string, now: number = Date.now()): Promise<boolean> {
-  if (accountsSignInEnabled()) return false // the refresh token is the keep-alive; no token means a top-level trip
+  if (accountsSignInEnabled()) return false // the refresh token is the keep-alive; with no token the next load asks accounts (checkAccountsSession)
   if (!centralLoginEnabled() || isPrinterSecureOrigin()) return false
   if (lastRecovery && now - lastRecovery < RECOVERY_GAP_MS) return false
   lastRecovery = now
@@ -305,7 +461,7 @@ setSessionRecovery((failedRefresh) => recoverCentralSession(failedRefresh))
 /**
  * After the console answered 401 to the cookie session (KAN-9666): the browser session may still be alive, and a
  * silent `/authorize?prompt=none` then gives a code for `POST /bff/session`. Not through accounts (its cookie is on
- * another origin: the next load's top-level trip makes the session), and not on a printer's address.
+ * another origin: the next load asks there, `checkAccountsSession`), and not on a printer's address.
  */
 export async function recoverCookieSession (): Promise<boolean> {
   if (!cookieMode() || accountsSignInEnabled() || !centralLoginEnabled() || isPrinterSecureOrigin()) return false
@@ -342,10 +498,7 @@ export function takeCallback (location: Pick<Location, 'search'> = window.locati
     return { outcome: 'error', message: 'That sign-in did not start here. Sign in again.', returnTo }
   }
   const iss = query.get('iss')
-  // accountsOrigin() only differs from ACCOUNTS_ORIGIN in the flag-on e2e harness.
-  const issuerOk = iss !== null && (throughAccounts
-    ? iss === ACCOUNTS_ORIGIN || iss === consoleUrl || iss === accountsOrigin()
-    : legacyIssuerOk(iss, consoleUrl))
+  const issuerOk = iss !== null && (throughAccounts ? accountsIssuerOk(iss, consoleUrl) : legacyIssuerOk(iss, consoleUrl))
   if (!issuerOk) {
     return { outcome: 'error', message: 'That sign-in came from the wrong place. Sign in again.', returnTo }
   }
@@ -357,10 +510,15 @@ export function takeCallback (location: Pick<Location, 'search'> = window.locati
 
   const code = query.get('code') ?? ''
   if (!code) return { outcome: 'error', message: 'Sign-in failed.', returnTo }
-  try {
-    store?.setItem(RETURNED_KEY, String(Date.now()))
-  } catch { /* no storage */ }
+  noteReturned()
   return { outcome: 'code', code, verifier: pending.verifier, returnTo }
+}
+
+/** Accounts has just given this tab a code. */
+function noteReturned (): void {
+  try {
+    session()?.setItem(RETURNED_KEY, String(Date.now()))
+  } catch { /* no storage */ }
 }
 
 /** The return from accounts, taken off the address at start-up (before anything else runs), until the app uses it. */

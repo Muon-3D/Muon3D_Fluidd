@@ -6,6 +6,37 @@ import AuthLayout from '../AuthLayout.vue'
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+const layout = (art: string | undefined, phone: boolean) => {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: phone, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+  return mount(AuthLayout as unknown as ComponentOptions<Vue>, { propsData: art ? { art } : {}, stubs: { 'muon-scene': true } })
+}
+
+it('a staff page shows the workshop, in the theme of the page (KAN-13151)', () => {
+  document.documentElement.dataset.theme = 'light'
+  const wrapper = layout('gate', false)
+  try {
+    expect(wrapper.find('img.art-still').attributes('src')).toMatch(/\/stills\/miniature\/gate-show-light\.webp$/)
+    expect(wrapper.find('muon-scene-stub').attributes()).toMatchObject({ family: 'gate', step: 'show' })
+  } finally {
+    wrapper.destroy()
+    delete document.documentElement.dataset.theme
+  }
+})
+
+it('on a phone a staff page is only the form; the other pages keep their band', () => {
+  const staff = layout('gate', true)
+  const customer = layout(undefined, true)
+  try {
+    expect(staff.find('.auth-art').exists()).toBe(false)
+    expect(staff.find('.auth-col').exists()).toBe(true)
+    expect(customer.find('img.art-still').attributes('src')).toMatch(/\/stills\/iso-converge\/signin-choose-dark\.webp$/)
+  } finally {
+    staff.destroy()
+    customer.destroy()
+  }
 })
 
 it('does not scale the form side: no --auth-scale, no resize listener, no inline zoom', () => {

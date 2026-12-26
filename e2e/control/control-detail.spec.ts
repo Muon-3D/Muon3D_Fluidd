@@ -1,6 +1,7 @@
 import { test, expect, ready } from '../fixtures'
 import { chooseTheme } from './choose-theme'
 import { usePrinter, PRESETS } from './printer'
+import { pressStop, headerStop } from './stop-press'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
@@ -46,9 +47,9 @@ test('a viewer can emergency-stop on every route and never reads network setting
     cloudState.printers = [{ id, role: 'viewer', name: 'Test' }]
     cloudState.activePrinterId = id
   })
-  const stop = page.locator('[data-tid="estop"]:visible').first()
+  const stop = headerStop(page)
   await expect(stop).toBeEnabled()
-  await stop.click()
+  await pressStop(page)
   await expect(page.getByRole('button', { name: 'Stop now' })).toHaveCount(0)
   await expect.poll(() => printer.called('printer.emergency_stop')).toHaveLength(1)
   expect(settingsChecks).toBe(0)

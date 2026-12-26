@@ -58,7 +58,7 @@ vi.mock('@/services/muon-access/newDevices', () => ({ currentPrinterNewDevices: 
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: cloud, refreshPrinters: async () => {} }))
 vi.mock('@/services/muon-cloud/api', () => ({ cloudApi: { unlinkPrinter } }))
 vi.mock('@/services/muon-cloud/origin', () => ({ isManagedApiUrl: () => false, isWebTransportApiUrl: () => false }))
-vi.mock('@/services/muon-ble/link', () => ({ remoteRouteLabel: () => 'Through Muon3D' }))
+vi.mock('@/services/muon-ble/link', () => ({ remoteRouteLabel: () => 'Over the cloud' }))
 vi.mock('@/services/account/api', () => ({ accountApi: api }))
 vi.mock('@/services/account/client', () => ({ isMissing: () => false }))
 vi.mock('@/services/account/community', () => ({ communityApi: {} }))

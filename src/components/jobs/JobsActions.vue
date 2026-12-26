@@ -88,11 +88,11 @@
           v-if="page.queueable"
           type="button"
           class="cbtn"
-          :disabled="!controlReady"
+          :disabled="!controlReady || addingToQueue"
           data-tid="jobs-sel-queue"
           @click="page.queueTick++"
         >
-          {{ queueText }}
+          {{ addingToQueue ? 'Adding…' : queueText }}
         </button>
         <button
           v-if="page.changeable"
@@ -215,6 +215,7 @@ import { MORE_SORTS, type JobsSort } from '@/services/jobs/list'
 import { queueLabel } from '@/services/jobs/model'
 import { jobsPage, setJobsSort } from '@/services/jobs/page-state'
 import type { SectionPage } from '@/router/printerSections'
+import { isAddingToQueue } from '@/services/print-start/queue-add'
 
 /**
  * Jobs' one toolbar, top right, as File Explorer has it: search, New folder,
@@ -227,6 +228,10 @@ import type { SectionPage } from '@/router/printerSections'
 @Component({})
 export default class JobsActions extends Mixins(FrameMixin, BrowserMixin, ControlMixin) {
   page = jobsPage
+
+  get addingToQueue (): boolean {
+    return isAddingToQueue(this.$store?.state.config?.apiUrl ?? '')
+  }
 
   get queueText (): string {
     return queueLabel(jobsPage.queueable)

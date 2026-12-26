@@ -252,12 +252,12 @@ describe('KAN-10441 home card detail in every state', () => {
   const cases = [
     ['printing', 'Printing · 42% · via Bluetooth', 'Printing · 42%'],
     ['paused', 'Paused · connected locally', 'Paused'],
-    ['ready', 'Remote, through Muon3D', 'Ready'],
+    ['ready', 'Remote, over the cloud', 'Ready'],
     ['error', 'Heater fault · via Bluetooth · on this network', 'Heater fault'],
     ['locked', 'Needs access · connected locally', 'Needs access'],
-    ['connecting', 'Connecting through Muon3D…', ''],
-    ['connecting', 'Connecting through Muon3D...', ''],
-    ['connecting', 'Available through Muon3D', ''],
+    ['connecting', 'Connecting over the cloud…', ''],
+    ['connecting', 'Connecting over the cloud...', ''],
+    ['connecting', 'Available over the cloud', ''],
     ['reconnecting', 'Reconnecting… · on this network', 'Reconnecting…'],
     ['unreachable', 'No answer yet. Try again in a moment.', 'No answer yet. Try again in a moment.'],
     ['offline', 'Last seen yesterday · on this network', 'Last seen yesterday'],
@@ -269,7 +269,7 @@ describe('KAN-10441 home card detail in every state', () => {
   it.each(cases)('renders a route-free %s card for detail %s', (state, detail, expected) => {
     const card = mountCard({ ...tile(state), detail }, state === 'offline')
     const line = card.find('[data-tid="card-detail"]')
-    expect(card.text()).not.toMatch(/through Muon3D|· (?:on this network|connected locally|via Bluetooth)/i)
+    expect(card.text()).not.toMatch(/over the cloud|· (?:on this network|connected locally|via Bluetooth)/i)
     expect(line.text()).toBe(expected)
     expect(line.attributes('title')).toBe(expected)
   })

@@ -7,10 +7,10 @@ import type { UploadProgress } from '@/services/managed-transport/types'
  * as a phone browser takes it safely.
  */
 export const MAX_BLUETOOTH_UPLOAD_BYTES = 16 * 1024 * 1024
-/** Conservative useful file throughput over BLE (docs/development/bluetooth-uploads.md). */
-export const BLUETOOTH_UPLOAD_BYTES_PER_SECOND = 5 * 1024
-/** Past this the person is told to use the hotspot, but may carry on. */
-export const BLUETOOTH_UPLOAD_LONG_SECONDS = 5 * 60
+/** Useful file throughput over BLE: 192 kB in 22 s on Wellie, 24 Dec 2026 (docs/development/bluetooth-uploads.md). */
+export const BLUETOOTH_UPLOAD_BYTES_PER_SECOND = 8 * 1024
+/** Past this the person is told as it starts, with the faster way, but may carry on (KAN-13767). */
+export const BLUETOOTH_UPLOAD_LONG_SECONDS = 2 * 60
 export const BLUETOOTH_UPLOAD_STALL_MS = 30_000
 export function estimateBluetoothUploadSeconds (bytes: number): number {
   return Math.ceil(Math.max(0, bytes) / BLUETOOTH_UPLOAD_BYTES_PER_SECOND)
@@ -38,6 +38,32 @@ export const BLUETOOTH_UPLOAD_STALLED = 'Bluetooth upload stopped making progres
 export function assertBluetoothUploadSize (body: BodyInit | null | undefined, encodedSize = 0) {
   const size = bluetoothUploadFileSize(body, encodedSize)
   if (size > MAX_BLUETOOTH_UPLOAD_BYTES) throw Object.assign(new Error(bluetoothLargeFileMessage(size)), { kind: 'refused' })
+}
+
+/** What goes over the radio for each byte of the file: packet headers, seals and segment marks. */
+export const RADIO_OVERHEAD = 1.1
+/** How often the progress is read. */
+const PROGRESS_MS = 500
+
+/**
+ * How much of an upload has really left this computer (KAN-13767). The secure connection takes a file whole and sends it as
+ * the radio allows, so the page said 100 % from the first second, for the 22 s that 192 kB took (Wellie, 24 Dec 2026).
+ * The radio's own count says it. The last hundredth is the printer's to give: it is there once it says so. Returns the way
+ * to end it; null where the radio does not count.
+ */
+export function followRadio (total: number, bytesOut: () => number | null, progress: UploadProgress): (() => void) | null {
+  const start = bytesOut()
+  if (start === null) return null
+  let said = 0
+  const timer = setInterval(() => {
+    const now = bytesOut()
+    if (now === null) return
+    const loaded = Math.min(Math.floor((now - start) / RADIO_OVERHEAD), Math.floor(total * 0.99))
+    if (loaded <= said) return
+    said = loaded
+    progress(loaded, total)
+  }, PROGRESS_MS)
+  return () => clearInterval(timer)
 }
 
 export function watchBluetoothUpload<T> (

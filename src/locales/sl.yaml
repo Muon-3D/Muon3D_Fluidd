@@ -23,12 +23,6 @@ app:
     owner: "the owner"
     owner_only: "Only {owner} can rename or share it."
 
-  remote_access:
-    label: Oddaljeni dostop
-    reachable: Dosegljiv
-    unreachable: Trenutno nedosegljiv
-    not_available: Ni na voljo
-    owner_share: Prosite lastnika, naj ga deli.
   bedmesh:
     label:
       base: osnova

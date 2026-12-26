@@ -478,7 +478,7 @@
 <script lang="ts">
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
-import { SocketActions } from '@/api/socketActions'
+import { sendScript } from '@/services/print-start/send-script'
 import { X_RIGHT, Y_BACK } from '@/services/machine/orientation'
 import { bedFrom, type Bed, type Point } from '@/services/control/trackpad'
 import { DragFollow, controlDragHost } from '@/services/control/drag-follow'
@@ -701,7 +701,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
    */
   sendJog (script: string): boolean {
     if (this.jogPrinter !== this.panelTarget) return false
-    SocketActions.printerGcodeScript(script)
+    sendScript({ store: this.$store }, script)
     if (script.includes('STOP=1')) this.addConsoleEntry(script)
     return true
   }

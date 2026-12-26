@@ -84,29 +84,30 @@ async function relayReachesMock (page: Page) {
   })
 }
 
-/** A printer this browser saved, and opened before, at its plain address. */
+/** A printer this browser saved at its plain address, chosen without encryption in this tab a moment ago. */
 async function savedPlain (page: Page) {
   await page.addInitScript(([id, ip, label]) => {
     if (location.hostname !== 'control.e2e.test' || sessionStorage.getItem('seeded')) return
     sessionStorage.setItem('seeded', '1')
     localStorage.setItem('appInstances', JSON.stringify([{ name: label, apiUrl: `http://${ip}`, socketUrl: `ws://${ip}/websocket`, active: true, endpointId: id }]))
-    localStorage.setItem('muonByAddress', JSON.stringify({ [id]: ip }))
+    // "Connect anyway", pressed in this tab a moment ago (KAN-13413).
+    sessionStorage.setItem('muon.plainChoice', JSON.stringify({ [id.toLowerCase()]: { at: Date.now(), hosts: null } }))
   }, [ROUTE_PRINTER.id, IP, ROUTE_PRINTER.name] as const)
 }
 
 const temperature = (page: Page) => page.getByText(/\d+\.\d\s*°/).first()
 
-async function timeToTemperature (page: Page, name: { askedAt: number }, label: string) {
+async function timeToTemperature (page: Page, name: { askedAt: number }, label: string, limit = LIMIT_MS) {
   await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
   const ms = Date.now() - name.askedAt
   console.log(`KAN-9748 ${test.info().project.name} ${label}: ${ms} ms from the secure name to a temperature`)
   expect(name.askedAt).toBeGreaterThan(0)
-  expect(ms).toBeLessThan(LIMIT_MS)
+  expect(ms).toBeLessThan(limit)
 }
 
 for (const shape of ['fails at once', 'hangs'] as const) {
   test.describe(`the secure name ${shape}`, () => {
-    test('a saved printer opened by its address before shows a temperature quickly', async ({ page, account, browserName }) => {
+    test('a saved printer chosen without encryption a moment ago shows a temperature quickly', async ({ page, account, browserName }) => {
       test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
       await useAllRoutes(page, account)
       account.printers = []
@@ -120,13 +121,14 @@ for (const shape of ['fails at once', 'hangs'] as const) {
       const name = await hosted(page, shape)
       await savedPlain(page)
       await page.goto(`${HOSTED}/${SLUG}`)
-      await timeToTemperature(page, name, `plain, ${shape}`)
+      // A name that hangs has its five seconds before anything without encryption (KAN-13413).
+      await timeToTemperature(page, name, `plain, ${shape}`, shape === 'hangs' ? LIMIT_MS + 5000 : LIMIT_MS)
       expect((await lanAsks(page)).some(a => a.url.startsWith('ws://'))).toBe(true)
       // The page itself never left the hosted site.
       expect(new URL(page.url()).origin).toBe(HOSTED)
     })
 
-    test('a printer on the account shows a temperature quickly over Muon3D, with no plain request', async ({ page, account }) => {
+    test('a printer on the account shows a temperature quickly over the cloud, with no plain request', async ({ page, account }) => {
       await useAllRoutes(page, account, { printer: BEHIND_RELAY })
       ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
       await usePrinter(page, PRESETS.idleHomed(), { ticks: false })

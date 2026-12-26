@@ -31,6 +31,8 @@ const SB = {
   routeIcon: 22, // .v7a-rts .rt
   bottomPad: 16,
   more: { top: 12, right: 12, size: 34 }, // .v7a-dots
+  // On a phone the button is 44 px: the rule that whatever is pressed there is at least that (KAN-12956).
+  morePhoneSize: 44,
   timer: { top: 14, right: 14 }, // .v7a-tmr
   // Frame 2.1 .chead: a 52 px row, 14 px gaps, items centred on the title.
   headTitleH: 24,
@@ -160,7 +162,7 @@ async function expectCard (page: Page, card: Locator) {
   // The ⋯ shows on hover (always on a phone), 12 px from the top right corner.
   const more = card.getByRole('button', { name: /More actions/ })
   const m = await rel(more)
-  near(m.y, SB.more.top); near(-m.r, SB.more.right); near(m.w, SB.more.size)
+  near(m.y, SB.more.top); near(-m.r, SB.more.right); near(m.w, phone(page) ? SB.morePhoneSize : SB.more.size)
   const timer = card.locator('.hcard__timer')
   if (await timer.count()) near((await rel(timer)).y, SB.timer.top)
 }

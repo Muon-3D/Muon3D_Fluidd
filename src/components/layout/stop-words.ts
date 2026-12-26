@@ -1,0 +1,58 @@
+/**
+ * The notice's words that are the same in the phone app (KAN-13215, KAN-13216): for a stop that landed, and for one that
+ * may not have. StopNotice has its own for everything else.
+ */
+interface Said {
+  phase: string
+  printerName: string
+  why: string | null
+  /** The press is still under way. */
+  trying: boolean
+  /** No open connection to the printer when it was pressed. */
+  offline: boolean
+  otherPrinter: string | null
+  /** Another printer that is known here and was the last to answer at the address. */
+  there?: string
+  /** Nothing of the press has left this device so far. */
+  nothingSent?: boolean
+  /** This page can sign in to the printer the stop was for, at an address that has proved to be it. */
+  signIn?: boolean
+}
+
+const OR_ELSE = 'Stop it on the printer\'s screen, or unplug it.'
+
+/** From 2 s, while the press lasts: one wording in Control and both apps. Where nothing has left the device, it says so. */
+export function notConfirmedYet (name: string, nothingSent = false): string {
+  const so = nothingSent ? 'nothing sent yet' : 'not confirmed yet'
+  return `${name && name !== 'the printer' ? `${name}: ${so}` : so[0].toUpperCase() + so.slice(1)}. Still trying.`
+}
+
+/** The open connection had named another printer: `there`, where it is known by a name. */
+export function otherAtAddress (name: string, there = ''): string {
+  return there ? `A different printer, ${there}, is at ${name}'s address. Its own stop is under All printers.` : `A different printer is at ${name}'s address.`
+}
+
+export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, signIn }: Said): { title: string, detail: string } | null {
+  const Name = name && name[0].toUpperCase() + name.slice(1)
+  if (phase === 'stopped') {
+    const too = otherPrinter ? ` ${otherPrinter[0].toUpperCase() + otherPrinter.slice(1)}, now at its old address, took the stop too.` : ''
+    return { title: `${Name} stopped.`, detail: `It has to restart before it can do anything else.${too}` }
+  }
+  if (phase !== 'failed') return null
+  if (why === 'unconfirmed' && trying) return { title: notConfirmedYet(name, nothingSent), detail: OR_ELSE }
+  if (why === 'unconfirmed') return { title: `${Name}'s stop is not confirmed. ${OR_ELSE}`, detail: '' }
+  if (why === 'refused') {
+    const then = signIn ? ' If you have a sign-in for this printer, sign in and press stop again.' : ''
+    return { title: `NOT stopped: ${name} did not take the stop`, detail: `${OR_ELSE}${then}` }
+  }
+  if (why === 'withheld') return { title: `Couldn't send the stop to ${name}.`, detail: OR_ELSE }
+  if (why === 'unreached') return { title: `The stop did NOT reach ${name}. ${OR_ELSE}`, detail: '' }
+  if (why === 'taken') {
+    return {
+      title: `NOT stopped: nothing was sent to ${name}`,
+      detail: `${there || 'Another printer'} was the last to answer at ${name}'s address, and has its own stop under All printers. Stop ${name} on its own screen, or unplug it.`
+    }
+  }
+  if (why !== 'unreachable') return null
+  return { title: offline ? `Not connected to ${name}. ${OR_ELSE}` : `The stop did NOT reach ${name}. ${OR_ELSE}`, detail: '' }
+}

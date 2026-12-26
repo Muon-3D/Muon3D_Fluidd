@@ -12,11 +12,29 @@
  * Playwright and recorded (filename, checksum, no print=true, start/queue).
  */
 import { createHash } from 'node:crypto'
-import type { Page, Route } from '@playwright/test'
+import type { FrameLocator, Locator, Page, Route } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { MOCK_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
+import { pressStopOnTop, stopBox, stopOnTop } from './stop-press'
+
+/**
+ * The slicer page's result, once it has written one: the bridge writes it a moment after the dialog closes, so it is
+ * waited for, for at most 10 s, and a red names the text that was there.
+ */
+async function sliceResult (frame: FrameLocator) {
+  let text = ''
+  await expect.poll(async () => {
+    text = (await frame.locator('#result').textContent())?.trim() ?? ''
+    return text !== ''
+  }, { timeout: 10_000, message: 'the slicer page has a result' }).toBe(true)
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new Error(`The slicer page's result is not JSON: ${text}`)
+  }
+}
 
 test.use({ serviceWorkers: 'block' })
 
@@ -60,6 +78,11 @@ interface RecordedPrinter {
   failUploadMessage: string;
   /** Optional promise gate that delays answering POST /server/files/upload until resolved. */
   holdUpload?: Promise<void>;
+}
+
+/** Ticks each picked printer's own plate. */
+async function tickPlates (dialog: Locator) {
+  for (const tick of await dialog.getByTestId('print-many-plates').locator('input').all()) await tick.check()
 }
 
 function parseMultipart (raw: Buffer | null): RecordedUpload {
@@ -401,9 +424,9 @@ test('b. pick two ready printers, tick plate clear, Print on 2 printers -> both 
   await boxwoodTile.getByTestId('tile-checkbox').click()
   await walnutTile.getByTestId('tile-checkbox').click()
   await expect(sendBtn).toHaveText('Print on 2 printers')
-  await expect(sendBtn).toBeDisabled()
+  await expect(sendBtn).toBeEnabled()
 
-  await dialog.getByTestId('print-many-plate').click()
+  await tickPlates(dialog)
   await expect(sendBtn).toBeEnabled()
 
   await testInfo.attach(`print-many-picked-${testInfo.project.name}`, {
@@ -436,9 +459,8 @@ test('b. pick two ready printers, tick plate clear, Print on 2 printers -> both 
   await dialog.getByTestId('print-many-done').click()
   await expect(dialog).toBeHidden()
 
-  const rawResult = await frame.locator('#result').textContent()
-  const parsed = JSON.parse(rawResult || '{}')
-  expect(parsed.ok).toBe(true)
+  const parsed = await sliceResult(frame)
+  expect(parsed.ok, JSON.stringify(parsed)).toBe(true)
   expect(parsed.result.results).toEqual([
     expect.objectContaining({ name: 'Boxwood', outcome: 'started' }),
     expect.objectContaining({ name: 'Walnut', outcome: 'started' })
@@ -466,11 +488,11 @@ test('c. Queue intent: printing printer becomes pickable, no plate tick asked, q
   const oakTile = dialog.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Oak' })
   await expect(oakTile.getByTestId('tile-disabled-reason')).toHaveText('Printing: choose Queue', { timeout: 15_000 })
   await expect(oakTile.getByTestId('tile-checkbox')).toHaveAttribute('aria-disabled', 'true')
-  await expect(dialog.getByTestId('print-many-plate')).toBeVisible()
+  await expect(dialog.getByTestId('print-many-plates')).toHaveCount(0)
 
   await dialog.getByTestId('intent-queue').click()
   await expect(dialog).toContainText('Queue on printers')
-  await expect(dialog.getByTestId('print-many-plate')).toHaveCount(0)
+  await expect(dialog.getByTestId('print-many-plates')).toHaveCount(0)
   await expect(oakTile.getByTestId('tile-checkbox')).not.toHaveAttribute('aria-disabled', 'true')
 
   await oakTile.getByTestId('tile-checkbox').click()
@@ -488,8 +510,8 @@ test('c. Queue intent: printing printer becomes pickable, no plate tick asked, q
   expect(oak.starts).toEqual([])
 
   await dialog.getByTestId('print-many-done').click()
-  const parsed = JSON.parse((await frame.locator('#result').textContent()) || '{}')
-  expect(parsed.ok).toBe(true)
+  const parsed = await sliceResult(frame)
+  expect(parsed.ok, JSON.stringify(parsed)).toBe(true)
   expect(parsed.result.results).toEqual([expect.objectContaining({ name: 'Oak', outcome: 'queued' })])
 })
 
@@ -514,7 +536,7 @@ test('d. upload refusal (HTTP 507) shows Retry disabled while sending, enabled w
 
   await boxwoodTile.getByTestId('tile-checkbox').click()
   await walnutTile.getByTestId('tile-checkbox').click()
-  await dialog.getByTestId('print-many-plate').click()
+  await tickPlates(dialog)
   await dialog.getByTestId('print-many-send').click()
 
   const results = dialog.getByTestId('print-many-results')
@@ -537,12 +559,23 @@ test('d. upload refusal (HTTP 507) shows Retry disabled while sending, enabled w
   // Fix the route and click Retry on the failed row.
   walnut.failUploadStatus = null
   await walnutRow.getByTestId('result-retry').click()
+  // The tick of the first try does not count again (KAN-13309): asked afresh, over the send dialog, the stop in reach.
+  await expect(page.getByTestId('confirm-message')).toHaveText('Walnut starts printing. Is its plate clear?')
+  await expect(page.getByTestId('confirm-cancel')).toHaveText('Not now')
+  await expect.poll(() => stopOnTop(page)).toBe(true)
+  await page.getByTestId('confirm-cancel').click()
+  await expect(page.getByTestId('confirm')).toHaveCount(0)
+  expect(walnut.uploads).toHaveLength(1)
+  expect(walnut.starts).toEqual([])
+  await walnutRow.getByTestId('result-retry').click()
+  await expect(page.getByTestId('confirm-ok')).toHaveText('It\'s clear, print')
+  await page.getByTestId('confirm-ok').click()
   await expect(walnutRow.getByTestId('result-row-status')).toHaveText('Printing ✓', { timeout: 15_000 })
   expect(walnut.starts).toEqual(['benchy.gcode'])
 
   await dialog.getByTestId('print-many-done').click()
-  const parsed = JSON.parse((await frame.locator('#result').textContent()) || '{}')
-  expect(parsed.ok).toBe(true)
+  const parsed = await sliceResult(frame)
+  expect(parsed.ok, JSON.stringify(parsed)).toBe(true)
   expect(parsed.result.results).toEqual([
     expect.objectContaining({ name: 'Boxwood', outcome: 'started' }),
     expect.objectContaining({ name: 'Walnut', outcome: 'started' })
@@ -756,4 +789,88 @@ test('h. printers page itself still works (smoke for shared printers-page mixin)
   await expect(boxwood).toContainText('Ready')
   await boxwood.click()
   await expect(page).toHaveURL(/\/boxwood-367a/)
+})
+
+test('KAN-13311: STOP is in reach over the send dialog, takes one press, and the open printer is not started', async ({ page, open, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 375, height: 812 })
+  await serveFakeSlicer(page)
+  const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  printer.state.answers['printer.emergency_stop'] = 'ok'
+  await page.route('**/printer/emergency_stop', route => route.fulfill({ status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{"result":"ok"}' }))
+  const boxwood = await recordSelectedPrinter(page)
+  let release: () => void = () => {}
+  boxwood.holdUpload = new Promise<void>(resolve => { release = resolve })
+  const walnut = await serveLanPrinter(page, { apiUrl: WALNUT_URL, name: 'Walnut', endpointId: WALNUT_ID })
+  await seedSavedPrinters(page, [{ name: 'Walnut', apiUrl: WALNUT_URL, endpointId: WALNUT_ID }])
+
+  const frame = await openFakeSlicer(page, open)
+  await frame.locator('#send-print').click()
+  const dialog = page.getByTestId('print-many-dialog')
+  const tile = (name: string) => dialog.locator('[data-tid^="printer-tile-"]').filter({ hasText: name })
+  await expect(tile('Walnut')).toContainText('Ready', { timeout: 15_000 })
+  // Open and choosing: nothing is over STOP.
+  await expect.poll(() => stopOnTop(page)).toBe(true)
+  await tile('Boxwood').getByTestId('tile-checkbox').click()
+  await tile('Walnut').getByTestId('tile-checkbox').click()
+  await tickPlates(dialog)
+  await dialog.getByTestId('print-many-send').click()
+
+  const row = (name: string) => dialog.getByTestId('print-many-results').locator('[data-tid^="result-row-"]').filter({ hasText: name })
+  await expect(row('Walnut').getByTestId('result-row-status')).toHaveText('Printing ✓', { timeout: 15_000 })
+  // The dialog starts below the header.
+  const stop = await stopBox(page)
+  const shown = (await page.locator('.v-dialog.print-many-dialog').boundingBox())!
+  expect(shown.y).toBeGreaterThanOrEqual(stop.y + stop.height)
+
+  await pressStopOnTop(page)
+  await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
+  await expect(dialog).toBeVisible()
+  release()
+  await expect(row('Boxwood')).toContainText('Uploaded, not started', { timeout: 15_000 })
+  expect(boxwood.starts).toEqual([])
+  expect(walnut.starts).toEqual(['benchy.gcode'])
+  expect(printer.called('printer.emergency_stop')).toHaveLength(1)
+})
+
+test.describe('with the 3D printer drawn', () => {
+  test.use({ webgl: true })
+
+  test('KAN-13311: STOP is in reach over the printer screen opened on the 3D printer', async ({ page, open, isMobile }) => {
+    if (isMobile) await page.setViewportSize({ width: 375, height: 812 })
+    const printer = await usePrinter(page, PRESETS.idleHomed())
+    printer.state.answers['printer.emergency_stop'] = 'ok'
+    await page.route('**/printer/emergency_stop', route => route.fulfill({ status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{"result":"ok"}' }))
+    await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><body style="background:#111">screen</body>' }))
+    await open('/')
+    const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+    test.skip(!webgl, 'no WebGL/GPU')
+    await expect(page.getByTestId('m1-live')).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
+    if (isMobile) await page.getByTestId('m1-part-screen').tap()
+    else {
+      await page.getByTestId('m1-part-screen').focus()
+      await page.getByTestId('m1-part-screen').press('Enter')
+    }
+    await expect(page.getByTestId('m1-screen')).toHaveAttribute('data-phase', 'open')
+    // KAN-13515: this screen's page says nothing about presses, so it is view only, and STOP stays on top.
+    await expect(page.getByTestId('m1-screen')).toHaveAttribute('data-view-only', 'on')
+    await expect(page.getByTestId('m1-screen-view-only')).toHaveText('View only until this printer is updated.', { timeout: 15_000 })
+    const shield = page.getByTestId('m1-screen-shield')
+    if (isMobile) await shield.tap()
+    else await shield.click()
+    await expect(page.getByTestId('m1-screen-view-said')).toHaveText('This screen is view only. To stop the printer, press the red stop at the top.')
+    await expect(page.getByTestId('estop')).toHaveClass(/app-header__estop--point/)
+    expect(await stopOnTop(page)).toBe(true)
+    // Without `inert` too (a browser that has none): Tab never rests in the frame, and a forced focus is taken back.
+    const frame = page.getByTestId('m1-screen-frame')
+    await frame.evaluate(el => el.removeAttribute('inert'))
+    const inFrame = () => frame.evaluate(el => document.activeElement === el)
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab')
+      await expect.poll(inFrame).toBe(false)
+    }
+    await frame.evaluate(el => (el as HTMLIFrameElement).focus())
+    await expect.poll(inFrame).toBe(false)
+    await pressStopOnTop(page)
+    await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
+  })
 })

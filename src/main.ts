@@ -4,7 +4,6 @@ import './services/scrub-printer-credentials'
 
 // Styles
 import '@/scss/global.scss'
-import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
 
 // Global Registrations
 import './registerComponentHooks'
@@ -20,24 +19,22 @@ import { consola } from 'consola'
 
 // 3rd party.
 import vuetify from './plugins/vuetify'
-import VueVirtualScroller from 'vue-virtual-scroller'
 import VueMeta from 'vue-meta'
-import Vue2TouchEvents from 'vue2-touch-events'
-import { InlineSvgPlugin } from 'vue-inline-svg'
 
 // Init.
 import { appInit } from './init'
 import { deferred } from './services/muon-cloud/deferred-open'
-import { initCloud, onPrinterUnlinked } from './services/muon-cloud/state'
-import { startCloudSession } from './services/muon-cloud/api'
-import { checkCentralSession, setPageBusyCheck, shouldRedirectToAccounts, startCentralSignIn } from './services/muon-cloud/centralLogin'
-import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance, forgetUnlinkedPrinter } from './services/muon-cloud/activate'
+import { initCloud, onPrinterUnlinked, reconcileStoredSession } from './services/muon-cloud/state'
+import { setPageBusyCheck } from './services/muon-cloud/centralLogin'
+import { askAgainWhenSeen, startSession } from './services/startup/session-start'
+import { activateCloudPrinter, activateLocalPrinter, cancelActivation, forgetManagedInstance, forgetUnlinkedPrinter } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
 import { localSession } from './services/muon-cloud/local-session'
 import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallback'
 import { connectedEndpointId } from './services/people-access/identity'
-import { currentOpenGeneration } from './services/printer-pages/generation'
-import { connectByAddress, directFailure, stillTheSamePrinter } from './services/muon-cloud/direct-address'
+import { currentOpenGeneration, sinceAllPrinters } from './services/printer-pages/generation'
+import { answersPlain, connectByAddress, directFailure } from './services/muon-cloud/direct-address'
+import { askAfterOpen, askBeforeReconnect } from './services/control/after-open'
 import {
   activeSlug,
   installPrinterPages,
@@ -62,7 +59,7 @@ import { ConfirmPlugin } from './plugins/confirm'
 import App from './App.vue'
 import { LOADER_ID, setLoaderProgress, startupState } from './services/startup/loader'
 import { readSnapshot, renderCachedState } from './services/startup/snapshot'
-import { afterFirstPaint, NO_PREFETCH_PATHS, prefetchRoutes } from './services/startup/idle'
+import { afterFirstPaint, fetchFirstPage, fetchOnPointing, prefetchRoutes } from './services/startup/idle'
 import { retireProStorage } from './services/retired-storage'
 import { firstPaintEnabled } from './services/flags'
 import { startFirstPaint } from './services/startup/first-paint/state'
@@ -72,7 +69,6 @@ import Blur from '@/directives/blur'
 import { restoreUiStyle } from '@/util/ui-style'
 import { followStartup } from '@/services/startup/heard'
 import { isHostedControl } from '@/services/panel-keyboard'
-import { applyGlassIcons } from '@/util/glass-icons'
 import { followMotionSetting } from '@/services/m1-3d/device-settings'
 
 // KAN-2198: no automatic sign-in trip away from a printer's page while a file is uploading to it.
@@ -91,15 +87,6 @@ const cachedSlot = document.querySelector<HTMLElement>(`#${LOADER_ID} .muon-load
 startupState.cachedShown = !firstPaintEnabled() && !!cachedSlot && renderCachedState(cachedSlot, readSnapshot(), window.location.pathname)
 if (startupState.cachedShown) document.getElementById(LOADER_ID)?.classList.add('muon-loader--cached')
 
-// The first frame's two pages' chunks, fetched in parallel with appInit;
-// the warm load would otherwise wait for the router to resolve the route.
-// Silent sign-in now keeps this document, so its chunks are useful too.
-const prefetchFirstPages = () => {
-  if (NO_PREFETCH_PATHS.test(window.location.pathname)) return
-  import('@/views/Printers.vue').catch(() => {})
-  import('@/views/Overview.vue').catch(() => {})
-}
-
 // Directives...
 Vue.directive('blur', Blur)
 
@@ -107,7 +94,6 @@ Vue.directive('blur', Blur)
 Vue.component('EChart', () => import('./vue-echarts-chunk'))
 
 // Use any Plugins
-Vue.use(VueVirtualScroller)
 Vue.use(FiltersPlugin)
 Vue.use(VueMeta)
 Vue.use(ColorSetPlugin, {})
@@ -115,8 +101,6 @@ Vue.use(ConfirmPlugin, {
   vuetify,
   i18n
 })
-Vue.use(InlineSvgPlugin)
-Vue.use(Vue2TouchEvents)
 
 Vue.use(HttpClientPlugin, {
   store
@@ -132,9 +116,7 @@ forgetManagedInstance()
 // An address that names a saved printer (/boxwood-367a/jobs) starts on it.
 preferSavedPrinterFor(window.location.pathname, Globals.LOCAL_INSTANCES_STORAGE_KEY)
 
-const restoredUiStyle = restoreUiStyle()
-store.commit('config/setRestoredUiStyle', restoredUiStyle)
-applyGlassIcons(vuetify.framework.icons.values as unknown as Record<string, unknown>, restoredUiStyle === 'glass')
+store.commit('config/setRestoredUiStyle', restoreUiStyle())
 
 followMotionSetting()
 followStartup(store)
@@ -152,8 +134,11 @@ const mountApp = () => {
     render: (h) => h(App)
   }).$mount('#app')
 
-  // The printer pages' chunks fetch ahead once the first frame is drawn.
-  router.onReady(() => afterFirstPaint(() => prefetchRoutes()))
+  // The next pages are fetched ahead: the likely ones once this one stands still, any other when it is pointed at.
+  router.onReady(() => {
+    fetchOnPointing(router)
+    prefetchRoutes().catch(() => {})
+  })
 }
 
 // First-run setup, and the console's sign-in page (WEB-12), mount at once and
@@ -178,29 +163,24 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
 /**
  * KAN-9666: on a hosted console origin the console may keep the session in an HttpOnly cookie. That is asked first (a
  * short, bounded question, nothing anywhere else), so a browser that already holds the cookie session starts signed
- * in instead of taking a trip to accounts.
+ * in. The first script asked it long before this one was here (start.ts, KAN-13770).
  */
 function bootControl () {
-  startCloudSession().catch(() => {}).then(() => {
-    if (shouldRedirectToAccounts()) {
-      // KAN-10459: this document is leaving. Keep the loader up and let the callback
-      // start Control once. If preparing the redirect fails, stay usable signed out.
-      startCentralSignIn({ silent: true }, url => window.location.replace(url)).catch(() => startApp())
-    } else {
-      startApp()
-    }
-  })
+  const session = startSession()
+  session.known.then(() => startApp(session.checked))
 }
 
-function startApp () {
+function startApp (sessionCheck: Promise<void>) {
+  // The check at accounts and appInit run independently: even a stalled service
+  // must not hold up mounting the app, its emergency stop included. initCloud
+  // adopts its result later; until then a printer page opens nothing by its name
+  // alone (sessionUnknown, KAN-13799).
   onPrinterUnlinked(forgetUnlinkedPrinter)
-  // The cookie check and appInit run independently: even a stalled console
-  // must not hold up mounting the app. initCloud adopts its result later.
-  const sessionCheck = checkCentralSession()
   // KAN-9701: the saved browser-only printers are read in step with appInit, so a database that does not answer
   // (the first read gives up after 0.3 s, then keeps trying in the background) adds almost nothing to the mount.
   const savedPrinters = import('./services/foreign-printers/load').then(load => load.startFirstRead()).catch(() => ({ status: 'slow' as const }))
-  prefetchFirstPages()
+  // The first page's own chunk comes beside appInit; a warm load would otherwise wait for the router to ask for it.
+  fetchFirstPage()
   appInit()
     .then(async (config: InitConfig) => {
       consola.debug('Loaded App Configuration', config)
@@ -234,10 +214,8 @@ function startApp () {
         reconnectEnabled: true,
         reconnectInterval: Globals.SOCKET_RETRY_DELAY,
         store,
-        stillThere: socketUrl => {
-          const open = localSession.instance ?? store.getters['config/getCurrentInstance']
-          return stillTheSamePrinter(socketUrl, open?.endpointId, open?.name || 'the printer')
-        }
+        stillThere: socketUrl => askBeforeReconnect(socketUrl, localSession.instance ?? store.getters['config/getCurrentInstance']),
+        opened: (socketUrl, connection) => askAfterOpen(socketUrl, connection, localSession.instance ?? store.getters['config/getCurrentInstance'])
       })
 
       if (config.apiConfig.socketUrl && config.apiConnected && config.apiAuthenticated) {
@@ -245,7 +223,9 @@ function startApp () {
       }
 
       // The address names the printer Fluidd shows (/boxwood-367a/jobs).
-      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter, secure: { connectInPlace, permissionLine, openFailureLine, connectByAddress, directFailure } })
+      // Through Muon3D a printer counts as open once it has answered: a dial that hangs leaves its page to say so.
+      const viaMuon3d = (id: string, mayTakeOver?: () => boolean) => activateCloudPrinter(id, { answerFirst: true, mayTakeOver })
+      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter: viaMuon3d, cancelActivation, secure: { connectInPlace, permissionLine, openFailureLine, connectByAddress, answersPlain, directFailure } })
 
       // A printer's own address opens that printer's page from the first frame:
       // the list of every printer must never draw while the account restores.
@@ -254,6 +234,8 @@ function startApp () {
         if (home) window.history.replaceState(window.history.state, '', home + window.location.search + window.location.hash)
       }
 
+      // Gone to All printers while the account was restored: nothing below moves the page away from there.
+      const stayed = sinceAllPrinters()
       mountApp()
 
       // Restore the Muon3D account, then open the printer the address names
@@ -261,10 +243,12 @@ function startApp () {
       //
       // Wait for the first navigation: a lazy route is not the current route
       // until its chunk has loaded, and its meta decides here.
-      initCloud(sessionCheck).then((returnTo) => router.onReady(async () => {
+      const account = initCloud(sessionCheck)
+      account.then(() => askAgainWhenSeen(reconcileStoredSession)).catch(() => {})
+      account.then((returnTo) => router.onReady(async () => {
         // Back from the console's /authorize: go on where the sign-in started,
         // before anything below reads the current route.
-        if (returnTo && returnTo !== '/') await router.replace(returnTo).catch(() => {})
+        if (returnTo && returnTo !== '/' && stayed()) await router.replace(returnTo).catch(() => {})
 
         // Setup reached by navigating inside the app keeps its place too:
         // reopening a cloud printer runs appInit, which sends every route but
@@ -287,13 +271,13 @@ function startApp () {
         if (wanted) {
           // The account's printers are known now: one of them may be it.
           if (!isActiveSlug(wanted)) openPrinterAt(wanted).catch((e) => consola.debug('Could not open the printer', e))
-        } else if (router.currentRoute.name === 'Printers' && isPrintersOwnPage(store.state.config.apiUrl)) {
+        } else if (stayed() && router.currentRoute.name === 'Printers' && isPrintersOwnPage(store.state.config.apiUrl)) {
           // U2: a printer's own address opens that printer, with Printers a
           // click away. The shared name (muon3d.local) and the console show
           // every printer.
           await learnActiveIdentity()
           const slug = activeSlug()
-          if (slug && router.currentRoute.name === 'Printers') router.replace(`/${slug}`).catch(() => {})
+          if (slug && stayed() && router.currentRoute.name === 'Printers') router.replace(`/${slug}`).catch(() => {})
         }
       }))
     })

@@ -18,7 +18,8 @@ export const getters: GetterTree<ConfigState, RootState> = {
    * printer's hostname, then the product name.
    */
   getDisplayName: (state, getters, rootState): string => {
-    const name = (state.uiSettings.general.instanceName ?? '').trim()
+    const raw: unknown = state.uiSettings.general.instanceName
+    const name = (typeof raw === 'string' ? raw : '').trim()
     if (name && name !== Globals.APP_NAME) return name
 
     const hostname = rootState.printer.printer.info?.hostname as string | undefined
@@ -30,7 +31,12 @@ export const getters: GetterTree<ConfigState, RootState> = {
     // KAN-9628: a printer open over WebTransport is never saved: it is the live session. Read by the session's id, so
     // one printer is never taken for another at the same placeholder address (a queued file, a recovery, the slicer).
     if (isWebTransportApiUrl(state.apiUrl) && localSession.instance?.apiUrl === state.apiUrl) return localSession.instance
-    return state.instances.find(instance => instance.active)
+    const open = state.instances.find(instance => instance.active)
+    // KAN-13412: the saved entry may be without a key until the person has said which printer it is. The one that is open
+    // has said who it is: that is the session's to know, and is not saved.
+    const live = localSession.instance
+    const id = live?.endpointId ?? live?.learnedId
+    return open && !open.endpointId && id && live?.apiUrl === state.apiUrl && open.apiUrl === state.apiUrl ? { ...open, endpointId: id } : open
   },
 
   getInstances: (state) => {
@@ -42,7 +48,7 @@ export const getters: GetterTree<ConfigState, RootState> = {
     ].sort((a, b) =>
       a.active
         ? -1
-        : (b.active ? 1 : a.name.localeCompare(b.name))
+        : (b.active ? 1 : String(a.name ?? '').localeCompare(String(b.name ?? '')))
     )
     return instances
   },

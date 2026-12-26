@@ -1,0 +1,24 @@
+# The connections suite in Safari's engine and in Firefox (CONNECTIONS.md, KAN-13772). Red when red. Not part of Build
+# while it is being sorted: once both are green here, they move into the job BUILD calls, and this file goes.
+name: Connections in Safari and Firefox
+
+on:
+  push:
+    branches: [develop, master]
+  pull_request:
+    branches: [develop, master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: connections-engines-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  engines:
+    name: Connections in Safari and Firefox (being sorted)
+    uses: ./.github/workflows/connections.yml
+    with:
+      browsers: '["webkit", "firefox"]'
+      guard: false

@@ -102,3 +102,10 @@ it('clears Account details immediately on sign-out, before another page requests
   expect(accountState.me).toBeNull()
   expect(accountState.error).toBe('')
 })
+
+it('forgets on sign-out which printer the pages of this tab were of', async () => {
+  await login(alice)
+  sessionStorage.setItem('muon.pagePicks', '{"maple-e5ca":{"to":"b","from":"a"}}')
+  await signOut()
+  expect(sessionStorage.getItem('muon.pagePicks')).toBeNull()
+})

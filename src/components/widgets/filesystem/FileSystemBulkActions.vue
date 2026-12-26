@@ -17,9 +17,10 @@
       v-if="root === 'gcodes'"
       type="button"
       class="fs-bulk__btn"
+      :disabled="addingToQueue"
       @click="$emit('enqueue')"
     >
-      Add to queue
+      {{ addingToQueue ? 'Adding…' : 'Add to queue' }}
     </button>
     <button
       type="button"
@@ -83,6 +84,7 @@
           fab
           small
           text
+          :loading="addingToQueue"
           v-on="on"
           @click="$emit('enqueue')"
         >
@@ -134,10 +136,16 @@
 
 <script lang="ts">
 import { Component, Mixins, Prop } from 'vue-property-decorator'
+import '@/icons/more'
 import StatesMixin from '@/mixins/state'
+import { isAddingToQueue } from '@/services/print-start/queue-add'
 
 @Component({})
 export default class FileSystemBulkActions extends Mixins(StatesMixin) {
+  get addingToQueue (): boolean {
+    return isAddingToQueue(this.$store?.state.config?.apiUrl ?? '')
+  }
+
   @Prop({ type: String, required: true })
   readonly root!: string
 

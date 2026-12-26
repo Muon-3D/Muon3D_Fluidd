@@ -68,15 +68,16 @@
           @connect="connectIcon"
         />
       </div>
+      <!-- These three set the card's height: they wait with its place (places.ts). -->
       <div
-        v-if="tile.sharedBy"
+        v-if="place.sharedBy"
         class="hcard__shared"
       >
         <span
           aria-hidden="true"
           class="hcard__sharer-avatar"
         >
-          {{ tile.sharedBy.charAt(0).toUpperCase() }}
+          {{ place.sharedBy.charAt(0).toUpperCase() }}
           <span
             v-if="sharerPhoto"
             class="hcard__sharer-photo"
@@ -85,11 +86,11 @@
         </span>
         <span
           data-tid="shared-by"
-          :title="`from ${tile.sharedBy}`"
-        >from {{ tile.sharedBy }}</span>
+          :title="`from ${place.sharedBy}`"
+        >from {{ place.sharedBy }}</span>
       </div>
       <button
-        v-if="menuContext.canSave"
+        v-if="place === tile ? menuContext.canSave : place.entry.row?.action === 'open' && !!place.entry.host"
         type="button"
         class="btn btn--sm hcard__save"
         data-tid="found-save"
@@ -98,8 +99,12 @@
         Save
       </button>
       <shared-with-row
-        :printer-id="tile.entry.cloud?.id"
+        :printer-id="place.entry.cloud?.id"
         :owner="ownsCloudPrinter"
+      />
+      <new-key-note
+        v-if="tile.entry.older"
+        :entry="tile.entry"
       />
     </div>
     <span
@@ -109,8 +114,9 @@
     >{{ description }}</span>
     <button
       ref="more"
+      v-stop-on-landing.opener
       type="button"
-      class="hcard__more"
+      class="hcard__more printer-more"
       aria-haspopup="menu"
       :aria-expanded="menuOpen ? 'true' : 'false'"
       :aria-label="$t('app.home_card_menu.more_actions', { name: tile.name }).toString()"
@@ -118,11 +124,9 @@
     >
       ⋯
     </button>
-    <printer-stop
-      class="hcard__stop"
-      :printing="tile.state === 'printing' || tile.state === 'paused'"
+    <stop-mark
+      class="hcard__mark"
       :entry="tile.entry"
-      :name="tile.name"
       :printer-key="tile.key"
     />
     <home-card-menu
@@ -130,7 +134,8 @@
       :opener="opener"
       :name="tile.name"
       :context="menuContext"
-      :facts="connectionFacts ?? facts"
+      :aim-stop="aimStop"
+      :facts="menuFacts"
       @connection-action="onConnectionAction"
       @prefer="onPreferRoute"
       @input="setMenu"
@@ -166,14 +171,18 @@
 </template>
 
 <script lang="ts">
+import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
-import PrinterStop from './PrinterStop.vue'
+import NewKeyNote from './NewKeyNote.vue'
+import StopMark from './StopMark.vue'
 import RouteIcons from './RouteIcons.vue'
 import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
+import { forgetCardStop, pressCardStop } from '@/services/control/card-stop'
+import { placed } from '@/services/printers-page/places'
 import { cloudControlBlocked, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
 import { hasLiveLocalEvidence } from '@/services/muon-cloud/local-presence'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
@@ -187,11 +196,15 @@ import { accountApi } from '@/services/account/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
 import { rememberedName } from '@/services/muon-ble/nearby'
 import { releaseBluetoothLink } from '@/services/muon-ble/link'
+import { stopRunning } from '@/services/control/stop-running'
+import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
 import { liveRouteOf, localRouteOf, printerLinkState } from '@/mixins/printer-entries'
-import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
+import { activationState } from '@/services/muon-cloud/activate'
+import { chooseRouteMode, openUnderWay } from '@/services/muon-cloud/route-choice'
 import { chooseRelay } from '@/services/secure-origin/hosted'
 import { connectionModel, routeInUse, type ConnMode, type ConnRoute, type RowActionKind } from '@/components/connection/connection-rows'
 import type Printers from '@/views/Printers.vue'
+import { sessionGone } from '@/services/connection/view'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
 import { cardStatePill, formatLastSeenAge, isCardOffline, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
@@ -328,8 +341,11 @@ async function leaveHomePrinter (tile: PrinterTile, confirm: Vue['$confirm']) {
     title: `Leave ${tile.name}?`, buttonTrueText: 'Leave', danger: true
   })
   if (!confirmed) return null
+  // Leaving ends this account's way to the printer: not while a stop may be using it.
+  if (stopRunning() && !await stopsOver()) return STOP_STILL_SENT
   try {
     await accountApi.removeShare(printer.id, shareId)
+    forgetCardStop(tile.entry)
     await refreshPrinters()
     return `You left ${tile.name}`
   } catch (error) {
@@ -363,10 +379,12 @@ async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntr
     view.noticeLink = null
     view.notice = progress
     const result = await unlinkOwnedPrinter(account, printer)
+    if (result === 'unlinked') forgetCardStop(entry)
     if (view.account !== account) return
     switch (result) {
       case 'unlinked': view.notice = `${name} was unlinked from your account. You can link it again.`; break
       case 'storage': view.notice = `${name} was unlinked, but Control couldn't clear this browser's saved entry.`; break
+      case 'stopping': view.notice = STOP_STILL_SENT; break
       case 'refused': view.notice = `Could not unlink ${name}. Check that you still own it and try again.`; break
       case 'changed': view.notice = `The link for ${name} changed. Check your printer list.`
     }
@@ -443,8 +461,13 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
       view.notice = await leaveHomePrinter(tile, view.$confirm.bind(view))
       return
     case 'save': return view.onFoundAction(entry, 'save')
-    case 'ble-disconnect':
-      if (entry.endpointId) return releaseBluetoothLink(entry.endpointId)
+    case 'ble-disconnect': {
+      const id = entry.endpointId
+      if (!id) return
+      if (!stopRunning()) return releaseBluetoothLink(id)
+      // Not awaited: the menu is done, and the link closes once no stop runs.
+      letGoAfterStops(() => releaseBluetoothLink(id)).catch(() => {})
+    }
   }
 }
 
@@ -459,8 +482,10 @@ export const homeCardActions = {
 let nextDescriptionId = 0
 
 @Component({
+  directives: { stopOnLanding },
   components: {
-    PrinterStop,
+    NewKeyNote,
+    StopMark,
     HomeCardMenu,
     PrinterStill,
     RouteIcons,
@@ -495,6 +520,27 @@ export default class HomeCard extends Vue {
 
   mounted () {
     this.opener = this.$refs.more as HTMLButtonElement
+  }
+
+  /**
+   * The printer this card shows as Emergency stop is pressed. Sent from here, at once: no parent, question or busy card
+   * stands between the press and the printer.
+   */
+  aimStop () {
+    const { entry, name } = this.tile
+    return Object.assign(() => pressCardStop(entry, name, this.$store), { printer: name })
+  }
+
+  /** The printer as it was when its place was held, or as it is. */
+  get place (): PrinterTile {
+    return placed(this.tile)
+  }
+
+  /** The menu's facts, with whether the open printer's session is there now. */
+  get menuFacts (): ConnectionFacts & { sessionDown?: boolean, underWay?: boolean } {
+    const facts = this.connectionFacts ?? this.facts
+    const down = !!facts.active && sessionGone(this.$store?.state?.socket, !!this.$store?.getters?.['auth/getAuthenticated'])
+    return down ? { ...facts, sessionDown: true, underWay: this.busy || openUnderWay() || !!activationState.switching } : facts
   }
 
   get menuListeners () {
@@ -590,7 +636,7 @@ export default class HomeCard extends Vue {
 
   get routeFreeTileDetail () {
     const detail = this.tile.detail.replace(/(?: · (?:on this network|connected locally|via Bluetooth))+$/, '')
-    return /^(?:Connecting through Muon3D(?:…|\.\.\.)|Available through Muon3D)$/.test(detail) ? '' : detail
+    return /^(?:Connecting over the cloud(?:…|\.\.\.)|Available over the cloud)$/.test(detail) ? '' : detail
   }
 
   get baseDetail () {
@@ -648,16 +694,12 @@ export default class HomeCard extends Vue {
   }
 
   .hcard:hover, .hcard:focus-within, .hcard--menu { z-index: 3; }
+  // Above the other cards' own ⋯, so nothing lies over the menu's last entry, Emergency stop (KAN-12956).
+  .hcard.hcard--menu { z-index: 8; }
   .hcard--found { box-shadow: 0 0 0 1.5px var(--m3d-accent); transition: none; }
 
   .hcard__save { position: relative; z-index: 2; }
-  // On the picture's top left, above where the card's menu starts (52 px), so an open menu never covers STOP. The card
-  // keeps the storyboard's shape; the timer and ⋯ keep the right.
-  .hcard .hcard__stop { position: absolute; top: 14px; left: 14px; }
-
-  @media (max-width: 599px) {
-    .hcard .hcard__stop { top: 8px; left: 12px; }
-  }
+  .hcard .hcard__mark { position: absolute; top: 14px; left: 14px; }
 
   .hcard__link {
     position: absolute;
@@ -722,15 +764,17 @@ export default class HomeCard extends Vue {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 3px;
+    // 24px targets whose centres are as far apart as the storyboard's 22px circles, 3px apart (WCAG 2.5.8).
+    gap: 1px;
     width: fit-content;
     height: 22px;
     margin-left: auto;
   }
 
   .hcard__routes :deep(.route-ic) {
-    min-width: 22px;
-    min-height: 22px;
+    min-width: 24px;
+    min-height: 24px;
+    margin: -1px 0;
   }
 
   // 14 px inside the card, 14 px under the picture box's own 10 px, 16 px under the last row.
@@ -814,17 +858,16 @@ export default class HomeCard extends Vue {
     background: var(--m3d-surface);
     color: var(--m3d-text);
     font-size: 17px;
-    opacity: 0;
-    transition: opacity var(--m3d-motion-fast) var(--m3d-ease-standard);
   }
 
-  .hcard:hover .hcard__more, .hcard:focus-within .hcard__more, .hcard--menu .hcard__more { opacity: 1; }
-  .hcard:hover .hcard__timer, .hcard:focus-within .hcard__timer, .hcard--menu .hcard__timer { right: 44px; }
+  // Always there: they are the way to the stop.
+  .hcard .hcard__timer { right: 44px; }
   .hcard--menu .hcard__more { box-shadow: 0 0 0 1.5px var(--m3d-accent); }
 
-  @media (hover: none) {
-    .hcard__more { opacity: 1; }
-    .hcard__timer { right: 44px; }
+  // The way to the stop: finger-sized on a touch screen (KAN-12956).
+  @media (max-width: 599px), (pointer: coarse) {
+    .hcard .hcard__more { width: 44px; height: 44px; }
+    .hcard .hcard__timer { right: 52px; }
   }
 
   @media (prefers-reduced-motion: reduce) {

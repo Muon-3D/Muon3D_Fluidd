@@ -301,8 +301,8 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
 
   it('relay up', () => {
     Vue.set(cloudState.status, EID, { reachable: true, via: 'relay', updatedAt: Date.now() })
-    expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
-    expect(remoteRouteLabel(EID.toUpperCase())).toBe('Through Muon3D')
+    expect(remoteRouteLabel(EID)).toBe('Over the cloud')
+    expect(remoteRouteLabel(EID.toUpperCase())).toBe('Over the cloud')
     expect(remoteRouteIcon(EID)).toBe('cloud')
   })
 
@@ -341,7 +341,7 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
   })
 
   it.each([
-    { description: 'dropped then the relay answers reads Through Muon3D', via: 'relay', label: 'Through Muon3D', icon: 'cloud' },
+    { description: 'dropped then the relay answers reads Over the cloud', via: 'relay', label: 'Over the cloud', icon: 'cloud' },
     { description: 'fresh status over Bluetooth after the drop reads Bluetooth dropped', via: 'bluetooth', label: 'Bluetooth dropped', icon: 'bluetooth' }
   ] as const)('$description', async ({ via, label, icon }) => {
     vi.useFakeTimers({ shouldAdvanceTime: true })

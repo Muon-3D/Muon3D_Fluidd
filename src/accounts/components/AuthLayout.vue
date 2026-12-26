@@ -2,8 +2,13 @@
   <main
     ref="page"
     class="auth-page"
+    :class="{ 'auth-page--form-only': !showArt }"
   >
-    <ArtPanel :step="step" />
+    <ArtPanel
+      v-if="showArt"
+      :family="art"
+      :step="step"
+    />
     <div class="auth-form-scroll">
       <div
         class="auth-form"
@@ -39,8 +44,8 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, type PropType } from 'vue'
-import ArtPanel, { type ArtStep } from './ArtPanel.vue'
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, type PropType } from 'vue'
+import ArtPanel, { type ArtFamily, type ArtStep } from './ArtPanel.vue'
 import { useAuthHandoff } from './AuthScreens.vue'
 import { HELP_URL, HOME_URL, PRIVACY_URL, TERMS_URL } from '../services/links'
 
@@ -54,15 +59,27 @@ export default defineComponent({
   name: 'AuthLayout',
   components: { ArtPanel },
   props: {
+    /** `gate`: a staff page. It shows the workshop, and on a phone only the form. */
+    art: {
+      type: String as PropType<ArtFamily>,
+      default: 'signin'
+    },
     step: {
       type: String as PropType<ArtStep>,
       default: 'choose'
     },
     dense: Boolean
   },
-  setup () {
+  setup (props) {
     const page = ref<HTMLElement>()
-    return { page, links, homeUrl: HOME_URL, fadeOutAndGo: useAuthHandoff(page) }
+    // Staff pages only. Not just hidden: a phone doesn't load the drawing either.
+    const phone = props.art === 'gate' ? window.matchMedia?.('(width < 768px)') : undefined
+    const isPhone = ref(!!phone?.matches)
+    const resized = () => { isPhone.value = !!phone?.matches }
+    onMounted(() => phone?.addEventListener?.('change', resized))
+    onBeforeUnmount(() => phone?.removeEventListener?.('change', resized))
+    const showArt = computed(() => !isPhone.value)
+    return { page, showArt, links, homeUrl: HOME_URL, fadeOutAndGo: useAuthHandoff(page) }
   }
 })
 </script>
@@ -176,6 +193,10 @@ export default defineComponent({
     grid-template-rows: 160px auto;
     height: auto;
     min-height: 100dvh;
+  }
+
+  .auth-page--form-only {
+    grid-template-rows: auto;
   }
 
   .auth-form-scroll {
