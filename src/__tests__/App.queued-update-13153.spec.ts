@@ -19,6 +19,12 @@ function page (http: { get: any, post: any }) {
     $store: { state: { config: { apiUrl: A } } },
     $httpClient: http,
     printerState: 'complete',
+    // What onAfterPrint reads of the printer since KAN-13070: the print that was waited for is over, nothing runs or heats.
+    printJob: 'complete',
+    printJobFile: 'part.gcode',
+    idleState: 'Ready',
+    heatersOn: false,
+    heatersHot: false,
     socketConnected: true,
     klippyConnected: true,
     get openConnection () { return openConnectionKey(this.$store.state.config.apiUrl) }
