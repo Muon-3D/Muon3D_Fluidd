@@ -1,150 +1,144 @@
-import { accessoriesFrom, type PromptFacts } from '@/services/m1-3d/accessories'
 import { LiveSync } from '@/services/m1-3d/live-sync'
-import { createViewer } from '@/services/m1-3d/viewer'
+import { createLookViewer } from '@/services/m1-3d/look/look-viewer'
+import { loadModel } from '@/services/m1-3d/look/model'
+import { modelSettings } from '@/services/m1-3d/device-settings'
+import type { DrawnState } from '@/services/m1-3d/viewer'
 import type { Toolpath } from '@/services/m1-3d/toolpath'
+import type { MachineState } from '@/services/m1-3d/look/clips/state'
+import { axesAt, EXAMPLES, exampleOf, FITTED, stateAt, type Example } from '@/services/m1-3d/look/clips/examples'
 
-const steps = [
-  'plate-off-print',
-  'plate-on-print',
-  'plate-off-empty',
-  'plate-on-empty',
-  'tube-unlock',
-  'tube-detach',
-  'tube-attach',
-  'filament-load',
-  'autoload-grabbed',
-  'autoload-done',
-  'filament-unload',
-  'column-unlock',
-  'column-remove',
-  'column-fit',
-  'column-lock'
-]
+/**
+ * The live printer in every state it can be in, without a printer. Run the page (npm run dev) and open
+ * /src/dev/m1-stage/index.html. In the address:
+ *   ?play=plate    this state (clips/examples.ts), again and again; loop=0 once
+ *   ?theme=light   by day; ?reduced=1 as for a person who asked for less motion; ?bare=1 the picture alone
+ *   ?m1soft=1      as on a computer without a graphics chip
+ * window.m1Stage is there for tests: play(name), set({ plate: 'off' }), and what was drawn last.
+ */
+const query = new URLSearchParams(location.search)
+const form = document.querySelector('form')!
+const out = document.querySelector('output')!
+const canvas = document.querySelector('canvas')!
+document.body.classList.toggle('day', query.get('theme') === 'light')
+document.body.classList.toggle('bare', query.get('bare') === '1')
 
-const printer: Record<string, any> = {
-  bed_removal_detector: { bedRemoved: false, restoreTarget: 0 },
-  'mcu toolhead': { non_critical_disconnected: false, mcu_version: 'v0.12.0' },
-  'gcode_button toolhead_umbilical_unlock_button': { state: 'RELEASED' },
-  'filament_switch_sensor filament_sensor_toolhead': { filament_detected: false, enabled: true },
-  // The Z column as z_power reads it (m1_machine's conditions.column, where the printer runs it).
-  z_power: { z: 'locked' }
-}
-let prompt: PromptFacts = { open: false }
-
-function printPath (): Toolpath {
-  const rings = 40
-  const positions = new Float32Array(rings * 4 * 6)
-  const ends = new Float64Array(rings * 4)
-  const ring = [[80, 70], [120, 70], [120, 110], [80, 110], [80, 70]]
-  let segment = 0
-  for (let layer = 0; layer < rings; layer++) {
-    const z = (layer + 1) * 0.3
-    for (let edge = 0; edge < 4; edge++) {
-      const from = ring[edge]
-      const to = ring[edge + 1]
-      positions.set([from[0], from[1], z, to[0], to[1], z], segment * 6)
-      ends[segment] = segment + 1
-      segment++
+/** A round, fluted shade: 0.3 mm layers, one wall. */
+function print (): Toolpath {
+  const [layers, points] = [200, 150]
+  const positions = new Float32Array(layers * points * 6)
+  const ends = new Float64Array(layers * points)
+  let n = 0
+  for (let j = 0; j < layers; j++) {
+    const at = (i: number) => {
+      const a = (i / points) * Math.PI * 2
+      const r = 42 + 9 * Math.cos(8 * a) * Math.exp(-2.4 * (j / layers) ** 2) + 5 * (j / layers)
+      return [100 + r * Math.cos(a), 90 + r * Math.sin(a)]
+    }
+    for (let i = 0; i < points; i++) {
+      const z = (j + 1) * 0.3
+      positions.set([...at(i), z, ...at(i + 1), z], n * 6)
+      ends[n] = ++n
     }
   }
-  return { positions, ends, count: segment }
+  return { positions, ends, count: n }
 }
 
-const query = new URLSearchParams(location.search)
-// ?theme=dark: the dark theme's stage colours (muon3d.scss --m3d-stage-*).
-if (query.get('theme') === 'dark') {
-  document.body.style.setProperty('--m3d-stage-hi', '#3a4247')
-  document.body.style.setProperty('--m3d-stage-mid', '#283034')
-  document.body.style.setProperty('--m3d-stage-lo', '#1b2023')
-  document.body.style.setProperty('--m3d-preview-bg', '#101719')
-  document.body.style.background = '#283034'
-}
-// ?pose=x,y,z: the head and the bed, in Klipper's millimetres.
-const [px, py, pz] = (query.get('pose') ?? '100,90,40').split(',').map(Number)
-const canvas = document.querySelector('canvas.m1-live__canvas') as HTMLCanvasElement
-const viewer = createViewer(canvas)
+// For this page only: nothing of it is kept.
+if (query.get('reduced') === '1') modelSettings.animations = false
 const sync = new LiveSync()
-sync.setPose({ x: px, y: py, z: pz, led: true, progress: 0 })
-sync.setAccessories(accessoriesFrom(printer, prompt), performance.now(), true)
-if (query.get('reduced') === '1') sync.accessories.reducedMotion = true
-viewer.follow(sync)
-const path = printPath()
-viewer.setPrint(path, 0xc00a66)
-sync.setFileDone(path.count)
+const viewer = createLookViewer(canvas, loadModel())
+const path = print()
+let drawn: DrawnState | null = null
+let frames = 0
+let machine: MachineState = { ...FITTED }
+let story: { example: Example, from: number } | null = null
+const loops = query.get('loop') !== '0'
 
-let resolveReady!: () => void
-const ready = new Promise<void>(resolve => { resolveReady = resolve })
-viewer.onFrame = () => {
-  viewer.onFrame = null
-  resolveReady()
-}
-
-function step (name: string): void {
-  switch (name) {
-    case 'plate-off-print':
-      printer.bed_removal_detector.bedRemoved = true
-      break
-    case 'plate-on-print':
-      printer.bed_removal_detector.bedRemoved = false
-      break
-    case 'plate-off-empty':
-      printer.bed_removal_detector.bedRemoved = true
-      break
-    case 'plate-on-empty':
-      printer.bed_removal_detector.bedRemoved = false
-      break
-    case 'tube-unlock':
-      printer['gcode_button toolhead_umbilical_unlock_button'].state = 'PRESSED'
-      break
-    case 'tube-detach':
-      printer['mcu toolhead'].non_critical_disconnected = true
-      break
-    case 'tube-attach':
-      printer['mcu toolhead'].non_critical_disconnected = false
-      printer['gcode_button toolhead_umbilical_unlock_button'].state = 'RELEASED'
-      break
-    case 'filament-load':
-      printer['filament_switch_sensor filament_sensor_toolhead'].filament_detected = true
-      prompt = { open: true, title: 'Filament Load' }
-      break
-    case 'autoload-grabbed':
-      prompt = { open: true, title: 'Load Mode' }
-      break
-    case 'autoload-done':
-      prompt = { open: false }
-      break
-    case 'filament-unload':
-      printer['filament_switch_sensor filament_sensor_toolhead'].filament_detected = false
-      break
-    case 'column-unlock':
-      printer.z_power.z = 'unlocked'
-      break
-    case 'column-remove':
-      printer.z_power.z = 'absent'
-      break
-    case 'column-fit':
-      printer.z_power.z = 'unlocked'
-      break
-    case 'column-lock':
-      printer.z_power.z = 'locked'
-      break
-    default:
-      throw new Error(`Unknown M1 stage step: ${name}`)
-  }
-  sync.setAccessories(accessoriesFrom(printer, prompt), performance.now(), true)
+function tell (next: MachineState, axes: { x: number, y: number, z: number }) {
+  machine = next
+  const { homed } = next
+  sync.setPose({ x: homed.x ? axes.x : null, y: homed.y ? axes.y : null, z: homed.z ? axes.z : null, led: false, progress: 0 })
+  sync.clips.set(next, performance.now())
+  const heat = (h: MachineState['nozzle']) => h === 'unknown' ? { now: 0, target: 0 } : h
+  const [nozzle, bed] = [heat(next.nozzle), heat(next.bed)]
+  viewer.setScreen({
+    status: next.activity === 'printing' || next.activity === 'paused' ? next.activity : next.homing !== 'none' && next.homing !== 'unknown' ? 'homing' : nozzle.target > nozzle.now + 2 ? 'heating' : 'idle',
+    progress: 40,
+    nozzleTemp: nozzle.now,
+    nozzleTarget: nozzle.target,
+    bedTemp: bed.now,
+    bedTarget: bed.target,
+    jobName: 'preview',
+    connected: next.activity !== 'offline'
+  })
+  viewer.setLeds(next.leds.left, next.leds.right)
   viewer.wake()
 }
 
-declare global {
-  interface Window {
-    m1Stage: {
-      ready: Promise<void>;
-      step: (name: string) => void;
-      steps: string[];
-      sync: LiveSync;
-      viewer: typeof viewer;
-    };
-  }
+function play (name: string) {
+  const example = exampleOf(name)
+  if (!example) throw new Error(`no such state: ${name}; there are ${EXAMPLES.map(e => e.name).join(', ')}`)
+  ;(form.elements.namedItem('play') as HTMLSelectElement).value = name
+  viewer.setPrint(example.printed ? path : null, typeof FITTED.colour === 'number' ? FITTED.colour : 0)
+  sync.setFileDone(Math.round((example.printed ?? 0) * path.count))
+  sync.clips.forget()
+  story = { example, from: performance.now() }
 }
 
-window.m1Stage = { ready, step, steps, sync, viewer }
+function tick () {
+  if (story) {
+    const at = performance.now() - story.from
+    const { example } = story
+    const ends = Math.max(1500, ...example.steps.map(s => s.at), ...(example.axes ?? []).map(s => s.at)) + 3000
+    tell(stateAt(example, at), axesAt(example, at))
+    if (at > ends) {
+      if (loops) play(example.name)
+      else story = null
+    }
+  }
+  requestAnimationFrame(tick)
+}
+
+/** One state by hand, without a story: set({ plate: 'off' }). */
+function set (part: Partial<MachineState>) {
+  story = null
+  tell({ ...machine, ...part }, { x: 100, y: 90, z: 40 })
+}
+
+const select = form.elements.namedItem('play') as HTMLSelectElement
+for (const e of EXAMPLES) select.add(new Option(e.title, e.name))
+form.addEventListener('submit', e => {
+  e.preventDefault()
+  play(select.value)
+})
+select.addEventListener('change', () => play(select.value))
+for (const [name, by] of [['back', -1], ['next', 1]] as const) {
+  (form.elements.namedItem(name) as HTMLButtonElement).addEventListener('click', () => play(EXAMPLES[(select.selectedIndex + by + EXAMPLES.length) % EXAMPLES.length].name))
+}
+(form.elements.namedItem('day') as HTMLButtonElement).addEventListener('click', () => {
+  document.body.classList.toggle('day')
+  viewer.restyle()
+})
+
+viewer.follow(sync)
+viewer.onDraw = state => {
+  drawn = state
+  frames++
+  out.textContent = Object.entries(state.clips ?? {}).map(([k, v]) => `${k}: ${v.move ?? v.state}`).join('   ') + (sync.clips.words ? `   “${sync.clips.words}”` : '')
+}
+const ready = new Promise<void>(resolve => {
+  viewer.onFrame = () => {
+    viewer.onFrame = null
+    resolve()
+  }
+})
+tell(machine, { x: 100, y: 90, z: 40 })
+play(query.get('play') ?? 'plate')
+tick()
+
+declare global {
+  interface Window {
+    m1Stage: { ready: Promise<void>, play: (name: string) => void, set: (part: Partial<MachineState>) => void, names: string[], sync: LiveSync, viewer: typeof viewer, drawn: () => DrawnState | null, look: () => DrawnState['look'], frames: () => number };
+  }
+}
+window.m1Stage = { ready, play, set, names: EXAMPLES.map(e => e.name), sync, viewer, drawn: () => drawn, look: () => drawn?.look, frames: () => frames }

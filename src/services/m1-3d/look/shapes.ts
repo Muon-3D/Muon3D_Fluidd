@@ -199,5 +199,5 @@ export function strandShape (): Shape {
     wall(-6, WALL_HOLE[1])
   ], STRAND_RINGS)
   // Drawn a little thicker than its 1.75 mm, so that it holds together at the stage's size.
-  return tube(line, STRAND_ROUND, 4, () => ({ r: 1.15, slope: 0, extra: [0, 0, 0, 1] }))
+  return tube(line, STRAND_ROUND, 4, t => ({ r: 1.15, slope: 0, extra: [t, 0, 0, 1] }))
 }

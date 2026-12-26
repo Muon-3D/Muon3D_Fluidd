@@ -27,6 +27,13 @@
       :stage-state="state"
       @select="$emit('select-part', $event)"
     />
+    <p
+      class="m1-live__said"
+      aria-live="polite"
+      data-tid="m1-said"
+    >
+      {{ said }}
+    </p>
   </printer-stage>
 </template>
 
@@ -43,6 +50,8 @@ import { fansFrom, liveAccessories, sameAccessories, type Accessories, type FanF
 import { plateTaps, screenFrom, type LedStrip, type PlateTap, type ScreenState } from '@/services/m1-3d/live-state'
 import { motionPathFrom, type MotionPath } from '@/services/m1-3d/motion'
 import { modelPose, samePose, type ModelPose } from '@/services/m1-3d/pose'
+import { savedMaterialName } from '@/services/control/model'
+import { machineState, type Axis, type MachineState } from '@/services/m1-3d/look/clips/state'
 import { partColour, segmentsDone, toolpathFrom, toolpathFromGcode, type Toolpath } from '@/services/m1-3d/toolpath'
 import type { DrawnState, M1Viewer } from '@/services/m1-3d/viewer'
 import { modelAnimates, modelDetail, modelGlass, type ModelDetail, type ModelGlass } from '@/services/m1-3d/render-options'
@@ -138,6 +147,9 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   lastPose: ModelPose | null = null
   lastReport = ''
 
+  /** The last change of the machine in words, for a screen reader. */
+  said = ''
+
   /** The marks on the plate, kept a while after the touching ends. */
   tapsShown: PlateTap[] = []
   tapsTimer = 0
@@ -221,6 +233,43 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       this.$store.state.console.promptDialog,
       this.$store.state.socket.acceptingNotifications === true
     )
+  }
+
+  /** The machine as the printer reports it, for the clips (look/clips/state.ts). */
+  get machine (): MachineState {
+    const run = this.meshRun
+    return machineState({
+      printer: this.$store.state.printer.printer,
+      arrived: this.$store.state.socket.acceptingNotifications === true,
+      online: this.socketConnected,
+      ready: this.klippyReady,
+      updating: this.screen.status === 'updating',
+      homing: this.homingAxes,
+      touches: this.probeTouches.filter(t => t.kind === 'touch').map(({ x, y, z }) => ({ x, y, z, homing: run?.progress.phase === 'homing' })),
+      mesh: run ? { points: run.points.map(({ x, y, z }) => ({ x, y, z })), planned: run.plan, over: run.progress.phase === 'finishing' } : null,
+      colour: this.loadedColour ? parseInt(this.loadedColour.slice(1), 16) : null,
+      material: savedMaterialName(this.$store.state.printer.printer.save_variables?.variables),
+      prompt: this.$store.state.console.promptDialog?.open ? this.$store.state.console.promptDialog.title : null
+    })
+  }
+
+  /** The axes a homing asked for here is about, in the order the printer takes them; one it began by itself homes them all. */
+  get homingAxes (): Axis[] {
+    if (this.hasWait([Waits.onHomeAll]) || this.meshRun?.progress.phase === 'homing') return ['x', 'y', 'z']
+    const axes: Axis[] = []
+    if (this.hasWait([Waits.onHomeXY, Waits.onHomeX])) axes.push('x')
+    if (this.hasWait([Waits.onHomeXY, Waits.onHomeY])) axes.push('y')
+    if (this.hasWait([Waits.onHomeZ])) axes.push('z')
+    return axes
+  }
+
+  @Watch('machine', { immediate: true })
+  onMachine (machine: MachineState) {
+    const { clips } = this.sync()
+    clips.reducedMotion = !this.viewerSettings.animate
+    clips.set(machine, performance.now())
+    this.said = clips.words
+    this.viewer?.wake()
   }
 
   mounted () {
@@ -361,7 +410,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
    * even when a slow renderer draws none of its frames. Written straight to
    * the element, not through Vue, since it runs every frame.
    */
-  markDrawn ({ model, accessories: a, spool, plug, colour, seeThrough, headSee, phi, nozzle, knob, strand }: DrawnState) {
+  markDrawn ({ model, accessories: a, clips: shown, spool, plug, colour, seeThrough, headSee, phi, nozzle, knob, strand }: DrawnState) {
     const el = this.$el as HTMLElement | undefined
     if (!el?.dataset) return
     const marks: Record<string, string> = { model, spool: spool ? 'on' : 'off', plug: plug ? 'on' : 'off' }
@@ -389,7 +438,12 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       marks.column = a.column.clip ?? a.column.state
       marks.filament = a.filament.clip ?? (a.filament.loaded ? 'loaded' : 'empty')
     }
-    const clips = a ? { plate: a.plate.clip, toolhead: a.tube.clip, column: a.column.clip, filament: a.filament.clip } : {}
+    const clips: Record<string, string | null> = a ? { plate: a.plate.clip, toolhead: a.tube.clip, column: a.column.clip, filament: a.filament.clip } : {}
+    // The new look's own clips: each under its name, the state once it has settled, the move while it runs.
+    for (const [name, { state, move }] of Object.entries(shown ?? {})) {
+      marks[name] = move ?? state
+      clips[name] = move
+    }
     for (const [part, clip] of Object.entries(clips)) {
       if (!clip || this.playing[part] === clip) continue
       this.playing[part] = clip
@@ -698,6 +752,17 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
    * flipped between grey and clear as each axis homed, which read as a white flash, KAN-5983). The head and bed
    * simply hold where they were last drawn; "not homed" is said in words (M1Parts' toolhead line, the position tile).
    */
+
+  /* For a screen reader only: what has changed on the machine, in words. */
+  .m1-live__said {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 
   .m1-live--still :deep(.m1-live__canvas) {
     transition: none;

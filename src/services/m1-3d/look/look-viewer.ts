@@ -2,6 +2,8 @@ import type { DrawnState, M1Viewer } from '../viewer'
 import type { LiveSync } from '../live-sync'
 import type { AccessoryFrame } from '../accessory-motion'
 import type { ScreenState, LedStrip, PlateTap } from '../live-state'
+import { light, plainLook, TEAL, type Part, type Ring } from './clips/look'
+import type { Playing } from './clips/play'
 import { middleHeight, tapColour, tapKey } from '../live-state'
 import { PlacementSmoother } from '../smooth-placement'
 import { placeAccurate, plateTopAt } from '../accurate/klipper-map'
@@ -51,6 +53,12 @@ const share = (dt: number, tau: number) => 1 - Math.exp(-dt / tau)
 const RIDGE = 10.43 * Math.PI / 180
 const ridge = (a: number) => a - Math.round(a / RIDGE) * RIDGE
 const linear = (hex: number): V3 => [16, 8, 0].map(s => (((hex >> s) & 255) / 255) ** 2.2) as V3
+
+/** The strips' white pixel as a colour, and the light with no pixels reported: a warm white. */
+const WHITE: V3 = [1, 0.86, 0.68]
+const LAMP: V3 = [0.34, 0.265, 0.177]
+/** What lights up when a person points at a part. */
+const POINTED: Record<PartId, Part[]> = { plate: ['glass'], toolhead: ['head', 'connector'], filament: ['spool', 'hose'], screen: ['screen', 'knob'] }
 
 /** What the stage has to show whole: the base, the column, the glass and the head's reach. The hose and the spool may touch the edge. */
 function corners (plate: number, spool: boolean): V3[] {
@@ -105,8 +113,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let sync: LiveSync | null = null
   const smoother = new PlacementSmoother()
   let screen: ScreenState | null = null
-  let leds: V3 = [0, 0, 0]
-  let strips = false
+  let leds: { left: V3[], right: V3[] } | null = null
   let day = false
   let shift = 0
   let ink = linear(0xc00a66)
@@ -121,6 +128,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let warmth = 0
   let fresh = 0
   let glassSeen = 1
+  let clips: Record<string, Playing> = {}
   let headSeen = 1
   let accessories: AccessoryFrame | null = null
   let hoseLine: V3[] = []
@@ -148,7 +156,6 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let plateAt = plateTopAt(0.42)
   let nozzleAt: V3 = [NOZZLE.x, NOZZLE.y, NOZZLE.z]
   let nozzleKnown = false
-  let plateGone = false
   let enter = 1
   let enterAt = 0
 
@@ -304,15 +311,17 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     headSeen = go(headSeen, headTo, moves ? share(dt, 90) : 1, 0.01)
     if (headSeen !== headTo) moving = true
 
-    // -- the plate, the hose, the column
-    const p = accessories.plate
-    const off = p.clip === 'remove' ? p.t : p.clip ? 1 - p.t : p.on ? 0 : 1
-    plateGone = off >= 1 || accessories.column.level >= 1
-    glassSeen = mode !== 'free' ? 0 : off <= 0.6 ? 1 : Math.max(0, 1 - (off - 0.6) / 0.4)
+    // -- what is live, then what the clips lay on it
+    const look = plainLook()
     const tube = accessories.tube
-    const hoseSeen = tube.clip === 'detach' ? 1 - tube.t : tube.clip === 'attach' ? tube.t : tube.attached ? 1 : 0
+    look.hoseOff = tube.clip === 'detach' ? tube.t : tube.clip === 'attach' ? 1 - tube.t : tube.attached ? 0 : 1
     const fil = accessories.filament
-    const strand = !accessories.spool || accessories.column.level > 0.2 ? 0 : fil.clip === 'load' ? ease(fil.t) : fil.clip === 'unload' ? 1 - ease(fil.t) : fil.loaded ? 1 : 0
+    look.spineOut = accessories.column.level
+    look.spool = accessories.spool && mode === 'free'
+    look.strand = !look.spool || accessories.column.level > 0.2 ? 0 : fil.clip === 'load' ? ease(fil.t) : fil.clip === 'unload' ? 1 - ease(fil.t) : fil.loaded ? 1 : 0
+    look.reel = look.strand * 2.6
+    look.ink = look.inkBefore = ink
+    look.partSeen = f.partGone ? 0 : 1
 
     // -- the knob
     knob = go(knob, knobTo, moves ? share(dt, 60) : 1, 1e-3)
@@ -323,41 +332,46 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
 
     // -- marks where the printer touched the plate
     const middle = taps.length ? middleHeight(taps) : 0
-    const marks = taps.map(t => {
+    look.rings = taps.map((t): Ring => {
       const age = now - (tapSeen.get(tapKey(t)) ?? 0)
       const k = moves ? clamp(age / PULSE_MS, 0, 1) : 1
       if (k < 1) moving = true
-      return { x: t.x - GLASS.x, z: t.y - GLASS.z, size: 2.6 * (1 + 0.9 * Math.sin(k * Math.PI) * (1 - k)), colour: linear(tapColour(t, middle)) }
+      return { x: t.x, y: t.y, size: 2.6 * (1 + 0.9 * Math.sin(k * Math.PI) * (1 - k)), colour: linear(tapColour(t, middle)), amount: 0.9, fill: 1 }
     })
+    const strips = leds ?? (f.pose.led ? { left: [LAMP], right: [LAMP] } : null)
+    if (strips) {
+      look.ledLeft = strips.left
+      look.ledRight = strips.right
+    }
+    look.nozzle = heat * (screen && warming(screen.nozzleTemp, screen.nozzleTarget) && moves ? 0.93 + 0.07 * inOut : 1)
+    look.edge = edgeLight(warmth, plateHeats, inOut, day)
+
+    // -- the clips
+    sync.clips.reducedMotion = !moves
+    const played = sync.clips.frame(now, look)
+    clips = played.clips
+    if (played.moving) moving = true
+    if (mode !== 'free') look.plateSeen = look.partSeen = 0
+    glassSeen = look.plateSeen
+    for (const [part, lights] of Object.entries(POINTED) as Array<[PartId, Part[]]>) for (const p of lights) light(look, p, TEAL, lit[part])
 
     shot = aim()
     cam = camera(shot, width, height)
     const still = !moving && !drag
     const options = liveRenderOptions(width)
-    const led = strips ? leds : f.pose.led ? [0.34, 0.265, 0.177] as V3 : [0, 0, 0] as V3
     const frame: Frame = {
       w: width,
       h: height,
       ratio: soft ? Math.min(devicePixelRatio || 1, 1.25) : options.pixelRatio * sharp,
       shot,
-      pose: { plate: plateAt, head: [nozzleAt[0], nozzleAt[2]], off, column: accessories.column.level, turn: ridge(knob), push },
+      pose: { plate: plateAt, head: [nozzleAt[0], nozzleAt[2]], off: look.plateOff, column: look.spineOut, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
       day,
       dim: soft ? 1 : 0.25 + 0.75 * ease(enter),
-      heat: heat * (screen && warming(screen.nozzleTemp, screen.nozzleTarget) && moves ? 0.93 + 0.07 * inOut : 1),
-      edge: edgeLight(warmth, plateHeats, inOut, day),
-      led,
-      done: f.partGone ? 0 : Math.min(f.printDone, printCount),
+      done: Math.min(f.printDone, printCount),
       fresh,
       nib: f.nib,
-      glass: glassSeen,
       head: headSeen,
-      hose: hoseSeen,
-      spool: accessories.spool && mode === 'free',
-      strand: mode === 'free' ? strand : 0,
-      reel: strand * 2.6,
-      ink,
-      focus: [lit.toolhead, lit.screen, lit.filament, lit.plate],
-      taps: marks
+      look
     }
     awaiting = true
     tell({ t: 'frame', f: frame, still })
@@ -370,6 +384,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     last = {
       model: 'accurate',
       accessories,
+      clips,
+      look,
       spool: accessories.spool,
       // Not in the light model yet: the plug in the power socket, and the half of the knob the base hides.
       plug: false,
@@ -383,7 +399,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     }
     if (moving) {
       again = true
-    } else if (breathes) {
+    } else if (breathes || played.looping) {
       clearTimeout(calmTimer)
       calmTimer = window.setTimeout(invalidate, soft ? SOFT_MS * 1.5 : CALM_MS)
     } else {
@@ -578,10 +594,9 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       invalidate()
     },
     setLeds (left: LedStrip, right: LedStrip) {
-      strips = !!(left || right)
-      const all = [...(left ?? []), ...(right ?? [])]
-      const sum = all.reduce<V3>((s, px) => [s[0] + (px[0] ?? 0) + (px[3] ?? 0), s[1] + (px[1] ?? 0) + (px[3] ?? 0) * 0.86, s[2] + (px[2] ?? 0) + (px[3] ?? 0) * 0.68], [0, 0, 0])
-      leds = all.length ? sum.map(v => Math.min(1, v / all.length) ** 1.6 * 0.5) as V3 : [0, 0, 0]
+      // A white channel adds to all three; the light guides over the pixels take a little of the brightness.
+      const strip = (l: LedStrip) => (l ?? []).map(px => [0, 1, 2].map(i => Math.min(1, (px[i] ?? 0) + (px[3] ?? 0) * WHITE[i]) ** 1.6 * 0.5) as V3)
+      leds = left || right ? { left: strip(left), right: strip(right) } : null
       invalidate()
     },
     setTaps (next) {
@@ -608,7 +623,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       invalidate()
     },
     anchor (part) {
-      return cam && !(part === 'plate' && plateGone) ? project(cam, partPoint(part)) : null
+      return cam && !(part === 'plate' && glassSeen <= 0 && mode === 'free') ? project(cam, partPoint(part)) : null
     },
     setView (next) {
       if (next === mode) return

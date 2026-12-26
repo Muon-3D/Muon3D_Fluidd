@@ -5,6 +5,7 @@ import { glassShape, spoolShape, STRAND_ROUND, strandShape, tube, unpack } from 
 import { faceKey, paintFace } from './face'
 import { WORDMARK } from './wordmark'
 import type { ScreenState } from '../live-state'
+import type { Heights, Look, Part } from './clips/look'
 
 /**
  * Draws the live M1 in its studio: plain WebGL 2, no library, no DOM beyond the canvas it is given, so it runs in a worker.
@@ -26,30 +27,14 @@ export interface Frame {
   day: boolean;
   /** How far the lights are up, 0 to 1. */
   dim: number;
-  /** The nozzle's glow, 0 to 1, from its real temperature. */
-  heat: number;
-  /** The warm light in the glass's edge. */
-  edge: V3;
-  /** The strips' light, linear. */
-  led: V3;
   /** How many of the print's lines are on the plate, and whether the last is being laid now with a hot nozzle, 0 to 1. */
   done: number;
   fresh: number;
   nib: [V3, V3] | null;
-  /** How much shows of the glass, the head with its rail, and the hose, 0 to 1. */
-  glass: number;
+  /** How much shows of the head with its rail: less while the camera looks at the screen under it. */
   head: number;
-  hose: number;
-  spool: boolean;
-  /** How much of the filament from the spool is there, and how far the reel has turned. */
-  strand: number;
-  reel: number;
-  /** The loaded filament's colour, linear. */
-  ink: V3;
-  /** What a person points at: head, screen, filament, plate, 0 to 1. */
-  focus: [number, number, number, number];
-  /** Touches of the plate: x, z on it (model mm), size, colour. */
-  taps: Array<{ x: number, z: number, size: number, colour: V3 }>;
+  /** Everything a clip may change (clips/look.ts). */
+  look: Look;
 }
 
 type Values = Record<string, number | ArrayLike<number>>
@@ -104,7 +89,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         throw new Error(`m1 look: ${gl.getProgramInfoLog(p) || ''} ${why || ''}`)
       }
       gl.useProgram(p)
-      for (const [k, u] of Object.entries({ uShadow: 0, uDepth: 1, uScreen: 2, uMark: 3, uPic: 4, uDeep: 5 })) {
+      for (const [k, u] of Object.entries({ uShadow: 0, uDepth: 1, uScreen: 2, uMark: 3, uPic: 4, uDeep: 5, uLeds: 7, uCells: 8 })) {
         const l = gl.getUniformLocation(p, k)
         if (l) gl.uniform1i(l, u)
       }
@@ -118,7 +103,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         if (typeof x === 'number') gl.uniform1f(l, x)
         else if (x.length % 16 === 0) gl.uniformMatrix4fv(l, false, x as Float32Array)
         else if (x.length === 2) gl.uniform2fv(l, x as Float32Array)
-        else if (x.length === 3) gl.uniform3fv(l, x as Float32Array)
+        else if (x.length % 3 === 0) gl.uniform3fv(l, x as Float32Array)
         else gl.uniform4fv(l, x as Float32Array)
       }
     }
@@ -138,6 +123,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   const halo = program(G.pathV, G.haloF)
   const glow = program(G.glowV, G.glowF)
   const ring = program(G.glowV, G.ringF)
+  const heights_ = program(G.glowV, G.heightsF)
   const bodyDepth = program(G.bodyDepthV, G.noneF)
   const thingDepth = program(G.thingDepthV, G.noneF)
   const pathDepth = program(G.pathV, G.noneF)
@@ -214,11 +200,11 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   const hoseMesh = mesh(32, [[3, F, 0], [3, F, 12], [2, F, 24]], gl.DYNAMIC_DRAW)
   let bent = ''
   let hoseIndexed = false
-  function bend (hx: number, hz: number) {
-    const key = `${hx.toFixed(1)},${hz.toFixed(1)}`
+  function bend (hx: number, hz: number, off: number) {
+    const key = `${hx.toFixed(1)},${hz.toFixed(1)},${off.toFixed(3)}`
     if (key === bent) return
     bent = key
-    const p = hosePath(hx, hz)
+    const p = hosePath(hx, hz, 48, off)
     const points = Array.from({ length: RINGS }, (_, j) => {
       const f = Math.min(p.length - 1.001, (j / (RINGS - 1)) * (p.length - 1))
       const i = Math.floor(f)
@@ -371,6 +357,49 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     return true
   }
 
+  // ---- the strips' pixels, and colours over the glass: small pictures that are written anew when they change
+  const cells = (unitNo: number) => {
+    const t = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE0 + unitNo)
+    gl.bindTexture(gl.TEXTURE_2D, t)
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR)
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE)
+    return (across: number, deep: number, rgba: Uint8Array) => {
+      gl.activeTexture(gl.TEXTURE0 + unitNo)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, across, deep, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+    }
+  }
+  const LEDS = 32
+  const ledsTo = cells(7)
+  const heightsTo = cells(8)
+  ledsTo(1, 1, new Uint8Array(4))
+  heightsTo(1, 1, new Uint8Array(4))
+  let ledsKey = ''
+  function setLeds (look: Look) {
+    const key = [look.ledLeft, look.ledRight].map(l => l.map(c => c.map(v => v.toFixed(2)).join()).join(';')).join('|')
+    if (key === ledsKey) return
+    ledsKey = key
+    const rgba = new Uint8Array(LEDS * 2 * 4)
+    ;[look.ledLeft, look.ledRight].forEach((strip, row) => {
+      for (let i = 0; i < LEDS && strip.length; i++) {
+        const c = strip[Math.min(strip.length - 1, Math.floor((i / LEDS) * strip.length))]
+        // As a root, so that the dim ones keep their steps.
+        for (let k = 0; k < 3; k++) rgba[(row * LEDS + i) * 4 + k] = Math.round(Math.sqrt(Math.min(1, Math.max(0, c[k]))) * 255)
+      }
+    })
+    ledsTo(LEDS, 2, rgba)
+  }
+  let heightsNow: Heights | null = null
+  let heightsKey = ''
+  function setHeights (h: Heights | null) {
+    heightsNow = h
+    if (!h) return
+    const key = `${h.across},${h.deep},${h.rgba.join()}`
+    if (key === heightsKey) return
+    heightsKey = key
+    heightsTo(h.across, h.deep, h.rgba)
+  }
+
   // ---- the shadow of the light above
   const SIZE = quality === 'fine' ? 1536 : 1024
   const texture = (unitNo: number, format: number, w: number, h: number) => {
@@ -432,6 +461,12 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     headBox: number[];
     heat: number;
   }
+  /** The model's parts in the order it numbers them (rig.ts PART), by the names clips use. */
+  const LIT: Part[] = ['base', 'spine', 'bed', 'rail', 'head', 'knob', 'belt', 'connector', 'socket', 'lever']
+  const glowOf = (look: Look, part: Part): V3 => {
+    const l = look.lights[part]
+    return l ? by(l.colour, l.amount) : [0, 0, 0]
+  }
   function scene (f: Frame): Scene {
     const cam = camera(f.shot, f.w, f.h)
     const P = place(f.pose)
@@ -441,7 +476,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const R = (x: number, y: number, z: number): V3 => [x * Math.cos(a) + z * Math.sin(a), y, -x * Math.sin(a) + z * Math.cos(a)]
     const key = f.day ? R(-260, 620, 60) : R(-190, 560, -210)
     const noz: V3 = [P.head[0] + 0.62, -69.6, P.head[1] - 2.08]
-    const heat = f.heat
+    const heat = f.look.nozzle
+    setLeds(f.look)
+    setHeights(f.look.heights)
     const top = by(HOUSE, f.day ? 1.45 : 0.60)
     const rim = by(COOL, f.day ? 1.25 : 0.92)
     const k = 1 / 250
@@ -471,7 +508,13 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       uStep: shape.steps,
       uView: cam.view,
       uDim: f.dim,
-      uFocus: f.focus
+      uPale: f.look.pale,
+      uInk: f.look.ink,
+      uInkWas: f.look.inkBefore,
+      uInkAt: f.look.inkAt,
+      uFilled: f.look.strand >= 1 ? 1 : 0,
+      uGlow: LIT.flatMap(p => glowOf(f.look, p)),
+      uGlowScreen: glowOf(f.look, 'screen')
     }
     return {
       f,
@@ -483,7 +526,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       noz,
       key,
       heat,
-      spoolAt: times(P.arm, times(move(SPOOL.x, SPOOL.y, SPOOL.z), new Float32Array([Math.cos(f.reel), Math.sin(f.reel), 0, 0, -Math.sin(f.reel), Math.cos(f.reel), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]))),
+      spoolAt: times(P.arm, times(move(SPOOL.x, SPOOL.y, SPOOL.z), new Float32Array([Math.cos(f.look.reel), Math.sin(f.look.reel), 0, 0, -Math.sin(f.look.reel), Math.cos(f.look.reel), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]))),
       headBox: [P.head[0] + 17, P.head[1] + 36, 0, f.head]
     }
   }
@@ -503,17 +546,17 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.clear(gl.DEPTH_BUFFER_BIT)
     // While the shadow is being drawn, its own texture must not be read.
     bindShadow(null)
-    bodyDepth({ uSun: s.sun, uStep: shape.steps, uPart: s.P.parts, uShift: s.P.shift, uPlug: s.f.hose })
+    bodyDepth({ uSun: s.sun, uStep: shape.steps, uPart: s.P.parts, uShift: s.P.shift })
     m1.draw(...RUN[head && s.f.head > 0.5 ? 'all' : 'still'])
-    if (head && s.f.hose > 0.5) {
+    if (head) {
       thingDepth({ uSun: s.sun, uAt: move(0, 0, 0) })
       hoseMesh.draw()
     }
-    if (s.f.spool && s.P.arm[15]) {
+    if (s.f.look.spool && s.P.arm[15]) {
       thingDepth({ uSun: s.sun, uAt: s.spoolAt })
       spool.draw()
     }
-    if (lines > 0 && s.f.glass > 0.5) {
+    if (lines > 0 && s.f.look.partSeen > 0.5) {
       pathDepth({ ...pathValues(s, print, by(unit(s.key), 4000), 0.35), uView: s.sun })
       print.draw(0, lines)
     }
@@ -526,31 +569,31 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const head = run !== 'still'
     const rest = run !== 'moves'
     if (rest || s.f.head > 0) {
-      g.body({ ...v, uPart: s.P.parts, uShift: s.P.shift, uHeadSeen: s.f.head, uPlug: s.f.hose, uHeadBox: s.headBox, uLed: s.f.led })
+      g.body({ ...v, uPart: s.P.parts, uShift: s.P.shift, uHeadSeen: s.f.head, uHeadBox: s.headBox })
       m1.draw(...RUN[run])
     }
-    if (head && s.f.hose > 0) {
-      g.hose({ ...v, uSeen: s.f.hose })
+    if (head) {
+      g.hose({ ...v, uGlowOne: glowOf(s.f.look, 'hose') })
       hoseMesh.draw()
     }
     // The spool hangs too high to be seen in the table.
-    if (rest && !flip && s.f.spool && s.P.arm[15]) {
-      g.thing({ ...v, uAt: s.spoolAt, uInk: s.f.ink })
+    if (rest && !flip && s.f.look.spool && s.P.arm[15]) {
+      g.thing({ ...v, uAt: s.spoolAt, uGlowOne: glowOf(s.f.look, 'spool') })
       spool.draw()
-      if (s.f.strand > 0) {
+      if (s.f.look.strand > 0) {
         g.thing({ uAt: s.P.arm })
-        strand.draw(0, Math.round(strandLong * s.f.strand / (STRAND_ROUND * 6)) * STRAND_ROUND * 6)
+        strand.draw(0, Math.round(strandLong * Math.min(1, s.f.look.strand) / (STRAND_ROUND * 6)) * STRAND_ROUND * 6)
       }
     }
   }
   /** Half a pixel in millimetres at the glass: a line is never drawn thinner. */
   const fat = (s: Scene, ratio: number) => 0.5 / (s.f.shot.scale * ratio)
   function lines (s: Scene, g: Programs, from: number, to: number, ratio: number, live: boolean) {
-    if (s.f.glass < 0.5) return
+    if (s.f.look.partSeen < 0.5) return
     const now = print.far(s.f.done)
     const last = nib.count && s.f.nib ? s.f.nib[1][2] : 0
     const value = (of: Path, high: number): Values => ({
-      ...s.lights, ...pathValues(s, of, s.cam.eye, fat(s, ratio)), uInk: s.f.ink, uNow: now, uHigh: high, uFresh: s.f.fresh, uLit: s.heat * 1.15
+      ...s.lights, ...pathValues(s, of, s.cam.eye, fat(s, ratio)), uNow: now, uHigh: high, uFresh: s.f.fresh, uLit: s.heat * 1.15
     })
     if (to > from) {
       g.path(value(print, 0))
@@ -596,7 +639,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.depthMask(false)
-    if (f.fresh > 0.01 && f.glass > 0.5) {
+    if (f.fresh > 0.01 && f.look.partSeen > 0.5) {
       const of = f.nib && !print.count ? loose : print
       const to = of === print ? f.done : loose.count
       if (to > 0) {
@@ -604,20 +647,27 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         of.draw(Math.max(0, to - 260), to)
       }
     }
-    if (f.glass > 0 && f.pose.column < 1) {
-      g.glass({ ...s.lights, uFlip: 0, uAt: s.P.glass, uK: f.glass * f.dim, uWarm: f.edge })
+    const seen = f.look.plateSeen
+    const across: V3 = [s.under[0], s.under[1], s.under[2]]
+    const deep: V3 = [s.under[8], s.under[9], s.under[10]]
+    // Printer millimetres to the glass's underside.
+    const on = (x: number, y: number, down: number) => at(s.under, [x - GLASS.x, -down, y - GLASS.z])
+    if (seen > 0 && f.pose.column < 1) {
+      const h = heightsNow
+      if (h && h.amount > 0) {
+        heights_({ uView: s.cam.view, uPale: f.look.pale, uRight: across, uUpward: deep, uAt: on((h.x0 + h.x1) / 2, (h.y0 + h.y1) / 2, 0.1), uSize: [(h.x1 - h.x0) / 2, (h.y1 - h.y0) / 2], uTint: [1, 1, 1, h.amount * seen * f.dim] })
+        quad.draw()
+      }
+      g.glass({ ...s.lights, uFlip: 0, uAt: s.P.glass, uK: seen * f.dim, uWarm: f.look.edge, uGlowOne: glowOf(f.look, 'glass') })
       glass.draw()
-    }
-    if (f.taps.length && f.glass > 0.5) {
-      const r: V3 = [s.under[0], s.under[1], s.under[2]]
-      const u: V3 = [s.under[8], s.under[9], s.under[10]]
-      for (const t of f.taps) {
-        ring({ uView: s.cam.view, uRight: r, uUpward: u, uAt: at(s.under, [t.x, 0.2, t.z]), uSize: [t.size, t.size], uTint: [...by(t.colour, 0.9), 0.9], uSharp: 0 })
+      for (const r of f.look.rings) {
+        if (r.amount <= 0) continue
+        ring({ uView: s.cam.view, uRight: across, uUpward: deep, uAt: on(r.x, r.y, 0.2), uSize: [r.size, r.size], uTint: [...by(r.colour, r.amount), r.amount], uSharp: r.fill })
         quad.draw()
       }
     }
     if (s.heat > 0.01 && f.head > 0.5) {
-      const e = Math.min(1.3, s.heat) * f.dim
+      const e = Math.min(1.3, s.heat) * f.dim * (1 - f.look.pale)
       const over = f.day ? 0.85 : 0
       const spot = (p: V3, size: number, tint: V3, sharp: number, cover: number) => {
         glow({ uView: s.cam.view, uRight: s.cam.right, uUpward: s.cam.up, uAt: p, uSize: [size, size], uTint: [...by(tint, e), cover * e], uSharp: sharp })
@@ -643,7 +693,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const rough = g === quick && quick !== fine
     // A camera that moves on a slow computer sees every n-th line of a big print.
     const n = Math.min(f.done, print.count)
-    if (f.hose > 0) bend(s.P.head[0], s.P.head[1])
+    bend(s.P.head[0], s.P.head[1], f.look.hoseOff)
     if (!rough) shadows(s, true, n)
     gl.bindFramebuffer(gl.FRAMEBUFFER, to)
     gl.viewport(0, 0, w, h)
@@ -708,7 +758,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     s.lights.uHeat = [0, 0, 0]
     const n = Math.min(f.done, print.count)
     const [w, h] = [Math.round(f.w * f.ratio), Math.round(f.h * f.ratio)]
-    if (f.hose > 0) bend(s.P.head[0], s.P.head[1])
+    bend(s.P.head[0], s.P.head[1], f.look.hoseOff)
     shadows(s, head, n)
     yield 0
     back = sized(back, w, h)
@@ -773,7 +823,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.bindTexture(gl.TEXTURE_2D, t.pic)
     gl.activeTexture(gl.TEXTURE5)
     gl.bindTexture(gl.TEXTURE_2D, t.deep)
-    kept({ uBack: invert(s.cam.view), uNoz: s.noz, uInk: s.f.ink, uLit: s.heat * s.f.head * 1.15 })
+    kept({ uBack: invert(s.cam.view), uNoz: s.noz, uInk: s.f.look.ink, uPale: s.f.look.pale, uDay: s.f.day ? 1 : 0, uLit: s.heat * s.f.head * 1.15 })
     quad.draw()
     gl.depthFunc(gl.LEQUAL)
   }
@@ -786,7 +836,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     if (!front) return
     const s = scene(f)
     const { w, h } = front
-    if (f.hose > 0) bend(s.P.head[0], s.P.head[1])
+    bend(s.P.head[0], s.P.head[1], f.look.hoseOff)
     flat = sized(flat, w, h)
     const over = sizeOver(w, h)
     gl.bindFramebuffer(gl.FRAMEBUFFER, over.to)
@@ -831,25 +881,25 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
    * `plain`: what a camera on its way needs; else what the kept picture and the frames over it need.
    */
   function * warm (f: Frame, plain: boolean): Generator<void, void, void> {
-    const s = scene({ ...f, glass: 1, head: 1, hose: 1, spool: true, strand: 1, fresh: 1, taps: [], nib: null })
+    const s = scene({ ...f, head: 1, fresh: 1, nib: null, look: { ...f.look, plateSeen: 1, partSeen: 1, spool: true, strand: 1, rings: [], heights: null } })
     s.heat = 1
-    bend(s.P.head[0], s.P.head[1])
+    bend(s.P.head[0], s.P.head[1], 0)
     const to = target(48, 48)
     const one = path()
     one.set(new Float32Array([90, 90, 0.2, 110, 90, 0.2]))
     const bead = (g: Programs) => {
-      g.path({ ...s.lights, ...pathValues(s, one, s.cam.eye, 0.3), uInk: f.ink, uNow: 0, uHigh: 0, uFresh: 0, uLit: 0 })
+      g.path({ ...s.lights, ...pathValues(s, one, s.cam.eye, 0.3), uNow: 0, uHigh: 0, uFresh: 0, uLit: 0 })
       one.draw(0, 1)
     }
     const things = (g: Programs): Array<() => void> => [
       () => room(s, g),
-      () => { g.body({ ...s.lights, uFlip: 0, uPart: s.P.parts, uShift: 0, uHeadSeen: 1, uPlug: 1, uHeadBox: s.headBox, uLed: f.led }); m1.draw(0, 3000) },
-      () => { g.hose({ ...s.lights, uFlip: 0, uSeen: 1 }); hoseMesh.draw(0, 300) },
-      () => { g.thing({ ...s.lights, uFlip: 0, uAt: s.spoolAt, uInk: f.ink }); spool.draw(0, 300) },
+      () => { g.body({ ...s.lights, uFlip: 0, uPart: s.P.parts, uShift: 0, uHeadSeen: 1, uHeadBox: s.headBox }); m1.draw(0, 3000) },
+      () => { g.hose({ ...s.lights, uFlip: 0 }); hoseMesh.draw(0, 300) },
+      () => { g.thing({ ...s.lights, uFlip: 0, uAt: s.spoolAt }); spool.draw(0, 300) },
       () => bead(g)
     ]
     const over = (g: Programs): Array<() => void> => [
-      () => { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); g.glass({ ...s.lights, uFlip: 0, uAt: s.P.glass, uK: 1, uWarm: f.edge }); glass.draw() },
+      () => { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); g.glass({ ...s.lights, uFlip: 0, uAt: s.P.glass, uK: 1, uWarm: f.look.edge }); glass.draw() },
       () => { halo({ ...s.lights, ...pathValues(s, one, s.cam.eye, 3.4), uNow: 0, uFresh: 1 }); one.draw(0, 1); clear(s, g) }
     ]
     const run = function * (list: Array<() => void>, into: () => void) {

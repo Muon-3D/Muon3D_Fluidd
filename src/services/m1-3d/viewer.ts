@@ -118,6 +118,10 @@ export interface M1Viewer {
 export interface DrawnState {
   model: 'pending' | 'accurate' | 'simple';
   accessories: AccessoryFrame | null;
+  /** What the clips show, by their name (look/clips), in the new look. */
+  clips?: Record<string, { state: string, move: string | null }>;
+  /** The picture as the clips left it (look/clips/look.ts), for the preview and its tests. */
+  look?: import('./look/clips/look').Look;
   /** Whether the spool on the back is drawn, and whether the power socket has its plug (or jack). */
   spool: boolean;
   plug: boolean;

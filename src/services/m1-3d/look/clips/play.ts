@@ -1,0 +1,171 @@
+import type { Look } from './look'
+import type { MachineState } from './state'
+
+/**
+ * Clips: how a change the printer reports is shown moving. A clip looks at one thing in the machine's state and says where
+ * everything about it stands once that has settled. The player does the rest: it moves from what is drawn now to there,
+ * so a clip that is cut short by a newer state turns round where it is and never jumps. README.md beside this file says
+ * how to add one.
+ */
+export type Values = Record<string, number>
+
+export interface Move<V extends Values> {
+  /** Its name, for the page's data attributes and tests: 'remove'. */
+  name: string;
+  /** The whole way, ms. Cut short, it takes the share of it that is left. */
+  ms: number;
+  /** Values that start here instead of where they are drawn: for something that happens anew each time, like a touch. */
+  from?: Partial<V>;
+}
+
+export interface Clip<S = any, V extends Values = any> {
+  /** Its name, for the page's data attributes, the preview and tests: 'plate'. */
+  name: string;
+  /** What of the machine it is about. A new value starts a move; `same` compares when that isn't a word or a number. */
+  of: (machine: MachineState) => S;
+  same?: (a: S, b: S) => boolean;
+  /** Where its values stand once `now` has settled. `drawn`: where they are now, for a state that says nothing new ('unknown'); null at the very first. */
+  rest: (now: S, drawn: V | null) => V;
+  /** The way from one state to another, or null: at once. */
+  move: (from: S, to: S) => Move<V> | null;
+  /** What goes on by itself for as long as a state lasts, `ms` since it began: a breath, a turning fan. Null: nothing. Not asked for under reduced motion. */
+  loop?: (now: S, ms: number, machine: MachineState) => Partial<V> | null;
+  /** Puts the values into the picture. `was`: the state before. */
+  show: (values: V, look: Look, now: S, was: S | null, machine: MachineState) => void;
+  /** The state as one word, for data attributes: 'off'. */
+  word: (now: S) => string;
+  /** What a screen reader is told once it has changed, or ''. */
+  say?: (now: S, was: S, machine: MachineState) => string;
+}
+
+/** A move never takes less, so that it can be seen, unless the whole of it is shorter. */
+export const LEAST_MS = 260
+
+export interface Playing {
+  /** The state's word, and the move's name while it runs. */
+  state: string;
+  move: string | null;
+}
+
+export interface Played {
+  look: Look;
+  /** Something is on its way: draw again soon. */
+  moving: boolean;
+  /** Only something that goes on by itself: fewer frames do. */
+  looping: boolean;
+  clips: Record<string, Playing>;
+}
+
+interface Track {
+  clip: Clip;
+  now: any;
+  was: any;
+  since: number;
+  /** Where the values come from and go to, and when. */
+  from: Values;
+  to: Values;
+  start: number;
+  ms: number;
+  name: string | null;
+}
+
+/** Starts and ends softly. */
+const soft = (t: number) => t * t * t * (t * (t * 6 - 15) + 10)
+
+export class ClipPlayer {
+  /** The person has asked for less motion: every change is there at once, and nothing goes on by itself. */
+  reducedMotion = false
+  private readonly tracks: Track[]
+  private machine: MachineState | null = null
+  private told = ''
+
+  constructor (clips: readonly Clip[]) {
+    this.tracks = clips.map(clip => ({ clip, now: undefined, was: null, since: 0, from: {}, to: {}, start: 0, ms: 0, name: null }))
+  }
+
+  /** The state it shows, or null before the first. */
+  get last (): MachineState | null {
+    return this.machine
+  }
+
+  /** Another machine, or another story: the next state is simply there, like the very first. */
+  forget (): void {
+    this.machine = null
+    this.told = ''
+  }
+
+  /** The machine as the printer says it is now. The first one is simply there; from then on what changes moves. */
+  set (machine: MachineState, now: number): void {
+    const first = !this.machine
+    this.machine = machine
+    for (const t of this.tracks) {
+      const { clip } = t
+      const next = clip.of(machine)
+      if (!first && (clip.same ? clip.same(t.now, next) : t.now === next)) continue
+      const drawn = first ? null : this.valuesOf(t, now)
+      const to = clip.rest(next, drawn)
+      const move = first || this.reducedMotion ? null : clip.move(t.now, next)
+      // How much of the way there is still to go: from where it is drawn, against the whole way between the two.
+      const from: Values = { ...(drawn ?? to), ...move?.from }
+      const whole = first ? to : clip.rest(t.now, drawn)
+      const left = Math.max(0, ...Object.keys(to).map(k => {
+        const way = Math.abs(to[k] - (move?.from?.[k] ?? whole[k]))
+        return way > 1e-6 ? Math.min(1, Math.abs(to[k] - from[k]) / way) : from[k] === to[k] ? 0 : 1
+      }))
+      if (!first) {
+        const said = clip.say?.(next, t.now, machine)
+        if (said) this.told = said
+      }
+      Object.assign(t, {
+        was: first ? null : t.now,
+        now: next,
+        since: now,
+        from,
+        to,
+        start: now,
+        ms: move && left > 0 ? Math.max(Math.min(LEAST_MS, move.ms), move.ms * left) : 0,
+        name: move && left > 0 ? move.name : null
+      })
+    }
+  }
+
+  /** What to draw now: the clips' changes laid on `look`, which carries what is live. */
+  frame (now: number, look: Look): Played {
+    const clips: Record<string, Playing> = {}
+    let moving = false
+    let looping = false
+    if (this.machine) {
+      for (const t of this.tracks) {
+        const values = this.valuesOf(t, now)
+        const under = this.runs(t, now)
+        if (under) moving = true
+        else if (t.name) t.name = null
+        const more = this.reducedMotion ? null : t.clip.loop?.(t.now, now - t.since, this.machine)
+        if (more) {
+          looping = true
+          Object.assign(values, more)
+        }
+        t.clip.show(values, look, t.now, t.was, this.machine)
+        clips[t.clip.name] = { state: t.clip.word(t.now), move: under ? t.name : null }
+      }
+    }
+    return { look, moving, looping, clips }
+  }
+
+  /** The newest sentence for a screen reader; the page says it when it changes. */
+  get words (): string {
+    return this.told
+  }
+
+  private runs (t: Track, now: number): boolean {
+    return !this.reducedMotion && t.ms > 0 && now - t.start < t.ms
+  }
+
+  private valuesOf (t: Track, now: number): Values {
+    if (!this.runs(t, now)) return { ...t.to }
+    const k = soft(Math.max(0, now - t.start) / t.ms)
+    const out: Values = {}
+    for (const [key, to] of Object.entries(t.to)) out[key] = t.from[key] + (to - t.from[key]) * k
+    return out
+  }
+}

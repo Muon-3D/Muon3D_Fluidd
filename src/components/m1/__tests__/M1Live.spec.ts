@@ -20,6 +20,7 @@ vi.mock('@/services/startup/idle', () => idle)
 vi.mock('@/services/m1-3d/live-sync', () => {
   const sync = {
     accessories: { reducedMotion: false },
+    clips: { reducedMotion: false, set: vi.fn(), words: '' },
     setAccessories: vi.fn(),
     newPrint: vi.fn(),
     setPose: vi.fn(),

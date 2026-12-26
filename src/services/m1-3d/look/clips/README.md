@@ -1,0 +1,68 @@
+# Clips: how the live printer shows what changes
+
+The 3D view draws two things. The **axes, the print and the temperatures** are live and come from the printer's reports. On top of
+them lie the **clips**: the plate that comes off, the lever that opens, the ring where the nozzle touched the glass.
+
+```
+printer's status ─> state.ts machineState() ─> MachineState ─> ClipPlayer.set()
+                                                                    │  every frame
+live look (look-viewer.ts) ─────────────────────> ClipPlayer.frame(now, look) ─> Look ─> engine.ts draws it
+```
+
+| File | What it is |
+|---|---|
+| `state.ts` | `MachineState`: everything the printer says that can be shown, and `machineState()`, the one place it is read |
+| `look.ts` | `Look`: everything a clip may change in the picture. Plain numbers |
+| `play.ts` | `Clip` and the player |
+| `plate.ts` | A whole clip, to copy |
+| `index.ts` | The list of clips, in the order they are laid on the picture |
+| `examples.ts` | A short story for every state, for the preview, the tests and the pictures |
+
+## Add one
+
+1. Is what you need in `MachineState`? If not, add it there and read it in `machineState()`, with a test. Only what is reported:
+   `'unknown'` when the printer can't say now, `'unsensed'` when it has no such sensor. Neither is ever turned into a guess.
+2. Write `your-clip.ts`:
+
+   ```ts
+   export const lever: Clip<MachineState['lever'], { open: number }> = {
+     name: 'lever',
+     of: m => m.lever,
+     // Where it stands once the state has settled. For 'unknown', `drawn` is where it is now: leave it there.
+     rest: (lever, drawn) => ({ open: lever === 'open' ? 1 : lever === 'unknown' ? drawn?.open ?? 0 : 0 }),
+     move: (from, to) => to === 'open' ? { name: 'open', ms: 700 } : { name: 'close', ms: 600 },
+     show: ({ open }, look) => { look.leverOpen = open },
+     word: lever => lever,
+     say: lever => lever === 'open' ? 'The lever at the back is open.' : lever === 'closed' ? 'The lever at the back is closed.' : ''
+   }
+   ```
+
+3. Put it into `CLIPS` in `index.ts`, and see it: `npm run dev`, then `/src/dev/m1-stage/index.html?play=lever`.
+4. Test it like `__tests__/play.spec.ts` tests the plate: each state, `unknown`, cut short, less motion, its words.
+
+## What the player does for you
+
+- **The first state is simply there.** A page that opens on a printer without its plate plays nothing.
+- **Cut short by a newer state**, a move turns round where it is, in the share of the time that is left. For that, make each value the
+  way along one path (0 to 1) and shape the path in `show`, as the plate does. Then the way back is the same way.
+- **Less motion** (`prefers-reduced-motion`, or the person's own setting): every change is there at once and `loop` isn't asked.
+- **Nothing changes, nothing is drawn.** `moving` asks for up to 30 frames a second, `loop` alone for 20 (about 10 without a graphics chip).
+- **It outlives the page.** The player belongs to the printer (`LiveSync.clips`), so going to another page and back repeats nothing.
+
+Something that happens anew each time, like a touch, starts from a value of its own: `move: () => ({ name: 'touch', ms: 700, from: { ring: 0 } })`.
+Something that goes on while a state lasts, like a turning fan, is `loop: (state, ms) => ({ turn: ms / 90 })`.
+
+## Rules
+
+- The axes aren't in `Look`, on purpose: no clip can move the head or the plate up and down. The nozzle never rises; the plate comes to it.
+- `light(look, part, colour, amount)`: 0.2 to 0.5 is a glow along the part's outline, 1 drowns it. Red only for what needs a hand.
+- Don't bounce, flash or cover the print. A move starts and ends softly by itself.
+- `show` runs every frame: no reading of the page, no new objects by the hundred.
+- Without a graphics chip everything that stands still is drawn once and kept. A `loop` on the head, the hose, the glass, a ring or the
+  nozzle costs nothing extra. One that lights a standing part (spine, lever, base, bed, knob, screen, spool) has the whole picture drawn again
+  for each step, so give such a loop few steps, or none.
+
+## What is drawn already
+
+Everything in `Look` except `tail`, `baseFan` and `headFan`, which are still to come in the engine. The connector and the filament are still moved
+by `accessory-motion.ts` and become clips next, so leave `connector.ts` and `filament.ts` to that.

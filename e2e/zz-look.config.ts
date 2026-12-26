@@ -5,7 +5,7 @@ const webkit = !!process.env.WEBKIT
 const soft = !!process.env.E2E_SOFTWARE_GL
 export default {
   ...base,
-  testDir: './zz-look',
+  testDir: process.env.DIR || './zz-look',
   testIgnore: [],
   workers: 1,
   retries: 0,

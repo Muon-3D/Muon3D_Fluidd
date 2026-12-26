@@ -1,0 +1,99 @@
+import type { V3 } from '../rig'
+
+/**
+ * Everything a clip may change in the picture, on top of what is live (the axes, the print, the temperatures). It is plain
+ * numbers, sent to whoever draws once a frame. The axes are not in it on purpose: where the head and the plate are comes
+ * from the printer's reports alone, and no clip can move them.
+ */
+export type Part = 'base' | 'spine' | 'bed' | 'rail' | 'head' | 'knob' | 'belt' | 'connector' | 'socket' | 'lever' | 'hose' | 'spool' | 'glass' | 'screen'
+
+/** A light on one part, strongest along its outline as seen. Linear colour, 0 to 1; more than one clip may light a part. */
+export interface Light { colour: V3, amount: number }
+/** A ring on the underside of the glass, printer millimetres. `fill` 0 is a thin ring, 1 a disc. */
+export interface Ring { x: number, y: number, size: number, colour: V3, amount: number, fill: number }
+/** Colours over the glass, in rows from the back left: `rgba` has four bytes a cell, stretched smoothly from (x0, y0) to (x1, y1). */
+export interface Heights { across: number, deep: number, rgba: Uint8Array, x0: number, y0: number, x1: number, y1: number, amount: number }
+
+export interface Look {
+  /** The glass: how far it is on its way off its dock (0 on, 1 gone) and how much of it is seen. */
+  plateOff: number;
+  plateSeen: number;
+  /** How much is seen of the print that hangs from it. */
+  partSeen: number;
+  /** The spine with its rail, screw and spool: 0 in its socket, 1 gone. */
+  spineOut: number;
+  /** The lever at the back: 0 closed, 1 open. */
+  leverOpen: number;
+  /** The hose's end: 0 on the toolhead, 1 lying beside it. */
+  hoseOff: number;
+  /** The filament from the spool to its hole, and the end held at the reel while none is loaded: how much of each is there. The reel, radians. */
+  strand: number;
+  tail: number;
+  reel: number;
+  spool: boolean;
+  /** The filament's colour, and the one before it: `inkAt` is how far the new one has come from the reel to the nozzle, 0 to 1. */
+  ink: V3;
+  inkBefore: V3;
+  inkAt: number;
+  rings: Ring[];
+  heights: Heights | null;
+  lights: Partial<Record<Part, Light>>;
+  /** The nozzle's glow and the warm light in the glass's edge: from the temperatures, before any clip. */
+  nozzle: number;
+  edge: V3;
+  /** The fans in the base and in the head, radians; they are drawn turning only if this changes. */
+  baseFan: number;
+  headFan: number;
+  /** The strips, pixel by pixel from the back, linear. */
+  ledLeft: V3[];
+  ledRight: V3[];
+  /** The whole picture pale, 0 to 1: nothing in it is known any more. */
+  pale: number;
+  /** Nothing moves: the axes stay where they were drawn last. */
+  hold: boolean;
+}
+
+/** The machine as it stands with everything fitted and nothing going on. */
+export const plainLook = (): Look => ({
+  plateOff: 0,
+  plateSeen: 1,
+  partSeen: 1,
+  spineOut: 0,
+  leverOpen: 0,
+  hoseOff: 0,
+  strand: 1,
+  tail: 0,
+  reel: 0,
+  spool: true,
+  ink: [0.53, 0, 0.13],
+  inkBefore: [0.53, 0, 0.13],
+  inkAt: 1,
+  rings: [],
+  heights: null,
+  lights: {},
+  nozzle: 0,
+  edge: [0, 0, 0],
+  baseFan: 0,
+  headFan: 0,
+  ledLeft: [],
+  ledRight: [],
+  pale: 0,
+  hold: false
+})
+
+/** Adds a light to a part, over what is there. */
+export function light (look: Look, part: Part, colour: V3, amount: number): void {
+  if (amount <= 0) return
+  const there = look.lights[part]
+  if (!there) {
+    look.lights[part] = { colour, amount }
+    return
+  }
+  const sum = there.amount + amount
+  look.lights[part] = { colour: there.colour.map((v, i) => (v * there.amount + colour[i] * amount) / sum) as V3, amount: Math.min(1, sum) }
+}
+
+/** The colours the look uses, linear: the accent, warmth, and what needs a hand. */
+export const TEAL: V3 = [0.30, 0.95, 0.90]
+export const AMBER: V3 = [1, 0.42, 0.075]
+export const RED: V3 = [1, 0.09, 0.05]

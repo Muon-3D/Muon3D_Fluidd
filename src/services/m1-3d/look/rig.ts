@@ -64,8 +64,11 @@ export interface Pose {
   head: [number, number];
   /** How far the plate is off its dock, 0 on to 1 gone. */
   off: number;
-  /** How far the column is out of its socket, 0 to 1. */
+  /** How far the spine is out of its socket, 0 to 1; the lever that locks it, 0 closed to 1 open. */
   column: number;
+  lever: number;
+  /** The hose's end: 0 on the head, 1 lying beside it. */
+  unplugged: number;
   /** The knob: how far it is turned (radians) and pushed in (mm). */
   turn: number;
   push: number;
@@ -73,6 +76,11 @@ export interface Pose {
 export interface Placed { parts: Float32Array, glass: Mat, arm: Mat, shift: number, head: [number, number] }
 
 const GONE = new Float32Array(16)
+/** Where the hose's end goes when it is taken off the head: out to the front, then down onto the table. */
+export const hoseEnd = (off: number): V3 => {
+  const [out, down] = [Math.min(1, off / 0.55), Math.max(0, (off - 0.3) / 0.7)]
+  return [-10 * down, -55 * down * down, 46 * out + 18 * down]
+}
 
 /** Where every part is. */
 export function place (p: Pose): Placed {
@@ -83,16 +91,21 @@ export function place (p: Pose): Placed {
   const knob = new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, KNOB.x - c * KNOB.x - s * KNOB.z, -p.push, KNOB.z + s * KNOB.x - c * KNOB.z, 1])
   // Off its dock the glass tips up at the clip, then rises clear.
   const glass = times(times(move(0, p.plate + 175 * p.column, 0), move(0, 150 * Math.max(0, p.off - 0.35), 60 * Math.max(0, p.off - 0.35))), tip(-Math.min(1, p.off / 0.5) * (Math.PI / 5), DOCK.y, DOCK.z))
-  const list = [id(), arm, bed, move(0, 0, hz), move(hx, 0, hz), knob, id(), move(hx, 0, hz), id(), arm]
+  // The lever turns on a pin at the foot of the spine.
+  const [lc, ls] = [Math.cos(p.lever * Math.PI / 3), Math.sin(p.lever * Math.PI / 3)]
+  const lever = new Float32Array([lc, ls, 0, 0, -ls, lc, 0, 0, 0, 0, 1, 0, -106 * ls, -106 + 106 * lc, 0, 1])
+  const end = hoseEnd(p.unplugged)
+  const list = [id(), arm, bed, move(0, 0, hz), move(hx, 0, hz), knob, id(), move(hx + end[0], end[1], hz + end[2]), id(), times(arm, lever)]
   const parts = new Float32Array(160)
   list.forEach((m, i) => parts.set(m, i * 16))
   return { parts, glass, arm, shift: hz, head: [hx, hz] }
 }
 
 /** The hose: a curve of fixed length from the base to the head, lying on the table where it reaches it. */
-export function hosePath (hx: number, hz: number, n = 48): V3[] {
+export function hosePath (hx: number, hz: number, n = 48, unplugged = 0): V3[] {
   const a = [-77.8, -130.9, 90]
-  const d = [-8.6 + hx, -87.4, 114.6 + hz]
+  const end = hoseEnd(unplugged)
+  const d = [-8.6 + hx + end[0], -87.4 + end[1], 114.6 + hz + end[2]]
   const curve = (k: number): V3[] => {
     const b = [a[0] - 0.68 * k, a[1] - 0.16 * k, a[2] + 0.7 * k]
     const c = [d[0] + 0.02 * k, d[1] - 0.12 * k, d[2] + 1.05 * k]

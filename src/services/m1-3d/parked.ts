@@ -49,12 +49,8 @@ let viewerModule: Promise<{ createViewer: (canvas: HTMLCanvasElement) => M1Viewe
 export const loadViewer = () => (viewerModule ??= newLook() ? loadLook() : import('./viewer'))
 
 async function loadLook () {
-  const url = await import('@/assets/m1/m1-look.bin?url')
-  const model = fetch(url.default).then(r => {
-    if (!r.ok || !r.body) throw new Error(`the model answered ${r.status}`)
-    // The file is deflated; the browser unpacks it as it comes.
-    return new Response(r.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()
-  })
+  const { loadModel } = await import('./look/model')
+  const model = loadModel()
   const { createLookViewer } = await import('./look/look-viewer')
   return { createViewer: (canvas: HTMLCanvasElement) => createLookViewer(canvas, model) }
 }

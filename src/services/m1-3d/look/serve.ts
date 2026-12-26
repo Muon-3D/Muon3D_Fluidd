@@ -1,6 +1,7 @@
 import { createEngine, type Engine, type Frame } from './engine'
 import type { ScreenState } from '../live-state'
 import { outerLines } from './thin'
+import type { Part } from './clips/look'
 import type { V3 } from './rig'
 
 /**
@@ -33,6 +34,8 @@ const STALE_PX = 5
 const THIN_SOFT = 20_000
 const THIN_CHIP = 250_000
 
+/** The parts that stand still while a print runs: they are in the kept picture, and so are the lights on them. */
+const STANDING: Part[] = ['base', 'spine', 'bed', 'knob', 'socket', 'lever', 'spool', 'screen']
 const worker = typeof document === 'undefined'
 
 export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
@@ -72,8 +75,11 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   function keyOf (f: Frame): string {
     const s = f.shot
     const n = (v: number) => v.toFixed(3)
-    return [f.w, f.h, f.ratio, f.day, n(f.dim), n(s.yaw), n(s.pitch), n(s.scale * 10), n(s.x), n(s.y), ...s.at.map(n), n(f.pose.off), n(f.pose.column), n(f.pose.turn), n(f.pose.push), ...f.led.map(n),
-      f.glass > 0.5, n(f.head) === '1.000', f.hose > 0.5, f.spool, n(f.strand), n(f.reel), ...f.ink.map(n), n(f.focus[1]), n(f.focus[2]), screenNo].join()
+    const { look } = f
+    const lights = STANDING.map(p => look.lights[p]).map(l => l ? [...l.colour, l.amount].map(n) : '')
+    return [f.w, f.h, f.ratio, f.day, n(f.dim), n(s.yaw), n(s.pitch), n(s.scale * 10), n(s.x), n(s.y), ...s.at.map(n), n(f.pose.off), n(f.pose.column), n(f.pose.lever), n(f.pose.turn), n(f.pose.push),
+      ...look.ledLeft.flat().map(n), '|', ...look.ledRight.flat().map(n), look.partSeen > 0.5, n(f.head) === '1.000', look.spool, n(look.strand), n(look.reel), ...look.ink.map(n), ...look.inkBefore.map(n),
+      n(Math.min(0.36, look.inkAt)), n(look.pale), ...lights, screenNo].join()
   }
 
   function tellNib (f: Frame) {

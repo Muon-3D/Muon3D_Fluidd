@@ -2,6 +2,8 @@ import type { ModelPose } from './pose'
 import { MotionPredictor, drawnAt, pointAt, type MotionPath, type MotionReport, type Vec3 } from './motion'
 import { AccessoryMotion, type AccessoryFrame } from './accessory-motion'
 import type { Accessories } from './accessories'
+import { ClipPlayer } from './look/clips/play'
+import { CLIPS } from './look/clips'
 
 /**
  * The live M1 kept in step with one printer: where its head and bed are
@@ -95,6 +97,8 @@ export class LiveSync {
   readonly predictor = new MotionPredictor()
   readonly trace = new PlateTrace()
   readonly accessories = new AccessoryMotion()
+  /** What the printer reports besides its axes, shown moving (look/clips). */
+  readonly clips = new ClipPlayer(CLIPS)
   partGone = false
   private path: MotionPath | null = null
   private pose: ModelPose = { x: null, y: null, z: null, led: false, progress: 0 }
