@@ -24,6 +24,11 @@ export const LAN_PRINTERS_TIMEOUT_MS = 5000
 /** The most printers taken from the list, and the longest name: what is in it is other machines' word. */
 export const MOST_LISTED = 64
 const LONGEST_NAME = 64
+/** The longest list that is read, in characters: 64 printers need a few thousand. */
+const LONGEST_LIST = 256 * 1024
+
+/** The three ranges of home networks. A provider's shared range (100.64/10) is not one: who is there is no neighbour. */
+const isHomeAddress = (host: string) => isPrivateIpv4(host) && !host.startsWith('100.')
 
 /**
  * The printers the serving printer hears announced on its network, or null when this is no list. Every entry is text from
@@ -52,7 +57,7 @@ const parseLanInstances = (value: unknown): InstanceConfig[] | null => {
       const identity = new URL(`http://${item.authKey}`)
       if (
         api.protocol !== 'http:' || socket.protocol !== 'ws:' ||
-        !isPrivateIpv4(api.hostname) || api.host !== api.hostname || api.pathname !== '/' || api.search !== '' || api.hash !== '' ||
+        !isHomeAddress(api.hostname) || api.host !== api.hostname || api.pathname !== '/' || api.search !== '' || api.hash !== '' ||
         api.host !== socket.host ||
         api.username !== '' || api.password !== '' ||
         socket.username !== '' || socket.password !== '' ||
@@ -98,10 +103,13 @@ export const actions: ActionTree<ConfigState, RootState> = {
     try {
       const response = await fetch(`${import.meta.env.BASE_URL}muon/lan-printers.json`, {
         cache: 'no-store',
+        redirect: 'error',
         signal: controller.signal
       })
       if (!response.ok) return false
-      const instances = parseLanInstances(await response.json())
+      const text = await response.text()
+      if (text.length > LONGEST_LIST) return false
+      const instances = parseLanInstances(JSON.parse(text))
       if (!instances) return false
       commit('setLanInstances', instances)
       return true

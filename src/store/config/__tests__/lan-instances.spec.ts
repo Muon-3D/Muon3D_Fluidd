@@ -77,7 +77,7 @@ describe('LAN printer discovery', () => {
       expect(init.cache).toBe('no-store')
       return {
         ok: true,
-        json: async () => ({
+        text: async () => JSON.stringify({
           version: 1,
           printers: [
             {
@@ -115,7 +115,7 @@ describe('LAN printer discovery', () => {
 
   const read = async (body: unknown, ok = true) => {
     const state = defaultState()
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok, json: async () => body })))
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok, json: async () => body, text: async () => typeof body === 'string' ? body : JSON.stringify(body) })))
     const there = await discoverLanInstances({ commit: (name: string, payload: unknown) => mutations[name]?.(state, payload) } as never)
     return { there, instances: state.lanInstances }
   }
@@ -139,8 +139,25 @@ describe('LAN printer discovery', () => {
     expect(instances.every(i => i.endpointId === undefined && i.discovered === true)).toBe(true)
   })
 
+  it('KAN-14152: an address of a provider\'s shared range is no neighbour\'s', async () => {
+    const { there, instances } = await read({ version: 1, printers: [entry('100.64.0.5'), entry('100.127.255.9'), entry('172.16.0.5'), entry('172.32.0.5'), entry('192.168.1.21')] })
+    expect(there).toBe(true)
+    expect(instances.map(i => i.apiUrl)).toEqual(['http://172.16.0.5', 'http://192.168.1.21'])
+  })
+
+  it('KAN-14152: a list of more than 256 KB is not taken', async () => {
+    const { there, instances } = await read({ version: 1, printers: [entry('192.168.1.21')], more: 'x'.repeat(256 * 1024) })
+    expect(there).toBe(false)
+    expect(instances).toEqual([])
+  })
+
+  it('KAN-14152: the list is taken from the serving printer itself, not from where it may point', async () => {
+    await read({ version: 1, printers: [] })
+    expect(vi.mocked(fetch).mock.lastCall![1]).toMatchObject({ redirect: 'error' })
+  })
+
   it('KAN-14152: takes at most 64 printers, and no endless name', async () => {
-    const { instances } = await read({ version: 1, printers: Array.from({ length: 200 }, (_, i) => entry(`192.168.1.${i + 1}`, { name: 'x'.repeat(5000) })) })
+    const { instances } = await read({ version: 1, printers: Array.from({ length: 200 }, (_, i) => entry(`192.168.1.${i + 1}`, { name: 'x'.repeat(500) })) })
     expect(instances).toHaveLength(64)
     expect(instances[0].name).toHaveLength(64)
   })

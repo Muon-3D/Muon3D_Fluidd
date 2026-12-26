@@ -9,6 +9,8 @@ const store = vi.hoisted(() => ({
   /** What the printer's list says at the next read; null: it keeps none. */
   list: null as unknown[] | null,
   reads: 0,
+  /** How long reading it takes, ms. */
+  takes: 0,
   /** Reading it fails, while an older one is still held. */
   fails: false,
   saved: [{ name: 'Boxwood', apiUrl: 'http://192.168.1.20' }],
@@ -21,6 +23,7 @@ vi.mock('@/store', () => ({
     subscribe: () => {},
     dispatch: async () => {
       store.reads++
+      if (store.takes) await new Promise(resolve => setTimeout(resolve, store.takes))
       if (store.fails) throw new Error('no answer')
       if (store.list) store.state.config.lanInstances = store.list
       return !!store.list
@@ -43,6 +46,7 @@ beforeEach(() => {
   store.list = null
   store.reads = 0
   store.fails = false
+  store.takes = 0
   store.saved = [{ name: 'Boxwood', apiUrl: 'http://192.168.1.20' }]
   silent = false
   store.state.config.lanInstances = []
@@ -184,11 +188,19 @@ describe('a wrong list', () => {
     await vi.advanceTimersByTimeAsync(1_000)
     expect(asked[0]).toBe('192.168.1.240')
     expect(names()).toEqual(['Walnut'])
-    // The listed ones have their share, and the search is not through while some of them could not be asked.
+    // The listed ones have their share.
     await vi.advanceTimersByTimeAsync(60_000)
     expect(new Set(asked).size - 1).toBeLessThanOrEqual(16)
-    expect(searchedThrough()).toBe(false)
-    expect(unfinishedSearch()).toMatch(/^\d+ printers known here could not be asked yet\.$/)
+  })
+
+  it('KAN-14152: silent ones for whom there is no place neither keep the search from being through nor count as known here', async () => {
+    store.list = many
+    silent = true
+    discoverPrinters(false, { nearby: false })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(discoveryState.missed).toBe(0)
+    expect(searchedThrough()).toBe(true)
+    expect(unfinishedSearch()).toBe('Only the printers this one hears nearby were asked.')
   })
 
   it('KAN-14152: does not send a press through a network for each of its entries', async () => {
@@ -219,4 +231,18 @@ it('KAN-14152: a printer whose ask was cut short is not taken for one that did n
   expect(discoveryState.scanning).toBe(false)
   expect(searchedThrough()).toBe(false)
   expect(unfinishedSearch()).toBe('One printer known here could not be asked yet.')
+})
+
+it('KAN-14152: a saved printer is asked at once, while the list is still being read; the search is through only after it', async () => {
+  store.saved = [{ name: 'Walnut', apiUrl: 'http://192.168.1.240' }]
+  store.list = [at('192.168.1.241')]
+  store.takes = 4_000
+  discoverPrinters(false, { nearby: false })
+  await vi.advanceTimersByTimeAsync(500)
+  expect(names()).toEqual(['Walnut'])
+  expect(asked).not.toContain('192.168.1.241')
+  expect(searchedThrough()).toBe(false)
+  await vi.advanceTimersByTimeAsync(4_000)
+  expect(asked).toContain('192.168.1.241')
+  expect(searchedThrough()).toBe(true)
 })

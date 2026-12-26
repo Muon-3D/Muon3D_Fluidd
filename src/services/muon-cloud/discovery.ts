@@ -1014,24 +1014,34 @@ async function sweep (controller: AbortController, whole: boolean) {
   const missed = new Set<string>()
   let through = false
   try {
-    const [blocked, listed] = await Promise.all([pageBlocksLanIpv4(), readHeard()])
+    // The printers a person has saved do not wait for the list: it is read beside them.
+    const heard = readHeard()
+    const blocked = await pageBlocksLanIpv4()
     if (signal.aborted) return
-    // Range scans skip cached addresses. Recheck them in the bounded first pass.
-    const cached = blocked ? [] : discoveryState.found.flatMap(lanAddresses)
-    const known = knownHosts(blocked)
-    const onlyListed = listedOnly()
     const hanging = hangingHosts()
-    const targets = inTurn([...new Set([...known, ...cached])], onlyListed)
-    discoveryState.network = 'printers you have added'
-    await pool(targets, async host => {
-      const ask = await untilAsk(host, { most: onlyListed.has(host) ? MOST_FOR_RANGES : MOST_HELD, signal, patience: PROBE_TIMEOUT_MS })
+    const askAll = (hosts: string[], most: number, noPlace?: (host: string) => void) => pool(hosts, async host => {
+      const ask = await untilAsk(host, { most, signal, patience: PROBE_TIMEOUT_MS })
       noteAsked(host, !!ask, hanging)
-      if (notAsked.has(host)) missed.add(host)
+      if (notAsked.has(host)) noPlace?.(host)
       const printer = ask && await probe(ask, PROBE_TIMEOUT_MS, signal)
       // Cut short by a press or an opening: that says nothing of the printer.
       if (!printer && signal.aborted) notAsked.add(host)
       if (printer && !signal.aborted) remember(printer, controller)
     }, signal)
+    discoveryState.network = 'printers you have added'
+    // Range scans skip cached addresses. Recheck them in the bounded first pass.
+    const cached = blocked ? [] : discoveryState.found.flatMap(lanAddresses)
+    const heardBefore = listedOnly()
+    const first = inTurn([...new Set([...knownHosts(blocked).filter(host => !heardBefore.has(host)), ...cached])], heardBefore)
+    await askAll(first, MOST_HELD, host => missed.add(host))
+    const listed = await heard
+    if (signal.aborted) return
+    // Those another printer only lists come after, in their share. One of them without a place is nobody known here, so it
+    // does not keep the search from being through.
+    const known = knownHosts(blocked)
+    const onlyListed = listedOnly()
+    const targets = [...first, ...inTurn(known.filter(host => !first.includes(host)), onlyListed)]
+    await askAll(targets.slice(first.length), MOST_FOR_RANGES)
     knownAsked = true
     // The list says who is there. Going through whole networks as well would find little more and take long.
     if (listed && !whole) return
