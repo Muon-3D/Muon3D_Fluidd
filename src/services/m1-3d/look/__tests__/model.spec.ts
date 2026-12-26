@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 import { headToWorld, plateTopForZ, worldToHead } from '../../drag-map'
-import { at, GLASS, HOOK, hosePath, KNOB, LETS_GO, NOZZLE, PART, PIN, place, platePlace, plateTurn, TABLE } from '../rig'
+import { ASIDE, at, GLASS, HOOK, hosePath, KNOB, LETS_GO, NOZZLE, PART, PIN, place, platePlace, plateTurn, TABLE } from '../rig'
 import { plugShape, spoolShape, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
 
 const file = inflateRawSync(readFileSync(resolve(__dirname, '../../../../assets/m1/m1-look.bin')))
@@ -49,7 +49,7 @@ describe('the light model', () => {
     }
     for (const [x, y, z] of [[0, 0, 0], [100, 90, 20], [180, 30, 140]]) {
       const to = headToWorld(x, y)
-      const drawn = place({ plate: plateTopForZ(z), head: [to.x, to.z], off: 0, column: 0, lever: 0, unplugged: 0, turn: 0, push: 0 })
+      const drawn = place({ plate: plateTopForZ(z), head: [to.x, to.z], off: 0, fold: 0, lever: 0, unplugged: 0, turn: 0, push: 0 })
       const by = drawn.parts.subarray(PART.head * 16 + 12, PART.head * 16 + 15)
       const shown = worldToHead({ x: tip[0] + by[0], z: tip[2] + by[2] })
       expect(Math.abs(shown.X - x)).toBeLessThan(0.3)
@@ -92,7 +92,7 @@ describe('the shapes beside it', () => {
 })
 
 describe('the machine’s parts', () => {
-  const rest = { plate: -40, head: [0, 0] as [number, number], off: 0, column: 0, lever: 0, unplugged: 0, turn: 0, push: 0 }
+  const rest = { plate: -40, head: [0, 0] as [number, number], off: 0, fold: 0, lever: 0, unplugged: 0, turn: 0, push: 0 }
   it('moves the hose’s end with the connector, and lays both on the table, not through it', () => {
     for (const unplugged of [0, 0.3, 0.7, 1]) {
       const at = place({ ...rest, unplugged }).parts.subarray(PART.plugA * 16, PART.plugA * 16 + 16)
@@ -104,11 +104,27 @@ describe('the machine’s parts', () => {
     }
   })
 
-  it('takes the lever and the plate along when the spine comes out, and shows neither once it is gone', () => {
-    const up = place({ ...rest, column: 0.5 })
-    expect(up.parts[PART.lever * 16 + 13]).toBeGreaterThan(50)
-    expect(up.glass[13]).toBeGreaterThan(place(rest).glass[13] + 50)
-    expect(place({ ...rest, column: 1 }).arm.every(v => v === 0)).toBe(true)
+  it('folds the spine onto the base, flat, clear of the toolhead at its side, and takes lever and carriage along', () => {
+    const file = unpack(buffer, p => p === PART.head)
+    const verts = new Int16Array(file.verts.buffer)
+    const folded = place({ ...rest, plate: ASIDE.plate, head: ASIDE.head, fold: 1, lever: 1 })
+    const span = (of: number[], axis: number) => {
+      let [lo, hi] = [Infinity, -Infinity]
+      for (const v of new Set(file.index)) {
+        const part = file.verts[v * 16 + 6] >> 4
+        if (!of.includes(part)) continue
+        const p = at(folded.parts.subarray(part * 16, part * 16 + 16), [0, 1, 2].map(k => verts[v * 8 + k] * file.steps[0]) as [number, number, number])
+        lo = Math.min(lo, p[axis])
+        hi = Math.max(hi, p[axis])
+      }
+      return [lo, hi]
+    }
+    const lying = [PART.arm, PART.bed]
+    // Standing it is 218 mm high; lying it is no higher than the toolhead beside it is wide, and within the base's length.
+    expect(span(lying, 1)[1]).toBeLessThan(-20)
+    expect(span(lying, 2)[1]).toBeLessThan(128)
+    expect(span([PART.head], 0)[0]).toBeGreaterThan(span(lying, 0)[1])
+    expect(place({ ...rest, fold: 0.5 }).parts[PART.lever * 16 + 14]).not.toBeCloseTo(place(rest).parts[PART.lever * 16 + 14], 0)
   })
 })
 
@@ -129,7 +145,7 @@ describe('the plate on its way', () => {
 
   it('takes its clip along: both are one piece all the way', () => {
     for (const off of [0, 0.2, 0.5, 0.9]) {
-      const p = place({ plate: 20, head: [0, 0], off, column: 0, lever: 0, unplugged: 0, turn: 0, push: 0 })
+      const p = place({ plate: 20, head: [0, 0], off, fold: 0, lever: 0, unplugged: 0, turn: 0, push: 0 })
       expect(Array.from(p.parts.subarray(PART.clip * 16, PART.clip * 16 + 16))).toEqual(Array.from(p.glass))
       // The carriage it leaves stays where it is.
       expect(p.parts[PART.bed * 16 + 13]).toBe(20)
@@ -153,7 +169,7 @@ describe('the plate on its way', () => {
       expect(Math.abs(x) + Math.abs(z)).toBeGreaterThan(150)
     }
     // It falls straight down from there, whatever the plate does meanwhile, and lies flat on the table on its first layer.
-    const falling = (off: number, fallen: number, plate = 0) => place({ plate, head: [0, 0], off, over: true, fallen, column: 0, lever: 0, unplugged: 0, turn: 0, push: 0 }).hang
+    const falling = (off: number, fallen: number, plate = 0) => place({ plate, head: [0, 0], off, over: true, fallen, fold: 0, lever: 0, unplugged: 0, turn: 0, push: 0 }).hang
     const spot = (m: ReturnType<typeof falling>, x: number, up: number, z: number) => at(m, [x, -GLASS.t - up, z])
     for (const [k, v] of spot(falling(LETS_GO, 0), 30, 12, -20).entries()) expect(v).toBeCloseTo(at(platePlace(LETS_GO, true), [30, -GLASS.t - 12, -20])[k], 1)
     for (const plate of [0, 60]) {

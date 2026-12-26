@@ -11,6 +11,10 @@ export const TABLE = -157
 /** The glass: half its width and depth, and how thick it is. */
 export const GLASS = { x: 100, z: 90, t: 4.1 }
 export const NOZZLE = { x: 0.62, y: -70.2, z: -2.08 }
+/** The spine folds forward about this line, a little less than a right angle; its pin drops by `slot` meanwhile, so that it lies flat. */
+export const HINGE = { y: -86, z: -111.4, turn: Math.PI / 2 - 0.05, slot: 28.8 }
+/** Where the toolhead stands beside the folded spine (the nozzle, world x and z), and how high the plate's carriage is on it. */
+export const ASIDE = { head: [62, -10] as [number, number], plate: 73.7 }
 /** The cross pin of the plate's clip, y from the plate's top: it lies in two hooks on the carriage, and the plate turns on it. */
 export const PIN = { y: 5.1, z: -101 }
 /** The round screen's middle, its radius and its level; the knob turns about its own axis beside it. */
@@ -18,6 +22,17 @@ export const SCREEN = { x: -97.35, y: -107.6, z: 2.95, r: 26.6 }
 export const KNOB = { x: -111, z: 3.1 }
 /** The spool on the back of the column (accurate/spool.ts, in this frame). */
 export const SPOOL = { x: 0, y: -6.9, z: -176.8, flange: 100, wound: 79, hub: 28, half: 32 }
+
+const ease = (t: number) => {
+  const k = Math.min(1, Math.max(0, t))
+  return k * k * (3 - 2 * k)
+}
+/** The spool on its way off: straight back off its holder, clear of the spine, then away to the side. */
+export function spoolAway (off: number): Mat {
+  const out = ease(off / 0.55)
+  const away = ease((off - 0.35) / 0.65)
+  return move(SPOOL.x - 96 * away, SPOOL.y + 34 * away, SPOOL.z - 78 * out - 10 * away)
+}
 
 /** The machine's parts, by the number the model gives them. */
 export const PART = { base: 0, arm: 1, bed: 2, gantry: 3, head: 4, knob: 5, belt: 6, plugA: 7, plugB: 8, lever: 9, clip: 10 } as const
@@ -70,8 +85,8 @@ export interface Pose {
   over?: boolean;
   /** What hung from it has let go: how far it is on its way down, 0 to 1 lying on the table. */
   fallen?: number;
-  /** How far the spine is out of its socket, 0 to 1; the lever that locks it, 0 closed to 1 open. */
-  column: number;
+  /** How far the spine is folded forward, 0 up to 1 lying on the base; the lever that locks it, 0 closed to 1 open. */
+  fold: number;
   lever: number;
   /** The hose's end: 0 on the head, 1 lying beside it. */
   unplugged: number;
@@ -83,10 +98,6 @@ export interface Pose {
 export interface Placed { parts: Float32Array, glass: Mat, hang: Mat, arm: Mat, shift: number, head: [number, number] }
 
 const GONE = new Float32Array(16)
-const ease = (t: number) => {
-  const k = Math.min(1, Math.max(0, t))
-  return k * k * (3 - 2 * k)
-}
 /** Where the hose's end goes when it is taken off the head: out to the front, then down onto the table. */
 export const hoseEnd = (off: number): V3 => {
   const [out, down] = [Math.min(1, off / 0.55), Math.max(0, (off - 0.3) / 0.7)]
@@ -154,14 +165,13 @@ function fallen (dock: Mat, down: number): Mat {
 
 /** Where every part is. */
 export function place (p: Pose): Placed {
-  const arm = p.column >= 1 ? GONE : move(0, 175 * p.column, 0)
-  const bed = p.column >= 1 ? GONE : times(arm, move(0, p.plate, 0))
+  const arm = p.fold > 0 ? times(move(0, -HINGE.slot * p.fold ** 6, 0), tip(p.fold * HINGE.turn, HINGE.y, HINGE.z)) : id()
+  const bed = times(arm, move(0, p.plate, 0))
   const [hx, hz] = [p.head[0] - NOZZLE.x, p.head[1] - NOZZLE.z]
   const [c, s] = [Math.cos(p.turn), Math.sin(p.turn)]
   const knob = new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, KNOB.x - c * KNOB.x - s * KNOB.z + p.push, 0, KNOB.z + s * KNOB.x - c * KNOB.z, 1])
-  const dock = move(0, p.plate + 175 * p.column, 0)
-  const glass = times(dock, platePlace(p.off, p.over))
-  const hang = p.fallen === undefined ? glass : fallen(dock, p.fallen)
+  const glass = times(bed, platePlace(p.off, p.over))
+  const hang = p.fallen === undefined ? glass : fallen(move(0, p.plate, 0), p.fallen)
   // The lever turns on a pin at the foot of the spine.
   const [lc, ls] = [Math.cos(p.lever * Math.PI / 3), Math.sin(p.lever * Math.PI / 3)]
   const lever = new Float32Array([lc, ls, 0, 0, -ls, lc, 0, 0, 0, 0, 1, 0, -106 * ls, -106 + 106 * lc, 0, 1])

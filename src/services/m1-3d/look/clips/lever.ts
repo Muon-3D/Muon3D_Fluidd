@@ -2,12 +2,14 @@ import { light, AMBER, GREY, TEAL } from './look'
 import type { V3 } from '../rig'
 import type { Clip } from './play'
 import type { MachineState } from './state'
+import { foldPlan, LEVER_MS } from './fold'
 
 /**
  * The lever at the back, which locks the spine. It swings as the sensor says. While it is open it keeps a soft amber light
- * (the column is loose); when the sensor can't say, it stays where it was last seen, in grey.
+ * (the column is loose); when the sensor can't say, it stays where it was last seen, in grey. Folded down, the spine is out
+ * of the lever's hold: then it is open, and nothing more is said about it.
  */
-type LeverState = MachineState['lever']
+type LeverState = MachineState['lever'] | 'folded'
 /** `way`: how far the showing of a change is, 1 once it is over. */
 type Drawn = { open: number, amber: number, doubt: number, way: number }
 
@@ -19,17 +21,21 @@ const smooth = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k 
 
 export const lever: Clip<LeverState, Drawn> = {
   name: 'lever',
-  of: m => m.lever,
+  of: m => m.spine === 'folded' ? 'folded' : m.lever,
   rest: (now, drawn) => now === 'unsensed'
     ? { open: 0, amber: 0, doubt: 0, way: 1 }
-    : now === 'unknown'
-      ? { open: drawn?.open ?? 0, amber: 0, doubt: 1, way: 1 }
-      : { open: now === 'open' ? 1 : 0, amber: now === 'open' ? 1 : 0, doubt: 0, way: 1 },
+    : now === 'folded'
+      ? { open: 1, amber: 0, doubt: 0, way: 1 }
+      : now === 'unknown'
+        ? { open: drawn?.open ?? 0, amber: 0, doubt: 1, way: 1 }
+        : { open: now === 'open' ? 1 : 0, amber: now === 'open' ? 1 : 0, doubt: 0, way: 1 },
   // The camera comes only for a lever seen to go from one end to the other, not for one merely read again.
-  move: (from, to) => from === 'closed' && to === 'open'
-    ? { name: 'open', ms: LEVER_OPEN_MS, from: { way: 0 } }
-    : from === 'open' && to === 'closed' ? { name: 'close', ms: LEVER_CLOSE_MS, from: { way: 0 } } : { name: 'settle', ms: 500 },
-  show: ({ open, amber, doubt, way }, look, now, was, machine) => {
+  move: (from, to, { was }) => to === 'folded'
+    ? { name: 'open', ms: LEVER_MS, wait: foldPlan(was).lever }
+    : from === 'closed' && to === 'open'
+      ? { name: 'open', ms: LEVER_OPEN_MS, from: { way: 0 } }
+      : from === 'open' && to === 'closed' ? { name: 'close', ms: LEVER_CLOSE_MS, from: { way: 0 } } : { name: 'settle', ms: 500 },
+  show: ({ open, amber, doubt, way }, look, now, was) => {
     if (now === 'unsensed') return
     // The camera arrives, then the lever swings, then the camera goes back.
     look.leverOpen = smooth((open - 0.25) / 0.5)
@@ -40,11 +46,11 @@ export const lever: Clip<LeverState, Drawn> = {
     // Closing, it answers once as it comes home.
     if (now === 'closed' && was === 'open' && open > 0.001) light(look, 'lever', TEAL, Math.sin(Math.PI * (1 - open)) * 0.8)
     const near = smooth(way / 0.3) * smooth((1 - way) / 0.3)
-    if (near > 0 && machine.spine !== 'out') {
+    if (near > 0) {
       light(look, 'lever', now === 'open' ? AMBER : TEAL, near * 0.8)
       look.watch = { ...VIEW, amount: near }
     }
   },
-  word: now => now,
-  say: (now, _, machine) => machine.spine === 'out' ? '' : now === 'open' ? 'The lever at the back is open.' : now === 'closed' ? 'The lever at the back is closed.' : now === 'unknown' ? 'The printer can’t say where the lever at the back is.' : ''
+  word: now => now === 'folded' ? 'open' : now,
+  say: now => now === 'open' ? 'The lever at the back is open.' : now === 'closed' ? 'The lever at the back is closed.' : now === 'unknown' ? 'The printer can’t say where the lever at the back is.' : ''
 }

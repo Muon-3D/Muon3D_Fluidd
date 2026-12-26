@@ -1,0 +1,31 @@
+import type { MachineState } from './state'
+
+/**
+ * Folding the spine away, in the order the real parts allow. What is still there goes first: the filament comes out and the
+ * spool comes off, the plate comes off (with its print), the toolhead goes to the side and the plate's carriage to the top,
+ * the lever opens; then the spine folds forward onto the middle of the base. Each of these is the business of its own clip;
+ * here is only when it begins. What the printer had said to be gone or open already takes no time: it isn't done twice.
+ * Unfolding is the way back, as far as the printer reports it: the spine comes up first, everything else after it.
+ */
+export const UNLOAD_MS = 1500
+export const SPOOL_OFF_MS = 1500
+export const PLATE_AWAY_MS = 2000
+export const PRINT_AWAY_MS = 2800
+export const ASIDE_MS = 900
+export const LEVER_MS = 650
+export const FOLD_MS = 2000
+export const UNFOLD_MS = 1900
+/** One thing begins a little before the last has come to rest. */
+const EARLY = 0.88
+
+export interface Plan { filament: number, plate: number, aside: number, lever: number, spine: number }
+
+/** When each begins, ms from the word that the spine is folded; `was`: the machine as it was until then. */
+export function foldPlan (was: MachineState): Plan {
+  // Without a sensor for it nobody knows, and it is drawn as there.
+  const loaded = was.filament === 'loaded'
+  const plate = (loaded ? UNLOAD_MS + SPOOL_OFF_MS : SPOOL_OFF_MS) * EARLY
+  const aside = plate + (was.plate === 'off' ? 0 : was.laid && was.part !== 'growing' ? PRINT_AWAY_MS : PLATE_AWAY_MS) * EARLY
+  const lever = aside + ASIDE_MS * EARLY
+  return { filament: 0, plate, aside, lever, spine: lever + (was.lever === 'open' ? 0 : LEVER_MS * EARLY) }
+}

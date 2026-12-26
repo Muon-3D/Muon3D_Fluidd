@@ -86,7 +86,7 @@ const PART_ONLY_BYTES = 96 * 1024 * 1024
 /** Past this many moves the head isn't followed along the file (the path would cost a phone too much); the part is still drawn. */
 const MAX_FOLLOWED_MOVES = 2_000_000
 /** The spine's and the lever's moves as those of the column they are in one (data-column). */
-const COLUMN_MOVES: Record<string, string> = { 'spine:remove': 'remove', 'spine:return': 'fit', 'lever:open': 'unlock', 'lever:close': 'lock' }
+const COLUMN_MOVES: Record<string, string> = { 'spine:fold': 'remove', 'spine:unfold': 'fit', 'lever:open': 'unlock', 'lever:close': 'lock' }
 /** The graphics gone twice within this long: the picture stays. */
 const LOST_AGAIN_MS = 60_000
 /** Marks of the plate's touches stay this long after the printer stops touching it. */
@@ -502,7 +502,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     }
     if (clips.spine && clips.lever) {
       moves.column = COLUMN_MOVES[`spine:${clips.spine.move}`] ?? COLUMN_MOVES[`lever:${clips.lever.move}`] ?? null
-      marks.column = moves.column ?? (clips.spine.state === 'out' ? 'absent' : clips.lever.state === 'open' ? 'unlocked' : 'locked')
+      marks.column = moves.column ?? (clips.spine.state === 'folded' ? 'absent' : clips.lever.state === 'open' ? 'unlocked' : 'locked')
     }
     for (const [name, move] of Object.entries(moves)) {
       if (!move) {

@@ -18,7 +18,7 @@ import { LEAN_LIMIT, NO_LEAN, PART_IDS, leanToward, type Lean, type LightMode, t
 import { HOLD_MS, stopUnderWay } from '../slow-graphics'
 import { stopState } from '@/services/control/emergency-stop'
 import { camera, fit, project, sight, type Camera, type Shot } from './camera'
-import { dot, GLASS, hosePath, KNOB, NOZZLE, SCREEN, SPOOL, sub, type V3 } from './rig'
+import { ASIDE, dot, GLASS, hosePath, KNOB, NOZZLE, SCREEN, SPOOL, sub, type V3 } from './rig'
 import { WALL_HOLE } from './shapes'
 import type { Frame } from './engine'
 import { serve, type Answer, type Ask } from './serve'
@@ -57,6 +57,11 @@ const SCREEN_FILL = 0.62
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const ease = (t: number) => 1 - (1 - t) ** 3
+/** 0 to 1, softly at both ends. */
+const smoothly = (t: number) => {
+  const k = Math.min(1, Math.max(0, t))
+  return k * k * (3 - 2 * k)
+}
 /** A share of the way that depends on time, not on how many frames there were. */
 const share = (dt: number, tau: number) => 1 - Math.exp(-dt / tau)
 /** The knob's ridges repeat after this angle, and the model has only the side that shows: it never turns by more. */
@@ -71,6 +76,13 @@ const LAMP: V3 = [0.34, 0.265, 0.177]
 const POINTED: Record<PartId, Part[]> = { plate: ['glass'], toolhead: ['head', 'connector'], filament: ['spool', 'hose'], screen: ['screen', 'knob'] }
 
 /** What the stage has to show whole: the base, the column, the glass and the head's reach. The hose and the spool may touch the edge. */
+/** The same with the spine folded: everything lies low then, and the machine can come nearer. */
+function lowCorners (): V3[] {
+  const out: V3[] = []
+  for (const x of [-124, 124]) for (const y of [-157, -66]) for (const z of [-124, 128]) out.push([x, y, z])
+  out.push([-60, -150, 236], [70, -150, 236])
+  return out
+}
 function corners (plate: number, spool: boolean): V3[] {
   const out: V3[] = []
   const box = (x: number[], y: number[], z: number[]) => { for (const a of x) for (const b of y) for (const c of z) out.push([a, b, c]) }
@@ -147,6 +159,11 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let warmth = 0
   let fresh = 0
   let glassSeen = 1
+  /** How far the spine is folded, as drawn. */
+  let foldSeen = 0
+  /** How high the plate is drawn, and how much room it needs above that while it is put on or taken off. */
+  let plateDrawn = 0
+  let raised = 0
   let printed: { done: number, nib: Frame['nib'] } = { done: 0, nib: null }
   let clips: Record<string, Playing> = {}
   let headSeen = 1
@@ -216,8 +233,18 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     const yaw = towards(view.yaw + lean.theta - 0.20 * e, watch?.yaw)
     const pitch = clamp(towards(view.pitch - lean.phi + 0.06 * e, watch?.pitch), mode === 'free' ? PITCH[0] : -1, Math.PI / 2 - 0.0015)
     const look = { at: [0, -30, 0] as V3, yaw, pitch, dist: DIST }
-    const points = corners(clamp(plateAt, -76, 74), mode !== 'top')
+    const level = clamp(plateDrawn, -76, 74)
+    const points = corners(level, mode !== 'top')
     const all = fit(points, look, width, height, 0.93)
+    if (raised > 0) {
+      // Held at an angle to be hooked in or out, the plate reaches this far above its place.
+      const high = fit([...points, [-GLASS.x, level + 146, 14], [GLASS.x, level + 146, 14]], look, width, height, 0.93)
+      for (const key of ['scale', 'x', 'y'] as const) all[key] += (high[key] - all[key]) * raised
+    }
+    if (foldSeen > 0) {
+      const low = fit(lowCorners(), look, width, height, 0.84)
+      for (const key of ['scale', 'x', 'y'] as const) all[key] += (low[key] - all[key]) * foldSeen
+    }
     if (k > 0 && watch?.keep) {
       const wide = fit([...points, ...watch.keep], look, width, height, 0.93)
       for (const key of ['scale', 'x', 'y'] as const) all[key] += (wide[key] - all[key]) * k
@@ -395,6 +422,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     const breathes = plateHeats && moves && !held
     if (mode !== 'free') look.plateSeen = look.partSeen = 0
     glassSeen = look.plateSeen
+    // Nearer only once its end has come down.
+    foldSeen = smoothly((look.spineFold - 0.55) / 0.45)
     for (const [part, lights] of Object.entries(POINTED) as Array<[PartId, Part[]]>) for (const p of lights) light(look, p, TEAL, lit[part])
 
     // -- where the printer is, and its print
@@ -455,6 +484,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     const heedTo = heeds ? look.watch?.amount ?? 0 : 0
     heed = go(heed, heedTo, moves ? share(dt, 150) : 1, 0.004)
     if (heed !== heedTo) moving = true
+    plateDrawn = plateAt + (ASIDE.plate - plateAt) * look.topAside
+    raised = smoothly(look.plateOff / 0.14) * smoothly((1 - look.plateOff) / 0.3)
     shot = aim()
     cam = camera(shot, width, height)
     const still = !moving && !drag
@@ -464,7 +495,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       h: height,
       ratio: soft ? Math.min(options.pixelRatio, 1.25) : options.pixelRatio * sharp,
       shot,
-      pose: { plate: plateAt, head: [nozzleAt[0], nozzleAt[2]], off: look.plateOff, over: look.plateOver, fallen: look.partFallen, column: look.spineOut, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
+      pose: { plate: plateDrawn, head: [0, 1].map(i => nozzleAt[i * 2] + (ASIDE.head[i] - nozzleAt[i * 2]) * look.headAside) as [number, number], off: look.plateOff, over: look.plateOver, fallen: look.partFallen, fold: look.spineFold, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
       day,
       dim: soft ? 1 : 0.25 + 0.75 * ease(enter),
       done: Math.min(printed.done, printCount),
@@ -477,7 +508,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     awaiting = true
     tell({ t: 'frame', f: frame, still })
     listen()
-    const at = cam && nozzleKnown ? project(cam, nozzleAt) : null
+    const at = cam && nozzleKnown && look.headAside === 0 ? project(cam, nozzleAt) : null
     const px = (v: V3) => {
       const q = project(cam!, v)
       return { x: Math.round(q.x), y: Math.round(q.y) }

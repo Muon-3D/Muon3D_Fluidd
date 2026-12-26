@@ -26,9 +26,9 @@ export interface MachineState {
   laid?: boolean;
   /** The hose's connector on the toolhead; 'unlocking' while its button is held. */
   connector: 'on' | 'unlocking' | 'off' | Unknown | Unsensed;
-  /** The lever at the back, and the spine it locks. One sensor for both. */
+  /** The lever at the back, and the spine it locks: up, or folded down into the base, where it lies in the toolhead's way. One sensor for both. */
   lever: 'closed' | 'open' | Unknown | Unsensed;
-  spine: 'in' | 'out' | Unknown | Unsensed;
+  spine: 'up' | 'folded' | Unknown | Unsensed;
   filament: 'loaded' | 'empty' | Unknown | Unsensed;
   /** Filament on its way, as far as the printer tells. */
   feed: 'still' | 'loading' | 'unloading' | 'grabbed' | 'failed';
@@ -137,7 +137,7 @@ export function machineState (f: MachineFacts): MachineState {
   const plugged = read(c.toolhead, { connected: 'on', disconnected: 'off' } as const)
   const connector = plugged && plugged !== 'unsensed' ? plugged : head ? (head.non_critical_disconnected ? 'off' : 'on') : 'unsensed'
   const loaded = read(c.filament, { present: 'loaded', absent: 'empty' } as const)
-  const spine = band === undefined || band === null || band === 'none' ? 'unsensed' : band === 'absent' ? 'out' : band === 'locked' || band === 'unlocked' ? 'in' : 'unknown'
+  const spine = band === undefined || band === null || band === 'none' ? 'unsensed' : band === 'absent' ? 'folded' : band === 'locked' || band === 'unlocked' ? 'up' : 'unknown'
   const lever = spine === 'unsensed' ? 'unsensed' : band === 'locked' ? 'closed' : band === 'unlocked' ? 'open' : 'unknown'
   const homed = String(p.toolhead?.homed_axes ?? '').toLowerCase()
   const done = { x: homed.includes('x'), y: homed.includes('y'), z: homed.includes('z') }

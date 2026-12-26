@@ -105,9 +105,8 @@ describe('the filament', () => {
     expect(f.at(60_000)).toMatchObject({ moving: false, look: { hoseFilled: 1 } })
   })
 
-  it('draws none without the spool or the spine it hangs on', () => {
+  it('draws none without the spool', () => {
     const f = start(filament)
     expect(f.at(0, { spool: false }).look).toMatchObject({ strand: 0, tail: 0, hoseFilled: 0 })
-    expect(f.at(0, { spineOut: 1 }).look).toMatchObject({ strand: 0, tail: 0, hoseFilled: 0 })
   })
 })

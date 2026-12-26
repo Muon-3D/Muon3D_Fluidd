@@ -12,7 +12,7 @@ describe('the machine’s state, from what the printer reports', () => {
 
   it('takes the printer’s own word before any single sensor', () => {
     const printer = { m1_machine: { conditions: { plate: 'absent', toolhead: 'disconnected', column: 'unlocked', filament: 'present' } }, bed_removal_detector: { bedRemoved: false }, 'mcu toolhead': { non_critical_disconnected: false } }
-    expect(machineState(facts(printer))).toMatchObject({ plate: 'off', connector: 'off', lever: 'open', spine: 'in', filament: 'loaded' })
+    expect(machineState(facts(printer))).toMatchObject({ plate: 'off', connector: 'off', lever: 'open', spine: 'up', filament: 'loaded' })
   })
 
   it('leaves unknown what the printer hasn’t settled on', () => {
@@ -22,7 +22,7 @@ describe('the machine’s state, from what the printer reports', () => {
 
   it('goes by each sensor on a printer without its own word, and tells "no sensor" from "off"', () => {
     expect(machineState(facts({ bed_removal_detector: { bedRemoved: true }, 'mcu toolhead': { non_critical_disconnected: true }, z_power: { z: 'absent' }, 'filament_switch_sensor filament_sensor_toolhead': { enabled: true, filament_detected: true } })))
-      .toMatchObject({ plate: 'off', connector: 'off', spine: 'out', lever: 'unknown', filament: 'loaded' })
+      .toMatchObject({ plate: 'off', connector: 'off', spine: 'folded', lever: 'unknown', filament: 'loaded' })
     expect(machineState(facts())).toMatchObject({ plate: 'unsensed', connector: 'unsensed', spine: 'unsensed', lever: 'unsensed', filament: 'unsensed' })
   })
 

@@ -2,7 +2,7 @@
 // Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 import * as G from './glsl'
 import { camera, type Camera, type Shot } from './camera'
-import { cross, dot, GLASS, hosePath, move, PART, place, SPOOL, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'
+import { cross, dot, GLASS, hosePath, move, PART, place, spoolAway, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'
 import { glassShape, plugShape, spoolShape, STRAND_ROUND, strandShape, tailShape, tube, unpack } from './shapes'
 import { faceKey, paintFace } from './face'
 import { WORDMARK } from './wordmark'
@@ -593,7 +593,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       noz,
       key,
       heat,
-      spoolAt: times(P.arm, times(move(SPOOL.x, SPOOL.y, SPOOL.z), new Float32Array([Math.cos(f.look.reel), Math.sin(f.look.reel), 0, 0, -Math.sin(f.look.reel), Math.cos(f.look.reel), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]))),
+      spoolAt: times(P.arm, times(spoolAway(f.look.spoolOff), new Float32Array([Math.cos(f.look.reel), Math.sin(f.look.reel), 0, 0, -Math.sin(f.look.reel), Math.cos(f.look.reel), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]))),
       headBox: [P.head[0] + 17, P.head[1] + 36, 0, f.head]
     }
   }
@@ -619,7 +619,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       thingDepth({ uSun: s.sun, uAt: move(0, 0, 0) })
       hoseMesh.draw()
     }
-    if (s.f.look.spool && s.P.arm[15]) {
+    if (s.f.look.spool && s.f.look.spoolOff < 0.5) {
       thingDepth({ uSun: s.sun, uAt: s.spoolAt })
       spool.draw()
     }
@@ -655,12 +655,13 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     }
     // The spool hangs too high to be seen in the table.
     if (rest && !flip) {
-      g.thing({ ...v, uAt: STILL, uGlowOne: glowOf(s.f.look, 'socket') })
+      g.thing({ ...v, uSeen: 1, uAt: STILL, uGlowOne: glowOf(s.f.look, 'socket') })
       plug.draw()
     }
     if (head && !flip) fans(s)
-    if (rest && !flip && s.f.look.spool && s.P.arm[15]) {
-      g.thing({ ...v, uAt: s.spoolAt, uGlowOne: glowOf(s.f.look, 'spool') })
+    if (rest && !flip && s.f.look.spool && s.f.look.spoolOff < 1) {
+      const seen = Math.min(1, (1 - s.f.look.spoolOff) / 0.3)
+      g.thing({ ...v, uSeen: seen, uAt: s.spoolAt, uGlowOne: glowOf(s.f.look, 'spool') })
       spool.draw()
       if (s.f.look.tail > 0) tail.draw()
       if (s.f.look.strand > 0) {
@@ -747,7 +748,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const deep: V3 = [s.under[8], s.under[9], s.under[10]]
     // Printer millimetres to the glass's underside.
     const on = (x: number, y: number, down: number) => at(s.under, [x - GLASS.x, -down, y - GLASS.z])
-    if (seen > 0 && f.pose.column < 1) {
+    if (seen > 0) {
       const h = heightsNow
       if (h && h.amount > 0) {
         heights_({ uView: s.cam.view, uPale: f.look.pale, uRight: across, uUpward: deep, uAt: on((h.x0 + h.x1) / 2, (h.y0 + h.y1) / 2, 0.1), uSize: [(h.x1 - h.x0) / 2, (h.y1 - h.y0) / 2], uTint: [1, 1, 1, h.amount * seen * f.dim] })
@@ -1007,7 +1008,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       () => room(s, g),
       () => { g.body({ ...s.lights, uFlip: 0, uPart: s.P.parts, uShift: 0, uHeadSeen: 1, uPlateSeen: 1, uHeadBox: s.headBox }); m1.draw(0, 3000) },
       () => { g.hose({ ...s.lights, uFlip: 0 }); hoseMesh.draw(0, 300) },
-      () => { g.thing({ ...s.lights, uFlip: 0, uAt: s.spoolAt }); spool.draw(0, 300) },
+      () => { g.thing({ ...s.lights, uFlip: 0, uSeen: 1, uAt: s.spoolAt }); spool.draw(0, 300) },
       ...(print.count || loose.count ? [() => bead(g)] : [])
     ]
     const over = (g: Programs): Array<() => void> => [

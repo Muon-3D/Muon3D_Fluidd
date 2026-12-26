@@ -14,9 +14,14 @@ export interface Move<V extends Values> {
   name: string;
   /** The whole way, ms. Cut short, it takes the share of it that is left. */
   ms: number;
+  /** It stands still so long first, ms: something else has to be out of its way (fold.ts). */
+  wait?: number;
   /** Values that start here instead of where they are drawn: for something that happens anew each time, like a touch. */
   from?: Partial<V>;
 }
+
+/** What a move may depend on besides its own state: the machine as it was and is now, where its values are drawn, and how much longer another clip is on its way, ms. */
+export interface Around<V extends Values = any> { was: MachineState, now: MachineState, drawn: V, busy: (clip: string) => number }
 
 export interface Clip<S = any, V extends Values = any> {
   /** Its name, for the page's data attributes, the preview and tests: 'plate'. */
@@ -27,7 +32,7 @@ export interface Clip<S = any, V extends Values = any> {
   /** Where its values stand once `now` has settled. `drawn`: where they are now, for a state that says nothing new ('unknown'); null at the very first. */
   rest: (now: S, drawn: V | null) => V;
   /** The way from one state to another, or null: at once. */
-  move: (from: S, to: S) => Move<V> | null;
+  move: (from: S, to: S, around: Around<V>) => Move<V> | null;
   /** What goes on by itself for as long as a state lasts, `ms` since it began: a breath, a turning fan. Null: nothing. Not asked for under reduced motion. */
   loop?: (now: S, ms: number, machine: MachineState) => Partial<V> | null;
   /** Puts the values into the picture. `was`: the state before. */
@@ -115,6 +120,7 @@ export class ClipPlayer {
     if (told.heard) this.known = told
     const machine: MachineState = told.heard || !this.known ? told : { ...this.known, activity: told.activity, heard: false }
     const first = !this.machine
+    const around = { was: this.machine ?? machine, now: machine, busy: (name: string) => this.busy(name, now) }
     this.machine = machine
     for (const t of this.tracks) {
       const { clip } = t
@@ -122,7 +128,7 @@ export class ClipPlayer {
       if (!first && (clip.same ? clip.same(t.now, next) : t.now === next)) continue
       const drawn = first ? null : this.valuesOf(t, now)
       const to = clip.rest(next, drawn)
-      const move = first || this.reducedMotion ? null : clip.move(t.now, next)
+      const move = first || this.reducedMotion ? null : clip.move(t.now, next, { ...around, drawn: drawn! })
       // How much of the way there is still to go: from where it is drawn, against the whole way between the two.
       const from: Values = { ...(drawn ?? to), ...move?.from }
       const whole = first ? to : clip.rest(t.now, drawn)
@@ -140,7 +146,7 @@ export class ClipPlayer {
         since: now,
         from,
         to,
-        start: now,
+        start: now + (left > 0 ? move?.wait ?? 0 : 0),
         ms: move && left > 0 ? Math.max(Math.min(LEAST_MS, move.ms), move.ms * left) : 0,
         name: move && left > 0 ? move.name : null
       })
@@ -175,6 +181,11 @@ export class ClipPlayer {
   /** The newest sentence for a screen reader; the page says it when it changes. */
   get words (): string {
     return this.told
+  }
+
+  private busy (name: string, now: number): number {
+    const t = this.tracks.find(t => t.clip.name === name)
+    return t && this.runs(t, now) ? t.start + t.ms - now : 0
   }
 
   private runs (t: Track, now: number): boolean {

@@ -26,8 +26,11 @@ export interface Look {
   /** How much is seen of the print that hangs from it; and once it has let go, how far it is on its way down onto the table, 0 to 1. */
   partSeen: number;
   partFallen?: number;
-  /** The spine with its rail, screw and spool: 0 in its socket, 1 gone. */
-  spineOut: number;
+  /** The spine with its rail and screw: 0 up, 1 folded forward onto the middle of the base. */
+  spineFold: number;
+  /** The toolhead is out of the spine's way at the side, and the plate's carriage at the top, 0 to 1 each. The one place where a clip moves them: README.md. */
+  headAside: number;
+  topAside: number;
   /** The lever at the back: 0 closed, 1 open. */
   leverOpen: number;
   /** The hose's end: 0 on the toolhead, 1 lying beside it. */
@@ -41,6 +44,8 @@ export interface Look {
   tail: number;
   reel: number;
   spool: boolean;
+  /** The spool on its way off its holder, 0 on it to 1 gone. */
+  spoolOff: number;
   /** The filament's colour, and the one before it: `inkAt` is how far the new one has come from the reel to the nozzle, 0 to 1. */
   ink: V3;
   inkBefore: V3;
@@ -73,7 +78,9 @@ export const plainLook = (): Look => ({
   plateSeen: 1,
   plateOver: false,
   partSeen: 1,
-  spineOut: 0,
+  spineFold: 0,
+  headAside: 0,
+  topAside: 0,
   leverOpen: 0,
   hoseOff: 0,
   strand: 0,
@@ -82,6 +89,7 @@ export const plainLook = (): Look => ({
   tail: 1,
   reel: 0,
   spool: true,
+  spoolOff: 0,
   ink: [0.53, 0, 0.13],
   inkBefore: [0.53, 0, 0.13],
   inkAt: 1,

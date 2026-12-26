@@ -16,6 +16,7 @@ live look (look-viewer.ts) ─────────────────�
 | `play.ts` | `Clip` and the player |
 | `plate.ts` | A whole clip, to copy |
 | `index.ts` | The list of clips, in the order they are laid on the picture |
+| `fold.ts` | The timetable for folding the spine down: what goes first |
 | `examples.ts` | A short story for every state, for the preview, the tests and the pictures |
 
 ## Add one
@@ -52,6 +53,10 @@ live look (look-viewer.ts) ─────────────────�
 - **Nothing changes, nothing is drawn.** `moving` asks for up to 30 frames a second, `loop` alone for 20 (about 10 without a graphics chip).
 - **It outlives the page.** The player belongs to the printer (`LiveSync.clips`), so going to another page and back repeats nothing.
 
+**One thing after another**: a move may `wait`. It stands still so long first. `move`'s third argument has the machine as it was and is, and
+`busy('spine')`, how much longer another clip is on its way. Folding the spine is made of that: each clip does its own part, and `fold.ts` says
+when it begins. What the printer had already said to be gone takes no time; it isn't taken off twice.
+
 Something that happens anew each time, like a touch, starts from a value of its own: `move: () => ({ name: 'touch', ms: 700, from: { ring: 0 } })`.
 Something that goes on while a state lasts, like a turning fan, is `loop: (state, ms) => ({ turn: ms / 90 })`.
 
@@ -66,6 +71,8 @@ Something that goes on while a state lasts, like a turning fan, is `loop: (state
   until it is done, and glide on to the place that is then reported. The ends, directions and speeds are the printer's own settings
   (`configfile.settings`), and the axis is the one seen moving to its end (the M1 takes Y before X); without them nothing moves. Given up: it stays where it is drawn. A stop
   freezes it. Meanwhile the page says of neither where it is. `__tests__/homing-glide.spec.ts` plays an M1's real reports through it.
+- **And one for the folded spine** (`aside.ts`): it lies where the toolhead and the plate's carriage else are, so they are at the side and at its end
+  then. After it is up again they stay there until the printer knows where they are, or homes them.
 - `light(look, part, colour, amount)`: 0.2 to 0.5 is a glow along the part's outline, 1 drowns it. Red only for what needs a hand.
 - Don't bounce, flash or cover the print. A move starts and ends softly by itself.
 - `show` runs every frame: no reading of the page, no new objects by the hundred.

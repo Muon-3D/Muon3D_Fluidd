@@ -152,8 +152,10 @@ export class LiveSync {
   /** What the printer says of itself besides its axes, for the clips. The first is simply there; from then on what changes moves. */
   setMachine (machine: MachineState, now: number): void {
     // The plate taken off and put back: whatever hung there is taken for gone. Not in the middle of a print, which goes on.
-    if (this.plate === 'off' && machine.plate === 'on' && machine.part !== 'growing') this.partGone = true
-    if (machine.plate === 'on' || machine.plate === 'off') this.plate = machine.plate
+    // There is none on a folded spine, whatever its sensor reads: that is wired through the spine.
+    const plate = machine.spine === 'folded' ? 'off' : machine.plate
+    if (this.plate === 'off' && plate === 'on' && machine.part !== 'growing') this.partGone = true
+    if (plate === 'on' || plate === 'off') this.plate = plate
     this.homing.freeze(machine.activity === 'stopped' || !machine.heard)
     this.setInk(machine, now)
     this.clips.set({ ...machine, laid: !this.partGone && (this.fileDone > 0 || this.trace.count > 0) }, now)

@@ -1,4 +1,5 @@
 import { activity, fault } from './activity'
+import { aside } from './aside'
 import { colour } from './colour'
 import { connector } from './connector'
 import { fans } from './fans'
@@ -15,12 +16,13 @@ import { touch } from './touch'
 
 /** Every clip, in the order they are laid on the picture: a later one may change what an earlier one did. */
 export const CLIPS: readonly Clip[] = [
+  // The spine first: what comes back with it waits until it is up.
+  spine,
   plate,
   connector,
   part,
+  aside,
   lever,
-  // Before the filament, which is drawn only while the spine with its spool is there.
-  spine,
   filament,
   colour,
   heat,
