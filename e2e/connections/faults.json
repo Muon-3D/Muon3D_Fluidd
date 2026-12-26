@@ -570,6 +570,10 @@
     "saw": "On a printer's own page the search for other printers took many minutes, although that printer hears them.",
     "tests": [
       {
+        "file": "e2e/connections/ask-the-printer.spec.ts",
+        "title": "KAN-14152: a listed printer is found, and no other address is asked"
+      },
+      {
         "file": "src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts",
         "title": "KAN-14152: with a list, a search that starts by itself asks nobody but the known and the listed printers"
       },

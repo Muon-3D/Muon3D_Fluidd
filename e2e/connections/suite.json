@@ -9,6 +9,14 @@
       ]
     },
     {
+      "file": "connections/ask-the-printer.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
       "file": "connections/free-connection.spec.ts",
       "browsers": [
         "chromium"
