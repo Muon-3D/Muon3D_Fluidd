@@ -155,6 +155,16 @@ describe('what the search finds', () => {
   }, 60_000)
 })
 
+it('KAN-14142: the addresses next to the page\'s own printer are asked first', async () => {
+  store.saved = [{ name: 'Boxwood', apiUrl: 'http://192.168.1.120' }]
+  answers.set('192.168.1.120', { name: 'Boxwood', endpoint_id: 'b' })
+  const p = await page()
+  p.discoverPrinters(true, { nearby: false, byHand: true })
+  await wait(20_000)
+  const numbers = silent.map(ask => Number(ask.host.split('.')[3])).sort((a, b) => a - b)
+  expect(numbers).toEqual([...Array.from({ length: 12 }, (_, i) => 108 + i), ...Array.from({ length: 12 }, (_, i) => 121 + i)])
+})
+
 describe('when the search ends, and when it starts', () => {
   const ends: Array<[string, (p: Awaited<ReturnType<typeof page>>) => void]> = [
     ['a press on the stop', p => p.noteStopPressed()],

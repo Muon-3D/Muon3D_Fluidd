@@ -2,15 +2,18 @@
  * KAN-14142: opening a printer and pressing always find a free connection, also in the middle of a search of the network.
  * The browser's own connections are what is tested, so nothing between the page and the printer is a route.
  */
-import type { Page } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { headerStop } from '../control/stop-press'
 import { BUDGET_MS } from './budgets'
 import { PRINTER_AT, RESOLVER, silentNetwork } from './silent-network'
 
 test.use({ serviceWorkers: 'block', launchOptions: { args: [RESOLVER] } })
-// Half a minute of searching before each press: by then a search without a limit has used up all there is.
-const SEARCHED_MS = 30_000
+// Long enough for a search without a limit to use up all there is, and shorter than any system lets go of the first.
+const SEARCHED_MS = 45_000
+/** What the search of one origin may hold, and what an address that does not answer holds (ask-budget.ts). */
+const MOST_HELD = 64
+const PER_ASK = 2
 
 const temperature = (page: Page) => page.getByText(/\d+\.\d\s*°/).first()
 const goTo = (page: Page, path: string) => page.evaluate(path => {
@@ -18,11 +21,16 @@ const goTo = (page: Page, path: string) => page.evaluate(path => {
   dispatchEvent(new PopStateEvent('popstate'))
 }, path)
 
+/** The asks nobody has answered, as the browser sent them. */
+let unanswered: Set<Request>
 let printer: Awaited<ReturnType<typeof silentNetwork>>
 test.beforeEach(async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Only Chromium can be given a network of its own')
   test.setTimeout(150_000)
   printer = await silentNetwork()
+  unanswered = new Set()
+  page.on('request', request => { if (/^http:\/\/(10|172|192\.168)\./.test(request.url()) && !request.url().includes(PRINTER_AT)) unanswered.add(request) })
+  page.on('response', response => { unanswered.delete(response.request()) })
   await page.addInitScript(at => {
     localStorage.setItem('appInstances', JSON.stringify([{ name: 'Boxwood', apiUrl: `http://${at}`, socketUrl: `ws://${at}/websocket`, active: true }]))
   }, PRINTER_AT)
@@ -37,6 +45,7 @@ async function searching (page: Page) {
   await goTo(page, '/')
   await expect(page.getByTestId('view-grid')).toBeVisible({ timeout: 30_000 })
   await page.waitForTimeout(SEARCHED_MS)
+  expect(unanswered.size, 'the search ran').toBeGreaterThan(0)
 }
 
 async function pressed (page: Page) {
@@ -60,6 +69,15 @@ test('KAN-14142: a press in the middle of a search finds a free connection when 
   printer.dropSockets()
   await page.waitForTimeout(3_000)
   expect(await pressed(page)).toBeLessThan(BUDGET_MS.pressWhileSearching)
+})
+
+test('KAN-14142: a search never holds more than its share of the browser\'s connections, a reload in the middle of it included', async ({ page }) => {
+  await searching(page)
+  await page.reload()
+  await ready(page)
+  await goTo(page, '/')
+  await page.waitForTimeout(10_000)
+  expect(unanswered.size * PER_ASK).toBeLessThanOrEqual(MOST_HELD)
 })
 
 test('KAN-14142: a reload in the middle of a search opens the printer again', async ({ page }) => {

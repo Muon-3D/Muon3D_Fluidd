@@ -241,7 +241,7 @@
             size="11"
             width="2"
           />
-          Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }} for printers…
+          Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }} for printers…{{ slowSearch ? ' This can take a while. Add a printer by its name to open it at once.' : '' }}
         </span>
         <span
           v-else-if="lanAnswers.length"

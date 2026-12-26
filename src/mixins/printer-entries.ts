@@ -485,6 +485,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     return discoveryState.blockedByPage
   }
 
+  /** Whole networks are being gone through: minutes, not seconds. */
+  get slowSearch () {
+    return discoveryState.scanning && !!discoveryState.toAsk
+  }
+
   /** Where it is looking, and how far it is: a network where nobody answers takes many minutes (KAN-14142). */
   get scanNetwork () {
     const { network, asked, toAsk } = discoveryState

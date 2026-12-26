@@ -48,7 +48,7 @@ import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 import { noteReading } from '@/services/control/restarts'
 import { onOpenStarted } from '@/services/printer-pages/generation'
 import { onStopPressed } from '@/services/print-start/interrupt'
-import { bookAsk, MOST_FOR_RANGES, untilMayAsk } from './ask-budget'
+import { bookAsk, MOST_FOR_RANGES, MOST_HELD, mayAsk, PER_ASK, untilMayAsk } from './ask-budget'
 import { firstMatch, lnaSupported, plainUrl, type FirstMatch } from './ways-in'
 
 export { isOwnHotspot }
@@ -932,7 +932,14 @@ async function sweep (controller: AbortController) {
     const own = [...new Set(knownNames.filter((h): h is string => !!h && isIpv4(h)).map(h => h.split('.').slice(0, 3).join('.')))]
     const seen = new Set(targets)
     const range = async (networks: string[]) => {
-      const hosts = networks.flatMap(network => Array.from({ length: 254 }, (_, i) => `${network}.${i + 1}`)).filter(host => !seen.has(host))
+      const hosts = networks.flatMap(network => {
+        // Routers hand out addresses close together: those nearest to a printer known there are asked first.
+        const known = knownNames.filter((h): h is string => !!h && isIpv4(h) && h.startsWith(`${network}.`)).map(h => Number(h.split('.')[3]))
+        const far = (n: number) => Math.min(...known.map(k => Math.abs(k - n)))
+        const numbers = Array.from({ length: 254 }, (_, i) => i + 1)
+        if (known.length) numbers.sort((a, b) => far(a) - far(b))
+        return numbers.map(n => `${network}.${n}`)
+      }).filter(host => !seen.has(host))
       for (const host of hosts) seen.add(host)
       discoveryState.toAsk += hosts.length
       await pool(hosts, async host => {
@@ -1090,11 +1097,13 @@ async function readPlain (id: string, saved: InstanceConfig): Promise<void> {
   if (beside?.secureName || await heldByAccount(id)) return
   const before = discoveryState.found.find(l => l.endpointId?.toLowerCase() === id)
   // Found already: asked where it is. Everywhere else only when it is not there.
-  let found = before ? (await findById([before.host], id)).found : null
+  // Several are asked at once: each must still fit with those before it.
+  const fit = (hosts: string[]) => hosts.filter((host, i) => mayAsk(hostOf(apiUrlFor(host)) ?? host, MOST_HELD - i * PER_ASK))
+  let found = before ? (await findById(fit([before.host]), id)).found : null
   if (!found) {
     const all = Date.now() >= (plainRetryAt.get(id) ?? 0)
     const hosts = plainWays({ id, saved: [saved], beside })
-    found = (await findById(all ? hosts : hosts.filter(h => h === hostOf(saved.apiUrl)), id)).found
+    found = (await findById(fit(all ? hosts : hosts.filter(h => h === hostOf(saved.apiUrl))), id)).found
     if (!found && all) plainRetryAt.set(id, Date.now() + PLAIN_RETRY_MS)
   }
   const printer = found && await describe(found.host, found.identity)
@@ -1234,6 +1243,7 @@ export function refreshLanStatus (): Promise<void> {
 export async function refreshLinkStates () {
   if (pageIsSecure()) return
   await Promise.all(discoveryState.found.map(async p => {
+    if (!await untilMayAsk(hostOf(p.apiUrl) ?? p.host, { patience: PROBE_TIMEOUT_MS })) return
     remember({ ...p, link: await lanLinkStatus(p.apiUrl) })
   }))
 }

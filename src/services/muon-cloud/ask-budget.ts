@@ -21,8 +21,9 @@ export const MOST_FOR_RANGES = 48
 /** What an address that does not answer holds. */
 export const PER_ASK = 2
 /**
- * How long it may be held: the longest known of the systems, not the one this runs on. macOS 75 s (measured), Linux 131 s
- * (tcp_syn_retries in the kernel's ip-sysctl). For Windows 10 and 11 Microsoft documents no default.
+ * How long it may be held: the longest known of the systems, not the one this runs on. macOS 75 s (measured on macOS 27,
+ * 26 December 2026). Linux 131 s (tcp_syn_retries, https://docs.kernel.org/networking/ip-sysctl.html); Android has that
+ * kernel. Neither Android nor Windows was measured, and for Windows 10 and 11 no documented default was found.
  */
 export const KEPT_MS = 135_000
 /** Unanswered asks at one address: the browser opens 6 connections to one address at most, and 2 stay free there. */
