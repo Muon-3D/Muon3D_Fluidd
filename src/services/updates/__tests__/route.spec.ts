@@ -172,7 +172,7 @@ describe('the three problems stay apart over Bluetooth and Muon3D', () => {
     const MANAGED = 'https://muon-cloud.invalid'
     const run = async (guarded: boolean) => {
       cloudState.activePrinterId = 'printer-a'
-      const client = { get: vi.fn(async () => ({ status: 200 })), post: vi.fn(async (..._args: unknown[]) => ({ status: 200 })) }
+      const client = { get: vi.fn(async () => ({ status: 200 })), post: vi.fn<unknown[], Promise<{ status: number }>>(async () => ({ status: 200 })) }
       const watched = openConnectionKey(MANAGED)
       const base = guarded ? onlyWhileOpen(() => client, () => openConnectionKey(MANAGED) === watched) : client
       const http = updateHttp(base, MANAGED, 'Walnut')
