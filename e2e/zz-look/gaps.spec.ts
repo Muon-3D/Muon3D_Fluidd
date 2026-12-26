@@ -8,7 +8,7 @@ test('gaps', async ({ page, open }) => {
   test.setTimeout(300_000)
   await useAppearance(page, 'dark')
   await page.addInitScript(look => {
-    localStorage.setItem('m1look', look)
+    if (look === 'off') localStorage.setItem('muon3d.model3d', JSON.stringify({ show: false }))
     const w = window as any
     w.__raf = []; w.__long = []; w.__told = []; w.__ticks = []
     let last = performance.now()
@@ -24,7 +24,7 @@ test('gaps', async ({ page, open }) => {
   }, process.env.LOOK || 'new')
   await useScene(page, 'printing')
   await open('/')
-  await expect(page.getByTestId('m1-live')).toHaveAttribute('data-live', 'on', { timeout: 120_000 })
+  if (process.env.LOOK !== 'off') await expect(page.getByTestId('m1-live')).toHaveAttribute('data-live', 'on', { timeout: 120_000 })
   await page.waitForTimeout(Number(process.env.WAIT || 14_000))
   const r = await page.evaluate(() => { const w = window as any; return { raf: w.__raf, ticks: w.__ticks, long: w.__long, told: w.__told, marks: performance.getEntriesByType('mark').filter(m => m.name.startsWith('m1')).map(m => [Math.round(m.startTime), m.name]) } })
   writeFileSync(process.env.OUT!, JSON.stringify(r))

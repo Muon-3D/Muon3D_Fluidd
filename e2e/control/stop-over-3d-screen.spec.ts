@@ -1,7 +1,6 @@
 /**
  * KAN-13573: the page keeps answering, the header STOP included, while the printer screen opens, stays open and closes
- * over the 3D printer. No model is asked for by hand, so the page chooses: on software graphics (CI) it must take the
- * simple one by itself.
+ * over the 3D printer, and while that is not finished yet, whoever draws it: a graphics chip, or the processor (CI).
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
@@ -12,8 +11,8 @@ test.use({ webgl: true })
 
 /** The page must answer within this, in every phase. */
 const ANSWER_MS = 5000
-/** No single task while loading may be longer (ms): processor-drawn graphics take a few seconds. */
-const LOADING_MS = 10_000
+/** No single task while loading may be longer (ms). The 3D printer is drawn in a worker: what this measures is the rest of the page. */
+const LOADING_MS = 5_000
 
 /** What the page was asked, if it answers within ANSWER_MS; else the test fails. */
 async function answered<T> (asked: Promise<T>): Promise<T> {
@@ -60,7 +59,6 @@ test('STOP stays in reach while the printer screen opens, is open and closes ove
   test.skip(renderer === null, 'no WebGL')
   const stage = page.getByTestId('m1-live')
   await expect(stage).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
-  if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer!)) await expect(stage).toHaveAttribute('data-model', 'simple')
   const loading = await longestTask(page)
   console.log(`[m1] ${renderer}: longest task while loading ${loading} ms`)
   expect(loading).toBeLessThan(LOADING_MS)
@@ -86,34 +84,50 @@ test('STOP stays in reach while the printer screen opens, is open and closes ove
   console.log(`[m1] longest task while closing ${await longestTask(page)} ms`)
 })
 
-// Runs where the browser builds shaders in the background (a graphics chip); CI's SwiftShader cannot, and skips it.
-test('while the model\'s shaders are unfinished it is not drawn and STOP sends; once they are, it shows', async ({ page, open }) => {
-  // The browser is made to say "still linking" (COMPLETION_STATUS_KHR) until the test lets go.
+test('while the 3D printer is not finished it is not shown and STOP sends; once it is, it shows', async ({ page, open }) => {
+  const printer = await usePrinter(page, PRESETS.idleHomed())
+  // Its model never comes until the test lets it.
+  let letGo = () => {}
+  const held = new Promise<void>(resolve => { letGo = resolve })
+  let asked = 0
+  await page.route(/m1-look[^/]*\.bin/, async route => {
+    asked++
+    await held
+    await route.continue()
+  })
+  await open('/')
+  test.skip(await page.evaluate(() => !document.createElement('canvas').getContext('webgl2')), 'no WebGL')
+  await expect.poll(() => asked, { timeout: 60_000 }).toBeGreaterThan(0)
+  await answered(pressStopOnTop(page))
+  await expect.poll(() => printer.calls.some(c => c.method === 'printer.emergency_stop'), { timeout: ANSWER_MS }).toBe(true)
+  const stage = page.getByTestId('m1-live')
+  await expect(stage).toHaveAttribute('data-live', 'off')
+  await expect(stage.locator('img')).toBeVisible()
+  letGo()
+  await expect(stage).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
+})
+
+test('whoever draws the 3D printer stands still for seconds: STOP sends at once', async ({ page, open }) => {
+  // The worker is kept busy, as by a graphics driver that takes its time.
   await page.addInitScript(() => {
-    const w = window as unknown as { __hold: boolean, __asked: number }
-    w.__hold = true
-    w.__asked = 0
-    // The simple model by hand: it has nothing to give way to, so however long this lasts it is not drawn.
-    localStorage.setItem('m1model', 'simple')
-    const real = WebGL2RenderingContext.prototype.getProgramParameter
-    WebGL2RenderingContext.prototype.getProgramParameter = function (program: WebGLProgram, name: number) {
-      if (name !== 0x91B1 || !w.__hold) return real.call(this, program, name)
-      w.__asked++
-      return false
+    const Real = Worker
+    window.Worker = class extends Real {
+      constructor (url: string | URL, options?: WorkerOptions) {
+        const at = String(url)
+        const busy = `const w=self.postMessage.bind(self);self.postMessage=(m,...r)=>{if(m&&m.t==='drawn'){const e=performance.now()+4000;while(performance.now()<e);}w(m,...r)};import(${JSON.stringify(new URL(at, location.href).href)}).catch(()=>{});`
+        super(/look\.worker/.test(at) ? URL.createObjectURL(new Blob([busy], { type: 'text/javascript' })) : url, options)
+        if (/look\.worker/.test(at)) (window as any).__slowed = true
+      }
     }
   })
   const printer = await usePrinter(page, PRESETS.idleHomed())
   await open('/')
-  const canLink = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2')?.getExtension('KHR_parallel_shader_compile'))
-  test.skip(!canLink, 'this browser cannot say whether shaders are still linking')
-  const asked = () => page.evaluate(() => (window as unknown as { __asked: number }).__asked)
-  await expect.poll(asked, { timeout: 60_000 }).toBeGreaterThan(0)
-  await answered(pressStopOnTop(page))
-  await expect.poll(() => printer.calls.some(c => c.method === 'printer.emergency_stop'), { timeout: ANSWER_MS }).toBe(true)
-  // Past the 30 s after which the detailed model is given up.
-  await page.waitForTimeout(33_000)
   const stage = page.getByTestId('m1-live')
-  await expect(stage).toHaveAttribute('data-live', 'off')
-  await page.evaluate(() => { (window as unknown as { __hold: boolean }).__hold = false })
+  test.skip(await page.evaluate(() => !document.createElement('canvas').getContext('webgl2')), 'no WebGL')
+  await expect.poll(() => page.evaluate(() => (window as any).__slowed === true), { timeout: 60_000 }).toBe(true)
   await expect(stage).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
+  const before = Date.now()
+  await answered(pressStopOnTop(page))
+  await expect.poll(() => printer.calls.some(c => c.method === 'printer.emergency_stop'), { timeout: 1500 }).toBe(true)
+  expect(Date.now() - before).toBeLessThan(2500)
 })

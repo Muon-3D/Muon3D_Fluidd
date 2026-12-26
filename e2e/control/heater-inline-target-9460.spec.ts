@@ -6,10 +6,6 @@ import { test, expect } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { usePrinter, PRESETS } from './printer'
 
-test.beforeEach(async ({ page }) => {
-  if (process.platform !== 'win32') await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
-
 const tileOf = (page: Page, kind: 'hotend' | 'bed') => page.locator(`[data-tile="${kind}"]`)
 
 for (const [kind, key] of [['hotend', 'extruder'], ['bed', 'heater_bed']] as const) {

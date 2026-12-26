@@ -16,10 +16,6 @@ test.use({ webgl: true })
 const GPU = process.platform === 'win32'
 // Only on a GPU host: an empty launchOptions override still puts the file in its own worker bucket (KAN-4847, KAN-5192).
 if (GPU) test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } })
-test.beforeEach(async ({ page }) => {
-  if (!GPU) await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
-
 const STUB = `<!doctype html><html><body>kept screen<script>
   window.addEventListener('message', e => {
     if (e.source !== window.parent || !e.data || e.data.type !== 'muon-panel-port') return

@@ -34,11 +34,10 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
-  '.glb': 'model/gltf-binary',
+  '.bin': 'application/octet-stream',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json'
 }
-const GPU = process.platform === 'win32'
 
 function walk (dir: string, base = dir): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory()
@@ -118,8 +117,8 @@ test('with the site unreachable, a visited Control is styled and draws the M1', 
 
   await site.off()
   const failed = watchFailures(page, site.origin)
-  const glbs: string[] = []
-  page.on('response', r => { if (/\.glb$/.test(new URL(r.url()).pathname)) glbs.push(`${r.status()} ${r.fromServiceWorker()}`) })
+  const models: string[] = []
+  page.on('response', r => { if (/m1-look[^/]*\.bin$/.test(new URL(r.url()).pathname)) models.push(`${r.status()} ${r.fromServiceWorker()}`) })
 
   // Offline, every page the app has: loaded from the worker, styled, no file missing.
   for (const route of ['', '/jobs', '/control', '/history', '/settings']) {
@@ -147,15 +146,7 @@ test('with the site unreachable, a visited Control is styled and draws the M1', 
   await page.goto(`${site.origin}${PRINTER}/`)
   const stage = page.getByTestId('m1-live')
   await expect(stage).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
-  if (GPU) {
-    await expect(stage).toHaveAttribute('data-model', 'accurate', { timeout: 60_000 })
-    expect(glbs.length).toBeGreaterThan(0)
-    expect(glbs.every(g => g === '200 true')).toBe(true)
-    const painted = await page.evaluate(() => {
-      const canvas = document.querySelector('[data-tid="m1-live"] canvas') as HTMLCanvasElement | null
-      return !!canvas && canvas.width > 0 && canvas.height > 0
-    })
-    expect(painted).toBe(true)
-  }
+  expect(models.length).toBeGreaterThan(0)
+  expect(models.every(m => m === '200 true')).toBe(true)
   expect(failed, 'same-origin requests that failed offline').toEqual([])
 })

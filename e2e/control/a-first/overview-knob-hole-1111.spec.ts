@@ -1,12 +1,11 @@
 /**
  * Overview, the 3D scene, Jack's second look (11 Nov, KAN-2117 and KAN-2118):
  * the filament goes into the real small hole in the base's wall just round
- * from the knob (not the back of the deck); and the knob is a whole wheel, so
- * scrolling it any distance never leaves a gap, and a click visibly presses it.
+ * from the knob (not the back of the deck); and the knob looks like a whole wheel:
+ * scrolling it any distance never shows a gap, and a click visibly presses it.
  *
  * Nothing here moves the printer: usePrinter answers every script and the
- * tests assert none was sent. The accurate model draws only with the GPU, so
- * these skip without it (as overview-3d-scene-1111.spec.ts does).
+ * tests assert none was sent.
  */
 import type { Locator, Page } from '@playwright/test'
 import { test, expect } from '../../fixtures'
@@ -19,10 +18,10 @@ test.use({ webgl: true })
 const GPU = process.platform === 'win32' && !process.env.E2E_NO_GPU
 // Only on a GPU host: an empty launchOptions override still puts the file in its own worker bucket, and Playwright shards bucket by bucket (KAN-4847).
 if (GPU) test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } })
-test.beforeEach(async ({ page }) => {
-  if (!GPU) await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
 test.slow(!GPU, 'software WebGL')
+
+/** Half of one of the knob's ridges, which are 10.43 degrees apart, radians. */
+const HALF_RIDGE = 5.22 * Math.PI / 180
 
 async function partsReady (page: Page): Promise<{ parts: Locator, stage: Locator }> {
   const stage = page.getByTestId('m1-live')
@@ -30,12 +29,6 @@ async function partsReady (page: Page): Promise<{ parts: Locator, stage: Locator
   const parts = page.getByTestId('m1-parts')
   await expect(parts).toBeAttached()
   return { parts, stage }
-}
-
-async function needAccurate (stage: Locator) {
-  await expect(stage).toHaveAttribute('data-model', /accurate|simple/, { timeout: 60_000 })
-  const model = await stage.getAttribute('data-model')
-  test.skip(model !== 'accurate', 'the accurate model draws only with the GPU')
 }
 
 async function canvasBox (page: Page) {
@@ -65,7 +58,6 @@ test('the filament ends in the small hole in the wall round from the knob', asyn
   const printer = await usePrinter(page, PRESETS.idleHomed())
   await open('/')
   const { stage } = await partsReady(page)
-  await needAccurate(stage)
   await expect(stage).toHaveAttribute('data-strand-end', /\d+,\d+/)
   const end = await px(stage, 'data-strand-end')
   const hole = await px(stage, 'data-strand-hole')
@@ -84,10 +76,11 @@ test('the knob is a whole wheel: three full turns of scrolling show no gap', asy
   const printer = await usePrinter(page, PRESETS.idleHomed())
   await open('/')
   const { stage } = await partsReady(page)
-  await needAccurate(stage)
   await openScreen(page, isMobile)
-  // The wheel drawn covers the whole way round (the GLB's arc covers about 130 degrees), before any turn and after.
-  await expect.poll(async () => Number(await stage.getAttribute('data-knob-arc'))).toBeGreaterThan(358)
+  // Only the part of the wheel that shows is there; every ridge looks like the next, so it is drawn at most half a ridge
+  // from its rest, whatever it was turned: the ends of that part never come round.
+  const drawn = async () => Math.abs(Number(await stage.getAttribute('data-knob-drawn')))
+  await expect.poll(drawn).toBeLessThan(HALF_RIDGE)
   test.skip(isMobile, 'a wheel scroll is the desktop path')
   const box = await canvasBox(page)
   await page.mouse.move(box.x + 60, box.y + box.height * 0.5)
@@ -96,11 +89,11 @@ test('the knob is a whole wheel: three full turns of scrolling show no gap', asy
   test.setTimeout(120_000)
   for (let i = 0; i < 72; i++) { await page.mouse.wheel(0, 100); await page.waitForTimeout(130) }
   await expect.poll(async () => Number(await stage.getAttribute('data-knob')), { timeout: 15_000 }).toBeGreaterThan(18.8)
-  await expect(stage).toHaveAttribute('data-knob-arc', /^(35[89]|360)(\.\d)?$/)
+  expect(await drawn()).toBeLessThan(HALF_RIDGE)
   // And back the other way, past the start.
   for (let i = 0; i < 80; i++) { await page.mouse.wheel(0, -100); await page.waitForTimeout(130) }
   await expect.poll(async () => Number(await stage.getAttribute('data-knob')), { timeout: 15_000 }).toBeLessThan(-0.5)
-  await expect(stage).toHaveAttribute('data-knob-arc', /^(35[89]|360)(\.\d)?$/)
+  expect(await drawn()).toBeLessThan(HALF_RIDGE)
   expect(printer.gcode).toEqual([])
 })
 
@@ -108,7 +101,6 @@ test('a click on the knob presses it in for a moment, and nothing is sent', asyn
   const printer = await usePrinter(page, PRESETS.idleHomed())
   await open('/')
   const { stage } = await partsReady(page)
-  await needAccurate(stage)
   await openScreen(page, isMobile)
   await expect(stage).toHaveAttribute('data-knob-presses', '0')
   await expect(stage).toHaveAttribute('data-knob-peak', '0.00')

@@ -20,9 +20,6 @@ test.use({ webgl: true })
 
 const GPU = process.platform === 'win32' && !process.env.E2E_NO_GPU
 if (GPU) test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } })
-test.beforeEach(async ({ page }) => {
-  if (!GPU) await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
 test.slow(!GPU, 'software WebGL')
 
 /** Where screenshots go, when asked for (KAN5982_SHOTS=dir). */
@@ -39,11 +36,6 @@ async function ready (page: Page): Promise<{ stage: Locator, parts: Locator, can
   const parts = page.getByTestId('m1-parts')
   await expect(parts).toBeAttached()
   return { stage, parts, canvas: page.locator('.m1-live__canvas') }
-}
-
-async function needAccurate (stage: Locator) {
-  await expect(stage).toHaveAttribute('data-model', /accurate|simple/, { timeout: 60_000 })
-  test.skip(await stage.getAttribute('data-model') !== 'accurate', 'the accurate model draws only with the GPU')
 }
 
 type Json = Record<string, unknown>
@@ -115,7 +107,6 @@ for (const width of WIDTHS) {
       const printer = await usePrinter(page, PRESETS.idleHomed({ position: [70, 70, 10] }))
       await open('/')
       const { stage } = await ready(page)
-      await needAccurate(stage)
       await expect.poll(() => stage.getAttribute('data-nozzle')).not.toBe('')
       await page.waitForTimeout(1500)
       await page.evaluate(() => {
@@ -205,7 +196,6 @@ for (const width of WIDTHS) {
       })
       await open('/')
       const { stage, canvas } = await ready(page)
-      await needAccurate(stage)
       await page.waitForTimeout(1500)
       // Recording starts here, past the canvas's own fade-in.
       await page.evaluate(() => { (window as unknown as { __flash: unknown }).__flash = { means: [], opacity: [], blank: 0 } })
@@ -246,7 +236,6 @@ for (const width of WIDTHS) {
       await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><body style="background:#111">screen</body>' }))
       await open('/')
       const { stage, parts } = await ready(page)
-      await needAccurate(stage)
       await expect(stage).toHaveAttribute('data-head-see', '1.00')
       await page.getByTestId('m1-part-screen').focus()
       await page.getByTestId('m1-part-screen').press('Enter')

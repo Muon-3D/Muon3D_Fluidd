@@ -11,7 +11,6 @@ const where = (page: Page) => page.evaluate(async () => {
 })
 
 test.beforeEach(async ({ page, account }) => {
-  await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
   await useAllRoutes(page, account)
   await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
     json: { name: 'Boxwood', display: ROUTE_PRINTER.name, endpoint_id: ROUTE_PRINTER.id, derived_name: 'boxwood', suffix: '367a' },

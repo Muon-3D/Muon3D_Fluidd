@@ -22,7 +22,7 @@ export default defineConfig({
   use: {
     testIdAttribute: 'data-tid',
     colorScheme: 'dark',
-    // Windows gives the browser its real GPU, so the accurate M1 model is drawn (as e2e/control/m1-model-look.spec.ts).
+    // Windows gives the browser its real GPU, as e2e/control/m1-model-look.spec.ts does.
     ...(process.platform === 'win32' ? { launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } } : {})
   },
   projects: [

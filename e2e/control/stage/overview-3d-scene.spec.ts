@@ -18,9 +18,6 @@ test.use({ webgl: true })
 const GPU = process.platform === 'win32'
 // Only on a GPU host: an empty launchOptions override still puts the file in its own worker bucket, and Playwright shards bucket by bucket (KAN-4847).
 if (GPU) test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } })
-test.beforeEach(async ({ page }) => {
-  if (!GPU) await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
 test.slow(!GPU, 'software WebGL')
 
 /** The M1's LOAD_FILAMENT and UNLOAD_FILAMENT, as macros the page can see (as filament-change.spec.ts). */
@@ -44,7 +41,6 @@ async function partsReady (page: Page): Promise<Locator> {
 
 test('the axes sit inside the screen, along the head\'s reach, not at the stage edge', async ({ page, open, isMobile }) => {
   test.skip(isMobile, 'the top-down view is the desktop pointer path')
-  test.skip(!GPU, 'the top-down view needs the accurate model (viewer.accurate), which software WebGL stalls on; the simple model stays in the free view')
   const printer = await usePrinter(page, PRESETS.idleHomed())
   await open('/')
   await partsReady(page)

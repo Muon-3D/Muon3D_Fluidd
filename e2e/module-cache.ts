@@ -14,7 +14,7 @@ interface Entry { status: number; headers: Record<string, string>; body: Buffer 
 const cache = new Map<string, Entry>()
 
 /** What vite serves from source: never an API call, never config.json. */
-const MODULE = /^\/(src\/|node_modules\/|@vite\/|@fs\/|@id\/|assets\/|fonts\/|img\/)|\.(css|svg|woff2?|png|glb)(\?|$)/
+const MODULE = /^\/(src\/|node_modules\/|@vite\/|@fs\/|@id\/|assets\/|fonts\/|img\/)|\.(css|svg|woff2?|png|webp|bin)(\?|$)/
 
 /** True for a path (with its query) that vite serves from source, so `cacheModules` answers it. */
 export function isModule (pathAndSearch: string) {

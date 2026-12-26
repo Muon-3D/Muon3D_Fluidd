@@ -99,7 +99,6 @@ async function pageMenu (page: Page, isMobile = false) {
 }
 
 test.beforeEach(async ({ page, account }) => {
-  await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
   await useAllRoutes(page, account)
   // The printer's own identity names the EndpointId the account lists it under, as a real printer's does,
   // so asking it again (the switcher does, on opening) keeps it the same printer.

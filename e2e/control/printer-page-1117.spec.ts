@@ -13,9 +13,6 @@ test.use({ webgl: true })
 const GPU = process.platform === 'win32' && !process.env.E2E_NO_GPU
 // Only on a GPU host: an empty launchOptions override still puts the file in its own worker bucket, and Playwright shards bucket by bucket (KAN-4847).
 if (GPU) test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } })
-test.beforeEach(async ({ page }) => {
-  if (!GPU) await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
 test.slow(!GPU, 'software WebGL')
 
 async function partsReady (page: Page): Promise<{ parts: Locator, stage: Locator }> {
@@ -56,8 +53,6 @@ test('a burst of small trackpad wheel events turns the knob a few steps, not a s
   await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: UPDATED_SCREEN }))
   await open('/')
   const { stage } = await partsReady(page)
-  await expect(stage).toHaveAttribute('data-model', /accurate|simple/, { timeout: 60_000 })
-  test.skip(await stage.getAttribute('data-model') !== 'accurate', 'the accurate model draws only with the GPU')
   await page.getByTestId('m1-part-screen').focus()
   await page.getByTestId('m1-part-screen').press('Enter')
   await expect(page.getByTestId('m1-screen')).toHaveAttribute('data-phase', 'open')

@@ -21,9 +21,6 @@ test.use({ webgl: true })
 const GPU = process.platform === 'win32' && !process.env.E2E_NO_GPU
 // Only on a GPU host: an empty launchOptions override still puts the file in its own worker bucket, and Playwright shards bucket by bucket (KAN-4847).
 if (GPU) test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } })
-test.beforeEach(async ({ page }) => {
-  if (!GPU) await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
 test.slow(!GPU, 'software WebGL')
 
 const M1_MACROS = {
@@ -47,13 +44,6 @@ async function partsReady (page: Page): Promise<{ parts: Locator, stage: Locator
 
 async function canvasBox (page: Page) {
   return (await page.locator('.m1-live__canvas').boundingBox())!
-}
-
-/** The accurate model draws only where the GPU does; its parts (knob, nozzle, spool colour, glass) are what these read. */
-async function needAccurate (stage: Locator) {
-  await expect(stage).toHaveAttribute('data-model', /accurate|simple/, { timeout: 60_000 })
-  const model = await stage.getAttribute('data-model')
-  test.skip(model !== 'accurate', 'the accurate model draws only with the GPU')
 }
 
 /** Sweeps the stage for the spool or the hose, until the pointer lights the filament. */
@@ -161,11 +151,36 @@ test('on a phone, the filament chip picks the filament (a finger does not hover)
 })
 
 test('the bed is see-through', async ({ page, open }) => {
-  await usePrinter(page, PRESETS.idleHomed())
+  const idle = PRESETS.idleHomed()
+  const withPlate = (plate: string) => ({ ...idle, m1_machine: { activity: 'idle', conditions: { plate }, missing: {}, ready: {}, faults: [] } })
+  const printer = await usePrinter(page, withPlate('present'))
   await open('/')
   const { stage } = await partsReady(page)
-  await needAccurate(stage)
-  await expect.poll(async () => Number(await stage.getAttribute('data-plate-see') || 0)).toBeGreaterThanOrEqual(0.85)
+  await expect(stage).toHaveAttribute('data-plate', 'on')
+  await page.mouse.move(5, 5)
+  await page.waitForTimeout(3000)
+  // The middle of the plate, with it and without: what is behind it is what is seen.
+  const plate = (await page.getByTestId('m1-part-plate').boundingBox())!
+  const look = async () => (await page.screenshot({ clip: { x: plate.x + plate.width / 2 - 30, y: plate.y + plate.height / 2 - 20, width: 60, height: 40 } })).toString('base64')
+  const on = await look()
+  printer.report(withPlate('absent'))
+  await expect(stage).toHaveAttribute('data-plate', 'off', { timeout: 15_000 })
+  await page.waitForTimeout(3000)
+  const off = await look()
+  const apart = await page.evaluate(async shots => {
+    const [a, b] = await Promise.all(shots.map(async s => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${s}`
+      await image.decode()
+      const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')!
+      c.drawImage(image, 0, 0)
+      return c.getImageData(0, 0, image.width, image.height).data
+    }))
+    return a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length / 255
+  }, [on, off])
+  console.log(`[m1] the glass changes what is behind it by ${(apart * 100).toFixed(1)}%`)
+  expect(on).not.toBe(off)
+  expect(apart).toBeLessThan(0.15)
 })
 
 test('a click on the screen flies the camera straight down onto it, and a scroll turns the model knob', async ({ page, open, isMobile }) => {
@@ -173,7 +188,6 @@ test('a click on the screen flies the camera straight down onto it, and a scroll
   await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: UPDATED_SCREEN }))
   await open('/')
   const { parts, stage } = await partsReady(page)
-  await needAccurate(stage)
   await expect(stage).toHaveAttribute('data-knob', '0.00')
 
   if (isMobile) await page.getByTestId('m1-part-screen').tap()
@@ -210,11 +224,9 @@ test('a click on the screen flies the camera straight down onto it, and a scroll
 
 test('the drag line starts at the nozzle, not at the label line', async ({ page, open, isMobile }) => {
   test.skip(isMobile, 'pointer drags are the desktop path')
-  test.skip(!GPU, 'drags need the GPU; software WebGL stalls on the accurate model')
   const printer = await usePrinter(page, PRESETS.idleHomed({ position: [100, 100, 10] }))
   await open('/')
   const { parts, stage } = await partsReady(page)
-  await needAccurate(stage)
   await page.getByTestId('m1-part-toolhead').focus()
   await expect(parts).toHaveAttribute('data-view', 'top')
   await page.waitForTimeout(1200)
@@ -244,7 +256,6 @@ test('the camera keeps the nozzle on the stage as the head runs to every corner'
   const printer = await usePrinter(page, PRESETS.idleHomed({ position: [100, 90, 10] }))
   await open('/')
   const { stage } = await partsReady(page)
-  await needAccurate(stage)
   if (isMobile) await page.getByTestId('m1-part-toolhead').tap()
   else await page.getByTestId('m1-part-toolhead').focus()
   await page.waitForTimeout(1500)
@@ -295,7 +306,6 @@ test('the spool is the colour that was set, and follows a change', async ({ page
   }))
   await open('/')
   const { stage } = await partsReady(page)
-  await needAccurate(stage)
   await expect(stage).toHaveAttribute('data-filament-colour', '#2255cc')
   printer.report({ save_variables: { variables: { muon_material: 'PLA', muon_material_colour: 'cc3311' } } })
   await expect(stage).toHaveAttribute('data-filament-colour', '#cc3311')
