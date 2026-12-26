@@ -218,7 +218,8 @@ import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
 import StopNotice from '@/components/layout/StopNotice.vue'
-import { stopState, useStopRoutes } from '@/services/control/emergency-stop'
+import { useStopRoutes } from '@/services/control/emergency-stop'
+import { onStopPressed } from '@/services/print-start/interrupt'
 import { stopRoutes } from '@/services/control/stop-ways'
 
 useStopRoutes(stopRoutes)
@@ -530,15 +531,15 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return heatOf(this.$store.state.printer?.printer) === 'unknown'
   }
 
-  /** An emergency stop is on its way. */
-  get stopSending (): boolean {
-    return stopState.phase === 'sending'
-  }
+  /** Takes the stop's listener off again. */
+  stopPressOff: (() => void) | null = null
 
-  /** It also ends an install that is waiting for the knob: a later press on the knob installs nothing. */
-  @Watch('stopSending')
-  onStopSending (sending: boolean) {
-    if (sending) this.afterPrintRunner.stop()
+  /**
+   * Every press on the emergency stop, however it ends, also ends an install that is waiting for the knob: a later press
+   * on the knob installs nothing. Not a watcher on the stop's state, which misses a press that fails at once.
+   */
+  endInstallOnStop () {
+    this.stopPressOff = onStopPressed(() => this.afterPrintRunner.stop())
   }
 
   /** print_stats' own word for the job: getPrinterState does not carry "complete" or "error". */
@@ -1048,6 +1049,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   mounted () {
     this.stopNetworkWatch = onNetworkBack(() => this.onNetworkReturned())
+    this.endInstallOnStop()
     this.mountedAt = performance.now()
     // The loader's 6 s hold on 'connecting' needs a tick even when nothing changes.
     setTimeout(() => { if (this.loaderReady) this.dismissLoader() }, 6000)
@@ -1096,6 +1098,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   beforeDestroy () {
     this.stopNetworkWatch?.()
+    this.stopPressOff?.()
     this.afterPrintRunner.stop()
     if (this.unseenTimer !== null) window.clearTimeout(this.unseenTimer)
     window.removeEventListener('dragover', this.handleDragOver)
