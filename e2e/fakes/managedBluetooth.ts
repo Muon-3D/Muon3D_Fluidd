@@ -14,8 +14,17 @@ import { chooseRouteMode } from '../../src/services/muon-cloud/route-choice'
 export const ID = '3fa9c0de'.repeat(8)
 
 /** Fake only the radio and WASM boundary; use Control's real driver and transport. */
-export async function managedBluetooth (origin: string, options: { operator?: boolean, linked?: boolean } = {}) {
-  const counts = { dials: 0, routes: [] as Array<string | undefined>, closes: 0, identities: 0, aux: 0, sockets: 0, policyRefusals: 0, rpc: [] as string[], refusedMethods: [] as string[] }
+/** The update routes muon-link serves: every printer has the first three; a later version has the rest (KAN-13070). */
+const LINK_UPDATE_OLD = ['status', 'install', 'presence']
+const LINK_UPDATE_NEW = [...LINK_UPDATE_OLD, 'history', 'auto_install', 'check']
+
+/**
+ * `updates`: answer the update routes as muon-link does. `/server/aux/` is refused over this way, and
+ * `/muon-link/update/<name>` is the printer's `/server/aux/update/<name>` when this version has it (`old` or `new`), else 404.
+ * Left out, every path goes through to the mock, as before.
+ */
+export async function managedBluetooth (origin: string, options: { operator?: boolean, linked?: boolean, updates?: 'old' | 'new', refuseHost?: boolean } = {}) {
+  const counts = { dials: 0, routes: [] as Array<string | undefined>, closes: 0, identities: 0, aux: 0, sockets: 0, policyRefusals: 0, linkUpdates: [] as string[], rpc: [] as string[], refusedMethods: [] as string[] }
   // `dropAfter`: bytes after which the next upload's session is cut once (a short drop mid-upload).
   const upload = { pause: false, stall: false, dropAfter: 0, calls: 0, attempts: [] as Array<{ name: string, size: number, root: string, path: string, checksum: string, completed: boolean }> }
   // `ws`: Moonraker's own messages stop while the radio stays alive (the first load queued ahead of them). `radio`: the printer says nothing over the radio (the link is up, nothing carried).
@@ -128,6 +137,16 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
             return { status: 403, headers: ['content-type', 'application/json'], body: new TextEncoder().encode(JSON.stringify({ error: policyMessage })) }
           }
           if (path.startsWith('/server/aux/update/status')) counts.aux++
+          if (options.updates) {
+            const json = (status: number, body: unknown) => ({ status, headers: ['content-type', 'application/json'], body: new TextEncoder().encode(JSON.stringify(body)) })
+            if (path.startsWith('/server/aux/')) return json(403, { error: policyMessage })
+            const link = /^\/muon-link\/update\/([a-z_]+)$/.exec(path.split('?')[0])
+            if (link) {
+              if (!(options.updates === 'new' ? LINK_UPDATE_NEW : LINK_UPDATE_OLD).includes(link[1])) return json(404, { error: 'not_found' })
+              counts.linkUpdates.push(`${method} ${link[1]}`)
+              path = `/server/aux/update/${link[1]}`
+            }
+          }
           if (path.startsWith('/server/config') || path.startsWith('/machine/update/status')) {
             return { status: 403, headers: ['content-type', 'application/json'], body: new TextEncoder().encode(JSON.stringify({ error: policyMessage })) }
           }
@@ -172,7 +191,7 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
                 notify(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { filename: request.params.filename, size: uploaded.size, modified: Date.now() / 1000 } }))
                 return
               }
-              if (['server.config', 'machine.update.status', ...(options.operator ? [] : ['printer.gcode.script'])].includes(request.method)) {
+              if (['server.config', 'machine.update.status', ...(options.refuseHost ? ['machine.reboot', 'machine.shutdown'] : []), ...(options.operator ? [] : ['printer.gcode.script'])].includes(request.method)) {
                 counts.policyRefusals++
                 counts.refusedMethods.push(request.method)
                 queue.push(JSON.stringify({ jsonrpc: '2.0', id: request.id, error: { code: 403, message: policyMessage } }))
