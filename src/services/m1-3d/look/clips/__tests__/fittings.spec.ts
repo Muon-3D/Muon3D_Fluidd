@@ -81,12 +81,33 @@ describe('the filament', () => {
     expect(f.at(9000).look).toMatchObject({ strand: 1, hoseFilled: 1 })
   })
 
-  it('claims none without a sensor or a reading, and draws none without the spool or the spine it hangs on', () => {
-    for (const state of ['unknown', 'unsensed'] as const) expect(start(filament, { filament: state }).at(0).look.strand).toBe(0)
+  it('claims none without a sensor, neither a thread nor a loose end', () => {
+    expect(start(filament, { filament: 'unsensed' }).at(0).look).toMatchObject({ strand: 0, tail: 0, hoseFilled: 0, strandDoubt: false })
+  })
+
+  it('shows "unknown" as a thread in doubt, unlike loaded and unlike empty', () => {
+    const f = start(filament, { filament: 'unknown' })
+    expect(f.at(0).look).toMatchObject({ strand: 1, strandDoubt: true, hoseFilled: 0, tail: 0 })
+    f.set({ filament: 'loaded' }, 0)
+    expect(f.at(9000).look).toMatchObject({ strand: 1, strandDoubt: false, hoseFilled: 1 })
+    f.set({ filament: 'unknown' }, 9000)
+    expect(f.at(18000).look).toMatchObject({ strandDoubt: true, hoseFilled: 0 })
+    expect(f.p.words).toBe('The printer can’t tell whether filament is loaded.')
+  })
+
+  it('lights the hose only while filament moves in it: at rest it is all the way in, or out', () => {
+    const f = start(filament, { filament: 'empty' })
+    f.set({ filament: 'loaded' }, 0)
+    const seen = Array.from({ length: 40 }, (_, i) => f.at(i * 100).look.hoseFilled)
+    expect(seen.filter(v => v > 0 && v < 1).length).toBeGreaterThan(5)
+    // Once through: it never goes back.
+    seen.slice(1).forEach((v, i) => expect(v).toBeGreaterThanOrEqual(seen[i]))
+    expect(f.at(60_000)).toMatchObject({ moving: false, look: { hoseFilled: 1 } })
+  })
+
+  it('draws none without the spool or the spine it hangs on', () => {
     const f = start(filament)
     expect(f.at(0, { spool: false }).look).toMatchObject({ strand: 0, tail: 0, hoseFilled: 0 })
     expect(f.at(0, { spineOut: 1 }).look).toMatchObject({ strand: 0, tail: 0, hoseFilled: 0 })
-    f.set({ filament: 'unknown' }, 0)
-    expect(f.at(5000).look.strand).toBe(1)
   })
 })

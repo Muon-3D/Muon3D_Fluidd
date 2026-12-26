@@ -27,6 +27,18 @@ describe('the light model', () => {
     expect([...m.index.slice(m.still)].every(v => partOf(v) === PART.head)).toBe(true)
   })
 
+  it('has the hose’s two connectors closed, with nothing black sticking out of them', () => {
+    for (const part of [PART.plugA, PART.plugB]) {
+      const corners = [...m.index].filter(v => partOf(v) === part)
+      expect(corners.length).toBeGreaterThan(1000)
+      expect(corners.filter(v => (m.verts[v * 16 + 6] & 15) === 8)).toEqual([])
+      // Along the hose no slice is empty: there was a gap of 1.6 mm between the halves.
+      const spans = Array.from({ length: corners.length / 3 }, (_, t) => [0, 1, 2].map(k => pos[corners[t * 3 + k] * 8 + 2] * m.steps[0])).map(z => [Math.min(...z), Math.max(...z)])
+      const [from, to] = [Math.min(...spans.map(s => s[0])), Math.max(...spans.map(s => s[1]))]
+      for (let z = from + 0.1; z < to; z += 0.2) expect(spans.some(s => s[0] <= z && s[1] >= z), `${part} at ${z}`).toBe(true)
+    }
+  })
+
   it('leaves nothing far from the connector to travel with it', () => {
     for (let t = 0; t < m.index.length; t += 3) {
       if (partOf(m.index[t]) !== PART.plugA) continue

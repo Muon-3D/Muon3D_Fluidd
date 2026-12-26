@@ -644,8 +644,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       spool.draw()
       if (s.f.look.tail > 0) tail.draw()
       if (s.f.look.strand > 0) {
-        g.thing({ uAt: s.P.arm })
+        g.thing({ uAt: s.P.arm, uDoubt: s.f.look.strandDoubt ? 1 : 0 })
         strand.draw(0, Math.round(strandLong * Math.min(1, s.f.look.strand) / (STRAND_ROUND * 6)) * STRAND_ROUND * 6)
+        g.thing({ uDoubt: 0 })
       }
     }
   }
