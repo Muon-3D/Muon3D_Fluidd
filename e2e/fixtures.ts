@@ -37,7 +37,6 @@ interface Fixtures {
   cpuThrottle: void;
   noWebgl: void;
   moduleCache: void;
-  engineLog: void;
   drainRoutes: void;
   models: ModelServiceState;
   account: ConsoleState;
@@ -120,25 +119,6 @@ export const test = base.extend<Options & Fixtures>({
       await route.fulfill({ json: config })
     })
     await use()
-  }, { auto: true }],
-  // KAN-13772, while Firefox is being sorted: when a test fails there, say what the page asked for and got.
-  engineLog: [async ({ page, browserName }, use, info) => {
-    const lines: string[] = []
-    const open = new Set<string>()
-    let asked = 0
-    if (browserName === 'firefox') {
-      page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') lines.push(`console ${m.type()}: ${m.text().slice(0, 300)}`) })
-      page.on('pageerror', e => lines.push(`pageerror: ${e.message.slice(0, 300)}`))
-      page.on('request', r => { asked++; open.add(r.url()) })
-      page.on('requestfinished', r => open.delete(r.url()))
-      page.on('requestfailed', r => { open.delete(r.url()); lines.push(`failed: ${r.failure()?.errorText} ${r.url().slice(0, 160)}`) })
-    }
-    await use()
-    if (browserName === 'firefox' && info.status !== info.expectedStatus) {
-      console.log([`ENGINE ${info.title.slice(0, 80)}: ${asked} requests, ${open.size} unanswered`,
-        ...[...open].slice(0, 12).map(url => `unanswered: ${url.slice(0, 160)}`), ...lines.slice(0, 40),
-        `document ${page.url()} :: ${(await page.content().catch(e => String(e))).replace(/\s+/g, ' ').slice(0, 300)}`].map(line => `ENGINE ${line}`).join('\n'))
-    }
   }, { auto: true }],
   account: [async ({ page, signedIn }, use) => {
     const state = consoleState()

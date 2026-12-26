@@ -33,10 +33,7 @@ export async function hostedControl (page: Page) {
     const url = new URL(route.request().url())
     try {
       const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}`, maxRetries: 3 })
-      // KAN-13772, being tried: Firefox drew nothing from a document handed on with all of its headers. Status, type and
-      // body only, and the log says what was handed on.
-      if (url.pathname === '/') console.log(`ENGINE handed on: ${response.status()} ${JSON.stringify(response.headers())} ${(await response.body()).length} B`)
-      if (url.pathname !== '/config.json') return await route.fulfill({ status: response.status(), contentType: response.headers()['content-type'], body: await response.body() })
+      if (url.pathname !== '/config.json') return await route.fulfill({ response })
       const config = await response.json()
       config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
       config.endpoints = []
