@@ -83,6 +83,8 @@ export interface RouteProblem {
   linkId?: string;
   /** Nobody picked a route: 'retry' opens the printer as the click did. */
   auto?: boolean;
+  /** Picked for this once: 'retry' keeps no choice either. */
+  once?: boolean;
   access?: { printerId: string | null };
   choices: Array<{ id: string, label: string }>;
 }

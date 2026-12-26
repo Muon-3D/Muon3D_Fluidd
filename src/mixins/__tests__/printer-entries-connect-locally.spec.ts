@@ -3,6 +3,7 @@
  *
  * KAN-2529: Connect locally from the hosted page.
  */
+import { chooseRouteMode, routeMode } from '@/services/muon-cloud/route-choice'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import PrinterEntriesMixin from '../printer-entries'
 import { connectInPlace } from '@/services/muon-cloud/connect-in-place'
@@ -252,5 +253,52 @@ describe('By-address dialling while connected (secure-route review fix)', () => 
     const c = connected('https://relay.muon3d.com/p/p1')
     await methods.connectByAddressFor.call(c, active(), 'p1')
     expect(direct).toHaveBeenCalled()
+  })
+})
+
+describe('"Try again" keeps what the person chose, and chooses nothing for them (KAN-14059)', () => {
+  const BESIDE = { printerId: 'p1', name: 'Boxwood', model: 'M1', linked: true, localAddrs: ['192.168.1.20'] }
+
+  it.each([
+    ['on another network', () => {}],
+    ['the router dropping the name', () => { discoveryState.cloud = [BESIDE] }],
+    ['its plain address refused by the browser', () => { discoveryState.cloud = [BESIDE]; direct.mockResolvedValue({ ok: false, why: 'blocked' }) }],
+    ['nothing at its plain address', () => { discoveryState.cloud = [BESIDE]; direct.mockResolvedValue({ ok: false, why: 'unreachable', tried: ['192.168.1.20'] }) }]
+  ] as const)('picked "Connect locally", %s: still "lan", and nothing over the cloud', async (_when, world) => {
+    world()
+    const openEntry = vi.fn()
+    const c = { ...component(), openEntry, connectLocal: methods.connectLocal }
+    await c.connectLocal(entry(NAME))
+    expect(c.routeProblem?.choices.map(x => x.id)).toContain('retry')
+    await methods.onProblemChoice.call(c, 'retry')
+    await vi.waitFor(() => expect(inPlace).toHaveBeenCalledTimes(2))
+    expect(openEntry).not.toHaveBeenCalled()
+    expect(c.connectCloud).not.toHaveBeenCalled()
+    expect(routeMode('p1')).toBe('lan')
+  })
+
+  it('picked "just this once": "Try again" is this network again, and nothing is remembered', async () => {
+    chooseRouteMode('p1', 'auto')
+    const openEntry = vi.fn()
+    const c = { ...component(), openEntry, connectLocal: methods.connectLocal }
+    await c.connectLocal(entry(NAME), false, true, false)
+    await methods.onProblemChoice.call(c, 'retry')
+    await vi.waitFor(() => expect(inPlace).toHaveBeenCalledTimes(2))
+    expect(openEntry).not.toHaveBeenCalled()
+    expect(c.connectCloud).not.toHaveBeenCalled()
+    expect(routeMode('p1')).toBe('auto')
+  })
+
+  it('nobody picked: "Try again" opens as the click did, and no choice is kept', async () => {
+    chooseRouteMode('p1', 'auto')
+    discoveryState.cloud = [BESIDE]
+    const openEntry = vi.fn()
+    const c = { ...component(), openEntry, connectLocal: methods.connectLocal }
+    c.connectCloud.mockResolvedValue(false)
+    await c.connectLocal(entry(NAME), false, false)
+    expect(c.routeProblem?.choices.map(x => x.id)).toContain('retry')
+    await methods.onProblemChoice.call(c, 'retry')
+    expect(openEntry).toHaveBeenCalledOnce()
+    expect(routeMode('p1')).toBe('auto')
   })
 })

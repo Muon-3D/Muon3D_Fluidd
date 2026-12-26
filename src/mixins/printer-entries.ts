@@ -248,7 +248,7 @@ const choiceKeyOf = (e: DirectoryEntry): string => byAddressOnly(e)
 
 /** What a failed route says of its own. `asks`: it is the question itself, the one place for "Connect anyway". */
 /** `auto`: nobody picked a route, so "Try again" opens the printer as the click did and keeps no choice. */
-interface RouteWords { detail?: string, asks?: boolean, nothingLeft?: boolean, auto?: boolean }
+interface RouteWords { detail?: string, asks?: boolean, nothingLeft?: boolean, auto?: boolean, once?: boolean }
 
 /** Nothing this browser has reached it: said, with what else does (KAN-14059). */
 function failNothing (vm: { notice: string | null, askMuonLocal: boolean, failRoute: (e: DirectoryEntry, picked: 'local', line: string, why: LocalFailure, own?: RouteWords) => void }, e: DirectoryEntry, line = cantReachLine(e.name), why: LocalFailure = 'other') {
@@ -1148,7 +1148,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     choices.sort((a, b) => rank(a.id) - rank(b.id))
     // A name that only answers late may be a network that keeps devices apart: the other ways are said too.
     const detail = stuck ? undefined : why === 'rebinding' ? REBINDING_FIX : why === 'weak' ? otherWaysLine(!!e.cloud) : own?.detail
-    this.routeProblem = { line, ...(detail ? { detail } : {}), ...(linkId ? { linkId } : {}), ...(own?.auto ? { auto: true } : {}), choices }
+    this.routeProblem = { line, ...(detail ? { detail } : {}), ...(linkId ? { linkId } : {}), ...(own?.auto ? { auto: true } : {}), ...(own?.once ? { once: true } : {}), choices }
     this.routeProblemEntry = e
   }
 
@@ -1156,6 +1156,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   onProblemChoice (id: string) {
     const e = this.routeProblemEntry
     const auto = !!this.routeProblem?.auto
+    const once = !!this.routeProblem?.once
     this.routeProblem = null
     if (id === 'muon-local') {
       this.askMuonLocal = true
@@ -1169,7 +1170,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       return this.connectByAddressFor(e, idOf(e))
     }
     // After Auto, again as Auto: "Connect locally" would be kept as a choice the person never made (KAN-14059).
-    if (id === 'retry') return auto ? this.openEntry(e) : this.connectLocal(e)
+    // Picked "just this once": the same again, and still not remembered.
+    if (id === 'retry') return auto ? this.openEntry(e) : once ? this.connectLocal(e, false, true, false) : this.connectLocal(e)
     if (id === 'cloud') return this.connectCloud(e, 'relay')
     // A remembered device can still be permitted after leaving range. Ask again
     // on this click, checking the chosen printer against the original identity.
@@ -1391,7 +1393,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (picked) {
         if (await late()) return true
         this.notice = null
-        this.failRoute(e, 'local', lineNow(), why, own ?? undefined)
+        this.failRoute(e, 'local', lineNow(), why, { ...own, once: !hold })
         return false
       }
       // Auto moves on, and says why this network was skipped.

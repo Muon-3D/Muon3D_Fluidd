@@ -36,6 +36,12 @@ test('KAN-14059: the printer’s page that could not open it leads to no address
   // Safari and Firefox have nothing left here: the question about muon3d.local, the page for every printer, comes last.
   await expect(page.getByTestId('muon-local-question')).toHaveCount(browserName === 'chromium' ? 0 : 1)
   await noWayToItsOwnAddress(page)
+  if (browserName === 'chromium') return
+  // "Cancel" puts the question away for this failure only.
+  await page.getByTestId('muon-local-cancel').click()
+  await expect(page.getByTestId('muon-local-question')).toHaveCount(0)
+  await page.getByTestId('printer-opening-retry').click()
+  await expect(page.getByTestId('muon-local-question')).toBeVisible({ timeout: 40_000 })
 })
 
 test('KAN-14059: a press on its card that fails leads to no address of the printer’s own', async ({ page }) => {

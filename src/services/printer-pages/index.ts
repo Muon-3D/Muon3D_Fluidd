@@ -815,8 +815,10 @@ const asksMuonLocal = (id: string | null | undefined): boolean =>
   secureNameOnlyBrowser() && !!unlinkedId(id) && whyNotSecure(id) !== 'elsewhere'
 
 /**
- * The stop from a page that could not open its printer goes to the addresses read here (plainHostsOnPage). Not dead
- * code: nothing else on such a page reads them, and without it that stop has no plain address to try.
+ * The stop from a page that could not open its printer also goes to the addresses read on that page
+ * (plainHostsOnPage). Every way of opening reads them first, and a press reads them afresh. This read matters only when
+ * the service's list gains an address during the open, access is refused, the address leaves the list again and access
+ * is allowed later. Keep it.
  */
 const keepStopAddresses = (instance: InstanceConfig): void => { plainHostsFor(instance) }
 

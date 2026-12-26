@@ -885,7 +885,7 @@ export default class AddInstanceDialog extends Mixins(StateMixin) {
     }
     if (pageBlocksPrinter(apiUrl)) {
       this.error = null
-      this.note = this.$t('app.endpoint.error.blocked_by_page', { host: escapeHtml(location.host), ways: otherWaysLine(false) }).toString()
+      this.note = this.$t('app.endpoint.error.blocked_by_page', { host: escapeHtml(location.host), ways: otherWaysLine(null) }).toString()
       this.outcome = 'blocked'
       return
     }

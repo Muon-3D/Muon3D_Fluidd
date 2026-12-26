@@ -421,8 +421,14 @@ export default class PrinterOpening extends Vue {
   readonly slug!: string
 
   linking = false
-  /** Not after "Cancel". */
+  /** Not after "Cancel", until the next failure. */
   muonLocalAsked = true
+
+  @Watch('notOpened')
+  onNotOpened () {
+    this.muonLocalAsked = true
+  }
+
   /** The spinner has stood for a few seconds: the Bluetooth way is offered beside it. */
   takesLong = false
   longTimer: ReturnType<typeof setTimeout> | null = null
