@@ -8,18 +8,20 @@
       aria-haspopup="menu"
       :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="open ? 'suite-products' : undefined"
-      aria-label="Muon3D Control: switch product"
+      :aria-label="`Muon3D ${activeName}: switch product`"
       @click="open ? close() : show(0)"
       @keydown.down.prevent.stop="show(0)"
       @keydown.up.prevent.stop="show(rows.length - 1)"
     >
       <span class="suite__lockup">
         <span class="suite__mark">MUON3D</span>
+        <!-- Not drawn. Without it the visible words run together, "MUON3DControl", and are not in the button's name. -->
+        {{ ' ' }}
         <span
           class="suite__rule"
           aria-hidden="true"
         />
-        <span class="suite__product">Control</span>
+        <span class="suite__product">{{ activeName }}</span>
       </span>
       <frame-icon
         name="chevronDown"
@@ -45,6 +47,14 @@
           >
             Muon3D
           </div>
+          <p
+            v-if="keepReason"
+            class="suite-menu__note"
+            data-tid="suite-menu-note"
+            role="presentation"
+          >
+            {{ keepReason }}
+          </p>
           <template v-for="(product, index) in rows">
             <div
               v-if="index === products.length"
@@ -57,16 +67,16 @@
               :key="product.id"
               :type="isLink(product) ? undefined : 'button'"
               :href="isLink(product) ? product.href : undefined"
-              :target="isLink(product) ? '_blank' : undefined"
-              :rel="isLink(product) ? 'noopener' : undefined"
+              :target="opensNewTab(product) ? '_blank' : undefined"
+              :rel="opensNewTab(product) ? 'noopener' : undefined"
               role="menuitem"
               tabindex="-1"
+              draggable="false"
               class="suite-menu__row"
               :data-tid="`suite-item-${product.id}`"
               :aria-current="product.id === activeId ? 'page' : undefined"
-              :aria-label="isLink(product) ? product.name + ', opens in a new tab' : product.name"
-              :aria-describedby="`suite-description-${product.id}`"
-              @click="select(product)"
+              :aria-label="rowName(product)"
+              @click="select(product, $event)"
               @mouseenter="product.id === 'app' && (hoveredApp = product.href)"
               @mouseleave="hoveredApp = ''"
               @focus="product.id === 'app' && (focusedApp = product.href)"
@@ -77,10 +87,9 @@
               </span>
               <span class="suite-menu__copy">
                 <span class="suite-menu__name">{{ product.name }}</span>
-                <span
-                  :id="`suite-description-${product.id}`"
-                  class="suite-menu__description"
-                >{{ product.description }}</span>
+                <!-- Not drawn, as in the button above: without it the row's words run together. -->
+                {{ ' ' }}
+                <span class="suite-menu__description">{{ product.description }}</span>
               </span>
               <frame-icon
                 v-if="product.id === activeId"
@@ -88,11 +97,12 @@
                 small
                 class="suite-menu__check"
               />
-              <span
-                v-if="isLink(product)"
+              <frame-icon
+                v-if="opensNewTab(product)"
+                name="external"
+                small
                 class="suite-menu__external"
-                aria-hidden="true"
-              >↗</span>
+              />
             </component>
           </template>
         </div>
@@ -119,6 +129,7 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import { isNavigationFailure } from 'vue-router'
 import { cloudState } from '@/services/muon-cloud/state'
 import { staffRole } from '@/services/admin/membership'
+import { leavingLoses } from '@/services/control/leaving-loses'
 import { suiteProducts, suiteStaffProducts, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
 
 @Component({
@@ -147,6 +158,29 @@ export default class SuiteSelector extends Vue {
 
   isLink (product: SuiteProduct): boolean {
     return product.kind === 'external' && (product.id !== 'app' || this.onPhone)
+  }
+
+  /**
+   * The menu's words and arrows: a hint, looked at as it opens and when something a render can follow changes. What a
+   * click does is asked again at the click (select).
+   */
+  get keepReason (): string {
+    return this.open ? leavingLoses(this.$store) : ''
+  }
+
+  /** The products open in this tab (KAN-13411); the phone app's store page, and any of them while this page is needed, in a new one. */
+  opensNewTab (product: SuiteProduct): boolean {
+    return this.isLink(product) && (product.id === 'app' || this.keepReason !== '')
+  }
+
+  /** A row's spoken name: all the words it shows, in their order, then what only the arrow shows (KAN-13411). */
+  rowName (product: SuiteProduct): string {
+    return `${product.name} ${product.description}${this.opensNewTab(product) ? ', opens in a new tab' : ''}`
+  }
+
+  /** The name in the bar: the product the menu ticks. */
+  get activeName (): string {
+    return this.rows.find(product => product.id === this.activeId)?.name ?? 'Control'
   }
 
   get activeId (): SuiteProductId {
@@ -216,7 +250,15 @@ export default class SuiteSelector extends Vue {
     if (this.open && !event.composedPath().includes(this.$el)) this.close()
   }
 
-  async select (product: SuiteProduct) {
+  async select (product: SuiteProduct, event: Event) {
+    // Asked at the click, not taken from what was drawn (KAN-13411): a stop's presses, a send and a start are plain
+    // counts, so the menu may be older than they are. Before anything else, while the browser has yet to follow the
+    // link; it then does so itself, with the person's own Ctrl, Cmd or Shift. Only ever towards a new tab.
+    if (this.isLink(product) && leavingLoses(this.$store)) {
+      const link = event.currentTarget as HTMLAnchorElement
+      link.target = '_blank'
+      link.rel = 'noopener'
+    }
     if (product.id === 'app' && !this.onPhone) {
       this.pinnedApp = product.href
       return
@@ -271,11 +313,20 @@ export default class SuiteSelector extends Vue {
 <style lang="scss" scoped>
 .suite-switcher {
   position: relative;
+  display: flex;
   flex: none;
+  // As tall as the bar's content, so that the menu below it starts where the bar ends (KAN-13411).
+  align-self: stretch;
+  align-items: center;
   margin-left: -12px;
 }
 
 .suite {
+  // THE SWITCH for a narrow bar (KAN-13411): which half of the lock-up stays when both do not fit (AppBar.vue says
+  // when). Now the product's name; for MUON3D instead, swap the two values.
+  --suite-narrow-mark: none;
+  --suite-narrow-product: inline;
+
   display: inline-flex;
   align-items: center;
   height: 40px;
@@ -365,8 +416,16 @@ export default class SuiteSelector extends Vue {
   z-index: 1;
 }
 
+// One opaque header, its menu too: solid ground and fills, over the glass look's see-through menus (KAN-13411).
+.suite-switcher .suite-menu,
+.suite-switcher .suite-menu__qr {
+  background-color: var(--m3d-raised) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 .suite-menu {
-  top: calc(100% + 6px);
+  top: 100%;
   left: 0;
   width: max-content;
   min-width: min(280px, calc(100vw - 16px));
@@ -377,7 +436,7 @@ export default class SuiteSelector extends Vue {
 }
 
 .suite-menu__items {
-  max-height: calc(100vh - 80px);
+  max-height: calc(100vh - var(--muon-bar-height, 64px) - 16px);
   overflow-y: auto;
   padding: 6px;
 }
@@ -390,6 +449,16 @@ export default class SuiteSelector extends Vue {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--m3d-text-muted);
+}
+
+.suite-menu__note {
+  // The rows set the menu's width, not this.
+  width: 0;
+  min-width: calc(100% - 20px);
+  margin: 4px 10px 6px;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--m3d-text);
 }
 
 .suite-menu__divider {
@@ -407,11 +476,13 @@ export default class SuiteSelector extends Vue {
   text-align: left;
   text-decoration: none;
   color: var(--m3d-text);
+  // As with draggable: a phone's long press must not leave the page without the click that asks what would be lost.
+  -webkit-touch-callout: none;
 
-  &[aria-current='page'] { background: var(--m3d-fill-2); }
-  &:hover, &:focus-visible { background: var(--m3d-fill); }
+  &[aria-current='page'] { background: color-mix(in srgb, var(--m3d-text) 5%, var(--m3d-raised)); }
+  &:hover, &:focus-visible { background: color-mix(in srgb, var(--m3d-text) 8%, var(--m3d-raised)); }
 
-  // The row fills lower the contrast of muted text on light glass.
+  // The row fills lower the contrast of muted text.
   &:is([aria-current='page'], :hover, :focus-visible) .suite-menu__description {
     color: color-mix(in srgb, var(--m3d-text-muted) 85%, var(--m3d-text));
   }
@@ -424,7 +495,7 @@ export default class SuiteSelector extends Vue {
   height: 36px;
   border-radius: var(--m3d-radius-sm);
   background: var(--m3d-surface);
-  color: var(--m3d-accent);
+  color: var(--m3d-accent-text);
   box-shadow: inset 0 0 0 1px var(--m3d-border);
 }
 
@@ -449,11 +520,8 @@ export default class SuiteSelector extends Vue {
   color: var(--m3d-text-muted);
 }
 
-.suite-menu__check { color: var(--m3d-accent); }
-.suite-menu__external {
-  font-size: 13px;
-  color: var(--m3d-text-muted);
-}
+.suite-menu__check { color: var(--m3d-accent-text); }
+.suite-menu__external { color: var(--m3d-text-muted); }
 
 .suite-menu__qr {
   display: grid;
@@ -478,7 +546,7 @@ export default class SuiteSelector extends Vue {
   .suite-switcher { margin: 0 auto 0 0; }
   .suite { padding: 0; }
   .suite__mark { font-size: 15px; }
-  // CONTROL in Krona One caps is wide: 11px from 400 px up, and below that, with Sign-in beside it, MUON3D stands alone.
+  // Beside MUON3D the product is 11px. Where both do not fit, one stands alone (--suite-narrow-*).
   .suite__product { font-size: 11px; }
   .suite__rule { height: 11.5px; margin: 0 8px 0 9px; }
   .suite .suite__chevron { opacity: 0.6; }

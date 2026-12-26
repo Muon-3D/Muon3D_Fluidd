@@ -224,7 +224,7 @@ export default class AppTabBar extends Mixins(FrameMixin) {
   }
 
   .app-more {
-    max-height: calc(100vh - 64px);
+    max-height: calc(100vh - 64px - var(--muon-safe-top, 0px));
     overflow-y: auto;
     padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
     border-radius: 22px 22px 0 0;

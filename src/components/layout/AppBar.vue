@@ -29,6 +29,12 @@
           class="muon-wordmark"
           data-tid="header-wordmark"
         >MUON3D</span>
+        <!-- Not drawn: it keeps the two words apart, as in SuiteSelector.vue. -->
+        {{ ' ' }}
+        <span
+          class="app-header__brand-rule"
+          aria-hidden="true"
+        />
         <span
           class="app-header__product"
           data-tid="header-product"
@@ -86,6 +92,11 @@
           class="muon-wordmark"
           data-tid="header-wordmark"
         >MUON3D</span>
+        {{ ' ' }}
+        <span
+          class="app-header__brand-rule"
+          aria-hidden="true"
+        />
         <span
           class="app-header__product"
           data-tid="header-product"
@@ -640,49 +651,48 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   body:has(.app-header .app-header__stop) {
     .v-dialog__content:not(:has(> .v-bottom-sheet)) {
-      top: 64px;
-      height: calc(100% - 64px);
+      top: var(--muon-bar-height, 64px);
+      height: calc(100% - var(--muon-bar-height, 64px));
     }
 
     .v-dialog--fullscreen {
-      top: 64px !important;
-      height: calc(100% - 64px) !important;
+      top: var(--muon-bar-height, 64px) !important;
+      height: calc(100% - var(--muon-bar-height, 64px)) !important;
     }
 
     .sshare,
     .sacct,
     .lpp {
-      top: 64px;
-    }
-  }
-
-  body:has(.app-header--phone .app-header__stop) {
-    .v-dialog__content:not(:has(> .v-bottom-sheet)) {
-      top: 56px;
-      height: calc(100% - 56px);
-    }
-
-    .v-dialog--fullscreen {
-      top: 56px !important;
-      height: calc(100% - 56px) !important;
-    }
-
-    .sshare,
-    .sacct,
-    .lpp {
-      top: 56px;
+      top: var(--muon-bar-height, 64px);
     }
   }
 </style>
 
 <style lang="scss" scoped>
+  // Where MUON3D and the product's name do not both fit, one stands alone: SuiteSelector.vue's --suite-narrow-* say which.
+  // At 13px CONTROL, the widest name, is no wider than MUON3D at its 15px, so the bar fits either way.
+  @mixin narrow-lockup {
+    :deep(.suite__rule) {
+      display: none;
+    }
+
+    :deep(.suite__mark) {
+      display: var(--suite-narrow-mark);
+    }
+
+    :deep(.suite__product) {
+      display: var(--suite-narrow-product);
+      font-size: 13px;
+    }
+  }
+
   .app-header {
     border-bottom: 1px solid var(--m3d-border) !important;
+    // Opaque on every page, the banner's too: one colour for every Muon3D product's header (KAN-13411).
     background-color: var(--m3d-bg) !important;
-
-    .muon-shell--banner & {
-      background-color: color-mix(in srgb, var(--m3d-bg) 65%, transparent) !important;
-    }
+    // The bar's ground reaches the top edge; its content starts below the safe area (muon3d-frame.scss).
+    height: var(--muon-bar-height) !important;
+    padding-top: var(--muon-safe-top) !important;
 
     :deep(.v-toolbar__content) {
       gap: 12px;
@@ -817,7 +827,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   @media (320px < width < 360px) {
     .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .muon-account__avatar, .app-header__stop) {
-      // MUON3D shrinks between the full-size and compact breakpoints; CONTROL is hidden here (below), as its Krona One caps are too wide.
+      // MUON3D, where it is the one that stands alone (below), shrinks between the full-size and compact breakpoints;
+      // the product's name stays 13px.
       --suite-narrow-mark-size: calc(12vw - 28.2px);
 
       :deep(.suite__mark) {
@@ -827,22 +838,23 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   @media (max-width: 379px) {
-    // KAN-9262: CONTROL in Krona One caps is wide: signed in, the avatar, bell and toggle leave it no room below 380 px.
+    // KAN-9262: Krona One caps are wide: MUON3D and CONTROL do not both fit below 380 px.
     .app-header--suite.app-header--phone:not(.app-header--printer) {
-      :deep(.suite__rule),
-      :deep(.suite__product) {
-        display: none;
-      }
+      @include narrow-lockup;
     }
   }
 
   @media (max-width: 399px) {
-    // KAN-9262: CONTROL in Krona One caps is wide. With Sign-in beside it the lock-up is MUON3D alone; the avatar is smaller, so signed in it fits.
+    // KAN-9262: with Sign-in beside them they do not both fit below 400 px; the avatar is smaller, so signed in they do.
     .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in) {
-      :deep(.suite__rule),
-      :deep(.suite__product) {
-        display: none;
-      }
+      @include narrow-lockup;
+    }
+  }
+
+  // A page whose stop is in a menu goes to one name at the same width as a page with the octagon (KAN-13411).
+  @media (max-width: 420px) {
+    .app-header--suite.app-header--phone:not(.app-header--printer):has(.app-header__stop) {
+      @include narrow-lockup;
     }
   }
 
@@ -852,26 +864,20 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
         padding-inline: 4px;
       }
 
-      :deep(.suite__rule),
-      :deep(.suite__product) {
-        display: none;
-      }
+      @include narrow-lockup;
     }
   }
 
-  @media (max-width: 340px) {
+  // The gaps are what gives way first beside a printer's name; the buttons keep the size they have on every phone.
+  @media (max-width: 360px) {
     .app-header--suite.app-header--phone.app-header--printer {
+      :deep(.v-toolbar__content),
+      .app-header__actions {
+        gap: 0;
+      }
+
       :deep(.suite__chevron) {
-        margin-left: 4px;
-      }
-
-      :deep(.printer-switch--phone) {
-        min-width: 32px;
-      }
-
-      .app-header__actions :deep(.quick-actions__btn) {
-        width: 36px;
-        min-width: 36px;
+        margin-left: 2px;
       }
     }
   }
@@ -897,15 +903,24 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
+  // The line between MUON3D and the product, as in the suite lock-up (SuiteSelector.vue).
+  .app-header__brand-rule {
+    flex: none;
+    width: 1.5px;
+    height: 13.9px;
+    margin: 0 10px 0 11px;
+    background: var(--m3d-text-muted);
+    opacity: 0.55;
+  }
+
   .app-header__product {
     // KAN-9262: CONTROL in caps, in the MUON3D brand font, accent teal.
     color: var(--m3d-accent-text);
     font-family: var(--m3d-font-display);
     text-transform: uppercase;
-    font-size: 15px; // KAN-9443: a little smaller than MUON3D (18px), on its baseline
+    font-size: 16px; // KAN-9443: a little smaller than MUON3D (18px), on its baseline; the suite lock-up's size (KAN-13411)
     letter-spacing: normal;
     line-height: 1;
-    margin-left: 8px;
     white-space: nowrap;
   }
 
@@ -913,8 +928,9 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     flex: 1 1 0;
     min-width: 0;
 
-    // A phone's bar has no room for both beside five icons: MUON3D alone, at 18px.
-    .app-header__product {
+    // A phone's bar has no room for both beside five icons: the product's name alone, as in the suite lock-up (KAN-13411).
+    .app-header__brand-rule,
+    .muon-wordmark {
       display: none;
     }
   }
@@ -1108,8 +1124,9 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     min-width: 96px;
   }
 
-  // On a phone the title gives way first, so that every button beside STOP stays pressable (KAN-12783): it shrinks to
-  // an ellipsis, down to the switch's arrow. The buttons keep their size; the printer's switch already gives way too.
+  // On a phone only the names give way, so that every button beside STOP stays pressable (KAN-12783): the printer's
+  // name takes what is left, down to its own least width, and then the title shrinks to an ellipsis, down to the
+  // switch's arrow. The buttons never shrink.
   .app-header.app-header--phone:has(.app-header__stop) {
     :deep(.suite-switcher) {
       flex: 0 1 auto;
@@ -1144,6 +1161,37 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
+  @media (max-width: 420px) {
+    // The printer's picture and the start of its name: less than on a wider phone, so that the one name of the lock-up,
+    // which gives way last, is drawn whole from 320 px (KAN-13411).
+    .app-header--suite.app-header--phone:has(.header-stop) :deep(.printer-switch--phone) {
+      min-width: 80px;
+    }
+
+    // Every button takes a press over 44 px of height, whatever height it is drawn at.
+    .app-header--suite.app-header--phone:has(.app-header__stop) {
+      .app-header__icon,
+      :deep(.suite),
+      :deep(.quick-actions__btn),
+      :deep(.muon-notices__bell),
+      :deep(.muon-account__avatar),
+      :deep(.muon-account__sign-in) {
+        position: relative;
+      }
+
+      .app-header__icon::after,
+      :deep(.suite::after),
+      :deep(.quick-actions__btn::after),
+      :deep(.muon-notices__bell::after),
+      :deep(.muon-account__avatar::after),
+      :deep(.muon-account__sign-in::after) {
+        content: '';
+        position: absolute;
+        inset: calc(50% - 22px) 0;
+      }
+    }
+  }
+
   // Below 960 px the computer's bar has no room for the name beside every button: the switch keeps its arrow (KAN-12783).
   @media (max-width: 959px) {
     .app-header:not(.app-header--phone) {
@@ -1155,6 +1203,23 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
         margin-left: 0;
         opacity: .8; // without the name it is the only sign of the switch, also where nothing hovers
       }
+    }
+  }
+
+  // A page with no printer has room for it: both from 768 px, one alone below that (KAN-13411).
+  @media (width >= 768px) and (width < 960px) {
+    .app-header:not(.app-header--phone):not(.app-header--printer) :deep(.suite__lockup) {
+      display: inline-flex;
+    }
+  }
+
+  @media (width >= 600px) and (width < 768px) {
+    .app-header:not(.app-header--phone):not(.app-header--printer) {
+      :deep(.suite__lockup) {
+        display: inline-flex;
+      }
+
+      @include narrow-lockup;
     }
   }
 
