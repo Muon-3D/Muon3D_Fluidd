@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 import { headToWorld, plateTopForZ, worldToHead } from '../../drag-map'
-import { ASIDE, at, GLASS, HOOK, hosePath, KNOB, LETS_GO, NOZZLE, PART, PIN, place, platePlace, plateTurn, TABLE } from '../rig'
-import { plugShape, spoolShape, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
+import { ASIDE, at, GLASS, HOOK, hosePath, KNOB, LETS_GO, NOZZLE, PART, PIN, place, platePlace, plateTurn, SPOOL, TABLE, TONGUE } from '../rig'
+import { plugShape, spoolShape, STRAND_RINGS, STRAND_ROUND, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
 
 const file = inflateRawSync(readFileSync(resolve(__dirname, '../../../../assets/m1/m1-look.bin')))
 const buffer = file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer
@@ -70,6 +70,56 @@ describe('the light model', () => {
 })
 
 describe('the shapes beside it', () => {
+  it('leads the filament from the spool through the tongue at the spine’s foot, touching nothing on its way', () => {
+    const { verts } = strandShape()
+    const ring = STRAND_ROUND + 1
+    const line = Array.from({ length: STRAND_RINGS }, (_, j) => [0, 1, 2].map(k => {
+      let sum = 0
+      for (let i = 0; i < STRAND_ROUND; i++) sum += verts[(j * ring + i) * 10 + k]
+      return sum / STRAND_ROUND
+    }))
+    const front = SPOOL.z + SPOOL.half
+    let hooked = 0
+    line.forEach(([x, y, z], j) => {
+      const r = Math.hypot(x - SPOOL.x, y - SPOOL.y)
+      // Outside the spool's near side, and outside what is wound.
+      if (z > front - 5 && z < front + 1.2) expect(r).toBeGreaterThan(SPOOL.flange + 1)
+      if (z <= front - 5) expect(r).toBeGreaterThan(SPOOL.wound - 1.5)
+      // Between the spine's back and the tongue behind it, and above its floor.
+      if (Math.abs(x) < TONGUE.x && y < TONGUE.top) {
+        hooked++
+        expect(z).toBeGreaterThan(-137.2)
+        expect(z).toBeLessThan(-132.9)
+        expect(y).toBeGreaterThan(TONGUE.floor + 1)
+      }
+      // Along the base's wall, until it goes in.
+      if (y < -107 && j < STRAND_RINGS - 6) expect(Math.abs(x) + Math.abs(z)).toBeGreaterThan(137)
+    })
+    expect(hooked).toBeGreaterThan(4)
+    // Evenly spaced, so that it comes and goes evenly, and its dashes are of one length.
+    const steps = line.slice(1).map((p, i) => Math.hypot(...p.map((v, k) => v - line[i][k])))
+    expect(Math.max(...steps) / Math.min(...steps)).toBeLessThan(1.4)
+  })
+
+  it('has a lattice in the spool’s sides, open between rim and hub, as wide as a reusable one', () => {
+    const { verts, index } = spoolShape()
+    const side = SPOOL.half - 0.6
+    let [lo, hi, area] = [Infinity, -Infinity, 0]
+    for (let t = 0; t < index.length; t += 3) {
+      const p = [0, 1, 2].map(k => Array.from(verts.subarray(index[t + k] * 10, index[t + k] * 10 + 3)))
+      for (const [x, y] of p) {
+        lo = Math.min(lo, Math.hypot(x, y))
+        hi = Math.max(hi, Math.hypot(x, y))
+      }
+      if (p.every(q => Math.abs(q[2] - side) < 0.01)) area += Math.abs((p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1])) / 2
+    }
+    expect(hi).toBeCloseTo(100, 0)
+    // The lattice covers less than half of what lies between the two rings.
+    expect(area / (Math.PI * (91 ** 2 - 42 ** 2))).toBeLessThan(0.5)
+    expect(area / (Math.PI * (91 ** 2 - 42 ** 2))).toBeGreaterThan(0.2)
+    expect(index.length / 3).toBeLessThan(14_000)
+  })
+
   it('the filament ends in its hole, round the corner from the knob', () => {
     const { verts } = strandShape()
     // Its last ring, inside the wall.

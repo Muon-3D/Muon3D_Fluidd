@@ -68,6 +68,8 @@ function follow (from: number, ms: number, now: number) {
   const k = 1 - Math.min(1, (motion.t[i] - at) / Math.max(1e-6, motion.t[i] - motion.t[i - 1]))
   const place = [motion.x, motion.y, motion.z].map(a => a[i - 1] + (a[i] - a[i - 1]) * k) as [number, number, number]
   axesNow = { x: place[0], y: place[1], z: place[2] }
+  // Five millimetres of filament a second.
+  sync.setUsed(ms / 200)
   sync.observe({ at: now, live: place, velocity: SPEED, extruderVelocity: 3, target: [motion.x[i + 4], motion.y[i + 4], motion.z[i + 4]], speedFactor: 1, filePosition: i + 60 })
 }
 let axesNow = { x: 100, y: 90, z: 40 }

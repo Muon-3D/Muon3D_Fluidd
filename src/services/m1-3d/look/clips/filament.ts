@@ -1,6 +1,6 @@
 import type { Clip } from './play'
 import type { MachineState } from './state'
-import { SPOOL_OFF_MS, UNFOLD_MS, UNLOAD_MS } from './fold'
+import { ontoSpine, SPOOL_OFF_MS, UNLOAD_MS } from './fold'
 
 /**
  * The filament goes in and comes out. Loaded, its thread runs from the spool into its hole in the base, and a fine line of
@@ -33,10 +33,9 @@ export const filament: Clip<S, { way: number }> = {
     const now = drawn?.way ?? 0
     return { way: folded ? -1 : s === 'loaded' ? 1 : now < -0.5 ? -1 : s === 'unknown' && now > 0.5 ? 1 : 0 }
   },
-  move: (from, { filament: to, folded }, { was, busy }) => {
+  move: (from, { filament: to, folded }, around) => {
     if (folded) return from.folded ? null : { name: 'put-away', ms: from.filament === 'loaded' ? UNLOAD_MS + SPOOL_OFF_MS : SPOOL_OFF_MS }
-    const wait = was.spine === 'folded' ? UNFOLD_MS : busy('spine')
-    return to === 'loaded' ? { name: 'load', ms: from.folded ? FILAMENT_IN_MS + SPOOL_OFF_MS : FILAMENT_IN_MS, wait } : to === 'unknown' ? { name: 'unsure', ms: 400 } : { name: 'unload', ms: FILAMENT_OUT_MS }
+    return to === 'loaded' ? { name: 'load', ms: around.drawn.way < -0.5 ? FILAMENT_IN_MS + SPOOL_OFF_MS : FILAMENT_IN_MS, ...(around.drawn.way < 0 ? ontoSpine(around) : {}) } : to === 'unknown' ? { name: 'unsure', ms: 400 } : { name: 'unload', ms: FILAMENT_OUT_MS }
   },
   show: ({ way }, look, { filament: now, folded }) => {
     look.strand = look.tail = look.hoseFilled = 0

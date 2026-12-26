@@ -692,6 +692,17 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     if (this.sync().setFileDone(this.printPath ? segmentsDone(this.printPath, this.filePosition) : 0)) this.viewer?.wake()
   }
 
+  /** The filament used so far, mm, as Klipper counts it: the spool turns by it. */
+  get filamentUsed (): number | null {
+    const used = this.$store.state.printer.printer.print_stats?.filament_used as unknown
+    return typeof used === 'number' && Number.isFinite(used) ? used : null
+  }
+
+  @Watch('filamentUsed', { immediate: true })
+  onFilamentUsed (used: number | null) {
+    this.sync().setUsed(used)
+  }
+
   /** A new print clears what the last one left on the plate; a resume doesn't. */
   @Watch('printState')
   onPrintState (now: string, before: string) {

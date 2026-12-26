@@ -1,5 +1,5 @@
 import { at, machine, player, reported } from './helpers'
-import { FOLD_MS, foldPlan, LEVER_MS, UNFOLD_MS } from '../fold'
+import { FOLD_MS, foldPlan, LEVER_MS, LOCK_MS, UNFOLD_MS } from '../fold'
 import type { Look } from '../look'
 import type { MachineState } from '../state'
 
@@ -81,7 +81,30 @@ describe('putting it up again', () => {
     p.set(up(), 0)
     p.set(up({ plate: 'on' }), 500)
     expect(at(p, UNFOLD_MS - 50).look.plateOff).toBe(1)
-    expect(at(p, UNFOLD_MS + 4000).look.plateOff).toBe(0)
+    expect(at(p, UNFOLD_MS + LOCK_MS + 4000).look.plateOff).toBe(0)
+  })
+
+  it('puts nothing onto it until it is locked, as a person does', () => {
+    const p = player(folded())
+    p.set(up(), 0)
+    const locked = UNFOLD_MS + 1200
+    p.set(up({ plate: 'on' }), 1500)
+    expect(at(p, locked - 1).look).toMatchObject({ spoolOff: 1, plateOff: 1 })
+    p.set(up({ plate: 'on', lever: 'closed' }), locked)
+    expect(at(p, locked + 900).look.spoolOff).toBeLessThan(1)
+    expect(at(p, locked + 900).look.plateOff).toBeLessThan(1)
+  })
+
+  it('but doesn’t hold a report back for more than about three seconds', () => {
+    const p = player(folded())
+    p.set(up(), 0)
+    p.set(up({ plate: 'on' }), 1500)
+    expect(at(p, UNFOLD_MS + LOCK_MS - 50).look).toMatchObject({ spoolOff: 1, plateOff: 1 })
+    expect(at(p, UNFOLD_MS + LOCK_MS + 5000).look).toMatchObject({ spoolOff: 0, plateOff: 0 })
+    // Long after, with the lever still open, a plate that is put on is shown at once.
+    p.set(up({ plate: 'off' }), 20_000)
+    p.set(up({ plate: 'on' }), 30_000)
+    expect(at(p, 30_500).look.plateOff).toBeLessThan(1)
   })
 
   it('leaves the spool away while no filament is reported', () => {

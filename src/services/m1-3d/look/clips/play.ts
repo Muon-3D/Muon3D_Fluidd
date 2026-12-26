@@ -16,12 +16,15 @@ export interface Move<V extends Values> {
   ms: number;
   /** It stands still so long first, ms: something else has to be out of its way (fold.ts). */
   wait?: number;
+  /** And after that it waits for this to be so, but no longer than `most` ms in all. */
+  until?: (machine: MachineState) => boolean;
+  most?: number;
   /** Values that start here instead of where they are drawn: for something that happens anew each time, like a touch. */
   from?: Partial<V>;
 }
 
-/** What a move may depend on besides its own state: the machine as it was and is now, where its values are drawn, and how much longer another clip is on its way, ms. */
-export interface Around<V extends Values = any> { was: MachineState, now: MachineState, drawn: V, busy: (clip: string) => number }
+/** What a move may depend on besides its own state: the machine as it was and is now, where its values are drawn, how much longer another clip is on its way, and how long ago its state began, ms. */
+export interface Around<V extends Values = any> { was: MachineState, now: MachineState, drawn: V, busy: (clip: string) => number, since: (clip: string) => number }
 
 export interface Clip<S = any, V extends Values = any> {
   /** Its name, for the page's data attributes, the preview and tests: 'plate'. */
@@ -72,6 +75,9 @@ interface Track {
   start: number;
   ms: number;
   name: string | null;
+  /** What it still waits for, and the soonest it may begin. */
+  until?: Move<Values>['until'];
+  soonest: number;
 }
 
 /** Starts and ends softly. */
@@ -97,7 +103,7 @@ export class ClipPlayer {
   private told = ''
 
   constructor (clips: readonly Clip[]) {
-    this.tracks = clips.map(clip => ({ clip, now: undefined, was: null, since: 0, from: {}, to: {}, start: 0, ms: 0, name: null }))
+    this.tracks = clips.map(clip => ({ clip, now: undefined, was: null, since: 0, from: {}, to: {}, start: 0, ms: 0, name: null, soonest: 0 }))
   }
 
   /** The state it shows, or null before the first: what was heard last, while nothing is heard (`heard` is false then). */
@@ -120,10 +126,11 @@ export class ClipPlayer {
     if (told.heard) this.known = told
     const machine: MachineState = told.heard || !this.known ? told : { ...this.known, activity: told.activity, heard: false }
     const first = !this.machine
-    const around = { was: this.machine ?? machine, now: machine, busy: (name: string) => this.busy(name, now) }
+    const around = { was: this.machine ?? machine, now: machine, busy: (name: string) => this.busy(name, now), since: (name: string) => now - (this.tracks.find(t => t.clip.name === name)?.since ?? now) }
     this.machine = machine
     for (const t of this.tracks) {
       const { clip } = t
+      if (now < t.start && t.until?.(machine)) t.start = Math.max(now, t.soonest)
       const next = clip.of(machine)
       if (!first && (clip.same ? clip.same(t.now, next) : t.now === next)) continue
       const drawn = first ? null : this.valuesOf(t, now)
@@ -146,7 +153,9 @@ export class ClipPlayer {
         since: now,
         from,
         to,
-        start: now + (left > 0 ? move?.wait ?? 0 : 0),
+        start: left > 0 && move ? now + (move.until && !move.until(machine) ? Math.max(move.most ?? 0, move.wait ?? 0) : move.wait ?? 0) : now,
+        until: move?.until,
+        soonest: now + (move?.wait ?? 0),
         ms: move && left > 0 ? Math.max(Math.min(LEAST_MS, move.ms), move.ms * left) : 0,
         name: move && left > 0 ? move.name : null
       })

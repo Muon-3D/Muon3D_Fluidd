@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
-import { GLASS, PART, SPOOL, cross, dot, sub, unit, along, type V3 } from './rig'
+import { GLASS, PART, SPOOL, TONGUE, cross, dot, sub, unit, along, type V3 } from './rig'
 
 /** The shapes drawn besides the model: the glass, the hose, the spool and the filament off it. */
 export interface Shape { verts: Float32Array, index: Uint32Array }
@@ -194,14 +194,20 @@ function tubeIndex (n: number, round: number): Uint32Array {
   return ix
 }
 
-const CARD = [0.36, 0.25, 0.145]
+/** Kinds of the things drawn beside the model (glsl.ts thingF): the spool's plastic, filament, dark rubber. */
+const [PLASTIC, FILAMENT, RUBBER] = [0, 1, 2]
+const GRAPHITE = [0.072, 0.080, 0.085]
 const DARK = [0.012, 0.013, 0.014]
+/** The lattice in the spool's sides: from the middle of one cell to the next, and how wide a bar between two is, mm. */
+const [CELL, BAR] = [17, 2.9]
+/** The smooth ring at the rim, and the one round the hub, each this wide; the lattice runs in under both. */
+const [RIM, RING] = [9, 15]
 
 /** The spool about its own axis (z), in its own place: position, normal, colour and kind. */
 export function spoolShape (): Shape {
   const v: number[] = []
   const ix: number[] = []
-  const N = 72
+  const N = 80
   /** A surface turned from a profile of (radius, z) pairs. */
   const turned = (profile: number[][], colour: number[], kind: number, n = N) => {
     for (let k = 0; k + 1 < profile.length; k++) {
@@ -218,13 +224,63 @@ export function spoolShape (): Shape {
     }
   }
   const { flange: F, wound: W, hub: H, half: Z } = SPOOL
-  const T = 4
-  for (const z of [Z - T, -Z]) turned([[H, z], [F - 0.8, z], [F, z + 0.8], [F, z + T - 0.8], [F - 0.8, z + T], [H, z + T]], CARD, 0)
-  turned([[W, -Z + T], [W, Z - T]], [0, 0, 0], 1)
-  turned([[H, -Z], [H, Z]], CARD, 0, 40)
-  turned([[0, -Z - 6], [8, -Z - 6], [8, Z + 9.5]], DARK, 2, 24)
-  turned([[0, -Z - 6.5], [11, -Z - 6.5], [11, -Z - 1.5], [8, -Z - 1.5]], DARK, 2, 6)
+  const T = 3.6
+  for (const z of [Z - T, -Z]) {
+    // Rim and hub ring stand a little proud of the lattice between them.
+    turned([[F - RIM, z], [F - 0.9, z], [F, z + 0.9], [F, z + T - 0.9], [F - 0.9, z + T], [F - RIM, z + T], [F - RIM, z]], GRAPHITE, PLASTIC)
+    turned([[H, z], [H + RING, z], [H + RING, z + T], [H, z + T]], GRAPHITE, PLASTIC, 56)
+    lattice(v, ix, z + 0.6, z + T - 0.6, H + RING - 3, F - RIM + 3)
+  }
+  // What is wound on it: its outside, and its two sides, seen through the lattice.
+  const [w0, w1] = [-Z + T + 0.4, Z - T - 0.4]
+  turned([[H + RING - 1, w0], [W - 1.2, w0], [W, w0 + 1.2], [W, w1 - 1.2], [W - 1.2, w1], [H + RING - 1, w1]], [0, 0, 1], FILAMENT)
+  turned([[H, -Z], [H, Z]], GRAPHITE, PLASTIC, 48)
+  // The rod it hangs on, with its nut.
+  turned([[0, -Z - 6], [8, -Z - 6], [8, Z + 9.5]], DARK, RUBBER, 24)
+  turned([[0, -Z - 6.5], [11, -Z - 6.5], [11, -Z - 1.5], [8, -Z - 1.5]], DARK, RUBBER, 6)
   return { verts: new Float32Array(v), index: new Uint32Array(ix) }
+}
+/** A plate with six-sided holes between two radii, z0 to z1. Its edge is drawn in to them, and hidden under the rings there. */
+function lattice (v: number[], ix: number[], z0: number, z1: number, from: number, to: number) {
+  const row = CELL * Math.sqrt(3) / 2
+  const corner = CELL / Math.sqrt(3)
+  const hole = corner - BAR / Math.sqrt(3)
+  const put = (x: number, y: number, z: number, n: number[]) => v.push(x, y, z, ...n, ...GRAPHITE, PLASTIC)
+  const within = (x: number, y: number): [number, number] => {
+    const r = Math.hypot(x, y) || 1
+    const k = Math.min(to, Math.max(from, r)) / r
+    return [x * k, y * k]
+  }
+  const many = Math.ceil(to / row) + 1
+  for (let j = -many; j <= many; j++) {
+    for (let i = -many; i <= many; i++) {
+      const [cx, cy] = [(i + (j & 1) / 2) * CELL, j * row]
+      const far = Math.hypot(cx, cy)
+      if (far < from - corner || far > to + corner) continue
+      const ring = Array.from({ length: 7 }, (_, k) => {
+        const a = (k / 6 + 1 / 12) * Math.PI * 2
+        const [c, q] = [Math.cos(a), Math.sin(a)]
+        return { out: within(cx + corner * c, cy + corner * q), in: within(cx + hole * c, cy + hole * q) }
+      })
+      for (const [z, up] of [[z0, -1], [z1, 1]]) {
+        const s = v.length / 10
+        for (const p of ring) {
+          put(...p.out, z, [0, 0, up])
+          put(...p.in, z, [0, 0, up])
+        }
+        for (let k = 0; k < 6; k++) ix.push(s + k * 2, s + k * 2 + 1, s + k * 2 + 2, s + k * 2 + 1, s + k * 2 + 3, s + k * 2 + 2)
+      }
+      // The walls of the hole face its middle.
+      for (let k = 0; k < 6; k++) {
+        const [a, b] = [ring[k].in, ring[k + 1].in]
+        const m = (k / 6 + 1 / 6) * Math.PI * 2
+        const n = [-Math.cos(m), -Math.sin(m), 0]
+        const s = v.length / 10
+        for (const [p, z] of [[a, z0], [a, z1], [b, z0], [b, z1]] as const) put(...p, z, n)
+        ix.push(s, s + 1, s + 2, s + 1, s + 3, s + 2)
+      }
+    }
+  }
 }
 
 /**
@@ -269,6 +325,32 @@ export function tailShape (): Shape {
   return tube(smooth([on(W + 0.6, a - 0.5, 18 - Z), on(W + 3, a - 0.2, 10 - Z), on(88, a, 6 - Z), on(88, a, -Z - 3.5)], 20), STRAND_ROUND, 4, () => ({ r: 1.15, slope: 0, extra: [0, 0, 0, 1] }))
 }
 
+/** A smooth line through points that lie near and far apart, without swinging out beside them; its rings are evenly spaced. */
+function thread (p: V3[], n: number): V3[] {
+  const mix = (a: V3, b: V3, t: number): V3 => [0, 1, 2].map(k => a[k] + (b[k] - a[k]) * t) as V3
+  const all = [along(p[0], sub(p[0], p[1]), 1), ...p, along(p[p.length - 1], sub(p[p.length - 1], p[p.length - 2]), 1)]
+  const fine: V3[] = []
+  for (let i = 1; i + 2 < all.length; i++) {
+    const q = all.slice(i - 1, i + 3)
+    const t = [0]
+    for (let k = 1; k < 4; k++) t.push(t[k - 1] + Math.sqrt(Math.hypot(...sub(q[k], q[k - 1]))))
+    for (let s = 0; s < 24; s++) {
+      const u = t[1] + (t[2] - t[1]) * s / 24
+      const a = [0, 1, 2].map(k => mix(q[k], q[k + 1], (u - t[k]) / (t[k + 1] - t[k])))
+      const b = [0, 1].map(k => mix(a[k], a[k + 1], (u - t[k]) / (t[k + 2] - t[k])))
+      fine.push(mix(b[0], b[1], (u - t[1]) / (t[2] - t[1])))
+    }
+  }
+  fine.push(p[p.length - 1])
+  const long = [0]
+  for (let i = 1; i < fine.length; i++) long.push(long[i - 1] + Math.hypot(...sub(fine[i], fine[i - 1])))
+  let i = 1
+  return Array.from({ length: n }, (_, j) => {
+    const at = long[long.length - 1] * j / (n - 1)
+    while (i < fine.length - 1 && long[i] < at) i++
+    return mix(fine[i - 1], fine[i], Math.min(1, (at - long[i - 1]) / Math.max(1e-6, long[i] - long[i - 1])))
+  })
+}
 /** A smooth line through points. */
 function smooth (p: V3[], n: number): V3[] {
   const out: V3[] = []
@@ -284,17 +366,32 @@ function smooth (p: V3[], n: number): V3[] {
 /** The hole in the base's back left wall the filament goes into, and the way out of that wall. */
 export const WALL_HOLE: V3 = [-98.8, -137.2, -39.6]
 const OUT = -Math.SQRT1_2
-export const STRAND_RINGS = 64
+export const STRAND_RINGS = 120
 export const STRAND_ROUND = 6
-/** The filament from the spool to its hole. */
+/**
+ * The filament from the spool to its hole: off the winding on its left, down behind the spine, over the spool's edge into
+ * the tongue at the spine's foot, round there to the left, and along the base's wall to its hole.
+ */
 export function strandShape (): Shape {
   const wall = (out: number, y: number): V3 => [WALL_HOLE[0] + OUT * out, y, WALL_HOLE[2] + OUT * out]
-  const line = smooth([
-    [-SPOOL.wound * 0.42, SPOOL.y - SPOOL.wound * 0.9, SPOOL.z + 12],
-    [-62, -104, -150],
-    wall(26, WALL_HOLE[1] + 8),
-    wall(9, WALL_HOLE[1] + 0.8),
-    wall(2, WALL_HOLE[1]),
+  const { x: X, y: Y, z: Z, wound: W, half } = SPOOL
+  // Where a straight line down to the foot leaves the winding.
+  const off = -0.76
+  const leaves = (z: number, on: number): V3 => [X + W * Math.sin(off) * on, Y - W * Math.cos(off) * on, Z + z]
+  const line = thread([
+    leaves(4, 0.985),
+    leaves(7, 1.0),
+    [-33, -86, Z + half - 14],
+    [-15, -106.5, Z + half - 7],
+    [-7.5, TONGUE.top + 5, TONGUE.z - 4],
+    [-5.6, TONGUE.top - 0.5, TONGUE.z],
+    [-6, TONGUE.top - 6, TONGUE.z + 0.2],
+    [-9, TONGUE.floor + 4, TONGUE.z + 0.2],
+    [-TONGUE.x - 1.5, TONGUE.floor + 2.4, TONGUE.z],
+    [-27, TONGUE.floor + 2.2, TONGUE.z - 0.6],
+    wall(38, WALL_HOLE[1] + 5.5),
+    wall(16, WALL_HOLE[1] + 1.6),
+    wall(4, WALL_HOLE[1] + 0.2),
     wall(-6, WALL_HOLE[1])
   ], STRAND_RINGS)
   // Drawn a little thicker than its 1.75 mm, so that it holds together at the stage's size.

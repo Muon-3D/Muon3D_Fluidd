@@ -190,12 +190,12 @@ void main(){
   c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`
 
-/** The spool, the filament off it: c is its colour, and w what it is (0 cardboard, 1 filament, 2 dark). */
+/** The spool, the filament on and off it: c is its colour, and w what it is (0 plastic, 1 filament, 2 rubber); of what is wound, c.b is 1. */
 export const thingV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec4 c;uniform mat4 uView,uAt;uniform float uFlip;out vec3 vP,vN,vO;out vec4 vC;
 void main(){vec4 w=uAt*vec4(p,1.);vP=w.xyz;vN=mat3(uAt)*n;vC=c;vO=p;if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
 export const thingF = (light: string) => `${HEAD}${light}
-in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt,uDoubt,uSeen;uniform vec3 uInk,uInkWas,uGlowOne;
+in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt,uDoubt,uSeen;uniform vec3 uInk,uInkWas,uGlowOne;uniform vec2 uSpool;
 void main(){
   if(uSeen<1.&&ign(gl_FragCoord.xy)>=uSeen)discard;
   // A thread nobody can vouch for: grey dashes along its way.
@@ -205,9 +205,15 @@ void main(){
   Mat m;m.metal=0.;m.f0=vec3(.04);m.base=vC.rgb;m.a=.62;vec4 s=vec4(.92,0,0,0);
   if(vC.w>.5&&vC.w<1.5){m.base=mix(uInkWas,uInk,step(vC.r*.35,uInkAt));m.a=.26;
     if(uDoubt>.5)m.base=vec3(.30,.35,.36);
-    // The windings, while they are wider than a pixel.
-    float w=1.-smoothstep(.25,.6,fwidth(vO.z/1.75)),t=(fract(vO.z/1.75)-.5)*2.;n=normalize(n+vec3(0,0,1)*t*.8*w);s.x*=mix(1.,1.-.5*t*t,w)*.85;}
-  else if(vC.w<.5)m.base*=(.94+.12*noise(vO.xy*.09))*mix(vec3(.60,.46,.42),vec3(1),uDay);
+    if(vC.b>.5){
+      // Strand by strand: side by side round the outside, over each other as its sides show them. Each has a shade of its own, so
+      // that they are to be told apart also where one is hardly wider than a pixel.
+      bool side=abs(vN.z)>.7;float at=(side?length(vO.xy):vO.z+.35*sin(atan(vO.y,vO.x)*3.))/2.3,w=1.-smoothstep(.45,1.,fwidth(at)),t=(fract(at)-.5)*2.,own=hash(vec2(floor(at),side?3.:7.));
+      n=normalize(n+(side?vec3(vP.xy-uSpool,0.)/max(length(vO.xy),1.):vec3(0,0,1))*t*.95*w);
+      s.x*=(side?.55:.85)*mix(.84,1.-.62*t*t,w);m.base*=mix(1.,.72+.5*own,w);
+    }
+  }
+  else if(vC.w<.5){m.f0=vec3(.046);m.a=.36;s.x=.86;}
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
   c=glowing(c,uGlowOne,dot(n,v));
   c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);

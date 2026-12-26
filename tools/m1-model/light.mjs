@@ -226,11 +226,11 @@ const cut = (key, test) => {
   })
   soup['head|corner'] = { part: 'head', kind: 'alu', pos, nor, idx, raw: true }
 }
-// The spine's black back is one flat sheet.
+// The spine's black back is one flat sheet; the tongue behind its foot, which the filament hooks into, stays.
 {
   console.log(
     'back cut',
-    cut('arm|black', (c) => c[2] < -130.2 && Math.abs(c[0]) < 15),
+    cut('arm|black', (c) => c[2] < -130.2 && c[2] > -133.5 && Math.abs(c[0]) < 15),
   )
   const g = new THREE.BoxGeometry(28.8, 249.6, 1.7)
   g.translate(0, -15.5, -131.25)

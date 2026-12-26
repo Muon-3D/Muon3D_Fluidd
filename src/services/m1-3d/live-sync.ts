@@ -4,6 +4,7 @@ import { ClipPlayer } from './look/clips/play'
 import { CLIPS } from './look/clips'
 import type { Axis, MachineState } from './look/clips/state'
 import { HomingGlide, type HomingEnds } from './homing-glide'
+import { Reel } from './reel'
 
 /**
  * The live M1 kept in step with one printer: where its head and bed are
@@ -94,6 +95,9 @@ export interface SyncFrame {
   partGone: boolean;
   /** Which lines of the print were laid in which colour. */
   inks: readonly Ink[];
+  /** How far the spool has turned while printing, radians; and whether it is printing, so that it may turn. */
+  reel: number;
+  reeling: boolean;
 }
 
 /** From this line of the file on, the print was laid in this colour (0xRRGGBB). */
@@ -108,6 +112,8 @@ export class LiveSync {
   readonly clips = new ClipPlayer(CLIPS)
   /** The head and the plate on their way through a homing. */
   readonly homing = new HomingGlide()
+  private readonly reel = new Reel()
+  private used: number | null = null
   partGone = false
   private plate: MachineState['plate'] = 'unknown'
   private path: MotionPath | null = null
@@ -164,6 +170,11 @@ export class LiveSync {
   /** The axes a homing under way was asked for, empty when none is, and where they find their ends. */
   setHoming (asked: readonly Axis[], ends: HomingEnds, now: number): void {
     this.homing.set(asked, ends, now)
+  }
+
+  /** The filament used in this print so far, mm, as the printer counts it; null when it doesn't. */
+  setUsed (mm: number | null): void {
+    this.used = mm
   }
 
   /** Nobody is watching from here on: a change of colour found later has no known place in the print. */
@@ -268,6 +279,9 @@ export class LiveSync {
       }
       if (this.placeDone !== null) printDone = this.placeDone
     }
+    const told = this.clips.last
+    const reeling = told?.activity === 'printing' && told.heard && !this.clips.reducedMotion
+    const reel = this.reel.turn(reeling, this.used, false, now)
     const tip = this.trace.tip
     if (!nib && tip && predicted && !predicted.place && predicted.extruding && position) nib = [tip, position]
 
@@ -277,9 +291,11 @@ export class LiveSync {
       guided: homing.guided,
       printDone,
       nib,
-      moving: !!predicted?.moving || settling || homing.moving,
+      moving: !!predicted?.moving || settling || homing.moving || reel.moving,
       partGone: this.partGone,
-      inks: this.inks
+      inks: this.inks,
+      reel: reel.angle,
+      reeling
     }
   }
 }

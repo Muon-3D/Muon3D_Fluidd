@@ -1,3 +1,4 @@
+import type { Around, Move } from './play'
 import type { MachineState } from './state'
 
 /**
@@ -15,6 +16,8 @@ export const ASIDE_MS = 900
 export const LEVER_MS = 650
 export const FOLD_MS = 2000
 export const UNFOLD_MS = 1900
+/** What hangs on the spine waits so long for it to be locked, once it is up; then it is shown as it is reported. */
+export const LOCK_MS = 3000
 /** One thing begins a little before the last has come to rest. */
 const EARLY = 0.88
 
@@ -28,4 +31,15 @@ export function foldPlan (was: MachineState): Plan {
   const aside = plate + (was.plate === 'off' ? 0 : was.laid && was.part !== 'growing' ? PRINT_AWAY_MS : PLATE_AWAY_MS) * EARLY
   const lever = aside + ASIDE_MS * EARLY
   return { filament: 0, plate, aside, lever, spine: lever + (was.lever === 'open' ? 0 : LEVER_MS * EARLY) }
+}
+
+/**
+ * When something goes back onto the spine: not before that is up, and, right after it has come up, once it is locked, as a
+ * person does it. It isn't held back for long: what the printer reports is shown.
+ */
+export function ontoSpine ({ was, busy, since }: Around): Pick<Move<any>, 'wait' | 'until' | 'most'> {
+  const rising = was.spine === 'folded'
+  const wait = rising ? UNFOLD_MS : busy('spine')
+  const left = rising ? UNFOLD_MS + LOCK_MS : was.spine === 'up' ? UNFOLD_MS + LOCK_MS - since('spine') : 0
+  return left > 0 ? { wait, until: m => m.lever === 'closed' || m.lever === 'unsensed', most: left } : { wait }
 }

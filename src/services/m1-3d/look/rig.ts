@@ -20,8 +20,10 @@ export const PIN = { y: 5.1, z: -101 }
 /** The round screen's middle, its radius and its level; the knob turns about its own axis beside it. */
 export const SCREEN = { x: -97.35, y: -107.6, z: 2.95, r: 26.6 }
 export const KNOB = { x: -111, z: 3.1 }
-/** The spool on the back of the column (accurate/spool.ts, in this frame). */
-export const SPOOL = { x: 0, y: -6.9, z: -176.8, flange: 100, wound: 79, hub: 28, half: 32 }
+/** The spool on its rod behind the spine: 200 mm across and 67 wide, like the reusable ones with a lattice in their sides. `wound`: how far out the filament reaches. */
+export const SPOOL = { x: 0, y: -6.9, z: -177.4, flange: 100, wound: 80, hub: 27, half: 33.5 }
+/** Behind the spine's foot, open at the top: here the filament is led round to its hole. */
+export const TONGUE = { x: 14.6, top: -118.4, floor: -133, z: -135.2 }
 
 const ease = (t: number) => {
   const k = Math.min(1, Math.max(0, t))

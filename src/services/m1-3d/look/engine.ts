@@ -35,6 +35,8 @@ export interface Frame {
   nib: [V3, V3] | null;
   /** How much shows of the head with its rail: less while the camera looks at the screen under it. */
   head: number;
+  /** The spool may turn with every frame: on a kept picture it is drawn over it then, not into it. */
+  reeling?: boolean;
   /** Everything a clip may change (clips/look.ts). */
   look: Look;
   /** The print's colours by the line each holds from; empty: all in `look.ink`. */
@@ -47,6 +49,8 @@ interface Mesh { draw: (from?: number, count?: number) => void, fill: (verts: Ar
 interface Path { set: (positions: Float32Array) => void, draw: (from: number, to: number) => void, far: (n: number) => number, readonly count: number, bead: V3 }
 interface Programs { body: Program, hose: Program, thing: Program, room: Program, path: Program, glass: Program }
 
+/** So many times as long as drawing the turning spool took, it is left as it is: it never takes more than a small share of the time. */
+const REEL_REST = 11
 const RIBS = 46
 const LEG = 5
 const RINGS = RIBS * LEG + 1
@@ -659,16 +663,21 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       plug.draw()
     }
     if (head && !flip) fans(s)
-    if (rest && !flip && s.f.look.spool && s.f.look.spoolOff < 1) {
-      const seen = Math.min(1, (1 - s.f.look.spoolOff) / 0.3)
-      g.thing({ ...v, uSeen: seen, uAt: s.spoolAt, uGlowOne: glowOf(s.f.look, 'spool') })
-      spool.draw()
-      if (s.f.look.tail > 0) tail.draw()
-      if (s.f.look.strand > 0) {
-        g.thing({ uAt: s.P.arm, uDoubt: s.f.look.strandDoubt ? 1 : 0 })
-        strand.draw(0, Math.round(strandLong * Math.min(1, s.f.look.strand) / (STRAND_ROUND * 6)) * STRAND_ROUND * 6)
-        g.thing({ uDoubt: 0 })
-      }
+    // One that turns is laid over the kept picture instead (reelOver).
+    if (!flip && (run === 'all' || (run === 'still' && !s.f.reeling))) spools(s, g)
+  }
+  /** The spool with the filament on and off it. */
+  function spools (s: Scene, g: Programs) {
+    if (!s.f.look.spool || s.f.look.spoolOff >= 1) return
+    const v = { ...s.lights, uFlip: 0 }
+    const seen = Math.min(1, (1 - s.f.look.spoolOff) / 0.3)
+    g.thing({ ...v, uSeen: seen, uSpool: [s.spoolAt[12], s.spoolAt[13]], uAt: s.spoolAt, uGlowOne: glowOf(s.f.look, 'spool') })
+    spool.draw()
+    if (s.f.look.tail > 0) tail.draw()
+    if (s.f.look.strand > 0) {
+      g.thing({ uAt: s.P.arm, uDoubt: s.f.look.strandDoubt ? 1 : 0 })
+      strand.draw(0, Math.round(strandLong * Math.min(1, s.f.look.strand) / (STRAND_ROUND * 6)) * STRAND_ROUND * 6)
+      g.thing({ uDoubt: 0 })
     }
   }
   /** Half a pixel in millimetres at the glass: a line is never drawn thinner. */
@@ -903,6 +912,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const t = front
     front = back
     back = t
+    spunOn = null
   }
 
   /** Where a frame over the kept picture is drawn: four points a pixel, for the edges of what moves. */
@@ -940,6 +950,33 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.depthFunc(gl.LEQUAL)
   }
 
+  /** The kept picture with the spool over it as it is turned now, kept in its turn: until when, and on which picture. */
+  let spun: Target | null = null
+  let spunOn: Target | null = null
+  let spunUntil = 0
+  /**
+   * While it prints the spool turns, a few degrees a second. Drawn with every frame it would cost as much as everything else
+   * that moves; so it is drawn a few times a second, more rarely the longer it takes here, and kept in between.
+   */
+  function reelOver (t: Target, s: Scene): Target {
+    const from = performance.now()
+    if (spun && spunOn === t && from < spunUntil) return spun
+    const over = sizeOver(t.w, t.h)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, over.to)
+    gl.viewport(0, 0, t.w, t.h)
+    putBack(t, { ...s, heat: 0 })
+    spools(s, quick)
+    spun = sized(spun, t.w, t.h)
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, over.to)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, spun.to)
+    gl.blitFramebuffer(0, 0, t.w, t.h, 0, 0, t.w, t.h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST)
+    settle()
+    const now = performance.now()
+    spunOn = t
+    spunUntil = now + Math.max(180, (now - from) * REEL_REST)
+    return spun
+  }
+
   /**
    * A frame over the kept picture: the head, the hose, the lines laid since, and all that shines. `since`: the lines in the
    * kept picture; `shade`: that picture has no shadow of the head, so a soft one goes under it.
@@ -950,10 +987,11 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const { w, h } = front
     bend(s.P.head[0], s.P.head[1], f.look.hoseOff)
     flat = sized(flat, w, h)
+    const base = f.reeling ? reelOver(front, s) : front
     const over = sizeOver(w, h)
     gl.bindFramebuffer(gl.FRAMEBUFFER, over.to)
     gl.viewport(0, 0, w, h)
-    putBack(front, s)
+    putBack(base, s)
     if (shade && f.head > 0.5) {
       gl.enable(gl.BLEND)
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -1058,9 +1096,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         small()
         gl.bindFramebuffer(gl.FRAMEBUFFER, over_!.to)
       }
-      // Over the kept picture only what moves is drawn: neither the room nor the spool.
-      const [, body, hose, , laid] = things(quick)
-      yield * run([() => putBack(to, s), body, hose, ...(laid ? [laid] : []), ...over(quick), () => fans(s)], many)
+      // Over the kept picture only what moves is drawn, not the room.
+      const [, body, hose, thing, laid] = things(quick)
+      yield * run([() => putBack(to, s), body, hose, thing, ...(laid ? [laid] : []), ...over(quick), () => fans(s)], many)
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     drop(to)
@@ -1069,6 +1107,12 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   // A point to ask for that is not the canvas's: reading the canvas between two frames would clear it.
   const pixel = new Uint8Array(4)
   const point = target(1, 1)
+  /** Waits until everything asked for is drawn: only this tells how long it took. */
+  function settle () {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, point.to)
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
   return {
     draw: (f: Frame, w: number, h: number) => draw(f, null, w, h, f.ratio),
     drawQuick,
@@ -1086,11 +1130,6 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     setNib (n: [V3, V3] | null) {
       nib.set(n ? new Float32Array([...n[0], ...n[1]]) : new Float32Array(0))
     },
-    /** Waits until everything asked for is drawn: only this tells how long it took. */
-    settle () {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, point.to)
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    }
+    settle
   }
 }

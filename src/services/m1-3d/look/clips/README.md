@@ -54,7 +54,7 @@ live look (look-viewer.ts) ─────────────────�
 - **It outlives the page.** The player belongs to the printer (`LiveSync.clips`), so going to another page and back repeats nothing.
 
 **One thing after another**: a move may `wait`. It stands still so long first. `move`'s third argument has the machine as it was and is, and
-`busy('spine')`, how much longer another clip is on its way. Folding the spine is made of that: each clip does its own part, and `fold.ts` says
+`busy('spine')`, how much longer another clip is on its way. With `until` it waits for the printer to say something, with `most` no longer than so long. Folding the spine is made of that: each clip does its own part, and `fold.ts` says
 when it begins. What the printer had already said to be gone takes no time; it isn't taken off twice.
 
 Something that happens anew each time, like a touch, starts from a value of its own: `move: () => ({ name: 'touch', ms: 700, from: { ring: 0 } })`.

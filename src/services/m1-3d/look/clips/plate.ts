@@ -1,7 +1,7 @@
 import { LETS_GO, type V3 } from '../rig'
 import { timeOf, type Clip } from './play'
 import type { MachineState } from './state'
-import { foldPlan, PLATE_AWAY_MS, PRINT_AWAY_MS, UNFOLD_MS } from './fold'
+import { foldPlan, ontoSpine, PLATE_AWAY_MS, PRINT_AWAY_MS } from './fold'
 
 /**
  * The glass plate comes off and goes back, its clip with it: it snaps up on its pin, comes out of the hooks at that angle
@@ -33,14 +33,13 @@ export const plate: Clip<PlateState, { off: number, seen: number }> = {
   of: m => ({ plate: m.spine === 'folded' ? 'off' : m.plate, told: m.plate, folded: m.spine === 'folded', loaded: m.laid ?? (m.part === 'growing' || m.part === 'left'), kept: m.part === 'growing' }),
   same: (a, b) => a.plate === b.plate && a.told === b.told,
   rest: ({ plate }, drawn) => plate === 'off' ? { off: 1, seen: 1 } : plate === 'unknown' ? { off: (drawn?.off ?? 0) > 0.5 ? 1 : 0, seen: 0.45 } : { off: 0, seen: 1 },
-  move: (from, to, { was, now, busy, drawn }) => {
+  move: (from, to, around) => {
+    const { was, now, drawn } = around
     if (to.plate === 'off') return { name: 'remove', ms: to.loaded && !to.kept ? PLATE_OFF_WITH_PRINT_MS : PLATE_OFF_MS, wait: now.spine === 'folded' && was.spine !== 'folded' ? foldPlan(was).plate : 0 }
     if (to.plate === 'unknown') return { name: 'unsure', ms: 400 }
     // Also by way of "unknown", which is what a printer says while it looks again.
     if (from.plate !== 'off' && drawn.off < 0.5) return { name: 'settle', ms: 400 }
-    // Never onto a spine that is still on its way up.
-    const wait = was.spine === 'folded' ? UNFOLD_MS : busy('spine')
-    return from.loaded ? { name: 'return-print', ms: PLATE_ON_WITH_PRINT_MS, wait } : { name: 'return-empty', ms: PLATE_ON_MS, wait }
+    return from.loaded ? { name: 'return-print', ms: PLATE_ON_WITH_PRINT_MS, ...ontoSpine(around) } : { name: 'return-empty', ms: PLATE_ON_MS, ...ontoSpine(around) }
   },
   show: ({ off, seen }, look, now, was) => {
     look.plateOff = off

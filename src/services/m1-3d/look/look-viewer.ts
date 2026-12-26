@@ -399,6 +399,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     const nozzleHeats = !!told?.heard && nozzle !== 'unknown' && warming(nozzle.now, nozzle.target)
     const look = plainLook()
     look.spool = mode === 'free'
+    look.reel = f.reel
     look.ink = look.inkBefore = ink
     look.partSeen = f.partGone ? 0 : 1
     if (told?.heard !== false) ledsHeard = leds ?? (f.pose.led ? { left: [LAMP], right: [LAMP] } : null)
@@ -503,6 +504,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       fresh,
       nib: printed.nib,
       head: headSeen,
+      reeling: f.reeling,
       look
     }
     awaiting = true
