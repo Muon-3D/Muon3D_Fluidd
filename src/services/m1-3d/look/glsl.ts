@@ -79,7 +79,7 @@ export const lightCode = (q: Quality) => `#define BLOCK ${TAPS[q][0]}\n#define T
 /** The M1: one mesh whose parts move. Shade was worked out once per vertex, and turns with its part. */
 export const bodyV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in uint id;layout(location=2) in vec2 n;layout(location=3) in vec4 s;
-uniform mat4 uView,uPart[10];uniform float uFlip,uShift;uniform vec3 uStep;
+uniform mat4 uView,uPart[11];uniform float uFlip,uShift;uniform vec3 uStep;
 out vec3 vP,vN,vO;out vec4 vS;flat out int vK,vPart;
 void main(){
   int part=int(id>>4u);vK=int(id&15u);vPart=part;
@@ -93,7 +93,7 @@ void main(){
 }`
 export const bodyF = (light: string) => `${HEAD}${light}
 in vec3 vP,vN,vO;in vec4 vS;flat in int vK,vPart;out vec4 o;
-uniform float uFlip,uDim,uHeadSeen;uniform vec4 uHeadBox;uniform vec3 uGlow[10],uGlowScreen;uniform sampler2D uScreen,uLeds;
+uniform float uFlip,uDim,uHeadSeen,uPlateSeen;uniform vec4 uHeadBox;uniform vec3 uGlow[11],uGlowScreen;uniform sampler2D uScreen,uLeds;
 // The materials by their number in the model: how much they shine back and how rough they are; their own colour and whether they are metal.
 // A table, not branches: without a graphics chip each branch makes the shader slower to build. 8 is the black behind openings.
 const vec4 F0_A[12]=vec4[12](vec4(.56,.585,.60,.40),vec4(.50,.53,.555,.30),vec4(.76,.775,.77,.15),vec4(.04,.04,.04,.30),vec4(.04,.04,.04,.46),vec4(.04,.04,.04,.30),
@@ -103,7 +103,7 @@ const vec4 BASE_METAL[12]=vec4[12](vec4(.055,.055,.055,1.),vec4(.03,.03,.03,1.),
 // The strips under the deck, pixel by pixel along the trough; x below 0 is the left one.
 vec3 led(vec3 p){vec3 c=texture(uLeds,vec2((p.z+104.)/231.,p.x<0.?.25:.75)).rgb;return c*c;}
 void main(){
-  float seen=vPart==3||vPart==4||vPart==6||vPart==7?uHeadSeen:1.;
+  float seen=vPart==3||vPart==4||vPart==6||vPart==7?uHeadSeen:vPart==10?uPlateSeen:1.;
   if(seen<1.&&ign(gl_FragCoord.xy)>=seen)discard;
   if(uFlip>0.&&vP.y<-157.5)discard;
   vec3 v=normalize(uEye-vP),n=normalize(vN);if(uFlip>0.)v=normalize(vec3(uEye.x,-314.-uEye.y,uEye.z)-vP);
@@ -152,7 +152,7 @@ void main(){
   c=grade((c+glow)*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`
 export const bodyDepthV = `${HEAD}
-layout(location=0) in vec3 p;layout(location=1) in uint id;uniform mat4 uSun,uPart[10];uniform float uShift;uniform vec3 uStep;
+layout(location=0) in vec3 p;layout(location=1) in uint id;uniform mat4 uSun,uPart[11];uniform float uShift;uniform vec3 uStep;
 void main(){int part=int(id>>4u);vec3 q=p*uStep.x;if(part==6)q.z+=uShift*clamp((q.z+95.)/94.,0.,1.);gl_Position=uSun*uPart[part]*vec4(q,1.);}`
 export const thingDepthV = `${HEAD}
 layout(location=0) in vec3 p;uniform mat4 uSun,uAt;void main(){gl_Position=uSun*uAt*vec4(p,1.);}`
@@ -269,8 +269,9 @@ void main(){
   vec4 q=vec4(vP,1.);if(uFlip>0.)q.y=-314.-q.y;gl_Position=uView*q;
 }`
 export const pathF = (light: string) => `${HEAD}${light}
-in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uDim,uNow,uHigh,uFresh,uLit,uFat;uniform vec3 uInk,uBead;
+in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uDim,uNow,uHigh,uFresh,uLit,uFat,uSeen;uniform vec3 uInk,uBead;
 void main(){
+  if(uSeen<1.&&ign(gl_FragCoord.xy)>=uSeen)discard;
   vec3 v=normalize(uEye-vP),w=normalize(vW),n;float s=clamp(vS.x,-1.,1.);
   // Beads while they are wider than a pixel, a smooth wall when they are not.
   float amp=1.-smoothstep(.20,.50,uFat/uBead.y);

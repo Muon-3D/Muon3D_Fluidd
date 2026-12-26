@@ -151,12 +151,12 @@ export class LiveSync {
 
   /** What the printer says of itself besides its axes, for the clips. The first is simply there; from then on what changes moves. */
   setMachine (machine: MachineState, now: number): void {
-    // The plate taken off and put back, on a printer that can't say whether it is clear: whatever hung there is taken for gone.
-    if (this.plate === 'off' && machine.plate === 'on' && machine.part === 'unsensed') this.partGone = true
+    // The plate taken off and put back: whatever hung there is taken for gone. Not in the middle of a print, which goes on.
+    if (this.plate === 'off' && machine.plate === 'on' && machine.part !== 'growing') this.partGone = true
     if (machine.plate === 'on' || machine.plate === 'off') this.plate = machine.plate
     this.homing.freeze(machine.activity === 'stopped' || !machine.heard)
     this.setInk(machine, now)
-    this.clips.set(machine, now)
+    this.clips.set({ ...machine, laid: !this.partGone && (this.fileDone > 0 || this.trace.count > 0) }, now)
   }
 
   /** The axes a homing under way was asked for, empty when none is, and where they find their ends. */

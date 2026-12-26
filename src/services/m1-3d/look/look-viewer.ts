@@ -464,7 +464,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       h: height,
       ratio: soft ? Math.min(options.pixelRatio, 1.25) : options.pixelRatio * sharp,
       shot,
-      pose: { plate: plateAt, head: [nozzleAt[0], nozzleAt[2]], off: look.plateOff, column: look.spineOut, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
+      pose: { plate: plateAt, head: [nozzleAt[0], nozzleAt[2]], off: look.plateOff, over: look.plateOver, fallen: look.partFallen, column: look.spineOut, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
       day,
       dim: soft ? 1 : 0.25 + 0.75 * ease(enter),
       done: Math.min(printed.done, printCount),

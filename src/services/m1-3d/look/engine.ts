@@ -513,8 +513,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     f: Frame;
     cam: Camera;
     P: Placed;
-    /** The glass's underside, where the print hangs. */
+    /** The glass's underside, and where the print is that hangs from it. */
     under: Mat;
+    hang: Mat;
     spoolAt: Mat;
     lights: Values;
     noz: V3;
@@ -524,7 +525,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     heat: number;
   }
   /** The model's parts in the order it numbers them (rig.ts PART), by the names clips use. */
-  const LIT: Part[] = ['base', 'spine', 'bed', 'rail', 'head', 'knob', 'belt', 'connector', 'socket', 'lever']
+  const LIT: Part[] = ['base', 'spine', 'bed', 'rail', 'head', 'knob', 'belt', 'connector', 'socket', 'lever', 'bed']
   const glowOf = (look: Look, part: Part): V3 => {
     const l = look.lights[part]
     return l ? by(l.colour, l.amount) : [0, 0, 0]
@@ -532,7 +533,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   function scene (f: Frame): Scene {
     const cam = camera(f.shot, f.w, f.h)
     const P = place(f.pose)
-    const under = times(P.glass, move(0, -GLASS.t, 0))
+    const down = move(0, -GLASS.t, 0)
+    const under = times(P.glass, down)
+    const hang = P.hang === P.glass ? under : times(P.hang, down)
     // The studio turns with the camera, but never goes under the table or over the top with it.
     const a = f.shot.yaw
     const R = (x: number, y: number, z: number): V3 => [x * Math.cos(a) + z * Math.sin(a), y, -x * Math.sin(a) + z * Math.cos(a)]
@@ -584,6 +587,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       cam,
       P,
       under,
+      hang,
       sun,
       lights,
       noz,
@@ -595,7 +599,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   }
 
   /** Lines shown of a big print: the mirror and the shadow need fewer. */
-  const pathValues = (s: Scene, of: Path, look: V3, px: number): Values => ({ uAt: s.under, uLook: look, uBead: of.bead, uFat: px, uFlip: 0 })
+  const pathValues = (s: Scene, of: Path, look: V3, px: number): Values => ({ uAt: s.hang, uSeen: s.f.look.partSeen, uLook: look, uBead: of.bead, uFat: px, uFlip: 0 })
 
   const RUN = { all: [0, shape.index.length], still: [0, shape.still], moves: [shape.still, shape.index.length - shape.still] } as const
   /** `head`: with what the head and the hose throw, which is left out of a picture that is kept while they move. */
@@ -642,7 +646,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const head = run !== 'still'
     const rest = run !== 'moves'
     if (rest || s.f.head > 0) {
-      g.body({ ...v, uPart: s.P.parts, uShift: s.P.shift, uHeadSeen: s.f.head, uHeadBox: s.headBox })
+      g.body({ ...v, uPart: s.P.parts, uShift: s.P.shift, uHeadSeen: s.f.head, uPlateSeen: s.f.look.plateSeen, uHeadBox: s.headBox })
       m1.draw(...RUN[run])
     }
     if (head) {
@@ -669,7 +673,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   /** Half a pixel in millimetres at the glass: a line is never drawn thinner. */
   const fat = (s: Scene, ratio: number) => 0.5 / (s.f.shot.scale * ratio)
   function lines (s: Scene, g: Programs, from: number, to: number, ratio: number, live: boolean) {
-    if (s.f.look.partSeen < 0.5) return
+    if (s.f.look.partSeen <= 0.01) return
     const now = print.far(s.f.done)
     const last = nib.count && s.f.nib ? s.f.nib[1][2] : 0
     const dark = s.f.day ? 1 : BY_NIGHT
@@ -730,7 +734,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.depthMask(false)
-    if (f.fresh > 0.01 && f.look.partSeen > 0.5) {
+    if (f.fresh > 0.01 && f.look.partSeen > 0.01) {
       const of = f.nib && !print.count ? loose : print
       const to = of === print ? f.done : loose.count
       if (to > 0) {
@@ -1001,7 +1005,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     }
     const things = (g: Programs): Array<() => void> => [
       () => room(s, g),
-      () => { g.body({ ...s.lights, uFlip: 0, uPart: s.P.parts, uShift: 0, uHeadSeen: 1, uHeadBox: s.headBox }); m1.draw(0, 3000) },
+      () => { g.body({ ...s.lights, uFlip: 0, uPart: s.P.parts, uShift: 0, uHeadSeen: 1, uPlateSeen: 1, uHeadBox: s.headBox }); m1.draw(0, 3000) },
       () => { g.hose({ ...s.lights, uFlip: 0 }); hoseMesh.draw(0, 300) },
       () => { g.thing({ ...s.lights, uFlip: 0, uAt: s.spoolAt }); spool.draw(0, 300) },
       ...(print.count || loose.count ? [() => bead(g)] : [])

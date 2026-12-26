@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 import { headToWorld, plateTopForZ, worldToHead } from '../../drag-map'
-import { GLASS, hosePath, KNOB, NOZZLE, PART, place, TABLE } from '../rig'
+import { at, GLASS, HOOK, hosePath, KNOB, LETS_GO, NOZZLE, PART, PIN, place, platePlace, plateTurn, TABLE } from '../rig'
 import { plugShape, spoolShape, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
 
 const file = inflateRawSync(readFileSync(resolve(__dirname, '../../../../assets/m1/m1-look.bin')))
@@ -109,5 +109,52 @@ describe('the machine’s parts', () => {
     expect(up.parts[PART.lever * 16 + 13]).toBeGreaterThan(50)
     expect(up.glass[13]).toBeGreaterThan(place(rest).glass[13] + 50)
     expect(place({ ...rest, column: 1 }).arm.every(v => v === 0)).toBe(true)
+  })
+})
+
+describe('the plate on its way', () => {
+  const spots: Array<[number, number, number]> = [[-100, 0, -90], [100, 0, -90], [100, 0, 90], [-100, 0, 90]]
+  const way = (over: boolean) => Array.from({ length: 201 }, (_, i) => platePlace(i / 200, over))
+
+  it('turns on the pin of its clip, which stays in its hooks until the plate is lifted out', () => {
+    for (let off = 0; off < HOOK.off; off += 0.01) {
+      const [, y, z] = at(platePlace(off), [0, PIN.y, PIN.z])
+      expect(Math.hypot(y - PIN.y, z - PIN.z)).toBeLessThan(0.01)
+    }
+    // It comes in at an angle, held there while it is hooked in, and snaps down in the last bit of its way.
+    expect(plateTurn(HOOK.out)).toBeCloseTo(HOOK.angle, 2)
+    expect(plateTurn(HOOK.off * 0.5)).toBeGreaterThan(HOOK.angle * 0.8)
+    expect(plateTurn(0)).toBe(0)
+  })
+
+  it('takes its clip along: both are one piece all the way', () => {
+    for (const off of [0, 0.2, 0.5, 0.9]) {
+      const p = place({ plate: 20, head: [0, 0], off, column: 0, lever: 0, unplugged: 0, turn: 0, push: 0 })
+      expect(Array.from(p.parts.subarray(PART.clip * 16, PART.clip * 16 + 16))).toEqual(Array.from(p.glass))
+      // The carriage it leaves stays where it is.
+      expect(p.parts[PART.bed * 16 + 13]).toBe(20)
+    }
+  })
+
+  it('never jumps, with something on it or without', () => {
+    for (const over of [false, true]) {
+      const all = way(over)
+      // The first bit is the snap itself.
+      for (let i = 6; i < all.length; i++) for (const c of spots) expect(Math.hypot(...at(all[i], c).map((v, k) => v - at(all[i - 1], c)[k]))).toBeLessThan(9)
+    }
+  })
+
+  it('is turned over beside the machine, where what falls from it falls on the table', () => {
+    expect(plateTurn(1, true)).toBeCloseTo(Math.PI)
+    // Where the print lets go, all of a hand's breadth round the plate's middle is clear of the base (a square on its corner).
+    const m = platePlace(LETS_GO, true)
+    for (let a = 0; a < 6.28; a += 0.4) {
+      const [x, , z] = at(m, [50 * Math.cos(a), -20, 50 * Math.sin(a)])
+      expect(Math.abs(x) + Math.abs(z)).toBeGreaterThan(150)
+    }
+    // It falls straight down from there, whatever the plate does meanwhile.
+    const falling = (off: number, fallen: number) => place({ plate: 0, head: [0, 0], off, over: true, fallen, column: 0, lever: 0, unplugged: 0, turn: 0, push: 0 }).hang
+    const [a, b] = [falling(LETS_GO, 0), falling(0.5, 100)]
+    expect([b[12] - a[12], b[13] - a[13], b[14] - a[14]].map(v => Math.round(v))).toEqual([0, -100, 0])
   })
 })

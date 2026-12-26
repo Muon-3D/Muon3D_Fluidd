@@ -24,10 +24,13 @@ export const part: Clip<PartState, Drawn> = {
     if (to === 'none') return { name: 'cleared', ms: from === 'left' ? CLEARED_MS : 500 }
     return { name: 'change', ms: 500 }
   },
-  show: ({ left, gone, doubt }, look, part, was) => {
+  show: ({ left, gone, doubt: unsure }, look, part, was) => {
+    // The plate was off and is back without it, but nobody has told the printer yet: that is for a person to say.
+    const taken = part === 'left' && look.plateOff <= 0 && look.partSeen === 0
+    const doubt = taken ? left : unsure
     // It swells once as it is left, then stays.
     const edge = left * 0.85 + Math.sin(Math.PI * left) * 0.15
-    light(look, 'glass', TEAL, edge)
+    light(look, 'glass', TEAL, taken ? 0 : edge)
     // Only a print that was there is seen to go; a plate that was simply clear is left to the live picture.
     if (part === 'none' && was === 'left') look.partSeen *= 1 - gone
     if (part === 'none' && was === 'left' && gone < 0.999) light(look, 'glass', TEAL, Math.sin(Math.PI * gone) * 0.7)

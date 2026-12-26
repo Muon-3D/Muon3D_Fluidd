@@ -1,6 +1,6 @@
 # Where the live M1 comes from
 
-The Overview's live printer draws `src/assets/m1/m1-look.bin`, a light M1 of 47,000 triangles (346 kB). It is made from
+The Overview's live printer draws `src/assets/m1/m1-look.bin`, a light M1 of 46,000 triangles (330 kB). It is made from
 `m1-accurate.glb` in this folder, which is **exterior only**: it is cut down from the detailed Blender model and contains no source CAD, and
 `exterior-only.spec.ts` keeps it that way. Neither this folder nor the GLB is part of the built app.
 
@@ -9,7 +9,7 @@ The Overview's live printer draws `src/assets/m1/m1-look.bin`, a light M1 of 47,
 | `m1-accurate.glb` | The accurate M1, 418,000 triangles, Draco-compressed. The one source of the shapes, places and travels Control uses |
 | `exterior-only.mjs` | Strips a printer GLB down to what can be seen from outside (KAN-2048) |
 | `look-patch.mjs` | Two repairs of the look, run after it |
-| `light.mjs` | Makes the light M1 from it |
+| `light.mjs` | Makes the light M1 from it (last made with three 0.185 and meshoptimizer 1.1; another version of these gives a few triangles more or fewer) |
 | `../../src/assets/m1/m1-look.bin` | The light M1, made with `light.mjs`: each part simplified to an error of 0.14 mm, how open every point is worked out with 160 rays, packed and deflated |
 | `../../src/assets/m1/m1-stage-*.webp` | The Overview's still pictures, taken from the live view by `../m1-stage-stills.mjs` |
 
@@ -23,7 +23,7 @@ Little-endian, deflated (`deflate-raw`). `src/services/m1-3d/look/shapes.ts` (`d
 3. The index: for each corner, how far back from the newest vertex it is, seven bits a byte.
 
 Each vertex is guessed from the triangle it is first met in, and only the miss is kept. Parts: 0 base, 1 spine, 2 the plate's carriage,
-3 cross rail, 4 toolhead, 5 knob, 6 belt, 7 and 8 the hose's two connectors, 9 lever. The glass, the hose, the lead screw's thread, the
+3 cross rail, 4 toolhead, 5 knob, 6 belt, 7 and 8 the hose's two connectors, 9 lever, 10 the plate's clip, which comes off with the plate. The glass, the hose, the lead screw's thread, the
 spool, the filament, the plug and the fans are drawn by rule (`shapes.ts`, `glsl.ts`), not kept in the file.
 
 Two flaws of the file are put right when it is read (`mend` in `shapes.ts`).

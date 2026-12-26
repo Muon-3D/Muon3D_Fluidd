@@ -22,6 +22,8 @@ export interface MachineState {
   plate: 'on' | 'off' | Unknown | Unsensed;
   /** What hangs from it: a print that grows, one that is finished and still there, nothing. No sensor sees it: 'none' only once somebody has confirmed the plate is clear, 'unsensed' on a printer that doesn't ask for that. */
   part: 'growing' | 'left' | 'none' | Unknown | Unsensed;
+  /** Something is drawn on the plate: what this page saw being laid there (live-sync.ts), not a word of the printer's. */
+  laid?: boolean;
   /** The hose's connector on the toolhead; 'unlocking' while its button is held. */
   connector: 'on' | 'unlocking' | 'off' | Unknown | Unsensed;
   /** The lever at the back, and the spine it locks. One sensor for both. */

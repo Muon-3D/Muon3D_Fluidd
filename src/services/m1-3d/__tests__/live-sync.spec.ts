@@ -2,12 +2,28 @@ import { describe, expect, it } from 'vitest'
 import type { Move } from '@/store/gcodePreview/types'
 import { motionPathFrom, type MotionReport } from '../motion'
 import { LiveSync, MAX_TRACE, PlateTrace } from '../live-sync'
+import { FITTED } from '../look/clips/examples'
 import { HOMING_COLOUR, middleHeight, plateTaps, screenFrom, stripsLit, tapColour, type ScreenFacts } from '../live-state'
 import { parseProbeLine, type ProbeTouch } from '@/services/maintenance/live-probe'
 
 const homed = { x: 0, y: 0, z: 0, led: false, progress: 0 }
 const report = (at: number, live: [number, number, number], more: Partial<MotionReport> = {}): MotionReport => ({
   at, live, velocity: 0, extruderVelocity: 0, target: live, speedFactor: 1, filePosition: null, ...more
+})
+
+describe('what was on the plate', () => {
+  const back = (part: 'left' | 'unsensed' | 'growing') => {
+    const sync = new LiveSync()
+    sync.setFileDone(500)
+    sync.setMachine({ ...FITTED, part }, 0)
+    sync.setMachine({ ...FITTED, part, plate: 'off' }, 10)
+    const off = sync.partGone
+    sync.setMachine({ ...FITTED, part }, 20)
+    return [off, sync.partGone]
+  }
+  it('is taken for gone once the plate has been off and is back, but not in the middle of a print', () => {
+    expect([back('left'), back('unsensed'), back('growing')]).toEqual([[false, true], [false, true], [false, false]])
+  })
 })
 
 describe('the head between reports', () => {

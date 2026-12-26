@@ -21,8 +21,11 @@ export interface Look {
   /** The glass: how far it is on its way off its dock (0 on, 1 gone) and how much of it is seen. */
   plateOff: number;
   plateSeen: number;
-  /** How much is seen of the print that hangs from it. */
+  /** It is turned right over on that way, since something hangs from it. */
+  plateOver: boolean;
+  /** How much is seen of the print that hangs from it; and how far it has fallen since it let go, mm. */
   partSeen: number;
+  partFallen?: number;
   /** The spine with its rail, screw and spool: 0 in its socket, 1 gone. */
   spineOut: number;
   /** The lever at the back: 0 closed, 1 open. */
@@ -68,6 +71,7 @@ export interface Look {
 export const plainLook = (): Look => ({
   plateOff: 0,
   plateSeen: 1,
+  plateOver: false,
   partSeen: 1,
   spineOut: 0,
   leverOpen: 0,

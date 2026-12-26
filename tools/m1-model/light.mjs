@@ -31,7 +31,7 @@ MeshoptSimplifier.useExperimentalFeatures = true
 await MeshoptEncoder.ready
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'draco3d.decoder': await draco3d.createDecoderModule() })
 const doc = await io.read('m1-accurate.glb')
-const PART = { base: 0, arm: 1, z: 2, gantry: 3, head: 4, knob: 5, belt: 6, plugA: 7, plugB: 8, lever: 9 }
+const PART = { base: 0, arm: 1, z: 2, gantry: 3, head: 4, knob: 5, belt: 6, plugA: 7, plugB: 8, lever: 9, clip: 10 }
 const partOf = (n) => {
   for (let p = n; p; p = p.getParentNode?.()) {
     const s = p.getName()
@@ -135,8 +135,74 @@ const cut = (key, test) => {
   soup['arm|screw'] = { part: 'arm', kind: 'screw', pos: [...g.attributes.position.array], nor: [...g.attributes.normal.array], idx: [...g.index.array], raw: true }
   KIND.screw = 11
 }
-// One black triangle is all that is left of the name engraved on the plate's clip.
-cut('z|black', (c) => c[1] > 7.5 && c[1] < 9 && c[2] > -90)
+// The name engraved on the plate's clip is finer than the view shows, and its floor is missing: simplified, it left a hole in
+// the clip's top. The top is one plane again: every opening in it that isn't its outline is filled.
+{
+  const s = soup['z|alu']
+  const TOP = 8.16
+  const key = (i) => [s.pos[i * 3], s.pos[i * 3 + 2]].map((v) => Math.round(v * 200)).join()
+  const at = new Map()
+  const edges = new Map()
+  for (let i = 0; i < s.idx.length; i += 3) {
+    const t = tri(s, i)
+    if (!t.every((v) => Math.abs(s.pos[v * 3 + 1] - TOP) < 0.02 && s.pos[v * 3 + 2] > -104)) continue
+    t.forEach((v, k) => {
+      const [a, b] = [key(v), key(t[(k + 1) % 3])]
+      at.set(a, v)
+      if (edges.get(b)?.has(a)) edges.get(b).delete(a)
+      else edges.set(a, (edges.get(a) ?? new Set()).add(b))
+    })
+  }
+  const loops = []
+  for (const [from] of edges)
+    while (edges.get(from).size) {
+      const loop = [from]
+      for (let a = from; ; ) {
+        const b = [...edges.get(a)][0]
+        if (b === undefined) break
+        edges.get(a).delete(b)
+        if (b === from) break
+        loop.push((a = b))
+      }
+      loops.push(loop)
+    }
+  const long = (l) => l.reduce((sum, a, i) => sum + Math.hypot(...[0, 2].map((k) => s.pos[at.get(a) * 3 + k] - s.pos[at.get(l[(i + 1) % l.length]) * 3 + k])), 0)
+  loops.sort((a, b) => long(b) - long(a))
+  let n = 0
+  const box = [1e9, -1e9, 1e9, -1e9]
+  for (const loop of loops.slice(1)) {
+    if (loop.length < 3) continue
+    const pts = loop.map((a) => new THREE.Vector2(s.pos[at.get(a) * 3], s.pos[at.get(a) * 3 + 2]))
+    for (const q of pts) box.splice(0, 4, Math.min(box[0], q.x), Math.max(box[1], q.x), Math.min(box[2], q.y), Math.max(box[3], q.y))
+    for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) {
+      const v = f.map((k) => at.get(loop[k]))
+      // Facing up, like the rest of it.
+      const up = (pts[f[1]].x - pts[f[0]].x) * (pts[f[2]].y - pts[f[0]].y) - (pts[f[2]].x - pts[f[0]].x) * (pts[f[1]].y - pts[f[0]].y) < 0
+      for (const q of up ? v : [v[0], v[2], v[1]]) {
+        s.idx.push(s.pos.length / 3)
+        s.pos.push(s.pos[q * 3], TOP, s.pos[q * 3 + 2])
+        s.nor.push(0, 1, 0)
+      }
+      n++
+    }
+  }
+  // What stands in the openings, under the new top.
+  const inside = (c) => c[1] > 7.5 && c[1] < TOP - 0.05 && c[0] > box[0] - 0.05 && c[0] < box[1] + 0.05 && c[2] > box[2] - 0.05 && c[2] < box[3] + 0.05
+  // One black triangle is all that is left of the name itself. It lies in the top, and takes its metal.
+  const b = soup['z|black']
+  const name = (c) => c[1] > 7.5 && c[1] < 9 && c[2] > -90
+  for (let i = 0; i < b.idx.length; i += 3) {
+    const t = tri(b, i)
+    if (!name([0, 1, 2].map((a) => (b.pos[t[0] * 3 + a] + b.pos[t[1] * 3 + a] + b.pos[t[2] * 3 + a]) / 3))) continue
+    for (const v of t) {
+      s.idx.push(s.pos.length / 3)
+      s.pos.push(b.pos[v * 3], TOP, b.pos[v * 3 + 2])
+      s.nor.push(0, 1, 0)
+    }
+  }
+  cut('z|black', name)
+  console.log('the clip’s top:', loops.length - 1, 'openings,', n, 'triangles; under it', cut('z|alu', inside), cut('z|black', inside))
+}
 // The model has nothing behind the hose's connector. The head's corner is closed, a hair inside its own wall.
 {
   const line = [[8, 84.4]]
@@ -177,6 +243,60 @@ cut('z|black', (c) => c[1] > 7.5 && c[1] < 9 && c[2] > -90)
   soup['lever|black'] = { ...s, part: 'lever', idx: s.idx.slice() }
   cut('lever|black', (c) => !own(c))
   console.log('lever', soup['lever|black'].idx.length / 3, cut('arm|black', own))
+}
+// The plate's clip comes off with the plate: two jaws on the glass, the cross pin that hooks into the carriage, and all that
+// is screwed to them. They are pieces of their own in the model, so they are told by where the whole of a piece lies: in
+// front of the carriage and no higher than the clip. The socket under the hooks reaches back into the carriage, and stays.
+{
+  const keys = Object.keys(soup).filter((k) => k.startsWith('z|'))
+  const ids = new Map()
+  const up = []
+  const root = (i) => {
+    while (up[i] !== i) i = up[i] = up[up[i]]
+    return i
+  }
+  const id = (s, i) => {
+    const k = [0, 1, 2].map((a) => Math.round(s.pos[i * 3 + a] * 50)).join()
+    if (!ids.has(k)) ids.set(k, up.push(up.length) - 1)
+    return ids.get(k)
+  }
+  const each = (f) => {
+    for (const k of keys) for (let i = 0; i < soup[k].idx.length; i += 3) f(soup[k], tri(soup[k], i), k)
+  }
+  each((s, t) => {
+    const [a, b, c] = t.map((i) => id(s, i))
+    up[root(a)] = root(b)
+    up[root(b)] = root(c)
+  })
+  const box = new Map()
+  each((s, t) => {
+    const r = root(id(s, t[0]))
+    if (!box.has(r)) box.set(r, [1e9, -1e9, 1e9, -1e9])
+    const b = box.get(r)
+    for (const i of t) {
+      const [y, z] = [s.pos[i * 3 + 1], s.pos[i * 3 + 2]]
+      b[0] = Math.min(b[0], y)
+      b[1] = Math.max(b[1], y)
+      b[2] = Math.min(b[2], z)
+      b[3] = Math.max(b[3], z)
+    }
+  })
+  const own = new Set([...box].filter(([, b]) => b[0] > -8.8 && b[1] < 8.6 && b[2] > -104.7 && b[3] < -65).map(([r]) => r))
+  let n = 0
+  for (const k of keys) {
+    const s = soup[k]
+    const stay = []
+    const go = []
+    for (let i = 0; i < s.idx.length; i += 3) {
+      const t = tri(s, i)
+      ;(own.has(root(id(s, t[0]))) ? go : stay).push(...t)
+    }
+    if (!go.length) continue
+    soup[k.replace('z|', 'clip|')] = { ...s, part: 'clip', idx: go }
+    s.idx = stay
+    n += go.length / 3
+  }
+  console.log('clip', own.size, 'pieces', n)
 }
 // What closes the connectors from behind goes with them.
 for (const [from, to, test] of [
@@ -240,6 +360,8 @@ const FACTOR = {
   'base|chrome': 2,
   'z|black': 2.5,
 }
+/** The clip was made with the carriage, and is simplified as it. */
+const factor = (key) => FACTOR[key.replace('clip|', 'z|')] ?? 1
 const parts = []
 for (const [key, s0] of Object.entries(soup)) {
   if (!s0.idx.length) continue
@@ -274,7 +396,7 @@ for (const [key, s0] of Object.entries(soup)) {
         for (const k of [0, 1, 2]) P[i * 3 + k] = old[i * 3 + k] * 0.4 + (m[k] / set.size) * 0.6
       })
     }
-    const [r] = MeshoptSimplifier.simplify(new Uint32Array(ix), P, 3, 3, err * (FACTOR[key] ?? 1), ['ErrorAbsolute', 'Prune'])
+    const [r] = MeshoptSimplifier.simplify(new Uint32Array(ix), P, 3, 3, err * factor(key), ['ErrorAbsolute', 'Prune'])
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(P, 3))
     g.setIndex([...r])
@@ -284,7 +406,7 @@ for (const [key, s0] of Object.entries(soup)) {
     continue
   }
   if (!s0.raw) {
-    const e = err * (FACTOR[key] ?? 1)
+    const e = err * factor(key)
     // Small loose bits vanish by themselves; normals keep the creases.
     ;[idx] = MeshoptSimplifier.simplifyWithAttributes(s.idx, s.pos, 3, s.nor, 3, Array(3).fill(e / MeshoptSimplifier.getScale(s.pos, 3) / +(process.env.NT || 0.35)), null, 3, e, [
       'ErrorAbsolute',
@@ -356,7 +478,7 @@ for (const p of parts) {
   p.idx = idx
 }
 // ---- compact, then split long edges so that the baked shade has somewhere to live
-const MAXE = { lever: 12, plugA: 12, plugB: 12, base: 12, arm: 20, head: 10, gantry: 30, z: 14, knob: 99, belt: 60 }
+const MAXE = { lever: 12, plugA: 12, plugB: 12, base: 12, arm: 20, head: 10, gantry: 30, z: 14, clip: 14, knob: 99, belt: 60 }
 const mesh = []
 for (const p of parts) {
   let V = [],
@@ -467,7 +589,8 @@ const OCC = {
   plugB: ['plugB', 'base'],
   base: ['base', 'plugB'],
   arm: ['arm'],
-  z: ['z'],
+  z: ['z', 'clip'],
+  clip: ['clip', 'z'],
   gantry: ['gantry', 'base'],
   head: ['head', 'plugA'],
   knob: ['base'],
