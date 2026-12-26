@@ -13,6 +13,22 @@ printer before trusting it. This page says what holds that, and what to do when 
 3. **Who answers at an address proves who it is before anything is sent.** A printer that answers at a saved or listed
    address under another identity is not opened.
 4. **The stop never waits.** Not for a question, a probe, a sign-in, another way, or the page's own loading.
+   Each press also opens a connection of its own to the printer (KAN-14154, `src/services/control/stop-socket.ts`): a new
+   WebSocket, beside every other way and with no other request before it. It asks there who it is. This printer gets the
+   stop at once, another one nothing, and one that does not say within 1.5 s gets it but is never called stopped. It is made
+   once a press, subscribes to nothing, and is closed when the press ends. A browser makes one connection at a time to one
+   address, so the page's own attempt that has hung there for over a second makes room. To other addresses the whole page
+   has at most four of them being made at once, however many presses there are; each has 1.5 s to open, so a press of 6 s
+   can make about 16, one after the other. They take no room from the page's requests.
+   A sign-in goes over it only once this printer has said there who it is, right before the stop. At the printer's own
+   secure name it also goes to one that refuses to say so without: then it is asked again. So a protected printer that
+   refuses everything without a sign-in is reached this way from control.muon3d.com, and not from its own page over plain
+   http; the other ways stay as they are there.
+   "Stopped" by an address's word holds only while one printer names itself there: where two do so in one press, over
+   whichever connections and in whichever order, it is not confirmed, and is taken back if it was said. The word of a printer's
+   own key or of its secure name stays, before or after that, and the other printer is named beside it. An id that is learned
+   during the press proves nothing. A printer saved without one, whose connection is made again during the press, is "Stopped"
+   only by the very name it is saved under (KAN-14192).
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does
@@ -63,6 +79,8 @@ npm run test:connections -- --unit              no browser
 - `e2e/connections/budgets.ts`: the limits. They only go down.
 - `e2e/connections/printer.ts`: the stand-in printer: answering, a name that does not resolve, an address that never
   answers, switched off and on again, another printer at the address. Use it for new tests.
+- `e2e/closed.ts`: the proxy where nobody listens. Every config of the browser tests has it, so a test reaches this computer
+  and nothing else, by a request or a WebSocket. A test that names an address answers for it itself, over both.
 - `e2e/connections/faults.json`: each repaired fault, what a person saw, and the tests that hold it.
 - `e2e/connections/tests.txt`: the names of all tests in the suite.
 
@@ -115,6 +133,20 @@ None at the moment.
 
 Newest first.
 
+- KAN-14154, `stop-proof.spec.ts`, "the stop goes at once, and is confirmed once the address says it is the printer whose id
+  came": an id that is only learned during the press may have come from that very address, so it proves nothing any more. The
+  test now expects "not confirmed", and one beside it holds that an id known at the press still proves.
+- KAN-14192, `stop-right-printer.spec.ts`, "and stopped once it says who it is within the press" and "the connection comes back
+  and Hazel stops on it: Workshop is not called stopped until Oak has stopped too": a printer saved without an identity, whose
+  connection is made again during the press, is "Stopped" only by the very name it is saved under. The old connection may have
+  been gone for hours, and another printer have the address by now. Both tests hold that name, and the other case beside it.
+- KAN-14154: every browser test config has the proxy of `e2e/closed.ts`, so no test reaches anything but this computer.
+- KAN-14154, `new-identity-13215.spec.ts`, "installed afresh, from its card on the printers page: the stop goes out, and the
+  words are the same": the printer found at the saved one's address has a card of the same name, and the test pressed whichever
+  came first. It is two tests now, one for each card, named by its section, and the saved one's holds what was expected.
+- KAN-14154, `new-identity-13215.spec.ts`, "Hazel is online in the account and a stranger has her old address: her card's stop
+  never goes to the stranger": the printer at that address now answers over its socket as well, and nothing may reach it that way
+  either.
 - KAN-14048, `page-target.spec.ts`, "${key} a key, its address names ${named} now, and where it was there answers: %s",
   the two cases with a key, the same entry, silent and locked: a stop now also goes to the printer's own saved home
   address where nobody was heard yet.

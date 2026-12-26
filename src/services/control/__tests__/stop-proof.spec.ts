@@ -81,12 +81,20 @@ describe('pressed before the id is known', () => {
     return target({ id: null, lateId: () => id })
   }
 
-  it('the stop goes at once, and is confirmed once the address says it is the printer whose id came', async () => {
+  it('the stop goes at once, and an id that only came during the press proves nothing: never "Stopped" by the address\'s word', async () => {
     vi.useFakeTimers()
     const outcome = sendStop(later())
     await vi.advanceTimersByTimeAsync(1)
     expect(sent).toHaveBeenCalledOnce()
     expect(stopState.why).toBe('unproven')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+    await expect(outcome).resolves.toBe('failed')
+  })
+
+  it('an id it already had at the press does', async () => {
+    vi.useFakeTimers()
+    const outcome = sendStop(target({ id: null, lateId: () => 'hazel' }))
     await vi.advanceTimersByTimeAsync(1000)
     expect(stopState.phase).toBe('stopped')
     await expect(outcome).resolves.toBe('stopped')

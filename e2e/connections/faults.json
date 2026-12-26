@@ -494,6 +494,28 @@
     ]
   },
   {
+    "ticket": "KAN-14154",
+    "saw": "A press on the stop went over the page's connection and by requests, and had no connection of its own.",
+    "tests": [
+      {
+        "file": "e2e/connections/stop-own-connection.spec.ts",
+        "title": "KAN-14154: on a page over http a press reaches the printer and is confirmed, though no request is answered and the page has lost its connection"
+      },
+      {
+        "file": "e2e/connections/stop-own-connection.spec.ts",
+        "title": "KAN-14154: on the hosted page a press reaches the printer at its secure name and is confirmed, though no request is answered and the page has lost its connection"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-connection.spec.ts",
+        "title": "KAN-14154: a press reaches the printer and is confirmed while no request is answered"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-connection-hosted.spec.ts",
+        "title": "KAN-14154: a press reaches the printer at its secure name and is confirmed while no request is answered"
+      }
+    ]
+  },
+  {
     "ticket": "KAN-14059",
     "saw": "On an iPhone or Mac, a printer whose secure name did not answer offered a button to its own address, which left Control.",
     "tests": [

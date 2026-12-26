@@ -141,6 +141,7 @@ export default class StopNotice extends Vue {
     if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'denied') return `Nothing was sent to that one. Treat ${name} as still running: use its own screen, or switch it off.`
     if (why === 'unsettled') return `The printer that had ${name}'s address before got the stop and stopped. If ${name} is another one, treat it as still running: use its own screen, or switch it off.`
+    if (why === 'unproven' && this.state.answersAs) return `${this.state.answersAs} answers there. Stop it on the printer's screen, or unplug it.`
     if (why === 'unproven' || why === 'unsent') return "Stop it on the printer's screen, or unplug it."
     // It may have arrived: what to do, nearest first.
     if (why === 'unconfirmed') return 'Treat it as still running. Look at the printer, press stop again, or unplug it.'
