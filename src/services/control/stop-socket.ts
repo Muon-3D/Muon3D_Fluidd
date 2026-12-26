@@ -280,6 +280,8 @@ export async function openLine (apiUrl: string, signal: AbortSignal, own: boolea
     isOpen: wire.isOpen,
     async stop (sending, known) {
       if (signal.aborted || !wire.isOpen()) return 'lost'
+      // The stop doesn't wait for the sign-in's answer. Moonraker takes a socket's messages in their order, and nothing on the
+      // sign-in's way pauses before it has signed the socket in (`authenticate`), so that is done when it looks at the stop.
       if (known) wire.signIn()
       sending?.()
       const answer = await wire.call('printer.emergency_stop')
