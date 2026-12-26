@@ -467,6 +467,6 @@ export default class FindPrinterPopup extends Vue {
     }
 
     .find__status-actions { width: 100%; }
-    .find__status-actions .find__btn { flex: 1; }
+    .find__status-actions .find__btn { flex: 1 1 auto; white-space: nowrap; }
   }
 </style>
