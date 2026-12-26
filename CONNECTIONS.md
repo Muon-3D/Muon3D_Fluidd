@@ -115,5 +115,7 @@ None at the moment.
 
 Newest first.
 
+- KAN-14048, `stop-access-offline.spec.ts`, "asks Muon3D all the same: the list may be out of date": the stop's ask for a
+  grant now also carries the option to renew the sign-in at once, so the call expected has that second argument.
 - First version. No test is left out of a browser beforehand: what is red in one is listed on its ticket.
 - First version names one test unsteady: the stop on a locked printer's card (KAN-13784), until 2027-01-02.

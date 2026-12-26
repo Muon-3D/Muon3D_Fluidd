@@ -4,7 +4,7 @@ import { RequestExpired } from '@/services/managed-transport/types'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import {
   CANCEL_AFTER_MS, FAIL_AFTER_MS, SOCKET_GRACE_MS,
-  dismissStop, emergencyStop, openPrinter, stopName, stopRunning, sendStop, stopState, tryStopAgain, useStopRoutes,
+  dismissStop, emergencyStop, openPrinter, stopName, stopRunning, stopShown, sendStop, stopState, tryStopAgain, useStopRoutes,
   type StopAnswer, type StopTarget, type StopWay
 } from '../emergency-stop'
 import { followStopWords, NOTHING_SENT_MESSAGE, ONLY_STOP_MESSAGE } from '@/services/print-start/selected'
@@ -125,9 +125,16 @@ describe('what counts as sent, for the words after a script (KAN-14047)', () => 
       report?.sent?.()
       return never()
     })
-    useStopRoutes({ ...stopRoutes(), ways: () => [{ send: byKey, also: true }] } as never)
-    await pressed({ id: null, apiUrl: '', name: 'Hazel', alsoBy: 'oak', store: null })
-    expect(byKey).toHaveBeenCalled()
+    // Only a target with a key beside its own has a way.
+    useStopRoutes({ ...stopRoutes(), ways: (t: StopTarget) => t.alsoBy ? [{ send: byKey, also: true }] : [] } as never)
+    // A press whose key never answers: it is kept for the next.
+    sendStop({ id: null, apiUrl: '', name: 'Hazel', alsoBy: 'oak', store: null })
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    const kept = stopShown()!
+    byKey.mockClear()
+    // The next has nothing of its own: the kept key's try is the only one that can leave.
+    await pressed({ ...kept, alsoBy: undefined })
+    expect(byKey).toHaveBeenCalledTimes(1)
   })
 
   it('the open connection\'s send alone', async () => {
