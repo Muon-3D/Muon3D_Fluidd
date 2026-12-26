@@ -771,3 +771,28 @@
     grid-column: span 12;
   }
 }
+
+// The top bar's height, the safe area above it included (KAN-13411). Whatever is placed under the bar follows this one
+// value. With no inset it is the bar's own 64 px, 56 px on a phone, and nothing moves.
+:root {
+  --muon-safe-top: env(safe-area-inset-top, 0px);
+  --muon-bar-height: calc(64px + var(--muon-safe-top));
+}
+
+@media (width < 600px) {
+  :root {
+    --muon-bar-height: calc(56px + var(--muon-safe-top));
+  }
+}
+
+// Vuetify places the page and the rail by the bar's height as a number, without the inset.
+.muon-shell:has(.app-header) {
+  .muon-main {
+    padding-top: var(--muon-bar-height) !important;
+  }
+
+  .app-rail {
+    top: var(--muon-bar-height) !important;
+    max-height: calc(100% - var(--muon-bar-height)) !important;
+  }
+}

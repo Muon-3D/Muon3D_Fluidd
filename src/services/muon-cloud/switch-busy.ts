@@ -3,15 +3,10 @@
  * command. The connection is not to be torn down under any of them, whichever printer it is to. Asked by the moves
  * themselves (connect-in-place.ts, printer-pages); the emergency stop never asks it.
  */
-import Vue from 'vue'
 import store from '@/store'
 import { stopRunning } from '@/services/control/stop-running'
-import { actionsInFlight } from '@/services/http-actions'
-import { startsInFlight } from '@/services/print-start/guard'
+import { commandsInFlight } from './commands-in-flight'
 
 export function switchBusy (): boolean {
-  const requests: Array<{ method: string }> = (Vue.$socket as { requests?: Array<{ method: string }> } | undefined)?.requests ?? []
-  return stopRunning() || (store.state.files?.uploads?.length ?? 0) > 0 ||
-    !!store.state.wait?.waits?.includes('printStart') || startsInFlight() > 0 || actionsInFlight() > 0 ||
-    requests.some(r => /^printer\.(print\.|gcode\.script)/.test(r.method))
+  return stopRunning() || (store.state.files?.uploads?.length ?? 0) > 0 || commandsInFlight(store)
 }

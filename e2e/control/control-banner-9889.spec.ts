@@ -1,6 +1,6 @@
 /**
  * KAN-9889 (with 9888): the hanging contours sit under the bar, edge to edge and in the flow; the bar itself
- * has no theme switch. The page shows the still first and fetches the live scene when idle. KAN-10434 removes the
+ * is opaque (KAN-13411) and has no theme switch. The page shows the still first and fetches the live scene when idle. KAN-10434 removes the
  * banner from printer-framed pages. The mounted scene is asserted by its attributes (the pinned hanging contours:
  * family=banner, scene=contours, step=show, crop=viewport), not by pixels.
  */
@@ -11,6 +11,9 @@ import { usePrinter, PRESETS } from './printer'
 import { chooseTheme } from './choose-theme'
 
 test.use({ serviceWorkers: 'block' })
+
+/** The page's own colour, dark or light, with nothing showing through (KAN-13411). */
+const OPAQUE = /^rgb\((20, 20, 20|242, 242, 247)\)$/
 
 const banner = (page: Page) => page.getByTestId('control-banner')
 const still = (page: Page) => page.getByTestId('control-banner-still')
@@ -28,7 +31,7 @@ async function expectHangingContoursScene (page: Page) {
 async function sitsBehindTheBar (page: Page) {
   await expect(banner(page)).toBeVisible()
   const header = page.locator('.app-header')
-  await expect(header).toHaveCSS('background-color', / \/ 0\.65\)$/)
+  await expect(header).toHaveCSS('background-color', OPAQUE)
   await expect(header).not.toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)')
   const bar = (await header.boundingBox())!
   const box = (await banner(page).boundingBox())!
@@ -57,21 +60,21 @@ test.describe('pages with the banner', () => {
     await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
   })
 
-  test('the same glass and border at the top, while scrolled and back at the top', async ({ page }) => {
+  test('the same opaque colour and border at the top, while scrolled and back at the top', async ({ page }) => {
     await page.goto('/')
     await ready(page)
     const header = page.locator('.app-header')
-    const glass = () => header.evaluate(el => {
+    const look = () => header.evaluate(el => {
       const { backgroundColor, borderBottomColor, backdropFilter } = getComputedStyle(el)
       return { backgroundColor, borderBottomColor, backdropFilter }
     })
-    await expect(header).toHaveCSS('background-color', / \/ 0\.65\)$/)
-    const initial = await glass()
+    await expect(header).toHaveCSS('background-color', OPAQUE)
+    const initial = await look()
     await page.evaluate(() => { document.body.style.minHeight = `${window.innerHeight * 3}px` })
     for (const y of [200, 0]) {
       await page.evaluate(y => window.scrollTo(0, y), y)
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y)
-      expect(await glass()).toEqual(initial)
+      expect(await look()).toEqual(initial)
     }
   })
 
