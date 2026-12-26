@@ -33,3 +33,25 @@ describe('the configs of the browser tests', () => {
     }
   })
 })
+
+/**
+ * A test may name addresses of its own (`closed('192.168.*')`): then the proxy lets them pass, and only its browser's own
+ * rules keep them on this computer. Copied into a file without those rules, the same line opens the network there.
+ */
+describe('a test that lets addresses past the proxy', () => {
+  const naming = (readdirSync(E2E, { recursive: true }) as string[])
+    .filter(name => name.endsWith('.ts') && name !== 'closed.ts' && /\bclosed\(\s*[^)\s]/.test(readFileSync(resolve(E2E, name), 'utf8')))
+
+  it('is looked at', () => { expect(naming).toContain('connections/stop-own-connection.spec.ts') })
+
+  it.each(naming)('%s finds them on this computer, in the one browser that can', name => {
+    const text = readFileSync(resolve(E2E, name), 'utf8')
+    // The rules stand in the file itself, or in the one it takes them from.
+    const from = /import \{[^}]*\bRESOLVER\b[^}]*\} from '(\.[^']+)'/.exec(text)?.[1]
+    const rules = from ? readFileSync(resolve(E2E, name, '..', `${from}.ts`), 'utf8') : text
+    expect(rules).toMatch(/--host-resolver-rules=/)
+    expect(rules).toMatch(/MAP \* ~NOTFOUND/)
+    expect(text).toMatch(/launchOptions: \{ args: \[RESOLVER\] \}/)
+    expect(text).toMatch(/test\.skip\([^\n]*browserName[^\n]*!== 'chromium'/)
+  })
+})
