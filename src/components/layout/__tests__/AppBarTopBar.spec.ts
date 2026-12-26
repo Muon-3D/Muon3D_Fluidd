@@ -6,8 +6,13 @@ import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
 import AppBar from '../AppBar.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
 import barSource from '../AppBar.vue?raw'
+import selectorSource from '../SuiteSelector.vue?raw'
+import appSource from '@/App.vue?raw'
+import { readFileSync } from 'node:fs'
 import * as stopping from '@/services/control/emergency-stop'
 import { nextTick } from 'vue'
+
+const frameSource = readFileSync('src/scss/muon3d-frame.scss', 'utf8')
 
 /** A real mouse event as the browser sends it (detail 1 = a pointer click), then Vue's next tick. trigger() can't set detail. */
 async function mouse (el: { element: Element }, type: 'mousedown' | 'mouseup' | 'click') {
@@ -86,9 +91,44 @@ const ACCOUNT = { name: 'Account', path: '/account', params: {}, meta: { printer
 const ALL = { name: 'Home', path: '/', params: {} }
 
 describe('the top bar', () => {
-  it('uses the tinted background over the banner without a scroll condition (KAN-12451)', () => {
-    expect(barSource).toMatch(/\.muon-shell--banner &\s*\{[^}]*background-color: color-mix\(in srgb, var\(--m3d-bg\) 65%, transparent\)/)
+  it('is opaque on every page, the banner\'s too, without a scroll condition (KAN-13411, KAN-12451)', () => {
+    expect(barSource).toMatch(/\n {2}\.app-header \{[^}]*background-color: var\(--m3d-bg\) !important;/)
+    expect(barSource).not.toContain('muon-shell--banner')
     expect(barSource).not.toContain('muon-shell--scrolled')
+  })
+
+  it('names the product where a narrow bar has room for one half of the lock-up only: one switch decides (KAN-13411)', () => {
+    expect(selectorSource).toMatch(/--suite-narrow-mark: none;\s+--suite-narrow-product: inline;/)
+    // No rule of the bar hides the name by itself.
+    expect(barSource).not.toMatch(/\.suite__product\) \{\s+display: none/)
+    expect(barSource.match(/@include narrow-lockup;/g)).toHaveLength(5)
+  })
+
+  it('lets the names give way beside the stop on a phone, never a button (KAN-13411)', () => {
+    expect(barSource).not.toMatch(/\.suite-switcher\) \{\s+flex: none/)
+    expect(barSource).toMatch(/:deep\(\.suite-switcher\) \{\s+flex: 0 1 auto;/)
+    expect(barSource).toMatch(/\.app-header__actions,\s+\.app-header__actions :deep\(> \*\) \{\s+flex: none;/)
+  })
+
+  it('drops to one name on a page whose stop is in a menu at the width an octagon page does (KAN-13411)', () => {
+    for (const page of [':not\\(\\.app-header--printer\\):has\\(\\.app-header__stop\\)', '\\.app-header--printer']) {
+      expect(barSource).toMatch(new RegExp(`@media \\(max-width: 420px\\) \\{\\s+\\.app-header--suite\\.app-header--phone${page} \\{[^}]*(\\}[^}]*)?@include narrow-lockup;`))
+    }
+  })
+
+  it('places everything under the bar by one height, the safe area included (KAN-13411)', () => {
+    expect(frameSource).toMatch(/--muon-safe-top: env\(safe-area-inset-top, 0px\);\s+--muon-bar-height: calc\(64px \+ var\(--muon-safe-top\)\);/)
+    expect(frameSource).toContain('--muon-bar-height: calc(56px + var(--muon-safe-top));')
+    expect(frameSource).toContain('padding-top: var(--muon-bar-height) !important;')
+    expect(barSource).toMatch(/height: var\(--muon-bar-height\) !important;\s+padding-top: var\(--muon-safe-top\) !important;/)
+    expect(barSource).not.toMatch(/top: (56|64)px/)
+    expect(appSource).not.toContain('--muon-header-height')
+  })
+
+  it('has an opaque product menu that starts where the bar ends (KAN-13411)', () => {
+    expect(selectorSource).toMatch(/\.suite-menu \{\s+top: 100%;/)
+    expect(selectorSource).toMatch(/background-color: var\(--m3d-raised\) !important;\s+-webkit-backdrop-filter: none;\s+backdrop-filter: none;/)
+    expect(selectorSource).toMatch(/\.suite-switcher \{[^}]*align-self: stretch;/)
   })
 
   it('has no separate keyboard shortcuts button: the account menu holds them', () => {
@@ -226,6 +266,8 @@ describe('the top bar', () => {
     expect(home.attributes('aria-current')).toBe('page')
     const phone = bar({ phone: () => true, printerFrame: () => false, onHome: () => true }).find('[data-tid="header-brand"]')
     expect(phone.attributes('aria-label')).toBe('MUON3D Control, all printers')
+    // Two words, not "MUON3DControl": the link's name has to hold the words people see.
+    for (const link of [home, phone]) expect(link.text().replace(/\s+/g, ' ')).toBe('MUON3D Control')
     expect(phone.attributes('aria-current')).toBe('page')
   })
 })

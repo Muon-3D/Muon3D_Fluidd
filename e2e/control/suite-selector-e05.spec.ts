@@ -146,7 +146,7 @@ test.describe('cloud', () => {
   })
 
   test('2.1 the selector is plain text at rest', async ({ page, isMobile }) => {
-    await expect(selector(page)).toHaveText(/MUON3D\s*Control/)
+    await expect(selector(page)).toHaveText(/MUON3D\s+Control/)
     await expect(selector(page)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(chevron(page)).toHaveCSS('opacity', isMobile ? '0.6' : '0')
   })
@@ -170,13 +170,14 @@ test.describe('cloud', () => {
     expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(0.5)
   })
 
-  // Signed out at 380-399 px, Sign-in is shown, so CONTROL and its rule are hidden (below 400 px while Sign-in shows).
+  // Signed out at 380-399 px, Sign-in is shown, so only CONTROL fits: MUON3D and the rule are hidden (KAN-13411).
   for (const width of [380, 390, 399]) {
-    test(`the signed-out bar fits at ${width} px with CONTROL hidden beside Sign-in`, async ({ page }) => {
+    test(`the signed-out bar fits at ${width} px with CONTROL alone beside Sign-in`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 })
       await visit(page)
       await expect(page.getByTestId('topbar-sign-in')).toBeVisible()
-      await expect(selector(page).locator('.suite__product')).toBeHidden()
+      await expect(selector(page).locator('.suite__product')).toBeVisible()
+      await expect(selector(page).locator('.suite__mark')).toBeHidden()
       expectFit(await barFit(page), width)
     })
   }
@@ -194,14 +195,16 @@ test.describe('cloud', () => {
 
   test('2.1 the lock-up', async ({ page, isMobile }) => {
     const { mark, product, ruleHeight, before, after } = await lockup(page)
-    expect(mark.size).toBe(isMobile ? '15px' : '18px')
-    expect(['0px', 'normal']).toContain(mark.spacing)
     if (isMobile) {
-      // Below 400 px CONTROL (wide Krona One caps) is hidden with its rule, so the bar fits; MUON3D stands alone.
-      await expect(page.locator('.suite__product')).toBeHidden()
+      // Below 400 px with Sign-in only one of the two fits: CONTROL stands alone, no wider than MUON3D was (KAN-13411).
+      await expect(page.locator('.suite__mark')).toBeHidden()
       await expect(page.locator('.suite__rule')).toBeHidden()
+      expect(product.size).toBe('13px')
+      expect(['0px', 'normal']).toContain(product.spacing)
       return
     }
+    expect(mark.size).toBe('18px')
+    expect(['0px', 'normal']).toContain(mark.spacing)
     expect(product.size).toBe('16px')
     // KAN-9262: CONTROL is caps in the MUON3D display font (Krona One, one weight), in the accent.
     expect(product.weight).toBe('400')
@@ -209,7 +212,8 @@ test.describe('cloud', () => {
     expect(product.family).toMatch(/^["']?Krona One["']?(?:,|$)/)
     expect(product.family).toBe(mark.family)
     expect(Math.abs(mark.baseline - product.baseline)).toBeLessThanOrEqual(1)
-    expect(Math.abs(mark.capHeight - product.capHeight)).toBeLessThanOrEqual(1)
+    // The product is 16 px beside MUON3D at 18 px (KAN-13411), so its capitals are that much lower.
+    expect(Math.abs(product.capHeight - mark.capHeight * 16 / 18)).toBeLessThanOrEqual(1)
     expect(Math.abs(ruleHeight - 0.77 * parseFloat(mark.size))).toBeLessThanOrEqual(1)
     expect(Math.abs(before - 11)).toBeLessThanOrEqual(1)
     expect(Math.abs(after - 10)).toBeLessThanOrEqual(1)
@@ -218,8 +222,8 @@ test.describe('cloud', () => {
   test('R-145 the chevron is centred', async ({ page, isMobile }) => {
     async function centred () {
       await expect.poll(async () => {
-        const { mark, arrowCentre } = await lockup(page)
-        return Math.abs(mark.centre - arrowCentre)
+        const { mark, product, arrowCentre } = await lockup(page)
+        return Math.abs((isMobile ? product : mark).centre - arrowCentre)
       }).toBeLessThanOrEqual(1)
     }
     await centred()
@@ -242,7 +246,7 @@ test.describe('cloud', () => {
     )
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
     await expect(rows.first()).toBeFocused()
-    await expect(page.getByTestId('suite-item-library')).toHaveAccessibleName(/opens in a new tab$/)
+    await expect(page.getByTestId('suite-item-library')).toHaveAccessibleName('Library Models to print')
     const { width, scroll, client } = await menu(page).evaluate(el => ({
       width: el.offsetWidth, scroll: el.scrollWidth, client: el.clientWidth
     }))
@@ -271,21 +275,19 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeHidden()
   })
 
-  test('2.1b Library opens a new tab', async ({ page, context }) => {
+  test('2.1b Library opens in this tab', async ({ page, context }) => {
     await context.route('https://library.muon3d.com/**', route => route.fulfill({ contentType: 'text/html', body: '' }))
-    const current = page.url()
     await selector(page).click()
-    const popup = page.waitForEvent('popup')
     await page.getByTestId('suite-item-library').click()
-    await expect(await popup).toHaveURL(/^https:\/\/library\.muon3d\.com\/?$/)
-    await expect(page).toHaveURL(current)
-    await expect(menu(page)).toBeHidden()
+    await expect(page).toHaveURL(/^https:\/\/library\.muon3d\.com\/?$/)
+    expect(context.pages()).toHaveLength(1)
   })
 
   test('2.1b Slicer stays in this tab', async ({ page, context }) => {
     await selector(page).click()
     await page.getByTestId('suite-item-slicer').click()
     await expect(page).toHaveURL(/\/slice$/)
+    await expect(selector(page)).toHaveAccessibleName('Muon3D Slicer: switch product')
     await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
     expect(context.pages()).toHaveLength(1)
   })
@@ -362,14 +364,45 @@ test.describe('signed in', () => {
     })
   }
 
+  // KAN-13411: between a phone and a computer the bar still says which product this is.
+  for (const [width, mark] of [[600, false], [767, false], [768, true], [959, true]] as const) {
+    test(`the bar names the product at ${width} px, ${mark ? 'beside' : 'without'} MUON3D`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await visit(page)
+      await expect(page.getByTestId('account')).toBeVisible()
+      await expect(selector(page).locator('.suite__product')).toBeVisible()
+      await expect(selector(page).locator('.suite__mark')).toBeVisible({ visible: mark })
+      expectFit(await barFit(page), width)
+    })
+  }
+
+  test('the product menu is solid and starts where the bar ends, also below a safe area', async ({ page }) => {
+    await visit(page)
+    const bar = page.locator('.app-header')
+    const height = (await bar.boundingBox())!.height
+    for (const inset of [0, 44]) {
+      await page.evaluate(inset => document.documentElement.style.setProperty('--muon-safe-top', `${inset}px`), inset)
+      await expect(bar).toHaveCSS('height', `${height + inset}px`)
+      await expect(page.locator('.muon-main')).toHaveCSS('padding-top', `${height + inset}px`)
+      await selector(page).click()
+      await expect(menu(page)).toHaveCSS('opacity', '1')
+      await expect(menu(page)).toHaveCSS('background-color', /^rgb\(/)
+      await expect(menu(page)).toHaveCSS('backdrop-filter', 'none')
+      expect(Math.abs((await menu(page).boundingBox())!.y - height - inset)).toBeLessThanOrEqual(1)
+      await page.keyboard.press('Escape')
+      await expect(menu(page)).toBeHidden()
+    }
+  })
+
   // KAN-9262: CONTROL is Krona One caps, much wider than the Inter it was sized for.
   for (const width of [320, 340, 359, 360, 380, 399]) {
     test(`the signed-in bar fits at ${width} px: no overflow, nothing overlaps the lock-up`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 })
       await visit(page)
       await expect(page.getByTestId('account')).toBeVisible()
-      // Below 380 px the bar has no room for CONTROL's wide caps: it is hidden with its rule, and MUON3D stands alone.
-      await expect(selector(page).locator('.suite__product')).toBeVisible({ visible: width >= 380 })
+      // Below 380 px the bar has no room for both: MUON3D is hidden with the rule, and CONTROL stands alone (KAN-13411).
+      await expect(selector(page).locator('.suite__product')).toBeVisible()
+      await expect(selector(page).locator('.suite__mark')).toBeVisible({ visible: width >= 380 })
       expectFit(await barFit(page), width)
     })
   }
