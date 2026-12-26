@@ -7,12 +7,17 @@ import type { MachineState } from './state'
  * spine lifts; going back, it is pushed home before the lever can close. No place in between is ever reported.
  */
 type SpineState = MachineState['spine']
-/** `way`: 0 in and locked, 1 gone. Its first quarter is the lever, the rest the lift. */
+/** `way`: 0 in and locked, 1 gone: first the lever, then the lift, and last the camera going back. */
 type Drawn = { way: number, doubt: number }
 
-export const SPINE_OUT_MS = 2000
-export const SPINE_IN_MS = 1800
-const LEVER_SHARE = 0.22
+export const SPINE_OUT_MS = 3400
+export const SPINE_IN_MS = 3200
+const LEVER_SHARE = 0.2
+/** The lift is over here: the rest of the way is the camera's return. */
+const LIFTED = 0.78
+/** The top of the spine lifted out, to be kept in the frame. */
+const HIGH: [number, number, number] = [0, 290, -140]
+const smooth = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k) }
 
 export const spine: Clip<SpineState, Drawn> = {
   name: 'spine',
@@ -26,7 +31,9 @@ export const spine: Clip<SpineState, Drawn> = {
   show: ({ way, doubt }, look, now) => {
     if (now === 'unsensed') return
     const lever = Math.min(1, way / LEVER_SHARE)
-    look.spineOut = Math.min(1, Math.max(0, (way - LEVER_SHARE) / (1 - LEVER_SHARE)))
+    look.spineOut = Math.min(1, Math.max(0, (way - LEVER_SHARE) / (LIFTED - LEVER_SHARE)))
+    const back = smooth(way / LEVER_SHARE) * smooth((1 - way) / (1 - LIFTED))
+    if (back > 0) look.watch = { amount: back, keep: HIGH }
     // The lever can't stay closed while the spine is on its way; otherwise it is the lever's own to show.
     look.leverOpen = Math.max(look.leverOpen, lever)
     // Nothing hangs where the spine was.

@@ -27,7 +27,7 @@ export const activity: Clip<Activity, Drawn> = {
     light(look, 'screen', AMBER, pause * 0.6)
     // The picture holds at once; only the paleness comes in softly.
     look.hold = activity === 'stopped' || activity === 'offline'
-    look.pale = Math.max(look.pale, halt * 0.45, away * 0.85)
+    look.pale = Math.max(look.pale, halt * 0.45, away * 0.6)
     light(look, 'base', RED, halt * 0.35)
     const glow = update * (0.35 + 0.45 * (breath ?? 0.5))
     light(look, 'screen', TEAL, glow)

@@ -83,7 +83,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     const lights = STANDING.map(p => look.lights[p]).map(l => l ? [...l.colour, l.amount].map(n) : '')
     return [f.w, f.h, f.ratio, f.day, n(f.dim), n(s.yaw), n(s.pitch), n(s.scale * 10), n(s.x), n(s.y), ...s.at.map(n), n(f.pose.off), n(f.pose.column), n(f.pose.lever), n(f.pose.turn), n(f.pose.push),
       ...look.ledLeft.flat().map(n), '|', ...look.ledRight.flat().map(n), look.partSeen > 0.5, n(f.head) === '1.000', look.spool, n(look.strand), look.strandDoubt, look.tail > 0, n(look.reel), ...look.ink.map(n), ...look.inkBefore.map(n),
-      n(Math.min(0.36, look.inkAt)), n(look.pale), ...lights, screenNo].join()
+      n(Math.min(0.36, look.inkAt)), n(look.pale), ...lights, screenNo, ...(f.inks ?? []).flat(2)].join()
   }
 
   function tellNib (f: Frame) {
@@ -242,7 +242,8 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
           return
         }
         if (ask.t === 'frame') {
-          wanted = { f: { ...ask.f, done: upTo(ask.f.done) }, still: ask.still }
+          // The colours' places are counted in the file's lines, like `done`.
+          wanted = { f: { ...ask.f, done: upTo(ask.f.done), inks: ask.f.inks?.map(([n, c]) => [upTo(n), c]) }, still: ask.still }
           if (busy) return
           busy = true
           // After whatever else has been told meanwhile, so the newest is what is drawn.

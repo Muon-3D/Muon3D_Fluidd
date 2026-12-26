@@ -79,7 +79,7 @@ describe('what the printer is doing', () => {
 
   it('is pale and still without a connection, and comes back', () => {
     const p = doing({ activity: 'offline' })
-    expect(at(p, 2000).look).toMatchObject({ hold: true, pale: 0.85 })
+    expect(at(p, 2000).look).toMatchObject({ hold: true, pale: 0.6 })
     p.set(machine(), 3000)
     expect(at(p, 4000).look).toMatchObject({ hold: false, pale: 0 })
     expect(p.words).toBe('The printer is connected again.')
@@ -106,6 +106,6 @@ describe('what the printer is doing', () => {
     expect(p.words.length).toBeGreaterThan(10)
     if (words) expect(p.words).toContain(words)
     p.set(machine(), 3000)
-    expect(at(p, 5000).look.lights).toEqual({})
+    expect(at(p, 9000).look.lights).toEqual({})
   })
 })
