@@ -154,7 +154,13 @@ Newest first.
 
 - KAN-14152, `ask-budget-14142.spec.ts`: the share of one origin goes from 64 to 48, as nobody waits for a search of whole
   networks any more. "KAN-14142: is never more than 64 in a network where nobody answers, with the printers asked again
-  beside it" is now "... never more than its share ..." and holds the lower number, like the other tests of the file.
+  beside it" is now "... never more than its share ..." and holds the lower number, and so do
+  "KAN-14142: counts what the page before a reload left, and what another tab holds",
+  "KAN-14142: leaves room in the smallest total for pages of three origins" (112 left of 256, not 64),
+  "KAN-14142: two different callers in the same moment share what is left" and
+  "KAN-14142: a whole search that starts with a nearly full count stays within it" (32 for whole networks, not 48). They
+  start with fewer asks left over, so that there is still room to test. In
+  "KAN-14142: the addresses next to the page's own printer are asked first" the first turn is 16 addresses, not 24.
   `sweep-bound.spec.ts` looks a second earlier into the first range, while its probes are still out.
 - KAN-14154, `stop-proof.spec.ts`, "the stop goes at once, and is confirmed once the address says it is the printer whose id
   came": an id that is only learned during the press may have come from that very address, so it proves nothing any more. The
