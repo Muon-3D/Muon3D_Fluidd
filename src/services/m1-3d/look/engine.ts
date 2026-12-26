@@ -973,7 +973,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       () => { g.body({ ...s.lights, uFlip: 0, uPart: s.P.parts, uShift: 0, uHeadSeen: 1, uHeadBox: s.headBox }); m1.draw(0, 3000) },
       () => { g.hose({ ...s.lights, uFlip: 0 }); hoseMesh.draw(0, 300) },
       () => { g.thing({ ...s.lights, uFlip: 0, uAt: s.spoolAt }); spool.draw(0, 300) },
-      () => bead(g)
+      ...(print.count || loose.count ? [() => bead(g)] : [])
     ]
     const over = (g: Programs): Array<() => void> => [
       () => { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); g.glass({ ...s.lights, uFlip: 0, uAt: s.P.glass, uK: 1, uWarm: f.look.edge }); glass.draw() },
@@ -1004,8 +1004,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         gl.blitFramebuffer(0, 0, 48, 48, 0, 0, 96, 96, gl.COLOR_BUFFER_BIT, gl.LINEAR)
         drop(large)
       }
-      const all = [...things(quick), over(quick)[0], () => clear(s, quick), () => fans(s), up]
-      yield * run(print.count || loose.count ? all : all.filter(draw => draw !== all[4]), small)
+      yield * run([...things(quick), over(quick)[0], () => clear(s, quick), () => fans(s), up], small)
     } else {
       yield * run([() => shadows(s, false, 0), () => shadows(s, true, 0)], () => {})
       yield * run(things(fine), small)
@@ -1014,7 +1013,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         small()
         gl.bindFramebuffer(gl.FRAMEBUFFER, over_!.to)
       }
-      yield * run([() => putBack(to, s), ...things(quick).slice(1), ...over(quick)], many)
+      // Over the kept picture only what moves is drawn: neither the room nor the spool.
+      const [, body, hose, , laid] = things(quick)
+      yield * run([() => putBack(to, s), body, hose, ...(laid ? [laid] : []), ...over(quick), () => fans(s)], many)
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     drop(to)

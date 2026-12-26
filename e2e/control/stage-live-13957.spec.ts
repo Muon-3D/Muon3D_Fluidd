@@ -50,6 +50,26 @@ test('after an emergency stop the machine stays as it was, and says so', async (
   await expect(page.getByTestId('m1-said')).not.toHaveText('')
 })
 
+test('without a graphics chip the fine picture stays while the printer heats up', async ({ page, open }) => {
+  await page.addInitScript(() => localStorage.setItem('m1soft', '1'))
+  const printer = await usePrinter(page, PRESETS.idleHomed())
+  await open('/')
+  test.skip(!await canDraw(page), 'no WebGL')
+  await live(page)
+  const how = () => page.locator('.m1-live__canvas').getAttribute('data-how')
+  // 'over': what moves is drawn over a picture kept in full; 'quick': all of it anew, coarser.
+  await expect.poll(how, { timeout: 60_000 }).toBe('over')
+  await page.waitForTimeout(1500)
+  const seen = new Set<string | null>()
+  for (let i = 0; i < 24; i++) {
+    printer.report({ extruder: { temperature: 100 + i, target: 100 }, heater_bed: { temperature: 23, target: 0 } })
+    await page.waitForTimeout(250)
+    seen.add(await how())
+  }
+  expect([...seen]).toEqual(['over'])
+  expect(printer.gcode).toEqual([])
+})
+
 test('the graphics taken away and given back: it is drawn again as it was, without anybody doing anything', async ({ page, open }) => {
   // Drawn by the page itself, as in Safari, so its graphics context is within reach here.
   await page.addInitScript(() => {

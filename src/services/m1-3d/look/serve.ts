@@ -29,6 +29,10 @@ export type How = 'all' | 'over' | 'quick'
 const STRIP_MS = 26
 /** A shader that takes longer than this to build means a slow computer. */
 const SLOW_MS = 180
+/** While the shaders for the fine picture are being built, a picture that stands is drawn at most this often (ms). */
+const CALM_MS = 500
+/** What the small screen says is brought into the kept picture at most this often (ms). */
+const SCREEN_MS = 4000
 /** The plate has to move this many pixels before the kept picture is drawn afresh; and this many before it is no longer shown at all. */
 const REDRAW_PX = 0.8
 const STALE_PX = 5
@@ -49,11 +53,15 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   let stopped = false
   let busy = false
   let nibKey = ''
-  /** The share of the size a moving camera is drawn at, found by how long frames take. */
+  /** The share of the size a moving camera is drawn at, found by how long frames take; and what stands but isn't kept yet. */
   let share = 0.6
+  let calmShare = 1
+  let quickAt = 0
   /** The kept picture: what it was drawn for, and the one being drawn. */
-  let kept: { key: string, plate: number, done: number, shade: string } | null = null
-  let making: { run: Generator<number, void, number>, key: string, plate: number, done: number, shade: string, rows: number, begun: boolean } | null = null
+  let kept: { key: string, plate: number, done: number, shade: string, screen: number } | null = null
+  let keptAt = 0
+  let screenTimer: ReturnType<typeof setTimeout> | undefined
+  let making: { run: Generator<number, void, number>, key: string, plate: number, done: number, shade: string, screen: number, rows: number, begun: boolean } | null = null
   let lastKey = ''
   /** What is still to be built of the shaders: for a moving camera first, then for the kept picture. */
   let warm: 0 | 1 | 2 = 0
@@ -77,7 +85,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     return [w, h]
   }
 
-  /** Everything the kept picture depends on, but the height of the plate and how much is printed. */
+  /** Everything the kept picture depends on, but the height of the plate, how much is printed and what the small screen says. */
   function keyOf (f: Frame): string {
     const s = f.shot
     const n = (v: number) => v.toFixed(3)
@@ -85,7 +93,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     const lights = STANDING.map(p => look.lights[p]).map(l => l ? [...l.colour, l.amount].map(n) : '')
     return [f.w, f.h, f.ratio, f.day, n(f.dim), n(s.yaw), n(s.pitch), n(s.scale * 10), n(s.x), n(s.y), ...s.at.map(n), n(f.pose.off), n(f.pose.column), n(f.pose.lever), n(f.pose.turn), n(f.pose.push),
       ...look.ledLeft.flat().map(n), '|', ...look.ledRight.flat().map(n), look.partSeen > 0.5, n(f.head) === '1.000', look.spool, n(look.strand), look.strandDoubt, look.tail > 0, n(look.reel), ...look.ink.map(n), ...look.inkBefore.map(n),
-      n(Math.min(0.36, look.inkAt)), n(look.pale), ...lights, screenNo, ...(f.inks ?? []).flat(2)].join()
+      n(Math.min(0.36, look.inkAt)), n(look.pale), ...lights, ...(f.inks ?? []).flat(2)].join()
   }
 
   function tellNib (f: Frame) {
@@ -120,7 +128,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       return
     }
     const key = keyOf(f)
-    const turning = key !== lastKey
+    const turning = lastKey !== '' && key !== lastKey
     lastKey = key
     const px = (plate: number) => Math.abs(plate - f.pose.plate) * f.shot.scale
     const usable = kept && kept.key === key && px(kept.plate) < STALE_PX && kept.done <= f.done
@@ -129,20 +137,38 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       engine.drawOver(f, kept!.done, !kept!.shade)
       how = 'over'
     } else {
-      engine.drawQuick(f, share)
+      // While the fine picture's shaders are being built, what stands is not drawn over and over: that would hold them up.
+      const wait = warming && !turning ? quickAt + CALM_MS - from : 0
+      if (wait > 0) {
+        wanted ??= { f, still }
+        setTimeout(draw, wait)
+        return
+      }
+      engine.drawQuick(f, turning ? share : calmShare)
       how = 'quick'
     }
     engine.settle()
     const ms = performance.now() - from
-    if (how === 'quick') share = Math.min(1, Math.max(0.3, share * Math.sqrt(Math.min(1.15, Math.max(0.6, 55 / Math.max(ms, 1))))))
+    if (how === 'quick') {
+      quickAt = from + ms
+      const next = (was: number, aim: number, least: number) => Math.min(1, Math.max(least, was * Math.sqrt(Math.min(1.15, Math.max(0.6, aim / Math.max(ms, 1))))))
+      if (turning) share = next(share, 55, 0.3)
+      else calmShare = next(calmShare, 160, 0.5)
+    }
     // A new kept picture: not while the camera is on its way, only once it stands.
     // The head's shadow is in it only while the head stands still.
     const shade = still ? f.pose.head.map(v => v.toFixed(1)).join() : ''
-    const fresh = usable && px(kept!.plate) < REDRAW_PX && kept!.shade === shade
+    // The small screen may say something else for a while (a temperature climbs by the second): the picture is good without it.
+    const old = usable && kept!.screen !== screenNo
+    const fresh = usable && px(kept!.plate) < REDRAW_PX && kept!.shade === shade && (!old || from - keptAt < SCREEN_MS)
+    if (old && fresh) screenTimer ??= setTimeout(() => {
+      screenTimer = undefined
+      answer({ t: 'drawn', ms: 0, how: 'over', whole: false })
+    }, keptAt + SCREEN_MS - from + 10)
     if (making && (making.key !== key || making.shade !== shade || px(making.plate) >= STALE_PX)) making = null
     if (warm === 1 && !warming) warmUp(engine.warm(f, false), 2)
     if (warm === 2 && !fresh && !making && (still || !turning)) {
-      making = { run: engine.keep({ ...f, fresh: 0, nib: null }, !!shade), key, plate: f.pose.plate, done: f.done, shade, rows: 24, begun: false }
+      making = { run: engine.keep({ ...f, fresh: 0, nib: null }, !!shade), key, plate: f.pose.plate, done: f.done, shade, screen: screenNo, rows: 24, begun: false }
       setTimeout(strip, 0)
     }
     answer({ t: 'drawn', ms, how, whole: how === 'over' })
@@ -182,7 +208,8 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     const ms = performance.now() - from
     if (r.value) m.rows = Math.max(4, Math.min(128, Math.round(m.rows * Math.min(2, STRIP_MS / Math.max(ms, 1)))))
     if (r.done) {
-      kept = { key: m.key, plate: m.plate, done: m.done, shade: m.shade }
+      kept = { key: m.key, plate: m.plate, done: m.done, shade: m.shade, screen: m.screen }
+      keptAt = performance.now()
       making = null
       // The page draws a frame over it now.
       answer({ t: 'drawn', ms, how: 'over', whole: false })
