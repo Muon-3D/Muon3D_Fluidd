@@ -17,11 +17,11 @@ const WORDS: Record<ScreenState['status'], [number, string]> = {
 
 /** What the face depends on: it is painted again only when this changes. */
 const degrees = (t: number | null) => t === null ? '–' : `${Math.round(t)}°`
-export const faceKey = (s: ScreenState | null) => s ? [s.status, s.progress, degrees(s.nozzleTemp), degrees(s.bedTemp), s.connected].join('|') : ''
+export const faceKey = (s: ScreenState | null) => s ? [s.status, s.progress, degrees(s.nozzleTemp), s.nozzleTarget, degrees(s.bedTemp), s.connected].join('|') : ''
 
 /** The panel's own light theme (MuonUI, src/panel/theme.ts). The screen is always light, whatever the page is. */
 export const PANEL = {
-  bg: '#ffffff', base: '#e9eded', ink: '#0f1719', mute: '#6a7679', faint: 'rgba(15,23,25,.07)', cur: '#0f1719', curInk: '#ffffff', teal: '#1e7f79', amber: '#c93400'
+  bg: '#ffffff', base: '#e9eded', ink: '#0f1719', mute: '#6a7679', faint: 'rgba(15,23,25,.07)', cur: '#0f1719', curInk: '#ffffff', teal: '#1e7f79', amber: '#c93400', green: '#008932'
 }
 
 export function paintFace (c: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, s: ScreenState | null) {
@@ -50,7 +50,7 @@ export function paintFace (c: OffscreenCanvasRenderingContext2D | CanvasRenderin
     c.arc(0, 0, 41, 0, 7)
     c.fill()
     const part = i === 0 && print ? s.progress / 100 : i === 1 && s.nozzleTarget > 0 && s.nozzleTemp !== null ? Math.min(1, s.nozzleTemp / s.nozzleTarget) : 0
-    if (part > 0) arc(50, -Math.PI / 2, -Math.PI / 2 + part * Math.PI * 2, 6, i === 0 ? PANEL.teal : PANEL.amber)
+    if (part > 0) arc(50, -Math.PI / 2, -Math.PI / 2 + part * Math.PI * 2, 6, i === 0 ? PANEL.teal : Math.abs(s.nozzleTemp! - s.nozzleTarget) < 2 ? PANEL.green : PANEL.amber)
     c.lineWidth = 2.2
     c.strokeStyle = i === on ? PANEL.curInk : PANEL.ink
     c.scale(1.35, 1.35)

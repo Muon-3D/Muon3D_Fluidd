@@ -58,6 +58,16 @@ describe('the round screen', () => {
     }
   })
 
+  it('has the ring round the heat orange on the way and green once it is there, as on the panel', () => {
+    const inks = (nozzleTemp: number) => {
+      const s = sheet()
+      paintFace(s.c, { ...said, status: 'heating', nozzleTemp })
+      return s.inks
+    }
+    expect([inks(120).has(PANEL.amber), inks(120).has(PANEL.green)]).toEqual([true, false])
+    expect([inks(219).has(PANEL.amber), inks(219).has(PANEL.green)]).toEqual([false, true])
+  })
+
   it('never shows a temperature nobody reported', () => {
     const { c, words } = sheet()
     paintFace(c, { ...said, status: 'idle', nozzleTemp: null, bedTemp: 24 })
