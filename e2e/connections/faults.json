@@ -512,5 +512,15 @@
         "title": "KAN-14060: an engine that answers \"not asked yet\" for the local network is told the same of a slow name"
       }
     ]
+  },
+  {
+    "ticket": "KAN-13065",
+    "saw": "After the emergency stop, a shut down that waited for the hot end still switched the printer off later.",
+    "tests": [
+      {
+        "file": "src/services/control/__tests__/stop-ends-waits.spec.ts",
+        "title": "by a press %s"
+      }
+    ]
   }
 ]

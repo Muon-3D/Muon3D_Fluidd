@@ -471,6 +471,7 @@ src/services/control/__tests__/stop-confirm.spec.ts :: waits for a socket that h
 src/services/control/__tests__/stop-confirm.spec.ts :: what it says after it was opened again does not explain an answer from before
 src/services/control/__tests__/stop-confirm.spec.ts :: with no id of its own, a cut socket is never "Stopped" by what an earlier one said at the address
 src/services/control/__tests__/stop-confirm.spec.ts :: with no id, known once, %s tried again, open at the press and unable to say who it is: stopped
+src/services/control/__tests__/stop-ends-waits.spec.ts :: by a press %s
 src/services/control/__tests__/stop-lan.spec.ts :: KAN-14122: a further press dials at once, as the one before it did, though the nearby list could not be read again
 src/services/control/__tests__/stop-lan.spec.ts :: a 401 from the service, after its one renewal, ends the Muon3D way for the press
 src/services/control/__tests__/stop-lan.spec.ts :: a browser with no local network access blocks it as mixed content: not sent

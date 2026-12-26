@@ -72,6 +72,8 @@ export const actions: ActionTree<SocketState, RootState> = {
     resetGates()
     // Whatever the reason, the head position held now is from the old connection.
     headStatus.fresh = false
+    // So are the temperatures: not known until the first full state is there again.
+    commit('printer/setReadingsStale', true, { root: true })
     clearPendingLoadedColour()
     const modules = ['server', 'protection', 'power', 'webcams', 'jobQueue', 'charts', 'wait', 'gcodePreview']
 
@@ -222,9 +224,10 @@ export const actions: ActionTree<SocketState, RootState> = {
   /**
    * This is fired when, for example - the service is stopped.
    */
-  async notifyKlippyDisconnected () {
+  async notifyKlippyDisconnected ({ commit }) {
     // Klipper restarts unhomed; until it's subscribed again the position held is stale.
     headStatus.fresh = false
+    commit('printer/setReadingsStale', true, { root: true })
     clearPendingLoadedColour()
     SocketActions.serverInfo()
   },
@@ -232,9 +235,10 @@ export const actions: ActionTree<SocketState, RootState> = {
   /**
    * This is fired when, for example - an estop is emitted.
    */
-  async notifyKlippyShutdown () {
+  async notifyKlippyShutdown ({ commit }) {
     noteKlipperShutdown()
     headStatus.fresh = false
+    commit('printer/setReadingsStale', true, { root: true })
     clearPendingLoadedColour()
     SocketActions.serverInfo()
   },

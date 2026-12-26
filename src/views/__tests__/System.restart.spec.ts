@@ -5,6 +5,7 @@ import System from '@/views/System.vue'
 import { EventBus } from '@/eventBus'
 import { clearHostOff, hostPower } from '@/services/system/restart'
 import { activeSlug } from '@/services/printer-pages'
+import { dismissStop, sendStop, stopNotSent, useStopRoutes, type StopRoutes } from '@/services/control/emergency-stop'
 import { updateWatch } from '@/services/updates/watch'
 import { NOT_STARTED_AFTER_S, PROOF_WITHIN_MS, RESTART_WORDS } from '@/services/system/printer-restart'
 
@@ -732,15 +733,30 @@ describe('the heat is read again after the yes to Shut down', () => {
     ['Klipper is not ready', { klippyReady: false }],
     ['there is no temperature', { hotendTemp: null }],
     ['the printer does not answer', { socketConnected: false }]
-  ])('sends nothing and says so when %s', async (_, lost) => {
-    for (const checksItself of [true, false]) {
-      const ctx = page({ checksItself })
-      ctx.$confirm = vi.fn(async () => { Object.assign(ctx, lost); return true })
-      await ctx.shutDown()
-      expect(ctx.$httpClient.post).not.toHaveBeenCalled()
-      expect(ctx.hostShutdown).not.toHaveBeenCalled()
-      expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', line: RESTART_WORDS.unreadable('Walnut') })
-    }
+  ])('an older printer is sent nothing, and says so, when under the question %s', async (_, lost) => {
+    const ctx = page({ checksItself: false })
+    ctx.$confirm = vi.fn(async () => { Object.assign(ctx, lost); return true })
+    await ctx.shutDown()
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', line: RESTART_WORDS.unreadable('Walnut') })
+  })
+
+  it.each([
+    ['Klipper is not ready', { klippyReady: false }],
+    ['there is no temperature', { hotendTemp: null }]
+  ])('a printer that checks itself is asked when %s: its own answer counts', async (_, lost) => {
+    const ctx = page()
+    ctx.$confirm = vi.fn(async () => { Object.assign(ctx, lost); return true })
+    await ctx.shutDown()
+    expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+  })
+
+  it('a printer that does not answer is not asked', async () => {
+    const ctx = page()
+    ctx.$confirm = vi.fn(async () => { ctx.socketConnected = false; return true })
+    await ctx.shutDown()
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
   })
 
   it('waits, naming the printer, when Klipper drops while it cools', async () => {
@@ -771,34 +787,88 @@ describe('asking a printer to switch off while it cools', () => {
 describe('not known is never at rest', () => {
   const { computed } = (System as unknown as { options: { computed: Record<string, { get: () => unknown }> } }).options
   const list = { available_heaters: ['extruder'] }
-  const at = (printer: Record<string, unknown>, klippyReady = true) => {
+  const known = { heaters: list, extruder: { temperature: 24, target: 0 } }
+  const unknownNow = (printer: Record<string, unknown>, klippyReady = true) => {
     const ctx: any = { klippyReady, $store: { state: { printer: { printer: { print_stats: { state: 'standby' }, ...printer } } } } }
     Object.defineProperty(ctx, 'heatUnknown', { get: () => computed.heatUnknown.get.call(ctx) })
-    return ctx
+    return computed.unknownNow.get.call(ctx)
   }
-  const known = { heaters: list, extruder: { temperature: 24, target: 0 } }
 
   it.each([
     ['there is no list of heaters', {}, true],
     ['a heater has no state', { heaters: list, extruder: {} }, true],
     ['a temperature is not a number', { heaters: list, extruder: { temperature: null, target: 0 } }, true],
     ['the print state is missing', { ...known, print_stats: {} }, true],
+    ['the readings are from before the connection dropped', { ...known, readingsStale: true }, true],
     ['Klipper is not ready', known, false]
-  ])('no restart is offered when %s', (_, printer, ready) => {
-    const ctx = at(printer, ready)
-    Object.assign(ctx, { unknownNow: computed.unknownNow.get.call(ctx), hostBlocked: () => null, atWork: false, updateHeld: null, hotNow: false })
-    expect(methods.refusal.call(ctx, 'computer')).toBe(RESTART_WORDS.unknown)
+  ])('not known when %s', (_, printer, ready) => {
+    expect(unknownNow(printer, ready)).toBe(true)
   })
 
-  it('it is offered when temperature and state are known and fine', () => {
-    const ctx = at(known)
-    Object.assign(ctx, { unknownNow: computed.unknownNow.get.call(ctx), hostBlocked: () => null, atWork: false, updateHeld: null, hotNow: false })
-    expect(methods.refusal.call(ctx, 'computer')).toBeNull()
+  it('known when temperature and state are', () => {
+    expect(unknownNow(known)).toBe(false)
   })
 
-  it('a shut down reads no heat from a printer that does not say it', () => {
-    const ctx = at({ heaters: list, extruder: {} })
-    Object.assign(ctx, { socketConnected: true, hotendTemp: 24 })
-    expect(methods.heatNow.call(ctx)).toBeNull()
+  const question = (ctx: any) => ctx.$confirm.mock.calls[0][0] as string
+
+  it.each([['restartPrinter', 'Restart anyway?'], ['shutDown', 'Shut down anyway?']])('%s on an older printer asks the plain question, and the yes sends', async (method, anyway) => {
+    const ctx = page({ checksItself: false })
+    Object.assign(ctx, { unknownNow: true, klippyReady: false, heatUnknown: true })
+    await ctx[method]()
+    expect(question(ctx)).toContain(`${RESTART_WORDS.unseen} ${anyway}`)
+    expect(method === 'shutDown' ? ctx.hostShutdown : ctx.hostReboot).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['restartPrinter', 'shutDown'])('%s on a printer that checks itself asks the printer, with no such line', async method => {
+    const ctx = page()
+    Object.assign(ctx, { unknownNow: true, klippyReady: false, heatUnknown: true })
+    await ctx[method]()
+    expect(question(ctx)).not.toContain(RESTART_WORDS.unseen)
+    expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
+  })
+
+  it('neither row is refused for it', () => {
+    const ctx = page()
+    Object.assign(ctx, { unknownNow: true, hostBlocked: () => null, atWork: false, updateHeld: null, hotNow: false })
+    for (const id of ['computer', 'shutdown']) expect(methods.refusal.call(ctx, id)).toBeNull()
+  })
+})
+
+describe('a press on the stop ends what waits', () => {
+  const press: Array<[string, () => Promise<unknown> | unknown]> = [
+    ['that stops the printer', () => {
+      useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, ways: () => [{ send: async () => 'stopped' }] } as unknown as StopRoutes)
+      return sendStop({ id: 'walnut', apiUrl: '', name: 'Walnut', store: null })
+    }],
+    ['that fails at once', () => sendStop(null)],
+    ['that cannot be sent', () => stopNotSent('Walnut')]
+  ]
+
+  it.each(press)('a shut down waiting for the hot end, by a press %s', async (_, stop) => {
+    const ctx = page({ checksItself: false })
+    methods.endWaitsOnStop.call(ctx)
+    ctx.hotendTemp = 200
+    await ctx.shutDown()
+    stop()
+    await wait(1_000)
+    // Klipper is restarted later and reads cool: nothing goes off by itself.
+    ctx.hotendTemp = 24
+    await wait(60_000)
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', line: RESTART_WORDS.stopped('Walnut') })
+    ctx.stopPressOff()
+    dismissStop()
+    useStopRoutes(null)
+  })
+
+  it.each(['restartPrinter', 'shutDown'])('%s: a yes given after a press sends nothing', async method => {
+    const ctx = page({ checksItself: false })
+    methods.endWaitsOnStop.call(ctx)
+    ctx.$confirm = vi.fn(async () => { sendStop(null); await Promise.resolve(); return true })
+    await ctx[method]()
+    expect(ctx.hostReboot).not.toHaveBeenCalled()
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    ctx.stopPressOff()
+    dismissStop()
   })
 })

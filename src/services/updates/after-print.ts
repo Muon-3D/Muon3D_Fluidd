@@ -57,6 +57,8 @@ if (typeof window !== 'undefined') {
  * it without a state, or a temperature or target that is no number.
  */
 export function heatOf (printer: any): 'cold' | 'hot' | 'unknown' {
+  // From before the connection dropped: what it was, not what it is (setReadingsStale).
+  if (printer?.readingsStale) return 'unknown'
   const names: unknown = printer?.heaters?.available_heaters
   if (!Array.isArray(names) || !names.length) return 'unknown'
   let hot = false

@@ -658,6 +658,7 @@ import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { updateWayOf } from '@/services/updates/route'
 import { HOT_C } from '@/services/updates/policy'
 import { heatOf, heatersHot, printerAtWork } from '@/services/updates/after-print'
+import { onStopPressed } from '@/services/print-start/interrupt'
 import { updateHold } from '@/services/updates/watch'
 
 /** An icon and a line for the services people know; any other has neither. */
@@ -700,6 +701,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   sentTo: string | null = null
 
   beforeDestroy () {
+    this.stopPressOff?.()
     this.unwatchNavigation?.()
     window.removeEventListener('beforeunload', this.onBeforeUnload)
     this.sayWaitLost()
@@ -720,6 +722,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** Moonraker reports the disk's use with a folder's listing; the G-code folder's is cheap. */
   mounted () {
     this.watchNavigation(this.$router)
+    this.endWaitsOnStop()
     window.addEventListener('beforeunload', this.onBeforeUnload)
     if (!(this.$store.getters['files/getUsage'] as { total?: number } | undefined)?.total) {
       SocketActions.serverFilesGetDirectory('gcodes', 'gcodes')
@@ -799,7 +802,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   async ask (text: string, title: string, button: string, danger = true, cancel?: string): Promise<boolean> {
     const target = this.target
     const name = this.printerName
+    const stops = this.stopCount
     if (!(await this.$confirm(text, { title, buttonTrueText: button, danger, ...(cancel ? { buttonFalseText: cancel } : {}) }))) return false
+    // A stop pressed while the question was open: its yes is no longer meant.
+    if (stops !== this.stopCount) {
+      this.warn(RESTART_WORDS.stoppedNotSent)
+      return false
+    }
     if (target === this.target) return true
     this.warn(RESTART_WORDS.notSent(name, this.printerName))
     return false
@@ -940,7 +949,6 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (this.atWork) return RESTART_WORDS.busy
     if (id !== 'computer') return null
     if (this.updateHeld === 'installing') return RESTART_WORDS.updating
-    if (this.unknownNow) return RESTART_WORDS.unknown
     return this.hotNow ? RESTART_WORDS.hot : null
   }
 
@@ -1044,10 +1052,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   async restartPrinter (): Promise<void> {
     const trial = this.updateHeld === 'trial'
     const title = `Restart ${this.printerName}?`
+    // A printer that checks itself answers for itself. An older one can't: where its heat is not seen, the person is told.
+    const unseen = this.unknownNow && this.hostWay !== 'ask'
+    const heat = unseen ? ` ${RESTART_WORDS.unseen} Restart anyway?` : ''
     if (!(await (trial
-      ? this.ask(RESTART_WORDS.onTrial(this.printerName), title, 'Restart', true, 'Not now')
-      : this.ask(RESTART_WORDS.confirm, title, 'Restart')))) return
+      ? this.ask(RESTART_WORDS.onTrial(this.printerName) + heat, title, 'Restart', true, 'Not now')
+      : this.ask(RESTART_WORDS.confirm + heat, title, 'Restart')))) return
     if (this.refusal('computer') || this.rowBusy('computer')) return
+    if (!unseen && this.hostWay !== 'ask' && this.unknownNow) return this.warn(RESTART_WORDS.unseenNow)
     // It went on trial under the question: that is asked first.
     if (!trial && (this.updateHeld as string | null) === 'trial') return this.restartPrinter()
     const say = (phase: RowRun['phase'], title: string, line: string) => {
@@ -1088,13 +1100,20 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   async shutDown () {
-    const temp = this.hotendTemp
-    const text = ['It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.', shutdownHeatLine(temp)].filter(Boolean).join(' ')
+    // With Klipper down or the connection new, what is held is no reading.
+    const temp = !this.klippyReady || this.$store.state?.printer?.printer?.readingsStale ? null : this.hotendTemp
+    const unseen = this.unknownNow && this.hostWay !== 'ask'
+    const text = ['It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.', shutdownHeatLine(temp), unseen ? `${RESTART_WORDS.unseen} Shut down anyway?` : ''].filter(Boolean).join(' ')
     if (!(await this.ask(text, `Shut down ${this.printerName}?`, 'Shut down'))) return
     if (this.refusal('shutdown')) return
     // Read again after the yes: it may have been heated while the question was open.
     const heat = this.heatNow()
-    if (!heat) return this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.unreadable(this.printerName))
+    if (!heat) {
+      // Never a dead end: the printer that checks itself is asked, and an older one goes on the person's word.
+      if (this.socketConnected && this.checksItself) return this.shutdownAsked(false)
+      if (this.socketConnected && unseen && !needsCooling(temp)) return this.shutdownNow()
+      return this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.unreadable(this.printerName))
+    }
     if (!heat.hot && !heat.heating) return this.shutdownNow()
 
     // Hot: heaters off, the hotend fan cools it, then the computer powers off.
@@ -1263,6 +1282,25 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.hostShutdown(error => this.onHostRefused('shutdown', error))
     // An older printer gives no answer to this, so it is never shown as done.
     this.sayShutdown('failed', RESTART_WORDS.sentOff, RESTART_WORDS.sentOffLine(this.printerName))
+  }
+
+  /** Counts the presses on the emergency stop: a yes given before one is not acted on. */
+  stopCount = 0
+  stopPressOff: (() => void) | null = null
+
+  /** Every press on the stop, however it ends, ends a shut down that waits: nothing goes off by itself afterwards. */
+  endWaitsOnStop () {
+    this.stopPressOff = onStopPressed(() => this.onStopPressedHere())
+  }
+
+  onStopPressedHere () {
+    this.stopCount++
+    const waiting = this.coolingFor
+    if (!waiting) return
+    this.coolingFor = null
+    this.untrack('shutdown')
+    // Asked already and not answered: it may be going off all the same.
+    this.sayShutdown('failed', RESTART_WORDS.notOff, this.shutdownAsking ? RESTART_WORDS.askedAlready(waiting.name) : RESTART_WORDS.stopped(waiting.name))
   }
 
   sayShutdown (phase: RowRun['phase'], title: string, line: string) {
