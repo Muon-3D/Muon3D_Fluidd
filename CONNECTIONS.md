@@ -39,7 +39,7 @@ printer before trusting it. This page says what holds that, and what to do when 
 17. **The stop keeps every way**, the name kept beside a numeric address included (KAN-13896).
 18. **Opening and pressing always find a free connection.** A browser has one total of connections for all its tabs, and an
     address that never answers keeps two of them for a minute or two, whatever the page does. The search therefore holds
-    at most 64 for each origin, those left from before a reload included: three printer pages hold 192 of at least 256.
+    at most 48 for each origin, those left from before a reload included: three printer pages hold 144 of at least 256.
     An ask is booked before it is sent, and two tabs that book in the same moment look again: the older one stays.
     It ends when an opening or a press begins or the connection is lost, and it says how far it is (KAN-14142,
     `src/services/muon-cloud/ask-budget.ts`).
@@ -48,12 +48,13 @@ printer before trusting it. This page says what holds that, and what to do when 
     through only when a person presses for it. An entry of the list is a place to ask, never a proof of who is there, and
     an empty list is no proof that there are no others (KAN-14152).
 
-    Known, on a printer's own page, where addresses stay silent, until KAN-14152 shortens the search. These are not new
-    faults. Until the network has been searched to its end, which takes many minutes: the question about a printer with a
-    new key comes later, and so does joining an old entry with a new one; a saved printer that does not answer says "Looking
-    for it on this network…"; "Search again" waits; "Don't see your printer?" stays at searching; the Wi-Fi name in the
-    header is not read again. A search that was ended is not taken up by itself. A printer saved by its name that was off
-    can take about four minutes to show as there. Opening it waits for none of this.
+    Known, on a printer's own page: where that printer keeps no list (an image from before 21 September 2026), or a person
+    presses for the whole network, a search over silent addresses takes many minutes. These are not new faults. Until it
+    is through, the question about a printer with a new key comes later, and so does joining an old entry with a new one; a
+    saved printer that does not answer says "Looking for it on this network…"; pressing Search again waits; "Don't see your
+    printer?" stays at searching; the Wi-Fi name in the header is not read again. A search that was ended is not taken up
+    by itself. A printer saved by its name that was off can take about four minutes to show as there. Opening it waits for
+    none of this.
 
 ## The ways
 
@@ -132,6 +133,10 @@ None at the moment.
 
 Newest first.
 
+- KAN-14152, `ask-budget-14142.spec.ts`: the share of one origin goes from 64 to 48, as nobody waits for a search of whole
+  networks any more. "KAN-14142: is never more than 64 in a network where nobody answers, with the printers asked again
+  beside it" is now "... never more than its share ..." and holds the lower number, like the other tests of the file.
+  `sweep-bound.spec.ts` looks a second earlier into the first range, while its probes are still out.
 - KAN-14142, `sweep-bound.spec.ts`: over a network where nobody answers the search now takes minutes, because it holds a
   limited number of connections. Four tests waited for its end and now look at it after a fixed time: "never has more than
   16 probes in flight, over a whole range of silent addresses" (more than 200 addresses instead of 400), "aborts a hung

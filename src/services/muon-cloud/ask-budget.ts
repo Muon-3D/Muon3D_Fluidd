@@ -13,13 +13,15 @@ import { stopRunning } from '@/services/control/stop-running'
  * So nothing can be freed at the moment something else needs a connection: the room has to be there before. Every ask that
  * looks for printers is booked here, and one that got no answer stays booked for as long as any system may keep it. The
  * book is shared by the tabs of one origin and outlives a reload. Tabs of other origins cannot see it, so the limit is low
- * enough for three of them: 3 x 64 = 192 of 256, which leaves 64 for opening, the stop, sign-in and the account's list.
+ * enough for three of them: 3 x 48 = 144 of 256, which leaves 112 for opening, the stop, sign-in and the account's list.
+ * Going through whole networks takes long that way. Nobody has to wait for it: a printer's page asks that printer who else
+ * is there, and whole networks are gone through where it keeps no list or a person presses for it (KAN-14152).
  */
 
 /** The most connections the asks of one origin may hold, those left over from before a reload included. */
-export const MOST_HELD = 64
+export const MOST_HELD = 48
 /** The most of them for going through whole networks: the rest is for the printers already known. */
-export const MOST_FOR_RANGES = 48
+export const MOST_FOR_RANGES = 32
 /** What an address that does not answer holds. A name can stand for several addresses, tried one after the other. */
 const PER_ADDRESS = 2
 const PER_NAME = 4
@@ -87,9 +89,9 @@ const fromNow = (rows: Row[], now: number) => {
 }
 /**
  * Such rows in the list of another tab: that tab puts them right itself at its next look. One that has crashed never does,
- * so after the full time, by this page's own steady clock, they are taken out.
+ * so after the full time without a change, by this page's own steady clock, they are taken out.
  */
-const aheadSince = new Map<string, number>()
+const aheadSince = new Map<string, { at: number, text: string | null }>()
 
 const isOver = (row: Row, now: number) => row[1] <= now
 
@@ -118,9 +120,11 @@ function booked (): Booked[] | null {
         fromNow(rows as Row[], now)
         localStorage.setItem(key, JSON.stringify(rows))
       } else {
-        const since = aheadSince.get(key) ?? performance.now()
-        aheadSince.set(key, since)
-        if (performance.now() - since > KEPT_NAME_MS) {
+        const text = localStorage.getItem(key)
+        const seen = aheadSince.get(key)
+        // A list that still changes is that of a tab that is there.
+        if (seen?.text !== text) aheadSince.set(key, { at: performance.now(), text })
+        else if (performance.now() - seen!.at > KEPT_NAME_MS) {
           rows = (rows as Row[]).filter(row => !ahead(row, now))
           localStorage.setItem(key, JSON.stringify(rows))
         }

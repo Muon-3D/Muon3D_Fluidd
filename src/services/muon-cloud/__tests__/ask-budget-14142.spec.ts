@@ -22,6 +22,8 @@ vi.mock('../api', () => ({ cloudApi: { nearby: vi.fn(async () => ({ printers: []
 /** The longest a system keeps an attempt that nobody answers (Linux, tcp_syn_retries), and what one holds in Chromium. */
 const KEPT_MS = 131_000
 const EACH = 2
+/** The share of one origin: three of them leave 112 of the browser's 256 at least. */
+const MOST = 48
 
 const answers = new Map<string, unknown>()
 let silent: Array<{ host: string, at: number }>
@@ -76,7 +78,7 @@ afterEach(() => {
 })
 
 describe('what the search holds of the browser\'s connections', () => {
-  it('KAN-14142: is never more than 64 in a network where nobody answers, with the printers asked again beside it', async () => {
+  it('KAN-14142: is never more than its share in a network where nobody answers, with the printers asked again beside it', async () => {
     const p = await page()
     p.discoveryState.found = [{ host: '192.168.1.30', apiUrl: 'http://192.168.1.30', name: 'Rowan', endpointId: 'r', link: { phase: 'unlinked' } }]
     p.discoverPrinters(true, { nearby: false, byHand: true })
@@ -85,26 +87,27 @@ describe('what the search holds of the browser\'s connections', () => {
     const top = await most(300_000)
     clearInterval(known)
     clearInterval(status)
-    expect(top).toBeGreaterThan(32)
-    expect(top).toBeLessThanOrEqual(64)
+    expect(top).toBeGreaterThan(24)
+    expect(top).toBeLessThanOrEqual(MOST)
   })
 
   it('KAN-14142: counts what the page before a reload left, and what another tab holds', async () => {
     const first = await page()
     first.discoverPrinters(true, { nearby: false, byHand: true })
     await wait(20_000)
-    expect(held()).toBeGreaterThan(32)
+    expect(held()).toBeGreaterThan(24)
     window.dispatchEvent(new Event('pagehide'))
     const second = await page()
     second.discoverPrinters(true, { nearby: false, byHand: true })
     const third = await page()
     third.discoverPrinters(true, { nearby: false, byHand: true })
-    expect(await most(300_000)).toBeLessThanOrEqual(64)
+    expect(await most(300_000)).toBeLessThanOrEqual(MOST)
   })
 
   it('KAN-14142: leaves room in the smallest total for pages of three origins', async () => {
     const { MOST_HELD } = await import('../ask-budget')
-    expect(256 - 3 * MOST_HELD).toBeGreaterThanOrEqual(64)
+    expect(MOST_HELD).toBe(MOST)
+    expect(256 - 3 * MOST_HELD).toBeGreaterThanOrEqual(112)
   })
 
   it('KAN-14142: never fills one address: the printer that stopped answering can still be reached there', async () => {
@@ -159,24 +162,24 @@ describe('asks that start side by side', () => {
 
   it('KAN-14142: two different callers in the same moment share what is left', async () => {
     store.saved = [{ name: 'Alder', apiUrl: 'http://192.168.1.21' }, { name: 'Cedar', apiUrl: 'http://192.168.1.22' }]
-    left(30)
+    left(22)
     const p = await page()
     p.discoveryState.found = [31, 32, 33].map(n => ({ host: `192.168.1.${n}`, apiUrl: `http://192.168.1.${n}`, name: `P${n}`, endpointId: `${n}`, link: { phase: 'unlinked' } }))
     p.refreshLanStatus()
     p.refreshKnownPrinters()
     p.refreshLinkStates()
-    expect(await most(30_000)).toBeLessThanOrEqual(64)
-    expect(silent.length).toBeGreaterThan(30)
+    expect(await most(30_000)).toBeLessThanOrEqual(MOST)
+    expect(silent.length).toBeGreaterThan(22)
   })
 
   it('KAN-14142: a whole search that starts with a nearly full count stays within it', async () => {
-    left(23)
+    left(14)
     const p = await page()
     p.discoverPrinters(true, { nearby: false, byHand: true })
-    expect(await most(120_000)).toBeLessThanOrEqual(64)
+    expect(await most(120_000)).toBeLessThanOrEqual(MOST)
     expect(silent.filter(ask => ask.host.startsWith('192.168.1.')).length).toBeGreaterThan(0)
     // Two of them are the known printers', which may use what whole networks may not.
-    expect(silent.filter(ask => !['192.168.1.20', '192.168.1.21'].includes(ask.host)).length * EACH).toBeLessThanOrEqual(48)
+    expect(silent.filter(ask => !['192.168.1.20', '192.168.1.21'].includes(ask.host)).length * EACH).toBeLessThanOrEqual(32)
   })
 
   it('KAN-14142: a permission that was not used is given back', async () => {
@@ -274,7 +277,7 @@ it('KAN-14142: a known printer that got no place to be asked is the first the ne
   store.saved = [...off, '192.168.1.240'].map(host => ({ name: host, apiUrl: `http://${host}` }))
   answers.set('192.168.1.240', { name: 'Walnut', endpoint_id: 'w' })
   const until = (n: number) => Date.now() + (n ? 134_000 : 60_000)
-  localStorage.setItem('muon-asks:left:before', JSON.stringify(Array.from({ length: 27 }, (_, i) => [`192.0.2.${i + 1}`, until(i)])))
+  localStorage.setItem('muon-asks:left:before', JSON.stringify(Array.from({ length: 19 }, (_, i) => [`192.0.2.${i + 1}`, until(i)])))
   const p = await page()
   p.discoverPrinters(true, { nearby: false, byHand: true })
   await wait(10_000)
@@ -289,7 +292,7 @@ it('KAN-14142: a known printer that got no place to be asked is the first the ne
 it('KAN-14142: a search that could not ask a known printer was not through', async () => {
   store.saved = [{ name: 'Boxwood', apiUrl: 'http://muon-boxwood-367a.local' }]
   // No room for the length of the whole search; nobody is asked, and that is no result.
-  localStorage.setItem('muon-asks:left:before', JSON.stringify(Array.from({ length: 31 }, (_, i) => [`192.0.2.${i + 1}`, Date.now() + 4_000])))
+  localStorage.setItem('muon-asks:left:before', JSON.stringify(Array.from({ length: 23 }, (_, i) => [`192.0.2.${i + 1}`, Date.now() + 4_000])))
   vi.mocked(fetch).mockImplementation(async () => { throw new TypeError('refused') })
   const p = await page()
   p.discoverPrinters(true, { nearby: false, byHand: true })
@@ -345,7 +348,7 @@ describe('what the search finds', () => {
     expect(p.discoveryState.toAsk).toBe(253)
     expect(p.discoveryState.asked).toBeGreaterThan(0)
     expect(p.discoveryState.asked).toBeLessThan(253)
-    await wait(11 * 135_000)
+    await wait(17 * 135_000)
     expect(p.discoveryState.found.map(l => l.name)).toEqual(['Boxwood', 'Walnut'])
     expect(new Set(silent.filter(a => a.host.startsWith('192.168.1.')).map(a => a.host)).size).toBe(252)
   }, 60_000)
@@ -358,7 +361,7 @@ it('KAN-14142: the addresses next to the page\'s own printer are asked first', a
   p.discoverPrinters(true, { nearby: false, byHand: true })
   await wait(20_000)
   const numbers = silent.map(ask => Number(ask.host.split('.')[3])).sort((a, b) => a - b)
-  expect(numbers).toEqual([...Array.from({ length: 12 }, (_, i) => 108 + i), ...Array.from({ length: 12 }, (_, i) => 121 + i)])
+  expect(numbers).toEqual([...Array.from({ length: 8 }, (_, i) => 112 + i), ...Array.from({ length: 8 }, (_, i) => 121 + i)])
 })
 
 it('KAN-14142: the page says that it is looking again only where it does', async () => {

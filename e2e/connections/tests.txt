@@ -1,5 +1,9 @@
 e2e/connections/after-a-move.spec.ts :: KAN-13917: a drop just after Auto moves to the local network is said at once
+e2e/connections/ask-the-printer.spec.ts :: KAN-14152: a listed printer is found, and no other address is asked
+e2e/connections/ask-the-printer.spec.ts :: KAN-14152: a printer that keeps no list is searched around as before
+e2e/connections/ask-the-printer.spec.ts :: KAN-14152: an empty list is said as what it is, and a press goes through the whole network
 e2e/connections/free-connection.spec.ts :: KAN-14142: a press in the middle of a search reaches the printer in time, over the open connection and when it needs a new one
+e2e/connections/free-connection.spec.ts :: KAN-14142: a press reaches the printer in time while pages of three origins search
 e2e/connections/free-connection.spec.ts :: KAN-14142: a press reaches the printer in time while two tabs search and its own ways to other addresses are silent
 e2e/connections/free-connection.spec.ts :: KAN-14142: a reload in the middle of a search opens the printer again, and the search keeps to its share of the connections
 e2e/connections/free-connection.spec.ts :: KAN-14142: two tabs that ask in the same moment share what is left
@@ -1062,7 +1066,7 @@ src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: another
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: counts what the page before a reload left, and what another tab holds
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: every address of the page's own network is asked, a printer near its end is found, and it is said how far it is
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: frees nothing at once, and what is booked ends after the full time from then on
-src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: is never more than 64 in a network where nobody answers, with the printers asked again beside it
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: is never more than its share in a network where nobody answers, with the printers asked again beside it
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: leaves room in the smallest total for pages of three origins
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: never fills one address: the printer that stopped answering can still be reached there
 src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: one that starts by itself waits until the open printer is connected; a person's own press does not
@@ -1080,6 +1084,14 @@ src/services/muon-cloud/__tests__/ask-old-key.spec.ts :: never asks a plain addr
 src/services/muon-cloud/__tests__/ask-old-key.spec.ts :: no, where every way of its own is silent
 src/services/muon-cloud/__tests__/ask-old-key.spec.ts :: waits three seconds at most
 src/services/muon-cloud/__tests__/ask-old-key.spec.ts :: yes, %s
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: a person's own press goes through the whole network, list or not
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: a search a person started is not cut short by one that starts by itself
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: an empty list is never called "none there"; only a whole search may say that it found none
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: the list is read again at every search
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: the name in the list is not taken for the printer that answers
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: the serving printer itself, in its own list, is not another one
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: with a list, a search that starts by itself asks nobody but the known and the listed printers
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: without a list everything is as before
 src/services/muon-cloud/__tests__/bluetooth-only-names.spec.ts :: are still known after the page is reloaded
 src/services/muon-cloud/__tests__/bluetooth-only-names.spec.ts :: keep nothing but ids and names, and ignore storage that is not that
 src/services/muon-cloud/__tests__/bluetooth-way.spec.ts :: a printer known by its name alone is told by its whole name, and one with only an address is not offered

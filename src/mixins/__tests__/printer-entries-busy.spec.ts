@@ -8,6 +8,7 @@ const discovery = vi.hoisted(() => ({
   discoverPrinters: vi.fn(async () => {}),
   refreshKnownPrinters: vi.fn(async () => {}),
   searchedThrough: () => false,
+  pageIsSecure: () => false,
   discoveryState: { scanning: false, network: '', found: [], cloud: [], cloudChecked: false, finishedAt: 0 },
   instanceFor: vi.fn(),
   instanceForHost: vi.fn(),

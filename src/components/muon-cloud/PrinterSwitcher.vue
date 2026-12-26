@@ -303,7 +303,7 @@
       v-if="setupDialog && setupPrinter"
       v-model="setupDialog"
       :printer="setupPrinter"
-      @finished="rescan"
+      @finished="lookAgain"
       @pair="pairNearbyPrinter"
     />
   </div>

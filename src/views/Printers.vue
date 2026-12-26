@@ -415,6 +415,8 @@
       :network="scanNetwork || ''"
       :unfinished="unfinishedSearch"
       :found="newFoundChoices"
+      :whole="searchesWhole"
+      @look="lookAgain"
       @search="rescan"
       @bluetooth="onConnectOverBluetooth"
       @connect="onFindConnect"
@@ -456,7 +458,7 @@
       v-model="setupDialog"
       :printer="setupPrinter"
       :connect-requested="setupForConnect"
-      @finished="rescan"
+      @finished="lookAgain"
       @pair="pairNearbyPrinter($event, undefined, true)"
     />
   </div>

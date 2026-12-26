@@ -545,7 +545,7 @@
       },
       {
         "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
-        "title": "KAN-14142: is never more than 64 in a network where nobody answers, with the printers asked again beside it"
+        "title": "KAN-14142: is never more than its share in a network where nobody answers, with the printers asked again beside it"
       },
       {
         "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",

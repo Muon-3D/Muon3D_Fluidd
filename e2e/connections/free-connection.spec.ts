@@ -6,7 +6,7 @@ import type { Page, Request } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { headerStop } from '../control/stop-press'
 import { BUDGET_MS } from './budgets'
-import { PRINTER_AT, PRINTER_ID, RESOLVER, silentNetwork } from './silent-network'
+import { ANOTHER_PRINTER_AT, PRINTER_AT, PRINTER_ID, RESOLVER, silentNetwork } from './silent-network'
 
 test.use({ serviceWorkers: 'block', launchOptions: { args: [RESOLVER] } })
 // One after the other: the network stands on fixed ports, which two tests at once would both want.
@@ -14,7 +14,7 @@ test.describe.configure({ mode: 'default' })
 // Long enough for a search without a limit to use up all there is, and shorter than any system lets go of the first.
 const SEARCHED_MS = 45_000
 /** What the search of one origin may hold, and what an address that does not answer holds (ask-budget.ts). */
-const MOST_HELD = 64
+const MOST_HELD = 48
 const PER_ASK = 2
 
 const temperature = (page: Page) => page.getByText(/\d+\.\d\s*°/).first()
@@ -129,5 +129,27 @@ test('KAN-14142: a press reaches the printer in time while two tabs search and i
   await headerStop(page).click()
   await expect.poll(() => dialled.size, { timeout: 8_000 }).toBeGreaterThan(0)
   printer.deaf = false
+  expect(await pressed(page)).toBeLessThan(BUDGET_MS.pressWhileSearching)
+})
+
+test('KAN-14142: a press reaches the printer in time while pages of three origins search', async ({ page, context, baseURL }) => {
+  // They cannot see each other's count: each keeps to its own share, and there is room for all three.
+  const port = new URL(baseURL!).port
+  for (const origin of [`http://127.0.0.1:${port}`, `http://${ANOTHER_PRINTER_AT}`]) {
+    const other = await context.newPage()
+    await other.route('**/config.json', route => route.fulfill({ json: { endpoints: [], blacklist: ['127.0.0.1', ANOTHER_PRINTER_AT], hosted: false, themePresets: [] } }))
+    await other.goto(`${origin}/boxwood-367a`)
+    await ready(other)
+    await expect(temperature(other)).toBeVisible({ timeout: 30_000 })
+    await goTo(other, '/')
+  }
+  await page.bringToFront()
+  await searching(page)
+  const origins = new Set([...unanswered].map(request => new URL(request.frame().url()).origin))
+  expect(origins.size, 'all three search').toBe(3)
+  expect(unanswered.size * PER_ASK).toBeLessThanOrEqual(3 * MOST_HELD)
+  await goTo(page, '/boxwood-367a')
+  printer.dropSockets()
+  await page.waitForTimeout(3_000)
   expect(await pressed(page)).toBeLessThan(BUDGET_MS.pressWhileSearching)
 })

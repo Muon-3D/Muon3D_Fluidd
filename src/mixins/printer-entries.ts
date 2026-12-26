@@ -666,6 +666,13 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     return !e.lan && secure && mayTrySecureName() ? { ...plain, apiUrl: `https://${secure}`, socketUrl: `wss://${secure}/websocket` } : plain
   }
 
+  /** Something on the page asks for a new look, not the person: the known and listed printers, and the service's list. */
+  lookAgain () {
+    discoveryState.cloudChecked = false
+    discoverPrinters(true).catch(() => {})
+  }
+
+  /** The person's own press on Search. */
   rescan () {
     this.notice = null
     discoveryState.cloudChecked = false

@@ -93,7 +93,7 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
 
   it('never has more than 16 probes in flight, over a whole range of silent addresses', async () => {
     discoverPrinters(true, { nearby: false })
-    await vi.advanceTimersByTimeAsync(10 * 135_000)
+    await vi.advanceTimersByTimeAsync(16 * 135_000)
     expect(calls.filter(isRange).length).toBeGreaterThan(200)
     expect(peak).toBeGreaterThan(1)
     expect(peak).toBeLessThanOrEqual(16)
@@ -123,7 +123,7 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
 
   it('a second search aborts the first one\'s probes at once', async () => {
     const first = discoverPrinters(true, { nearby: false })
-    await vi.advanceTimersByTimeAsync(3000 + 1500 + 100) // into the range
+    await vi.advanceTimersByTimeAsync(3000 + 500) // into the range
     const mine = calls.filter(c => !c.signal.aborted)
     expect(mine.length).toBeGreaterThan(0)
     const second = discoverPrinters(true, { nearby: false })
@@ -140,7 +140,7 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
 
   it('a printer connection opening aborts the sweep, and leaves the next look free to sweep again', async () => {
     const sweep = discoverPrinters(true, { nearby: false })
-    await vi.advanceTimersByTimeAsync(3000 + 1500 + 100)
+    await vi.advanceTimersByTimeAsync(3000 + 500)
     const live = calls.filter(c => !c.signal.aborted)
     expect(live.length).toBeGreaterThan(0)
     for (const fn of store.listeners) fn({ type: 'socket/setSocketConnecting', payload: true })
@@ -163,7 +163,7 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
 
   it('leaving the page aborts the sweep', async () => {
     const sweep = discoverPrinters(true, { nearby: false })
-    await vi.advanceTimersByTimeAsync(3000 + 1500 + 100)
+    await vi.advanceTimersByTimeAsync(3000 + 500)
     const live = calls.filter(c => !c.signal.aborted)
     expect(live.length).toBeGreaterThan(0)
     window.dispatchEvent(new Event('pagehide'))

@@ -6,11 +6,13 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer, request } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { connect, type AddressInfo } from 'node:net'
 import NodeSocket, { WebSocketServer } from 'ws'
-import { MOCK_PORT } from '../ports'
+import { MOCK_PORT, VITE_PORT } from '../ports'
 
 export const PRINTER_AT = '192.168.1.30'
+/** Control as another printer serves it: the same page at an origin of its own. */
+export const ANOTHER_PRINTER_AT = '192.168.1.31'
 export const PRINTER_ID = 'ab'.repeat(32)
 const IDENTITY = { name: 'Boxwood', display: 'Boxwood', derived_name: 'boxwood', suffix: '367a', endpoint_id: PRINTER_ID }
 /** Fixed, because a browser takes its rules when it starts. */
@@ -21,6 +23,7 @@ const SILENT_PORT = MOCK_PORT + 2
 const SILENT = process.platform === 'darwin' ? `127.0.0.2:${SILENT_PORT}` : `127.0.0.1:${SILENT_PORT}`
 export const RESOLVER = '--host-resolver-rules=' + [
   `MAP ${PRINTER_AT} 127.0.0.1:${PRINTER_PORT}`,
+  `MAP ${ANOTHER_PRINTER_AT} 127.0.0.1:${VITE_PORT}`,
   `MAP 192.168.* ${SILENT}`, `MAP 10.* ${SILENT}`, `MAP 172.* ${SILENT}`,
   'MAP localhost 127.0.0.1', 'MAP 127.0.0.1 127.0.0.1', 'MAP * ~NOTFOUND'
 ].join(', ')
@@ -38,6 +41,19 @@ print('silent', flush=True)
 while True: time.sleep(3600)
 `
 
+/** Neither an answer nor a refusal: without that these tests would show nothing, so they fail here instead. */
+async function mustBeSilent () {
+  const [host, port] = SILENT.split(':')
+  const said = await new Promise<string | null>(resolve => {
+    const socket = connect(Number(port), host)
+    const end = (what: string | null) => { clearTimeout(timer); socket.destroy(); resolve(what) }
+    const timer = setTimeout(end, 500, null)
+    socket.on('connect', () => end('it answers'))
+    socket.on('error', error => end(error.message))
+  })
+  if (said) throw new Error(`${SILENT} is not silent here (${said}). Is this run in a sandbox that refuses it?`)
+}
+
 export async function silentNetwork () {
   let silent: ChildProcess | null = null
   if (process.platform !== 'darwin') {
@@ -47,6 +63,7 @@ export async function silentNetwork () {
     await Promise.race([once(silent.stdout!, 'data'), gone])
     gone.catch(() => { /* ended by close() */ })
   }
+  await mustBeSilent().catch(error => { silent?.kill(); throw error })
   const printer = {
     /** When each stop came, and how. */
     stops: [] as Array<{ at: number, via: 'http' | 'socket' }>,
