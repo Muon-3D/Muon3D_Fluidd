@@ -19,12 +19,13 @@ import { interruptMark } from './interrupt'
 
 export const START_CHECK_QUERY = '/printer/objects/query?print_stats=state,filename&pause_resume=is_paused'
 
-/** How long the read before a start may take. */
+/**
+ * From the press to the start call, at most (KAN-13311): the printer and its queue are read side by side within
+ * it, and nothing that starts is sent later, so nothing leaves on an old answer.
+ */
 export const START_CHECK_MS = 3000
 
 export const QUEUE_STATUS_PATH = '/server/job_queue/status'
-/** How long the read of the printer's queue may take. */
-export const QUEUE_STATUS_MS = 5000
 
 /** A printer's answer about its queue, whatever its status: a 404 is a printer without one. */
 export interface QueueAnswer { status: number, body: unknown }
@@ -35,6 +36,7 @@ export const START_HOLD_MS = 150_000
 export const CHECK_FAILED_MESSAGE = "Couldn't check the printer. Nothing was started."
 export const PAUSED_MESSAGE = 'A print is paused. Resume or cancel it first.'
 export const RUNNING_MESSAGE = 'A print is running. Nothing was started.'
+export const LATE_MESSAGE = 'The printer took too long to answer. Nothing was started.'
 export const INTERRUPTED_MESSAGE = 'Stopped, paused or cancelled. Nothing was started.'
 export const QUEUE_RUNNING_MESSAGE = "A print is running. You can resume the queue when it's finished."
 /** A second press while the first is still being asked or answered. */
@@ -106,7 +108,7 @@ async function readSelected (): Promise<unknown> {
 }
 
 async function readSelectedQueue (): Promise<QueueAnswer> {
-  const answer = await httpClientActions.get(QUEUE_STATUS_PATH, { timeout: QUEUE_STATUS_MS, validateStatus: () => true })
+  const answer = await httpClientActions.get(QUEUE_STATUS_PATH, { timeout: START_CHECK_MS, validateStatus: () => true })
   return { status: answer.status, body: answer.data }
 }
 
@@ -114,7 +116,7 @@ async function readSelectedQueue (): Promise<QueueAnswer> {
 function queueRefusal (answer: Promise<QueueAnswer>, name: string): Promise<StartHeld | null> {
   const held = (reason: string, message = reason): StartHeld => ({ kind: 'held', why: 'queue', message, reason, filename: '' })
   const unread = held(`${name}'s queue could not be read.`, `${name}'s queue could not be read. Nothing was started.`)
-  return within(answer, QUEUE_STATUS_MS).then(({ status, body }) => {
+  return within(answer, START_CHECK_MS).then(({ status, body }) => {
     if (status === 404) return null
     let value: unknown = typeof body === 'string' ? JSON.parse(body) : body
     if (isRecord(value) && isRecord(value.result)) value = value.result
@@ -122,6 +124,16 @@ function queueRefusal (answer: Promise<QueueAnswer>, name: string): Promise<Star
     if (!value.queued_jobs.length || value.queue_state === 'paused') return null
     return held(`${name}'s queue starts prints by itself. Pause the queue first, or add this to it.`)
   }).catch(() => unread)
+}
+
+/**
+ * Says whether the time for a start has run out since now. By both clocks: a device that slept may move only the
+ * wall clock on, and a wall clock that is set back must not give the start more time.
+ */
+function startDeadline (): () => boolean {
+  const wall = Date.now()
+  const steady = performance.now()
+  return () => Date.now() - wall > START_CHECK_MS || performance.now() - steady > START_CHECK_MS
 }
 
 function within<T> (promise: Promise<T>, ms: number): Promise<T> {
@@ -176,6 +188,7 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
   }
   let sent = false
   const mark = options.since ?? interruptMark()
+  const late = startDeadline()
   try {
     let held: StartHeld | null
     // Asked at the same time as the printer, and waited for only when the printer allows a start: a resume never waits for it.
@@ -195,6 +208,8 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
     if (options.still && !options.still()) {
       return { kind: 'held', why: 'changed', message: 'Nothing was started: the printer changed.', filename: '' }
     }
+    // Looked at last, right before the send: timers can be late, and an answer in time may be acted on too late.
+    if (late()) return { kind: 'held', why: 'unchecked', message: LATE_MESSAGE, filename: '', cause: new Error(`Not sent within ${START_CHECK_MS} ms`) }
     hold = setTimeout(release, START_HOLD_MS)
     const done = (async () => {
       try {

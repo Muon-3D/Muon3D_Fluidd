@@ -14,7 +14,7 @@ import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { buildUploadBody, type UploadBody } from '@/services/slicer-bridge/vendor/printer-client/multipart/build'
 import { isPrinterError, type PrinterError } from '@/services/slicer-bridge/vendor/printer-client/errors/kinds'
 import { answerText, parsePrinterAnswer, parseUploadAnswer } from '@/services/slicer-bridge/vendor/printer-client/errors/parse'
-import { guardedStart, PAUSED_MESSAGE, QUEUE_STATUS_MS, QUEUE_STATUS_PATH, RUNNING_MESSAGE, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
+import { guardedStart, PAUSED_MESSAGE, QUEUE_STATUS_PATH, RUNNING_MESSAGE, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
 import { printAccess } from './access'
 import { interruptMark } from '@/services/print-start/interrupt'
 import { QUEUE_INTERRUPTED_MESSAGE, QUEUE_READ_MS, queueMayHeat } from '@/services/print-start/queue-add'
@@ -549,7 +549,7 @@ async function sendOneInternal (
       },
       readQueue: async () => {
         const res = await raceWithAbort(
-          route.request('GET', QUEUE_STATUS_PATH, undefined, undefined, QUEUE_STATUS_MS, signal),
+          route.request('GET', QUEUE_STATUS_PATH, undefined, undefined, START_CHECK_MS, signal),
           signal
         )
         return { status: res.status, body: res.json }

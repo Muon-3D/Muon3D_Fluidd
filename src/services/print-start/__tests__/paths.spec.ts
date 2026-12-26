@@ -146,6 +146,17 @@ describe('every start path goes through the check', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  it('a file on a USB stick is held by a queue that starts by itself (KAN-13890)', async () => {
+    vi.spyOn(httpClientActions, 'get').mockImplementation((async (url: string) => url.startsWith('/server/job_queue/')
+      ? { status: 200, data: { result: { queue_state: 'ready', queued_jobs: [{ job_id: '1' }] } } }
+      : fresh()) as never)
+    const post = vi.spyOn(httpClientActions, 'post')
+    const say = vi.fn()
+    await method(UsbBrowser, 'print').call({ printAsk: { rel: 'a.gcode', name: 'a.gcode' }, stick: { name: 'S' }, $store: store, say })
+    expect(post).not.toHaveBeenCalled()
+    expect(say).toHaveBeenCalledWith(expect.stringContaining('queue starts prints by itself'), true)
+  })
+
   it('a printer added directly (Moonraker), both Print and upload-and-print', async () => {
     const calls: string[] = []
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {

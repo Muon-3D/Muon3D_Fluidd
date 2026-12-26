@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { httpClientActions } from '@/api/httpClientActions'
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
-import { guardedStart, QUEUE_STATUS_MS, QUEUE_STATUS_PATH, START_CHECK_QUERY } from '../guard'
+import { guardedStart, LATE_MESSAGE, QUEUE_STATUS_PATH, START_CHECK_MS, START_CHECK_QUERY } from '../guard'
 import { sendTypedStart, startPrintOnSelected, startQueueOnSelected } from '../selected'
 import { fresh } from './fresh'
 
@@ -67,8 +67,41 @@ describe('the queue is read before a start', () => {
     answering(() => new Promise(() => {}))
     const start = vi.spyOn(SocketActions, 'printerPrintStart').mockResolvedValue(undefined)
     const sent = startPrintOnSelected('a.gcode', { printer })
-    await vi.advanceTimersByTimeAsync(QUEUE_STATUS_MS)
+    await vi.advanceTimersByTimeAsync(START_CHECK_MS)
     await expect(sent).resolves.toBe(false)
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  // 3 s in all (KAN-13311): the queue gets what the printer's own read leaves, not a time of its own, or a start
+  // would go out on an answer about the printer that is seconds old.
+  it('sends nothing later than 3 s after the press, however late the queue answers', async () => {
+    vi.useFakeTimers()
+    answering(() => new Promise(resolve => setTimeout(() => resolve(queue('ready', 0)), 4900)))
+    const start = vi.spyOn(SocketActions, 'printerPrintStart').mockResolvedValue(undefined)
+    const said = vi.spyOn(EventBus, '$emit')
+    let sent: boolean | undefined
+    startPrintOnSelected('a.gcode', { printer }).then(value => { sent = value })
+    await vi.advanceTimersByTimeAsync(START_CHECK_MS)
+    expect(sent).toBe(false)
+    expect(said.mock.calls.map(call => String(call[0]))).toContain('The printer\'s queue could not be read. Nothing was started.')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing on answers it could only act on after 3 s, and says so', async () => {
+    vi.useFakeTimers()
+    let answer = () => {}
+    const start = vi.fn()
+    const outcome = guardedStart({
+      key: 'asleep',
+      start,
+      read: async () => fresh().data,
+      readQueue: () => new Promise(resolve => { answer = () => resolve({ status: 404, body: null }) })
+    })
+    // The clock moves on and no timer has run, as after a device slept or in a tab that was held back.
+    vi.setSystemTime(Date.now() + START_CHECK_MS + 1)
+    answer()
+    await expect(outcome).resolves.toMatchObject({ kind: 'held', why: 'unchecked', message: LATE_MESSAGE })
     expect(start).not.toHaveBeenCalled()
   })
 
