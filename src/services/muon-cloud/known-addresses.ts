@@ -6,7 +6,7 @@
  * checked against the printer's own identity before it is trusted (direct-address.ts).
  */
 import { isOwnHotspot, isPrivateAddress } from './private-address'
-import { plainUrl, waysIn } from './ways-in'
+import { waysIn } from './ways-in'
 
 const KEY = 'muonKnownLanAddrs'
 const MAX_PER_PRINTER = 4
@@ -83,14 +83,4 @@ export function plainWays (o: {
     names: [...saved.map(s => s.mdnsHost?.replace(/\.local\.?$/i, '')), ...(o.names ?? []), o.beside?.name, ...saved.map(s => s.name)],
     hosts: [...saved.map(s => s.mdnsHost), ...(o.beside?.localAddrs ?? []), ...(o.hosts ?? []), ...saved.map(s => hostnameOf(s.apiUrl)), ...knownAddresses(o.id)]
   })
-}
-
-/**
- * The printer's own page, for the person to open themselves. Where the service lists it now, else its `.local` name;
- * after it was `lost` (asked everywhere, and silent) the name, which is the one that follows it.
- */
-export function plainPage (ways: string[], beside: { localAddrs?: string[] } | null | undefined, lost: boolean): string | null {
-  const listed = waysIn({ hosts: beside?.localAddrs ?? [] })[0]
-  const host = lost ? ways[0] : listed ?? ways[0]
-  return host ? `${plainUrl(host)}/` : null
 }

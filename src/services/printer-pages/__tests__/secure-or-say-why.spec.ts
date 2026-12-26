@@ -77,7 +77,7 @@ const { whyNotSecure } = await import('@/services/muon-cloud/why-not-secure')
 const { openPrinter, sendStop, useStopRoutes } = await import('@/services/control/emergency-stop')
 const { stopRoutes } = await import('@/services/control/stop-ways')
 const { guardedStart } = await import('@/services/print-start/guard')
-const { installPrinterPages, noteOpenStarted, openPrinterAt, printerPagesState, slugForInstance } = await import('..')
+const { installPrinterPages, noteOpenStarted, openPrinterAt, plainHostsOnPage, printerPagesState, slugForInstance } = await import('..')
 const { default: AppBar } = await import('@/components/layout/AppBar.vue')
 const { default: HeaderStop } = await import('@/components/layout/HeaderStop.vue')
 const { default: PrinterOpening } = await import('@/components/muon-cloud/PrinterOpening.vue')
@@ -217,6 +217,19 @@ describe('a printer with one secure way, hidden on this network (KAN-13413)', ()
     await expect(openPrinterAt(SLUG)).resolves.toBe(false)
     expect(opened.sockets).toEqual([])
     expect(plain()).toBeTruthy()
+  }, 30000)
+})
+
+describe('a page the browser keeps off the network (KAN-14059)', () => {
+  it('has the addresses for its stop: once the browser allows it, a press goes to the printer’s plain one', async () => {
+    net.permission = 'denied'
+    await expect(openPrinterAt(SLUG)).resolves.toBe(false)
+    expect(printerPagesState.notOpened).toMatchObject({ slug: SLUG, ask: false })
+    expect(plainHostsOnPage(ID)).toContain(IP)
+    // Allowed in the address bar, with the page still standing: its stop goes there.
+    net.permission = 'granted'
+    await press().catch(() => {})
+    await vi.waitFor(() => expect(net.stops).toContain(IP))
   }, 30000)
 })
 

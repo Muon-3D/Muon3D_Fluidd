@@ -260,7 +260,7 @@ describe('a printer on the account', () => {
 })
 
 describe('Safari, a printer on no account', () => {
-  const line = "Newt ead9's secure address isn't answering in this browser. Link the printer to your Muon3D account, or open this page in Chrome on a computer."
+  const line = "Newt ead9's secure address isn't answering in this browser. Try again, link the printer to your Muon3D account, use the Muon3D app, or open this page in Chrome on a computer."
 
   it('a name that never answers is a slow printer, not the router: asked twice, then the line', async () => {
     safari()
@@ -274,9 +274,24 @@ describe('Safari, a printer on no account', () => {
     await vi.advanceTimersByTimeAsync(11_000)
     await expect(result).resolves.toBe(false)
     expect(log.filter(([what]) => what === 'name asked')).toHaveLength(2)
-    expect(printerPagesState.notOpened?.line).toBe(weakLine('Newt ead9'))
+    expect(printerPagesState.notOpened?.line).toContain(weakLine('Newt ead9'))
     expect(printerPagesState.reason).toBe(weakLine('Newt ead9'))
     expect(activation.local).not.toHaveBeenCalled()
+  })
+
+  it('KAN-14060: an engine that answers "not asked yet" for the local network is told the same of a slow name', async () => {
+    safari()
+    // The name is then waited for to its end, with no head start.
+    permission = 'prompt'
+    router.currentRoute.params = { printer: slugForInstance(saved()) }
+    start = Date.now()
+    const result = openPrinterAt(slugForInstance(saved()), true)
+    await vi.advanceTimersByTimeAsync(27_000)
+    await expect(result).resolves.toBe(false)
+    expect(printerPagesState.notOpened?.line).toContain(weakLine('Newt ead9'))
+    // Slow by time alone: the other ways are said with it, and muon3d.local is asked about last.
+    expect(printerPagesState.notOpened?.line).toContain('use the Muon3D app')
+    expect(printerPagesState.notOpened).toMatchObject({ link: ID, muonLocal: true })
   })
 
   it('a name that fails at once: the same line at once, also after a click', async () => {
@@ -284,6 +299,7 @@ describe('Safari, a printer on no account', () => {
     secure = 'refused'
     await open(true, 1100)
     expect(printerPagesState.notOpened?.line).toBe(line)
+    expect(printerPagesState.notOpened?.muonLocal).toBe(true)
     expect(activation.local).not.toHaveBeenCalled()
   })
 })
@@ -424,7 +440,7 @@ describe('the secure name against a fallback that is already open (KAN-9748)', (
     openedBefore()
     router.currentRoute.params = { printer: slugForInstance(saved()) }
     await open(false, 60_000)
-    expect(printerPagesState.notOpened?.line).toBe(weakLine('Newt ead9'))
+    expect(printerPagesState.notOpened?.line).toContain(weakLine('Newt ead9'))
     nothingBlamed()
   })
 
@@ -625,7 +641,7 @@ describe('the review of the switch-over (KAN-9748)', () => {
     expect(printerPagesState.reason).toBe(stillTryingLine('Newt ead9'))
     await vi.advanceTimersByTimeAsync(30_000)
     await result
-    expect(printerPagesState.notOpened?.line).toBe(weakLine('Newt ead9'))
+    expect(printerPagesState.notOpened?.line).toContain(weakLine('Newt ead9'))
   })
 })
 

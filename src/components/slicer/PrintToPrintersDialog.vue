@@ -284,9 +284,6 @@
         class="note note--error"
       >
         {{ activationError }}
-        <template v-if="activationFallback">
-          <a :href="activationFallback">Open the printer's own page</a> instead.
-        </template>
       </p>
 
       <cloud-account-dialog

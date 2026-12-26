@@ -79,6 +79,25 @@ describe('Auto order on the hosted page', () => {
     const c = component(false)
     await methods.openCloudEntry.call(c, entry())
     expect(c.askMuonLocal).toBe(true)
+    // Said with another try; the question comes last, so no button repeats it (KAN-14059).
+    expect(c.routeProblem?.line).toContain("Couldn't reach")
+    expect(c.routeProblem?.choices.map(x => x.id)).toContain('retry')
+    expect(c.routeProblem?.choices.map(x => x.id)).not.toContain('muon-local')
+  })
+
+  it.each([
+    ['the account has it online', {}, 'connectCloud'],
+    ['only Bluetooth is left', { cloud: { id: 'p1', online: false, secure_name: NAME }, nearby: {} }, 'connectOverBluetooth']
+  ] as const)('KAN-14059: "Try again" after Auto failed, %s: Auto again, its other ways tried, no choice kept', async (_when, extra, way) => {
+    inPlace.mockResolvedValue({ ok: false, why: 'unreachable' })
+    const c = { ...component(false), connectOverBluetooth: vi.fn(async () => false), openEntry: methods.openEntry, openCloudEntry: methods.openCloudEntry }
+    await c.openCloudEntry(entry(extra as Partial<DirectoryEntry>))
+    const before = c[way].mock.calls.length
+    expect(c.routeProblem?.choices.map(x => x.id)).toContain('retry')
+    await methods.onProblemChoice.call(c, 'retry')
+    await vi.waitFor(() => expect(c[way].mock.calls.length).toBeGreaterThan(before))
+    expect(c.connectLocal).not.toHaveBeenCalled()
+    expect(routeMode('p1')).toBe('auto')
   })
 
   it('a click that another open took over asks nothing', async () => {

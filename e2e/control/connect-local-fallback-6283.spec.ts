@@ -72,7 +72,7 @@ async function connectLocally (page: Page) {
 }
 
 test.describe('Connect locally when the secure name does not answer', () => {
-  test('beside this browser: says the router blocks the name, offers the routes, and opens the printer page only on a click', async ({ page, context, account }) => {
+  test('beside this browser: says the router blocks the name, offers the routes, and leads to no page of the printer’s own', async ({ page, context, account }) => {
     const pages: string[] = []
     context.on('page', p => pages.push(p.url()))
     await context.route(new RegExp(`^http://${IP.replace(/\./g, '\\.')}/`), route =>
@@ -83,15 +83,15 @@ test.describe('Connect locally when the secure name does not answer', () => {
     await expect(page.getByTestId('route-problem-line')).toContainText("Your network's router may be blocking the printer's secure address (DNS rebinding protection)")
     await expect(page.getByTestId('route-problem-detail')).toContainText("allow muonlan.net in the router's DNS rebind exceptions")
     await expect(page.getByTestId('route-choice-cloud')).toBeVisible()
-    await expect(page.getByTestId('route-choice-open-page')).toHaveText(`Open ${ROUTE_PRINTER.name} on this network`)
+    // KAN-14059: another try, and nothing that leads to the printer's own address.
+    await expect(page.getByTestId('route-choice-retry')).toHaveText('Try again')
+    await expect(page.getByTestId('route-problem').getByRole('link')).toHaveCount(0)
     // Nothing left this page by itself.
     await expect(page).toHaveURL(`${HOSTED}/?view=list`)
     expect(pages).toEqual([])
-    const opened = context.waitForEvent('page')
-    await page.getByTestId('route-choice-open-page').click()
-    const popup = await opened
-    await popup.waitForURL(`http://${IP}/boxwood-367a`)
-    await expect(page).toHaveURL(`${HOSTED}/?view=list`)
+    await page.getByTestId('route-choice-retry').click()
+    await expect(page.getByTestId('route-problem-line')).toContainText('DNS rebinding protection')
+    expect(context.pages()).toHaveLength(1)
   })
 
   test('Auto: the click tries the secure name first, then carries on without leaving the page or signing in', async ({ page, context, account }) => {

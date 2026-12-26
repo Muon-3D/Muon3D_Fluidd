@@ -378,8 +378,9 @@ import StateMixin from '@/mixins/state'
 import { Debounce } from '@/util/debounce-decorator'
 import { consola } from 'consola'
 import webSocketWrapper from '@/util/web-socket-wrapper'
-import { escapeHtml, pageBlocksPrinter, printerPageUrl } from '@/util/page-blocks-printer'
-import { discoveryState, instanceFor, pageBlocksLanIpv4, probeAddress, type LanPrinter } from '@/services/muon-cloud/discovery'
+import { escapeHtml, pageBlocksPrinter } from '@/util/page-blocks-printer'
+import { otherWaysLine } from '@/services/muon-cloud/ways-in'
+import { instanceFor, pageBlocksLanIpv4, probeAddress, type LanPrinter } from '@/services/muon-cloud/discovery'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import PrinterThumb from '@/components/ui/PrinterThumb.vue'
 import { requestOctoPrintKey } from '@/services/foreign-printers/appkeys'
@@ -711,7 +712,7 @@ export default class AddInstanceDialog extends Mixins(StateMixin) {
       case 'idle': return 'Add turns on once a printer answers at the address. Type its name or address above.'
       case 'checking': return 'Add turns on when the check finishes.'
       case 'invalid': return "Add is off because that isn't an address. Fix it above."
-      case 'blocked': return "Add is off because this browser stopped the check. Open the printer's own page instead, using the link above."
+      case 'blocked': return 'Add is off because this browser stopped the check. See above for another way.'
       default: return "Add is off because no printer was found there. Try again, check the address, or ask the printer's owner for it."
     }
   }
@@ -866,7 +867,7 @@ export default class AddInstanceDialog extends Mixins(StateMixin) {
   /**
    * An address this page could not reach at all. From control.muon3d.com (HTTPS)
    * to a plain-HTTP printer that is usually the browser blocking mixed
-   * content, not a wrong address, so say so and link the printer's own page
+   * content, not a wrong address, so say so
    * rather than asking whether the address is correct.
    */
   async onUnreachable (apiUrl: string, request: string) {
@@ -877,19 +878,14 @@ export default class AddInstanceDialog extends Mixins(StateMixin) {
     if (this.url !== typed) return
     this.verifying = false
     if (blocked) {
-      const ownUrl = discoveryState.blockedByPage?.ownUrl
       this.error = null
-      this.note = this.$t('app.endpoint.error.blocked_ip_from_name', { host: escapeHtml(location.host) }) +
-        (ownUrl ? ' ' + this.$t('app.endpoint.error.blocked_ip_from_name_way_round', { url: escapeHtml(ownUrl) }) : '')
+      this.note = this.$t('app.endpoint.error.blocked_ip_from_name', { host: escapeHtml(location.host) }).toString()
       this.outcome = 'blocked'
       return
     }
     if (pageBlocksPrinter(apiUrl)) {
       this.error = null
-      this.note = this.$t('app.endpoint.error.blocked_by_page', {
-        host: escapeHtml(location.host),
-        url: escapeHtml(printerPageUrl(apiUrl))
-      }).toString()
+      this.note = this.$t('app.endpoint.error.blocked_by_page', { host: escapeHtml(location.host), ways: otherWaysLine(null) }).toString()
       this.outcome = 'blocked'
       return
     }
