@@ -4,8 +4,8 @@ import { inflateRawSync } from 'node:zlib'
 import { headToWorld, plateTopForZ, worldToHead } from '../../drag-map'
 import { ASIDE, at, CLIP, FOOT, GLASS, glassAt, HOOK, HOSE_END, HOSE_ROOT, hosePath, id, KNOB, LETS_GO, NOZZLE, PART, PIN, place, plateTurn, plugAt, rootAt, SEAT, spineAt, SPOOL, spoolAway, spoolTurn, TABLE, TONGUE, WHEEL } from '../rig'
 import { beltPlaces, beltShape } from '../belts'
-import { baseSide, connectors, CORNER, headBits, STANDS_IN } from '../fittings'
-import { HOSE, plugShape, spoolShape, STRAND_RINGS, STRAND_ROUND, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
+import { baseSide, connectors, headBits, OPENINGS, STANDS_IN } from '../fittings'
+import { HOSE, HOUSING, outsideHousing, plugShape, spoolShape, STRAND_RINGS, STRAND_ROUND, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
 
 const file = inflateRawSync(readFileSync(resolve(__dirname, '../../../../assets/m1/m1-look.bin')))
 const buffer = file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer
@@ -513,21 +513,41 @@ describe('the hose', () => {
     }
   })
 
-  it('covers all four openings in the toolhead’s corner while it is plugged in, but half of the round one', () => {
-    // The collar: from z 73.4 on at the side, and from here up to there.
-    expect(CORNER).toHaveLength(4)
-    for (const { at: from, to, r } of CORNER) {
-      for (const [[round, y], half] of [[from, r[0]], [to, r[1]]] as const) {
-        // With the bevel round it.
-        expect(y + half + 0.4).toBeLessThan(-75.25)
-        expect(y - half - 0.4).toBeGreaterThan(-97.1)
-        // Both ends are round, none runs out to a point.
-        expect(half).toBeGreaterThan(0.4)
-        if (from[0] !== to[0]) expect(round - half).toBeGreaterThan(1)
-        // To the front it ends at x 6.9.
-        expect(round + half).toBeLessThan(18.85 + 7.6 + 6.9)
-      }
+  it('covers the toolhead’s openings while it is plugged in, but half of the screw’s hole', () => {
+    const { upper, lower, round, screw } = OPENINGS
+    // The collar: from z 73.4 on at the side to x 6.9 in front, and from here up to there. With the bevel round each opening.
+    for (const [low, high] of [[upper.y - upper.high, upper.y + upper.high], [lower.y - lower.high, lower.y + lower.high], [round.y - round.r, round.y + round.r], [screw.y - screw.r, screw.y + screw.r]]) {
+      expect(high + 0.35).toBeLessThan(-75.25)
+      expect(low - 0.35).toBeGreaterThan(-97.1)
     }
+    expect(round.x + round.r + 0.35).toBeLessThan(6.9)
+    // Cut straight back, the slots go through the round corner: each begins on it and stays on the housing.
+    for (const { x, wide } of [upper, lower]) {
+      expect(x - wide).toBeGreaterThan(HOUSING.left + 1)
+      expect(x - wide).toBeLessThan(HOUSING.left + HOUSING.round)
+    }
+    // None runs into another.
+    expect(upper.y - upper.high).toBeGreaterThan(lower.y + lower.high)
+    expect(lower.x + lower.wide).toBeLessThan(round.x - round.r)
+    expect(Math.abs(lower.mouth.x - lower.x) + lower.mouth.wide).toBeLessThan(lower.wide)
+    expect(Math.abs(lower.mouth.y - lower.y) + lower.mouth.high).toBeLessThan(lower.high)
+  })
+
+  it('has on the toolhead’s connector what goes into those openings, straight back, and nothing else that would meet the housing', () => {
+    const { upper, lower: { mouth }, round } = OPENINGS
+    const within = [
+      ([x, y]: Place) => Math.abs(x - upper.x) < upper.wide - 0.2 && Math.abs(y - upper.y) < upper.high - 0.2,
+      ([x, y]: Place) => Math.abs(x - mouth.x) < mouth.wide - 0.05 && Math.abs(y - mouth.y) < mouth.high - 0.05,
+      ([x, y]: Place) => Math.hypot(x - round.x, y - round.y) < round.bore
+    ]
+    const met = [0, 0, 0]
+    for (const p of ends[0].of) {
+      if (outsideHousing(p[0], p[2]) > -0.05) continue
+      const i = within.findIndex(f => f(p))
+      expect(i, p.map(v => v.toFixed(1)).join()).toBeGreaterThanOrEqual(0)
+      met[i]++
+    }
+    for (const n of met) expect(n).toBeGreaterThan(20)
   })
 
   it('has nothing black hanging out under the toolhead’s shell', () => {

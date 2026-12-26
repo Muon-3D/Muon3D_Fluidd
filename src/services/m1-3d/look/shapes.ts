@@ -87,6 +87,17 @@ function atOpening (corners: number[][], kind: number): boolean {
   return lo[2] > 101.6 || (lo[2] > 84 && lo[0] > -37 && hi[0] < 12 && lo[1] > -147.5 && hi[1] < -113)
 }
 
+/** The toolhead's housing seen from above, round its corner at the front left: its left face, its front, and the bend between. Measured in the machine's own model. */
+export const HOUSING = { left: -19.43, front: 84.37, round: 12.5 }
+/** How far outside of that a point is, mm; inside it counts below 0. */
+export function outsideHousing (x: number, z: number): number {
+  const { left, front, round } = HOUSING
+  const [a, b] = [left + round - x, z - front + round]
+  return a > 0 && b > 0 ? Math.hypot(a, b) - round : Math.max(a, b) - round
+}
+/** Of the light model's housing, what lies in the skin that is drawn by rule in its place (fittings.ts headBits). */
+const atCorner = (corners: number[][]) => corners.every(([x, y, z]) => z > 65.9 && x < 39.5 && y > -104.95 && y < -75.6 && outsideHousing(x, z) > -0.6)
+
 /** What the light model has where a real M1 looks different: the part, the box it lies in, and of which materials if not of all. */
 const LEFT_OUT: ReadonlyArray<[part: number, low: V3, high: V3, kinds?: number[]]> = [
   // The nozzle in its silicone, which looked charred.
@@ -151,6 +162,7 @@ function mend ({ bytes, index, scale }: Model): Model {
   for (let t = 0; t < gone.length; t++) {
     const [part, kind] = [more[all[t * 3] * 16 + 6] >> 4, more[all[t * 3] * 16 + 6] & 15]
     if (part === PART.base && atOpening([0, 1, 2].map(k => place(all[t * 3 + k])), kind)) gone[t] = 1
+    if (part === PART.head && kind === 0 && atCorner([0, 1, 2].map(k => place(all[t * 3 + k])))) gone[t] = 1
     if (part === PART.plugA || part === PART.plugB || part === PART.belt || LEFT_OUT.some(([p, lo, hi, kinds]) => p === part && (!kinds || kinds.includes(kind)) && [0, 1, 2].every(k => place(all[t * 3 + k]).every((v, a) => v >= lo[a] && v <= hi[a])))) gone[t] = 1
   }
   return { bytes: more, index: all.filter((_, i) => !gone[(i - i % 3) / 3]), scale }

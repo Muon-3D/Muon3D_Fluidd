@@ -6,8 +6,13 @@
  * nozzle. By night the room is dark; by day it is a bright one, with the same strips.
  */
 import { MARK, TOOTH } from './belts'
-import { CORNER } from './fittings'
-import { HOSE } from './shapes'
+import { OPENINGS } from './fittings'
+import { HOSE, HOUSING } from './shapes'
+
+const xy = ({ x, y }: { x: number, y: number }) => `${x.toFixed(2)},${y.toFixed(2)}`
+const size = ({ wide, high }: { wide: number, high: number }) => `${wide.toFixed(2)},${high.toFixed(2)}`
+/** Where the bend of the housing's corner has its middle. */
+const BEND = `vec2(${(HOUSING.left + HOUSING.round).toFixed(3)},${(HOUSING.front - HOUSING.round).toFixed(3)})`
 
 export const HEAD = `#version 300 es
 precision highp float;precision highp int;precision highp sampler2DShadow;
@@ -156,7 +161,7 @@ void main(){
   }
   if(vPart==4&&vK==0&&n.y>.97&&vO.y>-76.){vec2 d=max(abs(vO.xz-vec2(.6,-2.6))-vec2(7.,8.5),0.);s=vec4(mix(.62,.95,smoothstep(0.,9.,length(d))),0.,.1,0.);}
   // Its corner and its front by the hose's connector: what the file has there was worked out with that on it.
-  if(vPart==4&&vK==0&&vO.z>62.&&n.y<.97)s=mix(s,vec4(.80,0.,.14,.10),smoothstep(62.,68.,vO.z));
+  if(vPart==4&&vK==0&&vO.z>56.&&n.y<.97)s=mix(s,vec4(.80,0.,.14,.10),smoothstep(56.,64.,vO.z));
   // The head hangs close over the deck and keeps light off it.
   if(vP.y<-104.&&vO.y>-108.5&&vO.y<-106.&&uHeadBox.w>0.){vec2 q=abs(vP.xz-uHeadBox.xy)-vec2(35.,51.)+14.;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-14.;s*=mix(1.,mix(.28,1.,smoothstep(-16.,20.,d)),uHeadBox.w);}
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
@@ -244,18 +249,16 @@ layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in 
 void main(){vec4 w=uAt*vec4(p,1.);vP=w.xyz;vN=mat3(uAt)*n;vC=c;vO=p;if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
 export const thingF = (light: string) => `${HEAD}${light}
 in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt,uDoubt,uSeen,uLamp;
-// The openings in the toolhead's corner (fittings.ts CORNER), on the shell laid out flat: how far outside of the nearest, mm.
-const vec4 SLOT[${CORNER.length}]=vec4[${CORNER.length}](${CORNER.map(({ at, to }) => `vec4(${[...at, to[0] + (to[0] === at[0] ? 0.01 : 0), to[1]].map(v => v.toFixed(3)).join()})`).join()});
-const vec2 ENDS[${CORNER.length}]=vec2[${CORNER.length}](${CORNER.map(({ r }) => `vec2(${r.map(v => v.toFixed(3)).join()})`).join()});
-float outside(vec2 p){
-  float d=99.;
-  for(int i=0;i<${CORNER.length};i++){
-    vec2 t=SLOT[i].zw-SLOT[i].xy,q=p-SLOT[i].xy;float h=length(t);t/=h;q=vec2(abs(q.x*t.y-q.y*t.x),dot(q,t));
-    float a=ENDS[i].x,b=ENDS[i].y,k=(a-b)/h,l=sqrt(1.-k*k),c=dot(q,vec2(-k,l));
-    d=min(d,c<0.?length(q)-a:c>l*h?length(q-vec2(0.,h))-b:dot(q,vec2(l,k))-a);
-  }
-  return d;
-}uniform vec3 uInk,uInkWas,uGlowOne,uMarks;uniform vec2 uSpool,uRun;
+uniform vec3 uInk,uInkWas,uGlowOne,uMarks;uniform vec2 uSpool,uRun;
+// The openings in the toolhead's housing (fittings.ts OPENINGS): how far outside of one of them a point is, seen along the way
+// it is cut in: x and y for the first three, z and y for the screw's hole; below 0 it is in it.
+float bar(vec2 p,vec2 c,vec2 h,float r){vec2 q=abs(p-c)-h+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}
+float outside(vec2 p,int which){
+  return which==0?bar(p,vec2(${xy(OPENINGS.upper)}),vec2(${size(OPENINGS.upper)}),${OPENINGS.upper.round.toFixed(2)})
+    :which==1?bar(p,vec2(${xy(OPENINGS.lower.mouth)}),vec2(${size(OPENINGS.lower.mouth)}),${OPENINGS.lower.mouth.high.toFixed(2)})
+    :which==2?length(p-vec2(${xy(OPENINGS.round)}))-${OPENINGS.round.r.toFixed(2)}
+    :length(p-vec2(${OPENINGS.screw.z.toFixed(2)},${OPENINGS.screw.y.toFixed(2)}))-${OPENINGS.screw.r.toFixed(2)};
+}
 void main(){
   if(uSeen<1.&&ign(gl_FragCoord.xy)>=uSeen)discard;
   // A thread nobody can vouch for: grey dashes along its way.
@@ -277,20 +280,39 @@ void main(){
   else if(vC.w>9.5){
     // The toolhead's own shell, as bodyF draws it, round its corner and along its front.
     m.f0=vec3(.56,.585,.60);m.base=vec3(.055);m.metal=1.;m.a=.425;s=vec4(.80,0.,.14,.10);
-    float turn=vO.z<72.4?0.:vO.x>-7.6?1.5707963:atan(vO.z-72.4,-vO.x-7.6);
-    vec2 p=vec2(vO.z<72.4?vO.z-72.4:vO.x>-7.6?26.4496+vO.x:12.*turn,vO.y);
-    if(p.x<34.&&p.y>-96.){
-      // Along the shell, and out of it.
-      vec3 T=vec3(sin(turn),0.,cos(turn)),N=vec3(-cos(turn),0.,sin(turn));
-      float px=max(length(fwidth(p)),.004)*.7,d=outside(p);vec2 g=vec2(outside(p+vec2(.03,0.)),outside(p+vec2(0.,.03)))-d;g/=max(length(g),1e-4);
-      // A fine bevel round each opening, a little brighter than the shell.
-      float bevel=(1.-smoothstep(.34-px,.34+px,d))*step(-px,d);
-      n=normalize(mix(n,normalize(N-(T*g.x+vec3(0.,g.y,0.))*.55),bevel*(1.-smoothstep(.5,1.4,px))));m.f0=mix(m.f0,vec3(.60,.62,.635),bevel);m.a=mix(m.a,.48,bevel);
-      // In it: how deep the line of sight comes before it meets its side, or else its dark end.
-      float in_=1.-smoothstep(-px,px,d);
+    if(vO.x<6.&&vO.y>-96.){
+      // The nearest of its openings, and which way it is cut in.
+      int which=0;float d=99.;for(int i=0;i<4;i++){float e=outside(i==3?vO.zy:vO.xy,i);if(e<d&&(i<3||vO.x<-12.)){d=e;which=i;}}
+      bool side=which==3;vec2 p=side?vO.zy:vO.xy;vec3 X=side?vec3(0,0,1):vec3(1,0,0),W=side?vec3(1,0,0):vec3(0,0,-1);
+      vec2 b=vO.xz-${BEND};vec3 N=normalize(vec3(min(b.x,0.),0.,max(b.y,0.)));
+      vec2 g=vec2(outside(p+vec2(.03,0.),which),outside(p+vec2(0.,.03),which))-d;g/=max(length(g),1e-4);
+      // On the shell itself it is further than seen along the cut, the more the shell leans away from that.
+      float lean=max(-dot(N,W),.15),slope=g.x*dot(N,X)/lean,away=d*sqrt(1.+slope*slope),px=max(min(length(vec2(dFdx(away),dFdy(away))),max(length(dFdx(vO)),length(dFdy(vO)))),.004)*.75;
+      // (Halfway between two openings the one that is nearest changes, and how far it is jumps: the second of these doesn't.)
+      if(which==1){
+        // The metal rim that fills its cut: a hair of shadow round it.
+        float cut_=bar(p,vec2(${xy(OPENINGS.lower)}),vec2(${size(OPENINGS.lower)}),${OPENINGS.lower.round.toFixed(2)}),q=max(min(fwidth(cut_),px*2.),.004),rim=1.-smoothstep(-q,q,cut_);
+        m.f0=mix(m.f0,vec3(.66,.68,.69),rim);m.a=mix(m.a,.30,rim);s*=1.-.75*(1.-smoothstep(.06,.06+q*1.5,abs(cut_)));
+      }
+      float bevel=(1.-smoothstep(.32-px,.32+px,away))*step(-px,away);
+      n=normalize(mix(n,normalize(N-(X*g.x+vec3(0.,g.y,0.))*.55),bevel*(1.-smoothstep(.5,1.4,px))));m.f0=mix(m.f0,vec3(.60,.62,.635),bevel);m.a=mix(m.a,.48,bevel);
+      float in_=1.-smoothstep(-px,px,away);
       if(in_>0.){
-        vec3 w=-v;float c=max(-dot(w,N),.12);vec2 on=vec2(dot(w,T),w.y)/c*2.6;float e=outside(p+on),deep=e>0.?clamp(-d/max(e-d,1e-3),0.,1.):1.;
-        m.base=mix(m.base,vec3(mix(.060,.006,smoothstep(0.,.8,deep))),in_);m.f0*=1.-.985*in_;m.metal*=1.-in_;m.a=mix(m.a,.7,in_);
+        // Into it along the line of sight, to its side or to its end: t is how far, deep how far in that is.
+        vec3 w=-v;vec2 u=vec2(dot(w,X),w.y);float per=max(length(u),1e-3),t=0.;for(int i=0;i<9;i++)t+=max(-outside(p+u*t,which),0.)/per;
+        float into=max(dot(w,W),.02),deep=into*t;vec3 dark=vec3(mix(.050,.004,smoothstep(0.,2.6,deep)));vec3 f=vec3(.004);float a=.7,metal=0.;vec3 k=N;
+        if(which==2){
+          // The fitting: flush with the front, its bore, and a dark gap round it. It sits a little low to the right, as a photo has it.
+          vec2 c=p-vec2(${xy(OPENINGS.round)})-vec2(.22,-.22);float o=length(c),e=max(fwidth(o),.004),on=(1.-smoothstep(${OPENINGS.round.fitting.toFixed(2)}-e,${OPENINGS.round.fitting.toFixed(2)}+e,o))*smoothstep(${OPENINGS.round.bore.toFixed(2)}-e,${OPENINGS.round.bore.toFixed(2)}+e,o);
+          dark=mix(dark,vec3(.34,.345,.35),on);f=mix(f,vec3(.042),on);a=mix(a,.38,on);
+        }
+        if(side){
+          // The screw's head, 1.3 mm in, with its socket; and the hole's end behind it.
+          float h=(1.3-(vO.x+${(-HOUSING.left).toFixed(2)}))/into;vec2 c=p+u*h-vec2(${OPENINGS.screw.z.toFixed(2)}-.45,${OPENINGS.screw.y.toFixed(2)});float o=length(c),e=max(fwidth(o),.01);
+          float on=h>0.&&h<t?1.-smoothstep(${OPENINGS.screw.head.toFixed(2)}-e,${OPENINGS.screw.head.toFixed(2)}+e,o):0.,key=smoothstep(1.25-e,1.25+e,o);
+          dark=mix(dark,vec3(.012),on);f=mix(f,vec3(.20,.21,.22),on*key);a=mix(a,.36,on);metal=on*key;k=normalize(mix(N,vec3(-1,0,0),on));
+        }
+        n=normalize(mix(n,k,in_));m.base=mix(m.base,dark,in_);m.f0=mix(m.f0,f,in_);m.metal=mix(m.metal,metal,in_);m.a=mix(m.a,a,in_);s.x*=mix(1.,.8,in_);
       }
     }
   }

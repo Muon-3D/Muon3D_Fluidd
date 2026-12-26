@@ -103,6 +103,6 @@ Everything in `Look`. Worth knowing:
 - **The belt isn't a clip** (`../belts.ts`). Each point of it keeps its own distance from where the toolhead holds it, so it runs exactly as far as the
   toolhead is drawn to go, and stands when the picture stands. Its three stories are in `examples.ts`: `belts-sideways`, `belts-back-and-forth`, `belts-round`.
 - What is drawn by rule and not in the model file: `../fittings.ts` (nozzle, button, the hose's connectors, sockets), `../belts.ts`, `../plate-print.ts`.
-  The four openings in the toolhead's corner are one table there (`CORNER`), what stands in the base's opening another (`STANDS_IN`); both by photos.
+  The openings in the toolhead's housing are one table there (`OPENINGS`), what stands in the base's opening another (`STANDS_IN`).
 - `strand`, `strandDoubt`, `hoseFilled` and `tail` belong to `filament.ts`, `ink`, `inkBefore` and `inkAt` to whoever shows the colour. `ink` comes in as the colour the page
   knows (the record, else the print file's), a plain grey if there is none.

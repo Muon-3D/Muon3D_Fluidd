@@ -78,7 +78,7 @@ test('a stop in the middle of a movement: the picture stands still, and goes on 
   const frames = () => page.evaluate(() => window.m1Stage.frames())
   await expect.poll(async () => {
     const before = await frames()
-    await page.waitForTimeout(700)
+    await page.waitForTimeout(3000)
     return await frames() - before
   }, { timeout: 30_000 }).toBe(0)
   const [there, picture] = [await off(), await stage.screenshot()]

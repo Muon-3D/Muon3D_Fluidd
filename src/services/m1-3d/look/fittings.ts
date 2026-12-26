@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 Muon 3D Technologies Limited.
 import { along, cross, HOSE_END, HOSE_ROOT, NOZZLE, sub, unit, type V3 } from './rig'
-import type { Shape } from './shapes'
+import { HOUSING, type Shape } from './shapes'
 
 /**
  * Small things drawn by rule, from photos of a real machine: the nozzle in its silicone, the button that unlocks the hose,
@@ -9,41 +9,31 @@ import type { Shape } from './shapes'
  */
 
 /**
- * The four openings in the toolhead's round corner that the hose's connector covers, as a photo shows them. Each is a slot
- * with two round ends, or with both ends in one place a round hole: `at` and `to` are the ends' middles, how far round the
- * corner from the left side to the front (mm along the shell, 0 where it begins to bend) and how high; `r` is how wide each
- * end is, halved. The shader cuts them (glsl.ts), and the connector has what goes into them. Which is for what no photo tells.
+ * The openings in the toolhead's housing that the hose's connector covers, mm with the toolhead at 0, 0. The first three are
+ * cut straight back along z, so an even slot looks curved where it goes through the round corner; the last is a screw's hole
+ * in the left side. Places and sizes from the machine's own model, checked against a photo whose camera was worked out.
+ * The shader cuts them (glsl.ts), and the connector has what goes into them. Which is for what isn't said here.
  */
-export const CORNER: ReadonlyArray<{ at: [round: number, y: number], to: [round: number, y: number], r: [number, number] }> = [
-  { at: [12.2, -78.6], to: [31.3, -77.95], r: [1.8, 0.65] },
-  { at: [15.6, -85.5], to: [25.6, -83.25], r: [1.15, 0.5] },
-  { at: [28.3, -84.4], to: [31.7, -81.95], r: [0.42, 0.42] },
-  { at: [1.5, -91.1], to: [1.5, -91.1], r: [3.6, 3.6] }
-]
-/** The shell's corner: its middle and its radius; and how far round it goes until it is the flat front. */
-const SHELL_CORNER = { x: -7.6, z: 72.4, r: 12 }
-const BENDS = SHELL_CORNER.r * Math.PI / 2
-/** A point so far round that corner, so far from its middle. */
-function onCorner (round: number, y: number, r: number): V3 {
-  const { x, z } = SHELL_CORNER
-  if (round < 0) return [x - r, y, z + round]
-  if (round > BENDS) return [x + round - BENDS, y, z + r]
-  const a = Math.PI - round / SHELL_CORNER.r
-  return [x + r * Math.cos(a), y, z + r * Math.sin(a)]
+export const OPENINGS = {
+  /** An even slot with round ends: its middle, half its size. */
+  upper: { x: -9.79, y: -78.98, wide: 7.84, high: 2.19, round: 2 },
+  /** Under it a cut that a thin metal rim fills, and the rim's own mouth. */
+  lower: { x: -9.85, y: -84, wide: 4.84, high: 2, round: 1.45, mouth: { x: -9.8, y: -84.1, wide: 4.2, high: 1.25 } },
+  /** A round one through the flat front, with a light fitting in it, flush, and that one's bore. */
+  round: { x: 0.6, y: -86.9, r: 4, fitting: 3.5, bore: 1.35 },
+  /** In the left side, a screw sunk in it. */
+  screw: { y: -91.1, z: 74.45, r: 3.7, head: 2.55 }
 }
-/** One of these openings as two lines from end to end, one along each side of it, `less` inside it: both ends are round. */
-function edges ({ at, to, r }: typeof CORNER[number], out: number, less = 0): V3[][] {
-  const long = Math.hypot(to[0] - at[0], to[1] - at[1])
-  const [c, s] = long ? [(to[0] - at[0]) / long, (to[1] - at[1]) / long] : [1, 0]
-  const [first, last] = r.map(v => v - less)
-  const steps = Math.ceil(long / 0.8) + 1
-  /** How far along it, and how far to the side. */
-  const half = [
-    ...Array.from({ length: 9 }, (_, i) => [-first * Math.cos(i * Math.PI / 16), first * Math.sin(i * Math.PI / 16)]),
-    ...Array.from({ length: Math.max(0, steps - 1) }, (_, i) => [long * (i + 1) / steps, first + (last - first) * (i + 1) / steps]),
-    ...Array.from({ length: 9 }, (_, i) => [long + last * Math.sin(i * Math.PI / 16), last * Math.cos(i * Math.PI / 16)])
-  ]
-  return [1, -1].map(side => half.map(([along, off]) => onCorner(at[0] + along * c - side * Math.max(0.02, off) * s, at[1] + along * s + side * Math.max(0.02, off) * c, out)))
+/** The housing's corner: where the bend's middle is, and how far round it goes until it is the flat front. */
+const BEND = { x: HOUSING.left + HOUSING.round, z: HOUSING.front - HOUSING.round }
+const BENDS = HOUSING.round * Math.PI / 2
+/** A point so far round that corner from the left side to the front (mm along it, 0 where it begins to bend), `out` of it. */
+function onCorner (round: number, y: number, out: number): V3 {
+  const r = HOUSING.round + out
+  if (round < 0) return [BEND.x - r, y, BEND.z + round]
+  if (round > BENDS) return [BEND.x + round - BENDS, y, BEND.z + r]
+  const a = Math.PI - round / HOUSING.round
+  return [BEND.x + r * Math.cos(a), y, BEND.z + r * Math.sin(a)]
 }
 
 /**
@@ -162,13 +152,15 @@ export function headBits (): Shape & { button: number } {
   // Of the tip itself only a low bright ring looks out, with its hole in the middle.
   turned(at, [[2.85, top + 2.2], [2.85, NOZZLE.y - 0.85], [2.6, NOZZLE.y - 0.4], [2.1, NOZZLE.y - 0.1], [1.5, NOZZLE.y], [0.95, NOZZLE.y]], STEEL, METAL, 32)
   turned(at, [[0.95, NOZZLE.y], [0.55, NOZZLE.y - 0.5], [0, NOZZLE.y - 0.6]], SOOT, SILICONE, 16)
-  // Its corner and its front, one even face, with the four openings that the connector covers cut into it by the shader.
-  const round = Array.from({ length: 40 }, (_, i) => i < 30 ? -3.4 + (BENDS + 3.4) * i / 29 : BENDS + 46.8 * (i - 29) / 10)
-  skin([-104.5, -75.3].map(y => round.map(u => onCorner(u, y, SHELL_CORNER.r + 0.03))), SHELL, HEAD, false)
+  // Its corner and its front, one even face, with the openings that the connector covers cut into it by the shader.
+  const round = [-5.85, -2.8, ...Array.from({ length: 27 }, (_, i) => BENDS * i / 26), ...Array.from({ length: 10 }, (_, i) => BENDS + 46.3 * (i + 1) / 10)]
+  // It begins where the light model's own ends, which stands out a little further.
+  const out = (i: number) => i ? 0.05 : 0.17
+  skin([-104.85, -75.3].map(y => round.map((u, i) => onCorner(u, Math.max(y, i ? -105 : -104.6), out(i)))), SHELL, HEAD, false)
   // Between that and the top there was a gap, black, and along its left side as well.
   const rim = [-74, ...round]
-  skin([[-75.65, 0.03], [-75.3, 0.03]].map(([y, out]) => rim.map(u => onCorner(u, y, SHELL_CORNER.r + out))), SHELL, HEAD, false)
-  skin([[-75.3, 0.03], [-75.21, -0.9]].map(([y, out]) => rim.map(u => onCorner(u, y, SHELL_CORNER.r + out))), SHELL, HEAD, false)
+  skin([-75.65, -75.3].map(y => rim.map((u, i) => onCorner(u, y, i < 2 ? 0.2 : 0.05))), SHELL, HEAD, false)
+  skin([[-75.3, 0], [-75.21, 0.95]].map(([y, less]) => rim.map((u, i) => onCorner(u, y, (i < 2 ? 0.2 : 0.05) - less))), SHELL, HEAD, false)
   const button = count()
   turned((x, y, z) => [BUTTON.x + x, y, BUTTON.z + z], [[BUTTON.r, -75.4], [BUTTON.r, -74.6], [BUTTON.r - 0.35, -74.25], [BUTTON.r - 1.1, -74.2], [0, -74.35]], BLACK, SILICONE, 28)
   return { ...shape(), button }
@@ -191,29 +183,36 @@ export function connectors (): Connectors {
 
   // ---- on the toolhead
   const [left, right, low, high] = [-22.4, 6.9, -97.1, -75.25]
-  // The shell's corner is round about here; from there each point of the collar's inside has its own on the outside.
-  const shell = { x: -7.6, z: 72.4, r: 12.15 }
+  // From the middle of the housing's bend each point of the collar's inside has its own on the outside.
+  const shell = { ...BEND, r: HOUSING.round + 0.15 }
+  const [beside, before] = [shell.x - left, 85.9 - shell.z]
   const across = Array.from({ length: 19 }, (_, i) => {
-    const a = Math.PI * (1 - i / 36)
+    // From where the collar's edge is at the side, round to the front.
+    const first = Math.asin((73.4 - shell.z) / shell.r)
+    const a = Math.PI - first - (Math.PI / 2 - first) * i / 18
     const [c, s] = [Math.cos(a), Math.sin(a)]
-    const far = ((Math.abs(c) / 14.8) ** 12 + (Math.abs(s) / 13.5) ** 12) ** (-1 / 12)
+    const far = ((Math.abs(c) / beside) ** 12 + (Math.abs(s) / before) ** 12) ** (-1 / 12)
     return { inside: [shell.x + shell.r * c, shell.z + shell.r * s], outside: [shell.x + far * c, shell.z + far * s] }
-  }).concat({ inside: [right, shell.z + shell.r], outside: [right, shell.z + 13.5] })
+  }).concat({ inside: [right, shell.z + shell.r], outside: [right, 85.9] })
   across[0].inside[1] = across[0].outside[1] = 73.4
   const line = (side: 'inside' | 'outside', y: number) => across.map(({ [side]: [x, z] }): V3 => [x, y, Math.max(73.4, z)])
   for (const side of ['inside', 'outside'] as const) skin([line(side, low), line(side, high)], BLACK, GRAINED, false)
   for (const y of [low, high]) skin([line('inside', y), line('outside', y)], BLACK, GRAINED, false)
   for (const i of [0, across.length - 1]) skin([low, high].map(y => (['inside', 'outside'] as const).map(side => line(side, y)[i])), BLACK, GRAINED, false)
-  // A small notch low in its side, by the round opening.
-  cap(rounded(2.2, 1.9, 1.8).filter(([z]) => z >= 0).map(([z, y]): V3 => [left - 0.05, y - 91.1, 73.4 + z]), SOOT, SILICONE)
-  // Inside, what goes into the shell's openings.
-  for (const line of CORNER) {
-    // The round one lies half beyond the collar's edge: nothing goes in there.
-    if (line.at[0] - line.r[0] < 1) continue
-    const [foot, top] = [12.3, 10].map(r => edges(line, r, 0.15))
-    skin([foot, top].map(([up, down]) => [...up, ...down.slice().reverse()]), BLACK, SILICONE)
-    skin(top, BLACK, SILICONE, false)
+  // A small notch low in its side, by the screw's hole.
+  cap(rounded(2.2, 1.9, 1.8).filter(([z]) => z >= 0).map(([z, y]): V3 => [left - 0.05, OPENINGS.screw.y + y, 73.4 + z]), SOOT, SILICONE)
+  // Inside, what goes into the housing's openings, each opposite its own and a little smaller: a flat tongue, a flat plug, a round tube.
+  const { upper, lower: { mouth }, round: hole } = OPENINGS
+  const toHead: Point = (x, y, z) => [x, y, z]
+  const bar = ({ x, y, wide, high }: { x: number, y: number, wide: number, high: number }, less: number, tip: number, colour: number[], kind: number) => {
+    const ring = (inset: number, z: number) => oval(toHead, { x, y }, wide - less - inset, high - less - inset, high - less - inset - 0.05, z)
+    skin([ring(0, 85.5), ring(0, tip + 0.4), ring(0.4, tip)], colour, kind)
+    cap(ring(0.4, tip), kind === DULL ? SOOT : colour, SILICONE)
   }
+  bar(upper, 0.3, 73.5, BLACK, SILICONE)
+  bar(mouth, 0.12, 74.5, [0.30, 0.31, 0.32], DULL)
+  turned((x, z, y) => [hole.x + x, hole.y + y, z], [[hole.fitting, 85.5], [hole.fitting, 84.6], [hole.bore - 0.1, 84.6], [hole.bore - 0.1, 77]], BLACK, SILICONE)
+  turned((x, z, y) => [hole.x + x, hole.y + y, z], [[hole.bore - 0.1, 77], [0.7, 77], [0.7, 79], [0, 79]], SOOT, SILICONE)
 
   const [cx, cy, w, h] = [(left + right) / 2, (low + high) / 2, (right - left) / 2, (high - low) / 2]
   const at = (z: number, less: number, r: number) => rounded(w - less, h - less, r).map(([x, y]): V3 => [cx + x, cy + y, z])
