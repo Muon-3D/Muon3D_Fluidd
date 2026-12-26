@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 import { MOCK_PORT } from './ports'
+import { closed } from './closed'
 
 /**
  * First paint (the loading rim and the printed wordmark, KAN-5929) is behind a
@@ -26,6 +27,7 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['github']] : 'list',
   use: {
+    proxy: closed(),
     testIdAttribute: 'data-tid',
     baseURL: `http://localhost:${YEAR_PORT}`,
     trace: 'on-first-retry',

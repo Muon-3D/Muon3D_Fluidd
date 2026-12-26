@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 import { MOCK_PORT } from './ports'
+import { closed } from './closed'
 
 /**
  * Sign-in through accounts.muon3d.com (KAN-7197) is behind a build-time flag that is OFF by default and works
@@ -25,6 +26,7 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
+    proxy: closed(),
     baseURL: `http://localhost:${ACCOUNTS_PORT}`,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',

@@ -10,7 +10,7 @@
  *   test('…', async ({ page, models, open }) => { await open('/library?view=discover') })
  */
 import { readFileSync } from 'node:fs'
-import { test as base, expect, type BrowserContext, type Page } from '@playwright/test'
+import { test as base, expect, type BrowserContext, type Page, type Request } from '@playwright/test'
 import { modelService, serveModels, type ModelServiceState } from './fakes/models'
 import { consoleState, serveConsole, signIn, useConsole, type ConsoleState } from './fakes/console'
 import { MOCK_PORT } from './ports'
@@ -20,6 +20,8 @@ import { cacheModules } from './module-cache'
 export const PRINTER = '/boxwood-367a'
 
 interface Options {
+  /** What the addresses of home networks do: `silent`, as where nobody holds them, or `own`, for a test with a network of its own. */
+  homeNetwork: 'silent' | 'own';
   /**
    * Whether the page can draw WebGL. Off by default: with it on, every page that shows the overview or the G-code
    * preview draws the M1 model or the toolpath, and on a CI runner (software GL, two cores, two workers) that keeps
@@ -33,6 +35,8 @@ interface Options {
 }
 
 interface Fixtures {
+  /** Lets go of the requests that are still held (`homeNetwork`). */
+  silentHome: () => void;
   printerAddress: void;
   cpuThrottle: void;
   noWebgl: void;
@@ -55,8 +59,11 @@ async function drainRoutes (target: Page | BrowserContext) {
   }
 }
 
+const HOME_NETWORKS = /^https?:\/\/(?:10|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.[\d.]+(?::\d+)?\//
+
 export const test = base.extend<Options & Fixtures>({
   webgl: [!!process.env.E2E_WEBGL, { option: true }],
+  homeNetwork: ['silent', { option: true }],
   signedIn: [false, { option: true }],
   // E2E_THROTTLE=4: run every page at 1/4 CPU speed (CDP), to reproduce a slow
   // CI runner locally. Off by default.
@@ -89,6 +96,21 @@ export const test = base.extend<Options & Fixtures>({
   lanPrintersFile: [async ({ context }, use) => {
     await context.route('**/muon/lan-printers.json', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'no discovery file' }))
     await use()
+  }, { auto: true }],
+  // An address nobody holds says nothing, and so do these. The proxy (closed.ts) refuses it at once instead, and Control takes
+  // a refusal for an answer: every home network was there, and its search went through all of them in seconds, over the
+  // addresses the tests' own printers have (KAN-13784). A test's own routes come before this one.
+  silentHome: [async ({ context, homeNetwork }, use) => {
+    const held: Map<Request, () => void> = new Map()
+    const letGo = (request: Request) => { held.get(request)?.(); held.delete(request) }
+    if (homeNetwork === 'silent') {
+      // The page gives them up itself, as it does with a real one.
+      context.on('requestfailed', letGo)
+      await context.route(HOME_NETWORKS, route => new Promise<void>(resolve => {
+        held.set(route.request(), () => { route.abort().catch(() => {}).then(() => resolve()) })
+      }))
+    }
+    await use(() => [...held.keys()].forEach(letGo))
   }, { auto: true }],
   noWebgl: [async ({ page, webgl }, use) => {
     if (!webgl) {
@@ -127,8 +149,9 @@ export const test = base.extend<Options & Fixtures>({
     if (signedIn) await signIn(page)
     await use(state)
   }, { auto: true }],
-  drainRoutes: [async ({ context }, use) => {
+  drainRoutes: [async ({ context, silentHome }, use) => {
     await use()
+    silentHome()
     // route.fulfill({ response }) still needs the body held by the context after route.fetch().
     // Drain page handlers first so they can still fall back to context routes before disposal.
     await Promise.all(context.pages().map(drainRoutes))

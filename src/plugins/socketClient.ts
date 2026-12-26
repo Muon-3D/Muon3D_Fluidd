@@ -48,6 +48,14 @@ function tokenNotOffered (status: number | undefined): boolean {
   return status === 403 || status === 404
 }
 
+/** Whether the browser is still making it. */
+const stillMade = ({ connection }: { connection: PrinterSocket }) => connection.readyState === 0
+
+/** The host and port of an address, as written. */
+function hostOf (url: string): string {
+  try { return new URL(url).host } catch { return url }
+}
+
 export class WebSocketClient {
   url = ''
   connection: PrinterSocket | null = null
@@ -85,6 +93,10 @@ export class WebSocketClient {
   private attempt = 0
   /** The connection is a plain `ws://` one from an https page: nothing secret is sent on it (KAN-12442). */
   private plain = false
+  /** The browser sockets still being made: where to, and since when. One that another replaced may still be. */
+  private making: Array<{ connection: PrinterSocket, url: string, since: number }> = []
+  /** The addresses a stop is making a connection of its own to, each until that has opened or failed (`makeWay`). */
+  private readonly stopsAt = new Set<{ host: string, over: Promise<unknown> }>()
   private readonly stillThere: SocketPluginOptions['stillThere']
   private readonly opened: SocketPluginOptions['opened']
 
@@ -274,6 +286,13 @@ export class WebSocketClient {
     // Fluidd moved on while the token came: another printer, or closed.
     if (attempt !== this.attempt || target !== this.url) return
 
+    // A stop is making its own connection to this address, and a browser makes one at a time: from the start afterwards.
+    const stop = [...this.stopsAt].find(({ host }) => host === hostOf(target))
+    if (stop) {
+      stop.over.then(() => { if (attempt === this.attempt && target === this.url) this.connect() })
+      return
+    }
+
     // Good. Move on with setting up the socket.
     if (this.store) this.store.dispatch('socket/onSocketConnecting', true)
     let socket: WebSocket
@@ -285,7 +304,46 @@ export class WebSocketClient {
       return
     }
     this.plain = plain
+    this.making = [...this.making.filter(stillMade), { connection: socket, url: target, since: Date.now() }]
     this.bindConnection(socket)
+  }
+
+  /**
+   * A stop has started a connection of its own to `url`, which is being made until `over` (KAN-14154, stop-socket.ts). A
+   * browser makes one at a time to one address, so meanwhile none is started there from here, and any of ours still being
+   * made there after `hangsAfter` ms is let go of (null: never). The page's is tried again right after `over`, within the
+   * same press: held for longer, the stop would have one way fewer. An open connection, a younger one, one to another
+   * address and a transport's are left alone.
+   */
+  makeWay (url: string, over: Promise<unknown>, hangsAfter: number | null) {
+    const at = { host: hostOf(url), over }
+    this.stopsAt.add(at)
+    let letGo = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const look = () => {
+      if (hangsAfter === null || !this.reconnectEnabled) return
+      let next = Infinity
+      for (const { connection, url, since } of this.making.filter(stillMade)) {
+        if (hostOf(url) !== at.host) continue
+        const left = since + hangsAfter - Date.now()
+        if (left > 0) {
+          next = Math.min(next, left)
+          continue
+        }
+        const current = connection === this.connection
+        this.closeOurselves(connection)
+        if (!current) continue
+        letGo = true
+        this.reconnect()
+      }
+      if (next < Infinity) timer = setTimeout(look, next)
+    }
+    look()
+    over.then(() => {
+      clearTimeout(timer)
+      this.stopsAt.delete(at)
+      if (letGo) this.retryNow()
+    })
   }
 
   /**
