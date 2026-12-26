@@ -156,8 +156,8 @@ function overMuon3d (id: string): Send {
     try {
       return await freshDial(`cloud:${id}`, async () => {
         const grant = await accessForStop(id, signal)
-        // A grant that names another printer is none for this one, as when a printer is opened (selectTransport.ts):
-        // nothing is dialled by it, and this way ends.
+        // The dial is by this printer's own id, whatever the grant says: only the holder of that key can answer. A grant that
+        // names another printer is still none for this one, as when a printer is opened (selectTransport.ts): this way ends.
         if (grant.printer_id && idText(grant.printer_id) !== idText(id)) {
           report?.over?.()
           throw new Error('The grant is for another printer')

@@ -597,7 +597,9 @@ describe('each press dials anew (KAN-14048)', () => {
 
   it.each([
     ['another printer: nothing is dialled, and the way ends', 'oak', 0],
-    ['this one, spelt otherwise: it is dialled', 'GRANT-FOR', 1]
+    ['this one, spelt otherwise: it is dialled', 'GRANT-FOR', 1],
+    ['no printer: it is dialled', undefined, 1],
+    ['no printer, as null: it is dialled', null, 1]
   ])('a grant from the service that names %s', async (_, named, times) => {
     cloudState.account = { id: 'me' } as never
     m.access.mockResolvedValue({ relay_url: 'https://relay.test', printer_id: named })
