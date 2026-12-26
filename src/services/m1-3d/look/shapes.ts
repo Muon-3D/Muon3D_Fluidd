@@ -1,8 +1,8 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 import { GLASS, PART, SPOOL, cross, dot, sub, unit, along, type V3 } from './rig'
 
-/** The shapes the new look draws besides the model: the glass, the hose, the spool and the filament off it. */
+/** The shapes drawn besides the model: the glass, the hose, the spool and the filament off it. */
 export interface Shape { verts: Float32Array, index: Uint32Array }
 
 /** The machine as it is drawn: 16 bytes a vertex (place, part and material, normal, shade), three corners a triangle. */

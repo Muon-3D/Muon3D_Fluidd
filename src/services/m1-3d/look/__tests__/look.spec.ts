@@ -4,7 +4,7 @@ import { along, type V3 } from '../rig'
 import { outerLines } from '../thin'
 import { softChoice, workerDraws } from '../choice'
 
-describe('what the new look shows of heat', () => {
+describe('what is shown of heat', () => {
   it('shows nothing that was not reported', () => {
     for (const v of [null, undefined, 0, Number.NaN, 21, 44]) expect(nozzleGlow(v)).toBe(0)
     for (const v of [null, undefined, 0, Number.NaN, 25]) expect(plateWarmth(v)).toBe(0)
