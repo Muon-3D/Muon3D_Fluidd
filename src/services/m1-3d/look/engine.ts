@@ -55,6 +55,8 @@ const STILL = move(0, 0, 0)
 /** The fans, found on the model: under the round opening in the deck beside the screen, and behind the grille in the head's left wall. */
 const BASE_FAN = { at: [-51, -109.4, 3] as V3, r: 11.4 }
 const HEAD_FAN = { at: [-18.9, -87.2, 28] as V3, r: 10.5 }
+/** How strongly the nozzle's light glows through the print's walls: enough to see where it works, no more. */
+const THROUGH = 0.24
 const by = (c: V3, k: number): V3 => [c[0] * k, c[1] * k, c[2] * k]
 const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 /** The lights' own colours: the house light and the teal strips. */
@@ -666,7 +668,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const now = print.far(s.f.done)
     const last = nib.count && s.f.nib ? s.f.nib[1][2] : 0
     const value = (of: Path, high: number): Values => ({
-      ...s.lights, ...pathValues(s, of, s.cam.eye, fat(s, ratio)), uNow: now, uHigh: high, uFresh: s.f.fresh, uLit: s.heat * 1.15
+      ...s.lights, ...pathValues(s, of, s.cam.eye, fat(s, ratio)), uNow: now, uHigh: high, uFresh: s.f.fresh, uLit: s.heat * THROUGH
     })
     if (to > from) {
       g.path(value(print, 0))
@@ -906,7 +908,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.bindTexture(gl.TEXTURE_2D, t.pic)
     gl.activeTexture(gl.TEXTURE5)
     gl.bindTexture(gl.TEXTURE_2D, t.deep)
-    kept({ uBack: invert(s.cam.view), uNoz: s.noz, uInk: s.f.look.ink, uPale: s.f.look.pale, uDay: s.f.day ? 1 : 0, uLit: s.heat * s.f.head * 1.15 })
+    kept({ uBack: invert(s.cam.view), uNoz: s.noz, uInk: s.f.look.ink, uPale: s.f.look.pale, uDay: s.f.day ? 1 : 0, uLit: s.heat * s.f.head * THROUGH })
     quad.draw()
     gl.depthFunc(gl.LEQUAL)
   }

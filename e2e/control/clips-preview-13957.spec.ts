@@ -74,3 +74,33 @@ test('every state of the preview plays, and a person who asked for less motion s
   await page.evaluate(() => window.m1Stage.set({ plate: 'off' }))
   await expect.poll(() => page.evaluate(() => (window.m1Stage.drawn()?.clips ?? {}) as Clips).then(c => c.plate)).toEqual({ state: 'off', move: null })
 })
+
+for (const theme of ['dark', 'light']) {
+  test(`a print keeps its own colour while the nozzle is at it: no orange glow all over it (${theme})`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 900, height: 700 })
+    // A teal print, 40 % done, with the nozzle hot under it.
+    await page.goto(`${PAGE}?play=pause&loop=0&bare=1&theme=${theme}`)
+    await page.evaluate(() => window.m1Stage.ready)
+    await expect.poll(() => page.evaluate(() => window.m1Stage.drawn()?.nozzle ?? null)).not.toBeNull()
+    // The plate cold: what is orange now comes from the nozzle alone.
+    await page.evaluate(() => window.m1Stage.set({ bed: { now: 24, target: 0 } }))
+    await page.waitForTimeout(2000)
+    const { x, y } = await page.evaluate(() => window.m1Stage.drawn()!.nozzle!)
+    // The walls right above the nozzle, where the glow is strongest; not the light at its tip.
+    const shot = await page.screenshot({ clip: { x: x - 50, y: y - 52, width: 100, height: 34 } })
+    const warm = await page.evaluate(async png => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${png}`
+      await image.decode()
+      const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')!
+      c.drawImage(image, 0, 0)
+      const d = c.getImageData(0, 0, image.width, image.height).data
+      let orange = 0
+      for (let i = 0; i < d.length; i += 4) if (d[i] > d[i + 1] && d[i] > d[i + 2] * 1.25) orange++
+      return orange / (d.length / 4)
+    }, shot.toString('base64'))
+    console.log(`[m1] orange above the nozzle, ${theme}: ${(warm * 100).toFixed(1)} %`)
+    expect(warm).toBeLessThan(0.06)
+  })
+}

@@ -287,13 +287,13 @@ void main(){
   c+=uLit*WARM*mix(uInk*1.4+.06,vec3(.95,.56,.30),smoothstep(.10,.8,e))*e*up*up*(.35+.65*bead);
   // Just laid, it is still hot.
   float age=max(uNow-vFar,0.);
-  c+=vec3(2.,.84,.18)*HOT*(exp(-age*.045)*1.6+exp(-age*.0045)*.22)*uFresh;
+  c+=vec3(2.,.84,.18)*HOT*(exp(-age*.045)*.55+exp(-age*.0045)*.07)*uFresh;
   o=vec4(grade(c*uDim),1.);
 }`
 /** Light spills from the line while it is hot: a wide soft band along the last of it. */
 export const haloF = `${HEAD}
 in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uNow,uFresh;
-void main(){float age=max(uNow-vFar,0.),k=exp(-vS.x*vS.x*4.5)*(1.-smoothstep(.8,1.,abs(vS.x)))*exp(-age*.03)*uFresh*.20;
+void main(){float age=max(uNow-vFar,0.),k=exp(-vS.x*vS.x*4.5)*(1.-smoothstep(.8,1.,abs(vS.x)))*exp(-age*.03)*uFresh*.065;
   o=vec4(vec3(.62,.235,.045)*k*(uDay>.5?1.3:1.),uDay*k*.9);}`
 
 /** The glass: clear on its faces, sea green on its edges. g: 0 a face, 1 an edge; the rest is where on it. */
