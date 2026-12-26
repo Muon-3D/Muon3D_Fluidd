@@ -51,7 +51,8 @@ const PLAN: Array<[number, number]> = []
 for (const y of [15, 65, 115, 165]) for (const x of [20, 73, 127, 180]) PLAN.push([x, y])
 /** A plate that is a little low at the back left. */
 const heightAt = (x: number, y: number) => 0.09 * Math.sin(x / 70) + 0.07 * Math.cos(y / 55) - 0.05
-const POINTS = PLAN.map(([x, y]) => ({ x, y, z: heightAt(x, y) }))
+/** Row by row, back and forth. */
+const POINTS = PLAN.map((_, i) => PLAN[(i >> 2) % 2 ? (i | 3) - (i & 3) : i]).map(([x, y]) => ({ x, y, z: heightAt(x, y) }))
 const POINT_MS = 420
 const rainbow = (shift: number, n = 14) => Array.from({ length: n }, (_, i) => [0, 1, 2].map(k => 0.5 + 0.5 * Math.cos((i / n + shift + k / 3) * Math.PI * 2)))
 

@@ -20,12 +20,11 @@ export const fans: Clip<FanState, Drawn> = {
   same: (a, b) => a.fan === b.fan && a.cooling === b.cooling && a.fault === b.fault,
   rest: ({ fan, cooling, fault }) => ({ head: fan === 'unknown' || fault ? 0 : fan, base: cooling ? 1 : 0, red: fault ? 1 : 0 }),
   move: () => ({ name: 'spin', ms: FAN_MS }),
-  show: ({ head, red, headSpin, baseSpin }, look, now) => {
+  show: ({ head, red, headSpin, baseSpin }, look) => {
     look.headFan = headSpin ?? 0
     look.baseFan = baseSpin ?? 0
     light(look, 'head', RED, red * 0.5)
     light(look, 'head', TEAL, head * 0.18)
-    light(look, 'base', TEAL, now.cooling && !now.fault ? 0.25 : 0)
   },
   loop: ({ fan, cooling, fault }, ms, machine) => {
     if (machine.activity === 'stopped' || machine.activity === 'offline') return null

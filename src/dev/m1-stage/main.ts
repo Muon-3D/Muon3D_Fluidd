@@ -63,7 +63,7 @@ function tell (next: MachineState, axes: { x: number, y: number, z: number }) {
   const heat = (h: MachineState['nozzle']) => h === 'unknown' ? { now: 0, target: 0 } : h
   const [nozzle, bed] = [heat(next.nozzle), heat(next.bed)]
   viewer.setScreen({
-    status: next.activity === 'printing' || next.activity === 'paused' ? next.activity : next.homing !== 'none' && next.homing !== 'unknown' ? 'homing' : nozzle.target > nozzle.now + 2 ? 'heating' : 'idle',
+    status: next.activity === 'printing' || next.activity === 'paused' ? next.activity : next.homing !== 'none' && next.homing !== 'unknown' ? 'homing' : next.touch || (next.mesh && !next.mesh.over) ? 'probing' : next.activity === 'updating' ? 'updating' : nozzle.target > nozzle.now + 2 ? 'heating' : 'idle',
     progress: 40,
     nozzleTemp: nozzle.now,
     nozzleTarget: nozzle.target,
