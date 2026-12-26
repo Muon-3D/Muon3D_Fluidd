@@ -554,5 +554,47 @@
         "title": "KAN-14119: the printers page left with a card's menu open, the next press on its dots opens it"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14142",
+    "saw": "A printer page reloaded while the network was being searched stayed at \"Can't reach\" for up to a minute, although the printer answered.",
+    "tests": [
+      {
+        "file": "e2e/connections/free-connection.spec.ts",
+        "title": "KAN-14142: a press in the middle of a search reaches the printer in time, over the open connection and when it needs a new one"
+      },
+      {
+        "file": "e2e/connections/free-connection.spec.ts",
+        "title": "KAN-14142: a reload in the middle of a search opens the printer again, and the search keeps to its share of the connections"
+      },
+      {
+        "file": "e2e/connections/free-connection.spec.ts",
+        "title": "KAN-14142: two tabs that ask in the same moment share what is left"
+      },
+      {
+        "file": "e2e/connections/free-connection.spec.ts",
+        "title": "KAN-14142: a press reaches the printer in time while two tabs search and its own ways to other addresses are silent"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
+        "title": "KAN-14142: is never more than 64 in a network where nobody answers, with the printers asked again beside it"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
+        "title": "KAN-14142: counts what the page before a reload left, and what another tab holds"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
+        "title": "KAN-14142: sixteen in one go, with room for one, are one"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
+        "title": "KAN-14142: frees nothing at once, and what is booked ends after the full time from then on"
+      },
+      {
+        "file": "src/mixins/__tests__/printer-entries-search-14142.spec.ts",
+        "title": "KAN-14142: a saved printer that does not answer, when the search %s"
+      }
+    ]
   }
 ]

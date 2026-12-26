@@ -52,6 +52,19 @@ printer before trusting it. This page says what holds that, and what to do when 
 16. **After a drop, the address says first who is there.** A printer that moved is looked for by its name, without
     taking over from anything the person is doing (KAN-13896).
 17. **The stop keeps every way**, the name kept beside a numeric address included (KAN-13896).
+18. **Opening and pressing always find a free connection.** A browser has one total of connections for all its tabs, and an
+    address that never answers keeps two of them for a minute or two, whatever the page does. The search therefore holds
+    at most 64 for each origin, those left from before a reload included: three printer pages hold 192 of at least 256.
+    An ask is booked before it is sent, and two tabs that book in the same moment look again: the older one stays.
+    It ends when an opening or a press begins or the connection is lost, and it says how far it is (KAN-14142,
+    `src/services/muon-cloud/ask-budget.ts`).
+
+    Known, on a printer's own page, where addresses stay silent, until KAN-14152 shortens the search. These are not new
+    faults. Until the network has been searched to its end, which takes many minutes: the question about a printer with a
+    new key comes later, and so does joining an old entry with a new one; a saved printer that does not answer says "Looking
+    for it on this network…"; "Search again" waits; "Don't see your printer?" stays at searching; the Wi-Fi name in the
+    header is not read again. A search that was ended is not taken up by itself. A printer saved by its name that was off
+    can take about four minutes to show as there. Opening it waits for none of this.
 
 ## The ways
 
@@ -142,6 +155,15 @@ Newest first.
 - KAN-14154, `new-identity-13215.spec.ts`, "Hazel is online in the account and a stranger has her old address: her card's stop
   never goes to the stranger": the printer at that address now answers over its socket as well, and nothing may reach it that way
   either.
+- KAN-14142, `sweep-bound.spec.ts`: over a network where nobody answers the search now takes minutes, because it holds a
+  limited number of connections. Four tests waited for its end and now look at it after a fixed time: "never has more than
+  16 probes in flight, over a whole range of silent addresses" (more than 200 addresses instead of 400), "aborts a hung
+  range probe at 1.5 s, and a hung saved printer at 3 s", "probes every saved printer before the first address of the
+  range" and "a second search aborts the first one's probes at once" (the second search is still running, and is ended).
+- KAN-14142, `one-row-per-printer-5989.spec.ts`, "a printer with a new key is one card that asks: ${answer} makes it ${rows},
+  after a reload too": what is expected is the same. The question comes once the network has been searched to its end,
+  because asked earlier it could join two printers that both exist. Over silent addresses that end is now many minutes
+  away, so the test's network refuses at once, from a fake, and no longer depends on the network it runs in.
 - KAN-14048, `page-target.spec.ts`, "${key} a key, its address names ${named} now, and where it was there answers: %s",
   the two cases with a key, the same entry, silent and locked: a stop now also goes to the printer's own saved home
   address where nobody was heard yet.

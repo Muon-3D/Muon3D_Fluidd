@@ -1,8 +1,6 @@
 /**
- * KAN-2724: the LAN sweep must not fill the page's socket pool. Silent
- * addresses (no answer, no refusal) hold a socket until their timeout, and
- * Chrome shares about 256 sockets across the page: the page's own requests
- * to a printer queued behind dead probes.
+ * KAN-2724: the LAN sweep waits for no more than 16 answers at once, and ends when something else begins. What its probes
+ * leave behind with the browser is held by ask-budget-14142.spec.ts: over a silent network the sweep takes its time now.
  *
  * The fake `fetch` below is a silent network: nothing answers, and a request
  * ends only when its signal aborts.
@@ -26,6 +24,7 @@ interface Call { url: string, signal: AbortSignal, startedAt: number, abortedAt:
 let calls: Call[]
 let inFlight: number
 let peak: number
+let hour = Date.now()
 
 function silentNetwork () {
   calls = []
@@ -57,6 +56,8 @@ async function settle (done: Promise<void>) {
 beforeEach(() => {
   vi.useFakeTimers()
   silentNetwork()
+  // An hour after the test before: no ask of it is still counted.
+  vi.setSystemTime(hour += 3_600_000)
   // answersQuickly times a request with performance.now: follow the fake clock.
   vi.spyOn(performance, 'now').mockImplementation(() => Date.now())
   discoveryState.finishedAt = 0
@@ -91,14 +92,16 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
   })
 
   it('never has more than 16 probes in flight, over a whole range of silent addresses', async () => {
-    await settle(discoverPrinters(true, { nearby: false }))
-    expect(calls.filter(isRange).length).toBeGreaterThan(400)
+    discoverPrinters(true, { nearby: false })
+    await vi.advanceTimersByTimeAsync(10 * 135_000)
+    expect(calls.filter(isRange).length).toBeGreaterThan(200)
     expect(peak).toBeGreaterThan(1)
     expect(peak).toBeLessThanOrEqual(16)
   })
 
   it('aborts a hung range probe at 1.5 s, and a hung saved printer at 3 s', async () => {
-    await settle(discoverPrinters(true, { nearby: false }))
+    discoverPrinters(true, { nearby: false })
+    await vi.advanceTimersByTimeAsync(20_000)
     const range = calls.filter(isRange)
     expect(range.length).toBeGreaterThan(0)
     for (const c of range) expect(c.abortedAt! - c.startedAt).toBe(1500)
@@ -107,7 +110,8 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
   })
 
   it('probes every saved printer before the first address of the range', async () => {
-    await settle(discoverPrinters(true, { nearby: false }))
+    discoverPrinters(true, { nearby: false })
+    await vi.advanceTimersByTimeAsync(20_000)
     const firstRange = calls.findIndex(isRange)
     const saved = ['http://sloe.local:7125/server/muon/identity', 'http://192.168.1.5/server/muon/identity']
     for (const url of saved) {
@@ -124,9 +128,13 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
     expect(mine.length).toBeGreaterThan(0)
     const second = discoverPrinters(true, { nearby: false })
     expect(mine.every(c => c.signal.aborted)).toBe(true)
-    await settle(second)
     await first
+    await vi.advanceTimersByTimeAsync(20_000)
     expect(peak).toBeLessThanOrEqual(16)
+    // The first one's end leaves the state to the second.
+    expect(discoveryState.scanning).toBe(true)
+    window.dispatchEvent(new Event('pagehide'))
+    await second
     expect(discoveryState.scanning).toBe(false)
   })
 
