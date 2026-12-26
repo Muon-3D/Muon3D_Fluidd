@@ -9,6 +9,15 @@ vi.mock('../serve', () => ({
     return (a: Ask) => { drawer.asked.push(a) }
   }
 }))
+/** The workers that thin a big print, in the test's hands too. */
+const thinners = vi.hoisted(() => [] as Array<{ asked: Float32Array[], ended: boolean, onmessage: ((e: unknown) => void) | null }>)
+vi.mock('../thin.worker.ts?worker', () => ({
+  default: function () {
+    const own = { asked: [] as Float32Array[], ended: false, onmessage: null as ((e: unknown) => void) | null, onerror: null, postMessage: (p: Float32Array) => { own.asked.push(p) }, terminate: () => { own.ended = true } }
+    thinners.push(own)
+    return own
+  }
+}))
 vi.mock('../choice', () => ({ workerDraws: () => false, softChoice: () => null }))
 
 const { createLookViewer } = await import('../look-viewer')
@@ -125,6 +134,56 @@ describe('the live view, while whoever draws is silent', () => {
     expect(heard.frame).toHaveBeenCalled()
     await pass(20_000)
     expect(heard.gone).not.toHaveBeenCalled()
+  })
+
+  const print = (count: number) => ({ positions: new Float32Array(count * 6), ends: new Float64Array(count), count })
+  const prints = () => (drawer.asked.filter(a => a.t === 'print') as Array<Extract<Ask, { t: 'print' }>>).map(a => a.positions ? a.positions.length / 6 : 0)
+
+  it('has a big print thinned by a worker of its own, never here, and shows the newest', async () => {
+    thinners.length = 0
+    await begin()
+    view.setPrint(print(1000), 0xff0000)
+    await pass(20)
+    expect(prints().at(-1)).toBe(1000)
+    expect(thinners).toHaveLength(0)
+
+    const big = print(300_000)
+    view.setPrint(big, 0xff0000)
+    await vi.waitFor(() => expect(thinners).toHaveLength(1))
+    // Nothing old stands there meanwhile, and it is asked for once, whatever colour it is given.
+    expect(prints().at(-1)).toBe(0)
+    view.setPrint(big, 0x00ff00)
+    await pass(20)
+    expect(thinners).toHaveLength(1)
+
+    view.setPrint(print(260_000), 0x00ff00)
+    await vi.waitFor(() => expect(thinners).toHaveLength(2))
+    expect(thinners[0].ended).toBe(true)
+    thinners[0].onmessage?.({ data: { positions: new Float32Array(6 * 11), before: new Uint32Array(300_001) } })
+    expect(prints().at(-1)).toBe(0)
+    thinners[1].onmessage?.({ data: { positions: new Float32Array(6 * 22), before: new Uint32Array(260_001) } })
+    expect(prints().at(-1)).toBe(22)
+    expect(thinners[1].ended).toBe(true)
+  })
+
+  it('is gone when its own sums go wrong, instead of leaving the old picture there', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await begin()
+    vi.spyOn(sync, 'frame').mockImplementation(() => { throw new Error('no sum') })
+    view.wake()
+    await pass(100)
+    expect(heard.gone).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives graphics that are on their way back the time they need', async () => {
+    await begin()
+    drawer.say({ t: 'lost' })
+    await pass(3000)
+    drawer.say({ t: 'busy' })
+    await pass(20_000)
+    expect(heard.gone).not.toHaveBeenCalled()
+    await pass(30_000)
+    expect(heard.gone).toHaveBeenCalledTimes(1)
   })
 
   it('says when another would fare no better', () => {

@@ -8,7 +8,7 @@ import { middleHeight, tapColour, tapKey } from '../live-state'
 import { PlacementSmoother } from '../smooth-placement'
 import { placeAccurate, plateTopAt } from '../klipper-map'
 import { placementToNozzle } from '../drag-map'
-import { NO_COLOUR } from '../toolpath'
+import { NO_COLOUR, type Toolpath } from '../toolpath'
 import { KNOB_PRESS_MM, KNOB_PRESS_MS, knobGoal, knobPressDepth } from '../knob'
 import { createFrameLoop } from '../frame-loop'
 import { createRenderGate } from '../render-gate'
@@ -25,6 +25,7 @@ import { serve, type Answer, type Ask } from './serve'
 import { breath, edgeLight, nozzleGlow, plateWarmth, warming } from './warmth'
 import { softChoice, workerDraws } from './choice'
 import { restAfter } from './pace'
+import { THIN_CHIP, THIN_SOFT, type Thin } from './thin'
 
 /**
  * The live M1 in its studio, by night or by day, in step with one printer. What is drawn is worked out here, a few numbers a
@@ -90,6 +91,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let worker: Worker | null = null
   let lost = false
   let ready = false
+  let handed = false
   let soft = false
   let disposed = false
   const early: Array<[Ask, Transferable[]]> = []
@@ -129,6 +131,11 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let ink = linear(NO_COLOUR)
   let colourShown = NO_COLOUR
   let printCount = 0
+  /** The print as it was handed over, until it is known who draws; and who takes the lines out of it that nobody can see. */
+  let printPath: Toolpath | null = null
+  let printWhole: Float32Array | null = null
+  let thinner: Worker | null = null
+  let printNo = 0
   let traceVersion = -1
   let traceCount = -1
   let taps: PlateTap[] = []
@@ -283,6 +290,41 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       return { x: t.x, y: t.y, size: 2.6 * (1 + 0.9 * Math.sin(k * Math.PI) * (1 - k)), colour: linear(tapColour(t, middle)), amount: 0.9, fill: 1 }
     })
     return swelling
+  }
+
+  /**
+   * Hands the print over. A big one without the lines that nobody can see: that takes seconds, so a worker of its own does
+   * it, in every browser, never the page or whoever draws. Until it is done there is no print in the picture.
+   */
+  async function sendPrint () {
+    const no = ++printNo
+    thinner?.terminate()
+    thinner = null
+    const whole = printWhole
+    const give = (positions: Float32Array | null, before: Uint32Array | null) => {
+      tell({ t: 'print', positions, before }, [positions, before].filter(a => !!a).map(a => a!.buffer))
+      invalidate()
+    }
+    if (!whole || whole.length / 6 <= (soft ? THIN_SOFT : THIN_CHIP)) return give(whole && whole.slice(), null)
+    give(null, null)
+    performance.mark('m1:thin')
+    const { default: Thinner } = await import('./thin.worker.ts?worker')
+    if (no !== printNo || disposed || lost) return
+    const own = thinner = new Thinner()
+    const done = () => {
+      own.terminate()
+      if (thinner === own) thinner = null
+    }
+    own.onmessage = (e: MessageEvent<Thin>) => {
+      done()
+      if (no === printNo) give(e.data.positions, e.data.before)
+    }
+    own.onerror = e => {
+      done()
+      console.warn('[m1] the print is not shown: its lines could not be sorted out', e.message)
+    }
+    const copy = whole.slice()
+    own.postMessage(copy, [copy.buffer])
   }
 
   const stopBusy = () => stopUnderWay(stopState)
@@ -497,7 +539,11 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   function hear (a: Answer) {
     if (disposed || lost) return
     silent = 0
-    if (a.t === 'busy') return
+    if (a.t === 'busy') {
+      // Graphics that come back take their time on a slow computer.
+      clearTimeout(goneTimer)
+      return
+    }
     if (a.t === 'ready') {
       ready = true
       clearTimeout(goneTimer)
@@ -510,6 +556,9 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       }
       entered = true
       if (soft) canvas.style.imageRendering = 'auto'
+      // What it was told before a context was lost, it still has.
+      if (!handed) sendPrint().catch(e => console.warn('[m1] the print is not shown', e))
+      handed = true
       invalidate()
     } else if (a.t === 'drawn') {
       canvas.dataset.how = a.how
@@ -547,6 +596,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       stall()
       clearTimeout(goneTimer)
       goneTimer = window.setTimeout(gone, GIVE_UP_MS)
+      listen()
     } else {
       console.warn('[m1] the live printer could not be drawn', a.why)
       gone(!!a.forGood)
@@ -556,7 +606,15 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   function invalidate () {
     loop.invalidate()
   }
-  const loop = createFrameLoop(draw)
+  const loop = createFrameLoop(now => {
+    try {
+      draw(now)
+    } catch (e) {
+      // What is drawn would stand there as if it were now.
+      console.error('[m1] the live printer\'s picture could not be worked out', e)
+      gone()
+    }
+  })
   const gate = createRenderGate(canvas, open => loop.setOpen(open))
 
   // ---- its size
@@ -680,8 +738,14 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       ink = linear(colour)
       const count = path?.count ?? 0
       printCount = count
-      const copy = count ? path!.positions.slice(0, count * 6) : null
-      tell({ t: 'print', positions: copy }, copy ? [copy.buffer] : [])
+      // The same print in another colour is only another colour.
+      if (path === printPath) {
+        invalidate()
+        return
+      }
+      printPath = path
+      printWhole = count ? path!.positions.subarray(0, count * 6) : null
+      if (handed) sendPrint().catch(e => console.warn('[m1] the print is not shown', e))
       invalidate()
     },
     setScreen (next) {
@@ -778,6 +842,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       clearTimeout(holdTimer)
       clearTimeout(goneTimer)
       clearTimeout(silentTimer)
+      thinner?.terminate()
       canvas.removeEventListener('pointerdown', onDown)
       canvas.removeEventListener('dblclick', onReset)
       if (worker) {

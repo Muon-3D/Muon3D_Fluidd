@@ -85,7 +85,7 @@ export default class OverviewStage extends Mixins(OverviewMixin) {
   }
 
   get chips (): string[] {
-    if (this.printLocked || !this.klippyReady) return []
+    if (this.printLocked || this.stageState === 'offline') return []
     return this.isHomed('XYZ') ? [] : ['Not homed']
   }
 }

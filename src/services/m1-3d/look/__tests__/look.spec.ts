@@ -1,7 +1,7 @@
 import { breath, BREATH_MS, edgeLight, nozzleGlow, plateWarmth, warming } from '../warmth'
 import { camera, fit, project, sight } from '../camera'
 import { along, type V3 } from '../rig'
-import { outerLines } from '../thin'
+import { outerLines, upTo } from '../thin'
 import { softChoice, workerDraws } from '../choice'
 import { restAfter } from '../pace'
 
@@ -65,9 +65,9 @@ describe('a big print', () => {
     let walls = 0
     for (let i = 0; i < kept; i++) if ([0, 20].includes(thin.positions[i * 6]) && [0, 20].includes(thin.positions[i * 6 + 1])) walls++
     expect(walls).toBe(80)
-    expect(thin.upTo(0)).toBe(0)
-    expect(thin.upTo(lines.length / 6)).toBe(kept)
-    expect(thin.upTo(40)).toBeLessThanOrEqual(40)
+    expect(upTo(thin.before, 0)).toBe(0)
+    expect(upTo(thin.before, lines.length / 6)).toBe(kept)
+    expect(upTo(thin.before, 40)).toBeLessThanOrEqual(40)
   })
 })
 

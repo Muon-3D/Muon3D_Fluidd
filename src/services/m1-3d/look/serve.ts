@@ -2,7 +2,7 @@ import { createEngine, type Engine, type Frame } from './engine'
 import type { ScreenState } from '../live-state'
 import type { ModelGlass } from '../render-options'
 import { isSoftwareRenderer, rendererName } from '../slow-graphics'
-import { outerLines } from './thin'
+import { upTo } from './thin'
 import type { Part } from './clips/look'
 import type { V3 } from './rig'
 
@@ -15,7 +15,8 @@ import type { V3 } from './rig'
 export type Ask =
   | { t: 'start', canvas: HTMLCanvasElement | OffscreenCanvas, model: ArrayBuffer, soft: boolean | null, low: boolean, glass: ModelGlass }
   | { t: 'frame', f: Frame, still: boolean }
-  | { t: 'print', positions: Float32Array | null }
+  /** `before`: which lines of the whole print these are (thin.ts). */
+  | { t: 'print', positions: Float32Array | null, before: Uint32Array | null }
   | { t: 'loose', positions: Float32Array }
   | { t: 'screen', screen: ScreenState | null }
   | { t: 'stop' }
@@ -41,9 +42,6 @@ const SCREEN_MS = 4000
 /** The plate has to move this many pixels before the kept picture is drawn afresh; and this many before it is no longer shown at all. */
 const REDRAW_PX = 0.8
 const STALE_PX = 5
-/** A print with more lines than this is thinned to the ones that can be seen: without a graphics chip, and with one. */
-const THIN_SOFT = 20_000
-const THIN_CHIP = 250_000
 
 /** The parts that stand still while a print runs: they are in the kept picture, and so are the lights on them. */
 const STANDING: Part[] = ['base', 'spine', 'bed', 'knob', 'socket', 'lever', 'spool', 'screen']
@@ -80,7 +78,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   /** The last print, loose lines and screen, for an engine that has to be made again. */
   const told = new Map<Ask['t'], Ask>()
   /** For so many lines of the whole print, how many of the ones drawn. */
-  let upTo = (n: number) => n
+  let before: Uint32Array | null = null
 
   const size = (f: Frame) => [Math.max(2, Math.round(f.w * f.ratio)), Math.max(2, Math.round(f.h * f.ratio))]
   function fitCanvas (f: Frame) {
@@ -281,7 +279,10 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       turn++
       answer({ t: 'lost' })
     })
-    canvas.addEventListener('webglcontextrestored', () => { build(performance.now()).catch(failed) })
+    canvas.addEventListener('webglcontextrestored', () => {
+      answer({ t: 'busy' })
+      build(performance.now()).catch(failed)
+    })
     const build = async (from: number) => {
       engine = null
       const made = await createEngine(gl!, { quality: soft || ask.low ? 'plain' : 'fine', plainGlass: ask.glass === 'plain' || (ask.glass === 'auto' && soft), model: ask.model, gently: !worker, pause: () => new Promise(resolve => setTimeout(resolve, 0)) })
@@ -326,7 +327,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
         }
         if (ask.t === 'frame') {
           // The colours' places are counted in the file's lines, like `done`.
-          wanted = { f: { ...ask.f, done: upTo(ask.f.done), inks: ask.f.inks?.map(([n, c]) => [upTo(n), c]) }, still: ask.still }
+          wanted = { f: { ...ask.f, done: upTo(before, ask.f.done), inks: ask.f.inks?.map(([n, c]) => [upTo(before, n), c]) }, still: ask.still }
           if (busy) return
           busy = true
           // After whatever else has been told meanwhile, so the newest is what is drawn.
@@ -335,10 +336,8 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
             draw()
           }, 0)
         } else if (ask.t === 'print') {
-          const many = (ask.positions?.length ?? 0) / 6 > (soft ? THIN_SOFT : THIN_CHIP)
-          const thin = many ? outerLines(ask.positions!) : null
-          upTo = thin ? thin.upTo : n => n
-          engine.setPrint(thin ? thin.positions : ask.positions)
+          before = ask.before
+          engine.setPrint(ask.positions)
           kept = making = null
         } else if (ask.t === 'loose') {
           engine.setLoose(ask.positions)

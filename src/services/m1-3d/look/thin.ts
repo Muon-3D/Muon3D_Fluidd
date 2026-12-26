@@ -5,9 +5,16 @@
  */
 export interface Thin {
   positions: Float32Array;
-  /** For the first n lines of the whole print, how many of these are among them. */
-  upTo: (n: number) => number;
+  /** At n: how many of these are among the first n lines of the whole print. Null: all of them are there. */
+  before: Uint32Array | null;
 }
+
+/** For the first n lines of the whole print, how many are drawn. */
+export const upTo = (before: Uint32Array | null, n: number): number => before ? before[Math.min(n, before.length - 1)] : n
+
+/** A print with more lines than this is thinned to the ones that can be seen: without a graphics chip, and with one. */
+export const THIN_SOFT = 20_000
+export const THIN_CHIP = 250_000
 
 const CELL = 1
 /** Past this many cells the grid gets coarser. */
@@ -24,8 +31,7 @@ export function outerLines (positions: Float32Array): Thin {
       if (v > hi[k]) hi[k] = v
     }
   }
-  const all: Thin = { positions, upTo: n => Math.min(n, count) }
-  if (!count) return all
+  if (!count) return { positions, before: null }
   let cell = CELL
   const cells = () => [0, 1, 2].map(k => Math.floor((hi[k] - lo[k]) / cell) + 3)
   while (cells().reduce((a, b) => a * b, 1) > MOST) cell *= 1.25
@@ -70,5 +76,5 @@ export function outerLines (positions: Float32Array): Thin {
     }
     before[i + 1] = n
   }
-  return { positions: out.slice(0, n * 6), upTo: i => before[Math.min(i, count)] }
+  return { positions: out.slice(0, n * 6), before }
 }

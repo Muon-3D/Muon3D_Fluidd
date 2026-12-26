@@ -6,7 +6,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
-import { usePrinter, PRESETS, type PrinterHandle } from './printer'
+import { overlay, usePrinter, PRESETS, type PrinterHandle } from './printer'
 import { stopBox, stopOnTop } from './stop-press'
 
 test.use({ webgl: true })
@@ -37,7 +37,7 @@ async function listen (page: Page) {
     const tell = (what: string) => (window as any).__m1(what)
     const mark = performance.mark.bind(performance)
     performance.mark = ((name: string, options?: PerformanceMarkOptions) => {
-      if (name === 'm1:create' || name === 'm1:first-frame') tell(name)
+      if (name.startsWith('m1:')) tell(name)
       return mark(name, options)
     }) as typeof performance.mark
     const count: Record<string, number> = { shader: 0, link: 0, draw: 0 }
@@ -155,6 +155,44 @@ for (const { name, set, presses } of WAYS) {
     console.log(`[m1] ${name}: STOP sent after ${took.map(t => `${t.ms} ms ${t.at}`).join(', ')}; drawn by ${draws === 'soft' ? 'the processor' : draws === 'chip' ? 'a graphics chip' : 'nobody: the still picture stays'}; the page's longest piece ${Math.round(still)} ms`)
     expect(took.length).toBeGreaterThan(4)
     for (const t of took) expect(t.ms, `pressed ${t.at}`).toBeLessThan(SENT_MS)
+  })
+}
+
+for (const { name, set } of WAYS.slice(0, 2)) {
+  test(`a print of 300,000 lines arrives: STOP is sent within half a second (${name})`, async ({ page, open, isMobile }) => {
+    test.setTimeout(180_000)
+    const { on } = await listen(page)
+    await page.addInitScript(set => Object.entries(set).forEach(([k, v]) => localStorage.setItem(k, v)), set)
+    // A block with walls and filling, as a slicer makes it.
+    const lines = ['G21', 'G90', 'M82', 'G1 F6000']
+    for (let n = 0, e = 0; n < 300_000; n++) {
+      const [layer, i] = [Math.floor(n / 600), n % 600]
+      if (!i) lines.push(';LAYER_CHANGE', `G1 Z${(0.2 + layer * 0.2).toFixed(2)}`)
+      const y = (30 + i * 0.2).toFixed(1)
+      lines.push(`G1 X${i % 2 ? 40 : 160} Y${y} E${(e += 0.5).toFixed(1)}`)
+    }
+    const gcode = lines.join('\n')
+    const file = 'big.gcode'
+    await page.route('**/server/files/gcodes/**', route => route.fulfill({ status: 200, contentType: 'text/plain', headers: { 'access-control-allow-origin': '*' }, body: gcode }))
+    const thin = new Promise<true>(resolve => on(what => { if (what === 'm1:thin') resolve(true) }))
+    const printing = overlay(PRESETS.idleHomed({ position: [100, 90, 20] }), {
+      print_stats: { state: 'printing', filename: file, message: '', info: { total_layer: 500, current_layer: 250 } },
+      virtual_sdcard: { is_active: true, progress: 0.5, file_path: `/gcodes/${file}`, file_position: Math.round(gcode.length / 2), file_size: gcode.length }
+    })
+    const printer = await usePrinter(page, printing)
+    printer.state.answers['server.files.metadata'] = { filename: file, size: gcode.length, modified: 1766600000 }
+    await open('/')
+    test.skip(!await canDraw(page), 'no WebGL')
+    const at = await stopAt(page)
+    test.skip(await within(thin, 90_000) === null, 'nobody draws here: the still picture stays')
+    // While its lines are being sorted out, and a little into it.
+    const took: number[] = []
+    for (const wait of [0, 300, 1000]) {
+      await new Promise(resolve => setTimeout(resolve, wait))
+      took.push(await press(page, printer, at, isMobile, `${wait} ms into it`))
+    }
+    console.log(`[m1] a big print, ${name}: STOP sent after ${took.join(', ')} ms; the page's longest piece since the view began ${Math.round(await page.evaluate(() => (window as any).__still))} ms`)
+    for (const ms of took) expect(ms).toBeLessThan(SENT_MS)
   })
 }
 
