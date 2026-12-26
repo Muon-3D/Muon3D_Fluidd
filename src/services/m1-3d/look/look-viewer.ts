@@ -219,7 +219,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     const points = corners(clamp(plateAt, -76, 74), mode !== 'top')
     const all = fit(points, look, width, height, 0.93)
     if (k > 0 && watch?.keep) {
-      const wide = fit([...points, watch.keep], look, width, height, 0.93)
+      const wide = fit([...points, ...watch.keep], look, width, height, 0.93)
       for (const key of ['scale', 'x', 'y'] as const) all[key] += (wide[key] - all[key]) * k
     }
     if (k > 0 && watch?.at) {

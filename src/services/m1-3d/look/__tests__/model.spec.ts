@@ -152,9 +152,16 @@ describe('the plate on its way', () => {
       const [x, , z] = at(m, [50 * Math.cos(a), -20, 50 * Math.sin(a)])
       expect(Math.abs(x) + Math.abs(z)).toBeGreaterThan(150)
     }
-    // It falls straight down from there, whatever the plate does meanwhile.
-    const falling = (off: number, fallen: number) => place({ plate: 0, head: [0, 0], off, over: true, fallen, column: 0, lever: 0, unplugged: 0, turn: 0, push: 0 }).hang
-    const [a, b] = [falling(LETS_GO, 0), falling(0.5, 100)]
-    expect([b[12] - a[12], b[13] - a[13], b[14] - a[14]].map(v => Math.round(v))).toEqual([0, -100, 0])
+    // It falls straight down from there, whatever the plate does meanwhile, and lies flat on the table on its first layer.
+    const falling = (off: number, fallen: number, plate = 0) => place({ plate, head: [0, 0], off, over: true, fallen, column: 0, lever: 0, unplugged: 0, turn: 0, push: 0 }).hang
+    const spot = (m: ReturnType<typeof falling>, x: number, up: number, z: number) => at(m, [x, -GLASS.t - up, z])
+    for (const [k, v] of spot(falling(LETS_GO, 0), 30, 12, -20).entries()) expect(v).toBeCloseTo(at(platePlace(LETS_GO, true), [30, -GLASS.t - 12, -20])[k], 1)
+    for (const plate of [0, 60]) {
+      const low = [[-50, -50], [50, -50], [50, 50], [-50, 50]].map(([x, z]) => spot(falling(0.3, 1, plate), x, 0, z))
+      for (const [, y] of low) expect(Math.abs(y - TABLE)).toBeLessThan(0.5)
+      expect(spot(falling(0.3, 1, plate), 0, 40, 0)[1]).toBeCloseTo(TABLE + 40, 0)
+      // On its way down no edge of it goes into the table.
+      for (let k = 0; k <= 1; k += 0.05) for (const [x, z] of [[-50, -50], [50, 50]]) expect(spot(falling(0.5, k, plate), x, 0, z)[1]).toBeGreaterThan(TABLE - 0.5)
+    }
   })
 })

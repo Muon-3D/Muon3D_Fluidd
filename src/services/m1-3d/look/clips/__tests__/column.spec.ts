@@ -32,7 +32,7 @@ describe('the lever and the spine', () => {
   it('asks the camera to ease back while the spine is lifted out', () => {
     const p = player(band('locked'))
     p.set(band('absent'), 0)
-    expect(at(p, SPINE_OUT_MS / 2).look.watch).toMatchObject({ amount: 1, keep: [0, 290, -140] })
+    expect(at(p, SPINE_OUT_MS / 2).look.watch).toMatchObject({ amount: 1, keep: [[0, 290, -140]] })
     expect(at(p, SPINE_OUT_MS).look.watch).toBeNull()
   })
 

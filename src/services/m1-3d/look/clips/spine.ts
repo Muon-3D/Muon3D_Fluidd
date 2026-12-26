@@ -33,7 +33,7 @@ export const spine: Clip<SpineState, Drawn> = {
     const lever = Math.min(1, way / LEVER_SHARE)
     look.spineOut = Math.min(1, Math.max(0, (way - LEVER_SHARE) / (LIFTED - LEVER_SHARE)))
     const back = smooth(way / LEVER_SHARE) * smooth((1 - way) / (1 - LIFTED))
-    if (back > 0) look.watch = { amount: back, keep: HIGH }
+    if (back > 0) look.watch = { amount: back, keep: [HIGH] }
     // The lever can't stay closed while the spine is on its way; otherwise it is the lever's own to show.
     look.leverOpen = Math.max(look.leverOpen, lever)
     // Nothing hangs where the spine was.

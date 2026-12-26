@@ -71,6 +71,16 @@ interface Track {
 
 /** Starts and ends softly. */
 const soft = (t: number) => t * t * t * (t * (t * 6 - 15) + 10)
+/** The share of the time after which a whole move has come this share of its way: for what has to go by the clock in it. */
+export function timeOf (way: number): number {
+  let [lo, hi] = [0, 1]
+  for (let i = 0; i < 24; i++) {
+    const t = (lo + hi) / 2
+    if (soft(t) < way) lo = t
+    else hi = t
+  }
+  return (lo + hi) / 2
+}
 
 export class ClipPlayer {
   /** The person has asked for less motion: every change is there at once, and nothing goes on by itself. */

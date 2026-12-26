@@ -14,8 +14,8 @@ export interface Ring { x: number, y: number, size: number, colour: V3, amount: 
 /** Colours over the glass, in rows from the back left: `rgba` has four bytes a cell, stretched smoothly from (x0, y0) to (x1, y1). */
 export interface Heights { across: number, deep: number, rgba: Uint8Array, x0: number, y0: number, x1: number, y1: number, amount: number }
 
-/** `amount` 0 to 1 of the way to it. `yaw`, `pitch`: the view to turn to; `at`, `closer`: what to come nearer to, and by how much; `keep`: a point to ease back for. */
-export interface Watch { amount: number, yaw?: number, pitch?: number, at?: V3, closer?: number, keep?: V3 }
+/** `amount` 0 to 1 of the way to it. `yaw`, `pitch`: the view to turn to; `at`, `closer`: what to come nearer to, and by how much; `keep`: points to ease back for. */
+export interface Watch { amount: number, yaw?: number, pitch?: number, at?: V3, closer?: number, keep?: V3[] }
 
 export interface Look {
   /** The glass: how far it is on its way off its dock (0 on, 1 gone) and how much of it is seen. */
@@ -23,7 +23,7 @@ export interface Look {
   plateSeen: number;
   /** It is turned right over on that way, since something hangs from it. */
   plateOver: boolean;
-  /** How much is seen of the print that hangs from it; and how far it has fallen since it let go, mm. */
+  /** How much is seen of the print that hangs from it; and once it has let go, how far it is on its way down onto the table, 0 to 1. */
   partSeen: number;
   partFallen?: number;
   /** The spine with its rail, screw and spool: 0 in its socket, 1 gone. */

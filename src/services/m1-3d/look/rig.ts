@@ -68,7 +68,7 @@ export interface Pose {
   /** How far the plate is on its way off, 0 on to 1 gone; and whether it is turned over on that way, for what hangs from it. */
   off: number;
   over?: boolean;
-  /** What hung from it has let go: how far it has fallen, mm. */
+  /** What hung from it has let go: how far it is on its way down, 0 to 1 lying on the table. */
   fallen?: number;
   /** How far the spine is out of its socket, 0 to 1; the lever that locks it, 0 closed to 1 open. */
   column: number;
@@ -138,6 +138,20 @@ export const LETS_GO = (() => {
   return (lo + hi) / 2
 })()
 
+/**
+ * What fell off the plate, as the glass it hung from would lie: it falls straight down, tips over and lies on the table the way
+ * it stood on the glass, on its first layer.
+ */
+function fallen (dock: Mat, down: number): Mat {
+  const turn = plateTurn(LETS_GO, true)
+  const face: V3 = [0, -GLASS.t, 0]
+  const from = at(times(dock, platePlace(LETS_GO, true)), face)
+  const y = from[1] + (TABLE + 0.3 - from[1]) * down * down
+  // Over before it is down, so that no edge of it goes into the table.
+  const a = turn + (Math.PI - turn) * ease(down / 0.72)
+  return times(move(from[0], y, from[2]), times(tip(-a, 0, 0), move(0, GLASS.t, 0)))
+}
+
 /** Where every part is. */
 export function place (p: Pose): Placed {
   const arm = p.column >= 1 ? GONE : move(0, 175 * p.column, 0)
@@ -147,7 +161,7 @@ export function place (p: Pose): Placed {
   const knob = new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, KNOB.x - c * KNOB.x - s * KNOB.z + p.push, 0, KNOB.z + s * KNOB.x - c * KNOB.z, 1])
   const dock = move(0, p.plate + 175 * p.column, 0)
   const glass = times(dock, platePlace(p.off, p.over))
-  const hang = p.fallen === undefined ? glass : times(move(0, -p.fallen, 0), times(dock, platePlace(LETS_GO, true)))
+  const hang = p.fallen === undefined ? glass : fallen(dock, p.fallen)
   // The lever turns on a pin at the foot of the spine.
   const [lc, ls] = [Math.cos(p.lever * Math.PI / 3), Math.sin(p.lever * Math.PI / 3)]
   const lever = new Float32Array([lc, ls, 0, 0, -ls, lc, 0, 0, 0, 0, 1, 0, -106 * ls, -106 + 106 * lc, 0, 1])

@@ -1,5 +1,5 @@
 import { at, machine, player } from './helpers'
-import { PLATE_OFF_WITH_PRINT_MS, PLATE_ON_MS, PLATE_ON_WITH_PRINT_MS } from '../plate'
+import { FALL_MS, LIES_MS, PLATE_OFF_WITH_PRINT_MS, PLATE_ON_MS, PLATE_ON_WITH_PRINT_MS } from '../plate'
 import type { MachineState } from '../state'
 
 const drawn = (p: ReturnType<typeof player>, from: number, ms: number) => Array.from({ length: 61 }, (_, i) => at(p, from + ms * i / 60).look)
@@ -33,9 +33,13 @@ describe('the plate', () => {
       expect(first).toBeGreaterThan(5)
       expect(on.slice(5, first).every(l => l.partSeen > 0)).toBe(true)
       expect(falls.slice(first + 1).every((f, i) => f >= falls[first + i] || f === 0)).toBe(true)
-      // It is gone long before the plate is at its hooks, and doesn't come again.
+      // It lies there, whole, for half a second and more; then it goes, before the plate is on, and doesn't come again.
+      const step = PLATE_ON_WITH_PRINT_MS / 60
+      const lying = on.filter(l => l.partFallen === 1 && l.partSeen === 1).length * step
+      expect(lying).toBeGreaterThan(LIES_MS - 2 * step)
+      expect(falls.filter(f => f > 0 && f < 1).length * step).toBeLessThan(FALL_MS + step)
       const gone = on.findIndex((l, i) => i > first && l.partSeen === 0)
-      expect(on[gone].plateOff).toBeGreaterThan(0.45)
+      expect(on[gone].plateOff).toBeGreaterThan(0.1)
       expect(on.slice(gone).every(l => l.partSeen === 0 || l.plateOff === 0)).toBe(true)
     }
   })
