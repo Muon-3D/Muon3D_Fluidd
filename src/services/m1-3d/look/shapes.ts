@@ -138,6 +138,9 @@ function mend ({ bytes, index, scale }: Model): Model {
     more.copyWithin(to * 16, from * 16, from * 16 + 16)
     more[to * 16 + 6] = (PART.head << 4) | VOID
   }
+  // What is black behind the toolhead's openings hangs out under its shell, 2 mm: pulled up into it.
+  const under = Math.round(-104.3 * scale[0])
+  for (let v = 0; v < more.length / 16; v++) if (more[v * 16 + 6] === ((PART.head << 4) | VOID) && at[v * 8 + 1] < under) at[v * 8 + 1] = under
   const all = new Uint32Array(index.length + 12)
   all.set(index)
   for (const t of strays) for (let k = 0; k < 3; k++) all[t + k] = twins.get(index[t + k])!

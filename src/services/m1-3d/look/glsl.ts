@@ -6,6 +6,7 @@
  * nozzle. By night the room is dark; by day it is a bright one, with the same strips.
  */
 import { MARK, TOOTH } from './belts'
+import { CORNER } from './fittings'
 import { HOSE } from './shapes'
 
 export const HEAD = `#version 300 es
@@ -154,8 +155,8 @@ void main(){
     else if(abs(n.y)<.12&&hull>-1.6)s=vec4(mix(.60,.76,t),n.x*.15,mix(.44,.26,t),n.z*.15);
   }
   if(vPart==4&&vK==0&&n.y>.97&&vO.y>-76.){vec2 d=max(abs(vO.xz-vec2(.6,-2.6))-vec2(7.,8.5),0.);s=vec4(mix(.62,.95,smoothstep(0.,9.,length(d))),0.,.1,0.);}
-  // Its corner under the hose's connector: what the file has there was worked out with that on it.
-  if(vPart==4&&vK==0&&vO.x<26.&&vO.z>70.&&n.y<.97)s=mix(s,vec4(.80,0.,.14,.10),smoothstep(70.,73.,vO.z)*(1.-smoothstep(20.,26.,vO.x)));
+  // Its corner and its front by the hose's connector: what the file has there was worked out with that on it.
+  if(vPart==4&&vK==0&&vO.z>62.&&n.y<.97)s=mix(s,vec4(.80,0.,.14,.10),smoothstep(62.,68.,vO.z));
   // The head hangs close over the deck and keeps light off it.
   if(vP.y<-104.&&vO.y>-108.5&&vO.y<-106.&&uHeadBox.w>0.){vec2 q=abs(vP.xz-uHeadBox.xy)-vec2(35.,51.)+14.;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-14.;s*=mix(1.,mix(.28,1.,smoothstep(-16.,20.,d)),uHeadBox.w);}
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
@@ -184,7 +185,7 @@ layout(location=0) in vec3 p;uniform mat4 uSun,uAt;void main(){gl_Position=uSun*
 export const noneF = `${HEAD}void main(){}`
 
 /**
- * The hose: milky clear, with a light grey rib that runs round it in one long spiral. Between its turns one sees into it: the
+ * The hose: milky, so that what is in it is seen softly, with a light grey rib that runs round it in one long spiral. Between its turns one sees into it: the
  * black data cable and beside it the filament in its colour, as far as that has come (uFilled, 0 at the base to 1 at the
  * head; uInkAt is where a new colour is). Both are worked out here, by where the line of sight meets them inside a tube: no
  * second clear layer, and the same without a graphics chip.
@@ -215,7 +216,7 @@ void main(){
   for(int i=0;i<2;i++){
     // They lie loose in it, and wander a little.
     float a=(i==0?1.35:-1.25)+.55*sin(vG.y*17.+float(i)*2.)-vG.x,r=i==0?2.75:1.6;vec2 c=vec2(cos(a),sin(a))*(i==0?2.7:3.9),m=c-from;
-    float w=m.x*e.y-m.y*e.x,h=sqrt(max(r*r-w*w,0.)),t=dot(m,e)-h,at=vG.y+t*up/LONG,seen=clamp((r-abs(w))/px+.5,0.,1.);
+    float w=m.x*e.y-m.y*e.x,h=sqrt(max(r*r-w*w,0.)),t=dot(m,e)-h,at=vG.y+t*up/LONG,seen=clamp((r-abs(w))/(px+0.15)+.5,0.,1.)*0.92;
     vec2 f=(from+e*t-c)/r;vec3 n=normalize(N*f.x+S*f.y+v*.02);
     vec3 ink=i==0?vec3(.006):mix(uInkWas,uInk,step(.35+.65*at,uInkAt))*1.1+.012;
     if(i==1)seen*=step(at,uFilled)*step(.0005,uFilled);
@@ -236,13 +237,25 @@ void main(){
 /**
  * The spool, the filament on and off it, and the small things of fittings.ts: c is its colour, and w what it is (0 plastic, 1
  * filament, 2 rubber, from 3 metal and the rougher the more over 3, 4 silicone, 5 finely grained plastic, 6 a lamp, lit by
- * uLamp, 7 the belt with its teeth and 8 its smooth back, 9 the base's shell); of what is wound, c.b is 1.
+ * uLamp, 7 the belt with its teeth and 8 its smooth back, 9 the base's shell, 10 the toolhead's); of what is wound, c.b is 1.
  */
 export const thingV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec4 c;uniform mat4 uView,uAt;uniform float uFlip;out vec3 vP,vN,vO;out vec4 vC;
 void main(){vec4 w=uAt*vec4(p,1.);vP=w.xyz;vN=mat3(uAt)*n;vC=c;vO=p;if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
 export const thingF = (light: string) => `${HEAD}${light}
-in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt,uDoubt,uSeen,uLamp;uniform vec3 uInk,uInkWas,uGlowOne,uMarks;uniform vec2 uSpool,uRun;
+in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt,uDoubt,uSeen,uLamp;
+// The openings in the toolhead's corner (fittings.ts CORNER), on the shell laid out flat: how far outside of the nearest, mm.
+const vec4 SLOT[${CORNER.length}]=vec4[${CORNER.length}](${CORNER.map(({ at, to }) => `vec4(${[...at, to[0] + (to[0] === at[0] ? 0.01 : 0), to[1]].map(v => v.toFixed(3)).join()})`).join()});
+const vec2 ENDS[${CORNER.length}]=vec2[${CORNER.length}](${CORNER.map(({ r }) => `vec2(${r.map(v => v.toFixed(3)).join()})`).join()});
+float outside(vec2 p){
+  float d=99.;
+  for(int i=0;i<${CORNER.length};i++){
+    vec2 t=SLOT[i].zw-SLOT[i].xy,q=p-SLOT[i].xy;float h=length(t);t/=h;q=vec2(abs(q.x*t.y-q.y*t.x),dot(q,t));
+    float a=ENDS[i].x,b=ENDS[i].y,k=(a-b)/h,l=sqrt(1.-k*k),c=dot(q,vec2(-k,l));
+    d=min(d,c<0.?length(q)-a:c>l*h?length(q-vec2(0.,h))-b:dot(q,vec2(l,k))-a);
+  }
+  return d;
+}uniform vec3 uInk,uInkWas,uGlowOne,uMarks;uniform vec2 uSpool,uRun;
 void main(){
   if(uSeen<1.&&ign(gl_FragCoord.xy)>=uSeen)discard;
   // A thread nobody can vouch for: grey dashes along its way.
@@ -261,6 +274,26 @@ void main(){
     }
   }
   else if(vC.w<.5){m.f0=vec3(.046);m.a=.36;s.x=.86;}
+  else if(vC.w>9.5){
+    // The toolhead's own shell, as bodyF draws it, round its corner and along its front.
+    m.f0=vec3(.56,.585,.60);m.base=vec3(.055);m.metal=1.;m.a=.425;s=vec4(.80,0.,.14,.10);
+    float turn=vO.z<72.4?0.:vO.x>-7.6?1.5707963:atan(vO.z-72.4,-vO.x-7.6);
+    vec2 p=vec2(vO.z<72.4?vO.z-72.4:vO.x>-7.6?26.4496+vO.x:12.*turn,vO.y);
+    if(p.x<34.&&p.y>-96.){
+      // Along the shell, and out of it.
+      vec3 T=vec3(sin(turn),0.,cos(turn)),N=vec3(-cos(turn),0.,sin(turn));
+      float px=max(length(fwidth(p)),.004)*.7,d=outside(p);vec2 g=vec2(outside(p+vec2(.03,0.)),outside(p+vec2(0.,.03)))-d;g/=max(length(g),1e-4);
+      // A fine bevel round each opening, a little brighter than the shell.
+      float bevel=(1.-smoothstep(.34-px,.34+px,d))*step(-px,d);
+      n=normalize(mix(n,normalize(N-(T*g.x+vec3(0.,g.y,0.))*.55),bevel*(1.-smoothstep(.5,1.4,px))));m.f0=mix(m.f0,vec3(.60,.62,.635),bevel);m.a=mix(m.a,.48,bevel);
+      // In it: how deep the line of sight comes before it meets its side, or else its dark end.
+      float in_=1.-smoothstep(-px,px,d);
+      if(in_>0.){
+        vec3 w=-v;float c=max(-dot(w,N),.12);vec2 on=vec2(dot(w,T),w.y)/c*2.6;float e=outside(p+on),deep=e>0.?clamp(-d/max(e-d,1e-3),0.,1.):1.;
+        m.base=mix(m.base,vec3(mix(.060,.006,smoothstep(0.,.8,deep))),in_);m.f0*=1.-.985*in_;m.metal*=1.-in_;m.a=mix(m.a,.7,in_);
+      }
+    }
+  }
   else if(vC.w>8.5){
     // The base's own shell, as bodyF draws it.
     float t=clamp((vO.y+157.)/50.,0.,1.);m.f0=vec3(.56,.585,.60);m.base=vec3(.055);m.metal=1.;m.a=.425;s=vec4(mix(.60,.76,t),n.x*.15,mix(.44,.26,t),n.z*.15);

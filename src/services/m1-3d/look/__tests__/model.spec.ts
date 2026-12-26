@@ -516,15 +516,24 @@ describe('the hose', () => {
   it('covers all four openings in the toolhead’s corner while it is plugged in, but half of the round one', () => {
     // The collar: from z 73.4 on at the side, and from here up to there.
     expect(CORNER).toHaveLength(4)
-    for (const [i, line] of CORNER.entries()) {
-      for (const [round, y, half] of line) {
-        expect(y + half).toBeLessThan(-75.25)
-        expect(y - half).toBeGreaterThan(-97.1)
-        if (i < 3) expect(round).toBeGreaterThan(1)
+    for (const { at: from, to, r } of CORNER) {
+      for (const [[round, y], half] of [[from, r[0]], [to, r[1]]] as const) {
+        // With the bevel round it.
+        expect(y + half + 0.4).toBeLessThan(-75.25)
+        expect(y - half - 0.4).toBeGreaterThan(-97.1)
+        // Both ends are round, none runs out to a point.
+        expect(half).toBeGreaterThan(0.4)
+        if (from[0] !== to[0]) expect(round - half).toBeGreaterThan(1)
         // To the front it ends at x 6.9.
-        expect(round).toBeLessThan(18.85 + 7.6 + 6.9)
+        expect(round + half).toBeLessThan(18.85 + 7.6 + 6.9)
       }
     }
+  })
+
+  it('has nothing black hanging out under the toolhead’s shell', () => {
+    const file = unpack(buffer, () => false)
+    const pos = new Int16Array(file.verts.buffer)
+    for (const v of file.index) if (file.verts[v * 16 + 6] === ((PART.head << 4) | 8)) expect(pos[v * 8 + 1] * file.steps[0]).toBeGreaterThan(-104.5)
   })
 })
 
