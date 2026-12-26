@@ -6,15 +6,15 @@ const amounts = (look: ReturnType<typeof at>['look']) => ({ head: look.lights.he
 
 describe('homing', () => {
   it('lights the part of the axis the printer is homing, one after the other', () => {
-    const report = (homed: string) => reported({ toolhead: { homed_axes: homed } }, { homing: ['x', 'y', 'z'] })
+    const report = (homing: 'x' | 'y' | 'z', homed: string) => reported({ toolhead: { homed_axes: homed } }, { homing })
     const p = player(reported({ toolhead: { homed_axes: '' } }))
-    p.set(report(''), 100)
+    p.set(report('x', ''), 100)
     expect(at(p, 100 + HOMING_AXIS_MS)).toMatchObject({ clips: { homing: { state: 'x' } } })
     expect(amounts(at(p, 700).look)).toEqual({ head: 0.75, rail: 0, bed: 0 })
     expect(p.words).toBe('Homing the X axis.')
-    p.set(report('x'), 1000)
+    p.set(report('y', 'x'), 1000)
     expect(amounts(at(p, 1700).look)).toEqual({ head: 0, rail: 0.8, bed: 0 })
-    p.set(report('xy'), 2000)
+    p.set(report('z', 'xy'), 2000)
     expect(amounts(at(p, 2700).look)).toEqual({ head: 0, rail: 0, bed: 0.7 })
   })
 

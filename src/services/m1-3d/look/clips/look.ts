@@ -3,7 +3,7 @@ import type { V3 } from '../rig'
 /**
  * Everything a clip may change in the picture, on top of what is live (the axes, the print, the temperatures). It is plain
  * numbers, sent to whoever draws once a frame. The axes are not in it on purpose: where the head and the plate are comes
- * from the printer's reports alone, and no clip can move them.
+ * from the printer's reports, and no clip can move them. (Only a homing is drawn without a reported place: homing-glide.ts.)
  */
 export type Part = 'base' | 'spine' | 'bed' | 'rail' | 'head' | 'knob' | 'belt' | 'connector' | 'socket' | 'lever' | 'hose' | 'spool' | 'glass' | 'screen'
 

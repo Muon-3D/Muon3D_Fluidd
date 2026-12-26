@@ -5,7 +5,7 @@ import { modelSettings } from '@/services/m1-3d/device-settings'
 import type { DrawnState } from '@/services/m1-3d/m1-viewer'
 import { NO_COLOUR, type Toolpath } from '@/services/m1-3d/toolpath'
 import type { MachineState } from '@/services/m1-3d/look/clips/state'
-import { axesAt, EXAMPLES, exampleOf, FITTED, stateAt, type Example } from '@/services/m1-3d/look/clips/examples'
+import { axesAt, EXAMPLES, exampleOf, FITTED, M1_ENDS, stateAt, type Example } from '@/services/m1-3d/look/clips/examples'
 
 /**
  * The live printer in every state it can be in, without a printer. Run the page (npm run dev) and open
@@ -59,6 +59,10 @@ function tell (next: MachineState, axes: { x: number, y: number, z: number }) {
   machine = next
   const { homed } = next
   sync.setPose({ x: homed.x ? axes.x : null, y: homed.y ? axes.y : null, z: homed.z ? axes.z : null, led: false, progress: 0 })
+  // As the page does from the printer's settings and reports: the M1's own ends, and the axis that is looking for its.
+  const home = next.homing !== 'none' && next.homing !== 'unknown' ? next.homing : null
+  sync.setHoming(home ? ['x', 'y', 'z'] : [], M1_ENDS, performance.now())
+  if (home) sync.homing.seeks(home, performance.now())
   sync.setMachine(next, performance.now())
   const heat = (h: MachineState['nozzle']) => h === 'unknown' ? { now: null, target: 0 } : h
   const [nozzle, bed] = [heat(next.nozzle), heat(next.bed)]

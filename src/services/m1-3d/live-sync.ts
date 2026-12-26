@@ -2,7 +2,8 @@ import type { ModelPose } from './pose'
 import { MotionPredictor, drawnAt, pointAt, type MotionPath, type MotionReport, type Vec3 } from './motion'
 import { ClipPlayer } from './look/clips/play'
 import { CLIPS } from './look/clips'
-import type { MachineState } from './look/clips/state'
+import type { Axis, MachineState } from './look/clips/state'
+import { HomingGlide, type HomingEnds } from './homing-glide'
 
 /**
  * The live M1 kept in step with one printer: where its head and bed are
@@ -80,6 +81,9 @@ export class PlateTrace {
 export interface SyncFrame {
   /** Where the head and the bed are, with the printer's homed axes. */
   pose: ModelPose;
+  /** Where to draw them: the same, but while the printer homes (homing-glide.ts) and has no place for them. `guided`: then. */
+  drawn: ModelPose;
+  guided: boolean;
   /** How many of the print's segments are on the plate. */
   printDone: number;
   /** The line being laid right now, from where it began to the nozzle, or null. */
@@ -102,6 +106,8 @@ export class LiveSync {
   readonly trace = new PlateTrace()
   /** What the printer reports besides its axes, shown moving (look/clips). */
   readonly clips = new ClipPlayer(CLIPS)
+  /** The head and the plate on their way through a homing. */
+  readonly homing = new HomingGlide()
   partGone = false
   private plate: MachineState['plate'] = 'unknown'
   private path: MotionPath | null = null
@@ -148,8 +154,14 @@ export class LiveSync {
     // The plate taken off and put back, on a printer that can't say whether it is clear: whatever hung there is taken for gone.
     if (this.plate === 'off' && machine.plate === 'on' && machine.part === 'unsensed') this.partGone = true
     if (machine.plate === 'on' || machine.plate === 'off') this.plate = machine.plate
+    this.homing.freeze(machine.activity === 'stopped' || !machine.heard)
     this.setInk(machine, now)
     this.clips.set(machine, now)
+  }
+
+  /** The axes a homing under way was asked for, empty when none is, and where they find their ends. */
+  setHoming (asked: readonly Axis[], ends: HomingEnds, now: number): void {
+    this.homing.set(asked, ends, now)
   }
 
   /** Nobody is watching from here on: a change of colour found later has no known place in the print. */
@@ -190,6 +202,7 @@ export class LiveSync {
 
   /** A report from the printer: correct the head, and lay filament where no file draws it. */
   observe (report: MotionReport) {
+    this.homing.observe(report.live, report.velocity, report.at)
     const before = this.shown
     this.predictor.observe(report)
     const now = this.predictor.at(report.at)
@@ -231,6 +244,9 @@ export class LiveSync {
       z: pose.z === null ? null : position ? position[2] : pose.z
     }
 
+    this.homing.reducedMotion = this.clips.reducedMotion
+    const homing = this.homing.frame(shown, now)
+
     let nib: [Vec3, Vec3] | null = null
     let printDone = this.fileDone
     if (this.path) {
@@ -255,9 +271,11 @@ export class LiveSync {
 
     return {
       pose: shown,
+      drawn: { ...shown, ...homing.place },
+      guided: homing.guided,
       printDone,
       nib,
-      moving: !!predicted?.moving || settling,
+      moving: !!predicted?.moving || settling || homing.moving,
       partGone: this.partGone,
       inks: this.inks
     }

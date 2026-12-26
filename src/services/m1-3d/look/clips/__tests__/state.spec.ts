@@ -34,9 +34,9 @@ describe('the machine’s state, from what the printer reports', () => {
     expect(machineState(facts({ print_stats: { state: 'printing' } })).part).toBe('growing')
   })
 
-  it('names the axis that is being homed: the first asked for that isn’t homed yet', () => {
-    const homing = (homed: string) => machineState(facts({ toolhead: { homed_axes: homed } }, { homing: ['x', 'y', 'z'] })).homing
-    expect(['', 'x', 'xy', 'xyz'].map(homing)).toEqual(['x', 'y', 'z', 'none'])
+  it('names the axis that was seen to be homed, whatever Klipper calls homed meanwhile', () => {
+    const homing = (homed: string, seen?: MachineFacts['homing']) => machineState(facts({ toolhead: { homed_axes: homed } }, { homing: seen })).homing
+    expect([homing('xyz', 'y'), homing('', 'x'), homing('xy', 'unknown'), homing('')]).toEqual(['y', 'x', 'unknown', 'none'])
   })
 
   it('says what it is doing: a stop before everything but a lost connection, a pause before a fault', () => {
@@ -72,6 +72,6 @@ describe('the stories of the preview', () => {
     expect(new Set(EXAMPLES.map(e => e.name)).size).toBe(EXAMPLES.length)
     const plate = EXAMPLES.find(e => e.name === 'plate')!
     expect([0, 1000, 5000].map(at => stateAt(plate, at).plate)).toEqual(['on', 'off', 'on'])
-    expect(axesAt(EXAMPLES.find(e => e.name === 'homing')!, 6000)).toMatchObject({ x: 100, y: 90, z: 20 })
+    expect(axesAt(EXAMPLES.find(e => e.name === 'homing')!, 9000)).toMatchObject({ x: 100, y: 66, z: 0 })
   })
 })

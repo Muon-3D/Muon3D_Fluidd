@@ -98,8 +98,8 @@ export interface MachineFacts {
   online: boolean;
   ready: boolean;
   updating?: boolean;
-  /** The axes a homing under way was asked for, in the printer's order; empty when none is. */
-  homing?: readonly Axis[];
+  /** The axis that was seen to look for its end (homing-glide.ts), 'unknown' while a homing goes on and none was. */
+  homing?: MachineState['homing'];
   touches?: ReadonlyArray<{ x: number, y: number, z: number, homing: boolean }>;
   mesh?: Mesh | null;
   colour?: number | null;
@@ -154,7 +154,7 @@ export function machineState (f: MachineFacts): MachineState {
     feed: FEED[f.prompt ?? ''] ?? 'still',
     colour: typeof f.colour === 'number' ? f.colour : 'unknown',
     material: f.material || 'unknown',
-    homing: f.homing?.find(a => !done[a]) ?? 'none',
+    homing: f.homing ?? 'none',
     homed: done,
     touch: last ? { x: last.x, y: last.y, z: last.z, homing: last.homing, no: touches.length } : null,
     mesh: f.mesh ?? null,

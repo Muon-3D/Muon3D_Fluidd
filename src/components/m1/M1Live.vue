@@ -52,6 +52,7 @@ import { claimLiveView } from '@/services/m1-3d/live-slot'
 import { built, canDrawWebgl, loadViewer, newCanvas, park, prebuild, takeParked, viewerKey } from '@/services/m1-3d/parked'
 import { liveSyncFor, type LiveSync } from '@/services/m1-3d/live-sync'
 import { plateTaps, screenFrom, type LedStrip, type PlateTap, type ScreenState } from '@/services/m1-3d/live-state'
+import { homingEnds } from '@/services/m1-3d/homing-glide'
 import { motionPathFrom, type MotionPath } from '@/services/m1-3d/motion'
 import { modelPose, samePose, type ModelPose } from '@/services/m1-3d/pose'
 import { savedMaterialName } from '@/services/control/model'
@@ -157,6 +158,9 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   lastPose: ModelPose | null = null
   lastReport = ''
 
+  /** The axis that is seen to be homed. */
+  homingNow: MachineState['homing'] = 'none'
+
   /** The last change of the machine in words, for a screen reader. */
   said = ''
 
@@ -241,7 +245,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       online: this.socketConnected,
       ready: this.klippyReady,
       updating: this.screen.status === 'updating',
-      homing: this.homingAxes,
+      homing: this.homingNow,
       touches: this.probeTouches.filter(t => t.kind === 'touch').map(({ x, y, z }) => ({ x, y, z, homing: run?.progress.phase === 'homing' })),
       mesh: run ? { points: run.points.map(({ x, y, z }) => ({ x, y, z })), planned: run.plan, over: run.progress.phase === 'finishing' } : null,
       colour: this.loadedColour ? parseInt(this.loadedColour.slice(1), 16) : null,
@@ -250,14 +254,24 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     })
   }
 
-  /** The axes a homing asked for here is about, in the order the printer takes them; one it began by itself homes them all. */
+  /** The axes a homing under way is about: what was asked for here; one the printer says it is in by itself may be about them all. */
   get homingAxes (): Axis[] {
     if (this.hasWait([Waits.onHomeAll]) || this.meshRun?.progress.phase === 'homing') return ['x', 'y', 'z']
     const axes: Axis[] = []
     if (this.hasWait([Waits.onHomeXY, Waits.onHomeX])) axes.push('x')
     if (this.hasWait([Waits.onHomeXY, Waits.onHomeY])) axes.push('y')
     if (this.hasWait([Waits.onHomeZ])) axes.push('z')
+    if (!axes.length && this.$store.state.printer.printer.homing_scope?.in_scope === true) return ['x', 'y', 'z']
     return axes
+  }
+
+  /** The head and the plate glide through a homing; the ends come from the printer's own configuration (homing-glide.ts). */
+  @Watch('homingAxes')
+  onHomingAxes (now: Axis[]) {
+    const sync = this.sync()
+    sync.setHoming(now, homingEnds(this.$store.state.printer.printer.configfile?.settings), performance.now())
+    this.homingNow = sync.homing.now
+    this.viewer?.wake()
   }
 
   /**
@@ -535,7 +549,8 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     if (key === this.lastReport) return
     this.lastReport = key
     const end = printer.toolhead?.position as number[] | undefined
-    this.sync().observe({
+    const sync = this.sync()
+    sync.observe({
       at: performance.now(),
       live: [live[0], live[1], live[2]],
       velocity,
@@ -544,6 +559,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       speedFactor: (printer.gcode_move?.speed_factor as number | undefined) ?? 1,
       filePosition: this.printState === 'printing' ? (printer.virtual_sdcard?.file_position as number | undefined) ?? null : null
     })
+    this.homingNow = sync.homing.now
     this.viewer?.wake()
   }
 

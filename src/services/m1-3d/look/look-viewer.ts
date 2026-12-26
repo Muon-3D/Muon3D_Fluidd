@@ -259,14 +259,15 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   }
 
   /** Where the head and the plate are drawn: they glide to where the printer says, and stay while it doesn't know. True while they do. */
-  function place (pose: ModelPose, now: number): boolean {
+  function place (pose: ModelPose, guided: boolean, now: number): boolean {
     const known = { headX: pose.x !== null, headZ: pose.y !== null, z: pose.z !== null }
     const placed = smoother.step(placeAccurate(pose), known, now)
-    const state = known.headX && known.headZ && known.z ? 'known' : 'unknown'
+    // On its way through a homing it is drawn somewhere, but nobody has said where it is.
+    const state = !guided && known.headX && known.headZ && known.z ? 'known' : 'unknown'
     if (canvas.dataset.place !== state) canvas.dataset.place = state
     const w = placementToNozzle(placed)
     nozzleAt = [w.x, w.y, w.z]
-    nozzleKnown = known.headX && known.headZ
+    nozzleKnown = !guided && known.headX && known.headZ
     plateAt = plateTopAt(placed.z)
     return smoother.moving
   }
@@ -398,7 +399,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
 
     // -- where the printer is, and its print
     if (!held) {
-      if (place(f.pose, now)) moving = true
+      if (place(f.drawn, f.guided, now)) moving = true
       if (f.moving) moving = true
       const extruding = !!f.nib && f.moving && heat > 0.3
       fresh = settle(fresh, extruding ? 1 : 0, share(dt, extruding ? 120 : 900))

@@ -5,8 +5,8 @@ import type { MachineState } from './state'
 
 /**
  * Homing: a light on the part that is finding its end, one axis after the other. X is the head, Y the rail that carries
- * it, Z the plate that comes down to the nozzle. Once all three are found, all three answer once and go dark. Where they
- * are meanwhile is the printer's report alone; only the light is the clip's.
+ * it, Z the plate that comes down to the nozzle. Once all three are found, all three answer once and go dark. How they get
+ * to their ends is homing-glide.ts; only the light is the clip's.
  */
 interface HomingState { axis: MachineState['homing'], all: boolean }
 type Lights = { x: number, y: number, z: number, done: number, doubt: number }

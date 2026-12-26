@@ -1,4 +1,5 @@
 import { NOTHING_KNOWN, type MachineState } from './state'
+import type { HomingEnds } from '../../homing-glide'
 
 /**
  * Every state the 3D view can show, without a printer: for the preview (src/dev/m1-stage), the tests and the pictures.
@@ -12,12 +13,15 @@ export interface Example {
   before?: Partial<MachineState>;
   steps: ReadonlyArray<{ at: number, set: Partial<MachineState> }>;
   /** Where the head and the plate are meanwhile, printer millimetres: the axes are the printer's, never a clip's. */
-  axes?: ReadonlyArray<{ at: number, x?: number, y?: number, z?: number }>;
+  axes?: ReadonlyArray<{ at: number, x?: number, y?: number, z?: number, ms?: number }>;
   /** A part hangs from the glass: this share of the preview's print. */
   printed?: number;
   /** It goes on growing by this share, over the story. */
   grows?: number;
 }
+
+/** Where an M1 finds the ends of its axes, as its configuration says. */
+export const M1_ENDS: HomingEnds = { x: { at: 200, up: true, speed: 60 }, y: { at: 180, up: true, speed: 60 }, z: { at: 0, up: false, speed: 10 } }
 
 /** A machine at rest with everything fitted and nothing on. */
 export const FITTED: Readonly<MachineState> = Object.freeze({
@@ -65,12 +69,13 @@ export const EXAMPLES: readonly Example[] = [
     title: 'Homing, axis by axis',
     before: { homed: { x: false, y: false, z: false } },
     steps: [
-      { at: 300, set: { homing: 'x', activity: 'moving' } },
-      { at: 1700, set: { homing: 'y', homed: { x: true, y: false, z: false } } },
-      { at: 3100, set: { homing: 'z', homed: { x: true, y: true, z: false } } },
-      { at: 4700, set: { homing: 'none', homed: { x: true, y: true, z: true }, activity: 'idle' } }
+      // The M1's own order. Where an axis is, it says again once that axis is found.
+      { at: 400, set: { homing: 'y', activity: 'moving' } },
+      { at: 1900, set: { homing: 'x', homed: { x: false, y: true, z: false } } },
+      { at: 3700, set: { homing: 'z', homed: { x: true, y: true, z: false } } },
+      { at: 9400, set: { homing: 'none', homed: { x: true, y: true, z: true }, activity: 'idle' } }
     ],
-    axes: [{ at: 0, x: 100, y: 90, z: 60 }, { at: 300, x: 2 }, { at: 1700, y: 2 }, { at: 3100, x: 100, y: 90, z: 2 }, { at: 4700, z: 20 }]
+    axes: [{ at: 0, x: 200, y: 180, z: 0 }, { at: 1900, y: 170 }, { at: 3700, x: 100, y: 66, ms: 900 }, { at: 9400, z: 10, ms: 600 }, { at: 10100, x: 195, y: 175, z: 60, ms: 1800 }]
   },
   {
     name: 'touch',
@@ -129,7 +134,7 @@ export function axesAt (e: Example, at: number): { x: number, y: number, z: numb
   const MOVE_MS = 380
   for (const s of e.axes ?? []) {
     if (s.at > at) break
-    const k = s.at === 0 ? 1 : Math.min(1, (at - s.at) / MOVE_MS)
+    const k = s.at === 0 ? 1 : Math.min(1, (at - s.at) / (s.ms ?? MOVE_MS))
     for (const a of ['x', 'y', 'z'] as const) if (s[a] !== undefined) now[a] += (s[a]! - now[a]) * k
   }
   return now

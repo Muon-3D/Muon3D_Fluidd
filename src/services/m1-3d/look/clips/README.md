@@ -61,6 +61,11 @@ Something that goes on while a state lasts, like a turning fan, is `loop: (state
   the drawing stays where it was, and something grey (`GREY` in `look.ts`) tells it from what is known, from the very start too. Its word is
   `unknown`. `say` says nothing on the way to it that sounds like news about the thing itself, and nothing on the way back that nobody saw happen.
 - The axes aren't in `Look`, on purpose: no clip can move the head or the plate up and down. The nozzle never rises; the plate comes to it.
+- **One exception, for homing alone** (`../../homing-glide.ts`, not a clip): while an axis looks for its end the printer has no place for it, and the
+  numbers it reports only serve the search. So the head and the plate glide from where they are drawn to where that axis finds its end, wait there
+  until it is done, and glide on to the place that is then reported. The ends, directions and speeds are the printer's own settings
+  (`configfile.settings`), and the axis is the one seen moving to its end; without them nothing moves. Given up: it stays where it is drawn. A stop
+  freezes it. Meanwhile the page says of neither where it is. `__tests__/homing-glide.spec.ts` plays an M1's real reports through it.
 - `light(look, part, colour, amount)`: 0.2 to 0.5 is a glow along the part's outline, 1 drowns it. Red only for what needs a hand.
 - Don't bounce, flash or cover the print. A move starts and ends softly by itself.
 - `show` runs every frame: no reading of the page, no new objects by the hundred.
