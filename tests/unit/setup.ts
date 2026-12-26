@@ -1,5 +1,7 @@
 import { beforeEach, vi } from 'vitest'
 import { resetNmcliQueue } from '@/services/wifi/nmcli-queue'
+// KAN-13965: no unit test reaches the network.
+import './no-network'
 
 vi.mock('vue', async () => {
   const Vue = await vi.importActual('vue') as any

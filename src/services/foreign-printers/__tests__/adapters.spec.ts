@@ -6,6 +6,7 @@ import { WebSocket as NodeWebSocket, WebSocketServer } from 'ws'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { capabilitiesFor, createAdapter } from '../adapters'
 import type { ForeignKind, ForeignPrinterRecord, ForeignStatus } from '../types'
+import { allowOwnServer } from '../../../../tests/unit/no-network'
 
 vi.mock('@/services/muon-cloud/discovery', () => ({
   lanFetch: (url: string, init?: RequestInit) => fetch(url, init)
@@ -80,6 +81,7 @@ async function fakePrinter (kind: ForeignKind) {
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Fake printer did not bind')
   port = address.port
+  allowOwnServer(`http://127.0.0.1:${port}`)
 
   class LocalWebSocket extends NodeWebSocket {
     constructor (url: string | URL, protocols?: string | string[]) {

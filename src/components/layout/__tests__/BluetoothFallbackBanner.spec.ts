@@ -9,6 +9,10 @@ import { clearRelayChoice, relayChosen } from '@/services/secure-origin/hosted'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { EID, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
+import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 const hosted = vi.hoisted(() => ({ on: false }))
 vi.mock('@/services/secure-origin/hosted', async importOriginal => ({

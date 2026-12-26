@@ -4,6 +4,7 @@ import type { Store } from 'vuex'
 import { createLocalVue, mount } from '@vue/test-utils'
 import VueRouter from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { settled } from '../../../../../tests/unit/settled'
 
 const caps = vi.hoisted(() => vi.fn())
 const dev = vi.hoisted(() => ({ refresh: vi.fn(), state: { enabled: null as boolean | null } }))
@@ -27,9 +28,8 @@ const localVue = createLocalVue()
 localVue.use(VueRouter)
 localVue.use(Vuex)
 
-const settle = async () => {
-  for (let i = 0; i < 4; i++) await new Promise(resolve => setTimeout(resolve))
-}
+// Most of these check that nothing is shown, which the page shows before the answer too (KAN-13965).
+const settle = () => settled(caps, dev.refresh)
 
 // Mounted gates watch the shared state, so each test removes its own.
 const mounted: Array<{ destroy: () => void }> = []

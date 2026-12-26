@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { requestOctoPrintKey } from '../appkeys'
+import { allowOwnServer } from '../../../../tests/unit/no-network'
 
 const servers: Array<() => Promise<void>> = []
 
@@ -23,6 +24,7 @@ async function appKeyServer (polls: number[], probeStatus = 204) {
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Server did not bind')
   servers.push(() => new Promise(resolve => server.close(() => resolve())))
+  allowOwnServer(`http://127.0.0.1:${address.port}`)
   return `127.0.0.1:${address.port}`
 }
 
