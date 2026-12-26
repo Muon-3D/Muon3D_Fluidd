@@ -79,10 +79,12 @@ export interface EngineOptions {
   /** The glass as a plain pane, without what shines in it. */
   plainGlass?: boolean;
   pause?: () => Promise<void>;
+  /** On the page's own thread: a pause after every single shader, so that a press never waits for more than one. */
+  gently?: boolean;
 }
 export type Engine = Awaited<ReturnType<typeof createEngine>>
 
-export async function createEngine (gl: WebGL2RenderingContext, { quality, model, plainGlass = false, pause = async () => {} }: EngineOptions) {
+export async function createEngine (gl: WebGL2RenderingContext, { quality, model, plainGlass = false, pause = async () => {}, gently = false }: EngineOptions) {
   // ---- programs: asked for all at once, so the browser can build them side by side
   const pending: Array<() => void> = []
   const handles: WebGLProgram[] = []
@@ -122,29 +124,34 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       }
     }
   }
-  const set = (q: G.Quality): Programs => {
+  const made = async (vs: string, fs: string): Promise<Program> => {
+    const p = program(vs, fs)
+    if (gently) await pause()
+    return p
+  }
+  const set = async (q: G.Quality): Promise<Programs> => {
     const light = G.lightCode(q)
     return {
-      body: program(G.bodyV, G.bodyF(light)),
-      hose: program(G.hoseV, G.hoseF(light)),
-      thing: program(G.thingV, G.thingF(light)),
-      room: program(G.roomV, G.roomF(light)),
-      path: program(G.pathV, G.pathF(light)),
-      glass: program(G.glassV, G.glassF(light))
+      body: await made(G.bodyV, G.bodyF(light)),
+      hose: await made(G.hoseV, G.hoseF(light)),
+      thing: await made(G.thingV, G.thingF(light)),
+      room: await made(G.roomV, G.roomF(light)),
+      path: await made(G.pathV, G.pathF(light)),
+      glass: await made(G.glassV, G.glassF(light))
     }
   }
-  const fine = set(quality)
-  const halo = program(G.pathV, G.haloF)
-  const glow = program(G.glowV, G.glowF)
-  const ring = program(G.glowV, G.ringF)
-  const heights_ = program(G.glowV, G.heightsF)
-  const bodyDepth = program(G.bodyDepthV, G.noneF)
-  const thingDepth = program(G.thingDepthV, G.noneF)
-  const pathDepth = program(G.pathV, G.noneF)
-  const kept = program(G.keptV, G.keptF)
-  const fan = program(G.glowV, G.fanF)
+  const fine = await set(quality)
+  const halo = await made(G.pathV, G.haloF)
+  const glow = await made(G.glowV, G.glowF)
+  const ring = await made(G.glowV, G.ringF)
+  const heights_ = await made(G.glowV, G.heightsF)
+  const bodyDepth = await made(G.bodyDepthV, G.noneF)
+  const thingDepth = await made(G.thingDepthV, G.noneF)
+  const pathDepth = await made(G.pathV, G.noneF)
+  const kept = await made(G.keptV, G.keptF)
+  const fan = await made(G.glowV, G.fanF)
   /** The plain light, for a camera that moves on a computer without a graphics chip. */
-  const quick = quality === 'fine' ? fine : set('quick')
+  const quick = quality === 'fine' ? fine : await set('quick')
   await pause()
 
   // Set once: without a graphics chip every shader is built anew for each way depth is compared.
@@ -954,10 +961,10 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   /**
    * Draws each thing once, very small, one `next` each. Without a graphics chip a shader is built when it is first drawn
    * with, in one piece, and until it is done nothing on the page is put on the screen: so never two in a row.
-   * `plain`: what the first picture and a camera on its way need, the filament's shader only if there is any laid; else what
-   * the kept picture and the frames over it need.
+   * 'first': what the first picture and a camera on its way need, the filament's shader only if there is any laid; 'rest':
+   * what the kept picture and the frames over it need; 'page': with a graphics chip, on the page's own thread, all of it.
    */
-  function * warm (f: Frame, plain: boolean): Generator<void, void, void> {
+  function * warm (f: Frame, what: 'first' | 'rest' | 'page'): Generator<void, void, void> {
     const s = scene({ ...f, head: 1, fresh: 1, nib: null, look: { ...f.look, plateSeen: 1, partSeen: 1, spool: true, strand: 1, rings: [], heights: null } })
     s.heat = 1
     bend(s.P.head[0], s.P.head[1], 0)
@@ -993,7 +1000,16 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       gl.viewport(0, 0, 48, 48)
       gl.enable(gl.DEPTH_TEST)
     }
-    if (plain) {
+    if (what === 'page') {
+      // The canvas itself: a graphics chip builds a shader anew for each kind of picture it is drawn into.
+      const canvas = () => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        gl.viewport(0, 0, 48, 48)
+        backdrop(f)
+      }
+      yield * run([() => shadows(s, true, 0)], () => {})
+      yield * run([...things(fine), ...over(fine), () => fans(s)], canvas)
+    } else if (what === 'first') {
       small()
       backdrop(f)
       // The copying up at the end is built as well, and the fans.

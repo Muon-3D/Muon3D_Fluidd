@@ -47,6 +47,11 @@ const ENTER_MS = 1300
 const PULSE_MS = 900
 /** A lost graphics context gets this long to come back. */
 const GIVE_UP_MS = 4000
+/** Asked for something and heard nothing for so many seconds: what is drawn is no longer now; and after so many, nobody will answer. */
+const STALLED_S = 3
+const SILENT_S = 12
+/** Until it is ready nothing old is shown, and a slow computer builds for long: this many seconds without a word. */
+const STARTING_S = 45
 const SCREEN_FILL = 0.62
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
@@ -94,7 +99,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   }
   const begin = async () => {
     const buffer = await model
-    const look = { low: modelDetail(modelSettings.detail) === 'low', plainGlass: modelGlass(modelSettings.glass) === 'plain' }
+    const look = { low: modelDetail(modelSettings.detail) === 'low', glass: modelGlass(modelSettings.glass) }
     if (disposed) return
     if (workerDraws()) {
       const { default: LookWorker } = await import('./look.worker.ts?worker')
@@ -128,6 +133,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let traceCount = -1
   let taps: PlateTap[] = []
   const tapSeen = new Map<string, number>()
+  /** The strips as they were lit when the printer was heard last. */
+  let ledsHeard: { left: V3[], right: V3[] } | null = null
   /** The nozzle's glow and the plate's warmth as drawn: they follow the temperatures, which come a few times a second. */
   let heat = 0
   let warmth = 0
@@ -180,6 +187,10 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let asked = 0
   let awaiting = false
   let again = false
+  /** Seconds without a word from whoever draws, while something was asked of it. */
+  let silent = 0
+  let silentTimer = 0
+  let stalled = false
   let shown = false
   let last: DrawnState | null = null
   let sharp = 1
@@ -302,21 +313,25 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     let moving = false
     const settle = (v: number, to: number, k: number) => Math.abs(to - v) < 0.002 ? to : v + (to - v) * k
     const glide = shown ? share(dt, 420) : 1
-    const glowTo = nozzleGlow(screen?.connected ? screen.nozzleTemp : 0)
-    const warmTo = plateWarmth(screen?.connected ? screen.bedTemp : 0)
+    // Not known: as it was drawn last (clips/heat.ts makes it dull). Never cold because nobody can say.
+    const told = sync.clips.last
+    const [nozzle, bed] = [told?.nozzle ?? 'unknown', told?.bed ?? 'unknown']
+    const glowTo = nozzle === 'unknown' ? heat : nozzleGlow(nozzle.now)
+    const warmTo = bed === 'unknown' ? warmth : plateWarmth(bed.now)
     heat = settle(heat, glowTo, glide)
     warmth = settle(warmth, warmTo, glide)
     if (heat !== glowTo || warmth !== warmTo) moving = true
 
     // -- what is live, then what the clips lay on it
     const f = sync.frame(now)
-    const plateHeats = !!screen?.connected && warming(screen.bedTemp, screen.bedTarget)
-    const nozzleHeats = !!screen?.connected && warming(screen.nozzleTemp, screen.nozzleTarget)
+    const plateHeats = !!told?.heard && bed !== 'unknown' && warming(bed.now, bed.target)
+    const nozzleHeats = !!told?.heard && nozzle !== 'unknown' && warming(nozzle.now, nozzle.target)
     const look = plainLook()
     look.spool = mode === 'free'
     look.ink = look.inkBefore = ink
     look.partSeen = f.partGone ? 0 : 1
-    const strips = leds ?? (f.pose.led ? { left: [LAMP], right: [LAMP] } : null)
+    if (told?.heard !== false) ledsHeard = leds ?? (f.pose.led ? { left: [LAMP], right: [LAMP] } : null)
+    const strips = ledsHeard
     if (strips) {
       look.ledLeft = strips.left
       look.ledRight = strips.right
@@ -415,6 +430,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     }
     awaiting = true
     tell({ t: 'frame', f: frame, still })
+    listen()
     const at = cam && nozzleKnown ? project(cam, nozzleAt) : null
     const px = (v: V3) => {
       const q = project(cam!, v)
@@ -442,15 +458,46 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   }
 
   /** It can't draw any more: whoever shows it puts the picture back, and may start another. */
-  function gone () {
+  function gone (forGood = false) {
     if (lost || disposed) return
     lost = true
     ready = false
-    viewer.onGone?.()
+    clearTimeout(silentTimer)
+    viewer.onGone?.(forGood)
+  }
+
+  /** What was drawn last is no longer now. The next frame counts as a first one again. */
+  function stall () {
+    if (stalled || disposed || lost) return
+    stalled = true
+    shown = false
+    viewer.onStall?.()
+  }
+
+  /**
+   * Whoever draws has been asked for something: it has to say so every now and then, a picture or at least that it is at
+   * work. Counted in seconds the page is seen and awake, so a computer that slept hasn't been silent.
+   */
+  function listen () {
+    if (silentTimer || disposed || lost) return
+    silentTimer = window.setTimeout(() => {
+      silentTimer = 0
+      if (ready && !awaiting) return
+      if (!document.hidden) silent++
+      if (ready && silent >= STALLED_S) stall()
+      if (silent >= (ready ? SILENT_S : STARTING_S)) {
+        console.warn('[m1] whoever draws the live printer has gone silent')
+        gone()
+        return
+      }
+      listen()
+    }, 1000)
   }
 
   function hear (a: Answer) {
-    if (disposed) return
+    if (disposed || lost) return
+    silent = 0
+    if (a.t === 'busy') return
     if (a.t === 'ready') {
       ready = true
       clearTimeout(goneTimer)
@@ -472,6 +519,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
         return
       }
       awaiting = false
+      stalled = false
       if (!shown) {
         shown = true
         performance.mark('m1:first-frame')
@@ -496,11 +544,12 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       // again as it was (serve.ts); if not, the view starts anew.
       ready = false
       awaiting = false
+      stall()
       clearTimeout(goneTimer)
       goneTimer = window.setTimeout(gone, GIVE_UP_MS)
     } else {
       console.warn('[m1] the live printer could not be drawn', a.why)
-      gone()
+      gone(!!a.forGood)
     }
   }
 
@@ -616,6 +665,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   const viewer: M1Viewer = {
     onFrame: null,
     onDraw: null,
+    onStall: null,
     onGone: null,
     alive: () => !lost && !disposed,
     follow (next) {
@@ -727,6 +777,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       clearTimeout(calmTimer)
       clearTimeout(holdTimer)
       clearTimeout(goneTimer)
+      clearTimeout(silentTimer)
       canvas.removeEventListener('pointerdown', onDown)
       canvas.removeEventListener('dblclick', onReset)
       if (worker) {
@@ -739,6 +790,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     }
   }
   restyle()
+  listen()
   begin().catch(e => hear({ t: 'failed', why: String(e?.message ?? e) }))
   return viewer
 }

@@ -64,7 +64,7 @@
 
       <app-setting
         title="Glass panels on the model"
-        sub-title="Plain leaves out what shines in it."
+        sub-title="Plain leaves out what shines in it, and so does Auto on a device without a graphics chip."
       >
         <v-btn-toggle
           :value="model.glass"

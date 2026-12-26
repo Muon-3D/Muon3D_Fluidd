@@ -33,8 +33,13 @@ export interface M1Viewer {
   onFrame: (() => void) | null;
   /** Called after every frame drawn, with what it shows (for the page's data attributes and tests). */
   onDraw: ((drawn: DrawnState) => void) | null;
-  /** Called once it can draw no more (its graphics context is gone for good): show the picture again, and start another. */
-  onGone: (() => void) | null;
+  /**
+   * Called when it has stopped answering or lost its graphics: what it drew last is no longer now, so the still picture
+   * belongs there. If it comes back, onFrame is called again with its next frame; if not, onGone.
+   */
+  onStall: (() => void) | null;
+  /** Called once it can draw no more. `forGood`: another one would not either (the page would have to draw without a graphics chip). */
+  onGone: ((forGood: boolean) => void) | null;
   /** The part under this point of the page (clientX, clientY), if any. */
   pick: (x: number, y: number) => PartId | null;
   /** Lights a part (or none) and, with `lean`, leans the camera toward it; with none, the camera eases back. */

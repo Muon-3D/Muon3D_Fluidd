@@ -6,7 +6,7 @@
     data-tid="m1-live"
     :data-live="shown ? 'on' : 'off'"
     :data-state-source="stateSource"
-    :data-fan-fault="machine.fanFault ? 'yes' : 'no'"
+    :data-fan-fault="!machine.heard ? '' : machine.fanFault ? 'yes' : 'no'"
     :data-part-fan="machine.fan === 'unknown' ? '' : Math.round(machine.fan * 100)"
     :data-show-model="showModel ? 'on' : 'off'"
     :data-detail="viewerSettings.detail"
@@ -27,6 +27,11 @@
       :stage-state="state"
       @select="$emit('select-part', $event)"
     />
+    <span
+      v-if="shown && oldWords"
+      class="m1-live__old"
+      data-tid="m1-old"
+    >{{ oldWords }}</span>
     <p
       class="m1-live__said"
       aria-live="polite"
@@ -163,6 +168,8 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   gone = false
   /** When the graphics were last lost for good. */
   lostAt = -Infinity
+  /** Lost twice within a minute, or none can draw here: the still picture stays. */
+  givenUp = false
   /** Set once the view has been seen and the app has painted; nothing loads the viewer before. */
   armed = false
 
@@ -253,6 +260,16 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     return axes
   }
 
+  /**
+   * What the picture shows is no longer what the machine does: nothing is heard from it, or its firmware has stopped. Said in
+   * words on the picture, since paleness alone is easily missed, and tells nothing to somebody who sees little of colour.
+   */
+  get oldWords (): string {
+    const { heard, activity } = this.machine
+    if (activity === 'stopped') return 'Stopped · as last seen'
+    return !heard || activity === 'unknown' || activity === 'offline' ? 'Not live · as last seen' : ''
+  }
+
   @Watch('machine', { immediate: true })
   onMachine (machine: MachineState) {
     const sync = this.sync()
@@ -333,7 +350,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   }
 
   async start () {
-    if (!this.armed || !this.showModel) return
+    if (!this.armed || !this.showModel || this.givenUp) return
     this.live = true
     this.giveBack = claimLiveView(() => this.stop())
     try {
@@ -360,13 +377,21 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       this.heldKey = held.key
       viewer.setActive(true)
       viewer.restyle()
-      viewer.onFrame = () => {
-        this.shown = true
-        viewer.onFrame = null
+      const showAgain = () => {
+        viewer.onFrame = () => {
+          this.shown = true
+          viewer.onFrame = null
+        }
+      }
+      showAgain()
+      // What it drew last is no longer now: its still picture says nothing about the printer, so that stands there until it is.
+      viewer.onStall = () => {
+        this.shown = false
+        showAgain()
       }
       viewer.setShift(this.shift)
       viewer.onDraw = drawn => this.markDrawn(drawn)
-      viewer.onGone = () => this.lost()
+      viewer.onGone = forGood => this.lost(forGood)
       this.viewer = viewer
       this.sync().setPose(this.pose)
       this.lastReport = ''
@@ -382,10 +407,16 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     }
   }
 
-  /** The live M1 can draw no more: its picture shows again, and another is started, once in a while and not over and over. */
-  lost () {
+  /**
+   * The live M1 can draw no more: its still picture shows again, and another is started. If that one is lost within a minute
+   * as well, or none could draw here, the still picture stays for as long as this page is open.
+   */
+  lost (forGood = false) {
     this.stop()
-    if (performance.now() - this.lostAt < LOST_AGAIN_MS) return
+    if (forGood || performance.now() - this.lostAt < LOST_AGAIN_MS) {
+      this.givenUp = true
+      return
+    }
     this.lostAt = performance.now()
     this.wake()
   }
@@ -403,7 +434,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     const viewer = this.viewer
     const canvas = this.canvas
     if (viewer) {
-      viewer.onDraw = viewer.onGone = null
+      viewer.onDraw = viewer.onGone = viewer.onStall = null
       followed.delete(viewer)
     }
     this.viewer = null
@@ -664,7 +695,8 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       nozzle: printer.extruder ?? null,
       bed: printer.heater_bed ?? null,
       filename: (printer.print_stats?.filename as string | undefined) ?? '',
-      connected: !!this.$store.state.socket.open
+      // A printer that hasn't reported yet, or whose firmware has stopped, isn't "Ready", nor at 0°: its screen is dark.
+      connected: !!this.$store.state.socket.open && (bannerVisible(remembered, updateWatch.now, !!updateWatch.answered) || (this.$store.state.socket.acceptingNotifications === true && this.klippyReady))
     })
   }
 
@@ -755,6 +787,20 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
    * flipped between grey and clear as each axis homed, which read as a white flash, KAN-5983). The head and bed
    * simply hold where they were last drawn; "not homed" is said in words (M1Parts' toolhead line, the position tile).
    */
+
+  /* Where the stage's "Live" stands otherwise, and unlike it: a dark label with a dashed edge, on a pale picture. */
+  .m1-live__old {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    padding: 4px 10px;
+    border: 1px dashed rgb(255 255 255 / 70%);
+    border-radius: 999px;
+    background: #1c1c1e;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+  }
 
   /* For a screen reader only: what has changed on the machine, in words. */
   .m1-live__said {

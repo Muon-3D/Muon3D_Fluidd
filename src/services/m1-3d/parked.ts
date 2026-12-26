@@ -44,14 +44,21 @@ export function canDrawWebgl (): boolean {
 }
 
 let viewerModule: Promise<{ createViewer: (canvas: HTMLCanvasElement) => M1Viewer }> | null = null
-export const loadViewer = () => (viewerModule ??= load())
+/** What builds the live M1. Code that did not come is not kept as missing: the next view asks again. */
+export function loadViewer () {
+  if (!viewerModule) {
+    const asked = viewerModule = load()
+    asked.catch(() => { if (viewerModule === asked) viewerModule = null })
+  }
+  return viewerModule
+}
 
 async function load () {
   // The model is on its way while the code loads.
   const [{ loadModel }, viewer] = [await import('./look/model'), import('./look/look-viewer')]
-  const model = loadModel()
+  loadModel().catch(() => { /* asked again, and said, when a view is made */ })
   const { createLookViewer } = await viewer
-  return { createViewer: (canvas: HTMLCanvasElement) => createLookViewer(canvas, model) }
+  return { createViewer: (canvas: HTMLCanvasElement) => createLookViewer(canvas, loadModel()) }
 }
 
 let parked: Held | null = null

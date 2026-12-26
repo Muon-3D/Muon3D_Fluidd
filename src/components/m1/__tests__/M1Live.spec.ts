@@ -123,3 +123,92 @@ describe('M1Live arming (KAN-525)', () => {
     wrapper.destroy()
   })
 })
+
+describe('M1Live when the live view stops (KAN-13957)', () => {
+  type Made = { onFrame: null | (() => void), onStall: null | (() => void), onGone: null | ((forGood: boolean) => void) }
+  let made: Made[] = []
+  const calls = ['setActive', 'restyle', 'setShift', 'follow', 'wake', 'setPrint', 'setScreen', 'setLeds', 'setTaps', 'dispose']
+  const viewer = () => Object.assign(Object.fromEntries(calls.map(c => [c, vi.fn()])), { onFrame: null, onStall: null, onGone: null, onDraw: null, alive: () => true }) as unknown as Made
+  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
+
+  beforeEach(() => {
+    made = []
+    vi.stubGlobal('IntersectionObserver', FakeObserver)
+    parked.loadViewer.mockResolvedValue({ createViewer: () => made[made.push(viewer()) - 1] })
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.clearAllMocks()
+    vi.restoreAllMocks()
+  })
+  const shown = async () => {
+    const wrapper = shallowMount(M1Live, { mocks, propsData: { state: 'idle' }, computed: { dark: () => true } })
+    ;(idle.afterFirstPaint.mock.calls[0][0] as () => void)()
+    await flush()
+    expect(made).toHaveLength(1)
+    made[0].onFrame!()
+    await flush()
+    return wrapper
+  }
+  const live = (w: { attributes: () => Record<string, string> }) => w.attributes()['data-live']
+
+  it('shows the still picture while whoever draws is silent, and the live one with its next frame', async () => {
+    const wrapper = await shown()
+    expect(live(wrapper)).toBe('on')
+    made[0].onStall!()
+    await flush()
+    expect(live(wrapper)).toBe('off')
+    made[0].onFrame!()
+    await flush()
+    expect(live(wrapper)).toBe('on')
+    wrapper.destroy()
+  })
+
+  it('starts another once it is gone; gone again within a minute, the still picture stays, whatever happens on the page', async () => {
+    const wrapper = await shown()
+    made[0].onGone!(false)
+    await flush()
+    expect(live(wrapper)).toBe('off')
+    expect(made).toHaveLength(2)
+    made[1].onFrame!()
+    await flush()
+    made[1].onGone!(false)
+    await flush()
+    // The tab is left and come back to, the view scrolled away and back.
+    for (let i = 0; i < 3; i++) document.dispatchEvent(new Event('visibilitychange'))
+    await flush()
+    expect(made).toHaveLength(2)
+    expect(live(wrapper)).toBe('off')
+    wrapper.destroy()
+  })
+
+  it('starts no other where none could draw', async () => {
+    const wrapper = await shown()
+    made[0].onGone!(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flush()
+    expect(made).toHaveLength(1)
+    expect(live(wrapper)).toBe('off')
+    wrapper.destroy()
+  })
+
+  it('says on the picture that it is as it was last seen, in words, once nothing is heard', async () => {
+    const wrapper = await shown()
+    const old = () => wrapper.find('[data-tid="m1-old"]')
+    expect(old().text()).toBe('Not live · as last seen')
+    // The still picture says nothing about the printer, so there is nothing old in it.
+    made[0].onStall!()
+    await flush()
+    expect(old().exists()).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('never says "Ready", nor a temperature, for a printer that has not reported', async () => {
+    // The line is open, but nothing has come over it yet.
+    const $store = { ...mocks.$store, state: { ...mocks.$store.state, socket: { open: true, acceptingNotifications: false } } }
+    const wrapper = shallowMount(M1Live, { mocks: { ...mocks, $store }, propsData: { state: 'idle' }, computed: { dark: () => true } })
+    expect((wrapper.vm as unknown as { screen: { connected: boolean, nozzleTemp: number | null } }).screen).toMatchObject({ connected: false, nozzleTemp: null, bedTemp: null })
+    expect(wrapper.attributes()['data-fan-fault']).toBe('')
+    wrapper.destroy()
+  })
+})

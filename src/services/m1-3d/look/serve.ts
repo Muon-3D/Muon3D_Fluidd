@@ -1,5 +1,6 @@
 import { createEngine, type Engine, type Frame } from './engine'
 import type { ScreenState } from '../live-state'
+import type { ModelGlass } from '../render-options'
 import { isSoftwareRenderer, rendererName } from '../slow-graphics'
 import { outerLines } from './thin'
 import type { Part } from './clips/look'
@@ -8,10 +9,11 @@ import type { V3 } from './rig'
 /**
  * Who draws: this runs in a worker (or, where a browser has no canvas for workers, on the page itself) and is told what
  * the printer looks like now. It draws the newest thing it was told, never a queue of them, and answers when it is done,
- * so the page asks for the next frame only when there is time for one.
+ * so the page asks for the next frame only when there is time for one. Every frame asked for gets an answer: 'drawn', or
+ * 'lost' or 'failed' when there will be none; and work that takes long says 'busy' in between. The page counts on it.
  */
 export type Ask =
-  | { t: 'start', canvas: HTMLCanvasElement | OffscreenCanvas, model: ArrayBuffer, soft: boolean | null, low: boolean, plainGlass: boolean }
+  | { t: 'start', canvas: HTMLCanvasElement | OffscreenCanvas, model: ArrayBuffer, soft: boolean | null, low: boolean, glass: ModelGlass }
   | { t: 'frame', f: Frame, still: boolean }
   | { t: 'print', positions: Float32Array | null }
   | { t: 'loose', positions: Float32Array }
@@ -20,7 +22,10 @@ export type Ask =
 export type Answer =
   | { t: 'ready', soft: boolean, renderer: string, ms: number }
   | { t: 'drawn', ms: number, how: How, whole: boolean }
-  | { t: 'failed', why: string }
+  /** At work on something long: a picture will come. */
+  | { t: 'busy' }
+  /** `forGood`: whoever is made next could not draw either. */
+  | { t: 'failed', why: string, forGood?: boolean }
   | { t: 'lost' }
 /** How a frame was drawn: all of it, over the kept picture, or quickly while the camera moves. */
 export type How = 'all' | 'over' | 'quick'
@@ -66,6 +71,8 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   /** What is still to be built of the shaders: for a moving camera first, then for the kept picture. */
   let warm: 0 | 1 | 2 = 0
   let warming = false
+  /** Counts the contexts: work begun for one that was lost is not gone on with. */
+  let turn = 0
   /** The longest a shader has taken to build here (ms): how slow this computer is. */
   let slowest = 0
   let screenNo = 0
@@ -104,9 +111,23 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     }
   }
 
-  function draw () {
-    if (!engine || !gl || !wanted || stopped) return
-    if (gl.isContextLost()) return
+  /** Runs a piece of work; what goes wrong in it is answered, never swallowed. */
+  function guarded (work: () => void) {
+    if (stopped) return
+    if (gl?.isContextLost()) {
+      answer({ t: 'lost' })
+      return
+    }
+    try {
+      work()
+    } catch (e) {
+      failed(e)
+    }
+  }
+
+  const draw = () => guarded(drawNow)
+  function drawNow () {
+    if (!engine || !gl || !wanted) return
     const { still } = wanted
     // The line still hot has a light of its own, whose shader is built with the second set.
     const f = soft && warm < 2 ? { ...wanted.f, fresh: 0 } : wanted.f
@@ -115,6 +136,12 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     tellNib(f)
     const [w, h] = fitCanvas(f)
     if (!soft) {
+      // On the page's own thread the first picture comes in pieces, so that nothing on the page waits for all of it.
+      if (!worker && warm < 2) {
+        if (!warming) warmUp(engine.warm(f, 'page'), 2)
+        wanted ??= { f, still }
+        return
+      }
       engine.draw(f, w, h)
       // On the page itself nothing waits for the chip.
       if (worker) engine.settle()
@@ -123,7 +150,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     }
     if (warm === 0) {
       // Nothing can be drawn before the first of them are there; the page shows its still picture meanwhile.
-      if (!warming) warmUp(engine.warm(f, true), 1)
+      if (!warming) warmUp(engine.warm(f, 'first'), 1)
       wanted ??= { f, still }
       return
     }
@@ -168,7 +195,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       }, keptAt + SCREEN_MS - from + 10)
     }
     if (making && (making.key !== key || making.shade !== shade || px(making.plate) >= STALE_PX)) making = null
-    if (warm === 1 && !warming) warmUp(engine.warm(f, false), 2)
+    if (warm === 1 && !warming) warmUp(engine.warm(f, 'rest'), 2)
     if (warm === 2 && !fresh && !making && (still || !turning)) {
       making = { run: engine.keep({ ...f, fresh: 0, nib: null }, !!shade), key, plate: f.pose.plate, done: f.done, shade, screen: screenNo, rows: 24, begun: false }
       setTimeout(strip, 0)
@@ -179,12 +206,15 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   /** Builds shaders one at a time, with the page's turn between them, then draws what has been asked for meanwhile. */
   function warmUp (run: Generator<void, void, void>, then: 1 | 2) {
     warming = true
-    const next = () => {
-      if (stopped || !gl || gl.isContextLost()) return
+    // A lost context ends it: what is built then is built anew.
+    const mine = turn
+    const next = () => guarded(() => {
+      if (!engine || mine !== turn) return
       const from = performance.now()
       const { done } = run.next()
-      engine!.settle()
+      engine.settle()
       if (!done) {
+        answer({ t: 'busy' })
         // On a slow computer as long again for the page; the still picture stands there meanwhile.
         const ms = performance.now() - from
         slowest = Math.max(slowest, ms)
@@ -196,18 +226,20 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       if (wanted) draw()
       // The last picture stands: it can be kept now.
       else answer({ t: 'drawn', ms: 0, how: 'over', whole: false })
-    }
+    })
     setTimeout(next, 0)
   }
 
-  function strip () {
+  const strip = () => guarded(stripNow)
+  function stripNow () {
     const m = making
-    if (!m || stopped || !gl || gl.isContextLost()) return
+    if (!m || !engine) return
     const from = performance.now()
     const r = m.begun ? m.run.next(m.rows) : m.run.next()
     m.begun = true
-    engine!.settle()
+    engine.settle()
     const ms = performance.now() - from
+    answer({ t: 'busy' })
     if (r.value) m.rows = Math.max(4, Math.min(128, Math.round(m.rows * Math.min(2, STRIP_MS / Math.max(ms, 1)))))
     if (r.done) {
       kept = { key: m.key, plate: m.plate, done: m.done, shade: m.shade, screen: m.screen }
@@ -232,6 +264,12 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     const renderer = rendererName(test)
     test.getExtension('WEBGL_lose_context')?.loseContext()
     soft = ask.soft ?? isSoftwareRenderer(renderer)
+    // Without a graphics chip a shader takes a tenth of a second or more to build, in one piece. In a worker nobody notices;
+    // here the page would stand still for it, and the emergency stop with it: the still picture stays.
+    if (soft && !worker) {
+      answer({ t: 'failed', why: 'the page itself would have to draw without a graphics chip', forGood: true })
+      return
+    }
     gl = canvas.getContext('webgl2', soft ? attributes : { ...attributes, depth: true, antialias: true }) as WebGL2RenderingContext | null
     if (!gl) throw new Error('no WebGL 2')
     canvas.addEventListener('webglcontextlost', e => {
@@ -240,12 +278,13 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       wanted = kept = making = null
       warm = 0
       warming = false
+      turn++
       answer({ t: 'lost' })
     })
     canvas.addEventListener('webglcontextrestored', () => { build(performance.now()).catch(failed) })
     const build = async (from: number) => {
       engine = null
-      const made = await createEngine(gl!, { quality: soft || ask.low ? 'plain' : 'fine', plainGlass: ask.plainGlass, model: ask.model, pause: () => new Promise(resolve => setTimeout(resolve, 0)) })
+      const made = await createEngine(gl!, { quality: soft || ask.low ? 'plain' : 'fine', plainGlass: ask.glass === 'plain' || (ask.glass === 'auto' && soft), model: ask.model, gently: !worker, pause: () => new Promise(resolve => setTimeout(resolve, 0)) })
       if (stopped || gl!.isContextLost()) return
       engine = made
       // What it was told before, when it is made a second time; then whatever came meanwhile.
@@ -255,9 +294,21 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     await build(from)
   }
 
-  const failed = (e: any) => answer({ t: 'failed', why: String(e?.message ?? e) })
+  function failed (e: any) {
+    answer({ t: 'failed', why: String(e?.message ?? e) })
+  }
 
-  function take (ask: Ask) {
+  const take = (ask: Ask) => {
+    if (ask.t === 'stop' || ask.t === 'start') takeNow(ask)
+    else if (!stopped) {
+      try {
+        takeNow(ask)
+      } catch (e) {
+        failed(e)
+      }
+    }
+  }
+  function takeNow (ask: Ask) {
     switch (ask.t) {
       case 'start':
         start(ask).catch(failed)
