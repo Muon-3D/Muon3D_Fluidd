@@ -49,7 +49,8 @@ describe('another colour or material', () => {
   it('is one sequence: the old filament out, its spool off, the new spool on, the new filament in', () => {
     const all = whole()
     const first = (what: (l: typeof all[0]) => boolean) => all.findIndex(what)
-    const [out, off, turned, on, into] = [first(l => l.strand === 0 && l.hoseFilled === 0), first(l => l.spoolOff > 0.98), first(l => l.ink[2] === 1), all.findLastIndex(l => l.spoolOff > 0), all.findLastIndex(l => l.strand === 0)]
+    const last = (what: (l: typeof all[0]) => boolean) => all.reduce((found, l, i) => what(l) ? i : found, -1)
+    const [out, off, turned, on, into] = [first(l => l.strand === 0 && l.hoseFilled === 0), first(l => l.spoolOff > 0.98), first(l => l.ink[2] === 1), last(l => l.spoolOff > 0), last(l => l.strand === 0)]
     expect([out, off, turned, on]).toEqual([out, off, turned, on].sort((a, b) => a - b))
     expect(into).toBeGreaterThanOrEqual(on)
     expect(out).toBeGreaterThan(10)
