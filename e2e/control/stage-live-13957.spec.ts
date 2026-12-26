@@ -52,7 +52,8 @@ test('after an emergency stop the machine stays as it was, and says so', async (
 
 test('without a graphics chip the fine picture stays while the printer heats up', async ({ page, open }) => {
   await page.addInitScript(() => localStorage.setItem('m1soft', '1'))
-  const printer = await usePrinter(page, PRESETS.idleHomed())
+  const idle = PRESETS.idleHomed()
+  const printer = await usePrinter(page, idle)
   await open('/')
   test.skip(!await canDraw(page), 'no WebGL')
   await live(page)
@@ -62,7 +63,7 @@ test('without a graphics chip the fine picture stays while the printer heats up'
   await page.waitForTimeout(1500)
   const seen = new Set<string | null>()
   for (let i = 0; i < 24; i++) {
-    printer.report({ extruder: { temperature: 100 + i, target: 100 }, heater_bed: { temperature: 23, target: 0 } })
+    printer.report({ ...idle, extruder: { temperature: 100 + i, target: 160 }, heater_bed: { temperature: 23, target: 0 } })
     await page.waitForTimeout(250)
     seen.add(await how())
   }

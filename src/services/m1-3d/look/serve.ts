@@ -161,10 +161,12 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     // The small screen may say something else for a while (a temperature climbs by the second): the picture is good without it.
     const old = usable && kept!.screen !== screenNo
     const fresh = usable && px(kept!.plate) < REDRAW_PX && kept!.shade === shade && (!old || from - keptAt < SCREEN_MS)
-    if (old && fresh) screenTimer ??= setTimeout(() => {
-      screenTimer = undefined
-      answer({ t: 'drawn', ms: 0, how: 'over', whole: false })
-    }, keptAt + SCREEN_MS - from + 10)
+    if (old && fresh) {
+      screenTimer ??= setTimeout(() => {
+        screenTimer = undefined
+        answer({ t: 'drawn', ms: 0, how: 'over', whole: false })
+      }, keptAt + SCREEN_MS - from + 10)
+    }
     if (making && (making.key !== key || making.shade !== shade || px(making.plate) >= STALE_PX)) making = null
     if (warm === 1 && !warming) warmUp(engine.warm(f, false), 2)
     if (warm === 2 && !fresh && !making && (still || !turning)) {
