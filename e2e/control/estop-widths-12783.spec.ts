@@ -221,6 +221,36 @@ for (const signedIn of [false, true]) {
         await walkPhoneWidths(page, 'a printer page')
       })
     }
+
+    // Up to 420 px the lock-up is one name, which gives way last (KAN-13411): the stop and every button take a press
+    // with the longest names, the printer's and, with the switch turned round, MUON3D in place of CONTROL.
+    for (const longest of ['printer', 'mark'] as const) {
+      test(`every button is pressable beside STOP on a printer page, with the longest ${longest === 'printer' ? "printer's name" : 'name, MUON3D'}`, async ({ page, open }) => {
+        test.setTimeout(150_000)
+        await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+        await open('/wifi')
+        if (longest === 'printer') {
+          await page.evaluate(() => {
+            const store = (document.querySelector('.v-application') as any).__vue__.$store
+            store.commit('config/setUiSettings', { general: { instanceName: 'The very long printer name in the far workshop by the window' } })
+          })
+        } else {
+          await page.addStyleTag({ content: '.suite { --suite-narrow-mark: inline !important; --suite-narrow-product: none !important; }' })
+        }
+        await walkPhoneWidths(page, `a printer page with the longest ${longest === 'printer' ? "printer's name" : 'name'}`)
+        // Where the bar is tightest, the bell ends before the stop begins and nothing scrolls sideways.
+        for (const width of [321, 341, 360, 420]) {
+          await page.setViewportSize({ width, height: 800 })
+          await expectStop(page, width)
+          await expect.poll(() => page.evaluate(() => {
+            const bell = document.querySelector('.app-header .muon-notices__bell')!.getBoundingClientRect()
+            const stop = document.querySelector('.app-header [data-tid="header-stop"]')!.getBoundingClientRect()
+            const sideways = document.documentElement.scrollWidth - document.documentElement.clientWidth
+            return bell.right <= stop.left && sideways <= 0
+          }), { message: `the bell clear of STOP at ${width} px` }).toBe(true)
+        }
+      })
+    }
   })
 }
 

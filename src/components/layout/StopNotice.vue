@@ -211,7 +211,7 @@ export default class StopNotice extends Vue {
   .stop-notice {
     position: fixed;
     z-index: 10000;
-    top: calc(env(safe-area-inset-top, 0px) + 72px);
+    top: calc(var(--muon-bar-height, 64px) + 8px);
     left: 50%;
     display: flex;
     flex-wrap: wrap;
@@ -226,6 +226,13 @@ export default class StopNotice extends Vue {
     color: var(--m3d-text);
     font-size: 15px;
     transform: translateX(-50%);
+  }
+
+  // A phone's bar is 8px lower, and the notice keeps its place.
+  @media (width < 600px) {
+    .stop-notice {
+      top: calc(var(--muon-bar-height, 56px) + 16px);
+    }
   }
 
   .stop-notice--failed {

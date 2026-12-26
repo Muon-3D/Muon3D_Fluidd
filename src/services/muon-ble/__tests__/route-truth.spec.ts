@@ -8,6 +8,7 @@ import {
   droppedBluetoothPrinters,
   reconnectBluetooth,
   bluetoothFellBack,
+  anyBluetoothLink,
   bluetoothLinkUp,
   bluetoothOpening,
   CARRYING_WINDOW_MS,
@@ -221,11 +222,15 @@ describe('one label for the route, from the link that is up (KAN-1566)', () => {
     const { endpoint } = fakeEndpoint()
     useBluetoothFor(EID, fakePrinter().device)
     expect(bluetoothOpening(EID)).toBe(false)
+    expect(anyBluetoothLink()).toBe(false)
     const opening = bluetoothRouteFor(endpoint, EID)
     expect(bluetoothOpening(EID)).toBe(true)
+    expect(anyBluetoothLink()).toBe(true)
     await opening
     expect(bluetoothOpening(EID)).toBe(false)
+    expect(anyBluetoothLink()).toBe(true)
     stopUsingBluetoothFor(EID)
+    expect(anyBluetoothLink()).toBe(false)
     useBluetoothFor(EID, fakePrinter({ answers: false }).device)
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
