@@ -479,6 +479,7 @@ src/services/control/__tests__/stop-lan.spec.ts :: another printer at the old ad
 src/services/control/__tests__/stop-lan.spec.ts :: carries the stop when the ordinary places are full
 src/services/control/__tests__/stop-lan.spec.ts :: costs no time where the printer’s answer to it is: %s
 src/services/control/__tests__/stop-lan.spec.ts :: does not land when the network comes back, and the person was told it failed
+src/services/control/__tests__/stop-lan.spec.ts :: ends the session while the open connection, the address and the key ways go on, and loads no page
 src/services/control/__tests__/stop-lan.spec.ts :: goes over the session Control holds
 src/services/control/__tests__/stop-lan.spec.ts :: is dialled beside the ordinary one
 src/services/control/__tests__/stop-lan.spec.ts :: its own sessions say "refused" only once none of their sends is unanswered

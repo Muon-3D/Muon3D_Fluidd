@@ -4,12 +4,15 @@
  * KAN-9628: the emergency stop on the WebTransport route.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { sendStop, useStopRoutes } from '../emergency-stop'
+import { dismissStop, sendStop, useStopRoutes } from '../emergency-stop'
 import { forgetStopGaps, stopRoutes } from '../stop-ways'
 import { forgetLanMemory, holdLanSession, lanJustFailed } from '@/services/muon-cloud/wt-route'
 import * as iroh from '@/services/muon-cloud/iroh'
 import * as muon from '@/services/muon-cloud/state'
 import { storeRefreshToken, storeToken } from '@/services/muon-cloud/api'
+import * as link from '@/services/muon-ble/link'
+import { SocketActions } from '@/api/socketActions'
+import Vue from 'vue'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { WT_API_URL } from '@/services/muon-cloud/origin'
@@ -403,5 +406,87 @@ describe('one renewal of the sign-in a press, through the real client (KAN-14048
 
   it('a renewal that works, and a grant that still says 401: asked once more, and the way ends', async () => {
     expect(await press('accepted')).toEqual({ grant: 2, renew: 1 })
+  })
+})
+
+describe('the stop\'s own renewal of the sign-in refused (KAN-14048)', () => {
+  it('ends the session while the open connection, the address and the key ways go on, and loads no page', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('BroadcastChannel', undefined)
+    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+    const at = 'https://elm.example'
+    const sentTo: AbortSignal[] = []
+    let grants = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: RequestInit) => {
+      // Refused a moment later, once the other ways are out.
+      if (String(url).endsWith('/token')) return new Promise<Response>(resolve => setTimeout(() => resolve(new Response('{"error":"invalid_grant","reason":"revoked"}', { status: 400 })), 500))
+      if (String(url).endsWith('/v1/printers/p1/access')) {
+        grants += 1
+        return new Response('{"error":"expired"}', { status: 401 })
+      }
+      if (String(url) === `${at}/printer/emergency_stop`) {
+        sentTo.push(init!.signal as AbortSignal)
+        return new Promise<Response>(() => {})
+      }
+      throw new TypeError('Failed to fetch')
+    }))
+    vi.spyOn(iroh, 'browserEndpoint').mockResolvedValue({ endpointId: () => 'this-browser' } as never)
+    // The key ways: the session held, fresh dials by the pinned certificate, and Bluetooth.
+    const held = { ...session(), fetch: vi.fn(() => new Promise<Response>(() => {})) }
+    holdLanSession('p1', held as never)
+    vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
+    const dial = vi.spyOn(iroh, 'dialWebTransport').mockRejectedValue(new Error('wt: handshake'))
+    discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: true, localAddrs: ['192.168.1.20'], wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
+    vi.spyOn(link, 'wantsBluetoothFor').mockReturnValue(true)
+    const bluetooth = vi.spyOn(iroh, 'postOnce').mockRejectedValue(new Error('lost'))
+    // The connection Control has open, at that address.
+    const socketStop = vi.spyOn(SocketActions, 'printerEmergencyStop').mockReturnValue(new Promise(() => {}) as never)
+    const socket = { connection: { readyState: 1 }, retryNow: vi.fn(), close: vi.fn(), replaceIfSilentSince: vi.fn() }
+    const before = { socket: Vue.$socket, apiUrl: store.state.config.apiUrl }
+    Vue.$socket = socket as never
+    store.state.config.apiUrl = at
+    const leave = vi.fn()
+    muon.setSignedOutNavigation(leave)
+    storeToken('access-0')
+    storeRefreshToken('refresh-0')
+    muon.cloudState.account = { id: 'me', email: 'me@example.test' } as never
+    muon.cloudState.endpointId = 'this-browser'
+    muon.cloudState.config = { relay_url: 'https://relay.test' } as never
+    try {
+      sendStop({ id: 'p1', apiUrl: at, name: 'Elm', openAddress: true, store: { state: { config: { apiUrl: at } } } } as never)
+      await vi.advanceTimersByTimeAsync(400)
+      expect(muon.cloudState.account).not.toBeNull()
+      const early = { dials: dial.mock.calls.length, bluetooth: bluetooth.mock.calls.length }
+      await vi.advanceTimersByTimeAsync(200)
+      // Ended by the one refused-session path, with the press still under way.
+      expect(muon.cloudState.account).toBeNull()
+      await vi.advanceTimersByTimeAsync(5_300)
+      expect(grants).toBe(1)
+      expect(socketStop).toHaveBeenCalledTimes(1)
+      expect(socket.close).not.toHaveBeenCalled()
+      expect(sentTo).toHaveLength(1)
+      expect(sentTo[0].aborted).toBe(false)
+      expect(held.fetch).toHaveBeenCalledTimes(1)
+      expect(held.close).not.toHaveBeenCalled()
+      expect(dial.mock.calls.length).toBeGreaterThan(early.dials)
+      expect(bluetooth.mock.calls.length).toBeGreaterThan(early.bluetooth)
+      expect(leave).not.toHaveBeenCalled()
+      // Nor over the stop's answer: only once that is put away.
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(leave).not.toHaveBeenCalled()
+      dismissStop()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(leave).toHaveBeenCalledOnce()
+    } finally {
+      muon.setSignedOutNavigation(() => {})
+      storeToken(null)
+      storeRefreshToken(null)
+      muon.cloudState.account = null as never
+      muon.cloudState.endpointId = null
+      muon.cloudState.config = null
+      Vue.$socket = before.socket
+      store.state.config.apiUrl = before.apiUrl
+      vi.useRealTimers()
+    }
   })
 })
