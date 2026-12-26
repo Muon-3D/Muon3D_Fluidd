@@ -8,6 +8,8 @@ import { fresh } from '@/services/print-start/__tests__/fresh'
 import { EventBus } from '@/eventBus'
 import { Filters as filters } from '@/plugins/filters'
 import { Globals } from '@/globals'
+import Vue from 'vue'
+import { clearRemoteThumbnails, MAX_CACHED, MAX_HELD, remoteJobThumbnail, remoteThumbnails } from '@/services/jobs/thumbnail'
 
 vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'm1', printerHomePath: () => '/m1', printerPath: (s: string) => `/${s}` }))
 
@@ -17,9 +19,9 @@ const file = (name: string, extra: Record<string, unknown> = {}) => ({
   type: 'file', name, filename: name, extension: name.split('.').pop(), path: 'gcodes', modified: 1, size: 10, permissions: 'rw', ...extra
 })
 
-interface Setup { path?: string, ready?: boolean, confirm?: boolean, folder?: unknown[] }
+interface Setup { at?: { path: string }, path?: string, ready?: boolean, confirm?: boolean, folder?: unknown[] }
 
-function mountFiles ({ path = 'gcodes', ready = true, confirm = true, folder = [] }: Setup = {}) {
+function mountFiles ({ path = 'gcodes', at = Vue.observable({ path }), ready = true, confirm = true, folder = [] }: Setup = {}) {
   const dispatch = vi.fn()
   const $confirm = vi.fn(async () => confirm)
   const rootProperties = { readonly: false, accepts: ['.gcode'], canView: ['.png'], canConfigure: true, filterTypes: [] }
@@ -31,7 +33,7 @@ function mountFiles ({ path = 'gcodes', ready = true, confirm = true, folder = [
         getters: {
           'files/getRootProperties': () => rootProperties,
           'files/isRootAvailable': () => true,
-          'files/getCurrentPathByRoot': () => path,
+          'files/getCurrentPathByRoot': () => at.path,
           'files/getDirectory': () => folder,
           'config/getMergedTableHeaders': (h: unknown) => h,
           'spoolman/getAvailable': false,
@@ -65,6 +67,55 @@ function mountFiles ({ path = 'gcodes', ready = true, confirm = true, folder = [
   Object.defineProperty(wrapper.vm, '$route', { value: { meta: {}, path: '/m1' }, configurable: true })
   return { wrapper, vm: wrapper.vm as any, dispatch, $confirm }
 }
+
+describe('file manager: pictures from folder to folder (KAN-721)', () => {
+  const createObjectURL = URL.createObjectURL
+  const revokeObjectURL = URL.revokeObjectURL
+  beforeEach(() => { vi.spyOn(SocketActions, 'serverFilesGetDirectory').mockImplementation(vi.fn() as any) })
+  afterEach(() => {
+    clearRemoteThumbnails()
+    URL.createObjectURL = createObjectURL
+    URL.revokeObjectURL = revokeObjectURL
+    vi.restoreAllMocks()
+  })
+
+  it('leaves the picture the cache holds alone when its preview closes', async () => {
+    URL.revokeObjectURL = vi.fn()
+    const { vm } = mountFiles()
+    vm.getThumb = () => ({ url: 'blob:cached', width: 300 })
+    await vm.handleViewThumbnail(file('a.gcode'))
+    await Vue.nextTick()
+    vm.filePreviewState.open = false
+    await Vue.nextTick()
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('cuts the cache back on a folder change, and it never passes the fixed limit', async () => {
+    let n = 0
+    URL.createObjectURL = vi.fn(() => `blob:f${++n}`)
+    URL.revokeObjectURL = vi.fn()
+    const at = Vue.observable({ path: 'gcodes' })
+    mountFiles({ at })
+    const held = () => Object.keys(remoteThumbnails.urls).length
+    const read = vi.fn(async () => {
+      expect(held()).toBeLessThanOrEqual(MAX_HELD)
+      return new Blob(['png'])
+    })
+    for (let folder = 0; folder < 4; folder++) {
+      at.path = `gcodes/f${folder}`
+      // The folder redraws, then the cache is cut back.
+      await new Promise(resolve => setTimeout(resolve))
+      expect(held()).toBeLessThanOrEqual(MAX_CACHED)
+      const before = read.mock.calls.length
+      for (let i = 0; i < 350; i++) remoteJobThumbnail('p1', `/f${folder}/${i}.png`, 1, read)
+      await vi.waitFor(() => expect(read.mock.calls.length).toBe(before + 350), { timeout: 20000 })
+      await new Promise(resolve => setTimeout(resolve))
+      // The folder on screen is whole, over the trimmed size.
+      expect(held()).toBeGreaterThanOrEqual(350)
+      expect(held()).toBeLessThanOrEqual(MAX_HELD)
+    }
+  }, 60000)
+})
 
 describe('file manager: folders', () => {
   beforeEach(() => { vi.spyOn(SocketActions, 'serverFilesGetDirectory').mockImplementation(vi.fn() as any) })

@@ -84,7 +84,7 @@
                 <img
                   v-else
                   :style="{'max-width': `${thumbnailSize}px`, 'max-height': `${thumbnailSize}px`}"
-                  :src="getThumbUrl(item, root, item.path, thumbnailSize > 16, item.modified)"
+                  :src="getThumbUrl(item, root, item.path, thumbnailSize > 16, item.modified) || undefined"
                 >
               </v-layout>
             </td>
@@ -315,6 +315,7 @@ import FilesMixin from '@/mixins/files'
 
 import { SupportedImageFormats, SupportedVideoFormats } from '@/globals'
 import { windowRows } from '@/services/files/manager'
+import { trimThumbnails } from '@/services/jobs/thumbnail'
 
 @Component({})
 export default class FileSystemBrowser extends Mixins(FilesMixin) {
@@ -377,6 +378,7 @@ export default class FileSystemBrowser extends Mixins(FilesMixin) {
     this.resizeObserver?.disconnect()
     this.resizeObserver = null
     cancelAnimationFrame(this.frame)
+    trimThumbnails()
   }
 
   onScroll () {

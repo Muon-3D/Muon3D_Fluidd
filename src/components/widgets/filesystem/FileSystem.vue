@@ -181,6 +181,7 @@ import { activeSlug } from '@/services/printer-pages'
 import { pathCrumbs, type Crumb } from '@/services/files/manager'
 import { downloadsOnly, opensInEditor, tapDownloads } from '@/services/files/model'
 import { filesView } from '@/services/files/view'
+import { trimThumbnails } from '@/services/jobs/thumbnail'
 import { scopedPath } from '@/router/printerPagePaths'
 
 /**
@@ -296,11 +297,23 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
 
   goToFileDialogOpen = false
 
+  /** Ends the wait for a preview's picture. */
+  stopPreviewWait: (() => void) | null = null
+
+  // The list stays open from folder to folder: the pictures of those left behind are cut back.
+  @Watch('currentPath')
+  onFolderChange () {
+    trimThumbnails()
+  }
+
   @Watch('filePreviewState.open')
   onFilePreviewStateChanged (value: boolean) {
-    if (!value && this.filePreviewState.src.startsWith('blob:')) {
+    // Only what this preview made: a print's picture belongs to the thumbnail cache, which still shows it (KAN-721).
+    if (!value && this.filePreviewState.ownsSrc) {
       URL.revokeObjectURL(this.filePreviewState.src)
     }
+    // A picture that never came is waited for no longer.
+    if (!value) this.stopPreviewWait?.()
   }
 
   // Gets available roots.
@@ -787,6 +800,7 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
           filename: file.filename,
           extension: file.extension,
           src: URL.createObjectURL(blob),
+          ownsSrc: true,
           type,
           readonly: file.permissions === 'r' || this.rootProperties.readonly
         }
@@ -834,7 +848,7 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
   }
 
   async handleViewThumbnail (file: AppFileWithMeta) {
-    const thumb = this.getThumb(file, this.currentRoot, file.path, true)
+    const thumb = this.getThumb(file, this.currentRoot, file.path, true, file.modified)
 
     if (thumb) {
       this.filePreviewState = {
@@ -843,6 +857,15 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
         src: thumb.url,
         type: 'image/any',
         width: thumb.width
+      }
+      // Over a transport the picture may still be on its way: it goes into the preview when it arrives.
+      if (!thumb.url) {
+        this.stopPreviewWait?.()
+        const stop = this.stopPreviewWait = this.$watch(() => this.getThumb(file, this.currentRoot, file.path, true, file.modified)?.url, (url?: string) => {
+          if (!url) return
+          stop()
+          if (this.filePreviewState.open && this.filePreviewState.filename === file.filename) this.filePreviewState.src = url
+        })
       }
     }
   }
