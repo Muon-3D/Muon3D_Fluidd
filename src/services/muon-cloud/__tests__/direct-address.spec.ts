@@ -360,7 +360,7 @@ describe('a saved printer whose address moved (KAN-12442)', () => {
       expect(told('asking')?.detail).toContain('choose Allow when the browser asks')
       // KAN-14059: never the printer's own address as the way in.
       for (const why of ['blocked', 'asking', 'unsupported', 'failed']) expect(JSON.stringify(told(why, o.addrs))).not.toMatch(/own page|http:/)
-      expect(told('unsupported')?.detail).toContain('use the Muon3D app, or open this page in Chrome on a computer')
+      expect(told('unsupported')?.detail).toContain('use the Muon3D app')
     })
     it('what to do next when another printer has the old address, and nothing when a newer open took over', () => {
       expect(told('mismatch')?.detail).toContain('add it again')

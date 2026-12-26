@@ -142,9 +142,14 @@ export function noWayHereLine (label: string): string {
   return i18n.t('app.connect.no_way_here', { name: label }).toString()
 }
 
-/** What else reaches a printer, said wherever this browser has no way left to it: never the printer's own address. */
-export function otherWaysLine (): string {
-  return i18n.t('app.connect.other_ways').toString()
+/**
+ * What else reaches a printer, said wherever this browser has no way left to it: never the printer's own address.
+ * `linked`: the account holds it already, so linking it is not advice. In Chrome or Edge on a computer the likelier
+ * reason is said instead of being sent there.
+ */
+export function otherWaysLine (linked: boolean): string {
+  const key = `app.connect.other_ways${desktopChromium() ? '_computer' : ''}${linked ? '_linked' : ''}`
+  return i18n.t(key).toString()
 }
 
 /** Nothing this browser has reached the printer. */

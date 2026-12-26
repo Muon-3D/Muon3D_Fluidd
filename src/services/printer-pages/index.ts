@@ -834,7 +834,7 @@ async function sayWhy (instance: InstanceConfig, slug: string, isCurrent: () => 
   if (lnaSupported()) return offerPlain(instance, slug, isCurrent)
   if (printerPagesState.notOpened || !isCurrent()) return
   const id = instance.endpointId ?? null
-  const line = `${insecureLine(id, instance.name, false)} This browser can't connect without one from ${location.host}. ${otherWaysLine()}`
+  const line = `${insecureLine(id, instance.name, false)} This browser can't connect without one from ${location.host}. ${otherWaysLine(!unlinkedId(id))}`
   printerPagesState.reason ??= line
   // The stop keeps the addresses read here.
   plainHostsFor(instance)
@@ -1190,7 +1190,7 @@ async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean
     await sayWhy(instance, slug, isCurrent)
     return false
   }
-  const said = c.directFailure?.(instance.name, result)
+  const said = c.directFailure?.(instance.name, result, !unlinkedId(id))
   if (said) {
     printerPagesState.reason = [said.line, said.detail].filter(Boolean).join(' ')
     const held: NotOpened = { slug, line: printerPagesState.reason, ask: false }
@@ -1247,7 +1247,7 @@ export interface SecureNameOpener {
   answersPlain?: (o: {
     addrs: ReadonlyArray<unknown>, label: string, printerId?: string | null, endpointId?: string | null, names?: ReadonlyArray<string | null | undefined>, onAsking?: () => void
   }) => Promise<{ ok: true } | { ok: false, why: string, tried?: string[] }>
-  directFailure?: (label: string, result: { why: string, tried?: string[] }) => { line: string, detail?: string } | null
+  directFailure?: (label: string, result: { why: string, tried?: string[] }, linked?: boolean) => { line: string, detail?: string } | null
 }
 
 // Handed in rather than imported: activate.ts imports init.ts, which imports

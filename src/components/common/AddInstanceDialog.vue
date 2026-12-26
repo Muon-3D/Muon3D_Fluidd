@@ -379,6 +379,7 @@ import { Debounce } from '@/util/debounce-decorator'
 import { consola } from 'consola'
 import webSocketWrapper from '@/util/web-socket-wrapper'
 import { escapeHtml, pageBlocksPrinter } from '@/util/page-blocks-printer'
+import { otherWaysLine } from '@/services/muon-cloud/ways-in'
 import { instanceFor, pageBlocksLanIpv4, probeAddress, type LanPrinter } from '@/services/muon-cloud/discovery'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import PrinterThumb from '@/components/ui/PrinterThumb.vue'
@@ -884,7 +885,7 @@ export default class AddInstanceDialog extends Mixins(StateMixin) {
     }
     if (pageBlocksPrinter(apiUrl)) {
       this.error = null
-      this.note = this.$t('app.endpoint.error.blocked_by_page', { host: escapeHtml(location.host) }).toString()
+      this.note = this.$t('app.endpoint.error.blocked_by_page', { host: escapeHtml(location.host), ways: otherWaysLine(false) }).toString()
       this.outcome = 'blocked'
       return
     }

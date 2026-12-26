@@ -49,10 +49,10 @@ export function directCandidates (addrs: ReadonlyArray<unknown>): string[] {
 
 /**
  * What to tell the person when no way in on this network worked (KAN-12442): what stopped it, or where the printer was
- * looked for, and what to do next. Never the printer's own address as a way in (KAN-14059). Where another
+ * looked for, and what to do next (`linked`: the account holds it). Never the printer's own address as a way in (KAN-14059). Where another
  * printer answered, noteDifferentPrinter's own words name it and stand in for the line. Null when a newer open took over.
  */
-export function directFailure (label: string, result: { why: string, tried?: string[], unanswered?: boolean, id?: string | null }): { line: string, detail?: string } | null {
+export function directFailure (label: string, result: { why: string, tried?: string[], unanswered?: boolean, id?: string | null }, linked = false): { line: string, detail?: string } | null {
   const site = typeof location === 'undefined' ? 'this page' : location.host
   switch (result.why) {
     case 'blocked':
@@ -70,7 +70,7 @@ export function directFailure (label: string, result: { why: string, tried?: str
       if (result.unanswered) return { line: `Your browser's question about devices on your network wasn't answered, so ${label} wasn't reached.`, detail: `Try again and choose Allow. You can also connect without encryption over your own network. ${plainMeans(label)}` }
       return { line: insecureLine(result.id, label, false), detail: insecureDetail(result.id, label) }
     case 'unsupported':
-      return { line: `This browser can't reach ${label} from ${site}.`, detail: otherWaysLine() }
+      return { line: `This browser can't reach ${label} from ${site}.`, detail: otherWaysLine(linked) }
     case 'mismatch':
       return { line: `Another printer has ${label}'s old address now.`, detail: `Check that ${label} is on and on the same network as this device, then try again, or remove it here and add it again.` }
     case 'unreachable':

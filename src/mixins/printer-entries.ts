@@ -254,7 +254,7 @@ function failNothing (vm: { notice: string | null, askMuonLocal: boolean, failRo
   vm.notice = null
   // muon3d.local, the page for every printer on this network, is asked about last (Jack, 23 Nov).
   vm.askMuonLocal = true
-  vm.failRoute(e, 'local', line, why, { nothingLeft: true, ...(e.cloud ? {} : { detail: otherWaysLine() }) })
+  vm.failRoute(e, 'local', line, why, { nothingLeft: true, detail: otherWaysLine(!!e.cloud) })
 }
 
 const BLUETOOTH_FAILED = "Couldn't connect over Bluetooth."
@@ -1355,7 +1355,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         // "Connect anyway" is asked with its own reason, whatever became of the name (KAN-13413).
         const asks = direct.why === 'unencrypted'
         if (asks || (why !== 'rebinding' && why !== 'weak' && (route.kind !== 'secure' || direct.tried))) {
-          const words = () => directFailure(e.name, direct)
+          const words = () => directFailure(e.name, direct, !!e.cloud)
           const said = words()
           if (said) own = { ...said, asks }
           if (asks) ask = words

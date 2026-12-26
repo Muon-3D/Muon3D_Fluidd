@@ -308,7 +308,7 @@ export default class SignedOut extends Vue {
     this.askLocal = false
     // KAN-9628: with no secure name, the WebTransport way still opens it securely.
     if ((!printer.secureName && !wtTargetById(printer.id)) || !mayTrySecureName()) {
-      this.failed(printer, `${cantReachLine(printer.name)} ${otherWaysLine()}`)
+      this.failed(printer, `${cantReachLine(printer.name)} ${otherWaysLine(false)}`)
       this.askLocal = true
       return
     }

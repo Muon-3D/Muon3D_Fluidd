@@ -624,7 +624,7 @@ async function tryNetworkRoutes (o: Parameters<typeof openOnNetwork>[0], generat
   if (why === 'rebinding' && noWayHere(o.printerId)) return { opened: false, line: noWayHereLine(o.label), ask: true }
   if (slow && why === 'rebinding') return { opened: false, line: `${REBINDING_LINE} ${REBINDING_FIX}`, ask: true }
   if (why === 'elsewhere') return { opened: false, line: NOT_ON_YOUR_NETWORK, ask: false }
-  return { opened: false, line: reason() ?? `${cantReachLine(o.label)} ${otherWaysLine()}`, ask: true }
+  return { opened: false, line: reason() ?? `${cantReachLine(o.label)} ${otherWaysLine(cloudState.printers.some(p => p.id === o.printerId))}`, ask: true }
 }
 
 export { moveSavedTo, MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave }

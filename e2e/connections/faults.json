@@ -488,8 +488,8 @@
     "saw": "On an iPhone or Mac, a printer whose secure name did not answer offered a button to its own address, which left Control.",
     "tests": [
       {
-        "file": "src/services/printer-pages/__tests__/open-by-address.spec.ts",
-        "title": "a browser with no way to do it says so, with what else reaches it, and opens nothing"
+        "file": "e2e/connections/no-own-address.spec.ts",
+        "title": "KAN-14059: the printer’s page that could not open it leads to no address of the printer’s own"
       }
     ]
   },

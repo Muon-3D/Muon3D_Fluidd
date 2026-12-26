@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { plainWays, rememberAddresses } from '../known-addresses'
-import { firstMatch, mdnsHostFromName, waysIn } from '../ways-in'
+import { firstMatch, mdnsHostFromName, otherWaysLine, waysIn } from '../ways-in'
 
 const FERRET = 'fe44'.repeat(16)
 const isFerret = (i: unknown) => (i as { endpoint_id?: string } | null)?.endpoint_id === FERRET
@@ -72,5 +72,31 @@ describe('the first that is it', () => {
     expect(await firstMatch(['a', 'b'], async host => { if (host === 'a') throw new Error('no'); return { endpoint_id: 'other' } }, isFerret))
       .toEqual({ found: null, others: [{ host: 'b', identity: { endpoint_id: 'other' } }] })
     expect(await firstMatch([], vi.fn(), isFerret)).toEqual({ found: null, others: [] })
+  })
+})
+
+/** KAN-14059: what else reaches a printer, in the words that fit the browser and whether the account holds it. */
+describe('the other ways, by browser (KAN-14059)', () => {
+  const COMPUTER = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36'
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+  const on = (ua: string) => vi.stubGlobal('navigator', { userAgent: ua })
+  // Each test stubs the browser it is about; the last one is taken off again.
+
+  it('in Chrome on a computer: whether it is on and on this network, never a way to Chrome on a computer', () => {
+    on(COMPUTER)
+    expect(otherWaysLine(false)).toBe("Check that it's on and on the same network as this device, then try again. You can also link it to your Muon3D account or use the Muon3D app.")
+  })
+
+  it('on an iPhone: the account, the app, or Chrome on a computer', () => {
+    on(IPHONE)
+    expect(otherWaysLine(false)).toBe('Link it to your Muon3D account, use the Muon3D app, or open this page in Chrome on a computer.')
+  })
+
+  it('for a printer the account holds: never to link it', () => {
+    on(COMPUTER)
+    expect(otherWaysLine(true)).toBe("Check that it's on and on the same network as this device, then try again. You can also use the Muon3D app.")
+    on(IPHONE)
+    expect(otherWaysLine(true)).toBe('Use the Muon3D app, or open this page in Chrome on a computer.')
+    vi.unstubAllGlobals()
   })
 })
