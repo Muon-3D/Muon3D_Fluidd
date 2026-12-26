@@ -270,6 +270,12 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     return !heard || activity === 'unknown' || activity === 'offline' ? 'Not live · as last seen' : ''
   }
 
+  /** The stage around it must not call it live either. */
+  @Watch('oldWords', { immediate: true })
+  onOldWords (words: string) {
+    this.$emit('old', !!words)
+  }
+
   @Watch('machine', { immediate: true })
   onMachine (machine: MachineState) {
     const sync = this.sync()

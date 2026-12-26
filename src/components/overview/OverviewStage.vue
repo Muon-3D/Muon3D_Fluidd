@@ -8,6 +8,7 @@
       :state="stageState"
       :shift="printLocked && jobThumbnail ? 0.12 : 0"
       parts
+      @old="old = $event"
     />
     <span
       v-if="badge"
@@ -63,6 +64,9 @@ const M1Live = () => ({
  */
 @Component({ components: { M1Live } })
 export default class OverviewStage extends Mixins(OverviewMixin) {
+  /** What the live view shows is no longer now: it says so itself, and nothing here may call it live. */
+  old = false
+
   /** Offline while the printer isn't there, so the live M1 lets go and the picture shows. */
   get stageState (): 'offline' | 'printing' | 'idle' {
     if (!this.socketConnected || !this.klippyReady) return 'offline'
@@ -70,8 +74,7 @@ export default class OverviewStage extends Mixins(OverviewMixin) {
   }
 
   get badge (): string | null {
-    // Nothing is live now, and nothing says so: the live view tells what it shows (M1Live.oldWords).
-    if (this.stageState === 'offline') return null
+    if (this.old || this.stageState === 'offline') return null
     if (this.printLocked) {
       if (this.printerPaused) return 'Paused'
       return this.layer && this.layers ? `Live · layer ${this.layer} of ${this.layers}` : 'Printing'
@@ -85,7 +88,7 @@ export default class OverviewStage extends Mixins(OverviewMixin) {
   }
 
   get chips (): string[] {
-    if (this.printLocked || this.stageState === 'offline') return []
+    if (this.printLocked || this.old || this.stageState === 'offline') return []
     return this.isHomed('XYZ') ? [] : ['Not homed']
   }
 }

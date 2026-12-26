@@ -243,32 +243,21 @@ const HELD = {
   'the model': /\/m1-look[^/]*\.bin/
 }
 test.describe('the 3D view never begins after a reload', () => {
-  // The files come from the server, not from the page's own store for when there is no internet.
+  // Not from the page's own store for when there is no internet either.
   test.use({ serviceWorkers: 'block' })
   for (const [what, file] of Object.entries(HELD)) {
     test(`${what} does not come: STOP is sent all the same, and the still picture stands there`, async ({ page, open, isMobile, browserName }) => {
       test.skip(what === 'whoever draws' && browserName === 'webkit', 'the page draws itself in Safari, there is nobody else')
       test.setTimeout(120_000)
-      const rest = atRest(page)
       const printer = await usePrinter(page, PRESETS.idleHomed())
       let asked = 0
-      let hold = false
-      await page.route(file, async route => {
-        // Never answered from then on, until the test is over.
-        if (hold) {
-          asked++
-          return
-        }
-        // Not kept by the browser, or the reload would not ask for it.
-        const answer = await route.fetch()
-        await route.fulfill({ response: answer, headers: { ...answer.headers(), 'cache-control': 'no-store' } })
-      })
-      await open('/')
+      // Never answered, from the first visit on: Safari would take it from its own store otherwise, reload or not.
+      await page.route(file, () => { asked++ })
+      await open('/settings')
       test.skip(!await canDraw(page), 'no WebGL')
       const at = await stopAt(page)
-      await rest()
-
-      hold = true
+      await open('/')
+      asked = 0
       await page.reload({ waitUntil: 'commit' })
       await expect.poll(() => asked, { timeout: 60_000, intervals: [50] }).toBeGreaterThan(0)
       await expect(page.getByTestId('overview-stage')).toBeVisible({ timeout: 60_000 })

@@ -5,7 +5,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
-import { usePrinter, PRESETS } from './printer'
+import { overlay, usePrinter, PRESETS } from './printer'
 
 test.use({ webgl: true })
 test.slow()
@@ -34,23 +34,33 @@ test('a still picture of the machine stands there until the live one is drawn', 
   await expect(still(page)).toHaveCSS('opacity', '0')
 })
 
-test('after an emergency stop the machine stays as it was, and says so', async ({ page, open }) => {
-  const idle = PRESETS.idleHomed({ position: [60, 120, 40] })
-  const printer = await usePrinter(page, idle)
+test('after an emergency stop in the middle of a print the machine stays as it was, and says so', async ({ page, open }) => {
+  const printing = overlay(PRESETS.idleHomed({ position: [60, 120, 40] }), {
+    print_stats: { state: 'printing', filename: 'cube.gcode', message: '', info: { total_layer: 100, current_layer: 40 } },
+    virtual_sdcard: { is_active: true, progress: 0.4, file_path: '/gcodes/cube.gcode', file_position: 400, file_size: 1000 }
+  })
+  const printer = await usePrinter(page, printing)
   await open('/')
   test.skip(!await canDraw(page), 'no WebGL')
   await live(page)
+  const around = page.getByTestId('overview-stage')
+  await expect(around).toContainText('Live · layer 40 of 100')
+  await expect(page.getByTestId('m1-old')).toHaveCount(0)
   await expect(stage(page)).toHaveAttribute('data-nozzle', /\d+,\d+/)
   await page.waitForTimeout(1500)
   const nozzle = await stage(page).getAttribute('data-nozzle')
-  printer.report({ ...idle, webhooks: { state: 'shutdown', state_message: 'Emergency stop' } })
+  printer.report({ ...printing, webhooks: { state: 'shutdown', state_message: 'Emergency stop' } })
   await expect(stage(page)).toHaveAttribute('data-activity', 'stopped', { timeout: 20_000 })
   await live(page)
   expect(await stage(page).getAttribute('data-nozzle')).toBe(nozzle)
   await expect(page.getByTestId('m1-said')).not.toHaveText('')
-  // It says that it is old, and not "Live".
+  // It says that it is old, where "Live" stood, and nothing lies over that.
   await expect(page.getByTestId('m1-old')).toHaveText('Stopped · as last seen')
-  await expect(page.getByTestId('overview-stage')).not.toContainText('Live')
+  await expect(around).not.toContainText('Live')
+  expect(await page.getByTestId('m1-old').evaluate(el => {
+    const r = el.getBoundingClientRect()
+    return [0.1, 0.5, 0.9].every(k => document.elementsFromPoint(r.x + r.width * k, r.y + r.height / 2).find(e => !(e as HTMLElement).closest('.m1-parts')) === el)
+  })).toBe(true)
 })
 
 test('without a graphics chip the fine picture stays while the printer heats up', async ({ page, open }) => {
