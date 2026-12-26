@@ -214,8 +214,13 @@ export function remoteJobThumbnail (
       key,
       owner: owner(),
       start: () => {
+        const account = cloudState.account?.id
         read(path)
-          .then(blob => keep(key, URL.createObjectURL(blob)))
+          .then(blob => {
+            // Signed out, or another account, while it was on its way: it is not kept.
+            if (cloudState.account?.id === account) keep(key, URL.createObjectURL(blob))
+            else reading.delete(key)
+          })
           .catch((error: unknown) => {
             if (isGone(error) || failures + 1 >= MAX_TRIES) {
               keep(key, null)

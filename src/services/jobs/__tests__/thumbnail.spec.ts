@@ -314,6 +314,23 @@ describe('reads still waiting their turn (KAN-721)', () => {
   })
 })
 
+describe('a picture still on its way at sign-out (KAN-721)', () => {
+  it('is not kept when it arrives', async () => {
+    const made = vi.fn(() => 'blob:late')
+    URL.createObjectURL = made
+    cloudState.account = { id: 'one' } as never
+    await Vue.nextTick()
+    let arrive!: (blob: Blob) => void
+    remoteJobThumbnail(remotePrinterKey(), '/p/late.png', 1, () => new Promise(resolve => { arrive = resolve }))
+    cloudState.account = null
+    await Vue.nextTick()
+    arrive(new Blob(['png']))
+    await new Promise(resolve => setTimeout(resolve))
+    expect(made).not.toHaveBeenCalled()
+    expect(Object.keys(remoteThumbnails.urls)).toEqual([])
+  })
+})
+
 describe('a name from the printer', () => {
   it('cannot lead out of its folder', () => {
     expect(jobThumbnailPath({ thumbnails: [{ relative_path: '../../config/x.png' }] }, 'a/..')).toBe('/server/files/gcodes/a/config/x.png')
