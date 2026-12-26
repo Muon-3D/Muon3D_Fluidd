@@ -10,7 +10,9 @@ import { PRESETS, usePrinter } from './printer'
 import { headerStop, pressStop } from './stop-press'
 import { cardsStill } from './cards-still'
 
-test.use({ serviceWorkers: 'block' })
+// Its search is to be over in seconds, for the saved card to be under "offline": where home addresses say nothing it takes most
+// of a minute. So they are refused at once here (e2e/closed.ts), but for the one that the test answers.
+test.use({ homeNetwork: 'own', serviceWorkers: 'block' })
 
 const HERE = `http://localhost:${MOCK_PORT}`
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
