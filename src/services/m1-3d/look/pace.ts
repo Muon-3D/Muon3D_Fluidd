@@ -4,5 +4,5 @@
  * computer and the longer the share that is left: about a third of the time on a quick one, two thirds on a slow one.
  */
 export function restAfter (ms: number): number {
-  return ms * Math.min(2, Math.max(0.6, ms / 40))
+  return ms * Math.min(2, Math.max(0.6, ms / 60))
 }

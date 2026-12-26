@@ -112,7 +112,7 @@ describe('the rest between two pieces of drawing, without a graphics chip', () =
   it('leaves the page more of the time the slower the computer is', () => {
     const left = (ms: number) => restAfter(ms) / (ms + restAfter(ms))
     expect(left(10)).toBeCloseTo(0.375)
-    expect(left(60)).toBeCloseTo(0.6)
+    expect(left(60)).toBeCloseTo(0.5)
     expect(left(300)).toBeCloseTo(2 / 3)
     for (const ms of [5, 20, 40, 80, 160]) expect(left(ms * 2)).toBeGreaterThanOrEqual(left(ms))
   })

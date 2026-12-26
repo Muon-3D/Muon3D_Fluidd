@@ -11,13 +11,28 @@ const warm = (nozzle: number, target: number, bed: number, bedTarget: number) =>
   heater_bed: { temperature: bed, target: bedTarget }
 })
 
+/** The printer's own state machine: everything fitted, filament loaded only while it prints. */
+const machine = (filament: 'present' | 'absent', activity: string) => ({
+  m1_machine: {
+    activity,
+    conditions: { column: 'locked', bed_power: 'ready', bed_power_reason: '', plate: 'present', toolhead: 'connected', hotend: 'ok', filament, fan_fault: false, plate_cleared: true },
+    missing: {},
+    ready: {},
+    faults: [],
+    pause_reason: null,
+    plate_cleared: true,
+    saved_fan: 0
+  }
+})
+
 /** What the printer reports in each state. */
 export function statusOf (state: State, part: Part, share = 0.4) {
-  if (state === 'idle') return overlay(PRESETS.idleHomed({ position: [100, 90, 62] }), warm(24, 0, 23, 0))
-  if (state === 'heating') return overlay(PRESETS.idleHomed({ position: [100, 90, 30] }), { ...warm(148, 220, 41, 60) })
+  if (state === 'idle') return overlay(PRESETS.idleHomed({ position: [100, 90, 62] }), { ...warm(24, 0, 23, 0), ...machine('absent', 'idle') })
+  if (state === 'heating') return overlay(PRESETS.idleHomed({ position: [100, 90, 30] }), { ...warm(148, 220, 41, 60), ...machine('absent', 'idle') })
   const p = part.at(share)
   return overlay(PRESETS.idleHomed({ position: [p.x, p.y, p.z] }), {
     ...warm(219.7, 220, 59.9, 60),
+    ...machine('present', 'printing'),
     print_stats: { state: 'printing', filename: FILE, message: '', info: { total_layer: part.layers, current_layer: p.layer } },
     idle_timeout: { state: 'Printing' },
     virtual_sdcard: { is_active: true, progress: share, file_path: `/home/muon/printer_data/gcodes/${FILE}`, file_position: p.filePosition, file_size: part.size },

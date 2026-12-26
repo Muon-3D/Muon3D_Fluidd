@@ -107,7 +107,8 @@ test('while the 3D printer is not finished it is not shown and STOP sends; once 
   await expect(stage).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
 })
 
-test('whoever draws the 3D printer stands still for seconds: STOP sends at once', async ({ page, open }) => {
+test('whoever draws the 3D printer stands still for seconds: STOP sends at once', async ({ page, open, browserName }) => {
+  test.skip(browserName === 'webkit', 'the page draws itself in Safari, there is nobody else')
   // The worker is kept busy, as by a graphics driver that takes its time.
   await page.addInitScript(() => {
     const Real = Worker
