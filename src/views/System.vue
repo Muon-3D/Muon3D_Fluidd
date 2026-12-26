@@ -820,7 +820,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   /** The printer a wait for a cooling hot end was asked for. */
-  coolingFor: { target: string, name: string } | null = null
+  coolingFor: { target: string, name: string, shutdowns: number } | null = null
 
   /** Why that wait can't go on: it goes only to that printer, by that way, while it answers. Null when it can. */
   coolingEnds (bound: { target: string, name: string, shutdowns: number }): string | null {
