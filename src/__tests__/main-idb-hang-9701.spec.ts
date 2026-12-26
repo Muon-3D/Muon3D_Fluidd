@@ -67,6 +67,14 @@ vi.mock('@/services/foreign-printers/store', () => ({
   },
   DB_WRITE_TIMEOUT_MS: 10000
 }))
+// The real loader, watched: what main.ts hands it (KAN-13416).
+const loader = vi.hoisted(() => ({ startFirstRead: vi.fn(), loadForeignRecords: vi.fn() }))
+vi.mock('@/services/foreign-printers/load', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/services/foreign-printers/load')>()
+  loader.startFirstRead.mockImplementation(actual.startFirstRead)
+  loader.loadForeignRecords.mockImplementation(actual.loadForeignRecords)
+  return { ...actual, ...loader }
+})
 vi.mock('@/services/foreign-printers/registry', () => ({ setForeignRecords: vi.fn(), mergeForeignRecords: vi.fn(), foreignRegistry: { loading: false } }))
 
 it('mounts the app while the browser-only printers database has not answered, and keeps reading it (KAN-9701)', async () => {
@@ -83,4 +91,10 @@ it('mounts the app while the browser-only printers database has not answered, an
   await vi.waitFor(() => expect(mergeForeignRecords).toHaveBeenCalledWith([]))
   expect(readForeign).toHaveBeenCalledTimes(2)
   expect(foreignRegistry.loading).toBe(false)
+  // The read started at the top of start-up is the loader's third argument, so its wait is not added to the mount.
+  expect(loader.startFirstRead).toHaveBeenCalledOnce()
+  expect(loader.loadForeignRecords).toHaveBeenCalledOnce()
+  const handed = loader.loadForeignRecords.mock.calls[0][2]
+  expect(handed).toBeInstanceOf(Promise)
+  expect(await handed).toBe(await loader.startFirstRead.mock.results[0].value)
 })

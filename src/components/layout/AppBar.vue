@@ -870,17 +870,23 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   @media (max-width: 340px) {
     .app-header--suite.app-header--phone.app-header--printer {
+      // Beside the printer's name, the stop and both buttons, the product's name has room to spare (KAN-13411).
+      :deep(.v-toolbar__content) {
+        gap: 0;
+      }
+
       :deep(.suite__chevron) {
-        margin-left: 4px;
+        margin-left: 2px;
       }
 
       :deep(.printer-switch--phone) {
         min-width: 32px;
       }
 
-      .app-header__actions :deep(.quick-actions__btn) {
-        width: 36px;
-        min-width: 36px;
+      .app-header__actions :deep(.quick-actions__btn),
+      .app-header__actions :deep(.muon-notices__bell) {
+        width: 32px;
+        min-width: 32px;
       }
     }
   }
@@ -1160,6 +1166,15 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
     .app-header__brand--grow {
       overflow: hidden;
+    }
+  }
+
+  // Where one name stands alone, it is always drawn whole: it does not give way on a phone (KAN-13411).
+  @media (max-width: 420px) {
+    .app-header--suite.app-header--phone:has(.app-header__stop) {
+      :deep(.suite-switcher) {
+        flex: none;
+      }
     }
   }
 
