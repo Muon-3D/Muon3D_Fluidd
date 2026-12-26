@@ -25,15 +25,15 @@ export default class ServicesMixin extends Vue {
   /**
    * Reboot the klipper host.
    */
-  hostReboot () {
-    SocketActions.machineReboot()
+  hostReboot (onError?: (error: { code?: number, message?: string }) => void) {
+    SocketActions.machineReboot(onError)
   }
 
   /**
    * Shutdown the klipper host.
    */
-  hostShutdown () {
-    SocketActions.machineShutdown()
+  hostShutdown (onError?: (error: { code?: number, message?: string }) => void) {
+    SocketActions.machineShutdown(onError)
   }
 
   /**

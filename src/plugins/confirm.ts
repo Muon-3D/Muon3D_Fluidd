@@ -20,6 +20,8 @@ export interface ConfirmOptions {
   /** On a phone too, the answer that does nothing comes first (on top). */
   safeFirst?: boolean;
   persistent?: boolean;
+  /** Handed a way to close the dialog, which then answers false. */
+  dismiss?: (close: () => void) => void;
   width?: number;
   /** A print starts: the button stays off until the plate check is ticked. */
   plateCheck?: boolean;
@@ -59,6 +61,7 @@ export const ConfirmPlugin: PluginObject<{ vuetify: Vuetify, i18n?: VueI18n }> =
       const props: ConfirmOptions = { ...opts }
       delete props.color
       delete props.icon
+      delete props.dismiss
       const container = document.querySelector('[data-app=true]') || document.body
       const dialog = new M3Confirm({ vuetify, i18n, propsData: { ...props, message } })
       dialog.$on('result', (value: boolean) => {
@@ -67,6 +70,7 @@ export const ConfirmPlugin: PluginObject<{ vuetify: Vuetify, i18n?: VueI18n }> =
         dialog.$el.remove()
       })
       container.appendChild(dialog.$mount().$el)
+      opts.dismiss?.(() => { dialog.$emit('result', false) })
     })
 
     Vue.prototype.$confirm = confirm
