@@ -59,6 +59,20 @@ describe('folding the spine down', () => {
   })
 })
 
+it('a stop in the middle of folding: nothing goes on, above all not the toolhead that had yet to go aside', () => {
+  const plan = foldPlan(machine())
+  for (const stop of [500, plan.aside - 100, plan.aside + 300, plan.spine + 500]) {
+    const p = player()
+    p.set(folded(), 0)
+    const then = at(p, stop).look
+    p.set(folded({ activity: 'stopped' }), stop)
+    for (let ms = stop; ms < stop + 20_000; ms += 250) expect(at(p, ms).look, `stop at ${stop}, ${ms}`).toMatchObject({ headAside: then.headAside, topAside: then.topAside, spineFold: then.spineFold, plateOff: then.plateOff, spoolOff: then.spoolOff, leverOpen: then.leverOpen })
+    // Running again, it goes on in the same order and comes to its end.
+    p.set(folded(), stop + 20_000)
+    expect(at(p, stop + 45_000)).toMatchObject({ moving: false, look: { spineFold: 1, headAside: 1, spoolOff: 1, plateOff: 1 } })
+  }
+})
+
 describe('putting it up again', () => {
   const up = (more: Partial<MachineState> = {}) => machine({ lever: 'open', plate: 'unknown', homed: none, ...more })
 

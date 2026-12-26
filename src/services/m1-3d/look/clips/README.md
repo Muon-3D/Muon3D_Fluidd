@@ -49,6 +49,8 @@ live look (look-viewer.ts) ─────────────────�
 - **Nothing is heard any more** (`heard` is false: no connection, or the firmware starts again): everything stays as it was heard last, only
   `activity` changes, and it makes the picture pale. No clip sees the change, so none says that something has cooled, stopped or been
   cleared. For the page and for tests every clip's word is `unknown` then. What has changed meanwhile plays once the printer is heard again.
+- **A stop freezes the picture.** From the moment the printer says it has stopped, every move under way stays where it is, also one that still
+  waits for its turn, and nothing goes on by itself; it goes on from there once the printer runs again. Nothing may look as if the machine still moved.
 - **Less motion** (`prefers-reduced-motion`, or the person's own setting): every change is there at once and `loop` isn't asked.
 - **Nothing changes, nothing is drawn.** `moving` asks for up to 30 frames a second, `loop` alone for 20 (about 10 without a graphics chip).
 - **It outlives the page.** The player belongs to the printer (`LiveSync.clips`), so going to another page and back repeats nothing.

@@ -77,6 +77,21 @@ describe('a clip', () => {
     expect(at(p, 100)).toMatchObject({ moving: false, clips: { plate: { state: 'off', move: null } } })
   })
 
+  it('stands still from a stop on, wherever it is, and goes on from there once the printer runs again', () => {
+    const p = player()
+    p.set(machine({ plate: 'off' }), 0)
+    const there = off(p, 900)
+    expect(there).toBeGreaterThan(0.05)
+    p.set(machine({ plate: 'off', activity: 'stopped' }), 900)
+    for (const now of [900, 1500, 60_000]) expect(off(p, now)).toBe(there)
+    // And nothing is drawn for it.
+    expect(at(p, 60_000)).toMatchObject({ moving: false, looping: false })
+    p.set(machine({ plate: 'off' }), 60_000)
+    expect(off(p, 60_000)).toBeCloseTo(there)
+    expect(off(p, 60_300)).toBeGreaterThan(there)
+    expect(at(p, 70_000)).toMatchObject({ moving: false, look: { plateOff: 1 } })
+  })
+
   it('happens anew each time where it says so, and goes on by itself only while its state lasts', () => {
     const touch: Clip<number, { ring: number }> = {
       name: 'touch',

@@ -101,6 +101,8 @@ export class ClipPlayer {
   /** What the printer said last while it was heard. */
   private known: MachineState | null = null
   private told = ''
+  /** Since when the machine has been stopped: everything on its way stands still from then on, but for the word of the stop itself. */
+  private stoppedAt: number | null = null
 
   constructor (clips: readonly Clip[]) {
     this.tracks = clips.map(clip => ({ clip, now: undefined, was: null, since: 0, from: {}, to: {}, start: 0, ms: 0, name: null, soonest: 0 }))
@@ -113,7 +115,7 @@ export class ClipPlayer {
 
   /** Another machine, or another story: the next state is simply there, like the very first. */
   forget (): void {
-    this.machine = this.known = null
+    this.machine = this.known = this.stoppedAt = null
     this.told = ''
   }
 
@@ -126,6 +128,8 @@ export class ClipPlayer {
     if (told.heard) this.known = told
     const machine: MachineState = told.heard || !this.known ? told : { ...this.known, activity: told.activity, heard: false }
     const first = !this.machine
+    if (machine.activity === 'stopped') this.stoppedAt ??= now
+    else if (this.stoppedAt !== null) this.goOn(now)
     const around = { was: this.machine ?? machine, now: machine, busy: (name: string) => this.busy(name, now), since: (name: string) => now - (this.tracks.find(t => t.clip.name === name)?.since ?? now) }
     this.machine = machine
     for (const t of this.tracks) {
@@ -169,13 +173,16 @@ export class ClipPlayer {
     let looping = false
     if (this.machine) {
       for (const t of this.tracks) {
-        const values = this.valuesOf(t, now)
-        const under = this.runs(t, now)
-        if (under) moving = true
+        // A stop: what was on its way stays where it was at that moment. Nothing may look as if the machine still moved.
+        const held = this.stoppedAt !== null && t.clip.name !== 'activity'
+        const at = held ? Math.min(now, this.stoppedAt!) : now
+        const values = this.valuesOf(t, at)
+        const under = this.runs(t, at)
+        if (under) moving ||= !held
         else if (t.name) t.name = null
-        const more = this.reducedMotion ? null : t.clip.loop?.(t.now, now - t.since, this.machine)
+        const more = this.reducedMotion ? null : t.clip.loop?.(t.now, at - t.since, this.machine)
         if (more) {
-          looping = true
+          looping ||= !held
           Object.assign(values, more)
         }
         t.clip.show(values, look, t.now, t.was, this.machine)
@@ -190,6 +197,19 @@ export class ClipPlayer {
   /** The newest sentence for a screen reader; the page says it when it changes. */
   get words (): string {
     return this.told
+  }
+
+  /** The machine is no longer stopped: what stood still goes on from there. */
+  private goOn (now: number): void {
+    for (const t of this.tracks) {
+      if (t.clip.name === 'activity') continue
+      // What was told meanwhile begins now.
+      const stood = now - Math.max(this.stoppedAt!, t.since)
+      t.start += stood
+      t.soonest += stood
+      t.since += stood
+    }
+    this.stoppedAt = null
   }
 
   private busy (name: string, now: number): number {
