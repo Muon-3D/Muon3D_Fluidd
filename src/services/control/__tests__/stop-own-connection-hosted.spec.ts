@@ -12,7 +12,7 @@ import { stopRoutes } from '../stop-ways'
 import { socketOf } from '../stop-socket'
 import { FakeSocket, names, useFakeSockets } from './own-connection'
 
-const page = vi.hoisted(() => ({ config: { apiUrl: '', instances: [] as Array<Record<string, unknown>>, uiSettings: { general: {} } }, cloud: [] as Array<Record<string, unknown>> }))
+const page = vi.hoisted(() => ({ config: { apiUrl: '', instances: [] as Array<Record<string, unknown>>, uiSettings: { general: {} } }, cloud: [] as Array<Record<string, unknown>>, says: '' }))
 
 vi.mock('@/store', () => ({
   default: { state: { config: page.config, socket: {} }, getters: { get 'config/getInstances' () { return page.config.instances } }, commit: () => {}, dispatch: async () => {} }
@@ -30,7 +30,7 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
   discoveryState: { get cloud () { return page.cloud }, found: [] },
   refreshCloudNearby: () => new Promise(() => {}),
   lanAddresses: (): string[] => [],
-  lanFetch: () => new Promise(() => {}),
+  lanFetch: () => page.says ? Promise.resolve(new Response(JSON.stringify({ result: { endpoint_id: page.says } }))) : new Promise(() => {}),
   localNetworkPermission: async () => 'granted'
 }))
 vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: () => false }))
@@ -46,7 +46,7 @@ const before = Vue.$socket
 beforeEach(() => {
   vi.useFakeTimers()
   useFakeSockets()
-  Object.assign(page, { cloud: [] })
+  Object.assign(page, { cloud: [], says: '' })
   page.config.instances = []
   Object.assign(httpClientActions.defaults, { baseURL: '', headers: { common: {} } })
   Vue.$socket = { connection: null, retryNow: vi.fn() } as never
@@ -70,6 +70,14 @@ describe('from the hosted page', () => {
     expect(outcome).toBe('stopped')
     expect(stopState.phase).toBe('stopped')
     expect(FakeSocket.stops).toEqual([SOCKET])
+  })
+
+  it('its secure name is proof enough: "Stopped" stays though a request there said another printer', async () => {
+    page.says = 'oak'
+    FakeSocket.at = url => url === SOCKET ? names('hazel') : undefined
+    sendStop(target())
+    await past(CANCEL_AFTER_MS)
+    expect(stopState.phase).toBe('stopped')
   })
 
   it('goes to the secure name the nearby list has, where the printer is only known by its id', async () => {
@@ -96,7 +104,7 @@ describe('from the hosted page', () => {
     const methods = () => frames().map(c => c.method)
     const secrets = () => FakeSocket.all.flatMap(s => s.sent).filter(c => JSON.stringify(c).includes('word'))
     const signedInAt = (apiUrl: string) => Object.assign(httpClientActions.defaults, { baseURL: apiUrl, headers: { common: { Authorization: 'Bearer word' } } })
-    beforeEach(() => signedInAt(SECURE))
+    beforeEach(() => { signedInAt(SECURE) })
 
     it('goes once the printer has said it is this one, and the stop right behind it, not waiting for an answer', async () => {
       FakeSocket.at = () => method => method === 'server.connection.identify' ? undefined : names('hazel')(method)

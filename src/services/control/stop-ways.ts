@@ -127,6 +127,7 @@ function onLine (apiUrl: string, own: boolean, send: (line: StopLine, signal: Ab
     }
     try {
       const said = await line.said()
+      if (said) report?.named?.(apiUrl, said.id, said.name)
       const answer = await send(line, signal, report, said ? !!report?.heard?.(said) : undefined)
       if (said || answer !== 'stopped') return answer
       report?.unsure?.(apiUrl)
@@ -142,10 +143,9 @@ function onLine (apiUrl: string, own: boolean, send: (line: StopLine, signal: Ab
  * Beside `atItsAddress`, by the rule for every connection made during a press: who is there is asked on this very connection.
  * This printer gets the stop at once, another one nothing. One that does not say in its time (SAYS_WITHIN_MS) gets it too.
  */
-function onItsOwnLine ({ apiUrl, id, lateId }: StopTarget): Send {
+function onItsOwnLine ({ apiUrl, id }: StopTarget): Send {
   return onLine(apiUrl, true, async (line, _signal, report, other) => {
-    const meant = id || lateId?.()
-    const known = !!meant && idText((await line.said())?.id) === idText(meant)
+    const known = !!id && idText((await line.said())?.id) === idText(id)
     return (other ?? report?.gone?.()) || report?.needless?.() ? 'lost' : line.stop(report?.sent, known)
   })
 }
@@ -403,6 +403,8 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press,
     const unheard = () => !!press && mayGoUnheard(id, apiUrl, press)
     const signIn = signInFor(apiUrl)
     const who = line ? await line.who([id]) : await verifyLocalIdentity(apiUrl, [id], WHO_MS, signIn)
+    if (who.verdict === 'match') report?.named?.(apiUrl, id)
+    if (who.verdict === 'mismatch') report?.named?.(apiUrl, who.foundId, who.foundName)
     // At the printer's own address, one that answers that it can't say who it is gets the stop all the same: it is then
     // reported as not confirmed. Silence, or another printer's answer, does not.
     const cannot = own && who.verdict === 'unknown' && !!who.cannot

@@ -7,13 +7,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import { cloudState } from '@/services/muon-cloud/state'
-import { CANCEL_AFTER_MS, FAIL_AFTER_MS, dismissStop, sendStop, stopState, tryStopAgain, useStopRoutes, type StopTarget } from '../emergency-stop'
+import { CANCEL_AFTER_MS, FAIL_AFTER_MS, dismissStop, markStopped, sendStop, stopMarks, stopState, tryStopAgain, useStopRoutes, type StopTarget } from '../emergency-stop'
 import { noteAnotherThere } from '../connection-proof'
 import { BESIDE_AT_ONCE, HANGS_AFTER_MS, SAYS_WITHIN_MS, openLine } from '../stop-socket'
 import { stopRoutes } from '../stop-ways'
 import { FakeSocket, names, useFakeSockets } from './own-connection'
 
-const requests = vi.hoisted(() => ({ answered: false as boolean | 'who', stops: [] as string[], who: 'hazel' }))
+/** `after`: how long a request takes. `only`: the one address where any is answered. `answered: 'who'`: only who is there is answered, no stop. */
+const requests = vi.hoisted(() => ({ answered: false as boolean | 'who', stops: [] as string[], who: 'hazel', after: 0, only: '' }))
 const page = vi.hoisted(() => ({ config: { apiUrl: '', instances: [] as Array<Record<string, unknown>>, uiSettings: { general: {} } }, known: [] as string[] }))
 
 /** As a request that waits until it is given up. */
@@ -36,7 +37,8 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
   refreshCloudNearby: () => new Promise(() => {}),
   lanAddresses: (): string[] => [],
   lanFetch: async (url: string, init?: RequestInit) => {
-    if (!requests.answered) return waits(init?.signal)
+    if (!requests.answered || !url.startsWith(requests.only)) return waits(init?.signal)
+    if (requests.after) await new Promise(resolve => setTimeout(resolve, requests.after))
     if (init?.method !== 'POST') return new Response(JSON.stringify({ result: { endpoint_id: requests.who, name: requests.who } }))
     if (requests.answered === 'who') return waits(init?.signal)
     requests.stops.push(url)
@@ -68,7 +70,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('navigator', { userAgent: CHROMIUM })
   useFakeSockets()
-  Object.assign(requests, { answered: false, stops: [], who: 'hazel' })
+  Object.assign(requests, { answered: false, stops: [], who: 'hazel', after: 0, only: '' })
   Object.assign(page.config, { apiUrl: '', instances: [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }] })
   page.known = []
   cloudState.printers = [{ id: 'oak', name: 'Oak' }] as never
@@ -200,6 +202,114 @@ describe('the stop opens a connection of its own', () => {
     await past(FAIL_AFTER_MS)
     expect(outcome.is).toBe('failed')
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
+  })
+})
+
+describe('two printers name themselves at one address in one press', () => {
+  /** What the notice says of it, at once or once the second one has spoken. */
+  const careful = { phase: 'failed', why: 'unproven', sentTo: 'hazel.local', socketOther: true, there: 'oak' }
+
+  it('a request says another one first, then this one on the stop\'s own connection, which stops: never "Stopped"', async () => {
+    Object.assign(requests, { answered: 'who', who: 'oak' })
+    at(SOCKET, names('hazel'))
+    const outcome = press()
+    await past(20)
+    expect(sent()).toEqual([SOCKET])
+    expect(stopState).toMatchObject(careful)
+    await past(CANCEL_AFTER_MS)
+    expect(outcome.is).toBe('failed')
+    expect(stopState).toMatchObject({ ...careful, trying: false })
+  })
+
+  it('this one on that connection first, and the request says another one after it: "Stopped" is taken back at once, on the card too', async () => {
+    Object.assign(requests, { answered: 'who', who: 'oak', after: 300 })
+    at(SOCKET, names('hazel'))
+    const outcome = press()
+    await past(20)
+    expect(outcome.is).toBe('stopped')
+    markStopped('card', target())
+    await past(300)
+    expect(stopState).toMatchObject(careful)
+    expect(Object.keys(stopMarks.stopped)).toEqual([])
+    expect(Object.keys(stopMarks.failed)).toEqual(['card'])
+    stopMarks.failed = {}
+  })
+
+  it('it is taken back also where the person has put "Stopped" away by then', async () => {
+    Object.assign(requests, { answered: 'who', who: 'oak', after: 300 })
+    at(SOCKET, names('hazel'))
+    press()
+    await past(20)
+    dismissStop()
+    await past(300)
+    expect(stopState).toMatchObject(careful)
+  })
+
+  it('another one on that connection first, then a request says this one and stops: never "Stopped"', async () => {
+    Object.assign(requests, { answered: true, who: 'hazel', after: 50 })
+    at(SOCKET, names('oak', 'oak'))
+    const outcome = press()
+    await past(CANCEL_AFTER_MS)
+    expect(requests.stops.length).toBeGreaterThan(0)
+    expect(outcome.is).toBe('failed')
+    expect(stopState).toMatchObject(careful)
+  })
+
+  it.each([
+    ['the request first', 0, 'oak', 'hazel'],
+    ['its own connection first', 50, 'hazel', 'oak']
+  ])('the same at another address it is known by, %s', async (_, after, byRequest, onLine) => {
+    const THERE = 'http://192.168.1.44'
+    page.config.instances = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Hazel', apiUrl: THERE, endpointId: 'hazel' }]
+    Object.assign(requests, { answered: true, who: byRequest, after, only: THERE })
+    at('ws://192.168.1.44/websocket', names(onLine))
+    const outcome = press()
+    await past(CANCEL_AFTER_MS)
+    expect(outcome.is).toBe('failed')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', sentTo: '192.168.1.44' })
+  })
+
+  it.each([
+    ['its own key from before the press', { alsoOwn: true as const }, 'stopped'],
+    ['only a key once met there', {}, 'failed']
+  ])('a card without an id, whose printer names itself: %s', async (_, own, phase) => {
+    page.config.instances = [{ name: 'Hazel', apiUrl: HERE }]
+    at(SOCKET, names('oak', 'Oak'))
+    press({ id: null, alsoBy: 'oak', ...own })
+    await past(CANCEL_AFTER_MS)
+    expect(sent()).toContain(SOCKET)
+    expect(stopState.phase).toBe(phase)
+  })
+
+  it('one printer that says the same everywhere is "Stopped", and stays so', async () => {
+    Object.assign(requests, { answered: 'who', who: 'hazel', after: 300 })
+    at(SOCKET, names('hazel'))
+    press()
+    await past(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'stopped', socketOther: false })
+  })
+
+  it.each([
+    ['after', 0, 200],
+    ['before', 300, 50]
+  ])('its own key proves it %s another printer at the address has taken the stop: "Stopped" stays, and the other one is named beside it', async (_, after, byKey) => {
+    Object.assign(requests, { answered: true, who: 'oak', after })
+    useStopRoutes({ ...stopRoutes, ways: t => [...stopRoutes.ways(t), { send: () => new Promise(resolve => setTimeout(resolve, byKey, 'stopped')) }] })
+    press()
+    await past(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'stopped', otherPrinter: 'oak' })
+  })
+
+  it('a way by the printer\'s own key is its own proof: still "Stopped"', async () => {
+    Object.assign(requests, { answered: 'who', who: 'oak' })
+    at(SOCKET, names('hazel'))
+    useStopRoutes({ ...stopRoutes, ways: t => [...stopRoutes.ways(t), { send: () => new Promise(resolve => setTimeout(resolve, 200, 'stopped')) }] })
+    const outcome = press()
+    await past(20)
+    expect(stopState).toMatchObject(careful)
+    await past(200)
+    expect(stopState.phase).toBe('stopped')
+    expect(outcome.is).toBe('stopped')
   })
 })
 

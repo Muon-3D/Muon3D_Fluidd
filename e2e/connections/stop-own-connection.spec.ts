@@ -14,6 +14,7 @@ import type { Duplex } from 'node:stream'
 import type { BrowserContext, Page } from '@playwright/test'
 import NodeSocket, { WebSocketServer } from 'ws'
 import { test, expect, ready } from '../fixtures'
+import { closed } from '../closed'
 import { headerStop } from '../control/stop-press'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { HOSTED, PRINTER } from './printer'
@@ -33,7 +34,13 @@ const RESOLVER = '--host-resolver-rules=' + [
   'MAP localhost 127.0.0.1', 'MAP 127.0.0.1 127.0.0.1', 'MAP * ~NOTFOUND'
 ].join(', ')
 
-test.use({ serviceWorkers: 'block', ignoreHTTPSErrors: true, launchOptions: { args: [RESOLVER] } })
+// These names are on this computer for this browser. Everything else goes to the proxy that refuses it.
+test.use({
+  serviceWorkers: 'block',
+  ignoreHTTPSErrors: true,
+  launchOptions: { args: [RESOLVER] },
+  proxy: closed(AT, new URL(HOSTED).hostname, PRINTER.secure, '10.*')
+})
 // One after the other: the ports are fixed.
 test.describe.configure({ mode: 'default' })
 
