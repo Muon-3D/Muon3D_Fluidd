@@ -1,24 +1,28 @@
 import { middleHeight, tapColour } from '../../live-state'
 import type { V3 } from '../rig'
-import type { Heights, Ring } from './look'
+import { GREY, type Heights, type Ring } from './look'
 import type { Clip } from './play'
 import type { Mesh, MachineState } from './state'
 
 /**
- * Measuring the plate. The places still to be measured stand as faint rings; each one found becomes a spot in the colour
- * of its height (green level, blue lower, red higher, as the page's own marks); once all are found the heights are laid
- * over the plate as one smooth surface.
+ * Measuring the plate. The places still to be measured stand as faint grey rings. Each touch lights up at the nozzle's tip,
+ * where it happens, in the colour of the height it found (green level, blue lower, red higher, as the page's own marks),
+ * and leaves a spot of that colour on the plate; on the way to the next place the tip is grey: no height is known there
+ * yet. Once all are found the heights are laid over the plate as one smooth surface.
  */
 type MeshState = MachineState['mesh']
-/** `n`: how many points are drawn, fractions while the newest comes in. */
-type Drawn = { n: number, seen: number, map: number }
+/** `n`: how many points are drawn, fractions while the newest comes in; `lit`: how long ago the newest touch was, 1 once its light is over. */
+type Drawn = { n: number, seen: number, map: number, lit: number }
 
 export const POINT_IN_MS = 320
 export const MAP_MS = 1400
+/** So long a touch lights up at the nozzle. */
+export const TIP_MS = 700
 
-const PLAN_INK: V3 = [0.10, 0.60, 0.56]
+/** No height is known there yet: never one of the heights' colours. */
+const PLAN_INK: V3 = GREY
 /** The place being measured. */
-const NOW_INK: V3 = [0.45, 1, 0.92]
+const NOW_INK: V3 = [0.62, 0.70, 0.72]
 /** How much of the surface shows while points are still coming. */
 const GROWING = 0.75
 /** The glass in printer millimetres, and how far the colour reaches past the outer points. */
@@ -113,9 +117,9 @@ export const mesh: Clip<MeshState, Drawn> = {
   of: m => m.mesh,
   same: (a, b) => a === b || (!!a && !!b && a.over === b.over && a.points.length === b.points.length && !!a.planned === !!b.planned),
   rest: (now, drawn) => now
-    ? { n: now.points.length, seen: 1, map: now.over ? 1 : now.points.length ? GROWING : 0 }
+    ? { n: now.points.length, seen: 1, map: now.over ? 1 : now.points.length ? GROWING : 0, lit: 1 }
     // Gone: what is there fades as it is, it doesn't run backwards.
-    : { n: drawn?.n ?? 0, seen: 0, map: 0 },
+    : { n: drawn?.n ?? 0, seen: 0, map: 0, lit: 1 },
   move: (from, to) => {
     if (!to) return { name: 'clear', ms: 700 }
     if (to.over && !from?.over) return { name: 'colour', ms: MAP_MS }
@@ -123,7 +127,9 @@ export const mesh: Clip<MeshState, Drawn> = {
     if (!from || to.points.length < from.points.length) return { name: 'start', ms: POINT_IN_MS, from: { n: 0, map: 0 } }
     return { name: 'point', ms: POINT_IN_MS }
   },
-  show: ({ n, seen, map }, look, now, was) => {
+  // Drawn again only for as long as a touch is lit.
+  loop: (now, ms) => now?.points.length && ms < TIP_MS ? { lit: ms / TIP_MS } : null,
+  show: ({ n, seen, map, lit }, look, now, was) => {
     const m = now ?? was
     if (!m || seen <= 0.001) return
     const colour = coloursOf(m)
@@ -135,8 +141,7 @@ export const mesh: Clip<MeshState, Drawn> = {
         if (!(next && next[0] === x && next[1] === y) && !m.points.some(p => near(p, x, y))) rings.push({ x, y, size: 5.6, colour: PLAN_INK, amount: 0.85 * seen, fill: 0 })
       }
       if (next) {
-        rings.push({ x: next[0], y: next[1], size: 10, colour: NOW_INK, amount: 0.9 * seen, fill: 0 })
-        rings.push({ x: next[0], y: next[1], size: 5, colour: NOW_INK, amount: 0.95 * seen, fill: 1 })
+        rings.push({ x: next[0], y: next[1], size: 8, colour: NOW_INK, amount: 0.9 * seen, fill: 0 })
       }
     }
     m.points.forEach((p, i) => {
@@ -147,6 +152,12 @@ export const mesh: Clip<MeshState, Drawn> = {
       if (k < 1) rings.push({ x: p.x, y: p.y, size: 6 + 15 * k, colour: colour[i], amount: 0.9 * (1 - k) * seen, fill: 0 })
     })
     look.rings = rings
+    if (now && (lit < 1 || !m.over)) {
+      // The colour comes at once, as the height is reported, and goes softly; what is left is grey, for the place to come.
+      const k = m.points.length ? (1 - lit) ** 1.5 : 0
+      const ink = colour[colour.length - 1] ?? GREY
+      look.tip = { colour: GREY.map((v, i) => v + (ink[i] - v) * Math.min(1, k * 4)) as V3, amount: (m.over ? 0 : 0.35) + (m.over ? 1 : 0.65) * k, spread: k > 0 ? lit : 0 }
+    }
     const surface = map > 0.001 ? surfaceOf(m, n) : null
     if (surface) look.heights = { ...surface, amount: 0.62 * map * seen }
   },

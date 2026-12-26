@@ -44,6 +44,8 @@ export interface Look {
   inkAt: number;
   rings: Ring[];
   heights: Heights | null;
+  /** A light at the nozzle's tip, which goes where the toolhead goes: `spread` 0 to 1 is a ring running out from it. */
+  tip: { colour: V3, amount: number, spread: number } | null;
   lights: Partial<Record<Part, Light>>;
   /** The nozzle's glow and the warm light in the glass's edge: from the temperatures, before any clip. */
   nozzle: number;
@@ -81,6 +83,7 @@ export const plainLook = (): Look => ({
   inkAt: 1,
   rings: [],
   heights: null,
+  tip: null,
   lights: {},
   nozzle: 0,
   edge: [0, 0, 0],

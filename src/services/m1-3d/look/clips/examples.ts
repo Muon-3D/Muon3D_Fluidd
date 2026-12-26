@@ -58,11 +58,11 @@ const PRINTING: Partial<MachineState> = { ...HOT, activity: 'printing', part: 'g
 
 const PLAN: Array<[number, number]> = []
 for (const y of [15, 65, 115, 165]) for (const x of [20, 73, 127, 180]) PLAN.push([x, y])
-/** A plate that is a little low at the back left. */
-const heightAt = (x: number, y: number) => 0.09 * Math.sin(x / 70) + 0.07 * Math.cos(y / 55) - 0.05
+/** A plate that hangs: high at the back left, low at the front right, so that every colour is to be seen. */
+const heightAt = (x: number, y: number) => 0.17 * Math.cos(x / 62) + 0.12 * Math.cos(y / 60)
 /** Row by row, back and forth. */
 const POINTS = PLAN.map((_, i) => PLAN[(i >> 2) % 2 ? (i | 3) - (i & 3) : i]).map(([x, y]) => ({ x, y, z: heightAt(x, y) }))
-const POINT_MS = 420
+const POINT_MS = 720
 const rainbow = (shift: number, n = 14) => Array.from({ length: n }, (_, i) => [0, 1, 2].map(k => 0.5 + 0.5 * Math.cos((i / n + shift + k / 3) * Math.PI * 2)))
 
 export const EXAMPLES: readonly Example[] = [
@@ -94,7 +94,8 @@ export const EXAMPLES: readonly Example[] = [
       ...POINTS.map((p, i) => ({ at: 400 + i * POINT_MS, set: { touch: { ...p, no: i + 1, homing: false }, mesh: { points: POINTS.slice(0, i + 1), planned: PLAN, over: false } } })),
       { at: 700 + POINTS.length * POINT_MS, set: { touch: null, mesh: { points: POINTS, planned: PLAN, over: true }, activity: 'idle' as const } }
     ],
-    axes: POINTS.map((p, i) => ({ at: i * POINT_MS, x: p.x, y: p.y, z: 2 }))
+    // Off to the next place, down onto the glass for the touch, and off it again.
+    axes: POINTS.flatMap((p, i) => [{ at: i * POINT_MS, x: p.x, y: p.y, z: 3, ms: 330 }, { at: i * POINT_MS + 330, z: 0, ms: 70 }, { at: i * POINT_MS + 470, z: 3, ms: 100 }])
   },
   { name: 'printing', title: 'Printing, line after line', before: PRINTING, steps: [], printed: 0.3, prints: true },
   { name: 'plate', title: 'The plate comes off and goes back', steps: [{ at: 300, set: { plate: 'off' } }, { at: 3000, set: { plate: 'on' } }] },

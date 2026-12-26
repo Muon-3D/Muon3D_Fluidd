@@ -1,17 +1,22 @@
 import { at, machine, player, reported } from './helpers'
-import { MAP_MS, POINT_IN_MS } from '../mesh'
+import { GREY } from '../look'
+import { MAP_MS, POINT_IN_MS, TIP_MS } from '../mesh'
 
 const planned: Array<[number, number]> = [[20, 20], [180, 20], [20, 160], [180, 160]]
 const found = planned.map(([x, y], i) => ({ x, y, z: i * 0.05 }))
-/** A point found: a disc that isn't the bright one of the place being measured. */
-const spot = (r: { fill: number, colour: number[] }) => r.fill === 1 && r.colour[1] !== 1
+/** A point found: a disc. Where nothing is known yet there is only a ring. */
+const spot = (r: { fill: number }) => r.fill === 1
+const grey = ([r, g, b]: number[]) => Math.max(r, g, b) - Math.min(r, g, b) < 0.12
 const measuring = (n: number, over = false) => machine({ mesh: { points: found.slice(0, n), planned, over } })
 
 describe('measuring the plate', () => {
   it('shows where it will measure, and each point as it is found', () => {
     const p = player()
     p.set(reported({ m1_machine: { conditions: { plate_cleared: true } } }, { mesh: { points: [], planned, over: false } }), 0)
-    expect(at(p, POINT_IN_MS).look.rings.map(r => r.fill)).toEqual([0, 0, 0, 0, 1])
+    expect(at(p, POINT_IN_MS).look.rings.map(r => r.fill)).toEqual([0, 0, 0, 0])
+    // No height is known anywhere: no colour that would say one.
+    expect(at(p, POINT_IN_MS).look.rings.every(r => grey(r.colour))).toBe(true)
+    expect(at(p, POINT_IN_MS).look.tip!.colour).toEqual(GREY)
     expect(p.words).toBe('Measuring the plate, point by point.')
     p.set(measuring(1), 1000)
     const coming = at(p, 1000 + POINT_IN_MS / 2).look.rings.filter(spot)
@@ -23,6 +28,29 @@ describe('measuring the plate', () => {
     const alpha = (c: number, r: number) => after.heights!.rgba[(r * after.heights!.across + c) * 4 + 3]
     expect(alpha(3, 3)).toBeGreaterThan(150)
     expect(alpha(3, after.heights!.deep - 4)).toBeLessThan(40)
+  })
+
+  it('lights each touch up at the nozzle, at once, in the colour of its height, and is grey again on the way to the next', () => {
+    const p = player(measuring(0))
+    // The first is all there is: level. The fourth is 0.15 higher than the first.
+    p.set(measuring(1), 1000)
+    const first = at(p, 1001).look.tip!
+    const spotted = (n: number, t: number) => at(p, t).look.rings.filter(spot)[n - 1].colour
+    expect(first.colour.map(v => Math.round(v * 100))).toEqual(spotted(1, 1000 + POINT_IN_MS).map(v => Math.round(v * 100)))
+    expect(first.amount).toBeGreaterThan(0.9)
+    const later = at(p, 1000 + TIP_MS * 0.6).look.tip!
+    expect(later.spread).toBeGreaterThan(first.spread)
+    expect(later.amount).toBeLessThan(first.amount)
+    const gone = at(p, 1000 + TIP_MS)
+    expect(gone.look.tip).toMatchObject({ colour: GREY, spread: 0 })
+    // And then nothing is drawn any more until the next one.
+    expect(gone).toMatchObject({ moving: false, looping: false })
+    p.set(measuring(4), 3000)
+    const [r, , b] = at(p, 3001).look.tip!.colour
+    expect(r).toBeGreaterThan(b)
+    // Over: the last touch still goes out, then the nozzle is as it always is.
+    p.set(measuring(4, true), 4000)
+    expect(at(p, 4000 + MAP_MS).look.tip).toBeNull()
   })
 
   it('lays the heights over the plate once all are found, low one way and high the other', () => {
@@ -45,7 +73,7 @@ describe('measuring the plate', () => {
     const rows: Array<[number, number]> = [[20, 20], [100, 20], [180, 20], [20, 90], [100, 90], [180, 90]]
     const points = [[20, 20], [100, 20], [180, 20]].map(([x, y]) => ({ x, y, z: 0 }))
     const look = at(player(machine({ mesh: { points, planned: rows, over: false } })), 0).look
-    expect(look.rings.filter(r => r.fill === 1 && r.colour[1] === 1).map(r => [r.x, r.y])).toEqual([[180, 90]])
+    expect(look.rings.filter(r => r.fill === 0 && r.size > 6).map(r => [r.x, r.y])).toEqual([[180, 90]])
   })
 
   it('takes the place of the page’s own marks, and fades when the measurement goes', () => {

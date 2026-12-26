@@ -60,6 +60,8 @@ const THROUGH = 0.13
 /** And how much of its heat falls on what is being printed and on the glass over it. */
 const ON_PRINT = 0.09
 const ON_GLASS = 0.25
+/** In the dark all of it shows twice as much. */
+const BY_NIGHT = 0.5
 const by = (c: V3, k: number): V3 => [c[0] * k, c[1] * k, c[2] * k]
 const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 /** The lights' own colours: the house light and the teal strips. */
@@ -670,8 +672,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     if (s.f.look.partSeen < 0.5) return
     const now = print.far(s.f.done)
     const last = nib.count && s.f.nib ? s.f.nib[1][2] : 0
+    const dark = s.f.day ? 1 : BY_NIGHT
     const value = (of: Path, high: number): Values => ({
-      ...s.lights, ...pathValues(s, of, s.cam.eye, fat(s, ratio)), uNow: now, uHigh: high, uFresh: s.f.fresh, uLit: s.heat * THROUGH, uHeat: by(s.lights.uHeat as V3, ON_PRINT)
+      ...s.lights, ...pathValues(s, of, s.cam.eye, fat(s, ratio)), uNow: now, uHigh: high, uFresh: s.f.fresh * dark, uLit: s.heat * THROUGH * dark, uHeat: by(s.lights.uHeat as V3, ON_PRINT * dark)
     })
     if (to > from) {
       g.path(value(print, 0))
@@ -690,11 +693,11 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       }
     }
     if (loose.count) {
-      g.path({ ...value(loose, 0), uNow: loose.far(loose.count), uFresh: s.f.nib && !live ? 0 : s.f.fresh })
+      g.path({ ...value(loose, 0), uNow: loose.far(loose.count), uFresh: s.f.nib && !live ? 0 : s.f.fresh * dark })
       loose.draw(0, loose.count)
     }
     if (live && s.f.nib) {
-      g.path({ ...value(nib, last), uNow: nib.far(1), uFresh: s.f.fresh })
+      g.path({ ...value(nib, last), uNow: nib.far(1), uFresh: s.f.fresh * dark })
       nib.bead = print.count ? print.bead : loose.bead
       nib.draw(0, 1)
     }
@@ -731,7 +734,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       const of = f.nib && !print.count ? loose : print
       const to = of === print ? f.done : loose.count
       if (to > 0) {
-        halo({ ...s.lights, ...pathValues(s, of, s.cam.eye, 3.4), uNow: of.far(to), uFresh: f.fresh })
+        halo({ ...s.lights, ...pathValues(s, of, s.cam.eye, 3.4), uNow: of.far(to), uFresh: f.fresh * (f.day ? 1 : BY_NIGHT) })
         of.draw(Math.max(0, to - 260), to)
       }
     }
@@ -746,11 +749,27 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         heights_({ uView: s.cam.view, uPale: f.look.pale, uRight: across, uUpward: deep, uAt: on((h.x0 + h.x1) / 2, (h.y0 + h.y1) / 2, 0.1), uSize: [(h.x1 - h.x0) / 2, (h.y1 - h.y0) / 2], uTint: [1, 1, 1, h.amount * seen * f.dim] })
         quad.draw()
       }
-      g.glass({ ...s.lights, uHeat: by(s.lights.uHeat as V3, ON_GLASS), uFlip: 0, uAt: s.P.glass, uK: seen * f.dim, uWarm: f.look.edge, uGlowOne: glowOf(f.look, 'glass') })
+      g.glass({ ...s.lights, uHeat: by(s.lights.uHeat as V3, ON_GLASS * (f.day ? 1 : BY_NIGHT)), uFlip: 0, uAt: s.P.glass, uK: seen * f.dim, uWarm: f.look.edge, uGlowOne: glowOf(f.look, 'glass') })
       glass.draw()
       for (const r of f.look.rings) {
         if (r.amount <= 0) continue
         ring({ uView: s.cam.view, uRight: across, uUpward: deep, uAt: on(r.x, r.y, 0.2), uSize: [r.size, r.size], uTint: [...by(r.colour, r.amount), r.amount], uSharp: r.fill })
+        quad.draw()
+      }
+    }
+    if (f.look.tip && f.head > 0.5) {
+      const { colour, amount, spread } = f.look.tip
+      const e = amount * f.dim * (1 - f.look.pale)
+      const p = along(s.noz, s.cam.back, 6)
+      const facing = { uView: s.cam.view, uRight: s.cam.right, uUpward: s.cam.up, uAt: p }
+      // In front of the glass it touches from below; by day a light has to cover to be seen.
+      for (const [size, tint, sharp] of [[24, 0.42, 5], [6.5, 1, 2.2]]) {
+        glow({ ...facing, uSize: [size, size], uTint: [...by(colour, e * tint), (f.day ? 0.9 : 0.15) * e * tint], uSharp: sharp })
+        quad.draw()
+      }
+      if (spread > 0 && spread < 1) {
+        const out = 7 + 22 * spread
+        ring({ ...facing, uSize: [out, out], uTint: [...by(colour, e), e], uSharp: 0 })
         quad.draw()
       }
     }
@@ -762,7 +781,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         quad.draw()
       }
       gl.disable(gl.DEPTH_TEST)
-      spot(s.noz, 46, f.day ? [0.09, 0.038, 0.008] : [0.075, 0.031, 0.006], 6.5, over * 0.10)
+      spot(s.noz, 46, f.day ? [0.09, 0.038, 0.008] : [0.034, 0.014, 0.003], 6.5, over * 0.10)
       gl.enable(gl.DEPTH_TEST)
       const near = along(s.noz, s.cam.back, 4)
       spot(near, 9, [0.42, 0.20, 0.055], 6, over * 0.4)
@@ -911,7 +930,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.bindTexture(gl.TEXTURE_2D, t.pic)
     gl.activeTexture(gl.TEXTURE5)
     gl.bindTexture(gl.TEXTURE_2D, t.deep)
-    kept({ uBack: invert(s.cam.view), uNoz: s.noz, uInk: s.f.look.ink, uPale: s.f.look.pale, uDay: s.f.day ? 1 : 0, uLit: s.heat * s.f.head * THROUGH })
+    kept({ uBack: invert(s.cam.view), uNoz: s.noz, uInk: s.f.look.ink, uPale: s.f.look.pale, uDay: s.f.day ? 1 : 0, uLit: s.heat * s.f.head * THROUGH * (s.f.day ? 1 : BY_NIGHT) })
     quad.draw()
     gl.depthFunc(gl.LEQUAL)
   }
