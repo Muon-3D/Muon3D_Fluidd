@@ -82,13 +82,15 @@ export default defineConfig({
       timeout: 60_000
     },
     {
+      // Specs hand the hosted page on from this server (`route.fetch`). Firefox keeps the page's own Host header in that
+      // request, so the server must answer to the hosted test names, else Firefox is shown "Blocked request" (KAN-13772).
       command: `npx vite --port ${PORT} --strictPort`,
       port: PORT,
       cwd: '..',
       reuseExistingServer: !process.env.CI,
       timeout: 240_000,
       stdout: 'pipe',
-      env: { E2E: '1', E2E_PORT: String(PORT), VITE_CONTROL_ACCOUNTS_SIGNIN: 'false', VITE_CONTROL_ACCOUNTS_E2E_ORIGIN: `http://localhost:${PORT}`, VITE_CONTROL_OBSERVE_URL: `http://localhost:${PORT}/e2e-observe` }
+      env: { E2E: '1', E2E_PORT: String(PORT), __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: '.e2e.test', VITE_CONTROL_ACCOUNTS_SIGNIN: 'false', VITE_CONTROL_ACCOUNTS_E2E_ORIGIN: `http://localhost:${PORT}`, VITE_CONTROL_OBSERVE_URL: `http://localhost:${PORT}/e2e-observe` }
     }
   ]
 })

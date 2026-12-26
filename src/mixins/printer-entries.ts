@@ -67,7 +67,7 @@ import { insecureDetail, insecureLine, whyNotSecure } from '@/services/muon-clou
 import { connectByAddress, directFailure, LNA_PREPROMPT, type DirectResult } from '@/services/muon-cloud/direct-address'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
 import { stopAsking } from '@/services/muon-cloud/secure-head-start'
-import { cantReachLine, lnaSupported, noWayHereLine, otherWaysLine, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
+import { cantReachLine, lnaSupported, noWayHereLine, otherWaysLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
 import { isOpenableAddr, localRoute, mdnsHostFromName, NOT_ON_NETWORK, type LocalRoute } from '@/services/muon-cloud/local-route'
 import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/muon-access/api'
@@ -1312,8 +1312,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (secureName || wtTargetById(id)) {
         await this.run(e.key, async () => {
           const generation = currentOpenGeneration()
-          // KAN-12812: Chrome's question is explained before the dial raises it.
-          if ((await localNetworkPermission()) === 'prompt') {
+          // KAN-12812: Chrome's question is explained before the dial raises it. Its words name Chrome, so Safari and
+          // Firefox are not told of it (KAN-13772).
+          if (!secureNameOnlyBrowser() && (await localNetworkPermission()) === 'prompt') {
             this.notice = LNA_PREPROMPT
             await new Promise(resolve => setTimeout(resolve, 0))
           }

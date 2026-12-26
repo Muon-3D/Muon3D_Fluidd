@@ -51,6 +51,15 @@ async function hostedPage (page: Page) {
 interface Scene { mode?: LnaMode, path?: string, ferretAt?: string | null, listed?: boolean, taken?: boolean, mdnsHost?: string }
 
 async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], { mode = 'granted', path = '/', ferretAt = FERRET.ip, listed = true, taken = false, mdnsHost }: Scene = {}) {
+  // Chrome with local network access may ask a plain address from this page; Firefox blocks it as mixed content before
+  // the stand-in hears it. So the other printer's answer is asked for over loopback (before lna(), which still records
+  // the address itself).
+  if (taken) {
+    await page.addInitScript(([from, to]) => {
+      const fetch = window.fetch.bind(window)
+      window.fetch = (input, init) => typeof input === 'string' && input.startsWith(from) ? fetch(to + input.slice(from.length), init) : fetch(input, init)
+    }, [`http://${STALE}/`, `${MOCK}/stale/`])
+  }
   await lna(page, mode, ferretAt ?? '192.0.2.1')
   await useAllRoutes(page, account)
   // What nothing answers at. The printer itself is the mock, where lna() sends its address.
@@ -59,7 +68,7 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], {
     json: { result: { name: 'Ferret', display: FERRET.name, endpoint_id: FERRET.id, derived_name: 'ferret', suffix: '80ed' } }, headers: cors
   }))
   if (taken) {
-    await page.route(`http://${STALE}/server/muon/identity`, route => route.fulfill({
+    await page.route(`${MOCK}/stale/server/muon/identity`, route => route.fulfill({
       json: { result: { name: 'Cutter', display: 'Cutter · 1A2B', endpoint_id: 'c0c0'.repeat(16), derived_name: 'cutter', suffix: '1a2b' } }, headers: cors
     }))
   }

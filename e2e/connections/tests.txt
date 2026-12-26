@@ -2,6 +2,8 @@ e2e/connections/after-a-move.spec.ts :: KAN-13917: a drop just after Auto moves 
 e2e/connections/no-own-address.spec.ts :: KAN-14059: a press on its card that fails leads to no address of the printer’s own
 e2e/connections/no-own-address.spec.ts :: KAN-14059: the printer’s page that could not open it leads to no address of the printer’s own
 e2e/connections/no-own-address.spec.ts :: KAN-14059: the signed-out page that could not open it leads to no address of the printer’s own
+e2e/connections/no-plain-way.spec.ts :: KAN-13772: a press on its card stays on the list, says why, and asks nothing without encryption
+e2e/connections/no-plain-way.spec.ts :: KAN-13772: the printer’s page says the secure address is not answering in this browser, and offers no way without encryption
 e2e/connections/ways.spec.ts :: ${is === 'silent' ? 'the address never answers' : 'the name does not resolve'}: the page says so in time, and sends nothing unencrypted by itself
 e2e/connections/ways.spec.ts :: KAN-9809: a printer page asks who is there before it opens a connection to it
 e2e/connections/ways.spec.ts :: a printer connected before opens again with no chooser
@@ -1088,6 +1090,7 @@ src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: still opens
 src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: still opens over Bluetooth when the network to the console is down (KAN-1396)
 src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: still opens over Bluetooth, grantless, when the console answers %i (%s) (KAN-1396)
 src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts :: takes the cloud grant for an online printer, and links Bluetooth as well
+src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: KAN-13772: Safari and Firefox are not told that Chrome will ask
 src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: a name that does not resolve for a printer beside this browser says so, with both fixes
 src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: a printer the service does not put beside this browser is on another network
 src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: a refused permission is the list page line

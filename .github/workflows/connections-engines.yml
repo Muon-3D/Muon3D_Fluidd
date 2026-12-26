@@ -22,3 +22,7 @@ jobs:
     with:
       browsers: '["webkit", "firefox"]'
       guard: false
+      # Small parts and one try each while there are still reds: a run that is cut at ten minutes gives no full list.
+      shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]'
+      of: 12
+      retries: 0

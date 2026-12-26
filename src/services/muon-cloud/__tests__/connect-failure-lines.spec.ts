@@ -49,6 +49,15 @@ describe('permissionLine', () => {
     expect(permissionLine('granted')).toBeNull()
     expect(permissionLine('unknown')).toBeNull()
   })
+
+  it('KAN-13772: Safari and Firefox are not told that Chrome will ask', () => {
+    for (const ua of ['Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', 'Mozilla/5.0 (Macintosh; rv:140.0) Gecko/20100101 Firefox/140.0']) {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua)
+      expect(permissionLine('prompt')).toBeNull()
+      expect(permissionLine('denied')).toBe(LOCAL_ACCESS_BLOCKED)
+      vi.restoreAllMocks()
+    }
+  })
 })
 
 describe('moveSavedTo', () => {

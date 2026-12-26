@@ -117,8 +117,9 @@ test('Bluetooth that goes quiet with the radio up says "Bluetooth dropped", move
   await expect.poll(() => lastRoute(page)).toBe('ble')
   await expect.poll(() => where(page), { timeout: REOPEN_MS }).toMatchObject({ socketOpen: true })
   expect((await where(page)).mode).toBe('ble')
-  // One press, one new session.
-  expect((await routeCounts(page)).dials).toBe(before.dials + 1)
+  // One press, one new session. A red one says which sessions there were: seen once in Firefox, cause not yet known.
+  const after = await routeCounts(page)
+  expect(after.dials, JSON.stringify({ routes: after.routes, sessions: after.sessionEvents.slice(-10), links: after.linkEvents.slice(-6) })).toBe(before.dials + 1)
 })
 
 test('Try Bluetooth again that fails leaves the sheet and its choices, never a dead end', async ({ page }) => {
@@ -186,7 +187,10 @@ test('a permission refusal never moves the chosen route', async ({ page, isMobil
   })
   expect(answer.http).toBe(403)
   // The page polls update status on its own (refused too); the two this test sent are the new ones.
-  await expect.poll(() => routeCounts(page).then(c => c.refused.slice(before.refused.length))).toEqual(['POST /muon-link/plate/clear', 'RPC machine.update.status'])
+  // That poll can fall between the two, or right after: only its own name may come more than once (KAN-14111).
+  const sent = () => routeCounts(page).then(c => c.refused.slice(before.refused.length))
+  await expect.poll(sent).toEqual(expect.arrayContaining(['POST /muon-link/plate/clear', 'RPC machine.update.status']))
+  expect((await sent()).filter(r => r !== 'RPC machine.update.status')).toEqual(['POST /muon-link/plate/clear'])
   const after = await routeCounts(page)
   expect(after.dials).toBe(before.dials)
   expect(after.closes).toBe(before.closes)

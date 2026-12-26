@@ -15,7 +15,9 @@ const suite = JSON.parse(readFileSync(new URL('./connections/suite.json', import
 // Tests known to be red now and then are named in suite.json, not dropped: they run apart and decide nothing
 // (CONNECTIONS_UNSTEADY=1), until their ticket makes them steady.
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const named = (test: { file: string, title: string }) => new RegExp(`${escape(test.file.split('/').pop()!)}.*${escape(test.title)}`)
+// A title written with `${how}` stands for each of the tests it makes.
+const asRun = (title: string) => title.split(/\$\{[^}]*\}/).map(escape).join('.*')
+const named = (test: { file: string, title: string }) => new RegExp(`${escape(test.file.split('/').pop()!)}.*${asRun(test.title)}`)
 const unsteady = suite.unsteady.map(named)
 // Single tests a browser does not run, each with its reason in suite.json ("notIn").
 const notIn = (browser: string) => suite.notIn.filter(test => test.browsers.includes(browser)).map(named)

@@ -14,6 +14,18 @@ on:
         description: Also check the guard's rules and run the unit tests.
         type: boolean
         required: true
+      shards:
+        description: The parts each browser is run in, as a JSON list 1 to `of`.
+        type: string
+        default: '[1, 2, 3, 4, 5, 6]'
+      of:
+        description: How many parts that is.
+        type: number
+        default: 6
+      retries:
+        description: Times a red test is tried again.
+        type: number
+        default: 1
 
 permissions:
   contents: read
@@ -66,14 +78,14 @@ jobs:
           exit "$result"
 
   browsers:
-    name: Connections (${{ matrix.browser }} ${{ matrix.shard }}/6)
+    name: Connections (${{ matrix.browser }} ${{ matrix.shard }}/${{ inputs.of }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         browser: ${{ fromJSON(inputs.browsers) }}
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(inputs.shards) }}
     env:
       NODE_OPTIONS: --experimental-websocket
       PYTHON: python3
@@ -122,7 +134,7 @@ jobs:
       - name: Run
         env:
           CONNECTIONS_REPORT: ${{ runner.temp }}/ran
-        run: npx playwright test -c e2e/playwright.connections.config.ts --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/6
+        run: npx playwright test -c e2e/playwright.connections.config.ts --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/${{ inputs.of }} --retries=${{ inputs.retries }}
 
       # Named in e2e/connections/suite.json with their ticket. Their result shows as a warning and decides nothing.
       - name: Tests known to be unsteady

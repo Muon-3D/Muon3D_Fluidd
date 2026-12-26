@@ -67,6 +67,17 @@ describe('Connect locally for a nearby printer that is not on the account', () =
     vi.unstubAllGlobals()
   })
 
+  it('KAN-13772: in Safari nothing says that Chrome will ask', async () => {
+    nearby(NAME)
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', permissions: { query: async () => ({ state: 'prompt' }) } })
+    const c = component()
+    let said: string | null = 'not asked'
+    inPlace.mockImplementation(async () => { said = c.notice; return { ok: true } })
+    await methods.connectLocalFromHostedPage.call(c, found, (methods.localRouteFor as Fn).call(c, found), false)
+    expect(said).not.toBe(LNA_PREPROMPT)
+    vi.unstubAllGlobals()
+  })
+
   it('with nothing else to try, offers another try and the linking, never the printer\'s own address', async () => {
     nearby(NAME)
     inPlace.mockResolvedValue({ ok: false, why: 'unreachable' })

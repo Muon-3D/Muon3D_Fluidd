@@ -17,6 +17,13 @@
       ]
     },
     {
+      "file": "connections/no-plain-way.spec.ts",
+      "browsers": [
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
       "file": "connections/ways.spec.ts",
       "browsers": [
         "chromium",
@@ -566,5 +573,134 @@
       "seen": "Sometimes red on develop."
     }
   ],
-  "notIn": []
+  "notIn": [
+    {
+      "file": "control/bluetooth-on-its-page-13413.spec.ts",
+      "title": "KAN-13413: Bluetooth stands first, the unencrypted way last, and one press opens the printer",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no Web Bluetooth and no way to a plain address: the page this test is about does not happen there. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/bluetooth-on-its-page-13413.spec.ts",
+      "title": "KAN-13413: all of it fits a small phone, and the emergency stop and what the press risks stay in sight with \"Why?\" open",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no Web Bluetooth and no way to a plain address: the page this test is about does not happen there. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/bluetooth-on-its-page-13413.spec.ts",
+      "title": "KAN-13413: a browser without Bluetooth offers the next best way first, and one line says what to use",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no Web Bluetooth and no way to a plain address: the page this test is about does not happen there. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/bluetooth-on-its-page-13413.spec.ts",
+      "title": "KAN-13413: after a reload the page says what to do, \"Try again\" opens the list, and nothing claims to be connected",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no Web Bluetooth and no way to a plain address: the page this test is about does not happen there. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/connect-direct-address-6283.spec.ts",
+      "title": "Chrome with Local Network Access: its page says why, explains the browser question, and connects by address after \"Connect anyway\" (KAN-13413)",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no way to a plain address from the hosted page. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/connect-direct-address-6283.spec.ts",
+      "title": "already allowed, Auto, the name blocked and Muon3D ${how}: a click on the printer leads to its page, and \"Connect anyway\" connects by address, last",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no way to a plain address from the hosted page. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/connect-direct-address-6283.spec.ts",
+      "title": "another printer answers at that address: it is never shown as this one, and its page says so without offering it",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no way to a plain address from the hosted page. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/connect-direct-address-6283.spec.ts",
+      "title": "an address that is not private is never tried",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no way to a plain address from the hosted page. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/connect-local-status-6743.spec.ts",
+      "title": "by address: its page says it is opening while the printer is slow to answer, then the tile says Ready",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no way to a plain address from the hosted page. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/connect-local-status-6743.spec.ts",
+      "title": "the service lists no nearby row, but a known 192.168.137.x address (a Windows hotspot): the secure name fails, its page asks, then it connects by address",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no way to a plain address from the hosted page. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/saved-stale-plain-12442.spec.ts",
+      "title": "from the list: its state is read by itself, a click opens it in place, and the entry follows it",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no way to a plain address from the hosted page. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/saved-stale-plain-12442.spec.ts",
+      "title": "not on the service's list: found by its own .local name",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no way to a plain address from the hosted page. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/saved-stale-plain-12442.spec.ts",
+      "title": "another printer has its old address and it is off: that one is never opened, and the page says where it looked",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no way to a plain address from the hosted page. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/saved-stale-plain-12442.spec.ts",
+      "title": "before the browser's question is answered the card says to open it, and opening it works",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no way to a plain address from the hosted page. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/saved-stale-plain-12442.spec.ts",
+      "title": "its own page address: asks for the click, then opens; a reload comes back to it",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no way to a plain address from the hosted page. connections/no-plain-way.spec.ts holds what it shows."
+    },
+    {
+      "file": "control/secure-route-no-mixed-content.spec.ts",
+      "title": "still connects when the secure name does not resolve and Muon3D is out of reach, and alone says \"without encryption\"",
+      "browsers": [
+        "webkit"
+      ],
+      "why": "Safari has no way to a plain address from the hosted page. connections/no-plain-way.spec.ts holds what it shows."
+    }
+  ]
 }

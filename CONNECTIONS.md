@@ -82,9 +82,8 @@ CI runs it on every pull request:
 | Connections | the guard's rules, the list of tests, the unit tests, and the browser tests in Chromium | yes |
 | Connections in Safari and Firefox (being sorted) | the browser tests in WebKit and Firefox | **not yet** |
 
-**Today only Chromium is held.** The second check is red when something fails, and some tests do fail there: several
-expect a way that only Chromium offers, and in Firefox the hosted page does not appear in many tests, for a reason not
-yet known. So a change can break a way in Safari or Firefox and still pass **Build**. Read that check before a merge.
+**Today only Chromium is held.** The second check is red when something fails, so a change can break a way in Safari or
+Firefox and still pass **Build**. Read that check before a merge.
 
 The rule for the second step (KAN-13772): each test that fails there gets the expectation that is right for that
 browser, or a ticket for the fault. A test is not left out to make the check green. When both browsers are green, they
@@ -115,6 +114,26 @@ None at the moment.
 
 Newest first.
 
+- KAN-13772, what WebKit on a test machine cannot say, so that nobody digs again: 16 tests of the stop
+  (`stop-on-landing-13510`, `places-13615`) drive fingers and a slow processor through Chrome's DevTools, which WebKit
+  has not. Two-finger cases therefore stay untested in Safari's engine (tried once by hand: one tap on iPhone WebKit on
+  the header's stop and on a card's stop sent one stop each). Safari's Tab skips buttons by default: Option+Tab reaches
+  the stop, so `header-stop-13215` and `header-menus-13215` are red there with plain Tab. None of these is in the suite.
+- KAN-14148, `route-hold.spec.ts`,
+  "Bluetooth that goes quiet with the radio up says "Bluetooth dropped", moves nowhere, and Try Bluetooth again reconnects"
+  counted two sessions for one press, once, in Firefox. Not explained. Its last assertion now prints the sessions; what
+  it expects is unchanged.
+- KAN-14111 (Firefox): the specs' stand-ins behave there as in Chrome. No test is left out.
+  `e2e/fixtures.ts`: in Firefox an https page is refused the mock printer on loopback, as in Chrome; let through, the
+  mock stood in as a second printer no spec had set up.
+  `saved-stale-plain-12442.spec.ts`: the other printer's answer at the old address is served over loopback, since Firefox
+  blocks the plain request before a stand-in hears it.
+  `places-still-13648.spec.ts`: the test that holds a module back no longer waits for the page's "load", which Firefox
+  does not give until the module has come.
+  `route-hold.spec.ts`, "a permission refusal never moves the chosen route": the page's own update-status poll may fall
+  among the two requests the test sends; only that name may come more than once. Seen red in Firefox and WebKit.
+- KAN-13772: `e2e/playwright.config.ts` lets the dev server answer to the hosted test names (`.e2e.test`): Firefox kept
+  the page's Host header when a spec handed the hosted page on, and was shown the server's "Blocked request" instead.
 - KAN-14048, `page-target.spec.ts`, "${key} a key, its address names ${named} now, and where it was there answers: %s",
   the two cases with a key, the same entry, silent and locked: a stop now also goes to the printer's own saved home
   address where nobody was heard yet.
@@ -150,5 +169,28 @@ Newest first.
   "with the question put away says that, and keeps the choice to go without (KAN-12812)"
 - KAN-13965: `.github/workflows/connections.yml` gives the unit tests of connecting 20 minutes, not the job's 10, and
   says "took too long" when they are stopped by that, so that a slow machine does not look like a failed test.
+- KAN-13772: WebKit does not run these, and `connections/no-plain-way.spec.ts` holds what a person sees there instead.
+  They all go by an address without encryption, which Safari cannot ask from the hosted page; the `bluetooth-on-its-page`
+  ones also need a Bluetooth that Safari does not have. `e2e/playwright.connections.config.ts` now matches a title
+  written with a placeholder.
+  "KAN-13413: Bluetooth stands first, the unencrypted way last, and one press opens the printer"
+  "KAN-13413: all of it fits a small phone, and the emergency stop and what the press risks stay in sight with "Why?" open"
+  "KAN-13413: a browser without Bluetooth offers the next best way first, and one line says what to use"
+  "KAN-13413: after a reload the page says what to do, "Try again" opens the list, and nothing claims to be connected"
+  "Chrome with Local Network Access: its page says why, explains the browser question, and connects by address after "Connect anyway" (KAN-13413)"
+  "already allowed, Auto, the name blocked and Muon3D ${how}: a click on the printer leads to its page, and "Connect anyway" connects by address, last"
+  "another printer answers at that address: it is never shown as this one, and its page says so without offering it"
+  "an address that is not private is never tried"
+  "by address: its page says it is opening while the printer is slow to answer, then the tile says Ready"
+  "the service lists no nearby row, but a known 192.168.137.x address (a Windows hotspot): the secure name fails, its page asks, then it connects by address"
+  "from the list: its state is read by itself, a click opens it in place, and the entry follows it"
+  "not on the service's list: found by its own .local name"
+  "another printer has its old address and it is off: that one is never opened, and the page says where it looked"
+  "before the browser's question is answered the card says to open it, and opening it works"
+  "its own page address: asks for the click, then opens; a reload comes back to it"
+  "still connects when the secure name does not resolve and Muon3D is out of reach, and alone says "without encryption""
+- KAN-13772: `.github/workflows/connections.yml` takes the number of parts and of tries from its caller, and
+  `.github/workflows/connections-engines.yml` runs WebKit and Firefox in 12 parts with one try each, so that a run lists
+  every red. Chromium, which `Build` requires, runs as before in 6 parts with one retry.
 - First version. No test is left out of a browser beforehand: what is red in one is listed on its ticket.
 - First version names one test unsteady: the stop on a locked printer's card (KAN-13784), until 2027-01-02.

@@ -17,7 +17,7 @@ export const NEARBY = [
  * went is read from the printers themselves: nothing else on the page ever posts one. `sent` has the addresses, one for
  * each stop that arrived.
  */
-export async function threeNearby (page: Page, view: string) {
+export async function threeNearby (page: Page, view: string, waitUntil: 'load' | 'domcontentloaded' = 'load') {
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   printer.state.answers['printer.emergency_stop'] = 'ok'
   const sent: string[] = []
@@ -35,7 +35,7 @@ export async function threeNearby (page: Page, view: string) {
       return route.fulfill({ json: { result: 'ok' }, headers: CORS })
     })
   }
-  await page.goto(`/?view=${view}`)
+  await page.goto(`/?view=${view}`, { waitUntil })
   await ready(page)
   for (const p of NEARBY) await expect(page.getByRole('button', { name: new RegExp(`^(More actions for|Options for) ${p.name}$`) }).first()).toBeAttached()
   await expect(page.getByText(/Looking for it on this network/)).toHaveCount(0)
