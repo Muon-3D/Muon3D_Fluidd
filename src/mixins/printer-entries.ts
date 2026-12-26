@@ -580,9 +580,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       askedOnlyListed: askedOnlyListed(),
       newKeys: newKeys.answers,
       heardKeys: newKeys.heard,
-      // Not while it is looked again: nothing is put together and taken apart by a search. On an https page the service's list is
-      // all there is to look in.
-      looked: !this.deletionPending && (searchedThrough() || location.protocol === 'https:') && (!!discoveryState.cloudAt || discoveryState.cloudChecked) &&
+      // Once a search of this network was through. A later one, that runs or waits or is ended early, takes nothing back: it would
+      // take apart what is put together, and draw those printers anew (KAN-14142). Another network begins again (`finishedAt` is
+      // 0 until its search was through). On an https page the service's list is all there is to look in.
+      looked: !this.deletionPending && (!!discoveryState.finishedAt || location.protocol === 'https:') && (!!discoveryState.cloudAt || discoveryState.cloudChecked) &&
         (cloudState.printersAsOf > 0 || (!!cloudState.ready && !hasSession())),
       lanAccess: discoveryState.lanAccess
     })

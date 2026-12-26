@@ -16,9 +16,12 @@ import { DOUBLE_CLICK_MS, DOUBLE_CLICK_PX, type OpeningPress } from './card-stop
 /**
  * The menu a stop was pressed in closes as the stop goes. A second press in a hurry then lands on what lay under it: it
  * opens nothing, for as long as after a menu's opening. A stop there, or a menu opened meanwhile, takes its press.
+ *
+ * It is a second press only while nothing else was pressed in between: whoever has pressed somewhere else since, and comes
+ * back to this place, means what is there now, such as another printer's three dots (KAN-14142).
  */
 export function dropPressAt (place: Place) {
-  dropPresses({ at: Date.now(), x: NaN, y: NaN }, place, () => true)
+  dropPresses({ at: Date.now(), x: NaN, y: NaN }, place, () => true, undefined, true)
 }
 
 /** How long after a menu's opening the place where its dots were still stands for them. */
@@ -39,8 +42,8 @@ export function dropSecondPress (opened: OpeningPress, button: Element, isOpen: 
   dropPresses(opened, button.getBoundingClientRect(), () => button.isConnected && isOpen(), close)
 }
 
-/** Ends by itself. */
-function dropPresses (opened: NonNullable<OpeningPress>, dots: Place, stands: () => boolean, close?: () => void) {
+/** Ends by itself, and with `untilElsewhere` at a press anywhere else. */
+function dropPresses (opened: NonNullable<OpeningPress>, dots: Place, stands: () => boolean, close?: () => void, untilElsewhere = false) {
   const until = opened.at + DOUBLE_CLICK_MS
   const end = () => {
     clearTimeout(timer)
@@ -51,7 +54,11 @@ function dropPresses (opened: NonNullable<OpeningPress>, dots: Place, stands: ()
     if (!stands()) return end()
     const target = event.target as Element | null
     const late = Date.now() >= until
-    if (!event.detail || (late && !close) || !(inPlace(event, dots) || near(event, opened))) return
+    if (!event.detail || (late && !close)) return
+    if (!(inPlace(event, dots) || near(event, opened))) {
+      if (untilElsewhere) end()
+      return
+    }
     if (isStop(target) || target?.closest?.('[role="menu"]')) return
     event.stopImmediatePropagation()
     event.preventDefault()

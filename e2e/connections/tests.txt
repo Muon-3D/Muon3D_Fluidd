@@ -412,6 +412,7 @@ src/mixins/__tests__/printer-entries-plain-only.spec.ts :: the secure name block
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: the secure name blocked: Muon3D carries it, and its plain address is never asked (no downgrade)
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: where a page cannot be gone to (the print picker), the same sentence and "Connect anyway" there
 src/mixins/__tests__/printer-entries-search-14142.spec.ts :: KAN-14142: a saved printer that does not answer, when the search %s
+src/mixins/__tests__/printer-entries-search-14142.spec.ts :: KAN-14142: two entries of one printer are put together once a search was through, and no later search takes them apart
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: a Remove during the probe: the stale result also stops tryNow
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: a list open during its wait: no socket retry and no reconnect (nothing falls through)
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: a network error (no local refusal) does not touch the account route
