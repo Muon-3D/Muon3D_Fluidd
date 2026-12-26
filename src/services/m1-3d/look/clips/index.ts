@@ -1,4 +1,5 @@
 import { homing } from './homing'
+import { mesh } from './mesh'
 import type { Clip } from './play'
 import { plate } from './plate'
 import { touch } from './touch'
@@ -7,5 +8,6 @@ import { touch } from './touch'
 export const CLIPS: readonly Clip[] = [
   plate,
   homing,
+  mesh,
   touch
 ]

@@ -1,0 +1,132 @@
+import { middleHeight, tapColour } from '../../live-state'
+import type { V3 } from '../rig'
+import type { Heights, Ring } from './look'
+import type { Clip } from './play'
+import type { Mesh, MachineState } from './state'
+
+/**
+ * Measuring the plate. The places still to be measured stand as faint rings; each one found becomes a spot in the colour
+ * of its height (green level, blue lower, red higher, as the page's own marks); once all are found the heights are laid
+ * over the plate as one smooth surface.
+ */
+type MeshState = MachineState['mesh']
+/** `n`: how many points are drawn, fractions while the newest comes in. */
+type Drawn = { n: number, seen: number, map: number }
+
+export const POINT_IN_MS = 320
+export const MAP_MS = 1400
+
+const PLAN_INK: V3 = [0.10, 0.60, 0.56]
+/** The glass in printer millimetres, and how far the colour reaches past the outer points. */
+const [WIDE, DEEP, PAST] = [200, 180, 14]
+const [ACROSS, ROWS] = [28, 24]
+
+const linear = (hex: number): V3 => [16, 8, 0].map(s => (((hex >> s) & 255) / 255) ** 2.2) as V3
+const near = (a: { x: number, y: number }, x: number, y: number) => Math.abs(a.x - x) < 2 && Math.abs(a.y - y) < 2
+const marks = (m: Mesh) => m.points.map(p => ({ ...p, homing: false }))
+
+const colours = new WeakMap<Mesh, V3[]>()
+function coloursOf (m: Mesh): V3[] {
+  let c = colours.get(m)
+  if (!c) {
+    const all = marks(m)
+    const middle = middleHeight(all)
+    colours.set(m, c = all.map(p => linear(tapColour(p, middle))))
+  }
+  return c
+}
+
+/** Each value once, in order; places a hair apart are one. */
+const lines = (values: number[]) => values.sort((a, b) => a - b).filter((v, i, all) => !i || v - all[i - 1] > 2)
+/** Where a place lies among the lines: the one before it and the share of the way to the next, never past the ends. */
+function among (at: number[], v: number): [number, number] {
+  let i = 0
+  while (i < at.length - 2 && v > at[i + 1]) i++
+  return [i, Math.min(1, Math.max(0, (v - at[i]) / (at[i + 1] - at[i])))]
+}
+const soft = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k) }
+
+const surfaces = new WeakMap<Mesh, Heights | null>()
+/** The heights as a picture over the measured part of the plate, its edges fading out. Null with too few lines to span one. */
+export function surfaceOf (m: Mesh): Heights | null {
+  const known = surfaces.get(m)
+  if (known !== undefined) return known
+  const xs = lines(m.points.map(p => p.x))
+  const ys = lines(m.points.map(p => p.y))
+  let out: Heights | null = null
+  if (xs.length > 1 && ys.length > 1) {
+    const grid = ys.map(y => xs.map(x => m.points.find(p => near(p, x, y))?.z))
+    const middle = middleHeight(marks(m))
+    const [x0, x1] = [Math.max(0, xs[0] - PAST), Math.min(WIDE, xs[xs.length - 1] + PAST)]
+    const [y0, y1] = [Math.max(0, ys[0] - PAST), Math.min(DEEP, ys[ys.length - 1] + PAST)]
+    const rgba = new Uint8Array(ACROSS * ROWS * 4)
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < ACROSS; c++) {
+        const x = x0 + (x1 - x0) * (c + 0.5) / ACROSS
+        const y = y0 + (y1 - y0) * (r + 0.5) / ROWS
+        const [i, u] = among(xs, x)
+        const [j, v] = among(ys, y)
+        // A corner that wasn't measured takes no part.
+        let sum = 0
+        let weight = 0
+        for (const [di, dj, w] of [[0, 0, (1 - u) * (1 - v)], [1, 0, u * (1 - v)], [0, 1, (1 - u) * v], [1, 1, u * v]]) {
+          const z = grid[j + dj][i + di]
+          if (z === undefined) continue
+          sum += z * w
+          weight += w
+        }
+        const hex = tapColour({ x, y, z: weight ? sum / weight : middle, homing: false }, middle)
+        const edge = soft(Math.min(x - x0, x1 - x, y - y0, y1 - y) / PAST)
+        rgba.set([hex >> 16, (hex >> 8) & 255, hex & 255, Math.round(255 * edge * soft(weight * 2))], (r * ACROSS + c) * 4)
+      }
+    }
+    out = { across: ACROSS, deep: ROWS, rgba, x0, y0, x1, y1, amount: 0 }
+  }
+  surfaces.set(m, out)
+  return out
+}
+
+export const mesh: Clip<MeshState, Drawn> = {
+  name: 'mesh',
+  of: m => m.mesh,
+  same: (a, b) => a === b || (!!a && !!b && a.over === b.over && a.points.length === b.points.length && !!a.planned === !!b.planned),
+  rest: (now, drawn) => now
+    ? { n: now.points.length, seen: 1, map: now.over ? 1 : 0 }
+    // Gone: what is there fades as it is, it doesn't run backwards.
+    : { n: drawn?.n ?? 0, seen: 0, map: 0 },
+  move: (from, to) => {
+    if (!to) return { name: 'clear', ms: 700 }
+    if (to.over && !from?.over) return { name: 'colour', ms: MAP_MS }
+    // A new measurement starts from nothing.
+    if (!from || to.points.length < from.points.length) return { name: 'start', ms: POINT_IN_MS, from: { n: 0, map: 0 } }
+    return { name: 'point', ms: POINT_IN_MS }
+  },
+  show: ({ n, seen, map }, look, now, was) => {
+    const m = now ?? was
+    if (!m || seen <= 0.001) return
+    const colour = coloursOf(m)
+    // The page's own marks of the same places make way.
+    const rings: Ring[] = look.rings.filter(r => !m.points.some(p => near(p, r.x, r.y)) && !m.planned?.some(([x, y]) => near({ x, y }, r.x, r.y)))
+    if (!m.over) {
+      for (const [x, y] of m.planned ?? []) {
+        if (!m.points.some(p => near(p, x, y))) rings.push({ x, y, size: 4.2, colour: PLAN_INK, amount: 0.85 * seen, fill: 0 })
+      }
+    }
+    m.points.forEach((p, i) => {
+      const k = Math.min(1, n - i)
+      if (k <= 0) return
+      // Over, the spots step back behind the surface that was made of them.
+      rings.push({ x: p.x, y: p.y, size: (4.2 - 0.8 * map) * (0.5 + 0.5 * k), colour: colour[i], amount: 0.95 * seen * k, fill: 1 })
+      if (k < 1) rings.push({ x: p.x, y: p.y, size: 4 + 11 * k, colour: colour[i], amount: 0.9 * (1 - k) * seen, fill: 0 })
+    })
+    look.rings = rings
+    const surface = map > 0.001 ? surfaceOf(m) : null
+    if (surface) look.heights = { ...surface, amount: 0.62 * map * seen }
+  },
+  word: now => !now ? 'none' : now.over ? 'over' : 'measuring',
+  say: (now, was) => {
+    if (now && !now.over) return !was || was.over ? 'Measuring the plate, point by point.' : ''
+    if (now) return was?.over ? '' : 'The plate has been measured.'
+    return was && !was.over ? 'Measuring the plate has stopped.' : ''
+  }
+}
