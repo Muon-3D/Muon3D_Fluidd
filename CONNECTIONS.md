@@ -115,5 +115,7 @@ None at the moment.
 
 Newest first.
 
+- KAN-13965: `.github/workflows/connections.yml` gives the unit tests of connecting 20 minutes, not the job's 10, and
+  says "took too long" when they are stopped by that, so that a slow machine does not look like a failed test.
 - First version. No test is left out of a browser beforehand: what is red in one is listed on its ticket.
 - First version names one test unsteady: the stop on a locked printer's card (KAN-13784), until 2027-01-02.

@@ -3,6 +3,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cloudApi, CloudError, storeToken, type CloudPrinter } from '../api'
 import { WebSocketClient } from '@/plugins/socketClient'
 import * as state from '../state'
+import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 const fake = vi.hoisted(() => ({
   down: false,

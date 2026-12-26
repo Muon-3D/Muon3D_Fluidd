@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { computed, defineComponent, h, provide, ref } from 'vue'
 import { ACCOUNT_PAGE_KEY, type AccountPageState } from '../views/account/page-state'
 import AccountSecurityPage from '../views/account/AccountSecurityPage.vue'
+import { settled } from '../../../tests/unit/settled'
 
 vi.mock('vue-router/composables', () => ({
   useRoute: () => ({ path: '/account/security', query: {}, hash: '' }),
@@ -21,9 +22,9 @@ vi.mock('@/services/account/webauthn', () => ({
 
 beforeAll(async () => { await import('../services/oauth') })
 
-async function flush () {
-  for (let i = 0; i < 8; i++) await new Promise(resolve => setTimeout(resolve, 0))
-}
+/** What the page shows, however long a slow machine takes to show it: no fixed number of rounds (KAN-13965). */
+const shown = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 10 })
+const tid = (id: string) => `[data-tid="${id}"]`
 
 function ctx (): AccountPageState {
   return {
@@ -99,9 +100,8 @@ function mountPage () {
 
 async function addPasskey () {
   const w = mountPage()
-  await flush()
+  await shown(() => expect(w.find(tid('passkey-add')).exists()).toBe(true))
   await w.find('[data-tid="passkey-add"]').trigger('click')
-  await flush()
   return w
 }
 
@@ -121,6 +121,8 @@ afterEach(() => {
 describe('Security page: after adding a passkey (KAN-12670)', () => {
   it('stays on the page, shows "Passkey added" and a Sign out other devices link, and makes no sign-out call', async () => {
     const w = await addPasskey()
+    await shown(() => expect(w.find(tid('passkey-added')).exists()).toBe(true))
+    await settled(fetch)
     expect(w.find('[data-tid="passkey-added"]').text()).toContain('Passkey added')
     expect(w.find('[data-tid="sign-out-others"]').text()).toBe('Sign out other devices')
     expect(w.find('[data-tid="security-passkeys"]').exists()).toBe(true)
@@ -129,8 +131,11 @@ describe('Security page: after adding a passkey (KAN-12670)', () => {
   })
 
   it('closing the confirmation adds nothing and says nothing', async () => {
-    withReauth = async () => undefined
+    const closed = vi.fn(async () => undefined)
+    withReauth = closed
     const w = await addPasskey()
+    await shown(() => expect(closed).toHaveBeenCalled())
+    await settled(fetch)
     expect(w.find('[data-tid="passkey-added"]').exists()).toBe(false)
     expect(calls.filter(c => c.method === 'POST' && c.url.endsWith('/v1/me/passkeys'))).toHaveLength(0)
     w.destroy()
@@ -138,20 +143,22 @@ describe('Security page: after adding a passkey (KAN-12670)', () => {
 
   it('the link opens the confirm, and Cancel makes no call', async () => {
     const w = await addPasskey()
+    await shown(() => expect(w.find(tid('sign-out-others')).exists()).toBe(true))
     await w.find('[data-tid="sign-out-others"]').trigger('click')
     expect(w.text()).toContain('Sign out every other device? This device stays signed in.')
     await w.find('[data-dialog-cancel]').trigger('click')
-    await flush()
-    expect(w.text()).not.toContain('This device stays signed in.')
+    await shown(() => expect(w.text()).not.toContain('This device stays signed in.'))
+    await settled(fetch)
     expect(otherDeleteCalls()).toHaveLength(0)
     w.destroy()
   })
 
   it('confirming calls DELETE /v1/me/sessions?scope=others once and shows the success message', async () => {
     const w = await addPasskey()
+    await shown(() => expect(w.find(tid('sign-out-others')).exists()).toBe(true))
     await w.find('[data-tid="sign-out-others"]').trigger('click')
     await w.find('[data-tid="confirm-sign-out-others"]').trigger('click')
-    await flush()
+    await shown(() => expect(w.find(tid('others-signed-out')).exists()).toBe(true))
     expect(otherDeleteCalls()).toHaveLength(1)
     expect(w.find('[data-tid="others-signed-out"]').text()).toBe('Other devices are signed out.')
     w.destroy()
@@ -160,9 +167,10 @@ describe('Security page: after adding a passkey (KAN-12670)', () => {
   it('a failed call shows a clear error, keeps the user on the page, and allows a retry', async () => {
     othersStatus = 500
     const w = await addPasskey()
+    await shown(() => expect(w.find(tid('sign-out-others')).exists()).toBe(true))
     await w.find('[data-tid="sign-out-others"]').trigger('click')
     await w.find('[data-tid="confirm-sign-out-others"]').trigger('click')
-    await flush()
+    await shown(() => expect(w.find(tid('others-error')).exists()).toBe(true))
     expect(otherDeleteCalls()).toHaveLength(1)
     expect(w.find('[data-tid="others-error"]').text().length).toBeGreaterThan(0)
     expect(w.find('[data-tid="passkey-added"]').exists()).toBe(true)

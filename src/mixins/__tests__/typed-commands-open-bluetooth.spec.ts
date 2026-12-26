@@ -4,6 +4,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { CHECKING_RIGHTS, checkingRightsFor, followGrantedRole, grantedRoleFor, grantedRoleOf, type FollowedRights } from '@/services/muon-ble/granted-role'
+import { settled } from '../../../tests/unit/settled'
 
 // KAN-4309 (Jack's D-166): an Open printer's Operator guest over Bluetooth may command it; nobody else gains anything.
 const route = vi.hoisted(() => ({ label: 'Via Bluetooth' }))
@@ -24,8 +25,10 @@ let rights: FollowedRights | null = null
 /** What the printer has said once it has answered; null for a no. */
 const readRights = async (fetchPath: (path: string) => Promise<Response>) => {
   rights?.stop()
-  rights = followGrantedRole(ID, fetchPath)
-  for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0))
+  const asked = vi.fn(fetchPath)
+  rights = followGrantedRole(ID, asked)
+  // Most of these check that nothing is granted: the answer is in and taken before the look (KAN-13965).
+  await settled(asked)
   return grantedRoleFor(ID)
 }
 
@@ -103,14 +106,16 @@ describe('commandControlAvailable', () => {
   // KAN-12957: not known yet is not a no.
   it('says it is checking until the printer has answered, then why not, or nothing', async () => {
     let answer!: (r: Response) => void
-    const asked = readRights(() => new Promise<Response>(resolve => { answer = resolve }))
-    await asked
+    // No answer yet, so there is nothing to wait for.
+    rights?.stop()
+    const unanswered = vi.fn(() => new Promise<Response>(resolve => { answer = resolve }))
+    rights = followGrantedRole(ID, unanswered)
+    await settled(unanswered)
     expect(checkingRightsFor(ID)).toBe(true)
     expect(available.call(ctx())).toBe(false)
     expect(reason.call(ctx())).toBe(CHECKING_RIGHTS)
     answer(new Response(JSON.stringify({ entry: 'open' })))
-    await new Promise(resolve => setTimeout(resolve, 5))
-    expect(available.call(ctx())).toBe(true)
+    await vi.waitFor(() => expect(available.call(ctx())).toBe(true), { timeout: 10_000, interval: 10 })
 
     await readRights(reply({ entry: 'protected' }))
     expect(available.call(ctx())).toBe(false)

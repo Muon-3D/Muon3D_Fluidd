@@ -14,6 +14,10 @@ import { SocketActions } from '@/api/socketActions'
 import { cloudState } from '@/services/muon-cloud/state'
 import { ColorSetPlugin } from '@/plugins/colorSet'
 import { FiltersPlugin } from '@/plugins/filters'
+import { nothingAnswers } from '../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 vi.mock('@/services/slicer-bridge/slicerUrl', () => ({
   slicerPresence: { state: 'absent' },
