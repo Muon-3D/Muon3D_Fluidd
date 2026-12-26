@@ -159,9 +159,8 @@ test('the bed is see-through', async ({ page, open }) => {
   await expect(stage).toHaveAttribute('data-plate', 'on')
   await page.mouse.move(5, 5)
   await page.waitForTimeout(3000)
-  // The middle of the plate, with it and without: what is behind it is what is seen.
-  const plate = (await page.getByTestId('m1-part-plate').boundingBox())!
-  const look = async () => (await page.screenshot({ clip: { x: plate.x + plate.width / 2 - 30, y: plate.y + plate.height / 2 - 20, width: 60, height: 40 } })).toString('base64')
+  // With the plate and without: only its edge and its print look quite different, everywhere else what is behind it shows.
+  const look = async () => (await stage.screenshot()).toString('base64')
   const on = await look()
   printer.report(withPlate('absent'))
   await expect(stage).toHaveAttribute('data-plate', 'off', { timeout: 15_000 })
@@ -176,11 +175,12 @@ test('the bed is see-through', async ({ page, open }) => {
       c.drawImage(image, 0, 0)
       return c.getImageData(0, 0, image.width, image.height).data
     }))
-    return a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length / 255
+    const by = Array.from({ length: a.length / 4 }, (_, p) => Math.max(...[0, 1, 2].map(k => Math.abs(a[p * 4 + k] - b[p * 4 + k]))))
+    return { touched: by.filter(d => d > 3).length / by.length, hidden: by.filter(d => d > 60).length / by.length }
   }, [on, off])
-  console.log(`[m1] the glass changes what is behind it by ${(apart * 100).toFixed(1)}%`)
-  expect(on).not.toBe(off)
-  expect(apart).toBeLessThan(0.15)
+  console.log(`[m1] the glass is over ${(apart.touched * 100).toFixed(1)}% of the stage and hides ${(apart.hidden * 100).toFixed(1)}%`)
+  expect(apart.touched).toBeGreaterThan(0.05)
+  expect(apart.hidden).toBeLessThan(apart.touched * 0.4)
 })
 
 test('a click on the screen flies the camera straight down onto it, and a scroll turns the model knob', async ({ page, open, isMobile }) => {

@@ -92,8 +92,13 @@ test('the graphics taken away and given back: it is drawn again as it was, witho
   expect(apart).toBeLessThan(0.01)
 
   // Taken away for good: the still picture shows, and a new view starts.
-  await page.evaluate(() => (window as unknown as { __gl: WebGL2RenderingContext }).__gl.getExtension('WEBGL_lose_context')!.loseContext())
-  await expect(stage(page)).toHaveAttribute('data-live', 'off', { timeout: 15_000 })
+  await stage(page).evaluate(el => {
+    const w = window as unknown as { __was: string[], __gl: WebGL2RenderingContext }
+    w.__was = []
+    new MutationObserver(() => w.__was.push((el as HTMLElement).dataset.live!)).observe(el, { attributeFilter: ['data-live'] })
+    w.__gl.getExtension('WEBGL_lose_context')!.loseContext()
+  })
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __was: string[] }).__was), { timeout: 30_000 }).toEqual(['off', 'on'])
   await live(page)
   expect(printer.gcode).toEqual([])
 })

@@ -114,7 +114,7 @@ test('whoever draws the 3D printer stands still for seconds: STOP sends at once'
     window.Worker = class extends Real {
       constructor (url: string | URL, options?: WorkerOptions) {
         const at = String(url)
-        const busy = `const w=self.postMessage.bind(self);self.postMessage=(m,...r)=>{if(m&&m.t==='drawn'){const e=performance.now()+4000;while(performance.now()<e);}w(m,...r)};import(${JSON.stringify(new URL(at, location.href).href)}).catch(()=>{});`
+        const busy = `const w=self.postMessage.bind(self);self.postMessage=(m,...r)=>{if(m&&m.t==='drawn'){const e=performance.now()+4000;while(performance.now()<e);}w(m,...r)};const early=[];self.onmessage=e=>early.push(e);import(${JSON.stringify(new URL(at, location.href).href)}).then(()=>early.forEach(e=>self.onmessage(e)));`
         super(/look\.worker/.test(at) ? URL.createObjectURL(new Blob([busy], { type: 'text/javascript' })) : url, options)
         if (/look\.worker/.test(at)) (window as any).__slowed = true
       }

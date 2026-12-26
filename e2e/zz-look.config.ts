@@ -11,7 +11,7 @@ export default {
   retries: 0,
   outputDir: process.env.PW_OUT || '../test-results',
   globalSetup: undefined,
-  projects: [webkit ? { name: 'webkit' } : base.projects![0]],
+  projects: [webkit ? { name: 'webkit' } : base.projects![process.env.PHONE ? 1 : 0]],
   use: {
     ...base.use,
     baseURL: `http://localhost:${VITE_PORT}`,
