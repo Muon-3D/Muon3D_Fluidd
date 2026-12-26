@@ -63,9 +63,16 @@ export default class PrintersStatusStrip extends Vue {
 <style lang="scss" scoped>
   .pstrip {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+    // One line, whatever the printers report: a second one would push them down under a finger (KAN-13648). What has no
+    // room is a swipe away. The padding leaves room for the ring of a focused filter.
+    margin: -4px;
+    padding: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar { display: none; }
   }
 
   .pstrip__sep {
@@ -76,6 +83,7 @@ export default class PrintersStatusStrip extends Vue {
 
   .pstrip__item {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 7px;
     height: 30px;

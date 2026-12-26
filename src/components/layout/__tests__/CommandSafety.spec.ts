@@ -6,6 +6,7 @@ import { SocketActions } from '@/api/socketActions'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { useStopRoutes } from '@/services/control/emergency-stop'
+import { setPageWaitsSource } from '@/router/printerSlugSource'
 
 const flushPromises = () => new Promise(resolve => setTimeout(resolve, 0))
 
@@ -115,6 +116,53 @@ describe('palette command safety', () => {
     expect(way).toHaveBeenCalledOnce()
     useStopRoutes(null)
     wrapper.destroy()
+  })
+
+  describe("while the page's printer is not open yet (KAN-13413)", () => {
+    afterEach(() => {
+      setPageWaitsSource(() => null)
+      useStopRoutes(null)
+    })
+    let shown: ReturnType<typeof show>
+    const typed = async (line: string) => {
+      setPageWaitsSource(() => 'Oak')
+      const wrapper = shown = show()
+      await wrapper.setData({ open: true, query: `>${line}` })
+      const rows = (wrapper.vm as CommandBar).results
+      expect(rows.map(row => [row.id, row.hint])).toEqual([['send-gcode', 'Oak']])
+      await rows[0].run()
+      await flushPromises()
+      return wrapper
+    }
+    const nothingSent = () => expect(Object.values(SocketActions).every(mock => !(mock as ReturnType<typeof vi.fn>).mock.calls.length)).toBe(true)
+
+    it.each(['G28', 'M104 S200', 'SDCARD_PRINT_FILE FILENAME=part.gcode', 'FIRMWARE_RESTART'])('%s is not sent, and the palette says why', async line => {
+      const wrapper = await typed(line)
+      nothingSent()
+      expect(wrapper.find('[data-tid="command-bar-refusal"]').text()).toBe("Not sent. Oak isn't open yet.")
+      wrapper.destroy()
+    })
+
+    it.each(['M112', 'M 112'])('%s is the real stop, to the printer of the page', async line => {
+      const way = vi.fn().mockResolvedValue('stopped')
+      const aimed = vi.fn(() => [{ send: way }])
+      useStopRoutes({ connected: () => ({ id: 'hazel' }), pagePrinter: () => ({ id: 'oak', apiUrl: '', name: 'Oak', store: shown.vm.$store }), whoIsAt: async () => ({ who: 'this' }), ways: aimed } as never)
+      const wrapper = await typed(line)
+      expect(way).toHaveBeenCalledOnce()
+      expect(aimed.mock.calls.every(([target]: unknown[]) => (target as { id: string }).id === 'oak')).toBe(true)
+      nothingSent()
+      wrapper.destroy()
+    })
+
+    it('offers nothing of the open printer, and says so at once', async () => {
+      setPageWaitsSource(() => 'Oak')
+      const wrapper = show()
+      await wrapper.setData({ open: true })
+      const ids = (wrapper.vm as CommandBar).commands.map(item => item.id)
+      for (const [id] of paletteActions) if (id !== 'estop') expect(ids).not.toContain(id)
+      expect(wrapper.find('[data-tid="command-bar-refusal"]').text()).toBe("Oak isn't open yet.")
+      wrapper.destroy()
+    })
   })
 
   it('refuses cool down when the printer changes during confirmation', async () => {

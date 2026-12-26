@@ -142,8 +142,9 @@ export function matchesStatusFilter (
   if (filter === 'all') return true
   if (isCardOffline(tile, browserOnline)) return filter === 'offline'
   switch (filter) {
-    // Discovery or a pending connection alone doesn't confirm a live printer.
-    case 'online': return tile.state === 'ready' || tile.state === 'printing' || isNeedsAttention(tile)
+    // A pending connection alone doesn't confirm a live printer; one on this network is there, read yet or not.
+    case 'online': return tile.state === 'ready' || tile.state === 'printing' || isNeedsAttention(tile) ||
+      tile.state === 'here' || tile.state === 'new'
     case 'printing': return tile.state === 'printing'
     case 'finishing':
       if (finishingKeys) return finishingKeys.has(tile.key)
@@ -152,15 +153,6 @@ export function matchesStatusFilter (
     case 'idle': return tile.state === 'ready'
     case 'offline': return tile.state === 'unreachable'
   }
-}
-
-/**
- * What the page shows under a status filter. A printer only found nearby is not yours: it is in none of the strip's
- * counts, so under none of their filters.
- */
-export function shownUnderFilter (tile: PrinterTile, filter: GridFilter, finishingKeys?: Set<string>, browserOnline = true): boolean {
-  if (filter !== 'all' && tile.entry.section === 'found') return false
-  return matchesStatusFilter(tile, filter, finishingKeys, browserOnline)
 }
 
 /** Collects every unique printer tile shown across a PrintersPage's sections for strip counting. */
@@ -180,6 +172,11 @@ export function stripCandidateTiles ({ groups, offline, other, found }: Pick<Pri
   for (const tile of other) add(tile)
   for (const tile of found) add(tile)
   return out
+}
+
+/** Every printer on the page, one found under an open menu too. */
+export function everyTile (page: Parameters<typeof stripCandidateTiles>[0] & Pick<PrintersPage, 'late'>): PrinterTile[] {
+  return [...stripCandidateTiles(page), ...page.late ?? []]
 }
 
 /** State pill copy & tone for the §1.6 card. */

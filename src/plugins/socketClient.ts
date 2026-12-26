@@ -19,9 +19,16 @@ import {
 } from '@/services/managed-transport'
 import axios from 'axios'
 import { cloudState } from '@/services/muon-cloud/state'
-import { bluetoothCarrying } from '@/services/muon-ble/link'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { overTheRadio } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'
 import { carriesSecret, plainAddress } from '@/services/printer-credentials'
+import { noteSocketRequest } from '@/services/print-start/interrupt'
+import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
+import { EventBus } from '@/eventBus'
+
+/** What starts, heats, moves or restarts a printer, or changes its print. The emergency stop is not among them. A queued job may warm the bed. */
+const ACTS = /^(printer\.(gcode\.script|print\.(start|resume|pause|cancel)|restart|firmware_restart)|server\.job_queue\.(start|post_job)|machine\.(reboot|shutdown|device_power\.(on|off)))$/
 
 /** The longest wait between two tries to reconnect. */
 const MAX_RECONNECT_DELAY_MS = 30_000
@@ -61,8 +68,11 @@ export class WebSocketClient {
   cache: CachedParams | null = null
   private readonly openedConnections = new WeakSet<object>()
   private transportReconnect: (() => Promise<PrinterSocket>) | null = null
-  /** Set while Fluidd closes the socket itself, so that close is not retried. */
-  private closing = false
+  /**
+   * The connections Fluidd closed itself: their close is never retried, whenever it arrives. Kept per connection, not as
+   * one flag: a new connect can be waiting for its token while the old socket, still `connection`, reports its close.
+   */
+  private readonly closedByUs = new WeakSet<object>()
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private retryAction: (() => void) | null = null
   /** When the waiting retry runs (Date.now() ms), or null when none is waiting. */
@@ -76,9 +86,11 @@ export class WebSocketClient {
   /** The connection is a plain `ws://` one from an https page: nothing secret is sent on it (KAN-12442). */
   private plain = false
   private readonly stillThere: SocketPluginOptions['stillThere']
+  private readonly opened: SocketPluginOptions['opened']
 
   constructor (options: SocketPluginOptions) {
     this.stillThere = options.stillThere
+    this.opened = options.opened
     this.url = options.url
     this.reconnectEnabled = options.reconnectEnabled || false
     this.reconnectInterval = options.reconnectInterval || 1000
@@ -122,7 +134,7 @@ export class WebSocketClient {
     const connection = this.connection
     // Over Bluetooth the radio is slow, not gone: the clocks are longer (KAN-7616).
     const printerId = cloudState.activePrinterId
-    const overBluetooth = !!printerId && bluetoothCarrying(printerId)
+    const overBluetooth = !!printerId && overTheRadio(printerId)
     const pingAfter = overBluetooth ? Globals.SOCKET_PING_INTERVAL_BLUETOOTH : Globals.SOCKET_PING_INTERVAL
     const deadAfter = overBluetooth ? Globals.SOCKET_DEAD_AFTER_BLUETOOTH : Globals.SOCKET_DEAD_AFTER
     this.pingTimeout = setTimeout(() => {
@@ -184,6 +196,11 @@ export class WebSocketClient {
    */
   private giveUp (connection: PrinterSocket) {
     this.onConnectionClose(connection, { code: 4000, reason: 'no messages', wasClean: false })
+    this.closeOurselves(connection)
+  }
+
+  private closeOurselves (connection: PrinterSocket) {
+    this.closedByUs.add(connection as object)
     connection.close()
   }
 
@@ -202,20 +219,24 @@ export class WebSocketClient {
     clearTimeout(this.pingTimeout)
     clearTimeout(this.deadTimeout)
     if (this.connection) {
-      this.closing = true
       this.cache = null
-      this.connection.close()
+      this.closeOurselves(this.connection)
       this.reconnectCount = 0
     }
   }
 
   async connect (url?: string) {
-    if (url) this.url = url
+    if (url) {
+      this.url = url
+      // Given an address, this is a new open (a person's press, or another printer), not a retry: its backoff starts
+      // over. close() between two tries has no connection to reset it by, so the failed tries of the open before it
+      // would otherwise set the wait here. Automatic retries give no address and keep theirs.
+      this.reconnectCount = 0
+    }
     const attempt = ++this.attempt
     this.purgeRequests()
     const target = this.url
     this.cache = null
-    this.closing = false
     this.cancelRetry()
 
     const plain = plainAddress(target)
@@ -282,7 +303,6 @@ export class WebSocketClient {
   ) {
     this.attempt++
     this.purgeRequests()
-    this.closing = false
     this.cancelRetry()
     // A new route (auto mode failing over, or a chosen route) starts its own backoff:
     // the old route's failed tries say nothing about this one (#370).
@@ -305,7 +325,7 @@ export class WebSocketClient {
     this.reconnectCount = 0
     if (connection) {
       this.openedConnections.delete(connection as object)
-      if (closeConnection) connection.close()
+      if (closeConnection) this.closeOurselves(connection)
     }
   }
 
@@ -329,9 +349,15 @@ export class WebSocketClient {
     if (this.connection !== connection || this.openedConnections.has(connection as object)) return
 
     this.openedConnections.add(connection as object)
+    // A try still waiting would replace this open connection, and leave it open with nothing holding it.
+    this.cancelRetry()
     this.reconnectCount = 0
     this.lastFrameAt = Date.now()
     this.armSilenceTimers()
+    // Who is at the other end is asked after every open; another printer there ends this connection.
+    this.opened?.(this.url, connection).then(who => {
+      if (who === 'different' && this.connection === connection) this.close()
+    }, () => {})
     if (this.store) {
       this.store.dispatch('socket/onSocketConnecting', false)
       this.store.dispatch('socket/onSocketOpen', true)
@@ -352,8 +378,7 @@ export class WebSocketClient {
     clearTimeout(this.pingTimeout)
     clearTimeout(this.deadTimeout)
     this.purgeRequests()
-    const asked = this.closing
-    this.closing = false
+    const asked = this.closedByUs.has(connection as object)
     if (this.store) {
       if (this.store.state.socket.stalled) this.store.commit('socket/setSocketStalled', false)
       this.store.dispatch('socket/onSocketClose', { code: event.code, reason: event.reason, wasClean: asked })
@@ -516,7 +541,7 @@ export class WebSocketClient {
         if (this.transportReconnect === reconnect) {
           this.bindConnection(connection, reconnect)
         } else {
-          connection.close()
+          this.closeOurselves(connection)
         }
       } catch (_error) {
         if (this.transportReconnect === reconnect) this.reconnectTransport(reconnect)
@@ -540,10 +565,28 @@ export class WebSocketClient {
    * @param params
    */
   emit (method: string, options?: NotifyOptions) {
+    // Before any gate below: a pressed stop, cancel or pause ends a start still being checked, sent or not.
+    noteSocketRequest(method, options?.params)
+
     if (!options?.urgent && (this.store.state.socket.disconnecting || this.store.state.socket.connecting)) {
       consola.debug(`${this.logPrefix} Socket emit denied, in disconnecting state:`, method, options)
 
       return
+    }
+
+    // A session that ended while a stop holds its connection has no other say over the printer (KAN-13825). Only over that
+    // session's own connection: a printer open at its own address needs none, whatever was opened through Muon3D before.
+    if (method !== 'printer.emergency_stop' && cloudState.endedPage && cloudState.endedPage === cloudState.activePrinterId && !cloudState.account &&
+      isManagedApiUrl(this.store.state.config.apiUrl)) {
+      if (ACTS.test(method)) EventBus.$emit("You're signed out.", { type: 'warning', timeout: 5000 })
+      return Promise.resolve(undefined)
+    }
+
+    // Every such command of the page, the header, a key or a dialog leaves here, for the open printer only.
+    const waiting = ACTS.test(method) ? pageWaitsFor() : null
+    if (waiting) {
+      EventBus.$emit(`Not sent. ${notOpenYet(waiting)}`, { type: 'warning', timeout: 5000 })
+      return Promise.resolve(undefined)
     }
 
     if (this.plain && (/^access\./.test(method) || carriesSecret(options?.params))) {
@@ -576,6 +619,7 @@ export class WebSocketClient {
       }
       if (options && options.dispatch) request.dispatch = options.dispatch
       if (options?.handMove) request.handMove = true
+      if (options?.quiet) request.quiet = true
       if (options?.onError) request.onError = options.onError
       if (options?.captureContext && this.store) {
         request.requestContext = {
@@ -623,6 +667,8 @@ interface SocketPluginOptions {
   url: string;
   /** Who answers at a plain address the socket is about to go back to (KAN-12442). Handed in by main.ts. */
   stillThere?: (socketUrl: string) => Promise<'same' | 'different' | 'silent'>;
+  /** Asked after each open, and marks the connection when it is the printer meant. */
+  opened?: (socketUrl: string, connection: object) => Promise<'same' | 'different' | 'silent'>
   token?: string;
   reconnectEnabled?: boolean;
   reconnectInterval?: number;
@@ -639,6 +685,8 @@ export interface NotifyOptions {
   handMove?: boolean;
   /** An emergency stop: goes out whenever the connection itself is open, whatever Control thinks it is doing (KAN-12607). */
   urgent?: boolean;
+  /** A background read: an error answer is not told to the person. */
+  quiet?: boolean;
   /** Told the printer's error answer, before the request settles with `undefined`. */
   onError?: (error: { code?: number, message?: string }) => void;
 }
@@ -651,6 +699,7 @@ interface Request {
   params?: any;
   wait?: string;
   handMove?: boolean;
+  quiet?: boolean;
   resolve?: (result: unknown) => void;
   onError?: NotifyOptions['onError'];
   requestContext?: { apiUrl: string; connectionId: string | null, printerId: string | null, connectionAttempt: number };

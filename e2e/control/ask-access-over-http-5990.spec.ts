@@ -37,7 +37,7 @@ test('Ask for access on an http page says it could not reach the printer, never 
   const found = page.getByTestId('found')
   await expect(found).toContainText('Larch', { timeout: 30_000 })
   await found.getByRole('button', { name: /More actions/ }).click()
-  await found.getByTestId('card-menu-connection').click()
+  await page.getByTestId('card-menu-connection').click()
   await page.getByRole('button', { name: 'Ask for access' }).click()
   await expect(page.getByText("couldn't reach that printer to ask")).toBeVisible()
   await expect(page.getByText(/failed to fetch/i)).toHaveCount(0)

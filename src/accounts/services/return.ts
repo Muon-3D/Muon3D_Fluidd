@@ -61,3 +61,27 @@ export function safeReturn (target: string | null, registeredClient: string | nu
   if (isAccountReturn(parsed)) return parsed
   return registeredClient && returnClient(parsed) === registeredClient ? parsed : '/account'
 }
+
+/** The staff sites that sign in here, by client id. The staff page names them before anybody is signed in. */
+const staffSites = new Map([
+  ['admin', 'Admin'],
+  ['fleet', 'Fleet'],
+  ['observe', 'Observability']
+])
+
+export function staffSite (client: string | null): string | null {
+  return client ? staffSites.get(client) ?? null : null
+}
+
+/**
+ * KAN-13151: a sign-in for a staff site belongs on the staff page, whichever address it came to. Returns that page's
+ * query, or null for everybody else. `other=1` ("Other ways to sign in") and any other parameter (an error of a
+ * provider, a reset, a check of the email address) belong to the ordinary page.
+ */
+export function staffSignIn (query: Record<string, unknown>): Record<string, string> | null {
+  if (Object.keys(query).some(key => key !== 'client' && key !== 'return')) return null
+  const client = clientIdOf(query)
+  if (!client || !staffSite(client)) return null
+  const target = parseReturn(query)
+  return { client, ...(target ? { return: target } : {}) }
+}

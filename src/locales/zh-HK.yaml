@@ -23,12 +23,6 @@ app:
     owner: "the owner"
     owner_only: "Only {owner} can rename or share it."
 
-  remote_access:
-    label: 遙距存取
-    reachable: 可連線
-    unreachable: 暫時無法連線
-    not_available: 不可用
-    owner_share: 請向擁有人要求分享打印機。
   bedmesh:
     msg:
       not_loaded: 熱床網格配置不存在

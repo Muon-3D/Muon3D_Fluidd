@@ -189,6 +189,30 @@ describe('GitHub workflows', () => {
     })
   })
 
+  it('deploy-control packs the files ahead where the commit has the script, and deploys an older one without (KAN-13770)', () => {
+    const steps = Object.values(readWorkflow('deploy-control.yml').jobs ?? {}).flatMap(job => job.steps ?? [])
+    const script = steps.find(step => step.name === 'Pack the files ahead')!.run!
+    const dir = mkdtempSync(join(tmpdir(), 'pack-ahead-'))
+    // As the runner calls it.
+    const run = () => spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], { cwd: dir, encoding: 'utf8' })
+    try {
+      mkdirSync(join(dir, 'dist'))
+      const older = run()
+      expect(older.status).toBe(0)
+      expect(older.stdout).toContain('no scripts/precompress.mjs')
+
+      mkdirSync(join(dir, 'scripts'))
+      writeFileSync(join(dir, 'scripts/precompress.mjs'), "import { writeFileSync } from 'fs'; writeFileSync(process.argv[2] + '/packed', '')")
+      expect(run().status).toBe(0)
+      expect(existsSync(join(dir, 'dist/packed'))).toBe(true)
+
+      writeFileSync(join(dir, 'scripts/precompress.mjs'), 'process.exit(3)')
+      expect(run().status).toBe(3)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('no workflow echoes a secret', () => {
     const files = readdirSync(join(process.cwd(), '.github/workflows')).filter(file => /\.ya?ml$/.test(file))
     let scriptsScanned = 0
@@ -255,6 +279,7 @@ describe('GitHub workflows', () => {
       'e2e-flag-on.yml:flag-on-other:Upload traces',
       'e2e.yml:e2e:Upload traces',
       'e2e.yml:merge-reports:Delete blob reports',
+      'e2e.yml:merge-reports:Record the tested tree',
       'e2e.yml:merge-reports:Upload HTML report'
     ]
 
@@ -305,7 +330,8 @@ describe('GitHub workflows', () => {
       expect(doc.permissions).toEqual({ contents: 'read' })
       expect(job.permissions?.actions).toBe('write')
       for (const [name, def] of Object.entries(doc.jobs)) {
-        if (name !== 'merge-reports') expect(def.permissions?.actions, name).toBeUndefined()
+        // Reading is allowed (the job "tree" asks about earlier runs); only merge-reports may write.
+        if (name !== 'merge-reports') expect(def.permissions?.actions, name).not.toBe('write')
       }
       // Never delete the blobs when the merge failed or the needed report did not upload: they are then the only evidence.
       expect(steps.find(step => step.name === 'Merge into one HTML report')?.id).toBe('merge')

@@ -7,6 +7,7 @@ import { accountState } from '@/services/account/state'
 import { forgetOwnAvatar } from '@/services/account/avatar'
 import { LibraryError } from '@/services/library/api'
 import type { CommunityIdentity, CommunityProfile } from '@/services/account/community'
+import { settled } from '../../../../tests/unit/settled'
 
 const api = vi.hoisted(() => ({
   identity: vi.fn(),
@@ -30,7 +31,8 @@ const identity = (over: Partial<CommunityIdentity> = {}): CommunityIdentity => (
 const profile = (over: Partial<CommunityProfile> = {}): CommunityProfile => ({
   handle: 'jack', public_name: 'Jack', identity_public: false, can_community: true, can_public: true, page_on: true, bio: null, avatar_url: null, ...over
 })
-const settle = async (n = 4) => { for (let i = 0; i < n; i++) await new Promise(resolve => setTimeout(resolve)) }
+/** What the page shows, however long a slow machine takes to show it: no fixed number of rounds (KAN-13965). */
+const shown = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 10 })
 const tid = (w: Wrapper<Vue>, id: string) => w.find(`[data-tid="${id}"]`)
 const stubs = { RouterLink: { template: '<a><slot /></a>' }, LibraryModelCard: { props: ['card'], template: '<div data-tid="card-stub">{{ card.creator }}</div>' }, FrameIcon: true }
 
@@ -38,7 +40,11 @@ async function open (id = identity(), p: CommunityProfile | null = profile(), qu
   api.identity.mockResolvedValue(id)
   api.profile.mockResolvedValue(p)
   const w = mount(LibraryProfile, { attachTo: document.body, stubs, mocks: { $route: { query } } })
-  await settle()
+  // Loaded: the first answers are in and the page is drawn from them.
+  await shown(() => {
+    expect((w.vm as unknown as { loading: boolean }).loading).toBe(false)
+    expect(w.find('[data-tid="profile-tile"]').exists()).toBe(true)
+  })
   return w
 }
 
@@ -89,9 +95,9 @@ describe('Library profile', () => {
     api.saveIdentity.mockResolvedValue(identity({ identity_public: true }))
     const w = await open(identity(), profile({ page_on: false }))
     await tid(w, 'profile-public').trigger('click')
-    await settle()
+    await shown(() => expect(tid(w, 'profile-public-missing').text()).toContain("isn't on yet"))
+    await settled(api.saveIdentity, api.profile)
     expect(api.saveIdentity).toHaveBeenCalledWith({ identity_public: true })
-    expect(tid(w, 'profile-public-missing').text()).toContain("isn't on yet")
     expect(tid(w, 'profile-view-page').exists()).toBe(false)
     w.destroy()
   })
@@ -99,9 +105,9 @@ describe('Library profile', () => {
   it('does not ask the console for Public when the age rules it out, and says why', async () => {
     const w = await open(identity({ declared_age: 15, can_public: false }), profile())
     await tid(w, 'profile-public').trigger('click')
-    await settle()
+    await shown(() => expect(tid(w, 'profile-public-missing').text()).toContain('18'))
+    await settled(api.saveIdentity, api.identity)
     expect(api.saveIdentity).not.toHaveBeenCalled()
-    expect(tid(w, 'profile-public-missing').text()).toContain('18')
     w.destroy()
   })
 
@@ -109,7 +115,8 @@ describe('Library profile', () => {
     api.saveIdentity.mockResolvedValue(identity({ identity_public: true }))
     const w = await open()
     await tid(w, 'profile-public').trigger('click')
-    await settle()
+    await shown(() => expect((w.vm as unknown as { identity: CommunityIdentity }).identity.identity_public).toBe(true))
+    await settled(api.saveIdentity, api.profile, api.saveAbout)
     expect(api.saveAbout).not.toHaveBeenCalled()
     expect(Object.keys(api)).not.toContain('setPageOn')
     w.destroy()
@@ -125,8 +132,10 @@ describe('Library profile', () => {
     const w = await open()
     await tid(w, 'profile-username-change').trigger('click')
     await tid(w, 'community-handle').setValue('@muon3d')
-    await settle()
-    expect(tid(w, 'profile-handle-status').text()).toBe('That username is reserved.')
+    await shown(() => expect(tid(w, 'profile-handle-status').text()).toBe('That username is reserved.'))
+    // A check would be sent by a timer of the page's own, after the typing stops: waited out.
+    await new Promise(resolve => setTimeout(resolve, 500))
+    await settled(api.available)
     expect(api.available).not.toHaveBeenCalled()
     expect(tid(w, 'community-claim').attributes('disabled')).toBe('disabled')
     w.destroy()
@@ -138,14 +147,11 @@ describe('Library profile', () => {
     const w = await open()
     await tid(w, 'profile-username-change').trigger('click')
     await tid(w, 'community-handle').setValue('jacksmith')
-    await new Promise(resolve => setTimeout(resolve, 350))
-    await settle()
-    expect(tid(w, 'profile-handle-status').text()).toBe('Free')
+    await shown(() => expect(tid(w, 'profile-handle-status').text()).toBe('Free'))
     expect(tid(w, 'profile-handle-note').text()).toMatch(/Your page moves to library\.muon3d\.com\/@jacksmith\. Links to @jack keep working for 12 months\. You can change it again on \d+ \w+\./)
     await tid(w, 'community-claim').trigger('click')
-    await settle()
+    await shown(() => expect(tid(w, 'profile-username-value').text()).toBe('@jacksmith'))
     expect(api.claim).toHaveBeenCalledWith('jacksmith')
-    expect(tid(w, 'profile-username-value').text()).toBe('@jacksmith')
     w.destroy()
   })
 
@@ -154,9 +160,7 @@ describe('Library profile', () => {
     const w = await open()
     await tid(w, 'profile-username-change').trigger('click')
     await tid(w, 'community-handle').setValue('taken')
-    await new Promise(resolve => setTimeout(resolve, 350))
-    await settle()
-    expect(tid(w, 'profile-handle-status').text()).toBe('That username is taken.')
+    await shown(() => expect(tid(w, 'profile-handle-status').text()).toBe('That username is taken.'))
     w.destroy()
   })
 
@@ -175,11 +179,9 @@ describe('Library profile', () => {
     const w = await open()
     await tid(w, 'profile-username-change').trigger('click')
     await tid(w, 'community-handle').setValue('another')
-    await new Promise(resolve => setTimeout(resolve, 350))
-    await settle()
+    await shown(() => expect(tid(w, 'community-claim').attributes('disabled')).toBeUndefined())
     await tid(w, 'community-claim').trigger('click')
-    await settle()
-    expect(tid(w, 'profile-username-error').text()).toContain('once every 30 days')
+    await shown(() => expect(tid(w, 'profile-username-error').text()).toContain('once every 30 days'))
     w.destroy()
   })
 
@@ -187,18 +189,18 @@ describe('Library profile', () => {
     const input = tid(w, 'profile-photo-input')
     Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
     await input.trigger('change')
-    await settle()
   }
   const png = () => new File(['x'], 'me.png', { type: 'image/png' })
 
   it('shows your photo from the authenticated route, not from avatar_url, and falls back to initials', async () => {
     api.photo.mockResolvedValue(new Blob(['x'], { type: 'image/png' }))
     const w = await open(identity(), profile({ avatar_url: null }))
+    await shown(() => expect(tid(w, 'profile-tile-photo').find('img').exists()).toBe(true))
     expect(api.photo).toHaveBeenCalled()
-    expect(tid(w, 'profile-tile-photo').find('img').exists()).toBe(true)
     w.destroy()
     api.photo.mockRejectedValue(Object.assign(new Error('none'), { status: 404 }))
     const bare = await open()
+    await settled(api.photo)
     expect(tid(bare, 'profile-tile-photo').find('img').exists()).toBe(false)
     expect(tid(bare, 'profile-tile-photo').text()).toBe('J')
     bare.destroy()
@@ -209,14 +211,16 @@ describe('Library profile', () => {
     api.uploadPhoto.mockResolvedValue(profile())
     const w = await open()
     await pick(w, png())
+    await shown(() => expect(tid(w, 'profile-tile-photo').find('img').exists()).toBe(true))
     expect(api.uploadPhoto).toHaveBeenCalledOnce()
-    expect(tid(w, 'profile-tile-photo').find('img').exists()).toBe(true)
     w.destroy()
   })
 
   it('has no photo Remove until the service has the route', async () => {
     api.photo.mockResolvedValue(new Blob(['x'], { type: 'image/png' }))
     const w = await open()
+    await shown(() => expect(tid(w, 'profile-tile-photo').find('img').exists()).toBe(true))
+    await settled(api.photo, api.removePhoto)
     expect(tid(w, 'profile-photo-remove').exists()).toBe(false)
     expect(api.removePhoto).not.toHaveBeenCalled()
     w.destroy()
@@ -227,10 +231,10 @@ describe('Library profile', () => {
     api.photo.mockResolvedValue(new Blob(['x'], { type: 'image/png' }))
     api.removePhoto.mockResolvedValue(profile({ avatar_url: null }))
     const w = await open()
+    await shown(() => expect(tid(w, 'profile-photo-remove').exists()).toBe(true))
     await tid(w, 'profile-photo-remove').trigger('click')
-    await settle()
+    await shown(() => expect(tid(w, 'profile-tile-photo').find('img').exists()).toBe(false))
     expect(api.removePhoto).toHaveBeenCalledOnce()
-    expect(tid(w, 'profile-tile-photo').find('img').exists()).toBe(false)
     w.destroy()
     vi.unstubAllEnvs()
   })
@@ -244,7 +248,7 @@ describe('Library profile', () => {
     api.uploadPhoto.mockRejectedValue(new LibraryError(code, 'raw', 400))
     const w = await open()
     await pick(w, png())
-    expect(tid(w, 'profile-photo-error').text()).toContain(words)
+    await shown(() => expect(tid(w, 'profile-photo-error').text()).toContain(words))
     w.destroy()
   })
 
@@ -252,14 +256,17 @@ describe('Library profile', () => {
     const w = await open(identity({ identity_public: true }), profile({ identity_public: true }))
     api.saveIdentity.mockResolvedValue(identity({ identity_public: false }))
     await tid(w, 'profile-private').trigger('click')
-    await settle()
-    expect(tid(w, 'profile-updating').exists()).toBe(true)
+    await shown(() => expect(tid(w, 'profile-updating').exists()).toBe(true))
     await tid(w, 'profile-about-change').trigger('click')
     await tid(w, 'profile-about-input').setValue('Draft about')
     api.identity.mockResolvedValue(identity({ declared_age: null, can_community: false, can_public: false }))
     cloudState.account = { id: 'a2', email: 'sam@example.test', name: 'Sam' } as typeof cloudState.account
-    await settle()
     const vm = w.vm as unknown as Record<string, unknown>
+    // The other account's answers are in.
+    await shown(() => {
+      expect((vm.identity as CommunityIdentity | null)?.declared_age).toBeNull()
+      expect(vm.loading).toBe(false)
+    })
     expect(vm.editing).toBe('')
     expect(vm.aboutDraft).toBe('')
     expect(vm.pending).toBeNull()
@@ -275,7 +282,8 @@ describe('Library profile', () => {
     const w = await open()
     api.identity.mockClear()
     cloudState.account = null
-    await settle()
+    await shown(() => expect((w.vm as unknown as { identity: unknown }).identity).toBeNull())
+    await settled(api.identity, api.profile)
     expect(api.identity).not.toHaveBeenCalled()
     w.destroy()
   })
@@ -285,9 +293,9 @@ describe('Library profile', () => {
     const input = tid(w, 'profile-photo-input')
     Object.defineProperty(input.element, 'files', { value: [new File(['x'], 'me.gif', { type: 'image/gif' })], configurable: true })
     await input.trigger('change')
-    await settle()
+    await shown(() => expect(tid(w, 'profile-photo-error').text()).toContain('JPEG, PNG or WebP'))
+    await settled(api.uploadPhoto)
     expect(api.uploadPhoto).not.toHaveBeenCalled()
-    expect(tid(w, 'profile-photo-error').text()).toContain('JPEG, PNG or WebP')
     w.destroy()
   })
 
@@ -297,9 +305,8 @@ describe('Library profile', () => {
     await tid(w, 'profile-about-change').trigger('click')
     await tid(w, 'profile-about-input').setValue('Prints too much PETG.')
     await tid(w, 'profile-about-save').trigger('click')
-    await settle()
+    await shown(() => expect(tid(w, 'profile-about-value').text()).toBe('Prints too much PETG.'))
     expect(api.saveAbout).toHaveBeenCalledWith('Prints too much PETG.')
-    expect(tid(w, 'profile-about-value').text()).toBe('Prints too much PETG.')
     w.destroy()
   })
 
@@ -319,9 +326,8 @@ describe('Library profile', () => {
     api.profile.mockResolvedValue(profile())
     await tid(w, 'community-age').setValue('22')
     await tid(w, 'community-confirm-age').trigger('click')
-    await settle()
+    await shown(() => expect(tid(w, 'profile-age').text()).toBe('Over 18'))
     expect(api.saveIdentity).toHaveBeenCalledWith({ declared_age: 22 })
-    expect(tid(w, 'profile-age').text()).toBe('Over 18')
     w.destroy()
   })
 
@@ -345,12 +351,10 @@ describe('Library profile', () => {
     api.identity.mockRejectedValueOnce(new Error('The console is down for a moment.'))
     const w = mount(LibraryProfile, { attachTo: document.body, stubs, mocks: { $route: { query: {} } } })
     api.profile.mockResolvedValue(profile())
-    await settle()
-    expect(tid(w, 'profile-error').text()).toContain('The console is down')
+    await shown(() => expect(tid(w, 'profile-error').text()).toContain('The console is down'))
     api.identity.mockResolvedValue(identity())
     await tid(w, 'profile-retry').trigger('click')
-    await settle()
-    expect(tid(w, 'profile-tile').exists()).toBe(true)
+    await shown(() => expect(tid(w, 'profile-tile').exists()).toBe(true))
     w.destroy()
   })
 
@@ -358,8 +362,7 @@ describe('Library profile', () => {
     api.identity.mockResolvedValue(identity())
     api.profile.mockRejectedValue(new Error('Your Library cannot be reached.'))
     const w = mount(LibraryProfile, { attachTo: document.body, stubs, mocks: { $route: { query: {} } } })
-    await settle()
-    expect(tid(w, 'profile-library-error').text()).toContain('cannot be reached')
+    await shown(() => expect(tid(w, 'profile-library-error').text()).toContain('cannot be reached'))
     expect(tid(w, 'profile-username-change').attributes('disabled')).toBe('disabled')
     expect(tid(w, 'profile-tile-name').text()).toBe('Jack')
     w.destroy()
@@ -372,8 +375,8 @@ describe('Library profile', () => {
     await tid(w, 'profile-about-change').trigger('click')
     await tid(w, 'profile-about-input').setValue('Hi')
     await tid(w, 'profile-about-save').trigger('click')
-    await settle()
-    expect(w.emitted('saved')).toHaveLength(1)
+    await shown(() => expect(w.emitted('saved')).toHaveLength(1))
+    await settled(api.saveAbout)
     expect(tid(w, 'profile-return').exists()).toBe(false)
     expect(w.text()).not.toContain('Back to the Library')
     w.destroy()

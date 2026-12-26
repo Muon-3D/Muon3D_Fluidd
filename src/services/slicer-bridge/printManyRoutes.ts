@@ -208,5 +208,5 @@ export function createPrintManySendDeps (options: PrintManyRouteOptions): PrintM
     bleSessions.clear()
   }
 
-  return { routeDeps, dispose }
+  return { routeDeps, isOpenPrinter: isSelected, dispose }
 }

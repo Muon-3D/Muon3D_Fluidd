@@ -81,11 +81,12 @@ async function nearbyRoutes (page: Page, sighting: string | null) {
     await expect(row.or(card)).toHaveCount(1)
     if (await card.count()) {
       await card.getByRole('button', { name: `More actions for ${name}`, exact: true }).click()
-      await card.getByTestId('card-menu-connection').click()
-      await expect(card.getByTestId('connection-row-lan')).toBeVisible()
-      await expect(card.getByTestId('connection-row-ble')).toBeVisible()
-      await expect(card.getByTestId('connection-badge-cloud')).toHaveText('Unavailable')
-      await expect(card.getByRole('button', { name: 'Connect Muon3D Cloud' })).toHaveCount(0)
+      await page.getByTestId('card-menu-connection').click()
+      const connection = page.getByTestId('card-connection-menu')
+      await expect(connection.getByTestId('connection-row-lan')).toBeVisible()
+      await expect(connection.getByTestId('connection-row-ble')).toBeVisible()
+      await expect(connection.getByTestId('connection-badge-cloud')).toHaveText('Unavailable')
+      await expect(connection.getByRole('button', { name: 'Connect Cloud' })).toHaveCount(0)
       await page.keyboard.press('Escape')
       await page.keyboard.press('Escape')
       continue
@@ -97,7 +98,7 @@ async function nearbyRoutes (page: Page, sighting: string | null) {
       await expect(route).toBeEnabled()
     }
     await expect(row.getByText('Offline', { exact: true })).toHaveCount(0)
-    await expect(row.getByText('Connect through Muon3D', { exact: true })).toHaveCount(0)
+    await expect(row.getByText('Connect over the cloud', { exact: true })).toHaveCount(0)
   }
   await expect(page.getByTestId('offline')).toHaveCount(0)
 }

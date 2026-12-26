@@ -16,7 +16,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { cacheModules, isModule } from '../module-cache'
 import { CONSOLE } from '../fakes/console'
-import { lna, type LnaMode } from '../fakes/lna'
+import { expectOnlyWho, lna, type LnaMode } from '../fakes/lna'
 import { useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 
@@ -96,6 +96,10 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
     await goToAllPrinters(page)
     await expect(card(page)).not.toContainText(/Reading its status|Not reachable/)
     await card(page).click()
+    // Its page says why it is not secure, and asks (KAN-13413).
+    await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
+    await expectOnlyWho(page, { status: true })
+    await page.getByTestId('printer-opening-anyway').click()
     await openAt(page, FERRET.ip)
     await expect(page).toHaveURL(/\/ferret-80ed/)
     expect(await saved(page)).toEqual([[`http://${FERRET.ip}`, FERRET.mdns]])
@@ -107,6 +111,9 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
     await start(page, account, { ferretAt: FERRET.mdns, listed: false })
     await goToAllPrinters(page)
     await card(page).click()
+    await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
+    await expectOnlyWho(page, { status: true })
+    await page.getByTestId('printer-opening-anyway').click()
     await openAt(page, FERRET.mdns)
     expect(await saved(page)).toEqual([[`http://${FERRET.mdns}`, FERRET.mdns]])
   })
@@ -117,8 +124,9 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
     // Off and not listed, it is a row in the Offline group: opened from its menu.
     await page.getByRole('button', { name: 'Options for Ferret' }).first().click()
     await page.locator('.v-list-item').getByText('Connect locally', { exact: true }).click()
-    await expect(page.getByTestId('route-problem-line')).toContainText('Cutter', { timeout: 30_000 })
-    await expect(page).not.toHaveURL(/\/ferret-80ed/)
+    // On its own page, which cannot offer what does not answer.
+    await expect(page.getByTestId('printer-opening-plain-said')).toContainText('Another printer has', { timeout: 30_000 })
+    await expect(page.getByTestId('printer-opening-anyway')).toHaveCount(0)
     expect(await saved(page)).toEqual([[`http://${STALE}`, undefined]])
   })
 
@@ -128,6 +136,9 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
     await expect(card(page)).toContainText('Open it to connect')
     await page.evaluate(() => (window as any).__lanGrant())
     await card(page).click()
+    await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
+    await expectOnlyWho(page, { status: true })
+    await page.getByTestId('printer-opening-anyway').click()
     await openAt(page, FERRET.ip)
   })
 
@@ -141,9 +152,13 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
 
   test('its own page address: asks for the click, then opens; a reload comes back to it', async ({ page, account }) => {
     await start(page, account, { path: '/ferret-80ed', mdnsHost: FERRET.mdns })
-    await page.getByTestId('printer-opening-retry').click()
+    await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
+    await expectOnlyWho(page, { status: true })
+    await page.getByTestId('printer-opening-anyway').click()
     await openAt(page, FERRET.ip)
     await page.reload()
+    // The page counts as loaded before the app has started (start.ts): asking its store sooner would load that first.
+    await ready(page)
     await openAt(page, FERRET.ip)
   })
 })

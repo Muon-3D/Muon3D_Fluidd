@@ -286,6 +286,28 @@ describe('after Klipper shuts down or errors (KAN-2040)', () => {
     w.destroy()
   })
 
+  it.each(['M112\nM24', 'SDCARD_PRINT_FILE FILENAME=a.gcode\nm112 ; stop'])('presses the stop, then sends %j whole, as typed: nothing holds or splits a stop', async command => {
+    const w = showHalted('Shutdown')
+    await w.setData({ command })
+    await (w.vm as Console).send()
+    expect(SocketActions.printerGcodeScript).toHaveBeenCalledTimes(1)
+    expect(SocketActions.printerGcodeScript).toHaveBeenCalledWith(command, undefined)
+    expect(SocketActions.printerEmergencyStop).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(SocketActions.printerEmergencyStop).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(SocketActions.printerGcodeScript).mock.invocationCallOrder[0])
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    w.destroy()
+  })
+
+  it.each(['M 112\nM24', 'M112.5\nSDCARD_PRINT_FILE FILENAME=a.gcode'])('sends only the emergency stop for %j, which the printer would not read as one', async command => {
+    const w = showHalted('Shutdown')
+    await w.setData({ command })
+    await (w.vm as Console).send()
+    expect(SocketActions.printerEmergencyStop).toHaveBeenCalledTimes(1)
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    expect(w.find('[role="alert"]').text()).toContain('Only the emergency stop was sent.')
+    w.destroy()
+  })
+
   it.each(['G28', 'M105', 'FIRMWARE_RESTART\nG28', 'FIRMWARE_RESTART 1', '; G28'])('refuses %j and says which commands work', async command => {
     const w = showHalted('Shutdown')
     await w.setData({ command })

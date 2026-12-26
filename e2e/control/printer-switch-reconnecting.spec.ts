@@ -63,7 +63,7 @@ async function onA (page: Page, account: Parameters<typeof useAllRoutes>[1]) {
   await ready(page)
   await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).click()
-  await page.locator('.v-list-item').getByText('Connect through Muon3D', { exact: true }).click()
+  await page.locator('.v-list-item').getByText('Connect over the cloud', { exact: true }).click()
   await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'cloud' })
   await reachOnLan(page)
 }

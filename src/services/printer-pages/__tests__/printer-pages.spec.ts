@@ -269,7 +269,7 @@ describe('a printer the network search found', () => {
     store.state.config.instances = saved
   })
 
-  it('is the open printer under its own address once it has said who it is through Muon3D', async () => {
+  it('is the open printer under its own address once it has said who it is over the cloud', async () => {
     cloudState.printers = [{ id: BOXWOOD_ID, name: 'Boxwood · 367A' } as never]
     store.state.config.apiUrl = MANAGED_API_URL
     cloudState.activePrinterId = BOXWOOD_ID
@@ -395,7 +395,7 @@ describe('a printer opened by its address', () => {
     expect(printerPageNeedsLogin({ ...page, routePrinter: undefined, printerIndependent: true }, on)).toBe(false)
   })
 
-  it("never asks for Moonraker's login through Muon3D", () => {
+  it("never asks for Moonraker's login over the cloud", () => {
     // 14 Oct: Boxwood opened through Muon3D showed the login page, whose
     // password went to /access/login, which muon-link refuses to every role.
     expect(printerPageNeedsLogin({ ...page, managed: true }, on)).toBe(false)
@@ -435,7 +435,7 @@ describe('which entry opens a shared address on an https page (KAN-5972)', () =>
     expect(pickTarget([secure, cloud('sloe-1a2b', 'ff00')], true)).toBe(secure)
   })
 
-  it('still opens an account printer through Muon3D', () => {
+  it('still opens an account printer over the cloud', () => {
     cloudState.printers = [{ id: 'ff00', name: 'Sloe' } as never]
     expect(pickTarget([secure, cloud('sloe-1a2b', 'ff00')], true)).toMatchObject({ kind: 'cloud' })
     cloudState.printers = []
@@ -523,6 +523,56 @@ describe('an identity learned at an address two printers share (KAN-9809)', () =
     } finally {
       localSession.instance = null
     }
+  })
+
+  it.each<[string, string, string | undefined]>([
+    ['its name is the one saved', 'Smew', SMEW_ID],
+    ['its serial is the one saved', 'Bench · 9F8E', SMEW_ID],
+    ['another name was saved', 'Newt', undefined],
+    ['a name that looks as if it had another serial was saved', 'Smew · 1A2B', undefined],
+    ['a name that ends in four digits was saved', 'Room 1234', undefined],
+    ['nothing was saved to compare', 'fluidd', undefined]
+  ])('onto an entry without a key: %s (KAN-13412)', async (_, name, kept) => {
+    store.state.config.apiUrl = AT
+    store.state.config.instances = [instance(AT, { name, active: true })]
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: smewIdentity } } as never)
+    try {
+      await learnActiveIdentity()
+      expect(store.state.config.instances[0].endpointId).toBe(kept)
+      if (!kept) expect(store.state.config.instances[0].mdnsHost).toBeUndefined()
+      // Unsettled, it is saved for the emergency stop alone: a reload on another network must not lose that way.
+      expect(store.state.config.instances[0].stopId).toBe(kept ? undefined : SMEW_ID)
+      // The open printer's key is known all the same, for its stop and its ways back, and is not in what is saved.
+      expect(store.getters['config/getCurrentInstance'].endpointId).toBe(SMEW_ID)
+    } finally {
+      localSession.instance = null
+    }
+  })
+
+  it.each([
+    ['whoever is met at the address now takes the place of one met there before', undefined, NEWT_ID, SMEW_ID],
+    ['met here itself, it is no longer a guess', undefined, SMEW_ID, SMEW_ID],
+    ['and a printer with another serial than the entry\'s own only ends it', 'muon-newt-ead9.local', NEWT_ID, undefined]
+  ])('for the emergency stop alone: %s (KAN-13412)', async (_, mdnsHost, stopId, now) => {
+    store.state.config.apiUrl = AT
+    store.state.config.instances = [instance(AT, { name: 'Workshop', active: true, stopId, stopGuess: true, ...(mdnsHost ? { mdnsHost } : {}) })]
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: smewIdentity } } as never)
+    try {
+      await learnActiveIdentity()
+      expect(store.state.config.instances[0].endpointId).toBeUndefined()
+      expect(store.state.config.instances[0].stopId).toBe(now)
+      expect(store.state.config.instances[0].stopGuess).toBeUndefined()
+    } finally {
+      localSession.instance = null
+    }
+  })
+
+  it('onto an entry this very open made: no question about it (KAN-13412)', async () => {
+    store.state.config.apiUrl = AT
+    store.commit('config/setInitInstances', { apiConfig: { apiUrl: AT, socketUrl: 'ws://192.168.137.5/websocket' } })
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: smewIdentity } } as never)
+    await learnActiveIdentity()
+    expect(store.state.config.instances.map((i: InstanceConfig) => i.endpointId)).toEqual([SMEW_ID])
   })
 
   it('is not written onto a saved entry that already names another printer', async () => {

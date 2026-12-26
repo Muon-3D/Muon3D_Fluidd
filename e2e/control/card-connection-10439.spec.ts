@@ -26,7 +26,7 @@ async function startOnRoute (page: Page, mode: 'cloud' | 'ble') {
   await goToAllPrinters(page)
   await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).click()
-  await page.locator('.v-list-item').getByText(startBle ? 'Connect over Bluetooth' : 'Connect through Muon3D', { exact: true }).click()
+  await page.locator('.v-list-item').getByText(startBle ? 'Connect over Bluetooth' : 'Connect over the cloud', { exact: true }).click()
   await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode, carrying: startBle })
   await expect(page).toHaveURL(/\/boxwood-367a$/)
   await goToAllPrinters(page)
@@ -39,6 +39,7 @@ async function openConnection (page: Page) {
   await expect(page.getByTestId('connection-submenu')).toBeVisible()
 }
 
+// Red now and then with the card's menu never appearing, cause not yet found (KAN-13918).
 test('Auto counts down in Connection when the live cloud socket drops', async ({ page }) => {
   await startOnRoute(page, 'cloud')
   await openConnection(page)
@@ -52,7 +53,7 @@ test('Auto counts down in Connection when the live cloud socket drops', async ({
   await page.waitForTimeout(1500)
   await page.evaluate(() => (window as any).__e2eRoute.cloud(false))
   const banner = page.getByTestId('lost-connection-text')
-  await expect(banner).toHaveText(/^Lost connection · reconnecting over Muon3D Cloud… [1-9]\d? s$/)
+  await expect(banner).toHaveText(/^Lost connection · reconnecting over the cloud… [1-9]\d? s$/)
   const first = await banner.innerText()
   await expect(banner).not.toHaveText(first)
   await expect(banner).toBeVisible()
@@ -155,7 +156,7 @@ test('Reconnect offers search when a disconnected device is still permitted but 
   })
   await menu.click()
   await page.getByRole('menuitem', { name: 'Reconnect Bluetooth' }).click()
-  const search = page.getByRole('button', { name: 'Search for Bluetooth printers' })
+  const search = page.getByTestId('route-choice-search-bluetooth')
   await expect(search).toBeVisible({ timeout: 45_000 })
   const asks = () => page.evaluate(() => (window as any).__e2eRoute.chooserAsks)
   expect(await asks()).toBe(before)
@@ -196,7 +197,12 @@ test('Auto shows Next and Then through LAN loss until Cloud takes over', async (
   await expect(banner).toHaveText(/^Lost connection · reconnecting over Local network… [1-9]\d? s$/)
   await expect(page.getByTestId('connection-badge-cloud')).toHaveText('Next')
   await expect(page.getByTestId('connection-badge-ble')).toHaveText('Then')
-  await expect.poll(() => banner.innerText(), { timeout: 20_000, intervals: [200] }).toMatch(/… 1 s$/)
+  // It counts down. Not every number is asked for: on a slow computer the last one is not always drawn before the
+  // next way takes over. 0 once the line has gone.
+  const secondsLeft = async () => Number((await banner.allInnerTexts())[0]?.match(/(\d+) s$/)?.[1] ?? 0)
+  const first = await secondsLeft()
+  expect(first).toBeGreaterThan(0)
+  await expect.poll(secondsLeft, { timeout: 20_000, intervals: [200] }).toBeLessThan(first)
   await expect.poll(() => where(page), { timeout: 35_000 }).toMatchObject({ mode: 'auto', activeCloud: ROUTE_PRINTER.id, socketOpen: true, carrying: false })
   await expect(banner).toBeHidden()
   await expect(page.getByTestId('connection-badge-cloud')).toHaveText('Active')

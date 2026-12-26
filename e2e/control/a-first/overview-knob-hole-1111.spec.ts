@@ -11,6 +11,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect } from '../../fixtures'
 import { usePrinter, PRESETS } from '../printer'
+import { UPDATED_SCREEN } from '../updated-screen'
 
 // About the 3D stage: it needs WebGL, which the e2e fixtures turn off by default (KAN-2781).
 test.use({ webgl: true })
@@ -48,7 +49,7 @@ async function px (stage: Locator, name: string): Promise<{ x: number, y: number
 
 /** Opens the printer's screen, as a person would: the camera flies down onto it, with the knob at its edge. */
 async function openScreen (page: Page, isMobile: boolean) {
-  await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><body style="background:#111">screen</body>' }))
+  await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: UPDATED_SCREEN }))
   if (isMobile) await page.getByTestId('m1-part-screen').tap()
   else {
     await page.getByTestId('m1-part-screen').focus()

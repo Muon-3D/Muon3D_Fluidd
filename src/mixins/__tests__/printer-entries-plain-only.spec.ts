@@ -10,13 +10,21 @@ import { connectInPlace } from '@/services/muon-cloud/connect-in-place'
 import { connectByAddress } from '@/services/muon-cloud/direct-address'
 import { activationState } from '@/services/muon-cloud/activate'
 import { discoveryState } from '@/services/muon-cloud/discovery'
+import { forgetPlainMemory, plainChosen, plainKey } from '@/services/muon-cloud/plain-choice'
+import { printerPagesState, resolveSlug } from '@/services/printer-pages'
+import { oldKeyAnswers } from '@/services/muon-cloud/ask-old-key'
+import { newKeys } from '@/services/muon-cloud/new-key'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 
 type Fn = (this: unknown, ...a: unknown[]) => unknown
 const methods = (PrinterEntriesMixin as unknown as { options: { methods: Record<string, Fn> } }).options.methods
 
 vi.mock('@/services/muon-cloud/connect-in-place', async (orig) => ({ ...(await orig<object>()), connectInPlace: vi.fn() }))
+vi.mock('@/services/muon-cloud/ask-old-key', () => ({ oldKeyAnswers: vi.fn() }))
 vi.mock('@/services/muon-cloud/direct-address', async (orig) => ({ ...(await orig<object>()), connectByAddress: vi.fn() }))
+/** A press of the stop still running. */
+const stop = vi.hoisted(() => ({ running: false }))
+vi.mock('@/services/control/stop-running', async (orig) => ({ ...(await orig<object>()), stopRunning: () => stop.running }))
 const inPlace = vi.mocked(connectInPlace)
 const direct = vi.mocked(connectByAddress)
 
@@ -56,7 +64,11 @@ function component () {
   return c as Record<string, any>
 }
 
+const chromeUa = 'Mozilla/5.0 (X11) Chrome/150.0.0.0 Safari/537.36'
 beforeEach(() => {
+  Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => chromeUa })
+  forgetPlainMemory()
+  printerPagesState.typed = null
   localStorage.clear()
   sessionStorage.clear()
   activationState.error = null
@@ -66,6 +78,144 @@ beforeEach(() => {
   ;(discoveryState as { cloudAt?: number }).cloudAt = Date.now()
   inPlace.mockReset().mockResolvedValue({ ok: false, why: 'unreachable' })
   direct.mockReset().mockResolvedValue({ ok: true, host: '192.168.137.177' })
+})
+
+describe('a card whose printer the person has yet to confirm (KAN-13412)', () => {
+  it('keeps "Connect anyway" for the address it was saved at, never for the printer that answers there', async () => {
+    const unsure = entry({ unsure: true, name: 'fluidd' }, { name: 'fluidd', endpointId: undefined })
+    const c = component()
+    c.routeProblemEntry = unsure
+    await c.onProblemChoice('plain')
+    expect(direct).toHaveBeenCalledWith(expect.objectContaining({ printerId: FERRET, key: 'host 192.168.2.3', byAddress: true }))
+    expect([plainChosen(plainKey(null, '192.168.2.3')), plainChosen(plainKey(FERRET, null))]).toEqual([true, false])
+  })
+
+  it('and for one that asks about its new key: under neither key', async () => {
+    const OLD_KEY = '0a1b'.repeat(16)
+    const asking = entry({ section: 'found', saved: [], beside: beside as never, newKey: { from: OLD_KEY, to: FERRET } })
+    const c = component()
+    c.routeProblemEntry = asking
+    await c.onProblemChoice('plain')
+    expect([FERRET, OLD_KEY].map(key => plainChosen(plainKey(key, null)))).toEqual([false, false])
+  })
+})
+
+describe('the answer about a new key (KAN-13412)', () => {
+  const OLD_KEY = '0a1b'.repeat(16)
+  const older = entry({ key: 'local:old', endpointId: OLD_KEY }, { endpointId: OLD_KEY })
+  const card = (o: Partial<DirectoryEntry> = {}) => entry({ key: 'found:new', section: 'found', saved: [], beside: beside as never, older: [older], newKey: { from: OLD_KEY, to: FERRET }, ...o })
+  function asked (now: DirectoryEntry[], e = card()) {
+    const commit = vi.fn()
+    const c = Object.assign(component(), { directory: { cloud: [], local: [], found: now }, $store: { commit } }) as Record<string, any>
+    return { c, commit, say: (yes: boolean): Promise<void> => c.answerNewKey(e, yes) }
+  }
+  beforeEach(() => {
+    newKeys.answers = []
+    newKeys.heard = []
+    vi.mocked(oldKeyAnswers).mockReset().mockResolvedValue(false)
+  })
+
+  it('Yes gives the older entry the new key at the address the printer has, and nothing before the old key was asked', async () => {
+    const { commit, say } = asked([card()])
+    let silent: (answers: boolean) => void = () => {}
+    vi.mocked(oldKeyAnswers).mockReturnValueOnce(new Promise(resolve => { silent = resolve }))
+    const said = say(true)
+    await Promise.resolve()
+    expect(oldKeyAnswers).toHaveBeenCalledWith(older)
+    expect(commit).not.toHaveBeenCalled()
+    silent(false)
+    await said
+    expect(commit.mock.calls).toEqual([
+      ['config/setNewKey', { from: older.saved[0], instance: expect.objectContaining({ endpointId: FERRET, apiUrl: 'http://192.168.137.177', mdnsHost: 'muon-ferret-80ed.local' }) }],
+      ['config/setForgetKey', { from: OLD_KEY, to: FERRET }]
+    ])
+    expect(newKeys.answers).toEqual([])
+  })
+
+  it('Yes joins nothing where the old key answers, and says that they are two', async () => {
+    const { c, commit, say } = asked([card()])
+    vi.mocked(oldKeyAnswers).mockResolvedValueOnce(true)
+    await say(true)
+    expect(commit).not.toHaveBeenCalled()
+    expect(newKeys.answers).toEqual([])
+    expect(newKeys.heard).toEqual([OLD_KEY])
+    expect(c.notice).toBe('Your saved Ferret · 80ED just answered. These are two printers.')
+  })
+
+  it('nor where the question was settled while the old key was asked', async () => {
+    const { c, commit, say } = asked([card()])
+    vi.mocked(oldKeyAnswers).mockImplementationOnce(async () => {
+      c.directory = { cloud: [], local: [], found: [entry({ key: 'found:new', saved: [] })] }
+      return false
+    })
+    await say(true)
+    expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('Yes for an entry that only the account holds saves the printer here and leaves the account alone', async () => {
+    const held = { ...older, saved: [], cloud: { id: OLD_KEY } } as unknown as DirectoryEntry
+    const { commit, say } = asked([card({ older: [held] })])
+    await say(true)
+    expect(commit.mock.calls).toEqual([['config/setSaveInstance', expect.objectContaining({ endpointId: FERRET })], ['config/setForgetKey', { from: OLD_KEY, to: FERRET }]])
+    expect(newKeys.answers).toEqual([{ from: OLD_KEY, to: FERRET, same: true }])
+  })
+
+  it('Yes takes nothing of the old key away while a stop is going out, which may be to that very key (KAN-13413)', async () => {
+    vi.useFakeTimers()
+    try {
+      const { commit, say } = asked([card()])
+      stop.running = true
+      const said = say(true)
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(oldKeyAnswers).toHaveBeenCalledOnce()
+      expect(commit).not.toHaveBeenCalled()
+      stop.running = false
+      await vi.advanceTimersByTimeAsync(1000)
+      await said
+      // Asked again after that: what is written goes by an answer of now.
+      expect(oldKeyAnswers).toHaveBeenCalledTimes(2)
+      expect(commit).toHaveBeenCalledTimes(2)
+    } finally {
+      stop.running = false
+      vi.useRealTimers()
+    }
+  })
+
+  it('nor anything at all where the old key answers once that stop is over: they are two', async () => {
+    vi.useFakeTimers()
+    try {
+      const { c, commit, say } = asked([card()])
+      vi.mocked(oldKeyAnswers).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+      stop.running = true
+      const said = say(true)
+      await vi.advanceTimersByTimeAsync(1000)
+      stop.running = false
+      await vi.advanceTimersByTimeAsync(1000)
+      await said
+      expect(commit).not.toHaveBeenCalled()
+      expect(newKeys.heard).toEqual([OLD_KEY])
+      expect(c.notice).toBe('Your saved Ferret · 80ED just answered. These are two printers.')
+    } finally {
+      stop.running = false
+      vi.useRealTimers()
+    }
+  })
+
+  it('No is only remembered, and asks nobody', async () => {
+    const { commit, say } = asked([card()])
+    await say(false)
+    expect(commit).not.toHaveBeenCalled()
+    expect(oldKeyAnswers).not.toHaveBeenCalled()
+    expect(newKeys.answers).toEqual([{ from: OLD_KEY, to: FERRET, same: false }])
+  })
+
+  it('does nothing once the old key has answered since the card was drawn', async () => {
+    const { commit, say } = asked([entry({ key: 'found:new', saved: [] })])
+    await say(true)
+    await say(false)
+    expect(commit).not.toHaveBeenCalled()
+    expect(newKeys.answers).toEqual([])
+  })
 })
 
 describe('a click on the card', () => {
@@ -91,7 +241,7 @@ describe('a click on the card', () => {
     await c.openLocalEntry(entry())
     expect(c.routeProblem.line).toBe("Couldn't find Ferret · 80ED on this network. Tried muon-ferret-80ed.local and 192.168.2.3.")
     expect(c.routeProblem.detail).toContain('add it again')
-    expect(c.routeProblem.choices[0].id).toBe('open-page')
+    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('open-page')
     expect(c.routeProblemUrl).toBe('http://muon-ferret-80ed.local/')
     expect(c.askMuonLocal).toBe(false)
   })
@@ -118,7 +268,7 @@ describe('a click on the card', () => {
     await c.openLocalEntry(entry())
     expect(c.routeProblem.line).toBe('This address now reaches a different printer.')
     expect(c.routeProblem.detail).toContain('add it again')
-    expect(c.routeProblem.choices[0].id).toBe('open-page')
+    expect(c.routeProblem.choices.map((x: { id: string }) => x.id)).toContain('open-page')
     expect(c.askMuonLocal).toBe(false)
   })
 })
@@ -186,7 +336,7 @@ describe('a printer of the account, linked or shared', () => {
     expect(c.connectCloud).not.toHaveBeenCalled()
   })
 
-  it('a refusal over Muon3D is the answer: no plain address after it', async () => {
+  it('a refusal over the cloud is the answer: no plain address after it', async () => {
     const c = component()
     c.connectCloud = vi.fn(async () => { c.refusedKey = 'cloud:ferret'; return false })
     await c.openCloudEntry(entry(cloud(true)))
@@ -207,5 +357,95 @@ describe('a printer of the account, linked or shared', () => {
     const c = component()
     await c.openCloudEntry(entry(cloud(false)))
     expect(c.routeProblem).toMatchObject({ access: { printerId: FERRET } })
+  })
+})
+
+describe('no secure way in, and no "Connect anyway" pressed (KAN-13413)', () => {
+  const asked = () => {
+    direct.mockResolvedValue({ ok: false, why: 'unencrypted', tried: ['192.168.137.177'] })
+    const c = component()
+    c.$router = { push: vi.fn(async () => {}) }
+    c.$route = { params: {} }
+    c.$emit = vi.fn()
+    return c
+  }
+
+  it('goes to the printer’s own page, where the reason, the choice and its emergency stop are; no question here', async () => {
+    const c = asked()
+    await c.openLocalEntry(entry())
+    expect(c.$router.push).toHaveBeenCalledWith('/ferret-80ed')
+    expect(c.routeProblem).toBeNull()
+    expect(c.askMuonLocal).toBe(false)
+    expect(c.afterOpen).not.toHaveBeenCalled()
+  })
+
+  it('an automatic move takes nobody anywhere', async () => {
+    const c = asked()
+    await c.connectByAddressFor(entry(), FERRET, true)
+    expect(c.$router.push).not.toHaveBeenCalled()
+  })
+
+  it('where a page cannot be gone to (the print picker), the same sentence and "Connect anyway" there', async () => {
+    const c = asked()
+    c.leavesForPage = () => false
+    await c.openLocalEntry(entry())
+    expect(c.$router.push).not.toHaveBeenCalled()
+    expect(c.routeProblem.line).toMatch(/^There is no secure connection to Ferret · 80ED right now, because /)
+    expect(c.routeProblem.choices).toContainEqual({ id: 'plain', label: 'Connect anyway' })
+    // What it means and how long it counts, as on the printer's page.
+    expect(c.routeProblem.detail).toContain("Others on this network could see or change what's sent.")
+    expect(c.routeProblem.detail).toContain('this tab remembers it for Ferret · 80ED at this address for up to 1 hour')
+  })
+
+  const picker = () => {
+    const c = asked()
+    c.leavesForPage = () => false
+    return c
+  }
+  const anyway = { id: 'plain', label: 'Connect anyway' }
+
+  it.each([
+    ['hidden by the network', { ok: false, why: 'unreachable' }],
+    ['too slow', { ok: false, why: 'slow', probe: Promise.resolve('late') }]
+  ])('in the print picker, a secure name %s: the question, not another reason with its button', async (_what, answer) => {
+    discoveryState.cloud = [{ ...beside, secureName: LABEL }] as never
+    inPlace.mockResolvedValueOnce(answer as never).mockResolvedValue({ ok: false, why: 'late' })
+    const c = picker()
+    await c.openLocalEntry(entry())
+    expect(c.routeProblem.line).toMatch(/^There is no secure connection to Ferret · 80ED right now, because /)
+    expect(c.routeProblem.detail).toContain('In a new tab, or on another network, we ask again.')
+    expect(c.routeProblem.choices).toContainEqual(anyway)
+  })
+
+  it('in the print picker, an account printer that Muon3D cannot carry: the question too', async () => {
+    discoveryState.cloud = [{ ...beside, secureName: LABEL }] as never
+    const c = picker()
+    c.connectCloud = vi.fn(async () => false)
+    await c.openCloudEntry(entry({ section: 'cloud', key: 'cloud:ferret', linkedTo: 'mine', cloud: { id: FERRET, name: 'Ferret · 80ED', online: true, secure_name: LABEL } } as never))
+    expect(c.routeProblem.detail).toContain('up to 1 hour')
+    expect(c.routeProblem.choices).toContainEqual(anyway)
+    expect(c.askMuonLocal).toBe(false)
+  })
+
+  it('no "Connect anyway" under what stopped another route, also after the question', async () => {
+    const c = picker()
+    await c.openLocalEntry(entry())
+    expect(c.routeProblem.choices).toContainEqual(anyway)
+    c.failRoute(entry(), 'cloud', "Couldn't connect over the cloud.")
+    expect(c.routeProblem.line).toBe("Couldn't connect over the cloud.")
+    expect(c.routeProblem.choices).not.toContainEqual(anyway)
+    direct.mockResolvedValue({ ok: false, why: 'blocked' })
+    await c.openLocalEntry(entry())
+    expect(c.routeProblem.choices).not.toContainEqual(anyway)
+  })
+
+  it('an address typed in goes to its page too, and is not opened from here', async () => {
+    const c = asked()
+    c.run = vi.fn()
+    await c.openInstance({ name: '', apiUrl: 'http://192.168.2.77', socketUrl: 'ws://192.168.2.77/websocket', active: false })
+    expect(c.run).not.toHaveBeenCalled()
+    expect(c.$router.push).toHaveBeenCalledOnce()
+    const slug = c.$router.push.mock.calls[0][0].slice(1)
+    expect(resolveSlug(slug)).toMatchObject({ kind: 'local', instance: { apiUrl: 'http://192.168.2.77' } })
   })
 })

@@ -25,6 +25,7 @@ import {
   decodeAdvert,
   displayName,
   MUON_BLE_COMPANY_ID,
+  NotReached,
   rememberedDevices,
   webBluetooth,
   type BleAdvert,
@@ -258,6 +259,7 @@ export function clearNearby () {
 
 /** What went wrong with a Bluetooth search, in a sentence a person can act on. */
 export function plainBluetoothError (error: unknown): string {
+  if (error instanceof NotReached) return error.message
   const text = `${(error as Error)?.name ?? ''} ${(error as Error)?.message ?? error}`
   if (/adapter|powered off|not available|turned off/i.test(text)) return 'Bluetooth looks off on this device. Turn it on, then try again.'
   if (/NotAllowed|denied|permission|blocked/i.test(text)) return 'This browser was not allowed to use Bluetooth. Allow it for this site, then try again.'

@@ -8,7 +8,8 @@ vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { accessOneshotTo
 const radio = vi.hoisted(() => ({ carrying: false }))
 vi.mock('@/services/muon-ble/link', async () => ({
   ...(await vi.importActual<typeof import('@/services/muon-ble/link')>('@/services/muon-ble/link')),
-  bluetoothCarrying: () => radio.carrying
+  bluetoothCarrying: () => radio.carrying,
+  overTheRadio: () => radio.carrying
 }))
 
 class FakeSocket implements PrinterSocket {

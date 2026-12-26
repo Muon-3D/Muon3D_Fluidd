@@ -1,5 +1,6 @@
 import _Vue from 'vue'
 import { trackActions } from '@/services/http-actions'
+import { noteHttpRequest } from '@/services/print-start/interrupt'
 import { EventBus } from '@/eventBus'
 import { consola } from 'consola'
 import axios, { AxiosError, type InternalAxiosRequestConfig, type AxiosResponse } from 'axios'
@@ -56,6 +57,9 @@ const createHttpClient = (store: Store<RootState>) => {
   ]
 
   const requestInterceptor = async (config: InternalAxiosRequestConfig) => {
+    // A cancel or pause over HTTP ends a start still being checked.
+    noteHttpRequest(config.url ?? '')
+
     // Check our auth token.
     // If the token is about to expire...
     // Attempt to refresh the token.

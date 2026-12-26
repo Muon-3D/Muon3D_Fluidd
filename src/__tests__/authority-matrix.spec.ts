@@ -16,6 +16,10 @@ import { panelStore, panelStubs, waits } from '@/components/control/__tests__/pa
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { activePrintTile, mountPrintingNow, pressShiftP } from './printers-authority-fixture'
+import { nothingAnswers } from '../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 const socket = vi.hoisted(() => ({
   printerGcodeScript: vi.fn(),
@@ -33,13 +37,19 @@ const socket = vi.hoisted(() => ({
   serverHistoryTotals: vi.fn()
 }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: socket }))
+// A start reads the printer first (KAN-13311): this one is idle.
+vi.mock('@/api/httpClientActions', async original => {
+  const { httpClientActions } = await original() as { httpClientActions: Record<string, unknown> }
+  const { fresh } = await import('@/services/print-start/__tests__/fresh')
+  return { httpClientActions: Object.assign(httpClientActions, { get: async () => fresh() }) }
+})
 vi.mock('@/services/updates/watch', () => ({
   updateWatch: { status: null, remembered: null },
   currentOutcome: () => null,
   installStarted: vi.fn(),
   poll: vi.fn()
 }))
-vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'hazel', isForeignSlug: () => false, knownPrinters: () => [] }))
+vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'hazel', isForeignSlug: () => false, knownPrinters: () => [], resolveSlug: () => null, printerPagesState: { notOpened: null } }))
 vi.mock('@/services/muon-cloud/directory', () => ({ savedName: () => 'Hazel', savedUpdates: () => [] }))
 // The dev-mode gates ask the printer over the network and import the router, which would stop this file's $route mocks.
 vi.mock('@/services/gates', () => ({ gateState: { epoch: 0 }, valueFor: () => null, refreshCanManageAccess: vi.fn(), refreshGateDevMode: vi.fn() }))

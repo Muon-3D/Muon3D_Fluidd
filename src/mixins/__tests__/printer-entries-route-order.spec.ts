@@ -104,7 +104,7 @@ describe('a picked route is held strictly', () => {
     const c = component(false, false)
     await methods.connectCloud.call(c, entry(), 'relay')
     expect(routeMode('p1')).toBe('cloud')
-    expect(c.routeProblem?.line).toBe("Couldn't connect over Muon3D.")
+    expect(c.routeProblem?.line).toBe("Couldn't connect over the cloud.")
     expect(c.routeProblem?.choices.map(x => x.id)).toEqual(['bluetooth', 'local', 'muon-local'])
     expect(inPlace).not.toHaveBeenCalled()
   })

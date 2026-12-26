@@ -35,6 +35,14 @@ import Vue from 'vue'
  */
 export const bluetoothSettings = Vue.observable({ pending: false })
 
+/**
+ * Whether what the printer has is still on its way, so that a part that has not come is not yet one it lacks. The tiles
+ * said "Not available on this printer" of the print modes and lights of a printer that has both (KAN-13768).
+ */
+export function stillLoading (state: { socket?: { acceptingNotifications?: boolean } }): boolean {
+  return bluetoothSettings.pending || state.socket?.acceptingNotifications === false
+}
+
 /** Objects left out whole: only diagnostics pages read them. */
 export const BLUETOOTH_SKIPPED = new Set(['system_stats', 'tmc_driver_monitor'])
 
@@ -50,7 +58,12 @@ export const BLUETOOTH_ONLY: Record<string, string[]> = {
 export const BLUETOOTH_FETCHED_ONCE = new Set(['gcode'])
 
 /** The heavy fields BLUETOOTH_ONLY holds back, in Moonraker's query form. */
-export const HEAVY_FIELDS_QUERY = '/printer/objects/query?configfile=config,settings&gcode=commands'
+export const HEAVY_FIELDS_QUERY = '/printer/objects/query?configfile=config,settings'
+/**
+ * The commands the printer knows, asked for by themselves and first: about 20 kB of the 346 kB. In one with the settings
+ * they came 38 s after the printer was chosen, and until then the page said that it has no print modes (KAN-13768).
+ */
+export const COMMANDS_QUERY = '/printer/objects/query?gcode=commands'
 
 /** Fields of an object left out over Bluetooth because they change every update. */
 export function churningFields (name: string): string[] {
@@ -128,10 +141,10 @@ export async function subscribeLean (objects: string[], deps: LeanSubscribeDeps)
 }
 
 /** Tries for the held-back heavy fields, a few times: the page needs configfile's settings. */
-export async function fetchHeavyFields (deps: Pick<LeanSubscribeDeps, 'query'>, tries = 3, waitMs = 2000): Promise<Record<string, Record<string, unknown>> | null> {
+export async function fetchHeavyFields (deps: Pick<LeanSubscribeDeps, 'query'>, tries = 3, waitMs = 2000, path = HEAVY_FIELDS_QUERY): Promise<Record<string, Record<string, unknown>> | null> {
   for (let attempt = 1; attempt <= tries; attempt++) {
     try {
-      return await deps.query(HEAVY_FIELDS_QUERY)
+      return await deps.query(path)
     } catch {
       if (attempt < tries) await new Promise(resolve => setTimeout(resolve, waitMs * attempt))
     }

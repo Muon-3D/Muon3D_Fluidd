@@ -32,9 +32,13 @@
 </template>
 
 <script lang="ts">
-import { Component, Mixins, Prop } from 'vue-property-decorator'
+import { Component, Mixins, Prop, Vue } from 'vue-property-decorator'
+import Vue2TouchEvents from 'vue2-touch-events'
 import StateMixin from '@/mixins/state'
-import { Icons } from '@/globals'
+import { mdiCancel, mdiCircle } from '@mdi/js'
+
+// v-touch: a tap on a part, which the plate's pan and zoom would otherwise keep for itself.
+Vue.use(Vue2TouchEvents)
 
 @Component({})
 export default class ExcludeObjects extends Mixins(StateMixin) {
@@ -55,11 +59,11 @@ export default class ExcludeObjects extends Mixins(StateMixin) {
   }
 
   get iconCancelled () {
-    return Icons.cancelled
+    return mdiCancel
   }
 
   get iconCircle () {
-    return Icons.circle
+    return mdiCircle
   }
 
   partPos (name: string) {

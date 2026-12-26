@@ -12,7 +12,7 @@ describe('connection rows by storyboard frame', () => {
   it('2.16a Auto, connected locally', () => {
     expect(summary('2.16a')).toEqual(['lan:Active:-', 'cloud:Standby:Connect', 'ble:Available:Connect'])
     const m = connectionModel(FRAME_STATES['2.16a'].facts)
-    expect(m.auto).toMatchObject({ label: 'Auto (recommended)', selected: true, line: 'Uses your network first, then Muon3D Cloud, then Bluetooth.' })
+    expect(m.auto).toMatchObject({ label: 'Auto (recommended)', selected: true, line: 'Uses your network first, then the cloud, then Bluetooth.' })
     expect(m.lost).toBeNull()
   })
 
@@ -90,6 +90,32 @@ describe('connection rows by storyboard frame', () => {
   it('2.16j the page says Automatic with a Recommended pill', () => {
     const m = connectionModel(facts(), { variant: 'page' })
     expect(m.auto).toMatchObject({ label: 'Automatic', badge: 'Recommended' })
+  })
+})
+
+describe('Active is said only of a session that is there (KAN-13917)', () => {
+  it('reads Connecting, with no loss, while the way opened by has no session', () => {
+    const m = connectionModel(facts({ sessionDown: true, underWay: true }))
+    expect(m.routes[0]).toMatchObject({ badge: { text: 'Connecting' }, action: null })
+    expect(m.lost).toBeNull()
+    const cloud = connectionModel(facts({ active: 'cloud', relaySessionUp: true, sessionDown: true, underWay: true }))
+    expect(cloud.routes[1]).toMatchObject({ badge: { text: 'Connecting' }, action: null })
+  })
+
+  it('offers Connect once nothing is on its way', () => {
+    expect(connectionModel(facts({ sessionDown: true })).routes[0]).toMatchObject({ badge: { text: 'Connecting' }, action: { kind: 'connect' } })
+  })
+
+  it('says it of a way chosen by hand too, which stays the one chosen', () => {
+    const lan = connectionModel(facts({ sessionMode: 'lan', sessionDown: true })).routes[0]
+    expect(lan).toMatchObject({ badge: { text: 'Connecting' }, preferred: true, action: { kind: 'connect' } })
+    expect(connectionModel(facts({ sessionMode: 'lan' })).routes[0].badge.text).toBe('Held')
+  })
+
+  it('gives way to the loss, with Next and Then, once there is one', () => {
+    const m = connectionModel(facts({ sessionDown: true, drop: { route: 'lan', secondsLeft: 3 } }))
+    expect(m.routes.map(r => r.badge.text)).toEqual(['Reconnecting', 'Next', 'Then'])
+    expect(m.lost).toMatchObject({ route: 'lan' })
   })
 })
 

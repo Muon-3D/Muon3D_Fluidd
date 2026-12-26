@@ -123,10 +123,12 @@ describe('offering to pair this browser (KAN-1253)', () => {
 
     await activateCloudPrinter(EID)
 
-    // One ask for the page's own sake, then the pairing read for an Open printer's granted role (KAN-4309).
+    // One ask for the page's own sake, then the pairing read for an Open printer's granted role (KAN-4309) and its first
+    // state, a small one (KAN-13765).
     const paths = (radio.fetch.mock.calls as unknown[][]).map(c => c[0])
     expect(paths.filter(p => p === '/server/info')).toHaveLength(1)
-    expect(paths).toHaveLength(2)
+    expect(paths.filter(p => String(p).startsWith('/printer/objects/query?'))).toHaveLength(1)
+    expect(paths).toHaveLength(3)
   })
 
   it.each([401, 403])('never offers it for the console saying %i', async status => {

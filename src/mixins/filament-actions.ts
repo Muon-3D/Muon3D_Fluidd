@@ -30,8 +30,6 @@ export const filamentSend = Vue.observable({ until: 0, now: Date.now() })
 
 /**
  * Klipper is running a script with no print: idle_timeout says Printing.
- * Read directly: after a cancelled print, printer/getPrinterState says
- * "cancelled", never "busy", however busy Klipper is.
  */
 export function scriptRunning (printer: { idle_timeout?: { state?: unknown }, print_stats?: { state?: unknown } }): boolean {
   const idle = String(printer.idle_timeout?.state ?? '').toLowerCase()

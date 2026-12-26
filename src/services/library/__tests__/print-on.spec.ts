@@ -9,9 +9,13 @@ import { gzip, sha256Hex } from '../bytes'
 import { downloadSharedGcode, fetchGcode, gcodeFileName, sendToPrinter, watchForStart, type PrintTarget, type SendMode } from '../print-on'
 import { resetLibrary, setLibraryClient } from '../store'
 import { fakeService } from './fakeService'
+import { fresh } from '@/services/print-start/__tests__/fresh'
+import { START_PENDING_MESSAGE } from '@/services/print-start/guard'
+import { EventBus } from '@/eventBus'
 
 const mocks = vi.hoisted(() => ({
   upload: vi.fn(),
+  read: vi.fn(),
   start: vi.fn(),
   queue: vi.fn(),
   remember: vi.fn(),
@@ -21,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/api/httpClientActions', () => ({
   httpClientActions: {
     serverFilesUploadPost: mocks.upload,
+    get: mocks.read,
     post: (url: string, data: { filename: string }) => (url === '/printer/print/start' ? mocks.start(data.filename) : Promise.reject(new Error(url)))
   }
 }))
@@ -96,6 +101,7 @@ beforeEach(() => {
   mocks.active.slug = null
   for (const m of [mocks.upload, mocks.start, mocks.queue, mocks.remember]) m.mockReset()
   mocks.upload.mockImplementation(async (file: File) => ({ data: { item: { path: file.name } } }))
+  mocks.read.mockReset().mockResolvedValue(fresh())
 })
 
 describe('Print on…', () => {
@@ -115,6 +121,21 @@ describe('Print on…', () => {
       'start Hinge bracket.gcode'
     ])
     expect(mocks.queue).not.toHaveBeenCalled()
+  })
+
+  it('says a second press is already on its way, and starts nothing more', async () => {
+    let answer: () => void = () => {}
+    mocks.start.mockImplementation(() => new Promise<void>(resolve => { answer = resolve }))
+    const say = vi.spyOn(EventBus, '$emit')
+    const first = await send('print')
+    await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledTimes(1))
+    const second = await send('print', first.store)
+    await second.sent
+    expect(say).toHaveBeenCalledWith(START_PENDING_MESSAGE, expect.anything())
+    expect(mocks.start).toHaveBeenCalledTimes(1)
+    answer()
+    await first.sent
+    say.mockRestore()
   })
 
   it('counts the print as printed on that printer once the printer answers its start, and once', async () => {
@@ -149,6 +170,21 @@ describe('Print on…', () => {
     await expect(fetchGcode(item, setup, expected)).resolves.toMatchObject({ stored_sha256: expected.sha256 })
   })
 
+  it('starts nothing when the screen says ready and the printer, read right before, says paused', async () => {
+    mocks.read.mockResolvedValue(fresh('paused'))
+    const { sent } = await send('print')
+    await expect(sent).rejects.toThrow('A print is paused. Resume or cancel it first.')
+    expect(mocks.start).not.toHaveBeenCalled()
+  })
+
+  it('starts nothing when the connection changed during the read', async () => {
+    const store = fakeStore()
+    mocks.read.mockImplementation(async () => { store.state.config.apiUrl = 'http://oak.local'; return fresh() })
+    const { sent } = await send('print', store)
+    await expect(sent).rejects.toThrow('the printer changed')
+    expect(mocks.start).not.toHaveBeenCalled()
+  })
+
   it('counts nothing when the printer refuses the start', async () => {
     mocks.start.mockRejectedValueOnce(new Error('Printer is busy'))
     const { service, sent } = await send('print')
@@ -160,6 +196,7 @@ describe('Print on…', () => {
   it('counts a queued print once the printer prints that file, and only once', async () => {
     const store = fakeStore()
     store.state.printer.printer.print_stats = { state: 'printing', filename: 'other.gcode' }
+    mocks.read.mockResolvedValue(fresh('printing'))
     const { service, item, sent } = await send('queue', store)
     await sent
     await settle()
@@ -191,14 +228,21 @@ describe('Print on…', () => {
     const store = fakeStore()
     store.printing('other.gcode')
     const { sent } = await send('print', store)
-    await expect(sent).rejects.toThrow('Add this to its queue instead')
+    await expect(sent).rejects.toThrow('A print is running. Nothing was started.')
     expect(mocks.upload).not.toHaveBeenCalled()
 
     mocks.active.slug = null
+    mocks.read.mockResolvedValue(fresh('printing'))
     const queued = await send('queue', store)
     await queued.sent
     expect(mocks.queue).toHaveBeenCalledWith(['Hinge bracket.gcode'])
     expect(mocks.start).not.toHaveBeenCalled()
+  })
+
+  it('leaves it out of the queue of an idle printer unless somebody says its plate is clear (KAN-13309)', async () => {
+    const { sent } = await send('queue')
+    await sent
+    expect(mocks.queue).not.toHaveBeenCalled()
   })
 
   it('Save to the printer uploads it and starts nothing', async () => {
@@ -322,7 +366,7 @@ describe('Print on…, a public print (Library v2 Discover)', () => {
     const { sha256, setup, item, router, printed } = await shared()
     const size = (await gzip(new TextEncoder().encode(GCODE))).byteLength
     const store = fakeStore()
-    await sendToPrinter({ router: router as never, store: store as never, item, setup, target: HAZEL, mode: 'queue', shared: { expected: { f1: { sha256, size_bytes: size, encoding: 'gzip' } } } })
+    await sendToPrinter({ router: router as never, store: store as never, item, setup, target: HAZEL, mode: 'queue', confirm: async () => true, shared: { expected: { f1: { sha256, size_bytes: size, encoding: 'gzip' } } } })
     expect(mocks.queue).toHaveBeenCalledWith(['Spiral vase.gcode'])
     // The printer reaches it in its queue: what a print of yours would count.
     store.printing('Spiral vase.gcode')

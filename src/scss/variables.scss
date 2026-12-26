@@ -1,7 +1,7 @@
 // Muon3D foundation. Sass values are limited to Vuetify's compile-time API;
 // runtime component colours live in the --m3d-* token layer (muon3d.scss).
 // Keep these in step with that file's dark palette.
-$body-font-family: 'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif;
+$body-font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'Helvetica Neue', Arial, sans-serif;
 $heading-font-family: $body-font-family;
 
 $grid-gutter: 16px;

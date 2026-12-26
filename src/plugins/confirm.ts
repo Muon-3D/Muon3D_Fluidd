@@ -17,6 +17,8 @@ export interface ConfirmOptions {
   buttonTrueText?: string;
   buttonFalseText?: string;
   danger?: boolean;
+  /** On a phone too, the answer that does nothing comes first (on top). */
+  safeFirst?: boolean;
   persistent?: boolean;
   /** Handed a way to close the dialog, which then answers false. */
   dismiss?: (close: () => void) => void;

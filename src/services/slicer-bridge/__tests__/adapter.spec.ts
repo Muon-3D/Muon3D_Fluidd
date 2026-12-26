@@ -6,6 +6,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createFluiddAdapter, WRITE_ANSWER_MS, type HttpClient } from '../adapter'
 import { readRoute } from '../reads'
+import { START_CHECK_QUERY } from '@/services/print-start/guard'
+import { fresh } from '@/services/print-start/__tests__/fresh'
 import { buildUploadBody } from '../vendor/printer-client/multipart/build'
 import type { BridgePrinter, UploadStep } from '../vendor/printer-client/bridge/protocol'
 import { fakeMoonraker, newPrinter } from './moonraker'
@@ -157,10 +159,32 @@ describe('the upload', () => {
 })
 
 describe('start, queue and cancel', () => {
+  const idle = () => vi.fn(async () => ({ status: 200, statusText: '', headers: {}, config: {} as any, data: JSON.stringify(fresh().data) }))
+
+  it('reads the printer right before a start, and starts nothing over a paused print', async () => {
+    const http: HttpClient = {
+      get: vi.fn(async () => ({ status: 200, statusText: '', headers: {}, config: {} as any, data: JSON.stringify(fresh('standby', true).data) })),
+      post: vi.fn()
+    }
+    const { adapter } = setup({ http })
+    await expect(adapter.start(WALNUT.key, 'a.gcode', signal())).rejects.toMatchObject({ detail: 'A print is paused. Resume or cancel it first.' })
+    expect(http.get).toHaveBeenCalledWith(START_CHECK_QUERY, expect.anything())
+    expect(http.post).not.toHaveBeenCalled()
+  })
+
+  it('adds nothing where the printer is idle and would warm its bed (KAN-13309)', async () => {
+    const http: HttpClient = { get: idle(), post: vi.fn() }
+    const { adapter } = setup({ http })
+    await expect(adapter.queue(WALNUT.key, ['b.gcode'], signal())).rejects.toMatchObject({ kind: 'printer' })
+    expect(http.post).not.toHaveBeenCalled()
+  })
+
   it('posts each once, as JSON, with the start\'s answer limit', async () => {
     const posts: Array<[string, unknown, any]> = []
+    // The queue is only added to behind a print.
+    let state = 'standby'
     const http: HttpClient = {
-      get: vi.fn(),
+      get: vi.fn(async () => ({ status: 200, statusText: '', headers: {}, config: {} as any, data: JSON.stringify(fresh(state).data) })),
       post: vi.fn(async (url, data, config) => {
         posts.push([url, data, config])
         return { status: 200, statusText: '', headers: {}, config: {} as any, data: '{"result":"ok"}' }
@@ -168,6 +192,7 @@ describe('start, queue and cancel', () => {
     }
     const { adapter } = setup({ http })
     await adapter.start(WALNUT.key, 'a.gcode', signal())
+    state = 'printing'
     await adapter.queue(WALNUT.key, ['b.gcode', 'c.gcode'], signal())
     await adapter.cancelPrint(WALNUT.key, signal())
     expect(posts.map(([url, data]) => [url, JSON.parse(data as string)])).toEqual([
@@ -180,14 +205,14 @@ describe('start, queue and cancel', () => {
   })
 
   it('takes a lost answer to a start as lost (it may have reached the printer), never as not done', async () => {
-    const http: HttpClient = { get: vi.fn(), post: vi.fn(async () => { throw Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }) }) }
+    const http: HttpClient = { get: idle(), post: vi.fn(async () => { throw Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }) }) }
     const { adapter } = setup({ http })
     await expect(adapter.start(WALNUT.key, 'a.gcode', signal())).rejects.toMatchObject({ kind: 'lost' })
   })
 
   it('passes the printer\'s refusal with its words', async () => {
     const http: HttpClient = {
-      get: vi.fn(),
+      get: idle(),
       post: vi.fn(async () => ({ status: 403, statusText: '', headers: {}, config: {} as any, data: '{"error":{"code":403,"message":"access-denied:print: Viewers watch only"}}' }))
     }
     const { adapter } = setup({ http })

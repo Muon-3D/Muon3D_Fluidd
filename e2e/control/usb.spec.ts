@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS, type PrinterHandle } from './printer'
 import { useUsb, type UsbFile, type UsbHandle, type UsbInit } from '../fakes/usb'
+import { answerStartCheck } from '../start-check'
 
 /**
  * The printer's USB stick in Control (KAN-4815, I-520): browse it, print from
@@ -139,6 +140,7 @@ test('Eject says when it is safe to take the stick out', async ({ page, open }) 
 })
 
 test('a file downloads to this computer, and a print starts from the stick', async ({ page, open }) => {
+  await answerStartCheck(page)
   const { usb } = await withUsb(page)
   await openUsb(page, open)
   await check(page, 'benchy.gcode').check()
@@ -152,6 +154,21 @@ test('a file downloads to this computer, and a print starts from the stick', asy
   await page.getByTestId('usb-print-confirm-go').click()
   await expect(page.getByTestId('usb-notice')).toContainText('Started printing benchy.gcode')
   expect(usb.called('POST', 'print')[0].body).toEqual({ path: 'usb/SANDISK/benchy.gcode' })
+})
+
+// No answerStartCheck: the mock printer's own answer to the check is "printing" (KAN-13311).
+test('a print from the stick is not started on a printer that says it is printing', async ({ page, open }) => {
+  const { usb } = await withUsb(page)
+  const starts: string[] = []
+  page.on('request', request => { if (request.method() === 'POST' && /\/print\/start|\/usb\/print/.test(request.url())) starts.push(request.url()) })
+  await openUsb(page, open)
+  await check(page, 'benchy.gcode').check()
+
+  await page.getByTestId('usb-print').click()
+  await page.getByTestId('usb-print-confirm-go').click()
+  await expect(page.getByTestId('usb-notice')).toContainText('A print is running. Nothing was started.')
+  expect(usb.called('POST', 'print')).toEqual([])
+  expect(starts).toEqual([])
 })
 
 test('files on the printer copy to the stick, one, several or everything', async ({ page, open }) => {

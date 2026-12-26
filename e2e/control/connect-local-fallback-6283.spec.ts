@@ -122,13 +122,11 @@ test.describe('Connect locally when the secure name does not answer', () => {
     expect(pages).toEqual([])
   })
 
-  test('local network access refused: the permission message is unchanged', async ({ page, account }) => {
+  test('local network access refused: that is the reason, with what allows it', async ({ page, account }) => {
     await unresolvedName(page)
     await start(page, account, true, 'denied')
     await connectLocally(page)
-    await expect(page.getByTestId('route-problem-line')).toHaveText(
-      "Your browser blocked access to printers on your network. Allow 'local network access' for control.muon3d.com in the address bar, then try again."
-    )
-    await expect(page.getByTestId('route-problem-detail')).toHaveCount(0)
+    await expect(page.getByTestId('route-problem-line')).toHaveText(`Your browser is set to keep control.e2e.test away from devices on your network, so it can't reach ${ROUTE_PRINTER.name}.`)
+    await expect(page.getByTestId('route-problem-detail')).toContainText('Allow "Local network access" for control.e2e.test')
   })
 })

@@ -234,19 +234,6 @@
         </div>
         <div class="m3-set__row">
           <div class="m3-set__label">
-            <b>Open bed-screw help when the printer asks</b>
-            <span>BED_SCREWS_ADJUST and SCREWS_TILT_CALCULATE, on printers that have them.</span>
-          </div>
-          <div class="m3-set__control">
-            <toggle-switch
-              :value="general.showBedScrewsAdjustDialogAutomatically && general.showScrewsTiltAdjustDialogAutomatically"
-              label="Open bed-screw help when the printer asks"
-              @input="save('showBedScrewsAdjustDialogAutomatically', $event); save('showScrewsTiltAdjustDialogAutomatically', $event)"
-            />
-          </div>
-        </div>
-        <div class="m3-set__row">
-          <div class="m3-set__label">
             <b>Start again</b>
             <span>These settings back to how they came.</span>
           </div>

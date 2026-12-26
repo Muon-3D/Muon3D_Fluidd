@@ -19,7 +19,7 @@ const where = (page: Page) => page.evaluate(async () => {
 })
 
 /** All printers, then the printer's own menu: the way a person picks a route. */
-async function choose (page: Page, action: 'Connect over Bluetooth' | 'Connect through Muon3D') {
+async function choose (page: Page, action: 'Connect over Bluetooth' | 'Connect over the cloud') {
   await page.goto('/')
   await ready(page)
   await goToAllPrinters(page)
@@ -31,7 +31,7 @@ async function choose (page: Page, action: 'Connect over Bluetooth' | 'Connect t
 
 /** On that route, then Settings > Wi-Fi and network. */
 async function wifiOver (page: Page, route: 'ble' | 'cloud') {
-  await choose(page, route === 'ble' ? 'Connect over Bluetooth' : 'Connect through Muon3D')
+  await choose(page, route === 'ble' ? 'Connect over Bluetooth' : 'Connect over the cloud')
   await expect.poll(() => lastRoute(page)).toBe(route)
   await expect.poll(() => where(page), { timeout: REOPEN_MS }).toMatchObject({ socketOpen: true })
   await page.evaluate(async () => {
@@ -93,7 +93,7 @@ test('over Bluetooth the disconnect asks first and says Bluetooth stays', async 
   expect((await networkCalls(page)).calls).not.toContain('POST /wifi/disconnect')
 })
 
-test('through Muon3D the same join warns that this connection drops', async ({ page }) => {
+test('over the cloud the same join warns that this connection drops', async ({ page }) => {
   test.setTimeout(180_000)
   await wifiOver(page, 'cloud')
   await page.getByTestId('wifi-box').getByTestId('wifi-networks').locator('[data-ssid="Cafe"]').getByRole('button', { name: 'Connect' }).click()

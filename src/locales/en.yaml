@@ -9,6 +9,8 @@ app:
     rename: "Rename"
     move: "Move to bench…"
     details: "Details"
+    emergency_stop: "Emergency stop"
+    emergency_stop_named: "Emergency stop, {name}"
     connection: "Networking"
     link: "Link printer"
     linked: "Linked"
@@ -28,12 +30,6 @@ app:
     owner: "the owner"
     owner_only: "Only {owner} can rename or share it."
 
-  remote_access:
-    label: Remote access
-    reachable: Reachable
-    unreachable: Currently unreachable
-    not_available: Not available
-    owner_share: Ask the owner to share it.
   bedmesh:
     label:
       base: base
@@ -320,6 +316,7 @@ app:
         current screw; otherwise, click <b>Accept</b> to continue.
       offline_ready: This page is now saved on this device, so it opens even offline.
       needs_refresh: A new version of this page is ready. Reload to use it.
+      reload_waits: This page has to load again. It waits because of the stop. Reload once the printer is safe.
       pending_configuration_sections_deleted: The following sections are marked for deletion
       rolledover_logs: 'The following application logs have been rolled over: %{applications}'
       not_valid_fluidd_backup_file: That isn't a Control backup file.
@@ -706,7 +703,7 @@ app:
         title: Confirm Disconnect
         message: If you disconnect now, the web UI may lose connection. Continue?
         ble_message: Bluetooth stays connected. The printer leaves its Wi-Fi network, so any connection over Wi-Fi drops. Continue?
-        cloud_message: This page reaches the printer through Muon3D, which runs over its Wi-Fi. If you disconnect now, this connection drops until you reconnect it. Continue?
+        cloud_message: This page reaches the printer over the cloud, through the printer's Wi-Fi. If you disconnect now, this connection drops until you reconnect it. Continue?
       warning:
         title: 'Warning: Modify Network'
         message: >-
@@ -720,8 +717,8 @@ app:
           Bluetooth stays connected while the printer changes network. Any
           connection to it over Wi-Fi or the hotspot may drop for a moment.
         cloud_message: >-
-          You are reaching this printer through Muon3D, which runs over its
-          Wi-Fi. Changing the network drops this connection until the printer
+          You are reaching this printer over the cloud, through the
+          printer's Wi-Fi. Changing the network drops this connection until the printer
           is back online. Connect over Bluetooth first to stay connected.
     msg:
       busy: The printer is busy with other Wi-Fi work. Try again in a moment.
@@ -785,7 +782,8 @@ app:
       btn_print: 'Print on {n} printer | Print on {n} printers'
       btn_queue: 'Queue on {n} printer | Queue on {n} printers'
       btn_upload: 'Upload to {n} printer | Upload to {n} printers'
-      plate_clear: The plate is clear on every printer I picked
+      plate_clear_print: "{name}'s plate is clear, print"
+      plate_clear_add: "{name}'s plate is clear, add"
       empty_title: No printers yet
       empty_body: Add a printer to start printing from the slicer.
       add_printer: Add a printer

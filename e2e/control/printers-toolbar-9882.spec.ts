@@ -44,7 +44,6 @@ test('Grid / List and Bluetooth follow the title without search or Add printer',
   expect(Math.abs(bluetooth.height - 32)).toBeLessThanOrEqual(2)
   expect(Math.abs(centre(bluetooth) - centre(grid))).toBeLessThanOrEqual(1)
   if (info.project.name === 'phone') {
-    await expect(page.getByTestId('printers-summary')).toBeHidden()
     const viewport = page.viewportSize()!
     for (const b of [bluetooth, grid, list]) {
       expect(b.x).toBeGreaterThanOrEqual(0)
@@ -54,8 +53,10 @@ test('Grid / List and Bluetooth follow the title without search or Add printer',
   } else {
     // One row on a computer: every centre within 1 px of the title's.
     for (const b of [grid, bluetooth]) expect(Math.abs(centre(b) - centre(title))).toBeLessThanOrEqual(1)
-    await expect(page.getByTestId('printers-summary')).toBeVisible()
   }
+  // The count line isn't drawn (KAN-13415): one pixel, for a screen reader.
+  await expect(page.getByTestId('printers-summary')).toHaveAttribute('role', 'status')
+  expect((await box(page, 'printers-summary')).width).toBeLessThanOrEqual(1)
   // Still working from there.
   await page.getByTestId('view-list').click()
   await expect(page.getByTestId('view-list')).toHaveAttribute('aria-pressed', 'true')

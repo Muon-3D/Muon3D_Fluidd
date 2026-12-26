@@ -7,6 +7,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { serveConsoleHere } from '../fakes/console'
+import { ACCOUNTS_HEADERS } from '../fakes/accounts'
 
 const PORT = Number(process.env.E2E_ACCOUNTS_PORT || 8092)
 const ORIGIN = `http://localhost:${PORT}`
@@ -42,7 +43,7 @@ test('with the BFF on, sign-in goes to /bff/session and no token is ever stored'
   await page.route(`${ISS}/authorize**`, route => {
     const q = new URL(route.request().url()).searchParams
     const back = new URLSearchParams({ code: 'code-bff', state: q.get('state')!, iss: ISS })
-    route.fulfill({ status: 303, headers: { location: `${ORIGIN}/?${back.toString()}` } })
+    route.fulfill({ status: 303, headers: { ...ACCOUNTS_HEADERS, location: `${ORIGIN}/?${back.toString()}` } })
   })
   page.on('request', request => {
     if (request.url().startsWith(`${ORIGIN}/v1/`)) consoleHeaders.push(request.headers())

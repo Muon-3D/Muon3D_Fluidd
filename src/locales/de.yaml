@@ -23,12 +23,6 @@ app:
     owner: "the owner"
     owner_only: "Only {owner} can rename or share it."
 
-  remote_access:
-    label: Fernzugriff
-    reachable: Erreichbar
-    unreachable: Derzeit nicht erreichbar
-    not_available: Nicht verfügbar
-    owner_share: Bitte den Besitzer um Freigabe.
   bedmesh:
     label:
       base: Basis

@@ -68,6 +68,10 @@ export const SocketActions = {
     )
   },
 
+  async serverMuonIdentity () {
+    return baseEmit('server.muon.identity', { dispatch: 'void' })
+  },
+
   async serverMuonGetProtection () {
     baseEmit(
       'server.muon.get_protection', {
@@ -320,7 +324,8 @@ export const SocketActions = {
   },
 
   async printerPrintStart (path: string) {
-    baseEmit(
+    // Returned so the start check holds a second press until the printer answers.
+    return baseEmit(
       'printer.print.start', {
         dispatch: 'void',
         params: {
@@ -552,6 +557,11 @@ export const SocketActions = {
     )
   },
 
+  /** The queue's answer, for a refresh nobody asked for: no spinner, and a refusal is not told. */
+  async serverJobQueueRead () {
+    return baseEmit('server.job_queue.status', { quiet: true })
+  },
+
   async serverJobQueuePostJob (filenames: string[], reset?: boolean) {
     baseEmit(
       'server.job_queue.post_job', {
@@ -559,6 +569,19 @@ export const SocketActions = {
         params: {
           filenames,
           reset
+        },
+        wait: Waits.onJobQueue
+      }
+    )
+  },
+
+  /** Moves a queued job to the front. Adds nothing. */
+  async serverJobQueueJump (jobId: string) {
+    baseEmit(
+      'server.job_queue.jump', {
+        dispatch: 'jobQueue/onJobQueueStatus',
+        params: {
+          job_id: jobId
         },
         wait: Waits.onJobQueue
       }
@@ -589,7 +612,8 @@ export const SocketActions = {
   },
 
   async serverJobQueueStart () {
-    baseEmit(
+    // Returned so the start check holds a second press until the printer answers.
+    return baseEmit(
       'server.job_queue.start', {
         dispatch: 'jobQueue/onJobQueueStatus',
         wait: Waits.onJobQueue

@@ -8,8 +8,11 @@
  * boot takes 0.9-1.8 s locally and 2.2-4.4 s and more in CI (run 48563325841; develop base median 1585 ms desktop, 1738 ms phone), so an absolute
  * 2 s fails on runner noise. A second boot in the same test is also about 0.5-0.8 s slower than the first even when
  * both are normal, so the hung boot is judged A-B-A: warm-up (discarded), normal boot, hung boot, normal boot. The
- * hung boot must be within 1 s of the mean of the two normal ones and under a hard ceiling (the bug was a loader
- * stuck for 60 s). Measured locally, hang boot median 1547 ms desktop, 1538 ms phone. The 2 s goal stays for the
+ * hung boot must be within 1 s of the mean of the two normal ones, or within half of that mean where a normal boot
+ * takes longer than 2 s, and under a hard ceiling (the bug was a loader stuck for 60 s). The margin grows with the
+ * machine because on slow ones single boots differ by 1 to 1.8 s (KAN-13318); measured in turned order with the
+ * processor slowed 1, 4 and 8 times, the hanging database itself costs 0 to 0.22 s. That the first read waits 0.3 s
+ * at most is held by load-9701.spec.ts. Measured locally, hang boot median 1547 ms desktop, 1538 ms phone. The 2 s goal stays for the
  * production build (KAN-9701).
  */
 import { test, expect } from '../fixtures'
@@ -22,7 +25,7 @@ const HUNG_CAP_MS = 15_000
 /** A normal boot is only measured, so it may take as long as CI's dev server needs. */
 const NORMAL_WAIT_MS = 30_000
 
-test('with the foreign printers database never answering, Control still mounts promptly (within 1 s of the normal boots around it) and signed out', async ({ page, account }) => {
+test('with the foreign printers database never answering, Control still mounts promptly (close to the normal boots around it) and signed out', async ({ page, account }) => {
   await serveConsoleHere(page, account, ORIGIN)
   const authorize: string[] = []
   await page.route(`${ORIGIN}/authorize**`, route => {
@@ -61,6 +64,7 @@ test('with the foreign printers database never answering, Control still mounts p
   // A-B-A: a second normal boot after the hung one.
   await page.evaluate(() => localStorage.removeItem('muon.test.idb-hang'))
   const baseline2 = await bootMs(NORMAL_WAIT_MS)
-  expect(hung).toBeLessThanOrEqual((baseline1 + baseline2) / 2 + 1000)
+  const normal = (baseline1 + baseline2) / 2
+  expect(hung).toBeLessThanOrEqual(normal + Math.max(1000, normal / 2))
   expect(hung).toBeLessThan(HUNG_CAP_MS)
 })

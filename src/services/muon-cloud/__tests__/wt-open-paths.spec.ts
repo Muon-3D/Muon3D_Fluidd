@@ -48,6 +48,7 @@ const { installPrinterPages, openPrinterAt, printerPagesState, slugForInstance }
 const { connectInPlace, noWayHere, openOnNetwork } = await import('../connect-in-place')
 const { connectByAddress, directFailure } = await import('../direct-address')
 const { allowPlain, forgetLanMemory, plainChosen } = await import('../wt-route')
+const { notePlainBy } = await import('../plain-choice')
 const { WT_API_URL } = await import('../origin')
 const { discoveryState } = await import('../discovery')
 const { stopAsking } = await import('../secure-head-start')
@@ -140,10 +141,14 @@ describe('an open printer on no account', () => {
     expect(world.dialled).toEqual([])
   }, 20000)
 
-  it('a client build without the call is as before, and the plain way is not held back', async () => {
+  it('a client build without the call opens nothing, and the plain way waits for the person as for every printer (KAN-13413)', async () => {
     world.wasm = false
     expect((await open()).ok).toBe(false)
-    expect((await connectByAddress({ addrs: ['192.168.1.20'], label: 'Elm 0a1b', printerId: 'p1' })).ok).toBe(true)
+    const plain = () => connectByAddress({ addrs: ['192.168.1.20'], label: 'Elm 0a1b', printerId: 'p1' })
+    expect(await plain()).toMatchObject({ ok: false, why: 'unencrypted' })
+    expect(world.sockets).toEqual([])
+    allowPlain('p1')
+    expect((await plain()).ok).toBe(true)
   }, 20000)
 })
 
@@ -266,8 +271,12 @@ describe('an automatic move while something is under way', () => {
 describe('consent and a slow or late answer', () => {
   it('consent to the plain way is forgotten once the printer opened securely', async () => {
     allowPlain('p1')
+    // Kept by the address alone, for a card the person had yet to confirm: this printer is who answered there (KAN-13412).
+    allowPlain('host 192.168.1.50')
+    notePlainBy('host 192.168.1.50', 'p1')
     expect(await open()).toEqual({ ok: true })
     expect(plainChosen('p1')).toBe(false)
+    expect(plainChosen('host 192.168.1.50')).toBe(false)
   })
 
   it('a remembered plain address is asked about too while the service\'s list is not read', async () => {
@@ -286,7 +295,7 @@ describe('consent and a slow or late answer', () => {
     discoveryState.cloudChecked = false
     await openPrinterAt(slugForInstance(saved))
     expect(byAddress).not.toHaveBeenCalled()
-    expect(printerPagesState.notOpened?.action).toBe('Connect without encryption')
+    expect(printerPagesState.notOpened?.action).toBe('Connect anyway')
     store.state.config.instances = []
   }, 20000)
 

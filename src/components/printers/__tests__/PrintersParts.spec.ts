@@ -41,10 +41,15 @@ describe('the page header', () => {
     expect(w.text()).not.toContain('Scan for printers')
   })
 
-  it('shows the summary and view switch without search or Add printer (KAN-12445)', async () => {
+  it('shows the view switch without search or Add printer (KAN-12445), and says the count only to a screen reader (KAN-13415)', async () => {
     const w = shallowMount(PrintersHeader, { propsData: { summary: '7 printers', showView: true } })
     expect(w.find('h1').text()).toBe('All printers')
-    expect(w.find('[data-tid="printers-summary"]').text()).toBe('7 printers')
+    const count = w.find('[data-tid="printers-summary"]')
+    expect([count.text(), count.attributes('role')]).toEqual(['7 printers', 'status'])
+    await w.setProps({ summary: '8 printers' })
+    // The same element, changed: that is what a screen reader announces.
+    expect(w.find('[data-tid="printers-summary"]').element).toBe(count.element)
+    expect(count.text()).toBe('8 printers')
     expect(w.find('input').exists()).toBe(false)
     expect(w.find('[data-tid="add-printer"]').exists()).toBe(false)
     expect(w.text()).not.toContain('Add printer')
@@ -140,7 +145,7 @@ describe('the offline row', () => {
 })
 
 describe('the printing card', () => {
-  const printing = (label: string, state = 'printing') => ({ key: 'a', name: 'Boxwood', state, tone: 'run', label, detail: 'bracket', remote: false, groupName: null, job: { file: 'bracket.gcode', progress: 44, secondsLeft: 600 } }) as never
+  const printing = (label: string, state = 'printing') => ({ key: 'a', entry: { key: 'a', name: 'Boxwood', saved: [] }, name: 'Boxwood', state, tone: 'run', label, detail: 'bracket', remote: false, groupName: null, job: { file: 'bracket.gcode', progress: 44, secondsLeft: 600 } }) as never
   const mountCard = (propsData: Record<string, unknown>) => shallowMount(PrintingNowCard, { propsData, stubs: { 'v-icon': true, 'frame-icon': true } })
 
   it('reads its pill from the label: Paused for a paused print, Printing when the label is the percent', () => {

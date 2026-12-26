@@ -43,6 +43,7 @@
 
 <script lang="ts">
 import { Component, Prop, VModel, Vue } from 'vue-property-decorator'
+import '@/icons/more'
 
 @Component({})
 export default class FileSystemToolbar extends Vue {

@@ -7,6 +7,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
+import { UPDATED_SCREEN } from './updated-screen'
 
 test.use({ webgl: true })
 const GPU = process.platform === 'win32' && !process.env.E2E_NO_GPU
@@ -52,7 +53,7 @@ test('Home on the toolhead\'s panel stays on the toolhead while the printer home
 test('a burst of small trackpad wheel events turns the knob a few steps, not a spin', async ({ page, open, isMobile }) => {
   test.skip(isMobile, 'a wheel scroll is the desktop path')
   await usePrinter(page, PRESETS.idleHomed())
-  await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><body style="background:#111">screen</body>' }))
+  await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: UPDATED_SCREEN }))
   await open('/')
   const { stage } = await partsReady(page)
   await expect(stage).toHaveAttribute('data-model', /accurate|simple/, { timeout: 60_000 })

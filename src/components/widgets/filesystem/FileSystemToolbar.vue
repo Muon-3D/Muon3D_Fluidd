@@ -281,6 +281,7 @@
 
 <script lang="ts">
 import { Component, Prop, Mixins, PropSync } from 'vue-property-decorator'
+import '@/icons/more'
 import StatesMixin from '@/mixins/state'
 import FileSystemAddMenu from './FileSystemAddMenu.vue'
 import FileSystemFilterMenu from './FileSystemFilterMenu.vue'

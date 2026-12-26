@@ -1,6 +1,8 @@
 import Vue from 'vue'
 import { SocketActions } from '@/api/socketActions'
+import { EventBus } from '@/eventBus'
 import { emergencyStop } from '@/services/control/emergency-stop'
+import { sendScript } from '@/services/print-start/send-script'
 import { Component } from 'vue-property-decorator'
 
 @Component
@@ -111,9 +113,9 @@ export default class StateMixin extends Vue {
    * Send a gcode script.
    */
   sendGcode (gcode: string, wait?: string, handMove = false) {
-    if (handMove) SocketActions.printerGcodeScript(gcode, wait, true)
-    else SocketActions.printerGcodeScript(gcode, wait)
-    this.addConsoleEntry(gcode)
+    const how = { store: this.$store, echo: (line: string) => this.addConsoleEntry(line) }
+    if (handMove) sendScript(how, gcode, wait, true)
+    else sendScript(how, gcode, wait)
   }
 
   moveScript (movementGcode: string, rate: number, absolute = false): string {
@@ -170,7 +172,8 @@ RESTORE_GCODE_STATE NAME=_ui_retract`
     this.addConsoleEntry('RESUME')
   }
 
+  /** Home all with Control's own checks, from anywhere: components/control/HomeCommand makes the press (KAN-13113). */
   homeAll () {
-    this.sendGcode('G28', this.$waits.onHomeAll)
+    EventBus.bus.$emit('home-all')
   }
 }

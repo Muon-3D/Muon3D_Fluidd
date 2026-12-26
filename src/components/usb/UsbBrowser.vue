@@ -424,6 +424,7 @@ import BrowserMixin from '@/mixins/browser'
 import UsbJobPanel from './UsbJobPanel.vue'
 import UsbPrinterPicker from './UsbPrinterPicker.vue'
 import { failureOf, saveBlob, usbCancel, usbCopy, usbDownload, usbEject, usbList, usbPath, usbPrint } from '@/services/usb/api'
+import { guardedStart } from '@/services/print-start/guard'
 import { dismissJob, refreshUsb, refreshUsbJob, usb } from '@/services/usb/state'
 import type { UsbConflict, UsbDirection, UsbEntry, UsbJob, UsbStick } from '@/services/usb/types'
 import { bytesWords, isRunning, percentOf, reasonWords } from '@/services/usb/words'
@@ -688,12 +689,23 @@ export default class UsbBrowser extends Mixins(BrowserMixin) {
     this.printAsk = null
     if (!file || !stick) return
     try {
-      await usbPrint(stick.name, file.rel)
+      const printer = () => (this.$store.state.config.apiUrl ?? '') as string
+      const connected = () => this.$store.state.socket?.connectionId ?? null
+      const key = printer()
+      const connection = connected()
+      const outcome = await guardedStart({
+        key,
+        still: () => printer() === key && connected() === connection,
+        start: () => usbPrint(stick.name, file.rel)
+      })
+      if (outcome.kind === 'held') this.say(outcome.message, true)
+      if (outcome.kind !== 'sent') return
+      await outcome.done
       this.say(`Started printing ${file.name}.`)
       this.$store.dispatch('notifications/pushNotification', { title: 'Printing from USB', description: file.name, type: 'success', snackbar: true })
     } catch (error) {
       const { status, message } = failureOf(error)
-      this.say(status === 409 ? 'The printer is busy, so nothing was printed.' : status === 404 ? reasonWords('stick_removed') : (message || 'The printer could not start the print.'), true)
+      this.say(status === 409 ? (message || 'The printer is busy, so nothing was printed.') : status === 404 ? reasonWords('stick_removed') : (message || 'The printer could not start the print.'), true)
     }
   }
 

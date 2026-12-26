@@ -4,10 +4,12 @@
  *
  * Imported by App.vue, never lazily: a chunk that has to be fetched when the connection is down may be on the printer.
  *
- * No sign-in goes anywhere new. The address Control has open gets what its own HTTP client already sends there; any other
+ * No sign-in goes anywhere new. The address Control has open gets what its own HTTP client already sends there (sign-in.ts); any other
  * address gets a bare request, which the printer takes from someone nearby (LAN_GATE_CONTRACT section 11) or refuses.
  */
-import { normalId } from '@/services/muon-cloud/ids'
+import { knownThere, namedLast, noteAnotherThere, noteSeen, seenThere, useAliases } from './connection-proof'
+import { signInFor } from './sign-in'
+import { idText, idTexts, normalId } from '@/services/muon-cloud/ids'
 import { wtStopUrl } from '@/services/muon-cloud/wt'
 import store from '@/store'
 import router from '@/router'
@@ -15,19 +17,26 @@ import { httpClientActions } from '@/api/httpClientActions'
 import type { InstanceConfig } from '@/store/config/types'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { accessForStop, cloudState, heldConnection } from '@/services/muon-cloud/state'
-import { lanFetch, localNetworkPermission } from '@/services/muon-cloud/discovery'
+import { discoveryState, lanAddresses, lanFetch, localNetworkPermission, refreshCloudNearby } from '@/services/muon-cloud/discovery'
+import { CLOUD_NEARBY_TTL_MS, freshNearby } from '@/services/muon-cloud/local-presence'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { cloudRouteOpen } from '@/services/muon-cloud/endpoint-hooks'
-import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
+import { compareIdentity, verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { postOnce } from '@/services/muon-cloud/iroh'
-import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById } from '@/services/muon-cloud/wt-route'
+import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById, wtTargetFor } from '@/services/muon-cloud/wt-route'
+import { compareNames, printerWords } from '@/services/muon-cloud/printer-names'
+import { entryIn, mayBe, notSameAs, savedNames, stopBy, stopIdOf } from '@/services/muon-cloud/same-printer'
 import { knownAddresses } from '@/services/muon-cloud/known-addresses'
-import { lnaSupported } from '@/services/muon-cloud/ways-in'
+import { lnaSupported, plainUrl, provesItself } from '@/services/muon-cloud/ways-in'
+import { mayTakeKey } from '@/services/muon-cloud/saved-address'
+import { secureNameOf } from '@/services/secure-origin/hosted'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
-import { isActiveSlug, isForeignSlug, resolveSlug, unsavedFor } from '@/services/printer-pages'
-import { stopName, type StopAnswer, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
+import { savedName } from '@/services/muon-cloud/directory'
+import { printerNameParts } from '@/util/printer-name'
+import { anotherHere, isActiveSlug, isForeignSlug, pageTarget, plainHostsOnPage, resolveSlug, unsavedFor } from '@/services/printer-pages'
+import { namesDiffer, NO_NAME, stopName, type StopAnswer, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
 
 const STOP_PATH = '/printer/emergency_stop'
 /** How long a printer at an address may take to say who it is: less than the 2 s in which a press must be answered. */
@@ -55,10 +64,10 @@ async function overOpenClient (signal: AbortSignal, urgent: boolean): Promise<St
   return read(response.status, response.data)
 }
 
-/** With no sign-in at all. */
-async function bare (apiUrl: string, signal: AbortSignal): Promise<StopAnswer> {
+/** With no sign-in, but for the one the page already sends to this address (signInFor). */
+async function bare (apiUrl: string, signal: AbortSignal, headers?: Record<string, string>): Promise<StopAnswer> {
   return readResponse(await lanFetch(`${apiUrl.replace(/\/+$/, '')}${STOP_PATH}`, {
-    method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error', signal
+    method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error', signal, ...(headers ? { headers } : {})
   }))
 }
 
@@ -68,15 +77,30 @@ async function shutByBrowser (): Promise<boolean> {
   return permission === 'denied' || (permission === 'unknown' && !lnaSupported())
 }
 
+/**
+ * Whether the page's own HTTP client is on `apiUrl`, with its sign-in. Where that cannot be read (no client yet) it is not: the
+ * stop goes to the address all the same, without it.
+ */
+function openClientAt (apiUrl: string): boolean {
+  try {
+    return httpClientActions.defaults.baseURL === apiUrl && !printerTransportBinding.remote
+  } catch {
+    return false
+  }
+}
+
+const clientSignedIn = (): boolean => !!httpClientActions.defaults.headers?.common?.Authorization
+
 function atItsAddress (target: StopTarget): Send {
   return async (signal, report) => {
     // Sent, unless the browser is known to shut this request in. Not waited for: the send goes now.
     if (location.protocol !== 'https:' || !/^http:/i.test(target.apiUrl)) report?.sent()
     else shutByBrowser().then(shut => { if (!shut) report?.sent() })
-    if (target.store && httpClientActions.defaults.baseURL === target.apiUrl && !printerTransportBinding.remote) {
+    // The page's client goes to the address the page has: asked before each try, as the page may have moved on.
+    if (target.store && openClientAt(target.apiUrl)) {
       let answer = await overOpenClient(signal, true)
       // The sign-in may only have run out: once more, with a fresh one.
-      if (answer === 'refused' && httpClientActions.defaults.headers.common.Authorization) answer = await overOpenClient(signal, false)
+      if (answer === 'refused' && openClientAt(target.apiUrl) && clientSignedIn()) answer = await overOpenClient(signal, false)
       if (answer !== 'refused') return answer
     }
     return bare(target.apiUrl, signal)
@@ -87,7 +111,8 @@ function atItsAddress (target: StopTarget): Send {
 function overHeld (id: string): Send {
   return async (signal, report) => {
     const transport = await heldConnection(id)
-    if (!transport || signal.aborted) return 'lost'
+    if (!transport) report?.absent?.()
+    if (!transport || signal.aborted || report?.needless?.()) return 'lost'
     return readResponse(await transport.fetch(STOP_PATH, { method: 'POST', signal }, undefined, report?.sent))
   }
 }
@@ -96,7 +121,7 @@ function overHeld (id: string): Send {
 function overMuon3d (id: string): Send {
   return async (signal, report) => {
     const grant = await accessForStop(id, signal)
-    return readResponse(await postOnce(grant.relay_url, id, 'cloud', STOP_PATH, signal, report?.sent))
+    return readResponse(await postOnce(grant.relay_url, id, 'cloud', STOP_PATH, signal, report?.sent, report?.needless))
   }
 }
 
@@ -104,6 +129,7 @@ function overMuon3d (id: string): Send {
 function overHeldLan (id: string): Send {
   return async (signal, report) => {
     const transport = heldLanSession(id)
+    if (!transport) report?.absent?.()
     if (!transport || signal.aborted) return 'lost'
     return readResponse(await transport.fetch(STOP_PATH, { method: 'POST', signal }, undefined, report?.sent))
   }
@@ -123,9 +149,12 @@ const STOP_DIAL_GAPS_MS = [500, 1000, 2000]
  */
 function overNewLan (id: string): Send {
   return async (signal, report) => {
-    const target = wtTargetById(id)
+    const target = stopWtTarget(id)
     // A stop raises no browser question: the other ways go at once all the same.
-    if (!target || ['prompt', 'denied'].includes(await localNetworkPermission())) return 'lost'
+    if (!target || ['prompt', 'denied'].includes(await localNetworkPermission())) {
+      report?.absent?.()
+      return 'lost'
+    }
     // A session Control holds spends tries of its own when it redials: they come out of the ordinary path's share.
     const tries = STOP_DIAL_GAPS_MS.length + (heldLanSession(id) ? 0 : 1)
     let left = STOP_DIALS_IN_ALL
@@ -137,12 +166,16 @@ function overNewLan (id: string): Send {
     const answered = new Promise<StopAnswer>(resolve => { finish = resolve })
 
     const once = async (addr: string, urlFor?: typeof wtStopUrl): Promise<StopAnswer> => {
-      // Nothing is proved before the stop: the session itself checks which printer answered.
+      // Each fresh session is bound to this printer before any request: the browser accepts only the certificate pinned for
+      // this printer id, and the session then checks the printer's own id. A different printer at the same address never
+      // receives the stop. No pinned certificate means no dial.
       const session = await dialLanPrinter(id, { ...target, addrs: [addr] }, realWtDeps, { probe: false, urlFor })
       if (!session) return 'lost'
+      // Shown by its own key to be at this address.
+      noteSeen(id, plainUrl(addr))
       const hangUp = () => session.close()
       try {
-        if (signal.aborted || done) return 'lost'
+        if (signal.aborted || done || report?.needless?.()) return 'lost'
         signal.addEventListener('abort', hangUp, { once: true })
         report?.sent()
         out += 1
@@ -200,10 +233,17 @@ function overNewLan (id: string): Send {
   }
 }
 
+/** Where to dial it over WebTransport: as for connecting, or a locked printer's way kept for the stop (KAN-12749). */
+function stopWtTarget (id: string) {
+  const listed = discoveryState.cloud.find(p => idText(p.printerId) === idText(id))
+  // With no certificate pinned for it nothing is dialled: there would be nothing to know the printer by.
+  return [wtTargetById(id), wtTargetFor(listed?.stopAt)].find(target => !!target?.wt.cert_hashes?.length) ?? null
+}
+
 /** Whether the list offers that way. Never a reason for the other ways not to be sent. */
 function offersLan (id: string): boolean {
   try {
-    return !!wtTargetById(id)
+    return !!stopWtTarget(id)
   } catch {
     return false
   }
@@ -212,34 +252,254 @@ function offersLan (id: string): boolean {
 /** The Bluetooth link that stays up beside another route (KAN-10442). The link is kept by, and dialled to, this id's key. */
 function overBackgroundBluetooth (id: string): Send {
   return async (signal, report) => {
-    if (!backgroundBluetoothFor(id) || !cloudState.config) return 'lost'
-    return readResponse(await postOnce(cloudState.config.relay_url, id, 'bluetooth', STOP_PATH, signal, report?.sent))
+    if (!backgroundBluetoothFor(id) || !cloudState.config) {
+      report?.absent?.()
+      return 'lost'
+    }
+    return readResponse(await postOnce(cloudState.config.relay_url, id, 'bluetooth', STOP_PATH, signal, report?.sent, report?.needless))
   }
 }
 
 /**
  * An address it is known by that Control does not have open. Only a printer that says it is this one is stopped there, never
  * one that says nothing. Not tried where the browser would block it or ask the person first.
+ * On purpose, with a known id: no stop goes to such an address before it has said who is there, and none once another way
+ * has confirmed exactly this printer, because an address that has not said may be another printer's. "The first stop
+ * always goes out" is about the open connection and an entry without an id, not about this way.
+ * One exception, at the `own` address of a printer saved there that nothing shows alive: an id nobody here knows may be
+ * this printer, installed afresh. It gets the stop, as on the printer's own page, and is never called stopped
+ * (emergency-stop.ts).
  */
-function atOtherAddress (id: string, apiUrl: string): Send {
+function atOtherAddress (id: string, apiUrl: string, own = false): Send {
   return async (signal, report) => {
     if (location.protocol === 'https:' && !/^https:/i.test(apiUrl) && await localNetworkPermission() !== 'granted') return 'lost'
-    const who = await verifyLocalIdentity(apiUrl, [id], WHO_MS)
-    if (who.verdict !== 'match' || signal.aborted) return 'lost'
+    const signIn = signInFor(apiUrl)
+    const who = await verifyLocalIdentity(apiUrl, [id], WHO_MS, signIn)
+    // At the printer's own address, one that answers that it can't say who it is gets the stop all the same: it is then
+    // reported as not confirmed. Silence, or another printer's answer, does not.
+    const cannot = own && who.verdict === 'unknown' && !!who.cannot
+    if (who.verdict === 'match') noteSeen(id, apiUrl)
+    if (who.verdict === 'mismatch') noteAnotherThere(apiUrl, who.foundId)
+    const afresh = own && who.verdict === 'mismatch' && !knownPrinter(who.foundId) && isSavedAt(id, apiUrl) && !await shownAlive(id)
+    // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
+    // time (WHO_MS), and never counted as stopped.
+    const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && (seenThere(id, apiUrl) || (own && afreshLastAt(id, apiUrl) && !await shownAlive(id)))
+    // Refused at its door by an address that has not proved itself: nothing is sent, and it is not the printer's refusal.
+    if (own && who.verdict === 'refused' && !blind && !signal.aborted) report?.shut?.()
+    if ((who.verdict !== 'match' && !cannot && !blind && !afresh) || signal.aborted || report?.needless?.()) return 'lost'
     report?.sent()
-    return bare(apiUrl, signal)
+    const answer = await bare(apiUrl, signal, signIn)
+    if (!blind || answer !== 'stopped') return answer
+    report?.unsure?.(apiUrl)
+    return 'lost'
+  }
+}
+
+/**
+ * Whether the printer `id`, which calls itself `name`, is the one the forgotten entry was saved for: by the rule by which the
+ * entry would have been given its key unasked, or by the entry's very name and serial. That another entry has both as well
+ * tells no two printers apart: it is most likely the same one, set up again or saved twice, and a stop that never came is
+ * worse than one too many. Never one that is saved here under a different name, nor one the person said it is not.
+ */
+function isForgotten (entry: InstanceConfig, id: string, name: string | null | undefined): boolean {
+  const saved = (store.state.config.instances as InstanceConfig[]).filter(i => savedText(i?.endpointId)?.toLowerCase() === id)
+  if (!name || !mayBe(entry, id, [name]) || saved.some(i => namesDiffer(i, entry))) return false
+  const plain = (n: string) => n.trim().toLowerCase()
+  const names = savedNames(entry)
+  return mayTakeKey(entry, id, [name]) || compareNames(names, [name]) === 'same' || names.map(plain).includes(plain(name))
+}
+
+/**
+ * Where a forgotten entry without a key was (KAN-13412): only a printer that says it is that one is stopped there. As
+ * `atOtherAddress`, for one that is known by its name alone; a name never says that it has stopped.
+ */
+function atLostAddress (target: StopTarget, entry: InstanceConfig): Send {
+  const { apiUrl } = target
+  const isIt = (id: string, name: string | null | undefined) => (id === idText(target.alsoBy) && !target.alsoGuess) || isForgotten(entry, id, name)
+  return async (signal, report) => {
+    if (location.protocol === 'https:' && !/^https:/i.test(apiUrl) && await localNetworkPermission() !== 'granted') return 'lost'
+    const signIn = signInFor(apiUrl)
+    // Held to no printer's key, so whoever is there is named.
+    const who = await verifyLocalIdentity(apiUrl, ['none'], WHO_MS, signIn)
+    const last = knownThere(apiUrl)
+    const goes = who.verdict === 'mismatch'
+      ? isIt(who.foundId, who.foundName)
+      // Silent or locked: only where this printer was the last to say who it is there, since this page last changed network.
+      : !!last && isIt(last, stopRoutes.nameOf?.(last))
+    if (goes && who.verdict === 'mismatch') noteSeen(who.foundId, apiUrl)
+    else if (who.verdict === 'mismatch') noteAnotherThere(apiUrl, who.foundId)
+    if (!goes || signal.aborted || report?.needless?.()) return 'lost'
+    report?.sent()
+    return bare(apiUrl, signal, signIn)
+  }
+}
+
+/**
+ * Every address Muon3D's nearby list has for it now, a locked printer's too (KAN-12781). Never a reason for the other
+ * ways not to be sent.
+ */
+function listedAddresses (id: string): string[] {
+  try {
+    const listed = discoveryState.cloud.find(p => idText(p.printerId) === idText(id))
+    return [listed, listed?.stopAt].flatMap(at => {
+      if (!at) return []
+      const secure = secureNameOf({ secure_name: at.secureName })
+      return [...(secure ? [`https://${secure}`] : []), ...at.localAddrs.map(plainUrl)]
+    })
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Where the page that asks "Connect anyway" would connect to it (KAN-13413): the stop waits for no answer to that. They are
+ * the nearby list's addresses, kept while the list cannot be read, and its own network name. Each still has to say it is
+ * this printer. Never a reason for the other ways not to be sent.
+ */
+function pageAddresses (id: string): string[] {
+  try {
+    return plainHostsOnPage(id).map(plainUrl)
+  } catch {
+    return []
+  }
+}
+
+/** The answer of whichever stops it, at once; else the last to come in. */
+function firstStopped (sends: Array<Promise<StopAnswer>>): Promise<StopAnswer> {
+  return new Promise(resolve => {
+    let left = sends.length
+    if (!left) resolve('lost')
+    for (const send of sends) send.then(answer => { if (answer === 'stopped' || !--left) resolve(answer) })
+  })
+}
+
+/**
+ * The list is read again as the stop goes, once a press: the printer may have moved since it was last read, or no page
+ * has read it. What it has that `tried` does not is stopped there, each once it says it is this printer (KAN-12781).
+ */
+function atNewlyListed (id: string, tried: string[]): Send {
+  let read: Promise<unknown> | null = null
+  return async (signal, report) => {
+    read ??= refreshCloudNearby().catch(() => {})
+    await read
+    if (signal.aborted) return 'lost'
+    const fresh = listedAddresses(id).filter(url => !tried.includes(url))
+    if (!fresh.length) report?.absent?.()
+    return firstStopped(fresh.map(url => atOtherAddress(id, url)(signal, report).catch((): StopAnswer => 'lost')))
   }
 }
 
 function otherAddresses (target: StopTarget, id: string): string[] {
-  const saved = ((store.getters['config/getInstances'] ?? []) as InstanceConfig[])
-    .filter(i => i.endpointId?.toLowerCase() === id.toLowerCase())
-    .map(i => i.apiUrl)
+  const entries = ((store.getters['config/getInstances'] ?? []) as InstanceConfig[])
+    .filter(i => idText(savedText(i.endpointId) ?? savedText(i.stopId)) === idText(id))
+  const saved = entries.map(i => i.apiUrl).filter(url => !!savedText(url))
+  // An entry saved at a numeric address keeps the printer's own name beside it: it still finds one that moved (KAN-13896).
+  const names = entries.map(i => savedText(i.mdnsHost)).filter((h): h is string => !!h && /\.local$/i.test(h)).map(h => plainUrl(h.toLowerCase()))
   const known = knownAddresses(id).map(host => `http://${host.includes(':') ? `[${host}]` : host}`)
-  const all = [...new Set([...saved, ...known])].filter(url => url && url !== target.apiUrl)
-  // Its own address, where another printer answered last time: now only once it proves itself.
+  const all = [...new Set([...saved, ...known, ...listedAddresses(id), ...pageAddresses(id), ...names])].filter(url => url && url !== target.apiUrl)
+  // Its own address, held back above: only once it proves itself.
   if (target.moved && target.apiUrl) all.push(target.apiUrl)
   return all.filter(url => !isTransportApiUrl(url))
+}
+
+/**
+ * Whether `id` is a printer this browser has saved or this account holds. One that is neither, at the address of a saved
+ * printer, may be that printer installed afresh, which gives it a new id.
+ */
+export function knownPrinter (id: string): boolean {
+  const same = (other: unknown) => typeof other === 'string' && other.toLowerCase() === idText(id)
+  const saved: unknown = store.state.config.instances
+  return (Array.isArray(saved) && saved.some(i => same(i?.endpointId))) || cloudState.printers.some(p => same(p?.id))
+}
+
+/** Each saved entry's id and address. A damaged list has none. */
+function savedPlaces (): Array<{ id: string | undefined, at: URL }> {
+  const saved: unknown = store.state.config.instances
+  return (Array.isArray(saved) ? saved : []).flatMap(i => {
+    try { return [{ id: savedText(i.endpointId)?.toLowerCase(), at: new URL(i.apiUrl) }] } catch { return [] }
+  })
+}
+
+/** Whether the printer `id` is saved here at this very address. One only heard of nearby has the id it was heard with. */
+function isSavedAt (id: string, apiUrl: string): boolean {
+  try {
+    const { host } = new URL(apiUrl)
+    return savedPlaces().some(p => p.id === idText(id) && p.at.host === host)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether anything shows the printer `id` alive under that id: then another id at its address is not this one installed
+ * afresh, whose old id answers nowhere. In doubt it is alive, and nothing is sent to the other one.
+ */
+async function shownAlive (id: string): Promise<boolean> {
+  const same = (other: unknown) => typeof other === 'string' && other.toLowerCase() === idText(id)
+  try {
+    return cloudState.printers.some(p => same(p?.id) && p.online) ||
+      Object.entries(cloudState.status ?? {}).some(([key, status]) => same(key) && !!status?.reachable) ||
+      discoveryState.cloud.some(p => same(p?.printerId)) || (discoveryState.found ?? []).some(p => same(p?.endpointId)) ||
+      !!heldLanSession(id) || backgroundBluetoothFor(id) ||
+      // Held already, not one that is still being made.
+      !!await Promise.race([heldConnection(id), Promise.resolve(null)])
+  } catch {
+    return true
+  }
+}
+
+/** The id last named where the printer `id` is saved is one nobody here knows: that may be it, installed afresh. */
+function afreshLastAt (id: string, apiUrl: string): boolean {
+  const there = namedLast(apiUrl)
+  return !!there && there !== idText(id) && !knownPrinter(there) && isSavedAt(id, apiUrl)
+}
+
+/**
+ * Whether the last printer that named itself at `apiUrl` is another one than `id`, and known here (KAN-13648): then the
+ * stop asks that address first. Not where it is the printer the page shows (`onPage`), nor at an address that is its own
+ * proof, such as the one that served this page. Not where that printer is saved at another port of the same machine: the
+ * note is by machine, and says nothing of this port.
+ */
+export function anotherLastAt (id: string, apiUrl: string, onPage?: string): boolean {
+  const there = namedLast(apiUrl)
+  if (!there || there === idText(id) || there === onPage || !knownPrinter(there) || provesItself(apiUrl)) return false
+  try {
+    const { hostname, port } = new URL(apiUrl)
+    return !savedPlaces().some(p => p.id === there && p.at.hostname === hostname && p.at.port !== port)
+  } catch {
+    return true
+  }
+}
+
+/** The name of the printer that named itself last at `apiUrl`, as it is known here: '' for none. */
+function nameLastAt (apiUrl: string): string {
+  const there = namedLast(apiUrl)
+  const saved = (store.state.config.instances as InstanceConfig[]).find(i => savedText(i?.endpointId)?.toLowerCase() === there)
+  const name = stopName((saved && nameOf(saved)) || cloudState.printers.find(p => idText(p?.id) === there)?.name)
+  return name === NO_NAME ? '' : name
+}
+
+/** A saved value as text. A damaged entry is read before the first send, so nothing here may throw. */
+const savedText = (value: unknown) => typeof value === 'string' ? value : null
+function nameOf (entry: InstanceConfig): string | undefined {
+  try { return savedName(entry) } catch { return undefined }
+}
+
+/** What a saved entry says of where its stop goes: its own key, or beside its address the one met there before (`alsoBy`). */
+function keysOf (i: InstanceConfig | null | undefined): Pick<StopTarget, 'id' | 'alsoBy' | 'alsoGuess' | 'alsoOwn'> {
+  const id = savedText(i?.endpointId)
+  let alsoBy: string | null = null
+  try { alsoBy = stopIdOf(i) } catch { /* damaged: its address is all there is */ }
+  return { id, ...(alsoBy ? { alsoBy } : {}), ...(alsoBy && i?.stopGuess ? { alsoGuess: true as const } : {}), ...(alsoBy && i?.stopOwn ? { alsoOwn: true as const } : {}) }
+}
+
+/** For a stop that goes by more than the address: only this entry's own, whatever else is saved there. */
+const entryPart = (i: InstanceConfig | undefined) => i && !savedText(i.endpointId) ? { entry: i } : {}
+
+/** Two printers can be saved at one address (KAN-9809): the open one is marked, and with no mark it is not guessed. */
+function savedAt (apiUrl: string): InstanceConfig | undefined {
+  const here = (store.state.config.instances as InstanceConfig[]).filter(i => i?.apiUrl === apiUrl)
+  return here.length > 1 ? here.find(i => i.active) : here[0]
 }
 
 /**
@@ -248,75 +508,264 @@ function otherAddresses (target: StopTarget, id: string): string[] {
  * while Control really is on that route. A local printer is the entry saved at the address that is open, not whichever entry
  * is marked active.
  */
-function connected (): { id: string | null, savedName?: string } {
+function connected (): ReturnType<StopRoutes['connected']> {
   const apiUrl = store.state.config.apiUrl
   if (isWebTransportApiUrl(apiUrl)) {
     const live = localSession.instance?.apiUrl === apiUrl ? localSession.instance : null
     // With nothing else left to say which printer, the session Control still holds does.
-    return { id: live?.endpointId ?? heldLanId(), savedName: live?.name }
+    return { id: savedText(live?.endpointId) ?? heldLanId(), savedName: live ? nameOf(live) : undefined }
   }
   if (isManagedApiUrl(apiUrl)) return { id: printerTransportBinding.remote ? cloudState.activePrinterId : null }
-  const here = (store.state.config.instances as InstanceConfig[]).filter(i => i.apiUrl === apiUrl)
-  // Two printers can be saved at one address (KAN-9809): the open one is marked, and with no mark it is not guessed.
-  const open = here.length > 1 ? here.find(i => i.active) : here[0]
+  const open = savedAt(apiUrl)
+  const entry = entryPart(open)
   const live = localSession.instance
-  if (live?.apiUrl !== apiUrl) return { id: open?.endpointId ?? null, savedName: open?.name }
+  if (live?.apiUrl !== apiUrl) return { ...keysOf(open), savedName: open && nameOf(open), ...entry }
   // Opened by its address alone, it is whichever printer answered there and said who it is. Never the id of the entry saved at
   // that address: opening an address marks that entry active whichever printer it names.
-  return { id: live.endpointId ?? live.learnedId ?? null, savedName: live.name }
+  // The same where the entry has no key and the session took the one that printer gave (printer-pages): `learned`.
+  const id = savedText(live.endpointId) ?? live.learnedId ?? null
+  return { ...(id ? { id } : keysOf(live)), savedName: nameOf(live), ...entry, ...(id && entry.entry ? { learned: true as const } : {}) }
 }
 
 /**
- * KAN-12763: the last printer, while nothing is open because its secure name did not answer. The stop still goes to it,
- * by its id, from any page. Undefined once something is open, or it has been removed.
+ * The last printer, while nothing is open that a stop could name: its secure name did not answer (KAN-12763), or opening
+ * it is still under way or broke off halfway (KAN-12781). The stop goes to it by its id, from any page. Undefined once
+ * something is open, or it has been removed.
  */
 function deferredPrinter (): StopTarget | undefined {
-  const last = deferred.printer
-  if (!last?.endpointId || store.state.config.apiUrl) return undefined
-  if (!(store.state.config.instances as InstanceConfig[]).some(i => !!i.endpointId && normalId(i.endpointId) === normalId(last.endpointId!))) return undefined
-  return { id: last.endpointId, apiUrl: '', name: stopName(last.name), savedName: stopName(last.name), store: store as unknown as StopTarget['store'] }
+  const apiUrl = store.state.config.apiUrl
+  if (apiUrl && (!isTransportApiUrl(apiUrl) || connected().id)) return undefined
+  const saved = deferred.printer
+  const kept = !!saved?.endpointId && (store.state.config.instances as InstanceConfig[])
+    .some(i => !!savedText(i?.endpointId) && normalId(i.endpointId!) === savedText(saved.endpointId)?.toLowerCase())
+  // The one asked for last comes before the one the page could not start on.
+  const last = deferred.opening ?? (kept ? { id: saved!.endpointId!, name: saved!.name } : null)
+  if (!last) return undefined
+  return { id: last.id, apiUrl: '', name: stopName(last.name), savedName: stopName(last.name), store: store as unknown as StopTarget['store'] }
 }
+
+/**
+ * The printer on the no-access screen: the one that refused this person (KAN-13215). Its stop goes to that address as for
+ * the open printer, with the sign-in the page has for it, and at once. Undefined where nothing was refused.
+ */
+function refusedPrinter (): StopTarget | undefined {
+  const refused = localSession.refused
+  if (!refused || refused.apiUrl !== store.state.config.apiUrl) return undefined
+  // The header's name, else the one it is saved under, as its card shows it.
+  const shownName = stopName(store.getters['config/getDisplayName'] as string | undefined, router.currentRoute?.params?.printer)
+  const name = shownName !== NO_NAME ? shownName : stopName(tryRead(() => (store.state.config.instances as InstanceConfig[] | undefined)?.find(i => i?.apiUrl === refused.apiUrl)?.name, undefined))
+  // Only an id the refusal itself carries: one held over from another connection may be another printer's.
+  const id = refused.printerId || refused.reportedId || null
+  // With no id yet, it may still be learned while the press lasts (ConnectingScreen).
+  const lateId = () => localSession.refused?.apiUrl === refused.apiUrl ? localSession.refused.printerId || localSession.refused.reportedId || null : null
+  // What is kept for the entry saved there goes with its stop here as well (KAN-13412). Not who the person said it is not:
+  // the page is on this printer, and as with an open one its stop is for whoever that is.
+  const open = tryRead(() => savedAt(refused.apiUrl), undefined)
+  const kept = open && !savedText(open.endpointId) ? { ...entryPart(open), ...(id ? { learned: true as const } : keysOf(open)) } : {}
+  return { ...kept, id, apiUrl: refused.apiUrl, name, store: store as unknown as StopTarget['store'], openAddress: true, ...(id ? {} : { lateId }) }
+}
+
+/** The printers the person said this entry is not. */
+const notSameOf = (i: InstanceConfig) => i.notSame?.length ? { notSame: i.notSame } : {}
+
+/** What can be read, else `otherwise`: damaged saved data must never leave a stop without its printer. */
+function tryRead<T, U> (read: () => T, otherwise: U): T | U {
+  try { return read() } catch { return otherwise }
+}
+
+/** Which printer the page is for (`pageTarget`). */
+const targetOnPage = (slug: string): ReturnType<typeof pageTarget> =>
+  tryRead(() => pageTarget(slug), null) ?? { target: tryRead(() => resolveSlug(slug), null), lost: false }
 
 /** The page's printer while Control is not on it yet: its own way in, never the printer Control was on before. */
 function pagePrinter (): StopTarget | null | undefined {
   const slug = router.currentRoute?.params?.printer
-  if (!slug) return deferredPrinter()
-  if (isForeignSlug(slug)) return null
-  if (isActiveSlug(slug) && (!isManagedApiUrl(store.state.config.apiUrl) || connected().id)) return undefined
-  const printer = resolveSlug(slug)
+  if (!slug) return refusedPrinter() ?? deferredPrinter()
+  if (tryRead(() => isForeignSlug(slug), false)) return null
+  if (tryRead(() => isActiveSlug(slug) && (!isManagedApiUrl(store.state.config.apiUrl) || !!connected().id), false)) return refusedPrinter()
+  const { target: printer, lost } = targetOnPage(slug)
   // A printer only the service's list knows: the stop knows it as soon as the list has named it, unless two share the name.
   if (!printer) {
-    const p = unsavedFor(slug)
+    const p = tryRead(() => unsavedFor(slug), null)
     return p ? { id: p.id, apiUrl: p.secureName ? `https://${p.secureName}` : '', name: stopName(p.name), store: store as unknown as StopTarget['store'] } : null
   }
   if (printer.kind !== 'cloud' && printer.kind !== 'local') return null
-  const id = printer.kind === 'cloud' ? printer.printerId : printer.instance.endpointId ?? null
-  // With an id, a saved address is one to check first (otherAddresses). Without one, the address is all there is.
-  return { id, apiUrl: id || printer.kind === 'cloud' ? '' : printer.instance.apiUrl, name: stopName(slug), store: store as unknown as StopTarget['store'] }
+  const keys = printer.kind === 'cloud' ? { id: printer.printerId } : keysOf(printer.instance)
+  const { id } = keys
+  // With an id, a saved address is one to check first (otherAddresses). Without one, the address its entry holds always gets
+  // the stop. Where no entry holds it any longer it is asked first, with an id or without, and no other entry is this one's.
+  const kept = !id && printer.kind === 'local' ? { ...notSameOf(printer.instance), ...(lost ? {} : entryPart(printer.instance)) } : {}
+  const was = lost && printer.kind === 'local' && savedText(printer.instance.apiUrl)
+    ? { apiUrl: printer.instance.apiUrl, moved: true, lost: printer.instance }
+    : {}
+  return { ...keys, apiUrl: id || printer.kind === 'cloud' ? '' : printer.instance.apiUrl, name: stopName(slug), store: store as unknown as StopTarget['store'], ...kept, ...was, ...(id && tryRead(() => anotherHere(slug, id), false) ? { otherHere: true as const } : {}) }
+}
+
+/**
+ * The page's own printer, asked with the sign-in its stop carries, so a locked one can say who it is. Null when this
+ * is not that printer's address, or it did not say.
+ */
+async function signedInWho (apiUrl: string, ids: string[]) {
+  if (!openClientAt(apiUrl)) return null
+  const ask = (urgent: boolean) => httpClientActions.get('/server/muon/identity', { urgent, withAuth: false, validateStatus: () => true, timeout: WHO_MS })
+  try {
+    let response = await ask(true)
+    // The sign-in may only have run out, as for the stop itself.
+    if ([401, 403].includes(response.status) && openClientAt(apiUrl) && clientSignedIn()) response = await ask(false)
+    if (response.status !== 200) return null
+    const body = response.data as { result?: unknown } | undefined
+    const found = compareIdentity(body?.result ?? body, ids)
+    return found.verdict === 'unknown' ? null : found
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Both questions at once, within WHO_MS in all: the first that names a printer counts, so one that says nothing never
+ * holds the other up.
+ */
+function askWho (apiUrl: string, ids: string[]) {
+  type Named = Awaited<ReturnType<typeof signedInWho>>
+  return new Promise<Named>(resolve => {
+    let left = 2
+    const done = (found: Named) => {
+      clearTimeout(timer)
+      resolve(found)
+    }
+    const timer = setTimeout(done, WHO_MS, null)
+    const take = (found: Named) => {
+      left -= 1
+      if (found?.verdict === 'match' || found?.verdict === 'mismatch') done(found)
+      else if (!left) done(null)
+    }
+    signedInWho(apiUrl, ids).then(take, () => take(null))
+    verifyLocalIdentity(apiUrl, ids, WHO_MS).then(take as (found: unknown) => void, () => take(null))
+  })
+}
+
+/** The network name and the numbers the Wi-Fi search heard for one machine are one address (KAN-13215). */
+useAliases(address => {
+  try {
+    const url = new URL(address)
+    const found = (discoveryState.found ?? []).find(p => [p.host, ...(p.aliases ?? [])].some(h => new URL(plainUrl(h)).host === url.host))
+    return found ? [found.host, ...(found.aliases ?? [])].map(plainUrl) : []
+  } catch {
+    return []
+  }
+})
+
+/** The entry without a key a stop was pressed for, by its mark or itself. Undefined once it is gone or has a key. */
+function savedEntry (entry: object | string): InstanceConfig | undefined {
+  const list = (store.state.config.instances as InstanceConfig[]).filter(i => !!i && !i.endpointId)
+  return typeof entry === 'string' ? list.find(i => i.stopMark === entry) : list[entryIn(list, entry as InstanceConfig)]
 }
 
 export const stopRoutes: StopRoutes = {
-  connected,
+  connected: () => ({ ...connected(), slug: router.currentRoute?.params?.printer }),
+  knows: knownPrinter,
+  anotherLastAt,
+  nameLastAt,
   pagePrinter,
 
   async whoIsAt (apiUrl, id) {
-    const found = await verifyLocalIdentity(apiUrl, [id], WHO_MS)
-    if (found.verdict === 'mismatch') return { who: 'other', name: found.foundName }
-    return { who: found.verdict === 'match' ? 'this' : 'unknown' }
+    const found = await askWho(apiUrl, Array.isArray(id) ? id : [String(id)])
+    if (found?.verdict === 'mismatch') return { who: 'other', name: found.foundName, id: found.foundId }
+    return { who: found ? 'this' : 'unknown' }
+  },
+
+  anotherAt (apiUrl, id) {
+    // An address that cannot be read says nothing: the stop goes.
+    const host = apiUrl.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase()
+    const want = idText(id)
+    // As old as the nearby list may be: a printer found before the network changed says nothing about this one.
+    const found = discoveryState.found.find(l => l.endpointId && lanAddresses(l).includes(host) && Date.now() - (l.health?.checkedAt ?? 0) < CLOUD_NEARBY_TTL_MS)
+    if (found) return idText(found.endpointId) !== want
+    const listed = freshNearby({ cloudNearby: discoveryState.cloud, cloudNearbyAt: discoveryState.cloudAt })
+      .filter(c => c.localAddrs.some(a => typeof a === 'string' && a.toLowerCase() === host))
+    return listed.length > 0 && !listed.some(c => idText(c.printerId) === want)
+  },
+
+  markOf (entry, make) {
+    const saved = savedEntry(entry)
+    if (saved && !saved.stopMark && make) store.commit('config/setStopMark', saved)
+    return saved?.stopMark ?? null
+  },
+
+  saidNot (mark, id) {
+    const saved = (store.state.config.instances as InstanceConfig[]).find(i => i?.stopMark === mark)
+    return idTexts(saved?.notSame).includes(idText(id))
+  },
+
+  sayNot (mark, id) {
+    const saved = savedEntry(mark)
+    if (saved) store.dispatch('config/relocateInstance', notSameAs(saved, id))
+  },
+
+  nameOf (id) {
+    const is = (other: unknown) => !!other && idText(other) === idText(id)
+    const saved = (store.state.config.instances as InstanceConfig[]).find(i => is(i?.endpointId))
+    const names = [
+      saved?.ownName,
+      cloudState.printers.find(p => is(p.id))?.name,
+      saved?.name,
+      discoveryState.found.find(l => is(l.endpointId))?.name,
+      discoveryState.cloud.find(c => is(c.printerId))?.name
+    ]
+    // An app's name or a bare address is no name. The serial stays: two printers can share a name.
+    const known = names.find(n => printerWords(n))
+    if (!known) return null
+    const { name, suffix } = printerNameParts(known)
+    return suffix ? `${name} · ${suffix}` : name
+  },
+
+  forgetAlso ({ apiUrl, alsoBy, entry: pressed }) {
+    const keeps = (i: InstanceConfig | undefined) => !!i && i.apiUrl === apiUrl && stopIdOf(i) === idText(alsoBy)
+    const entry = pressed ? savedEntry(pressed) : (store.state.config.instances as InstanceConfig[]).find(keeps)
+    if (entry && keeps(entry)) store.dispatch('config/relocateInstance', stopBy(entry, null))
   },
 
   ways (target) {
     const ways: StopWay[] = []
-    if (target.apiUrl && !target.moved && !isTransportApiUrl(target.apiUrl)) ways.push({ send: atItsAddress(target), address: target.apiUrl })
-    if (!target.id) return ways
+    // A way that cannot be built (damaged saved or remembered data) must never cost the others: each is built on its own.
+    const add = (build: () => StopWay | null) => {
+      try {
+        const way = build()
+        if (way) ways.push(way)
+      } catch (error) {
+        console.error('Emergency stop: a way could not be built', error)
+      }
+    }
+    add(() => target.apiUrl && !target.moved && !isTransportApiUrl(target.apiUrl) ? { send: atItsAddress(target), address: target.apiUrl } : null)
+    add(() => target.apiUrl && target.lost && !target.id && !isTransportApiUrl(target.apiUrl)
+      ? { send: atLostAddress(target, target.lost as InstanceConfig), address: target.apiUrl }
+      : null)
+    // As text from here on: every way looks its printer up by it.
+    const key = String(target.id || target.alsoBy || '')
+    if (!key) return ways
     // As the account and the Bluetooth link spell it.
-    const id = cloudState.printers.find(p => p.id.toLowerCase() === target.id!.toLowerCase())?.id ?? target.id
-    ways.push({ send: overHeld(id) })
-    if (heldLanSession(id)) ways.push({ send: overHeldLan(id) })
-    if (offersLan(id)) ways.push({ send: overNewLan(id) })
-    if (cloudRouteOpen(id)) ways.push({ send: overMuon3d(id) })
-    if (backgroundBluetoothFor(id) && !wantsBluetoothFor(id)) ways.push({ send: overBackgroundBluetooth(id) })
-    for (const apiUrl of otherAddresses(target, id)) ways.push({ send: atOtherAddress(id, apiUrl) })
-    return ways
+    let id = key
+    try { id = cloudState.printers.find(p => idText(p.id) === idText(key))?.id ?? key } catch { /* as the press has it */ }
+    const first = ways.length
+    add(() => ({ send: overHeld(id), maybe: !heldConnection(id) }))
+    add(() => heldLanSession(id) ? { send: overHeldLan(id) } : null)
+    add(() => offersLan(id) ? { send: overNewLan(id) } : null)
+    add(() => cloudRouteOpen(id) ? { send: overMuon3d(id) } : null)
+    add(() => backgroundBluetoothFor(id) && !wantsBluetoothFor(id) ? { send: overBackgroundBluetooth(id) } : null)
+    let others: string[] = []
+    try { others = otherAddresses(target, id) } catch (error) {
+      console.error('Emergency stop: other addresses could not be read', error)
+      // Its own, held back above, needs no list.
+      if (target.moved && target.apiUrl && !isTransportApiUrl(target.apiUrl)) others = [target.apiUrl]
+    }
+    for (const apiUrl of others) {
+      const own = apiUrl === target.apiUrl
+      // Its answer at its own address counts only once it is known who gave it.
+      // One that can't say who it is, or is perhaps this one installed afresh, gets the stop at the address its entry holds,
+      // not where it only once was; and never for a kept key, whose printer has stopped only by its own word (KAN-13412).
+      add(() => ({ send: atOtherAddress(id, apiUrl, own && !!target.id && !target.lost), maybe: anotherLastAt(id, apiUrl), ...(own ? { address: apiUrl } : {}) }))
+    }
+    add(() => ({ send: atNewlyListed(id, [...others, target.apiUrl]), maybe: true }))
+    return target.id ? ways : ways.map((way, i) => i < first ? way : { ...way, also: true })
   }
 }

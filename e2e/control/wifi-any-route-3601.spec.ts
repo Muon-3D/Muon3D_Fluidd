@@ -26,7 +26,7 @@ const where = (page: Page) => page.evaluate(async () => {
 })
 
 /** All printers, then the printer's own menu: the way a person picks a route. */
-async function choose (page: Page, action: 'Connect over Bluetooth' | 'Connect through Muon3D') {
+async function choose (page: Page, action: 'Connect over Bluetooth' | 'Connect over the cloud') {
   await page.goto('/')
   await ready(page)
   await goToAllPrinters(page)
@@ -38,7 +38,7 @@ async function choose (page: Page, action: 'Connect over Bluetooth' | 'Connect t
 
 /** On that route, then Settings > Wi-Fi and network. */
 async function wifiOver (page: Page, route: 'ble' | 'cloud') {
-  await choose(page, route === 'ble' ? 'Connect over Bluetooth' : 'Connect through Muon3D')
+  await choose(page, route === 'ble' ? 'Connect over Bluetooth' : 'Connect over the cloud')
   await expect.poll(() => lastRoute(page)).toBe(route)
   await expect.poll(() => where(page), { timeout: REOPEN_MS }).toMatchObject({ socketOpen: true })
   await page.evaluate(async () => {

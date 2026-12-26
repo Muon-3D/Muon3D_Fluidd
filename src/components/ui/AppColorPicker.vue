@@ -162,6 +162,7 @@
 
 <script lang="ts">
 import { Component, Vue, Prop, Ref, VModel, PropSync, Watch } from 'vue-property-decorator'
+import '@/icons/more'
 import iro from '@jaames/iro'
 import { IroColor } from '@irojs/iro-core'
 import type { ColorPickerProps } from '@jaames/iro/dist/ColorPicker'

@@ -69,7 +69,7 @@ test('after a shutdown, STATUS sends at once and M112 still stops the printer', 
   await expect.poll(() => printer.gcode).toEqual(['STATUS'])
   await type(page, 'M112')
   await expect.poll(() => printer.called('printer.emergency_stop')).toHaveLength(1)
-  await expect(page.getByTestId('stop-notice')).toContainText('Stopped')
+  await expect(page.getByTestId('stop-notice')).toContainText('Boxwood stopped.')
   // It is an emergency stop, not also a line of G-code in the queue (KAN-12607).
   expect(printer.gcode).toEqual(['STATUS'])
 })

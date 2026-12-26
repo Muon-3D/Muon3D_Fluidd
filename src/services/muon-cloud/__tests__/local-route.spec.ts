@@ -92,7 +92,7 @@ describe('the address from the console is checked before it is opened (KAN-2529)
     expect(isOpenableAddr(addr)).toBe(false)
   })
 
-  it.each(['192.168.137.95', '10.0.0.7', '172.16.5.5', '172.31.5.5', 'muon-boxwood-367a.local', 'boxwood'])('accepts %s', addr => {
+  it.each(['192.168.137.95', '10.0.0.7', '100.64.3.9', '172.16.5.5', '172.31.5.5', 'muon-boxwood-367a.local', 'boxwood'])('accepts %s', addr => {
     expect(isOpenableAddr(addr)).toBe(true)
   })
 

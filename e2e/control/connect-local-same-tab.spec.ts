@@ -198,7 +198,7 @@ test.describe('Connect locally from the hosted page', () => {
     await expect(item(page, 'Link printer')).toHaveCount(0)
     // The row is there, off: nobody is offered a way to take over another account's printer.
     await expect(page.locator('.v-list-item--disabled', { hasText: 'Linked to another account' }).first()).toBeVisible()
-    await expect(item(page, 'Connect through Muon3D')).toHaveCount(0)
+    await expect(item(page, 'Connect over the cloud')).toHaveCount(0)
     await item(page, 'Connect locally').click()
     await expect.poll(() => seen).toContain('/server/info')
     await expect(page).toHaveURL(`${HOSTED}/?view=list`)

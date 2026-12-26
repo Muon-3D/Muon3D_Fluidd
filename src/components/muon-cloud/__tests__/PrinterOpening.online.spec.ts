@@ -11,6 +11,8 @@ const openPrinterAt = vi.fn(() => Promise.resolve())
 vi.mock('@/services/printer-pages', () => ({
   openPrinterAt: (...a: unknown[]) => openPrinterAt(...(a as [])),
   printerPagesState: { missing: null },
+  nameOnPage: (slug: string) => slug,
+  printerOnPage: () => ({ kind: 'cloud', printerId: 'p1' }),
   resolveSlug: () => ({ kind: 'cloud', printerId: 'p1' })
 }))
 vi.mock('@/services/muon-ble/pairing', () => ({ startPairing: vi.fn() }))

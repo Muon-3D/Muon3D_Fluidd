@@ -11,6 +11,6 @@ export function remoteWarningKind (remote: boolean): 'ble' | 'cloud' | null {
   if (!remote) return null
   const label = remoteRouteLabel(cloudState.activePrinterId)
   if (label === 'Via Bluetooth' || label === 'Bluetooth, waiting for the printer…') return 'ble'
-  if (label.startsWith('Through Muon3D')) return 'cloud'
+  if (label.startsWith('Over the cloud')) return 'cloud'
   return null
 }

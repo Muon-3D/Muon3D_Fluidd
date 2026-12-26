@@ -4,7 +4,7 @@ import { RequestExpired } from '@/services/managed-transport/types'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import {
   CANCEL_AFTER_MS, FAIL_AFTER_MS, SOCKET_GRACE_MS,
-  dismissStop, emergencyStop, openPrinter, sendStop, stopState, tryStopAgain, useStopRoutes,
+  dismissStop, emergencyStop, openPrinter, stopName, stopRunning, sendStop, stopState, tryStopAgain, useStopRoutes,
   type StopAnswer, type StopTarget, type StopWay
 } from '../emergency-stop'
 
@@ -65,6 +65,14 @@ function drop () {
   socketActions.printerEmergencyStop.mockResolvedValue(undefined)
 }
 
+describe('the name a stop is said of', () => {
+  it('is never the product\'s own: the address\'s name, or none', () => {
+    expect(stopName('Muon3D')).toBe('the printer')
+    expect(stopName('Muon3D', 'boxwood-367a')).toBe('Boxwood')
+    expect(stopName('Boxwood 367a', 'boxwood-367a')).toBe('Boxwood 367a')
+  })
+})
+
 describe('the three outcomes', () => {
   it('stopped: goes on the open socket in the same tick, and only the printer\'s answer says so', async () => {
     let answer: (value: unknown) => void = () => {}
@@ -76,19 +84,20 @@ describe('the three outcomes', () => {
     answer({ result: 'ok' })
     await expect(outcome).resolves.toBe('stopped')
     expect(stopState.phase).toBe('stopped')
-    // The normal path costs nothing more.
+    // The other ways went in the press itself; nothing is sent again.
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
-    expect(ways).not.toHaveBeenCalled()
+    expect(ways).toHaveBeenCalledOnce()
     expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
   })
 
-  it('failed: nothing is reachable, so it says within 2 seconds that the stop did not get there', async () => {
+  it('failed: nothing is reachable: not confirmed yet within 2 seconds, then that it did not get there', async () => {
     drop()
     const outcome = sendStop(openPrinter(store()))
     await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS - 1)
     expect(stopState.phase).toBe('sending')
     await vi.advanceTimersByTimeAsync(1)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable', trying: true })
+    // The ways are still trying: no last word yet.
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
     await expect(outcome).resolves.toBe('failed')
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS - FAIL_AFTER_MS)
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable', trying: false })
@@ -107,8 +116,11 @@ describe('the three outcomes', () => {
     way.mockResolvedValue('refused')
     sendStop(openPrinter(store()))
     await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused' })
+    // The socket to it may still come back and take the stop: nothing final is said of the refusal yet.
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
     expect(way).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused', trying: false })
   })
 })
 
@@ -186,10 +198,10 @@ describe('every route at once, and the connection the printer is watched on (KAN
     return (value: unknown) => answer(value)
   }
 
-  /** The session is over Muon3D: the socket shares the connection the copy goes on. */
+  /** The session is over the cloud: the socket shares the connection the copy goes on. */
   const relayed = () => store(MANAGED_API_URL)
 
-  it('two quick presses over Muon3D: the socket confirms, and no copy takes the shared connection down', async () => {
+  it('two quick presses over the cloud: the socket confirms, and no copy takes the shared connection down', async () => {
     const answers: Array<(value: unknown) => void> = []
     socketActions.printerEmergencyStop.mockImplementation(() => new Promise(resolve => { answers.push(resolve) }))
     const signals: AbortSignal[] = []
@@ -217,7 +229,7 @@ describe('every route at once, and the connection the printer is watched on (KAN
     expect(signal!.reason).toBeInstanceOf(RequestExpired)
   })
 
-  it('another way confirms first over Muon3D: the socket has its second, and nothing more is sent meanwhile', async () => {
+  it('another way confirms first over the cloud: the socket has its second, and nothing more is sent meanwhile', async () => {
     const answer = late()
     let signal: AbortSignal | null = null
     const slow = vi.fn<[AbortSignal], Promise<StopAnswer>>().mockImplementation(async s => { signal = s; return 'lost' })
@@ -331,7 +343,8 @@ describe('pressing again', () => {
     await expect(second).resolves.toBe('stopped')
     await expect(first).resolves.toBe('stopped')
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
-    expect(ways).not.toHaveBeenCalled()
+    // Each press started its ways at once.
+    expect(ways).toHaveBeenCalledTimes(2)
     expect(stopState.phase).toBe('stopped')
   })
 
@@ -343,6 +356,37 @@ describe('pressing again', () => {
     const again = tryStopAgain()
     expect(stopState.phase).toBe('sending')
     await expect(again).resolves.toBe('stopped')
+  })
+
+  it('Try again sends also where damaged saved data left an id that is no text', async () => {
+    open = null
+    drop()
+    const target = { id: 5 as unknown as string, apiUrl: HAZEL, name: 'Hazel', store: store() }
+    sendStop(target)
+    stopState.alsoSent = 'oak'
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    way.mockClear()
+    way.mockResolvedValue('stopped')
+    const again = tryStopAgain()
+    expect(stopState.alsoSent).toBe('oak')
+    await expect(again).resolves.toBe('stopped')
+    expect(way).toHaveBeenCalled()
+  })
+
+  it('with such an id the notice is kept up to its last words, whichever they are', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    open = null
+    drop()
+    sendStop({ id: 5 as unknown as string, apiUrl: HAZEL, name: 'Hazel', store: store() })
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS - FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable', trying: false })
+    way.mockResolvedValue('stopped')
+    await expect(tryStopAgain()).resolves.toBe('stopped')
+    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'Hazel' })
+    expect(logged).not.toHaveBeenCalled()
+    logged.mockRestore()
   })
 })
 
@@ -366,17 +410,19 @@ describe('the three sentences of a failed stop', () => {
     only(async (_signal, report) => { setTimeout(report!.sent, FAIL_AFTER_MS + 500); return new Promise(() => {}) })
     sendStop(target)
     await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
-    expect(stopState.why).toBe('unreachable')
+    expect(stopState.why).toBe('unconfirmed')
     await vi.advanceTimersByTimeAsync(500)
     expect(stopState.why).toBe('unconfirmed')
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
   })
 
-  it('did not take the stop: as soon as the refusal is in, while a way is still trying', async () => {
+  it('did not take the stop: said only once the way still trying has ended too', async () => {
     only(async (_signal, report) => { report!.sent(); report!.refused(); return new Promise(() => {}) })
     sendStop(target)
     await vi.advanceTimersByTimeAsync(50)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'refused', trying: true })
+    expect(stopState.phase).toBe('sending')
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
     expect(stopState).toMatchObject({ why: 'refused', trying: false })
   })
@@ -423,5 +469,35 @@ describe('the three sentences of a failed stop', () => {
       await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
       expect(stopState.why).toBe('unconfirmed')
     }
+  })
+})
+
+describe('whether a stop is still on its way', () => {
+  const target = (name: string): StopTarget => ({ id: name.toLowerCase(), apiUrl: '', name, store: null })
+
+  it("a second printer's stop is confirmed first: the first one's still counts, until it ends", async () => {
+    socket.connection = null
+    ways.mockImplementation(pressed => pressed.id === 'oak' ? [never] : [async () => 'stopped'])
+    expect(stopRunning()).toBe(false)
+    const presses = [sendStop(target('Oak')), sendStop(target('Hazel'))]
+    await vi.advanceTimersByTimeAsync(500)
+    // The notice is about the last press only.
+    expect(stopState).toMatchObject({ phase: 'stopped', trying: false, printerName: 'Hazel' })
+    expect(stopRunning()).toBe(true)
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopRunning()).toBe(false)
+    expect(await Promise.all(presses)).toEqual(['failed', 'stopped'])
+  })
+
+  it('a notice put away does not end the stop it was about', async () => {
+    socket.connection = null
+    ways.mockReturnValue([never])
+    const press = sendStop(target('Oak'))
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    dismissStop()
+    expect(stopRunning()).toBe(true)
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(stopRunning()).toBe(false)
+    expect(await press).toBe('failed')
   })
 })
