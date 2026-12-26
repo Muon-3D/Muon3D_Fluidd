@@ -201,6 +201,7 @@ describe('Library profile', () => {
     api.photo.mockRejectedValue(Object.assign(new Error('none'), { status: 404 }))
     const bare = await open()
     await settled(api.photo)
+    expect(tid(bare, 'profile-tile-photo').find('img').exists()).toBe(false)
     expect(tid(bare, 'profile-tile-photo').text()).toBe('J')
     bare.destroy()
   })
