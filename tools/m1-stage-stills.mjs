@@ -15,6 +15,8 @@ for (const theme of ['dark', 'light']) {
     await page.goto(`${site}/src/dev/m1-stage/index.html?bare=1&theme=${theme}&still=${still}`)
     await page.evaluate(() => window.m1Stage.ready)
     await page.waitForTimeout(3000)
+    // The page server lays its errors over the page, older ones too: never a picture of those.
+    if (await page.locator('vite-error-overlay').count()) throw new Error('the page server shows an error over the page; start it again')
     const png = await page.screenshot()
     const webp = await page.evaluate(async data => {
       const image = new Image()
