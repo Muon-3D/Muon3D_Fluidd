@@ -101,7 +101,9 @@ export function noWayHere (printerId: string | null | undefined): boolean {
 /** What the page says while the browser's one-time local-network question is open. */
 export function permissionLine (permission: string): string | null {
   if (permission === 'denied') return LOCAL_ACCESS_BLOCKED
-  if (permission === 'prompt') return LNA_PREPROMPT
+  // The question is Chrome's, and its words name Chrome: a browser with no way but the secure name is not asked it
+  // (KAN-13772, seen in Safari's engine).
+  if (permission === 'prompt' && !secureNameOnlyBrowser()) return LNA_PREPROMPT
   return null
 }
 
