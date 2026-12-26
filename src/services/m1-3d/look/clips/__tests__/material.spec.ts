@@ -83,6 +83,13 @@ describe('another colour or material', () => {
     expect(at(p, SPOOL_MS + FILAMENT_IN_MS)).toMatchObject({ moving: false, look: { spoolOff: 0, strand: 1, hoseFilled: 1, ink: [0, 0, 1] } })
   })
 
+  it('goes in at once when nothing was on record before: no spool is changed then, so there is none to wait for', () => {
+    const p = player(machine({ colour: 'unknown', material: 'unknown', filament: 'empty' }))
+    p.set(machine({ colour: blue, change: 'spool' }), 0)
+    expect(at(p, FILAMENT_IN_MS / 2).look.strand).toBeGreaterThan(0.3)
+    expect(at(p, FILAMENT_IN_MS)).toMatchObject({ moving: false, look: { spoolOff: 0, strand: 1, hoseFilled: 1, ink: [0, 0, 1] } })
+  })
+
   it('in a print it only runs the new colour through: nobody should think the print has lost its filament', () => {
     const p = player(machine({ activity: 'printing', part: 'growing', colour: red }))
     p.set(machine({ activity: 'printing', part: 'growing', colour: blue, change: 'run' }), 0)

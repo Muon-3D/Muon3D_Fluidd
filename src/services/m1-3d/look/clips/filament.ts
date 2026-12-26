@@ -4,11 +4,11 @@ import type { MachineState } from './state'
 import { ontoSpine, SPOOL_MS, SPOOL_OFF_MS, UNLOAD_MS } from './fold'
 
 /**
- * The filament goes in and comes out. Loaded, its thread runs from the spool into its hole in the base, and a fine line of
- * its colour stands at both ends of the hose; the hose itself stays dark, as it is. Empty, the end is held in the spool's
- * edge. Loading follows the real order: the end comes off the edge, the thread reaches the hole while the reel turns, then a
- * soft light of its colour goes up the hose once. Coming out is the same way back. If the printer can't say, the thread's
- * way is there in grey dashes; without a sensor there is neither thread nor loose end.
+ * The filament goes in and comes out. Loaded, its thread runs from the spool into its hole in the base and through the clear
+ * hose up to the toolhead. Empty, the end is held in the spool's edge, and in the hose there is only its cable. Loading
+ * follows the real order: the end comes off the edge, the thread reaches the hole while the reel turns, then its end travels
+ * through the hose. Coming out is the same way back. If the printer can't say, the thread's way to the hole is there in grey
+ * dashes, and nothing in the hose; without a sensor there is neither thread nor loose end.
  */
 type Word = MachineState['filament']
 /** `spool`: there is room for one; folded down there is none. */
@@ -55,8 +55,9 @@ export const filament: Clip<S, { way: number }> = {
   },
   move: (from, { filament: to, folded }, around) => {
     if (folded) return from.folded ? null : { name: 'put-away', ms: from.filament === 'loaded' ? UNLOAD_MS + SPOOL_OFF_MS : SPOOL_OFF_MS }
-    // Another record at the same time: first its spool goes on (colour.ts).
-    const spool = to === 'loaded' && around.now.change === 'spool' && (around.now.colour !== around.was.colour || around.now.material !== around.was.material) ? SPOOL_MS : 0
+    // Another record at the same time: first its spool goes on (colour.ts, which shows none where nothing was on record).
+    const known = around.was.colour !== 'unknown' && around.now.colour !== 'unknown'
+    const spool = known && to === 'loaded' && around.now.change === 'spool' && (around.now.colour !== around.was.colour || around.now.material !== around.was.material) ? SPOOL_MS : 0
     return spool ? { name: 'load', ms: FILAMENT_IN_MS, wait: spool } : to === 'loaded' ? { name: 'load', ms: around.drawn.way < -0.5 ? FILAMENT_IN_MS + SPOOL_OFF_MS : FILAMENT_IN_MS, ...(around.drawn.way < 0 ? ontoSpine(around) : {}) } : to === 'unknown' ? { name: 'unsure', ms: 400 } : { name: 'unload', ms: FILAMENT_OUT_MS }
   },
   show: ({ way }, look, { filament: now, folded }) => {

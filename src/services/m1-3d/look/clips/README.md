@@ -74,7 +74,8 @@ Something that goes on while a state lasts, like a turning fan, is `loop: (state
   (`configfile.settings`), and the axis is the one seen moving to its end (the M1 takes Y before X); without them nothing moves. Given up: it stays where it is drawn. A stop
   freezes it. Meanwhile the page says of neither where it is. `__tests__/homing-glide.spec.ts` plays an M1's real reports through it.
 - **What is off lies beside the machine** (`plate.ts`, `connector.ts`; where: `../rig.ts`): the plate at its front right, turned over with the print on
-  the glass if there is one, the hose at its left. They stay there while the printer says they are off, also on a page that opens then. The
+  the glass if there is one, the hose with both its connectors at its left. The printer only reports the toolhead's end of the hose; the other is shown
+  off with it. All of it stays in the picture, on a phone too (`../framing.ts`). They stay there while the printer says they are off, also on a page that opens then. The
   words say only that it is off: where it really lies nobody knows. Not known is never laid down.
 - **A print falls off its plate as a body** (`../fall.ts`): worked out once, when it lets go, from its own lines, always the same way. The clip only
   says how long ago that was (`partFallen`). The plate is pulled out from under it, in the picture and in the sum alike (`pulled`).
@@ -94,9 +95,14 @@ Everything in `Look`. Worth knowing:
 
 - `hold` stops the axes and the print where they were drawn, and the breath of the heat; clips that are on their way still end, `loop`s don't go on.
   When it is let go, the head and the plate glide to where the printer says they are.
-- `baseFan` and `headFan` are angles. The fans are drawn with what moves, so turning them never has the kept picture drawn again. One turn of
-  seven blades looks the same every 0.9 radians: at 20 frames a second a step over 0.4 a frame begins to look as if it ran backwards.
-- The hose is dark, whatever is in it. `hoseFilled` 1 is a fine line of the filament's colour at both its ends; between 0 and 1, and while `inkAt` runs,
-  a soft light of the colour goes through it once. `strandDoubt` draws the thread's way in grey dashes: nobody can say.
+- `headFan` is an angle. That fan is drawn with what moves, so turning it never has the kept picture drawn again. (The one in the base lies under
+  foam: nothing of it is seen, and `fans.ts` only has a word for it.) One turn of seven blades looks the same every 0.9 radians: at 20 frames a second a step over 0.4 a frame begins to look as if it ran backwards.
+- The hose is clear, and its cable is always seen in it. `hoseFilled` is how far the filament has come through it, 1 up to the toolhead; `inkAt` is where a new
+  colour is. `strandDoubt` draws the thread's way to the base in grey dashes: nobody can say. Then the hose has only its cable.
+- `plugged` is the tiny lamp in the hose's connector: on only while that is known to be plugged in.
+- **The belt isn't a clip** (`../belts.ts`). Each point of it keeps its own distance from where the toolhead holds it, so it runs exactly as far as the
+  toolhead is drawn to go, and stands when the picture stands. Its three stories are in `examples.ts`: `belts-sideways`, `belts-back-and-forth`, `belts-round`.
+- What is drawn by rule and not in the model file: `../fittings.ts` (nozzle, button, the hose's connectors, sockets), `../belts.ts`, `../plate-print.ts`.
+  How the openings in a connector's face lie is one table there, `FACE`: it is a guess until a photo of an open end shows it.
 - `strand`, `strandDoubt`, `hoseFilled` and `tail` belong to `filament.ts`, `ink`, `inkBefore` and `inkAt` to whoever shows the colour. `ink` comes in as the colour the page
   knows (the record, else the print file's), a plain grey if there is none.
