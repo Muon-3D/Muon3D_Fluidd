@@ -1,6 +1,7 @@
 import { Icons } from '@/globals'
 import { glassIcons } from '@/util/glass-icons'
 import { useIconTable } from '@/icons/table'
+import { followBreakpoints } from './breakpoint-sync'
 import { rememberedDark } from '@/services/startup/loader'
 import Vue from 'vue'
 import Vuetify from 'vuetify/lib'
@@ -61,5 +62,6 @@ const vuetify = new Vuetify({
 })
 
 useIconTable(vuetify.framework.icons.values as unknown as Record<string, unknown>)
+followBreakpoints(vuetify.framework.breakpoint)
 
 export default vuetify
