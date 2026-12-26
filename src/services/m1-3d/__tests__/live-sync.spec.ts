@@ -3,6 +3,7 @@ import type { Move } from '@/store/gcodePreview/types'
 import { motionPathFrom, type MotionReport } from '../motion'
 import { LiveSync, MAX_TRACE, PlateTrace } from '../live-sync'
 import { FITTED } from '../look/clips/examples'
+import type { MachineState } from '../look/clips/state'
 import { HOMING_COLOUR, middleHeight, plateTaps, screenFrom, stripsLit, tapColour, type ScreenFacts } from '../live-state'
 import { parseProbeLine, type ProbeTouch } from '@/services/maintenance/live-probe'
 
@@ -23,6 +24,36 @@ describe('what was on the plate', () => {
   }
   it('is taken for gone once the plate has been off and is back, but not in the middle of a print', () => {
     expect([back('left'), back('unsensed'), back('growing')]).toEqual([[false, true], [false, true], [false, false]])
+  })
+})
+
+describe('another filament', () => {
+  const at = (sync: LiveSync, more: Partial<MachineState>, now: number) => {
+    sync.setMachine({ ...FITTED, ...more }, now)
+    return sync.clips.last?.change
+  }
+  const blue = { colour: 0x0000ff }
+  it('is shown whole when only the record has changed, and only as far as the sensor hasn’t told it', () => {
+    const whole = new LiveSync()
+    at(whole, {}, 0)
+    expect(at(whole, blue, 10)).toBe('whole')
+    // Taken out, put in, and then recorded: the filament is in already.
+    const later = new LiveSync()
+    at(later, {}, 0)
+    at(later, { filament: 'empty' }, 10)
+    at(later, {}, 20)
+    expect(at(later, blue, 30)).toBe('run')
+    // The next one starts afresh.
+    expect(at(later, { colour: 0xff0000 }, 40)).toBe('whole')
+  })
+
+  it('is never shown for a printer that was only out of hearing, or for another printer', () => {
+    const sync = new LiveSync()
+    at(sync, {}, 0)
+    at(sync, { heard: false, filament: 'unknown', colour: 'unknown' }, 10)
+    expect(at(sync, {}, 20)).toBeUndefined()
+    sync.clips.forget()
+    expect(at(sync, blue, 30)).toBeUndefined()
   })
 })
 

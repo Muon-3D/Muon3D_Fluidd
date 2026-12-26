@@ -2,6 +2,7 @@ import type { ModelPose } from './pose'
 import { MotionPredictor, drawnAt, pointAt, type MotionPath, type MotionReport, type Vec3 } from './motion'
 import { ClipPlayer } from './look/clips/play'
 import { CLIPS } from './look/clips'
+import { changeOf } from './look/clips/colour'
 import type { Axis, MachineState } from './look/clips/state'
 import { HomingGlide, type HomingEnds } from './homing-glide'
 import { Reel } from './reel'
@@ -114,6 +115,10 @@ export class LiveSync {
   readonly homing = new HomingGlide()
   private readonly reel = new Reel()
   private used: number | null = null
+  /** The last that was heard, what its record's last change is shown as, and whether the filament has been out since then. */
+  private recorded: MachineState | null = null
+  private change: MachineState['change'] = undefined
+  private outSince = false
   partGone = false
   private plate: MachineState['plate'] = 'unknown'
   private path: MotionPath | null = null
@@ -164,7 +169,23 @@ export class LiveSync {
     if (plate === 'on' || plate === 'off') this.plate = plate
     this.homing.freeze(machine.activity === 'stopped' || !machine.heard)
     this.setInk(machine, now)
-    this.clips.set({ ...machine, laid: !this.partGone && (this.fileDone > 0 || this.trace.count > 0) }, now)
+    this.clips.set({ ...machine, laid: !this.partGone && (this.fileDone > 0 || this.trace.count > 0), change: this.changed(machine) }, now)
+  }
+
+  /** What is to be shown when the record of the loaded filament changes. The sensor may have told its part before that. */
+  private changed (machine: MachineState): MachineState['change'] {
+    // Another printer, or the first word of this one: nothing before it counts.
+    if (!this.clips.last) this.recorded = null
+    if (!machine.heard) return this.change
+    const was = this.recorded
+    if (!was) this.outSince = false
+    else if (machine.colour !== was.colour || machine.material !== was.material) {
+      this.change = changeOf(was, machine, this.outSince)
+      this.outSince = false
+    }
+    if (machine.filament === 'empty') this.outSince = true
+    this.recorded = machine
+    return this.change
   }
 
   /** The axes a homing under way was asked for, empty when none is, and where they find their ends. */
