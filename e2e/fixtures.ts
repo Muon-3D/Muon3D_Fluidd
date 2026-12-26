@@ -101,7 +101,7 @@ export const test = base.extend<Options & Fixtures>({
   // a refusal for an answer: every home network was there, and its search went through all of them in seconds, over the
   // addresses the tests' own printers have (KAN-13784). A test's own routes come before this one.
   silentHome: [async ({ context, homeNetwork }, use) => {
-    const held = new Map<Request, () => void>()
+    const held: Map<Request, () => void> = new Map()
     const letGo = (request: Request) => { held.get(request)?.(); held.delete(request) }
     if (homeNetwork === 'silent') {
       // The page gives them up itself, as it does with a real one.
