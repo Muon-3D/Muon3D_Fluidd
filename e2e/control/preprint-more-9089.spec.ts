@@ -26,7 +26,7 @@ const KEYS = ['plate', 'material', 'clean'] as const
 async function expectEmptyChecklist (scope: ReturnType<Page['locator']>, button: ReturnType<Page['locator']>) {
   await expect(scope.getByTestId('preprint-checklist')).toBeVisible()
   await expect(scope.getByTestId('preprint-count')).toHaveText('0 of 3 checked')
-  await expect(scope.getByTestId('preprint-plate')).toContainText('Plate clear')
+  await expect(scope.getByTestId('preprint-plate')).toContainText('Plate empty')
   await expect(scope.getByTestId('preprint-material')).toContainText('Correct material loaded')
   await expect(scope.getByTestId('preprint-clean')).toContainText('Plate clean')
   await expect(button).toBeDisabled()

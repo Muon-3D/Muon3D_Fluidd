@@ -12,13 +12,15 @@ import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
 import { shownPrinterName } from '@/util/printer-name'
+import { interruptMark } from './interrupt'
 
 export const QUEUE_CONFIG_QUERY = '/server/config'
 export const QUEUE_PRINT_QUERY = '/printer/objects/query?print_stats=state'
 export const QUEUE_READ_MS = 3000
 
-export const queuePlateQuestion = (name: string) => `${name} warms its bed as soon as a job is added. Is its plate clear?`
+export const queuePlateQuestion = (name: string) => `${name} warms its bed as soon as a job is added. Is its plate empty?`
 export const QUEUE_MOVED_MESSAGE = 'Nothing was added: the printer changed.'
+export const QUEUE_INTERRUPTED_MESSAGE = 'Stopped, paused or cancelled. Nothing was added.'
 
 const record = (value: unknown): Record<string, unknown> | null =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null
@@ -73,6 +75,8 @@ export interface QueueAddOptions {
   /** Asks the person; only a yes adds. */
   confirm: (question: string) => Promise<unknown>;
   still?: () => boolean;
+  /** interruptMark() at the press, when work came between the press and this add. */
+  since?: number;
 }
 
 /** The printers an add is under way on, from the press until its answer: their buttons show it. */
@@ -92,10 +96,16 @@ export async function mayAddToSelectedQueue (options: QueueAddOptions): Promise<
     return false
   }
   Vue.set(asking.on, key, true)
+  // A stop, cancel or pause from here on, also while the question is open, means nothing is added.
+  const since = options.since ?? interruptMark()
   try {
     if (await queueMayHeat(readSelected) && !(await options.confirm(queuePlateQuestion(options.name)))) return false
     if (options.printer() !== key || options.still?.() === false) {
       EventBus.$emit(QUEUE_MOVED_MESSAGE, { type: 'error', timeout: 5000 })
+      return false
+    }
+    if (interruptMark() !== since) {
+      EventBus.$emit(QUEUE_INTERRUPTED_MESSAGE, { type: 'error', timeout: 5000 })
       return false
     }
     // A page whose printer is still opening: the job would go to the printer that is open instead (KAN-13413).
@@ -138,7 +148,7 @@ export async function reorderSelectedQueue (current: Queued[], wanted: Queued[],
 
 /** The question, in Control's own dialog: the answer that adds nothing comes first. */
 export const queueConfirm = (vm: any) => (question: string): Promise<unknown> =>
-  vm.$confirm(question, { title: 'Add to the queue?', buttonTrueText: 'It\'s clear, add', buttonFalseText: 'Not now', safeFirst: true })
+  vm.$confirm(question, { title: 'Add to the queue?', buttonTrueText: 'It\'s empty, add', buttonFalseText: 'Not now', safeFirst: true })
 
 /** The options for a component of the selected printer's pages. */
 export function queueOptions (vm: any, still?: () => boolean): QueueAddOptions {

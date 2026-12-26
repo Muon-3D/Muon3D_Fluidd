@@ -31,12 +31,17 @@
           type="button"
           class="route-problem__btn"
           :data-tid="`route-choice-${c.id}`"
-          @click="$emit('choose', c.id)"
+          @click="choose(c.id)"
         >
           {{ c.label }}
         </button>
       </div>
     </template>
+    <link-printer-dialog
+      v-if="linking"
+      v-model="linking"
+      :initial-printer-id="problem?.linkId"
+    />
     <template v-if="ask && !problem?.access">
       <p
         class="route-problem__line"
@@ -74,6 +79,12 @@ import { MUON_LOCAL_QUESTION, openMuonLocal } from '@/services/muon-cloud/muon-l
 export interface RouteProblem {
   line: string;
   detail?: string;
+  /** The printer the 'link' choice links. */
+  linkId?: string;
+  /** Nobody picked a route: 'retry' opens the printer as the click did. */
+  auto?: boolean;
+  /** Picked for this once: 'retry' keeps no choice either. */
+  once?: boolean;
   access?: { printerId: string | null };
   choices: Array<{ id: string, label: string }>;
 }
@@ -83,12 +94,19 @@ export interface RouteProblem {
  * (nothing switches by itself); for Auto with nothing left, the question about muon3d.local, which only the
  * "Open" button follows.
  */
-@Component({ components: { PrinterAccessRequest } })
+@Component({ components: { PrinterAccessRequest, LinkPrinterDialog: () => import('@/components/muon-cloud/LinkPrinterDialog.vue') } })
 export default class PrinterRouteProblem extends Vue {
   @Prop({ default: null }) readonly problem!: RouteProblem | null
   @Prop({ default: false }) readonly ask!: boolean
 
   question = MUON_LOCAL_QUESTION
+
+  linking = false
+
+  choose (id: string) {
+    if (id === 'link') this.linking = true
+    else this.$emit('choose', id)
+  }
 
   open () {
     openMuonLocal()

@@ -19,12 +19,17 @@ interface Said {
   signIn?: boolean
 }
 
-const OR_ELSE = 'Stop it on the printer\'s screen, or unplug it.'
+export const OR_ELSE = 'Stop it on the printer\'s screen, or unplug it.'
 
 /** From 2 s, while the press lasts: one wording in Control and both apps. Where nothing has left the device, it says so. */
 export function notConfirmedYet (name: string, nothingSent = false): string {
   const so = nothingSent ? 'nothing sent yet' : 'not confirmed yet'
   return `${name && name !== 'the printer' ? `${name}: ${so}` : so[0].toUpperCase() + so.slice(1)}. Still trying.`
+}
+
+/** The last words where a press can no longer be followed. */
+export function notConfirmedLast (name: string): string {
+  return name && name !== 'the printer' ? `${name}: not confirmed. Check the printer.` : 'Not confirmed. Check the printer.'
 }
 
 /** The open connection had named another printer: `there`, where it is known by a name. */

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../activate', () => ({ activateLocalPrinter: vi.fn(), activateCloudPrinter: vi.fn(), activationState: { pairing: null as string | null } }))
 
-const { ownPageUrl, cantFindLine, openFailureLine, permissionLine, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, moveSavedTo } = await import('../connect-in-place')
+const { cantFindLine, openFailureLine, permissionLine, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, moveSavedTo } = await import('../connect-in-place')
 const { LNA_PREPROMPT } = await import('../direct-address')
 const { discoveryState } = await import('../discovery')
 const { default: store } = await import('@/store')
@@ -65,15 +65,5 @@ describe('moveSavedTo', () => {
     expect(urls).toEqual(['http://10.9.9.9', 'http://192.168.137.44'])
     expect(dispatch.mock.calls[1][1]).toMatchObject({ changes: { apiUrl: `https://${NAME}`, endpointId: ID } })
     store.state.config.instances = []
-  })
-})
-
-describe('ownPageUrl (KAN-3935)', () => {
-  it('is the http address when the name did not resolve, and the secure name only for a refused permission', () => {
-    discoveryState.cloud = [{ printerId: ID, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: ['192.168.137.44'], secureName: NAME }]
-    expect(ownPageUrl(ID)).toBe('http://192.168.137.44/newt-ead9')
-    expect(ownPageUrl(ID, true)).toBe(`https://${NAME}/newt-ead9`)
-    discoveryState.cloud = [{ printerId: ID, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: ['192.168.137.44'], secureName: null }]
-    expect(ownPageUrl(ID)).toBe('http://192.168.137.44/newt-ead9')
   })
 })

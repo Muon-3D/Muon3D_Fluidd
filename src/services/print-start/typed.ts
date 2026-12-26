@@ -13,23 +13,22 @@ export function typedStartsPrint (script: string): boolean {
   return commands(script).some(c => c === 'SDCARD_PRINT_FILE' || c === 'M23' || c === 'M24')
 }
 
-/** The printer reads a line as the emergency stop: the stop goes, then the submission, whole, with no check before it. */
+/** The printer reads a line as the emergency stop. */
 export function typedHasStop (script: string): boolean {
   return commands(script).includes('M112')
 }
 
 /**
  * A line a person means as a stop and the printer would not read as one
- * ("M 112"): the real stop is sent by itself, and the text is not sent.
+ * ("M 112").
  */
 export function typedLooksLikeStop (script: string): boolean {
   return !typedHasStop(script) && lines(script).some(isStopLine)
 }
 
-/** Nothing but the emergency stop: pressed as the stop button is. */
-export function typedIsOnlyStop (script: string): boolean {
-  const all = commands(script)
-  return all.length === 1 && all[0] === 'M112'
+/** Either of the two: the stop is pressed, and nothing of the submission is sent (KAN-14047). */
+export function typedIsStop (script: string): boolean {
+  return typedHasStop(script) || typedLooksLikeStop(script)
 }
 
 /** M24 with no file named: on a paused print this is a resume, not a start. */

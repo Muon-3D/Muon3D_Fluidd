@@ -44,7 +44,6 @@ const component = () => {
     askMuonLocal: false,
     refusedKey: null as string | null,
     routeProblem: null as { line: string, detail?: string, choices: unknown[] } | null,
-    routeProblemUrl: null as string | null,
     routeProblemEntry: null as unknown,
     $store: { state: { socket: { open: false, ready: false } } },
     $emit: vi.fn(),
@@ -172,6 +171,7 @@ describe('a printer that refused this person (KAN-12380)', () => {
     const c = component()
     await methods.openCloudEntry.call(c, entry())
     expect(c.askMuonLocal).toBe(true)
+    expect(c.failRoute).toHaveBeenCalledOnce()
     expect(c.routeProblem).toBeNull()
   })
 
@@ -182,6 +182,7 @@ describe('a printer that refused this person (KAN-12380)', () => {
     c.routeProblem = null
     await methods.openCloudEntry.call(c, entry())
     expect(c.askMuonLocal).toBe(true)
+    expect(c.failRoute).toHaveBeenCalledOnce()
     expect(c.routeProblem).toBeNull()
   })
 })

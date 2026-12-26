@@ -13,7 +13,7 @@ import History from '@/views/History.vue'
 import PrintOnMixin from '@/mixins/print-on'
 import MoonrakerAdapter from '@/services/foreign-printers/adapters/moonraker'
 import { PAUSED_MESSAGE } from '../guard'
-import { fresh } from './fresh'
+import { checks, fresh } from './fresh'
 
 const bridge = vi.hoisted(() => ({ host: null as any }))
 vi.mock('@/services/panel-embed/bridge', () => ({
@@ -70,7 +70,7 @@ describe('every start path goes through the check', () => {
     const read = paused()
     const { queue, said } = spies()
     await method(Jobs, 'startQueue').call({ $store: store, controlReady: true })
-    expect(read).toHaveBeenCalledTimes(1)
+    expect(checks(read)).toHaveLength(1)
     expect(queue).not.toHaveBeenCalled()
     expect(said).toHaveBeenCalledWith(PAUSED_MESSAGE, expect.anything())
   })
@@ -109,7 +109,7 @@ describe('every start path goes through the check', () => {
     spies()
     vi.spyOn(SocketActions, 'serverSpoolmanPostSpoolId').mockResolvedValue(undefined)
     let ctx: { open: boolean } = bar
-    vi.spyOn(httpClientActions, 'get').mockImplementation((async () => { open.push(ctx.open); return fresh('paused') }) as never)
+    vi.spyOn(httpClientActions, 'get').mockImplementation((async (url: string) => { if (url.startsWith('/printer/')) open.push(ctx.open); return fresh('paused') }) as never)
     await method(CommandBar, 'printJob').call(bar, 'a.gcode', 't')
     ctx = spool
     await method(SpoolSelectionDialog, 'handleSelectSpool').call(spool)
@@ -144,6 +144,17 @@ describe('every start path goes through the check', () => {
     vi.spyOn(httpClientActions, 'get').mockImplementation((async () => { moving.state.config.apiUrl = 'http://oak.local'; return fresh() }) as never)
     await method(UsbBrowser, 'print').call({ printAsk: { rel: 'a.gcode', name: 'a.gcode' }, stick: { name: 'S' }, $store: moving, say: vi.fn() })
     expect(post).not.toHaveBeenCalled()
+  })
+
+  it('a file on a USB stick is held by a queue that starts by itself (KAN-13890)', async () => {
+    vi.spyOn(httpClientActions, 'get').mockImplementation((async (url: string) => url.startsWith('/server/job_queue/')
+      ? { status: 200, data: { result: { queue_state: 'ready', queued_jobs: [{ job_id: '1' }] } } }
+      : fresh()) as never)
+    const post = vi.spyOn(httpClientActions, 'post')
+    const say = vi.fn()
+    await method(UsbBrowser, 'print').call({ printAsk: { rel: 'a.gcode', name: 'a.gcode' }, stick: { name: 'S' }, $store: store, say })
+    expect(post).not.toHaveBeenCalled()
+    expect(say).toHaveBeenCalledWith(expect.stringContaining('queue starts prints by itself'), true)
   })
 
   it('a printer added directly (Moonraker), both Print and upload-and-print', async () => {

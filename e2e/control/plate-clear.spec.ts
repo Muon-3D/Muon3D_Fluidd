@@ -1,9 +1,9 @@
 /**
- * Confirm the plate is clear from Control (CT-14, KAN-2187).
+ * Confirm the plate is empty from Control (CT-14, KAN-2187).
  *
  * The printer reports `m1_machine.conditions.plate_cleared`; false means it
  * refuses the next print until someone confirms. Control shows a notice on
- * Overview and Control, asks "Is the plate clear?", and sends one POST to
+ * Overview and Control, asks "Is the plate empty?", and sends one POST to
  * /server/aux/plate/clear (no body, never G-code). The printer's answers are
  * faked per test with page.route, so the shared mock never changes. (The
  * /muon-link route of a managed session is covered in the unit test of the
@@ -56,15 +56,15 @@ for (const path of ['/', '/control']) {
       const { printer, posts } = await printerWith(page, false)
       await open(path)
       await expect(notice(page)).toBeVisible()
-      await expect(notice(page)).toContainText('Clear the plate before the next print.')
+      await expect(notice(page)).toContainText('Empty the plate before the next print.')
       // Two presses in the same instant open one confirm: the button is busy after the first.
       await notice(page).getByTestId('plate-clear-btn').evaluate((el: HTMLElement) => { el.click(); el.click() })
       await expect(page.getByTestId('confirm')).toBeVisible()
       await expect(page.getByTestId('confirm')).toHaveCount(1)
-      await expect(page.getByTestId('confirm')).toContainText('Is the plate clear?')
+      await expect(page.getByTestId('confirm')).toContainText('Is the plate empty?')
       await expect(page.getByTestId('confirm-message')).toHaveText('Check that nothing from the last print is still on it, then confirm.')
       await expect(page.getByTestId('confirm-cancel')).toHaveText('Cancel')
-      await expect(page.getByTestId('confirm-ok')).toHaveText('The plate is clear')
+      await expect(page.getByTestId('confirm-ok')).toHaveText('The plate is empty')
       await page.getByTestId('confirm-ok').click()
       await expect(notice(page)).toHaveCount(0)
       expect(posts).toEqual([null])
@@ -121,7 +121,7 @@ for (const path of ['/', '/control']) {
       await open(path)
       await ask(page)
       await page.getByTestId('confirm-ok').click()
-      await expect(page.getByTestId('plate-clear-message')).toContainText("Couldn't confirm the plate is clear.")
+      await expect(page.getByTestId('plate-clear-message')).toContainText("Couldn't confirm the plate is empty.")
       await expect(notice(page)).toBeVisible()
     })
 
@@ -149,7 +149,7 @@ for (const path of ['/', '/control']) {
       await open(path)
       await ask(page)
       await page.getByTestId('confirm-ok').click()
-      await expect(page.getByTestId('plate-clear-message')).toContainText("Couldn't confirm the plate is clear.")
+      await expect(page.getByTestId('plate-clear-message')).toContainText("Couldn't confirm the plate is empty.")
       // One confirm from the person, sent twice by Control, and nothing after that on its own.
       expect(posts).toHaveLength(2)
       await expect(notice(page)).toBeVisible()
@@ -198,7 +198,7 @@ test('the print sheet shows the notice inline and Print does not clear the plate
   await tile.getByRole('button', { name: 'Print', exact: true }).click()
   const sheet = page.getByTestId('confirm')
   await expect(sheet.getByTestId('plate-clear-notice')).toBeVisible()
-  await expect(sheet.getByTestId('plate-clear-notice')).toContainText('Clear the plate before the next print.')
+  await expect(sheet.getByTestId('plate-clear-notice')).toContainText('Empty the plate before the next print.')
   expect(posts).toEqual([])
   await sheet.getByTestId('preprint-all').click()
   await sheet.getByTestId('confirm-ok').click()

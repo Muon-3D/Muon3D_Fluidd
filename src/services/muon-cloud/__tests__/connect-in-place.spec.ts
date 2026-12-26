@@ -249,7 +249,7 @@ describe('Bluetooth between the relay and the question (KAN-5715)', () => {
   it('not detected nearby: asks, as before, and the chooser is never opened', async () => {
     vi.stubGlobal('fetch', refuses())
     ble.heard = [{ ...heard, heardAt: Date.now() - 60_000 }]
-    expect(await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })).toEqual({ opened: false, line: null, ask: true })
+    expect(await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })).toEqual({ opened: false, line: expect.stringContaining('use the Muon3D app'), ask: true })
     expect(ble.use).not.toHaveBeenCalled()
     expect(activate.cloud).not.toHaveBeenCalled()
   })
@@ -258,7 +258,7 @@ describe('Bluetooth between the relay and the question (KAN-5715)', () => {
     vi.stubGlobal('fetch', refuses())
     ble.heard = [heard]
     activate.cloud.mockRejectedValue(new Error('no link'))
-    expect(await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })).toEqual({ opened: false, line: null, ask: true })
+    expect(await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })).toEqual({ opened: false, line: expect.stringContaining('use the Muon3D app'), ask: true })
     expect(ble.stop).toHaveBeenCalledWith('p1')
   })
 
