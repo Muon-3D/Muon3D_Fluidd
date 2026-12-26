@@ -172,6 +172,10 @@
           >
             <b>{{ $t('app.plate_check.title') }}</b>
             <span class="pm__plates-why">{{ $t('app.plate_check.why') }}</span>
+            <span
+              class="pm__plates-why"
+              data-tid="print-many-untick"
+            >{{ $t(intent === 'queue' ? 'app.slicer.many.plate_untick_add' : 'app.slicer.many.plate_untick_print') }}</span>
             <label
               v-for="tile in plateTiles"
               :key="tile.key"
@@ -391,6 +395,7 @@ import {
 } from '@/services/slicer-bridge/vendor/printer-client/bridge/protocol'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import { queuePlateQuestion } from '@/services/print-start/queue-add'
+import { interruptMark } from '@/services/print-start/interrupt'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
@@ -856,10 +861,10 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   /** The yes is for this one Retry of this one printer. */
   confirmPlate (row: SendRow): Promise<boolean> {
     const print = this.intent === 'print'
-    const question = print ? `${row.name} starts printing. Is its plate clear?` : queuePlateQuestion(row.name)
+    const question = print ? `${row.name} starts printing. Is its plate empty?` : queuePlateQuestion(row.name)
     return this.$confirm(question, {
       title: print ? `Print on ${row.name}?` : 'Add to the queue?',
-      buttonTrueText: print ? 'It\'s clear, print' : 'It\'s clear, add',
+      buttonTrueText: print ? 'It\'s empty, print' : 'It\'s empty, add',
       buttonFalseText: 'Not now',
       safeFirst: true
     })
@@ -869,6 +874,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     if (this.stage !== 'results' || !this.current || !this.sendDeps || row.retrying || row.asking) return
     const session = this.sessionId
     let plateClear = false
+    // Taken before the question: a stop or cancel while it is open ends this Retry's start or add.
+    const since = interruptMark()
     if (this.retryAsks(row)) {
       row.asking = true
       try {
@@ -910,7 +917,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
         target,
         this.sendDeps,
         (key, step) => this.updateRowFromStep(key, step, session),
-        controller.signal
+        controller.signal,
+        since
       )
       if (session !== this.sessionId) return
       row.phase = 'done'
@@ -1008,7 +1016,9 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   }
 
   canRetry (row: SendRow): boolean {
-    return row.phase === 'done' && (row.result?.outcome === 'failed' || row.result?.outcome === 'skipped')
+    if (row.phase !== 'done') return false
+    // 'Uploaded, not started' has a reason; a file that was only meant to be uploaded has none.
+    return row.result?.outcome === 'failed' || row.result?.outcome === 'skipped' || (row.result?.outcome === 'uploaded' && !!row.result.reason)
   }
 
   rowIconClass (row: SendRow): string {
@@ -1050,9 +1060,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
           case 'started': return this.$t('app.slicer.many.outcome_started').toString()
           case 'queued': return this.$t('app.slicer.many.outcome_queued').toString()
           case 'uploaded':
-            return res.reason
-              ? `${this.$t('app.slicer.many.outcome_uploaded')} · ${res.reason}`
-              : this.$t('app.slicer.many.outcome_uploaded').toString()
+            // A reason says it itself: 'Uploaded, not started: …'.
+            return res.reason || this.$t('app.slicer.many.outcome_uploaded').toString()
           case 'skipped':
             return this.$t('app.slicer.many.outcome_skipped', { reason: res.reason || 'Printer is busy' }).toString()
           case 'failed':

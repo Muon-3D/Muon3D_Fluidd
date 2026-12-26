@@ -3,7 +3,8 @@ import App from '@/App.vue'
 import { EventBus } from '@/eventBus'
 import { afterPrint, queueAfterPrint } from '@/services/updates/after-print'
 import { createAfterPrintRunner } from '@/services/updates/after-print-run'
-import { stopState } from '@/services/control/emergency-stop'
+import { dismissStop, sendStop, stopNotSent, useStopRoutes, type StopRoutes } from '@/services/control/emergency-stop'
+import { noteStopPressed, onStopPressed } from '@/services/print-start/interrupt'
 import { openConnectionKey } from '@/services/updates/watched-printer'
 import { updateWatch } from '@/services/updates/watch'
 
@@ -178,21 +179,57 @@ describe('KAN-13070 not known is never cold', () => {
 })
 
 describe('KAN-13070 what ends a queued install', () => {
-  it('an emergency stop ends the one waiting for the knob', async () => {
+  /** An install that waits for the knob on a page that listens for the stop, then `press`; then somebody presses the knob. */
+  async function afterPress (press: () => unknown) {
     vi.useFakeTimers()
-    const post = vi.fn(async () => ({ status: 202, data: { consent_required: true, challenge_id: 'c1' } }))
-    const runner = createAfterPrintRunner({ post, status: async () => null, fallback: vi.fn(), started: vi.fn(), notify: vi.fn() })
+    let knob = false
+    const post = vi.fn(async () => knob ? { status: 200, data: { state: 'installing' } } : { status: 202, data: { consent_required: true, challenge_id: 'c1' } })
+    const started = vi.fn()
+    const runner = createAfterPrintRunner({ post, status: async () => null, fallback: vi.fn(), started, notify: vi.fn() })
     await runner.run({ from: '1', to: '2', file: null, at: Date.now() })
-    const app = { afterPrintRunner: runner }
-    stopState.phase = 'sending'
-    const { computed, watch } = (App as any).options
-    expect(computed.stopSending.get.call(app)).toBe(true)
-    expect(watch.stopSending).toBeDefined()
-    methods.onStopSending.call(app, true)
+    const app: any = { afterPrintRunner: runner }
+    methods.endInstallOnStop.call(app)
+    await press()
+    knob = true
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
-    expect(post).toHaveBeenCalledTimes(1)
-    stopState.phase = 'idle'
+    app.stopPressOff()
+    dismissStop()
+    useStopRoutes(null)
     vi.useRealTimers()
+    return { post, started }
+  }
+
+  it('a stop that fails at once ends it: the knob installs nothing', async () => {
+    useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, ways: () => [] } as unknown as StopRoutes)
+    const { post, started } = await afterPress(async () => {
+      const outcome = sendStop({ id: null, apiUrl: '', name: 'Walnut', store: null })
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await outcome).toBe('failed')
+    })
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(started).not.toHaveBeenCalled()
+  })
+
+  it('a stop with no printer to go to ends it', async () => {
+    const { post, started } = await afterPress(() => sendStop(null))
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(started).not.toHaveBeenCalled()
+  })
+
+  it('a stop that could not be sent ends it: the knob installs nothing', async () => {
+    const { post, started } = await afterPress(() => stopNotSent('Walnut'))
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(started).not.toHaveBeenCalled()
+  })
+
+  it('ending it waits for nothing and can throw nothing into the press', async () => {
+    const order: string[] = []
+    const off = onStopPressed(() => { order.push('ended') })
+    noteStopPressed()
+    order.push('press went on')
+    await Promise.resolve()
+    off()
+    expect(order).toEqual(['press went on', 'ended'])
   })
 
   it('another tab that has sent it: this one sends nothing', () => {

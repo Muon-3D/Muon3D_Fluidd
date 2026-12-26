@@ -14,6 +14,23 @@ export const notePrintInterrupted = () => { presses++ }
 
 export const interruptMark = () => presses
 
+/** What a press on the emergency stop ends besides: a queued install still waiting for the knob (KAN-13070). */
+const onStop = new Set<() => void>()
+
+/** Returns the way to take `end` off again. */
+export function onStopPressed (end: () => void): () => void {
+  onStop.add(end)
+  return () => { onStop.delete(end) }
+}
+
+/**
+ * Told by every press on the stop, also one that cannot be sent. Each runs in a microtask of its own: after the press
+ * has sent what it sends, and whatever one throws stays with it. Before the person can reach the knob.
+ */
+export function noteStopPressed (): void {
+  onStop.forEach(end => queueMicrotask(end))
+}
+
 const METHODS = ['printer.emergency_stop', 'printer.print.cancel', 'printer.print.pause', 'server.job_queue.pause']
 const SCRIPT = /^\s*(N\s*\d+\s*)?(M\s*25|M\s*524|PAUSE|CANCEL_PRINT)\b/mi
 

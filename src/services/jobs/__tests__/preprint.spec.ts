@@ -25,7 +25,7 @@ describe('preprint model', () => {
     expect(PREPRINT_ITEMS).toEqual([
       {
         key: 'plate',
-        title: 'Plate clear',
+        title: 'Plate empty',
         line: 'Nothing from the last print is left on the plate.'
       },
       {

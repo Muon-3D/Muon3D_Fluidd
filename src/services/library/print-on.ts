@@ -308,6 +308,7 @@ export async function sendToPrinter (options: {
     const added = await addToSelectedQueue([path], {
       printer: () => store.state.config.apiUrl ?? '',
       name: target.name,
+      since: pressed,
       // Only to the printer and connection the file was sent to.
       still: () => (store.state.config.apiUrl ?? '') === printer && (store.state.socket?.connectionId ?? null) === connection,
       // With nobody to ask, nothing is added where it would warm the bed.
@@ -335,6 +336,7 @@ export async function sendToPrinter (options: {
     })
     const outcome = await guardedStart({
       key: printer,
+      name: target.name,
       since: pressed,
       still: () => (store.state.config.apiUrl ?? '') === printer && (store.state.socket?.connectionId ?? null) === connection,
       start: () => httpClientActions.post('/printer/print/start', { filename: path }, { timeout: START_ANSWER_MS })

@@ -802,8 +802,10 @@ app:
       btn_print: 'Print on {n} printer | Print on {n} printers'
       btn_queue: 'Queue on {n} printer | Queue on {n} printers'
       btn_upload: 'Upload to {n} printer | Upload to {n} printers'
-      plate_clear_print: "{name}'s plate is clear, print"
-      plate_clear_add: "{name}'s plate is clear, add"
+      plate_clear_print: "{name}'s plate is empty, print"
+      plate_untick_add: A printer without a tick gets the file, and is added to its queue only if that can't warm its bed.
+      plate_untick_print: 'A printer without a tick only gets the file: nothing starts on it.'
+      plate_clear_add: "{name}'s plate is empty, add"
       empty_title: No printers yet
       empty_body: Add a printer to start printing from the slicer.
       add_printer: Add a printer
@@ -831,11 +833,11 @@ app:
     msg:
       no_slicer: The Muon3D Slicer is not available here yet.
   plate_check:
-    title: Is the plate clear?
+    title: Is the plate empty?
     why: >-
       The M1 prints upside down onto its plate. Anything left on it, like the
       last print, is in the nozzle's way, and the print crashes into it.
-    clear: The plate is clear
+    clear: The plate is empty
   muon:
     new_printer:
       serial: "M1 \u00b7 serial \u2026{id}"

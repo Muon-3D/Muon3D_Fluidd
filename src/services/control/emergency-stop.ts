@@ -18,7 +18,7 @@
 import Vue from 'vue'
 import { forgetAddresses, keptFor, knownThere, networkNow, noteAnotherThere, noteSeen, seenThere } from './connection-proof'
 import { forgetRestarts, noteRestarted, restartedSince } from './restarts'
-import { notePrintInterrupted } from '@/services/print-start/interrupt'
+import { notePrintInterrupted, noteStopPressed } from '@/services/print-start/interrupt'
 import { SocketActions } from '@/api/socketActions'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
@@ -623,6 +623,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
   // Every press of a stop ends a start still being checked, by whichever way the stop itself goes. It must never cost
   // the stop itself.
   try { notePrintInterrupted() } catch (error) { console.error('Emergency stop: a pending start could not be ended', error) }
+  try { noteStopPressed() } catch (error) { console.error('Emergency stop: a waiting install could not be ended', error) }
   if (!pressed) {
     // A stop still under way keeps the notice: what became of it matters more.
     if (!live.size) {
@@ -1877,6 +1878,7 @@ export function stopNotSent (printer = '') {
   } catch (error) {
     console.error('Emergency stop: a start being checked could not be ended', error)
   }
+  try { noteStopPressed() } catch (error) { console.error('Emergency stop: a waiting install could not be ended', error) }
   shown = null
   stopState.printerName = printer || NO_NAME
   stopState.trying = false

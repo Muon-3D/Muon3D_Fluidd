@@ -55,7 +55,7 @@ export const METADATA_WAIT_MS = 1500
 export const PREPRINT_ITEMS: PreprintItem[] = [
   {
     key: 'plate',
-    title: 'Plate clear',
+    title: 'Plate empty',
     line: 'Nothing from the last print is left on the plate.'
   },
   {

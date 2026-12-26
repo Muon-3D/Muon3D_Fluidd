@@ -339,6 +339,7 @@ describe('a secure way that answers later', () => {
       const start = await guardedStart({
         key: 'busy',
         read: async () => ({ status: { print_stats: { state: 'standby', filename: '' } } }),
+        readQueue: async () => ({ status: 404, body: null }),
         start: () => new Promise<void>(resolve => { finish = resolve })
       })
       expect(start.kind).toBe('sent')

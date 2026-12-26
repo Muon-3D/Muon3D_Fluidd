@@ -127,7 +127,7 @@ describe('Print on…', () => {
 
 describe('Print on… (Library v3, page 10): how it reads', () => {
   it('is titled with the print, names the printer you are on as here, and says on one line what each has and does', () => {
-    const wrapper = open([row({}), row({ id: 'w', name: 'Walnut', slug: 'walnut', active: false, status: 'Queue', tone: 'run', action: 'queue', detail: 'Printing Cube now', note: 'Queued prints start once the plate has been cleared.' })])
+    const wrapper = open([row({}), row({ id: 'w', name: 'Walnut', slug: 'walnut', active: false, status: 'Queue', tone: 'run', action: 'queue', detail: 'Printing Cube now', note: 'Queued prints start once the plate has been emptied.' })])
     expect(wrapper.find('.m3-dlg__title, h2').text()).toBe('Hinge bracket')
     const rows = wrapper.findAll('.print-on__row')
     expect(rows.at(0).text()).toContain('Hazel · here')
@@ -148,7 +148,7 @@ describe('Print on… (Library v3, page 10): how it reads', () => {
     expect(list.exists()).toBe(true)
     expect(tid(wrapper, 'preprint-checklist').exists()).toBe(true)
     expect(tid(wrapper, 'preprint-count').text()).toBe('0 of 3 checked')
-    expect(tid(wrapper, 'preprint-plate').text()).toContain('Plate clear')
+    expect(tid(wrapper, 'preprint-plate').text()).toContain('Plate empty')
     expect(tid(wrapper, 'preprint-plate').text()).toContain('Nothing from the last print is left on the plate.')
     expect(tid(wrapper, 'preprint-material').text()).toContain('Correct material loaded')
     expect(tid(wrapper, 'preprint-clean').text()).toContain('Plate clean')

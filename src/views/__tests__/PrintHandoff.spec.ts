@@ -206,6 +206,17 @@ describe('Print hand-off target safety', () => {
     expect(vm.actionError).toBe('A print is paused. Resume or cancel it first.')
   })
 
+  it('starts nothing while the printer\'s queue starts jobs by itself (KAN-13890)', async () => {
+    const { vm } = mount()
+    vm.chosen = 'active'; await Vue.nextTick(); await vm.upload()
+    mocks.read.mockImplementation(async (url: string) => url.startsWith('/server/job_queue/')
+      ? { status: 200, data: { result: { queue_state: 'ready', queued_jobs: [{ job_id: '1' }] } } }
+      : fresh())
+    await vm.start()
+    expect(mocks.start).not.toHaveBeenCalled()
+    expect(vm.actionError).toContain('queue starts prints by itself')
+  })
+
   it('asks the shared pre-print checklist before the start, and sends it only after Start', async () => {
     const { vm } = mount()
     vm.chosen = 'active'

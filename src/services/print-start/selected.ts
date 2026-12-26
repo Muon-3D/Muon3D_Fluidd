@@ -20,11 +20,11 @@ export interface SelectedStartOptions {
 const sayStartPending = () => { EventBus.$emit(START_PENDING_MESSAGE, { type: 'warning', timeout: 5000 }) }
 
 /** Makes the start call if the printer allows it, else says why. True when the call was made. */
-async function startSelected (send: () => unknown, options: SelectedStartOptions, running?: string): Promise<boolean> {
+async function startSelected (send: () => unknown, options: SelectedStartOptions, queue: { startsQueue?: boolean, running?: string } = {}): Promise<boolean> {
   const key = options.printer()
   const outcome = await guardedStart({
     key,
-    running,
+    ...queue,
     still: () => options.printer() === key && !pageWaitsFor() && (options.still?.() ?? true),
     start: send
   })
@@ -45,7 +45,7 @@ export function startPrintOnSelected (filename: string, options: SelectedStartOp
 }
 
 export function startQueueOnSelected (options: SelectedStartOptions): Promise<boolean> {
-  return startSelected(() => SocketActions.serverJobQueueStart(), options, QUEUE_RUNNING_MESSAGE)
+  return startSelected(() => SocketActions.serverJobQueueStart(), options, { startsQueue: true, running: QUEUE_RUNNING_MESSAGE })
 }
 
 /** For a path that refuses on what the screen shows, before anything is read: says why, in the same words. */
