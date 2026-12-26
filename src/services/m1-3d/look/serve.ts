@@ -251,6 +251,19 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     setTimeout(strip, Math.max(4, ms * (slowest > SLOW_MS ? 2 : 0.8)))
   }
 
+  /**
+   * On the page: until the browser has shown a picture. What is asked of the graphics chip waits in one row with what the page
+   * itself wants drawn; a press would wait behind all the shaders otherwise, however short each piece of work here is. A page
+   * nobody sees shows no pictures, hence the time.
+   */
+  const aFrame = () => new Promise<void>(resolve => {
+    const late = setTimeout(resolve, 100)
+    requestAnimationFrame(() => setTimeout(() => {
+      clearTimeout(late)
+      resolve()
+    }, 0))
+  })
+
   async function start (ask: Extract<Ask, { t: 'start' }>) {
     const from = performance.now()
     canvas = ask.canvas
@@ -285,7 +298,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     })
     const build = async (from: number) => {
       engine = null
-      const made = await createEngine(gl!, { quality: soft || ask.low ? 'plain' : 'fine', plainGlass: ask.glass === 'plain' || (ask.glass === 'auto' && soft), model: ask.model, gently: !worker, pause: () => new Promise(resolve => setTimeout(resolve, 0)) })
+      const made = await createEngine(gl!, { quality: soft || ask.low ? 'plain' : 'fine', plainGlass: ask.glass === 'plain' || (ask.glass === 'auto' && soft), model: ask.model, gently: !worker, pause: worker ? () => new Promise(resolve => setTimeout(resolve, 0)) : aFrame })
       if (stopped || gl!.isContextLost()) return
       engine = made
       // What it was told before, when it is made a second time; then whatever came meanwhile.
