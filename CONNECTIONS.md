@@ -77,6 +77,8 @@ printer before trusting it. This page says what holds that, and what to do when 
     own reconnecting gets five seconds from the first answer, and then another way is taken, never the same one anew:
     opening would take what has been typed. While a restart or an install is waited for nothing is opened, for five minutes
     at the longest: after that the printer may be somewhere else. A stop ends the question that is out (KAN-14142).
+    Opening anew puts the page together afresh. What a person has to know must outlast that: a shut down that waited for the
+    printer to cool and was not sent is said again on its System page (`keepUnsent`).
 
     Known, on a printer's own page: where that printer keeps no list (an image from before 21 September 2026), or a person
     presses for the whole network, a search over silent addresses takes many minutes. These are not new faults. Until it

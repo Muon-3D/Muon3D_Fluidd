@@ -646,7 +646,7 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug, isActiveSlug } from '@/services/printer-pages'
 import {
-  awaitPrinter, awaitPrinterOver, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took,
+  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took,
   type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import {
@@ -792,6 +792,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.runs = {}
     }
     this.shownFor = slug
+    // Said before the printer was opened again: nobody may go on believing that it switches itself off.
+    const line = this.runs.shutdown ? null : unsentLine(isActiveSlug)
+    if (line) this.$set(this.runs, 'shutdown', { phase: 'failed', title: RESTART_WORDS.notOff, line, startedAt: Date.now() })
   }
 
   /** Whether this is still the printer that was open; one that is just out of reach is. */
@@ -1139,6 +1142,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         this.coolingFor = null
         this.untrack('shutdown')
         this.sayShutdown('failed', RESTART_WORDS.notOff, why)
+        if (!this.shutdownAsking) keepUnsent(this.shownFor, why)
         return
       }
       // Nothing is sent while the question about leaving is open, nor once "Leave" was chosen.
@@ -1175,6 +1179,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       })
     }
     this.untrack('shutdown')
+    keepUnsent(null, '')
     this.coolingFor = bound
     this.leaveChosenAt = 0
     this.lastLookAt = Date.now()
@@ -1191,9 +1196,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   sayWaitLost () {
     const name = this.waitingName()
     if (!name) return
-    if (this.coolingFor?.target !== this.target) return this.warn(RESTART_WORDS.notSent(name, this.printerName))
-    if (this.shutdownAsking) return this.warn(RESTART_WORDS.askedAlready(name))
-    if (!this.leaveChosenAt) this.warn(RESTART_WORDS.leftPage(name))
+    const changed = this.coolingFor?.target !== this.target
+    if (!changed && this.shutdownAsking) return this.warn(RESTART_WORDS.askedAlready(name))
+    if (!changed && this.leaveChosenAt) return
+    const words = changed ? RESTART_WORDS.notSent(name, this.printerName) : RESTART_WORDS.leftPage(name)
+    this.warn(words)
+    if (!this.shutdownAsking) keepUnsent(this.shownFor, words)
   }
 
   /** A gap between two looks means the page slept: what it reads may be from before. The wait ends, unsent. */
@@ -1205,6 +1213,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     // A computer doesn't sleep a page: its browser holds it back while it is not looked at.
     const words = this.isMobileUserAgent ? RESTART_WORDS.slept(name) : RESTART_WORDS.backgrounded(name)
     this.sayShutdown('failed', RESTART_WORDS.notOff, words)
+    keepUnsent(this.shownFor, words)
     this.warn(words)
     return true
   }
@@ -1315,6 +1324,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   sayShutdown (phase: RowRun['phase'], title: string, line: string) {
+    keepUnsent(null, '')
     this.$set(this.runs, 'shutdown', { phase, title, line, startedAt: Date.now() })
   }
 
