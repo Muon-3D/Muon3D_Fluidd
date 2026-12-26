@@ -6,6 +6,8 @@
  * For DOUBLE_CLICK_MS after the menu was opened, while it is open, a click where the dots were presses nothing, whatever
  * is there by then. After that, for as long as LATER_MS, a press there is one on the dots again: with `close` given, it
  * closes the menu and does nothing else. Once the menu has closed, by an entry taken or by any other press, every click counts again.
+ * So they do once its button is no longer on the page (KAN-14119): a page left by a link, the back button or a route takes
+ * the menu with it without closing it, and the next three dots at that place were dropped for up to LATER_MS.
  * Never one on a stop, never one in a menu, which has a rule of its own (card-stop.ts), and never a key's.
  */
 import { isStop } from '@/directives/stop-press'
@@ -16,7 +18,7 @@ import { DOUBLE_CLICK_MS, DOUBLE_CLICK_PX, type OpeningPress } from './card-stop
  * opens nothing, for as long as after a menu's opening. A stop there, or a menu opened meanwhile, takes its press.
  */
 export function dropPressAt (place: Place) {
-  dropSecondPress({ at: Date.now(), x: NaN, y: NaN }, place, () => true)
+  dropPresses({ at: Date.now(), x: NaN, y: NaN }, place, () => true)
 }
 
 /** How long after a menu's opening the place where its dots were still stands for them. */
@@ -29,18 +31,24 @@ const inPlace = (event: MouseEvent, { left, right, top, bottom }: Place) =>
 
 const near = (event: MouseEvent, { x, y }: { x: number, y: number }) => Math.hypot(event.clientX - x, event.clientY - y) <= DOUBLE_CLICK_PX
 
-/** `opened` is the press that opens the menu, `dots` where its button is at that moment. Ends by itself. */
-export function dropSecondPress (opened: OpeningPress, dots: Place, isOpen: () => boolean, close?: () => void) {
+/** `opened` is the press that opens the menu, `button` the menu's dots, at this moment still where they were pressed. */
+export function dropSecondPress (opened: OpeningPress, button: Element, isOpen: () => boolean, close?: () => void) {
   // A key opened it: there is no second press.
   if (!opened) return
+  // Read off the button itself, so no user of this has to remember to end it when its component goes.
+  dropPresses(opened, button.getBoundingClientRect(), () => button.isConnected && isOpen(), close)
+}
+
+/** Ends by itself. */
+function dropPresses (opened: NonNullable<OpeningPress>, dots: Place, stands: () => boolean, close?: () => void) {
   const until = opened.at + DOUBLE_CLICK_MS
   const end = () => {
     clearTimeout(timer)
     window.removeEventListener('click', heard, true)
   }
   const heard = (event: MouseEvent) => {
-    // Its menu has closed: opened again, that opening has a rule of its own.
-    if (!isOpen()) return end()
+    // Its menu has closed, or is gone with its page: opened again, that opening has a rule of its own.
+    if (!stands()) return end()
     const target = event.target as Element | null
     const late = Date.now() >= until
     if (!event.detail || (late && !close) || !(inPlace(event, dots) || near(event, opened))) return
