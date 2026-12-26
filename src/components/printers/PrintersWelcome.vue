@@ -73,7 +73,7 @@
         small
       />
       <span class="welcome__search-text">
-        {{ searching ? 'Looking on this network…' : 'Nothing found on this network yet.' }}
+        {{ searching ? 'Looking on this network…' : unfinished || 'Nothing found on this network yet.' }}
         <span
           v-if="network"
           class="dim"
@@ -233,6 +233,10 @@ export default class PrintersWelcome extends Vue {
 
   @Prop({ type: String, default: '' })
   readonly network!: string
+
+  /** Said instead of "nothing found" where the last search was not through. */
+  @Prop({ type: String, default: '' })
+  readonly unfinished!: string
 
   @Prop({ type: Boolean })
   readonly bluetoothSearch?: boolean

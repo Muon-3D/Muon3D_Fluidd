@@ -27,6 +27,8 @@ import {
   isOwnHotspot,
   lanAddresses,
   refreshKnownPrinters,
+  searchedThrough,
+  unfinishedSearch,
   localNetworkPermission
 } from '@/services/muon-cloud/discovery'
 import {
@@ -485,8 +487,20 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     return discoveryState.blockedByPage
   }
 
+  /** Whole networks are being gone through: minutes, not seconds. */
+  get slowSearch () {
+    return discoveryState.scanning && !!discoveryState.toAsk
+  }
+
+  /** Said instead of "nothing found" while that would claim more than was asked. */
+  get unfinishedSearch () {
+    return unfinishedSearch()
+  }
+
+  /** Where it is looking, and how far it is: a network where nobody answers takes many minutes (KAN-14142). */
   get scanNetwork () {
-    return discoveryState.network
+    const { network, asked, toAsk } = discoveryState
+    return network && toAsk ? `${network} (${asked} of ${toAsk} addresses asked)` : network
   }
 
   /** The row to show as connecting: the one a run is on, else the one a local connect holds. */
@@ -550,12 +564,12 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       viaBluetooth: bluetoothCarrying,
       elsewhere: id => whyNotSecure(id) === 'elsewhere',
       local: this.localLive,
-      searching: discoveryState.scanning || !discoveryState.finishedAt,
+      searching: !searchedThrough(),
       newKeys: newKeys.answers,
       heardKeys: newKeys.heard,
       // Not while it is looked again: nothing is put together and taken apart by a search. On an https page the service's list is
       // all there is to look in.
-      looked: !this.deletionPending && (!!discoveryState.finishedAt || location.protocol === 'https:') && (!!discoveryState.cloudAt || discoveryState.cloudChecked) &&
+      looked: !this.deletionPending && (searchedThrough() || location.protocol === 'https:') && (!!discoveryState.cloudAt || discoveryState.cloudChecked) &&
         (cloudState.printersAsOf > 0 || (!!cloudState.ready && !hasSession())),
       lanAccess: discoveryState.lanAccess
     })
@@ -649,7 +663,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   rescan () {
     this.notice = null
     discoveryState.cloudChecked = false
-    discoverPrinters(true).catch(() => {})
+    discoverPrinters(true, { byHand: true }).catch(() => {})
   }
 
   async onLookNearby () {

@@ -76,6 +76,7 @@
       :signed-in="!!account"
       :searching="searching"
       :network="scanNetwork || ''"
+      :unfinished="unfinishedSearch"
       :bluetooth-search="bluetoothSearch"
       :bluetooth-off="bluetoothOff"
       :bluetooth-why="bluetoothWhy"
@@ -241,7 +242,7 @@
             size="11"
             width="2"
           />
-          Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }} for printers…
+          Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }} for printers…{{ slowSearch ? ' This can take a while. Add a printer by its name to open it at once.' : '' }}
         </span>
         <span
           v-else-if="lanAnswers.length"
@@ -397,6 +398,7 @@
       :bluetooth-why="bluetoothWhy"
       :searching="searching"
       :network="scanNetwork || ''"
+      :unfinished="unfinishedSearch"
       :found="page.found.length"
       @look-nearby="addSheetOpen = false; onLookNearby()"
       @rescan="rescan"
@@ -409,6 +411,7 @@
       :searching="findSearching"
       :bluetooth-search="bluetoothSearch"
       :network="scanNetwork || ''"
+      :unfinished="unfinishedSearch"
       :found="newFoundChoices"
       @search="rescan"
       @bluetooth="onConnectOverBluetooth"

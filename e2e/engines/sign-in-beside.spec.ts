@@ -27,6 +27,18 @@ function watchQuestions (page: Page): string[] {
   return asked
 }
 
+/**
+ * Waits until the page has asked for nothing and had no answer for a second (KAN-14084). The hidden frame's page is
+ * taken away with its own files still on their way, and Firefox gives up a reload that starts into the end of that
+ * (NS_BINDING_ABORTED). Playwright's 'networkidle' is no help: the page reached it once already.
+ */
+function watchRest (page: Page): () => Promise<void> {
+  let last = Date.now()
+  const stir = () => { last = Date.now() }
+  for (const event of ['request', 'requestfinished', 'requestfailed'] as const) page.on(event, stir)
+  return () => expect.poll(() => Date.now() - last, { timeout: 30_000 }).toBeGreaterThan(1000)
+}
+
 const token = (page: Page) => page.evaluate(() => localStorage.getItem('muon.cloud.token'))
 const signedIn = (page: Page) => page.locator('[data-tid="account"]')
 const signedOut = (page: Page) => page.locator('[data-tid="topbar-sign-in"]')
@@ -58,10 +70,12 @@ test('the same where the console keeps the session in a cookie: no token reaches
 test('somebody signed in nowhere stays signed out, and is asked about once', async ({ page }) => {
   const loads = watchLoads(page)
   const asked = watchQuestions(page)
+  const atRest = watchRest(page)
   await page.goto(CONTROL + ADDRESS)
   await expect(signedOut(page)).toBeVisible()
   await expect.poll(() => asked).toEqual(['none'])
   await expect.poll(() => page.frames().length).toBe(1)
+  await atRest()
   await page.reload()
   await expect(signedOut(page)).toBeVisible()
   await page.waitForTimeout(1000)

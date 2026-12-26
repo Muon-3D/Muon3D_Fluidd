@@ -24,7 +24,7 @@ import { borrowCloudPrinter, cloudState, dropCloudConnection, printerName, reach
 import { MANAGED_API_URL, MANAGED_SOCKET_URL, WT_API_URL, WT_SOCKET_URL } from './origin'
 import { chooseRouteMode, noteRelayLost, noteUserOpen } from './route-choice'
 import { policyRefusal, PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
-import { discoverPrinters, isOwnHotspot, pageReach } from './discovery'
+import { discoverPrinters, isOwnHotspot, lookingAgain, pageReach } from './discovery'
 import { compareIdentity, mismatchLine, verifyLocalIdentity, wantedIds } from './identity-check'
 import { forgetAddress, rememberAddresses } from './known-addresses'
 import { connectedByAddress, rememberByAddress } from './direct-address-state'
@@ -650,7 +650,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     // tells them apart at a plain address, so it is not taken for this printer's "no access" or sign-in (KAN-12442), and
     // the printer is looked for again.
     if (verdict.verdict === 'refused') {
-      say(`Something at ${hostOf(instance.apiUrl)} answered, but won't say it is ${name}. Another device may have that address now, or ${name} wants a sign-in first. Looking for ${name} on this network again.`)
+      say(`Something at ${hostOf(instance.apiUrl)} answered, but won't say it is ${name}. Another device may have that address now, or ${name} wants a sign-in first.${lookingAgain(name)}`)
       discoverPrinters(true).catch(() => {})
       return false
     }
