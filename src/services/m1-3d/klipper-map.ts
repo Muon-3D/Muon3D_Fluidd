@@ -1,5 +1,5 @@
 import { Y_TOWARD_FRONT } from '@/services/machine/orientation'
-import { RESTING, type ModelPlacement, type ModelPose } from '../pose'
+import { RESTING, type ModelPlacement, type ModelPose } from './pose'
 
 /**
  * Where the accurate M1's parts are, in the GLB's world frame (millimetres:

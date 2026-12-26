@@ -1,16 +1,14 @@
-import type { M1Viewer } from './viewer'
+import type { M1Viewer } from './m1-viewer'
 import { modelSettings } from './device-settings'
 import { modelDetail, modelGlass } from './render-options'
-import { slowClears } from './slow-graphics'
-import { newLook } from './look/choice'
+import { workerDraws } from './look/choice'
 
 /**
- * The live M1 between views. Building the model and its shaders takes a
- * second or more (several on a browser that has never drawn it), so it is
- * built once and kept: built ahead while the overview is still connecting
- * to its printer, and parked with its canvas when a view lets it go, for
- * the next view to take up at once. One is kept; its GPU memory is the one
- * WebGL context's.
+ * The live M1 between views. Building it takes a second or so (more on a
+ * computer without a graphics chip), so it is built once and kept: built
+ * ahead while the overview is still connecting to its printer, and parked
+ * with its canvas when a view lets it go, for the next view to take up at
+ * once. One is kept; its GPU memory is the one WebGL context's.
  */
 
 export interface Held {
@@ -20,19 +18,20 @@ export interface Held {
   key: string;
 }
 
-/** What a viewer is built with: the detail (the model, the pixels, the shadow), the glass, and whether High was asked for again. */
+/** What a viewer is built with: the detail and the glass. */
 export function viewerKey (): string {
-  return `${newLook() ? 'new/' : ''}${modelDetail(modelSettings.detail)}/${modelGlass(modelSettings.glass)}/${slowClears()}`
+  return `${modelDetail(modelSettings.detail)}/${modelGlass(modelSettings.glass)}`
 }
 
 /** Whether this browser can draw WebGL at all, asked once. */
 let webgl: boolean | null = null
 export function canDrawWebgl (): boolean {
+  // Its worker finds out, and says so if not (M1Viewer.onGone). Asking here would hold the page for it.
+  if (workerDraws()) return true
   if (webgl === null) {
-    let gl: WebGLRenderingContext | WebGL2RenderingContext | null = null
+    let gl: WebGL2RenderingContext | null = null
     try {
-      const c = document.createElement('canvas')
-      gl = c.getContext('webgl2') || c.getContext('webgl')
+      gl = document.createElement('canvas').getContext('webgl2')
       webgl = !!gl
     } catch {
       webgl = false
@@ -45,13 +44,13 @@ export function canDrawWebgl (): boolean {
 }
 
 let viewerModule: Promise<{ createViewer: (canvas: HTMLCanvasElement) => M1Viewer }> | null = null
-/** What draws the stage: today's viewer, or the new look when it is asked for (look/choice.ts). */
-export const loadViewer = () => (viewerModule ??= newLook() ? loadLook() : import('./viewer'))
+export const loadViewer = () => (viewerModule ??= load())
 
-async function loadLook () {
-  const { loadModel } = await import('./look/model')
+async function load () {
+  // The model is on its way while the code loads.
+  const [{ loadModel }, viewer] = [await import('./look/model'), import('./look/look-viewer')]
   const model = loadModel()
-  const { createLookViewer } = await import('./look/look-viewer')
+  const { createLookViewer } = await viewer
   return { createViewer: (canvas: HTMLCanvasElement) => createLookViewer(canvas, model) }
 }
 
@@ -94,19 +93,12 @@ export function park (held: Held) {
   parked = held
 }
 
-/** Whether its graphics context is still there. The new look's canvas belongs to a worker, so its viewer knows. */
-function drawable ({ viewer, canvas }: Held): boolean {
-  if (viewer.alive) return viewer.alive()
-  const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
-  return !!gl && !gl.isContextLost()
-}
-
-/** The parked M1, unless the browser has taken its WebGL context back meanwhile. */
+/** The parked M1, unless it can draw no more or was built with other settings. */
 export function takeParked (): Held | null {
   const held = parked
   parked = null
   if (!held) return null
-  if (held.key !== viewerKey() || !drawable(held)) {
+  if (held.key !== viewerKey() || !held.viewer.alive()) {
     held.viewer.dispose()
     return null
   }

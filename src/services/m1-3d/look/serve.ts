@@ -1,5 +1,6 @@
 import { createEngine, type Engine, type Frame } from './engine'
 import type { ScreenState } from '../live-state'
+import { isSoftwareRenderer, rendererName } from '../slow-graphics'
 import { outerLines } from './thin'
 import type { Part } from './clips/look'
 import type { V3 } from './rig'
@@ -24,7 +25,6 @@ export type Answer =
 /** How a frame was drawn: all of it, over the kept picture, or quickly while the camera moves. */
 export type How = 'all' | 'over' | 'quick'
 
-const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render/i
 /** A strip of the kept picture should take about this long (ms), so nothing else that needs the processor waits longer. */
 const STRIP_MS = 26
 /** The plate has to move this many pixels before the kept picture is drawn afresh; and this many before it is no longer shown at all. */
@@ -191,10 +191,9 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     const probe = typeof OffscreenCanvas === 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(1, 1)
     const test = probe.getContext('webgl2') as WebGL2RenderingContext | null
     if (!test) throw new Error('no WebGL 2')
-    const info = test.getExtension('WEBGL_debug_renderer_info')
-    const renderer = String(test.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : test.RENDERER))
+    const renderer = rendererName(test)
     test.getExtension('WEBGL_lose_context')?.loseContext()
-    soft = ask.soft ?? SOFTWARE.test(renderer)
+    soft = ask.soft ?? isSoftwareRenderer(renderer)
     gl = canvas.getContext('webgl2', soft ? attributes : { ...attributes, depth: true, antialias: true }) as WebGL2RenderingContext | null
     if (!gl) throw new Error('no WebGL 2')
     canvas.addEventListener('webglcontextlost', e => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACCURATE_RIG, placeAccurate } from '../accurate/klipper-map'
+import { ACCURATE_RIG, placeAccurate } from '../klipper-map'
 import { PlacementSmoother } from '../smooth-placement'
 import { clampMm, headToWorld, placementToNozzle, plateDragZ, plateTopForZ, releasePlace, ticks, worldToHead, zForPlateTop } from '../drag-map'
 

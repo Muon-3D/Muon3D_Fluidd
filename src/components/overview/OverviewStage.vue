@@ -45,14 +45,14 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
-import PrinterStage from '@/components/printers/PrinterStage.vue'
+import StageStill from '@/components/printers/StageStill.vue'
 import { appPainted } from '@/services/startup/idle'
 
 // Keep the still on screen throughout the fetch, including on an offline cache miss.
 const M1Live = () => ({
   component: appPainted().then(() => import('@/components/m1/M1Live.vue')),
-  loading: PrinterStage,
-  error: PrinterStage,
+  loading: StageStill,
+  error: StageStill,
   delay: 0
 })
 

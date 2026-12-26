@@ -97,6 +97,8 @@ export const test = base.extend<Options & Fixtures>({
         HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
           return /webgl/i.test(type) ? null : getContext.call(this, type, ...rest)
         } as typeof HTMLCanvasElement.prototype.getContext
+        // Nor in a worker, where the live printer is drawn otherwise: without this its page draws, and finds no WebGL.
+        delete (HTMLCanvasElement.prototype as Partial<HTMLCanvasElement>).transferControlToOffscreen
       })
     }
     await use()

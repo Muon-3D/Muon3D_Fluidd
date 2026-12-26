@@ -1,4 +1,4 @@
-import type { DrawnState, M1Viewer } from '../viewer'
+import type { DrawnState, M1Viewer } from '../m1-viewer'
 import type { LiveSync } from '../live-sync'
 import type { AccessoryFrame } from '../accessory-motion'
 import type { ModelPose } from '../pose'
@@ -7,7 +7,7 @@ import { light, plainLook, TEAL, type Look, type Part, type Ring } from './clips
 import type { Playing } from './clips/play'
 import { middleHeight, tapColour, tapKey } from '../live-state'
 import { PlacementSmoother } from '../smooth-placement'
-import { placeAccurate, plateTopAt } from '../accurate/klipper-map'
+import { placeAccurate, plateTopAt } from '../klipper-map'
 import { placementToNozzle } from '../drag-map'
 import { NO_COLOUR } from '../toolpath'
 import { KNOB_PRESS_MM, KNOB_PRESS_MS, knobGoal, knobPressDepth } from '../knob'
@@ -15,8 +15,7 @@ import { createFrameLoop } from '../frame-loop'
 import { createRenderGate } from '../render-gate'
 import { liveRenderOptions, modelSettings } from '../device-settings'
 import { modelDetail, modelGlass } from '../render-options'
-import { LEAN_LIMIT, NO_LEAN, PART_IDS, leanToward, type Lean, type PartId } from '../parts'
-import type { LightMode } from '../part-light'
+import { LEAN_LIMIT, NO_LEAN, PART_IDS, leanToward, type Lean, type LightMode, type PartId } from '../parts'
 import { HOLD_MS, stopUnderWay } from '../slow-graphics'
 import { stopState } from '@/services/control/emergency-stop'
 import { camera, fit, project, sight, type Camera, type Shot } from './camera'
@@ -25,11 +24,10 @@ import { WALL_HOLE } from './shapes'
 import type { Frame } from './engine'
 import { serve, type Answer, type Ask } from './serve'
 import { breath, edgeLight, nozzleGlow, plateWarmth, warming } from './warmth'
-import { softChoice, workerChoice } from './choice'
+import { softChoice, workerDraws } from './choice'
 
 /**
- * The live M1 in its new look: the landing page's studio, by night or by day, in step with one printer. The same contract
- * as viewer.ts, so the page around it doesn't know which one it has. What is drawn is worked out here, a few numbers a
+ * The live M1 in its studio, by night or by day, in step with one printer. What is drawn is worked out here, a few numbers a
  * frame; the drawing itself happens in a worker (serve.ts), so the page answers a press whatever the picture costs.
  *
  * It shows only what the printer reports: the head and the plate where it says they are, the nozzle's glow by its
@@ -80,7 +78,7 @@ function corners (plate: number, spool: boolean): V3[] {
 
 let entered = false
 
-export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<ArrayBuffer>): M1Viewer & { alive: () => boolean } {
+export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<ArrayBuffer>): M1Viewer {
   performance.mark('m1:create')
   // ---- who draws
   let send: (a: Ask, give?: Transferable[]) => void
@@ -98,7 +96,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     const buffer = await model
     const look = { low: modelDetail(modelSettings.detail) === 'low', plainGlass: modelGlass(modelSettings.glass) === 'plain' }
     if (disposed) return
-    if (workerChoice() && 'transferControlToOffscreen' in canvas && typeof OffscreenCanvas !== 'undefined') {
+    if (workerDraws()) {
       const { default: LookWorker } = await import('./look.worker.ts?worker')
       if (disposed) return
       worker = new LookWorker()
@@ -168,6 +166,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let enterAt = 0
 
   // ---- the knob, only ever turned and pushed by the page
+  /** How far the page has turned it, and is on its way to; drawn, it never turns by more than half a ridge. */
   let knob = 0
   let knobTo = 0
   let push = 0
@@ -402,18 +401,13 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     }
     const rim = KNOB.x - 24
     last = {
-      model: 'accurate',
-      accessories,
       clips,
       look,
-      spool: accessories.spool,
-      plug: true,
       colour: colourShown,
-      seeThrough: 0.94,
       headSee: headSeen,
       phi: Math.PI / 2 - view.pitch,
       nozzle: at ? { x: Math.round(at.x), y: Math.round(at.y) } : null,
-      knob: { angle: knob, pushed: push > KNOB_PRESS_MM / 2, ...px([KNOB.x, -118, KNOB.z]), rim: px([rim, -118, KNOB.z]), presses, peak: deepest, arc: 150 },
+      knob: { angle: knob, drawn: ridge(knob), pushed: push > KNOB_PRESS_MM / 2, ...px([KNOB.x, -118, KNOB.z]), rim: px([rim, -118, KNOB.z]), presses, peak: deepest },
       strand: { ...px([WALL_HOLE[0] + 4, WALL_HOLE[1], WALL_HOLE[2] + 4]), hole: px(WALL_HOLE) }
     }
     if (moving) {
@@ -600,7 +594,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     return hits[0]?.[1] ?? null
   }
 
-  const viewer: M1Viewer & { alive: () => boolean } = {
+  const viewer: M1Viewer = {
     onFrame: null,
     onDraw: null,
     onGone: null,
@@ -692,7 +686,6 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       invalidate()
       return true
     },
-    accurate: true,
     project: p => cam ? project(cam, [p.x, p.y, p.z]) : null,
     onLevel (x, y, planeY) {
       const r = ray(x, y)

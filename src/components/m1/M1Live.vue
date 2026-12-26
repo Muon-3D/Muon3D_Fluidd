@@ -1,5 +1,5 @@
 <template>
-  <printer-stage
+  <stage-still
     class="m1-live"
     :class="{ 'm1-live--on': shown, 'm1-live--still': !viewerSettings.animate }"
     :state="state"
@@ -21,7 +21,7 @@
       aria-hidden="true"
     />
     <m1-parts
-      v-if="parts && shown"
+      v-if="parts && shown && state !== 'offline'"
       :viewer="viewer"
       :canvas="canvas"
       :stage-state="state"
@@ -34,13 +34,13 @@
     >
       {{ said }}
     </p>
-  </printer-stage>
+  </stage-still>
 </template>
 
 <script lang="ts">
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import MaintenanceMixin from '@/mixins/maintenance'
-import PrinterStage from '@/components/printers/PrinterStage.vue'
+import StageStill from '@/components/printers/StageStill.vue'
 import M1Parts from './M1Parts.vue'
 import { Waits } from '@/globals'
 import { claimLiveView } from '@/services/m1-3d/live-slot'
@@ -53,7 +53,7 @@ import { modelPose, samePose, type ModelPose } from '@/services/m1-3d/pose'
 import { savedMaterialName } from '@/services/control/model'
 import { machineState, type Axis, type MachineState } from '@/services/m1-3d/look/clips/state'
 import { partColour, segmentsDone, toolpathFrom, toolpathFromGcode, type Toolpath } from '@/services/m1-3d/toolpath'
-import type { DrawnState, M1Viewer } from '@/services/m1-3d/viewer'
+import type { DrawnState, M1Viewer } from '@/services/m1-3d/m1-viewer'
 import { modelAnimates, modelDetail, modelGlass, type ModelDetail, type ModelGlass } from '@/services/m1-3d/render-options'
 import { modelSettings } from '@/services/m1-3d/device-settings'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
@@ -65,6 +65,8 @@ import { bannerVisible } from '@/services/updates/model'
 import { updateWatch } from '@/services/updates/watch'
 import { afterFirstPaint } from '@/services/startup/idle'
 
+/** The printer each viewer follows. Not data: Vue mustn't walk either. */
+const followed = new WeakMap<object, LiveSync>()
 /** Per view: the clip each part is playing (M1Live.markDrawn). */
 const playingByView = new WeakMap<object, Record<string, string>>()
 
@@ -99,12 +101,13 @@ const PART_STATES = ['printing', 'paused', 'complete', 'cancelled', 'error']
  * opened part-way through shows all that is already printed. While
  * printing, the stage loads a file under 16 MB into Fluidd's G-code
  * preview (on this network or through Muon3D), and reads a bigger one for
- * the part alone; the reports lay the part only until the file is in. The
- * product shot shows until the model has drawn, and stays when the browser
- * can't draw it, when another live M1 is on screen, or while this one is
- * scrolled away.
+ * the part alone; the reports lay the part only until the file is in. A still
+ * picture of the machine shows until the live one has drawn, and stays when
+ * the browser can't draw it, when another live M1 is on screen, or while this
+ * one is scrolled away. When the printer can't be reached any more, the live
+ * one stays as it was last seen, pale (look/clips).
  */
-@Component({ components: { PrinterStage, M1Parts } })
+@Component({ components: { StageStill, M1Parts } })
 export default class M1Live extends Mixins(MaintenanceMixin) {
   @Prop({ type: String, default: 'idle' })
   readonly state!: ThumbState
@@ -338,7 +341,9 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   /** Starts the live M1 when it can show (on screen, the printer there), and draws only while it shows. */
   wake () {
     if (!this.armed) return
-    const showing = this.visible && this.showModel && this.state !== 'offline' && !document.hidden
+    // A printer that was there and is gone stays on the stage as it was; one that never answered has only its picture.
+    const showing = this.visible && this.showModel && (this.state !== 'offline' || this.shown) && !document.hidden
+    this.follow()
     this.viewer?.setActive(showing)
     if (showing && !this.live) this.start()
   }
@@ -382,7 +387,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       this.sync().setPose(this.pose)
       this.lastReport = ''
       this.report()
-      viewer.follow(this.sync())
+      this.follow()
       this.onPrintFile()
       this.onScreen(this.screen)
       this.onLeds()
@@ -401,11 +406,22 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     this.wake()
   }
 
+  /** The live M1 follows the printer this page is about; another one's place and parts are simply there. */
+  follow () {
+    const sync = this.sync()
+    if (!this.viewer || followed.get(this.viewer) === sync) return
+    followed.set(this.viewer, sync)
+    this.viewer.follow(sync)
+  }
+
   /** Lets the live M1 go, parking it for the next view. */
   stop () {
     const viewer = this.viewer
     const canvas = this.canvas
-    if (viewer) viewer.onDraw = viewer.onGone = null
+    if (viewer) {
+      viewer.onDraw = viewer.onGone = null
+      followed.delete(viewer)
+    }
     this.viewer = null
     this.canvas = null
     this.live = false
@@ -732,7 +748,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
 
   @Watch('state')
   onState (state: ThumbState) {
-    if (state === 'offline') this.stop()
+    if (state === 'offline' && !this.shown) this.stop()
     else this.wake()
   }
 }
@@ -786,7 +802,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       opacity: 1;
     }
 
-    :deep(.printer-stage__m1) {
+    :deep(.stage-still__m1) {
       opacity: 0;
       transition: opacity 0.4s ease;
     }

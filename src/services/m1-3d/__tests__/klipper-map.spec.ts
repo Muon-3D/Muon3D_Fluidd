@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { bindNodes } from '../accurate/node-binding'
 import { ACCURATE_M1 } from '../accurate/node-config'
-import { ACCURATE_RIG, placeAccurate, plateTopAt } from '../accurate/klipper-map'
+import { ACCURATE_RIG, placeAccurate, plateTopAt } from '../klipper-map'
 import { RESTING } from '../pose'
 import { glbScene } from './glb-nodes'
 

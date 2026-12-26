@@ -125,7 +125,7 @@ test('Control served by the printer asks its own origin for the screen first', a
   })
   try {
     await open('/')
-    await expect(page.getByTestId('overview-stage').locator('.printer-stage img')).toBeVisible()
+    await expect(page.getByTestId('overview-stage').locator('.stage-still img')).toBeVisible()
   } finally {
     release()
   }
