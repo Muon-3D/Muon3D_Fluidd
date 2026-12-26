@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
-import { hosePath, PART, place, TABLE } from '../rig'
+import { headToWorld, plateTopForZ, worldToHead } from '../../drag-map'
+import { GLASS, hosePath, NOZZLE, PART, place, TABLE } from '../rig'
 import { plugShape, spoolShape, strandShape, tailShape, unpack, type Shape } from '../shapes'
 
 const file = inflateRawSync(readFileSync(resolve(__dirname, '../../../../assets/m1/m1-look.bin')))
@@ -36,6 +37,25 @@ describe('the light model', () => {
       const spans = Array.from({ length: corners.length / 3 }, (_, t) => [0, 1, 2].map(k => pos[corners[t * 3 + k] * 8 + 2] * m.steps[0])).map(z => [Math.min(...z), Math.max(...z)])
       const [from, to] = [Math.min(...spans.map(s => s[0])), Math.max(...spans.map(s => s[1]))]
       for (let z = from + 0.1; z < to; z += 0.2) expect(spans.some(s => s[0] <= z && s[1] >= z), `${part} at ${z}`).toBe(true)
+    }
+  })
+
+  it('has the nozzle and the plate where a hand that drags them thinks they are', () => {
+    // The nozzle's tip as it is in the file: the head's highest point round its axis.
+    const tip = [0, -Infinity, 0]
+    for (const v of m.index) {
+      const at = [0, 1, 2].map(k => pos[v * 8 + k] * m.steps[0])
+      if (partOf(v) === PART.head && Math.hypot(at[0] - NOZZLE.x, at[2] - NOZZLE.z) < 1 && at[1] > tip[1]) tip.splice(0, 3, ...at)
+    }
+    for (const [x, y, z] of [[0, 0, 0], [100, 90, 20], [180, 30, 140]]) {
+      const to = headToWorld(x, y)
+      const drawn = place({ plate: plateTopForZ(z), head: [to.x, to.z], off: 0, column: 0, lever: 0, unplugged: 0, turn: 0, push: 0 })
+      const by = drawn.parts.subarray(PART.head * 16 + 12, PART.head * 16 + 15)
+      const shown = worldToHead({ x: tip[0] + by[0], z: tip[2] + by[2] })
+      expect(Math.abs(shown.X - x)).toBeLessThan(0.3)
+      expect(Math.abs(shown.Y - y)).toBeLessThan(0.3)
+      // From the tip to the plate's underside.
+      expect(Math.abs(drawn.glass[13] - GLASS.t - (tip[1] + by[1]) - z)).toBeLessThan(0.3)
     }
   })
 
