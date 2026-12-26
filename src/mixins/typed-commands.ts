@@ -2,7 +2,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
 import { ONLY_STOP_MESSAGE } from '@/services/print-start/selected'
 import { sendScript } from '@/services/print-start/send-script'
-import { typedHasStop, typedLooksLikeStop, typedStartsPrint } from '@/services/print-start/typed'
+import { typedIsStop, typedStartsPrint } from '@/services/print-start/typed'
 import { inspectTypedGcode, RECOVERY_COMMANDS } from '@/services/console/typed-gcode'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerIdentity } from '@/services/printer-identity'
@@ -124,10 +124,9 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
   async sendTypedGcode (gcode: string): Promise<boolean> {
     this.commandRefusal = ''
     // A typed M112 is an emergency stop, so none of the checks below apply to it: they are about commands (KAN-12607).
-    if (typedHasStop(gcode) || typedLooksLikeStop(gcode)) {
-      const canSend = this.commandControlAvailable
-      const { stopOnly } = sendScript({ store: this.$store, canSend, echo: line => this.addConsoleEntry(line) }, gcode, undefined)
-      if (stopOnly) this.commandRefusal = canSend ? ONLY_STOP_MESSAGE : `${ONLY_STOP_MESSAGE} ${this.noControlReason}`
+    if (typedIsStop(gcode)) {
+      sendScript({ store: this.$store, echo: line => this.addConsoleEntry(line) }, gcode, undefined)
+      this.commandRefusal = ONLY_STOP_MESSAGE
       return true
     }
     if (!gcode.trim()) return false

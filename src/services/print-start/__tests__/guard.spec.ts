@@ -7,7 +7,7 @@ import {
   CHECK_FAILED_MESSAGE, guardedStart, INTERRUPTED_MESSAGE, PAUSED_MESSAGE, RUNNING_MESSAGE, START_CHECK_MS, START_CHECK_QUERY, START_HOLD_MS
 } from '../guard'
 import { sendTypedStart, sendTypedStop, startPrintOnSelected, startQueueOnSelected } from '../selected'
-import { typedHasStop, typedIsOnlyStop, typedLooksLikeStop, typedStartsPrint } from '../typed'
+import { typedHasStop, typedIsStop, typedLooksLikeStop, typedStartsPrint } from '../typed'
 import { commandOf } from '@/services/console/typed-gcode'
 import { interruptMark, noteHttpRequest, noteSocketRequest } from '../interrupt'
 import { sendStop } from '@/services/control/emergency-stop'
@@ -268,55 +268,47 @@ describe('typed G-code with an emergency stop in it', () => {
     expect(commandOf(line)).toBe(command)
   })
 
-  it('sends the real stop before the script, never behind one already running', () => {
+  it('sends the real stop and no script behind one already running (KAN-14047)', () => {
     const { client, send } = socket()
     const before = Vue.$socket
     Vue.$socket = client as never
     try {
       SocketActions.printerGcodeScript('M190 S60')
       const open = { state: { config: { apiUrl: 'http://hazel.local' } }, getters: {} } as never
-      sendTypedStop('M112\nM24', { canSend: true, send: () => SocketActions.printerGcodeScript('M112\nM24'), store: open, entry: vi.fn() })
+      sendTypedStop('M112\nM24', { store: open, entry: vi.fn() })
     } finally {
       Vue.$socket = before
     }
     const sent = send.mock.calls.map(call => JSON.parse(call[0]).method).filter(m => m === 'printer.gcode.script' || m === 'printer.emergency_stop')
-    expect(sent).toEqual(['printer.gcode.script', 'printer.emergency_stop', 'printer.gcode.script'])
+    expect(sent).toEqual(['printer.gcode.script', 'printer.emergency_stop'])
   })
   it.each([
     'M112\nM24',
     'SDCARD_PRINT_FILE FILENAME=a.gcode\nM112',
     'G28\nm112\nM23 a.gcode',
     'M112 ; stop\nM24'
-  ])('%j goes at once, whole, with no read of the printer', script => {
+  ])('%j is only the stop, with no read of the printer (KAN-14047)', script => {
     const read = answer('paused')
-    const send = vi.fn()
-    expect(typedHasStop(script)).toBe(true)
-    sendTypedStop(script, { canSend: true, send, store, entry: vi.fn() })
-    expect(send).toHaveBeenCalledTimes(1)
+    const entry = vi.fn()
+    expect(typedIsStop(script)).toBe(true)
+    sendTypedStop(script, { store, entry })
+    expect(entry).toHaveBeenCalledWith('Only the emergency stop was sent.')
     expect(read).not.toHaveBeenCalled()
   })
 
   // The table on KAN-13311: how the pinned Klipper reads each spelling (gcode.py, _process_commands).
-  it.each(['M112', 'm112', 'N10 M112', 'N M112', 'N1.5 M112', 'N-3 M112', 'N10#M112', 'M112 ; x', '  M112  ', 'M112X'])('%j is M112 to the printer: the script goes whole, at once', line => {
-    expect(typedIsOnlyStop(line)).toBe(true)
-    for (const script of [`${line}\nM24`, `SDCARD_PRINT_FILE FILENAME=a.gcode\n${line}`]) {
-      const send = vi.fn()
+  it.each(['M112', 'm112', 'N10 M112', 'N M112', 'N1.5 M112', 'N-3 M112', 'N10#M112', 'M112 ; x', '  M112  ', 'M112X'])('%j is M112 to the printer', line => {
+    for (const script of [line, `${line}\nM24`, `SDCARD_PRINT_FILE FILENAME=a.gcode\n${line}`]) {
       expect(typedHasStop(script)).toBe(true)
       expect(typedLooksLikeStop(script)).toBe(false)
-      expect(sendTypedStop(script, { canSend: true, send, store, entry: vi.fn() })).toBe(true)
-      expect(send).toHaveBeenCalledTimes(1)
     }
   })
 
-  it.each(['M 112', 'N10 M 112', 'M112 # x', 'M112.5', 'M0112', 'M1 12', '(M112)', 'N1.5 M 112', '#M112', 'M 112\nM23 x\nM24'])('%j only looks like a stop: the stop goes by itself, the script does not', line => {
+  it.each(['M 112', 'N10 M 112', 'M112 # x', 'M112.5', 'M0112', 'M1 12', '(M112)', 'N1.5 M 112', '#M112', 'M 112\nM23 x\nM24'])('%j only looks like a stop', line => {
     for (const script of [line, `${line}\nM24`, `SDCARD_PRINT_FILE FILENAME=a.gcode\n${line}`]) {
-      const send = vi.fn()
-      const entry = vi.fn()
       expect(typedHasStop(script)).toBe(false)
       expect(typedLooksLikeStop(script)).toBe(true)
-      expect(sendTypedStop(script, { canSend: true, send, store, entry })).toBe(false)
-      expect(send).not.toHaveBeenCalled()
-      expect(entry).toHaveBeenCalledWith('Only the emergency stop was sent.')
+      expect(typedIsStop(script)).toBe(true)
     }
   })
 
@@ -335,7 +327,7 @@ describe('typed G-code with an emergency stop in it', () => {
 
   it('does not take a comment for a stop', () => {
     expect(typedHasStop('; M112\nM24')).toBe(false)
-    expect(typedIsOnlyStop('M112 ; stop')).toBe(true)
+    expect(typedIsStop('M112 ; stop')).toBe(true)
   })
 })
 

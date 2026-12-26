@@ -2,7 +2,7 @@
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import { guardedStart, PAUSED_MESSAGE, QUEUE_RUNNING_MESSAGE, RUNNING_MESSAGE, START_PENDING_MESSAGE } from './guard'
-import { typedIsResume, typedIsOnlyStop, typedLooksLikeStop } from './typed'
+import { typedIsResume } from './typed'
 import { openPrinter, sendStop } from '@/services/control/emergency-stop'
 import { noteEmergencyStop } from '@/services/recovery/estop'
 import { pageWaitsFor } from '@/router/printerSlugSource'
@@ -81,25 +81,17 @@ export async function sendTypedStart (script: string, send: () => unknown, optio
 export const ONLY_STOP_MESSAGE = 'Only the emergency stop was sent.'
 
 /**
- * A typed submission with an emergency stop in it. The real stop goes first,
- * every way, as the button is pressed: the printer runs one script at a time,
- * so an M112 inside a script can wait minutes behind heating or homing. A
- * script the printer reads an M112 in then follows, whole and unchanged, with
- * no start check. One it would not read, or one that cannot be sent, stays
- * unsent. False when the text was left unsent for that reason.
+ * A typed or stored submission with an emergency stop in it, or a line that
+ * looks like one (`typedIsStop`): the real stop is pressed, every way, and
+ * nothing of the text is sent, not even a bare M112 (KAN-14047). A script once
+ * written can still arrive much later, when a lost connection comes back; if
+ * the stop did not get through, its other lines would then run.
  */
-export function sendTypedStop (script: string, how: { canSend: boolean, send: () => unknown, store: Parameters<typeof openPrinter>[0], entry: (message: string) => void }): boolean {
-  const alone = typedIsOnlyStop(script)
+export function sendTypedStop (script: string, how: { store: Parameters<typeof openPrinter>[0], entry: (message: string) => void }) {
   sendStop(openPrinter(how.store))
-  if (!alone && how.canSend && !typedLooksLikeStop(script)) {
-    // Auto-recovery must not restart what a person stopped (KAN-9069).
-    noteEmergencyStop()
-    how.send()
-    return true
-  }
+  // Auto-recovery must not restart what a person stopped (KAN-9069).
+  noteEmergencyStop()
   how.entry(script)
-  if (alone) return true
   how.entry(ONLY_STOP_MESSAGE)
   EventBus.$emit(ONLY_STOP_MESSAGE, { type: 'warning', timeout: 0 })
-  return false
 }

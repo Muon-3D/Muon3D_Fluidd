@@ -6,14 +6,12 @@
 import { SocketActions } from '@/api/socketActions'
 import { openPrinter } from '@/services/control/emergency-stop'
 import { sendTypedStart, sendTypedStop } from './selected'
-import { typedHasStop, typedLooksLikeStop, typedStartsPrint } from './typed'
+import { typedIsStop, typedStartsPrint } from './typed'
 
 export interface ScriptHow {
   store: Parameters<typeof openPrinter>[0];
   /** The console line: called when the script leaves, or with what was done instead. */
   echo?: (line: string) => void;
-  /** False when a script cannot be sent from here; an emergency stop still goes. */
-  canSend?: boolean;
   /** The caller's own gates, asked again after a start has been checked. */
   still?: () => boolean;
 }
@@ -29,9 +27,9 @@ export interface ScriptSent {
 
 /**
  * `args` are printerGcodeScript's own. An ordinary script leaves at once, in
- * the same tick, with nothing asked. One with an M112 is preceded by the real
- * stop, one that only looks like it is replaced by the stop, and one that
- * starts a print is checked against the printer first.
+ * the same tick, with nothing asked. One with an M112, or a line that looks
+ * like it, is replaced by the real stop (KAN-14047), and one that starts a
+ * print is checked against the printer first.
  */
 export function sendScript (how: ScriptHow, ...args: Parameters<typeof SocketActions.printerGcodeScript>): ScriptSent {
   const [script] = args
@@ -42,9 +40,9 @@ export function sendScript (how: ScriptHow, ...args: Parameters<typeof SocketAct
     return answer
   }
 
-  if (typedHasStop(script) || typedLooksLikeStop(script)) {
-    const whole = sendTypedStop(script, { canSend: how.canSend ?? true, send: post, store: how.store, entry: line => how.echo?.(line) })
-    return { sent: true, stopOnly: !whole, answer }
+  if (typedIsStop(script)) {
+    sendTypedStop(script, { store: how.store, entry: line => how.echo?.(line) })
+    return { sent: true, stopOnly: true, answer }
   }
 
   if (typedStartsPrint(script)) {

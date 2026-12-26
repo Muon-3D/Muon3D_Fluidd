@@ -16,7 +16,6 @@ const script = vi.mocked(SocketActions.printerGcodeScript)
 const stop = vi.mocked(SocketActions.printerEmergencyStop)
 const paused = () => vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh('paused', true) as never)
 const idle = () => vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh() as never)
-const stopFirst = () => expect(stop.mock.invocationCallOrder[0]).toBeLessThan(script.mock.invocationCallOrder[0])
 
 const store = () => ({
   state: { config: { apiUrl: 'http://hazel.local' } },
@@ -64,11 +63,10 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
     expect(stop).not.toHaveBeenCalled()
   })
 
-  it('presses the stop, then sends a script with an M112 whole', () => {
-    send('M112\nM117 stopped')
+  it.each(['G28\nM112', 'M112\nM117 stopped', 'M112'])('presses the stop once for %j and sends no script (KAN-14047)', command => {
+    send(command)
     expect(stop).toHaveBeenCalledTimes(1)
-    expect(script.mock.calls[0][0]).toBe('M112\nM117 stopped')
-    stopFirst()
+    expect(script).not.toHaveBeenCalled()
   })
 
   it('sends only the stop for a line that just looks like one', () => {
@@ -142,11 +140,10 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
 })
 
 describe('sendScript', () => {
-  it('presses the stop first when the script\'s first line errors and the M112 is never reached', async () => {
-    script.mockResolvedValueOnce(undefined)
-    await sendScript({ store: store() }, 'NOT_A_COMMAND\nM112').answer
+  it('sends only the stop for a script whose M112 comes after other lines (KAN-14047)', () => {
+    expect(sendScript({ store: store() }, 'NOT_A_COMMAND\nM112')).toMatchObject({ stopOnly: true, answer: undefined })
     expect(stop).toHaveBeenCalledTimes(1)
-    stopFirst()
+    expect(script).not.toHaveBeenCalled()
   })
 
   it('says a second start press is already on its way, and sends one start', async () => {
@@ -183,9 +180,4 @@ describe('sendScript', () => {
     expect(echo).toHaveBeenLastCalledWith('Only the emergency stop was sent.')
   })
 
-  it('still presses the stop when the script cannot be sent', () => {
-    expect(sendScript({ store: store(), canSend: false }, 'M112\nM117 x').stopOnly).toBe(true)
-    expect(stop).toHaveBeenCalledTimes(1)
-    expect(script).not.toHaveBeenCalled()
-  })
 })

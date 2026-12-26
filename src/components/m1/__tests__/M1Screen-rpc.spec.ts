@@ -143,7 +143,7 @@ describe('a G-code script with an M112 from the printer screen', () => {
     await expect(bridge.host.rpc('printer.gcode.script', { script })).resolves.toEqual({ result: 'ok' })
     expect(sendStop).toHaveBeenCalledTimes(1)
     expect(emit).not.toHaveBeenCalled()
-    expect(say).not.toHaveBeenCalled()
+    expect(say).toHaveBeenCalledWith('Only the emergency stop was sent.')
   })
 
   it.each(['M 112', 'M112.5', 'M112 # x', '\ufeffM112', 'M\u200b112', 'M 112\nM24'])('presses the real stop alone for %j, which only looks like one', async script => {
