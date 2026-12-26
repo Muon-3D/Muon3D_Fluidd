@@ -16,7 +16,8 @@ const WORDS: Record<ScreenState['status'], [number, string]> = {
 }
 
 /** What the face depends on: it is painted again only when this changes. */
-export const faceKey = (s: ScreenState | null) => s ? [s.status, s.progress, Math.round(s.nozzleTemp), Math.round(s.bedTemp), s.connected].join('|') : ''
+const degrees = (t: number | null) => t === null ? '–' : `${Math.round(t)}°`
+export const faceKey = (s: ScreenState | null) => s ? [s.status, s.progress, degrees(s.nozzleTemp), degrees(s.bedTemp), s.connected].join('|') : ''
 
 export function paintFace (c: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, s: ScreenState | null) {
   c.setTransform(1, 0, 0, 1, 0, 0)
@@ -36,7 +37,7 @@ export function paintFace (c: OffscreenCanvasRenderingContext2D | CanvasRenderin
     c.beginPath()
     c.arc(0, 0, 41, 0, 7)
     c.fill()
-    const part = i === 0 && print ? s.progress / 100 : i === 1 && s.nozzleTarget > 0 ? Math.min(1, s.nozzleTemp / s.nozzleTarget) : 0
+    const part = i === 0 && print ? s.progress / 100 : i === 1 && s.nozzleTarget > 0 && s.nozzleTemp !== null ? Math.min(1, s.nozzleTemp / s.nozzleTarget) : 0
     if (part > 0) {
       c.lineWidth = 7
       c.strokeStyle = i === 0 ? '#80d6d1' : '#f0a24a'
@@ -57,5 +58,5 @@ export function paintFace (c: OffscreenCanvasRenderingContext2D | CanvasRenderin
   c.fillText(print ? `${s.progress}%` : word, 0, print ? 14 : 4)
   c.fillStyle = '#93a5a4'
   c.font = '500 24px -apple-system, system-ui, sans-serif'
-  c.fillText(print ? word : `${Math.round(s.nozzleTemp)}° / ${Math.round(s.bedTemp)}°`, 0, 50)
+  c.fillText(print ? word : `${degrees(s.nozzleTemp)} / ${degrees(s.bedTemp)}`, 0, 50)
 }

@@ -1,4 +1,4 @@
-import { light, AMBER, TEAL } from './look'
+import { light, AMBER, GREY, TEAL } from './look'
 import type { V3 } from '../rig'
 import type { Clip } from './play'
 import type { MachineState } from './state'
@@ -16,8 +16,6 @@ export const LEVER_CLOSE_MS = 3000
 /** Where the camera goes to see it: round to the foot of the spine, from a little lower, and closer. */
 const VIEW = { yaw: 0.45, pitch: 0.24, at: [8, -100, -105] as V3, closer: 1.55 }
 const smooth = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k) }
-
-const GREY: V3 = [0.36, 0.44, 0.46]
 
 export const lever: Clip<LeverState, Drawn> = {
   name: 'lever',

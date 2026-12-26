@@ -1,3 +1,4 @@
+import { NOTHING_KNOWN } from '../state'
 import { at, machine, player, reported } from './helpers'
 import { HEAT_MS } from '../heat'
 import { AMBER, RED } from '../look'
@@ -107,5 +108,94 @@ describe('what the printer is doing', () => {
     if (words) expect(p.words).toContain(words)
     p.set(machine(), 3000)
     expect(at(p, 9000).look.lights).toEqual({})
+  })
+})
+
+describe('what nobody can say', () => {
+  const hot = { nozzle: { now: 220, target: 220 }, bed: { now: 60, target: 60 } }
+  const cold = { nozzle: { now: 24, target: 0 }, bed: { now: 23, target: 0 } }
+
+  it('is never cold: hot, then not known, then hot again', () => {
+    const p = player(machine(hot))
+    const was = at(p, 5000).look
+    p.set(machine({ nozzle: 'unknown', bed: 'unknown' }), 5000)
+    const said = p.words
+    const now = at(p, 9000)
+    // As strong as it was, and to be told from it: greyish, and duller.
+    expect(now.look.lights.head!.amount).toBeGreaterThanOrEqual(was.lights.head!.amount)
+    expect(now.look.lights.glass!.amount).toBeGreaterThanOrEqual(was.lights.glass!.amount)
+    expect(now.look.lights.head!.colour).not.toEqual(was.lights.head!.colour)
+    expect(now.clips.heat.state).toBe('unknown')
+    expect(now.moving).toBe(false)
+    expect(p.words).toBe(said)
+    p.set(machine(hot), 9000)
+    expect(at(p, 14_000).look.lights.head).toEqual(was.lights.head)
+    expect(at(p, 14_000).clips.heat.state).toBe('hot')
+    expect(p.words).toBe(said)
+  })
+
+  it('is not cold from the start either', () => {
+    const p = player(machine({ nozzle: 'unknown', bed: 'unknown' }))
+    const { look, clips } = at(p, 5000)
+    expect(clips.heat.state).toBe('unknown')
+    const plain = at(player(machine(cold)), 5000)
+    expect(plain.clips.heat.state).toBe('cold')
+    expect(look.lights.head).not.toEqual(plain.look.lights.head)
+    expect(look.lights.glass).not.toEqual(plain.look.lights.glass)
+    // Found cold after that: nobody saw it hot, so nothing has cooled.
+    p.set(machine(cold), 5000)
+    expect(p.words).not.toContain('cooled')
+  })
+
+  it('one temperature alone that isn’t known says so, whatever the other is', () => {
+    expect(at(player(machine({ ...cold, nozzle: 'unknown' })), 0).clips.heat.state).toBe('unknown')
+    expect(at(player(machine({ ...hot, bed: 'unknown' })), 0).clips.heat.state).toBe('unknown')
+  })
+
+  it('a fan nobody can speak for is not said to be off, and doesn’t turn', () => {
+    const p = player(machine({ fan: 0.8 }))
+    p.set(machine({ fan: 'unknown' }), 1000)
+    expect(p.words).not.toContain('off')
+    const { look, clips } = at(p, 5000)
+    expect(clips.fans.state).toBe('unknown')
+    expect(look.headFan).toBe(0)
+    expect(look.lights.head).toBeDefined()
+    p.set(machine({ fan: 0 }), 5000)
+    expect(p.words).not.toContain('off')
+  })
+
+  it.each(['offline', 'unknown'] as const)('nothing is heard any more (%s): everything stays as it was seen last, pale, and nothing is called over', activity => {
+    const before = machine({ ...hot, fan: 0.8, fanFault: true, faults: ['fan_fault'], part: 'left', homing: 'y', homed: { x: true, y: false, z: false }, plate: 'off', lever: 'open' })
+    const p = player(before)
+    const was = at(p, 5000)
+    p.set({ ...NOTHING_KNOWN, activity }, 5000)
+    const now = at(p, 9000)
+    for (const key of ['head', 'glass', 'rail', 'lever'] as const) expect(now.look.lights[key], key).toEqual(was.look.lights[key])
+    expect(now.look).toMatchObject({ plateOff: 1, leverOpen: 1, hold: true })
+    expect(now.look.pale).toBeGreaterThan(0.3)
+    expect(p.words).toBe(activity === 'offline' ? 'No connection to the printer.' : 'Waiting for the printer to report.')
+    // Shown as it was, but not called so.
+    for (const [name, { state }] of Object.entries(now.clips)) expect(state, name).toBe(name === 'activity' ? activity : 'unknown')
+    // Heard again, and everything is as it was: nothing plays but the printer's return.
+    p.set(before, 9000)
+    expect(at(p, 9100).clips.heat).toEqual({ state: 'hot', move: null })
+    expect(at(p, 9100).clips.fault).toEqual({ state: 'fan_fault', move: null })
+  })
+
+  it('what has changed meanwhile plays once it is heard', () => {
+    const p = player(machine({ plate: 'on' }))
+    p.set({ ...NOTHING_KNOWN, activity: 'offline' }, 0)
+    p.set(machine({ plate: 'off' }), 8000)
+    expect(at(p, 8300).clips.plate).toEqual({ state: 'off', move: 'remove' })
+  })
+
+  it('from the very start is told from everything known: grey, dashed, pale', () => {
+    const { look, clips } = at(player({ ...NOTHING_KNOWN }), 0)
+    for (const { state } of Object.values(clips)) expect(state).toBe('unknown')
+    expect(look.pale).toBeGreaterThan(0.3)
+    expect(look.strandDoubt).toBe(true)
+    // A plate without its broken ring would look clear.
+    expect(look.rings.length).toBeGreaterThan(10)
+    for (const part of ['head', 'glass', 'lever', 'spine', 'connector'] as const) expect(look.lights[part], part).toBeDefined()
   })
 })

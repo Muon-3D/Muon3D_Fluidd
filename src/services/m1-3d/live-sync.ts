@@ -158,8 +158,8 @@ export class LiveSync {
   }
 
   /** What is laid keeps its colour: a change holds from the line the print has got to. */
-  private setInk ({ colour, activity }: MachineState, now: number): void {
-    if (activity === 'offline') return this.unseen()
+  private setInk ({ colour, heard, activity }: MachineState, now: number): void {
+    if (!heard || activity === 'offline') return this.unseen()
     const done = this.placeDone !== null && now - this.placedAt < FOLLOWED_MS ? this.placeDone : this.fileDone
     if (colour !== 'unknown') {
       if (colour !== this.ink) {

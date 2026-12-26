@@ -109,3 +109,5 @@ export function light (look: Look, part: Part, colour: V3, amount: number): void
 export const TEAL: V3 = [0.30, 0.95, 0.90]
 export const AMBER: V3 = [1, 0.42, 0.075]
 export const RED: V3 = [1, 0.09, 0.05]
+/** What nobody can say: never the colour of something known. */
+export const GREY: V3 = [0.36, 0.44, 0.46]

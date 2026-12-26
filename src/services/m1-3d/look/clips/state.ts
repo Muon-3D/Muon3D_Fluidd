@@ -47,6 +47,11 @@ export interface MachineState {
   fan: number | Unknown;
   cooling: boolean;
   fanFault: boolean;
+  /**
+   * Whether the printer is being heard: there is a connection and its first report has come. While it is not, what is said
+   * here is nothing new; the clips then keep what they showed last, pale (play.ts).
+   */
+  heard: boolean;
   /** What it is doing. 'stopped': an emergency stop or a shutdown. 'offline': nobody can say anything. */
   activity: 'idle' | 'moving' | 'preparing' | 'waiting' | 'printing' | 'paused' | 'updating' | 'fault' | 'stopped' | 'offline' | Unknown;
   /** The printer's own codes, and why it paused. */
@@ -58,6 +63,7 @@ export interface MachineState {
 
 /** Nothing heard yet. */
 export const NOTHING_KNOWN: Readonly<MachineState> = Object.freeze({
+  heard: false,
   plate: 'unknown',
   part: 'unknown',
   connector: 'unknown',
@@ -138,6 +144,7 @@ export function machineState (f: MachineFacts): MachineState {
   const faults = Array.isArray(machine.faults) ? machine.faults.filter((v: unknown): v is string => typeof v === 'string') : []
 
   return {
+    heard: f.online,
     plate: plate && plate !== 'unsensed' ? plate : bed ? (bed.bedRemoved ? 'off' : 'on') : 'unsensed',
     part: PARTS.includes(print) ? 'growing' : c.plate_cleared === false ? 'left' : c.plate_cleared === true ? 'none' : c.plate_cleared === undefined ? 'unsensed' : 'unknown',
     connector: connector === 'on' && p['gcode_button toolhead_umbilical_unlock_button']?.state === 'PRESSED' ? 'unlocking' : connector,

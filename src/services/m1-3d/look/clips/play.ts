@@ -77,25 +77,33 @@ export class ClipPlayer {
   reducedMotion = false
   private readonly tracks: Track[]
   private machine: MachineState | null = null
+  /** What the printer said last while it was heard. */
+  private known: MachineState | null = null
   private told = ''
 
   constructor (clips: readonly Clip[]) {
     this.tracks = clips.map(clip => ({ clip, now: undefined, was: null, since: 0, from: {}, to: {}, start: 0, ms: 0, name: null }))
   }
 
-  /** The state it shows, or null before the first. */
+  /** The state it shows, or null before the first: what was heard last, while nothing is heard (`heard` is false then). */
   get last (): MachineState | null {
     return this.machine
   }
 
   /** Another machine, or another story: the next state is simply there, like the very first. */
   forget (): void {
-    this.machine = null
+    this.machine = this.known = null
     this.told = ''
   }
 
-  /** The machine as the printer says it is now. The first one is simply there; from then on what changes moves. */
-  set (machine: MachineState, now: number): void {
+  /**
+   * The machine as the printer says it is now. The first one is simply there; from then on what changes moves. While
+   * nothing is heard (no connection, a restart), everything stays as it was heard last, and only `activity` says so: a hot
+   * nozzle doesn't look cold, a fault isn't over, a print isn't gone because nobody can tell any more.
+   */
+  set (told: MachineState, now: number): void {
+    if (told.heard) this.known = told
+    const machine: MachineState = told.heard || !this.known ? told : { ...this.known, activity: told.activity, heard: false }
     const first = !this.machine
     this.machine = machine
     for (const t of this.tracks) {
@@ -146,7 +154,9 @@ export class ClipPlayer {
           Object.assign(values, more)
         }
         t.clip.show(values, look, t.now, t.was, this.machine)
-        clips[t.clip.name] = { state: t.clip.word(t.now), move: under ? t.name : null }
+        // Shown as it was heard last, but not called so: nobody knows it now.
+        const old = !this.machine.heard && t.clip.name !== 'activity'
+        clips[t.clip.name] = { state: old ? 'unknown' : t.clip.word(t.now), move: under ? t.name : null }
       }
     }
     return { look, moving, looping, clips }

@@ -12,6 +12,8 @@ export const player = (first: MachineState = machine()) => {
   return p
 }
 export const at = (p: ClipPlayer, now: number) => p.frame(now, plainLook())
+/** What every printer reports, whatever else it does. */
+const COLD = { extruder: { temperature: 24, target: 0 }, heater_bed: { temperature: 23, target: 0 }, fan: { speed: 0 } }
 /** A state read from the printer's own reports, as the page reads it. */
 export const reported = (printer: Record<string, any>, more: Partial<MachineFacts> = {}) =>
-  machineState({ printer, arrived: true, online: true, ready: true, ...more })
+  machineState({ printer: { ...COLD, ...printer }, arrived: true, online: true, ready: true, ...more })

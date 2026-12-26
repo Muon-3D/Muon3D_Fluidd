@@ -1,4 +1,4 @@
-import type { MachineState } from './state'
+import { NOTHING_KNOWN, type MachineState } from './state'
 
 /**
  * Every state the 3D view can show, without a printer: for the preview (src/dev/m1-stage), the tests and the pictures.
@@ -21,6 +21,7 @@ export interface Example {
 
 /** A machine at rest with everything fitted and nothing on. */
 export const FITTED: Readonly<MachineState> = Object.freeze({
+  heard: true,
   plate: 'on',
   part: 'none',
   connector: 'on',
@@ -107,10 +108,12 @@ export const EXAMPLES: readonly Example[] = [
   { name: 'fault-bed', title: 'The bed has no power', before: PRINTING, steps: [{ at: 600, set: { activity: 'paused', faults: ['bed_power_fault'], pauseReason: 'bed_power_fault' } }], printed: 0.4 },
   { name: 'fault-hotend', title: 'The hot end’s sensor fails', steps: [{ at: 600, set: { activity: 'fault', faults: ['hotend_failed'] } }] },
   { name: 'stopped', title: 'An emergency stop', before: PRINTING, steps: [{ at: 900, set: { activity: 'stopped' } }], axes: [{ at: 0, x: 60, y: 60, z: 30 }, { at: 100, x: 150 }, { at: 700, x: 60 }], printed: 0.4 },
-  { name: 'offline', title: 'No connection', before: PRINTING, steps: [{ at: 600, set: { activity: 'offline' } }, { at: 4000, set: { ...PRINTING } }], printed: 0.4 },
+  { name: 'offline', title: 'No connection', before: PRINTING, steps: [{ at: 600, set: { ...NOTHING_KNOWN, activity: 'offline' } }, { at: 4000, set: { ...FITTED, ...PRINTING } }], printed: 0.4 },
   { name: 'leds', title: 'The light under the deck, pixel by pixel', steps: Array.from({ length: 24 }, (_, i) => ({ at: 200 + i * 160, set: { leds: { left: rainbow(i / 24), right: rainbow(0.5 - i / 24) } } })) },
   { name: 'update', title: 'The printer updates itself', steps: [{ at: 300, set: { activity: 'updating' } }, { at: 4300, set: { activity: 'idle' } }] },
-  { name: 'nothing', title: 'Nothing is known yet', before: { plate: 'unknown', part: 'unknown', connector: 'unknown', lever: 'unknown', spine: 'unknown', filament: 'unknown', colour: 'unknown', material: 'unknown', homing: 'unknown', homed: { x: false, y: false, z: false }, nozzle: 'unknown', bed: 'unknown', fan: 'unknown', activity: 'unknown' }, steps: [] }
+  { name: 'restart', title: 'The printer’s firmware starts again: nothing is heard for a moment', before: { ...PRINTING }, steps: [{ at: 600, set: { ...NOTHING_KNOWN } }, { at: 4000, set: { ...FITTED, nozzle: { now: 196, target: 0 }, bed: { now: 57, target: 0 }, part: 'unknown' } }], printed: 0.4 },
+  { name: 'heat-unknown', title: 'Hot, and then the temperatures don’t come any more', before: { nozzle: { now: 215, target: 215 }, bed: { now: 60, target: 60 } }, steps: [{ at: 1200, set: { nozzle: 'unknown', bed: 'unknown' } }, { at: 4200, set: { nozzle: { now: 205, target: 0 }, bed: { now: 58, target: 0 } } }] },
+  { name: 'nothing', title: 'Nothing is known yet', before: { ...NOTHING_KNOWN }, steps: [] }
 ]
 
 export const exampleOf = (name: string | null): Example | undefined => EXAMPLES.find(e => e.name === name)

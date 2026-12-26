@@ -1,10 +1,10 @@
 import type { Clip } from './play'
-import { light, TEAL } from './look'
+import { light, GREY, TEAL } from './look'
 import type { MachineState } from './state'
 
 /**
  * The hose's connector comes off the toolhead and goes back on: drawn out to the front, then laid down beside the machine.
- * While its button is held it has come loose. Not known: it stays where it was, and the connector is faintly lit.
+ * While its button is held it has come loose. Not known: it stays where it was, and the connector is lit in grey.
  */
 type S = MachineState['connector']
 
@@ -32,7 +32,8 @@ export const connector: Clip<S, { off: number, unsure: number, held: number }> =
   },
   show: ({ off, unsure, held }, look) => {
     look.hoseOff = off
-    light(look, 'connector', TEAL, held * 0.45 + unsure * 0.15)
+    light(look, 'connector', TEAL, held * 0.45)
+    light(look, 'connector', GREY, unsure * 0.5)
   },
   word: s => WORD[s],
   say: s => SAY[s] ?? ''

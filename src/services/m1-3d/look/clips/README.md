@@ -45,6 +45,9 @@ live look (look-viewer.ts) ─────────────────�
 - **The first state is simply there.** A page that opens on a printer without its plate plays nothing.
 - **Cut short by a newer state**, a move turns round where it is, in the share of the time that is left. For that, make each value the
   way along one path (0 to 1) and shape the path in `show`, as the plate does. Then the way back is the same way.
+- **Nothing is heard any more** (`heard` is false: no connection, or the firmware starts again): everything stays as it was heard last, only
+  `activity` changes, and it makes the picture pale. No clip sees the change, so none says that something has cooled, stopped or been
+  cleared. For the page and for tests every clip's word is `unknown` then. What has changed meanwhile plays once the printer is heard again.
 - **Less motion** (`prefers-reduced-motion`, or the person's own setting): every change is there at once and `loop` isn't asked.
 - **Nothing changes, nothing is drawn.** `moving` asks for up to 30 frames a second, `loop` alone for 20 (about 10 without a graphics chip).
 - **It outlives the page.** The player belongs to the printer (`LiveSync.clips`), so going to another page and back repeats nothing.
@@ -54,6 +57,9 @@ Something that goes on while a state lasts, like a turning fan, is `loop: (state
 
 ## Rules
 
+- **Not known must never look or sound like off, empty, cold, clear or done.** That goes for one value alone that doesn't come (`'unknown'`):
+  the drawing stays where it was, and something grey (`GREY` in `look.ts`) tells it from what is known, from the very start too. Its word is
+  `unknown`. `say` says nothing on the way to it that sounds like news about the thing itself, and nothing on the way back that nobody saw happen.
 - The axes aren't in `Look`, on purpose: no clip can move the head or the plate up and down. The nozzle never rises; the plate comes to it.
 - `light(look, part, colour, amount)`: 0.2 to 0.5 is a glow along the part's outline, 1 drowns it. Red only for what needs a hand.
 - Don't bounce, flash or cover the print. A move starts and ends softly by itself.

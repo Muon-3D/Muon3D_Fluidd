@@ -30,8 +30,8 @@ describe('a print left on the plate', () => {
     expect(at(player(reported({ m1_machine: { conditions: {} } })), 0).look.rings).toEqual([])
   })
 
-  it('asks nothing while nobody has been heard from', () => {
-    expect(at(player(reported({}, { arrived: false })), 0).look.rings).toEqual([])
+  it('is asked about before anything has been heard too: a plate without a mark would look clear', () => {
+    expect(at(player(reported({}, { arrived: false })), 0).look.rings).toHaveLength(20)
   })
 })
 

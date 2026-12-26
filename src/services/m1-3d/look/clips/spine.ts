@@ -1,4 +1,4 @@
-import { light } from './look'
+import { light, GREY } from './look'
 import type { Clip } from './play'
 import type { MachineState } from './state'
 
@@ -38,7 +38,7 @@ export const spine: Clip<SpineState, Drawn> = {
     look.leverOpen = Math.max(look.leverOpen, lever)
     // Nothing hangs where the spine was.
     if (look.spineOut > 0.5) look.partSeen = 0
-    light(look, 'spine', [0.36, 0.44, 0.46], doubt * 0.5)
+    light(look, 'spine', GREY, doubt * 0.5)
   },
   word: now => now,
   say: (now) => now === 'out' ? 'The spine is out of the base.' : now === 'in' ? 'The spine is in the base.' : now === 'unknown' ? 'The printer can’t say whether the spine is in the base.' : ''

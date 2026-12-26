@@ -70,6 +70,8 @@ export default class OverviewStage extends Mixins(OverviewMixin) {
   }
 
   get badge (): string | null {
+    // Nothing is live now, and nothing says so: the live view tells what it shows (M1Live.oldWords).
+    if (this.stageState === 'offline') return null
     if (this.printLocked) {
       if (this.printerPaused) return 'Paused'
       return this.layer && this.layers ? `Live · layer ${this.layer} of ${this.layers}` : 'Printing'
