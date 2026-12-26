@@ -28,6 +28,10 @@ import { httpClientActions } from '@/api/httpClientActions'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { learnActiveIdentity } from '@/services/printer-pages'
 import { stopRoutes } from '@/services/control/stop-ways'
+import { nothingAnswers } from '../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 vi.mock('@/services/muon-cloud/iroh', () => ({ browserEndpoint: vi.fn(), forgetBrowserKey: vi.fn(), IrohPrinter: class {} }))
 

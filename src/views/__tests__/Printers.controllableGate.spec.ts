@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { activePrintTile, mountPrintingNow } from '@/__tests__/printers-authority-fixture'
+import { nothingAnswers } from '../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 describe('Printing now card controls', () => {
   for (const mobile of [false, true]) {

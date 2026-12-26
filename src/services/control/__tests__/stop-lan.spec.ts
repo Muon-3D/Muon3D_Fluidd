@@ -18,6 +18,10 @@ import { localSession } from '@/services/muon-cloud/local-session'
 import { WT_API_URL } from '@/services/muon-cloud/origin'
 import store from '@/store'
 import { WebTransportPrinterTransport } from '@/services/managed-transport/webTransport'
+import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 const stopped = () => new Response('{"result":"ok"}', { status: 200 })
 const session = () => ({ closed: false, close: vi.fn(), openWebSocket: vi.fn(), fetch: vi.fn(async () => stopped()) })
