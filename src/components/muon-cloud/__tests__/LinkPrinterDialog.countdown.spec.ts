@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cloudApi } from '@/services/muon-cloud/api'
 import LinkPrinterDialog from '../LinkPrinterDialog.vue'
 import { discoveryState, lanPrinterAt } from '@/services/muon-cloud/discovery'
+import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 const showLanCode = vi.fn()
 

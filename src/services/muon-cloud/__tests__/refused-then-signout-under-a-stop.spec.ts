@@ -5,6 +5,10 @@
  * in again, and the page is loaded once.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 const stop = vi.hoisted(() => ({ running: true }))
 vi.mock('@/services/control/stop-running', async original => ({

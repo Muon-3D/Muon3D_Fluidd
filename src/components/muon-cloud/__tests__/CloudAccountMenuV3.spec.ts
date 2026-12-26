@@ -5,6 +5,10 @@ import CloudAccountMenu from '../CloudAccountMenu.vue'
 import { beginSignOut, forgetThisDevice } from '@/services/account/sign-out'
 import { THEME_CHOICES } from '@/services/account/menu-model'
 import { closeSharingCentre, shareIntent } from '@/services/share/share-intent'
+import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 const cloud = vi.hoisted(() => ({ state: null as any }))
 vi.mock('@/services/muon-cloud/state', async () => {

@@ -7,6 +7,10 @@ import { nearbyState } from '@/services/muon-ble/nearby'
 import { setPanelCodePairing } from '@/services/muon-cloud/activate'
 import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
+import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
+
+// Nothing on a network answers here unless a test says so (KAN-13965).
+nothingAnswers()
 
 Vue.use(Vuetify)
 

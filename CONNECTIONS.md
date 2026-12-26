@@ -82,9 +82,8 @@ CI runs it on every pull request:
 | Connections | the guard's rules, the list of tests, the unit tests, and the browser tests in Chromium | yes |
 | Connections in Safari and Firefox (being sorted) | the browser tests in WebKit and Firefox | **not yet** |
 
-**Today only Chromium is held.** The second check is red when something fails, and some tests do fail there: several
-expect a way that only Chromium offers, and in Firefox the hosted page does not appear in many tests, for a reason not
-yet known. So a change can break a way in Safari or Firefox and still pass **Build**. Read that check before a merge.
+**Today only Chromium is held.** The second check is red when something fails, so a change can break a way in Safari or
+Firefox and still pass **Build**. Read that check before a merge.
 
 The rule for the second step (KAN-13772): each test that fails there gets the expectation that is right for that
 browser, or a ticket for the fault. A test is not left out to make the check green. When both browsers are green, they
@@ -115,6 +114,10 @@ None at the moment.
 
 Newest first.
 
+- KAN-13772: `e2e/playwright.config.ts` lets the dev server answer to the hosted test names (`.e2e.test`): Firefox kept
+  the page's Host header when a spec handed the hosted page on, and was shown the server's "Blocked request" instead.
+- KAN-13965: `.github/workflows/connections.yml` gives the unit tests of connecting 20 minutes, not the job's 10, and
+  says "took too long" when they are stopped by that, so that a slow machine does not look like a failed test.
 - KAN-13772: WebKit does not run these, and `connections/no-plain-way.spec.ts` holds what a person sees there instead.
   They all go by an address without encryption, which Safari cannot ask from the hosted page; the `bluetooth-on-its-page`
   ones also need a Bluetooth that Safari does not have. `e2e/playwright.connections.config.ts` now matches a title
