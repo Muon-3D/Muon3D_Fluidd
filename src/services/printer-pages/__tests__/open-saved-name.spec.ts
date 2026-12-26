@@ -229,13 +229,13 @@ describe('the second round of review (KAN-12763)', () => {
   })
 
   it('an offer left on the screen for another printer is no consent for this one', async () => {
-    printerPagesState.notOpened = { slug: 'other-1234', line: 'x', page: null, ask: true, action: 'Connect anyway' }
+    printerPagesState.notOpened = { slug: 'other-1234', line: 'x', ask: true, action: 'Connect anyway' }
     await open(true, true)
     expect(openers.secure.connectByAddress).not.toHaveBeenCalled()
   })
 
   it('a press on anything without the offer’s own action is no consent', async () => {
-    printerPagesState.notOpened = { slug: slugForInstance(saved()), line: 'x', page: null, ask: true }
+    printerPagesState.notOpened = { slug: slugForInstance(saved()), line: 'x', ask: true }
     await open(true, true)
     expect(openers.secure.connectByAddress).not.toHaveBeenCalled()
   })

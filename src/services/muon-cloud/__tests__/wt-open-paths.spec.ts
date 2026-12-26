@@ -206,7 +206,7 @@ describe('the unencrypted way while the secure one is offered', () => {
     vi.stubGlobal('navigator', { ...navigator, permissions: { query: async () => ({ state: 'prompt' }) } })
     const result = await plain()
     expect(result).toMatchObject({ ok: false, why: 'unencrypted', unanswered: true })
-    expect(directFailure('Elm', result as never, null)?.line).toContain("wasn't answered")
+    expect(directFailure('Elm', result as never)?.line).toContain("wasn't answered")
   }, 60000)
 
   it('after the secure way fails, waits for the person to choose it', async () => {

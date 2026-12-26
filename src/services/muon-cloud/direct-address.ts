@@ -32,7 +32,7 @@ import { discoveryState, lanFetch, localNetworkPermission, mdnsHostFor, refreshC
 import { addressesOfNetwork, forgetAddress, plainWays, rememberAddresses } from './known-addresses'
 import { isPrivateAddress } from './private-address'
 import { moveSavedTo } from './saved-address'
-import { directHttp, firstMatch, lnaSupported, mdnsHostFromName, waysIn } from './ways-in'
+import { directHttp, firstMatch, lnaSupported, mdnsHostFromName, otherWaysLine, waysIn } from './ways-in'
 import store from '@/store'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { stopRunning } from '@/services/control/stop-running'
@@ -49,42 +49,41 @@ export function directCandidates (addrs: ReadonlyArray<unknown>): string[] {
 
 /**
  * What to tell the person when no way in on this network worked (KAN-12442): what stopped it, or where the printer was
- * looked for, and what to do next. `page` is the printer's own page, when there is an address to give. Where another
+ * looked for, and what to do next (`linked`: the account holds it; null: not a Muon3D printer). Never the printer's own address as a way in (KAN-14059). Where another
  * printer answered, noteDifferentPrinter's own words name it and stand in for the line. Null when a newer open took over.
  */
-export function directFailure (label: string, result: { why: string, tried?: string[], unanswered?: boolean, id?: string | null }, page: string | null): { line: string, detail?: string } | null {
+export function directFailure (label: string, result: { why: string, tried?: string[], unanswered?: boolean, id?: string | null }, linked: boolean | null = false): { line: string, detail?: string } | null {
   const site = typeof location === 'undefined' ? 'this page' : location.host
-  const own = page ? `open its own page (${page})` : 'open its own page at the address its screen shows'
   switch (result.why) {
     case 'blocked':
       return {
         line: `Your browser is set to keep ${site} away from devices on your network, so it can't reach ${label}.`,
-        detail: `Allow "Local network access" for ${site} (the icon at the left of the address bar, then Site settings), and try again. Or ${own}.`
+        detail: `Allow "Local network access" for ${site} (the icon at the left of the address bar, then Site settings), and try again.`
       }
     case 'asking':
       return {
         line: `Your browser needs your permission before ${site} can reach ${label} on your network.`,
-        detail: `Open ${label} again and choose Allow when the browser asks. Or ${own}.`
+        detail: `Open ${label} again and choose Allow when the browser asks.`
       }
     case 'unencrypted':
       // Chrome's question was put away: that is what happened, and the choice to go without stays.
-      if (result.unanswered) return { line: `Your browser's question about devices on your network wasn't answered, so ${label} wasn't reached.`, detail: `Try again and choose Allow. You can also connect without encryption over your own network, or ${own}. ${plainMeans(label)}` }
+      if (result.unanswered) return { line: `Your browser's question about devices on your network wasn't answered, so ${label} wasn't reached.`, detail: `Try again and choose Allow. You can also connect without encryption over your own network. ${plainMeans(label)}` }
       return { line: insecureLine(result.id, label, false), detail: insecureDetail(result.id, label) }
     case 'unsupported':
-      return { line: `This browser can't reach ${label} from ${site}.`, detail: `Use Chrome or Edge on a computer, or ${own}.` }
+      return { line: `This browser can't reach ${label} from ${site}.`, detail: otherWaysLine(linked) }
     case 'mismatch':
-      return { line: `Another printer has ${label}'s old address now.`, detail: `Check that ${label} is on and on the same network as this device, then try again. Or ${own}, or remove it here and add it again.` }
+      return { line: `Another printer has ${label}'s old address now.`, detail: `Check that ${label} is on and on the same network as this device, then try again, or remove it here and add it again.` }
     case 'unreachable':
     case 'no-address': {
       const tried = result.tried ?? []
       const where = tried.length > 1 ? `${tried.slice(0, -1).join(', ')} and ${tried[tried.length - 1]}` : tried[0]
       return {
         line: `Couldn't find ${label} on this network.${where ? ` Tried ${where}.` : ''}`,
-        detail: `Check that it's on and on the same network as this device, then try again. Or ${own}, or remove it here and add it again.`
+        detail: 'Check that it\'s on and on the same network as this device, then try again, or remove it here and add it again.'
       }
     }
     case 'failed':
-      return result.tried?.length ? { line: `${label} answered at ${result.tried[0]}, but didn't open.`, detail: `Try again, or ${own}.` } : null
+      return result.tried?.length ? { line: `${label} answered at ${result.tried[0]}, but didn't open.`, detail: 'Try again.' } : null
     default:
       return null
   }
