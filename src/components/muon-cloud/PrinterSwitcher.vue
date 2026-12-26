@@ -29,8 +29,8 @@
         v-else
         type="button"
         class="muon-switcher__again"
-        title="Search this network again"
-        aria-label="Search this network again"
+        :title="searchesWhole ? 'Search the whole network' : 'Search this network again'"
+        :aria-label="searchesWhole ? 'Search the whole network' : 'Search this network again'"
         data-tid="search-again"
         @click="rescan"
       >
@@ -303,7 +303,7 @@
       v-if="setupDialog && setupPrinter"
       v-model="setupDialog"
       :printer="setupPrinter"
-      @finished="rescan"
+      @finished="lookAgain"
       @pair="pairNearbyPrinter"
     />
   </div>

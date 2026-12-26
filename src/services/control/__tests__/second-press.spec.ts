@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import stopPress from '@/directives/stop-press'
 import { openingPress } from '../card-stop'
-import { dropSecondPress } from '../second-press'
+import { dropPressAt, dropSecondPress } from '../second-press'
 
 // KAN-13614: opening a menu may move the page under the finger; a quick second press there does nothing.
 
@@ -127,5 +127,55 @@ describe('the second press where a menu\'s dots were', () => {
     vi.advanceTimersByTime(500)
     click(link)
     expect(pressed).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the second press where a stop was pressed in a menu', () => {
+  const pressed = vi.fn()
+  const place = { left: 1100, right: 1300, top: 430, bottom: 470 }
+  let dots: HTMLElement
+
+  const click = (x: number, y: number, detail = 1) =>
+    dots.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail, clientX: x, clientY: y }))
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    document.body.innerHTML = '<button id="dots">More</button>'
+    dots = document.getElementById('dots')!
+    dots.addEventListener('click', pressed)
+  })
+  afterEach(() => {
+    vi.runAllTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    pressed.mockClear()
+  })
+
+  it('presses nothing that lies there now, however often it is pressed there, and is over by itself', () => {
+    dropPressAt(place)
+    click(1205, 450)
+    vi.advanceTimersByTime(200)
+    click(1255, 449)
+    expect(pressed).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(400)
+    click(1255, 449)
+    expect(pressed).toHaveBeenCalledTimes(1)
+  })
+
+  it('KAN-14142: is over once something was pressed elsewhere: another printer\'s dots that come to lie there take their press', () => {
+    dropPressAt(place)
+    vi.advanceTimersByTime(100)
+    click(1388, 616)
+    vi.advanceTimersByTime(200)
+    click(1255, 449)
+    expect(pressed).toHaveBeenCalledTimes(2)
+  })
+
+  it('KAN-14142: a key in between is no press elsewhere', () => {
+    dropPressAt(place)
+    click(0, 0, 0)
+    pressed.mockClear()
+    click(1255, 449)
+    expect(pressed).not.toHaveBeenCalled()
   })
 })

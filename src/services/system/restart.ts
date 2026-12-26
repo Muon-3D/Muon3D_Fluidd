@@ -118,8 +118,50 @@ export const hostPower = Vue.observable({
   /** Asked for outside the System page (KAN-13065); see `askOnSystemPage`. */
   asked: null as { id: 'computer' | 'shutdown', at: number } | null,
   /** The connection this printer refused a restart or shut down over (the way and the printer), or null. */
-  refusedOn: null as string | null
+  refusedOn: null as string | null,
+  /** A restart or shut down of the printer at this address is being waited for, until then at the latest; see `printerAwaited`. */
+  awaited: null as { apiUrl: string, until: number, wentAway: boolean } | null,
+  /** A shut down that waited for the printer to cool and was never sent; see `keepUnsent`. */
+  unsent: null as { slug: string, line: string, at: number } | null
 })
+
+/** As long as somebody may still believe that the printer switches itself off. */
+export const UNSENT_SAID_MS = 10 * 60_000
+
+/**
+ * The wait for a shut down is over and nothing was sent. The page that says so is put together afresh when the printer has
+ * to be opened again, so it is kept here, and that printer's next System page says it as well (KAN-14142).
+ */
+export function keepUnsent (slug: string | null, line: string, at = Date.now()) {
+  hostPower.unsent = slug ? { slug, line, at } : null
+}
+
+/** What that printer's page still has to say of it. */
+export function unsentLine (isIt: (slug: string) => boolean, now = Date.now()): string | null {
+  const kept = hostPower.unsent
+  return kept && now - kept.at < UNSENT_SAID_MS && isIt(kept.slug) ? kept.line : null
+}
+
+/** A restart asked for from a page is waited for: the printer goes away and comes back by itself. */
+export function awaitPrinter (apiUrl: string, until: number) {
+  hostPower.awaited = { apiUrl, until, wentAway: hostPower.awaited?.apiUrl === apiUrl && hostPower.awaited.wentAway }
+}
+
+export function awaitPrinterOver () {
+  hostPower.awaited = null
+}
+
+/**
+ * Whether the printer at `apiUrl` is away because somebody asked for it. The page then waits with its own reconnecting:
+ * opening the printer anew would take the notice and what has been typed from it (KAN-14142). Over once it is back.
+ */
+export function printerAwaited (apiUrl: string, connected: boolean, now = Date.now()): boolean {
+  const plan = hostPower.awaited
+  if (!plan || plan.apiUrl !== apiUrl) return false
+  if (!connected) plan.wentAway = true
+  if (now > plan.until || (connected && plan.wentAway)) hostPower.awaited = null
+  return !!hostPower.awaited
+}
 
 /** The System page opens and asks: there is one place that restarts a printer or shuts it down, with one rule. */
 export function askOnSystemPage (id: 'computer' | 'shutdown', at = Date.now()) {

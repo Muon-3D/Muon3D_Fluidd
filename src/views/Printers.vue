@@ -76,6 +76,8 @@
       :signed-in="!!account"
       :searching="searching"
       :network="scanNetwork || ''"
+      :unfinished="unfinishedSearch"
+      :whole="searchesWhole"
       :bluetooth-search="bluetoothSearch"
       :bluetooth-off="bluetoothOff"
       :bluetooth-why="bluetoothWhy"
@@ -241,7 +243,7 @@
             size="11"
             width="2"
           />
-          Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }} for printers…
+          Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }} for printers…{{ slowSearch ? ' This can take a while. Add a printer by its name to open it at once.' : '' }}
         </span>
         <span
           v-else-if="lanAnswers.length"
@@ -249,6 +251,21 @@
           role="status"
           data-tid="mdns-answers"
         >{{ lanAnswers.join(' · ') }}</span>
+        <span
+          v-else-if="searchLeft"
+          class="printers__looking"
+          data-tid="printers-search-left"
+        >
+          {{ searchLeft }}
+          <button
+            type="button"
+            class="printers__search-whole"
+            data-tid="search-whole"
+            @click="rescan"
+          >
+            Search the whole network
+          </button>
+        </span>
       </div>
 
       <nearby-empty-hint
@@ -397,6 +414,8 @@
       :bluetooth-why="bluetoothWhy"
       :searching="searching"
       :network="scanNetwork || ''"
+      :unfinished="unfinishedSearch"
+      :whole="searchesWhole"
       :found="page.found.length"
       @look-nearby="addSheetOpen = false; onLookNearby()"
       @rescan="rescan"
@@ -409,7 +428,10 @@
       :searching="findSearching"
       :bluetooth-search="bluetoothSearch"
       :network="scanNetwork || ''"
+      :unfinished="unfinishedSearch"
       :found="newFoundChoices"
+      :whole="searchesWhole"
+      @look="lookAgain"
       @search="rescan"
       @bluetooth="onConnectOverBluetooth"
       @connect="onFindConnect"
@@ -451,7 +473,7 @@
       v-model="setupDialog"
       :printer="setupPrinter"
       :connect-requested="setupForConnect"
-      @finished="rescan"
+      @finished="lookAgain"
       @pair="pairNearbyPrinter($event, undefined, true)"
     />
   </div>
@@ -1490,6 +1512,18 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     scrollbar-width: none;
 
     &::-webkit-scrollbar { display: none; }
+
+    // Three lines on a phone, always: the longest it says fits, and nothing moves when it comes or goes.
+    @media (max-width: 599px) {
+      align-items: flex-start;
+      height: 60px;
+      line-height: 20px;
+      white-space: normal;
+
+      .printers__looking {
+        display: block;
+      }
+    }
   }
 
   .printers__looking {
@@ -1498,6 +1532,11 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     gap: 6px;
     color: var(--m3d-text-muted);
     font-size: 13px;
+  }
+
+  .printers__search-whole {
+    color: var(--m3d-accent);
+    text-decoration: underline;
   }
 
   .printers__secure {

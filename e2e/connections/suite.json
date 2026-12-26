@@ -9,11 +9,33 @@
       ]
     },
     {
+      "file": "connections/ask-the-printer.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
+      "file": "connections/back-elsewhere.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
       "file": "connections/closed.spec.ts",
       "browsers": [
         "chromium",
         "webkit",
         "firefox"
+      ]
+    },
+    {
+      "file": "connections/free-connection.spec.ts",
+      "browsers": [
+        "chromium"
       ]
     },
     {
@@ -446,12 +468,14 @@
     "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
     "src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts",
     "src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts",
+    "src/components/muon-cloud/__tests__/LinkPrinterDialog.unfinished-14142.spec.ts",
     "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
     "src/components/printers/__tests__/NewKeyNote.spec.ts",
     "src/components/printers/__tests__/SamePrinterQuestion.spec.ts",
     "src/components/printers/__tests__/open-stays-put-13863.spec.ts",
     "src/mixins/__tests__/printer-entries-bluetooth.spec.ts",
     "src/mixins/__tests__/printer-entries-plain-only.spec.ts",
+    "src/mixins/__tests__/printer-entries-search-14142.spec.ts",
     "src/mixins/__tests__/reconnect-secure-name.spec.ts",
     "src/plugins/__tests__/socket-make-way.spec.ts",
     "src/plugins/__tests__/socket-page-waits.spec.ts",
@@ -492,7 +516,9 @@
     "src/services/muon-ble/__tests__/webBluetooth.spec.ts",
     "src/services/muon-cloud/__tests__/account-switch.spec.ts",
     "src/services/muon-cloud/__tests__/activate-web-transport.spec.ts",
+    "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
     "src/services/muon-cloud/__tests__/ask-old-key.spec.ts",
+    "src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts",
     "src/services/muon-cloud/__tests__/bluetooth-only-names.spec.ts",
     "src/services/muon-cloud/__tests__/bluetooth-way.spec.ts",
     "src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts",
@@ -529,6 +555,7 @@
     "src/services/muon-cloud/__tests__/no-lan-sweep-https.spec.ts",
     "src/services/muon-cloud/__tests__/offline-detection.spec.ts",
     "src/services/muon-cloud/__tests__/one-entry-13412.spec.ts",
+    "src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts",
     "src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts",
     "src/services/muon-cloud/__tests__/presence-watch.spec.ts",
     "src/services/muon-cloud/__tests__/printer-opening.spec.ts",

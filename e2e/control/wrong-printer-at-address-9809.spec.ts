@@ -66,7 +66,8 @@ test('a click on Newt where Smew now answers stops with a plain line; Smew, save
   // Both are saved at the one address; the search found Smew there (the printer that really answers).
   await page.evaluate(async ([apiUrl, newt, smew]) => {
     const m = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'discovery.ts'].join('/'))
-    for (let n = 0; n < 300 && m.discoveryState.scanning; n++) await new Promise(resolve => setTimeout(resolve, 100))
+    m.abortSweep()
+    for (let n = 0; n < 50 && m.discoveryState.scanning; n++) await new Promise(resolve => setTimeout(resolve, 100))
     m.discoveryState.found = [{ host: new URL(apiUrl).host, aliases: [new URL(apiUrl).host], apiUrl, name: smew.name, endpointId: smew.id, link: { phase: 'unlinked' } }]
     m.discoveryState.finishedAt = Date.now()
     const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
@@ -132,7 +133,8 @@ for (const status of [404, 401] as const) {
     await ready(page)
     await page.evaluate(async ([apiUrl, newt]) => {
       const m = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'discovery.ts'].join('/'))
-      for (let n = 0; n < 300 && m.discoveryState.scanning; n++) await new Promise(resolve => setTimeout(resolve, 100))
+      m.abortSweep()
+      for (let n = 0; n < 50 && m.discoveryState.scanning; n++) await new Promise(resolve => setTimeout(resolve, 100))
       m.discoveryState.found = [{ host: new URL(apiUrl).host, aliases: [new URL(apiUrl).host], apiUrl, name: newt.name, endpointId: newt.id, link: { phase: 'unlinked' } }]
       m.discoveryState.finishedAt = Date.now()
       const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))

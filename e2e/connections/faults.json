@@ -554,5 +554,81 @@
         "title": "KAN-14119: the printers page left with a card's menu open, the next press on its dots opens it"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14142",
+    "saw": "A printer page reloaded while the network was being searched stayed at \"Can't reach\" for up to a minute, although the printer answered. After a loss, a printer that was restarting was opened anew, and what had been typed was gone.",
+    "tests": [
+      {
+        "file": "e2e/connections/free-connection.spec.ts",
+        "title": "KAN-14142: a press in the middle of a search reaches the printer in time, over the open connection and when it needs a new one"
+      },
+      {
+        "file": "e2e/connections/free-connection.spec.ts",
+        "title": "KAN-14142: a reload in the middle of a search opens the printer again, and the search keeps to its share of the connections"
+      },
+      {
+        "file": "e2e/connections/free-connection.spec.ts",
+        "title": "KAN-14142: two tabs that ask in the same moment share what is left"
+      },
+      {
+        "file": "e2e/connections/free-connection.spec.ts",
+        "title": "KAN-14142: a press reaches the printer in time while two tabs search and its own ways to other addresses are silent"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
+        "title": "KAN-14142: is never more than its share in a network where nobody answers, with the printers asked again beside it"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
+        "title": "KAN-14142: counts what the page before a reload left, and what another tab holds"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
+        "title": "KAN-14142: sixteen in one go, with room for one, are one"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
+        "title": "KAN-14142: frees nothing at once, and what is booked ends after the full time from then on"
+      },
+      {
+        "file": "src/mixins/__tests__/printer-entries-search-14142.spec.ts",
+        "title": "KAN-14142: a saved printer that does not answer, when the search %s"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14142: one that is away and was last seen before the loss is not opened"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14142: back at the address the page still tries, the page is kept: its own reconnecting goes on at once"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts",
+        "title": "KAN-14142: back at a new address, it is found: %s"
+      },
+      {
+        "file": "e2e/connections/back-elsewhere.spec.ts",
+        "title": "KAN-14142: a printer that comes back at another address is found by its name and opened there"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14152",
+    "saw": "On a printer's own page the search for other printers took many minutes, although that printer hears them.",
+    "tests": [
+      {
+        "file": "e2e/connections/ask-the-printer.spec.ts",
+        "title": "KAN-14152: a listed printer is found, and no other address is asked"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts",
+        "title": "KAN-14152: with a list, a search that starts by itself asks nobody but the known and the listed printers"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts",
+        "title": "KAN-14152: a person's own press goes through the whole network, list or not"
+      }
+    ]
   }
 ]

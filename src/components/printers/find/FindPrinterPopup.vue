@@ -93,7 +93,7 @@
             data-tid="find-search-again"
             @click="search"
           >
-            Search again
+            {{ whole ? 'Search the whole network' : 'Search again' }}
           </button>
         </div>
       </div>
@@ -195,6 +195,14 @@ export default class FindPrinterPopup extends Vue {
   @Prop({ type: String, default: '' })
   readonly network!: string
 
+  /** Said instead of "nothing found" where the last search was not through. */
+  @Prop({ type: String, default: '' })
+  readonly unfinished!: string
+
+  /** Pressing Search goes through the whole network (a page a printer serves), not only the service's list. */
+  @Prop({ type: Boolean })
+  readonly whole?: boolean
+
   /** Printers found here that can be opened in one tap. */
   @Prop({ type: Array, default: () => [] })
   readonly found!: FindFound[]
@@ -212,7 +220,7 @@ export default class FindPrinterPopup extends Vue {
   }
 
   get status () {
-    return findStatus(this.phase, { network: this.network, found: this.found.length, names: this.found.map(f => f.name) })
+    return findStatus(this.phase, { unfinished: this.unfinished, network: this.network, found: this.found.length, names: this.found.map(f => f.name) })
   }
 
   get bluetooth () {
@@ -221,8 +229,9 @@ export default class FindPrinterPopup extends Vue {
 
   mounted () {
     // A search already running (the page's first look) is not restarted.
-    if (this.searching) this.watchSearch()
-    else this.search()
+    // Opening this is no press on Search: whoever is known, listed or beside this browser is looked for (KAN-14152).
+    this.watchSearch()
+    if (!this.searching) this.$emit('look')
     this.focusTimer = setTimeout(() => {
       // Vuetify's dialog is the dialog; give it the popup's name.
       const sheet = this.$refs.sheet as HTMLElement | undefined
@@ -237,7 +246,7 @@ export default class FindPrinterPopup extends Vue {
     if (this.focusTimer) clearTimeout(this.focusTimer)
   }
 
-  /** Starts a search through the page and follows it. */
+  /** The person's own press: starts a search through the page and follows it. */
   search () {
     this.watchSearch()
     this.$emit('search')
@@ -458,6 +467,6 @@ export default class FindPrinterPopup extends Vue {
     }
 
     .find__status-actions { width: 100%; }
-    .find__status-actions .find__btn { flex: 1; }
+    .find__status-actions .find__btn { flex: 1 1 auto; white-space: nowrap; }
   }
 </style>

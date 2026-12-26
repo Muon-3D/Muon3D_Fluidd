@@ -46,7 +46,7 @@
               text
               @click="rescan"
             >
-              Search again
+              {{ searchesWhole ? 'Search the whole network' : 'Search again' }}
             </v-btn>
           </div>
           <v-list
@@ -81,7 +81,7 @@
             v-else
             class="muon-cloud-dialog__empty mb-2"
           >
-            {{ searching ? 'Looking for Muon3D printers…' : 'No Muon3D printers found on your network.' }}
+            {{ searching ? 'Looking for Muon3D printers…' : unfinished || 'No Muon3D printers found on your network.' }}
           </div>
           <div
             v-if="shown"
@@ -223,7 +223,9 @@ import {
   lanCodeOutcome,
   lanLinkAvailability,
   refreshCloudNearby,
+  pageIsSecure,
   refreshLinkStates,
+  unfinishedSearch,
   sameNamedPrinter,
   showLanCode,
   type CloudNearbyPrinter,
@@ -354,6 +356,16 @@ export default class LinkPrinterDialog extends Vue {
     return out.filter(p => (p.cloud?.printerId ?? p.lan?.endpointId)?.toLowerCase() === this.expectedPrinterId.toLowerCase())
   }
 
+  /** On a page a printer serves, pressing goes through the whole network (KAN-14152). */
+  get searchesWhole () {
+    return !pageIsSecure()
+  }
+
+  /** Said instead of "none found" while that would claim more than was asked. */
+  get unfinished () {
+    return unfinishedSearch()
+  }
+
   get searching () {
     return discoveryState.scanning || !discoveryState.cloudChecked
   }
@@ -390,7 +402,7 @@ export default class LinkPrinterDialog extends Vue {
   rescan () {
     if (this.deleting) return
     discoveryState.cloudChecked = false
-    discoverPrinters(true).catch(() => {})
+    discoverPrinters(true, { byHand: true }).catch(() => {})
   }
 
   /** Makes a printer show its link code, so that the person can read it and type it here. */
