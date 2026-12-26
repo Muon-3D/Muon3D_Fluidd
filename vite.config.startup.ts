@@ -274,12 +274,12 @@ export default vitePluginStartup
 /**
  * What the service worker precaches (KAN-5101, over KAN-525's shell-only
  * set). KAN-525 kept the install to the app shell; the lazy chunks, the viewer,
- * the M1 model, its decoders and the images were left to a runtime cache that
+ * the M1 model and the images were left to a runtime cache that
  * only fills on first use, so a laptop that goes offline after one visit found
  * the pages half drawn: unstyled, with no model (Jack, 19 Nov, Army demo).
  *
  * Now the whole app is the offline set: every script, stylesheet, font,
- * image, wasm, the M1 .glb and the draco decoder it loads. What is left out is
+ * image, wasm and the M1's model. What is left out is
  * what the app does not need to draw a page offline: the Monaco code editor
  * (about 8 MB, config editing only; it stays a runtime cache), the printed
  * licence texts, and the version probes (release_info.json, build-info.json,
@@ -291,7 +291,7 @@ export default vitePluginStartup
  */
 const MONACO = /^(?:monacoeditorwork\/|assets\/(?:setupMonaco|onigasm|codicon|jsonMode|cssMode|htmlMode|tsMode))/
 const NEVER = /^(?:licenses\/|LICENSE|licences\.html|robots\.txt|build-info\.json|release_info\.json|config\.json|manifest\.webmanifest|sw\.js)/
-const OFFLINE_ROOTS = /^(?:index\.html$|assets\/|fonts\/|draco\/|img\/|logo_[^/]+\.svg$|favicon\.ico$|editor\.theme\.json$)/
+const OFFLINE_ROOTS = /^(?:index\.html$|assets\/|fonts\/|img\/|logo_[^/]+\.svg$|favicon\.ico$|editor\.theme\.json$)/
 
 export const isOffline = (url: string) => OFFLINE_ROOTS.test(url) && !MONACO.test(url) && !NEVER.test(url) && !url.endsWith('.map')
 

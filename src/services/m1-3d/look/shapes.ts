@@ -1,0 +1,404 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
+import { FOOT, GLASS, PART, SPOOL, TONGUE, cross, dot, sub, unit, along, type V3 } from './rig'
+
+/** The shapes drawn besides the model: the glass, the hose, the spool and the filament off it. */
+export interface Shape { verts: Float32Array, index: Uint32Array }
+
+/** The machine as it is drawn: 16 bytes a vertex (place, part and material, normal, shade), three corners a triangle. */
+interface Model { bytes: Uint8Array, index: Uint32Array, scale: number[] }
+
+/**
+ * The packed machine. The index counts back from the newest vertex; each vertex is guessed from the triangle it is first
+ * met in, and the file holds only how far off the guess was.
+ */
+function decode (buf: ArrayBuffer): Model {
+  const [verts, count, , ...steps] = new Uint32Array(buf, 0, 6)
+  const src = new Uint8Array(buf, 24)
+  const zig = (v: number) => (v >> 1) ^ -(v & 1)
+  const index = new Uint32Array(count)
+  let [p, top] = [verts * 13, 0]
+  for (let i = 0; i < count; i++) {
+    let [d, s, b] = [0, 0, 0]
+    do {
+      b = src[p++]
+      d |= (b & 127) << s
+      s += 7
+    } while (b & 128)
+    index[i] = top - d
+    if (!d) top++
+  }
+  const P = new Int16Array(verts * 3)
+  const S = new Int8Array(verts * 6)
+  const out = new ArrayBuffer(verts * 16)
+  const pos = new Int16Array(out)
+  const rest = new Int8Array(out)
+  const bytes = new Uint8Array(out)
+  let v = 0
+  for (let t = 0; t < count; t += 3) {
+    for (let q = 0; q < 3; q++) {
+      if (index[t + q] !== v) continue
+      const [b, c] = [index[t + ((q + 1) % 3)], index[t + ((q + 2) % 3)]]
+      const [hb, hc] = [b < v, c < v]
+      const a = hb ? b : hc ? c : v - 1
+      let o = -1
+      if (hb && hc) {
+        for (let u = t - 3; u >= 0 && u > t - 27 && o < 0; u -= 3) {
+          const [x, y, z] = [index[u], index[u + 1], index[u + 2]]
+          if ((x === b || y === b || z === b) && (x === c || y === c || z === c)) o = x !== b && x !== c ? x : y !== b && y !== c ? y : z !== b && z !== c ? z : -1
+        }
+      }
+      for (let k = 0; k < 3; k++) {
+        const guess = o >= 0 ? P[b * 3 + k] + P[c * 3 + k] - P[o * 3 + k] : a >= 0 ? P[a * 3 + k] : 0
+        P[v * 3 + k] = guess + zig(src[k * 2 * verts + v] | (src[(k * 2 + 1) * verts + v] << 8))
+        pos[v * 8 + k] = P[v * 3 + k]
+      }
+      for (let k = 0; k < 6; k++) {
+        S[v * 6 + k] = (a >= 0 ? S[a * 6 + k] : 0) + zig(src[(6 + k) * verts + v])
+        rest[v * 16 + (k < 2 ? 8 + k : 10 + k)] = S[v * 6 + k]
+      }
+      rest[v * 16 + 6] = src[12 * verts + v]
+      v++
+    }
+  }
+  return { bytes, index, scale: steps }
+}
+
+/** The black surface behind openings, by the number the model gives its materials. */
+const VOID = 8
+/** The hose's two connectors are made of two halves with a gap between them: the part, and the z of the front half's edge and of the back half's. */
+const SEAMS = [[PART.plugA, 87.4, 85.7], [PART.plugB, 64.4, 62.7]]
+/** Where the light model's deck has a hair crack, from the spine's foot to the fan's opening: a strip just under it, x and z of its corners. */
+const CRACK = [[-24.9, -98.6], [-22.9, -97.9], [-52, -11.5], [-49.8, -11]]
+
+/**
+ * Three flaws of the light model put right: the crack is closed from below; what closes the head's openings from behind but
+ * is counted with the hose's connector stays with the head (a corner both use is made twice, or it would be stretched
+ * between the two); and the hose's two connectors are closed at their seam, instead of from behind by a ragged black surface
+ * that stuck out of them.
+ */
+function mend ({ bytes, index, scale }: Model): Model {
+  const pos = new Int16Array(bytes.buffer)
+  const ours = (PART.plugA << 4) | VOID
+  const strays: number[] = []
+  for (let t = 0; t < index.length; t += 3) {
+    const corners = [index[t], index[t + 1], index[t + 2]]
+    if (corners.every(v => bytes[v * 16 + 6] === ours) && corners.some(v => pos[v * 8] > 11 * scale[0])) strays.push(t)
+  }
+  const twins = new Map<number, number>()
+  const n = bytes.length / 16
+  for (const t of strays) for (let k = 0; k < 3; k++) if (!twins.has(index[t + k])) twins.set(index[t + k], n + CRACK.length + twins.size)
+  const more = new Uint8Array((n + CRACK.length + twins.size) * 16)
+  more.set(bytes)
+  const at = new Int16Array(more.buffer)
+  CRACK.forEach(([x, z], i) => {
+    at.set([x, -107.25, z].map(v => Math.round(v * scale[0])), (n + i) * 8)
+    more.set([0, scale[1]], (n + i) * 16 + 8)
+  })
+  for (const [from, to] of twins) {
+    more.copyWithin(to * 16, from * 16, from * 16 + 16)
+    more[to * 16 + 6] = (PART.head << 4) | VOID
+  }
+  const all = new Uint32Array(index.length + 6)
+  all.set(index)
+  for (const t of strays) for (let k = 0; k < 3; k++) all[t + k] = twins.get(index[t + k])!
+  all.set([0, 2, 1, 1, 2, 3].map(i => n + i), index.length)
+  for (const [part, front, back] of SEAMS) {
+    for (let v = 0; v < n; v++) {
+      const z = at[v * 8 + 2] / scale[0]
+      if (more[v * 16 + 6] >> 4 === part && z > back + 0.2 && z < front + 0.3) at[v * 8 + 2] = Math.round(back * scale[0])
+    }
+  }
+  const ragged = new Set(SEAMS.map(([part]) => (part << 4) | VOID))
+  return { bytes: more, index: all.filter((_, i) => !ragged.has(more[all[i - i % 3] * 16 + 6])), scale }
+}
+
+/** The machine, its triangles in two runs: the parts that stay while a print runs, then the ones that move with the head. */
+export function unpack (buf: ArrayBuffer, moving: (part: number) => boolean) {
+  const { bytes, index, scale } = mend(decode(buf))
+  const sorted = new Uint32Array(index.length)
+  let n = 0
+  let still = 0
+  for (const run of [false, true]) {
+    for (let t = 0; t < index.length; t += 3) {
+      if (moving(bytes[index[t] * 16 + 6] >> 4) !== run) continue
+      sorted.set(index.subarray(t, t + 3), n)
+      n += 3
+    }
+    if (!run) still = n
+  }
+  return { verts: bytes, index: sorted, still, steps: scale.map(v => 1 / v) as V3 }
+}
+
+/** The glass: position, normal, and (edge?, across it, along it). */
+export function glassShape (): Shape {
+  const v: number[] = []
+  const ix: number[] = []
+  const { x: X, z: Z, t: T } = GLASS
+  const c = [[-X, -Z], [X, -Z], [X, Z], [-X, Z]]
+  const face = (pts: number[][]) => {
+    const s = v.length / 9
+    for (const p of pts) v.push(...p)
+    ix.push(s, s + 1, s + 2, s + 2, s + 1, s + 3)
+  }
+  for (const y of [-T, 0]) face([0, 1, 3, 2].map(i => [c[i][0], y, c[i][1], 0, y ? -1 : 1, 0, 0, 0, 0]))
+  c.forEach((a, i) => {
+    const b = c[(i + 1) % 4]
+    const n = unit([a[0] + b[0], 0, a[1] + b[1]].map(q => (Math.abs(q) < 1 ? 0 : q)) as V3)
+    face([
+      [a[0], 0, a[1], ...n, 1, 0, i],
+      [b[0], 0, b[1], ...n, 1, 0, i + 1],
+      [a[0], -T, a[1], ...n, 1, 1, i],
+      [b[0], -T, b[1], ...n, 1, 1, i + 1]
+    ])
+  })
+  return { verts: new Float32Array(v), index: new Uint32Array(ix) }
+}
+
+/** A tube along points, `each(j)` giving its radius, how the surface slopes there and what goes with the vertex. */
+export function tube (points: V3[], round: number, wide: number, each: (t: number, j: number) => { r: number, slope: number, extra: number[] }, into?: Float32Array): Shape {
+  const n = points.length
+  const step = 6 + wide
+  const verts = into ?? new Float32Array(n * (round + 1) * step)
+  let u: V3 = [0, 1, 0]
+  let o = 0
+  for (let j = 0; j < n; j++) {
+    const d = unit(sub(points[Math.min(n - 1, j + 1)], points[Math.max(0, j - 1)]))
+    u = unit(along(u, d, -dot(u, d)))
+    const s = cross(d, u)
+    const { r, slope, extra } = each(j / (n - 1), j)
+    for (let i = 0; i <= round; i++) {
+      const a = (i / round) * Math.PI * 2
+      const [c, k] = [Math.cos(a), Math.sin(a)]
+      for (let q = 0; q < 3; q++) {
+        const m = u[q] * c + s[q] * k
+        verts[o + q] = points[j][q] + m * r
+        verts[o + 3 + q] = m - d[q] * slope
+      }
+      for (let q = 0; q < wide; q++) verts[o + 6 + q] = extra[q]
+      o += step
+    }
+  }
+  return { verts, index: tubeIndex(n, round) }
+}
+function tubeIndex (n: number, round: number): Uint32Array {
+  const ix = new Uint32Array((n - 1) * round * 6)
+  let q = 0
+  for (let j = 0; j < n - 1; j++) {
+    for (let i = 0; i < round; i++) {
+      const p = j * (round + 1) + i
+      ix.set([p, p + 1, p + round + 1, p + 1, p + round + 2, p + round + 1], q)
+      q += 6
+    }
+  }
+  return ix
+}
+
+/** Kinds of the things drawn beside the model (glsl.ts thingF): the spool's plastic, filament, dark rubber. */
+const [PLASTIC, FILAMENT] = [0, 1]
+const GRAPHITE = [0.072, 0.080, 0.085]
+const DARK = [0.012, 0.013, 0.014]
+/** The lattice in the spool's sides: from the middle of one cell to the next, and how wide a bar between two is, mm. */
+const [CELL, BAR] = [17, 2.9]
+/** The smooth ring at the rim, and the one round the hub, each this wide; the lattice runs in under both. */
+const [RIM, RING] = [9, 15]
+
+/** The spool about its own axis (z), in its own place: position, normal, colour and kind. */
+export function spoolShape (): Shape {
+  const v: number[] = []
+  const ix: number[] = []
+  const N = 80
+  /** A surface turned from a profile of (radius, z) pairs. */
+  const turned = (profile: number[][], colour: number[], kind: number, n = N) => {
+    for (let k = 0; k + 1 < profile.length; k++) {
+      const [[r0, z0], [r1, z1]] = [profile[k], profile[k + 1]]
+      const l = Math.hypot(r1 - r0, z1 - z0) || 1
+      const [nr, nz] = [(z1 - z0) / l, -(r1 - r0) / l]
+      const s = v.length / 10
+      for (let i = 0; i <= n; i++) {
+        const a = (i / n) * Math.PI * 2
+        const [c, q] = [Math.cos(a), Math.sin(a)]
+        v.push(r0 * c, r0 * q, z0, nr * c, nr * q, nz, ...colour, kind, r1 * c, r1 * q, z1, nr * c, nr * q, nz, ...colour, kind)
+      }
+      for (let i = 0; i < n; i++) ix.push(s + i * 2, s + i * 2 + 1, s + i * 2 + 2, s + i * 2 + 1, s + i * 2 + 3, s + i * 2 + 2)
+    }
+  }
+  const { flange: F, wound: W, hub: H, half: Z } = SPOOL
+  const T = SPOOL.side
+  for (const z of [Z - T, -Z]) {
+    // Rim and hub ring stand a little proud of the lattice between them.
+    turned([[F - RIM, z], [F - 0.9, z], [F, z + 0.9], [F, z + T - 0.9], [F - 0.9, z + T], [F - RIM, z + T], [F - RIM, z]], GRAPHITE, PLASTIC)
+    turned([[H, z], [H + RING, z], [H + RING, z + T], [H, z + T]], GRAPHITE, PLASTIC, 56)
+    lattice(v, ix, z + 0.6, z + T - 0.6, H + RING - 3, F - RIM + 3)
+  }
+  // What is wound on it: its outside, and its two sides, seen through the lattice.
+  const [w0, w1] = [-Z + T + 0.4, Z - T - 0.4]
+  turned([[H + RING - 1, w0], [W - 1.2, w0], [W, w0 + 1.2], [W, w1 - 1.2], [W - 1.2, w1], [H + RING - 1, w1]], [0, 0, 1], FILAMENT)
+  turned([[H, -Z], [H, Z]], GRAPHITE, PLASTIC, 48)
+  return { verts: new Float32Array(v), index: new Uint32Array(ix) }
+}
+/** A plate with six-sided holes between two radii, z0 to z1. Its edge is drawn in to them, and hidden under the rings there. */
+function lattice (v: number[], ix: number[], z0: number, z1: number, from: number, to: number) {
+  const row = CELL * Math.sqrt(3) / 2
+  const corner = CELL / Math.sqrt(3)
+  const hole = corner - BAR / Math.sqrt(3)
+  const put = (x: number, y: number, z: number, n: number[]) => v.push(x, y, z, ...n, ...GRAPHITE, PLASTIC)
+  const within = (x: number, y: number): [number, number] => {
+    const r = Math.hypot(x, y) || 1
+    const k = Math.min(to, Math.max(from, r)) / r
+    return [x * k, y * k]
+  }
+  const many = Math.ceil(to / row) + 1
+  for (let j = -many; j <= many; j++) {
+    for (let i = -many; i <= many; i++) {
+      const [cx, cy] = [(i + (j & 1) / 2) * CELL, j * row]
+      const far = Math.hypot(cx, cy)
+      if (far < from - corner || far > to + corner) continue
+      const ring = Array.from({ length: 7 }, (_, k) => {
+        const a = (k / 6 + 1 / 12) * Math.PI * 2
+        const [c, q] = [Math.cos(a), Math.sin(a)]
+        return { out: within(cx + corner * c, cy + corner * q), in: within(cx + hole * c, cy + hole * q) }
+      })
+      for (const [z, up] of [[z0, -1], [z1, 1]]) {
+        const s = v.length / 10
+        for (const p of ring) {
+          put(...p.out, z, [0, 0, up])
+          put(...p.in, z, [0, 0, up])
+        }
+        for (let k = 0; k < 6; k++) ix.push(s + k * 2, s + k * 2 + 1, s + k * 2 + 2, s + k * 2 + 1, s + k * 2 + 3, s + k * 2 + 2)
+      }
+      // The walls of the hole face its middle.
+      for (let k = 0; k < 6; k++) {
+        const [a, b] = [ring[k].in, ring[k + 1].in]
+        const m = (k / 6 + 1 / 6) * Math.PI * 2
+        const n = [-Math.cos(m), -Math.sin(m), 0]
+        const s = v.length / 10
+        for (const [p, z] of [[a, z0], [a, z1], [b, z0], [b, z1]] as const) put(...p, z, n)
+        ix.push(s, s + 1, s + 2, s + 1, s + 3, s + 2)
+      }
+    }
+  }
+}
+
+/**
+ * The plug in the power socket (accurate/fittings.ts measured the opening): its outline fills the opening, a little proud of
+ * the wall, with a grip across it. Rows of (height, left edge, right edge).
+ */
+const OPENING: ReadonlyArray<readonly [number, number, number]> = [
+  [-9.75, -5.8, 5.8], [-6, -5.8, 5.8], [-5, -8.2, 8.2], [-4, -9.3, 9.3], [-2, -10.3, 10.3], [0, -10.4, 10.4], [2, -9.8, 9.8], [4, -7.8, 8.2], [6, -5.8, 6.2], [8, -3.8, 4.2], [9.75, -0.6, 0.6]
+]
+const SOCKET: V3 = [47.5, -128, -91]
+export function plugShape (): Shape {
+  const v: number[] = []
+  const ix: number[] = []
+  const q = Math.SQRT1_2
+  // Out of the wall, and to the left along it as one looks at it.
+  const out: V3 = [q, 0, -q]
+  const side: V3 = [-q, 0, -q]
+  const put = (u: number, y: number, w: number, n: V3) => {
+    const p = along(along([SOCKET[0], SOCKET[1] + y, SOCKET[2]], side, u), out, w)
+    v.push(...p, ...n, ...DARK, 2)
+    return v.length / 10 - 1
+  }
+  const quad = (a: number, b: number, c: number, d: number) => ix.push(a, b, c, b, d, c)
+  for (let i = 0; i + 1 < OPENING.length; i++) {
+    const [[y0, l0, r0], [y1, l1, r1]] = [OPENING[i], OPENING[i + 1]]
+    quad(put(l0, y0, 0.7, out), put(r0, y0, 0.7, out), put(l1, y1, 0.7, out), put(r1, y1, 0.7, out))
+    for (const [u0, u1, s] of [[l0, l1, -1], [r0, r1, 1]]) {
+      const n = unit([side[0] * s, 0.4 * s * (u1 - u0), side[2] * s])
+      quad(put(u0, y0, 0.7, n), put(u0, y0, -3, n), put(u1, y1, 0.7, n), put(u1, y1, -3, n))
+    }
+  }
+  // The grip.
+  for (const [w0, w1, y0, y1, n] of [[2, 2, -0.7, 1.7, out], [0.6, 2, 1.7, 1.7, [0, 1, 0]], [0.6, 2, -0.7, -0.7, [0, -1, 0]]] as Array<[number, number, number, number, V3]>) quad(put(-5.5, y0, w0, n), put(5.5, y0, w0, n), put(-5.5, y1, w1, n), put(5.5, y1, w1, n))
+  return { verts: new Float32Array(v), index: new Uint32Array(ix) }
+}
+
+/** The filament's end while none is loaded: off the windings and through a hole in the spool's outer edge, in the spool's own place. */
+export function tailShape (): Shape {
+  const on = (r: number, a: number, z: number): V3 => [r * Math.cos(a), r * Math.sin(a), z]
+  const { wound: W, half: Z } = SPOOL
+  const a = -Math.PI * 0.38
+  return tube(smooth([on(W + 0.6, a + 0.5, 18 - Z), on(W + 3, a + 0.2, 10 - Z), on(88, a, 6 - Z), on(88, a, -Z - 3.5)], 20), STRAND_ROUND, 4, () => ({ r: 1.15, slope: 0, extra: [0, 0, 0, 1] }))
+}
+
+/** A smooth line through points that lie near and far apart, without swinging out beside them; its rings are evenly spaced. */
+function thread (p: V3[], n: number): V3[] {
+  const mix = (a: V3, b: V3, t: number): V3 => [0, 1, 2].map(k => a[k] + (b[k] - a[k]) * t) as V3
+  const all = [along(p[0], sub(p[0], p[1]), 1), ...p, along(p[p.length - 1], sub(p[p.length - 1], p[p.length - 2]), 1)]
+  const fine: V3[] = []
+  for (let i = 1; i + 2 < all.length; i++) {
+    const q = all.slice(i - 1, i + 3)
+    const t = [0]
+    for (let k = 1; k < 4; k++) t.push(t[k - 1] + Math.sqrt(Math.hypot(...sub(q[k], q[k - 1]))))
+    for (let s = 0; s < 24; s++) {
+      const u = t[1] + (t[2] - t[1]) * s / 24
+      const a = [0, 1, 2].map(k => mix(q[k], q[k + 1], (u - t[k]) / (t[k + 1] - t[k])))
+      const b = [0, 1].map(k => mix(a[k], a[k + 1], (u - t[k]) / (t[k + 2] - t[k])))
+      fine.push(mix(b[0], b[1], (u - t[1]) / (t[2] - t[1])))
+    }
+  }
+  fine.push(p[p.length - 1])
+  const long = [0]
+  for (let i = 1; i < fine.length; i++) long.push(long[i - 1] + Math.hypot(...sub(fine[i], fine[i - 1])))
+  let i = 1
+  return Array.from({ length: n }, (_, j) => {
+    const at = long[long.length - 1] * j / (n - 1)
+    while (i < fine.length - 1 && long[i] < at) i++
+    return mix(fine[i - 1], fine[i], Math.min(1, (at - long[i - 1]) / Math.max(1e-6, long[i] - long[i - 1])))
+  })
+}
+/** A smooth line through points. */
+function smooth (p: V3[], n: number): V3[] {
+  const out: V3[] = []
+  for (let i = 0; i < n; i++) {
+    const f = (i / (n - 1)) * (p.length - 1)
+    const k = Math.min(p.length - 2, Math.floor(f))
+    const t = f - k
+    const [a, b, c, d] = [p[Math.max(0, k - 1)], p[k], p[k + 1], p[Math.min(p.length - 1, k + 2)]]
+    out.push([0, 1, 2].map(q => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t ** 3)) as V3)
+  }
+  return out
+}
+/** The hole in the base's back left wall the filament goes into, and the way out of that wall. */
+export const WALL_HOLE: V3 = [-98.8, -137.2, -39.6]
+const OUT = -Math.SQRT1_2
+export const STRAND_RINGS = 144
+export const STRAND_ROUND = 6
+/** Drawn a little thicker than its 1.75 mm, so that it holds together at the stage's size. */
+const STRAND_R = 1.15
+/**
+ * The filament from the spool to its hole: off the winding on its right, down behind the spine, under the little hook
+ * at its foot to the left, and along the base's wall to its hole.
+ */
+export function strandShape (): Shape {
+  const wall = (out: number, y: number): V3 => [WALL_HOLE[0] + OUT * out, y, WALL_HOLE[2] + OUT * out]
+  const { x: X, y: Y, z: Z, wound: W, half } = SPOOL
+  // Where a straight line down to the foot leaves the winding.
+  const off = 0.76
+  const leaves = (z: number, on: number): V3 => [X + W * Math.sin(off) * on, Y - W * Math.cos(off) * on, Z + z]
+  // Round under a spacer (side 1 the right one), degrees from its right side.
+  const { spacer } = TONGUE
+  const round = (side: number, deg: number): V3 => [side * spacer.x + (spacer.r + STRAND_R) * Math.cos(deg * Math.PI / 180), spacer.y - (spacer.r + STRAND_R) * Math.sin(deg * Math.PI / 180), TONGUE.z]
+  const line = thread([
+    leaves(4, 0.985),
+    leaves(7, 1.0),
+    [47, -94, Z + half - 21],
+    [30, -115, Z + half - 12],
+    [19.6, -127.6, TONGUE.z - 6.6],
+    [15.6, -132.6, TONGUE.z - 1.6],
+    round(1, 0),
+    round(1, 35),
+    round(1, 70),
+    round(1, 95),
+    round(-1, 85),
+    round(-1, 105),
+    [-27, spacer.y - 3.4, TONGUE.z - 0.4],
+    [-FOOT.x - 6, spacer.y - 2.6, TONGUE.z + 0.6],
+    wall(38, WALL_HOLE[1] + 2.6),
+    wall(16, WALL_HOLE[1] + 0.8),
+    wall(4, WALL_HOLE[1] + 0.1),
+    wall(-6, WALL_HOLE[1])
+  ], STRAND_RINGS)
+  return tube(line, STRAND_ROUND, 4, t => ({ r: STRAND_R, slope: 0, extra: [t, 0, 0, 1] }))
+}

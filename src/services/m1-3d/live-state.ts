@@ -13,9 +13,10 @@ export interface ScreenState {
   status: ScreenStatus;
   /** 0 to 100; shown while printing or paused. */
   progress: number;
-  nozzleTemp: number;
+  /** Null: not known. */
+  nozzleTemp: number | null;
   nozzleTarget: number;
-  bedTemp: number;
+  bedTemp: number | null;
   bedTarget: number;
   jobName: string;
   connected: boolean;
@@ -64,9 +65,9 @@ export function screenFrom (f: ScreenFacts): ScreenState {
   return {
     status,
     progress: Math.max(0, Math.min(100, Math.round(f.progress * 100))),
-    nozzleTemp: f.nozzle?.temperature ?? 0,
+    nozzleTemp: f.nozzle?.temperature ?? null,
     nozzleTarget: f.nozzle?.target ?? 0,
-    bedTemp: f.bed?.temperature ?? 0,
+    bedTemp: f.bed?.temperature ?? null,
     bedTarget: f.bed?.target ?? 0,
     jobName: name,
     connected: f.connected

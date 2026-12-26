@@ -14,8 +14,12 @@ vi.mock('@/services/m1-3d/parked', () => ({
 vi.mock('@/services/startup/idle', () => ({ afterFirstPaint: vi.fn() }))
 vi.mock('@/services/m1-3d/live-sync', () => {
   const sync = {
-    accessories: { reducedMotion: false },
-    setAccessories: vi.fn(),
+    clips: { reducedMotion: false, words: '' },
+    setUsed: vi.fn(),
+    setHoming: vi.fn(),
+    homing: { now: 'none' },
+    setMachine: vi.fn(),
+    unseen: vi.fn(),
     newPrint: vi.fn(),
     setPose: vi.fn(),
     observe: vi.fn(),

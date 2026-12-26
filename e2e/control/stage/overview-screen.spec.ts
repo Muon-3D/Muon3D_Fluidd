@@ -17,10 +17,6 @@ test.use({ webgl: true })
 const GPU = process.platform === 'win32'
 // Only on a GPU host: an empty launchOptions override still puts the file in its own worker bucket, and Playwright shards bucket by bucket (KAN-4847).
 if (GPU) test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } })
-test.beforeEach(async ({ page }) => {
-  if (!GPU) await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
-
 // Sandboxed (allow-scripts only), so its own origin is opaque: it trusts the port by its source, the parent.
 const STUB = `<!doctype html><html><body><script>
   window.results = []
@@ -98,7 +94,7 @@ async function servePanel (page: Page, body = STUB) {
   await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body }))
 }
 
-/** Click the screen: its chip (hidden on a desktop until focused), as on the simple model the screen itself is small. */
+/** Click the screen: its chip (hidden on a desktop until focused). */
 async function clickScreen (page: Page) {
   const chip = page.getByTestId('m1-part-screen')
   await chip.focus()

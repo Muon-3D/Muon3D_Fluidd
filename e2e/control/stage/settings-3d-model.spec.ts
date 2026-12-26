@@ -7,6 +7,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../fixtures'
+import { hasChip } from '../graphics'
 import { PRESETS, usePrinter, type PrinterHandle } from '../printer'
 
 // About the 3D stage: it needs WebGL, which the e2e fixtures turn off by default (KAN-2781).
@@ -74,8 +75,8 @@ const pixelRatio = async (page: Page) => {
   const v = (await probe(page)).viewport
   return v ? v.width / v.shown : 0
 }
-/** The simple model, so a headless browser without the real GPU still draws one. */
-const simpleModel = (page: Page) => page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
+/** The page draws the model itself instead of a worker, so its drawing can be watched here. */
+const drawnHere = (page: Page) => page.addInitScript(() => localStorage.setItem('m1worker', '0'))
 const active = /v-btn--active/
 const showModel = (page: Page) => page.getByRole('switch', { name: 'Show the 3D printer' })
 
@@ -97,7 +98,6 @@ test('the storyboard\'s rows, at their defaults: shown, Auto, Auto, growing, Lik
 })
 
 test('detail Low and glass Plain are kept on this device, after a reload, and the Overview model draws with them', async ({ page, open }) => {
-  await simpleModel(page)
   const printer = await usePrinter(page, PRESETS.idleHomed(), { database: true })
   await openPreviewSettings(page, open)
   await page.getByTestId('model-detail-low').click()
@@ -119,11 +119,12 @@ test.describe('on a 2x screen, the model draws with the detail asked for', () =>
 
   test('Low draws one pixel per pixel; Auto draws two', async ({ page, open }) => {
     test.fixme(!!process.env.CI, 'the CI software WebGL starves page.evaluate; the detail to renderer mapping is covered by device-settings.spec.ts; runs locally on a GPU')
-    await simpleModel(page)
+    await drawnHere(page)
     await probeGl(page)
     await usePrinter(page, PRESETS.idleHomed(), { database: true })
     await open('/')
-    await expect(stage(page)).toHaveAttribute('data-model', 'simple', { timeout: 60_000 })
+    test.skip(!await hasChip(page), 'without a graphics chip the page itself draws nothing: the still picture stays')
+    await expect(stage(page)).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
     expect(await page.evaluate(() => window.devicePixelRatio)).toBe(2)
     await expect.poll(() => pixelRatio(page)).toBeGreaterThan(0)
     const shown = (await probe(page)).viewport!.shown
@@ -133,14 +134,13 @@ test.describe('on a 2x screen, the model draws with the detail asked for', () =>
     await page.getByTestId('model-detail-low').click()
     await open('/')
     await expect(stage(page)).toHaveAttribute('data-detail', 'low')
-    await expect(stage(page)).toHaveAttribute('data-model', 'simple', { timeout: 60_000 })
+    await expect(stage(page)).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
     await expect.poll(() => pixelRatio(page)).toBeGreaterThan(0)
     expect(await pixelRatio(page)).toBeCloseTo(1, 1)
   })
 })
 
-test('detail High asks for the accurate model, and Auto comes back as it was', async ({ page, open }) => {
-  await simpleModel(page)
+test('detail High is kept, and Auto comes back as it was', async ({ page, open }) => {
   await usePrinter(page, PRESETS.idleHomed(), { database: true })
   await openPreviewSettings(page, open)
   await page.getByTestId('model-detail-high').click()
@@ -158,7 +158,6 @@ test('detail High asks for the accurate model, and Auto comes back as it was', a
 // reload starved (#muon-loader never cleared). That the model is drawn when On is covered
 // by the detail tests above, so here Off is set before Overview ever draws.
 test('the 3D printer off, with no camera, shows the still picture on Overview', async ({ page, open }) => {
-  await simpleModel(page)
   const printer = await usePrinter(page, PRESETS.idleHomed(), { database: true })
   await openPreviewSettings(page, open)
   await expect(showModel(page)).toBeChecked()
@@ -170,10 +169,10 @@ test('the 3D printer off, with no camera, shows the still picture on Overview', 
 
   await open('/')
   await expect(stage(page)).toHaveAttribute('data-show-model', 'off')
-  // No model at all: no canvas, nothing drawn, and the stage never says which model it drew.
+  // No model at all: no canvas, nothing drawn, and the stage never says what it drew.
   await expect(stage(page).locator('canvas')).toHaveCount(0)
   await expect(stage(page).locator('.m1-live__slot')).toHaveCount(0)
-  await expect(stage(page)).not.toHaveAttribute('data-model', /.+/)
+  await expect(stage(page)).not.toHaveAttribute('data-camera-phi', /.+/)
   await expect(stage(page)).toHaveAttribute('data-live', 'off')
   await expect(page.getByTestId('overview-stage')).toBeVisible()
   await expect(page.getByTestId('stage-camera')).toHaveCount(0)
@@ -221,7 +220,6 @@ test('with reduce motion set, Like this device doesn\'t animate; On does, and is
 })
 
 test('animations Off stops the model animating with full motion too: the stage is marked still, and says so', async ({ page, open }) => {
-  await simpleModel(page)
   await usePrinter(page, PRESETS.idleHomed(), { database: true })
   await open('/')
   await expect(stage(page)).toHaveAttribute('data-animations', 'on')
@@ -232,7 +230,7 @@ test('animations Off stops the model animating with full motion too: the stage i
   await open('/')
   await expect(stage(page)).toHaveAttribute('data-animations', 'off')
   await expect(stage(page)).toHaveClass(/m1-live--still/)
-  await expect(stage(page)).toHaveAttribute('data-model', 'simple', { timeout: 60_000 })
+  await expect(stage(page)).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
 })
 
 test('the print growing turned off is kept', async ({ page, open }) => {

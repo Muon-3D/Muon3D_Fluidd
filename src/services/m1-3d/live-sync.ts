@@ -1,7 +1,11 @@
 import type { ModelPose } from './pose'
 import { MotionPredictor, drawnAt, pointAt, type MotionPath, type MotionReport, type Vec3 } from './motion'
-import { AccessoryMotion, type AccessoryFrame } from './accessory-motion'
-import type { Accessories } from './accessories'
+import { ClipPlayer } from './look/clips/play'
+import { CLIPS } from './look/clips'
+import { changeOf } from './look/clips/colour'
+import type { Axis, MachineState } from './look/clips/state'
+import { HomingGlide, type HomingEnds } from './homing-glide'
+import { Reel } from './reel'
 
 /**
  * The live M1 kept in step with one printer: where its head and bed are
@@ -79,29 +83,58 @@ export class PlateTrace {
 export interface SyncFrame {
   /** Where the head and the bed are, with the printer's homed axes. */
   pose: ModelPose;
+  /** Where to draw them: the same, but while the printer homes (homing-glide.ts) and has no place for them. `guided`: then. */
+  drawn: ModelPose;
+  guided: boolean;
   /** How many of the print's segments are on the plate. */
   printDone: number;
   /** The line being laid right now, from where it began to the nozzle, or null. */
   nib: [Vec3, Vec3] | null;
   /** Still moving: draw again soon. */
   moving: boolean;
-  /** The plate, umbilical, filament and spool as they are now. */
-  accessories: AccessoryFrame;
   /** The part was taken off the plate; stop drawing it until the next print. */
   partGone: boolean;
+  /** Which lines of the print were laid in which colour. */
+  inks: readonly Ink[];
+  /** How far the spool has turned while printing, radians; and whether it is printing, so that it may turn. */
+  reel: number;
+  reeling: boolean;
 }
+
+/** From this line of the file on, the print was laid in this colour (0xRRGGBB). */
+export interface Ink { from: number, colour: number }
+/** A head followed longer ago than this says nothing about how far the print is now. */
+const FOLLOWED_MS = 2000
 
 export class LiveSync {
   readonly predictor = new MotionPredictor()
   readonly trace = new PlateTrace()
-  readonly accessories = new AccessoryMotion()
+  /** What the printer reports besides its axes, shown moving (look/clips). */
+  readonly clips = new ClipPlayer(CLIPS)
+  /** The head and the plate on their way through a homing. */
+  readonly homing = new HomingGlide()
+  private readonly reel = new Reel()
+  private used: number | null = null
+  /** The last that was heard, what its record's last change is shown as, and whether the filament has been out since then. */
+  private recorded: MachineState | null = null
+  private change: MachineState['change'] = undefined
+  private outSince = false
   partGone = false
+  private plate: MachineState['plate'] = 'unknown'
   private path: MotionPath | null = null
   private pose: ModelPose = { x: null, y: null, z: null, led: false, progress: 0 }
   /** The segments the file says are done (read ahead of the nozzle); used only until the head is found on the file. */
   private fileDone = 0
   /** The segments done as far as the head has got along the file; it never goes back within a print. */
   private placeDone: number | null = null
+  private placedAt = -Infinity
+  /**
+   * The colours of the print as far as they were seen to change; empty: all of it in the present colour. Where a change
+   * happened that nobody saw (the page opened later, the connection lost) is never guessed.
+   */
+  private inks: Ink[] = []
+  private ink: number | null = null
+  private inkUnseen = false
   private shown: Vec3 | null = null
   private offset: Vec3 = [0, 0, 0]
   private offsetAt = 0
@@ -127,16 +160,74 @@ export class LiveSync {
     return true
   }
 
-  /** The current accessory signals for this printer. */
-  setAccessories (a: Accessories, now: number, hasPart: boolean): void {
-    const carriesPrint = !this.partGone && (hasPart || this.trace.count > 0)
-    if (this.accessories.last?.plateOn === false && a.plateOn === true) this.partGone = true
-    this.accessories.set(a, now, carriesPrint)
+  /** What the printer says of itself besides its axes, for the clips. The first is simply there; from then on what changes moves. */
+  setMachine (machine: MachineState, now: number): void {
+    // The plate taken off and put back: whatever hung there is taken for gone. Not in the middle of a print, which goes on.
+    // There is none on a folded spine, whatever its sensor reads: that is wired through the spine.
+    const plate = machine.spine === 'folded' ? 'off' : machine.plate
+    if (this.plate === 'off' && plate === 'on' && machine.part !== 'growing') this.partGone = true
+    if (plate === 'on' || plate === 'off') this.plate = plate
+    this.homing.freeze(machine.activity === 'stopped' || !machine.heard)
+    this.setInk(machine, now)
+    this.clips.set({ ...machine, laid: !this.partGone && (this.fileDone > 0 || this.trace.count > 0), change: this.changed(machine) }, now)
+  }
+
+  /** What is to be shown when the record of the loaded filament changes. The sensor may have told its part before that. */
+  private changed (machine: MachineState): MachineState['change'] {
+    // Another printer, or the first word of this one: nothing before it counts.
+    if (!this.clips.last) this.recorded = null
+    if (!machine.heard) return this.change
+    const was = this.recorded
+    if (!was) this.outSince = false
+    else if (machine.colour !== was.colour || machine.material !== was.material) {
+      this.change = changeOf(was, machine, this.outSince)
+      this.outSince = false
+    }
+    if (machine.filament === 'empty') this.outSince = true
+    this.recorded = machine
+    return this.change
+  }
+
+  /** The axes a homing under way was asked for, empty when none is, and where they find their ends. */
+  setHoming (asked: readonly Axis[], ends: HomingEnds, now: number): void {
+    this.homing.set(asked, ends, now)
+  }
+
+  /** The filament used in this print so far, mm, as the printer counts it; null when it doesn't. */
+  setUsed (mm: number | null): void {
+    this.used = mm
+  }
+
+  /** Nobody is watching from here on: a change of colour found later has no known place in the print. */
+  unseen (): void {
+    this.inkUnseen = true
+  }
+
+  /** What is laid keeps its colour: a change holds from the line the print has got to. */
+  private setInk ({ colour, heard, activity }: MachineState, now: number): void {
+    if (!heard || activity === 'offline') return this.unseen()
+    const done = this.placeDone !== null && now - this.placedAt < FOLLOWED_MS ? this.placeDone : this.fileDone
+    if (colour !== 'unknown') {
+      if (colour !== this.ink) {
+        if (this.ink === null || this.inkUnseen || done <= 0) {
+          this.inks = []
+        } else {
+          const inks = this.inks.length ? this.inks.filter(i => i.from < done) : [{ from: 0, colour: this.ink }]
+          if (inks[inks.length - 1]?.colour !== colour) inks.push({ from: inks.length ? done : 0, colour })
+          this.inks = inks
+        }
+        this.ink = colour
+      }
+      this.inkUnseen = false
+    }
+    // Also held once the record goes: taking the filament out doesn't repaint the print.
+    if (!this.inks.length && done > 0 && this.ink !== null && !this.inkUnseen) this.inks = [{ from: 0, colour: this.ink }]
   }
 
   /** A new print puts a part back on the plate. */
   newPrint (): void {
     this.partGone = false
+    this.inks = []
   }
 
   private homed (): boolean {
@@ -145,6 +236,7 @@ export class LiveSync {
 
   /** A report from the printer: correct the head, and lay filament where no file draws it. */
   observe (report: MotionReport) {
+    this.homing.observe(report.live, report.velocity, report.at)
     const before = this.shown
     this.predictor.observe(report)
     const now = this.predictor.at(report.at)
@@ -186,6 +278,9 @@ export class LiveSync {
       z: pose.z === null ? null : position ? position[2] : pose.z
     }
 
+    this.homing.reducedMotion = this.clips.reducedMotion
+    const homing = this.homing.frame(shown, now)
+
     let nib: [Vec3, Vec3] | null = null
     let printDone = this.fileDone
     if (this.path) {
@@ -194,6 +289,7 @@ export class LiveSync {
         const drawn = drawnAt(this.path, place)
         if (this.placeDone === null || drawn.segments >= this.placeDone) {
           this.placeDone = drawn.segments
+          this.placedAt = now
           if (drawn.partial > 0) {
             const z = this.path.z[place.i]
             const from = pointAt(this.path, { i: place.i, f: 0 })
@@ -204,16 +300,23 @@ export class LiveSync {
       }
       if (this.placeDone !== null) printDone = this.placeDone
     }
+    const told = this.clips.last
+    const reeling = told?.activity === 'printing' && told.heard && !this.clips.reducedMotion
+    const reel = this.reel.turn(reeling, this.used, false, now)
     const tip = this.trace.tip
     if (!nib && tip && predicted && !predicted.place && predicted.extruding && position) nib = [tip, position]
 
     return {
       pose: shown,
+      drawn: { ...shown, ...homing.place },
+      guided: homing.guided,
       printDone,
       nib,
-      moving: !!predicted?.moving || settling,
-      accessories: this.accessories.frame(now),
-      partGone: this.partGone
+      moving: !!predicted?.moving || settling || homing.moving || reel.moving,
+      partGone: this.partGone,
+      inks: this.inks,
+      reel: reel.angle,
+      reeling
     }
   }
 }

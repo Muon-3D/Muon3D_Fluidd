@@ -13,18 +13,9 @@ import { usePrinter, PRESETS } from '../printer'
 // About the 3D stage: it needs WebGL, which the e2e fixtures turn off by default (KAN-2781).
 test.use({ webgl: true })
 
-/**
- * The photoreal M1 in software WebGL (SwiftShader) costs seconds a frame and
- * stalls the page, so on Windows the browser draws on the real GPU. Elsewhere
- * (Linux CI, no GPU) the stage uses the simple model with plain glass, which
- * has the same four parts under other node names (parts.ts).
- */
 const GPU = process.platform === 'win32'
 // Only on a GPU host: an empty launchOptions override still puts the file in its own worker bucket, and Playwright shards bucket by bucket (KAN-4847).
 if (GPU) test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } })
-test.beforeEach(async ({ page }) => {
-  if (!GPU) await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
 // Software WebGL under the whole default Overview (Movement included) takes seconds a step on a CI runner.
 test.slow(!GPU, 'software WebGL')
 
@@ -76,8 +67,6 @@ test.describe('desktop pointer', () => {
   })
 
   test('a click selects a part and Esc lets it go; a drag selects nothing', async ({ page, open }) => {
-    // A drag turns the model, redrawing every frame: in software WebGL (CI) that stalls the page for seconds.
-    test.skip(!GPU, 'turning the model needs the GPU')
     const printer = await usePrinter(page, PRESETS.idleHomed())
     await open('/')
     await partsReady(page)

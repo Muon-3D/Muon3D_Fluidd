@@ -1,13 +1,13 @@
 <template>
-  <printer-stage
+  <stage-still
     class="m1-live"
     :class="{ 'm1-live--on': shown, 'm1-live--still': !viewerSettings.animate }"
     :state="state"
     data-tid="m1-live"
     :data-live="shown ? 'on' : 'off'"
-    :data-state-source="accessories ? accessories.source : undefined"
-    :data-fan-fault="fanFacts.fault ? 'yes' : 'no'"
-    :data-part-fan="Math.round(fanFacts.partSpeed * 100)"
+    :data-state-source="stateSource"
+    :data-fan-fault="!machine.heard ? '' : machine.fanFault ? 'yes' : 'no'"
+    :data-part-fan="machine.fan === 'unknown' ? '' : Math.round(machine.fan * 100)"
     :data-show-model="showModel ? 'on' : 'off'"
     :data-detail="viewerSettings.detail"
     :data-glass="viewerSettings.glass"
@@ -21,30 +21,44 @@
       aria-hidden="true"
     />
     <m1-parts
-      v-if="parts && shown"
+      v-if="parts && shown && state !== 'offline'"
       :viewer="viewer"
       :canvas="canvas"
       :stage-state="state"
       @select="$emit('select-part', $event)"
     />
-  </printer-stage>
+    <span
+      v-if="shown && oldWords"
+      class="m1-live__old"
+      data-tid="m1-old"
+    >{{ oldWords }}</span>
+    <p
+      class="m1-live__said"
+      aria-live="polite"
+      data-tid="m1-said"
+    >
+      {{ said }}
+    </p>
+  </stage-still>
 </template>
 
 <script lang="ts">
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import MaintenanceMixin from '@/mixins/maintenance'
-import PrinterStage from '@/components/printers/PrinterStage.vue'
+import StageStill from '@/components/printers/StageStill.vue'
 import M1Parts from './M1Parts.vue'
 import { Waits } from '@/globals'
 import { claimLiveView } from '@/services/m1-3d/live-slot'
 import { built, canDrawWebgl, loadViewer, newCanvas, park, prebuild, takeParked, viewerKey } from '@/services/m1-3d/parked'
 import { liveSyncFor, type LiveSync } from '@/services/m1-3d/live-sync'
-import { fansFrom, liveAccessories, sameAccessories, type Accessories, type FanFacts } from '@/services/m1-3d/accessories'
 import { plateTaps, screenFrom, type LedStrip, type PlateTap, type ScreenState } from '@/services/m1-3d/live-state'
+import { homingEnds } from '@/services/m1-3d/homing-glide'
 import { motionPathFrom, type MotionPath } from '@/services/m1-3d/motion'
 import { modelPose, samePose, type ModelPose } from '@/services/m1-3d/pose'
+import { savedMaterialName } from '@/services/control/model'
+import { machineState, type Axis, type MachineState } from '@/services/m1-3d/look/clips/state'
 import { partColour, segmentsDone, toolpathFrom, toolpathFromGcode, type Toolpath } from '@/services/m1-3d/toolpath'
-import type { DrawnState, M1Viewer } from '@/services/m1-3d/viewer'
+import type { DrawnState, M1Viewer } from '@/services/m1-3d/m1-viewer'
 import { modelAnimates, modelDetail, modelGlass, type ModelDetail, type ModelGlass } from '@/services/m1-3d/render-options'
 import { modelSettings } from '@/services/m1-3d/device-settings'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
@@ -56,6 +70,8 @@ import { bannerVisible } from '@/services/updates/model'
 import { updateWatch } from '@/services/updates/watch'
 import { afterFirstPaint } from '@/services/startup/idle'
 
+/** The printer each viewer follows. Not data: Vue mustn't walk either. */
+const followed = new WeakMap<object, LiveSync>()
 /** Per view: the clip each part is playing (M1Live.markDrawn). */
 const playingByView = new WeakMap<object, Record<string, string>>()
 
@@ -69,6 +85,10 @@ const AUTO_LOAD_BYTES = 16 * 1024 * 1024
 const PART_ONLY_BYTES = 96 * 1024 * 1024
 /** Past this many moves the head isn't followed along the file (the path would cost a phone too much); the part is still drawn. */
 const MAX_FOLLOWED_MOVES = 2_000_000
+/** The spine's and the lever's moves as those of the column they are in one (data-column). */
+const COLUMN_MOVES: Record<string, string> = { 'spine:fold': 'remove', 'spine:unfold': 'fit', 'lever:open': 'unlock', 'lever:close': 'lock' }
+/** The graphics gone twice within this long: the picture stays. */
+const LOST_AGAIN_MS = 60_000
 /** Marks of the plate's touches stay this long after the printer stops touching it. */
 const TAP_LINGER_MS = 60_000
 /** A print's part stays drawn in these states too: it is still on the plate. */
@@ -88,12 +108,13 @@ const PART_STATES = ['printing', 'paused', 'complete', 'cancelled', 'error']
  * opened part-way through shows all that is already printed. While
  * printing, the stage loads a file under 16 MB into Fluidd's G-code
  * preview (on this network or through Muon3D), and reads a bigger one for
- * the part alone; the reports lay the part only until the file is in. The
- * product shot shows until the model has drawn, and stays when the browser
- * can't draw it, when another live M1 is on screen, or while this one is
- * scrolled away.
+ * the part alone; the reports lay the part only until the file is in. A still
+ * picture of the machine shows until the live one has drawn, and stays when
+ * the browser can't draw it, when another live M1 is on screen, or while this
+ * one is scrolled away. When the printer can't be reached any more, the live
+ * one stays as it was last seen, pale (look/clips).
  */
-@Component({ components: { PrinterStage, M1Parts } })
+@Component({ components: { StageStill, M1Parts } })
 export default class M1Live extends Mixins(MaintenanceMixin) {
   @Prop({ type: String, default: 'idle' })
   readonly state!: ThumbState
@@ -119,7 +140,6 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   stopReports: (() => void) | null = null
   reducedMotionQuery: MediaQueryList | null = null
   reducedMotionListener: ((event: MediaQueryListEvent) => void) | null = null
-  lastAccessories: Accessories | null = null
   /** The system's prefers-reduced-motion, the animations' default. */
   reducedMotion = false
   /** What the viewer on the stage was built with (see viewerKey). */
@@ -138,12 +158,22 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   lastPose: ModelPose | null = null
   lastReport = ''
 
+  /** The axis that is seen to be homed. */
+  homingNow: MachineState['homing'] = 'none'
+
+  /** The last change of the machine in words, for a screen reader. */
+  said = ''
+
   /** The marks on the plate, kept a while after the touching ends. */
   tapsShown: PlateTap[] = []
   tapsTimer = 0
 
   /** Set on destroy so an idle callback still owed does nothing (KAN-525). */
   gone = false
+  /** When the graphics were last lost for good. */
+  lostAt = -Infinity
+  /** Lost twice within a minute, or none can draw here: the still picture stays. */
+  givenUp = false
   /** Set once the view has been seen and the app has painted; nothing loads the viewer before. */
   armed = false
 
@@ -177,7 +207,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
 
   @Watch('viewerSettings')
   onViewerSettings (settings: { animate: boolean }) {
-    this.sync().accessories.reducedMotion = !settings.animate
+    this.sync().clips.reducedMotion = !settings.animate
     this.viewer?.wake()
   }
 
@@ -200,34 +230,79 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     return (this.$store.state.printer.printer.print_stats?.state as string | undefined) ?? ''
   }
 
-  /**
-   * The fans as the printer reports them. The accurate model has no fan to
-   * turn (the deck fan is part of the base's one mesh, and there is no part
-   * fan), so they are only marked on the stage's element.
-   */
-  get fanFacts (): FanFacts {
-    return fansFrom(this.$store.state.printer.printer)
+  /** Where the machine's state is read from: the printer's own state machine, or its sensors one by one. Nothing before its first status. */
+  get stateSource (): string | undefined {
+    if (this.$store.state.socket.acceptingNotifications !== true) return undefined
+    return this.$store.state.printer.printer.m1_machine?.conditions ? 'm1_machine' : 'sensors'
+  }
+
+  /** The machine as the printer reports it, for the clips (look/clips/state.ts). */
+  get machine (): MachineState {
+    const run = this.meshRun
+    return machineState({
+      printer: this.$store.state.printer.printer,
+      arrived: this.$store.state.socket.acceptingNotifications === true,
+      online: this.socketConnected,
+      ready: this.klippyReady,
+      updating: this.screen.status === 'updating',
+      homing: this.homingNow,
+      touches: this.probeTouches.filter(t => t.kind === 'touch').map(({ x, y, z }) => ({ x, y, z, homing: run?.progress.phase === 'homing' })),
+      mesh: run ? { points: run.points.map(({ x, y, z }) => ({ x, y, z })), planned: run.plan, over: run.progress.phase === 'finishing' } : null,
+      colour: this.loadedColour ? parseInt(this.loadedColour.slice(1), 16) : null,
+      material: savedMaterialName(this.$store.state.printer.printer.save_variables?.variables),
+      prompt: this.$store.state.console.promptDialog?.open ? this.$store.state.console.promptDialog.title : null
+    })
+  }
+
+  /** The axes a homing under way is about: what was asked for here; one the printer says it is in by itself may be about them all. */
+  get homingAxes (): Axis[] {
+    if (this.hasWait([Waits.onHomeAll]) || this.meshRun?.progress.phase === 'homing') return ['x', 'y', 'z']
+    const axes: Axis[] = []
+    if (this.hasWait([Waits.onHomeXY, Waits.onHomeX])) axes.push('x')
+    if (this.hasWait([Waits.onHomeXY, Waits.onHomeY])) axes.push('y')
+    if (this.hasWait([Waits.onHomeZ])) axes.push('z')
+    if (!axes.length && this.$store.state.printer.printer.homing_scope?.in_scope === true) return ['x', 'y', 'z']
+    return axes
+  }
+
+  /** The head and the plate glide through a homing; the ends come from the printer's own configuration (homing-glide.ts). */
+  @Watch('homingAxes')
+  onHomingAxes (now: Axis[]) {
+    const sync = this.sync()
+    sync.setHoming(now, homingEnds(this.$store.state.printer.printer.configfile?.settings), performance.now())
+    this.homingNow = sync.homing.now
+    this.viewer?.wake()
   }
 
   /**
-   * The plate, toolhead, Z column and filament the model shows: from Harry's
-   * printer-state machine (Klipper's m1_machine) when the printer runs it,
-   * else from each sensor (accessories.ts). Null until the printer's first
-   * status has arrived (see liveAccessories).
+   * What the picture shows is no longer what the machine does: nothing is heard from it, or its firmware has stopped. Said in
+   * words on the picture, since paleness alone is easily missed, and tells nothing to somebody who sees little of colour.
    */
-  get accessories (): Accessories | null {
-    return liveAccessories(
-      this.$store.state.printer.printer,
-      this.$store.state.console.promptDialog,
-      this.$store.state.socket.acceptingNotifications === true
-    )
+  get oldWords (): string {
+    const { heard, activity } = this.machine
+    if (activity === 'stopped') return 'Stopped · as last seen'
+    return !heard || activity === 'unknown' || activity === 'offline' ? 'Not live · as last seen' : ''
+  }
+
+  /** The stage around it must not call it live either. */
+  @Watch('oldWords', { immediate: true })
+  onOldWords (words: string) {
+    this.$emit('old', !!words)
+  }
+
+  @Watch('machine', { immediate: true })
+  onMachine (machine: MachineState) {
+    const sync = this.sync()
+    sync.clips.reducedMotion = !this.viewerSettings.animate
+    sync.setMachine(machine, performance.now())
+    this.said = sync.clips.words
+    this.viewer?.wake()
   }
 
   mounted () {
     this.sync().setPose(this.pose)
     this.reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null
     this.reducedMotion = this.reducedMotionQuery?.matches ?? false
-    this.sync().accessories.reducedMotion = !this.viewerSettings.animate
     this.reducedMotionListener = event => {
       this.reducedMotion = event.matches
       this.viewer?.wake()
@@ -266,6 +341,8 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
 
   beforeDestroy () {
     this.gone = true
+    // A change of colour while nobody watches has no place in the print that is known.
+    this.sync().unseen()
     this.stopReports?.()
     if (this.reducedMotionListener) {
       if (this.reducedMotionQuery?.removeEventListener) {
@@ -285,13 +362,15 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   /** Starts the live M1 when it can show (on screen, the printer there), and draws only while it shows. */
   wake () {
     if (!this.armed) return
-    const showing = this.visible && this.showModel && this.state !== 'offline' && !document.hidden
+    // A printer that was there and is gone stays on the stage as it was; one that never answered has only its picture.
+    const showing = this.visible && this.showModel && (this.state !== 'offline' || this.shown) && !document.hidden
+    this.follow()
     this.viewer?.setActive(showing)
     if (showing && !this.live) this.start()
   }
 
   async start () {
-    if (!this.armed || !this.showModel) return
+    if (!this.armed || !this.showModel || this.givenUp) return
     this.live = true
     this.giveBack = claimLiveView(() => this.stop())
     try {
@@ -318,17 +397,26 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       this.heldKey = held.key
       viewer.setActive(true)
       viewer.restyle()
-      viewer.onFrame = () => {
-        this.shown = true
-        viewer.onFrame = null
+      const showAgain = () => {
+        viewer.onFrame = () => {
+          this.shown = true
+          viewer.onFrame = null
+        }
+      }
+      showAgain()
+      // What it drew last is no longer now: its still picture says nothing about the printer, so that stands there until it is.
+      viewer.onStall = () => {
+        this.shown = false
+        showAgain()
       }
       viewer.setShift(this.shift)
       viewer.onDraw = drawn => this.markDrawn(drawn)
+      viewer.onGone = forGood => this.lost(forGood)
       this.viewer = viewer
       this.sync().setPose(this.pose)
       this.lastReport = ''
       this.report()
-      viewer.follow(this.sync())
+      this.follow()
       this.onPrintFile()
       this.onScreen(this.screen)
       this.onLeds()
@@ -339,11 +427,36 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     }
   }
 
+  /**
+   * The live M1 can draw no more: its still picture shows again, and another is started. If that one is lost within a minute
+   * as well, or none could draw here, the still picture stays for as long as this page is open.
+   */
+  lost (forGood = false) {
+    this.stop()
+    if (forGood || performance.now() - this.lostAt < LOST_AGAIN_MS) {
+      this.givenUp = true
+      return
+    }
+    this.lostAt = performance.now()
+    this.wake()
+  }
+
+  /** The live M1 follows the printer this page is about; another one's place and parts are simply there. */
+  follow () {
+    const sync = this.sync()
+    if (!this.viewer || followed.get(this.viewer) === sync) return
+    followed.set(this.viewer, sync)
+    this.viewer.follow(sync)
+  }
+
   /** Lets the live M1 go, parking it for the next view. */
   stop () {
     const viewer = this.viewer
     const canvas = this.canvas
-    if (viewer) viewer.onDraw = null
+    if (viewer) {
+      viewer.onDraw = viewer.onGone = viewer.onStall = null
+      followed.delete(viewer)
+    }
     this.viewer = null
     this.canvas = null
     this.live = false
@@ -354,50 +467,54 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   }
 
   /**
-   * Marks what the model drew on the stage's element (data-model,
-   * data-plate, data-toolhead, data-column, data-filament, and data-spool and
-   * data-plug, on or off): the state once a clip ends, the clip's name while it plays. data-played lists the last
-   * clips started ("part:clip", newest last), so a test can see a clip ran
-   * even when a slow renderer draws none of its frames. Written straight to
-   * the element, not through Vue, since it runs every frame.
+   * Marks what was drawn on the stage's element, for tests and for whoever looks: each clip under its name (data-plate,
+   * data-toolhead...), its state once it has settled and its move while it runs; data-column is the spine and its lever in
+   * one. data-played lists the last moves started ("plate:remove", newest last), so a test can see a clip ran even when a
+   * slow renderer draws none of its frames. Places are px from the canvas's top left. Written straight to the element, not
+   * through Vue, since it runs every frame.
    */
-  markDrawn ({ model, accessories: a, spool, plug, colour, seeThrough, headSee, phi, nozzle, knob, strand }: DrawnState) {
+  markDrawn ({ clips, look, colour, headSee, phi, nozzle, knob, strand }: DrawnState) {
     const el = this.$el as HTMLElement | undefined
     if (!el?.dataset) return
-    const marks: Record<string, string> = { model, spool: spool ? 'on' : 'off', plug: plug ? 'on' : 'off' }
-    // Where the nozzle is drawn (px from the canvas's top left) and how the knob sits: for tests, written only when they change.
-    marks.filamentColour = colour === null ? '' : `#${colour.toString(16).padStart(6, '0')}`
-    marks.plateSee = seeThrough === null ? '' : seeThrough.toFixed(2)
-    // How solid the toolhead and rail are drawn (1 solid; about 0.1 while the camera looks at the panel).
-    marks.headSee = headSee === null ? '' : headSee.toFixed(2)
-    marks.cameraPhi = phi.toFixed(3)
-    marks.nozzle = nozzle ? `${nozzle.x},${nozzle.y}` : ''
-    marks.knob = knob ? knob.angle.toFixed(2) : ''
-    marks.knobPushed = knob?.pushed ? 'on' : 'off'
-    marks.knobAt = knob ? `${knob.x},${knob.y}` : ''
-    // The knob's rim (the part of it outside the screen's disc), how often it was pressed, the deepest it has gone in (mm) and how much of a turn the drawn wheel covers.
-    marks.knobRim = knob ? `${knob.rim.x},${knob.rim.y}` : ''
-    marks.knobPresses = knob ? String(knob.presses) : ''
-    marks.knobPeak = knob ? knob.peak.toFixed(2) : ''
-    marks.knobArc = knob ? String(knob.arc) : ''
-    // Where the filament's end is drawn and the hole in the wall it goes into.
-    marks.strandEnd = strand ? `${strand.x},${strand.y}` : ''
-    marks.strandHole = strand ? `${strand.hole.x},${strand.hole.y}` : ''
-    if (a) {
-      marks.plate = a.plate.clip ?? (a.plate.on ? 'on' : 'off')
-      marks.toolhead = a.tube.clip ?? (a.tube.attached ? (a.tube.unlocking ? 'unlocking' : 'connected') : 'disconnected')
-      marks.column = a.column.clip ?? a.column.state
-      marks.filament = a.filament.clip ?? (a.filament.loaded ? 'loaded' : 'empty')
+    const at = (p: { x: number, y: number }) => `${p.x},${p.y}`
+    const marks: Record<string, string> = {
+      spool: look.spool ? 'on' : 'off',
+      filamentColour: `#${colour.toString(16).padStart(6, '0')}`,
+      // How solid the toolhead and rail are drawn (1 solid; about 0.1 while the camera looks at the screen).
+      headSee: headSee.toFixed(2),
+      cameraPhi: phi.toFixed(3),
+      nozzle: nozzle ? at(nozzle) : '',
+      // The knob: how far the page has turned it, how far off its rest it is drawn, its rim outside the screen's disc, how often it was pressed and the deepest it went in (mm).
+      knob: knob.angle.toFixed(2),
+      knobDrawn: knob.drawn.toFixed(3),
+      knobPushed: knob.pushed ? 'on' : 'off',
+      knobAt: at(knob),
+      knobRim: at(knob.rim),
+      knobPresses: String(knob.presses),
+      knobPeak: knob.peak.toFixed(2),
+      strandEnd: at(strand),
+      strandHole: at(strand.hole)
     }
-    const clips = a ? { plate: a.plate.clip, toolhead: a.tube.clip, column: a.column.clip, filament: a.filament.clip } : {}
-    for (const [part, clip] of Object.entries(clips)) {
-      if (!clip || this.playing[part] === clip) continue
-      this.playing[part] = clip
+    const moves: Record<string, string | null> = {}
+    for (const [name, { state, move }] of Object.entries(clips)) {
+      marks[name] = move ?? state
+      moves[name] = move
+    }
+    if (clips.spine && clips.lever) {
+      moves.column = COLUMN_MOVES[`spine:${clips.spine.move}`] ?? COLUMN_MOVES[`lever:${clips.lever.move}`] ?? null
+      marks.column = moves.column ?? (clips.spine.state === 'folded' ? 'absent' : clips.lever.state === 'open' ? 'unlocked' : 'locked')
+    }
+    for (const [name, move] of Object.entries(moves)) {
+      if (!move) {
+        delete this.playing[name]
+        continue
+      }
+      if (this.playing[name] === move) continue
+      this.playing[name] = move
       const played = (el.dataset.played ?? '').split(' ').filter(Boolean)
-      played.push(`${part}:${clip}`)
+      played.push(`${name}:${move}`)
       el.dataset.played = played.slice(-24).join(' ')
     }
-    for (const [part, clip] of Object.entries(clips)) if (!clip) delete this.playing[part]
     for (const [key, value] of Object.entries(marks)) {
       if (el.dataset[key] !== value) el.dataset[key] = value
     }
@@ -420,15 +537,6 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     this.viewer?.wake()
   }
 
-  @Watch('accessories', { immediate: true })
-  onAccessories (a: Accessories | null) {
-    if (!a || sameAccessories(this.lastAccessories, a)) return
-    this.lastAccessories = a
-    this.sync().accessories.reducedMotion = !this.viewerSettings.animate
-    this.sync().setAccessories(a, performance.now(), !!this.printPath)
-    this.viewer?.wake()
-  }
-
   /** A motion report: where the head is now, how fast it and the filament are going. */
   report () {
     const printer = this.$store.state.printer.printer
@@ -441,7 +549,8 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     if (key === this.lastReport) return
     this.lastReport = key
     const end = printer.toolhead?.position as number[] | undefined
-    this.sync().observe({
+    const sync = this.sync()
+    sync.observe({
       at: performance.now(),
       live: [live[0], live[1], live[2]],
       velocity,
@@ -450,6 +559,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       speedFactor: (printer.gcode_move?.speed_factor as number | undefined) ?? 1,
       filePosition: this.printState === 'printing' ? (printer.virtual_sdcard?.file_position as number | undefined) ?? null : null
     })
+    this.homingNow = sync.homing.now
     this.viewer?.wake()
   }
 
@@ -582,6 +692,17 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     if (this.sync().setFileDone(this.printPath ? segmentsDone(this.printPath, this.filePosition) : 0)) this.viewer?.wake()
   }
 
+  /** The filament used so far, mm, as Klipper counts it: the spool turns by it. */
+  get filamentUsed (): number | null {
+    const used = this.$store.state.printer.printer.print_stats?.filament_used as unknown
+    return typeof used === 'number' && Number.isFinite(used) ? used : null
+  }
+
+  @Watch('filamentUsed', { immediate: true })
+  onFilamentUsed (used: number | null) {
+    this.sync().setUsed(used)
+  }
+
   /** A new print clears what the last one left on the plate; a resume doesn't. */
   @Watch('printState')
   onPrintState (now: string, before: string) {
@@ -607,7 +728,8 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       nozzle: printer.extruder ?? null,
       bed: printer.heater_bed ?? null,
       filename: (printer.print_stats?.filename as string | undefined) ?? '',
-      connected: !!this.$store.state.socket.open
+      // A printer that hasn't reported yet, or whose firmware has stopped, isn't "Ready", nor at 0°: its screen is empty.
+      connected: !!this.$store.state.socket.open && (bannerVisible(remembered, updateWatch.now, !!updateWatch.answered) || (this.$store.state.socket.acceptingNotifications === true && this.klippyReady))
     })
   }
 
@@ -665,7 +787,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
 
   @Watch('state')
   onState (state: ThumbState) {
-    if (state === 'offline') this.stop()
+    if (state === 'offline' && !this.shown) this.stop()
     else this.wake()
   }
 }
@@ -699,6 +821,31 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
    * simply hold where they were last drawn; "not homed" is said in words (M1Parts' toolhead line, the position tile).
    */
 
+  /* Where the stage's "Live" stands otherwise, and unlike it: a dark label with a dashed edge, on a pale picture. */
+  .m1-live__old {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    padding: 4px 10px;
+    border: 1px dashed rgb(255 255 255 / 70%);
+    border-radius: 999px;
+    background: #1c1c1e;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  /* For a screen reader only: what has changed on the machine, in words. */
+  .m1-live__said {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .m1-live--still :deep(.m1-live__canvas) {
     transition: none;
   }
@@ -708,7 +855,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       opacity: 1;
     }
 
-    :deep(.printer-stage__m1) {
+    :deep(.stage-still__m1) {
       opacity: 0;
       transition: opacity 0.4s ease;
     }

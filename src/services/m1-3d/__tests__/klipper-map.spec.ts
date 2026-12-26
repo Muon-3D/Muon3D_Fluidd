@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import * as THREE from 'three'
-import { bindNodes } from '../accurate/node-binding'
-import { ACCURATE_M1 } from '../accurate/node-config'
-import { ACCURATE_RIG, placeAccurate, plateTopAt } from '../accurate/klipper-map'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { inflateRawSync } from 'node:zlib'
+import { ACCURATE_RIG, placeAccurate, plateTopAt } from '../klipper-map'
 import { RESTING } from '../pose'
-import { glbScene } from './glb-nodes'
+import { placementToNozzle } from '../drag-map'
+import { NOZZLE, PART } from '../look/rig'
+import { unpack } from '../look/shapes'
 
 const pose = (x: number | null, y: number | null, z: number | null) => ({ x, y, z, led: false, progress: 0 })
 
@@ -49,56 +51,30 @@ describe('Klipper position to the accurate M1 state', () => {
   })
 })
 
-const glbNodes = glbScene
-
-/** The world position of a point fixed to `node`, wherever the bindings have put it. */
-function follower (scene: THREE.Object3D, node: string, world: THREE.Vector3) {
-  const obj = scene.getObjectByName(node)!
-  const local = obj.worldToLocal(world.clone())
-  return () => {
-    scene.updateMatrixWorld(true)
-    return obj.localToWorld(local.clone())
-  }
-}
-
-describe('the model\'s own nodes, driven from Klipper\'s position', () => {
+describe('the same places on the light model', () => {
+  const file = inflateRawSync(readFileSync(resolve(__dirname, '../../../assets/m1/m1-look.bin')))
+  const { verts, index, steps } = unpack(file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer, () => false)
+  const pos = new Int16Array(verts.buffer)
+  const points = [...new Set(index)].filter(v => verts[v * 16 + 6] >> 4 === PART.head).map(v => [0, 1, 2].map(k => pos[v * 8 + k] * steps[0]))
   const rest = ACCURATE_RIG
-  const setup = () => {
-    const scene = glbNodes()
-    // The bed is at its modelled height here: the glass plate's top is at world Y 0.
-    const tip = follower(scene, 'M1_X_Carriage', new THREE.Vector3(rest.nozzleX, rest.tipY, rest.nozzleZ))
-    const plate = follower(scene, 'M1_Z_Stage', new THREE.Vector3(0, 0, 0))
-    const b = bindNodes(scene, ACCURATE_M1)
-    expect(b.missing).toEqual([])
-    return { tip, plate, apply: (p: ReturnType<typeof pose>) => b.apply(placeAccurate(p)) }
-  }
 
-  it('moves the tip to X and Z, and the plate to the height, the pose names', () => {
-    const { tip, plate, apply } = setup()
+  it('has its nozzle tip where the map says it is, and nothing of the head above it', () => {
+    expect(Math.max(...points.map(p => p[1]))).toBeCloseTo(rest.tipY, 0)
+    const tip = points.filter(p => p[1] > rest.tipY - 0.3)
+    for (const [k, at] of [[0, rest.nozzleX], [2, rest.nozzleZ]]) expect(tip.reduce((s, p) => s + p[k], 0) / tip.length).toBeCloseTo(at, 0)
+    expect([NOZZLE.x, NOZZLE.y, NOZZLE.z]).toEqual([rest.nozzleX, rest.tipY, rest.nozzleZ].map(v => expect.closeTo(v, 1)))
+  })
+
+  it('stands the head and the plate where the printer says, and stops them at the ends of their ways', () => {
     for (const [x, y, z] of [[0, 0, 0], [100, 90, 50], [200, 0, 10], [20, 170, 120]]) {
-      apply(pose(x, y, z))
-      expect(tip().x).toBeCloseTo(x - 100, 4)
-      expect(tip().z).toBeCloseTo(y - 90, 4)
-      expect(tip().y).toBeCloseTo(rest.tipY, 4)
-      expect(plate().y).toBeCloseTo(rest.tipY + z + rest.plateThickness, 3)
+      const placed = placeAccurate(pose(x, y, z))
+      const tip = placementToNozzle(placed)
+      expect(tip.x).toBeCloseTo(x - 100, 4)
+      expect(tip.z).toBeCloseTo(y - 90, 4)
+      expect(plateTopAt(placed.z)).toBeCloseTo(rest.tipY + z + rest.plateThickness, 3)
     }
-  })
-
-  it('runs the head to the travel limits and no further, in each direction', () => {
-    const { tip, plate, apply } = setup()
-    apply(pose(-500, -500, -500))
-    expect(tip().x).toBeCloseTo(-101.6, 3)
-    expect(tip().z).toBeCloseTo(-92.0, 3)
-    expect(plate().y).toBeCloseTo(-76.8, 3)
-    apply(pose(500, 500, 500))
-    expect(tip().x).toBeCloseTo(102.8, 3)
-    expect(tip().z).toBeCloseTo(87.9, 3)
-    expect(plate().y).toBeCloseTo(73.7, 3)
-  })
-
-  it('has the nozzle at the rig\'s rest and the plate top at 0 when the nodes are untouched', () => {
-    const { tip, plate } = setup()
-    expect(tip().toArray()).toEqual([rest.nozzleX, rest.tipY, rest.nozzleZ].map(v => expect.closeTo(v, 4)))
-    expect(plate().y).toBeCloseTo(0, 4)
+    const far = placeAccurate(pose(500, 500, 500))
+    expect(placementToNozzle(far)).toMatchObject({ x: expect.closeTo(102.8, 3), z: expect.closeTo(87.9, 3) })
+    expect(plateTopAt(far.z)).toBeCloseTo(73.7, 3)
   })
 })

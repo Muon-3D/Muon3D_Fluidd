@@ -20,7 +20,6 @@ const list = (page: Page) => page.getByRole('main')
 const control = (page: Page, on: boolean) => page.evaluate(on => (window as any).__e2eRoute.cloud(on), on)
 
 test.beforeEach(async ({ page, account }) => {
-  await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
   await useAllRoutes(page, account)
   // Powered off: the console lists it offline, and the relay has no path to it.
   account.printers = [{ ...account.printers[0], state: 'offline', online: false, last_seen: 0, online_since: null }]

@@ -1,5 +1,5 @@
 import { Y_TOWARD_FRONT } from '@/services/machine/orientation'
-import { ACCURATE_RIG } from './accurate/klipper-map'
+import { ACCURATE_RIG } from './klipper-map'
 
 /**
  * Printer millimetres to the accurate M1's world and back, for dragging the

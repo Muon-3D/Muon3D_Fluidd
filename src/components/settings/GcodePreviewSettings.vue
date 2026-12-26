@@ -28,7 +28,7 @@
 
       <app-setting
         title="Detail"
-        sub-title="Auto draws the full model with shadows, makes the glass plain on a small or weak device or when frames run slow, and uses the simple model if the full one takes over 20 seconds to load."
+        sub-title="Auto draws fewer pixels when this device can't keep up. High always draws them all. Low draws fewer from the start, with simpler shadows."
       >
         <v-btn-toggle
           :value="model.detail"
@@ -64,7 +64,7 @@
 
       <app-setting
         title="Glass panels on the model"
-        sub-title="Real glass is the costliest part to draw."
+        sub-title="Plain leaves out what shines in it, and so does Auto on a device without a graphics chip."
       >
         <v-btn-toggle
           :value="model.glass"
@@ -447,7 +447,7 @@ import { MODEL_DETAILS, MODEL_GLASSES, modelAnimates } from '@/services/m1-3d/re
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import { modelSettings, setModelSetting, type ModelDeviceSettings } from '@/services/m1-3d/device-settings'
-import { clearSlow, detailNote, isSlow, softwareGraphics } from '@/services/m1-3d/slow-graphics'
+import { detailNote, softwareGraphics } from '@/services/m1-3d/slow-graphics'
 
 @Component({
   components: {}
@@ -482,13 +482,11 @@ export default class GcodePreviewSettings extends Vue {
 
   /** Saved on this device, for this person: not on the printer. */
   set<K extends keyof ModelDeviceSettings> (key: K, value: ModelDeviceSettings[K]) {
-    // Chosen by the person, High gives the detailed model another try (also when High was already selected).
-    if (key === 'detail' && value === 'high') clearSlow()
     setModelSetting(key, value)
   }
 
   get detailNote (): string {
-    return detailNote(this.model.detail, this.software, isSlow())
+    return detailNote(this.software)
   }
 
   get animationsHint (): string {
