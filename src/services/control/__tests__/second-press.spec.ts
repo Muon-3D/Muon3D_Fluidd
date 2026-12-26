@@ -7,7 +7,8 @@ import { dropSecondPress } from '../second-press'
 
 describe('the second press where a menu\'s dots were', () => {
   const pressed = vi.fn()
-  const dots = { left: 100, right: 144, top: 200, bottom: 244 }
+  const place = { left: 100, right: 144, top: 200, bottom: 244 }
+  let dots: HTMLElement
   let link: HTMLElement
   let isOpen = true
 
@@ -21,7 +22,9 @@ describe('the second press where a menu\'s dots were', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     isOpen = true
-    document.body.innerHTML = '<a id="link">card</a><div role="menu"><button id="row">Pause</button></div><button id="stop"><span id="words">Emergency stop</span></button>'
+    document.body.innerHTML = '<a id="link">card</a><div role="menu"><button id="row">Pause</button></div><button id="stop"><span id="words">Emergency stop</span></button><div id="card"><button id="dots">More</button></div>'
+    dots = document.getElementById('dots')!
+    dots.getBoundingClientRect = () => place as DOMRect
     link = document.getElementById('link')!
     document.body.addEventListener('click', pressed)
   })
@@ -63,6 +66,22 @@ describe('the second press where a menu\'s dots were', () => {
     isOpen = false
     click(link)
     expect(pressed).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['the button itself', () => dots.remove()],
+    ['the card it stands on', () => document.getElementById('card')!.remove()]
+  ])('KAN-14119: is over as soon as %s has left the page, though its menu never closed', (_, leave) => {
+    const close = vi.fn()
+    for (const wait of [100, 700]) {
+      document.body.appendChild(document.getElementById('card') ?? Object.assign(document.createElement('div'), { id: 'card' })).appendChild(dots)
+      dropSecondPress(openingPress({ detail: 1, clientX: 122, clientY: 222 } as MouseEvent), dots, () => true, close)
+      leave()
+      vi.advanceTimersByTime(wait)
+      expect(click(link).defaultPrevented).toBe(false)
+    }
+    expect(pressed).toHaveBeenCalledTimes(2)
+    expect(close).not.toHaveBeenCalled()
   })
 
   it('after half a second a press there closes the menu, as one on the dots does, and opens nothing', () => {

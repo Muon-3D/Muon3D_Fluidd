@@ -68,6 +68,7 @@ e2e/control/bluetooth-unavailable-4802.spec.ts :: an insecure page says it needs
 e2e/control/bluetooth-unavailable-4802.spec.ts :: negative control: Chrome with Web Bluetooth on a secure page shows no reason and a working button
 e2e/control/card-connection-10439.spec.ts :: Auto counts down in Connection when the live cloud socket drops
 e2e/control/card-connection-10439.spec.ts :: Auto shows Next and Then through LAN loss until Cloud takes over
+e2e/control/card-connection-10439.spec.ts :: KAN-14119: the printers page left with a card's menu open, the next press on its dots opens it
 e2e/control/card-connection-10439.spec.ts :: Reconnect Bluetooth reuses the remembered device from the card menu
 e2e/control/card-connection-10439.spec.ts :: Reconnect offers search when a disconnected device is still permitted but out of range
 e2e/control/card-connection-10439.spec.ts :: card Connection switches to ${mode} and holds it

@@ -393,7 +393,7 @@ export default class CloudAccountMenu extends Vue {
    */
   opener (event: MouseEvent) {
     if (!this.stopNameOf || this.menu) return
-    dropSecondPress(openingPress(event), (event.currentTarget as HTMLElement).getBoundingClientRect(), () => this.menu)
+    dropSecondPress(openingPress(event), event.currentTarget as HTMLElement, () => this.menu)
     if (event.detail) return
     setTimeout(() => {
       const stop = this.$refs.stop as HTMLElement | undefined

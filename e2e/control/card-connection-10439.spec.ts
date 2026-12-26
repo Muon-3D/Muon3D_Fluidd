@@ -207,3 +207,20 @@ test('Auto shows Next and Then through LAN loss until Cloud takes over', async (
   await expect(banner).toBeHidden()
   await expect(page.getByTestId('connection-badge-cloud')).toHaveText('Active')
 })
+
+// The menu with the card's emergency stop. Its double-press guard outlived the card, so the next press on the dots did
+// nothing for up to 2.5 s after the first one.
+test('KAN-14119: the printers page left with a card\'s menu open, the next press on its dots opens it', async ({ page }) => {
+  await page.goto('/boxwood-367a')
+  await ready(page)
+  await goToAllPrinters(page)
+  const dots = page.getByRole('button', { name: `More actions for ${ROUTE_PRINTER.name}`, exact: true })
+  await dots.click()
+  await expect(page.getByTestId('card-menu')).toBeVisible()
+  // Back with the menu open: the card goes with its page, and nothing closes the menu.
+  await page.goBack()
+  await expect(page).toHaveURL(/\/boxwood-367a$/)
+  await goToAllPrinters(page)
+  await dots.click()
+  await expect(page.getByTestId('card-menu')).toBeVisible()
+})

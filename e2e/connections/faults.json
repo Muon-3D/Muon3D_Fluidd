@@ -522,5 +522,15 @@
         "title": "by a press %s"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14119",
+    "saw": "After leaving the printers page from a card's menu, or going back with it open, the next press on its three dots did nothing.",
+    "tests": [
+      {
+        "file": "e2e/control/card-connection-10439.spec.ts",
+        "title": "KAN-14119: the printers page left with a card's menu open, the next press on its dots opens it"
+      }
+    ]
   }
 ]
