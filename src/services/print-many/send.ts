@@ -18,6 +18,7 @@ import { guardedStart, PAUSED_MESSAGE, RUNNING_MESSAGE, START_CHECK_MS, START_CH
 import { printAccess } from './access'
 import { interruptMark } from '@/services/print-start/interrupt'
 import { QUEUE_READ_MS, queueMayHeat } from '@/services/print-start/queue-add'
+import { countedSend } from './sends-running'
 import { resolveRoute, RouteError, type PrintRoute, type PrintRouteKind, type ResolveRouteDeps } from './route'
 
 /** Maximum printers uploading/starting concurrently in `sendMany`. */
@@ -639,7 +640,8 @@ export async function sendOne (
   onUpdate: (key: string, step: SendStep) => void,
   signal?: AbortSignal
 ): Promise<SendResult> {
-  return (await sendOneInternal(job, target, deps, onUpdate, signal, { since: interruptMark() })) as SendResult
+  const since = interruptMark()
+  return countedSend(async () => (await sendOneInternal(job, target, deps, onUpdate, signal, { since })) as SendResult)
 }
 
 /**
@@ -649,6 +651,16 @@ export async function sendOne (
  * never holds one of the general concurrency slots.
  */
 export async function sendMany (
+  job: SendJob,
+  targets: SendTarget[],
+  deps: SendDeps,
+  onUpdate: (key: string, step: SendStep) => void,
+  signal?: AbortSignal
+): Promise<SendResult[]> {
+  return countedSend(() => sendToAll(job, targets, deps, onUpdate, signal))
+}
+
+async function sendToAll (
   job: SendJob,
   targets: SendTarget[],
   deps: SendDeps,

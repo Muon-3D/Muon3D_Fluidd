@@ -16,7 +16,7 @@ export function startFirstRead (): Promise<ForeignReadOutcome> {
 }
 
 /**
- * Reads the saved browser-only printers for start-up. Resolves after the FIRST attempt (about 1 s at most), so
+ * Reads the saved browser-only printers for start-up. Resolves after the FIRST attempt (0.3 s at most), so
  * mounting never waits longer. If the database did not answer, the registry is marked `loading` (not empty: the
  * Printers page and a printer's own address wait rather than say "none" or "not found") and the read goes on
  * in the background with backoff until it answers; the records are then merged in (a printer forgotten
