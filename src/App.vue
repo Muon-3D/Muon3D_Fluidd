@@ -524,7 +524,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   /** A heater is on, or still too hot to leave to a restart. */
   get heatersHot (): boolean {
-    const heaters = (this.$store.getters['printer/getHeaters'] as Array<{ temperature?: number, target?: number }>) ?? []
+    const heaters = (this.$store.getters['printer/getHeaters'] as Array<{ temperature?: number, target?: number }>) || []
     return heaters.some(h => (h.target ?? 0) > 0 || needsCooling(typeof h.temperature === 'number' ? h.temperature : null))
   }
 
@@ -543,7 +543,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   get heatersOn (): boolean {
-    const heaters = (this.$store.getters['printer/getHeaters'] as Array<{ target?: number }>) ?? []
+    const heaters = (this.$store.getters['printer/getHeaters'] as Array<{ target?: number }>) || []
     return heaters.some(h => (h.target ?? 0) > 0)
   }
 
