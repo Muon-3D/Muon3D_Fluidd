@@ -51,10 +51,12 @@ test('narrowed from 1024 to 320 px, the next frame has the phone bar, the name a
   await expect(headerStop(page)).toBeVisible()
   await expect(page.locator('.app-header .suite__product')).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
+  // When the window took the new width: Vuetify's own timer starts then, 200 ms long.
+  await page.evaluate(() => window.addEventListener('resize', () => { (window as any).__resizedAt ??= performance.now() }))
 
   await page.setViewportSize({ width: 320, height: 800 })
   // One frame, then everything is read at once: Vuetify's own 200 ms has not passed.
-  const seen = await page.evaluate(() => new Promise<{ phone: boolean, height: number, name: boolean, hits: boolean[], railGone: boolean, contentLeft: number }>(resolve => {
+  const seen = await page.evaluate(() => new Promise<{ phone: boolean, height: number, name: boolean, hits: boolean[], railGone: boolean, contentLeft: number, since: number }>(resolve => {
     requestAnimationFrame(() => {
       const bar = document.querySelector('.app-header')!
       const barBox = bar.getBoundingClientRect()
@@ -74,11 +76,14 @@ test('narrowed from 1024 to 320 px, the next frame has the phone bar, the name a
         hits: [[x, y], [s.left + 1, y], [s.right - 1, y], [x, s.top + 1], [x, s.bottom - 1]]
           .map(([px, py]) => stop.contains(document.elementFromPoint(px, py))),
         railGone: !rail || rail.getBoundingClientRect().width === 0,
-        contentLeft: content.getBoundingClientRect().left
+        contentLeft: content.getBoundingClientRect().left,
+        since: performance.now() - (window as any).__resizedAt
       })
     })
   }))
-  const { contentLeft, ...rest } = seen
+  const { contentLeft, since, ...rest } = seen
+  // Read before Vuetify's own 200 ms could have run, so what changed was changed by the media queries.
+  expect(since).toBeLessThan(200)
   expect(rest).toEqual({ phone: true, height: 56, name: true, hits: [true, true, true, true, true], railGone: true })
   expect(contentLeft).toBeLessThan(24)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
@@ -93,4 +98,11 @@ test('signed out at 320 px with the stop in the menu, the name is drawn', async 
   await expect(page.getByTestId('topbar-sign-in')).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   await expect.poll(() => nameDrawn(page)).toBe(true)
+  const menuInBar = await page.evaluate(() => {
+    const bar = document.querySelector('.app-header')!.getBoundingClientRect()
+    const menu = document.querySelector('.app-header [data-stop-menu]')!.getBoundingClientRect()
+    return menu.left >= bar.left && menu.right <= bar.right && menu.top >= bar.top && menu.bottom <= bar.bottom
+  })
+  expect(menuInBar).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 })
