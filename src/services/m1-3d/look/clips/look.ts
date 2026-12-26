@@ -18,12 +18,12 @@ export interface Heights { across: number, deep: number, rgba: Uint8Array, x0: n
 export interface Watch { amount: number, yaw?: number, pitch?: number, at?: V3, closer?: number, keep?: V3[] }
 
 export interface Look {
-  /** The glass: how far it is on its way off its dock (0 on, 1 gone) and how much of it is seen. */
+  /** The glass: how far it is on its way off its dock (0 on, 1 lying beside the machine) and how much of it is seen. */
   plateOff: number;
   plateSeen: number;
   /** It is turned right over on that way, since something hangs from it. */
   plateOver: boolean;
-  /** How much is seen of the print that hangs from it; and once it has let go, how far it is on its way down onto the table, 0 to 1. */
+  /** How much is seen of the print that hangs from it; and once it has let go, how long ago that was, ms (fall.ts). */
   partSeen: number;
   partFallen?: number;
   /** The spine with its rail and screw: 0 up, 1 folded forward onto the middle of the base. */
@@ -33,10 +33,12 @@ export interface Look {
   topAside: number;
   /** The lever at the back: 0 closed, 1 open. */
   leverOpen: number;
-  /** The hose's end: 0 on the toolhead, 1 lying beside it. */
+  /** The hose's end: 0 on the toolhead, 1 lying beside the machine. */
   hoseOff: number;
   /** The filament: how much there is of the strand from the spool to its hole, how far it has come up the hose, and of the end held in the spool's edge while none is loaded. The reel's turn, radians. */
   strand: number;
+  /** How far in it is by its sensor's word alone, 0 to 1: what a change of spool in between comes back to. */
+  loaded: number;
   /** Nobody can say whether there is any: the strand's way in grey dashes. */
   strandDoubt: boolean;
   /** The hose stays dark: 1 is a fine line of the colour at both its ends, and on the way there a soft light goes through it once. */
@@ -84,6 +86,7 @@ export const plainLook = (): Look => ({
   leverOpen: 0,
   hoseOff: 0,
   strand: 0,
+  loaded: 0,
   strandDoubt: false,
   hoseFilled: 0,
   tail: 1,
@@ -126,3 +129,9 @@ export const AMBER: V3 = [1, 0.42, 0.075]
 export const RED: V3 = [1, 0.09, 0.05]
 /** What nobody can say: never the colour of something known. */
 export const GREY: V3 = [0.36, 0.44, 0.46]
+
+/** The camera comes round to the side while the spool goes on or off: its way up into the clip and onto the wheel is behind the spine. */
+export function besideSpool (look: Look, amount: number): void {
+  const k = Math.min(1, Math.max(0, amount))
+  if (k > 0) look.watch ??= { amount: k * k * (3 - 2 * k), yaw: -1.12, pitch: 0.24, keep: [[-80, 96, -250]] }
+}

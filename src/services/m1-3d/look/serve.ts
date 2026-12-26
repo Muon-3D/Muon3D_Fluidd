@@ -2,6 +2,7 @@ import { createEngine, type Engine, type Frame } from './engine'
 import type { ScreenState } from '../live-state'
 import type { ModelGlass } from '../render-options'
 import { isSoftwareRenderer, rendererName } from '../slow-graphics'
+import { SpoolRest } from './spool-rest'
 import { upTo } from './thin'
 import type { Part } from './clips/look'
 import type { V3 } from './rig'
@@ -69,6 +70,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   /** What is still to be built of the shaders: for a moving camera first, then for the kept picture. */
   let warm: 0 | 1 | 2 = 0
   let warming = false
+  const rest = new SpoolRest()
   /** Counts the contexts: work begun for one that was lost is not gone on with. */
   let turn = 0
   /** The longest a shader has taken to build here (ms): how slow this computer is. */
@@ -96,7 +98,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     const n = (v: number) => v.toFixed(3)
     const { look } = f
     const lights = STANDING.map(p => look.lights[p]).map(l => l ? [...l.colour, l.amount].map(n) : '')
-    return [f.w, f.h, f.ratio, f.day, n(f.dim), n(s.yaw), n(s.pitch), n(s.scale * 10), n(s.x), n(s.y), ...s.at.map(n), n(f.pose.off), n(f.pose.fold), n(f.pose.lever), n(f.pose.turn), n(f.pose.push),
+    return [f.w, f.h, f.ratio, f.day, n(f.dim), n(s.yaw), n(s.pitch), n(s.scale * 10), n(s.x), n(s.y), ...s.at.map(n), n(f.pose.off), n(f.pose.fold), n(f.pose.unplugged), n(f.pose.lever), n(f.pose.turn), n(f.pose.push),
       ...look.ledLeft.flat().map(n), '|', ...look.ledRight.flat().map(n), n(look.partSeen), n(look.plateSeen), look.plateOver, n(look.partFallen ?? 0), n(f.head) === '1.000', look.spool, n(look.spoolOff), n(look.strand), look.strandDoubt, look.tail > 0, f.reeling ? 'reels' : n(look.reel), ...look.ink.map(n), ...look.inkBefore.map(n),
       n(Math.min(0.36, look.inkAt)), n(look.pale), ...lights, ...(f.inks ?? []).flat(2)].join()
   }
@@ -128,7 +130,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     if (!engine || !gl || !wanted) return
     const { still } = wanted
     // The line still hot has a light of its own, whose shader is built with the second set.
-    const f = soft && warm < 2 ? { ...wanted.f, fresh: 0 } : wanted.f
+    const f = rest.of(soft && warm < 2 ? { ...wanted.f, fresh: 0 } : wanted.f)
     wanted = null
     const from = performance.now()
     tellNib(f)
@@ -161,6 +163,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     if (usable) {
       engine.drawOver(f, kept!.done, !kept!.shade)
       how = 'over'
+      if (f.reeling) rest.took(engine.reelTook(), f)
     } else {
       // While the fine picture's shaders are being built, what stands is not drawn over and over: that would hold them up.
       const wait = warming && !turning ? quickAt + CALM_MS - from : 0

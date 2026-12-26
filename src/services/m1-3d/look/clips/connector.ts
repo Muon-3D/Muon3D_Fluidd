@@ -3,13 +3,13 @@ import { light, GREY, TEAL } from './look'
 import type { MachineState } from './state'
 
 /**
- * The hose's connector comes off the toolhead and goes back on: drawn out to the front, then laid down beside the machine.
- * While its button is held it has come loose. Not known: it stays where it was, and the connector is lit in grey.
+ * The hose's connector comes off the toolhead and goes back on: drawn out to the front, then laid down on the table at
+ * the machine's left, where it stays for as long as the printer says it is off (rig.ts plugAt). While its button is held it has come loose. Not known: it stays where it was, and the connector is lit in grey.
  */
 type S = MachineState['connector']
 
-export const CONNECTOR_OFF_MS = 1300
-export const CONNECTOR_ON_MS = 1100
+export const CONNECTOR_OFF_MS = 1900
+export const CONNECTOR_ON_MS = 1800
 /** Loose: the button is held, and the end has come this far out. */
 const LOOSE = 0.05
 

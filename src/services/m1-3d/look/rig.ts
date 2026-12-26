@@ -20,8 +20,15 @@ export const PIN = { y: 5.1, z: -101 }
 /** The round screen's middle, its radius and its level; the knob turns about its own axis beside it. */
 export const SCREEN = { x: -97.35, y: -107.6, z: 2.95, r: 26.6 }
 export const KNOB = { x: -111, z: 3.1 }
-/** The spool on its rod behind the spine: 200 mm across and 67 wide, like the reusable ones with a lattice in their sides. `wound`: how far out the filament reaches. */
-export const SPOOL = { x: 0, y: -6.9, z: -177.4, flange: 100, wound: 80, hub: 27, half: 33.5 }
+/** On the spine's back: the wheel that carries the spool by its hub (its middle's height, its radius), and the clip at the top. Between that and the spine there is a gap, open at the bottom, up to its lower spacer. */
+export const WHEEL = { y: -7, r: 8.5, front: -133, back: -141.3 }
+export const CLIP = { x: 6, bottom: 70.6, spacer: 86.5, front: -132, back: -138.1 }
+/**
+ * The spool, 200 mm across and 67 wide, like the reusable ones with a lattice in their sides. Its hub hangs on the wheel; its
+ * near side runs in the gap of the clip at the top and of the little hook at the foot, which keep it from tipping off.
+ * `wound`: how far out the filament reaches.
+ */
+export const SPOOL = { x: 0, y: WHEEL.y + WHEEL.r - 27, z: -133.4 - 33.5, flange: 100, side: 3.6, wound: 80, hub: 27, half: 33.5 }
 /**
  * The little hook at the spine's foot: a plate that two round spacers hold behind it, open at the top and at the sides. The
  * filament comes down on its right and is led under both spacers to the left: its own pull holds it there.
@@ -40,11 +47,24 @@ export function spoolTurn (reel: number): Mat {
   const [c, q] = [Math.cos(reel), -Math.sin(reel)]
   return new Float32Array([c, q, 0, 0, -q, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
 }
-/** The spool on its way off: straight back off its holder, clear of the spine, then away to the side. */
+/**
+ * The spool on its way off, as a person does it: lifted, so that it is free of the wheel and of the hook at the foot and its
+ * upper edge goes further up into the clip; swung out at the bottom; drawn down out of the clip at that angle, and away. On
+ * its way on, backwards: up into the clip at an angle, straight, and down onto the wheel.
+ */
+export const LIFT = 9
 export function spoolAway (off: number): Mat {
-  const out = ease(off / 0.55)
-  const away = ease((off - 0.35) / 0.65)
-  return move(SPOOL.x - 96 * away, SPOOL.y + 34 * away, SPOOL.z - 78 * out - 10 * away)
+  if (off <= 0) return move(SPOOL.x, SPOOL.y, SPOOL.z)
+  const up = LIFT * ease(off / 0.2)
+  const swing = 0.12 * ease((off - 0.16) / 0.22)
+  const down = ease((off - 0.36) / 0.24)
+  // Further only once its edge is out of the clip.
+  const out = ease((off - 0.47) / 0.22)
+  const away = ease((off - 0.52) / 0.48)
+  // It turns about the upper edge of its near side, the one in the clip.
+  const edge: V3 = [0, SPOOL.flange, SPOOL.half - SPOOL.side / 2]
+  const to: V3 = [-70 * away, SPOOL.y + edge[1] + up - 34 * down + 40 * away, SPOOL.z + edge[2] + 0.9 * ease((off - 0.16) / 0.22) - 3.6 * down - 14 * out - 70 * away]
+  return times(move(SPOOL.x + to[0], to[1], to[2]), times(tip(swing + 0.30 * out, 0, 0), move(-edge[0], -edge[1], -edge[2])))
 }
 
 /** The machine's parts, by the number the model gives them. */
@@ -93,11 +113,11 @@ export interface Pose {
   plate: number;
   /** The nozzle, world x and z. */
   head: [number, number];
-  /** How far the plate is on its way off, 0 on to 1 gone; and whether it is turned over on that way, for what hangs from it. */
+  /** How far the plate is on its way off, 0 on to 1 lying on the table; and whether it is turned over on that way, for what hangs from it. */
   off: number;
   over?: boolean;
-  /** What hung from it has let go: how far it is on its way down, 0 to 1 lying on the table. */
-  fallen?: number;
+  /** Coming back turned over: how long ago the print on it has let go, ms. */
+  since?: number;
   /** How far the spine is folded forward, 0 up to 1 lying on the base; the lever that locks it, 0 closed to 1 open. */
   fold: number;
   lever: number;
@@ -107,73 +127,107 @@ export interface Pose {
   turn: number;
   push: number;
 }
-/** `hang`: where the print is that hangs from the glass, or falls from it. */
-export interface Placed { parts: Float32Array, glass: Mat, hang: Mat, arm: Mat, shift: number, head: [number, number] }
+export interface Placed { parts: Float32Array, glass: Mat, arm: Mat, shift: number, head: [number, number] }
 
-const GONE = new Float32Array(16)
-/** Where the hose's end goes when it is taken off the head: out to the front, then down onto the table. */
-export const hoseEnd = (off: number): V3 => {
-  const [out, down] = [Math.min(1, off / 0.55), Math.max(0, (off - 0.3) / 0.7)]
-  return [-10 * down, -55 * down * down, 46 * out + 18 * down]
+/** Where the hose is held on the connector, and which way it leaves it, for a head at 0, 0. */
+const HELD: V3 = [-8.6, -87.4, 114.6]
+const LEAVES: V3 = [0.02, -0.12, 1.05]
+/** Unplugged, it lies on the table at the machine's left: here, turned so far. */
+const LAID_PLUG = { at: [-200, TABLE + 11.5, -34] as V3, yaw: -0.42 }
+/** The hose's connector on its way: drawn out to the front, round the machine's corner and down onto the table. */
+export function plugAt (hx: number, hz: number, off: number): Mat {
+  const on: V3 = [HELD[0] + hx, HELD[1], HELD[2] + hz]
+  if (off <= 0) return move(hx, 0, hz)
+  const from: V3 = [on[0], on[1], on[2] + 46 * ease(off / 0.34)]
+  const t = ease((off - 0.2) / 0.8)
+  const u = 1 - t
+  const line = [from, [from[0] - 50, from[1] + 24, from[2] + 60], [-236, -96, 130], LAID_PLUG.at]
+  const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
+  const to = [0, 1, 2].map(k => line.reduce((s, p, i) => s + p[k] * w[i], 0))
+  return times(move(to[0], to[1], to[2]), times(turned(LAID_PLUG.yaw * t), move(-HELD[0], -HELD[1], -HELD[2])))
 }
 
 /**
- * The plate's way off, all of it in the carriage's frame (y from the plate's top at rest). At the clip it snaps up about its
- * pin, is lifted out of the hooks at that angle, and goes away to the side and up. With something on it, it is carried
- * beside the machine and turned right over there, clear of it. The way back is the same way: over, across, in at an angle,
- * the pin into its hooks, then down flat.
+ * The plate's way off. At the clip it snaps up about its pin and is lifted out of the hooks at that angle, all in the
+ * carriage's frame. Then it is carried beside the machine and laid down on the table at its front right, along its edge, and
+ * stays there: with something on it turned over, so that the print stands on the glass; else as it was. The way back is the
+ * same way: up from the table, over, in at an angle, the pin into its hooks, then down flat. A finished print is let go on
+ * that way: tilted, the plate is pulled out from under it, along itself, up and towards the machine.
  */
 export const HOOK = { angle: 0.80, off: 0.26, out: 0.44 }
-const AWAY: V3 = [118, 52, 62]
-/** Beside the machine, clear of the base's corner, so that what falls there falls on the table. */
-const BESIDE: V3 = [138, -34, 128]
-const TURNS = [0.66, 0.93]
+/** Beside the machine, clear of it by more than the plate's half: what falls there falls on the table. */
+const BESIDE: V3 = [176, -52, 92]
+const LAID = { x: 192, z: 90, yaw: Math.PI / 4 }
+/** Laid down it stands on the glass's far edge and on its clip: how far that comes out below the plate's top, and above. */
+const STANDS = { z: -65.8, below: -8.3, above: 8.2 }
+const TURNS = [0.50, 0.86]
 /** The plate's middle, about which it turns once it is free. */
 const MIDDLE: V3 = [0, -2, 0]
+/** About the upright line, to the right. */
+function turned (a: number): Mat {
+  const [c, s] = [Math.cos(a), Math.sin(a)]
+  return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1])
+}
+/** How far it is turned as it lies there, and how high its middle is then. */
+const lies = [false, true].map(over => {
+  const [clip, glass] = over ? [STANDS.above, 0] : [STANDS.below, -GLASS.t]
+  const turn = (over ? Math.PI : 0) + (clip - glass) / (GLASS.z - STANDS.z)
+  const m = tip(-turn, 0, 0)
+  return { turn, y: TABLE + 0.3 + at(m, MIDDLE)[1] - at(m, [0, glass, GLASS.z])[1] }
+})
 /** How far it is turned, radians: the front up. It gives way at once and lies down with a short, firm end. */
 export function plateTurn (off: number, over = false): number {
   if (off <= 0) return 0
   if (off < HOOK.off) return HOOK.angle * (off / HOOK.off) ** 0.26
-  return over
-    ? HOOK.angle + (Math.PI - HOOK.angle) * ease((off - TURNS[0]) / (TURNS[1] - TURNS[0]))
-    : HOOK.angle + (0.12 - HOOK.angle) * ease((off - HOOK.out) / (0.90 - HOOK.out))
+  const [from, to] = over ? TURNS : [HOOK.out, 0.92]
+  return HOOK.angle + (lies[+over].turn - HOOK.angle) * ease((off - from) / (to - from))
 }
-/** The plate and its clip on that way. */
-export function platePlace (off: number, over = false): Mat {
-  if (off <= 0) return id()
-  const turn = plateTurn(off, over)
-  if (off < HOOK.off) return tip(-turn, PIN.y, PIN.z)
-  const middle = at(tip(-HOOK.angle, PIN.y, PIN.z), MIDDLE)
-  const out = ease((off - HOOK.off) / (HOOK.out - HOOK.off))
-  const away = ease((off - HOOK.off - 0.08) / (over ? 0.40 : 1 - HOOK.off - 0.08))
-  const way = over ? BESIDE : AWAY
-  // Out of the hooks the way they open: up, and a little to the front.
-  const to: V3 = [way[0] * away, 26 * out + way[1] * away, 12 * out + way[2] * away]
-  return times(move(middle[0] + to[0], middle[1] + to[1], middle[2] + to[2]), times(tip(-turn, 0, 0), move(-MIDDLE[0], -MIDDLE[1], -MIDDLE[2])))
-}
-/** Coming back turned over, what is on the plate lets go here: just past standing on its edge. */
+/** Coming back turned over, what is on the plate lets go here: tilted, but far from standing on its edge. */
 export const LETS_GO = (() => {
   let [lo, hi] = TURNS
   for (let i = 0; i < 30; i++) {
     const m = (lo + hi) / 2
-    if (plateTurn(m, true) < Math.PI * 0.56) lo = m
+    if (plateTurn(m, true) < Math.PI * 0.822) lo = m
     else hi = m
   }
   return (lo + hi) / 2
 })()
+/** So far the plate is pulled out from under the print, mm along itself, so long after that has let go (ms). */
+export const pulled = (since: number) => 150 * ease(since / 300)
 
-/**
- * What fell off the plate, as the glass it hung from would lie: it falls straight down, tips over and lies on the table the way
- * it stood on the glass, on its first layer.
- */
-function fallen (dock: Mat, down: number): Mat {
-  const turn = plateTurn(LETS_GO, true)
-  const face: V3 = [0, -GLASS.t, 0]
-  const from = at(times(dock, platePlace(LETS_GO, true)), face)
-  const y = from[1] + (TABLE + 0.3 - from[1]) * down * down
-  // Over before it is down, so that no edge of it goes into the table.
-  const a = turn + (Math.PI - turn) * ease(down / 0.72)
-  return times(move(from[0], y, from[2]), times(tip(-a, 0, 0), move(0, GLASS.t, 0)))
+interface Held { to: V3, turn: number, yaw: number }
+const lay = ({ to, turn, yaw }: Held): Mat => times(move(to[0], to[1], to[2]), times(turned(yaw), times(tip(-turn, 0, 0), move(-MIDDLE[0], -MIDDLE[1], -MIDDLE[2]))))
+/** Out of its hooks: where its middle is, and how it is held. */
+function carried (bed: Mat, off: number, over: boolean): Held {
+  const middle = at(times(bed, tip(-HOOK.angle, PIN.y, PIN.z)), MIDDLE)
+  // Out of the hooks the way they open: up, and a little to the front.
+  const out = ease((off - HOOK.off) / (HOOK.out - HOOK.off))
+  const free: V3 = [middle[0], middle[1] + 26 * out, middle[2] + 12 * out]
+  const across = ease((off - 0.34) / 0.28)
+  const down = ease((off - (over ? 0.74 : 0.60)) / (over ? 0.26 : 0.40))
+  const to = [LAID.x, lies[+over].y, LAID.z].map((v, k) => {
+    const beside = free[k] + (BESIDE[k] - free[k]) * across
+    return beside + (v - beside) * down
+  }) as V3
+  return { to, turn: plateTurn(off, over), yaw: LAID.yaw * across }
+}
+/** Where it is when the print lets go, and which way it is pulled then. */
+const LET_GO = carried(id(), LETS_GO, true)
+export const PULLED = sub(at(lay(LET_GO), [0, 0, 1]), at(lay(LET_GO), [0, 0, 0]))
+/** The plate and its clip on that way; `bed` is where its carriage is, `since` as in Pose. */
+export function glassAt (bed: Mat, off: number, over = false, since?: number): Mat {
+  if (off <= 0) return bed
+  if (off < HOOK.off) return times(bed, tip(-plateTurn(off, over), PIN.y, PIN.z))
+  const way = carried(bed, off, over)
+  // First it is pulled out as it was held; then it goes on with its way.
+  const k = since === undefined ? 0 : 1 - ease((since - 260) / 520)
+  if (k <= 0) return lay(way)
+  const out = along(LET_GO.to, PULLED, pulled(since!))
+  return lay({
+    to: way.to.map((v, i) => v + (out[i] - v) * k) as V3,
+    turn: way.turn + (LET_GO.turn - way.turn) * k,
+    yaw: way.yaw + (LET_GO.yaw - way.yaw) * k
+  })
 }
 
 /** Where every part is. */
@@ -183,26 +237,25 @@ export function place (p: Pose): Placed {
   const [hx, hz] = [p.head[0] - NOZZLE.x, p.head[1] - NOZZLE.z]
   const [c, s] = [Math.cos(p.turn), Math.sin(p.turn)]
   const knob = new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, KNOB.x - c * KNOB.x - s * KNOB.z + p.push, 0, KNOB.z + s * KNOB.x - c * KNOB.z, 1])
-  const glass = times(bed, platePlace(p.off, p.over))
-  const hang = p.fallen === undefined ? glass : fallen(move(0, p.plate, 0), p.fallen)
+  const glass = glassAt(bed, p.off, p.over, p.since)
   // The lever turns on a pin at the foot of the spine.
   const [lc, ls] = [Math.cos(p.lever * Math.PI / 3), Math.sin(p.lever * Math.PI / 3)]
   const lever = new Float32Array([lc, ls, 0, 0, -ls, lc, 0, 0, 0, 0, 1, 0, -106 * ls, -106 + 106 * lc, 0, 1])
-  const end = hoseEnd(p.unplugged)
-  const list = [id(), arm, bed, move(0, 0, hz), move(hx, 0, hz), knob, id(), move(hx + end[0], end[1], hz + end[2]), id(), times(arm, lever), p.off >= 1 ? GONE : glass]
+  const list = [id(), arm, bed, move(0, 0, hz), move(hx, 0, hz), knob, id(), plugAt(hx, hz, p.unplugged), id(), times(arm, lever), glass]
   const parts = new Float32Array(PARTS * 16)
   list.forEach((m, i) => parts.set(m, i * 16))
-  return { parts, glass, hang, arm, shift: hz, head: [hx, hz] }
+  return { parts, glass, arm, shift: hz, head: [hx, hz] }
 }
 
 /** The hose: a curve of fixed length from the base to the head, lying on the table where it reaches it. */
 export function hosePath (hx: number, hz: number, n = 48, unplugged = 0): V3[] {
   const a = [-77.8, -130.9, 90]
-  const end = hoseEnd(unplugged)
-  const d = [-8.6 + hx + end[0], -87.4 + end[1], 114.6 + hz + end[2]]
+  const plug = plugAt(hx, hz, unplugged)
+  const d = at(plug, HELD)
+  const way = sub(at(plug, along(HELD, LEAVES, 1)), d)
   const curve = (k: number): V3[] => {
     const b = [a[0] - 0.68 * k, a[1] - 0.16 * k, a[2] + 0.7 * k]
-    const c = [d[0] + 0.02 * k, d[1] - 0.12 * k, d[2] + 1.05 * k]
+    const c = along(d, way, k)
     return Array.from({ length: n }, (_, i) => {
       const t = i / (n - 1)
       const u = 1 - t

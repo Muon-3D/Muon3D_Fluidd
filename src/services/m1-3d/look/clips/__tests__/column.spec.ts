@@ -46,6 +46,6 @@ describe('the lever and the spine', () => {
     const p = player()
     p.reducedMotion = true
     p.set(machine({ spine: 'folded', lever: 'unknown' }), 0)
-    expect(at(p, 0)).toMatchObject({ moving: false, look: { spineFold: 1, leverOpen: 1, headAside: 1, topAside: 1, spoolOff: 1, plateSeen: 0 } })
+    expect(at(p, 0)).toMatchObject({ moving: false, look: { spineFold: 1, leverOpen: 1, headAside: 1, topAside: 1, spoolOff: 1, plateOff: 1 } })
   })
 })

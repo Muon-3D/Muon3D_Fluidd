@@ -71,6 +71,12 @@ Something that goes on while a state lasts, like a turning fan, is `loop: (state
   until it is done, and glide on to the place that is then reported. The ends, directions and speeds are the printer's own settings
   (`configfile.settings`), and the axis is the one seen moving to its end (the M1 takes Y before X); without them nothing moves. Given up: it stays where it is drawn. A stop
   freezes it. Meanwhile the page says of neither where it is. `__tests__/homing-glide.spec.ts` plays an M1's real reports through it.
+- **What is off lies beside the machine** (`plate.ts`, `connector.ts`; where: `../rig.ts`): the plate at its front right, turned over with the print on
+  the glass if there is one, the hose at its left. They stay there while the printer says they are off, also on a page that opens then. The
+  words say only that it is off: where it really lies nobody knows. Not known is never laid down.
+- **A print falls off its plate as a body** (`../fall.ts`): worked out once, when it lets go, from its own lines, always the same way. The clip only
+  says how long ago that was (`partFallen`). The plate is pulled out from under it, in the picture and in the sum alike (`pulled`).
+- **The spool stands still on a slow computer** (`../spool-rest.ts`): where drawing it anew takes too long, the head and the print come first.
 - **And one for the folded spine** (`aside.ts`): it lies where the toolhead and the plate's carriage else are, so they are at the side and at its end
   then. After it is up again they stay there until the printer knows where they are, or homes them.
 - `light(look, part, colour, amount)`: 0.2 to 0.5 is a glow along the part's outline, 1 drowns it. Red only for what needs a hand.

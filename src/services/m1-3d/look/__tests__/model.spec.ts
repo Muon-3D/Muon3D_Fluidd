@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 import { headToWorld, plateTopForZ, worldToHead } from '../../drag-map'
-import { ASIDE, at, GLASS, HOOK, hosePath, KNOB, LETS_GO, NOZZLE, PART, PIN, place, platePlace, plateTurn, SPOOL, spoolTurn, TABLE, TONGUE, FOOT } from '../rig'
+import { ASIDE, at, CLIP, FOOT, GLASS, glassAt, HOOK, hosePath, id, KNOB, LETS_GO, NOZZLE, PART, PIN, place, plateTurn, plugAt, SPOOL, spoolAway, spoolTurn, TABLE, TONGUE, WHEEL } from '../rig'
 import { plugShape, spoolShape, STRAND_RINGS, STRAND_ROUND, strandShape, tailShape, unpack, WALL_HOLE, type Shape } from '../shapes'
 
 const file = inflateRawSync(readFileSync(resolve(__dirname, '../../../../assets/m1/m1-look.bin')))
@@ -201,12 +201,12 @@ describe('the machine’s parts', () => {
   const rest = { plate: -40, head: [0, 0] as [number, number], off: 0, fold: 0, lever: 0, unplugged: 0, turn: 0, push: 0 }
   it('moves the hose’s end with the connector, and lays both on the table, not through it', () => {
     for (const unplugged of [0, 0.3, 0.7, 1]) {
-      const at = place({ ...rest, unplugged }).parts.subarray(PART.plugA * 16, PART.plugA * 16 + 16)
-      const [a, b] = [hosePath(0, 0, 48, 0), hosePath(0, 0, 48, unplugged)]
-      const moved = [0, 1, 2].map(k => b[47][k] - a[47][k])
-      expect(moved[0]).toBeCloseTo(at[12] - place(rest).parts[PART.plugA * 16 + 12], 3)
-      expect(moved[2]).toBeCloseTo(at[14] - place(rest).parts[PART.plugA * 16 + 14], 3)
-      expect(Math.min(...b.map(p => p[1]))).toBeGreaterThan(TABLE)
+      const { parts, head } = place({ ...rest, unplugged })
+      const plug = parts.slice(PART.plugA * 16, PART.plugA * 16 + 16)
+      const plugged = hosePath(0, 0, 48, 0)
+      const line = hosePath(head[0], head[1], 48, unplugged)
+      at(plug, plugged[47]).forEach((v, k) => expect(v).toBeCloseTo(line[47][k], 2))
+      expect(Math.min(...line.map(p => p[1]))).toBeGreaterThan(TABLE)
     }
   })
 
@@ -235,12 +235,17 @@ describe('the machine’s parts', () => {
 })
 
 describe('the plate on its way', () => {
-  const spots: Array<[number, number, number]> = [[-100, 0, -90], [100, 0, -90], [100, 0, 90], [-100, 0, 90]]
-  const way = (over: boolean) => Array.from({ length: 201 }, (_, i) => platePlace(i / 200, over))
+  const corners: Array<[number, number, number]> = [-1, 1].flatMap(x => [-1, 1].flatMap(z => [0, -GLASS.t].map(y => [x * GLASS.x, y, z * GLASS.z] as [number, number, number])))
+  const bed = (y: number) => {
+    const m = id()
+    m[13] = y
+    return m
+  }
+  const way = (over: boolean, plate = 0) => Array.from({ length: 201 }, (_, i) => glassAt(bed(plate), i / 200, over))
 
   it('turns on the pin of its clip, which stays in its hooks until the plate is lifted out', () => {
     for (let off = 0; off < HOOK.off; off += 0.01) {
-      const [, y, z] = at(platePlace(off), [0, PIN.y, PIN.z])
+      const [, y, z] = at(glassAt(id(), off), [0, PIN.y, PIN.z])
       expect(Math.hypot(y - PIN.y, z - PIN.z)).toBeLessThan(0.01)
     }
     // It comes in at an angle, held there while it is hooked in, and snaps down in the last bit of its way.
@@ -250,7 +255,7 @@ describe('the plate on its way', () => {
   })
 
   it('takes its clip along: both are one piece all the way', () => {
-    for (const off of [0, 0.2, 0.5, 0.9]) {
+    for (const off of [0, 0.2, 0.5, 0.9, 1]) {
       const p = place({ plate: 20, head: [0, 0], off, fold: 0, lever: 0, unplugged: 0, turn: 0, push: 0 })
       expect(Array.from(p.parts.subarray(PART.clip * 16, PART.clip * 16 + 16))).toEqual(Array.from(p.glass))
       // The carriage it leaves stays where it is.
@@ -258,32 +263,137 @@ describe('the plate on its way', () => {
     }
   })
 
-  it('never jumps, with something on it or without', () => {
+  it('never jumps, never goes into the table, with something on it or without, from wherever its carriage is', () => {
     for (const over of [false, true]) {
-      const all = way(over)
-      // The first bit is the snap itself.
-      for (let i = 6; i < all.length; i++) for (const c of spots) expect(Math.hypot(...at(all[i], c).map((v, k) => v - at(all[i - 1], c)[k]))).toBeLessThan(9)
+      for (const plate of [-70, 0, 74]) {
+        const all = way(over, plate)
+        // The first bit is the snap itself.
+        for (let i = 6; i < all.length; i++) {
+          for (const c of corners) {
+            expect(Math.hypot(...at(all[i], c).map((v, k) => v - at(all[i - 1], c)[k]))).toBeLessThan(11)
+            expect(at(all[i], c)[1]).toBeGreaterThan(TABLE)
+          }
+        }
+      }
     }
   })
 
-  it('is turned over beside the machine, where what falls from it falls on the table', () => {
-    expect(plateTurn(1, true)).toBeCloseTo(Math.PI)
-    // Where the print lets go, all of a hand's breadth round the plate's middle is clear of the base (a square on its corner).
-    const m = platePlace(LETS_GO, true)
+  it('lies on the table beside the machine, on its clip and its far edge, turned over when something is on it', () => {
+    const file = unpack(buffer, () => false)
+    const verts = new Int16Array(file.verts.buffer)
+    const clip = [...new Set(file.index)].filter(v => file.verts[v * 16 + 6] >> 4 === PART.clip).map(v => [0, 1, 2].map(k => verts[v * 8 + k] * file.steps[0]) as [number, number, number])
+    for (const over of [false, true]) {
+      // The same wherever the carriage was.
+      const [m, other] = [glassAt(bed(-70), 1, over), glassAt(bed(74), 1, over)]
+      m.forEach((v, i) => expect(v).toBeCloseTo(other[i], 3))
+      const low = Math.min(...corners.map(c => at(m, c)[1]))
+      const clipLow = Math.min(...clip.map(c => at(m, c)[1]))
+      for (const y of [low, clipLow]) expect(Math.abs(y - TABLE)).toBeLessThan(0.6)
+      expect(Math.sign(m[5])).toBe(over ? -1 : 1)
+      expect(Math.abs(m[5])).toBeGreaterThan(0.99)
+      // Beside the base, a square on its corner, and clear of where the hose lies.
+      for (const c of [...corners, ...clip]) expect(at(m, c)[0] + at(m, c)[2]).toBeGreaterThan(130)
+      for (const [x, , z] of hosePath(0, 0, 48, 1)) expect(x + z).toBeLessThan(130)
+    }
+  })
+
+  it('is turned beside the machine, where what falls from it falls on the table', () => {
+    // The same place for every height of the carriage, so the same print falls the same way.
+    glassAt(bed(-70), LETS_GO, true).forEach((v, i) => expect(v).toBeCloseTo(glassAt(bed(74), LETS_GO, true)[i], 3))
+    const m = glassAt(id(), LETS_GO, true)
     for (let a = 0; a < 6.28; a += 0.4) {
-      const [x, , z] = at(m, [50 * Math.cos(a), -20, 50 * Math.sin(a)])
-      expect(Math.abs(x) + Math.abs(z)).toBeGreaterThan(150)
+      const [x, , z] = at(m, [80 * Math.cos(a), -20, 80 * Math.sin(a)])
+      expect(x + z).toBeGreaterThan(150)
     }
-    // It falls straight down from there, whatever the plate does meanwhile, and lies flat on the table on its first layer.
-    const falling = (off: number, fallen: number, plate = 0) => place({ plate, head: [0, 0], off, over: true, fallen, fold: 0, lever: 0, unplugged: 0, turn: 0, push: 0 }).hang
-    const spot = (m: ReturnType<typeof falling>, x: number, up: number, z: number) => at(m, [x, -GLASS.t - up, z])
-    for (const [k, v] of spot(falling(LETS_GO, 0), 30, 12, -20).entries()) expect(v).toBeCloseTo(at(platePlace(LETS_GO, true), [30, -GLASS.t - 12, -20])[k], 1)
-    for (const plate of [0, 60]) {
-      const low = [[-50, -50], [50, -50], [50, 50], [-50, 50]].map(([x, z]) => spot(falling(0.3, 1, plate), x, 0, z))
-      for (const [, y] of low) expect(Math.abs(y - TABLE)).toBeLessThan(0.5)
-      expect(spot(falling(0.3, 1, plate), 0, 40, 0)[1]).toBeCloseTo(TABLE + 40, 0)
-      // On its way down no edge of it goes into the table.
-      for (let k = 0; k <= 1; k += 0.05) for (const [x, z] of [[-50, -50], [50, 50]]) expect(spot(falling(0.5, k, plate), x, 0, z)[1]).toBeGreaterThan(TABLE - 0.5)
+    // From there it is pulled out from under the print, along itself, and then goes on with its way without a jump.
+    let before = m
+    for (let ms = 10; ms < 1000; ms += 10) {
+      const now = glassAt(id(), LETS_GO - ms / 2600, true, ms)
+      if (ms < 250) expect(Math.abs([0, 1, 2].reduce((s, k) => s + (now[12 + k] - m[12 + k]) * m[4 + k], 0))).toBeLessThan(1)
+      for (const c of corners) expect(Math.hypot(...at(now, c).map((v, k) => v - at(before, c)[k]))).toBeLessThan(14)
+      before = now
     }
+  })
+})
+
+describe('the hose, unplugged', () => {
+  const hose = (off: number, head = [0, 0]) => hosePath(head[0], head[1], 48, off)
+  it('lies on the table at the machine’s left, the same wherever the head is, its connector at its end', () => {
+    for (const head of [[0, 0], [-60, 40], [70, -50]]) {
+      const line = hose(1, head)
+      const end = line[line.length - 1]
+      expect(end[0]).toBeLessThan(-160)
+      // Its last hand's breadth lies on the table, clear of the base.
+      for (const [x, y, z] of line.slice(-22)) {
+        expect(y).toBeLessThan(TABLE + 16)
+        expect(Math.abs(x) + Math.abs(z)).toBeGreaterThan(150)
+      }
+      const plug = plugAt(head[0], head[1], 1)
+      expect(at(plug, [-8.6, -87.4, 114.6]).map((v, k) => v - end[k]).every(v => Math.abs(v) < 0.01)).toBe(true)
+      // The connector's lowest point is on the table, not in it.
+      expect(at(plug, [-8, -98.4, 100])[1]).toBeCloseTo(TABLE + 0.4, 0)
+    }
+  })
+
+  it('goes round the machine’s corner, not through it, without a jump', () => {
+    let before = hose(0)
+    for (let off = 0.02; off <= 1; off += 0.02) {
+      const now = hose(off)
+      const plug = at(plugAt(0, 0, off), [-8.6, -87.4, 100])
+      if (plug[1] < -100) expect(Math.abs(plug[0]) + Math.abs(plug[2])).toBeGreaterThan(140)
+      now.forEach((p, i) => expect(Math.hypot(...p.map((v, k) => v - before[i][k]))).toBeLessThan(26))
+      before = now
+    }
+  })
+})
+
+describe('the spool on its wheel', () => {
+  /** Points all over its near side: both faces, the rim and the edge of the hub. */
+  const side: Array<[number, number, number]> = []
+  for (const r of [SPOOL.hub, SPOOL.hub + 6, SPOOL.flange - 4, SPOOL.flange]) for (let a = 0; a < 72; a++) for (const z of [SPOOL.half, SPOOL.half - SPOOL.side]) side.push([r * Math.cos(a * Math.PI / 36), r * Math.sin(a * Math.PI / 36), z])
+  const on = (off: number) => side.map(p => at(spoolAway(off), p))
+
+  it('hangs by its hub on the wheel, its upper edge in the clip and its lower one behind the hook', () => {
+    const now = on(0)
+    expect(SPOOL.y + SPOOL.hub).toBeCloseTo(WHEEL.y + WHEEL.r)
+    const [top, bottom] = [Math.max, Math.min].map(f => f(...now.map(p => p[1])))
+    expect(top).toBeGreaterThan(CLIP.bottom + 2)
+    expect(top).toBeLessThan(CLIP.spacer)
+    expect(bottom).toBeLessThan(TONGUE.top - 2)
+    expect(bottom).toBeGreaterThan(TONGUE.spacer.y + TONGUE.spacer.r)
+    // In the gap all of them share, behind the spine.
+    for (const [, , z] of now) {
+      expect(z).toBeLessThan(CLIP.front)
+      expect(z).toBeGreaterThan(CLIP.back)
+    }
+  })
+
+  it('goes up into the clip at an angle, straightens and comes down onto the wheel, touching nothing', () => {
+    let before = on(0)
+    let highest = 0
+    let angled = 0
+    for (let off = 0; off <= 1.0001; off += 0.01) {
+      const now = on(off)
+      for (const [x, y, z] of now) {
+        const said = `off ${off.toFixed(2)}: ${x.toFixed(0)} ${y.toFixed(1)} ${z.toFixed(1)}`
+        // The spine's back, down to its foot.
+        if (Math.abs(x) < 31 && y > -140 && y < 109) expect(z, said).toBeLessThan(CLIP.front + 0.1)
+        // The clip's plate and its lower spacer; the hook's plate.
+        const plate = z < CLIP.back - 0.05 && z > WHEEL.back
+        if (plate && Math.abs(x) < CLIP.x) expect(y, said).toBeLessThan(CLIP.bottom)
+        if (z > CLIP.back && Math.abs(x) < 3) expect(y, said).toBeLessThan(CLIP.spacer)
+        if (plate && Math.abs(x) < TONGUE.x) expect(y, said).toBeGreaterThan(TONGUE.top)
+        // The wheel: only the hub's inner edge ever comes near it.
+        if (z > WHEEL.back) expect(Math.hypot(x, y - WHEEL.y), said).toBeGreaterThan(WHEEL.r - 0.1)
+      }
+      now.forEach((p, i) => expect(Math.hypot(...p.map((v, k) => v - before[i][k]))).toBeLessThan(12))
+      before = now
+      const top = Math.max(...now.filter(p => p[2] > CLIP.back - 1).map(p => p[1]))
+      highest = Math.max(highest, top)
+      // It is at an angle while its edge is still up in the clip.
+      if (top > CLIP.bottom + 6) angled = Math.max(angled, Math.atan2(spoolAway(off)[6], spoolAway(off)[5]))
+    }
+    expect(highest).toBeGreaterThan(SPOOL.y + SPOOL.flange + 6)
+    expect(angled).toBeGreaterThan(0.08)
   })
 })

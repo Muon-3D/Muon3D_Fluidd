@@ -1,6 +1,7 @@
+import { besideSpool, type Look } from './look'
 import type { Clip } from './play'
 import type { MachineState } from './state'
-import { ontoSpine, SPOOL_OFF_MS, UNLOAD_MS } from './fold'
+import { ontoSpine, SPOOL_MS, SPOOL_OFF_MS, UNLOAD_MS } from './fold'
 
 /**
  * The filament goes in and comes out. Loaded, its thread runs from the spool into its hole in the base, and a fine line of
@@ -23,6 +24,25 @@ const SAY: Partial<Record<Word, string>> = { loaded: 'Filament is loaded.', empt
 /** How far a part of the way is done: from `a` to `b` of the whole. */
 const part = (way: number, a: number, b: number) => Math.min(1, Math.max(0, (way - a) / (b - a)))
 
+/** The filament as far in as `way` says, 0 out to 1 at the nozzle: its thread from the spool, the end of it, and the hose. */
+export function thread (look: Look, way: number, said: Word): void {
+  look.reel -= look.strand * REEL
+  look.strand = look.tail = look.hoseFilled = 0
+  look.strandDoubt = false
+  // The thread runs from the spool: without it there is none to draw.
+  if (!look.spool) return
+  if (said === 'unknown' && way >= 0) {
+    if (look.spoolOff > 0) return
+    look.strand = 1
+    look.strandDoubt = true
+    return
+  }
+  look.tail = said === 'unsensed' ? 0 : 1 - part(way, 0, 0.14)
+  look.strand = part(way, 0.12, 0.62)
+  look.hoseFilled = part(way, 0.6, 1)
+  look.reel += look.strand * REEL
+}
+
 /** `way`: 1 loaded, 0 out with its end held in the spool's edge, -1 the spool off its holder too. */
 export const filament: Clip<S, { way: number }> = {
   name: 'filament',
@@ -35,22 +55,15 @@ export const filament: Clip<S, { way: number }> = {
   },
   move: (from, { filament: to, folded }, around) => {
     if (folded) return from.folded ? null : { name: 'put-away', ms: from.filament === 'loaded' ? UNLOAD_MS + SPOOL_OFF_MS : SPOOL_OFF_MS }
-    return to === 'loaded' ? { name: 'load', ms: around.drawn.way < -0.5 ? FILAMENT_IN_MS + SPOOL_OFF_MS : FILAMENT_IN_MS, ...(around.drawn.way < 0 ? ontoSpine(around) : {}) } : to === 'unknown' ? { name: 'unsure', ms: 400 } : { name: 'unload', ms: FILAMENT_OUT_MS }
+    // Another record at the same time: first its spool goes on (colour.ts).
+    const spool = to === 'loaded' && around.now.change === 'spool' && (around.now.colour !== around.was.colour || around.now.material !== around.was.material) ? SPOOL_MS : 0
+    return spool ? { name: 'load', ms: FILAMENT_IN_MS, wait: spool } : to === 'loaded' ? { name: 'load', ms: around.drawn.way < -0.5 ? FILAMENT_IN_MS + SPOOL_OFF_MS : FILAMENT_IN_MS, ...(around.drawn.way < 0 ? ontoSpine(around) : {}) } : to === 'unknown' ? { name: 'unsure', ms: 400 } : { name: 'unload', ms: FILAMENT_OUT_MS }
   },
   show: ({ way }, look, { filament: now, folded }) => {
-    look.strand = look.tail = look.hoseFilled = 0
     look.spoolOff = Math.max(0, -way)
-    // The thread runs from the spool: without it there is none to draw.
-    if (!look.spool) return
-    if (now === 'unknown' && !folded && way >= 0) {
-      look.strand = 1
-      look.strandDoubt = true
-      return
-    }
-    look.tail = now === 'unsensed' ? 0 : 1 - part(way, 0, 0.14)
-    look.strand = part(way, 0.12, 0.62)
-    look.hoseFilled = part(way, 0.6, 1)
-    look.reel += look.strand * REEL
+    besideSpool(look, Math.min(look.spoolOff, 1 - look.spoolOff) * 4)
+    look.loaded = Math.max(0, way)
+    thread(look, way, folded ? 'empty' : now)
   },
   word: ({ filament }) => WORD[filament],
   say: ({ filament }, was) => filament === was.filament ? '' : SAY[filament] ?? ''

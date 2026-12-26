@@ -2,6 +2,7 @@
 // Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 import * as G from './glsl'
 import { camera, type Camera, type Shot } from './camera'
+import { bodyOf, fallOf, poseAt, type Track } from './fall'
 import { cross, dot, GLASS, hosePath, move, PART, place, spoolAway, spoolTurn, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'
 import { glassShape, plugShape, spoolShape, STRAND_ROUND, strandShape, tailShape, tube, unpack } from './shapes'
 import { faceKey, paintFace } from './face'
@@ -37,6 +38,8 @@ export interface Frame {
   head: number;
   /** The spool may turn with every frame: on a kept picture it is drawn over it then, not into it. */
   reeling?: boolean;
+  /** How far it has turned by printing, radians: that much of look.reel. */
+  reeled?: number;
   /** Everything a clip may change (clips/look.ts). */
   look: Look;
   /** The print's colours by the line each holds from; empty: all in `look.ink`. */
@@ -51,6 +54,11 @@ interface Programs { body: Program, hose: Program, thing: Program, room: Program
 
 /** So many times as long as drawing the turning spool took, it is left as it is: it never takes more than a small share of the time. */
 const REEL_REST = 11
+/** 0 to 1, softly at both ends. */
+const smoothly = (t: number) => {
+  const k = Math.min(1, Math.max(0, t))
+  return k * k * (3 - 2 * k)
+}
 const RIBS = 46
 const LEG = 5
 const RINGS = RIBS * LEG + 1
@@ -350,6 +358,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   }
   const print = path()
   const loose = path()
+  /** The lines themselves, for the body a print makes when it falls. */
+  let printLines = new Float32Array(0)
+  let looseLines = new Float32Array(0)
   const nib = path()
 
   // ---- pictures: the wordmark on the glass, the round screen
@@ -534,12 +545,27 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const l = look.lights[part]
     return l ? by(l.colour, l.amount) : [0, 0, 0]
   }
+  /** The fall of the print that is falling, worked out when it lets go of the plate. */
+  let falls: Track | null = null
+  /** Where the print is: under the glass, or on its way down from it. */
+  function hangs (f: Frame, under: Mat): Mat {
+    const ms = f.look.partFallen
+    if (ms === undefined) {
+      falls = null
+      return under
+    }
+    if (!falls) {
+      const body = bodyOf([{ lines: printLines, count: Math.min(f.done, print.count) }, { lines: looseLines, count: loose.count }])
+      if (body) falls = fallOf(body)
+    }
+    return falls ? poseAt(falls, ms) : under
+  }
   function scene (f: Frame): Scene {
     const cam = camera(f.shot, f.w, f.h)
     const P = place(f.pose)
     const down = move(0, -GLASS.t, 0)
     const under = times(P.glass, down)
-    const hang = P.hang === P.glass ? under : times(P.hang, down)
+    const hang = hangs(f, under)
     // The studio turns with the camera, but never goes under the table or over the top with it.
     const a = f.shot.yaw
     const R = (x: number, y: number, z: number): V3 => [x * Math.cos(a) + z * Math.sin(a), y, -x * Math.sin(a) + z * Math.cos(a)]
@@ -550,11 +576,13 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     setHeights(f.look.heights)
     const top = by(HOUSE, f.day ? 1.45 : 0.60)
     const rim = by(COOL, f.day ? 1.25 : 0.92)
-    const k = 1 / 250
+    // What lies on the table beside the machine throws its shadow too: the light reaches as far then.
+    const wide = Math.max(smoothly(f.pose.off / 0.6), smoothly(f.pose.unplugged / 0.6))
+    const k = 1 / (250 + 100 * wide)
     const s = unit(key)
     const r = unit(cross([0, 1, 0], s))
     const u = cross(s, r)
-    const c: V3 = [0, -40, 20]
+    const c: V3 = [34 * smoothly(f.pose.off / 0.6) - 24 * smoothly(f.pose.unplugged / 0.6), -40, 20]
     const sun = new Float32Array([
       r[0] * k, u[0] * k, -s[0] / 420, 0, r[1] * k, u[1] * k, -s[1] / 420, 0, r[2] * k, u[2] * k, -s[2] / 420, 0,
       -dot(r, c) * k, -dot(u, c) * k, dot(s, c) / 420, 1
@@ -1124,14 +1152,24 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     setScreen,
     setPrint (positions: Float32Array | null) {
       const p = positions ?? new Float32Array(0)
+      printLines = p
       print.set(p)
       heights = new Float32Array(p.length / 6)
       for (let i = 0; i < heights.length; i++) heights[i] = p[i * 6 + 5]
     },
-    setLoose: (positions: Float32Array) => loose.set(positions),
+    setLoose: (positions: Float32Array) => {
+      looseLines = positions
+      loose.set(positions)
+    },
     setNib (n: [V3, V3] | null) {
       nib.set(n ? new Float32Array([...n[0], ...n[1]]) : new Float32Array(0))
     },
-    settle
+    settle,
+    /** How long it took to draw the turning spool anew, ms; 0 when that hasn't been done since this was last asked. */
+    reelTook () {
+      const ms = reelMs
+      reelMs = 0
+      return ms
+    }
   }
 }

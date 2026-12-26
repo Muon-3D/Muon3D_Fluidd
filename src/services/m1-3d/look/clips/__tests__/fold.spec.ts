@@ -35,7 +35,8 @@ describe('folding the spine down', () => {
     // Nothing is in its way any more when it begins: the plate, the spool and the toolhead are gone or aside.
     for (const [, end] of [s.spool, s.plate, s.aside]) expect(end).toBeLessThan(s.spine[0] + 300)
     expect(s.last).toMatchObject({ spineFold: 1, leverOpen: 1, spoolOff: 1, headAside: 1, topAside: 1, strand: 0, hoseFilled: 0 })
-    expect(s.last.plateSeen + s.last.partSeen).toBeCloseTo(0)
+    // The plate lies beside the folded machine, with its print.
+    expect(s.last).toMatchObject({ plateOff: 1, plateSeen: 1, partSeen: 1, plateOver: true })
     expect(s.p.words).toBe('The spine is folded down.')
   })
 
@@ -51,7 +52,7 @@ describe('folding the spine down', () => {
 
   it('is simply there on a page that opens on a folded printer', () => {
     const p = player(folded())
-    expect(at(p, 0)).toMatchObject({ moving: false, look: { spineFold: 1, leverOpen: 1, spoolOff: 1, headAside: 1, plateSeen: 0 } })
+    expect(at(p, 0)).toMatchObject({ moving: false, look: { spineFold: 1, leverOpen: 1, spoolOff: 1, headAside: 1, plateOff: 1 } })
     // The lever isn't in doubt then, and the plate's own word stays what the printer says of it.
     expect(at(p, 0).look.lights.lever).toBeUndefined()
     expect(at(p, 0).clips.plate.state).toBe('unknown')
@@ -65,10 +66,10 @@ describe('putting it up again', () => {
     const p = player(folded())
     p.set(up(), 0)
     expect(at(p, UNFOLD_MS / 2).look.spineFold).toBeGreaterThan(0.2)
-    expect(at(p, UNFOLD_MS - 50).look).toMatchObject({ spoolOff: 1, plateSeen: 0 })
+    expect(at(p, UNFOLD_MS - 50).look).toMatchObject({ spoolOff: 1, plateOff: 1 })
     // The filament is reported all the while: it comes back, with its spool. The plate isn't, nor where the toolhead is.
     const stands = at(p, 12_000)
-    expect(stands).toMatchObject({ moving: false, look: { spineFold: 0, spoolOff: 0, strand: 1, headAside: 1, topAside: 1, plateSeen: 0 } })
+    expect(stands).toMatchObject({ moving: false, look: { spineFold: 0, spoolOff: 0, strand: 1, headAside: 1, topAside: 1, plateOff: 1 } })
     p.set(up({ plate: 'on' }), 12_000)
     expect(at(p, 20_000).look).toMatchObject({ plateSeen: 1, plateOff: 0 })
     // Homed, the toolhead is where the printer says.

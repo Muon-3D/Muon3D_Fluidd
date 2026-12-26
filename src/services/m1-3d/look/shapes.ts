@@ -195,7 +195,7 @@ function tubeIndex (n: number, round: number): Uint32Array {
 }
 
 /** Kinds of the things drawn beside the model (glsl.ts thingF): the spool's plastic, filament, dark rubber. */
-const [PLASTIC, FILAMENT, RUBBER] = [0, 1, 2]
+const [PLASTIC, FILAMENT] = [0, 1]
 const GRAPHITE = [0.072, 0.080, 0.085]
 const DARK = [0.012, 0.013, 0.014]
 /** The lattice in the spool's sides: from the middle of one cell to the next, and how wide a bar between two is, mm. */
@@ -224,7 +224,7 @@ export function spoolShape (): Shape {
     }
   }
   const { flange: F, wound: W, hub: H, half: Z } = SPOOL
-  const T = 3.6
+  const T = SPOOL.side
   for (const z of [Z - T, -Z]) {
     // Rim and hub ring stand a little proud of the lattice between them.
     turned([[F - RIM, z], [F - 0.9, z], [F, z + 0.9], [F, z + T - 0.9], [F - 0.9, z + T], [F - RIM, z + T], [F - RIM, z]], GRAPHITE, PLASTIC)
@@ -235,9 +235,6 @@ export function spoolShape (): Shape {
   const [w0, w1] = [-Z + T + 0.4, Z - T - 0.4]
   turned([[H + RING - 1, w0], [W - 1.2, w0], [W, w0 + 1.2], [W, w1 - 1.2], [W - 1.2, w1], [H + RING - 1, w1]], [0, 0, 1], FILAMENT)
   turned([[H, -Z], [H, Z]], GRAPHITE, PLASTIC, 48)
-  // The rod it hangs on, with its nut.
-  turned([[0, -Z - 6], [8, -Z - 6], [8, Z + 9.5]], DARK, RUBBER, 24)
-  turned([[0, -Z - 6.5], [11, -Z - 6.5], [11, -Z - 1.5], [8, -Z - 1.5]], DARK, RUBBER, 6)
   return { verts: new Float32Array(v), index: new Uint32Array(ix) }
 }
 /** A plate with six-sided holes between two radii, z0 to z1. Its edge is drawn in to them, and hidden under the rings there. */
@@ -386,11 +383,10 @@ export function strandShape (): Shape {
   const line = thread([
     leaves(4, 0.985),
     leaves(7, 1.0),
-    [34, -86, Z + half - 14],
-    [20.5, -106.8, Z + half - 6.5],
-    [17.2, -114, TONGUE.z - 6],
-    [15.3, -122, TONGUE.z - 0.6],
-    [14.5, -130, TONGUE.z],
+    [47, -94, Z + half - 21],
+    [30, -115, Z + half - 12],
+    [19.6, -127.6, TONGUE.z - 6.6],
+    [15.6, -132.6, TONGUE.z - 1.6],
     round(1, 0),
     round(1, 35),
     round(1, 70),

@@ -9,9 +9,11 @@ import type { MachineState } from './state'
  * Unfolding is the way back, as far as the printer reports it: the spine comes up first, everything else after it.
  */
 export const UNLOAD_MS = 1500
-export const SPOOL_OFF_MS = 1500
-export const PLATE_AWAY_MS = 2000
-export const PRINT_AWAY_MS = 2800
+export const SPOOL_OFF_MS = 2000
+/** One spool off and another on. */
+export const SPOOL_MS = 4200
+export const PLATE_AWAY_MS = 2300
+export const PRINT_AWAY_MS = 3100
 export const ASIDE_MS = 900
 export const LEVER_MS = 650
 export const FOLD_MS = 2000

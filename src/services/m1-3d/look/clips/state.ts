@@ -35,6 +35,8 @@ export interface MachineState {
   /** The record of what is loaded: its colour (0xRRGGBB) and material. */
   colour: number | Unknown;
   material: string | Unknown;
+  /** What there is to show of the last change of that record (colour.ts changeOf): the page's own sum from the reports. */
+  change?: 'whole' | 'spool' | 'run';
   /** The axis being homed now, and the ones that are. */
   homing: Axis | 'none' | Unknown;
   homed: Record<Axis, boolean>;
