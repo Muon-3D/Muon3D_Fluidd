@@ -51,38 +51,44 @@ test('narrowed from 1024 to 320 px, the next frame has the phone bar, the name a
   await expect(headerStop(page)).toBeVisible()
   await expect(page.locator('.app-header .suite__product')).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
-  // When the window took the new width: Vuetify's own timer starts then, 200 ms long.
-  await page.evaluate(() => window.addEventListener('resize', () => { (window as any).__resizedAt ??= performance.now() }))
+  // Set up before the resize, and read in the page: the window's resize, the media queries and the next frame's
+  // callbacks are one rendering step, so the reading comes in that very frame however slow the machine or the
+  // test's own calls are. Vuetify's own timer starts at the resize and runs 200 ms.
+  await page.evaluate(() => {
+    window.addEventListener('resize', () => {
+      const resizedAt = performance.now()
+      requestAnimationFrame(() => {
+        const bar = document.querySelector('.app-header')!
+        const barBox = bar.getBoundingClientRect()
+        const name = bar.querySelector<HTMLElement>('.suite__product')!
+        const n = name.getBoundingClientRect()
+        const stop = bar.querySelector('[data-tid="header-stop"]')!
+        const s = stop.getBoundingClientRect()
+        const x = s.left + s.width / 2
+        const y = s.top + s.height / 2
+        // The side rail and the page change in the same frame as the bar.
+        const rail = document.querySelector('.app-rail')
+        const content = document.querySelector('.muon-main .container')!
+        ;(window as any).__resizeSeen = {
+          phone: bar.classList.contains('app-header--phone'),
+          height: barBox.height,
+          name: n.width > 0 && n.left >= barBox.left && n.right <= barBox.right && name.scrollWidth <= name.clientWidth,
+          hits: [[x, y], [s.left + 1, y], [s.right - 1, y], [x, s.top + 1], [x, s.bottom - 1]]
+            .map(([px, py]) => stop.contains(document.elementFromPoint(px, py))),
+          railGone: !rail || rail.getBoundingClientRect().width === 0,
+          contentLeft: content.getBoundingClientRect().left,
+          since: performance.now() - resizedAt
+        }
+      })
+    }, { once: true })
+  })
 
   await page.setViewportSize({ width: 320, height: 800 })
-  // One frame, then everything is read at once: Vuetify's own 200 ms has not passed.
-  const seen = await page.evaluate(() => new Promise<{ phone: boolean, height: number, name: boolean, hits: boolean[], railGone: boolean, contentLeft: number, since: number }>(resolve => {
-    requestAnimationFrame(() => {
-      const bar = document.querySelector('.app-header')!
-      const barBox = bar.getBoundingClientRect()
-      const name = bar.querySelector<HTMLElement>('.suite__product')!
-      const n = name.getBoundingClientRect()
-      const stop = bar.querySelector('[data-tid="header-stop"]')!
-      const s = stop.getBoundingClientRect()
-      const x = s.left + s.width / 2
-      const y = s.top + s.height / 2
-      // The side rail and the page change in the same frame as the bar.
-      const rail = document.querySelector('.app-rail')
-      const content = document.querySelector('.muon-main .container')!
-      resolve({
-        phone: bar.classList.contains('app-header--phone'),
-        height: barBox.height,
-        name: n.width > 0 && n.left >= barBox.left && n.right <= barBox.right && name.scrollWidth <= name.clientWidth,
-        hits: [[x, y], [s.left + 1, y], [s.right - 1, y], [x, s.top + 1], [x, s.bottom - 1]]
-          .map(([px, py]) => stop.contains(document.elementFromPoint(px, py))),
-        railGone: !rail || rail.getBoundingClientRect().width === 0,
-        contentLeft: content.getBoundingClientRect().left,
-        since: performance.now() - (window as any).__resizedAt
-      })
-    })
-  }))
+  const seen = await (await page.waitForFunction(() => (window as any).__resizeSeen)).jsonValue() as {
+    phone: boolean, height: number, name: boolean, hits: boolean[], railGone: boolean, contentLeft: number, since: number
+  }
   const { contentLeft, since, ...rest } = seen
-  // Read before Vuetify's own 200 ms could have run, so what changed was changed by the media queries.
+  // The frame came before Vuetify's own 200 ms could have run, so what changed was changed by the media queries.
   expect(since).toBeLessThan(200)
   expect(rest).toEqual({ phone: true, height: 56, name: true, hits: [true, true, true, true, true], railGone: true })
   expect(contentLeft).toBeLessThan(24)
