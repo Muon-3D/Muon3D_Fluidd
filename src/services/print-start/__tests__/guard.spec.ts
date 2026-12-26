@@ -12,7 +12,7 @@ import { commandOf } from '@/services/console/typed-gcode'
 import { interruptMark, noteHttpRequest, noteSocketRequest } from '../interrupt'
 import { sendStop } from '@/services/control/emergency-stop'
 import { WebSocketClient } from '@/plugins/socketClient'
-import { fresh } from './fresh'
+import { checks, fresh } from './fresh'
 
 const get = () => vi.spyOn(httpClientActions, 'get')
 const answer = (state?: string, paused?: boolean) => get().mockResolvedValue(fresh(state, paused) as never)
@@ -217,7 +217,7 @@ describe('typed G-code that starts a print', () => {
     const send = vi.fn()
     const read = answer('paused')
     await expect(sendTypedStart('M24', send, options())).resolves.toBe(true)
-    expect(read).toHaveBeenCalledTimes(1)
+    expect(checks(read)).toHaveLength(1)
     expect(send).toHaveBeenCalledTimes(1)
   })
 

@@ -185,6 +185,15 @@ describe('Print on…', () => {
     expect(mocks.start).not.toHaveBeenCalled()
   })
 
+  it('starts nothing while the printer\'s queue starts jobs by itself (KAN-13890)', async () => {
+    mocks.read.mockImplementation(async (url: string) => url === '/server/job_queue/status'
+      ? { status: 200, data: { result: { queue_state: 'ready', queued_jobs: [{ job_id: '1' }] } } }
+      : fresh())
+    const { sent } = await send('print')
+    await expect(sent).rejects.toThrow('Hazel\'s queue starts prints by itself')
+    expect(mocks.start).not.toHaveBeenCalled()
+  })
+
   it('counts nothing when the printer refuses the start', async () => {
     mocks.start.mockRejectedValueOnce(new Error('Printer is busy'))
     const { service, sent } = await send('print')

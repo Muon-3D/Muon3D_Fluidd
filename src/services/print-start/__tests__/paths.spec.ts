@@ -13,7 +13,7 @@ import History from '@/views/History.vue'
 import PrintOnMixin from '@/mixins/print-on'
 import MoonrakerAdapter from '@/services/foreign-printers/adapters/moonraker'
 import { PAUSED_MESSAGE } from '../guard'
-import { fresh } from './fresh'
+import { checks, fresh } from './fresh'
 
 const bridge = vi.hoisted(() => ({ host: null as any }))
 vi.mock('@/services/panel-embed/bridge', () => ({
@@ -70,7 +70,7 @@ describe('every start path goes through the check', () => {
     const read = paused()
     const { queue, said } = spies()
     await method(Jobs, 'startQueue').call({ $store: store, controlReady: true })
-    expect(read).toHaveBeenCalledTimes(1)
+    expect(checks(read)).toHaveLength(1)
     expect(queue).not.toHaveBeenCalled()
     expect(said).toHaveBeenCalledWith(PAUSED_MESSAGE, expect.anything())
   })
@@ -109,7 +109,7 @@ describe('every start path goes through the check', () => {
     spies()
     vi.spyOn(SocketActions, 'serverSpoolmanPostSpoolId').mockResolvedValue(undefined)
     let ctx: { open: boolean } = bar
-    vi.spyOn(httpClientActions, 'get').mockImplementation((async () => { open.push(ctx.open); return fresh('paused') }) as never)
+    vi.spyOn(httpClientActions, 'get').mockImplementation((async (url: string) => { if (url.startsWith('/printer/')) open.push(ctx.open); return fresh('paused') }) as never)
     await method(CommandBar, 'printJob').call(bar, 'a.gcode', 't')
     ctx = spool
     await method(SpoolSelectionDialog, 'handleSelectSpool').call(spool)

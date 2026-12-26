@@ -425,7 +425,8 @@ export default class M1Screen extends Mixins(ControlMixin) {
         if (method === 'printer.print.start' || method === 'server.job_queue.start') {
           const printer = () => this.$store.state.config.apiUrl ?? ''
           const key = printer()
-          const outcome = await guardedStart({ key, running: method === 'server.job_queue.start' ? QUEUE_RUNNING_MESSAGE : undefined, still: () => printer() === key && !this.rpcRefusal(method, params), start: send })
+          const startsQueue = method === 'server.job_queue.start'
+          const outcome = await guardedStart({ key, startsQueue, running: startsQueue ? QUEUE_RUNNING_MESSAGE : undefined, still: () => printer() === key && !this.rpcRefusal(method, params), start: send })
           if (outcome.kind === 'pending') throw new Error('A start is already on its way.')
           if (outcome.kind === 'held') { this.say(outcome.message); throw new Error(outcome.message) }
           result = await outcome.done

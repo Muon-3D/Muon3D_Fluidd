@@ -7,6 +7,10 @@
  * while one start is on its way does nothing. A stop, cancel or pause pressed
  * during the read ends the start (interrupt.ts).
  *
+ * The printer's job queue is read with it (KAN-13890): a queue that would
+ * start jobs by itself would start a second print behind this one, so nothing
+ * is started then, nor where the queue can't be read.
+ *
  * Only starts go through here. Resume, pause, cancel and the emergency stop
  * never do, and never wait for it.
  */
@@ -17,6 +21,13 @@ export const START_CHECK_QUERY = '/printer/objects/query?print_stats=state,filen
 
 /** How long the read before a start may take. */
 export const START_CHECK_MS = 3000
+
+export const QUEUE_STATUS_PATH = '/server/job_queue/status'
+/** How long the read of the printer's queue may take. */
+export const QUEUE_STATUS_MS = 5000
+
+/** A printer's answer about its queue, whatever its status: a 404 is a printer without one. */
+export interface QueueAnswer { status: number, body: unknown }
 
 /** The longest one start holds back the next: a printer may take up to 150 s to answer a start. */
 export const START_HOLD_MS = 150_000
@@ -33,6 +44,8 @@ const STARTABLE = ['standby', 'complete', 'cancelled', 'error']
 
 export type StartHeld =
   | { kind: 'held', why: 'paused' | 'printing' | 'changed' | 'interrupted', message: string, filename: string }
+  /** `reason` is the message without its "Nothing was started", for a caller that has said so already. */
+  | { kind: 'held', why: 'queue', message: string, reason: string, filename: string }
   | { kind: 'held', why: 'unchecked', message: string, filename: string, cause: unknown }
 
 export type StartOutcome<T> =
@@ -42,13 +55,30 @@ export type StartOutcome<T> =
   | { kind: 'pending' }
   | StartHeld
 
-export interface StartOptions<T> {
+/**
+ * Where the two reads go: both to the selected printer (left out), or both to
+ * the printer the start is for. One without the other would ask another printer.
+ */
+type StartReads =
+  | { read?: undefined, readQueue?: undefined }
+  | {
+    /** Reads START_CHECK_QUERY from the printer the start is for. */
+    read: () => Promise<unknown>;
+    /** Reads QUEUE_STATUS_PATH from the same printer. */
+    readQueue: () => Promise<QueueAnswer>;
+  }
+
+export type StartOptions<T> = StartRequest<T> & StartReads
+
+interface StartRequest<T> {
   /** The printer, for the one-start-at-a-time rule. */
   key: string;
   /** The start call itself. */
   start: () => Promise<T> | T;
-  /** Reads START_CHECK_QUERY from the same printer (the selected one, when left out). */
-  read?: () => Promise<unknown>;
+  /** Its name, for what a queue that starts by itself is told. */
+  name?: string;
+  /** The start is of the queue itself: what waits in it is the point, so it is not read. */
+  startsQueue?: boolean;
   /**
    * interruptMark() at the press, when work came between the press and this check.
    * False for a printer the presses are not about: a send to another printer, while a stop is for the open one.
@@ -73,6 +103,25 @@ async function readSelected (): Promise<unknown> {
   const answer = await httpClientActions.get(START_CHECK_QUERY, { timeout: START_CHECK_MS, validateStatus: () => true })
   if (answer.status >= 300) throw new Error(`HTTP ${answer.status}`)
   return answer.data
+}
+
+async function readSelectedQueue (): Promise<QueueAnswer> {
+  const answer = await httpClientActions.get(QUEUE_STATUS_PATH, { timeout: QUEUE_STATUS_MS, validateStatus: () => true })
+  return { status: answer.status, body: answer.data }
+}
+
+/** Why the printer's own queue keeps a print from being started; null when it does not (none at all counts). */
+function queueRefusal (answer: Promise<QueueAnswer>, name: string): Promise<StartHeld | null> {
+  const held = (reason: string, message = reason): StartHeld => ({ kind: 'held', why: 'queue', message, reason, filename: '' })
+  const unread = held(`${name}'s queue could not be read.`, `${name}'s queue could not be read. Nothing was started.`)
+  return within(answer, QUEUE_STATUS_MS).then(({ status, body }) => {
+    if (status === 404) return null
+    let value: unknown = typeof body === 'string' ? JSON.parse(body) : body
+    if (isRecord(value) && isRecord(value.result)) value = value.result
+    if (status >= 300 || !isRecord(value) || !Array.isArray(value.queued_jobs) || typeof value.queue_state !== 'string') return unread
+    if (!value.queued_jobs.length || value.queue_state === 'paused') return null
+    return held(`${name}'s queue starts prints by itself. Pause the queue first, or add this to it.`)
+  }).catch(() => unread)
 }
 
 function within<T> (promise: Promise<T>, ms: number): Promise<T> {
@@ -129,12 +178,17 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
   const mark = options.since ?? interruptMark()
   try {
     let held: StartHeld | null
+    // Asked at the same time as the printer, and waited for only when the printer allows a start: a resume never waits for it.
+    const queue = options.startsQueue
+      ? null
+      : queueRefusal((async () => (options.readQueue ?? readSelectedQueue)())(), options.name || 'The printer')
     try {
       const body = await within(Promise.resolve((options.read ?? readSelected)()), START_CHECK_MS)
       held = refusal(body)
     } catch (cause) {
       held = { kind: 'held', why: 'unchecked', message: CHECK_FAILED_MESSAGE, filename: '', cause }
     }
+    if (!held) held = await queue
     // Pressed since the start was asked for: whatever the answer says, it is older than the press.
     if (mark !== false && interruptMark() !== mark) return { kind: 'held', why: 'interrupted', message: INTERRUPTED_MESSAGE, filename: '' }
     if (held) return held.why === 'printing' && options.running ? { ...held, message: options.running } : held

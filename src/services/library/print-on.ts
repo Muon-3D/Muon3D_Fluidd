@@ -335,6 +335,7 @@ export async function sendToPrinter (options: {
     })
     const outcome = await guardedStart({
       key: printer,
+      name: target.name,
       since: pressed,
       still: () => (store.state.config.apiUrl ?? '') === printer && (store.state.socket?.connectionId ?? null) === connection,
       start: () => httpClientActions.post('/printer/print/start', { filename: path }, { timeout: START_ANSWER_MS })
