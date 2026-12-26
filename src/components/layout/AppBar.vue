@@ -868,26 +868,16 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  @media (max-width: 340px) {
+  // The gaps are what gives way first beside a printer's name; the buttons keep the size they have on every phone.
+  @media (max-width: 360px) {
     .app-header--suite.app-header--phone.app-header--printer {
-      // Beside the printer's name, the stop and both buttons, the product's name has room to spare (KAN-13411): the
-      // two buttons are 32 px here, 36 px above 340 px; the stop keeps its size and its place.
-      :deep(.v-toolbar__content) {
+      :deep(.v-toolbar__content),
+      .app-header__actions {
         gap: 0;
       }
 
       :deep(.suite__chevron) {
         margin-left: 2px;
-      }
-
-      :deep(.printer-switch--phone) {
-        min-width: 32px;
-      }
-
-      .app-header__actions :deep(.quick-actions__btn),
-      .app-header__actions :deep(.muon-notices__bell) {
-        width: 32px;
-        min-width: 32px;
       }
     }
   }
@@ -1134,8 +1124,9 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     min-width: 96px;
   }
 
-  // On a phone the title gives way first, so that every button beside STOP stays pressable (KAN-12783): it shrinks to
-  // an ellipsis, down to the switch's arrow. The buttons keep their size; the printer's switch already gives way too.
+  // On a phone only the names give way, so that every button beside STOP stays pressable (KAN-12783): the printer's
+  // name takes what is left, down to its own least width, and then the title shrinks to an ellipsis, down to the
+  // switch's arrow. The buttons never shrink.
   .app-header.app-header--phone:has(.app-header__stop) {
     :deep(.suite-switcher) {
       flex: 0 1 auto;
@@ -1170,13 +1161,33 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  // Where one name stands alone, it is always drawn whole: it does not give way on a phone (KAN-13411). At these widths
-  // this replaces KAN-12783's "the title gives way first", held by estop-widths-12783 with a long printer's name and
-  // with MUON3D and CONTROL; the stop never gives way.
   @media (max-width: 420px) {
+    // The printer's picture and the start of its name: less than on a wider phone, so that the one name of the lock-up,
+    // which gives way last, is drawn whole from 320 px (KAN-13411).
+    .app-header--suite.app-header--phone:has(.header-stop) :deep(.printer-switch--phone) {
+      min-width: 80px;
+    }
+
+    // Every button takes a press over 44 px of height, whatever height it is drawn at.
     .app-header--suite.app-header--phone:has(.app-header__stop) {
-      :deep(.suite-switcher) {
-        flex: none;
+      .app-header__icon,
+      :deep(.suite),
+      :deep(.quick-actions__btn),
+      :deep(.muon-notices__bell),
+      :deep(.muon-account__avatar),
+      :deep(.muon-account__sign-in) {
+        position: relative;
+      }
+
+      .app-header__icon::after,
+      :deep(.suite::after),
+      :deep(.quick-actions__btn::after),
+      :deep(.muon-notices__bell::after),
+      :deep(.muon-account__avatar::after),
+      :deep(.muon-account__sign-in::after) {
+        content: '';
+        position: absolute;
+        inset: calc(50% - 22px) 0;
       }
     }
   }

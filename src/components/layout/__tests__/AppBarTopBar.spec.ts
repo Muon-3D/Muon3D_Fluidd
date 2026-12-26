@@ -104,6 +104,12 @@ describe('the top bar', () => {
     expect(barSource.match(/@include narrow-lockup;/g)).toHaveLength(5)
   })
 
+  it('lets the names give way beside the stop on a phone, never a button (KAN-13411)', () => {
+    expect(barSource).not.toMatch(/\.suite-switcher\) \{\s+flex: none/)
+    expect(barSource).toMatch(/:deep\(\.suite-switcher\) \{\s+flex: 0 1 auto;/)
+    expect(barSource).toMatch(/\.app-header__actions,\s+\.app-header__actions :deep\(> \*\) \{\s+flex: none;/)
+  })
+
   it('drops to one name on a page whose stop is in a menu at the width an octagon page does (KAN-13411)', () => {
     for (const page of [':not\\(\\.app-header--printer\\):has\\(\\.app-header__stop\\)', '\\.app-header--printer']) {
       expect(barSource).toMatch(new RegExp(`@media \\(max-width: 420px\\) \\{\\s+\\.app-header--suite\\.app-header--phone${page} \\{[^}]*(\\}[^}]*)?@include narrow-lockup;`))
