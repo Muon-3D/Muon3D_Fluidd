@@ -102,7 +102,7 @@ export default class StopMenu extends Vue {
 
   /** The second click of a double click leaves the menu open, as on a card. */
   opener (event: MouseEvent, toggle?: (event: MouseEvent) => void) {
-    if (!this.open) dropSecondPress(openingPress(event), (event.currentTarget as HTMLElement).getBoundingClientRect(), () => this.open)
+    if (!this.open) dropSecondPress(openingPress(event), event.currentTarget as HTMLElement, () => this.open)
     toggle?.(event)
   }
 
