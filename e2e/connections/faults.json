@@ -482,5 +482,15 @@
         "title": "does not take the relay it left itself for lost (KAN-13944)"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14122",
+    "saw": "After the nearby list could not be read, a further press on the stop had one way fewer.",
+    "tests": [
+      {
+        "file": "src/services/control/__tests__/stop-lan.spec.ts",
+        "title": "KAN-14122: a further press dials at once, as the one before it did, though the nearby list could not be read again"
+      }
+    ]
   }
 ]

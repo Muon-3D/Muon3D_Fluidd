@@ -175,8 +175,11 @@ export const discoveryState = Vue.observable({
   found: [] as LanPrinter[],
   /** From the service, which works on an HTTPS page too. */
   cloud: [] as CloudNearbyPrinter[],
-  /** What `cloud` last held, while the service cannot be asked again on this network. For the emergency stop alone (KAN-14048). */
-  cloudBefore: [] as CloudNearbyPrinter[],
+  /**
+   * What `cloud` last said of each printer, newest first, whether or not it still names it, until the network or the
+   * account changes (KAN-14122). For the emergency stop alone (stop-ways.ts): never shown, and never used to connect.
+   */
+  lastListed: [] as CloudNearbyPrinter[],
   /** When `cloud` was last read from the service, ms; 0 when nothing was read or it was emptied. It lapses (local-presence.ts). */
   cloudAt: 0,
   cloudChecked: false,
@@ -225,7 +228,7 @@ onAccountCleared(() => {
   const account = ++nearbyAccount
   discoveryState.lastContact = {}
   discoveryState.cloud = []
-  discoveryState.cloudBefore = []
+  discoveryState.lastListed = []
   discoveryState.cloudAt = 0
   discoveryState.cloudChecked = false
   // The session installs the next token synchronously after notifying the listeners.
@@ -294,6 +297,15 @@ async function nearbyOverIpv6 (): Promise<NearbyRow[]> {
   }
 }
 
+/** The most printers `lastListed` holds. */
+export const LAST_LISTED_MOST = 64
+
+/** Keeps what a list that was read says of each printer, in place of all that an older one said of it. */
+function keepListed (rows: CloudNearbyPrinter[]) {
+  const named = new Set(rows.map(p => p.printerId))
+  discoveryState.lastListed = [...rows, ...discoveryState.lastListed.filter(p => !named.has(p.printerId))].slice(0, LAST_LISTED_MOST)
+}
+
 /**
  * Asks the Muon3D service which printers, linked or not, share this browser's network, over IPv4 and, best effort,
  * IPv6 (KAN-9651). The IPv4 rows are shown as they arrive; the IPv6 ones are added when they do.
@@ -310,13 +322,12 @@ export async function refreshCloudNearby () {
     if (!current()) return
     rows4 = printers
     discoveryState.cloud = printers.map(toCloudNearby)
-    discoveryState.cloudBefore = []
+    keepListed(discoveryState.cloud)
     discoveryState.cloudAt = Date.now()
     discoveryState.cloudFailed = false
     for (const p of discoveryState.cloud) foundThroughService(p, account).catch(() => {})
   } catch {
     if (current()) {
-      if (discoveryState.cloud.length) discoveryState.cloudBefore = discoveryState.cloud
       discoveryState.cloud = []
       discoveryState.cloudAt = 0
       discoveryState.cloudFailed = true
@@ -328,6 +339,7 @@ export async function refreshCloudNearby () {
   if (!current() || !rows6.length) return
   const known = new Set(discoveryState.cloud.map(p => p.printerId))
   discoveryState.cloud = mergeNearby(rows4, rows6).map(toCloudNearby)
+  keepListed(discoveryState.cloud)
   discoveryState.cloudAt = Date.now()
   for (const p of discoveryState.cloud) if (!known.has(p.printerId)) foundThroughService(p, account).catch(() => {})
 }
@@ -1285,7 +1297,7 @@ export function lanLinkAvailability (link: LanLinkStatus, id?: string | null, em
 export function invalidateCloudNearby () {
   nearbyEpoch++
   discoveryState.cloud = []
-  discoveryState.cloudBefore = []
+  discoveryState.lastListed = []
   discoveryState.cloudAt = 0
   discoveryState.cloudFailed = false
 }

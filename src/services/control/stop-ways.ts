@@ -301,12 +301,12 @@ function overNewLan (id: string, press: Press): Send {
 }
 
 /**
- * Muon3D's nearby entry for it; while the list cannot be read, the entry of its last answer on this network, so that every
- * press has the same ways (KAN-14048). What goes there still has to prove, or say, that it is this printer.
+ * Muon3D's nearby entry for it, or the last one there was on this network where the list has none now (KAN-14122): every
+ * press has the ways of the press before it. What goes there still has to prove, or say, that it is this printer.
  */
 function listedNearby (id: string) {
   const is = (p: { printerId: string }) => idText(p.printerId) === idText(id)
-  return discoveryState.cloud.find(is) ?? (discoveryState.cloudBefore ?? []).find(is)
+  return discoveryState.cloud.find(is) ?? (discoveryState.lastListed ?? []).find(is)
 }
 
 /** Where to dial it over WebTransport: as for connecting, or a locked printer's way kept for the stop (KAN-12749). */

@@ -468,6 +468,7 @@ src/services/control/__tests__/stop-confirm.spec.ts :: waits for a socket that h
 src/services/control/__tests__/stop-confirm.spec.ts :: what it says after it was opened again does not explain an answer from before
 src/services/control/__tests__/stop-confirm.spec.ts :: with no id of its own, a cut socket is never "Stopped" by what an earlier one said at the address
 src/services/control/__tests__/stop-confirm.spec.ts :: with no id, known once, %s tried again, open at the press and unable to say who it is: stopped
+src/services/control/__tests__/stop-lan.spec.ts :: KAN-14122: a further press dials at once, as the one before it did, though the nearby list could not be read again
 src/services/control/__tests__/stop-lan.spec.ts :: a 401 from the service, after its one renewal, ends the Muon3D way for the press
 src/services/control/__tests__/stop-lan.spec.ts :: a browser with no local network access blocks it as mixed content: not sent
 src/services/control/__tests__/stop-lan.spec.ts :: a plain refusal starts no wait: both paths are tried again, and on the next press
@@ -480,15 +481,18 @@ src/services/control/__tests__/stop-lan.spec.ts :: carries the stop when the ord
 src/services/control/__tests__/stop-lan.spec.ts :: costs no time where the printer’s answer to it is: %s
 src/services/control/__tests__/stop-lan.spec.ts :: does not land when the network comes back, and the person was told it failed
 src/services/control/__tests__/stop-lan.spec.ts :: ends the session while the open connection, the address and the key ways go on, and loads no page
+src/services/control/__tests__/stop-lan.spec.ts :: ends with the %s
 src/services/control/__tests__/stop-lan.spec.ts :: goes over the session Control holds
 src/services/control/__tests__/stop-lan.spec.ts :: is dialled beside the ordinary one
+src/services/control/__tests__/stop-lan.spec.ts :: is kept for so many printers, the oldest going first
+src/services/control/__tests__/stop-lan.spec.ts :: is replaced whole by a newer entry
 src/services/control/__tests__/stop-lan.spec.ts :: its own sessions say "refused" only once none of their sends is unanswered
 src/services/control/__tests__/stop-lan.spec.ts :: never has more than two dials pending on an address
 src/services/control/__tests__/stop-lan.spec.ts :: raises no local network prompt: it dials nothing while the browser would ask
+src/services/control/__tests__/stop-lan.spec.ts :: stays a way for each press when a list that was read no longer names it
 src/services/control/__tests__/stop-lan.spec.ts :: still knows the printer by the session it holds, with nothing else left to say which
 src/services/control/__tests__/stop-lan.spec.ts :: to a plain address from this HTTPS page, with local network access %s
 src/services/control/__tests__/stop-lan.spec.ts :: where the dial meets another printer, that address is not dialled again (KAN-14048)
-src/services/control/__tests__/stop-lan.spec.ts :: while the nearby list cannot be read, a press dials by its last answer, until the network changes (KAN-14048)
 src/services/control/__tests__/stop-lan.spec.ts :: with %s of pinned certificates, nothing is dialled
 src/services/control/__tests__/stop-lan.spec.ts :: with every dial refused and %i address(es): spaced tries, within the limits
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes as soon as the browser is allowed, when its question is answered during the press

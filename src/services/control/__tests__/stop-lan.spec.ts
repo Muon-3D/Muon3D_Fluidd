@@ -9,11 +9,12 @@ import { forgetStopGaps, stopRoutes } from '../stop-ways'
 import { forgetLanMemory, holdLanSession, lanJustFailed } from '@/services/muon-cloud/wt-route'
 import * as iroh from '@/services/muon-cloud/iroh'
 import * as muon from '@/services/muon-cloud/state'
-import { storeRefreshToken, storeToken } from '@/services/muon-cloud/api'
+import { cloudApi, storeRefreshToken, storeToken } from '@/services/muon-cloud/api'
+import { announceAccount, SIGNED_OUT } from '@/services/muon-cloud/account-events'
 import * as link from '@/services/muon-ble/link'
 import { SocketActions } from '@/api/socketActions'
 import Vue from 'vue'
-import { discoveryState, invalidateCloudNearby, refreshCloudNearby } from '@/services/muon-cloud/discovery'
+import { discoveryState, invalidateCloudNearby, LAST_LISTED_MOST, refreshCloudNearby } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { WT_API_URL } from '@/services/muon-cloud/origin'
 import store from '@/store'
@@ -26,12 +27,31 @@ nothingAnswers()
 const stopped = () => new Response('{"result":"ok"}', { status: 200 })
 const session = () => ({ closed: false, close: vi.fn(), openWebSocket: vi.fn(), fetch: vi.fn(async () => stopped()) })
 
+/** A printer as the service's nearby list names it. */
+const row = (addr: string, id = 'p1') => ({ printer_id: id, name: 'Elm', model: 'M1', linked: false, local_addrs: [addr], wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } })
+let listSays: Array<ReturnType<typeof row>> | null = null
+/** What that list says from now on; null: the service does not answer. */
+const listAnswers = (rows: typeof listSays) => {
+  listSays = rows
+  if (vi.isMockFunction(cloudApi.nearby)) return
+  vi.spyOn(cloudApi, 'nearby6').mockResolvedValue(null)
+  vi.spyOn(cloudApi, 'nearby').mockImplementation(async () => {
+    if (!listSays) throw new TypeError('Failed to fetch')
+    return { printers: listSays } as never
+  })
+}
+/** The page has read it. */
+const listRead = (rows: Array<ReturnType<typeof row>>) => {
+  listAnswers(rows)
+  return refreshCloudNearby()
+}
+
 beforeEach(() => {
   forgetLanMemory()
   forgetStopGaps()
   Object.assign(window, { WebTransport: class {} })
   discoveryState.cloud = []
-  discoveryState.cloudBefore = []
+  discoveryState.lastListed = []
   useStopRoutes(stopRoutes)
 })
 afterEach(() => {
@@ -171,7 +191,7 @@ describe('what one press asks of the printer (KAN-12853)', () => {
 
   /**
    * Presses twice within 10 s, with every dial refused by `error`, and counts the dials on each path, over both presses. The
-   * service answers nobody: the first press's look at the nearby list leaves it empty.
+   * service answers nobody any more: the first press's look at the nearby list leaves it empty.
    */
   const twice = async (error: Error) => {
     vi.useFakeTimers()
@@ -179,7 +199,8 @@ describe('what one press asks of the printer (KAN-12853)', () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
     const dial = vi.spyOn(iroh, 'dialWebTransport').mockRejectedValue(error)
     vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
-    discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
+    await listRead([row('192.168.1.20')])
+    listAnswers(null)
     const count = () => {
       const stop = dial.mock.calls.filter(c => String(c[0]).endsWith('/stop')).length
       return { stop, ordinary: dial.mock.calls.length - stop }
@@ -218,30 +239,68 @@ describe('what one press asks of the printer (KAN-12853)', () => {
     expect(second.stop).toBeGreaterThan(first.stop)
   })
 
-  it('while the nearby list cannot be read, a press dials by its last answer, until the network changes (KAN-14048)', async () => {
-    vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
-    const dial = vi.spyOn(iroh, 'dialWebTransport').mockRejectedValue(new Error('wt: refused'))
-    vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
-    discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
-    // Twice: the second look finds the list empty already.
-    await refreshCloudNearby()
-    await refreshCloudNearby()
-    expect(discoveryState.cloud).toEqual([])
-    vi.useFakeTimers()
-    try {
+  describe('what the nearby list last said of the printer (KAN-14122)', () => {
+    const paths = (addr: string) => [`https://${addr}:7128/muon/wt/1`, `https://${addr}:7128/muon/wt/1/stop`]
+    /** What a new press has dialled 20 ms later. It then runs to its end. */
+    const dialledAtOnce = async () => {
+      const dial = vi.mocked(iroh.dialWebTransport)
+      dial.mockClear()
       sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
       await vi.advanceTimersByTimeAsync(20)
-      expect(dial.mock.calls.map(c => c[0]).sort()).toEqual(['https://192.168.1.20:7128/muon/wt/1', 'https://192.168.1.20:7128/muon/wt/1/stop'])
+      const atOnce = dial.mock.calls.map(c => String(c[0])).sort()
       await vi.advanceTimersByTimeAsync(7_000)
-      dial.mockClear()
-      invalidateCloudNearby()
-      sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
-      await vi.advanceTimersByTimeAsync(7_000)
-      expect(dial).not.toHaveBeenCalled()
-    } finally {
-      vi.useRealTimers()
+      return atOnce
     }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
+      vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+      vi.spyOn(iroh, 'dialWebTransport').mockRejectedValue(new Error('wt: refused'))
+      vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
+    })
+    afterEach(() => { vi.useRealTimers() })
+
+    it('KAN-14122: a further press dials at once, as the one before it did, though the nearby list could not be read again', async () => {
+      await listRead([row('192.168.1.20')])
+      listAnswers(null)
+      expect(await dialledAtOnce()).toEqual(paths('192.168.1.20'))
+      expect(discoveryState.cloud).toEqual([])
+      expect(await dialledAtOnce()).toEqual(paths('192.168.1.20'))
+    })
+
+    it('stays a way for each press when a list that was read no longer names it', async () => {
+      await listRead([row('192.168.1.20')])
+      await listRead([row('192.168.1.30', 'p2')])
+      expect(discoveryState.cloud.map(p => p.printerId)).toEqual(['p2'])
+      expect(await dialledAtOnce()).toEqual(paths('192.168.1.20'))
+      expect(await dialledAtOnce()).toEqual(paths('192.168.1.20'))
+    })
+
+    it('is replaced whole by a newer entry', async () => {
+      await listRead([row('192.168.1.20')])
+      await listRead([row('192.168.1.21')])
+      await listRead([])
+      expect(await dialledAtOnce()).toEqual(paths('192.168.1.21'))
+    })
+
+    it.each([['network', invalidateCloudNearby], ['account', () => announceAccount(SIGNED_OUT)]])('ends with the %s', async (_, end) => {
+      await listRead([row('192.168.1.20')])
+      listAnswers(null)
+      end()
+      expect(await dialledAtOnce()).toEqual([])
+      expect(iroh.dialWebTransport).not.toHaveBeenCalled()
+    })
+
+    it('is kept for so many printers, the oldest going first', async () => {
+      const others = (n: number) => Array.from({ length: n }, (_, i) => row('192.168.1.30', `other-${i}`))
+      await listRead([row('192.168.1.20')])
+      await listRead(others(LAST_LISTED_MOST - 1))
+      expect(await dialledAtOnce()).toEqual(paths('192.168.1.20'))
+      await listRead(others(LAST_LISTED_MOST))
+      expect(discoveryState.lastListed).toHaveLength(LAST_LISTED_MOST)
+      expect(await dialledAtOnce()).toEqual([])
+    })
   })
 
   it('a 401 from the service, after its one renewal, ends the Muon3D way for the press', async () => {
