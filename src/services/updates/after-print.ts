@@ -33,7 +33,9 @@ export const afterPrint = Vue.observable({
   printer: '',
   queued: null as QueuedInstall | null,
   /** It was read back from this browser's storage (a page was opened or reloaded), not made in this page. */
-  restored: false
+  restored: false,
+  /** Counts the times another tab has sent or removed the queued install this one held. */
+  takenElsewhere: 0
 })
 
 /** Who is signed in now, as a queue records it. */
@@ -44,7 +46,9 @@ const storageKey = (printer: string) => `muon3d.update.after.${printer}`
 // Another tab sent this install, or took it out of the queue: it is no longer this tab's to send.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', event => {
-    if (afterPrint.printer && event.key === storageKey(afterPrint.printer) && event.newValue === null) afterPrint.queued = null
+    if (!afterPrint.printer || !afterPrint.queued || event.key !== storageKey(afterPrint.printer) || event.newValue !== null) return
+    afterPrint.queued = null
+    afterPrint.takenElsewhere++
   })
 }
 

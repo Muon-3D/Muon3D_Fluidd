@@ -566,8 +566,18 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   /** Pending "can't see the printer" question: at page load its state has not arrived yet. */
   unseenTimer: number | null = null
 
-  /** Closes the open question without an answer. */
-  closeAsk: (() => void) | null = null
+  /** Closes the open question without an answer, and says why. */
+  closeAsk: ((why?: string) => void) | null = null
+
+  get takenElsewhere (): number {
+    return afterPrint.takenElsewhere
+  }
+
+  /** Its Install would do nothing now: the question goes, with a word. */
+  @Watch('takenElsewhere')
+  onTakenElsewhere () {
+    this.closeAsk?.('This update was dealt with in another tab, so nothing was sent from here.')
+  }
 
   @Watch('afterPrintKey')
   onAfterPrint () {
@@ -610,22 +620,23 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     this.asking = true
     const key = this.openConnection
     const name = this.displayName
-    let closed = false
+    let closed = ''
     const version = updateWatch.status?.target_version
     const say = (text: string) => { EventBus.bus.$emit('flashMessage', { text, type: 'warning', open: true, timeout: 15000 }) }
     const question = unseen
-      ? 'I can\'t see whether the printer is busy. Is it idle and cold? "Don\'t install" or closing this removes the queued update.'
+      // The same words as before "Restart now to update": the person's yes counts (KAN-13065).
+      ? 'I can\'t see whether the printer is busy. Control can\'t read its temperature right now. The printer may still be hot. Restart anyway? "Don\'t install" or closing this removes the queued update.'
       : `${version === queued.to ? '' : `The version on offer is now ${version}. `}You asked for it to install after a print. "Don't install" or closing this removes it from the queue; you can still install it from Software.`
     try {
       const yes = await this.$confirm(question, {
         title: `Install the update on ${name} now?`,
         buttonTrueText: 'Install',
         buttonFalseText: "Don't install",
-        dismiss: close => { this.closeAsk = () => { closed = true; close() } }
+        dismiss: close => { this.closeAsk = (why = 'The printer is busy, so nothing was sent. You\'ll be asked again after it.') => { closed = why; close() } }
       })
       this.closeAsk = null
       if (closed) {
-        say('The printer is busy, so nothing was sent. You\'ll be asked again after it.')
+        say(closed)
         return
       }
       if (afterPrint.queued !== queued) return

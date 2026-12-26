@@ -140,7 +140,7 @@ test.describe('System', () => {
     await expect(page.getByTestId('system-restart')).toContainText('Not while a heater is on or still hot.')
     for (const row of ['system-restart-klipper', 'system-firmware-restart']) {
       await klipperRow(page, row).click()
-      const question = page.getByRole('dialog').filter({ hasText: 'The printer is busy or heating.' })
+      const question = page.getByTestId('confirm').filter({ hasText: 'The printer is busy or heating.' })
       await expect(question).toBeVisible()
       await question.getByTestId('confirm-cancel').click()
       await expect(question).toHaveCount(0)

@@ -73,7 +73,7 @@ describe('KAN-13070 queued install', () => {
     expect(app.$confirm).not.toHaveBeenCalled()
     vi.advanceTimersByTime(5000)
     vi.useRealTimers()
-    expect(app.$confirm.mock.calls[0][0]).toContain("I can't see whether the printer is busy. Is it idle and cold?")
+    expect(app.$confirm.mock.calls[0][0]).toContain("Control can't read its temperature right now. The printer may still be hot. Restart anyway?")
     expect(app.afterPrintRunner.run).not.toHaveBeenCalled()
     app.answer(true)
     await flush()
@@ -236,5 +236,22 @@ describe('KAN-13070 what ends a queued install', () => {
     expect(afterPrint.queued).not.toBeNull()
     window.dispatchEvent(new StorageEvent('storage', { key: 'muon3d.update.after.walnut-0001', newValue: null }))
     expect(afterPrint.queued).toBeNull()
+  })
+})
+
+describe('KAN-13070 the question, once another tab has installed', () => {
+  it('is closed, says why, and sends nothing', async () => {
+    const said = vi.spyOn(EventBus.bus, '$emit')
+    const app = page()
+    app.printJob = 'standby'
+    methods.onAfterPrint.call(app)
+    window.dispatchEvent(new StorageEvent('storage', { key: 'muon3d.update.after.walnut-0001', newValue: null }))
+    const { computed, watch } = (App as any).options
+    expect(computed.takenElsewhere.get.call(app)).toBeGreaterThan(0)
+    expect(watch.takenElsewhere).toBeDefined()
+    methods.onTakenElsewhere.call(app)
+    await flush()
+    expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: 'This update was dealt with in another tab, so nothing was sent from here.' }))
+    expect(app.afterPrintRunner.run).not.toHaveBeenCalled()
   })
 })
