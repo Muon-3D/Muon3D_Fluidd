@@ -39,9 +39,10 @@
         </header>
         <div class="slist">
           <div
-            v-for="row in restartRows"
+            v-for="row in layout.main.concat(advancedOpen ? layout.advanced : [])"
             :key="row.id"
             class="sys__rrow"
+            :class="{ 'sys__rrow--advanced': layout.advanced.includes(row) }"
             :data-row="row.id"
           >
             <div class="srow">
@@ -94,10 +95,15 @@
               <div class="srow__text">
                 <span class="srow__t">{{ runs[row.id].title }}</span>
                 <span class="srow__s">{{ runs[row.id].line }}</span>
+                <span
+                  v-if="runs[row.id].phase === 'cooling' && coolingFor"
+                  class="srow__s"
+                  data-tid="system-keep-open"
+                >{{ keepOpenLine }}</span>
               </div>
               <span class="srow__act">
                 <button
-                  v-if="runs[row.id].phase === 'cooling'"
+                  v-if="runs[row.id].phase === 'cooling' && !checksItself"
                   type="button"
                   class="cbtn cbtn--sm cbtn--danger"
                   data-tid="system-shutdown-now"
@@ -125,6 +131,17 @@
               </span>
             </div>
           </div>
+          <button
+            v-if="layout.advanced.length"
+            type="button"
+            class="srow sys__advanced"
+            :aria-expanded="advancedOpen ? 'true' : 'false'"
+            data-tid="system-restart-advanced"
+            @click="advancedOpen = !advancedOpen"
+          >
+            <span class="srow__t">Advanced</span>
+            <span class="srow__s">{{ advancedOpen ? 'Hide' : 'Restart only Klipper, the printer\'s firmware' }}</span>
+          </button>
           <div
             v-if="offAt"
             class="srow sys__off"
@@ -138,7 +155,7 @@
           </div>
         </div>
         <p class="stile__note">
-          While printing, a Klipper restart asks first and says the print will stop. Restart the computer and Shut down are refused while printing.
+          {{ restartNote }}
         </p>
       </section>
 
@@ -602,6 +619,8 @@
 
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import type VueRouter from 'vue-router'
+import type { NavigationGuardNext, Route } from 'vue-router'
 import OverviewMixin from '@/mixins/overview'
 import { entryAt } from '@/store/config/entry-at'
 import ServicesMixin from '@/mixins/services'
@@ -625,13 +644,23 @@ import { hostOf } from '@/services/muon-cloud/directory'
 import { routeLabel } from '@/services/connection/route-label'
 import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
-import { activeSlug } from '@/services/printer-pages'
+import { activeSlug, isActiveSlug } from '@/services/printer-pages'
 import {
-  RESTART_ROWS, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took,
-  type RestartRow, type RestartRowId, type RowRun
+  restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took,
+  type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
-import { HOT_C } from '@/services/updates/policy'
+import {
+  ASLEEP_AFTER_MS, COOLING_AGAIN_MS, LEAVE_STUCK_MS, NOT_BACK_AFTER_S, NOT_STARTED_AFTER_S, PROOF_WITHIN_MS, RESTART_COMPONENT, RESTART_WORDS, askForRestart,
+  askForShutdown, hostWay, namedOwner, startedSince,
+  type HostWay
+} from '@/services/system/printer-restart'
+import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { updateWayOf } from '@/services/updates/route'
+import { HOT_C } from '@/services/updates/policy'
+import { heatOf, heatersHot, printerAtWork } from '@/services/updates/after-print'
+import { onStopPressed } from '@/services/print-start/interrupt'
+import { klipperShutdowns } from '@/services/control/emergency-stop'
+import { updateHold } from '@/services/updates/watch'
 
 /** An icon and a line for the services people know; any other has neither. */
 function serviceLook (name: string): { icon: string, line: string } {
@@ -642,6 +671,10 @@ function serviceLook (name: string): { icon: string, line: string } {
   if (n.includes('link') || n.includes('iroh')) return { icon: 'wifi', line: 'Remote access' }
   return { icon: 'code', line: '' }
 }
+
+const watchedRouters = new WeakSet<object>()
+/** Who hears that a page failed to load, while it waits to shut a printer down. */
+let routeFailed: (() => void) | null = null
 
 type Points = Array<Record<string, unknown> & { date: Date }>
 
@@ -659,13 +692,39 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** Each restart's progress line, by row id or `svc-<name>`. */
   runs: Record<string, RowRun> = {}
   timers: Record<string, number> = {}
+  unwatchNavigation: (() => void) | null = null
+  leaveAsking = false
+  /** When "Leave" was chosen, while the page has not gone yet; 0 otherwise. Nothing is sent meanwhile. */
+  leaveChosenAt = 0
+  leftFrom: Route | null = null
+  lastLookAt = 0
+  /** The printer a shut down went to, since the question about leaving was asked. */
+  sentTo: string | null = null
 
   beforeDestroy () {
+    this.stopPressOff?.()
+    this.unwatchNavigation?.()
+    window.removeEventListener('beforeunload', this.onBeforeUnload)
+    this.sayWaitLost()
     Object.keys(this.timers).forEach(key => this.untrack(key))
+  }
+
+  /** Asked for in the command palette: this page asks, by its own rule and in its own words. */
+  get askedElsewhere () {
+    return hostPower.asked
+  }
+
+  @Watch('askedElsewhere', { immediate: true })
+  onAskedElsewhere () {
+    const id = takeAsked()
+    if (id) this.$nextTick(() => this.runRow(id))
   }
 
   /** Moonraker reports the disk's use with a folder's listing; the G-code folder's is cheap. */
   mounted () {
+    this.watchNavigation(this.$router)
+    this.endWaitsOnStop()
+    window.addEventListener('beforeunload', this.onBeforeUnload)
     if (!(this.$store.getters['files/getUsage'] as { total?: number } | undefined)?.total) {
       SocketActions.serverFilesGetDirectory('gcodes', 'gcodes')
     }
@@ -710,8 +769,66 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   logs = ['klippy.log', 'moonraker.log']
 
+  /** Which printer, by which way: what a question on this page is about. */
+  get target (): string {
+    return JSON.stringify([this.$store.state.config?.apiUrl, cloudState.activePrinterId ?? '', this.$route?.params?.printer ?? ''])
+  }
+
+  /** The open printer's name in addresses, whatever way it is reached: that can change while it restarts. */
+  get openSlug (): string | null {
+    return activeSlug()
+  }
+
+  shownFor: string | null = null
+
+  /** Nothing of the last printer's goes on here: not its progress, and not a shut down that waits for it to cool. */
+  @Watch('openSlug', { immediate: true })
+  onOpenPrinter (slug: string | null) {
+    if (!slug) return
+    if (!this.stillOpen(this.shownFor)) {
+      if (this.coolingFor && this.timers.shutdown) this.warn(RESTART_WORDS.notSent(this.coolingFor.name, this.printerName))
+      this.coolingFor = null
+      Object.keys(this.timers).forEach(key => this.untrack(key))
+      this.runs = {}
+    }
+    this.shownFor = slug
+  }
+
+  /** Whether this is still the printer that was open; one that is just out of reach is. */
+  stillOpen (slug: string | null): boolean {
+    return !slug || !this.openSlug || isActiveSlug(slug)
+  }
+
+  /** A yes counts only for the printer that was asked about: another one may have been opened under the question. */
   async ask (text: string, title: string, button: string, danger = true, cancel?: string): Promise<boolean> {
-    return !!(await this.$confirm(text, { title, buttonTrueText: button, danger, ...(cancel ? { buttonFalseText: cancel } : {}) }))
+    const target = this.target
+    const name = this.printerName
+    const stops = this.stopCount
+    if (!(await this.$confirm(text, { title, buttonTrueText: button, danger, ...(cancel ? { buttonFalseText: cancel } : {}) }))) return false
+    // A stop pressed while the question was open: its yes is no longer meant.
+    if (stops !== this.stopCount) {
+      this.warn(RESTART_WORDS.stoppedNotSent)
+      return false
+    }
+    if (target === this.target) return true
+    this.warn(RESTART_WORDS.notSent(name, this.printerName))
+    return false
+  }
+
+  warn (text: string) {
+    EventBus.bus.$emit('flashMessage', { text, type: 'warning', open: true, timeout: 15000 })
+  }
+
+  /** The printer a wait for a cooling hot end was asked for. */
+  coolingFor: { target: string, name: string, shutdowns: number } | null = null
+
+  /** Why that wait can't go on: it goes only to that printer, by that way, while it answers. Null when it can. */
+  coolingEnds (bound: { target: string, name: string, shutdowns: number }): string | null {
+    if (bound.target !== this.target) return RESTART_WORDS.wayChanged(bound.name)
+    // Klipper stopped, whoever or whatever stopped it: nothing goes off later without being asked for again. A stop pressed
+    // in another tab that never reached the printer is not heard here; that tab says itself that it isn't confirmed.
+    if (bound.shutdowns !== klipperShutdowns()) return this.shutdownAsking ? RESTART_WORDS.askedAlready(bound.name) : RESTART_WORDS.hasStoppedNotOff(bound.name)
+    return this.socketConnected ? null : RESTART_WORDS.unreachable(bound.name)
   }
 
   // -- restart or stop ------------------------------------------------------------
@@ -721,8 +838,45 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return !!cloudState.activePrinterId
   }
 
-  get restartRows (): RestartRow[] {
-    return RESTART_ROWS.filter(row => this.canControlHost || row.id === 'klipper' || row.id === 'boards')
+  advancedOpen = false
+
+  get layout (): RestartLayout {
+    return restartLayout(this.canControlHost)
+  }
+
+  get restartNote (): string {
+    return this.checksItself ? RESTART_WORDS.noteAsks : RESTART_WORDS.noteTells
+  }
+
+  /** Requests go through muon-link: Bluetooth, the relay, or the encrypted route on this network. */
+  get viaLink (): boolean {
+    return isTransportApiUrl(this.$store.state.config?.apiUrl)
+  }
+
+  /** The printer checks itself before it restarts or switches off, and says why not (KAN-13065). */
+  get checksItself (): boolean {
+    return this.$store.getters['server/componentSupport'](RESTART_COMPONENT) as boolean
+  }
+
+  /** The printer has named this very session as its owner's. */
+  ownerHere = false
+
+  get hostWay (): HostWay {
+    return hostWay(this.checksItself, this.viaLink, this.ownerHere)
+  }
+
+  /** Which connection this is. Another one, or a new one, is asked again. */
+  get hostConnection (): string | null {
+    if (!this.socketConnected || !this.viaLink) return null
+    return `${this.target}|${this.checksItself}`
+  }
+
+  @Watch('hostConnection', { immediate: true })
+  async onHostConnection (connection: string | null) {
+    this.ownerHere = false
+    if (!connection || this.checksItself) return
+    const owner = await namedOwner(this.$httpClient)
+    if (this.hostConnection === connection) this.ownerHere = owner
   }
 
   get updatesTo (): string {
@@ -754,21 +908,52 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return { klipper: 'system-restart-klipper', boards: 'system-firmware-restart', computer: 'system-reboot', shutdown: 'system-shutdown' }[id]
   }
 
+  /** Klipper is running something, a print or not: the rule updates use. Only a Klipper that is ready says so. */
+  get keepOpenLine (): string {
+    return this.coolingFor ? RESTART_WORDS.keepOpen(this.coolingFor.name) : ''
+  }
+
+  get atWork (): boolean {
+    if (!this.klippyReady) return false
+    const printer = this.$store.state.printer?.printer
+    return printerAtWork(this.printerState, printer?.print_stats?.state ?? '', printer?.idle_timeout?.state ?? '')
+  }
+
+  /** A heater is on or still hot, by the same rule. */
+  get hotNow (): boolean {
+    return this.klippyReady && heatersHot((this.$store.getters['printer/getHeaters'] as Heater[]) ?? [])
+  }
+
+  /** The printer doesn't say how hot it is. */
+  get heatUnknown (): boolean {
+    return heatOf(this.$store.state.printer?.printer) === 'unknown'
+  }
+
+  /** Its temperature or what it is doing isn't known. Not known is never "at rest" (KAN-13065). */
+  get unknownNow (): boolean {
+    return !this.klippyReady || !this.$store.state.printer?.printer?.print_stats?.state || this.heatUnknown
+  }
+
+  /** For a printer that doesn't check this itself: what the update watch already knows. */
+  get updateHeld (): 'installing' | 'trial' | null {
+    return this.hostWay === 'tell' ? updateHold(this.openSlug ?? '') : null
+  }
+
+  /** What calls off a restart or shut down altogether: the way, or a print. */
+  hostBlocked (): string | null {
+    if (this.hostWay === 'not-here' || this.hostRefusedHere) return atPrinterLine(updateWayOf(this.$store.state.config.apiUrl))
+    return hostRefusal(this.printerPrinting, this.printerPaused)
+  }
+
+  /** A shut down cools a hot printer first, so heat alone holds back only a restart. */
   refusal (id: RestartRowId): string | null {
-    if (id === 'computer' || id === 'shutdown') return (this.hostRefusedHere ? atPrinterLine(updateWayOf(this.$store.state.config.apiUrl)) : null) ?? hostRefusal(this.printerPrinting, this.printerPaused)
-    return null
-  }
-
-  /** Which printer is open, as a question about it names it. */
-  get targetKey (): string {
-    return `${activeSlug() ?? ''}|${this.$store.state.config.apiUrl}|${cloudState.activePrinterId ?? ''}`
-  }
-
-  /** After a question that names a printer: a shortcut or Back may have opened another one. Then nothing is sent, and it says so. */
-  otherPrinterNow (asked: string): boolean {
-    if (asked === this.targetKey) return false
-    EventBus.bus.$emit('flashMessage', { text: 'Not sent: another printer was opened while you were asked. Nothing was changed.', type: 'warning', open: true, timeout: 15000 })
-    return true
+    if (id !== 'computer' && id !== 'shutdown') return null
+    const blocked = this.hostBlocked()
+    if (blocked) return blocked
+    if (this.atWork) return RESTART_WORDS.busy
+    if (id !== 'computer') return null
+    if (this.updateHeld === 'installing') return RESTART_WORDS.updating
+    return this.hotNow ? RESTART_WORDS.hot : null
   }
 
   /** The way this page reaches the printer, and which printer: a refusal is kept for that pair. */
@@ -789,8 +974,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Over Bluetooth, Muon3D or WebTransport the printer decides who may restart its computer. Its refusal ends the progress line and says where. */
   onHostRefused (id: 'computer' | 'shutdown', error: { code?: number }) {
-    if (!isRefusal(error) || updateWayOf(this.$store.state.config.apiUrl) === 'plain') return
+    if (!isRefusal(error) || !this.viaLink) return
     markHostRefused(this.connectionKey)
+    this.ownerHere = false
     this.untrack(id)
     this.$delete(this.runs, id)
     clearHostOff()
@@ -809,7 +995,28 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   async confirmPrintStop (what: string): Promise<boolean> {
     const stats = this.$store.state.printer.printer.print_stats ?? {}
     const progress = this.$store.getters['printer/getPrintProgress'] as number | undefined
-    return this.ask(printStopWarning(stats.filename || null, typeof progress === 'number' ? progress : null), `${what} during the print?`, 'Stop print and restart', true, 'Keep printing')
+    const file = stats.filename || null
+    if (!(await this.ask(printStopWarning(file, typeof progress === 'number' ? progress : null), `${what} on ${this.printerName} during the print?`, 'Stop print and restart', true, 'Keep printing'))) return false
+    // The yes was to stop that print, not one started under the question.
+    const now = this.$store.state.printer.printer.print_stats?.filename || null
+    if ((this.printerPrinting || this.printerPaused) && now !== file) {
+      this.warn(RESTART_WORDS.otherPrint)
+      return false
+    }
+    return true
+  }
+
+  /** Before a Klipper restart: asks when a print would stop, or when the printer is busy or heating. */
+  async confirmKlipperRestart (what: string): Promise<boolean> {
+    if (this.printerPrinting || this.printerPaused) return this.confirmPrintStop(what)
+    if (!this.atWork && !this.hotNow) return true
+    if (!(await this.ask(RESTART_WORDS.busyKlipper, `${what} on ${this.printerName}?`, 'Restart'))) return false
+    // A print started under the question was not part of it.
+    if (this.printerPrinting || this.printerPaused) {
+      this.warn(RESTART_WORDS.otherPrint)
+      return false
+    }
+    return true
   }
 
   get klippyFailure (): string | null {
@@ -822,7 +1029,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (this.refusal(id) || this.rowBusy(id)) return
     if (id === 'klipper' || id === 'boards') {
       const what = id === 'klipper' ? 'Restart Klipper' : 'Restart Klipper and the boards'
-      if ((this.printerPrinting || this.printerPaused) && !(await this.confirmPrintStop(what))) return
+      if (!(await this.confirmKlipperRestart(what))) return
       if (id === 'klipper') {
         if (this.klippyConnected) this.restartKlippy()
         else this.serviceRestartKlipper()
@@ -839,62 +1046,320 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         failure: () => this.klippyFailure
       })
     } else if (id === 'computer') {
-      const target = this.targetKey
-      if (!(await this.ask('This page loses touch with it for a minute or two, then reconnects by itself.', `Restart ${this.printerName}'s computer?`, 'Restart'))) return
-      if (this.otherPrinterNow(target)) return
-      if (this.refusal(id)) return
-      this.hostReboot(error => this.onHostRefused('computer', error))
-      this.track(id, {
-        running: 'Restarting the computer…',
-        back: `${this.printerName} is back`,
-        failed: `${this.printerName} didn't come back`,
-        eta: 120,
-        timeout: 300,
-        needsDown: true,
-        isUp: () => this.socketConnected
-      })
+      await this.restartPrinter()
     } else {
       await this.shutDown()
     }
   }
 
-  async shutDown () {
+  /** KAN-13065: the printer decides whether it restarts now, and says why not. An older one is told, as before. */
+  async restartPrinter (): Promise<void> {
+    const trial = this.updateHeld === 'trial'
+    const title = `Restart ${this.printerName}?`
+    // A printer that checks itself answers for itself. An older one can't: where its heat is not seen, the person is told.
+    const unseen = this.unknownNow && this.hostWay !== 'ask'
+    const heat = unseen ? ` ${RESTART_WORDS.unseen} Restart anyway?` : ''
+    const shutdowns = klipperShutdowns()
+    if (!(await (trial
+      ? this.ask(RESTART_WORDS.onTrial(this.printerName) + heat, title, 'Restart', true, 'Not now')
+      : this.ask(RESTART_WORDS.confirm + heat, title, 'Restart')))) return
+    // Klipper stopped while the question was open: that yes was given before it.
+    if (shutdowns !== klipperShutdowns()) return this.warn(RESTART_WORDS.hasStoppedNotRestarted(this.printerName))
+    if (this.refusal('computer') || this.rowBusy('computer')) return
+    if (!unseen && this.hostWay !== 'ask' && this.unknownNow) return this.warn(RESTART_WORDS.unseenNow)
+    // It went on trial under the question: that is asked first.
+    if (!trial && (this.updateHeld as string | null) === 'trial') return this.restartPrinter()
+    const say = (phase: RowRun['phase'], title: string, line: string) => {
+      this.$set(this.runs, 'computer', { phase, title, line, startedAt: Date.now() })
+    }
+    const askedAt = Date.now()
+    if (this.hostWay === 'ask') {
+      const slug = this.openSlug
+      say('running', RESTART_WORDS.asking, '')
+      const answer = await askForRestart(this.viaLink, this.$httpClient)
+      if (!this.stillOpen(slug)) return
+      if (answer.kind === 'refused') return say('failed', RESTART_WORDS.refused, answer.message)
+      if (answer.kind === 'silent') return say('failed', RESTART_WORDS.noAnswer, RESTART_WORDS.noAnswerLine)
+    } else {
+      this.hostReboot(error => this.onHostRefused('computer', error))
+    }
+    this.track('computer', {
+      running: RESTART_WORDS.running,
+      runningLine: RESTART_WORDS.runningLine,
+      back: RESTART_WORDS.back,
+      failed: RESTART_WORDS.notBack,
+      failedLine: RESTART_WORDS.notBackLine,
+      eta: 120,
+      timeout: NOT_BACK_AFTER_S,
+      needsDown: true,
+      notStarted: { after: NOT_STARTED_AFTER_S, title: RESTART_WORDS.notStarted, line: RESTART_WORDS.notStartedLine },
+      isUp: () => this.socketConnected,
+      proof: () => startedSince(askedAt, this.$httpClient)
+    })
+  }
+
+  /** The hot end and the heaters as the printer reports them now; null when that can't be read. */
+  heatNow (): { hot: boolean, heating: boolean } | null {
     const temp = this.hotendTemp
-    const text = ['It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.', shutdownHeatLine(temp)].filter(Boolean).join(' ')
-    const target = this.targetKey
+    if (!this.socketConnected || !this.klippyReady || temp === null || this.heatUnknown) return null
+    const heaters = (this.$store.getters['printer/getHeaters'] as Heater[]) ?? []
+    return { hot: needsCooling(temp), heating: heaters.some(h => (h.target ?? 0) > 0) }
+  }
+
+  async shutDown () {
+    // With Klipper down or the connection new, what is held is no reading.
+    const temp = !this.klippyReady || this.$store.state?.printer?.printer?.readingsStale ? null : this.hotendTemp
+    const unseen = this.unknownNow && this.hostWay !== 'ask'
+    const text = ['It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.', shutdownHeatLine(temp), unseen ? `${RESTART_WORDS.unseen} Shut down anyway?` : ''].filter(Boolean).join(' ')
+    const shutdowns = klipperShutdowns()
     if (!(await this.ask(text, `Shut down ${this.printerName}?`, 'Shut down'))) return
-    if (this.otherPrinterNow(target)) return
+    if (shutdowns !== klipperShutdowns()) return this.warn(RESTART_WORDS.hasStoppedNotOff(this.printerName))
     if (this.refusal('shutdown')) return
-    if (!needsCooling(temp)) return this.shutdownNow()
+    // Read again after the yes: it may have been heated while the question was open.
+    const heat = this.heatNow()
+    if (!heat) {
+      // Never a dead end: the printer that checks itself is asked, and an older one goes on the person's word.
+      if (this.socketConnected && this.checksItself) return this.shutdownAsked(false)
+      if (this.socketConnected && unseen && !needsCooling(temp)) return this.shutdownNow()
+      return this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.unreadable(this.printerName))
+    }
+    if (!heat.hot && !heat.heating) return this.shutdownNow()
 
     // Hot: heaters off, the hotend fan cools it, then the computer powers off.
-    const heaters = (this.$store.getters['printer/getHeaters'] as Heater[]) ?? []
-    if (heaters.some(h => (h.target ?? 0) > 0)) this.sendGcode('TURN_OFF_HEATERS')
+    if (heat.heating) this.sendGcode('TURN_OFF_HEATERS')
     const startedAt = Date.now()
+    const bound = { target: this.target, name: this.printerName, shutdowns: klipperShutdowns() }
     const cooling = () => {
-      const now = this.hotendTemp
-      if (!needsCooling(now) || this.refusal('shutdown')) {
-        if (this.refusal('shutdown')) this.$delete(this.runs, 'shutdown')
+      if (this.endIfAsleep()) return
+      this.lastLookAt = Date.now()
+      // It would go to whatever is open now, or nowhere that can be checked.
+      const why = this.coolingEnds(bound)
+      if (why) {
+        this.coolingFor = null
+        this.untrack('shutdown')
+        this.sayShutdown('failed', RESTART_WORDS.notOff, why)
+        return
+      }
+      // Nothing is sent while the question about leaving is open, nor once "Leave" was chosen.
+      if (this.leaveAsking) return
+      if (this.leaveChosenAt) {
+        if (Date.now() - this.leaveChosenAt <= LEAVE_STUCK_MS) return
+        // The page never went and nothing said why: the wait ends, unsent.
+        this.coolingFor = null
+        this.untrack('shutdown')
+        return this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.choseLeave(bound.name))
+      }
+      const read = this.heatNow()
+      const hot = !!read?.hot
+      const blocked = this.hostBlocked()
+      if (blocked) {
+        this.untrack('shutdown')
+        this.coolingFor = null
+        this.sayShutdown('failed', RESTART_WORDS.notOff, this.shutdownAsking ? RESTART_WORDS.askedAlready(bound.name) : blocked)
+        return
+      }
+      // Cool, but running something: it waits. Turning the heaters off can itself show as that for a moment.
+      if (read && !hot && !read.heating && !this.atWork) {
+        if (this.checksItself) this.shutdownWhenCool()
         else this.shutdownNow()
         return
       }
       this.$set(this.runs, 'shutdown', {
         phase: 'cooling',
-        title: `Cooling the hotend: ${Math.round(now ?? 0)} °C`,
-        line: `It shuts down at ${HOT_C} °C. The fan is cooling it.`,
+        title: hot ? `Cooling the hotend: ${Math.round(this.hotendTemp ?? 0)} °C` : 'Waiting',
+        line: !read
+          ? RESTART_WORDS.coolingUnreadable(bound.name)
+          : hot ? `It shuts down at ${HOT_C} °C. The fan is cooling it.` : read.heating ? RESTART_WORDS.coolingHeaterLine : RESTART_WORDS.coolingBusyLine,
         startedAt
       })
     }
     this.untrack('shutdown')
+    this.coolingFor = bound
+    this.leaveChosenAt = 0
+    this.lastLookAt = Date.now()
     cooling()
     if (this.runs.shutdown) this.timers.shutdown = window.setInterval(cooling, 1000)
   }
 
-  shutdownNow () {
+  /** The printer whose shut down this page is still waiting to send; it is lost with the page. */
+  waitingName (): string | null {
+    return this.coolingFor && this.runs.shutdown?.phase === 'cooling' ? this.coolingFor.name : null
+  }
+
+  /** The page goes while it waits: one message for what became of the shut down, unless leaving was just chosen. */
+  sayWaitLost () {
+    const name = this.waitingName()
+    if (!name) return
+    if (this.coolingFor?.target !== this.target) return this.warn(RESTART_WORDS.notSent(name, this.printerName))
+    if (this.shutdownAsking) return this.warn(RESTART_WORDS.askedAlready(name))
+    if (!this.leaveChosenAt) this.warn(RESTART_WORDS.leftPage(name))
+  }
+
+  /** A gap between two looks means the page slept: what it reads may be from before. The wait ends, unsent. */
+  endIfAsleep (): boolean {
+    const name = this.coolingFor?.name
+    if (!name || Date.now() - this.lastLookAt <= ASLEEP_AFTER_MS) return false
+    this.coolingFor = null
+    this.untrack('shutdown')
+    // A computer doesn't sleep a page: its browser holds it back while it is not looked at.
+    const words = this.isMobileUserAgent ? RESTART_WORDS.slept(name) : RESTART_WORDS.backgrounded(name)
+    this.sayShutdown('failed', RESTART_WORDS.notOff, words)
+    this.warn(words)
+    return true
+  }
+
+  onBeforeUnload (event: BeforeUnloadEvent) {
+    const name = this.waitingName()
+    if (!name) return
+    event.preventDefault()
+    event.returnValue = RESTART_WORDS.keepOpen(name)
+  }
+
+  /** Guards of the router's, not of the route: this page is drawn inside Settings. */
+  watchNavigation (router: VueRouter) {
+    const leave = router.beforeEach(this.onLeave) as () => void
+    const after = router.afterEach(this.onNavigated) as unknown as () => void
+    routeFailed = this.onNavigationFailed
+    // There is no taking an error handler off again: one for each router, told who listens now.
+    if (!watchedRouters.has(router)) {
+      watchedRouters.add(router)
+      router.onError(() => routeFailed?.())
+    }
+    this.unwatchNavigation = () => {
+      leave?.()
+      after?.()
+      if (routeFailed === this.onNavigationFailed) routeFailed = null
+    }
+  }
+
+  /** Whether going from one to the other keeps this page; a change of the address's query alone does. */
+  samePage (to: Route, from: Route): boolean {
+    return to.name === from.name && to.hash === from.hash && to.params.printer === from.params.printer
+  }
+
+  /** It ended on this page after all: the wait goes on. */
+  onNavigated (to: Route) {
+    if (this.leftFrom && this.samePage(to, this.leftFrom)) this.leaveChosenAt = 0
+  }
+
+  onNavigationFailed () {
+    this.leaveChosenAt = 0
+  }
+
+  /** What the heaters are set to now, for the question about leaving. */
+  heatWords (): string {
+    if (!this.heatNow()) return RESTART_WORDS.heatersUnseen
+    const set = ((this.$store.getters['printer/getHeaters'] as Array<Heater & { prettyName?: string }>) ?? []).filter(h => (h.target ?? 0) > 0)
+    if (!set.length) return RESTART_WORDS.heatersOff
+    return set.map(h => RESTART_WORDS.heaterSet(h.prettyName ?? h.name, Math.round(h.target))).join(' ')
+  }
+
+  async onLeave (to: Route, from: Route, next: NavigationGuardNext) {
+    const name = this.waitingName()
+    if (!name || this.samePage(to, from)) return next()
+    // One question at a time: another way out is not taken while it is open.
+    if (this.leaveAsking) return next(false)
+    this.leaveAsking = true
+    this.leaveChosenAt = 0
+    this.leftFrom = from
+    this.sentTo = null
+    const question = this.shutdownAsking ? RESTART_WORDS.leaveAsked(name) : RESTART_WORDS.leaveCancels(name, this.heatWords())
+    let leave = false
+    try {
+      leave = !!(await this.$confirm(question, { title: 'Leave this page?', buttonTrueText: 'Leave', buttonFalseText: 'Keep waiting', danger: true }))
+    } finally {
+      this.leaveAsking = false
+    }
+    if (!leave) return next(false)
+    // The wait ends with the page, not here: if the navigation does not happen, it goes on.
+    if (this.sentTo) this.warn(RESTART_WORDS.alreadySent(this.sentTo))
+    else this.leaveChosenAt = Date.now()
+    next()
+  }
+
+  async shutdownNow () {
+    if (this.endIfAsleep()) return
+    this.leaveChosenAt = 0
+    const why = this.coolingFor ? this.coolingEnds(this.coolingFor) ?? (this.atWork ? RESTART_WORDS.busy : null) ?? (this.heatNow() ? null : RESTART_WORDS.unreadable(this.coolingFor.name)) : null
+    this.coolingFor = null
     this.untrack('shutdown')
     this.$delete(this.runs, 'shutdown')
+    if (why) return this.sayShutdown('failed', RESTART_WORDS.notOff, why)
+    if (this.checksItself) return this.shutdownAsked(false)
+    // A heater may have been set again during the wait; this printer does not check for itself.
+    this.sendGcode('TURN_OFF_HEATERS')
+    this.sentTo = this.printerName
     this.hostShutdown(error => this.onHostRefused('shutdown', error))
+    // An older printer gives no answer to this, so it is never shown as done.
+    this.sayShutdown('failed', RESTART_WORDS.sentOff, RESTART_WORDS.sentOffLine(this.printerName))
+  }
+
+  /** Counts the presses on the emergency stop: a yes given before one is not acted on. */
+  stopCount = 0
+  stopPressOff: (() => void) | null = null
+
+  /** Every press on the stop, however it ends, ends a shut down that waits: nothing goes off by itself afterwards. */
+  endWaitsOnStop () {
+    this.stopPressOff = onStopPressed(() => this.onStopPressedHere())
+  }
+
+  onStopPressedHere () {
+    this.stopCount++
+    const waiting = this.coolingFor
+    if (!waiting) return
+    this.coolingFor = null
+    this.untrack('shutdown')
+    // Asked already and not answered: it may be going off all the same.
+    this.sayShutdown('failed', RESTART_WORDS.notOff, this.shutdownAsking ? RESTART_WORDS.askedAlready(waiting.name) : RESTART_WORDS.stopped(waiting.name))
+  }
+
+  sayShutdown (phase: RowRun['phase'], title: string, line: string) {
+    this.$set(this.runs, 'shutdown', { phase, title, line, startedAt: Date.now() })
+  }
+
+  shutdownAskedAt = 0
+  shutdownAsking = false
+
+  /** The nozzle is cool enough for this page; the printer also knows its heat sink, and may want a little longer. */
+  async shutdownWhenCool () {
+    // The printer may take longer to answer than the time between two asks: one at a time.
+    if (this.shutdownAsking || Date.now() - this.shutdownAskedAt < COOLING_AGAIN_MS) return
+    this.shutdownAskedAt = Date.now()
+    this.shutdownAsking = true
+    try {
+      await this.shutdownAsked(true)
+    } finally {
+      this.shutdownAsking = false
+    }
+  }
+
+  /** Asks the printer to switch itself off. `waiting`: the row says that it cools, and goes on saying so. */
+  async shutdownAsked (waiting: boolean) {
+    const slug = this.openSlug
+    if (!waiting) this.sayShutdown('running', RESTART_WORDS.asking, '')
+    const name = this.printerName
+    const answer = await askForShutdown(this.$httpClient)
+    // Taken, or no answer: it may be going off.
+    if (answer.kind !== 'refused') this.sentTo = name
+    // Another printer is open now, or the wait was called off meanwhile.
+    if (!this.stillOpen(slug) || (waiting && !this.timers.shutdown)) return
+    if (waiting && answer.kind === 'refused' && answer.reason === 'cooling') return
+    this.untrack('shutdown')
+    // The wait is over, whatever the answer: nothing of it is left for the next one.
+    this.coolingFor = null
+    if (answer.kind === 'refused') return this.sayShutdown('failed', RESTART_WORDS.notOff, answer.message)
+    if (answer.kind === 'silent') return this.sayShutdown('failed', RESTART_WORDS.noAnswer, RESTART_WORDS.noAnswerLine)
+    this.sayShutdown('running', RESTART_WORDS.goingOff, RESTART_WORDS.goingOffLine)
     markHostOff()
+    const since = Date.now()
+    this.timers.shutdown = window.setInterval(() => {
+      if (this.socketConnected && Date.now() - since < NOT_STARTED_AFTER_S * 1000) return
+      this.untrack('shutdown')
+      // Gone: the page says "Off" now. Still here: it was called off at the last look.
+      if (!this.socketConnected) return this.$delete(this.runs, 'shutdown')
+      clearHostOff()
+      this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.notOffLine)
+    }, 500)
   }
 
   untrack (key: string) {
@@ -906,12 +1371,25 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
    * The row turns into its progress line: running, then back (when it
    * answers again) or failed, with the reason in Klipper's words.
    */
-  track (key: string, run: { running: string, back: string, failed: string, eta: number, isUp: () => boolean, failure?: () => string | null, needsDown?: boolean, timeout?: number }) {
+  track (key: string, run: { running: string, back: string, failed: string, eta: number, isUp: () => boolean, failure?: () => string | null, needsDown?: boolean, proof?: () => Promise<boolean | null>, timeout?: number, runningLine?: string, failedLine?: string, notStarted?: { after: number, title: string, line: string } }) {
     this.untrack(key)
     const startedAt = Date.now()
     const timeout = (run.timeout ?? Math.max(60, run.eta * 4)) * 1000
     let sawDown = false
-    this.$set(this.runs, key, { phase: 'running', title: run.running, line: runningLine(run.eta), startedAt })
+    let proving = false
+    let upSince = 0
+    /** It answers again. Only `proof` tells a restart from a connection that dropped. */
+    const prove = async (elapsed: number) => {
+      proving = true
+      const timer = this.timers[key]
+      const started = await run.proof?.()
+      proving = false
+      if (this.timers[key] !== timer) return
+      if (started) return finish('back', run.back, `Restarted ${clock(Date.now())} · ${took(elapsed)}`)
+      if (started === false) sawDown = false
+      else if (Date.now() - upSince > PROOF_WITHIN_MS) finish('failed', RESTART_WORDS.connectedAgain, RESTART_WORDS.connectedAgainLine)
+    }
+    this.$set(this.runs, key, { phase: 'running', title: run.running, line: run.runningLine ?? runningLine(run.eta), startedAt })
     const finish = (phase: 'back' | 'failed', title: string, line: string) => {
       this.untrack(key)
       this.$set(this.runs, key, { phase, title, line, startedAt })
@@ -920,10 +1398,20 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       const elapsed = Date.now() - startedAt
       const up = run.isUp()
       if (!up) sawDown = true
+      if (!up || !upSince) upSince = Date.now()
+      if (proving) return
       const why = elapsed > 2000 && sawDown ? run.failure?.() : null
       if (why) return finish('failed', run.failed, why)
+      if (up && sawDown && run.proof) {
+        prove(elapsed)
+        return
+      }
       if (up && (sawDown || (!run.needsDown && elapsed > 2500))) return finish('back', run.back, `Restarted ${clock(Date.now())} · ${took(elapsed)}`)
-      if (elapsed > timeout) finish('failed', run.failed, `No answer after ${took(elapsed).replace('took ', '')}. Look at the printer.`)
+      if (run.notStarted && !sawDown && elapsed > run.notStarted.after * 1000) return finish('failed', run.notStarted.title, run.notStarted.line)
+      if (elapsed <= timeout) return
+      if (!run.failedLine) return finish('failed', run.failed, `No answer after ${took(elapsed).replace('took ', '')}.`)
+      // Says what to do and keeps looking: a printer switched off and on comes back too.
+      if (this.runs[key]?.phase === 'running') this.$set(this.runs, key, { phase: 'failed', title: run.failed, line: run.failedLine, startedAt })
     }
     this.timers[key] = window.setInterval(tick, 500)
   }
@@ -934,6 +1422,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const stopsPrint = name === 'klipper' || name === this.moonrakerServiceName
     if ((this.printerPrinting || this.printerPaused) && stopsPrint) {
       if (!(await this.confirmPrintStop(`Restart ${name}`))) return
+    } else if (name === 'klipper' && (this.atWork || this.hotNow)) {
+      if (!(await this.confirmKlipperRestart(`Restart ${name}`))) return
     } else if (this.away && !canStopService(name, true)) {
       if (!(await this.ask('This page reaches the printer through it, so it drops for a few seconds.', `Restart ${name}?`, 'Restart', false))) return
     }
@@ -1305,8 +1795,28 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   // A phone: a row that holds a state and buttons wraps them under its name.
   .sys__rrow + .sys__rrow,
+  .sys__advanced,
   .sys__off {
     border-top: 1px solid var(--m3d-border);
+  }
+
+  // The row that opens the two Klipper restarts, below everything else.
+  .slist > .sys__advanced {
+    order: 1;
+    width: 100%;
+    justify-content: space-between;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .slist > .sys__rrow--advanced {
+    order: 2;
+  }
+
+  .slist > .sys__off {
+    order: 3;
   }
 
   .sys__ico--danger {

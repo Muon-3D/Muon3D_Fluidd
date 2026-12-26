@@ -168,3 +168,36 @@ describe('Updates on the printer\'s own address', () => {
     wrapper.destroy()
   })
 })
+
+describe('Restart now to update, and how hot the printer is (KAN-13065)', () => {
+  /** The press, on a staged update with the given heater, answered "Not now". */
+  async function press (extruder: Record<string, unknown>) {
+    const { wrapper } = mount(MANAGED_API_URL, NEW, NO_ROUTE)
+    const vm = wrapper.vm as any
+    const heaters = typeof extruder.temperature === 'number' ? [extruder] : []
+    vm.$store.getters['printer/getHeaters'] = heaters
+    vm.$store.state.printer = { printer: { heaters: { available_heaters: ['extruder'] }, extruder } }
+    Object.defineProperty(vm, 'restartReady', { get: () => true })
+    Object.defineProperty(vm, 'restartWhy', { get: () => vm.hot ? 'Wait until the heaters have cooled.' : '' })
+    await vm.restartToUpdate()
+    return { vm, asked: vm.$confirm.mock.calls.map((c: unknown[]) => String(c[0])) }
+  }
+
+  it('not read: says so and asks once, never as if it were cold', async () => {
+    const { asked } = await press({})
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toContain("Control can't read its temperature right now. The printer may still be hot. Restart anyway?")
+  })
+
+  it('known hot stays refused, with no question', async () => {
+    const { vm, asked } = await press({ temperature: 200, target: 0 })
+    expect(asked).toEqual([])
+    expect(vm.restartWhy).toBe('Wait until the heaters have cooled.')
+  })
+
+  it('known cool is asked as before', async () => {
+    const { asked } = await press({ temperature: 24, target: 0 })
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).not.toContain('may still be hot')
+  })
+})

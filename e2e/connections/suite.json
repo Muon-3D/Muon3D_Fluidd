@@ -445,6 +445,7 @@
     "src/services/control/__tests__/after-stops.spec.ts",
     "src/services/control/__tests__/leave-page.spec.ts",
     "src/services/control/__tests__/stop-confirm.spec.ts",
+    "src/services/control/__tests__/stop-ends-waits.spec.ts",
     "src/services/control/__tests__/stop-lan.spec.ts",
     "src/services/control/__tests__/stop-nearby-plain.spec.ts",
     "src/services/control/__tests__/stop-not-sent.spec.ts",
