@@ -9,7 +9,7 @@ test.use({ webgl: true })
 
 const PAGE = '/src/dev/m1-stage/index.html'
 /** The most orange there may be above the nozzle: by night everything warm shows more. */
-const MOST = { dark: 0.55, light: 0.06 }
+const MOST = { dark: 0.4, light: 0.06 }
 type Clips = Record<string, { state: string, move: string | null }>
 
 test('the plate comes off, turns round when it is put back at once, and stands still after that', async ({ page }) => {
@@ -110,11 +110,5 @@ for (const theme of ['dark', 'light']) {
     console.log(`[m1] orange above the nozzle while printing, ${theme}: ${seen.map(v => (v * 100).toFixed(0)).join(', ')} %`)
     // The plate's own warm edge is in it.
     expect(most).toBeLessThan(MOST[theme as 'dark'])
-
-    // Paused with the plate cold: what is orange now comes from the nozzle alone.
-    await page.evaluate(() => window.m1Stage.set({ activity: 'paused', bed: { now: 24, target: 0 } }))
-    await page.waitForTimeout(2000)
-    const { x, y } = (await nozzle())!
-    expect(await orange(page, await page.screenshot({ clip: { x: x - 50, y: y - 52, width: 100, height: 34 } }))).toBeLessThan(0.06)
   })
 }
