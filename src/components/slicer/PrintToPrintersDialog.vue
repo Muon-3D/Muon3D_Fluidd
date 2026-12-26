@@ -864,10 +864,10 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   /** The yes is for this one Retry of this one printer. */
   confirmPlate (row: SendRow): Promise<boolean> {
     const print = this.intent === 'print'
-    const question = print ? `${row.name} starts printing. Is its plate clear?` : queuePlateQuestion(row.name)
+    const question = print ? `${row.name} starts printing. Is its plate empty?` : queuePlateQuestion(row.name)
     return this.$confirm(question, {
       title: print ? `Print on ${row.name}?` : 'Add to the queue?',
-      buttonTrueText: print ? 'It\'s clear, print' : 'It\'s clear, add',
+      buttonTrueText: print ? 'It\'s empty, print' : 'It\'s empty, add',
       buttonFalseText: 'Not now',
       safeFirst: true
     })
@@ -1063,9 +1063,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
           case 'started': return this.$t('app.slicer.many.outcome_started').toString()
           case 'queued': return this.$t('app.slicer.many.outcome_queued').toString()
           case 'uploaded':
-            return res.reason
-              ? `${this.$t('app.slicer.many.outcome_uploaded')} · ${res.reason}`
-              : this.$t('app.slicer.many.outcome_uploaded').toString()
+            // A reason says it itself: 'Uploaded, not started: …'.
+            return res.reason || this.$t('app.slicer.many.outcome_uploaded').toString()
           case 'skipped':
             return this.$t('app.slicer.many.outcome_skipped', { reason: res.reason || 'Printer is busy' }).toString()
           case 'failed':

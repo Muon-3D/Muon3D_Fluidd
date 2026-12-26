@@ -102,7 +102,7 @@ test('an open printer: one row per setting in the printer\'s order, open by defa
   await expect(page.getByTestId('security-claimed')).toContainText('An open printer: Anyone may do each of these by default.')
   await expect(page.getByTestId('security-label')).toHaveText([
     'Turn the hotspot on or off', "Change the hotspot's name or password", 'Join or forget Wi-Fi networks', 'Install updates',
-    'Confirm the plate is clear', 'Print from a USB stick', 'Print from Muon3D', 'Turn developer mode back on'
+    'Confirm the plate is empty', 'Print from a USB stick', 'Print from Muon3D', 'Turn developer mode back on'
   ])
   await expect(row(page, 'wifi_change').getByRole('combobox').locator('option')).toHaveText(['Anyone', 'Owner and shared users', 'Owner', 'Owner, at the printer'])
   await expect(row(page, 'wifi_change').getByTestId('security-default')).toHaveText('Open by default.')

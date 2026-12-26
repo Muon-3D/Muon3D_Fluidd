@@ -456,8 +456,8 @@ describe('PrintToPrintersDialog', () => {
   })
 
   it.each([
-    ['print', 'It\'s clear, print'],
-    ['queue', 'It\'s clear, add']
+    ['print', 'It\'s empty, print'],
+    ['queue', 'It\'s empty, add']
   ])('asks again before a Retry, so a yes for one attempt (%s) starts no later one (KAN-13309)', async (intent, button) => {
     const t1 = makeTile('1', 'Boxwood')
     // Refused the first time; by the Retry another print has run and finished.
@@ -556,7 +556,8 @@ describe('PrintToPrintersDialog', () => {
     vm.toggleKey(t1.key)
     await vm.startSend()
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('[data-tid="result-row-status"]').text()).toContain('not started')
+    // Said once, not 'Uploaded · Uploaded, not started'.
+    expect(wrapper.find('[data-tid="result-row-status"]').text()).toBe('Uploaded, not started: the plate of Boxwood isn\'t confirmed.')
     const confirm = vi.fn(async () => true)
     vm.$confirm = confirm
     sent.length = 0

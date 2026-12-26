@@ -111,7 +111,7 @@ describe('adding to the selected printer\'s queue', () => {
   it('names what a yes confirms', () => {
     const confirm = vi.fn()
     queueConfirm({ $confirm: confirm })('?')
-    expect(confirm).toHaveBeenCalledWith('?', expect.objectContaining({ buttonTrueText: 'It\'s clear, add', buttonFalseText: 'Not now', safeFirst: true }))
+    expect(confirm).toHaveBeenCalledWith('?', expect.objectContaining({ buttonTrueText: 'It\'s empty, add', buttonFalseText: 'Not now', safeFirst: true }))
   })
 
   it('takes one press at a time', async () => {

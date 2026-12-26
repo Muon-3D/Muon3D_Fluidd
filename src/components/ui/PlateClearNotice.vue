@@ -10,7 +10,7 @@
       <span
         class="plate-notice__text"
         data-tid="plate-clear-text"
-      >{{ done ? 'Confirmed. Waiting for the printer to say so.' : 'Clear the plate before the next print.' }}</span>
+      >{{ done ? 'Confirmed. Waiting for the printer to say so.' : 'Empty the plate before the next print.' }}</span>
       <button
         type="button"
         class="cbtn"
@@ -20,7 +20,7 @@
         data-tid="plate-clear-btn"
         @click="ask"
       >
-        The plate is clear
+        The plate is empty
       </button>
     </div>
     <p
@@ -52,7 +52,7 @@ import type { PlateClearResult } from '@/services/plate/clear'
  * print until the plate is confirmed clear, so Control shows it with the
  * same confirm the printer has. Shown by PlateClearBar on Overview and
  * Control while the printer says `plate_cleared: false`, and inline in the
- * print sheet. The button asks first ("Is the plate clear?"), sends one
+ * print sheet. The button asks first ("Is the plate empty?"), sends one
  * POST (a double-click sends once), and never fakes the answer: the notice
  * goes away when the printer reports the plate clear. A refusal shows in
  * the printer's words; only the owner gets a link to Settings > Security.
@@ -93,8 +93,8 @@ export default class PlateClearNotice extends Vue {
     this.busy = true
     try {
       const yes = await this.$confirm('Check that nothing from the last print is still on it, then confirm.', {
-        title: 'Is the plate clear?',
-        buttonTrueText: 'The plate is clear',
+        title: 'Is the plate empty?',
+        buttonTrueText: 'The plate is empty',
         buttonFalseText: 'Cancel'
       })
       if (!yes || this.gone) return

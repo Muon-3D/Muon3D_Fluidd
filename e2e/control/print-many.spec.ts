@@ -598,7 +598,7 @@ test('d. upload refusal (HTTP 507) shows Retry disabled while sending, enabled w
   walnut.failUploadStatus = null
   await walnutRow.getByTestId('result-retry').click()
   // The tick of the first try does not count again (KAN-13309): asked afresh, over the send dialog, the stop in reach.
-  await expect(page.getByTestId('confirm-message')).toHaveText('Walnut starts printing. Is its plate clear?')
+  await expect(page.getByTestId('confirm-message')).toHaveText('Walnut starts printing. Is its plate empty?')
   await expect(page.getByTestId('confirm-cancel')).toHaveText('Not now')
   await expect.poll(() => stopOnTop(page)).toBe(true)
   await page.getByTestId('confirm-cancel').click()
@@ -606,7 +606,7 @@ test('d. upload refusal (HTTP 507) shows Retry disabled while sending, enabled w
   expect(walnut.uploads).toHaveLength(1)
   expect(walnut.starts).toEqual([])
   await walnutRow.getByTestId('result-retry').click()
-  await expect(page.getByTestId('confirm-ok')).toHaveText('It\'s clear, print')
+  await expect(page.getByTestId('confirm-ok')).toHaveText('It\'s empty, print')
   await page.getByTestId('confirm-ok').click()
   await expect(walnutRow.getByTestId('result-row-status')).toHaveText('Printing ✓', { timeout: 15_000 })
   expect(walnut.starts).toEqual(['benchy.gcode'])

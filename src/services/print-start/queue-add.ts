@@ -18,7 +18,7 @@ export const QUEUE_CONFIG_QUERY = '/server/config'
 export const QUEUE_PRINT_QUERY = '/printer/objects/query?print_stats=state'
 export const QUEUE_READ_MS = 3000
 
-export const queuePlateQuestion = (name: string) => `${name} warms its bed as soon as a job is added. Is its plate clear?`
+export const queuePlateQuestion = (name: string) => `${name} warms its bed as soon as a job is added. Is its plate empty?`
 export const QUEUE_MOVED_MESSAGE = 'Nothing was added: the printer changed.'
 export const QUEUE_INTERRUPTED_MESSAGE = 'Stopped, paused or cancelled. Nothing was added.'
 
@@ -148,7 +148,7 @@ export async function reorderSelectedQueue (current: Queued[], wanted: Queued[],
 
 /** The question, in Control's own dialog: the answer that adds nothing comes first. */
 export const queueConfirm = (vm: any) => (question: string): Promise<unknown> =>
-  vm.$confirm(question, { title: 'Add to the queue?', buttonTrueText: 'It\'s clear, add', buttonFalseText: 'Not now', safeFirst: true })
+  vm.$confirm(question, { title: 'Add to the queue?', buttonTrueText: 'It\'s empty, add', buttonFalseText: 'Not now', safeFirst: true })
 
 /** The options for a component of the selected printer's pages. */
 export function queueOptions (vm: any, still?: () => boolean): QueueAddOptions {
