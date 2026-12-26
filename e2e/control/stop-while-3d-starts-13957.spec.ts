@@ -257,6 +257,9 @@ test.describe('the 3D view never begins after a reload', () => {
       test.skip(!await canDraw(page), 'no WebGL')
       const at = await stopAt(page)
       await open('/')
+      // The first visit has come as far as it gets: Safari's engine doesn't reload in the middle of a load.
+      await expect.poll(() => asked, { timeout: 60_000 }).toBeGreaterThan(0)
+      await expect(page.getByTestId('overview-stage')).toBeVisible({ timeout: 60_000 })
       asked = 0
       await page.reload({ waitUntil: 'commit' })
       await expect.poll(() => asked, { timeout: 60_000, intervals: [50] }).toBeGreaterThan(0)
