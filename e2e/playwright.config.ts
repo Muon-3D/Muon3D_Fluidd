@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 import { MOCK_PORT, VITE_PORT } from './ports'
+import { closed } from './closed'
 
 /**
  * End-to-end tests for Control and the Library (Jack, 5 Nov 2026: what the
@@ -60,6 +61,7 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never', outputFolder: '../playwright-report' }]] : 'list',
   use: {
+    proxy: closed(),
     // Control marks elements for tests with data-tid.
     testIdAttribute: 'data-tid',
     baseURL: `http://localhost:${PORT}`,

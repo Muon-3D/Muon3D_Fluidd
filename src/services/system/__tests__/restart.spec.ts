@@ -1,12 +1,21 @@
 import { describe, it, expect } from 'vitest'
 import {
-  RESTART_ROWS, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, took
+  RESTART_ROWS, askOnSystemPage, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took
 } from '../restart'
 
 describe('System restart rows', () => {
-  it('are four, mildest first, and only Shut down is red', () => {
-    expect(RESTART_ROWS.map(r => r.title)).toEqual(['Restart Klipper', 'Restart Klipper and the boards', 'Restart the computer', 'Shut down'])
+  it('are Restart and Shut down, with the two Klipper restarts under Advanced', () => {
+    const { main, advanced } = restartLayout(true)
+    expect(main.map(r => r.title)).toEqual(['Restart', 'Shut down'])
+    expect(advanced.map(r => r.title)).toEqual(['Restart Klipper', 'Restart Klipper and the boards'])
     expect(RESTART_ROWS.filter(r => r.danger).map(r => r.id)).toEqual(['shutdown'])
+    expect([...main, ...advanced]).toHaveLength(RESTART_ROWS.length)
+  })
+
+  it('in a container are the Klipper restarts alone, with nothing tucked away', () => {
+    const { main, advanced } = restartLayout(false)
+    expect(main.map(r => r.id)).toEqual(['klipper', 'boards'])
+    expect(advanced).toEqual([])
   })
 
   it('refuse the computer while printing or paused, in plain words', () => {
@@ -54,6 +63,17 @@ describe('System restart rows', () => {
     expect(hostPower.offAt).toBe(1000)
     clearHostOff()
     expect(hostPower.offAt).toBeNull()
+  })
+})
+
+describe('a restart asked for outside the System page (KAN-13065)', () => {
+  it('is taken up once, and not by a page that is opened later for something else', () => {
+    askOnSystemPage('computer', 1000)
+    expect(takeAsked(2000)).toBe('computer')
+    expect(takeAsked(2000)).toBeNull()
+    askOnSystemPage('shutdown', 1000)
+    expect(takeAsked(12_000)).toBeNull()
+    expect(takeAsked(1001)).toBeNull()
   })
 })
 

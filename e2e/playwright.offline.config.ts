@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 import { MOCK_PORT } from './ports'
+import { closed } from './closed'
 
 /**
  * KAN-5101: the offline specs run against a PRODUCTION build (the dev server
@@ -20,6 +21,7 @@ export default defineConfig({
   workers: 1,
   reporter: 'list',
   use: {
+    proxy: closed(),
     testIdAttribute: 'data-tid',
     colorScheme: 'dark',
     // Windows gives the browser its real GPU, as e2e/control/m1-model-look.spec.ts does.

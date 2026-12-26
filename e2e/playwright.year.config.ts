@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 import { MOCK_PORT } from './ports'
+import { closed } from './closed'
 
 /**
  * History's year grid and spool ring (design-lab A and C) are behind a build-time
@@ -25,6 +26,7 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['github']] : 'list',
   use: {
+    proxy: closed(),
     testIdAttribute: 'data-tid',
     baseURL: `http://localhost:${YEAR_PORT}`,
     trace: 'on-first-retry',

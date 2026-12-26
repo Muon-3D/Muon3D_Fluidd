@@ -1,6 +1,6 @@
 import Vue from 'vue'
 import { confirmLegacyStart } from './legacy'
-import { ACTIVE_PHASES, DEFAULT_BUDGET_MS, expired, lost, outcome, remember, type AuxUpdateStatus, type Remembered } from './model'
+import { ACTIVE_PHASES, DEFAULT_BUDGET_MS, commitPending, expired, lost, outcome, remember, sessionOf, type AuxUpdateStatus, type Remembered } from './model'
 import { recordOutcome, type HistoryOutcome } from './history'
 
 /**
@@ -206,6 +206,17 @@ export function printerLost () {
   updateWatch.now = Date.now()
   save()
   schedule()
+}
+
+/**
+ * What `printer`'s update means for a restart, from what is already known: it is being installed, or it is on
+ * trial (installed, not yet confirmed). Null when neither, and when what is known is old or about another printer.
+ */
+export function updateHold (printer: string): 'installing' | 'trial' | null {
+  if (printer !== updateWatch.printer || !updateWatch.answered || updateWatch.problem) return null
+  const phase = sessionOf(updateWatch.status)?.phase
+  if (phase === 'preparing' || phase === 'installing' || phase === 'rebooting') return 'installing'
+  return phase === 'verifying' || commitPending(updateWatch.status) ? 'trial' : null
 }
 
 /** An install was just asked for: follow it closely from now. */

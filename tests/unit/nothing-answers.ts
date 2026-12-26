@@ -9,4 +9,25 @@ export function nothingAnswers () {
     writable: true,
     value: async (): Promise<Response> => { throw new TypeError('Failed to fetch') }
   })
+  noSocketOpens()
+}
+
+/** The same for a browser's WebSocket alone: it stays being made until it is closed, or fails at once (`refused`) (KAN-14154). */
+export function noSocketOpens (refused = false) {
+  Object.defineProperty(globalThis, 'WebSocket', {
+    configurable: true,
+    writable: true,
+    value: class {
+      readyState = 0
+      onclose: (() => void) | null = null
+      constructor () { if (refused) queueMicrotask(() => this.close()) }
+      addEventListener () {}
+      send () { throw new Error('InvalidStateError') }
+      close () {
+        if (this.readyState > 1) return
+        this.readyState = 3
+        this.onclose?.()
+      }
+    }
+  })
 }

@@ -1,7 +1,7 @@
 /**
- * System › Restart or stop (KAN-1726, KAN-1972): the four rows, mildest
- * first, what each says while it runs, and when one is refused. Pure, so
- * the page and its tests share the words.
+ * System › Restart or stop (KAN-1726, KAN-1972, KAN-13065): the rows, what
+ * each says while it runs, and when one is refused. Pure, so the page and its
+ * tests share the words. Asking the printer is in `printer-restart.ts`.
  */
 import { currentAccount } from '@/services/muon-cloud/account-events'
 import Vue from 'vue'
@@ -23,9 +23,22 @@ export interface RestartRow {
 export const RESTART_ROWS: RestartRow[] = [
   { id: 'klipper', title: 'Restart Klipper', line: "Reloads the printer's configuration. Back in about 10 s.", button: 'Restart', eta: 10 },
   { id: 'boards', title: 'Restart Klipper and the boards', line: 'After an error that says "firmware restart". Back in about 20 s.', button: 'Restart', eta: 20 },
-  { id: 'computer', title: 'Restart the computer', line: 'Everything restarts. This page reconnects by itself in 1–2 minutes.', button: 'Restart', eta: 120 },
-  { id: 'shutdown', title: 'Shut down', line: "It stays off until it's switched off and on at the printer.", button: 'Shut down…', eta: 0, danger: true }
+  { id: 'computer', title: 'Restart', line: 'The whole printer restarts. It is away for 1 to 2 minutes and comes back by itself.', button: 'Restart…', eta: 120 },
+  { id: 'shutdown', title: 'Shut down', line: 'It stays off until somebody switches it off and on at the printer.', button: 'Shut down…', eta: 0, danger: true }
 ]
+
+export interface RestartLayout { main: RestartRow[], advanced: RestartRow[] }
+
+/**
+ * The rows this page offers (Jack, 23 Dec 2026): Restart and Shut down, and
+ * under "Advanced" the two that restart only Klipper. In a container there is
+ * no computer to restart (`canControlHost`), so the Klipper rows are all there is.
+ */
+export function restartLayout (canControlHost: boolean): RestartLayout {
+  const advanced = RESTART_ROWS.filter(row => row.id === 'klipper' || row.id === 'boards')
+  if (!canControlHost) return { main: advanced, advanced: [] }
+  return { main: RESTART_ROWS.filter(row => !advanced.includes(row)), advanced }
+}
 
 /** Why the computer can't be restarted or shut down now; null when it can. */
 export function hostRefusal (printing: boolean, paused = false): string | null {
@@ -102,9 +115,23 @@ export function serviceLog (name: string): string | null {
  */
 export const hostPower = Vue.observable({
   offAt: null as number | null,
+  /** Asked for outside the System page (KAN-13065); see `askOnSystemPage`. */
+  asked: null as { id: 'computer' | 'shutdown', at: number } | null,
   /** The connection this printer refused a restart or shut down over (the way and the printer), or null. */
   refusedOn: null as string | null
 })
+
+/** The System page opens and asks: there is one place that restarts a printer or shuts it down, with one rule. */
+export function askOnSystemPage (id: 'computer' | 'shutdown', at = Date.now()) {
+  hostPower.asked = { id, at }
+}
+
+/** What was asked for, once. A page that opens later than this was opened for something else. */
+export function takeAsked (now = Date.now()): 'computer' | 'shutdown' | null {
+  const asked = hostPower.asked
+  hostPower.asked = null
+  return asked && now - asked.at < 10_000 ? asked.id : null
+}
 
 /**
  * Said instead of Restart and Shut down when the printer does not take them over this connection.
