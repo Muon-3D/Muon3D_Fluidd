@@ -24,16 +24,16 @@ const goTo = (page: Page, path: string) => page.evaluate(path => {
 /** The asks nobody has answered, as the browser sent them. */
 let unanswered: Set<Request>
 let printer: Awaited<ReturnType<typeof silentNetwork>>
-test.beforeEach(async ({ page, browserName }) => {
+test.beforeEach(async ({ context, browserName }) => {
   test.skip(browserName !== 'chromium', 'Only Chromium can be given a network of its own')
   test.setTimeout(150_000)
   printer = await silentNetwork()
   unanswered = new Set()
-  page.on('request', request => { if (/^http:\/\/(10|172|192\.168)\./.test(request.url()) && !request.url().includes(PRINTER_AT)) unanswered.add(request) })
-  page.on('response', response => { unanswered.delete(response.request()) })
-  await page.addInitScript(at => {
-    localStorage.setItem('appInstances', JSON.stringify([{ name: 'Boxwood', apiUrl: `http://${at}`, socketUrl: `ws://${at}/websocket`, active: true }]))
-  }, PRINTER_AT)
+  context.on('request', request => { if (/^http:\/\/(10|172|192\.168)\./.test(request.url()) && !request.url().includes(PRINTER_AT)) unanswered.add(request) })
+  context.on('response', response => { unanswered.delete(response.request()) })
+  await context.addInitScript(([at, id]) => {
+    localStorage.setItem('appInstances', JSON.stringify([{ name: 'Boxwood 367a', apiUrl: `http://${at}`, socketUrl: `ws://${at}/websocket`, active: true, endpointId: id }]))
+  }, [PRINTER_AT, PRINTER_ID])
 })
 test.afterEach(async () => { await printer?.close() })
 
@@ -105,9 +105,6 @@ test('KAN-14142: a press reaches the printer in time while two tabs search and i
       headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' },
       json: { printers: [{ printer_id: PRINTER_ID, name: 'Boxwood 367a', model: 'M1', linked: false, access: 'open', local_addrs: elsewhere }] }
     }))
-    await tab.addInitScript(([at, id]) => {
-      localStorage.setItem('appInstances', JSON.stringify([{ name: 'Boxwood 367a', apiUrl: `http://${at}`, socketUrl: `ws://${at}/websocket`, active: true, endpointId: id }]))
-    }, [PRINTER_AT, PRINTER_ID])
   }
   const other = context.pages()[1]
   await other.goto('/boxwood-367a')
@@ -117,6 +114,7 @@ test('KAN-14142: a press reaches the printer in time while two tabs search and i
   await searching(page)
   await goTo(page, '/boxwood-367a')
   await expect(headerStop(page)).toBeVisible()
+  expect(unanswered.size * PER_ASK, 'both tabs together').toBeLessThanOrEqual(MOST_HELD)
   const dialled = new Set<string>()
   page.on('request', request => {
     const url = new URL(request.url())
