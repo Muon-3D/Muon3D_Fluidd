@@ -375,7 +375,6 @@ describe('S6 and S7', () => {
     await flush(wrapper)
     expect((wrapper.vm as any).screen).toBe('S7')
     expect(tid(wrapper, 'ready-self_test').text()).toContain('Running now')
-    expect(tid(wrapper, 'ready-skip-transport_clips').exists()).toBe(false)
     expect(tid(wrapper, 'ready-skip-self_test').exists()).toBe(false)
     expect(tid(wrapper, 'ready-skip-load_filament').exists()).toBe(true)
     await tid(wrapper, 'ready-skip-load_filament').trigger('click')

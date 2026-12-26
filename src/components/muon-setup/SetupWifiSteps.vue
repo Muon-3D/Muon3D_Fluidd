@@ -779,7 +779,6 @@ export type PrinterCheck = 'match' | 'mismatch' | 'unknown'
 type RemoteMode = 'local' | 'cloud' | 'later'
 
 const READY_TITLES: Record<string, string> = {
-  transport_clips: 'Take out the transport clips',
   self_test: 'Run the self-test',
   load_filament: 'Load filament'
 }
