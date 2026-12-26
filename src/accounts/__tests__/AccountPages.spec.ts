@@ -16,6 +16,7 @@ import AccountPrivacyPage from '../views/account/AccountPrivacyPage.vue'
 import AccountNotificationsPage from '../views/account/AccountNotificationsPage.vue'
 import AccountBand from '../views/account/AccountBand.vue'
 import { signOut, resetSignOutForTests } from '../services/session'
+import { settled } from '../../../tests/unit/settled'
 
 vi.mock('vue-router/composables', () => ({
   useRoute: () => ({ path: '/account', query: {}, hash: '' }),
@@ -188,6 +189,7 @@ describe('accounts.muon3d.com Account pages', () => {
       expect(w.text()).toContain('Printing activity')
       expect(w.find('[data-tid="spool-announce"]').exists()).toBe(true)
     })
+    await settled(fetch)
     // Never a false state: no live word, no connection badge, a labelled link to Control.
     expect(w.text()).toContain('Status in Control')
     expect(w.text()).not.toMatch(/Ready|Offline|Printing\b(?! activity)|Cloud|Wi-Fi|Bluetooth/)
@@ -221,10 +223,12 @@ describe('accounts.muon3d.com Account pages', () => {
       expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(5)
       expect(w.text()).toContain('No sign-ins yet.')
     })
+    await settled(fetch)
     expect(w.text()).toContain('Changed your password')
     expect(w.text()).toContain('No sign-ins yet.')
     await w.find('[data-tid="activity-toggle"]').trigger('click')
     await shown(() => expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(25))
+    await settled(fetch)
     expect(calls.some(u => u.includes('limit=20') && u.includes('cursor=c1'))).toBe(true)
     expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(25)
     expect(w.find('[data-tid="activity-more"]').exists()).toBe(false)
@@ -256,8 +260,9 @@ describe('accounts.muon3d.com Account pages', () => {
     const ctx = createMockContext()
     ctx.me.value = null as never
     const w = mountInShell(AccountOverviewPage, ctx)
-    // The rest of the page has loaded, and the check-up still waits for the account.
-    await shown(() => expect(w.text()).toContain('Studio M1'))
+    // Everything the page asked for has answered, and the check-up still waits for the account.
+    await settled(fetch)
+    expect(w.text()).toContain('Studio M1')
     expect(w.find('[data-tid="checkup-loading"]').exists()).toBe(true)
     expect(w.text()).not.toContain('All done')
     w.destroy()
@@ -289,6 +294,7 @@ describe('accounts.muon3d.com Account pages', () => {
 
     const apps = mountInShell(AccountAppsPage, ctx)
     await shown(() => expect(apps.text()).toContain('PrintMetrics'))
+    await settled(fetch)
     expect(apps.text()).not.toContain('Muon3D Control')
     apps.destroy()
 

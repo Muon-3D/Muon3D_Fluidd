@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { computed, defineComponent, h, provide, ref } from 'vue'
 import { ACCOUNT_PAGE_KEY, type AccountPageState } from '../views/account/page-state'
 import AccountSecurityPage from '../views/account/AccountSecurityPage.vue'
+import { settled } from '../../../tests/unit/settled'
 
 vi.mock('vue-router/composables', () => ({
   useRoute: () => ({ path: '/account/security', query: {}, hash: '' }),
@@ -121,6 +122,7 @@ describe('Security page: after adding a passkey (KAN-12670)', () => {
   it('stays on the page, shows "Passkey added" and a Sign out other devices link, and makes no sign-out call', async () => {
     const w = await addPasskey()
     await shown(() => expect(w.find(tid('passkey-added')).exists()).toBe(true))
+    await settled(fetch)
     expect(w.find('[data-tid="passkey-added"]').text()).toContain('Passkey added')
     expect(w.find('[data-tid="sign-out-others"]').text()).toBe('Sign out other devices')
     expect(w.find('[data-tid="security-passkeys"]').exists()).toBe(true)
@@ -133,7 +135,7 @@ describe('Security page: after adding a passkey (KAN-12670)', () => {
     withReauth = closed
     const w = await addPasskey()
     await shown(() => expect(closed).toHaveBeenCalled())
-    await w.vm.$nextTick()
+    await settled(fetch)
     expect(w.find('[data-tid="passkey-added"]').exists()).toBe(false)
     expect(calls.filter(c => c.method === 'POST' && c.url.endsWith('/v1/me/passkeys'))).toHaveLength(0)
     w.destroy()
@@ -146,6 +148,7 @@ describe('Security page: after adding a passkey (KAN-12670)', () => {
     expect(w.text()).toContain('Sign out every other device? This device stays signed in.')
     await w.find('[data-dialog-cancel]').trigger('click')
     await shown(() => expect(w.text()).not.toContain('This device stays signed in.'))
+    await settled(fetch)
     expect(otherDeleteCalls()).toHaveLength(0)
     w.destroy()
   })

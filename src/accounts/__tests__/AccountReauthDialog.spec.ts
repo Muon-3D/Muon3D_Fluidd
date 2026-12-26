@@ -4,6 +4,7 @@ import type { ComponentOptions } from 'vue'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import AccountReauthDialog from '../views/account/AccountReauthDialog.vue'
 import { usePasskey } from '@/services/account/webauthn'
+import { settled } from '../../../tests/unit/settled'
 
 vi.mock('@/services/account/webauthn', () => ({
   passkeysSupported: () => true,
@@ -69,6 +70,7 @@ describe('AccountReauthDialog', () => {
     })
     await w.find('[data-tid="reauth-passkey"]').trigger('click')
     await shown(() => expect(w.text()).toContain('Passkey confirmation cancelled. No action was sent.'))
+    await settled(fetch)
     expect(calls).toEqual(['/v1/me/reauth/passkey/options'])
     expect(w.emitted('submit')).toBeUndefined()
     w.destroy()

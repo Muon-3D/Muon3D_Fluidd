@@ -1,14 +1,19 @@
 /**
  * KAN-13965: a unit test never reaches the network. A test once asked the real service, and the branch was red whenever
- * the answer was slow. Every fetch, XMLHttpRequest and WebSocket that a test has not replaced itself fails at once.
+ * the answer was slow. Every fetch, XMLHttpRequest, WebSocket, EventSource and sendBeacon that a test has not replaced
+ * itself fails at once. Not covered: node:http, workers and WebRTC.
  *
- * Much of the code swallows a failed request, so the request is also noted, and the test it happened in is red.
+ * Much of the code swallows a failed request, so the request is also noted, and a test is red for it. That is the test
+ * running when the check comes: a request made late, by a timer or an answer of an earlier test, is noted in a later
+ * one. Each request is therefore listed with the test that was running when it was made.
  */
-import { afterAll, afterEach } from 'vitest'
+import { afterAll, afterEach, expect } from 'vitest'
 
 const SAYS = 'unit tests never use the network (tests/unit/no-network.ts): replace what asks, with vi.mock or vi.stubGlobal'
 
 const asked: string[] = []
+/** Which test was running when each was made. */
+const during = new Map<string, string>()
 
 /** Servers a test started itself, in its own process. */
 const own = new Set<string>()
@@ -29,13 +34,16 @@ function originOf (url: string): string {
 
 function refuse (how: string, url: string): Error {
   asked.push(`${how} ${url}`)
+  during.set(`${how} ${url}`, expect.getState().currentTestName ?? 'no test (the file was loading or ending)')
   return new Error(`${SAYS}: ${how} ${url}`)
 }
 
 /** Fails the test (or, between tests, the file) that asked, also when the code swallowed the failure. */
 export function failIfAsked () {
   const all = asked.splice(0)
-  if (all.length) throw new Error(`${SAYS}. This test asked:\n  ${[...new Set(all)].join('\n  ')}`)
+  if (!all.length) return
+  const lines = [...new Set(all)].map(one => `${one}  (made while "${during.get(one)}" ran)`)
+  throw new Error(`${SAYS}. Asked, by this test or by an earlier one of this file that was still working:\n  ${lines.join('\n  ')}`)
 }
 
 /** For the test of this file alone: what was noted, taken off the list. */
@@ -64,9 +72,23 @@ const set = (target: object, name: string, value: unknown) =>
   Object.defineProperty(target, name, { configurable: true, writable: true, value })
 
 const targets: object[] = typeof window !== 'undefined' && window !== globalThis ? [globalThis, window] : [globalThis]
+class NoEventSource {
+  constructor (url: string | URL) {
+    throw refuse('EventSource', String(url))
+  }
+}
+
 for (const target of targets) {
   set(target, 'fetch', noFetch)
   set(target, 'WebSocket', NoWebSocket)
+  if ('EventSource' in target) set(target, 'EventSource', NoEventSource)
+}
+
+if (typeof navigator !== 'undefined' && 'sendBeacon' in navigator) {
+  set(navigator, 'sendBeacon', (url: string | URL) => {
+    refuse('sendBeacon', String(url))
+    return false
+  })
 }
 
 if (typeof XMLHttpRequest !== 'undefined') {
@@ -85,4 +107,7 @@ if (typeof XMLHttpRequest !== 'undefined') {
 }
 
 afterEach(failIfAsked)
-afterAll(failIfAsked)
+afterAll(() => {
+  own.clear()
+  failIfAsked()
+})

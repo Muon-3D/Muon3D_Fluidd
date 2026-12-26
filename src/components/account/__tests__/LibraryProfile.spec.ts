@@ -7,6 +7,7 @@ import { accountState } from '@/services/account/state'
 import { forgetOwnAvatar } from '@/services/account/avatar'
 import { LibraryError } from '@/services/library/api'
 import type { CommunityIdentity, CommunityProfile } from '@/services/account/community'
+import { settled } from '../../../../tests/unit/settled'
 
 const api = vi.hoisted(() => ({
   identity: vi.fn(),
@@ -95,6 +96,7 @@ describe('Library profile', () => {
     const w = await open(identity(), profile({ page_on: false }))
     await tid(w, 'profile-public').trigger('click')
     await shown(() => expect(tid(w, 'profile-public-missing').text()).toContain("isn't on yet"))
+    await settled(api.saveIdentity, api.profile)
     expect(api.saveIdentity).toHaveBeenCalledWith({ identity_public: true })
     expect(tid(w, 'profile-view-page').exists()).toBe(false)
     w.destroy()
@@ -104,6 +106,7 @@ describe('Library profile', () => {
     const w = await open(identity({ declared_age: 15, can_public: false }), profile())
     await tid(w, 'profile-public').trigger('click')
     await shown(() => expect(tid(w, 'profile-public-missing').text()).toContain('18'))
+    await settled(api.saveIdentity, api.identity)
     expect(api.saveIdentity).not.toHaveBeenCalled()
     w.destroy()
   })
@@ -113,6 +116,7 @@ describe('Library profile', () => {
     const w = await open()
     await tid(w, 'profile-public').trigger('click')
     await shown(() => expect((w.vm as unknown as { identity: CommunityIdentity }).identity.identity_public).toBe(true))
+    await settled(api.saveIdentity, api.profile, api.saveAbout)
     expect(api.saveAbout).not.toHaveBeenCalled()
     expect(Object.keys(api)).not.toContain('setPageOn')
     w.destroy()
@@ -129,6 +133,9 @@ describe('Library profile', () => {
     await tid(w, 'profile-username-change').trigger('click')
     await tid(w, 'community-handle').setValue('@muon3d')
     await shown(() => expect(tid(w, 'profile-handle-status').text()).toBe('That username is reserved.'))
+    // A check would be sent by a timer of the page's own, after the typing stops: waited out.
+    await new Promise(resolve => setTimeout(resolve, 500))
+    await settled(api.available)
     expect(api.available).not.toHaveBeenCalled()
     expect(tid(w, 'community-claim').attributes('disabled')).toBe('disabled')
     w.destroy()
@@ -193,7 +200,7 @@ describe('Library profile', () => {
     w.destroy()
     api.photo.mockRejectedValue(Object.assign(new Error('none'), { status: 404 }))
     const bare = await open()
-    await shown(() => expect(tid(bare, 'profile-tile-photo').find('img').exists()).toBe(false))
+    await settled(api.photo)
     expect(tid(bare, 'profile-tile-photo').text()).toBe('J')
     bare.destroy()
   })
@@ -212,6 +219,7 @@ describe('Library profile', () => {
     api.photo.mockResolvedValue(new Blob(['x'], { type: 'image/png' }))
     const w = await open()
     await shown(() => expect(tid(w, 'profile-tile-photo').find('img').exists()).toBe(true))
+    await settled(api.photo, api.removePhoto)
     expect(tid(w, 'profile-photo-remove').exists()).toBe(false)
     expect(api.removePhoto).not.toHaveBeenCalled()
     w.destroy()
@@ -274,6 +282,7 @@ describe('Library profile', () => {
     api.identity.mockClear()
     cloudState.account = null
     await shown(() => expect((w.vm as unknown as { identity: unknown }).identity).toBeNull())
+    await settled(api.identity, api.profile)
     expect(api.identity).not.toHaveBeenCalled()
     w.destroy()
   })
@@ -284,6 +293,7 @@ describe('Library profile', () => {
     Object.defineProperty(input.element, 'files', { value: [new File(['x'], 'me.gif', { type: 'image/gif' })], configurable: true })
     await input.trigger('change')
     await shown(() => expect(tid(w, 'profile-photo-error').text()).toContain('JPEG, PNG or WebP'))
+    await settled(api.uploadPhoto)
     expect(api.uploadPhoto).not.toHaveBeenCalled()
     w.destroy()
   })
@@ -365,6 +375,7 @@ describe('Library profile', () => {
     await tid(w, 'profile-about-input').setValue('Hi')
     await tid(w, 'profile-about-save').trigger('click')
     await shown(() => expect(w.emitted('saved')).toHaveLength(1))
+    await settled(api.saveAbout)
     expect(tid(w, 'profile-return').exists()).toBe(false)
     expect(w.text()).not.toContain('Back to the Library')
     w.destroy()

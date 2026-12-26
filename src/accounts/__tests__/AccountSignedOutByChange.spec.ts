@@ -8,6 +8,7 @@ import { signInAfter } from '../services/account-api'
 import AccountProfilePage from '../views/account/AccountProfilePage.vue'
 import AccountSecurityPage from '../views/account/AccountSecurityPage.vue'
 import { ACCOUNT_PAGE_KEY, type AccountPageState } from '../views/account/page-state'
+import { settled } from '../../../tests/unit/settled'
 
 vi.mock('vue-router/composables', () => ({ useRoute: () => ({ path: '/account/security', query: {}, hash: '' }), useRouter: () => ({ replace: vi.fn() }) }))
 
@@ -61,6 +62,7 @@ it('keeps the recovery codes on the screen until they are saved, though every se
   await code.setValue('123456')
   await code.trigger('keydown', { key: 'Enter', keyCode: 13 })
   await shown(() => expect(w.text()).toContain('aaaa-bbbb'))
+  await settled(fetch, refreshMe, assign)
   // One more request would answer 401 and send the person to sign-in, without the codes.
   expect(refreshMe).not.toHaveBeenCalled()
   expect(assign).not.toHaveBeenCalled()

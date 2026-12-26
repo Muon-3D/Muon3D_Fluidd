@@ -4,6 +4,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { CHECKING_RIGHTS, checkingRightsFor, followGrantedRole, grantedRoleFor, grantedRoleOf, type FollowedRights } from '@/services/muon-ble/granted-role'
+import { settled } from '../../../tests/unit/settled'
 
 // KAN-4309 (Jack's D-166): an Open printer's Operator guest over Bluetooth may command it; nobody else gains anything.
 const route = vi.hoisted(() => ({ label: 'Via Bluetooth' }))
@@ -24,10 +25,10 @@ let rights: FollowedRights | null = null
 /** What the printer has said once it has answered; null for a no. */
 const readRights = async (fetchPath: (path: string) => Promise<Response>) => {
   rights?.stop()
-  let failed = false
-  rights = followGrantedRole(ID, path => fetchPath(path).catch(error => { failed = true; throw error }))
-  // Until the printer's word is taken (no longer checking), or the read has failed and is to be asked again (KAN-13965).
-  await vi.waitFor(() => expect(failed || !checkingRightsFor(ID)).toBe(true), { timeout: 10_000, interval: 10 })
+  const asked = vi.fn(fetchPath)
+  rights = followGrantedRole(ID, asked)
+  // Most of these check that nothing is granted: the answer is in and taken before the look (KAN-13965).
+  await settled(asked)
   return grantedRoleFor(ID)
 }
 
@@ -107,7 +108,9 @@ describe('commandControlAvailable', () => {
     let answer!: (r: Response) => void
     // No answer yet, so there is nothing to wait for.
     rights?.stop()
-    rights = followGrantedRole(ID, () => new Promise<Response>(resolve => { answer = resolve }))
+    const unanswered = vi.fn(() => new Promise<Response>(resolve => { answer = resolve }))
+    rights = followGrantedRole(ID, unanswered)
+    await settled(unanswered)
     expect(checkingRightsFor(ID)).toBe(true)
     expect(available.call(ctx())).toBe(false)
     expect(reason.call(ctx())).toBe(CHECKING_RIGHTS)
