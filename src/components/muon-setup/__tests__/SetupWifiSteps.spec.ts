@@ -568,6 +568,45 @@ describe('a Wi-Fi password this page cannot send encrypted (KAN-12698)', () => {
   })
 })
 
+describe('a Wi-Fi password that goes encrypted (KAN-12608)', () => {
+  beforeEach(() => { setupState.state = copy(networkPhone) })
+
+  const open = async (seals: boolean, found: 'match' | 'mismatch' | 'unknown') => {
+    const fake = fakeClient()
+    Object.assign(fake.client as any, { sendsPlain: () => true, seals: () => seals })
+    const wrapper = mount(fake.client)
+    await wrapper.setProps({ checkPrinter: async () => found })
+    await flush(wrapper)
+    const vm = wrapper.vm as any
+    const network = vm.networks.find((n: any) => vm.needsPassword(n) && !vm.unusable(n))
+    vm.password = 'example-passphrase'
+    await vm.join(network)
+    return { ...fake, vm }
+  }
+
+  it('is not asked about, and is sent only if it still goes encrypted', async () => {
+    const { vm, posts } = await open(true, 'match')
+    expect(vm.plainAsk).toBeNull()
+    expect(posts).toHaveLength(1)
+    expect(posts[0][2]).toEqual({ sealedOnly: true })
+  })
+
+  it('is still asked about when it cannot go encrypted, or the printer is not confirmed', async () => {
+    for (const [seals, found] of [[false, 'match'], [true, 'unknown']] as const) {
+      setupState.state = copy(networkPhone)
+      const { vm, posts } = await open(seals, found)
+      expect(vm.plainAsk).not.toBeNull()
+      expect(posts).toEqual([])
+    }
+  })
+
+  it('is not sent at all to another printer', async () => {
+    const { vm, posts } = await open(true, 'mismatch')
+    expect(posts).toEqual([])
+    expect(vm.writeError).toContain('The password was not sent.')
+  })
+})
+
 describe('a printer that keeps its owner\u2019s email to itself (KAN-12833)', () => {
   const sub = Object.getOwnPropertyDescriptor((SetupWifiSteps as any).options.computed, 'linkSub')!.value
   const say = (link: object) => (sub.get ?? sub).call({ link, name: 'Elm' })

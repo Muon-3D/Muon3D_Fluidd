@@ -30,6 +30,9 @@ export function writeErrorCopy (error: SetupError | null, name: string): string 
     case 'busy': return `${name} is busy with another step. One moment…`
     case 'invalid_network': return 'Check the network details and try again.'
     case 'protected': return `${name} is protected. Change Wi-Fi on its screen.`
+    // KAN-12608: the two answers about the encrypted password.
+    case 'key_rotated': return `${name} didn't take the password. Try again.`
+    case 'sealed_required': return `${name} won't take the password from here unencrypted. Reload the page, or type it on its screen.`
     default: return error?.message ?? `${name} couldn't do that. Try again.`
   }
 }

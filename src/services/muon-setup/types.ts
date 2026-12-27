@@ -165,7 +165,11 @@ export interface SetupState {
   hotspot: { up: boolean, ssid: string, clients: number, auto_off_at: number | null, address: string };
   clock: { synced: boolean, source: string, tz: string | null, tz_source: string | null };
   region: SetupRegion;
-  capabilities: { ethernet: boolean, enterprise: boolean, cloud_link: boolean, self_hosted: boolean, bluetooth: boolean };
+  /** `psk_seal`: the key a Wi-Fi password can be encrypted to (KAN-12608). Absent on a printer that cannot open one. */
+  capabilities: {
+    ethernet: boolean, enterprise: boolean, cloud_link: boolean, self_hosted: boolean, bluetooth: boolean,
+    psk_seal?: { v: number, suite: string, kid: string, pub: string }
+  };
   card_dismissed: boolean;
   steps: SetupSteps;
   /**

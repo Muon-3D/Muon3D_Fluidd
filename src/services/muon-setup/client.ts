@@ -12,6 +12,7 @@
  * setup routes only. The state is read every 2 s instead, which also keeps
  * the Bluetooth code on the printer's screen.
  */
+import { sealPsk } from './seal'
 import { applyState, setConnection, setupState, undecidedExpired } from './state'
 import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
 import { unencrypted } from '@/services/wifi/plain-send'
@@ -47,6 +48,8 @@ export interface PostOptions {
   rev?: boolean;
   /** The person was just asked, and said to send this one Wi-Fi password without encryption (KAN-12698). */
   plainConfirmed?: boolean;
+  /** Nobody was asked, because the password goes encrypted: send it that way or not at all (KAN-12608). */
+  sealedOnly?: boolean;
 }
 
 export interface SetupClient {
@@ -62,6 +65,8 @@ export interface SetupClient {
   post (path: string, body?: Record<string, unknown>, opts?: PostOptions): Promise<SetupResult | null>;
   /** Whether what this client sends is readable on the network: ask before a Wi-Fi password goes (KAN-12698). */
   sendsPlain (): boolean;
+  /** Whether this Wi-Fi password would go encrypted over that connection (KAN-12608). */
+  seals (psk: string): boolean;
   claimDriver (): Promise<SetupResult | null>;
   /**
    * The owner's clock and time zone (02 §5.4). Only the hotspot and Bluetooth
@@ -152,6 +157,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
 
   const visible = () => doc.visibilityState !== 'hidden'
   const sendsPlain = () => !options.transport && unencrypted(origin)
+  const seals = (psk: string) => sendsPlain() && sealPsk(setupState.state?.capabilities?.psk_seal, psk, '', '') !== null
 
   const request = async (path: string, init: RequestInit = {}, timeoutMs = WRITE_TIMEOUT_MS) => {
     const controller = new AbortController()
@@ -319,27 +325,50 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     // asked about (KAN-12698): that one request, with no sign-in and no redirect.
     let plain: RequestInit = {}
     if (!options.transport && carriesSecret(payload)) {
-      const confirmed = !!opts.plainConfirmed && fullPath === `${SETUP_PATH}/network`
+      const confirmed = (!!opts.plainConfirmed || !!opts.sealedOnly) && fullPath === `${SETUP_PATH}/network`
       if (plainAddress(origin) && !confirmed) throw new SetupHttpError(403, PLAIN_NO_SECRETS)
       if (confirmed && sendsPlain()) plain = { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }
     }
-    let json: unknown
-    try {
-      json = await request(fullPath, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        ...plain
-      }, opts.timeoutMs ?? WRITE_TIMEOUT_MS)
-    } catch (error) {
-      if (error instanceof SetupHttpError) throw error
-      // No answer. Not a failure: wait for the state to say what happened.
-      setupState.lostWrite = { step: stepOf(fullPath, body), failed: false }
-      get()
-      return null
+    // Over a plain connection the Wi-Fi password goes encrypted when the printer offers a key (KAN-12608). Bluetooth is
+    // encrypted already. Without an offer the request is as it was.
+    const sealedPayload = (): Record<string, unknown> => {
+      const { psk, ...rest } = payload as Record<string, unknown>
+      if (fullPath !== `${SETUP_PATH}/network` || typeof psk !== 'string' || !sendsPlain()) return payload
+      const sealed = sealPsk(setupState.state?.capabilities?.psk_seal, psk,
+        String(rest.security ?? ''), String(rest.ssid ?? ''))
+      return sealed ? { ...rest, psk_sealed: sealed } : payload
     }
-    const result = unwrap<SetupResult>(json)
-    if (result?.state) applyState(result.state)
+    const send = async (): Promise<SetupResult | null> => {
+      const outgoing = sealedPayload()
+      // The offer can be gone by now (the printer restarted): a password nobody said yes to then stays here.
+      if (opts.sealedOnly && !('psk_sealed' in outgoing)) {
+        throw new SetupHttpError(403, 'The password was not sent. Try again.')
+      }
+      let json: unknown
+      try {
+        json = await request(fullPath, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(outgoing),
+          ...plain
+        }, opts.timeoutMs ?? WRITE_TIMEOUT_MS)
+      } catch (error) {
+        if (error instanceof SetupHttpError) throw error
+        // No answer. Not a failure: wait for the state to say what happened.
+        setupState.lostWrite = { step: stepOf(fullPath, body), failed: false }
+        get()
+        return null
+      }
+      const result = unwrap<SetupResult>(json)
+      if (result?.state) applyState(result.state)
+      return result
+    }
+    const result = await send()
+    // The printer has a new key since the state was read (it restarted): read it, and send once more.
+    if (result && !result.ok && result.error?.code === 'key_rotated') {
+      await get()
+      return send()
+    }
     return result
   }
 
@@ -392,6 +421,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     get,
     post,
     sendsPlain,
+    seals,
     claimDriver,
 
     postClock () {
