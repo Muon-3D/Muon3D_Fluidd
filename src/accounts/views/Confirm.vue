@@ -202,8 +202,10 @@ export default defineComponent({
         if (signal.aborted) return
         context.value = result
         if (mismatch) mode.value = 'mismatch'
-        else if (!result.staff) await vm.$router.replace({ path: '/staff-only', query: { from: client } })
-        else if (reason) mode.value = 'ended'
+        else if (!result.staff) {
+          // The switch-account link can resume this sign-in without putting it in the staff-only address.
+          await vm.$router.replace({ name: 'StaffOnly', query: { from: client }, params: target ? { return: target } : {} })
+        } else if (reason) mode.value = 'ended'
         else if (query.error === 'stale_passkey') mode.value = 'stale'
         else if (target || !result.passkey_fresh) {
           // A sign-in that waits was sent here because the site wants a newer passkey, and it may ask for less than the five

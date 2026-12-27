@@ -35,7 +35,7 @@ import AuthLayout from '../components/AuthLayout.vue'
 import StaffProgress from '../components/StaffProgress.vue'
 import { getConfirmContext, type ConfirmContext } from '../services/confirm'
 import { controlOrigin } from '../services/links'
-import { staffSite } from '../services/return'
+import { confirmReturn, staffSite } from '../services/return'
 import AButton from '../ui/AButton.vue'
 import AIcon from '../ui/AIcon.vue'
 
@@ -48,9 +48,10 @@ export default defineComponent({
     const vm = getCurrentInstance()!.proxy
     const from = vm.$route.query.from
     const client = typeof from === 'string' && from ? from : 'admin'
+    const target = staffSite(client) && confirmReturn({ client, return: vm.$route.params?.return })
     const switchAccount = {
       path: '/signin',
-      query: { switch: '1', ...(staffSite(client) ? { client, other: '1' } : {}) }
+      query: { switch: '1', ...(staffSite(client) ? { client, other: '1' } : {}), ...(target ? { return: target } : {}) }
     }
     const context = ref<ConfirmContext>()
     const controller = new AbortController()

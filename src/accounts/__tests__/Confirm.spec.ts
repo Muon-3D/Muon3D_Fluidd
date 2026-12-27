@@ -357,7 +357,7 @@ describe('staff confirmation', () => {
 
   it('sends a non-staff account to the staff-only page', async () => {
     const { wrapper, replace } = await open(Response.json({ ...context, staff: false }))
-    expect(replace).toHaveBeenCalledWith({ path: '/staff-only', query: { from: 'admin' } })
+    expect(replace).toHaveBeenCalledWith({ name: 'StaffOnly', query: { from: 'admin' }, params: { return: continuation } })
     wrapper.destroy()
   })
 

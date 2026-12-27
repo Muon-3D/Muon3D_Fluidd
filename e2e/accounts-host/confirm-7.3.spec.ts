@@ -193,11 +193,12 @@ test('a non-staff account is greeted on the staff-only page', async ({ page }) =
   await page.goto(confirmUrl)
   await expect(page).toHaveURL(/\/staff-only\?from=admin$/)
   await expect(heading(page, 'This area is for Muon3D staff')).toBeVisible()
-  await expect(page.getByText('Signed in as ' + account.name)).toBeVisible()
+  await expect(page.getByText('Signed in as ' + account.name, { exact: true })).toBeVisible()
   await expect(page.locator('.account-chip__email')).toHaveText(account.email)
   await expect(page.getByRole('link', { name: 'Go to Control' })).toBeVisible()
   await page.getByRole('link', { name: 'Switch account' }).click()
-  await expect(page).toHaveURL(url => url.pathname === '/signin' && url.searchParams.get('client') === 'admin' && url.searchParams.get('switch') === '1')
+  await expect(page).toHaveURL(url => url.pathname === '/signin' && url.searchParams.get('client') === 'admin' &&
+    url.searchParams.get('switch') === '1' && url.searchParams.get('return') === target)
 })
 
 test('a stale-passkey callback asks for a new passkey sign-in', async ({ page }) => {
