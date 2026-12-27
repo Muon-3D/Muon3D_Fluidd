@@ -9,7 +9,7 @@ vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/control/emergency-stop', async original => ({ ...await original<object>(), tryStopAgain: again, stopNotMine: notMine }))
 
 const show = (state: Partial<typeof stopState>) => {
-  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false, there: '', newIdentity: false, newName: '', newKnown: false, nothingSent: false, apiUrl: '', alsoSent: null, silentOther: false, mayDeny: false, stranger: false, learnedStopped: null }, state)
+  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false, there: '', newIdentity: false, setUpAfresh: false, newName: '', newKnown: false, nothingSent: false, apiUrl: '', alsoSent: null, silentOther: false, mayDeny: false, stranger: false, learnedStopped: null }, state)
   return shallowMount(StopNotice)
 }
 const NOTICE = '[data-tid="stop-notice"]'
@@ -235,11 +235,22 @@ describe('KAN-12607 what became of the stop', () => {
       .toContain("A different printer, Wellie, is at Hazel's address. Its own stop is under All printers.")
   })
 
-  it.each(['stopped', 'failed'] as const)('another printer that nobody here knows answered there as well (%s): said in one line, with no card to look for', phase => {
+  it.each([
+    ['stopped', 'Hazel stopped.', 'Another printer answered at its address too.', 'A different printer'],
+    ['failed', 'Hazel: not confirmed.', "A different printer is at Hazel's address.", 'answered at its address too']
+  ] as const)('another printer that nobody here knows answered there as well (%s): said in one line, with no card to look for', (phase, title, line, not) => {
     const text = show({ phase, why: phase === 'failed' ? 'unproven' : null, sentTo: 'hazel.local', socketOther: true, stranger: true }).get(NOTICE).text()
-    expect(text.split('Another printer answered at its address too.')).toHaveLength(2)
-    expect(text).toContain(phase === 'failed' ? 'Another printer answered at its address too. Hazel: not confirmed.' : 'Hazel stopped.')
+    expect(text.trim().startsWith(title)).toBe(true)
+    expect(text.split(line)).toHaveLength(2)
+    expect(text).not.toContain(not)
     expect(text).not.toContain('All printers')
+  })
+
+  it('one that has a new id and this one\'s own name: what to do now comes first (KAN-14344)', () => {
+    const text = show({ phase: 'failed', why: 'elsewhere', trying: true, otherPrinter: 'another printer', newIdentity: true, newName: 'Hazel', setUpAfresh: true }).get(NOTICE).text()
+    expect(text.trim().startsWith('Hazel: not confirmed.')).toBe(true)
+    expect(text).toContain("Stop it on the printer's screen, or unplug it. It may have been set up afresh: add it again afterwards.")
+    expect(text).not.toMatch(/stopped\./i)
   })
 
   it.each([

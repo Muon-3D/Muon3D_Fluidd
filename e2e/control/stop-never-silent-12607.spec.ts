@@ -228,13 +228,38 @@ test.describe('two printers: only the one it was pressed for', () => {
 
   /** The stops the open socket was given. */
   const overSocket = (printer: Awaited<ReturnType<typeof usePrinter>>) => printer.called('printer.emergency_stop').length
+  /** From now on: all the notice says, at every moment, and the stops that go to Walnut's own address, by request or connection. */
+  const watched = async (page: Page, walnutAt: string) => {
+    const toWalnut: string[] = []
+    const at = walnutAt.replaceAll('.', '\\.')
+    await page.route(new RegExp(`^https?://${at}/`), route => {
+      if (route.request().url().includes('emergency_stop')) toWalnut.push('request')
+      return route.abort()
+    })
+    await page.routeWebSocket(new RegExp(`^wss?://${at}/`), ws => ws.onMessage(m => { if (String(m).includes('emergency_stop')) toWalnut.push('connection') }))
+    return {
+      toWalnut,
+      start: () => page.evaluate(() => {
+        const said: string[] = (window as any).__said = []
+        const look = () => {
+          const text = document.querySelector('[data-tid="stop-notice"]')?.textContent?.replace(/\s+/g, ' ').trim()
+          if (text && said[said.length - 1] !== text) said.push(text)
+        }
+        new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true })
+        look()
+      })
+    }
+  }
   /** So many over the sockets there, the page's own and the stop's, and still so many when the press is over: never confirmed. */
-  const exactly = async (page: Page, printer: Awaited<ReturnType<typeof usePrinter>>, sent: number) => {
+  const exactly = async (page: Page, printer: Awaited<ReturnType<typeof usePrinter>>, sent: number, toWalnut: string[]) => {
     await expect.poll(() => overSocket(printer)).toBe(sent)
     await expect(notice(page)).toContainText('Control has given up on this stop', { timeout: 9000 })
     expect(overSocket(printer), 'when the press is over').toBe(sent)
     await expect(notice(page)).toContainText(/not confirmed/i)
-    await expect(notice(page)).not.toContainText(/stopped\./i)
+    const said = await page.evaluate(() => (window as any).__said as string[])
+    expect(said.length, 'the whole press was recorded').toBeGreaterThan(1)
+    expect(said.filter(text => /stopped\./i.test(text)), 'at any moment of the press').toEqual([])
+    expect(toWalnut, 'to the other printer\'s own address').toEqual([])
   }
 
   test('the open socket has named another printer: that is what the page shows, so the stop goes to it at once, over it and at the address', async ({ page, account, open }) => {
@@ -243,11 +268,13 @@ test.describe('two printers: only the one it was pressed for', () => {
     const printer = await onBoxwood(page, open, WALNUT)
     // Nothing comes back from the address: the press is not confirmed, whatever the socket is.
     const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))
+    const { toWalnut, start } = await watched(page, '192.0.2.9')
+    await start()
     await pressStop(page)
     await expect.poll(() => stops.length).toBeGreaterThan(0)
     await expect(notice(page)).toContainText("NOT confirmed: Walnut answers at Boxwood's address and took the stop", { timeout: 5000 })
     // Its answer does not end the press either: once over the open connection, once over the stop's own.
-    await exactly(page, printer, 2)
+    await exactly(page, printer, 2, toWalnut)
   })
 
   /** Boxwood's entry at this address, saved without an id, and the other printers that are saved. */
@@ -269,14 +296,16 @@ test.describe('two printers: only the one it was pressed for', () => {
       printer.state.answers['server.muon.identity'] = WALNUT
       await page.route(`${HERE}/server/muon/identity`, route => route.fulfill({ status: 404, json: {}, headers: CORS }))
       await savedWithoutId(page, [...others])
+      const { toWalnut, start } = await watched(page, '192.0.2.1')
       const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))
       await page.goto('/wifi')
       await ready(page)
       await expect.poll(() => printer.called('server.muon.identity').length).toBeGreaterThan(0)
+      await start()
       await pressStop(page)
       await expect.poll(() => stops.length).toBeGreaterThan(0)
       await expect(notice(page)).toBeVisible()
-      await exactly(page, printer, sent)
+      await exactly(page, printer, sent, toWalnut)
     })
   }
 })

@@ -17,6 +17,7 @@
  */
 import Vue from 'vue'
 import { forgetAddresses, hearNames, keptFor, knownThere, networkNow, noteAnotherThere, noteNamed, noteSeen, seenThere } from './connection-proof'
+import { NO_NAME, namesDiffer, realName, sameName, stopName, type SavedEntry } from './real-name'
 import { forgetRestarts, noteRestarted, restartedSince } from './restarts'
 import { notePrintInterrupted, noteStopPressed } from '@/services/print-start/interrupt'
 import { SocketActions } from '@/api/socketActions'
@@ -24,11 +25,11 @@ import { requestRefused } from '@/services/managed-transport/refusal'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
 import { idText } from '@/services/muon-cloud/ids'
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
-import { Globals } from '@/globals'
-import { shownPrinterName } from '@/util/printer-name'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { currentPrinterGeneration } from '@/services/printer-pages/generation'
 import { running, setStopAnswerSource } from './stop-running'
+
+export { NO_NAME, namesDiffer, stopName } from './real-name'
 
 /** After another way confirmed, how long the socket has to answer before it is let go of. */
 export const SOCKET_GRACE_MS = 1000
@@ -92,6 +93,8 @@ export interface StopReport {
   doubted?: (address: string) => boolean;
   /** The address whose answer this way gives, for one that asked there itself: said last, right before the answer. */
   from?: (address: string) => void;
+  /** Another printer took the stop at `address`, by its own word there: for a way that asked there itself. It has done its part. */
+  another?: (address: string, said: StopSaid) => void;
   /** Whether the address is another printer's by now, or is done with: a connection that did not say who is there sends nothing. */
   gone?: () => boolean;
 }
@@ -178,6 +181,11 @@ export interface StopTarget {
   store: StoreLike | null;
   /** Its id as it is known by now, for one pressed before the id was learned. */
   lateId?: () => string | null;
+  /**
+   * `id` is only what the address said before the press: the stop goes by it as by any other, and it confirms nothing, as one that
+   * is learned during the press (KAN-14344). Whoever has the address now said it, and that may not be the one that is meant.
+   */
+  heard?: true;
   /** `apiUrl` is the address the page is on, so its open socket is this printer's whatever id is held for it. */
   openAddress?: boolean;
   /** A card's printer at a plain address: it must say it is this one before anything is sent there (KAN-9809). */
@@ -260,6 +268,10 @@ export interface StopRoutes {
   saidNot?: (mark: string, id: string) => boolean;
   /** The person says the entry with this mark is not the printer with this id: kept with the entry. */
   sayNot?: (mark: string, id: string) => void;
+  /** Every saved printer, whatever a press was given: for the names of the others, and for its own real one. */
+  saved?: () => SavedEntry[];
+  /** Whether two entries without an id, each itself or its mark, are one and the same: the list may have been read anew. */
+  sameEntry?: (a: object | string, b: object | string) => boolean;
   /** What this page calls the printer with this id, null when it knows no name for it. Asks nobody. */
   nameOf?: (id: string) => string | null;
   /** Another printer is at the target's address: its `alsoBy` is no longer kept with the entry. */
@@ -318,6 +330,8 @@ export const stopState = Vue.observable({
   otherPrinter: null as string | null,
   /** The printer that took it there has an id nobody here knows: perhaps the one meant, installed afresh. Never "Stopped". */
   newIdentity: false,
+  /** It answers at this one's address by this one's own real name: most likely the one meant, set up afresh (KAN-14344). */
+  setUpAfresh: false,
   /** The name that printer gave, '' where it gave none of its own. */
   newName: '',
   /** That id is known here: the page shows another printer of this browser or account at the address. */
@@ -507,55 +521,8 @@ export function openPrinter (store: StoreLike): StopTarget | null {
   return page === undefined ? connectedPrinter(store) : page
 }
 
-/** Said where no printer's name is known. */
-export const NO_NAME = 'the printer'
-
-/** Names a printer has before anyone gives it one. */
-const DEFAULT_NAMES = [NO_NAME, 'printer', 'm1', 'muon m1', 'muon3d', 'muon3d m1']
-
-interface SavedEntry { apiUrl: string, name?: string, mdnsHost?: string | null, endpointId?: string | null, stopMark?: string }
-
 /** No printer's id: what an address is held to when only who else it might be matters. */
 const NO_PRINTER = '-'
-
-/** An address as a name is compared with it. */
-const asWritten = (text: unknown) => (typeof text === 'string' ? text : '').trim().toLowerCase().replace(/\/+$/, '')
-
-/** Every usual way of writing where an entry is: Control may show one as its name. */
-function addressForms (entry: SavedEntry): string[] {
-  const forms = [entry.apiUrl, entry.mdnsHost ?? '']
-  try {
-    const url = new URL(entry.apiUrl)
-    forms.push(url.hostname, url.host, url.hostname.replace(/^\[|\]$/g, ''))
-  } catch { /* not a full address: as it is written is all there is */ }
-  return forms.map(asWritten).filter(Boolean)
-}
-
-/** A printer's own name, to compare with another's: '' for none, the product's, a default, or just its address. */
-function realName (entry: SavedEntry | undefined): string {
-  if (!entry || addressForms(entry).includes(asWritten(entry.name ?? ''))) return ''
-  const shown = stopName(entry.name).trim().toLowerCase()
-  return DEFAULT_NAMES.includes(shown) ? '' : shown
-}
-
-/** The names rule, the only one: two saved printers are different ones only where both have a real name and the names differ. */
-export function namesDiffer (a: SavedEntry | undefined, b: SavedEntry | undefined): boolean {
-  const [one, two] = [realName(a), realName(b)]
-  return !!one && !!two && one !== two
-}
-
-/** A real name for the word "Stopped": nor the app's own, which an entry is called until its printer has given it one (KAN-14331). */
-function provingName (entry: SavedEntry | undefined): string {
-  const name = realName(entry)
-  return name === Globals.APP_NAME.toLowerCase() ? '' : name
-}
-
-/** The name as the header says it, from `slug` too. The product's own name is no printer's. */
-export function stopName (name: string | null | undefined, slug?: string): string {
-  // Saved data may be damaged, and a name is read before the first send: nothing here may throw.
-  const shown = shownPrinterName(typeof name === 'string' ? name : '', slug)
-  return shown && shown !== Globals.PRODUCT_NAME ? shown : NO_NAME
-}
 
 /** The printers the person said a target without an id is not. */
 const deniedBy = (t: StopTarget): string[] => t.id || !Array.isArray(t.notSame) ? [] : t.notSame.filter(id => typeof id === 'string').map(id => id.toLowerCase())
@@ -679,6 +646,7 @@ function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, othe
     stopState.apiUrl = target.apiUrl
     stopState.otherPrinter = other
     stopState.newIdentity = false
+    stopState.setUpAfresh = false
     stopState.newName = ''
     stopState.newKnown = false
     stopState.nothingSent = false
@@ -830,30 +798,37 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
      */
     const twoNamed = (address: string | undefined) => (saidAt.get(address ?? '')?.size ?? 0) > 1
     /**
-     * For a printer saved without an id: the addresses where one named itself that another saved entry holds, or by another
-     * real name than the entry's. That may still be the printer meant, and it gets the stop by its own rules (`isAnother`), but
-     * no word from there makes it "Stopped" (KAN-14331).
+     * The addresses where one named itself that cannot be told to be this one: by another real name, or, for a printer saved
+     * without an id, with an id that another saved entry holds. It gets the stop by its own rules (`isAnother`), but no word from
+     * there makes this one "Stopped" (KAN-14331). For a printer with an id only a name that comes without one counts, as an id
+     * says who it is whatever it calls itself (KAN-14344).
      */
     const strangeAt = new Set<string>()
     const isStrange = (id: string | null, name?: string | null): boolean => {
-      if (ownId) return false
       try {
-        const [own, called] = [provingName(ownEntry()), provingName({ apiUrl, name: name ?? '' })]
-        return (!!own && !!called && own !== called) ||
-          (!!id && savedPrinters().some(i => sameId(typeof i.endpointId === 'string' ? i.endpointId : null, id)))
+        const called = realName({ apiUrl, name: name ?? '' })
+        if (ownId) {
+          const own = everySaved().filter(i => holds(i, ownId)).map(realName).filter(Boolean)
+          return !id && !!called && !!own.length && !own.includes(called)
+        }
+        const mine = ownEntry()
+        const own = realName(mine)
+        if (own && called && own !== called) return true
+        if (id) return savedPrinters().some(i => holds(i, id))
+        // A name alone, and the entry has none of its own: another saved printer's.
+        return !own && !!called && everySaved().some(i => i !== mine && realName(i) === called)
       } catch {
         return false
       }
     }
+    const holds = (i: SavedEntry, id: string) => typeof i.endpointId === 'string' && sameId(i.endpointId, id)
     /** No word from `address` is that of one printer, known to be the one meant. */
     const mixed = (address: string | undefined) => twoNamed(address) || strangeAt.has(address ?? '')
     /**
-     * Its id as the press had it: the only one an address's word can prove. One learned meanwhile may have come from that
-     * very address: it shows another printer there, and opens that printer's own ways, but proves nothing (KAN-14154).
+     * Its own id: the only one an address's word can prove. One heard at the address, before the press (`heard`) or during it
+     * (`lateId`), may be another printer's by now: it opens that printer's own ways, but proves nothing (KAN-14154, KAN-14344).
      */
-    const ownId = (() => {
-      try { return target.id || target.lateId?.() || null } catch { return target.id }
-    })()
+    const ownId = target.heard ? null : target.id || null
     /** The address on whose word alone this one was said to be stopped. */
     let provenAt: string | undefined
     /** A way by its own key has said so: that stands, whoever names themselves at an address, before it or after. */
@@ -872,7 +847,11 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     let tookBack = false
     /** Whether "Stopped" stands, once it was said. */
     const stands = () => keyProven || !(tookBack || mixed(provenAt))
+    /** Whatever goes wrong in noting a name, it must cost neither a stop nor the answer it came with (KAN-14344). */
     const noteSaid = (address: string, id: string | null | undefined, name?: string | null) => {
+      try { noteName(address, id, name) } catch (error) { console.error('Emergency stop: who named itself at the address could not be noted', error) }
+    }
+    const noteName = (address: string, id: string | null | undefined, name?: string | null) => {
       if (provenByName(address)) return
       const strange = isStrange(id ?? null, name)
       if (!id && !strange) return
@@ -884,9 +863,11 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         if (shown === press && !done) stopState.answersAs = calledElse(name)
       }
       if (!mixed(address)) return
-      // With no id of its own it is the one that came after "Stopped" was said on the other one's word.
-      const [other, called] = (ownId ? [...ids].find(([one]) => !sameId(ownId, one)) : done && isNew ? [id ?? '', name] : null) ?? []
-      if (other !== undefined) sayOther(called, other)
+      const known = ownId ? [...ids].find(([one]) => !sameId(ownId, one)) : undefined
+      // One without an id is another by its name. With no id of its own it is the one that came after "Stopped" was said on the
+      // other one's word.
+      if (known) sayOther(known[1], known[0])
+      else if (ownId ? strange : done && isNew) sayOther(name, id ?? '')
       withdraw(address)
     }
     /** Another printer is at `address`: "Stopped" by the word of that address does not hold. */
@@ -902,6 +883,15 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     /** What that one calls itself, and whether it is a printer known here after all: the one the page shows. */
     let strangerName = ''
     let strangerKnown = false
+    /** It goes by the real name of the one that is meant. */
+    let strangerIsNamesake = false
+    const isNamesake = (name: string | null): boolean => {
+      // Only for the words: it must not cost what follows.
+      try {
+        const own = everySaved().filter(i => !!ownId && holds(i, ownId)).concat({ apiUrl, name: target.savedName ?? target.name })
+        return !!name && own.some(i => sameName(i, { apiUrl, name }))
+      } catch { return false }
+    }
     /** Nothing but that address is left to try: the words say so at once. */
     let alone = false
     /** An answer came and who gave it is being asked, for at most WHO_LIMIT_MS: nothing more is sent until that is known. */
@@ -975,6 +965,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         return []
       }
     }
+    /** All of them, whatever the press was given: only for who is called what, never for where a stop goes. */
+    const everySaved = (): SavedEntry[] => routes?.saved?.() ?? savedPrinters()
     /** The saved entry without an id that was pressed: the very one, where several are saved at one address. */
     const ownEntry = (): SavedEntry | undefined => {
       const { entry } = target
@@ -1009,7 +1001,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       // Never at the cost of the stop: in doubt nobody is noted.
       try {
         if (!id || address !== target.apiUrl) return
-        const own = target.id || target.lateId?.()
+        const own = ownId
         const named = idText(id)
         if (own ? sameId(own, named) : !denied.includes(named) && !anotherSaved(named, address)) namedHere.add(named)
       } catch (error) { console.error('Emergency stop: who is at the address could not be noted', error) }
@@ -1087,7 +1079,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         // Where the address is only being asked for this one, nobody else's word there says that it has stopped, and the
         // question stays open: nothing goes there but to this one (row 21b).
         if (asksFirst && !sameId(target.id, by)) return
-        const own = target.learned ? null : target.id
+        const own = target.learned ? null : ownId
         if (learned && sameId(learned.id, by)) learnedStopped(learned)
         // Another press's confirmation counts here only with the same id, or, where this press has none, when it is that of the
         // connection open at the press, or of its entry's own key (KAN-14331). Otherwise this one is "not confirmed" until its
@@ -1144,8 +1136,13 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
      */
     const wordFor = (marked: StopTarget) => {
       if (marked === target) return true
-      if (marked.id) return ownId ? sameId(marked.id, ownId) : namedHere.has(idText(marked.id)) && itsOwn(marked.id)
-      return !ownId && !!target.entry && marked.entry === target.entry
+      if (marked.id && !marked.heard) return ownId ? sameId(marked.id, ownId) : namedHere.has(idText(marked.id)) && itsOwn(marked.id)
+      return !ownId && sameEntry(marked.entry, target.entry)
+    }
+    /** Never by the object alone: Try again carries the entry's mark, and the list may have been read anew since (KAN-14344). */
+    const sameEntry = (a: StopTarget['entry'], b: StopTarget['entry']): boolean => {
+      if (!a || !b) return false
+      try { return a === b || !!routes?.sameEntry?.(a, b) } catch { return false }
     }
     const clearMarks = () => {
       for (const [key, marked] of Object.entries(stopMarks.failed)) {
@@ -1240,7 +1237,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
      * `at`: the address it was told from, over whatever connection; none for a way by the printer's own key.
      */
     const confirmed = (by?: string | null, open = false, at?: string) => {
-      const id = by || (target.learned ? null : target.id)
+      const id = by || (target.learned ? null : ownId)
       if (at && mixed(at)) return notConfirmedAt(at)
       if (!at) prove(undefined)
       if (id) printerStopped(id, expiry(), press)
@@ -1261,7 +1258,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       if (done && !stands()) return end()
       if (!done && kept.some(k => !sameId(k.id, by) && unheard(k))) return open && by ? stoppedBeside(by, at) : holdBack(by, true, false, at)
       if (mark) unanswered.delete(mark)
-      for (const p of [...live]) if (p !== press && samePrinter(p.target, target)) p.addressStopped(target.learned ? by : target.id || by, socketStopped, at)
+      for (const p of [...live]) if (p !== press && samePrinter(p.target, target)) p.addressStopped(target.learned ? by : ownId || by, socketStopped, at)
       if (at) prove(at)
       press.stopped(false, by)
       askOnceMore(by)
@@ -1479,6 +1476,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const whoIsAt = (address: string, said?: StopSaid) => {
       const sharing = said ? undefined : asked.get(address)
       if (sharing) return sharing.answer
+      // By the id that is known now, not the first one that was learned: one that names itself there with a newer id is no
+      // other printer for that, and goes on getting the stop. Neither of them confirms anything (`ownId`, KAN-14344).
       const expected = target.id || target.lateId?.()
       // With no id for this press, what was seen earlier may only refuse the word, never give it, and never holds the stop
       // back: an address is another printer's only where it names a different printer saved here, by the names rule.
@@ -1507,6 +1506,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           noteSaid(address, expected || metAt)
           noteSeen(expected || metAt, address)
         }
+        if (found.who === 'unknown') noteSaid(address, null, found.name)
         const forget = () => { if (asked.get(address)?.answer === answer) asked.delete(address) }
         if (found.who === 'unknown') forget()
         else setTimeout(forget, WHO_STANDS_MS)
@@ -1555,6 +1555,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     /** After `show`: the notice's words for a printer that has a new identity. */
     const sayStranger = () => {
       stopState.newIdentity = !!other && stranger && !done
+      stopState.setUpAfresh = stopState.newIdentity && strangerIsNamesake
       stopState.newName = stopState.newIdentity ? strangerName : ''
       stopState.newKnown = stopState.newIdentity && strangerKnown
     }
@@ -1565,6 +1566,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       strangerName = stranger && name && stopName(name) !== NO_NAME ? stopName(name) : ''
       strangerKnown = stranger && !!id && knownOther(id)
       const meant = target.savedName ?? target.name
+      strangerIsNamesake = stranger && !strangerKnown && !!ownId && isNamesake(name)
       other = name && stopName(name) !== meant ? stopName(name) : 'another printer'
       elsewhere.add(address)
       // What took the stop there was not this one: it settles nothing once a kept key's printer has stopped.
@@ -1590,8 +1592,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const isByName = (said: Said): boolean => {
       const { apiUrl } = target
       const entry = ownEntry() ?? { apiUrl, name: target.savedName ?? target.name }
-      const [saved, called] = [provingName(entry), provingName({ apiUrl, name: said.name })]
-      if (saved && saved === called) return true
+      if (sameName(entry, { apiUrl, name: said.name })) return true
       const name = stopName(said.name)
       if (shown === press) stopState.answersAs = name === NO_NAME ? '' : name
       return false
@@ -1895,7 +1896,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         if (said) printerStopped(said.id, expiry(), press)
         if (address) noteSaid(address, said?.id, said?.name ?? (connection && socketCalled.get(connection)))
         Object.assign(attempt, { came: true })
-        const own = idText(target.id || target.lateId?.()) || undefined
+        const own = idText(ownId) || undefined
         // With no id, what the address said earlier may only refuse the word: it never confirms, and never holds a stop.
         const meant = own ?? firstThere(apiUrl)
         // Asked again here: it may have named another printer between the send and this answer. Nothing is confirmed by
@@ -1919,8 +1920,13 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
             unproven = address
             return judge(address, { who: 'unknown' })
           }
+          // That of the one that was only heard at the address is its own word, and none about this one (KAN-14344).
+          if (!address && !said && target.heard && learned) {
+            printerStopped(learned.id, expiry(), press)
+            return learnedStopped(learned)
+          }
           socketStopped = !address
-          return confirmed(said?.id ?? (address ? undefined : target.id), !!said && !!connection && connection === openAtPress, address)
+          return confirmed(said?.id ?? (address ? undefined : ownId), !!said && !!connection && connection === openAtPress, address)
         }
         // With no id, the connection open at the press proves by its answer; one made since may be another printer's.
         if (!own && !!connection && connection === openAtPress) return provenByAnswer(connection, apiUrl, since, meant)
@@ -1950,10 +1956,10 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     }
 
     /**
-     * The id that was only learned during the press, and all that goes to that printer by it. It gets the stop, and stops: that is
-     * its own word about itself, and none about the printer this press is for (KAN-14331).
+     * The id that was only heard at the address, before the press or during it, and all that goes to that printer by it. It gets the
+     * stop, and stops: that is its own word about itself, and none about the printer this press is for (KAN-14331, KAN-14344).
      */
-    let learned: { id: string, ways: AbortController, stopped?: boolean } | null = null
+    let learned: { id: string, ways: AbortController, stopped?: boolean } | null = target.heard && target.id ? { id: target.id, ways: new AbortController() } : null
     /** It has stopped, by this press or another one: nothing more goes to it, and it is said beside what is known of this one. */
     const learnedStopped = (one: NonNullable<typeof learned>) => {
       const { id, ways } = one
@@ -1966,7 +1972,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       show('failed', press.target, null, 'unproven', !over, sentTo())
     }
 
-    /** `key`: the kept key this way goes by, when it is not the target's own. `late`: it goes by an id learned during the press. */
+    /** `key`: the kept key this way goes by, when it is not the target's own. `late`: it goes by an id that was only heard. */
     const go = async (way: StopWay, key?: KeptKey, late?: typeof learned) => {
       let wait = RETRY_MS
       // A way's first send is never held, nor taken away by what was heard since the press.
@@ -2069,6 +2075,10 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
             attempt.at ??= address
             noteSaid(address, id, name)
           },
+          another: (address, said) => {
+            Object.assign(attempt, { came: true, last: true })
+            judge(address, { who: 'other', ...said }, true)
+          },
           doubted: twoNamed,
           from: address => { attempt.at = address },
           gone: () => goneFromThere() || (addressDone && way.address === target.apiUrl),
@@ -2159,7 +2169,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       for (const k of kept) if (k !== own) add({ ...target, id: null, alsoBy: k.id }, k, false)
       pending = ways.length
       alone = !!ways.length && ways.every(({ way }) => way.maybe) && (left || !connectedNow())
-      for (const { way, key } of ways) go(way, key)
+      for (const { way, key } of ways) go(way, key, key || way.address ? null : learned)
       sayLast()
     }
 

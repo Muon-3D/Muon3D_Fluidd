@@ -65,6 +65,21 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+describe('whose id the stop beside the refusal goes by (KAN-14344)', () => {
+  it.each([
+    ['the refusal names it', 'newt', false],
+    ['only the address said so', null, true]
+  ])('%s', async (_, printerId, heard) => {
+    vi.mocked(connectedEndpointId).mockResolvedValue('newt')
+    localSession.refused = { apiUrl: LAN, printerId }
+    const w = screen()
+    await flushPromises()
+    await flushPromises()
+    expect(w.findComponent({ name: 'NearbyStop' }).props()).toMatchObject({ printerId: 'newt', heard })
+    vi.mocked(connectedEndpointId).mockResolvedValue(null)
+  })
+})
+
 describe('KAN-12442 no-access screen with the nearby stop', () => {
   it('shows no access and the stop on a real refusal when the printer offers the stop', async () => {
     localSession.refused = { apiUrl: LAN, printerId: 'newt' }
