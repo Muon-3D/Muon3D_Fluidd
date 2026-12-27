@@ -185,6 +185,7 @@ forEachTheme(theme => {
       page.style.transition = 'none'
     })
     const hash = await page.getByRole('button', { name: 'Finish probe' }).evaluate(button => {
+      if (!(button instanceof HTMLButtonElement)) throw new Error('Expected a button for the handoff')
       button.click()
       return window.location.hash
     })
