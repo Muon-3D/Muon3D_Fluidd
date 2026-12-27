@@ -1,0 +1,163 @@
+<template>
+  <div class="staff-progress">
+    <p
+      v-if="sentence"
+      class="auth-text"
+    >
+      {{ sentence }}
+    </p>
+    <AccountChip
+      v-if="context"
+      :email="context.account.email"
+      :name="context.account.initial || context.account.display_name"
+      masked
+    />
+    <ol
+      class="staff-steps"
+      aria-label="Staff sign-in"
+    >
+      <li :aria-current="context ? undefined : 'step'">
+        <i aria-hidden="true">{{ context ? '✓' : '1' }}</i>
+        <b>{{ context ? 'Signed in as ' + (context.account.display_name || context.account.email) : 'Signed in with MUON3D' }}</b>
+        <span>{{ context ? signedIn : 'needed now' }}</span>
+      </li>
+      <li :aria-current="context && mode !== 'fresh' ? 'step' : undefined">
+        <i aria-hidden="true">{{ mode === 'fresh' ? '✓' : '2' }}</i>
+        <b>Passkey in the last 15 minutes</b>
+        <span role="status">{{ passkey }}</span>
+      </li>
+      <li class="pending">
+        <i aria-hidden="true">3</i>
+        <b>Live staff session</b>
+        <span>{{ mode === 'fresh' ? 'starts when you continue' : 'starts when you confirm' }}</span>
+      </li>
+    </ol>
+  </div>
+</template>
+
+<script lang="ts">
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, type PropType } from 'vue'
+import { type ConfirmContext } from '../services/confirm'
+import { providerNames } from '../services/providers'
+import AccountChip from './AccountChip.vue'
+
+const methods = new Map(Object.entries({
+  ...providerNames,
+  password: 'a password',
+  passkey: 'a passkey',
+  link: 'an email link'
+}))
+
+// Elapsed times are display only. The server supplies the sign-in state.
+function elapsed (at: string | null | undefined, now: number, long = false): string {
+  if (!at) return ''
+  const minutes = Math.floor((now - Date.parse(at)) / 60000)
+  if (!Number.isFinite(minutes) || minutes < 0) return ''
+  if (!minutes) return 'just now'
+  const count = minutes < 60 ? minutes : minutes < 1440 ? Math.floor(minutes / 60) : Math.floor(minutes / 1440)
+  const unit = minutes < 60 ? 'minute' : minutes < 1440 ? 'hour' : 'day'
+  if (!long && unit !== 'day') return `${count} ${unit === 'minute' ? 'min' : 'h'} ago`
+  return `${count} ${unit}${count === 1 ? '' : 's'} ago`
+}
+
+export default defineComponent({
+  name: 'StaffProgress',
+  components: { AccountChip },
+  props: {
+    app: { type: String, required: true },
+    mode: { type: String, required: true },
+    context: { type: Object as PropType<ConfirmContext>, default: undefined },
+    busy: Boolean
+  },
+  setup (props) {
+    const now = ref(Date.now())
+    let clock: number
+    onMounted(() => { clock = window.setInterval(() => { now.value = Date.now() }, 60_000) })
+    onBeforeUnmount(() => window.clearInterval(clock))
+
+    const sentence = computed(() => {
+      if (props.mode === 'fresh') return ''
+      const age = elapsed(props.context?.last_passkey_at, now.value, true)
+      const intro = props.mode === 'stale' ? 'Your last passkey sign-in was too long ago. ' : ''
+      return intro + (age
+        ? `${props.app} needs a passkey sign-in from the last 15 minutes. Your last one was ${age}.`
+        : `${props.app} opens only after a passkey sign-in from the last 15 minutes. Nothing of ${props.app} has loaded yet.`)
+    })
+    const signedIn = computed(() => {
+      const signIn = props.context?.signed_in
+      const method = signIn && methods.get(signIn.method)
+      return [method && 'with ' + method, elapsed(signIn?.at, now.value)].filter(Boolean).join(' · ') || 'signed in'
+    })
+    const passkey = computed(() => {
+      if (props.mode === 'fresh') return ['confirmed', elapsed(props.context?.last_passkey_at, now.value)].filter(Boolean).join(' · ')
+      if (props.busy) return 'waiting for the tap'
+      return props.context ? 'needed now' : 'next'
+    })
+    return { sentence, signedIn, passkey }
+  }
+})
+</script>
+
+<style scoped lang="scss">
+.staff-progress,
+.staff-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.staff-steps {
+  gap: 9px;
+  padding: 12px 14px;
+  margin: 0;
+  list-style: none;
+  font: 400 13px / 19px var(--m3d-font-sans);
+
+  li {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 18px minmax(0, 1fr) fit-content(45%);
+    gap: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  b {
+    font-weight: 400;
+  }
+
+  span {
+    color: var(--m3d-text-muted);
+    text-align: right;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  i {
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    height: 18px;
+    border-radius: 50%;
+    font: 600 10px / 1 var(--m3d-font-sans);
+    color: var(--m3d-accent-text);
+    background: var(--m3d-accent-soft);
+  }
+
+  [aria-current] i {
+    border: 1.5px solid currentColor;
+    background: transparent;
+  }
+
+  .pending i,
+  [aria-current] ~ li i {
+    color: var(--m3d-text-muted);
+    background: transparent;
+  }
+}
+
+@media (width < 480px) {
+  .staff-steps {
+    padding-inline: 0;
+  }
+}
+</style>

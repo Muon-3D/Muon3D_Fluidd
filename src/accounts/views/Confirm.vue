@@ -12,8 +12,15 @@
     >
       {{ heading }}
     </h1>
+    <StaffProgress
+      v-if="app && (mode === 'fresh' || (asksPasskey && mode !== 'ended'))"
+      :app="app"
+      :mode="mode"
+      :context="context"
+      :busy="busy"
+    />
     <p
-      v-if="context && mode !== 'mismatch'"
+      v-if="context && mode === 'ended'"
       class="auth-text confirm-who"
     >
       {{ context.account.display_name }} ({{ context.account.email }})
@@ -44,8 +51,11 @@
       </AButton>
     </template>
     <template v-else-if="asksPasskey">
-      <p class="auth-text">
-        {{ text }}
+      <p
+        v-if="mode === 'ended'"
+        class="auth-text"
+      >
+        {{ reason }} Confirm with your passkey to open {{ app }} again.
       </p>
       <template v-if="context && !context.has_passkey">
         <p class="auth-text">
@@ -71,7 +81,7 @@
           @click="confirmPasskey"
         >
           <template #icon>
-            <svg viewBox="0 0 24 24"><path :d="keyIcon" /></svg>
+            <AIcon name="key-round" />
           </template>
           {{ mode === 'ended' ? 'Confirm with passkey' : 'Use your passkey' }}
         </AuthButton>
@@ -106,12 +116,12 @@
 </template>
 
 <script lang="ts">
-import { mdiKeyOutline } from '@mdi/js'
 import { computed, defineComponent, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { cancelledPasskey, passkeysSupported } from '@/services/account/webauthn'
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import InlineAlert from '../components/InlineAlert.vue'
+import StaffProgress from '../components/StaffProgress.vue'
 import { ApiProblem } from '../services/api'
 import { ADMIN_HOME, endedReason, getConfirmContext, type ConfirmContext } from '../services/confirm'
 import { controlOrigin } from '../services/links'
@@ -119,6 +129,7 @@ import { signInWithPasskey } from '../services/passkey'
 import { confirmReturn, staffSite } from '../services/return'
 import { keepPendingSession, retryHandoff, signInIssue } from '../services/session'
 import AButton from '../ui/AButton.vue'
+import AIcon from '../ui/AIcon.vue'
 
 const OPENED_KEY = 'muon3d.confirm.opened'
 const OPEN_AGAIN_MS = 60_000
@@ -141,7 +152,7 @@ const isSite = (url: string) => /^https:\/\/[^/]/.test(url)
 // people here with `client` and, while a sign-in is waiting, its `return`. `ended` says that a staff session is over.
 export default defineComponent({
   name: 'StaffConfirm',
-  components: { AButton, AuthButton, AuthLayout, InlineAlert },
+  components: { AButton, AIcon, AuthButton, AuthLayout, InlineAlert, StaffProgress },
   setup () {
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query
@@ -156,19 +167,11 @@ export default defineComponent({
     const mode = ref<Mode>('loading')
     const heading = computed(() => {
       switch (mode.value) {
-        case 'signin': return `Sign in to ${app.value}`
+        case 'signin':
         case 'confirm':
         case 'stale': return `Confirm it's you to open ${app.value}`
         case 'fresh': return `Continue to ${app.value}`
         default: return headings[mode.value]
-      }
-    })
-    const text = computed(() => {
-      switch (mode.value) {
-        case 'signin': return `${app.value} is for Muon3D staff. Sign in with your passkey.`
-        case 'stale': return 'Your last passkey sign-in was too long ago. Use your passkey again.'
-        case 'ended': return `${reason} Confirm with your passkey to open ${app.value} again.`
-        default: return `${app.value} opens with your passkey.`
       }
     })
     const asksPasskey = computed(() => ['signin', 'confirm', 'stale', 'ended'].includes(mode.value))
@@ -297,11 +300,10 @@ export default defineComponent({
       heading,
       home,
       issue,
-      keyIcon: mdiKeyOutline,
       load,
       mode,
       otherWays,
-      text
+      reason
     }
   }
 })
@@ -311,6 +313,7 @@ export default defineComponent({
 .confirm-place {
   margin: 0 0 -8px;
   color: var(--m3d-accent-text);
+  font-weight: 500;
   font-size: 12px;
   line-height: 16px;
 }
@@ -320,10 +323,16 @@ export default defineComponent({
 }
 
 .confirm-back {
-  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border-radius: var(--m3d-radius-pill);
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .confirm-other {
-  margin-top: 8px;
+  text-align: center;
 }
 </style>

@@ -1,0 +1,93 @@
+import { join } from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+import { AccountsFake, serveAccounts } from '../fakes/accounts'
+import { expectTheme, setTheme } from './themes'
+
+// Set ACCOUNTS_FRAMES to the output folder and run both accounts-host projects.
+// All identities, dates and requests in this capture are fixtures.
+const directory = process.env.ACCOUNTS_FRAMES
+const now = Date.UTC(2026, 0, 1, 12)
+const ago = (minutes: number) => new Date(now - minutes * 60000).toISOString()
+
+function fixture () {
+  const state = new AccountsFake()
+  const account = {
+    name: 'Account A',
+    email: '•••@•••',
+    password: '',
+    twoStep: false,
+    staff: true,
+    verified: true,
+    passkeys: [{ id: 'test', name: 'This device', created_at: 0 }]
+  }
+  state.accounts.push(account)
+  return { account, state }
+}
+
+async function capture (page: Page, frame: string, theme: 'light' | 'dark') {
+  await expectTheme(page, theme)
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.art-still'), image => image.decode()))
+  })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0)
+  const width = page.viewportSize()!.width
+  await page.screenshot({
+    path: join(directory!, `f${frame}-${width}-${theme}.png`),
+    animations: 'disabled',
+    scale: 'css',
+    fullPage: true
+  })
+}
+
+// Hold the browser ceremony open to show the page underneath. The OS draws its own sheet.
+async function waitForPasskey (page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.credentials, 'get', { value: () => new Promise(() => {}) })
+  })
+}
+
+if (directory) {
+  for (const theme of ['light', 'dark'] as const) {
+    test.describe(`Account drawings in ${theme}`, () => {
+      test.beforeEach(async ({ page }, info) => {
+        await page.setViewportSize(info.project.name === 'host-phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 })
+        await setTheme(page, theme)
+        await page.clock.setFixedTime(now)
+      })
+
+      for (const [client, label] of [['fleet', 'Fleet'], ['admin', 'Admin'], ['observe', 'Observability']]) {
+        test(`7.2 and 7.3 · ${label}`, async ({ page }) => {
+          const { account, state } = fixture()
+          await serveAccounts(page, state)
+          await waitForPasskey(page)
+          const path = '/confirm?client=' + client
+          const heading = page.getByRole('heading', { name: "Confirm it's you to open " + label })
+          await page.goto(path)
+          await expect(heading).toBeVisible()
+          await expect(heading).toHaveCSS('font-weight', '700')
+          await expect(page.locator('li[aria-current=step]')).toContainText('Signed in with MUON3D')
+          await expect(page.locator('.auth-foot a')).toHaveCount(3)
+          await expect(page.locator('.auth-art')).toHaveCount(page.viewportSize()!.width === 390 ? 0 : 1)
+          await capture(page, '7-2-' + client + '-signed-out', theme)
+
+          state.signedIn = account
+          state.signedInWith = 'google'
+          state.signedInAt = ago(40)
+          await page.goto(path)
+          await expect(page.getByText('with Google · 40 min ago')).toBeVisible()
+          await expect(page.locator('li[aria-current=step]')).toContainText('Passkey in the last 15 minutes')
+          await capture(page, '7-2-' + client, theme)
+
+          state.signedInWith = 'passkey'
+          state.lastPasskeyAt = state.signedInAt = ago(120)
+          await page.goto(path)
+          await expect(page.getByText(/Your last one was 2 hours ago/)).toBeVisible()
+          await page.getByRole('button', { name: 'Use your passkey' }).click()
+          await expect(page.getByText('waiting for the tap')).toBeVisible()
+          await capture(page, '7-3-' + client, theme)
+        })
+      }
+    })
+  }
+}

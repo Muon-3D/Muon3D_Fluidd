@@ -73,7 +73,7 @@ export class AccountsFake {
   knownDelay = 0
   suspended = false
   signedIn?: FakeAccount
-  signedInWith: 'password' | 'passkey' = 'password'
+  signedInWith: 'password' | 'passkey' | 'google' = 'password'
   signedInAt = new Date().toISOString()
   lastPasskeyAt: string | null = null
   awaitingCode?: FakeAccount

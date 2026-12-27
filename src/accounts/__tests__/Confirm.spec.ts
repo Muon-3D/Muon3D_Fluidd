@@ -1,4 +1,4 @@
-import { RouterLinkStub, shallowMount } from '@vue/test-utils'
+import { RouterLinkStub, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Confirm from '../views/Confirm.vue'
 import StaffOnly from '../views/StaffOnly.vue'
@@ -34,9 +34,9 @@ async function open (
   const replace = vi.fn().mockResolvedValue(undefined)
   const push = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('fetch', fetch)
-  const wrapper = shallowMount(component, {
+  const wrapper = mount(component, {
     mocks: { $route: { query }, $router: { replace, push } },
-    stubs: { AuthLayout: { template: '<div><slot /></div>' }, RouterLink: RouterLinkStub }
+    stubs: { AuthButton: true, InlineAlert: true, AuthLayout: { template: '<div><slot /></div>' }, RouterLink: RouterLinkStub }
   })
   await new Promise(resolve => setTimeout(resolve, 0))
   return { wrapper, replace, push, fetch }
@@ -48,7 +48,17 @@ describe('staff confirmation', () => {
   it.each([['admin', 'Admin'], ['fleet', 'Fleet'], ['observe', 'Observability']])('signs staff in to %s on this very page, passkey first', async (client, label) => {
     const target = `/authorize?client_id=${client}&state=test`
     const { wrapper, replace, fetch } = await open(problem(401, 'no_session'), { client, return: target })
-    expect(wrapper.find('h1').text()).toBe(`Sign in to ${label}`)
+    expect(wrapper.find('h1').text()).toBe(`Confirm it's you to open ${label}`)
+    expect(wrapper.text()).toContain(`MUON3D staff · ${label}`)
+    expect(wrapper.text()).toContain(`${label} opens only after a passkey sign-in from the last 15 minutes. Nothing of ${label} has loaded yet.`)
+    expect(wrapper.find('.account-chip').exists()).toBe(false)
+    const steps = wrapper.findAll('li')
+    expect(steps.length).toBe(3)
+    expect(steps.at(0).text()).toContain('Signed in with MUON3D')
+    expect(steps.at(0).attributes('aria-current')).toBe('step')
+    expect(steps.at(0).find('span').text()).toBe('needed now')
+    expect(steps.at(1).find('span').text()).toBe('next')
+    expect(steps.at(2).find('span').text()).toBe('starts when you confirm')
     expect(wrapper.find('authbutton-stub').text()).toBe('Use your passkey')
     expect(wrapper.findComponent(RouterLinkStub).text()).toBe('Other ways to sign in')
     expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({ path: '/signin', query: { client, return: target, other: '1' } })
@@ -59,6 +69,54 @@ describe('staff confirmation', () => {
       headers: { Accept: 'application/json, application/problem+json' }
     }))
     wrapper.destroy()
+  })
+
+  it.each([
+    ['google', 'with Google', 40, '40 min ago', '40 minutes ago'],
+    ['passkey', 'with a passkey', 120, '2 h ago', '2 hours ago'],
+    ['password', 'with a password', 1, '1 min ago', '1 minute ago']
+  ])('shows the signed-in method and last passkey age (%s) without deciding freshness here', async (method, label, minutes, short, long) => {
+    const at = new Date(Date.now() - minutes * 60_000).toISOString()
+    const { wrapper } = await open(Response.json({
+      ...context, signed_in: { method, at }, last_passkey_at: at, passkey_fresh: false
+    }), { client: 'admin' })
+    expect(wrapper.get('li span').text()).toBe(`${label} · ${short}`)
+    expect(wrapper.text()).toContain(`Admin needs a passkey sign-in from the last 15 minutes. Your last one was ${long}.`)
+    expect(wrapper.findAll('li').at(1).find('span').text()).toBe('needed now')
+    expect(wrapper.get('authbutton-stub').text()).toBe('Use your passkey')
+    wrapper.destroy()
+  })
+
+  it('shows only known details, keeping the dates of the two steps separate', async () => {
+    const signed_in = { method: 'unknown-method', at: 'invalid' }
+    for (const last_passkey_at of [null, 'invalid', new Date(Date.now() + 3600000).toISOString()]) {
+      const { wrapper } = await open(Response.json({ ...context, signed_in, last_passkey_at, passkey_fresh: false }))
+      expect(wrapper.get('li span').text()).toBe('signed in')
+      expect(wrapper.text()).not.toMatch(/unknown-method|Invalid|NaN|last one was/)
+      expect(wrapper.text()).toContain('Nothing of Admin has loaded yet.')
+      wrapper.destroy()
+    }
+  })
+
+  it('updates both elapsed times without another request or a change to the server decision', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    try {
+      const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+      const { wrapper, fetch } = await open(Response.json({
+        ...context, signed_in: { method: 'google', at: ago(40) }, last_passkey_at: ago(14)
+      }), { client: 'admin' })
+      expect(wrapper.get('li span').text()).toBe('with Google · 40 min ago')
+      expect(wrapper.text()).toContain('14 min ago')
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(wrapper.get('li span').text()).toBe('with Google · 41 min ago')
+      expect(wrapper.text()).toContain('15 min ago')
+      expect(wrapper.get('h1').text()).toBe('Continue to Admin')
+      expect(fetch).toHaveBeenCalledTimes(1)
+      wrapper.destroy()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('sends everybody else who is signed out to the ordinary sign-in', async () => {
@@ -78,7 +136,9 @@ describe('staff confirmation', () => {
   it('without a waiting sign-in a fresh session goes on to the site', async () => {
     const { wrapper } = await open(Response.json(context), { client: 'admin' })
     expect(wrapper.find('h1').text()).toBe('Continue to Admin')
-    expect(wrapper.text()).toContain('Test Person (person@example.test)')
+    expect(wrapper.find('.account-chip__email').text()).toBe(context.account.email)
+    expect(wrapper.get('li').text()).toContain('Signed in as ' + context.account.display_name)
+    expect(wrapper.findAll('li').at(1).text()).toContain('confirmed')
     expect(wrapper.findComponent(AButton).props('href')).toBe('https://admin.muon3d.com/')
     wrapper.destroy()
   })
@@ -86,7 +146,12 @@ describe('staff confirmation', () => {
   it('asks a password session for the passkey, with the name and the address below', async () => {
     const { wrapper } = await open(Response.json({ ...context, passkey_fresh: false }))
     expect(wrapper.find('h1').text()).toBe("Confirm it's you to open Admin")
-    expect(wrapper.find('h1 + p').text()).toBe('Test Person (person@example.test)')
+    expect(wrapper.get('.account-chip__email').text()).toBe(context.account.email)
+    expect(wrapper.get('.account-chip__avatar').text()).toBe(context.account.initial)
+    expect(wrapper.get('li').text()).toContain('Signed in as ' + context.account.display_name)
+    expect(wrapper.findAll('li').at(1).attributes('aria-current')).toBe('step')
+    expect(wrapper.findAll('li').at(1).text()).toContain('Passkey in the last 15 minutes')
+    expect(wrapper.findAll('li').at(2).text()).toContain('Live staff session')
     expect(wrapper.find('authbutton-stub').text()).toBe('Use your passkey')
     wrapper.destroy()
   })
@@ -97,7 +162,9 @@ describe('staff confirmation', () => {
     expect(buttons.at(1).text()).toBe('Not you? Use another account')
     buttons.at(1).vm.$emit('click')
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('h1').text()).toBe('Sign in to Admin')
+    expect(wrapper.find('h1').text()).toBe("Confirm it's you to open Admin")
+    expect(wrapper.get('li').attributes('aria-current')).toBe('step')
+    expect(wrapper.find('.account-chip').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Test Person')
     wrapper.destroy()
   })
@@ -172,6 +239,7 @@ describe('staff confirmation', () => {
       const { wrapper, fetch } = await page
       await settle()
       expect(get).toHaveBeenCalledTimes(1)
+      expect(wrapper.findAll('li').at(1).get('span').text()).toBe('waiting for the tap')
       expect(fetch).toHaveBeenLastCalledWith('/v1/auth/passkey/options', expect.objectContaining({ body: '{"purpose":"staff_session"}' }))
       wrapper.destroy()
       // Leaving the page closes the sheet, so the next page can open its own.
@@ -204,6 +272,7 @@ describe('staff confirmation', () => {
       expect(button.exists()).toBe(true)
       expect(button.attributes('disabled')).toBeUndefined()
       expect(wrapper.find('inlinealert-stub').exists()).toBe(false)
+      expect(wrapper.findAll('li').at(1).get('span').text()).toBe('needed now')
       wrapper.destroy()
     })
 

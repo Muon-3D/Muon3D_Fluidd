@@ -66,7 +66,10 @@ test('signed out, from either address: one page names the site, and one press on
       await page.goto(from)
       await expect(page).toHaveURL(url => url.pathname === '/confirm' &&
         url.searchParams.get('client') === 'admin' && url.searchParams.get('return') === target)
-      await expect(heading(page, 'Sign in to Admin')).toBeVisible()
+      await expect(heading(page, "Confirm it's you to open Admin")).toBeVisible()
+      await expect(page.locator('li[aria-current=step]')).toHaveText(/Signed in with MUON3D.*needed now/)
+      await expect(page.locator('li')).toHaveCount(3)
+      await expect(page.locator('.account-chip')).toHaveCount(0)
     }
     // Nothing opened by itself: a link could have brought anybody here.
     expect(state.seen).not.toContain('POST /v1/auth/passkey/options')
@@ -116,7 +119,9 @@ test('a fresh passkey: a waiting sign-in still asks for a new one, and without o
   const { state } = await install(page, { signedIn: true, fresh: true })
   await page.goto(confirmUrl)
   await expect(heading(page, "Confirm it's you to open Admin")).toBeVisible()
-  await expect(page.getByText('Test Person (tester@example.test)')).toBeVisible()
+  await expect(page.getByText('Signed in as ' + state.signedIn!.name)).toBeVisible()
+  await expect(page.locator('.account-chip__email')).toHaveText(state.signedIn!.email)
+  await expect(page.locator('li[aria-current=step]')).toHaveText(/Passkey in the last 15 minutes.*needed now/)
   await expect(page.getByRole('button', { name: 'Use your passkey' })).toBeEnabled()
   expect(state.seen).not.toContain('POST /v1/auth/passkey/options')
   await page.goto('/confirm?client=admin')

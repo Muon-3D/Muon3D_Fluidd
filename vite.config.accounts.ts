@@ -155,7 +155,14 @@ export default defineConfig(() => {
       // ARCH 11 sets font-src 'self': never inline small font subsets as data: URIs.
       assetsInlineLimit: 0,
       rollupOptions: {
-        input: path.resolve(__dirname, 'accounts.html')
+        input: path.resolve(__dirname, 'accounts.html'),
+        output: {
+          // Share one lazy request across the sign-in pages. Each separate chunk also costs
+          // a preload entry in the initial script, even for people who never visit these pages.
+          manualChunks (id) {
+            if (/\/src\/accounts\/services\/(clients|providers|return|confirm)\.ts$/.test(id)) return 'sign-in'
+          }
+        }
       }
     },
 
