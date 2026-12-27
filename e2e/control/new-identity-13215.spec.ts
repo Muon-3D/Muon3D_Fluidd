@@ -201,9 +201,14 @@ for (const [how, by, after, section] of [
     await stopHazel(page, section)
     await expect.poll(() => sent.request.length + sent.socket.length, { timeout: 1900 }).toBeGreaterThan(0)
     const notice = page.getByTestId('stop-notice')
-    await expect(notice).toContainText('NOT confirmed')
+    // The headline goes by which of them is heard first. One of the two has an id nobody here knows (KAN-14331).
+    const said = async () => {
+      await expect(notice).toContainText(/not confirmed/i)
+      await expect(notice).toContainText('Another printer answered at its address too.')
+    }
+    await said()
     await page.waitForTimeout(6500)
-    await expect(notice).toContainText('NOT confirmed')
+    await said()
     await expect(notice).not.toContainText(/stopped\./i)
   })
 }

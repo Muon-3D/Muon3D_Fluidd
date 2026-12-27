@@ -228,6 +228,14 @@ test.describe('two printers: only the one it was pressed for', () => {
 
   /** The stops the open socket was given. */
   const overSocket = (printer: Awaited<ReturnType<typeof usePrinter>>) => printer.called('printer.emergency_stop').length
+  /** So many over the sockets there, the page's own and the stop's, and still so many when the press is over: never confirmed. */
+  const exactly = async (page: Page, printer: Awaited<ReturnType<typeof usePrinter>>, sent: number) => {
+    await expect.poll(() => overSocket(printer)).toBe(sent)
+    await expect(notice(page)).toContainText('Control has given up on this stop', { timeout: 9000 })
+    expect(overSocket(printer), 'when the press is over').toBe(sent)
+    await expect(notice(page)).toContainText(/not confirmed/i)
+    await expect(notice(page)).not.toContainText(/stopped\./i)
+  }
 
   test('the open socket has named another printer: that is what the page shows, so the stop goes to it at once, over it and at the address', async ({ page, account, open }) => {
     await lastActiveIsOak(page, account, { endpoint_id: LOCAL_ID, display: 'Boxwood' })
@@ -237,9 +245,9 @@ test.describe('two printers: only the one it was pressed for', () => {
     const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))
     await pressStop(page)
     await expect.poll(() => stops.length).toBeGreaterThan(0)
-    expect(overSocket(printer)).toBe(1)
     await expect(notice(page)).toContainText("NOT confirmed: Walnut answers at Boxwood's address and took the stop", { timeout: 5000 })
-    await expect(notice(page)).not.toContainText(/stopped\./i)
+    // Its answer does not end the press either: once over the open connection, once over the stop's own.
+    await exactly(page, printer, 2)
   })
 
   /** Boxwood's entry at this address, saved without an id, and the other printers that are saved. */
@@ -252,9 +260,10 @@ test.describe('two printers: only the one it was pressed for', () => {
 
   for (const [name, others, sent] of [
     ['a different saved printer', [{ name: 'Walnut', endpointId: WALNUT.endpoint_id }], 0],
-    ['a printer that is not saved', [], 1]
+    // It calls itself by another name than the entry, so its answer does not end the press (KAN-14331).
+    ['a printer that is not saved', [], 2]
   ] as const) {
-    test(`no id, and the socket named ${name}: ${sent ? 'it is sent as before' : 'nothing goes over it'}`, async ({ page }) => {
+    test(`no id, and the socket named ${name}: ${sent ? 'once over it, and once over the stop\'s own connection, as nothing confirms it' : 'nothing goes over it'}`, async ({ page }) => {
       const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
       printer.state.answers['printer.emergency_stop'] = 'ok'
       printer.state.answers['server.muon.identity'] = WALNUT
@@ -267,7 +276,7 @@ test.describe('two printers: only the one it was pressed for', () => {
       await pressStop(page)
       await expect.poll(() => stops.length).toBeGreaterThan(0)
       await expect(notice(page)).toBeVisible()
-      expect(overSocket(printer)).toBe(sent)
+      await exactly(page, printer, sent)
     })
   }
 })

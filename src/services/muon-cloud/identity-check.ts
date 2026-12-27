@@ -22,7 +22,8 @@ export const DIFFERENT_PRINTER_LINE = 'This address now reaches a different prin
 export type IdentityVerdict =
   /** `refused`: something at a plain address answered 401 or 403 and would not say who it is (KAN-12442). */
   /** `cannot`: it answered that it has no identity to give (an older version, or no such route). */
-  | { verdict: 'match' | 'unknown' | 'refused', cannot?: boolean }
+  /** `foundName`: what it calls itself, where it gave no id with it. That says who it is not, and never who it is. */
+  | { verdict: 'match' | 'unknown' | 'refused', cannot?: boolean, foundName?: string }
   | { verdict: 'mismatch', foundId: string, foundName: string | null }
 
 const norm = (v: unknown): string => (typeof v === 'string' ? v.trim().toLowerCase() : '')
@@ -43,10 +44,10 @@ export function compareIdentity (identity: unknown, expected: ReadonlyArray<stri
   if (!want.length || !identity || typeof identity !== 'object') return { verdict: 'unknown' }
   const i = identity as Record<string, unknown>
   const found = norm(i.endpoint_id)
-  if (!found) return { verdict: 'unknown' }
   if (want.includes(found)) return { verdict: 'match' }
-  const name = [i.display, i.name].find((n): n is string => typeof n === 'string' && n.trim() !== '')
-  return { verdict: 'mismatch', foundId: found, foundName: name?.trim() ?? null }
+  const name = [i.display, i.name].find((n): n is string => typeof n === 'string' && n.trim() !== '')?.trim()
+  if (!found) return { verdict: 'unknown', ...(name ? { foundName: name } : {}) }
+  return { verdict: 'mismatch', foundId: found, foundName: name ?? null }
 }
 
 const ASK_MS = 4000

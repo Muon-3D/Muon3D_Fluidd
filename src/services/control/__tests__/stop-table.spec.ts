@@ -17,11 +17,22 @@ noSocketOpens()
 // that may be held back.
 
 /** An answer takes a moment, as over a network: every way has gone before the first one can cancel the others. */
-const later = <T>(value: T) => new Promise<T>(resolve => setTimeout(() => resolve(value), 100))
+const later = <T>(value: T) => w.answers === 'taken'
+  ? new Promise<T>(resolve => setTimeout(() => resolve(value), 100))
+  : new Promise<T>((_resolve, reject) => { if (w.answers === 'lost') setTimeout(() => reject(new TypeError('Failed to fetch')), 100) })
 
+const left = (way: string) => {
+  w.sends.push(way)
+  ;(w.moments[way] ??= []).push(Date.now() - w.began)
+}
 const w = vi.hoisted(() => ({
   /** Every stop that left, by the way it left. */
   sends: [] as string[],
+  /** The same with its moment, in ms since the press. */
+  moments: {} as Record<string, number[]>,
+  began: 0,
+  /** What becomes of every stop: it is taken, it is lost, or nobody says anything. */
+  answers: 'taken' as 'taken' | 'lost' | 'silent',
   identity: 'match' as 'match' | 'unknown' | 'refused' | 'mismatch',
   baseURL: '',
   route: { params: {} as { printer?: string } },
@@ -47,29 +58,29 @@ vi.mock('@/services/printer-pages', () => ({
   resolveSlug: (slug: string) => w.slugs[slug] ?? null,
   unsavedFor: () => null
 }))
-vi.mock('@/api/socketActions', () => ({ SocketActions: { serverMuonIdentity: async () => ({ endpoint_id: 'hazel' }), printerEmergencyStop: async () => { w.sends.push('socket'); return later({ result: 'ok' }) } } }))
+vi.mock('@/api/socketActions', () => ({ SocketActions: { serverMuonIdentity: async () => ({ endpoint_id: 'hazel' }), printerEmergencyStop: async () => { left('socket'); return later({ result: 'ok' }) } } }))
 vi.mock('@/api/httpClientActions', () => ({
   httpClientActions: {
     get defaults () { return { baseURL: w.baseURL, headers: { common: {} } } },
-    post: async () => { w.sends.push(`signed:${w.baseURL}`); return later({ status: 200, data: { result: 'ok' } }) }
+    post: async () => { left(`signed:${w.baseURL}`); return later({ status: 200, data: { result: 'ok' } }) }
   }
 }))
 vi.mock('@/services/muon-cloud/state', () => ({
   cloudState: { activePrinterId: null, printers: [], config: { relay_url: 'https://relay.test' } },
-  heldConnection: async () => ({ fetch: async () => { w.sends.push('held'); return later(new Response(JSON.stringify({ result: 'ok' }))) } }),
+  heldConnection: async () => ({ fetch: async () => { left('held'); return later(new Response(JSON.stringify({ result: 'ok' }))) } }),
   accessForStop: async () => ({ relay_url: 'https://relay.test' })
 }))
 vi.mock('@/services/muon-cloud/discovery', () => ({
   discoveryState: { cloud: [], found: [] },
   refreshCloudNearby: async () => {},
-  lanFetch: async (url: string) => { w.sends.push(`bare:${new URL(url).origin}`); return later(new Response(JSON.stringify({ result: 'ok' }))) },
+  lanFetch: async (url: string) => { left(`bare:${new URL(url).origin}`); return later(new Response(JSON.stringify({ result: 'ok' }))) },
   localNetworkPermission: async () => 'granted'
 }))
 vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: () => true }))
 vi.mock('@/services/muon-cloud/identity-check', () => ({
   verifyLocalIdentity: async () => w.identity === 'mismatch' ? { verdict: 'mismatch', foundId: 'oak', foundName: 'Oak' } : { verdict: w.identity }
 }))
-vi.mock('@/services/muon-cloud/iroh', () => ({ postOnce: async () => { w.sends.push('muon3d'); return later(new Response(JSON.stringify({ result: 'ok' }))) } }))
+vi.mock('@/services/muon-cloud/iroh', () => ({ postOnce: async () => { left('muon3d'); return later(new Response(JSON.stringify({ result: 'ok' }))) } }))
 vi.mock('@/services/muon-cloud/known-addresses', () => ({ knownAddresses: () => [] }))
 vi.mock('@/services/muon-ble/link', () => ({ backgroundBluetoothFor: () => false, wantsBluetoothFor: () => false }))
 
@@ -113,7 +124,7 @@ const cases: Array<[string, () => unknown, string[]]> = [
 beforeEach(() => {
   vi.useFakeTimers()
   Vue.$socket = { connection, retryNow: vi.fn(), replaceIfSilentSince: vi.fn() } as never
-  Object.assign(w, { sends: [], identity: 'match', baseURL: '', route: { params: {} }, slugs: {} })
+  Object.assign(w, { sends: [], moments: {}, answers: 'taken', identity: 'match', baseURL: '', route: { params: {} }, slugs: {} })
   Object.assign(w.config, { apiUrl: '', instances: [] })
   cloudState.printers = []
   printerTransportBinding.remote = false
@@ -128,6 +139,83 @@ afterEach(() => {
   Vue.$socket = before
   localSession.refused = null
   vi.useRealTimers()
+})
+
+/**
+ * How often each stop goes, by its way and address, and when: in ms since the press. What a press is told, and by whom it is
+ * confirmed, may change only when it ends (KAN-14331).
+ */
+const OFTEN: Record<string, Record<'taken' | 'lost' | 'silent', Record<string, string>>> = {
+  'open, the socket proven': {
+    taken: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
+    lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
+    silent: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' }
+  },
+  'open, a password printer not proven': {
+    taken: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
+    lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
+    silent: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' }
+  },
+  'open and proven, another once named there': {
+    taken: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
+    lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
+    silent: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' }
+  },
+  'open, not proven, another once named there': {
+    taken: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
+    lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
+    silent: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' }
+  },
+  'open with no id, another once named there': {
+    taken: { socket: '0', 'signed:http://hazel.local': '0' },
+    lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000' },
+    silent: { socket: '0', 'signed:http://hazel.local': '0' }
+  },
+  'a printer page not connected, with a saved address': {
+    taken: { held: '0', muon3d: '0', 'bare:http://192.168.1.20': '0' },
+    lost: { held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000', 'bare:http://192.168.1.20': '0 400 1100 2400 3700 5000' },
+    silent: { held: '0', muon3d: '0', 'bare:http://192.168.1.20': '0' }
+  },
+  'a card at a plain address': {
+    taken: { held: '0', muon3d: '0', 'bare:http://hazel.local': '0' },
+    lost: { held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000', 'bare:http://hazel.local': '0 400 1100 2400 3700 5000' },
+    silent: { held: '0', muon3d: '0', 'bare:http://hazel.local': '0' }
+  },
+  'the no-access screen, no id': {
+    taken: { socket: '0', 'signed:http://hazel.local': '0' },
+    lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000' },
+    silent: { socket: '0', 'signed:http://hazel.local': '0' }
+  },
+  'the no-access screen, the refusal naming it': {
+    taken: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
+    lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
+    silent: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' }
+  },
+  'the no-access screen, the refusal naming another id than the saved one': {
+    taken: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
+    lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
+    silent: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' }
+  },
+  'the stop beside the refusal (NearbyStop)': {
+    taken: { 'bare:http://hazel.local': '0', held: '0', muon3d: '0' },
+    lost: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
+    silent: { 'bare:http://hazel.local': '0', held: '0', muon3d: '0' }
+  },
+  'nothing open yet, by its id alone': {
+    taken: { held: '0', muon3d: '0' },
+    lost: { held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
+    silent: { held: '0', muon3d: '0' }
+  }
+}
+
+describe.each(['taken', 'lost', 'silent'] as const)('a press sends as often as ever, and at the same moments, where every stop is %s', answers => {
+  it.each(cases)('%s', async (name, start) => {
+    w.answers = answers
+    w.began = Date.now()
+    start()
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    expect(Object.fromEntries(Object.entries(w.moments).map(([way, at]) => [way, at.join(' ')]))).toEqual(OFTEN[name][answers])
+  })
 })
 
 describe('a press sends never less than develop did', () => {

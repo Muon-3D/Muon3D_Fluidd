@@ -222,6 +222,8 @@ export interface StopLine {
   who: (ids: string[]) => Promise<IdentityVerdict>;
   /** What it called itself on this connection, null where it did not say. */
   said: () => Promise<StopSaid | null>;
+  /** The name it gave without an id, if it did: that says who it is not, and never who it is. */
+  called: () => Promise<string | undefined>;
   isOpen: () => boolean;
   /**
    * Sends the stop now, or nothing where the press is over or the connection has gone. `sending`: it is leaving. `known`:
@@ -276,6 +278,10 @@ export async function openLine (apiUrl: string, signal: AbortSignal, own: boolea
     async said () {
       const found = compareIdentity((await wire.who())?.result, ['-'])
       return found.verdict === 'mismatch' ? { id: found.foundId, name: found.foundName } : null
+    },
+    async called () {
+      const found = compareIdentity((await wire.who())?.result, ['-'])
+      return found.verdict === 'unknown' ? found.foundName : undefined
     },
     isOpen: wire.isOpen,
     async stop (sending, known) {

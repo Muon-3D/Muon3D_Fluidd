@@ -128,6 +128,10 @@ function onLine (apiUrl: string, own: boolean, send: (line: StopLine, signal: Ab
     try {
       const said = await line.said()
       if (said) report?.named?.(apiUrl, said.id, said.name)
+      else {
+        const called = await line.called()
+        if (called) report?.named?.(apiUrl, null, called)
+      }
       const answer = await send(line, signal, report, said ? !!report?.heard?.(said) : undefined)
       if (said || answer !== 'stopped') {
         report?.from?.(apiUrl)
@@ -824,7 +828,7 @@ async function signedInWho (apiUrl: string, ids: string[]) {
     if (response.status !== 200) return null
     const body = response.data as { result?: unknown } | undefined
     const found = compareIdentity(body?.result ?? body, ids)
-    return found.verdict === 'unknown' ? null : found
+    return found.verdict === 'unknown' && !found.foundName ? null : found
   } catch {
     return null
   }
@@ -838,15 +842,18 @@ function askWho (apiUrl: string, ids: string[]) {
   type Named = Awaited<ReturnType<typeof signedInWho>>
   return new Promise<Named>(resolve => {
     let left = 2
+    /** It gave a name and no id: that is all there is where the other question names nobody either. */
+    let called: Named = null
     const done = (found: Named) => {
       clearTimeout(timer)
       resolve(found)
     }
-    const timer = setTimeout(done, WHO_MS, null)
+    const timer = setTimeout(() => done(called), WHO_MS)
     const take = (found: Named) => {
       left -= 1
+      if (found?.verdict === 'unknown' && found.foundName) called = found
       if (found?.verdict === 'match' || found?.verdict === 'mismatch') done(found)
-      else if (!left) done(null)
+      else if (!left) done(called)
     }
     signedInWho(apiUrl, ids).then(take, () => take(null))
     verifyLocalIdentity(apiUrl, ids, WHO_MS).then(take as (found: unknown) => void, () => take(null))
@@ -880,7 +887,7 @@ export const stopRoutes: StopRoutes = {
   async whoIsAt (apiUrl, id) {
     const found = await askWho(apiUrl, Array.isArray(id) ? id : [String(id)])
     if (found?.verdict === 'mismatch') return { who: 'other', name: found.foundName, id: found.foundId }
-    return { who: found ? 'this' : 'unknown' }
+    return found?.verdict === 'match' ? { who: 'this' } : { who: 'unknown', name: found?.foundName }
   },
 
   anotherAt (apiUrl, id) {

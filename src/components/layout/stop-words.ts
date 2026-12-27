@@ -15,6 +15,10 @@ interface Said {
   there?: string
   /** Nothing of the press has left this device so far. */
   nothingSent?: boolean
+  /** Not this one, but a printer whose id was only learned during the press has stopped: its name, '' for none that tells them apart. */
+  learnedStopped?: string | null
+  /** Another printer, which nobody here knows, answered at the address as well. */
+  stranger?: boolean
   /** This page can sign in to the printer the stop was for, at an address that has proved to be it. */
   signIn?: boolean
 }
@@ -37,13 +41,24 @@ export function otherAtAddress (name: string, there = ''): string {
   return there ? `A different printer, ${there}, is at ${name}'s address. Its own stop is under All printers.` : `A different printer is at ${name}'s address.`
 }
 
-export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, signIn }: Said): { title: string, detail: string } | null {
-  const Name = name && name[0].toUpperCase() + name.slice(1)
+/** Another printer, which nobody here knows, answered at the address as well. */
+export const STRANGER_THERE = 'Another printer answered at its address too.'
+
+const capital = (text: string) => text && text[0].toUpperCase() + text.slice(1)
+
+export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, stranger, signIn }: Said): { title: string, detail: string } | null {
+  const Name = capital(name)
   if (phase === 'stopped') {
-    const too = otherPrinter ? ` ${otherPrinter[0].toUpperCase() + otherPrinter.slice(1)}, now at its old address, took the stop too.` : ''
+    const too = otherPrinter ? ` ${capital(otherPrinter)}, now at its old address, took the stop too.` : ''
     return { title: `${Name} stopped.`, detail: `It has to restart before it can do anything else.${too}` }
   }
   if (phase !== 'failed') return null
+  if (why === 'unproven' && (stranger || typeof learnedStopped === 'string')) {
+    const which = name && name !== 'the printer' ? name : 'This printer'
+    // Of another one it is only said that it stopped where it has said so itself, and by a name that tells the two apart.
+    const first = learnedStopped ? `${capital(learnedStopped)} stopped. ` : stranger ? `${STRANGER_THERE} ` : ''
+    return { title: `${first}${capital(which)}: not confirmed.`, detail: OR_ELSE }
+  }
   if (why === 'unconfirmed' && trying) return { title: notConfirmedYet(name, nothingSent), detail: OR_ELSE }
   if (why === 'unconfirmed') return { title: `${Name}'s stop is not confirmed. ${OR_ELSE}`, detail: '' }
   if (why === 'refused') {
