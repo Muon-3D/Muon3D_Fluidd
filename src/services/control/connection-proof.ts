@@ -46,7 +46,7 @@ export function noteAnotherThere (address: string, id?: string | null) {
 
 const newest = (address: string) => spellings(address).flatMap(spelt => last.get(spelt) ?? []).sort((a, b) => b.turn - a.turn)[0]
 
-type Hears = (address: string, id: string, name?: string | null) => void
+type Hears = (address: string, id: string | null, name?: string | null) => void
 /** The stops under way: who names itself at an address counts for them, whoever on this page heard it (KAN-14331). */
 const hearing = new Set<Hears>()
 /** `hears` is told of every name from now on. Returns what ends that. */
@@ -54,8 +54,8 @@ export function hearNames (hears: Hears): () => void {
   hearing.add(hears)
   return () => { hearing.delete(hears) }
 }
-/** The printer `id` has named itself at `address`, over the page's own connection or when the page asked there. */
-export function noteNamed (address: string, id: string, name?: string | null) {
+/** The printer `id`, or one with a name and no id, has said so at `address`: over the page's own connection, or when the page asked there. */
+export function noteNamed (address: string, id: string | null, name?: string | null) {
   for (const hears of [...hearing]) {
     try { hears(address, id, name) } catch (error) { console.error('Emergency stop: who named itself at the address could not be noted', error) }
   }

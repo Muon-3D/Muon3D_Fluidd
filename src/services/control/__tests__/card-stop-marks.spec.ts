@@ -1,3 +1,4 @@
+import Vue from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -70,9 +71,13 @@ describe('a card says "NOT stopped" only while that is so (KAN-12733)', () => {
     await failedPress('elm')
     connected = 'cedar'
     socketStop.mockResolvedValue('ok')
+    // The connection that answers: without one nothing it is said to have answered counts.
+    const before = Vue.$socket
+    Vue.$socket = { connection: { readyState: 1 }, retryNow: vi.fn(), replaceIfSilentSince: vi.fn() } as never
     await emergencyStop({ $store: { state: { config: { apiUrl: 'http://cedar.local' } }, getters: {} } })
     expect(marked('cedar')).toBe(false)
     expect(marked('elm')).toBe(true)
+    Vue.$socket = before
   })
 })
 

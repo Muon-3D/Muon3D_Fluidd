@@ -207,6 +207,17 @@ describe('the stop opens a connection of its own', () => {
     expect(stopState.why).toBe('unproven')
   })
 
+  it('one that gives a name and no id gets it, and is not called stopped: what it calls itself is said (KAN-14331)', async () => {
+    const entry = { name: 'Hazel', apiUrl: HERE }
+    page.config.instances = [entry]
+    at(SOCKET, method => ({ result: method === 'server.muon.identity' ? { display: 'Birch' } : 'ok' }))
+    const outcome = press({ id: null, entry })
+    await past(CANCEL_AFTER_MS)
+    expect(sent()).toEqual([SOCKET])
+    expect(outcome.is).toBe('failed')
+    expect(stopState).toMatchObject({ why: 'unproven', answersAs: 'Birch' })
+  })
+
   it('a printer the person said this one is not gets nothing over it', async () => {
     at(SOCKET, names('oak', 'Oak'))
     press({ id: null, notSame: ['oak'] })
@@ -612,6 +623,22 @@ describe('the other addresses it is known by', () => {
     await past(1600)
     expect(being()).toHaveLength(1 + BESIDE_AT_ONCE)
     expect(FakeSocket.all).toHaveLength(1 + 2 * BESIDE_AT_ONCE)
+  })
+
+  it('a press that is not confirmed and goes on trying takes no place of another printer\'s stop: that one goes at once (KAN-14331)', async () => {
+    page.known = Array.from({ length: 9 }, (_, i) => `192.168.1.${100 + i}`)
+    page.config.instances = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    // Every stop is taken, and nobody says who they are.
+    Object.assign(requests, { answered: true, who: '' })
+    press()
+    await past(3000)
+    expect(stopState).toMatchObject({ phase: 'failed', trying: true })
+    expect(requests.stops.length).toBeGreaterThan(2)
+    page.known = []
+    press({ id: 'oak', apiUrl: 'http://oak.local', name: 'Oak' })
+    expect(FakeSocket.all.at(-1)!.url).toBe('ws://oak.local/websocket')
+    await past(1)
+    expect(requests.stops).toContain('http://oak.local/printer/emergency_stop')
   })
 
   it('its own address, where another printer named itself last, is asked first on it', async () => {

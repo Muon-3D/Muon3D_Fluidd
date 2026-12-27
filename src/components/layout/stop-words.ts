@@ -17,6 +17,8 @@ interface Said {
   nothingSent?: boolean
   /** Not this one, but a printer whose id was only learned during the press has stopped: its name, '' for none that tells them apart. */
   learnedStopped?: string | null
+  /** Another printer, which nobody here knows, answered at the address as well. */
+  stranger?: boolean
   /** This page can sign in to the printer the stop was for, at an address that has proved to be it. */
   signIn?: boolean
 }
@@ -44,16 +46,18 @@ export const STRANGER_THERE = 'Another printer answered at its address too.'
 
 const capital = (text: string) => text && text[0].toUpperCase() + text.slice(1)
 
-export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, signIn }: Said): { title: string, detail: string } | null {
+export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, stranger, signIn }: Said): { title: string, detail: string } | null {
   const Name = capital(name)
   if (phase === 'stopped') {
     const too = otherPrinter ? ` ${capital(otherPrinter)}, now at its old address, took the stop too.` : ''
     return { title: `${Name} stopped.`, detail: `It has to restart before it can do anything else.${too}` }
   }
   if (phase !== 'failed') return null
-  if (why === 'unproven' && typeof learnedStopped === 'string') {
+  if (why === 'unproven' && (stranger || typeof learnedStopped === 'string')) {
     const which = name && name !== 'the printer' ? name : 'This printer'
-    return { title: `${capital(learnedStopped) || 'The printer at its address'} stopped. ${which}: not confirmed.`, detail: OR_ELSE }
+    // Of another one it is only said that it stopped where it has said so itself, and by a name that tells the two apart.
+    const first = learnedStopped ? `${capital(learnedStopped)} stopped. ` : stranger ? `${STRANGER_THERE} ` : ''
+    return { title: `${first}${capital(which)}: not confirmed.`, detail: OR_ELSE }
   }
   if (why === 'unconfirmed' && trying) return { title: notConfirmedYet(name, nothingSent), detail: OR_ELSE }
   if (why === 'unconfirmed') return { title: `${Name}'s stop is not confirmed. ${OR_ELSE}`, detail: '' }

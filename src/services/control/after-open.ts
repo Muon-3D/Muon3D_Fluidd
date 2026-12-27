@@ -30,6 +30,7 @@ async function ask (open: OpenPrinter, id: string, knows: Knows = () => true): P
   // A stop under way counts who is there (KAN-14331).
   if (found.verdict === 'match') noteNamed(open.apiUrl, id)
   if (found.verdict === 'mismatch') noteNamed(open.apiUrl, found.foundId, found.foundName)
+  if (found.verdict === 'unknown' && found.foundName) noteNamed(open.apiUrl, null, found.foundName)
   if (found.verdict === 'mismatch' && knows(found.foundId)) {
     noteDifferentPrinter(open.name || 'the printer', id.toLowerCase(), new URL(open.apiUrl).hostname, found.foundId, found.foundName)
   }

@@ -38,7 +38,7 @@ const before = Vue.$socket
 
 const target = (over: Partial<StopTarget> = {}): StopTarget => ({ id: 'hazel', apiUrl: HERE, name: 'Hazel', store: null, ...over })
 /** The page is on this printer, so its connection carries the stop as well. */
-const onPage = () => ({ store: { state: { config: { apiUrl: HERE } }, getters: {} } })
+const onPage = (instances: object[] = []) => ({ store: { state: { config: { apiUrl: HERE, instances } }, getters: {} } })
 /** The plain request to the address. */
 const request = (...each: Array<[number, StopAnswer]>): StopWay => ({
   address: HERE,
@@ -307,6 +307,170 @@ describe('"Stopped" by an address\'s word: asked once more', () => {
       press({ id: null, ...onPage() })
       expect(await phases()).toEqual(['sending', 'stopped'])
     })
+  })
+})
+
+describe('the page\'s connection took the stop and has not said who it is', () => {
+  const taken = async (after: () => void) => {
+    socket.connection = { readyState: 1 }
+    page.stop.mockResolvedValue({ result: 'ok' })
+    ways = [request()]
+    answers = [[400, THIS], [0, NOBODY]]
+    const outcome = press(onPage())
+    await run(200)
+    after()
+    return outcome
+  }
+
+  it('its address says it is this one while it is still open: stopped', async () => {
+    const outcome = await taken(() => {})
+    await run(CANCEL_AFTER_MS)
+    expect(outcome.is).toBe('stopped')
+  })
+
+  it.each([
+    ['it is lost', () => { socket.connection = null }],
+    ['it has closed', () => { socket.connection!.readyState = 3 }],
+    ['it is lost, and a new one says it is this one but never takes the stop', () => {
+      opensAgain([10, 'hazel'])
+      page.stop.mockImplementation(never)
+    }]
+  ])('%s before that: what was taken on it stays unproven', async (_, then) => {
+    const outcome = await taken(then)
+    expect(await phases()).not.toContain('stopped')
+    expect(outcome.is).toBe('failed')
+  })
+})
+
+describe('a printer saved without an id, and what names itself on the connection open at the press', () => {
+  const ENTRY = { name: 'Hazel', apiUrl: HERE }
+  /** The connection says it is `id`, called `name`; the address, asked by a request, says `there`. */
+  const pressed = async (id: string, name: string, others: object[] = [], entry: object = ENTRY, there: Who = NOBODY) => {
+    socket.connection = { readyState: 1 }
+    page.stop.mockImplementation(() => later(50, { result: 'ok' }))
+    page.said.mockResolvedValue({ endpoint_id: id, name })
+    askWhoTheSocketIs(HERE)
+    await run(1)
+    ways = [request()]
+    answers = [[20, there]]
+    const outcome = press({ id: null, ...onPage([entry, ...others]) })
+    const seen = await phases()
+    expect(page.stop).toHaveBeenCalledOnce()
+    return { seen, is: outcome.is }
+  }
+
+  it.each([
+    ['the entry\'s own name', 'Hazel', ENTRY],
+    ['no name', '', ENTRY],
+    ['a name every printer has', 'Muon M1', ENTRY],
+    ['any name, where the entry has none of its own', 'Oak', { name: 'Muon3D', apiUrl: HERE }],
+    ['any name, where the entry goes by its address', 'Oak', { name: 'hazel.local', apiUrl: HERE }]
+  ])('it calls itself by %s: stopped, as ever', async (_, name, entry) => {
+    expect((await pressed('birch', name, [], entry)).is).toBe('stopped')
+  })
+
+  it.each([
+    ['with an id that nobody has', 'birch'],
+    ['with no id at all', '']
+  ])('it called itself by another real name when it opened, %s: it gets the stop, and is not called stopped, not for a moment', async (_, id) => {
+    const { seen, is } = await pressed(id, 'Birch')
+    expect(seen).not.toContain('stopped')
+    expect(is).toBe('failed')
+    expect(stopState).toMatchObject({ why: 'unproven', answersAs: 'Birch' })
+  })
+
+  it('what it said when it opened is held against the printers saved at the press, not at the time it was asked', async () => {
+    const nameless = { name: 'Muon3D', apiUrl: HERE }
+    socket.connection = { readyState: 1 }
+    page.stop.mockResolvedValue({ result: 'ok' })
+    page.said.mockResolvedValue({ endpoint_id: 'birch', name: 'Birch' })
+    const saved: object[] = [nameless]
+    askWhoTheSocketIs(HERE)
+    await run(1000)
+    // Only now is that one saved.
+    saved.push({ name: 'Birch', apiUrl: 'http://birch.local', endpointId: 'birch' })
+    ways = [request()]
+    const outcome = press({ id: null, ...onPage(saved) })
+    expect(await phases()).not.toContain('stopped')
+    expect(outcome.is).toBe('failed')
+    expect(page.stop).toHaveBeenCalledOnce()
+  })
+
+  it.each<[string, Who]>([
+    ['with that same id', { who: 'other', name: 'Birch', id: 'birch' }],
+    ['with no id', { who: 'unknown', name: 'Birch' }]
+  ])('the address calls itself by another real name, %s, before the answer: not called stopped', async (_, there) => {
+    expect((await pressed('birch', 'Hazel', [], ENTRY, there)).seen).not.toContain('stopped')
+  })
+
+  it('and after it: taken back', async () => {
+    socket.connection = { readyState: 1 }
+    page.stop.mockResolvedValue({ result: 'ok' })
+    ways = [request()]
+    answers = [[60, { who: 'other', name: 'Birch', id: 'birch' }]]
+    press({ id: null, ...onPage([ENTRY, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]) })
+    expect(await phases()).toEqual(['sending', 'stopped', 'failed'])
+  })
+
+  it.each([
+    ['by the same name', 'Hazel'],
+    ['by no name', '']
+  ])('another saved entry holds its id, %s: it gets the stop, and is not called stopped', async (_, name) => {
+    expect((await pressed('birch', name, [{ name, apiUrl: 'http://birch.local', endpointId: 'birch' }])).seen).not.toContain('stopped')
+  })
+
+  it('the same for the entry\'s own key, where another saved entry holds it', async () => {
+    answers = [[10, THIS]]
+    ways = [request([20, 'stopped'])]
+    const alone = press({ id: null, alsoBy: 'birch', alsoOwn: true, ...onPage([ENTRY]) })
+    await run(CANCEL_AFTER_MS)
+    const shared = press({ id: null, alsoBy: 'birch', alsoOwn: true, ...onPage([ENTRY, { name: 'Hazel', apiUrl: 'http://birch.local', endpointId: 'birch' }]) })
+    await run(CANCEL_AFTER_MS)
+    expect([alone.is, shared.is]).toEqual(['stopped', 'failed'])
+  })
+
+  it('two entries without an id at one address: the name of the one that was pressed counts', async () => {
+    const garage = { name: 'Garage', apiUrl: HERE }
+    ways = [request()]
+    answers = [[0, NOBODY]]
+    const outcome = press({ id: null, name: 'Garage', entry: garage, ...onPage([ENTRY, garage]) })
+    await run(100)
+    opensAgain([0, 'hazel'])
+    expect(await phases()).not.toContain('stopped')
+    expect(outcome.is).toBe('failed')
+  })
+})
+
+describe('a press that is not confirmed goes on trying', () => {
+  /** Where each stop went, and when. */
+  let left: Array<[string, number]>
+  const noting = (name: string, way: StopWay): StopWay => ({ ...way, send: (signal, report) => { left.push([name, Date.now() - began]); report?.sent(); return way.send(signal, report) } })
+  beforeEach(() => { left = [] })
+
+  it.each<[string, Array<[number, StopAnswer]>, number]>([
+    ['once a request sent again was taken by it', [[50, 'lost'], [10, 'stopped']], 2],
+    ['also where that request was lost', [[50, 'lost'], [10, 'lost']], 2]
+  ])('an address that says it is another printer gets nothing more, %s', async (_, each, times) => {
+    ways = [noting('address', request(...each)), noting('its key', { send: () => later(10, 'lost' as const) })]
+    answers = [[20, THIS], [30, OAK]]
+    press()
+    await run(CANCEL_AFTER_MS)
+    expect(left.filter(([to]) => to === 'address')).toHaveLength(times)
+    expect(left.filter(([to]) => to === 'its key').length).toBeGreaterThan(times)
+  })
+
+  it('only the ways it had at the press, and each of them at once', async () => {
+    const asked = vi.fn(() => [noting('address', request([10, 'stopped'])), noting('its key', { send: () => later(10, 'lost' as const) })])
+    useStopRoutes({ connected: () => ({ id: 'hazel' }), pagePrinter: () => undefined, knows: () => true, whoIsAt: async () => NOBODY, ways: asked })
+    press()
+    expect(left).toEqual([['address', 0], ['its key', 0]])
+    await run(CANCEL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+    expect(asked).toHaveBeenCalledOnce()
+    expect(new Set(left.map(([to]) => to))).toEqual(new Set(['address', 'its key']))
+    // One at a time on each way: what it repeats takes no second place of another printer's stop.
+    const times = left.filter(([to]) => to === 'address').map(([, at]) => at)
+    expect(times.every((at, i) => !i || at - times[i - 1] >= 300)).toBe(true)
   })
 })
 

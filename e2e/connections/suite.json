@@ -490,6 +490,7 @@
     "src/services/control/__tests__/stop-not-sent.spec.ts",
     "src/services/control/__tests__/stop-own-connection-hosted.spec.ts",
     "src/services/control/__tests__/stop-own-connection.spec.ts",
+    "src/services/control/__tests__/stop-own-word.spec.ts",
     "src/services/control/__tests__/stop-proof.spec.ts",
     "src/services/control/__tests__/stop-right-printer.spec.ts",
     "src/services/control/__tests__/stop-table.spec.ts",

@@ -237,17 +237,18 @@ describe('KAN-12607 what became of the stop', () => {
 
   it.each(['stopped', 'failed'] as const)('another printer that nobody here knows answered there as well (%s): said in one line, with no card to look for', phase => {
     const text = show({ phase, why: phase === 'failed' ? 'unproven' : null, sentTo: 'hazel.local', socketOther: true, stranger: true }).get(NOTICE).text()
-    expect(text).toContain('Another printer answered at its address too.')
+    expect(text.split('Another printer answered at its address too.')).toHaveLength(2)
+    expect(text).toContain(phase === 'failed' ? 'Another printer answered at its address too. Hazel: not confirmed.' : 'Hazel stopped.')
     expect(text).not.toContain('All printers')
   })
 
   it.each([
     ['Oak', 'Hazel', 'Oak stopped. Hazel: not confirmed.'],
-    ['', 'Hazel', 'The printer at its address stopped. Hazel: not confirmed.'],
+    ['', 'Hazel', 'Hazel: not confirmed.'],
     ['Oak', 'the printer', 'Oak stopped. This printer: not confirmed.']
   ])('only the printer whose id was learned during the press has stopped (%s, pressed for %s)', (learnedStopped, printerName, title) => {
     const text = show({ phase: 'failed', why: 'unproven', trying: true, printerName, learnedStopped }).get(NOTICE).text()
-    expect(text).toContain(title)
+    expect(text.trim().startsWith(title)).toBe(true)
     expect(text).toContain("Stop it on the printer's screen, or unplug it.")
     expect(text).toContain('Still trying.')
     expect(text).toContain('Try again')
