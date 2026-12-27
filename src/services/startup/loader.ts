@@ -61,6 +61,9 @@ export function removeLoader (doc: Document = document): Promise<void> {
     markLoaderGone()
     return Promise.resolve()
   }
+  // The words beside it (index.html) go with it, out of the page and not only out of sight: a hidden alert that
+  // stays is still found, and its text read, by whatever looks for alerts.
+  doc.querySelector('.muon-stuck')?.remove()
   let pending = removals.get(doc)
   if (!pending) {
     setLoaderProgress(1, doc)

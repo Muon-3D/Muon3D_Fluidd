@@ -122,7 +122,7 @@ test('a mounted app still covered: the words go at once, and the first line come
     const add = DOMTokenList.prototype.add
     DOMTokenList.prototype.add = function (...names: string[]) { add.apply(this, names.filter(name => name !== 'muon-loader--gone')) }
     const remove = Element.prototype.remove
-    Element.prototype.remove = function () { if (this.id !== 'muon-loader') remove.call(this) }
+    Element.prototype.remove = function () { if (this.id !== 'muon-loader' && !this.classList.contains('muon-stuck')) remove.call(this) }
   })
   const release = await holdApp(page)
   await page.goto(`${PRINTER}/`, { waitUntil: 'commit' })
