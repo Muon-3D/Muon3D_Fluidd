@@ -116,25 +116,32 @@ for (const [when, time, words] of [['between the two steps', 12_000, EARLY], ['a
   })
 }
 
-test('the app mounted under a loader that still shows the last known state: no words', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('muon3d.lastSeen', JSON.stringify({
-    v: 1, savedAt: 1, printers: [], status: { 'boxwood-367a': { name: 'Boxwood', state: 'ready', label: 'Ready', file: null, progress: null, nozzle: 20, bed: 20, savedAt: 1 } }
-  })))
-  // A socket that never opens keeps the app on its connecting screen, and the loader up for 6 s after mounting.
+test('a mounted app still covered: the words go at once, and the first line comes back 8 s later', async ({ page }) => {
+  // Whatever it is that keeps the loader there: here it cannot be taken away.
   await page.addInitScript(() => {
-    window.WebSocket = class extends EventTarget { static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3; readyState = 0; send () {} close () {} } as any
+    const add = DOMTokenList.prototype.add
+    DOMTokenList.prototype.add = function (...names: string[]) { add.apply(this, names.filter(name => name !== 'muon-loader--gone')) }
+    const remove = Element.prototype.remove
+    Element.prototype.remove = function () { if (this.id !== 'muon-loader') remove.call(this) }
   })
+  const release = await holdApp(page)
   await page.goto(`${PRINTER}/`, { waitUntil: 'commit' })
+  await expect(page.locator('#muon-loader')).toBeAttached()
+  await at(page, EARLY_AT + 4000)
+  await expect(early(page)).toBeVisible()
+  release()
   await expect(page.locator('.muon-shell')).toBeAttached({ timeout: 60_000 })
-  // Looked at in one go: the loader must still be there when the words are asked for.
+  await silent(page)
+  await at(page, EARLY_AT - 100)
+  await silent(page)
   for (const time of [EARLY_AT + 100, LATE_AT + 100]) {
     await at(page, time)
-    expect(await page.evaluate(() => ({
-      cached: !!document.querySelector('#muon-loader.muon-loader--cached'),
-      shown: [...document.querySelectorAll('.muon-stuck__box, .muon-stuck p, .muon-stuck a')]
-        .filter(el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible').length
-    }))).toEqual({ cached: true, shown: 0 })
+    await expect(early(page)).toBeVisible()
+    await expect(late(page)).toBeHidden()
+    await expect(again(page)).toBeHidden()
+    await says(page, EARLY)
   }
+  await expect(page.locator('#muon-loader')).toBeAttached()
 })
 
 test.describe('with reduced motion', () => {

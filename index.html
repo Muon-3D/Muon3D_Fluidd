@@ -119,8 +119,7 @@
          it needs no file and no script: two sets of words in the same place,
          the first from 8 s, the second from 25 s. It stands beside the loader,
          not in it, whose role hides its children from screen readers, and after
-         #app: once the app has taken that place (.muon-shell) it is gone, also
-         while the loader still covers the app. */
+         #app, so that it can tell when the app has taken that place. */
       .muon-stuck { display: none; }
       #muon-loader ~ .muon-stuck {
         display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10000;
@@ -128,8 +127,7 @@
         font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'Helvetica Neue', Arial, sans-serif;
         font-size: medium; line-height: 1.5; text-align: center; color: #f5f5f7;
       }
-      #muon-loader.muon-loader--gone ~ .muon-stuck,
-      #muon-loader ~ .muon-shell ~ .muon-stuck { display: none; }
+      #muon-loader.muon-loader--gone ~ .muon-stuck { display: none; }
       /* Both lines share one cell and the link keeps its room, so nothing moves. */
       .muon-stuck__box { display: grid; justify-items: center; visibility: hidden; pointer-events: auto; background: #141414; padding: 1em 20px 1.5em; animation: muon-stuck-show 0s linear 8s forwards; }
       .muon-stuck p { grid-area: 1 / 1; width: 100%; max-width: 30em; margin: 0; visibility: hidden; }
@@ -137,6 +135,13 @@
       .muon-stuck__late, .muon-stuck a { animation: muon-stuck-show 0s linear 25s forwards; }
       @keyframes muon-stuck-show { to { visibility: visible; } }
       @keyframes muon-stuck-hide { to { visibility: hidden; } }
+      /* Once the app has mounted (.muon-shell) the words are gone at once. Should the loader still cover it 8 s
+         later, for whatever reason, the first line shows after all: an animation of another name starts its own clock. */
+      #muon-loader ~ .muon-shell ~ .muon-stuck .muon-stuck__box,
+      #muon-loader ~ .muon-shell ~ .muon-stuck .muon-stuck__early { animation: muon-stuck-covered 0s linear 8s forwards; }
+      #muon-loader ~ .muon-shell ~ .muon-stuck .muon-stuck__late,
+      #muon-loader ~ .muon-shell ~ .muon-stuck a { animation: none; }
+      @keyframes muon-stuck-covered { to { visibility: visible; } }
       .muon-stuck a { visibility: hidden; display: inline-block; padding: 0.6em 1em; color: #80d6d1; text-decoration: underline; }
       html[data-muon-theme=light] #muon-loader ~ .muon-stuck { color: #1d1d1f; }
       html[data-muon-theme=light] .muon-stuck__box { background: #f2f2f7; }
