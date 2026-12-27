@@ -10,9 +10,7 @@ import { PRESETS, usePrinter } from './printer'
 import { headerStop, pressStop } from './stop-press'
 import { cardsStill } from './cards-still'
 
-// Its search is to be over in seconds, for the saved card to be under "offline": where home addresses say nothing it takes most
-// of a minute. So they are refused at once here (e2e/closed.ts), but for the one that the test answers.
-test.use({ homeNetwork: 'own', serviceWorkers: 'block' })
+test.use({ serviceWorkers: 'block' })
 
 const HERE = `http://localhost:${MOCK_PORT}`
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
@@ -148,6 +146,9 @@ async function hazelMoved (page: Page, by: { request: Said, socket: Said }, afte
     if (method === 'printer.emergency_stop') sent.socket.push(method)
     ws.send(JSON.stringify({ jsonrpc: '2.0', id, result: method === 'server.muon.identity' ? identity(by.socket) : 'ok' }))
   }))
+  // A saved card is under "offline" once the search is through (discovery.ts). With the list of who else is there, as a printer
+  // serves it, that takes the addresses known here; without it, all of a dozen networks, and as long as the computer needs (KAN-14379).
+  await page.route('**/muon/lan-printers.json', route => route.fulfill({ json: { version: 1, printers: [] } }).catch(() => {}))
   await saved(page, [{ name: 'Hazel', apiUrl: 'http://192.168.1.77', socketUrl: 'ws://192.168.1.77/websocket', active: false, endpointId: HAZEL_ID }])
   await page.goto('/')
   await ready(page)
