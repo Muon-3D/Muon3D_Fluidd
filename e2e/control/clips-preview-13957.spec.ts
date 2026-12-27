@@ -12,8 +12,24 @@ const PAGE = '/src/dev/m1-stage/index.html'
 const MOST = { dark: 0.4, light: 0.06 }
 type Clips = Record<string, { state: string, move: string | null }>
 
+/**
+ * The fine picture is there, and nothing is drawn any more. Without a graphics chip it is made in pieces after the coarse
+ * one, on a slow computer for half a minute and longer, and no picture comes meanwhile either: so by the way the last one was
+ * drawn, not by the silence. (One that took no time is an answer without a picture.)
+ */
+const fine = (page: Page) => expect.poll(async () => {
+  const seen = () => page.evaluate(() => {
+    const { how, ms } = document.querySelector<HTMLElement>('.stage canvas')!.dataset
+    return { frames: window.m1Stage.frames(), fine: how !== 'quick' && Number(ms) > 0 }
+  })
+  const before = await seen()
+  await page.waitForTimeout(3000)
+  const after = await seen()
+  return after.fine && after.frames === before.frames
+}, { message: 'the fine picture', timeout: 150_000 }).toBe(true)
+
 test('the plate comes off, turns round when it is put back at once, and stands still after that', async ({ page }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(360_000)
   await page.goto(`${PAGE}?play=nothing&loop=0`)
   await page.evaluate(() => window.m1Stage.ready)
   const clips = () => page.evaluate(() => (window.m1Stage.drawn()?.clips ?? {}) as Clips)
@@ -50,19 +66,14 @@ test('the plate comes off, turns round when it is put back at once, and stands s
 
   // Nothing changes any more, so nothing is drawn.
   const frames = () => page.evaluate(() => window.m1Stage.frames())
-  // Without a graphics chip the fine picture is still being finished for a moment, on a busy computer for longer than one.
-  await expect.poll(async () => {
-    const before = await frames()
-    await page.waitForTimeout(3000)
-    return await frames() - before
-  }, { timeout: 30_000 }).toBe(0)
+  await fine(page)
   const n = await frames()
   await page.waitForTimeout(1200)
   expect(await frames()).toBe(n)
 })
 
 test('a stop in the middle of a movement: the picture stands still, and goes on from there afterwards', async ({ page }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(360_000)
   await page.goto(`${PAGE}?play=nothing&loop=0`)
   await page.evaluate(() => window.m1Stage.ready)
   const clips = () => page.evaluate(() => (window.m1Stage.drawn()?.clips ?? {}) as Clips)
@@ -74,13 +85,8 @@ test('a stop in the middle of a movement: the picture stands still, and goes on 
   await page.evaluate(() => window.m1Stage.set({ plate: 'off' }))
   await expect.poll(off).toBeGreaterThan(0.2)
   await page.evaluate(() => window.m1Stage.set({ plate: 'off', activity: 'stopped' }))
-  // It turns paler for a moment, and without a graphics chip the fine picture is still being finished; then nothing is drawn.
-  const frames = () => page.evaluate(() => window.m1Stage.frames())
-  await expect.poll(async () => {
-    const before = await frames()
-    await page.waitForTimeout(3000)
-    return await frames() - before
-  }, { timeout: 30_000 }).toBe(0)
+  // It turns paler for a moment; then nothing is drawn.
+  await fine(page)
   const [there, picture] = [await off(), await stage.screenshot()]
   expect(there).toBeLessThan(0.98)
   await page.waitForTimeout(2500)
@@ -168,7 +174,7 @@ const bright = (page: Page, png: Buffer, places: Array<{ x: number, y: number }>
 
 for (const theme of ['dark', 'light'] as const) {
   test(`the strips light the trough they are in, and nothing of the base’s outside (${theme})`, async ({ page }) => {
-    test.setTimeout(120_000)
+    test.setTimeout(360_000)
     // A machine of which everything is known: one that nobody hears from is drawn paler, and its lights with it.
     await page.goto(`${PAGE}?play=status-lights&loop=0&bare=1&theme=${theme}`)
     await page.evaluate(() => window.m1Stage.ready)
@@ -179,12 +185,7 @@ for (const theme of ['dark', 'light'] as const) {
         window.m1Stage.set({ plate: 'off', connector: 'off', laid: true, leds: { left: strip, right: strip } })
       }, light)
       await tell(on ? 0.4 : 0.6)
-      const frames = () => page.evaluate(() => window.m1Stage.frames())
-      await expect.poll(async () => {
-        const before = await frames()
-        await page.waitForTimeout(3000)
-        return await frames() - before
-      }, { timeout: 40_000 }).toBe(0)
+      await fine(page)
       // As a real printer's, they go on changing; without a graphics chip that alone is laid over the finished picture.
       for (const light of [0.7, 0.5, on ? 1 : 0]) {
         await tell(light)
@@ -211,16 +212,24 @@ for (const theme of ['dark', 'light'] as const) {
 }
 
 test('strips that breathe leave the fine picture as it is', async ({ page }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(360_000)
   await page.goto(`${PAGE}?play=status-lights&loop=0&bare=1`)
   await page.evaluate(() => window.m1Stage.ready)
   await page.evaluate(() => window.m1Stage.set({ plate: 'on' }))
   const canvas = page.locator('.stage canvas')
-  await expect.poll(async () => {
-    const before = await page.evaluate(() => window.m1Stage.frames())
-    await page.waitForTimeout(3000)
-    return await page.evaluate(() => window.m1Stage.frames()) - before
-  }, { timeout: 40_000 }).toBe(0)
+  // It comes, although they breathe from the beginning on.
+  await page.evaluate(() => {
+    const from = performance.now()
+    const strips = window.setInterval(() => {
+      const light = 0.2 * Math.sin((performance.now() - from) / 1600) ** 2
+      const strip = Array.from({ length: 40 }, () => [0.4 + light, 0.3 + light * 0.75, 0.2 + light * 0.5])
+      window.m1Stage.set({ leds: { left: strip, right: strip } })
+    }, 250)
+    Object.assign(window, { strips })
+  })
+  await expect.poll(() => canvas.evaluate((c: HTMLElement) => c.dataset.how !== 'quick' && Number(c.dataset.ms) > 0), { message: 'the fine picture, while they breathe', timeout: 150_000 }).toBe(true)
+  await page.evaluate(() => clearInterval((window as unknown as { strips: number }).strips))
+  await fine(page)
   const calm = await page.screenshot()
   // Four reports a second, for a breath of the printer's own "ready"; every way a picture was drawn meanwhile.
   const ways = await canvas.evaluate(async canvas => {

@@ -76,6 +76,8 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   let overKey = ''
   /** The same of the one that was put aside without that light (engine.ts drawStrips). */
   let calmKey = ''
+  /** The same of the last quick picture, which stands there until the fine one is made. */
+  let quickKey = ''
   /** What is still to be built of the shaders: for a moving camera first, then for the kept picture. */
   let warm: 0 | 1 | 2 = 0
   let warming = false
@@ -185,11 +187,13 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     const px = (plate: number) => Math.abs(plate - f.pose.plate) * f.shot.scale
     const usable = kept && kept.key === key && px(kept.plate) < STALE_PX && kept.done <= f.done
     let how: How
-    const overWas = overKey
-    overKey = ''
+    const [overWas, quickWas] = [overKey, quickKey]
+    overKey = quickKey = ''
+    // The strips of a real printer breathe all the time: all of the frame but their light.
+    const unlit = f.reeling ? '' : [screenNo, JSON.stringify({ ...f, look: { ...f.look, ledLeft: 0, ledRight: 0 } })].join()
     if (usable) {
-      // The strips of a real printer breathe all the time. When nothing else is new, only their light is drawn anew.
-      const now = f.reeling ? '' : [keptAt, kept!.shade, screenNo, JSON.stringify({ ...f, look: { ...f.look, ledLeft: 0, ledRight: 0 } })].join()
+      // When nothing else is new, only their light is drawn anew.
+      const now = unlit && [keptAt, kept!.shade, unlit].join()
       how = now !== '' && now === overWas ? 'strips' : 'over'
       if (how === 'strips') engine.drawStrips(f, kept!.done, !kept!.shade, now === calmKey)
       else engine.drawOver(f, kept!.done, !kept!.shade)
@@ -198,6 +202,13 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       if (f.reeling) rest.took(engine.reelTook(), f)
     } else {
       // While the fine picture's shaders are being built, what stands is not drawn over and over: that would hold them up.
+      // Nor is it for the strips' light alone while the fine picture itself is made: on a slow computer that never came then.
+      // It has their light as it is by then.
+      if (unlit && unlit === quickWas && (warming || making)) {
+        quickKey = unlit
+        answer({ t: 'drawn', ms: 0, how: 'quick', whole: false })
+        return
+      }
       const wait = warming && !turning ? quickAt + CALM_MS - from : 0
       if (wait > 0) {
         wanted ??= { f, still }
@@ -206,6 +217,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       }
       engine.drawQuick(f, turning ? share : calmShare)
       how = 'quick'
+      quickKey = unlit
     }
     engine.settle()
     const ms = performance.now() - from
@@ -359,7 +371,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     }
   }
   function takeNow (ask: Ask) {
-    if (ask.t !== 'frame' && ask.t !== 'screen') overKey = ''
+    if (ask.t !== 'frame' && ask.t !== 'screen') overKey = quickKey = ''
     switch (ask.t) {
       case 'start':
         start(ask).catch(failed)

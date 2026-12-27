@@ -80,6 +80,34 @@ describe('without a graphics chip', () => {
     expect(engine.drawStrips.mock.calls.at(-1)![3]).toBe(true)
   })
 
+  it('breathing strips draw no coarse picture again and again while the fine one is being made: that one comes first', async () => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    // A slow computer: the fine picture takes forty pieces.
+    engine.keep.mockImplementationOnce(function * () { for (let i = 0; i < 40; i++) yield i / 40; return true } as never)
+    const { serve } = await import('../serve')
+    said = []
+    take = serve(a => said.push(a))
+    take({ t: 'start', canvas: new Canvas() as unknown as OffscreenCanvas, model: new ArrayBuffer(0), soft: null, low: false, glass: 'auto' })
+    await vi.advanceTimersByTimeAsync(50)
+    const tell = async (f: ReturnType<typeof frame>) => {
+      take({ t: 'frame', f, still: true })
+      await vi.advanceTimersByTimeAsync(4)
+    }
+    while (!engine.keep.mock.calls.length) await tell(frame(0.4))
+    const [coarse, answers] = [engine.drawQuick.mock.calls.length, said.filter(a => a.t === 'drawn').length]
+    for (let i = 0; i < 6; i++) await tell(frame(0.4 + i / 50))
+    expect(engine.drawQuick).toHaveBeenCalledTimes(coarse)
+    // Every frame that is asked for is answered all the same.
+    expect(said.filter(a => a.t === 'drawn').length).toBe(answers + 6)
+    // Anything else that is new is shown at once, coarse.
+    await tell({ ...frame(0.5), pose: { ...frame(0.5).pose, plate: 40 } } as ReturnType<typeof frame>)
+    expect(engine.drawQuick).toHaveBeenCalledTimes(coarse + 1)
+    // And then the fine one is there, with the light as it is now.
+    for (let i = 0; i < 40; i++) { take({ t: 'frame', f: { ...frame(0.6), pose: { ...frame(0.6).pose, plate: 40 } } as ReturnType<typeof frame>, still: true }); await vi.advanceTimersByTimeAsync(40) }
+    expect(['over', 'strips']).toContain(how())
+  })
+
   it('draws the rest again as soon as anything else is new, and puts it aside anew', async () => {
     await show(frame(0.5))
     expect(how()).toBe('strips')
