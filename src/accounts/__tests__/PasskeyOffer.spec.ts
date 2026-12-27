@@ -1,0 +1,164 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { AccountsFake } from '../../../e2e/fakes/accounts'
+import { clearPendingSession, getPendingSession } from '../services/session'
+import { answer, remembered, settle, signInPage } from './sign-in-fixture'
+
+afterEach(() => {
+  Reflect.deleteProperty(navigator, 'credentials')
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  clearPendingSession()
+})
+
+async function passwordPage (options: {
+  query?: Record<string, string>
+  available?: boolean
+  twoStep?: boolean
+  reply?: (path: string, init: RequestInit | undefined, state: AccountsFake) => Promise<Response>
+} = {}) {
+  const state = new AccountsFake()
+  const account = {
+    ...remembered(1), password: '•'.repeat(12), verified: true, twoStep: !!options.twoStep, passkeys: []
+  }
+  state.accounts.push(account)
+  state.passkeyPrompt = 'show'
+  const result = await signInPage(state, options.query, async (path, init) =>
+    options.reply ? options.reply(path, init, state) : answer(state, path, init))
+  const { page } = result
+  vi.stubGlobal('PublicKeyCredential', { isUserVerifyingPlatformAuthenticatorAvailable: async () => options.available ?? true })
+  Object.defineProperty(page.element, 'getAnimations', { value: () => [] })
+  await page.get('#accounts-signin-email').setValue(account.email)
+  await page.get('form').trigger('submit')
+  await page.get('#accounts-signin-password').setValue(account.password)
+  await page.get('form').trigger('submit')
+  await settle()
+  return { ...result, state }
+}
+
+it('waits on the fingerprint screen and hands off once after Not now with the suggested round', async () => {
+  const target = '/authorize?client_id=fluidd&state=fixture'
+  const { page, state, fetch, button, go } = await passwordPage({ query: { return: target } })
+  try {
+    expect(page.get('h1').text()).toBe('Sign in faster next time')
+    expect(page.get('artpanel-stub').attributes('step')).toBe('passkey')
+    expect(page.get('svg.fingerprint').attributes('width')).toBe('92')
+    expect(page.text()).toContain('Use your fingerprint, face or screen lock instead of a password.')
+    expect(page.find('form').exists()).toBe(false)
+    expect(state.seen).not.toContain('POST /v1/handoff')
+    const pending = getPendingSession()!
+    expect(JSON.stringify(history.state)).not.toContain(pending.token)
+    const skip = button('Not now')
+    await skip.trigger('click')
+    await skip.trigger('click')
+    await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(1))
+    expect(fetch).toHaveBeenCalledWith('/v1/me/passkey-prompt', expect.objectContaining({
+      method: 'POST',
+      headers: expect.objectContaining({ Authorization: 'Bearer ' + pending.token }),
+      body: JSON.stringify({ action: 'not_now', round: 1 })
+    }))
+    expect(new URL(go.mock.calls[0][0], window.location.origin).searchParams.get('next')).toBe(target)
+    expect(state.seen.filter(call => call === 'POST /v1/me/passkey-prompt')).toHaveLength(1)
+    expect(state.passkeyPrompt).toBe('hidden')
+  } finally { page.destroy() }
+})
+
+it('also offers after the password and authenticator code, never before the second factor', async () => {
+  const { page, state } = await passwordPage({ twoStep: true })
+  try {
+    expect(page.get('h1').text()).toBe('Enter your code')
+    expect(state.seen).not.toContain('GET /v1/me/passkey-prompt')
+    page.findComponent({ name: 'CodeBoxes' }).vm.$emit('complete', '123456')
+    await settle()
+    expect(page.get('h1').text()).toBe('Sign in faster next time')
+    expect(state.seen.indexOf('POST /v1/auth/mfa')).toBeLessThan(state.seen.indexOf('GET /v1/me/passkey-prompt'))
+  } finally { page.destroy() }
+})
+
+it.each([true, false])('adds the passkey using the pending session and honours a returned handoff continuation (%s)', async continuation => {
+  const { page, state, fetch, button, go } = await passwordPage({
+    reply: async (path, init, state) => {
+      if (path === '/v1/me/passkeys') return Response.json(continuation ? { handoff_continuation: 'next' } : { id: 'added' })
+      return answer(state, path, init)
+    }
+  })
+  const data = new Uint8Array([1, 2]).buffer
+  const create = vi.fn().mockResolvedValue({ id: 'added', type: 'public-key', rawId: data, response: { attestationObject: data, clientDataJSON: data } })
+  Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create } })
+  try {
+    const bearer = getPendingSession()!.token
+    await button('Add a passkey').trigger('click')
+    await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(1))
+    expect(create).toHaveBeenCalledOnce()
+    const save = fetch.mock.calls.find(([path]) => path === '/v1/me/passkeys')![1]!
+    expect(save.headers).toMatchObject({ Authorization: 'Bearer ' + bearer })
+    expect(JSON.parse(String(save.body))).toMatchObject({ credential: { id: 'added' }, name: expect.any(String) })
+    expect(fetch).toHaveBeenCalledWith('/v1/handoff', expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer ' + (continuation ? 'next' : bearer) })
+    }))
+    expect(state.seen).not.toContain('POST /v1/me/passkey-prompt')
+    expect(getPendingSession()).toBeNull()
+  } finally { page.destroy() }
+})
+
+it('offers retry or Not now if the browser closes without creating a passkey', async () => {
+  const { page, state, button, go } = await passwordPage()
+  Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create: async () => null } })
+  try {
+    await button('Add a passkey').trigger('click')
+    await settle()
+    expect(page.text()).toContain('No passkey was added.')
+    expect(state.seen).not.toContain('POST /v1/me/passkeys')
+    expect(go).not.toHaveBeenCalled()
+    await button('Not now').trigger('click')
+    await vi.waitFor(() => expect(go).toHaveBeenCalledOnce())
+  } finally { page.destroy() }
+})
+
+it('a retry after a failed handoff only repeats the handoff', async () => {
+  let count = 0
+  const { page, button, state, go } = await passwordPage({
+    reply: async (path, init, state) => path === '/v1/handoff' && count++ === 0
+      ? new Response(null, { status: 503 })
+      : answer(state, path, init)
+  })
+  try {
+    await button('Not now').trigger('click')
+    await vi.waitFor(() => expect(page.find('[role=alert]').exists()).toBe(true))
+    await button('Try again').trigger('click')
+    await vi.waitFor(() => expect(go).toHaveBeenCalledOnce())
+    expect(state.seen.filter(call => call === 'POST /v1/auth/sign-in')).toHaveLength(1)
+    expect(count).toBe(2)
+  } finally { page.destroy() }
+})
+
+it('leaving during setup ignores the result, clears the pending session and does not hand off', async () => {
+  const { page, button, state, go } = await passwordPage()
+  let release!: () => void
+  const create = vi.fn(() => new Promise(resolve => { release = () => resolve(null) }))
+  Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create } })
+  await button('Add a passkey').trigger('click')
+  await settle()
+  expect(create).toHaveBeenCalledOnce()
+  page.destroy()
+  release()
+  await settle()
+  expect(state.seen).not.toContain('POST /v1/me/passkeys')
+  expect(getPendingSession()).toBeNull()
+  expect(go).not.toHaveBeenCalled()
+})
+
+const skipCases: Array<{ query?: Record<string, string>, available?: boolean }> = [
+  { query: { flow: 'step' } },
+  { query: { return: '/authorize?client_id=fluidd&max_age=0' } },
+  { query: { return: '/authorize?client_id=fluidd&prompt=consent+login' } },
+  { query: { client: 'admin', other: '1' } },
+  { available: false }
+]
+
+it.each(skipCases)('continues without the optional offer for %j', async options => {
+  const { page, go } = await passwordPage(options)
+  try {
+    await vi.waitFor(() => expect(go).toHaveBeenCalledOnce())
+    expect(page.find('.fingerprint').exists()).toBe(false)
+  } finally { page.destroy() }
+})

@@ -542,6 +542,32 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return json(200, { account: accountProfile(state.signedIn) })
     case 'GET /v1/me/passkey-prompt':
       return json(200, state.passkeyPrompt === 'show' ? { show: true, round: 1 } : { show: false, round: null })
+    case 'POST /v1/me/passkey-prompt':
+      if (data.action !== 'not_now') return errorResponse(false, 400, 'bad_request', 'Choose an action')
+      state.passkeyPrompt = 'hidden'
+      return json(200, { ok: true })
+    case 'POST /v1/me/passkeys/options':
+      return json(200, {
+        ceremony_id: 'create',
+        options: {
+          publicKey: {
+            challenge: 'Zm9v',
+            rp: { name: 'MUON3D' },
+            user: { id: 'YmFy', name: 'Account', displayName: 'Account' },
+            pubKeyCredParams: [{ type: 'public-key', alg: -7 }]
+          }
+        }
+      })
+    case 'POST /v1/me/passkeys': {
+      const credential = data.credential as { id?: string, response?: { attestationObject?: string } } | undefined
+      if (!state.signedIn || data.ceremony_id !== 'create' || !credential?.id || !credential.response?.attestationObject) {
+        return errorResponse(false, 400, 'bad_request', 'No passkey')
+      }
+      const key = { id: credential.id, name: String(data.name), created_at: Math.floor(Date.now() / 1000) }
+      state.signedIn.passkeys.push(key)
+      state.passkeyPrompt = 'hidden'
+      return json(200, key)
+    }
     case 'GET /v1/me/passkeys':
       return json(200, { passkeys: state.signedIn?.passkeys ?? [] })
     case 'POST /v1/me/reauth/passkey/options':

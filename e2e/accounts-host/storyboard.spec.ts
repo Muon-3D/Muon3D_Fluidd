@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { AccountsFake, serveAccounts } from '../fakes/accounts'
+import { addVirtualAuthenticator } from './webauthn'
 import { expectTheme, setTheme } from './themes'
 
 // Set ACCOUNTS_FRAMES to the output folder and run both accounts-host projects.
@@ -22,6 +23,22 @@ function fixture () {
   }
   state.accounts.push(account)
   return { account, state }
+}
+
+function passwordFixture () {
+  const { account, state } = fixture()
+  account.email = '•••@•••.test'
+  account.password = '•'.repeat(12)
+  account.passkeys = []
+  account.staff = false
+  return { state, account }
+}
+
+async function enterPassword (page: Page, state: AccountsFake) {
+  const [account] = state.accounts
+  await page.getByLabel('Email', { exact: true }).fill(account.email)
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByLabel('Password', { exact: true }).fill(account.password)
 }
 
 function returning () {
@@ -70,6 +87,25 @@ if (directory) {
         await page.setViewportSize(info.project.name === 'host-phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 })
         await setTheme(page, theme)
         await page.clock.setFixedTime(now)
+      })
+
+      test('2.6 · Offer a passkey', async ({ page }) => {
+        const { state } = passwordFixture()
+        state.passkeyPrompt = 'show'
+        await serveAccounts(page, state)
+        const authenticator = await addVirtualAuthenticator(page)
+        try {
+          await page.goto('/signin?client=fluidd')
+          await enterPassword(page, state)
+          await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+          await expect(page.getByRole('heading', { name: 'Sign in faster next time' })).toBeVisible()
+          await capture(page, '2-6', theme)
+          await page.getByRole('button', { name: 'Add a passkey' }).click()
+          await expect.poll(() => state.handoffs.length).toBe(1)
+          expect(state.accounts[0].passkeys).toHaveLength(1)
+        } finally {
+          await authenticator.remove()
+        }
       })
 
       test('3.1 · Choose an account', async ({ page }) => {

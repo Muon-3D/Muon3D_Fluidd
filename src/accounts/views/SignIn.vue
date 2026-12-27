@@ -33,8 +33,28 @@
       :focus-filled-inputs="focusEmailOnReturn"
       @screen-change="setScreen"
     >
+      <PasskeyOffer
+        v-if="screen === 'offer' && offerRound"
+        :round="offerRound"
+        @done="completeOffer"
+      >
+        <InlineAlert
+          v-if="issue"
+          variant="danger"
+        >
+          {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+          <AuthButton
+            v-if="needsHandoff"
+            variant="link"
+            :disabled="busy"
+            @click="retry(fadeOutAndGo)"
+          >
+            Try again
+          </AuthButton>
+        </InlineAlert>
+      </PasskeyOffer>
       <TwoStepScreen
-        v-if="screen === 'code' && challenge"
+        v-else-if="screen === 'code' && challenge"
         :key="challenge.receivedAt"
         :mfa-token="challenge.token"
         :received-at="challenge.receivedAt"
@@ -535,6 +555,7 @@ import InlineAlert from '../components/InlineAlert.vue'
 import LinkLimitScreen from '../components/screens/LinkLimitScreen.vue'
 import LinkSentScreen from '../components/screens/LinkSentScreen.vue'
 import OrDivider from '../components/OrDivider.vue'
+import PasskeyOffer from '../components/screens/PasskeyOffer.vue'
 import ProviderGrid from '../components/ProviderGrid.vue'
 import TwoStepScreen, { signInFocus } from '../components/screens/TwoStepScreen.vue'
 import { ApiProblem, apiFetch, clearTokensNow } from '../services/api'
@@ -545,7 +566,7 @@ import { takeDoneNotice, queryNotice, type Notice } from '../services/notices'
 import { signInWithPasskey } from '../services/passkey'
 import { getProviders, providerIds, startProvider, type Provider } from '../services/providers'
 import { setResetAddress } from '../services/reset'
-import { clientIdOf, parseReturn, safeReturn, staffSignIn, staffSite } from '../services/return'
+import { clientIdOf, isStepUp, parseReturn, safeReturn, staffSignIn, staffSite } from '../services/return'
 import {
   clearPendingSession, finishSignIn, retryHandoff, signInIssue,
   type AuthIssue, type MfaBack, type SignInMethod, type SignInSession
@@ -583,7 +604,7 @@ const headings: Record<string, string> = {
   'forgot-sent': 'Check your email'
 }
 const scenes: Record<string, ArtStep> = {
-  passkey: 'passkey', password: 'password', code: 'code', 'forgot-sent': 'code', 'link-sent': 'code', 'link-limit': 'wait'
+  offer: 'passkey', passkey: 'passkey', password: 'password', code: 'code', 'forgot-sent': 'code', 'link-sent': 'code', 'link-limit': 'wait'
 }
 const offlineCopy = "You're offline. Check your connection and try again."
 const serverCopy = 'Something went wrong on our side. Try again.'
@@ -609,6 +630,7 @@ export default defineComponent({
     Countdown,
     InlineAlert,
     OrDivider,
+    PasskeyOffer,
     ProviderGrid,
     LinkLimitScreen,
     LinkSentScreen,
@@ -712,13 +734,31 @@ export default defineComponent({
     }
 
     function restoreFromCache (event: PageTransitionEvent) {
+      if (event.persisted && screenName.value === 'offer') screens.value?.replace('choose')
       if (event.persisted && screenName.value === 'passkey') screens.value?.replace('known')
       if (event.persisted && screenName.value === 'code') {
         screens.value?.replace(email.value ? 'password' : 'choose')
       }
     }
 
+    const offerRound = ref<1 | 2>()
+    let resolveOffer: (() => void) | undefined
+
+    function offer (round: 1 | 2) {
+      return new Promise<void>(resolve => {
+        resolveOffer = resolve
+        offerRound.value = round
+        screens.value!.show('offer')
+      })
+    }
+
+    function completeOffer () {
+      resolveOffer?.()
+      resolveOffer = undefined
+    }
+
     function clearOnPageHide () {
+      completeOffer()
       version++
       keyRequest?.abort()
       keyRequest = undefined
@@ -792,6 +832,7 @@ export default defineComponent({
     onBeforeUnmount(() => {
       mounted = false
       version++
+      completeOffer()
       keyRequest?.abort()
       pendingFinish = null
       clientLookupController?.abort()
@@ -802,7 +843,17 @@ export default defineComponent({
     })
 
     function setScreen (next: string, direction?: 'forward' | 'back') {
+      // The offer belongs to the sign-in in progress. Leaving it by Back ends that attempt.
+      if (next === 'offer') {
+        if (!offerRound.value) return screens.value?.replace('choose')
+        screenName.value = next
+        challenge.value = null
+        document.title = (offerRound.value === 1 ? 'Sign in faster next time' : 'Set up a passkey') + ' · MUON3D'
+        return
+      }
       version++
+      completeOffer()
+      offerRound.value = undefined
       if (next !== 'passkey') {
         keyRequest?.abort()
         keyRequest = undefined
@@ -992,9 +1043,9 @@ export default defineComponent({
         ...handoffOptions(go, started),
         // The opaque same-origin flow is resolved by the console. Skip the optional
         // prompt while it is present; the console owns step-up and remembering.
-        stepUp: typeof query.flow === 'string' && !!query.flow,
+        stepUp: !!staff || isStepUp(query),
         verify: () => vm.$router.push({ path: '/signup/verify', query: forwardQuery.value }),
-        offer: hooks.offer
+        offer: hooks.offer ?? (method === 'password' ? offer : undefined)
       })
     }
 
@@ -1159,6 +1210,8 @@ export default defineComponent({
     }
 
     return {
+      offerRound,
+      completeOffer,
       anotherAccount,
       knownAccounts,
       selected,
