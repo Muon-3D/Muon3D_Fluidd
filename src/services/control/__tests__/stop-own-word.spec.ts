@@ -31,6 +31,8 @@ let askedAt: number[]
 let ways: StopWay[]
 /** What an id learned during the press opens. */
 let lateWays: StopWay[]
+/** Every saved printer, as the page has them. */
+let savedHere: Array<{ name: string, apiUrl: string, endpointId?: string }>
 let known: string[]
 let began: number
 const socket = { connection: null as { readyState: number } | null, retryNow: vi.fn(), replaceIfSilentSince: vi.fn(), close: vi.fn() }
@@ -78,11 +80,11 @@ async function phases (ms = CANCEL_AFTER_MS + 1000, step = 10) {
   return seen
 }
 /** The page's connection is made again, and takes a stop at once. It says who it is after `ms`, or never. */
-function opensAgain (says?: [number, string]) {
+function opensAgain (says?: [number, string], name = says && NAMES[says[1]]) {
   socket.connection = { readyState: 1 }
   forgetSocket()
   page.stop.mockImplementation(async () => ({ result: 'ok' }))
-  page.said.mockImplementation(() => says ? later(says[0], { endpoint_id: says[1], name: NAMES[says[1]] }) : never())
+  page.said.mockImplementation(() => says ? later(says[0], { endpoint_id: says[1], name }) : never())
   askWhoTheSocketIs(HERE)
 }
 
@@ -98,12 +100,14 @@ beforeEach(() => {
   askedAt = []
   ways = []
   lateWays = []
+  savedHere = []
   known = ['hazel', 'oak']
   useStopRoutes({
     connected: () => ({ id: 'hazel' }),
     pagePrinter: () => undefined,
     knows: id => known.includes(id),
     nameOf: id => NAMES[id] ?? null,
+    saved: () => savedHere,
     whoIsAt: () => {
       askedAt.push(Date.now() - began)
       return later(...(answers.length > 1 ? answers.shift()! : answers[0]))
@@ -437,6 +441,109 @@ describe('a printer saved without an id, and what names itself on the connection
     const outcome = press({ id: null, name: 'Garage', entry: garage, ...onPage([ENTRY, garage]) })
     await run(100)
     opensAgain([0, 'hazel'])
+    expect(await phases()).not.toContain('stopped')
+    expect(outcome.is).toBe('failed')
+  })
+})
+
+describe('a name that comes without an id (KAN-14344)', () => {
+  const HAZEL = { name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }
+  const called = (name: string): Who => ({ who: 'unknown', name })
+  /** The stop's own connection, where the printer gives its name and no id. */
+  const nameless = (ms: number, name: string): StopWay => ({ address: HERE, line: true, send: async (_signal, report) => { await later(ms, null); report?.named?.(HERE, null, name); report?.over?.(); return 'lost' } })
+
+  it.each([
+    ['before this one answers', 10, ['sending', 'failed']],
+    ['after it: taken back', 60, ['sending', 'stopped', 'failed']]
+  ])('another real name at a printer\'s address, %s: no "Stopped" that stands', async (_, ms, seen) => {
+    savedHere = [HAZEL]
+    ways = [own(30, 'hazel'), nameless(ms, 'Oak')]
+    answers = [[500, NOBODY]]
+    press()
+    expect(await phases()).toEqual(seen)
+    expect(stopState).toMatchObject({ why: 'unproven', socketOther: true, stranger: true })
+  })
+
+  it.each([
+    ['by the request beside the stop', [[10, called('Oak')]], ['sending', 'failed']],
+    ['when it is asked once more', [[10, NOBODY], [20, called('Oak')]], ['sending', 'stopped', 'failed']]
+  ] as Array<[string, Array<[number, Who]>, string[]]>)('the same %s', async (_, each, seen) => {
+    savedHere = [HAZEL]
+    ways = [request(), own(30, 'hazel')]
+    answers = each
+    press()
+    expect(await phases()).toEqual(seen)
+  })
+
+  it.each([
+    ['its own', 'hazel ', [HAZEL]],
+    ['one every printer has', 'Klipper', [HAZEL]],
+    ['an address', '192.168.1.20', [HAZEL]],
+    ['any, where its own is not known', 'Oak', [{ ...HAZEL, name: 'fluidd' }]]
+  ])('%s says nothing against it: stopped, as ever', async (_, name, list) => {
+    savedHere = list
+    ways = [own(30, 'hazel'), nameless(10, name)]
+    answers = [[500, NOBODY]]
+    const outcome = press()
+    await run(CANCEL_AFTER_MS)
+    expect(outcome.is).toBe('stopped')
+    expect(stopState.phase).toBe('stopped')
+  })
+
+  it('with its own id the name does not count: an id says who it is', async () => {
+    savedHere = [HAZEL]
+    ways = [own(30, 'hazel', 'Oak')]
+    answers = [[10, THIS]]
+    const outcome = press()
+    await run(CANCEL_AFTER_MS)
+    expect(outcome.is).toBe('stopped')
+  })
+
+  it.each([
+    ['before the answer', 10, ['sending', 'failed']],
+    ['after it: taken back', 60, ['sending', 'stopped', 'failed']]
+  ])('a printer saved without an id or a name of its own: another saved printer\'s real name there, %s', async (_, ms, seen) => {
+    const entry = { name: 'fluidd', apiUrl: HERE }
+    savedHere = [entry, { name: 'Oak', apiUrl: 'http://oak.local' }]
+    socket.connection = { readyState: 1 }
+    page.stop.mockImplementation(() => later(30, { result: 'ok' }))
+    ways = [nameless(ms, 'Oak')]
+    press({ id: null, name: 'the printer', entry, ...onPage([entry]) })
+    expect(await phases()).toEqual(seen)
+  })
+})
+
+describe('an id that was only heard at the address before the press (KAN-14344)', () => {
+  it('its printer gets the stop at once by its own ways, as before, and is said to have stopped: this one is not confirmed', async () => {
+    const left: number[] = []
+    lateWays = [request([10, 'lost']), { send: () => { left.push(Date.now() - began); return later(20, 'stopped' as const) } }]
+    answers = [[5, THIS]]
+    const outcome = press({ id: 'learned', heard: true, name: 'Garage' })
+    expect(left).toEqual([0])
+    expect(await phases()).toEqual(['sending', 'failed'])
+    expect(outcome.is).toBe('failed')
+    expect(left).toEqual([0])
+    expect(stopState).toMatchObject({ why: 'unproven', printerName: 'Garage', learnedStopped: 'Rowan' })
+  })
+
+  it('a press for that printer confirms at the address: no word of this one', async () => {
+    lateWays = [request([10, 'stopped'])]
+    answers = [[20, THIS]]
+    const first = press({ id: 'learned', heard: true, name: 'Garage' })
+    const second = press({ id: 'learned', name: 'Rowan' })
+    await run(CANCEL_AFTER_MS)
+    expect([first.is, second.is]).toEqual(['failed', 'stopped'])
+  })
+
+  it('and a connection made during the press that says it is that one confirms nothing either', async () => {
+    let late: string | null = null
+    ways = [request()]
+    answers = [[0, NOBODY]]
+    const outcome = press({ id: null, name: 'Garage', lateId: () => late, ...onPage([{ name: 'Garage', apiUrl: HERE }]) })
+    await run(100)
+    late = 'learned'
+    await run(150)
+    opensAgain([0, 'learned'], '')
     expect(await phases()).not.toContain('stopped')
     expect(outcome.is).toBe('failed')
   })

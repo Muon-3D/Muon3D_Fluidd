@@ -32,6 +32,9 @@ export default class NearbyStop extends Vue {
 
   @Prop({ type: String, default: null }) readonly printerId!: string | null
 
+  /** The id is only what the address said of itself: the stop goes by it, and it confirms nothing (KAN-14344). */
+  @Prop({ type: Boolean, default: false }) readonly heard!: boolean
+
   offered = false
   private asked = 0
 
@@ -60,7 +63,7 @@ export default class NearbyStop extends Vue {
   aim () {
     // Not the printer Control has open: this one refused it, so no connection or sign-in of the page's is used.
     const name = this.printerName()
-    const target = { id: this.printerId, apiUrl: this.apiUrl, name, store: null }
+    const target = { id: this.printerId, apiUrl: this.apiUrl, name, store: null, ...(this.heard ? { heard: true as const } : {}) }
     return Object.assign(() => emergencyStop(this, target), { printer: name })
   }
 }

@@ -244,6 +244,16 @@ describe('the stop opens a connection of its own', () => {
   })
 })
 
+it('a name that cannot be read costs no stop on the way that heard it (KAN-14344)', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  // Another one by a request first, then this one on the connection: two of them, so the notice looks for a name to say.
+  Object.assign(requests, { answered: 'who', who: 'oak' })
+  at(SOCKET, names('hazel'))
+  press({ name: 42 as never })
+  await past(CANCEL_AFTER_MS)
+  expect(sent()).toEqual([SOCKET])
+})
+
 describe('two printers name themselves at one address in one press', () => {
   /** What the notice says of it, at once or once the second one has spoken. */
   const careful = { phase: 'failed', why: 'unproven', sentTo: 'hazel.local', socketOther: true, there: 'oak' }
@@ -580,12 +590,14 @@ describe('a printer that was set up afresh: a new id, at its own address and by 
     cloudState.printers = []
   })
 
-  it.each<[string, Partial<StopTarget>, () => void]>([
+  type Press = [string, Partial<StopTarget>, () => void]
+  const presses: Press[] = [
     ['its card, and nothing shows the old id', { moved: true }, () => {}],
     ['its page, connected to that address', {}, () => {}],
-    ...oldStillListed.map(([how, list]): [string, Partial<StopTarget>, () => void] => [`its card, though ${how}`, { moved: true }, list]),
+    ...oldStillListed.map(([how, list]): Press => [`its card, though ${how}`, { moved: true }, list]),
     ['its page, not connected', { apiUrl: '' }, () => {}]
-  ])('%s: the stop goes there by both ways, and it is not called stopped', async (_, over, list) => {
+  ]
+  it.each(presses)('%s: the stop goes there by both ways, and it is not called stopped', async (_, over, list) => {
     answers('new-id', 'Hazel')
     list()
     const outcome = press(over)
@@ -598,14 +610,27 @@ describe('a printer that was set up afresh: a new id, at its own address and by 
   })
 
   it.each([
-    ['by another name', 'new-id', 'Birch', () => {}],
-    ['by no name', 'new-id', '', () => {}],
-    ['by its own name, with an id that is known here', 'new-id', 'Hazel', () => { cloudState.printers.push({ id: 'new-id', name: 'Hazel' } as never) }]
-  ])('one that answers there %s, while the old id is still listed: nothing goes there, as before', async (_, id, name, know) => {
-    answers(id, name)
-    cloudState.printers = [{ id: 'hazel', name: 'Hazel', online: true }] as never
-    know()
-    press({ moved: true })
+    ['by another name', 'Birch', false],
+    ['by no name', '', false],
+    ['by a name every printer has', 'Muon M1', false],
+    ['by its own name, with an id that is known here', 'Hazel', true]
+  ])('one that answers there %s, while the old id is still listed: nothing goes there, as before', async (_, name, known) => {
+    answers('new-id', name)
+    for (const over of [{ moved: true }, { apiUrl: '' }]) {
+      cloudState.printers = [{ id: 'hazel', name: 'Hazel', online: true }, ...(known ? [{ id: 'new-id', name: 'Hazel' }] : [])] as never
+      press(over)
+      await past(CANCEL_AFTER_MS)
+      expect(requests.stops).toEqual([])
+      expect(sent()).toEqual([])
+    }
+  })
+
+  it('at another address it was saved at too, the target having one of its own: nothing goes there, as before', async () => {
+    const THERE = 'http://192.168.1.44'
+    page.config.instances = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Hazel', apiUrl: THERE, endpointId: 'hazel' }]
+    Object.assign(requests, { answered: true, who: 'new-id', called: 'Hazel', only: THERE })
+    at('ws://192.168.1.44/websocket', names('new-id', 'Hazel'))
+    press()
     await past(CANCEL_AFTER_MS)
     expect(requests.stops).toEqual([])
     expect(sent()).toEqual([])

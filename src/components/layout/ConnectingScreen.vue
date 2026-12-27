@@ -11,6 +11,7 @@
       <nearby-stop
         :api-url="refusal.apiUrl"
         :printer-id="refusal.printerId || reportedId"
+        :heard="!refusal.printerId"
       />
       <router-link
         to="/"

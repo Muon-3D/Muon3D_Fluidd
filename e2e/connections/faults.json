@@ -578,6 +578,40 @@
     ]
   },
   {
+    "ticket": "KAN-14344",
+    "saw": "What a printer that was set up afresh is to its old card, and what counts as a printer's own name, was written in several places.",
+    "tests": [
+      {
+        "file": "src/services/control/__tests__/stop-own-connection.spec.ts",
+        "title": "%s: the stop goes there by both ways, and it is not called stopped"
+      },
+      {
+        "file": "e2e/control/new-identity-13215.spec.ts",
+        "title": "set up afresh while the page was open, which still has it under its old identity: its card's stop goes to it (KAN-14344)"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-right-printer.spec.ts",
+        "title": "with no id and a saved printer elsewhere, %s"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-right-printer.spec.ts",
+        "title": "by Try again, which goes by the entry's mark: it goes"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-right-printer.spec.ts",
+        "title": "by the header, where the list of saved printers was read anew: it goes"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-right-printer.spec.ts",
+        "title": "its printer gets the stop at once by its own key too, and is said to have stopped. The entry's own is not confirmed"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "another real name at a printer's address, %s: no \"Stopped\" that stands"
+      }
+    ]
+  },
+  {
     "ticket": "KAN-14059",
     "saw": "On an iPhone or Mac, a printer whose secure name did not answer offered a button to its own address, which left Control.",
     "tests": [

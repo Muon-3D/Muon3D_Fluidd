@@ -6,7 +6,7 @@ import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
-import { ASKS_FOR_MS, CANCEL_AFTER_MS, FAIL_AFTER_MS, askWhoTheSocketIs, dismissStop, emergencyStop, markStopped, noteKlipperReady, noteKlipperShutdown, openPrinter, sendStop, stopMarks, stopNotMine, stopState, tryStopAgain, useStopRoutes } from '../emergency-stop'
+import { ASKS_FOR_MS, CANCEL_AFTER_MS, FAIL_AFTER_MS, askWhoTheSocketIs, dismissStop, emergencyStop, markStopped, noteKlipperReady, noteKlipperShutdown, openPrinter, sendStop, stopMarks, stopNotMine, stopShown, stopState, tryStopAgain, useStopRoutes } from '../emergency-stop'
 import { forgetAddresses, noteAnotherThere, noteKept, noteSeen } from '../connection-proof'
 import { noteReading, noteRestarted } from '../restarts'
 import { stopRoutes } from '../stop-ways'
@@ -487,6 +487,11 @@ describe('an open socket that has itself named another printer', () => {
     ['the product\'s name here', 'Muon3D', 'Walnut', true],
     ['a default name on the other', 'Boxwood', ' printer ', true],
     ['its own address as the name here', 'HTTP://Hazel.local/', 'Walnut', true],
+    ['the app\'s default name here (KAN-14344)', 'fluidd', 'Walnut', true],
+    ['the app\'s default name on the other (KAN-14344)', 'Boxwood', 'Fluidd', true],
+    ['a default name of the printer\'s software (KAN-14344)', 'klipper', 'Walnut', true],
+    ['numbers of an address it no longer has (KAN-14344)', '192.168.1.77', 'Walnut', true],
+    ['a network name on the other (KAN-14344)', 'Boxwood', 'walnut.local', true],
     ['an address as each name', 'hazel.local', 'oak.local', true]
   ])('with no id and a saved printer elsewhere, %s', async (_, here, there, sent) => {
     onLocal(null, HAZEL, 'oak')
@@ -2611,6 +2616,55 @@ describe('an entry saved without a key (KAN-13412)', () => {
       expect(stopState).toMatchObject({ phase: 'failed', why, alsoSent: null })
     })
 
+    describe('a mark on the card of an entry without an id, once that entry\'s own press is confirmed (KAN-14344)', () => {
+      /** Pressed on Workshop's card, not confirmed, and marked so. Then the printer is there, and the connection is open to it. */
+      const markedThenBack = async () => {
+        back()
+        w.names.hazel = 'Workshop'
+        w.losing = Infinity
+        const target = openPrinter(store as never)!
+        sendStop(target)
+        await run(CANCEL_AFTER_MS + 1000)
+        expect(target.entry).toBe(w.config.instances[0])
+        stopMarks.failed = { workshop: target }
+        w.losing = 0
+        w.socketOf = 'hazel'
+        socket.connection = { readyState: 1 }
+        await askWhoTheSocketIs(SHARED)
+      }
+      afterEach(() => { stopMarks.failed = {} })
+
+      it('by Try again, which goes by the entry\'s mark: it goes', async () => {
+        await markedThenBack()
+        expect(stopShown()?.entry).toMatch(/^mark /)
+        const outcome = tryStopAgain()
+        await run(1000)
+        await expect(outcome).resolves.toBe('stopped')
+        expect(Object.keys(stopMarks.failed)).toEqual([])
+      })
+
+      it('by the header, where the list of saved printers was read anew: it goes', async () => {
+        await markedThenBack()
+        w.config.instances = w.config.instances.map(i => ({ ...i }))
+        const outcome = press()
+        await run(1000)
+        await expect(outcome).resolves.toBe('stopped')
+        expect(Object.keys(stopMarks.failed)).toEqual([])
+      })
+
+      it('two entries of one printer: only the mark of the one that was pressed goes', async () => {
+        await markedThenBack()
+        const other = { name: 'Workshop', ownName: 'Garage', apiUrl: SHARED, active: false }
+        w.config.instances.push(other)
+        stopMarks.failed.garage = { id: null, apiUrl: SHARED, name: 'Garage', store: null, entry: other }
+        for (const again of [tryStopAgain, press]) {
+          again()
+          await run(CANCEL_AFTER_MS + 1000)
+          expect(Object.keys(stopMarks.failed)).toEqual(['garage'])
+        }
+      })
+    })
+
     describe('on the no-access screen, with an entry saved there', () => {
       const refusedHere = () => { localSession.refused = { apiUrl: SHARED, printerId: null } }
 
@@ -3437,5 +3491,36 @@ describe('an entry saved without a key (KAN-13412)', () => {
     await run(CANCEL_AFTER_MS + 1000)
     expect(new Set(w.stops)).toEqual(new Set(['elm']))
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+  })
+})
+
+describe('what the address said of itself before the press, on the no-access screen (KAN-14344)', () => {
+  it('its printer gets the stop at once by its own key too, and is said to have stopped. The entry\'s own is not confirmed', async () => {
+    account('oak')
+    onLocal(null, HAZEL, 'oak')
+    w.config.instances = [{ name: 'Garage', apiUrl: HAZEL, active: true }]
+    Object.assign(w, { name: 'Garage', socketOf: null })
+    socket.connection = null
+    localSession.refused = { apiUrl: HAZEL, printerId: null, reportedId: 'oak' }
+    const outcome = press()
+    await run(1)
+    // Over the address and by its key, in the press itself.
+    expect(w.stops).toEqual(['oak', 'oak'])
+    const phases = new Set<string>()
+    for (let i = 0; i < CANCEL_AFTER_MS / 50; i++) { await run(50); phases.add(stopState.phase) }
+    expect(phases).not.toContain('stopped')
+    await expect(outcome).resolves.toBe('failed')
+    expect(agreedWords({ ...stopState })?.title).toBe('Oak stopped. Garage: not confirmed.')
+  })
+
+  it('an id the page itself was opened by still confirms', async () => {
+    account('oak')
+    onLocal(null, HAZEL, 'oak')
+    Object.assign(w, { name: 'Oak', socketOf: null })
+    socket.connection = null
+    localSession.refused = { apiUrl: HAZEL, printerId: 'oak' }
+    const outcome = press()
+    await run(1000)
+    await expect(outcome).resolves.toBe('stopped')
   })
 })
