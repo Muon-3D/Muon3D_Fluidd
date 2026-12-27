@@ -149,6 +149,46 @@ describe('account-models', () => {
     })
   })
 
+  describe('Printer snapshots in the list (6.1)', () => {
+    const now = new Date(2026, 0, 1, 12).getTime()
+    const base = { id: 'p', name: 'Printer A', online: true, last_route: 'lan' as const }
+    const job = { state: 'printing', filename: 'parts/Clips.gcode', print_duration: 3600, progress: 0.5, read_at: now / 1000 - 5 }
+
+    it('uses the reported progress and observation time for the estimate', () => {
+      const row = formatPrinterRow({ ...base, job }, now)
+      expect(row.pill).toBe('printing')
+      expect(row.subLine).toBe('Clips · 50% · done 12:59')
+      expect(row.leftSeconds).toBe(3595)
+      expect(row.hasJobState).toBe(true)
+      expect(row.hasConnection).toBe(true)
+    })
+
+    it('keeps the paused estimate still and honours a newer offline state', () => {
+      const row = formatPrinterRow({ ...base, job: { ...job, state: 'paused' } }, now)
+      expect(row.pill).toBe('paused')
+      expect(row.subLine).toBe('Clips · 50% · paused')
+      expect(row.leftSeconds).toBe(3600)
+      const offline = formatPrinterRow({ ...base, online: false, job }, now)
+      expect(offline.pill).toBe('offline')
+      expect(offline.leftSeconds).toBeNull()
+      expect(offline.subLine).not.toContain('Clips')
+    })
+
+    it('uses only explicit states, routes and valid estimates', () => {
+      expect(formatPrinterRow({ ...base, last_route: null }).hasConnection).toBe(false)
+      expect(formatPrinterRow(base).hasJobState).toBe(false)
+      expect(formatPrinterRow({ ...base, job: { state: 'unknown' } }).hasJobState).toBe(false)
+      expect(formatPrinterRow({ ...base, job: { state: 'error' } }).pill).toBe('error')
+      expect(formatPrinterRow({ ...base, job: { state: 'standby' } }).hasJobState).toBe(true)
+      for (const progress of [null, -1, NaN, 0.01, 2]) {
+        const row = formatPrinterRow({ ...base, job: { ...job, progress } }, now)
+        expect(row.leftSeconds).toBeNull()
+        expect(row.subLine).not.toMatch(/NaN|done|200%|-100%/)
+      }
+      expect(formatPrinterRow({ ...base, job: { state: 'printing' } }).subLine).toBe('A print')
+    })
+  })
+
   describe('Connection badge table (E04 3.3.2)', () => {
     const base = { id: 'p', name: 'Boxwood', online: true, shared: false, shared_by: 'Sam' }
     it.each([

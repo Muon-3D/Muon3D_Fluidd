@@ -58,6 +58,72 @@ function returning () {
   return state
 }
 
+const stamp = (minutes: number) => now / 1000 - minutes * 60
+
+function member (count = 5) {
+  const { state, account } = fixture()
+  state.signedIn = {
+    ...account,
+    created_at: stamp(120 * 1440),
+    password: '•'.repeat(12),
+    twoStep: true,
+    staff: false,
+    passkeys: ['Laptop', 'Phone'].map((name, i) => ({
+      id: 'device-' + i, name, created_at: stamp((90 - i * 20) * 1440), last_used_at: stamp(5 + i * 1440)
+    }))
+  }
+  state.accounts = [state.signedIn]
+  state.signedInAt = ago(2)
+  state.identities = [{ provider: 'google', email: account.email, created_at: stamp(60 * 1440) }]
+  state.events = ['sign_in', 'token_rotated', 'sign_in', 'passkey_added', 'sign_in'].map((kind, i) => ({
+    id: 'event-' + i,
+    kind,
+    device: ['Chrome on Windows', 'Safari on phone', 'Muon3D app'][i % 3],
+    detail: { client: 'control', method: 'passkey', name: 'Script' },
+    at: stamp(2 + 720 * i)
+  }))
+  const printers = Array.from({ length: count }, (_, i) => {
+    const id = 'printer-' + i
+    const name = 'Printer ' + String.fromCharCode(65 + i)
+    const job = i === 0
+      ? { state: 'printing', filename: 'Cable clips.gcode', print_duration: 1550, progress: 0.64 }
+      : count === 12 && i <= 3
+        ? { state: i === 3 ? 'paused' : 'printing', filename: ['Gear set', 'Bracket set', 'Phone stand'][i - 1], print_duration: 3720, progress: 0.5 }
+        : { state: 'standby' }
+    return {
+      id,
+      name,
+      job,
+      model: 'M1',
+      online: i !== count - 1,
+      shared: i === count - 2,
+      shared_by: i === count - 2 ? 'Account B' : null,
+      role: 'operator',
+      share_count: i === 0 ? 2 : 0,
+      last_seen: stamp(120 * i),
+      last_used_at: stamp(i * 60),
+      last_route: i % 3 === 2 ? 'cloud' : 'lan',
+      linked_at: stamp((75 - i) * 1440)
+    }
+  })
+  state.printers = printers
+  state.activity = {
+    printers: printers.map(({ id, name }) => ({ id, name })),
+    days: Array.from({ length: 365 }, (_, i) => {
+      const prints = (3 + i * 7) % 9
+      const entry = { prints, print_seconds: prints * (1700 + i % 5 * 800) }
+      return { day: ago(i * 1440).slice(0, 10), ...entry, by_printer: [{ printer_id: printers[0].id, ...entry }] }
+    })
+  }
+  return state
+}
+
+async function openAccount (page: Page, state: AccountsFake, path = '') {
+  await serveAccounts(page, state)
+  await page.goto('/account' + path)
+  await expect(page.locator('[data-tid="account-band"]')).toBeVisible()
+}
+
 async function capture (page: Page, frame: string, theme: 'light' | 'dark') {
   await expectTheme(page, theme)
   await page.evaluate(async () => {
@@ -297,9 +363,24 @@ if (directory) {
         await capture(page, '5-3', theme)
       })
 
+      for (const count of [5, 12]) {
+        test(`6.1 · Overview with ${count} printers`, async ({ page }) => {
+          await openAccount(page, member(count))
+          const rows = page.locator('[data-tid="overview-printer-row"]')
+          await expect(rows).toHaveCount(5)
+          await expect(rows.first()).toContainText('Cable clips · 64%')
+          await expect(rows.first().locator('[data-tid="printer-timer"]')).toContainText('0:14:32')
+          await expect(page.locator('[data-tid="spool-announce"]')).not.toBeEmpty()
+          await expect(page.locator('[data-tid="activity-row"]')).toHaveCount(5)
+          const phone = page.viewportSize()!.width === 390
+          await capture(page, count === 12 ? '6-1-prime' : phone ? '6-1b' : '6-1', theme)
+        })
+      }
+
       test('8.8 · Staff session ended', async ({ page }) => {
         const { account, state } = fixture()
         state.signedIn = account
+        state.signedInAt = ago(60)
         await serveAccounts(page, state)
         await page.goto('/confirm?client=admin&ended=limit')
         await expect(page.getByText('ended · 60 min limit')).toBeVisible()
@@ -312,6 +393,7 @@ if (directory) {
         account.staff = false
         state.signedIn = account
         state.signedInWith = 'passkey'
+        state.signedInAt = state.lastPasskeyAt = ago(1)
         await serveAccounts(page, state)
         await page.goto('/confirm?client=fleet')
         await expect(page.getByText('not on this account')).toBeVisible()

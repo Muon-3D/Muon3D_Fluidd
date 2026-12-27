@@ -20,6 +20,13 @@
           >{{ allRows.length }}</span>
         </h2>
       </template>
+      <template #end>
+        <a
+          :href="findPrinterUrl"
+          class="pr-footer__link"
+          data-tid="account-find-printer"
+        >Add a printer</a>
+      </template>
 
       <div
         v-if="!printersReady"
@@ -62,6 +69,7 @@
           <span />
           <span>Printer</span>
           <span>State</span>
+          <span>Connection</span>
           <span class="pr-right">Last used</span>
         </div>
         <div class="pr-list">
@@ -97,12 +105,19 @@
                 :title="row.name"
               >{{ row.name }}</a>
               <span
-                v-if="row.shareLine"
+                v-if="row.hasJobState || row.shareLine"
                 class="pr-sub"
-                :title="row.shareLine"
-              >{{ row.shareLine }}</span>
+                :title="row.hasJobState ? row.subLine : row.shareLine"
+              >{{ row.hasJobState ? row.subLine : row.shareLine }}</span>
             </span>
-            <span class="pr-state-col">
+            <PrinterState
+              v-if="row.hasJobState"
+              :row="row"
+            />
+            <span
+              v-else
+              class="pr-state-col"
+            >
               <span
                 class="pr-status"
                 data-tid="overview-printer-status"
@@ -113,6 +128,15 @@
                 :aria-label="`Open ${row.name} in Control`"
                 data-tid="overview-printer-open"
               >Open in Control</a>
+            </span>
+            <span class="pr-conn">
+              <template v-if="row.hasConnection">
+                <AIcon
+                  :name="row.connIcon"
+                  :size="15"
+                />
+                <span :title="row.connTitle">{{ row.connLabel }}</span>
+              </template>
             </span>
             <span class="pr-lu">{{ row.lastUsedText }}</span>
           </div>
@@ -133,12 +157,6 @@
           </router-link>
         </div>
       </template>
-
-      <a
-        :href="findPrinterUrl"
-        class="pr-find"
-        data-tid="account-find-printer"
-      >Don't see your printer?</a>
     </ACard>
 
     <!-- Row 1 Right: Security check-up + Recent sign-ins (span 4) -->
@@ -665,6 +683,7 @@ import AIcon from '../../ui/AIcon.vue'
 import AMenu from '../../ui/AMenu.vue'
 import { showToast } from '../../ui/toast'
 import { useAccountPage } from './page-state'
+import PrinterState from './PrinterState.vue'
 
 const LEVEL_TONES = [0, 28, 52, 78, 100]
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -688,7 +707,7 @@ function arcPath (r: number, startDeg: number, sweepDeg: number): string {
 
 export default defineComponent({
   name: 'AccountOverviewPage',
-  components: { AccountInvites: () => import('./AccountInvites.vue'), AButton, ACard, AEmpty, AErrorCard, AIcon, AMenu },
+  components: { AccountInvites: () => import('./AccountInvites.vue'), AButton, ACard, AEmpty, AErrorCard, AIcon, AMenu, PrinterState },
   setup () {
     const page = useAccountPage()
     const route = useRoute()
@@ -710,14 +729,15 @@ export default defineComponent({
     const printersReady = computed(() => page.printersLoaded.value)
     const meReady = computed(() => Boolean(page.me.value))
 
-    // No live state here: the browser cannot read a printer, so no badge says how it is
-    // connected or whether it is answering. Control shows the real status.
     const allRows = computed(() => sortPrinterRows(page.printers.value.map(p => formatPrinterRow(p))))
     const visibleRows = computed(() => allRows.value.slice(0, 5))
 
     const footerMeta = computed(() => {
       const total = allRows.value.length
-      if (total > 5) return `5 of ${total} · most recently used first`
+      if (total > 5) {
+        const order = allRows.value.some(r => r.pill === 'printing') ? 'printing first, then most recently used' : 'most recently used first'
+        return `5 of ${total} · ${order}`
+      }
       const yours = allRows.value.filter(r => !r.shared).length
       const shared = total - yours
       const parts: string[] = []
@@ -1063,7 +1083,7 @@ export default defineComponent({
 
 .pr-head {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 150px 84px;
+  grid-template-columns: 44px minmax(0, 1fr) 104px 130px 72px;
   gap: 12px;
   padding: 0 0 6px;
   border-bottom: 1px solid var(--m3d-border);
@@ -1083,11 +1103,11 @@ export default defineComponent({
 .pr-row {
   position: relative;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 150px 84px;
+  grid-template-columns: 44px minmax(0, 1fr) 104px 130px 72px;
   gap: 12px;
   align-items: center;
   min-height: 60px;
-  padding: 8px 4px;
+  padding: 8px 0;
   border-top: 1px solid var(--m3d-border);
   border-radius: var(--m3d-radius-sm);
 }
@@ -1253,9 +1273,21 @@ export default defineComponent({
   to { opacity: 1; }
 }
 
+.pr-conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.pr-conn svg {
+  flex: none;
+  color: var(--m3d-accent-text);
+}
+
 .pr-lu {
   color: var(--m3d-text-muted);
-  font-size: 13px;
+  font: 400 11.5px / 16px var(--m3d-font-mono);
   text-align: right;
   white-space: nowrap;
 }
@@ -1284,17 +1316,6 @@ export default defineComponent({
 }
 
 .pr-footer__link:hover {
-  text-decoration: underline;
-}
-
-.pr-find {
-  align-self: flex-start;
-  color: var(--m3d-text-muted);
-  font: 500 13px / 1.4 var(--m3d-font-sans);
-  text-decoration: none;
-}
-
-.pr-find:hover {
   text-decoration: underline;
 }
 
@@ -1697,9 +1718,16 @@ export default defineComponent({
     grid-row: span 2;
   }
 
+  .pr-conn {
+    grid-column: 2;
+  }
+
   .pr-lu {
-    grid-column: 2 / 4;
-    text-align: left;
+    grid-column: 3;
+  }
+
+  .pr-footer {
+    flex-wrap: wrap;
   }
 
   .act-row {

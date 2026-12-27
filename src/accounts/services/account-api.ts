@@ -54,7 +54,17 @@ export interface AccountMe {
   email_pending?: { address: string, expires_at: number } | null
 }
 
+// Optional snapshot on a printer returned by the account list.
+export interface PrinterJob {
+  state: string
+  filename?: string | null
+  progress?: number | null
+  print_duration?: number | null
+  read_at?: number | null
+}
+
 export interface AccountPrinter {
+  job?: PrinterJob | null
   id: string
   name: string
   model?: string
