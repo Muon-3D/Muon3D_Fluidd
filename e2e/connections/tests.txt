@@ -164,6 +164,7 @@ e2e/control/new-identity-13215.spec.ts :: installed afresh, from its saved card 
 e2e/control/new-identity-13215.spec.ts :: installed afresh, from the card of the printer that was found at that address: the stop is for that one, and it is said to be stopped
 e2e/control/new-identity-13215.spec.ts :: installed afresh: the page works, a stop goes out at once, and the words are true
 e2e/control/new-identity-13215.spec.ts :: set up afresh while the page was open, which still has it under its old identity: its card's stop goes to it (KAN-14344)
+e2e/control/new-identity-13215.spec.ts :: set up afresh, from its own page that is not connected: the stop goes to its saved address (KAN-14344)
 e2e/control/new-identity-13215.spec.ts :: two printers name themselves at Hazel's address, ${how}: never "Stopped" (KAN-14154)
 e2e/control/one-row-per-printer-5989.spec.ts :: a printer that moved to another network is one row, and its key is kept with the old entry
 e2e/control/one-row-per-printer-5989.spec.ts :: a printer with a new key is one card that asks: ${answer} makes it ${rows}, after a reload too
@@ -638,6 +639,7 @@ src/services/control/__tests__/stop-own-word.spec.ts :: its address says it is t
 src/services/control/__tests__/stop-own-word.spec.ts :: its printer gets the stop at once by its own ways, as before, and is said to have stopped: this one is not confirmed
 src/services/control/__tests__/stop-own-word.spec.ts :: nobody else there: it stands
 src/services/control/__tests__/stop-own-word.spec.ts :: nor is it where the address itself has named that one during the press
+src/services/control/__tests__/stop-own-word.spec.ts :: nor is what that printer says over a connection by its own key a word of this one
 src/services/control/__tests__/stop-own-word.spec.ts :: nor one that was asked before it opened and answered after
 src/services/control/__tests__/stop-own-word.spec.ts :: one learned during it opens that printer's own ways, which stop that printer: said of it, and this one is not confirmed
 src/services/control/__tests__/stop-own-word.spec.ts :: one proven by the printer's own key asks nobody
@@ -743,6 +745,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: a printer that is %
 src/services/control/__tests__/stop-right-printer.spec.ts :: a printer with a known id: sent in the same tick as the press, and resolved
 src/services/control/__tests__/stop-right-printer.spec.ts :: a question still open on it is waited for: another saved printer is never "Stopped"
 src/services/control/__tests__/stop-right-printer.spec.ts :: a refused identity question counts as silence
+src/services/control/__tests__/stop-right-printer.spec.ts :: a saved name that cannot be read holds nothing back, whatever else is shown (KAN-14344)
 src/services/control/__tests__/stop-right-printer.spec.ts :: a socket that answered is kept
 src/services/control/__tests__/stop-right-printer.spec.ts :: a socket that has said it is Hazel gets the stop at once all the same, and its answer is the proof
 src/services/control/__tests__/stop-right-printer.spec.ts :: a socket that names itself only after the press still gets it, where the address was only asked

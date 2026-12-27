@@ -34,6 +34,8 @@ const w = vi.hoisted(() => ({
   /** What becomes of every stop: it is taken, it is lost, or nobody says anything. */
   answers: 'taken' as 'taken' | 'lost' | 'silent',
   identity: 'match' as 'match' | 'unknown' | 'refused' | 'mismatch',
+  /** Who says it is at the address, by the ms since the press. */
+  there: null as null | ((ms: number) => string),
   /** Whether the page has a connection: with none a stop over it goes nowhere. */
   connected: true,
   baseURL: '',
@@ -80,7 +82,11 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
 }))
 vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: () => true }))
 vi.mock('@/services/muon-cloud/identity-check', () => ({
-  verifyLocalIdentity: async () => w.identity === 'mismatch' ? { verdict: 'mismatch', foundId: 'oak', foundName: 'Oak' } : { verdict: w.identity }
+  verifyLocalIdentity: async (_url: string, ids: string[]) => {
+    const id = w.there?.(Date.now() - w.began)
+    if (id) return ids.includes(id) ? { verdict: 'match' } : { verdict: 'mismatch', foundId: id, foundName: id }
+    return w.identity === 'mismatch' ? { verdict: 'mismatch', foundId: 'oak', foundName: 'Oak' } : { verdict: w.identity }
+  }
 }))
 vi.mock('@/services/muon-cloud/iroh', () => ({ postOnce: async () => { left('muon3d'); return later(new Response(JSON.stringify({ result: 'ok' }))) } }))
 vi.mock('@/services/muon-cloud/known-addresses', () => ({ knownAddresses: () => [] }))
@@ -126,7 +132,7 @@ const cases: Array<[string, () => unknown, string[]]> = [
 beforeEach(() => {
   vi.useFakeTimers()
   Vue.$socket = { connection, retryNow: vi.fn(), replaceIfSilentSince: vi.fn() } as never
-  Object.assign(w, { sends: [], moments: {}, answers: 'taken', connected: true, identity: 'match', baseURL: '', route: { params: {} }, slugs: {} })
+  Object.assign(w, { sends: [], moments: {}, answers: 'taken', connected: true, identity: 'match', there: null, baseURL: '', route: { params: {} }, slugs: {} })
   Object.assign(w.config, { apiUrl: '', instances: [] })
   cloudState.printers = []
   printerTransportBinding.remote = false
@@ -235,6 +241,15 @@ const during: Array<[string, () => unknown]> = [
     setTimeout(() => { late = 'hazel' }, 500)
     return sendStop(target({ id: null, lateId: () => late }))
   }],
+  ['an id is learned, then a second one that nobody here knows', () => {
+    const at = (ms: number) => ms < 700 ? 'hazel' : 'rowan'
+    w.there = at
+    return sendStop(target({ id: null, lateId: () => Date.now() - w.began < 500 ? null : at(Date.now() - w.began) }))
+  }],
+  ['a second printer, not known here, answers at its address in between', () => {
+    w.there = ms => ms < 250 || ms > 2000 ? 'hazel' : 'elm'
+    return sendStop(target({}))
+  }],
   ['a second one, 200 ms after', () => { open('hazel'); setTimeout(press, 200); return press() }],
   ['another printer, known here, has the address from 250 ms on', () => {
     cloudState.printers = [{ id: 'oak', name: 'Oak' }] as never
@@ -242,7 +257,11 @@ const during: Array<[string, () => unknown]> = [
     return sendStop(target({}))
   }]
 ]
-/** As `OFTEN`. */
+/**
+ * As `OFTEN`. Both tables were run once with the program of 5374b2dd, before KAN-14331 (27 December 2026): the same but for three.
+ * Where every stop is taken, an address got 2 tries after an id was learned there, and gets 6 now. Where every stop is lost, one
+ * that has named another printer known here got a third try, and gets 2 now.
+ */
 const OFTEN_DURING: typeof OFTEN = {
   'the connection is made again': {
     taken: { 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
@@ -259,6 +278,17 @@ const OFTEN_DURING: typeof OFTEN = {
     taken: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000', held: '500', muon3d: '500' },
     lost: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000', held: '500 900 1600 2900 4200 5500', muon3d: '500 900 1600 2900 4200 5500' },
     silent: { 'bare:http://hazel.local': '0', held: '500', muon3d: '500' }
+  },
+  // The address answers as that second one, and as it is not known to be another printer, it goes on being tried (KAN-14344).
+  'an id is learned, then a second one that nobody here knows': {
+    taken: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000', held: '500', muon3d: '500' },
+    lost: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000', held: '500 900 1600 2900 4200 5500', muon3d: '500 900 1600 2900 4200 5500' },
+    silent: { 'bare:http://hazel.local': '0', held: '500', muon3d: '500' }
+  },
+  'a second printer, not known here, answers at its address in between': {
+    taken: { 'bare:http://hazel.local': '0', held: '0', muon3d: '0' },
+    lost: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
+    silent: { 'bare:http://hazel.local': '0', held: '0', muon3d: '0' }
   },
   'a second one, 200 ms after': {
     taken: { socket: '0 200', 'signed:http://hazel.local': '0 200', held: '0 200', muon3d: '0 200' },

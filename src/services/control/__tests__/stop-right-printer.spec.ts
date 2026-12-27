@@ -1299,6 +1299,17 @@ describe('the card of a printer that was installed afresh: as on its own page', 
     expect(w.stops).not.toContain('smew')
   })
 
+  it('a saved name that cannot be read holds nothing back, whatever else is shown (KAN-14344)', async () => {
+    w.frozen = new Set(['held', 'muon3d'])
+    discoveryState.found = [{ endpointId: 'hazel', host: '192.168.1.30' }] as never
+    pressed('new-one')
+    Object.defineProperty(w.config.instances[1], 'name', { get () { throw new Error('damaged') } })
+    await run(100)
+    expect(w.stops).toContain('new-one')
+    await run(CANCEL_AFTER_MS)
+    expect(stopState.phase).toBe('failed')
+  })
+
   it('one the account shows offline is not alive', async () => {
     w.frozen = new Set(['muon3d'])
     cloudState.printers = [{ id: 'hazel', name: 'hazel', online: false }] as never

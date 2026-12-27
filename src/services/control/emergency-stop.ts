@@ -1476,8 +1476,9 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const whoIsAt = (address: string, said?: StopSaid) => {
       const sharing = said ? undefined : asked.get(address)
       if (sharing) return sharing.answer
-      // The first id that was learned stays the one for this press.
-      const expected = target.id || learned?.id
+      // By the id that is known now, not the first one that was learned: one that names itself there with a newer id is no
+      // other printer for that, and goes on getting the stop. Neither of them confirms anything (`ownId`, KAN-14344).
+      const expected = target.id || target.lateId?.()
       // With no id for this press, what was seen earlier may only refuse the word, never give it, and never holds the stop
       // back: an address is another printer's only where it names a different printer saved here, by the names rule.
       const known = expected ? null : firstThere(address) ?? knownThere(address) ?? (othersSaved(address) ? NO_PRINTER : null)
@@ -1919,8 +1920,13 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
             unproven = address
             return judge(address, { who: 'unknown' })
           }
+          // That of the one that was only heard at the address is its own word, and none about this one (KAN-14344).
+          if (!address && !said && target.heard && learned) {
+            printerStopped(learned.id, expiry(), press)
+            return learnedStopped(learned)
+          }
           socketStopped = !address
-          return confirmed(said?.id ?? (address ? undefined : target.id), !!said && !!connection && connection === openAtPress, address)
+          return confirmed(said?.id ?? (address ? undefined : ownId), !!said && !!connection && connection === openAtPress, address)
         }
         // With no id, the connection open at the press proves by its answer; one made since may be another printer's.
         if (!own && !!connection && connection === openAtPress) return provenByAnswer(connection, apiUrl, since, meant)

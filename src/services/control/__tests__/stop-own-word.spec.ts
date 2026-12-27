@@ -5,6 +5,7 @@ import {
   type StopAnswer, type StopReport, type StopRoutes, type StopTarget, type StopWay
 } from '../emergency-stop'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
+import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 
 // KAN-14331: a stop is confirmed by the printer's own word: who said it, where, and when that was asked.
 // Every answer comes at the moment a test gives it, so each order of two answers can be played.
@@ -34,6 +35,8 @@ let lateWays: StopWay[]
 /** Every saved printer, as the page has them. */
 let savedHere: Array<{ name: string, apiUrl: string, endpointId?: string }>
 let known: string[]
+/** The printer Control is connected to. */
+let connectedId: string
 let began: number
 const socket = { connection: null as { readyState: number } | null, retryNow: vi.fn(), replaceIfSilentSince: vi.fn(), close: vi.fn() }
 const before = Vue.$socket
@@ -102,8 +105,9 @@ beforeEach(() => {
   lateWays = []
   savedHere = []
   known = ['hazel', 'oak']
+  connectedId = 'hazel'
   useStopRoutes({
-    connected: () => ({ id: 'hazel' }),
+    connected: () => ({ id: connectedId }),
     pagePrinter: () => undefined,
     knows: id => known.includes(id),
     nameOf: id => NAMES[id] ?? null,
@@ -523,6 +527,18 @@ describe('an id that was only heard at the address before the press (KAN-14344)'
     expect(await phases()).toEqual(['sending', 'failed'])
     expect(outcome.is).toBe('failed')
     expect(left).toEqual([0])
+    expect(stopState).toMatchObject({ why: 'unproven', printerName: 'Garage', learnedStopped: 'Rowan' })
+  })
+
+  it('nor is what that printer says over a connection by its own key a word of this one', async () => {
+    connectedId = 'learned'
+    socket.connection = { readyState: 1 }
+    page.stop.mockImplementation(() => later(30, { result: 'ok' }))
+    const store = { state: { config: { apiUrl: MANAGED_API_URL, instances: [] } }, getters: {} }
+    const outcome = press({ id: 'learned', heard: true, name: 'Garage', store })
+    expect(page.stop).toHaveBeenCalledTimes(1)
+    expect(await phases()).toEqual(['sending', 'failed'])
+    expect(outcome.is).toBe('failed')
     expect(stopState).toMatchObject({ why: 'unproven', printerName: 'Garage', learnedStopped: 'Rowan' })
   })
 

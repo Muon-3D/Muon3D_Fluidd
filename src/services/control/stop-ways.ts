@@ -459,6 +459,8 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press,
  * entry would have been given its key unasked, or by the entry's very name and serial. That another entry has both as well
  * tells no two printers apart: it is most likely the same one, set up again or saved twice, and a stop that never came is
  * worse than one too many. Never one that is saved here under a different name, nor one the person said it is not.
+ * A default name (real-name.ts) may count here: only in favour of sending, for the same reason. It never confirms a stop
+ * (KAN-14344).
  */
 function isForgotten (entry: InstanceConfig, id: string, name: string | null | undefined): boolean {
   const saved = (store.state.config.instances as InstanceConfig[]).filter(i => savedText(i?.endpointId)?.toLowerCase() === id)
@@ -656,8 +658,14 @@ function mayGoUnheard (id: string, apiUrl: string, press: Press): boolean {
 
 /** Whether `name` is the real name the printer `id` is saved under: what it calls itself, never what a person calls it. */
 function isCalled (id: string, name: string | null): boolean {
-  const saved: unknown = store.state.config.instances
-  return !!name && Array.isArray(saved) && (saved as InstanceConfig[]).some(i => idText(i?.endpointId) === idText(id) && sameName(i, { apiUrl: i.apiUrl, name }))
+  try {
+    const saved: unknown = store.state.config.instances
+    return !!name && Array.isArray(saved) && (saved as InstanceConfig[]).some(i => idText(i?.endpointId) === idText(id) && sameName(i, { apiUrl: i.apiUrl, name }))
+  } catch (error) {
+    // In doubt it is, and gets the stop.
+    console.error('Emergency stop: the name of the printer at the address could not be compared', error)
+    return true
+  }
 }
 
 /**
