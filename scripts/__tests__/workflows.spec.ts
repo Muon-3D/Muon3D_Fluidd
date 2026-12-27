@@ -928,7 +928,7 @@ describe('GitHub workflows', () => {
       })
 
       describe.each(['deploy-control.yml', 'deploy-accounts.yml'])('%s chooses the commit', file => {
-        const script = doc(file).jobs.target.steps?.find(s => s.id === 'target')?.run ?? ''
+        const script = doc(file).jobs.target?.steps?.find(s => s.id === 'target')?.run ?? ''
         const choose = (older: string, env: Record<string, string> = {}) =>
           run('', { GITHUB_SHA: NEW, OLDER_COMMIT: older, ...env }, script)
         it('this run\'s commit when older_commit is empty', () => {
