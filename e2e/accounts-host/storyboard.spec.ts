@@ -266,7 +266,7 @@ if (directory) {
         await expect(page.getByRole('heading', { name: 'Enter your email' })).toBeVisible()
       })
 
-      test('5.1 and 5.2 · Create and verify an account', async ({ page }, info) => {
+      test('5.1–5.3 · Create and verify an account', async ({ page }, info) => {
         const state = new AccountsFake()
         await serveAccounts(page, state)
         if (info.project.name === 'host-desktop') await page.setViewportSize({ width: 1280, height: 950 })
@@ -289,6 +289,12 @@ if (directory) {
         await page.keyboard.type('12')
         await expect(page.getByLabel('Digit 3 of 6')).toBeFocused()
         await capture(page, '5-2', theme)
+        await page.keyboard.type('3456')
+        await expect(page.getByRole('heading', { name: "You're signed in" })).toBeVisible()
+        await expect(page.locator('.welcome-tile')).toHaveCount(3)
+        await expect(page.locator('.welcome-qr svg')).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Continue to Muon3D Control' })).toBeEnabled()
+        await capture(page, '5-3', theme)
       })
 
       test('8.8 · Staff session ended', async ({ page }) => {
