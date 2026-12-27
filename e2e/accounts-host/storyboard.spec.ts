@@ -56,6 +56,16 @@ if (directory) {
         await page.clock.setFixedTime(now)
       })
 
+      test('8.8 · Staff session ended', async ({ page }) => {
+        const { account, state } = fixture()
+        state.signedIn = account
+        await serveAccounts(page, state)
+        await page.goto('/confirm?client=admin&ended=limit')
+        await expect(page.getByText('ended · 60 min limit')).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+        await capture(page, '8-8', theme)
+      })
+
       test('7.5 · Staff only', async ({ page }) => {
         const { account, state } = fixture()
         account.staff = false

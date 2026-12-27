@@ -36,10 +36,10 @@
           <b>Passkey in the last 15 minutes</b>
           <span role="status">{{ passkey }}</span>
         </li>
-        <li class="pending">
-          <i aria-hidden="true">3</i>
+        <li :class="mode === 'ended' ? 'ended' : 'pending'">
+          <i aria-hidden="true">{{ mode === 'ended' ? '✕' : '3' }}</i>
           <b>Live staff session</b>
-          <span>{{ mode === 'fresh' ? 'starts when you continue' : 'starts when you confirm' }}</span>
+          <span>{{ session }}</span>
         </li>
       </template>
     </ol>
@@ -78,6 +78,7 @@ export default defineComponent({
     app: { type: String, default: '' },
     mode: { type: String, required: true },
     context: { type: Object as PropType<ConfirmContext>, default: undefined },
+    ended: { type: String, default: '' },
     busy: Boolean
   },
   setup (props) {
@@ -92,6 +93,7 @@ export default defineComponent({
         const intro = name ? `You're signed in as ${name}, which isn't a Muon3D staff account. ` : ''
         return intro + 'Your own printers, files and sharing are all in Control.'
       }
+      if (props.mode === 'ended') return 'Confirm with your passkey to continue.'
       if (props.mode === 'fresh') return ''
       const age = elapsed(props.context?.last_passkey_at, now.value, true)
       const intro = props.mode === 'stale' ? 'Your last passkey sign-in was too long ago. ' : ''
@@ -100,6 +102,7 @@ export default defineComponent({
         : `${props.app} opens only after a passkey sign-in from the last 15 minutes. Nothing of ${props.app} has loaded yet.`)
     })
     const signedIn = computed(() => {
+      if (props.mode === 'ended') return 'still signed in'
       const signIn = props.context?.signed_in
       const method = signIn && methods.get(signIn.method)
       const age = props.mode === 'staff-only' ? '' : elapsed(signIn?.at, now.value)
@@ -110,7 +113,13 @@ export default defineComponent({
       if (props.busy) return 'waiting for the tap'
       return props.context ? 'needed now' : 'next'
     })
-    return { sentence, signedIn, passkey }
+    const session = computed(() => {
+      if (props.mode !== 'ended') return props.mode === 'fresh' ? 'starts when you continue' : 'starts when you confirm'
+      if (props.ended === 'limit') return 'ended · 60 min limit'
+      if (props.ended === 'idle') return 'ended · 15 min idle'
+      return 'ended'
+    })
+    return { sentence, signedIn, passkey, session }
   }
 })
 </script>
@@ -175,7 +184,7 @@ export default defineComponent({
   }
 
   .pending i,
-  [aria-current] ~ li i {
+  [aria-current] ~ li:not(.ended) i {
     color: var(--m3d-text-muted);
     background: transparent;
   }

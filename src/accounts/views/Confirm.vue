@@ -13,18 +13,13 @@
       {{ heading }}
     </h1>
     <StaffProgress
-      v-if="app && (mode === 'fresh' || (asksPasskey && mode !== 'ended'))"
+      v-if="app && (mode === 'fresh' || asksPasskey)"
       :app="app"
       :mode="mode"
       :context="context"
       :busy="busy"
+      :ended="ended"
     />
-    <p
-      v-if="context && mode === 'ended'"
-      class="auth-text confirm-who"
-    >
-      {{ context.account.display_name }} ({{ context.account.email }})
-    </p>
     <template v-if="mode === 'mismatch'">
       <AButton
         :href="home"
@@ -55,8 +50,14 @@
         v-if="mode === 'ended'"
         class="auth-text"
       >
-        {{ reason }} Confirm with your passkey to open {{ app }} again.
+        {{ reason }}
       </p>
+      <InlineAlert
+        v-if="issue"
+        variant="danger"
+      >
+        {{ issue }}
+      </InlineAlert>
       <template v-if="context && !context.has_passkey">
         <p class="auth-text">
           Add a passkey to your account first.
@@ -69,15 +70,9 @@
         </router-link>
       </template>
       <template v-else>
-        <InlineAlert
-          v-if="issue"
-          variant="danger"
-        >
-          {{ issue }}
-        </InlineAlert>
         <AuthButton
           :loading="busy"
-          :disabled="busy"
+          :disabled="busy || leaving"
           @click="confirmPasskey"
         >
           <template #icon>
@@ -92,8 +87,17 @@
         :href="control"
       >Cancel, back to Control</a>
     </template>
+    <AuthButton
+      v-if="mode === 'ended'"
+      variant="quiet"
+      :disabled="busy || leaving"
+      :loading="leaving"
+      @click="leave"
+    >
+      Sign out
+    </AuthButton>
     <p
-      v-if="asksPasskey || mode === 'fresh'"
+      v-else-if="asksPasskey || mode === 'fresh'"
       class="auth-text auth-small confirm-other"
     >
       <AuthButton
@@ -127,7 +131,7 @@ import { ADMIN_HOME, endedReason, getConfirmContext, type ConfirmContext } from 
 import { controlOrigin } from '../services/links'
 import { signInWithPasskey } from '../services/passkey'
 import { confirmReturn, staffSite } from '../services/return'
-import { keepPendingSession, retryHandoff, signInIssue } from '../services/session'
+import { keepPendingSession, retryHandoff, signInIssue, signOut } from '../services/session'
 import AButton from '../ui/AButton.vue'
 import AIcon from '../ui/AIcon.vue'
 
@@ -178,6 +182,7 @@ export default defineComponent({
     const home = computed(() => context.value?.client.home_uri || ADMIN_HOME)
     const checking = ref(false)
     const busy = ref(false)
+    const leaving = ref(false)
     const issue = ref('')
     const controller = new AbortController()
     const { signal } = controller
@@ -254,6 +259,18 @@ export default defineComponent({
       ;(vm.$el.querySelector('h1') as HTMLElement | null)?.focus()
     }
 
+    async function leave () {
+      if (busy.value || leaving.value) return
+      leaving.value = true
+      issue.value = ''
+      try {
+        await signOut()
+      } catch {
+        leaving.value = false
+        issue.value = "We couldn't sign you out. Try again."
+      }
+    }
+
     async function confirmPasskey () {
       if (busy.value) return
       if (!passkeysSupported()) {
@@ -300,6 +317,9 @@ export default defineComponent({
       heading,
       home,
       issue,
+      ended: reason && typeof query.ended === 'string' ? query.ended : undefined,
+      leave,
+      leaving,
       load,
       mode,
       otherWays,
@@ -310,10 +330,6 @@ export default defineComponent({
 </script>
 
 <style lang="scss" scoped>
-.confirm-who {
-  margin-top: -8px;
-}
-
 .confirm-back {
   display: flex;
   align-items: center;

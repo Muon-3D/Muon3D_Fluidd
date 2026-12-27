@@ -106,13 +106,26 @@ test('a staff session that ended: one press, and the site opens', async ({ page 
     await page.goto('/confirm?client=fleet&ended=idle')
     await expect(heading(page, 'Your staff session ended')).toBeVisible()
     await expect(page.getByText('You were away for 15 minutes.')).toBeVisible()
-    await expect(page.getByText('Test Person (tester@example.test)')).toBeVisible()
+    await expect(page.getByText('Signed in as ' + account.name)).toBeVisible()
+    await expect(page.locator('.account-chip__email')).toHaveText(account.email)
+    await expect(page.getByText('still signed in')).toBeVisible()
     account.passkeys[0].id = await makePasskey(page)
     await page.getByRole('button', { name: 'Confirm with passkey' }).click()
     await expect(page).toHaveURL(site)
   } finally {
     await authenticator.remove()
   }
+})
+
+test('signing out after a staff session ends uses the regular browser sign-out', async ({ page }) => {
+  const { state } = await install(page, { signedIn: true })
+  await page.goto('/confirm?client=observe&ended=limit')
+  await expect(heading(page, 'Your staff session ended')).toBeVisible()
+  expect(state.loggedOut).toBe(0)
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === '/signin')
+  expect(state.loggedOut).toBe(1)
+  expect(state.cookieSession).toBe(false)
 })
 
 test('a fresh passkey: a waiting sign-in still asks for a new one, and without one the page leads to the site', async ({ page }) => {

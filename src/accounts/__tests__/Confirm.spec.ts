@@ -5,6 +5,7 @@ import StaffOnly from '../views/StaffOnly.vue'
 import { getClient } from '../services/clients'
 import { confirmReturn, safeReturn } from '../services/return'
 import AButton from '../ui/AButton.vue'
+import * as session from '../services/session'
 
 const continuation = '/authorize?client_id=admin&state=test'
 const context = {
@@ -190,7 +191,36 @@ describe('staff confirmation', () => {
         expect(wrapper.find('h1').text()).toBe('Your staff session ended')
         expect(wrapper.text()).toContain(why)
         expect(wrapper.find('authbutton-stub').text()).toBe('Confirm with passkey')
+        expect(wrapper.text()).toContain('Confirm with your passkey to continue.')
+        expect(wrapper.get('li.ended b').text()).toBe('Live staff session')
+        expect(wrapper.get('li.ended span').text()).toContain('ended')
+        expect(wrapper.get('li[aria-current]').get('i').text()).toBe(answer.ok ? '2' : '1')
+        expect(wrapper.find('.account-chip').exists()).toBe(answer.ok)
+        if (answer.ok) expect(wrapper.get('li span').text()).toBe('still signed in')
+        expect(wrapper.findAll('authbutton-stub').at(1).text()).toBe('Sign out')
+        expect(wrapper.text()).not.toMatch(/Other ways|another account|Cancel, back|held in this tab/)
         wrapper.destroy()
+      }
+    })
+
+    it('signs out only on request and offers another try after an unfinished sign-out', async () => {
+      const leave = vi.spyOn(session, 'signOut').mockRejectedValueOnce(new Error()).mockResolvedValue(undefined)
+      try {
+        const { wrapper } = await open(Response.json(context), { client: 'admin', ended: 'limit' })
+        expect(leave).not.toHaveBeenCalled()
+        const button = wrapper.findAll('authbutton-stub').at(1)
+        button.vm.$emit('click')
+        await new Promise(resolve => setTimeout(resolve, 0))
+        expect(wrapper.get('inlinealert-stub').text()).toBe("We couldn't sign you out. Try again.")
+        button.vm.$emit('click')
+        button.vm.$emit('click')
+        await wrapper.vm.$nextTick()
+        expect(leave).toHaveBeenCalledTimes(2)
+        expect(button.attributes('disabled')).toBeDefined()
+        expect(wrapper.find('inlinealert-stub').exists()).toBe(false)
+        wrapper.destroy()
+      } finally {
+        leave.mockRestore()
       }
     })
 
