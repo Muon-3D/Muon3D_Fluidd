@@ -108,6 +108,54 @@ describe('API & tokens page', () => {
     expect(w.html()).not.toContain(SECRET)
   })
 
+  it('shows the creation day, last use and expiry without disclosing more of the token', async () => {
+    const today = new Date()
+    const created = new Date(today.getFullYear(), 0, 8, 12).getTime() / 1000
+    const recent = Math.floor(Date.now() / 1000) - 240
+    api.tokens.mockResolvedValue({
+      tokens: [token({
+        created_at: created,
+        last_used_at: recent,
+        last_used_place: 'Region A',
+        last_used_client: 'Script',
+        expires_at: recent + 86400 * 5,
+        last4: 'extra-wxyz'
+      })]
+    })
+    const w = await mountPage()
+    const row = w.get(tid('token-row'))
+    expect(row.get('[data-label="Created"]').text()).toBe('8 Jan')
+    expect(row.get('[data-label="Last used"]').text()).toContain('4 min ago')
+    expect(row.get('[data-label="Last used"]').text()).toContain('Region A · Script')
+    expect(row.get('[data-label="Expires"]').text()).toContain('In 5 days')
+    expect(row.get('[data-label="Expires"] .tok-soon').exists()).toBe(true)
+    expect(row.get('[data-label="Expires"] small').text()).toMatch(/\d{1,2} [A-Za-z]+ \d{4}/)
+    expect(row.text()).toContain('Certain permissions')
+    expect(row.text()).toContain('mpat_…wxyz')
+    expect(row.html()).not.toContain('extra-')
+  })
+
+  it('shows only reported details, labels app limits and flags tokens with no expiry', async () => {
+    api.tokens.mockResolvedValue({
+      tokens: [
+        token({ apps: ['slicer'], permissions: [], scope: 'apps', last_used_at: 1234, last_used_client: 'Tool' }),
+        token({ id: 't2', scope: 'everything', expires_at: null, last_used_at: null, last_used_place: 'Region B' })
+      ]
+    })
+    const w = await mountPage()
+    const rows = w.findAll(tid('token-row'))
+    expect(rows.at(0).text()).toContain('Certain apps')
+    expect(rows.at(0).text()).toContain('Slicer')
+    expect(rows.at(0).get('[data-label="Last used"] small').text()).toBe('Tool')
+    expect(rows.at(1).text()).toContain('Everything')
+    expect(rows.at(1).get('[data-label="Expires"] .tok-soon').text()).toBe('No expiry')
+    expect(rows.at(1).get('[data-label="Last used"]').text()).toBe('Never used')
+    expect(w.text()).not.toContain('Region B')
+    expect(w.text()).not.toContain('Invalid Date')
+    expect(w.get('a[href="/account/apps"]').text()).toBe('Connected apps')
+    expect(w.get('a[href="/account"]').text()).toBe('Recent activity')
+  })
+
   it('says there are none yet', async () => {
     api.tokens.mockResolvedValue({ tokens: [], limit: 25 })
     const w = await mountPage()

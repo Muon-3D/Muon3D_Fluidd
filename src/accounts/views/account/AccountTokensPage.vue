@@ -1,11 +1,26 @@
 <template>
   <div class="tok-wrap">
-    <h1 class="tok-title">
-      API &amp; tokens
-    </h1>
-    <p class="tok-lead">
-      Personal access tokens let your own scripts and tools use the Muon3D API as you. Give each one only what it needs, and an end date.
-    </p>
+    <header class="tok-header">
+      <div>
+        <h1 class="tok-title">
+          API &amp; tokens
+        </h1>
+        <p class="tok-lead">
+          Personal access tokens let your own scripts and tools use the Muon3D API as you. Give each one only what it needs, and an end date.
+        </p>
+      </div>
+      <AButton
+        v-if="loaded && !loadError"
+        variant="primary"
+        size="sm"
+        icon="plus"
+        write
+        data-tid="tokens-make"
+        @click="openMake"
+      >
+        Create token
+      </AButton>
+    </header>
 
     <AErrorCard
       v-if="loadError"
@@ -15,23 +30,9 @@
 
     <template v-else>
       <ACard
-        title="Tokens"
         class="tok-span-12"
         data-tid="tokens-card"
       >
-        <template #end>
-          <AButton
-            variant="primary"
-            size="sm"
-            icon="plus"
-            write
-            data-tid="tokens-make"
-            @click="openMake"
-          >
-            Create token
-          </AButton>
-        </template>
-
         <AEmpty
           v-if="loaded && !tokens.length"
           title="No tokens yet"
@@ -42,11 +43,23 @@
           v-else-if="tokens.length"
           class="tok-table-wrap"
         >
-          <table class="tok-table">
+          <table
+            class="tok-table"
+            aria-label="Personal access tokens"
+          >
+            <colgroup>
+              <col class="tok-col-name">
+              <col class="tok-col-access">
+              <col class="tok-col-created">
+              <col class="tok-col-used">
+              <col class="tok-col-expiry">
+              <col class="tok-col-action">
+            </colgroup>
             <thead>
               <tr>
                 <th>Name</th>
                 <th>Can use</th>
+                <th>Created</th>
                 <th>Last used</th>
                 <th>Expires</th>
                 <th class="tok-th-act">
@@ -66,16 +79,32 @@
                   <code class="tok-id">{{ row.id4 }}</code>
                 </td>
                 <td data-label="Can use">
-                  {{ row.canUse }}
+                  <span
+                    class="tok-scope"
+                    :class="{ 'tok-scope--all': row.full }"
+                  >{{ row.scope }}</span>
+                  <small :title="row.canUse">{{ row.canUse }}</small>
+                </td>
+                <td data-label="Created">
+                  {{ row.created }}
                 </td>
                 <td data-label="Last used">
                   {{ row.lastUsed }}
+                  <small
+                    v-if="row.usedBy"
+                    :title="row.usedBy"
+                  >{{ row.usedBy }}</small>
                 </td>
-                <td
-                  data-label="Expires"
-                  :class="{ 'tok-soon': row.soon }"
-                >
-                  {{ row.expires }}
+                <td data-label="Expires">
+                  <span :class="{ 'tok-soon': row.soon }">
+                    <AIcon
+                      v-if="row.soon"
+                      name="triangle-alert"
+                      :size="13"
+                    />
+                    {{ row.expires }}
+                  </span>
+                  <small v-if="row.endDate">{{ row.endDate }}</small>
                 </td>
                 <td class="tok-act">
                   <AButton
@@ -108,7 +137,9 @@
         muted
       >
         <p class="tok-info">
-          <b>A token can never do more than you can,</b> and only the parts you picked. Apps made by other companies are under Connected apps, not here.
+          <b>A token can never do more than you can,</b> and only the parts you picked.
+          See token changes in <a href="/account">Recent activity</a>.
+          Apps made by other companies are under <a href="/account/apps">Connected apps</a>.
           <span
             v-if="limit"
             data-tid="tokens-count"
@@ -523,6 +554,8 @@ import {
   validName,
   type TokenAppId
 } from '../../services/token-axes'
+import { dayText } from '../../services/account-models'
+import AIcon from '../../ui/AIcon.vue'
 import AButton from '../../ui/AButton.vue'
 import ACard from '../../ui/ACard.vue'
 import ADialog from '../../ui/ADialog.vue'
@@ -534,6 +567,10 @@ import { showToast } from '../../ui/toast'
 import { useAccountPage } from './page-state'
 
 const DEFAULT_APPS: TokenAppId[] = ['cli']
+
+function tokenLabel (token: AccountToken): string {
+  return token.last4 ? `mpat_…${token.last4.slice(-4)}` : `${token.prefix.slice(0, 8)}…`
+}
 
 /** What the console said, in the page's words. */
 function failure (err: unknown): string {
@@ -553,7 +590,7 @@ function failure (err: unknown): string {
 
 export default defineComponent({
   name: 'AccountTokensPage',
-  components: { AButton, ACard, ADialog, AEmpty, AErrorCard, ASegmented, ASheet },
+  components: { AIcon, AButton, ACard, ADialog, AEmpty, AErrorCard, ASegmented, ASheet },
   setup () {
     const page = useAccountPage()
     const tokens = ref<AccountToken[]>([])
@@ -625,10 +662,15 @@ export default defineComponent({
         id: t.id,
         token: t,
         name: t.name,
-        id4: t.last4 ? `mpat_…${t.last4}` : `${t.prefix}…`,
-        canUse: canUseText(t),
+        id4: tokenLabel(t),
+        full: t.scope === 'everything',
+        scope: t.scope === 'everything' ? 'Everything' : t.scope === 'apps' ? 'Certain apps' : t.permissions?.length ? 'Certain permissions' : 'Older token',
+        canUse: t.scope === 'everything' ? 'Full account' : canUseText(t),
+        created: t.created_at ? dayText(t.created_at) : '—',
         lastUsed: lastUsedText(t),
-        expires: expires.text,
+        usedBy: t.last_used_at ? [t.last_used_place, t.last_used_client].filter(Boolean).join(' · ') : '',
+        expires: t.expires_at === null && t.status === 'active' ? 'No expiry' : expires.text,
+        endDate: t.expires_at ? endsOn(0, t.expires_at * 1000) : '',
         soon: expires.soon && t.status === 'active',
         isNew: t.id === newId.value,
         ended: t.status !== 'active'
@@ -637,11 +679,14 @@ export default defineComponent({
 
     const freshSummary = computed(() => (fresh.value ? canUseText(fresh.value) : ''))
     const freshExpires = computed(() => (fresh.value ? (fresh.value.expires_at ? endsOn(0, fresh.value.expires_at * 1000) : 'No end date') : ''))
-    const freshId = computed(() => (fresh.value?.last4 ? `mpat_…${fresh.value.last4}` : fresh.value ? `${fresh.value.prefix}…` : ''))
+    const freshId = computed(() => fresh.value ? tokenLabel(fresh.value) : '')
     const tryIt = computed(() => tryItCommand(fresh.value?.permissions ?? chosenPermissions.value))
 
     function canUseText (t: AccountToken): string {
       if (t.scope === 'everything') return 'Everything'
+      if (t.scope === 'apps' && Array.isArray(t.apps) && !t.permissions?.length) {
+        return t.apps.map(id => TOKEN_APPS.find(app => app.id === id)?.label ?? id).join(', ')
+      }
       if (t.permissions?.length) {
         return summaryText({
           apps: Array.isArray(t.apps) ? (t.apps as TokenAppId[]) : TOKEN_APPS.map(a => a.id),
@@ -934,14 +979,16 @@ export default defineComponent({
 <style scoped>
 .tok-wrap { display: contents; }
 
-.tok-title,
-.tok-lead { grid-column: span 12; margin: 0; }
-
-.tok-title { font: 600 22px / 1.2 var(--m3d-font-title); }
-.tok-lead { color: var(--m3d-text-muted); font-size: 14px; }
-.tok-span-12 { grid-column: span 12; }
-
-.tok-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tok-header, .tok-span-12 { grid-column: 1 / -1; }
+.tok-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.tok-title { font: 600 20px / 26px var(--m3d-font-sans); margin: 0 0 6px; }
+.tok-lead { color: var(--m3d-text-muted); font-size: 14px; margin: 0; max-width: 74ch; }
+.tok-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+.tok-col-name { width: 15%; }
+.tok-col-access { width: 23%; }
+.tok-col-created { width: 10%; }
+.tok-col-expiry { width: 14%; }
+.tok-col-action { width: 168px; }
 
 .tok-table thead th {
   height: 36px;
@@ -952,13 +999,44 @@ export default defineComponent({
   text-align: left;
 }
 
-.tok-table tbody td { padding: 8px; border-bottom: 1px solid var(--m3d-border); vertical-align: top; }
+.tok-table tbody td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--m3d-border);
+  vertical-align: middle;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.tok-table small {
+  display: block;
+  margin-top: 3px;
+  color: var(--m3d-text-muted);
+  font-size: 12px;
+}
+
+.tok-scope {
+  display: inline-block;
+  font: 600 11px / 20px var(--m3d-font-sans);
+  padding: 0 8px;
+  border-radius: var(--m3d-radius-pill);
+  color: var(--m3d-accent-text);
+  background: var(--m3d-accent-soft);
+}
+
+.tok-scope--all {
+  background: color-mix(in srgb, var(--m3d-warning) 13%, transparent);
+  color: color-mix(in srgb, var(--m3d-warning) 70%, var(--m3d-text));
+}
+
+.tok-act .a-btn + .a-btn { margin-left: 6px; }
+.tok-info a { color: var(--m3d-accent-text); }
 .tok-table tbody tr:last-child td { border-bottom: 0; }
 .tok-row--ended { color: var(--m3d-text-muted); }
 .tok-th-act, .tok-act { text-align: right; }
 .tok-name { display: block; font-weight: 600; }
 .tok-id { color: var(--m3d-text); font: 12px var(--m3d-font-mono); }
-.tok-soon { color: var(--m3d-warning); }
+.tok-soon { color: color-mix(in srgb, var(--m3d-warning) 72%, var(--m3d-text)); }
+.tok-soon svg { vertical-align: -2px; }
 .tok-info { margin: 0; font-size: 13px; color: var(--m3d-text-muted); }
 .tok-info b { color: var(--m3d-text); }
 .tok-table-wrap { overflow-x: auto; }
@@ -969,7 +1047,8 @@ export default defineComponent({
 .tok-act .a-btn--danger { color: color-mix(in srgb, var(--m3d-danger) 55%, var(--m3d-text)); }
 
 /* Phone: each token is a card (E04 6.7′): name on top, then label and value lines, actions last. */
-@media (max-width: 640px) {
+@media (max-width: 1039px) {
+  .tok-table colgroup { display: none; }
   .tok-table, .tok-table tbody, .tok-table tr, .tok-table td { display: block; }
   .tok-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 

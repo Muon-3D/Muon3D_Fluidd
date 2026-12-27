@@ -118,6 +118,26 @@ function member (count = 5) {
   return state
 }
 
+function tokensFixture () {
+  const state = member()
+  state.tokens = ['Print script', 'Dashboard', 'Command line', 'Archive'].map((name, i) => ({
+    id: 'record-' + i,
+    name,
+    prefix: 'demo',
+    last4: '•••' + String.fromCharCode(65 + i),
+    status: 'active',
+    scope: ['permissions', 'apps', 'everything', 'permissions'][i],
+    apps: i === 1 ? ['control'] : ['cli'],
+    permissions: i === 1 ? [] : i ? ['files:read'] : ['printers:read', 'files:write', 'account:read'],
+    created_at: stamp((20 + i * 30) * 1440),
+    last_used_at: stamp([4, 60, 1440, 59040][i]),
+    last_used_client: ['Script', 'Dashboard', 'CLI', 'Archive'][i],
+    last_used_place: 'Region ' + (i + 1),
+    expires_at: i === 3 ? null : stamp(-1440 * [72, 33, 6][i])
+  }))
+  return state
+}
+
 async function openAccount (page: Page, state: AccountsFake, path = '') {
   await serveAccounts(page, state)
   await page.goto('/account' + path)
@@ -483,6 +503,15 @@ if (directory) {
         await expect(page.locator('[data-tid="privacy-download-card"]')).toBeVisible()
         await expect(page.locator('[data-tid="privacy-delete-card"]')).toBeVisible()
         await capture(page, '6-6', theme)
+      })
+
+      test('6.7 · API & tokens', async ({ page }) => {
+        await openAccount(page, tokensFixture(), '/tokens')
+        const rows = page.locator('[data-tid="token-row"]')
+        await expect(rows).toHaveCount(4)
+        await expect(rows.first()).toContainText('Region 1 · Script')
+        await expect(rows.last()).toContainText('No expiry')
+        await capture(page, '6-7', theme)
       })
 
       test('8.8 · Staff session ended', async ({ page }) => {
