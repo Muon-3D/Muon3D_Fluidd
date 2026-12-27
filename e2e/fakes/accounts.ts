@@ -77,6 +77,20 @@ export class AccountsFake {
   signedInAt = new Date().toISOString()
   lastPasskeyAt: string | null = null
   awaitingCode?: FakeAccount
+  /** Opt in separately from the browser switch. Both simulated devices share this clock. */
+  phoneApproval?: { now: () => number }
+  phoneSequence = 0
+  approval?: {
+    token: string
+    deadline: number
+    id: string
+    number: string
+    sent: number
+    expires: number
+    state: 'pending' | 'approved' | 'denied'
+    approvedAt?: number
+  }
+
   linkEmail = ''
   handoffs: string[] = []
   signUps: unknown[] = []
@@ -182,6 +196,12 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     }
     return route.fulfill(accountsResponse(state, request.method(), '/v1/client-events', safeJson(request)))
   })
+  if (state.phoneApproval) {
+    await page.route('/__approval/**', route => {
+      const request = route.request()
+      return route.fulfill(accountsResponse(state, request.method(), new URL(request.url()).pathname, safeJson(request)))
+    })
+  }
   await page.route('/v1/auth/**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -368,6 +388,77 @@ function json (status: number, body: unknown, headers: Record<string, string> = 
   return { status, body: JSON.stringify(body), headers, contentType }
 }
 
+const choices = ['12', '47', '83']
+const approvalDevice = 'iPhone'
+const approvalBrowser = 'Chrome on Windows'
+
+function sendApproval (state: AccountsFake, previous?: AccountsFake['approval']) {
+  const sent = Math.floor(state.phoneApproval!.now() / 1000)
+  const deadline = previous?.deadline ?? sent + 300
+  const sequence = ++state.phoneSequence
+  const number = previous?.number === '47' ? '12' : '47'
+  const expires = Math.min(sent + 120, deadline)
+  state.approval = {
+    token: previous?.token ?? 'attempt-' + sequence,
+    id: 'request-' + sequence,
+    number,
+    sent,
+    deadline,
+    expires,
+    state: 'pending'
+  }
+  return {
+    number,
+    sent_at: sent,
+    expires_at: expires,
+    device: approvalDevice,
+    browser: approvalBrowser,
+    passkey: !!state.awaitingCode?.passkeys.length
+  }
+}
+
+function approvalResponse (state: AccountsFake, call: string, data: Record<string, unknown>) {
+  const request = state.approval
+  const account = state.awaitingCode
+  const unavailable = () => errorResponse(false, 404, 'not_found', 'No request')
+  if (!request || !state.phoneApproval || !account) return unavailable()
+  const now = Math.floor(state.phoneApproval.now() / 1000)
+  if (call.startsWith('POST /v1/')) {
+    if (data.mfa_token !== request.token) return unavailable()
+    if (call.endsWith('/resend')) {
+      if (now >= request.deadline || request.state !== 'pending') return unavailable()
+      return json(200, { app_approval: sendApproval(state, request) })
+    }
+    if (request.state === 'denied') return json(200, { state: 'denied' })
+    if (now >= request.expires) return json(200, { state: 'expired' })
+    if (request.state === 'pending') return json(200, { state: 'pending' })
+    const session = JSON.parse(signIn(state, account).body)
+    return json(200, { state: 'approved', approved_at: request.approvedAt, session })
+  }
+  if (request.state !== 'pending' || now >= request.expires) return unavailable()
+  if (call === 'GET /__approval/request') {
+    return json(200, {
+      id: request.id,
+      choices,
+      email: account.email,
+      client: 'Muon Control',
+      browser: approvalBrowser,
+      place: 'Local area',
+      sent_at: request.sent,
+      expires_at: request.expires
+    })
+  }
+  if (data.id !== request.id) return unavailable()
+  const matches = data.number === request.number
+  if (call === 'POST /__approval/match') return json(200, { matches })
+  if (data.decision === 'approve' && matches) {
+    request.state = 'approved'
+    request.approvedAt = now
+  } else if (data.decision === 'deny') request.state = 'denied'
+  else return errorResponse(false, 400, 'choose_number', 'Check the number')
+  return json(200, { ok: true })
+}
+
 /** The response used by the route handler, including the same wire format in unit tests. */
 export function accountsResponse (state: AccountsFake, method: string, path: string, body?: unknown) {
   const call = `${method} ${path}`
@@ -424,7 +515,13 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       if (!account) return errorResponse(true, 401, 'invalid_credentials', 'wrong email or password')
       if (account.twoStep) {
         state.awaitingCode = account
-        return json(403, { error: 'two-step verification required', mfa_required: true, mfa_token: 'fixture-mfa' })
+        const approval = state.phoneApproval ? sendApproval(state) : undefined
+        return json(403, {
+          error: 'two-step verification required',
+          mfa_required: true,
+          mfa_token: state.approval?.token ?? 'fixture-mfa',
+          app_approval: approval
+        })
       }
       return signIn(state, account)
     }
@@ -457,6 +554,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       if (!ticket || ticket.used || !ticket.account) return errorResponse(false, 401, 'ticket_invalid', 'That sign-in has expired')
       ticket.used = true
       if (ticket.twoStep) {
+        state.approval = undefined
         state.awaitingCode = ticket.account
         return json(403, { mfa_required: true, mfa_token: 'fixture-mfa', masked_email: 't•••@example.test' })
       }
@@ -495,8 +593,16 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return json(202, { ok: true })
     case 'POST /v1/auth/password/forgot-ticket':
       return data.reset_ticket === 'ticket-1' ? json(202, { ok: true }) : errorResponse(false, 401, 'ticket_invalid', 'Invalid')
+    case 'GET /__approval/request':
+    case 'POST /__approval/match':
+    case 'POST /__approval/decision':
+    case 'POST /v1/auth/mfa/approval':
+    case 'POST /v1/auth/mfa/approval/resend':
+      return approvalResponse(state, call, data)
     case 'POST /v1/auth/mfa':
-      if (!state.awaitingCode || data.mfa_token !== 'fixture-mfa' || !['123456', 'ABCD-1234'].includes(String(data.code))) {
+      if (!state.awaitingCode || data.mfa_token !== (state.approval?.token ?? 'fixture-mfa') ||
+        (state.approval && (state.approval.state !== 'pending' || state.phoneApproval!.now() >= state.approval.deadline * 1000)) ||
+        !['123456', 'ABCD-1234'].includes(String(data.code))) {
         return errorResponse(true, 401, 'invalid_code', 'wrong code')
       }
       return signIn(state, state.awaitingCode)
@@ -735,5 +841,6 @@ function signIn (state: AccountsFake, account: FakeAccount, method: AccountsFake
   state.signedInAt = new Date().toISOString()
   state.lastPasskeyAt = method === 'passkey' ? state.signedInAt : null
   state.awaitingCode = undefined
+  state.approval = undefined
   return json(200, { token: 'fixture-session', account: accountProfile(account) })
 }
