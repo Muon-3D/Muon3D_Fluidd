@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const discovery = vi.hoisted(() => ({
   discoverPrinters: vi.fn(async () => {}),
   refreshKnownPrinters: vi.fn(async () => {}),
+  searchedThrough: () => false,
+  askedOnlyListed: () => false,
+  pageIsSecure: () => false,
   discoveryState: { scanning: false, network: '', found: [], cloud: [], cloudChecked: false, finishedAt: 0 },
   instanceFor: vi.fn(),
   instanceForHost: vi.fn(),

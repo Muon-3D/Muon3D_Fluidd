@@ -95,9 +95,11 @@ for (const [answer, rows] of [['yes', 1], ['no', 2]] as const) {
       }]))
     }, OLD_MAPLE)
     await nearby(page, [mapleNearby])
+    // Asked once this network has been searched to its end. Where addresses stay silent that takes many minutes (KAN-14142),
+    // so here everybody refuses at once.
+    await page.route(/^http:\/\/(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./, route => route.abort('connectionrefused'))
     await page.goto('/')
     await ready(page)
-    // Asked once this network has been searched to its end.
     await expect(page.getByTestId('new-key-question')).toBeVisible({ timeout: 60_000 })
     await expect(page.getByTestId('new-key-question')).toContainText('Maple · E5CA yourself?')
     await expect(tiles(page, 'Maple')).toHaveCount(1)

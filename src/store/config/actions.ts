@@ -1,5 +1,6 @@
 import vuetify from '@/plugins/vuetify'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
+import { isPrivateIpv4 } from '@/services/muon-cloud/wt'
 import type { ActionTree } from 'vuex'
 import type { ConfigState, SaveByPath, InitConfig, InstanceConfig, UiSettings, ThemeConfig } from './types'
 import type { RootState } from '../types'
@@ -20,14 +21,28 @@ import { isDarkFor, resolveAppearance, writeAppearance, type Appearance } from '
 /** How long start-up waits for the printer's own discovery file. It is a small static file: a slow answer is no answer. */
 export const LAN_PRINTERS_TIMEOUT_MS = 5000
 
-const parseLanInstances = (value: unknown): InstanceConfig[] => {
-  if (typeof value !== 'object' || value == null || !('version' in value) || !('printers' in value)) return []
+/** The most printers taken from the list, and the longest name: what is in it is other machines' word. */
+export const MOST_LISTED = 64
+const LONGEST_NAME = 64
+/** The longest list that is read, in characters: 64 printers need a few thousand. */
+const LONGEST_LIST = 256 * 1024
+
+/** The three ranges of home networks. A provider's shared range (100.64/10) is not one: who is there is no neighbour. */
+const isHomeAddress = (host: string) => isPrivateIpv4(host) && !host.startsWith('100.')
+
+/**
+ * The printers the serving printer hears announced on its network, or null when this is no list. Every entry is text from
+ * another machine: a place to ask, on a home network only, and no proof of who is there. Who answers says that itself.
+ */
+const parseLanInstances = (value: unknown): InstanceConfig[] | null => {
+  if (typeof value !== 'object' || value == null || !('version' in value) || !('printers' in value)) return null
   const feed = value as { version: unknown; printers: unknown }
-  if (feed.version !== 1 || !Array.isArray(feed.printers)) return []
+  if (feed.version !== 1 || !Array.isArray(feed.printers)) return null
 
   const instances: InstanceConfig[] = []
   const seen = new Set<string>()
   for (const candidate of feed.printers) {
+    if (instances.length === MOST_LISTED) break
     if (typeof candidate !== 'object' || candidate == null) continue
     const item = candidate as Record<string, unknown>
     if (
@@ -41,9 +56,9 @@ const parseLanInstances = (value: unknown): InstanceConfig[] => {
       const socket = new URL(item.socketUrl)
       const identity = new URL(`http://${item.authKey}`)
       if (
-        !['http:', 'https:'].includes(api.protocol) ||
-        !['ws:', 'wss:'].includes(socket.protocol) ||
-        api.hostname !== socket.hostname ||
+        api.protocol !== 'http:' || socket.protocol !== 'ws:' ||
+        !isHomeAddress(api.hostname) || api.host !== api.hostname || api.pathname !== '/' || api.search !== '' || api.hash !== '' ||
+        api.host !== socket.host ||
         api.username !== '' || api.password !== '' ||
         socket.username !== '' || socket.password !== '' ||
         socket.pathname !== '/websocket' ||
@@ -56,7 +71,7 @@ const parseLanInstances = (value: unknown): InstanceConfig[] => {
 
     seen.add(item.apiUrl)
     instances.push({
-      name: item.name.trim(),
+      name: item.name.trim().slice(0, LONGEST_NAME),
       apiUrl: item.apiUrl,
       socketUrl: item.socketUrl,
       authKey: item.authKey,
@@ -75,11 +90,12 @@ export const actions: ActionTree<ConfigState, RootState> = {
     commit('setReset')
   },
 
-  async discoverLanInstances ({ commit }) {
+  /** Reads the list the serving printer keeps of the printers it hears. True when there was one, also an empty one. */
+  async discoverLanInstances ({ commit }): Promise<boolean> {
     // muon/lan-printers.json is the printer's own file. An https page the printer does not serve itself (the hosted
     // site, or any other host) has none, so it is never asked for there (it only logged a 404 in the console).
     // Control served by the printer, over http or on its own secure name, is unchanged.
-    if (location.protocol === 'https:' && !isPrinterSecureOrigin()) return
+    if (location.protocol === 'https:' && !isPrinterSecureOrigin()) return false
     // This runs inside the start-up (store `init` awaits it), so a file that never answers must not hold the page on
     // its splash: the read gives up after LAN_PRINTERS_TIMEOUT_MS and the page starts with no discovered printers (KAN-10103).
     const controller = new AbortController()
@@ -87,13 +103,19 @@ export const actions: ActionTree<ConfigState, RootState> = {
     try {
       const response = await fetch(`${import.meta.env.BASE_URL}muon/lan-printers.json`, {
         cache: 'no-store',
+        redirect: 'error',
         signal: controller.signal
       })
-      if (!response.ok) return
-      const instances = parseLanInstances(await response.json())
+      if (!response.ok) return false
+      const text = await response.text()
+      if (text.length > LONGEST_LIST) return false
+      const instances = parseLanInstances(JSON.parse(text))
+      if (!instances) return false
       commit('setLanInstances', instances)
+      return true
     } catch (error) {
       consola.debug('Local printer discovery is unavailable', error)
+      return false
     } finally {
       clearTimeout(timer)
     }

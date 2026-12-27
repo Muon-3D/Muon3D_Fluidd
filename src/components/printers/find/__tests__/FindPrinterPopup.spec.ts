@@ -32,4 +32,25 @@ describe('printer discovery popup', () => {
       wrapper.destroy()
     }
   })
+
+  it('KAN-14152: opening it looks around, but only a press goes through the whole network', async () => {
+    const wrapper = mount(FindPrinterPopup, {
+      propsData: { value: true, searching: false, found: [], whole: true },
+      mocks: { $vuetify: { breakpoint: { xsOnly: true } } },
+      stubs: ['v-dialog', 'v-progress-circular']
+    })
+    try {
+      expect(wrapper.emitted('look')).toHaveLength(1)
+      expect(wrapper.emitted('search')).toBeUndefined()
+      await wrapper.setProps({ searching: true })
+      await wrapper.setProps({ searching: false, unfinished: 'This printer hears no others nearby.' })
+      expect(wrapper.find('[data-tid="find-status"]').text()).toContain('This printer hears no others nearby.')
+      const press = wrapper.find('[data-tid="find-search-again"]')
+      expect(press.text()).toBe('Search the whole network')
+      await press.trigger('click')
+      expect(wrapper.emitted('search')).toHaveLength(1)
+    } finally {
+      wrapper.destroy()
+    }
+  })
 })

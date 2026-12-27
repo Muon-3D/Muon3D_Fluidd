@@ -9,6 +9,7 @@ import { clearRelayChoice, relayChosen } from '@/services/secure-origin/hosted'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { EID, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
+import { awaitPrinter, awaitPrinterOver, hostPower, printerAwaited } from '@/services/system/restart'
 import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
 
 // Nothing on a network answers here unless a test says so (KAN-13965).
@@ -727,5 +728,136 @@ describe('a way auto mode moved to that drops before a look saw it (KAN-13917)',
     await socket(true)
     await seconds(1)
     expect(autoRetry.current).toBeNull()
+  })
+})
+
+describe('after a loss the open printer is opened anew only where it has been heard since (KAN-14142)', () => {
+  const AT = 'http://192.168.1.20'
+  /** Where the printer was heard last, and when. */
+  let lan: { host: string, aliases: string[], endpointId: string, health: { state: string, checkedAt: number } }
+  const heard = (host: string) => { lan = { host, aliases: [host], endpointId: EID, health: { state: 'ready', checkedAt: Date.now() } } }
+  const socket = { retryNow: vi.fn() }
+  const real = (Vue as any).$socket
+
+  const setup = async () => {
+    vi.useFakeTimers()
+    store.state.socket.open = true
+    store.state.config.apiUrl = AT
+    cloudState.activePrinterId = EID
+    ;(Vue as any).$socket = socket
+    heard('192.168.1.20')
+    const vm = mount(BluetoothFallbackBanner).vm as any
+    vm.entryFor = () => ({ key: 'k', name: 'Newt', endpointId: EID, host: lan.host, lan })
+    vm.localRouteFor = () => ({ kind: 'lan' })
+    vm.connectLocal = vi.fn(() => Promise.resolve(true))
+    await vi.advanceTimersByTimeAsync(3_000)
+    // A last sighting while it is still open, and then the loss.
+    heard('192.168.1.20')
+    await vi.advanceTimersByTimeAsync(1_000)
+    store.state.socket.open = false
+    ;(store.state.socket as any).connecting = true
+    return vm
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+    ;(Vue as any).$socket = real
+    socket.retryNow.mockReset()
+    store.state.socket.open = false
+    delete (store.state.socket as any).connecting
+    store.state.config.apiUrl = ''
+    hostPower.awaited = null
+  })
+
+  it('KAN-14142: one that is away and was last seen before the loss is not opened', async () => {
+    const vm = await setup()
+    await vi.advanceTimersByTimeAsync(200_000)
+    expect(vm.connectLocal).not.toHaveBeenCalled()
+    expect(socket.retryNow).not.toHaveBeenCalled()
+  })
+
+  it('KAN-14142: back at the address the page still tries, the page is kept: its own reconnecting goes on at once', async () => {
+    const vm = await setup()
+    await vi.advanceTimersByTimeAsync(60_000)
+    heard('192.168.1.20')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(socket.retryNow).toHaveBeenCalledTimes(1)
+    expect(vm.connectLocal).not.toHaveBeenCalled()
+  })
+
+  it('KAN-14142: heard there, but its socket never opens: another way is taken, not the same one anew', async () => {
+    const vm = await setup()
+    vm.entryFor = () => ({ key: 'k', name: 'Newt', endpointId: EID, host: lan.host, lan, cloud: { id: EID, online: true } })
+    vm.openAuto = vi.fn(() => Promise.resolve(true))
+    // The relay is trusted, whatever an earlier test said of it.
+    vm.availability = () => ({ lan: true, cloud: true, ble: false })
+    // Heard again and again, more often than the page's own try is given.
+    for (let i = 0; i < 10; i++) { await vi.advanceTimersByTimeAsync(3_000); heard('192.168.1.20') }
+    expect(vm.connectLocal).not.toHaveBeenCalled()
+    expect(vm.openAuto).toHaveBeenCalledWith(expect.anything(), 'relay')
+  })
+
+  it('KAN-14142: a page that no longer tries by itself is opened anew at that address', async () => {
+    const vm = await setup()
+    ;(store.state.socket as any).connecting = false
+    await vi.advanceTimersByTimeAsync(1_000)
+    heard('192.168.1.20')
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(vm.connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('KAN-14142: back at a new address, it is opened there', async () => {
+    const vm = await setup()
+    await vi.advanceTimersByTimeAsync(60_000)
+    heard('192.168.1.99')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(vm.connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('KAN-14142: it is still looked for when the search has let go of it and no entry is left that has its id', async () => {
+    const vm = await setup()
+    cloudState.activePrinterId = null
+    vm.autoSeen = EID
+    vm.entryFor = () => null
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(vm.autoId).toBe(EID)
+    heard('192.168.1.99')
+    vm.entryFor = () => ({ key: 'k', name: 'Newt', endpointId: EID, host: lan.host, lan })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(vm.connectLocal).toHaveBeenCalledTimes(1)
+    // Another address is open now: this is not that printer's page any more.
+    vm.entryFor = () => null
+    store.state.config.apiUrl = 'http://192.168.1.77'
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(vm.autoId).toBeNull()
+  })
+
+  it('KAN-14142: nothing opens it anew while its restart is waited for, and it is opened once that is over', async () => {
+    const vm = await setup()
+    awaitPrinter(AT, Date.now() + 300_000)
+    await vi.advanceTimersByTimeAsync(60_000)
+    heard('192.168.1.99')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(vm.connectLocal).not.toHaveBeenCalled()
+    awaitPrinterOver()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(vm.connectLocal).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a restart that is waited for (KAN-14142)', () => {
+  afterEach(() => { hostPower.awaited = null })
+
+  it('lasts while the printer goes away and comes back, for that printer alone', () => {
+    awaitPrinter('http://a', 1_000)
+    expect(printerAwaited('http://a', true, 0)).toBe(true)
+    expect(printerAwaited('http://b', false, 0)).toBe(false)
+    expect(printerAwaited('http://a', false, 10)).toBe(true)
+    expect(printerAwaited('http://a', true, 20)).toBe(false)
+    expect(printerAwaited('http://a', false, 30)).toBe(false)
+  })
+
+  it('is over after its time', () => {
+    awaitPrinter('http://a', 1_000)
+    expect(printerAwaited('http://a', false, 1_001)).toBe(false)
   })
 })
