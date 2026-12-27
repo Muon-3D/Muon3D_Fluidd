@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest'
+import { TOKEN_PERMISSIONS } from '../services/token-axes'
+import AccountTokensPage from '../views/account/AccountTokensPage.vue'
+import { memberPage, memberState } from './member-fixture'
+import { button } from './sign-in-fixture'
+
+function full () {
+  const state = memberState()
+  state.tokenOptions = {
+    allow_no_expiry: true,
+    grantable_permissions: [
+      'printers:read', 'printers:control', 'printers:share',
+      'files:read', 'files:write', 'library:read', 'library:publish', 'account:read'
+    ]
+  }
+  return state
+}
+
+const tid = (value: string) => `[data-tid="tokens-${value}"]`
+
+async function createPage (state = full()) {
+  const result = await memberPage(AccountTokensPage, state)
+  const { page, settle } = result
+  await page.get(tid('make')).trigger('click')
+  await settle()
+  await page.get(tid('name')).setValue('Test tool')
+  return {
+    ...result,
+    input: (key: string) => page.get(tid(key)),
+    checked: (key: string) => (page.get(tid(key)).element as HTMLInputElement).checked,
+    submit: async () => {
+      await page.get('form').trigger('submit')
+      await settle()
+      const puts = result.calls('/v1/tokens').filter(init => init.method === 'POST')
+      expect(puts).toHaveLength(1)
+      return JSON.parse(String(puts[0].body))
+    }
+  }
+}
+
+describe('Token options (6.7′)', () => {
+  it('keeps the three current choices and a bounded lifetime without advertised options', async () => {
+    const { page, input, checked, submit } = await createPage(memberState())
+    expect(page.findAll('[data-tid^="tokens-perm-"]')).toHaveLength(3)
+    expect(button(page, 'No expiry').attributes('aria-disabled')).toBe('true')
+    await button(page, 'No expiry').trigger('click')
+    await input('app-slicer').setChecked(true)
+    expect(page.find(tid('perm-printers:read')).exists()).toBe(false)
+    expect(page.text()).toContain('Unavailable')
+    expect(checked('perm-files:write')).toBe(true)
+    expect(await submit()).toMatchObject({ expires_in_days: 90, permissions: ['files:write'] })
+  })
+
+  it('preselects only the two Slicer permissions, with labels, then honours edits', async () => {
+    const { page, input, checked, submit } = await createPage()
+    expect(TOKEN_PERMISSIONS).toHaveLength(8)
+    expect(page.findAll('[data-tid^="tokens-perm-"]')).toHaveLength(8)
+    await input('app-slicer').setChecked(true)
+    expect(checked('app-cli')).toBe(true)
+    expect(checked('perm-printers:read')).toBe(true)
+    expect(checked('perm-files:write')).toBe(true)
+    expect(checked('perm-files:read')).toBe(false)
+    expect(page.findAll(tid('from')).wrappers.map(w => w.text())).toEqual(['from Slicer', 'from Slicer'])
+    expect(input('summary').text()).toBe('Works in Slicer and CLI or script · can read printers and write files')
+    expect(page.text()).toContain('fresh two-step code')
+    await input('perm-files:write').setChecked(false)
+    await input('perm-account:read').setChecked(true)
+    await input('app-library').setChecked(true)
+    expect(checked('perm-library:read')).toBe(true)
+    expect(checked('perm-library:publish')).toBe(false)
+    await input('app-library').setChecked(false)
+    expect(checked('perm-library:read')).toBe(false)
+    expect(checked('perm-files:write')).toBe(false)
+    expect(checked('perm-account:read')).toBe(true)
+    expect(page.text()).not.toContain('fresh two-step code')
+    expect(await submit()).toEqual({
+      name: 'Test tool', apps: ['cli', 'slicer'], permissions: ['printers:read', 'account:read'], expires_in_days: 90
+    })
+  })
+
+  it('keeps shared suggestions while another selected app still needs them', async () => {
+    const { input, checked, page } = await createPage()
+    await input('app-control').setChecked(true)
+    expect(checked('perm-printers:control')).toBe(false)
+    await input('app-app').setChecked(true)
+    await input('app-control').setChecked(false)
+    expect(checked('perm-printers:read')).toBe(true)
+    expect(page.get(tid('from')).text()).toBe('from Muon3D app')
+    await input('perm-printers:read').setChecked(false)
+    await input('app-control').setChecked(true)
+    expect(checked('perm-printers:read')).toBe(false)
+    expect(input('create').attributes('aria-disabled')).toBe('true')
+  })
+
+  it('requires a visible warning and sends no end date only when available', async () => {
+    const { page, input, submit } = await createPage()
+    await button(page, 'No expiry').trigger('click')
+    expect(input('expiry-warning').attributes('role')).toBe('alert')
+    expect(input('expiry-warning').text()).toContain('until you revoke it')
+    expect(page.text()).not.toContain('We email you')
+    await button(page, '7 days').trigger('click')
+    expect(page.find(tid('expiry-warning')).exists()).toBe(false)
+    await button(page, 'No expiry').trigger('click')
+    expect((await submit()).expires_in_days).toBeNull()
+    expect(input('fresh').text()).toContain('No expiry')
+  })
+
+  it('respects an empty list and ignores unknown options', async () => {
+    const state = full()
+    state.tokenOptions!.grantable_permissions = ['future']
+    const { page, input, calls } = await createPage(state)
+    expect(page.findAll('[data-tid^="tokens-perm-"]')).toHaveLength(0)
+    await input('app-slicer').setChecked(true)
+    expect(input('create').attributes('aria-disabled')).toBe('true')
+    await page.get('form').trigger('submit')
+    expect(calls('/v1/tokens').filter(req => req.method === 'POST')).toHaveLength(0)
+  })
+
+  it('keeps the selected printer boundary for printer actions and sharing', async () => {
+    const state = full()
+    state.printers = [{ id: 'a', name: 'Printer A' }, { id: 'b', name: 'Printer B' }]
+    const { input, submit, page } = await createPage(state)
+    await input('printers-some').setChecked(true)
+    await input('printer-b').setChecked(true)
+    await input('perm-printers:share').setChecked(true)
+    expect(page.text()).toContain('fresh two-step code')
+    await input('perm-printers:control').setChecked(true)
+    expect(input('printers-some').exists()).toBe(true)
+    expect((await submit()).printer_ids).toEqual(['b'])
+  })
+})

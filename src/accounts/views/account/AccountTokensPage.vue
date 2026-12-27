@@ -213,28 +213,43 @@
             >{{ customError }}</span>
           </template>
           <span
-            v-if="!customError"
+            v-if="noExpiry"
+            class="tok-warn"
+            role="alert"
+            data-tid="tokens-expiry-warning"
+          >No expiry. This token keeps working until you revoke it. Choose an end date when you can.</span>
+          <span
+            v-else-if="!customError"
             class="tok-note"
-          >Ends {{ endDate }}. We email you a week before.</span>
+          >Ends {{ endDate }}. We email you a week before. {{ allowNoExpiry ? '' : 'This account requires an end date.' }}</span>
         </div>
 
         <fieldset class="tok-field tok-fieldset">
           <legend class="tok-label">
             Where it works
           </legend>
-          <label
-            v-for="app in apps"
-            :key="app.id"
-            class="tok-check"
-          >
-            <input
-              v-model="chosenApps"
-              type="checkbox"
-              :value="app.id"
-              :data-tid="`tokens-app-${app.id}`"
+          <div class="tok-apps">
+            <label
+              v-for="app in apps"
+              :key="app.id"
+              class="tok-app"
+              :class="{ 'tok-app--on': chosenApps.includes(app.id) }"
             >
-            <span>{{ app.label }}</span>
-          </label>
+              <input
+                v-model="chosenApps"
+                type="checkbox"
+                :value="app.id"
+                :data-tid="`tokens-app-${app.id}`"
+              >
+              <span>{{ app.label }}</span>
+              <AIcon
+                v-if="chosenApps.includes(app.id)"
+                name="check"
+                :size="13"
+              />
+            </label>
+          </div>
+          <span class="tok-note">Choosing an app suggests permissions. You can change them below.</span>
         </fieldset>
 
         <fieldset
@@ -297,25 +312,42 @@
           <legend class="tok-label">
             What it can do
           </legend>
-          <div
-            v-for="group in groups"
-            :key="group.name"
-            class="tok-group"
-          >
-            <b>{{ group.name }}</b>
-            <label
-              v-for="p in group.items"
-              :key="p.id"
-              class="tok-check"
+          <div class="tok-permissions">
+            <div
+              v-for="group in groups"
+              :key="group.name"
+              class="tok-group"
             >
-              <input
-                v-model="chosenPermissions"
-                type="checkbox"
-                :value="p.id"
-                :data-tid="`tokens-perm-${p.id}`"
+              <b>{{ group.name }}</b>
+              <div
+                v-for="p in group.items"
+                :key="p.id"
               >
-              <span>{{ p.label }} <em>· {{ p.help }}</em></span>
-            </label>
+                <label
+                  v-if="grantable.includes(p.id)"
+                  class="tok-check"
+                >
+                  <input
+                    type="checkbox"
+                    :value="p.id"
+                    :checked="chosenPermissions.includes(p.id)"
+                    :data-tid="`tokens-perm-${p.id}`"
+                    @change="choosePermission(p.id, $event)"
+                  >
+                  <span>{{ p.label }} <em>· {{ p.help }}</em>
+                    <small
+                      v-if="sources[p.id] && chosenPermissions.includes(p.id)"
+                      class="tok-from"
+                      data-tid="tokens-from"
+                    >from {{ sources[p.id].join(', ') }}</small>
+                  </span>
+                </label>
+                <span
+                  v-else
+                  class="tok-unavailable"
+                >{{ p.label }} · Unavailable</span>
+              </div>
+            </div>
           </div>
           <span
             v-if="strong"
@@ -396,6 +428,10 @@
 
       <template #footer>
         <template v-if="!fresh">
+          <span class="tok-listed">
+            {{ chosenPermissions.length }} {{ chosenPermissions.length === 1 ? 'permission' : 'permissions' }}
+            <template v-if="!customError"> · {{ noExpiry ? 'No expiry' : 'ends ' + endDate }}</template>
+          </span>
           <AButton @click="sheetClose">
             Cancel
           </AButton>
@@ -404,6 +440,7 @@
             type="submit"
             form="tok-form"
             :loading="making"
+            write
             :disabled="!ready || making"
             data-tid="tokens-create"
           >
@@ -534,6 +571,7 @@ import {
   customDays,
   customDaysError,
   DEFAULT_EXPIRY_DAYS,
+  DEFAULT_GRANTABLE,
   endsOn,
   EXPIRY_CHOICES,
   GRACE_DEFAULT_HOURS,
@@ -544,6 +582,7 @@ import {
   lastUsedText,
   MAX_TOKEN_PRINTERS,
   needsSecondFactor,
+  permissionSources,
   printerChoiceError,
   printerPickerApplies,
   summaryText,
@@ -552,6 +591,7 @@ import {
   TOKEN_PERMISSIONS,
   tryItCommand,
   validName,
+  writesPrinters,
   type TokenAppId
 } from '../../services/token-axes'
 import { dayText } from '../../services/account-models'
@@ -603,7 +643,17 @@ export default defineComponent({
     const nameTouched = ref(false)
     const days = ref(String(DEFAULT_EXPIRY_DAYS))
     const chosenApps = ref<TokenAppId[]>([...DEFAULT_APPS])
-    const chosenPermissions = ref<string[]>(['files:read'])
+    const grantable = ref<string[]>(DEFAULT_GRANTABLE)
+    const allowNoExpiry = ref(false)
+    const overrides = ref<Record<string, boolean>>({})
+    const sources = computed(() => permissionSources(chosenApps.value, grantable.value))
+    const chosenPermissions = computed(() => TOKEN_PERMISSIONS
+      .map(p => p.id)
+      .filter(id => grantable.value.includes(id) && (overrides.value[id] ?? Boolean(sources.value[id]))))
+
+    function choosePermission (id: string, event: Event) {
+      overrides.value = { ...overrides.value, [id]: (event.target as HTMLInputElement).checked }
+    }
     const making = ref(false)
     const formError = ref('')
 
@@ -631,28 +681,28 @@ export default defineComponent({
 
     const choice = computed(() => ({ apps: chosenApps.value, permissions: chosenPermissions.value }))
     const nameError = computed(() => validName(name.value))
-    const ready = computed(() => canCreate(name.value, choice.value) && expiryDays.value !== null && !printerError.value)
+    const noExpiry = computed(() => days.value === 'never' && allowNoExpiry.value)
+    const ready = computed(() => canCreate(name.value, choice.value) && (noExpiry.value || expiryDays.value !== null) && !printerError.value)
     const strong = computed(() => needsSecondFactor(chosenPermissions.value))
     const summary = computed(() => summaryText(choice.value))
     const printerMode = ref<'all' | 'some'>('all')
     const chosenPrinters = ref<string[]>([])
     const ownedPrinters = computed(() => page.printers.value)
     const showPrinters = computed(() => ownedPrinters.value.length > 0 && printerPickerApplies(chosenPermissions.value))
-    const writesFiles = computed(() => chosenPermissions.value.includes('files:write'))
+    const writesFiles = computed(() => writesPrinters(chosenPermissions.value))
     const printerError = computed(() => (showPrinters.value
       ? printerChoiceError(printerMode.value, chosenPrinters.value.length, ownedPrinters.value.length, chosenPermissions.value)
       : ''))
     const customText = ref('')
-    const expiryDays = computed(() => (days.value === CUSTOM_EXPIRY ? customDays(customText.value) : Number(days.value)))
+    const expiryDays = computed(() => customDays(days.value === CUSTOM_EXPIRY ? customText.value : days.value))
+    const expiries = computed(() => [
+      ...EXPIRY_CHOICES,
+      { value: CUSTOM_EXPIRY, label: 'Custom' },
+      { value: 'never', label: 'No expiry', icon: 'triangle-alert', disabled: !allowNoExpiry.value, title: allowNoExpiry.value ? undefined : 'An end date is required' }
+    ])
     const customError = computed(() => (days.value === CUSTOM_EXPIRY ? customDaysError(customText.value) : ''))
     const endDate = computed(() => endsOn(expiryDays.value ?? 0))
-    // The accounts client has account, printers:read and printers:write.
-    // The printer-read axis also requires camera access, which this client lacks.
-    const grantable = ['files:read', 'files:write', 'account:read']
-    const groups = TOKEN_GROUPS.map(g => ({
-      name: g,
-      items: TOKEN_PERMISSIONS.filter(p => p.group === g && grantable.includes(p.id))
-    })).filter(group => group.items.length)
+    const groups = TOKEN_GROUPS.map(g => ({ name: g, items: TOKEN_PERMISSIONS.filter(p => p.group === g) }))
     const copyKey = computed(() => (/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘C' : 'Ctrl+C'))
 
     const activeCount = computed(() => tokens.value.filter(t => t.status === 'active').length)
@@ -678,7 +728,7 @@ export default defineComponent({
     }))
 
     const freshSummary = computed(() => (fresh.value ? canUseText(fresh.value) : ''))
-    const freshExpires = computed(() => (fresh.value ? (fresh.value.expires_at ? endsOn(0, fresh.value.expires_at * 1000) : 'No end date') : ''))
+    const freshExpires = computed(() => (fresh.value ? (fresh.value.expires_at ? endsOn(0, fresh.value.expires_at * 1000) : 'No expiry') : ''))
     const freshId = computed(() => fresh.value ? tokenLabel(fresh.value) : '')
     const tryIt = computed(() => tryItCommand(fresh.value?.permissions ?? chosenPermissions.value))
 
@@ -702,6 +752,8 @@ export default defineComponent({
         const res = await accountsApi.tokens()
         tokens.value = res.tokens
         limit.value = res.limit
+        grantable.value = Array.isArray(res.grantable_permissions) ? res.grantable_permissions : DEFAULT_GRANTABLE
+        allowNoExpiry.value = res.allow_no_expiry === true
         loaded.value = true
       } catch (err) {
         if (isUnauthorized(err)) return redirectToSignIn()
@@ -720,7 +772,7 @@ export default defineComponent({
       days.value = String(DEFAULT_EXPIRY_DAYS)
       customText.value = ''
       chosenApps.value = [...DEFAULT_APPS]
-      chosenPermissions.value = ['files:read']
+      overrides.value = {}
       printerMode.value = 'all'
       chosenPrinters.value = []
       formError.value = ''
@@ -730,18 +782,19 @@ export default defineComponent({
 
     async function create () {
       nameTouched.value = true
-      if (!ready.value || making.value) return
+      if (!ready.value || making.value || page.writesDisabled.value) return
       making.value = true
       formError.value = ''
       try {
+        const body = {
+          name: name.value.trim(),
+          expires_in_days: expiryDays.value,
+          apps: [...chosenApps.value],
+          permissions: [...chosenPermissions.value],
+          ...(showPrinters.value && printerMode.value === 'some' ? { printer_ids: [...chosenPrinters.value] } : {})
+        }
         const made = await page.withReauth(
-          reauth => accountsApi.createToken({
-            name: name.value.trim(),
-            expires_in_days: expiryDays.value as number,
-            apps: [...chosenApps.value],
-            permissions: [...chosenPermissions.value],
-            ...(showPrinters.value && printerMode.value === 'some' ? { printer_ids: [...chosenPrinters.value] } : {})
-          }, reauth),
+          reauth => accountsApi.createToken(body, reauth),
           'Confirm it’s you to make a token.'
         )
         if (!made) return
@@ -938,7 +991,12 @@ export default defineComponent({
       endDate,
       groups,
       apps: TOKEN_APPS,
-      expiries: [...EXPIRY_CHOICES, { value: CUSTOM_EXPIRY, label: 'Custom' }],
+      expiries,
+      noExpiry,
+      allowNoExpiry,
+      grantable,
+      sources,
+      choosePermission,
       fresh,
       freshSummary,
       freshExpires,
@@ -1089,7 +1147,66 @@ export default defineComponent({
 
 .tok-input:focus-visible { outline: 3px solid var(--m3d-focus-ring); outline-offset: 2px; }
 .tok-fieldset { gap: 8px; }
-.tok-group { display: flex; flex-direction: column; gap: 4px; }
+.tok-apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tok-app {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  border: 1px solid var(--m3d-border);
+  border-radius: var(--m3d-radius-pill);
+  padding: 0 11px;
+  font: 500 12.5px / 1.2 var(--m3d-font-sans);
+}
+
+.tok-app input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.tok-app:focus-within { outline: 3px solid var(--m3d-focus-ring); }
+
+.tok-app--on {
+  color: var(--m3d-accent-text);
+  border-color: currentColor;
+  background: var(--m3d-accent-soft);
+}
+
+.tok-permissions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+}
+
+.tok-from {
+  display: inline-block;
+  border-radius: var(--m3d-radius-pill);
+  padding: 0 6px;
+  font: 500 11px / 17px var(--m3d-font-sans);
+  background: var(--m3d-accent-soft);
+  color: var(--m3d-accent-text);
+}
+
+.tok-group { display: flex; flex-direction: column; gap: 6px; }
+.tok-group b { color: var(--m3d-text-muted); font: 500 11px / 14px var(--m3d-font-mono); }
+.tok-unavailable { color: var(--m3d-text-muted); font-size: 12px; }
+.tok-group .tok-check { font-size: 12.5px; line-height: 1.35; }
+.tok-check input { flex: none; accent-color: var(--m3d-accent); }
+
+@media (max-width: 520px) {
+  .tok-permissions { grid-template-columns: minmax(0, 1fr); }
+}
 .tok-check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .tok-check em { color: var(--m3d-text-muted); font-style: normal; }
 .tok-summary { margin: 0; padding: 10px 12px; border-radius: var(--m3d-radius-sm); background: var(--m3d-surface-2); font-size: 13px; }

@@ -258,7 +258,7 @@ export interface CreatedAccountToken extends AccountToken {
 
 export interface CreateAccountTokenBody {
   name: string
-  expires_in_days: number
+  expires_in_days: number | null
   apps: string[]
   permissions: string[]
   /** Only these printers. Left out: every printer (read-only tokens), or the printers owned now (a token that writes). */
@@ -268,6 +268,8 @@ export interface CreateAccountTokenBody {
 export interface AccountTokenList {
   tokens: AccountToken[]
   limit: number | null
+  grantable_permissions?: string[]
+  allow_no_expiry?: boolean
 }
 
 export interface ReauthBody {
@@ -489,8 +491,13 @@ export const accountsApi = {
   endOtherSessions: () => req<{ ok: boolean, ended?: number }>('DELETE', '/v1/me/sessions?scope=others'),
 
   tokens: async (): Promise<AccountTokenList> => {
-    const res = await req<{ tokens: AccountToken[], limit?: number }>('GET', '/v1/tokens')
-    return { tokens: res.tokens ?? [], limit: res.limit ?? null }
+    const res = await req<AccountTokenList>('GET', '/v1/tokens')
+    return {
+      tokens: res.tokens ?? [],
+      limit: res.limit ?? null,
+      grantable_permissions: res.grantable_permissions,
+      allow_no_expiry: res.allow_no_expiry === true
+    }
   },
   /** The second factor travels inside `reauth`, not beside the body (the console's make route). */
   createToken: (body: CreateAccountTokenBody, reauth: ReauthBody = {}) =>

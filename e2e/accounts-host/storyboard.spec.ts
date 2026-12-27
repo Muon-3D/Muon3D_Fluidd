@@ -120,6 +120,14 @@ function member (count = 5) {
 
 function tokensFixture () {
   const state = member()
+  state.tokenNow = stamp(0)
+  state.tokenOptions = {
+    allow_no_expiry: true,
+    grantable_permissions: [
+      'printers:read', 'printers:control', 'printers:share', 'files:read', 'files:write',
+      'library:read', 'library:publish', 'account:read'
+    ]
+  }
   state.tokens = ['Print script', 'Dashboard', 'Command line', 'Archive'].map((name, i) => ({
     id: 'record-' + i,
     name,
@@ -156,6 +164,8 @@ async function capture (page: Page, frame: string, theme: 'light' | 'dark') {
     path: join(directory!, `f${frame}-${width}-${theme}.png`),
     animations: 'disabled',
     scale: 'css',
+    mask: [page.locator('[data-tid="tokens-secret"]')],
+    maskColor: '#808080',
     fullPage: true
   })
 }
@@ -512,6 +522,32 @@ if (directory) {
         await expect(rows.first()).toContainText('Region 1 · Script')
         await expect(rows.last()).toContainText('No expiry')
         await capture(page, '6-7', theme)
+      })
+
+      test('6.7′ and 6.7″ · Create a token and show it once', async ({ page }) => {
+        const state = tokensFixture()
+        state.printers = []
+        const phone = page.viewportSize()!.width === 390
+        if (!phone) await page.setViewportSize({ width: 1280, height: 950 })
+        await openAccount(page, state, '/tokens')
+        await page.locator('[data-tid="tokens-make"]').click()
+        await page.locator('[data-tid="tokens-name"]').fill('Print queue')
+        await page.locator('[data-tid="tokens-app-slicer"]').check()
+        await expect(page.locator('[data-tid="tokens-from"]')).toHaveCount(2)
+        await expect(page.locator('[data-tid="tokens-perm-printers:read"]')).toBeChecked()
+        await expect(page.locator('[data-tid="tokens-perm-files:write"]')).toBeChecked()
+        await capture(page, '6-7-prime', theme)
+        if (phone) {
+          await page.locator('[data-tid="tokens-summary"]').scrollIntoViewIfNeeded()
+          await capture(page, '6-7-prime-permissions', theme)
+        }
+        await page.locator('[data-tid="tokens-create"]').click()
+        await expect(page.locator('[data-tid="tokens-copy"]')).toBeVisible()
+        await expect(page.locator('[data-tid="tokens-fresh"]')).toContainText('Print queue')
+        await capture(page, '6-7-double-prime', theme)
+        await page.locator('[data-tid="tokens-done"]').click()
+        await expect(page.locator('[data-tid="tokens-secret"]')).toHaveCount(0)
+        await expect(page.locator('[data-tid="token-row"]')).toHaveCount(5)
       })
 
       test('8.8 · Staff session ended', async ({ page }) => {

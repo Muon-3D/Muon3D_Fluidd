@@ -52,6 +52,8 @@ export class AccountsFake {
   accounts: FakeAccount[] = []
   uiPreferences: Record<string, unknown> = {}
   tokens: Record<string, unknown>[] = []
+  tokenOptions?: { grantable_permissions: string[], allow_no_expiry: boolean }
+  tokenNow?: number
   known: KnownAccount[] = []
   // Mirrors GET /v1/auth/providers today: only Google has a console adapter
   // (Apple is draft muon-link-cloud #236; GitHub and Microsoft have none).
@@ -623,9 +625,30 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'PATCH /v1/me/ui-preferences':
       Object.assign(state.uiPreferences, data)
       return json(200, state.uiPreferences)
-    case 'GET /v1/tokens': return json(200, { tokens: state.tokens })
+    case 'GET /v1/tokens': return json(200, { tokens: state.tokens, limit: 20, ...state.tokenOptions })
     case 'POST /v1/tokens': {
-      const row = { ...data, id: 'fixture', prefix: 'demo', status: 'active', created_at: 1796000000, expires_at: 1799000000, last_used_at: null }
+      const created = state.tokenNow ?? Math.floor(Date.now() / 1000)
+      const days = data.expires_in_days
+      const allowed = state.tokenOptions?.grantable_permissions ?? ['files:read', 'files:write', 'account:read']
+      if (!Array.isArray(data.permissions) || !data.permissions.length || data.permissions.some(id => !allowed.includes(id))) {
+        return errorResponse(false, 400, 'invalid_permission', 'Choose permissions')
+      }
+      if (days === null ? !state.tokenOptions?.allow_no_expiry : typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 365) {
+        return errorResponse(false, 400, 'invalid_expiry', 'Choose an expiry')
+      }
+      const row = {
+        name: data.name,
+        apps: data.apps,
+        permissions: data.permissions,
+        printer_ids: data.printer_ids,
+        id: 'fixture-' + state.tokens.length,
+        prefix: 'demo',
+        last4: 'once',
+        status: 'active',
+        created_at: created,
+        expires_at: typeof days === 'number' ? created + days * 86400 : null,
+        last_used_at: null
+      }
       state.tokens.push(row)
       return json(200, { ...row, token: 'fixture-shown-once' })
     }
