@@ -192,8 +192,15 @@ for (const view of ['cards', 'list']) {
     for (const [width, height] of SIZES) {
       await page.setViewportSize({ width, height })
       await page.waitForTimeout(500)
-      for (const [where, part] of [['top', 0], ['middle', 0.5], ['end', 1]] as const) {
-        const scroll = () => page.evaluate(part => window.scrollTo({ top: (document.documentElement.scrollHeight - window.innerHeight) * part, behavior: 'instant' as ScrollBehavior }), part)
+      // The fourth has a printer's three dots in the middle of the window. In a low one the other three may have none, as the
+      // page's length decides what they show.
+      for (const [where, part] of [['top', 0], ['middle', 0.5], ['end', 1], ['at a printer', null]] as const) {
+        const scroll = () => page.evaluate(([part, all]) => {
+          const behavior = 'instant' as ScrollBehavior
+          if (part !== null) return window.scrollTo({ top: (document.documentElement.scrollHeight - window.innerHeight) * part, behavior })
+          const dots = [...document.querySelectorAll(all)].filter(el => el.getClientRects().length)
+          dots[dots.length >> 1].scrollIntoView({ block: 'center', behavior })
+        }, [part, DOTS] as const)
         await scroll()
         for (const dots of await pressable(page)) {
           // Opening a card's menu may scroll the page: each one is pressed from the same place.

@@ -94,7 +94,9 @@ export const test = base.extend<Options & Fixtures>({
   // is answered here, at once and from nowhere, as a printer with no discovery file would. A spec that wants printers
   // found this way routes the file itself (page routes come before this one).
   lanPrintersFile: [async ({ context }, use) => {
-    await context.route('**/muon/lan-printers.json', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'no discovery file' }))
+    // Read again at every search (KAN-14152), so one can still be out when the test ends: that is no failure of the test.
+    await context.route('**/muon/lan-printers.json', route =>
+      route.fulfill({ status: 404, contentType: 'text/plain', body: 'no discovery file' }).catch(() => {}))
     await use()
   }, { auto: true }],
   // An address nobody holds says nothing, and so do these. The proxy (closed.ts) refuses it at once instead, and Control takes

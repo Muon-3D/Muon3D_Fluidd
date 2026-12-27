@@ -7,12 +7,20 @@ let openGeneration = 0
 /** Counts only the opens that may be of another printer: Try again on the one that is open is not one. */
 let printerGeneration = 0
 
+/** What gives way to an open: the search of the network (KAN-14142). */
+const givesWay = new Set<() => void>()
+
+export function onOpenStarted (give: () => void): void {
+  givesWay.add(give)
+}
+
 /**
  * An open is starting: whatever was waiting to open a printer is stale. Returns the new generation.
  * `again`: it goes back to the printer that is open, so what that one said about itself still holds.
  */
 export function noteOpenStarted (again = false): number {
   if (!again) printerGeneration++
+  givesWay.forEach(give => { try { give() } catch { /* the open goes on whatever it says */ } })
   return ++openGeneration
 }
 

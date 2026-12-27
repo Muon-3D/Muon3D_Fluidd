@@ -37,7 +37,8 @@ async function watchForReconnecting (page: Page) {
 async function discoverSecond (page: Page) {
   await page.evaluate(async ([apiUrl, id, name]) => {
     const m = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'discovery.ts'].join('/'))
-    for (let n = 0; n < 300 && m.discoveryState.scanning; n++) await new Promise(resolve => setTimeout(resolve, 100))
+    m.abortSweep()
+    for (let n = 0; n < 50 && m.discoveryState.scanning; n++) await new Promise(resolve => setTimeout(resolve, 100))
     m.discoveryState.found = [{ host: new URL(apiUrl).host, aliases: [new URL(apiUrl).host], apiUrl, name, endpointId: id, link: { phase: 'unlinked' } }]
     m.discoveryState.finishedAt = Date.now()
     const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))

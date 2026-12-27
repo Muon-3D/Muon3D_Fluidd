@@ -67,7 +67,7 @@
             <span class="sway__about">
               <template v-if="found">{{ found }} found. It's listed on the page, under Nearby, not saved.</template>
               <template v-else-if="searching">Looking{{ network ? ` on ${network}` : '' }}…</template>
-              <template v-else>Nothing new found yet.</template>
+              <template v-else>{{ unfinished || 'Nothing new found yet.' }}</template>
             </span>
           </div>
           <button
@@ -77,7 +77,7 @@
             data-tid="search-again"
             @click="$emit('rescan')"
           >
-            Search this network
+            {{ whole ? 'Search the whole network' : 'Search this network' }}
           </button>
         </div>
 
@@ -126,6 +126,14 @@ export default class AddPrinterSheet extends Vue {
 
   @Prop({ type: String, default: '' })
   readonly network!: string
+
+  /** Said instead of "nothing found" where the last search was not through. */
+  @Prop({ type: String, default: '' })
+  readonly unfinished!: string
+
+  /** Pressing goes through the whole network (a page a printer serves), not only the service's list. */
+  @Prop({ type: Boolean })
+  readonly whole?: boolean
 
   @Prop({ type: Number, default: 0 })
   readonly found!: number

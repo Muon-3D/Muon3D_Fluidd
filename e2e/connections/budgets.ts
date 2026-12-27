@@ -16,5 +16,7 @@ export const BUDGET_MS = {
   unencryptedAfterYes: 8000,
   printersOwnPage: 20000,
   backAfterRestart: 15000,
-  nothingAnswers: 30000
+  nothingAnswers: 30000,
+  /** From a press on the stop to the printer, in the middle of a search of the network (KAN-14142). */
+  pressWhileSearching: 2000
 } as const

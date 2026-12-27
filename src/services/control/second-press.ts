@@ -10,15 +10,20 @@
  * the menu with it without closing it, and the next three dots at that place were dropped for up to LATER_MS.
  * Never one on a stop, never one in a menu, which has a rule of its own (card-stop.ts), and never a key's.
  */
+import { DOTS } from '@/components/layout/late'
 import { isStop } from '@/directives/stop-press'
 import { DOUBLE_CLICK_MS, DOUBLE_CLICK_PX, type OpeningPress } from './card-stop'
 
 /**
  * The menu a stop was pressed in closes as the stop goes. A second press in a hurry then lands on what lay under it: it
  * opens nothing, for as long as after a menu's opening. A stop there, or a menu opened meanwhile, takes its press.
+ *
+ * Whoever has pressed somewhere else since, and comes back to this place, means the next printer: three dots there open their
+ * menu then. Nothing else there takes a press meant for a closed menu, for the whole time: the press that sent the stop may
+ * itself be let go beside its entry, and that counts as one somewhere else (KAN-14142).
  */
 export function dropPressAt (place: Place) {
-  dropPresses({ at: Date.now(), x: NaN, y: NaN }, place, () => true)
+  dropPresses({ at: Date.now(), x: NaN, y: NaN }, place, () => true, undefined, true)
 }
 
 /** How long after a menu's opening the place where its dots were still stands for them. */
@@ -39,9 +44,10 @@ export function dropSecondPress (opened: OpeningPress, button: Element, isOpen: 
   dropPresses(opened, button.getBoundingClientRect(), () => button.isConnected && isOpen(), close)
 }
 
-/** Ends by itself. */
-function dropPresses (opened: NonNullable<OpeningPress>, dots: Place, stands: () => boolean, close?: () => void) {
+/** Ends by itself. `dotsLater`: three dots there take their press once one was made somewhere else. */
+function dropPresses (opened: NonNullable<OpeningPress>, dots: Place, stands: () => boolean, close?: () => void, dotsLater = false) {
   const until = opened.at + DOUBLE_CLICK_MS
+  let elsewhere = false
   const end = () => {
     clearTimeout(timer)
     window.removeEventListener('click', heard, true)
@@ -51,8 +57,12 @@ function dropPresses (opened: NonNullable<OpeningPress>, dots: Place, stands: ()
     if (!stands()) return end()
     const target = event.target as Element | null
     const late = Date.now() >= until
-    if (!event.detail || (late && !close) || !(inPlace(event, dots) || near(event, opened))) return
-    if (isStop(target) || target?.closest?.('[role="menu"]')) return
+    if (!event.detail || (late && !close)) return
+    if (!(inPlace(event, dots) || near(event, opened))) {
+      elsewhere = true
+      return
+    }
+    if (isStop(target) || target?.closest?.('[role="menu"]') || (dotsLater && elsewhere && target?.closest?.(DOTS))) return
     event.stopImmediatePropagation()
     event.preventDefault()
     if (!late) return

@@ -26,7 +26,11 @@ import {
   instanceForHost,
   isOwnHotspot,
   lanAddresses,
+  pageIsSecure,
+  askedOnlyListed,
   refreshKnownPrinters,
+  searchedThrough,
+  unfinishedSearch,
   localNetworkPermission
 } from '@/services/muon-cloud/discovery'
 import {
@@ -485,8 +489,30 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     return discoveryState.blockedByPage
   }
 
+  /** Whole networks are being gone through: minutes, not seconds. */
+  get slowSearch () {
+    return discoveryState.scanning && !!discoveryState.toAsk
+  }
+
+  /** What the search left undone, beside the press that does it: whole networks, or a printer that could not be asked. */
+  get searchLeft (): string {
+    return !this.searching && (askedOnlyListed() || discoveryState.missed) ? unfinishedSearch() : ''
+  }
+
+  /** Said instead of "nothing found" while that would claim more than was asked. */
+  get unfinishedSearch () {
+    return unfinishedSearch()
+  }
+
+  /** Pressing Search goes through whole networks: only on a page a printer serves. */
+  get searchesWhole () {
+    return !pageIsSecure()
+  }
+
+  /** Where it is looking, and how far it is: a network where nobody answers takes many minutes (KAN-14142). */
   get scanNetwork () {
-    return discoveryState.network
+    const { network, asked, toAsk } = discoveryState
+    return network && toAsk ? `${network} (${asked} of ${toAsk} addresses asked)` : network
   }
 
   /** The row to show as connecting: the one a run is on, else the one a local connect holds. */
@@ -550,11 +576,13 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       viaBluetooth: bluetoothCarrying,
       elsewhere: id => whyNotSecure(id) === 'elsewhere',
       local: this.localLive,
-      searching: discoveryState.scanning || !discoveryState.finishedAt,
+      searching: !searchedThrough(),
+      askedOnlyListed: askedOnlyListed(),
       newKeys: newKeys.answers,
       heardKeys: newKeys.heard,
-      // Not while it is looked again: nothing is put together and taken apart by a search. On an https page the service's list is
-      // all there is to look in.
+      // Once a search of this network was through. A later one, that runs or waits or is ended early, takes nothing back: it would
+      // take apart what is put together, and draw those printers anew (KAN-14142). Another network begins again (`finishedAt` is
+      // 0 until its search was through). On an https page the service's list is all there is to look in.
       looked: !this.deletionPending && (!!discoveryState.finishedAt || location.protocol === 'https:') && (!!discoveryState.cloudAt || discoveryState.cloudChecked) &&
         (cloudState.printersAsOf > 0 || (!!cloudState.ready && !hasSession())),
       lanAccess: discoveryState.lanAccess
@@ -646,10 +674,17 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     return !e.lan && secure && mayTrySecureName() ? { ...plain, apiUrl: `https://${secure}`, socketUrl: `wss://${secure}/websocket` } : plain
   }
 
+  /** Something on the page asks for a new look, not the person: the known and listed printers, and the service's list. */
+  lookAgain () {
+    discoveryState.cloudChecked = false
+    discoverPrinters(true).catch(() => {})
+  }
+
+  /** The person's own press on Search. */
   rescan () {
     this.notice = null
     discoveryState.cloudChecked = false
-    discoverPrinters(true).catch(() => {})
+    discoverPrinters(true, { byHand: true }).catch(() => {})
   }
 
   async onLookNearby () {

@@ -41,7 +41,7 @@ async function fetched (load: Load): Promise<typeof Vue> {
 const PRESSES = ['Enter', ' ', 'ArrowUp', 'ArrowDown']
 
 /** The header's dots; and a card's on All printers, the only way to that printer's stop there. */
-const DOTS = '[data-stop-menu], .printer-more'
+export const DOTS = '[data-stop-menu], .printer-more'
 /** What a card's dots open: the arrows lead to its stop, and only the stop itself is pressed there. */
 const CARD_MENUS = '.home-card-menu, .menu-with-stop'
 

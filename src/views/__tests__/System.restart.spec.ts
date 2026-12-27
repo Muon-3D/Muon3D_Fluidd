@@ -3,7 +3,7 @@ import Vue from 'vue'
 import VueRouter from 'vue-router'
 import System from '@/views/System.vue'
 import { EventBus } from '@/eventBus'
-import { clearHostOff, hostPower } from '@/services/system/restart'
+import { clearHostOff, hostPower, printerAwaited, UNSENT_SAID_MS } from '@/services/system/restart'
 import { activeSlug } from '@/services/printer-pages'
 import { dismissStop, sendStop, stopNotSent, useStopRoutes, type StopRoutes } from '@/services/control/emergency-stop'
 import { updateWatch } from '@/services/updates/watch'
@@ -87,10 +87,11 @@ const openBoxwood = (ctx: any) => {
   ctx.onOpenPrinter('boxwood')
 }
 
+const AT = 'http://192.168.1.20'
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
 beforeEach(() => { open.slug = 'walnut'; vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-23T18:00:00Z')) })
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); clearHostOff() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); clearHostOff(); hostPower.unsent = null })
 
 describe('the printer that was asked about', () => {
   it.each(['restartPrinter', 'shutDown'])('%s sends nothing when another printer was opened under the question', async method => {
@@ -182,6 +183,55 @@ describe('the wait for a hot hot end stays with its printer', () => {
     await wait(60_000)
     expect(ctx.$httpClient.post).not.toHaveBeenCalled()
     expect(ctx.runs.shutdown.line).toBe(RESTART_WORDS.unreachable('Walnut'))
+  })
+
+  describe('KAN-14142: when the page is put together afresh after that', () => {
+    const lost = async () => {
+      const ctx = await cooling()
+      ctx.socketConnected = false
+      await wait(2000)
+      expect(ctx.runs.shutdown.title).toBe(RESTART_WORDS.notOff)
+    }
+    /** The System page of the printer that is open, as if just made. */
+    const fresh = () => {
+      const ctx = page()
+      ctx.shownFor = null
+      ctx.onOpenPrinter(open.slug)
+      return ctx
+    }
+
+    it('it still says that the printer was not switched off, and sends nothing', async () => {
+      await lost()
+      const ctx = fresh()
+      expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: RESTART_WORDS.notOff, line: RESTART_WORDS.unreachable('Walnut') })
+      await wait(60_000)
+      expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+      expect(ctx.timers).toEqual({})
+    })
+
+    it('it says so too when the page went before it had seen the loss', async () => {
+      const ctx = await cooling()
+      ctx.target = 'walnut over Bluetooth'
+      ctx.sayWaitLost()
+      expect(fresh().runs.shutdown).toMatchObject({ phase: 'failed', title: RESTART_WORDS.notOff })
+    })
+
+    it('another printer\'s page does not, nor one that is opened much later', async () => {
+      await lost()
+      open.slug = 'boxwood'
+      expect(fresh().runs).toEqual({})
+      open.slug = 'walnut'
+      await wait(UNSENT_SAID_MS)
+      expect(fresh().runs).toEqual({})
+    })
+
+    it('it is over once a shut down is asked for again', async () => {
+      await lost()
+      const again = fresh()
+      await again.shutDown()
+      expect(again.$httpClient.post).toHaveBeenCalledTimes(1)
+      expect(hostPower.unsent).toBeNull()
+    })
   })
 
   it('"Shut down now" goes to no other printer', async () => {
@@ -464,6 +514,26 @@ describe('Restart', () => {
     const ctx = page({ answer: no('cooling', 'Still cooling, try again in a few minutes.') })
     await ctx.restartPrinter()
     expect(ctx.runs.computer).toMatchObject({ phase: 'failed', title: 'Not restarted', line: 'Still cooling, try again in a few minutes.' })
+  })
+
+  it('KAN-14142: is waited for until the printer is back, or until "Not back yet"', async () => {
+    const waitedFor = (ctx: any) => printerAwaited(AT, ctx.socketConnected)
+    for (const comesBack of [true, false]) {
+      const ctx = page({ uptime: () => 20 })
+      ctx.$store.state = { config: { apiUrl: AT } }
+      await ctx.restartPrinter()
+      await wait(3000)
+      expect(waitedFor(ctx)).toBe(true)
+      ctx.socketConnected = false
+      await wait(200_000)
+      expect(waitedFor(ctx)).toBe(true)
+      if (comesBack) ctx.socketConnected = true
+      else await wait(100_000)
+      await wait(1000)
+      expect(ctx.runs.computer.title).toBe(comesBack ? 'Back' : RESTART_WORDS.notBack)
+      expect(waitedFor(ctx)).toBe(false)
+      ctx.untrack('computer')
+    }
   })
 
   it('is "Back" when the printer has started since', async () => {
