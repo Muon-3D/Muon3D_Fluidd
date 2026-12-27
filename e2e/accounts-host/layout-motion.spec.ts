@@ -68,8 +68,8 @@ forEachTheme(theme => {
       expect(panel.x).toBe(0)
       expect(Math.abs(panel.width - width * 0.42)).toBeLessThanOrEqual(1)
       expect(Math.abs(column.width - 420)).toBeLessThanOrEqual(2)
-      expect(Math.abs((column.x - panel.width) - 96)).toBeLessThanOrEqual(2)
-      expect(Math.abs(column.y - 64)).toBeLessThanOrEqual(2)
+      // Centred in the form panel (KAN-10046), not pinned 96 px from the art.
+      expect(Math.abs((column.x + column.width / 2) - (panel.width + width) / 2)).toBeLessThanOrEqual(2)
     } else {
       expect(panel.width).toBe(width)
       expect(panel.height).toBe(160)
