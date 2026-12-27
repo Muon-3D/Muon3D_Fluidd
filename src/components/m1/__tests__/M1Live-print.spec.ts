@@ -1,3 +1,4 @@
+import Vue from 'vue'
 import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -58,7 +59,7 @@ function mount (file: { size: number }, text: string) {
   const $store = {
     state: {
       printer: { printer },
-      gcodePreview: { parserWorker: null },
+      gcodePreview: Vue.observable({ parserWorker: null as object | null }),
       console: { console: [] },
       config: { apiUrl: '', uiSettings: { general: {} } },
       socket: { open: true },
@@ -106,28 +107,26 @@ describe('the live M1 opened part-way through a print', () => {
     wrapper.destroy()
   })
 
-  it('tells the view that a print’s lines are coming, from the first request for them until they are here or don’t come', async () => {
-    const text = gcode(40, 17 * 1024 * 1024)
+  it('tells the view while a file is read for this page, and not while it is only on its way', async () => {
+    const text = gcode(40, 1024 * 1024)
     let answer: (v: unknown) => void = () => {}
     http.serverFilesGet.mockReturnValue(new Promise(resolve => { answer = resolve }))
-    const { wrapper } = mount({ size: text.length }, text)
+    const { wrapper, dispatch } = mount({ size: text.length }, text)
     const vm = wrapper.vm as any
+    const preview = vm.$store.state.gcodePreview
     const told: boolean[] = []
     vm.viewer = new Proxy({}, { get: (_, key) => key === 'setArriving' ? (on: boolean) => told.push(on) : () => {} })
     const loading = vm.loadJob()
-    await wrapper.vm.$nextTick()
-    expect(told).toEqual([true])
-    answer({ data: new TextEncoder().encode(text).buffer })
+    await vm.$nextTick()
+    expect(told).toEqual([])
+    dispatch.mockImplementation((name: string) => { if (name === 'gcodePreview/loadGcode') preview.parserWorker = {} })
+    answer({ data: text })
     await loading
-    await wrapper.vm.$nextTick()
+    await vm.$nextTick()
+    expect(told).toEqual([true])
+    preview.parserWorker = null
+    await vm.$nextTick()
     expect(told).toEqual([true, false])
-
-    http.serverFilesGet.mockRejectedValue(new Error('no answer'))
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    vm.printPathFor = vm.partOnlyFor = ''
-    await vm.loadJob()
-    await wrapper.vm.$nextTick()
-    expect(told.at(-1)).toBe(false)
     vm.viewer = null
     wrapper.destroy()
   })

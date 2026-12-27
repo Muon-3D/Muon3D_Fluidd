@@ -17,7 +17,7 @@ export interface M1Viewer {
   wake: () => void;
   /** The print to draw under the plate, in the printer's millimetres, or null for none; its colour is also the loose lines' and the filament's. */
   setPrint: (path: Toolpath | null, colour: number) => void;
-  /** Whether a print's lines are on their way to this page. Without a graphics chip the drawing leaves it the processor meanwhile. */
+  /** Whether a print's lines are being read for this page. Without a graphics chip the drawing leaves it the processor meanwhile. */
   setArriving: (on: boolean) => void;
   /** What the base's round screen shows. */
   setScreen: (screen: ScreenState) => void;

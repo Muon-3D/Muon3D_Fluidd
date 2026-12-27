@@ -680,9 +680,12 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     this.drawPrint()
   }
 
-  /** The job's file is being fetched or read: its lines come to this page in a moment, and it needs the processor for them. */
+  /**
+   * A file is being read: its lines come to this page in a moment, and it needs the processor for them. Not while the file is
+   * only on its way over the network: that can take long, or never end, and costs the page nothing.
+   */
   get linesArriving (): boolean {
-    return !!this.loadingFor || !!this.$store.state.gcodePreview.parserWorker
+    return !!this.$store.state.gcodePreview.parserWorker
   }
 
   @Watch('linesArriving')

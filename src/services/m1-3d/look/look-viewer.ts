@@ -134,7 +134,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let printWhole: Float32Array | null = null
   let thinner: Worker | null = null
   /**
-   * A print's lines are on their way to this page, or being sorted out. Without a graphics chip the drawing takes every core,
+   * A print's lines are being read for this page, or sorted out. Without a graphics chip the drawing takes every core,
    * and whatever the page has to wait for then, a press on the emergency stop waits for too. So it is held: the first picture
    * comes after the lines, one that is shown moves twice a second, and no shader is built. Never for longer than HELD_MS.
    */
